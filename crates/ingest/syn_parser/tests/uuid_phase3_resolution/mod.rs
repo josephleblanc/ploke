@@ -8,6 +8,9 @@ pub mod odd_files;
 
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
+mod attributes;
+#[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "expand_macros")]
 mod calls_in_types;
 pub mod canon_resolver;
 #[cfg(feature = "typed_type_graph")]

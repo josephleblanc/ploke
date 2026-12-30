@@ -15,7 +15,7 @@ use crate::parser::nodes::{MacroNodeId, ReadFile};
 const TOOLCHAIN: Toolchain = Toolchain::Stable;
 
 /// Builds of the package that can have different definitions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct Builds {
     pub(crate) normal: bool,
     /// With `cfg(test)`.

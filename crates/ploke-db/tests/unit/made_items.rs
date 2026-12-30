@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ploke_core::{EmbeddingData, ItemText, MadeItem};
 use ploke_db::helpers::{find_item_texts, graph_resolve_exact};
+use ploke_db::macro_calls::Place;
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::{Database, DbError, NodeType};
 use syn_parser::try_run_phases_and_merge;
@@ -95,11 +96,10 @@ fn an_item_that_a_call_only_repeats_is_in_the_file() {
 fn a_made_item_is_no_place_in_a_file() {
     let (_folder, db, file) = stored();
     match graph_resolve_exact(&db, "function", &file, &["crate".to_string()], "floor") {
-        Err(DbError::MadeByMacro {
-            name,
-            call,
-            file: at,
-        }) => assert_eq!((name.as_str(), call.as_str(), at), ("floor", "lamps", file)),
+        Err(DbError::MadeByMacro { name, call }) => {
+            let found = (name.as_str(), call.shown(), call.file_path);
+            assert_eq!(found, ("floor", "lamps!".to_string(), file));
+        }
         other => panic!("expected the reason, got {other:?}"),
     }
 }
@@ -180,8 +180,8 @@ fn the_method_of_a_derive_is_stored_and_not_searched() {
     let methods = rows("?[name] := *method{ name @ 'NOW' }");
     assert_eq!(methods, ["dim", "fmt", "glow", "shine"]);
     let causes = rows(
-        "?[path, item, method] := *macro_call{ id: call, path, derives_on @ 'NOW' }, \
-         *struct{ id: derives_on, name: item @ 'NOW' }, *item_of_call{ item_id, call_id: call @ 'NOW' }, \
+        "?[path, item, method] := *macro_call{ id: call, path, place, on_id @ 'NOW' }, place == 'Derive', \
+         *struct{ id: on_id, name: item @ 'NOW' }, *item_of_call{ item_id, call_id: call @ 'NOW' }, \
          *method{ id: item_id, name: method @ 'NOW' }",
     );
     assert_eq!(causes, ["Debug Lamp fmt"]);
@@ -209,7 +209,7 @@ fn a_call_in_a_type_hides_no_item() {
     let (_folder, db, file) = stored_from(source);
     let found = ploke_db::macro_calls::gaps(&db).expect("gaps");
     assert_eq!(found.len(), 1);
-    assert!(found[0].is_type);
+    assert!(found[0].place == Place::Type);
     let module = ["crate".to_string()];
     let at = ploke_db::macro_calls::gaps_at(&db, &file, &module).expect("gaps");
     assert_eq!(at, []);
@@ -217,9 +217,13 @@ fn a_call_in_a_type_hides_no_item() {
     let alias = db.raw_query("?[id] := *type_alias{ id @ 'NOW' }");
     let alias = ploke_db::to_uuid(&alias.expect("a result").rows[0][0]).expect("an ID");
     let inside = ploke_db::macro_calls::gaps_in(&db, alias).expect("gaps");
-    assert_eq!(inside, found);
+    assert_eq!(inside.gaps, found);
     let root = db.raw_query("?[id] := *module{ id @ 'NOW' }");
     let root = ploke_db::to_uuid(&root.expect("a result").rows[0][0]).expect("an ID");
     let inside = ploke_db::macro_calls::gaps_in(&db, root).expect("gaps");
-    assert_eq!(inside, found);
+    // It hides no item of the module, so the module only counts it
+    assert_eq!(inside.gaps, []);
+    let counted = inside.on_items.expect("a count");
+    assert_eq!((counted.derives, counted.types), (0, 1));
+    assert_eq!(counted.cause, found[0].cause);
 }

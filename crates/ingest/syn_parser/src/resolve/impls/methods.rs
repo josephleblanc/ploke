@@ -1255,7 +1255,15 @@ impl<'a> Impls<'a> {
                 reach.methods.push(runs);
             }
         }
-        let derives = self.unread.derives.values().flatten();
+        // An attribute on another trait does not count.
+        let is_about = |item: &AnyNodeId| match (item, key) {
+            (AnyNodeId::Trait(id), TraitKey::Own(own)) => id == own,
+            (AnyNodeId::Trait(_), _) => false,
+            _ => true,
+        };
+        let derives = self.unread.on_items.iter();
+        let derives = derives.filter(|(item, _)| is_about(item));
+        let derives = derives.flat_map(|(_, calls)| calls);
         let calls = self.unread.calls.iter().chain(derives).min();
         calls.copied().map(Doubt::Macro).into_iter().for_each(add);
         reach.can_be_outside = !matches!(key, TraitKey::Own(_));

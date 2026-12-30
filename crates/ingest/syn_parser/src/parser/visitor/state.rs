@@ -1,16 +1,17 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
 use crate::parser::expand::{
-    Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, Reserved, RestatedItems,
-    Site, Source, Step, TypesOfCalls, Use,
+    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, Reserved,
+    RestatedItems, Site, Source, Step, TypesOfCalls, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, CallPlace, DeriveInputId, ItemSpan,
-    MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile, UnreadCause, UnreadItem,
+    AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
+    DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile,
+    UnreadCause, UnreadItem,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -20,14 +21,16 @@ use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
-use ploke_mbe::{DeriveInput, DeriveItem, DerivePath};
+use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveInput, DeriveItem, DerivePath, ModelledDerive};
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::parse::{ParseStream, Parser as _};
 use syn::spanned::Spanned as _;
 use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
-use super::attribute_processing::{extract_cfg_strings, should_include_item};
+use super::attribute_processing::{
+    extract_cfg_strings, is_unclear, possible_macros, refused_derive, should_include_item,
+};
 use super::calculate_cfg_hash_bytes;
 use super::new_words::NewWords;
 use super::type_processing::{as_written, for_lifetimes, get_or_create_type, split_bounds};
@@ -77,7 +80,7 @@ pub struct VisitorState {
     /// For the item that is visited, see [`Self::repeatable_node_id`].
     pub(crate) reserved: Option<Reserved>,
     /// Its path in the package, and what it was read as.
-    file: Arc<ReadFile>,
+    pub(in crate::parser) file: Arc<ReadFile>,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,
@@ -238,23 +241,30 @@ impl VisitorState {
             Source::File(_) => None,
             Source::Made(made) => Some(made.call),
         };
-        let (path, home) = match kind {
-            CallKind::Rules { path_start, .. } => self.macro_path(path, path_start),
-            CallKind::Attribute => (path, None),
+        let (path_start, place, parent) = match &kind {
+            CallKind::Rules { path_start, .. } => (*path_start, CallPlace::Items(owner), None),
+            CallKind::Attribute { path_start, on } => {
+                let place = CallPlace::Attribute { owner, on: *on };
+                (*path_start, place, on.map(AnyNodeId::from))
+            }
+            CallKind::WrongDerive(on) => {
+                let place = CallPlace::Derive { owner, on: *on };
+                (range.start, place, on.map(AnyNodeId::from))
+            }
         };
-        let id = self.macro_call_id(&path.join("::"), outer.map(AnyNodeId::from), &cfgs);
-        let gap = match kind {
-            CallKind::Rules { .. } => CallGap::TurnedOff,
-            CallKind::Attribute => CallGap::Attribute,
-        };
-        if let CallKind::Rules {
-            argument,
-            in_extern_block,
-            ..
-        } = kind
-        {
-            self.entries.push(Entry::Call(Call {
-                index: self.code_graph.macro_calls.len(),
+        let (path, home) = self.macro_path(path, path_start);
+        let parent = parent.or(outer.map(AnyNodeId::from));
+        let id = self.macro_call_id(&path.join("::"), parent, &cfgs);
+        let index = self.code_graph.macro_calls.len();
+        let builds = self.active_cfg.builds(&cfgs);
+        let mut gap = CallGap::TurnedOff;
+        match kind {
+            CallKind::Rules {
+                argument,
+                in_extern_block,
+                ..
+            } => self.entries.push(Entry::Call(Call {
+                index,
                 source: self.source.clone(),
                 range: self.in_source(range),
                 argument: self.in_source(argument),
@@ -268,14 +278,23 @@ impl VisitorState {
                     scope_cfgs: self.current_scope_cfgs.clone(),
                     own_cfgs,
                 },
-                builds: self.active_cfg.builds(&cfgs),
-            }));
+                builds,
+            })),
+            CallKind::Attribute { on: None, .. } if is_unclear(&path) => {
+                gap = CallGap::BuiltIn(path[0].clone());
+            }
+            CallKind::Attribute { .. } => self.entries.push(Entry::Attribute(AttributeCall {
+                index,
+                home,
+                scopes: self.current_primary_defn_scope.clone(),
+                builds,
+            })),
+            CallKind::WrongDerive(_) => gap = CallGap::Derive(DeriveFault::Place.to_string()),
         }
         self.code_graph.macro_calls.push(MacroCall {
             id,
             path,
-            place: CallPlace::Items(owner),
-            derives_on: None,
+            place,
             span,
             cfgs,
             outer,
@@ -286,6 +305,42 @@ impl VisitorState {
             written: Vec::new(),
             outcome: CallOutcome::Gap(gap),
         });
+    }
+
+    /// Records each attribute of an item that can be a macro, and a derive on what is not a type. The scope has to be the one around the item. `block`: the
+    /// conditions on the `extern` block around it.
+    pub(crate) fn record_attributes(
+        &mut self,
+        on: AttributeInputId,
+        attributes: &[syn::Attribute],
+        block: &[String],
+    ) {
+        if DeriveInputId::try_from(AnyNodeId::from(on)).is_err() {
+            self.refuse_derive(Some(on), attributes, block);
+        }
+        let cfgs = [block, &extract_cfg_strings(attributes)].concat();
+        for path in possible_macros(attributes) {
+            let kind = CallKind::Attribute {
+                path_start: path.bytes.start,
+                on: Some(on),
+            };
+            self.record_macro_call(path.names, cfgs.clone(), path.bytes, kind);
+        }
+    }
+
+    /// Records a derive on something that is not a type, if rustc refuses it. `on`: its node, if it has one.
+    pub(crate) fn refuse_derive(
+        &mut self,
+        on: Option<AttributeInputId>,
+        attributes: &[syn::Attribute],
+        block: &[String],
+    ) {
+        let Some(place) = refused_derive(attributes) else {
+            return;
+        };
+        let cfgs = [block, &extract_cfg_strings(attributes)].concat();
+        let (path, range) = (vec!["derive".into()], attributes[place].span().byte_range());
+        self.record_macro_call(path, cfgs, range, CallKind::WrongDerive(on));
     }
 
     /// The path of a macro that is called, and the crate that `$crate` means if the path starts with it there.
@@ -314,8 +369,16 @@ impl VisitorState {
             Ok(paths) => {
                 let active_cfg = &self.active_cfg;
                 let is_active = |attributes: &[_]| should_include_item(attributes, active_cfg);
+                let is_other = |path: &DerivePath| {
+                    let name = path.names.last().expect("a path has a name");
+                    BuiltinDerive::from_name(name).is_none()
+                };
+                let has_other = paths.iter().any(is_other);
+                // A procedural macro gets a call in a type as it is written. Serde then gives `T` in `call!(T)` no bound.
+                let text = has_other.then(|| ModelledDerive::text_of(item, &is_active));
+                let params = item.names_of_params().into();
                 let item = match self.types.has_some() {
-                    true => self.read_with_types(item),
+                    true => self.read_with_types(item, &is_active),
                     false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
                 };
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
@@ -324,10 +387,12 @@ impl VisitorState {
                 };
                 let builds = &self.code_graph.macro_calls[calls.clone()];
                 let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
-                let params = item.iter().flat_map(DeriveItem::names_of_params);
+                let failed = self.failed_calls().into();
                 self.entries.push(Entry::Derives(Derives {
-                    params: params.map(str::to_string).collect(),
+                    params,
+                    failed,
                     item,
+                    text,
                     builds: self.active_cfg.builds(builds),
                     calls,
                     level: match &self.source {
@@ -348,8 +413,12 @@ impl VisitorState {
     }
 
     /// Reads what derives need of an item with the types that the calls in it made.
-    fn read_with_types(&self, item: DeriveInput) -> Result<DeriveItem, String> {
-        let is_active = |attributes: &[_]| should_include_item(attributes, &self.active_cfg);
+    fn read_with_types(
+        &self,
+        item: DeriveInput,
+        is_active: &dyn Fn(&[Attribute]) -> bool,
+    ) -> Result<DeriveItem, String> {
+        let written = DeriveItem::read(item, is_active).map_err(|error| error.to_string())?;
         let tokens = match item {
             DeriveInput::Struct(item) => self.with_types(item),
             DeriveInput::Enum(item) => self.with_types(item),
@@ -362,7 +431,8 @@ impl VisitorState {
             syn::Item::Union(item) => DeriveInput::Union(item),
             _ => unreachable!("only types change"),
         };
-        DeriveItem::read(item, &is_active).map_err(|error| error.to_string())
+        let read = DeriveItem::read(item, is_active).map_err(|error| error.to_string())?;
+        Ok(read.as_written(written))
     }
 
     /// Records a `#[derive(..)]` whose entries or whose item cannot be read.
@@ -400,8 +470,10 @@ impl VisitorState {
             self.code_graph.macro_calls.push(MacroCall {
                 id,
                 path: path.names,
-                place: CallPlace::Items(owner),
-                derives_on: Some(on),
+                place: CallPlace::Derive {
+                    owner,
+                    on: Some(on.into()),
+                },
                 written: Vec::new(),
                 span,
                 cfgs: cfgs.clone(),

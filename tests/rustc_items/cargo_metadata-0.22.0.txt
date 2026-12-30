@@ -1,0 +1,618 @@
+# Library of cargo_metadata-0.22.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
+1 assoc type crate::<Deref for WorkspaceDefaultMembers>::Target	type=[PackageId]
+1 assoc type crate::<FromStr for CrateType>::Err	type=std::convert::Infallible
+1 assoc type crate::<FromStr for TargetKind>::Err	type=std::convert::Infallible
+1 assoc type crate::<Index for Metadata>::Output	type=Package
+1 assoc type crate::<Index for Resolve>::Output	type=Node
+1 assoc type crate::messages::<Iterator for MessageIter>::Item	type=io::Result<Message>
+26 const crate::_ (derived)	type=()
+4 const crate::dependency::_ (derived)	type=()
+14 const crate::diagnostic::_ (derived)	type=()
+12 const crate::messages::_ (derived)	type=()
+1 enum crate::CargoOpt	variants=AllFeatures,NoDefaultFeatures,SomeFeatures(Vec<String>)	vis=pub
+1 enum crate::CrateType	variants=Bin,CDyLib,DyLib,Lib,ProcMacro,RLib,StaticLib,Unknown(String)	vis=pub
+1 enum crate::Edition	variants=E2015,E2018,E2021,E2024,_E2027,_E2030	vis=pub
+1 enum crate::TargetKind	variants=Bench,Bin,CustomBuild,CDyLib,DyLib,Example,Lib,ProcMacro,RLib,StaticLib,Test,Unknown(String)	vis=pub
+1 enum crate::dependency::DependencyKind	variants=Normal,Development,Build,Unknown	vis=pub
+1 enum crate::diagnostic::Applicability	variants=MachineApplicable,HasPlaceholders,MaybeIncorrect,Unspecified	vis=pub
+1 enum crate::diagnostic::DiagnosticLevel	variants=Ice,Error,Warning,FailureNote,Note,Help	vis=pub
+1 enum crate::errors::Error	variants=CargoMetadata{stderr:String},Io(io::Error),Utf8(Utf8Error),ErrUtf8(FromUtf8Error),Json(serde_json::Error),NoJson	vis=pub
+1 enum crate::messages::ArtifactDebuginfo	variants=None,LineDirectivesOnly,LineTablesOnly,Limited,Full,UnknownInt(i64),UnknownString(String)	vis=pub
+1 enum crate::messages::Message	variants=CompilerArtifact(Artifact),CompilerMessage(CompilerMessage),BuildScriptExecuted(BuildScript),BuildFinished(BuildFinished),TextLine(String)	vis=pub
+1 fn crate::default_true	return=bool
+1 fn crate::dependency::parse_dependency_kind	params=d:D	return=Result<DependencyKind,D::Error>	vis=pub(super)	generics='de:,D:	where=D:Deserializer<'de>
+1 fn crate::deserialize_rust_version	params=deserializer:D	return=std::result::Result<Option<Version>,D::Error>	generics='de:,D:	where=D:Deserializer<'de>
+1 fn crate::is_null	params=value:&serde_json::Value	return=bool
+1 fn crate::messages::parse_messages	params=input:R	return=MessageIterator<R>	vis=pub	generics=R:Read
+1 impl crate::<Clone for CargoOpt> (derived)	trait=core::clone::Clone	type=CargoOpt
+1 impl crate::<Clone for CrateType> (derived)	trait=core::clone::Clone	type=CrateType
+1 impl crate::<Clone for DepKindInfo> (derived)	trait=core::clone::Clone	type=DepKindInfo
+1 impl crate::<Clone for Edition> (derived)	trait=core::clone::Clone	type=Edition
+1 impl crate::<Clone for Metadata> (derived)	trait=core::clone::Clone	type=Metadata
+1 impl crate::<Clone for MetadataCommand> (derived)	trait=core::clone::Clone	type=MetadataCommand
+1 impl crate::<Clone for Node> (derived)	trait=core::clone::Clone	type=Node
+1 impl crate::<Clone for NodeDep> (derived)	trait=core::clone::Clone	type=NodeDep
+1 impl crate::<Clone for Package> (derived)	trait=core::clone::Clone	type=Package
+1 impl crate::<Clone for PackageId> (derived)	trait=core::clone::Clone	type=PackageId
+1 impl crate::<Clone for Resolve> (derived)	trait=core::clone::Clone	type=Resolve
+1 impl crate::<Clone for Source> (derived)	trait=core::clone::Clone	type=Source
+1 impl crate::<Clone for Target> (derived)	trait=core::clone::Clone	type=Target
+1 impl crate::<Clone for TargetKind> (derived)	trait=core::clone::Clone	type=TargetKind
+1 impl crate::<Clone for WorkspaceDefaultMembers> (derived)	trait=core::clone::Clone	type=WorkspaceDefaultMembers
+1 impl crate::<Copy for Edition> (derived)	trait=core::marker::Copy	type=Edition
+1 impl crate::<Debug for CargoOpt> (derived)	trait=core::fmt::Debug	type=CargoOpt
+1 impl crate::<Debug for CrateType> (derived)	trait=core::fmt::Debug	type=CrateType
+1 impl crate::<Debug for DepKindInfo> (derived)	trait=core::fmt::Debug	type=DepKindInfo
+1 impl crate::<Debug for Edition> (derived)	trait=core::fmt::Debug	type=Edition
+1 impl crate::<Debug for Metadata> (derived)	trait=core::fmt::Debug	type=Metadata
+1 impl crate::<Debug for MetadataCommand> (derived)	trait=core::fmt::Debug	type=MetadataCommand
+1 impl crate::<Debug for Node> (derived)	trait=core::fmt::Debug	type=Node
+1 impl crate::<Debug for NodeDep> (derived)	trait=core::fmt::Debug	type=NodeDep
+1 impl crate::<Debug for Package> (derived)	trait=core::fmt::Debug	type=Package
+1 impl crate::<Debug for PackageId> (derived)	trait=core::fmt::Debug	type=PackageId
+1 impl crate::<Debug for Resolve> (derived)	trait=core::fmt::Debug	type=Resolve
+1 impl crate::<Debug for Source> (derived)	trait=core::fmt::Debug	type=Source
+1 impl crate::<Debug for Target> (derived)	trait=core::fmt::Debug	type=Target
+1 impl crate::<Debug for TargetKind> (derived)	trait=core::fmt::Debug	type=TargetKind
+1 impl crate::<Debug for WorkspaceDefaultMembers> (derived)	trait=core::fmt::Debug	type=WorkspaceDefaultMembers
+1 impl crate::<Default for Edition>	trait=Default	type=Edition
+1 impl crate::<Default for MetadataCommand> (derived)	trait=core::default::Default	type=MetadataCommand
+1 impl crate::<Default for WorkspaceDefaultMembers> (derived)	trait=core::default::Default	type=WorkspaceDefaultMembers
+1 impl crate::<Deref for WorkspaceDefaultMembers>	trait=core::ops::Deref	type=WorkspaceDefaultMembers
+1 impl crate::<Deserialize for CrateType> (derived)	trait=serde::Deserialize<'de>	type=CrateType	generics='de:
+1 impl crate::<Deserialize for DepKindInfo> (derived)	trait=serde::Deserialize<'de>	type=DepKindInfo	generics='de:
+1 impl crate::<Deserialize for Edition> (derived)	trait=serde::Deserialize<'de>	type=Edition	generics='de:
+1 impl crate::<Deserialize for Metadata> (derived)	trait=serde::Deserialize<'de>	type=Metadata	generics='de:
+1 impl crate::<Deserialize for Node> (derived)	trait=serde::Deserialize<'de>	type=Node	generics='de:
+1 impl crate::<Deserialize for NodeDep> (derived)	trait=serde::Deserialize<'de>	type=NodeDep	generics='de:
+1 impl crate::<Deserialize for Package> (derived)	trait=serde::Deserialize<'de>	type=Package	generics='de:
+1 impl crate::<Deserialize for PackageId> (derived)	trait=serde::Deserialize<'de>	type=PackageId	generics='de:
+1 impl crate::<Deserialize for Resolve> (derived)	trait=serde::Deserialize<'de>	type=Resolve	generics='de:
+1 impl crate::<Deserialize for Source> (derived)	trait=serde::Deserialize<'de>	type=Source	generics='de:
+1 impl crate::<Deserialize for Target> (derived)	trait=serde::Deserialize<'de>	type=Target	generics='de:
+1 impl crate::<Deserialize for TargetKind> (derived)	trait=serde::Deserialize<'de>	type=TargetKind	generics='de:
+1 impl crate::<Deserialize for WorkspaceDefaultMembers> (derived)	trait=serde::Deserialize<'de>	type=WorkspaceDefaultMembers	generics='de:
+1 impl crate::<Display for CrateType>	trait=fmt::Display	type=CrateType
+1 impl crate::<Display for Edition>	trait=fmt::Display	type=Edition
+1 impl crate::<Display for PackageId>	trait=fmt::Display	type=PackageId
+1 impl crate::<Display for Source>	trait=fmt::Display	type=Source
+1 impl crate::<Display for TargetKind>	trait=fmt::Display	type=TargetKind
+1 impl crate::<Edition>	type=Edition
+1 impl crate::<Eq for CrateType> (derived)	trait=core::cmp::Eq	type=CrateType
+1 impl crate::<Eq for DepKindInfo> (derived)	trait=core::cmp::Eq	type=DepKindInfo
+1 impl crate::<Eq for Edition> (derived)	trait=core::cmp::Eq	type=Edition
+1 impl crate::<Eq for Metadata> (derived)	trait=core::cmp::Eq	type=Metadata
+1 impl crate::<Eq for Node> (derived)	trait=core::cmp::Eq	type=Node
+1 impl crate::<Eq for NodeDep> (derived)	trait=core::cmp::Eq	type=NodeDep
+1 impl crate::<Eq for Package> (derived)	trait=core::cmp::Eq	type=Package
+1 impl crate::<Eq for PackageId> (derived)	trait=core::cmp::Eq	type=PackageId
+1 impl crate::<Eq for Resolve> (derived)	trait=core::cmp::Eq	type=Resolve
+1 impl crate::<Eq for Source> (derived)	trait=core::cmp::Eq	type=Source
+1 impl crate::<Eq for Target> (derived)	trait=core::cmp::Eq	type=Target
+1 impl crate::<Eq for TargetKind> (derived)	trait=core::cmp::Eq	type=TargetKind
+1 impl crate::<Eq for WorkspaceDefaultMembers> (derived)	trait=core::cmp::Eq	type=WorkspaceDefaultMembers
+1 impl crate::<From for CrateType>	trait=From<&str>	type=CrateType
+1 impl crate::<From for TargetKind>	trait=From<&str>	type=TargetKind
+1 impl crate::<FromStr for CrateType>	trait=FromStr	type=CrateType
+1 impl crate::<FromStr for TargetKind>	trait=FromStr	type=TargetKind
+1 impl crate::<Hash for CrateType> (derived)	trait=core::hash::Hash	type=CrateType
+1 impl crate::<Hash for DepKindInfo> (derived)	trait=core::hash::Hash	type=DepKindInfo
+1 impl crate::<Hash for Edition> (derived)	trait=core::hash::Hash	type=Edition
+1 impl crate::<Hash for Metadata> (derived)	trait=core::hash::Hash	type=Metadata
+1 impl crate::<Hash for Node> (derived)	trait=core::hash::Hash	type=Node
+1 impl crate::<Hash for NodeDep> (derived)	trait=core::hash::Hash	type=NodeDep
+1 impl crate::<Hash for Package> (derived)	trait=core::hash::Hash	type=Package
+1 impl crate::<Hash for PackageId> (derived)	trait=core::hash::Hash	type=PackageId
+1 impl crate::<Hash for Resolve> (derived)	trait=core::hash::Hash	type=Resolve
+1 impl crate::<Hash for Source> (derived)	trait=core::hash::Hash	type=Source
+1 impl crate::<Hash for Target> (derived)	trait=core::hash::Hash	type=Target
+1 impl crate::<Hash for TargetKind> (derived)	trait=core::hash::Hash	type=TargetKind
+1 impl crate::<Hash for WorkspaceDefaultMembers> (derived)	trait=core::hash::Hash	type=WorkspaceDefaultMembers
+1 impl crate::<Index for Metadata>	trait=std::ops::Index<&'a PackageId>	type=Metadata	generics='a:
+1 impl crate::<Index for Resolve>	trait=std::ops::Index<&'a PackageId>	type=Resolve	generics='a:
+1 impl crate::<Metadata>	type=Metadata
+1 impl crate::<MetadataCommand>	type=MetadataCommand
+1 impl crate::<Ord for CrateType> (derived)	trait=core::cmp::Ord	type=CrateType
+1 impl crate::<Ord for Edition> (derived)	trait=core::cmp::Ord	type=Edition
+1 impl crate::<Ord for PackageId> (derived)	trait=core::cmp::Ord	type=PackageId
+1 impl crate::<Ord for TargetKind> (derived)	trait=core::cmp::Ord	type=TargetKind
+1 impl crate::<Package>	type=Package
+1 impl crate::<PartialEq for CrateType> (derived)	trait=core::cmp::PartialEq	type=CrateType
+1 impl crate::<PartialEq for DepKindInfo> (derived)	trait=core::cmp::PartialEq	type=DepKindInfo
+1 impl crate::<PartialEq for Edition> (derived)	trait=core::cmp::PartialEq	type=Edition
+1 impl crate::<PartialEq for Metadata> (derived)	trait=core::cmp::PartialEq	type=Metadata
+1 impl crate::<PartialEq for Node> (derived)	trait=core::cmp::PartialEq	type=Node
+1 impl crate::<PartialEq for NodeDep> (derived)	trait=core::cmp::PartialEq	type=NodeDep
+1 impl crate::<PartialEq for Package> (derived)	trait=core::cmp::PartialEq	type=Package
+1 impl crate::<PartialEq for PackageId> (derived)	trait=core::cmp::PartialEq	type=PackageId
+1 impl crate::<PartialEq for Resolve> (derived)	trait=core::cmp::PartialEq	type=Resolve
+1 impl crate::<PartialEq for Source> (derived)	trait=core::cmp::PartialEq	type=Source
+1 impl crate::<PartialEq for Target> (derived)	trait=core::cmp::PartialEq	type=Target
+1 impl crate::<PartialEq for TargetKind> (derived)	trait=core::cmp::PartialEq	type=TargetKind
+1 impl crate::<PartialEq for WorkspaceDefaultMembers> (derived)	trait=core::cmp::PartialEq	type=WorkspaceDefaultMembers
+1 impl crate::<PartialOrd for CrateType> (derived)	trait=core::cmp::PartialOrd	type=CrateType
+1 impl crate::<PartialOrd for Edition> (derived)	trait=core::cmp::PartialOrd	type=Edition
+1 impl crate::<PartialOrd for PackageId> (derived)	trait=core::cmp::PartialOrd	type=PackageId
+1 impl crate::<PartialOrd for TargetKind> (derived)	trait=core::cmp::PartialOrd	type=TargetKind
+1 impl crate::<Serialize for CrateType> (derived)	trait=serde::Serialize	type=CrateType
+1 impl crate::<Serialize for DepKindInfo> (derived)	trait=serde::Serialize	type=DepKindInfo
+1 impl crate::<Serialize for Edition> (derived)	trait=serde::Serialize	type=Edition
+1 impl crate::<Serialize for Metadata> (derived)	trait=serde::Serialize	type=Metadata
+1 impl crate::<Serialize for Node> (derived)	trait=serde::Serialize	type=Node
+1 impl crate::<Serialize for NodeDep> (derived)	trait=serde::Serialize	type=NodeDep
+1 impl crate::<Serialize for Package> (derived)	trait=serde::Serialize	type=Package
+1 impl crate::<Serialize for PackageId> (derived)	trait=serde::Serialize	type=PackageId
+1 impl crate::<Serialize for Resolve> (derived)	trait=serde::Serialize	type=Resolve
+1 impl crate::<Serialize for Source> (derived)	trait=serde::Serialize	type=Source
+1 impl crate::<Serialize for Target> (derived)	trait=serde::Serialize	type=Target
+1 impl crate::<Serialize for TargetKind> (derived)	trait=serde::Serialize	type=TargetKind
+1 impl crate::<Serialize for WorkspaceDefaultMembers> (derived)	trait=serde::Serialize	type=WorkspaceDefaultMembers
+1 impl crate::<Source>	type=Source
+1 impl crate::<StructuralPartialEq for CrateType> (derived)	trait=core::marker::StructuralPartialEq	type=CrateType
+1 impl crate::<StructuralPartialEq for DepKindInfo> (derived)	trait=core::marker::StructuralPartialEq	type=DepKindInfo
+1 impl crate::<StructuralPartialEq for Edition> (derived)	trait=core::marker::StructuralPartialEq	type=Edition
+1 impl crate::<StructuralPartialEq for Metadata> (derived)	trait=core::marker::StructuralPartialEq	type=Metadata
+1 impl crate::<StructuralPartialEq for Node> (derived)	trait=core::marker::StructuralPartialEq	type=Node
+1 impl crate::<StructuralPartialEq for NodeDep> (derived)	trait=core::marker::StructuralPartialEq	type=NodeDep
+1 impl crate::<StructuralPartialEq for Package> (derived)	trait=core::marker::StructuralPartialEq	type=Package
+1 impl crate::<StructuralPartialEq for PackageId> (derived)	trait=core::marker::StructuralPartialEq	type=PackageId
+1 impl crate::<StructuralPartialEq for Resolve> (derived)	trait=core::marker::StructuralPartialEq	type=Resolve
+1 impl crate::<StructuralPartialEq for Source> (derived)	trait=core::marker::StructuralPartialEq	type=Source
+1 impl crate::<StructuralPartialEq for Target> (derived)	trait=core::marker::StructuralPartialEq	type=Target
+1 impl crate::<StructuralPartialEq for TargetKind> (derived)	trait=core::marker::StructuralPartialEq	type=TargetKind
+1 impl crate::<StructuralPartialEq for WorkspaceDefaultMembers> (derived)	trait=core::marker::StructuralPartialEq	type=WorkspaceDefaultMembers
+1 impl crate::<Target>	type=Target
+1 impl crate::<TrivialClone for Edition> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Edition
+1 impl crate::<WorkspaceDefaultMembers>	type=WorkspaceDefaultMembers
+1 impl crate::dependency::<Clone for Dependency> (derived)	trait=core::clone::Clone	type=Dependency
+1 impl crate::dependency::<Clone for DependencyKind> (derived)	trait=core::clone::Clone	type=DependencyKind
+1 impl crate::dependency::<Copy for DependencyKind> (derived)	trait=core::marker::Copy	type=DependencyKind
+1 impl crate::dependency::<Debug for Dependency> (derived)	trait=core::fmt::Debug	type=Dependency
+1 impl crate::dependency::<Debug for DependencyKind> (derived)	trait=core::fmt::Debug	type=DependencyKind
+1 impl crate::dependency::<Default for DependencyKind> (derived)	trait=core::default::Default	type=DependencyKind
+1 impl crate::dependency::<Deserialize for Dependency> (derived)	trait=serde::Deserialize<'de>	type=Dependency	generics='de:
+1 impl crate::dependency::<Deserialize for DependencyKind> (derived)	trait=serde::Deserialize<'de>	type=DependencyKind	generics='de:
+1 impl crate::dependency::<Display for DependencyKind>	trait=fmt::Display	type=DependencyKind
+1 impl crate::dependency::<Eq for Dependency> (derived)	trait=core::cmp::Eq	type=Dependency
+1 impl crate::dependency::<Eq for DependencyKind> (derived)	trait=core::cmp::Eq	type=DependencyKind
+1 impl crate::dependency::<Hash for Dependency> (derived)	trait=core::hash::Hash	type=Dependency
+1 impl crate::dependency::<Hash for DependencyKind> (derived)	trait=core::hash::Hash	type=DependencyKind
+1 impl crate::dependency::<PartialEq for Dependency> (derived)	trait=core::cmp::PartialEq	type=Dependency
+1 impl crate::dependency::<PartialEq for DependencyKind> (derived)	trait=core::cmp::PartialEq	type=DependencyKind
+1 impl crate::dependency::<Serialize for Dependency> (derived)	trait=serde::Serialize	type=Dependency
+1 impl crate::dependency::<Serialize for DependencyKind> (derived)	trait=serde::Serialize	type=DependencyKind
+1 impl crate::dependency::<StructuralPartialEq for Dependency> (derived)	trait=core::marker::StructuralPartialEq	type=Dependency
+1 impl crate::dependency::<StructuralPartialEq for DependencyKind> (derived)	trait=core::marker::StructuralPartialEq	type=DependencyKind
+1 impl crate::dependency::<TrivialClone for DependencyKind> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=DependencyKind
+1 impl crate::diagnostic::<Clone for Applicability> (derived)	trait=core::clone::Clone	type=Applicability
+1 impl crate::diagnostic::<Clone for Diagnostic> (derived)	trait=core::clone::Clone	type=Diagnostic
+1 impl crate::diagnostic::<Clone for DiagnosticCode> (derived)	trait=core::clone::Clone	type=DiagnosticCode
+1 impl crate::diagnostic::<Clone for DiagnosticLevel> (derived)	trait=core::clone::Clone	type=DiagnosticLevel
+1 impl crate::diagnostic::<Clone for DiagnosticSpan> (derived)	trait=core::clone::Clone	type=DiagnosticSpan
+1 impl crate::diagnostic::<Clone for DiagnosticSpanLine> (derived)	trait=core::clone::Clone	type=DiagnosticSpanLine
+1 impl crate::diagnostic::<Clone for DiagnosticSpanMacroExpansion> (derived)	trait=core::clone::Clone	type=DiagnosticSpanMacroExpansion
+1 impl crate::diagnostic::<Copy for DiagnosticLevel> (derived)	trait=core::marker::Copy	type=DiagnosticLevel
+1 impl crate::diagnostic::<Debug for Applicability> (derived)	trait=core::fmt::Debug	type=Applicability
+1 impl crate::diagnostic::<Debug for Diagnostic> (derived)	trait=core::fmt::Debug	type=Diagnostic
+1 impl crate::diagnostic::<Debug for DiagnosticCode> (derived)	trait=core::fmt::Debug	type=DiagnosticCode
+1 impl crate::diagnostic::<Debug for DiagnosticLevel> (derived)	trait=core::fmt::Debug	type=DiagnosticLevel
+1 impl crate::diagnostic::<Debug for DiagnosticSpan> (derived)	trait=core::fmt::Debug	type=DiagnosticSpan
+1 impl crate::diagnostic::<Debug for DiagnosticSpanLine> (derived)	trait=core::fmt::Debug	type=DiagnosticSpanLine
+1 impl crate::diagnostic::<Debug for DiagnosticSpanMacroExpansion> (derived)	trait=core::fmt::Debug	type=DiagnosticSpanMacroExpansion
+1 impl crate::diagnostic::<Deserialize for Applicability> (derived)	trait=serde::Deserialize<'de>	type=Applicability	generics='de:
+1 impl crate::diagnostic::<Deserialize for Diagnostic> (derived)	trait=serde::Deserialize<'de>	type=Diagnostic	generics='de:
+1 impl crate::diagnostic::<Deserialize for DiagnosticCode> (derived)	trait=serde::Deserialize<'de>	type=DiagnosticCode	generics='de:
+1 impl crate::diagnostic::<Deserialize for DiagnosticLevel> (derived)	trait=serde::Deserialize<'de>	type=DiagnosticLevel	generics='de:
+1 impl crate::diagnostic::<Deserialize for DiagnosticSpan> (derived)	trait=serde::Deserialize<'de>	type=DiagnosticSpan	generics='de:
+1 impl crate::diagnostic::<Deserialize for DiagnosticSpanLine> (derived)	trait=serde::Deserialize<'de>	type=DiagnosticSpanLine	generics='de:
+1 impl crate::diagnostic::<Deserialize for DiagnosticSpanMacroExpansion> (derived)	trait=serde::Deserialize<'de>	type=DiagnosticSpanMacroExpansion	generics='de:
+1 impl crate::diagnostic::<Display for Diagnostic>	trait=fmt::Display	type=Diagnostic
+1 impl crate::diagnostic::<Eq for Applicability> (derived)	trait=core::cmp::Eq	type=Applicability
+1 impl crate::diagnostic::<Eq for Diagnostic> (derived)	trait=core::cmp::Eq	type=Diagnostic
+1 impl crate::diagnostic::<Eq for DiagnosticCode> (derived)	trait=core::cmp::Eq	type=DiagnosticCode
+1 impl crate::diagnostic::<Eq for DiagnosticLevel> (derived)	trait=core::cmp::Eq	type=DiagnosticLevel
+1 impl crate::diagnostic::<Eq for DiagnosticSpan> (derived)	trait=core::cmp::Eq	type=DiagnosticSpan
+1 impl crate::diagnostic::<Eq for DiagnosticSpanLine> (derived)	trait=core::cmp::Eq	type=DiagnosticSpanLine
+1 impl crate::diagnostic::<Eq for DiagnosticSpanMacroExpansion> (derived)	trait=core::cmp::Eq	type=DiagnosticSpanMacroExpansion
+1 impl crate::diagnostic::<Hash for Applicability> (derived)	trait=core::hash::Hash	type=Applicability
+1 impl crate::diagnostic::<Hash for Diagnostic> (derived)	trait=core::hash::Hash	type=Diagnostic
+1 impl crate::diagnostic::<Hash for DiagnosticCode> (derived)	trait=core::hash::Hash	type=DiagnosticCode
+1 impl crate::diagnostic::<Hash for DiagnosticLevel> (derived)	trait=core::hash::Hash	type=DiagnosticLevel
+1 impl crate::diagnostic::<Hash for DiagnosticSpan> (derived)	trait=core::hash::Hash	type=DiagnosticSpan
+1 impl crate::diagnostic::<Hash for DiagnosticSpanLine> (derived)	trait=core::hash::Hash	type=DiagnosticSpanLine
+1 impl crate::diagnostic::<Hash for DiagnosticSpanMacroExpansion> (derived)	trait=core::hash::Hash	type=DiagnosticSpanMacroExpansion
+1 impl crate::diagnostic::<PartialEq for Applicability> (derived)	trait=core::cmp::PartialEq	type=Applicability
+1 impl crate::diagnostic::<PartialEq for Diagnostic> (derived)	trait=core::cmp::PartialEq	type=Diagnostic
+1 impl crate::diagnostic::<PartialEq for DiagnosticCode> (derived)	trait=core::cmp::PartialEq	type=DiagnosticCode
+1 impl crate::diagnostic::<PartialEq for DiagnosticLevel> (derived)	trait=core::cmp::PartialEq	type=DiagnosticLevel
+1 impl crate::diagnostic::<PartialEq for DiagnosticSpan> (derived)	trait=core::cmp::PartialEq	type=DiagnosticSpan
+1 impl crate::diagnostic::<PartialEq for DiagnosticSpanLine> (derived)	trait=core::cmp::PartialEq	type=DiagnosticSpanLine
+1 impl crate::diagnostic::<PartialEq for DiagnosticSpanMacroExpansion> (derived)	trait=core::cmp::PartialEq	type=DiagnosticSpanMacroExpansion
+1 impl crate::diagnostic::<Serialize for Applicability> (derived)	trait=serde::Serialize	type=Applicability
+1 impl crate::diagnostic::<Serialize for Diagnostic> (derived)	trait=serde::Serialize	type=Diagnostic
+1 impl crate::diagnostic::<Serialize for DiagnosticCode> (derived)	trait=serde::Serialize	type=DiagnosticCode
+1 impl crate::diagnostic::<Serialize for DiagnosticLevel> (derived)	trait=serde::Serialize	type=DiagnosticLevel
+1 impl crate::diagnostic::<Serialize for DiagnosticSpan> (derived)	trait=serde::Serialize	type=DiagnosticSpan
+1 impl crate::diagnostic::<Serialize for DiagnosticSpanLine> (derived)	trait=serde::Serialize	type=DiagnosticSpanLine
+1 impl crate::diagnostic::<Serialize for DiagnosticSpanMacroExpansion> (derived)	trait=serde::Serialize	type=DiagnosticSpanMacroExpansion
+1 impl crate::diagnostic::<StructuralPartialEq for Applicability> (derived)	trait=core::marker::StructuralPartialEq	type=Applicability
+1 impl crate::diagnostic::<StructuralPartialEq for Diagnostic> (derived)	trait=core::marker::StructuralPartialEq	type=Diagnostic
+1 impl crate::diagnostic::<StructuralPartialEq for DiagnosticCode> (derived)	trait=core::marker::StructuralPartialEq	type=DiagnosticCode
+1 impl crate::diagnostic::<StructuralPartialEq for DiagnosticLevel> (derived)	trait=core::marker::StructuralPartialEq	type=DiagnosticLevel
+1 impl crate::diagnostic::<StructuralPartialEq for DiagnosticSpan> (derived)	trait=core::marker::StructuralPartialEq	type=DiagnosticSpan
+1 impl crate::diagnostic::<StructuralPartialEq for DiagnosticSpanLine> (derived)	trait=core::marker::StructuralPartialEq	type=DiagnosticSpanLine
+1 impl crate::diagnostic::<StructuralPartialEq for DiagnosticSpanMacroExpansion> (derived)	trait=core::marker::StructuralPartialEq	type=DiagnosticSpanMacroExpansion
+1 impl crate::diagnostic::<TrivialClone for DiagnosticLevel> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=DiagnosticLevel
+1 impl crate::errors::<Debug for Error> (derived)	trait=core::fmt::Debug	type=Error
+1 impl crate::errors::<Display for Error> (derived)	trait=core::fmt::Display	type=Error
+1 impl crate::errors::<Error for Error> (derived)	trait=core::error::Error	type=Error
+1 impl crate::errors::<From for Error> (derived)	trait=core::convert::From<FromUtf8Error>	type=Error
+1 impl crate::errors::<From for Error> (derived)	trait=core::convert::From<Utf8Error>	type=Error
+1 impl crate::errors::<From for Error> (derived)	trait=core::convert::From<io::Error>	type=Error
+1 impl crate::errors::<From for Error> (derived)	trait=core::convert::From<serde_json::Error>	type=Error
+1 impl crate::messages::<Clone for Artifact> (derived)	trait=core::clone::Clone	type=Artifact
+1 impl crate::messages::<Clone for ArtifactDebuginfo> (derived)	trait=core::clone::Clone	type=ArtifactDebuginfo
+1 impl crate::messages::<Clone for ArtifactProfile> (derived)	trait=core::clone::Clone	type=ArtifactProfile
+1 impl crate::messages::<Clone for BuildFinished> (derived)	trait=core::clone::Clone	type=BuildFinished
+1 impl crate::messages::<Clone for BuildScript> (derived)	trait=core::clone::Clone	type=BuildScript
+1 impl crate::messages::<Clone for CompilerMessage> (derived)	trait=core::clone::Clone	type=CompilerMessage
+1 impl crate::messages::<Clone for Message> (derived)	trait=core::clone::Clone	type=Message
+1 impl crate::messages::<Debug for Artifact> (derived)	trait=core::fmt::Debug	type=Artifact
+1 impl crate::messages::<Debug for ArtifactDebuginfo> (derived)	trait=core::fmt::Debug	type=ArtifactDebuginfo
+1 impl crate::messages::<Debug for ArtifactProfile> (derived)	trait=core::fmt::Debug	type=ArtifactProfile
+1 impl crate::messages::<Debug for BuildFinished> (derived)	trait=core::fmt::Debug	type=BuildFinished
+1 impl crate::messages::<Debug for BuildScript> (derived)	trait=core::fmt::Debug	type=BuildScript
+1 impl crate::messages::<Debug for CompilerMessage> (derived)	trait=core::fmt::Debug	type=CompilerMessage
+1 impl crate::messages::<Debug for Message> (derived)	trait=core::fmt::Debug	type=Message
+1 impl crate::messages::<Default for ArtifactDebuginfo> (derived)	trait=core::default::Default	type=ArtifactDebuginfo
+1 impl crate::messages::<Deserialize for Artifact> (derived)	trait=serde::Deserialize<'de>	type=Artifact	generics='de:
+1 impl crate::messages::<Deserialize for ArtifactDebuginfo>	trait=de::Deserialize<'de>	type=ArtifactDebuginfo	generics='de:
+1 impl crate::messages::<Deserialize for ArtifactProfile> (derived)	trait=serde::Deserialize<'de>	type=ArtifactProfile	generics='de:
+1 impl crate::messages::<Deserialize for BuildFinished> (derived)	trait=serde::Deserialize<'de>	type=BuildFinished	generics='de:
+1 impl crate::messages::<Deserialize for BuildScript> (derived)	trait=serde::Deserialize<'de>	type=BuildScript	generics='de:
+1 impl crate::messages::<Deserialize for CompilerMessage> (derived)	trait=serde::Deserialize<'de>	type=CompilerMessage	generics='de:
+1 impl crate::messages::<Deserialize for Message> (derived)	trait=serde::Deserialize<'de>	type=Message	generics='de:
+1 impl crate::messages::<Display for ArtifactDebuginfo>	trait=fmt::Display	type=ArtifactDebuginfo
+1 impl crate::messages::<Display for CompilerMessage>	trait=fmt::Display	type=CompilerMessage
+1 impl crate::messages::<Eq for Artifact> (derived)	trait=core::cmp::Eq	type=Artifact
+1 impl crate::messages::<Eq for ArtifactDebuginfo> (derived)	trait=core::cmp::Eq	type=ArtifactDebuginfo
+1 impl crate::messages::<Eq for ArtifactProfile> (derived)	trait=core::cmp::Eq	type=ArtifactProfile
+1 impl crate::messages::<Eq for BuildFinished> (derived)	trait=core::cmp::Eq	type=BuildFinished
+1 impl crate::messages::<Eq for BuildScript> (derived)	trait=core::cmp::Eq	type=BuildScript
+1 impl crate::messages::<Eq for CompilerMessage> (derived)	trait=core::cmp::Eq	type=CompilerMessage
+1 impl crate::messages::<Eq for Message> (derived)	trait=core::cmp::Eq	type=Message
+1 impl crate::messages::<Hash for Artifact> (derived)	trait=core::hash::Hash	type=Artifact
+1 impl crate::messages::<Hash for ArtifactDebuginfo> (derived)	trait=core::hash::Hash	type=ArtifactDebuginfo
+1 impl crate::messages::<Hash for ArtifactProfile> (derived)	trait=core::hash::Hash	type=ArtifactProfile
+1 impl crate::messages::<Hash for BuildFinished> (derived)	trait=core::hash::Hash	type=BuildFinished
+1 impl crate::messages::<Hash for BuildScript> (derived)	trait=core::hash::Hash	type=BuildScript
+1 impl crate::messages::<Hash for CompilerMessage> (derived)	trait=core::hash::Hash	type=CompilerMessage
+1 impl crate::messages::<Hash for Message> (derived)	trait=core::hash::Hash	type=Message
+1 impl crate::messages::<Iterator for MessageIter>	trait=Iterator	type=MessageIter<R>	generics=R:BufRead
+1 impl crate::messages::<Message>	type=Message
+1 impl crate::messages::<PartialEq for Artifact> (derived)	trait=core::cmp::PartialEq	type=Artifact
+1 impl crate::messages::<PartialEq for ArtifactDebuginfo> (derived)	trait=core::cmp::PartialEq	type=ArtifactDebuginfo
+1 impl crate::messages::<PartialEq for ArtifactProfile> (derived)	trait=core::cmp::PartialEq	type=ArtifactProfile
+1 impl crate::messages::<PartialEq for BuildFinished> (derived)	trait=core::cmp::PartialEq	type=BuildFinished
+1 impl crate::messages::<PartialEq for BuildScript> (derived)	trait=core::cmp::PartialEq	type=BuildScript
+1 impl crate::messages::<PartialEq for CompilerMessage> (derived)	trait=core::cmp::PartialEq	type=CompilerMessage
+1 impl crate::messages::<PartialEq for Message> (derived)	trait=core::cmp::PartialEq	type=Message
+1 impl crate::messages::<Serialize for Artifact> (derived)	trait=serde::Serialize	type=Artifact
+1 impl crate::messages::<Serialize for ArtifactDebuginfo>	trait=ser::Serialize	type=ArtifactDebuginfo
+1 impl crate::messages::<Serialize for ArtifactProfile> (derived)	trait=serde::Serialize	type=ArtifactProfile
+1 impl crate::messages::<Serialize for BuildFinished> (derived)	trait=serde::Serialize	type=BuildFinished
+1 impl crate::messages::<Serialize for BuildScript> (derived)	trait=serde::Serialize	type=BuildScript
+1 impl crate::messages::<Serialize for CompilerMessage> (derived)	trait=serde::Serialize	type=CompilerMessage
+1 impl crate::messages::<Serialize for Message> (derived)	trait=serde::Serialize	type=Message
+1 impl crate::messages::<StructuralPartialEq for Artifact> (derived)	trait=core::marker::StructuralPartialEq	type=Artifact
+1 impl crate::messages::<StructuralPartialEq for ArtifactDebuginfo> (derived)	trait=core::marker::StructuralPartialEq	type=ArtifactDebuginfo
+1 impl crate::messages::<StructuralPartialEq for ArtifactProfile> (derived)	trait=core::marker::StructuralPartialEq	type=ArtifactProfile
+1 impl crate::messages::<StructuralPartialEq for BuildFinished> (derived)	trait=core::marker::StructuralPartialEq	type=BuildFinished
+1 impl crate::messages::<StructuralPartialEq for BuildScript> (derived)	trait=core::marker::StructuralPartialEq	type=BuildScript
+1 impl crate::messages::<StructuralPartialEq for CompilerMessage> (derived)	trait=core::marker::StructuralPartialEq	type=CompilerMessage
+1 impl crate::messages::<StructuralPartialEq for Message> (derived)	trait=core::marker::StructuralPartialEq	type=Message
+1 macro crate::methods_target_is_kind
+1 method crate::<Clone for CargoOpt>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for CrateType>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for DepKindInfo>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Edition>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Metadata>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for MetadataCommand>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Node>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for NodeDep>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Package>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for PackageId>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Resolve>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Source>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Target>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for TargetKind>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for WorkspaceDefaultMembers>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Debug for CargoOpt>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for CrateType>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for DepKindInfo>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Edition>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Metadata>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for MetadataCommand>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Node>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for NodeDep>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Package>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for PackageId>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Resolve>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Source>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Target>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for TargetKind>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for WorkspaceDefaultMembers>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Default for Edition>::default	return=Self
+1 method crate::<Default for MetadataCommand>::default (derived)	return=Self
+1 method crate::<Default for WorkspaceDefaultMembers>::default (derived)	return=Self
+1 method crate::<Deref for WorkspaceDefaultMembers>::deref	params=self:&Self	return=&Self::Target
+1 method crate::<Deserialize for CrateType>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for DepKindInfo>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for Edition>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for Metadata>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for Node>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for NodeDep>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for Package>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for PackageId>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for Resolve>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for Source>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for Target>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for TargetKind>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Deserialize for WorkspaceDefaultMembers>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::<Display for CrateType>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::<Display for Edition>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::<Display for PackageId>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::<Display for Source>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::<Display for TargetKind>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::<Edition>::as_str	params=self:&Self	return=&'static str	vis=pub
+1 method crate::<Eq for CrateType>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for DepKindInfo>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Metadata>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Node>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for NodeDep>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Package>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for PackageId>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Resolve>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Source>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Target>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for TargetKind>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for WorkspaceDefaultMembers>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<From for CrateType>::from	params=value:&str	return=Self
+1 method crate::<From for TargetKind>::from	params=value:&str	return=Self
+1 method crate::<FromStr for CrateType>::from_str	params=s:&str	return=std::result::Result<Self,Self::Err>
+1 method crate::<FromStr for TargetKind>::from_str	params=s:&str	return=std::result::Result<Self,Self::Err>
+1 method crate::<Hash for CrateType>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for DepKindInfo>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Edition>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Metadata>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Node>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for NodeDep>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Package>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for PackageId>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Resolve>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Source>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Target>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for TargetKind>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for WorkspaceDefaultMembers>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Index for Metadata>::index	params=self:&Self,idx:&'a PackageId	return=&Self::Output
+1 method crate::<Index for Resolve>::index	params=self:&Self,idx:&'a PackageId	return=&Self::Output
+1 method crate::<Metadata>::root_package	params=self:&Self	return=Option<&Package>	vis=pub
+1 method crate::<Metadata>::workspace_default_packages	params=self:&Self	return=Vec<&Package>	vis=pub
+1 method crate::<Metadata>::workspace_packages	params=self:&Self	return=Vec<&Package>	vis=pub
+1 method crate::<MetadataCommand>::cargo_command	params=self:&Self	return=Command	vis=pub
+1 method crate::<MetadataCommand>::cargo_path	params=mut self:&mut Self,path:impl Into<PathBuf>	return=&mut MetadataCommand	vis=pub
+1 method crate::<MetadataCommand>::current_dir	params=mut self:&mut Self,path:impl Into<PathBuf>	return=&mut MetadataCommand	vis=pub
+1 method crate::<MetadataCommand>::env	params=mut self:&mut Self,key:K,val:V	return=&mut MetadataCommand	vis=pub	generics=K:Into<OsString>,V:Into<OsString>
+1 method crate::<MetadataCommand>::env_remove	params=mut self:&mut Self,key:K	return=&mut MetadataCommand	vis=pub	generics=K:Into<OsString>
+1 method crate::<MetadataCommand>::exec	params=self:&Self	return=Result<Metadata>	vis=pub
+1 method crate::<MetadataCommand>::features	params=mut self:&mut Self,features:CargoOpt	return=&mut MetadataCommand	vis=pub
+1 method crate::<MetadataCommand>::manifest_path	params=mut self:&mut Self,path:impl Into<PathBuf>	return=&mut MetadataCommand	vis=pub
+1 method crate::<MetadataCommand>::new	return=MetadataCommand	vis=pub
+1 method crate::<MetadataCommand>::no_deps	params=mut self:&mut Self	return=&mut MetadataCommand	vis=pub
+1 method crate::<MetadataCommand>::other_options	params=mut self:&mut Self,options:impl Into<Vec<String>>	return=&mut MetadataCommand	vis=pub
+1 method crate::<MetadataCommand>::parse	params=data:T	return=Result<Metadata>	vis=pub	generics=T:AsRef<str>
+1 method crate::<MetadataCommand>::verbose	params=mut self:&mut Self,verbose:bool	return=&mut MetadataCommand	vis=pub
+1 method crate::<Ord for CrateType>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::<Ord for Edition>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::<Ord for PackageId>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::<Ord for TargetKind>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::<Package>::license_file	params=self:&Self	return=Option<Utf8PathBuf>	vis=pub
+1 method crate::<Package>::readme	params=self:&Self	return=Option<Utf8PathBuf>	vis=pub
+1 method crate::<PartialEq for CrateType>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for DepKindInfo>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Edition>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Metadata>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Node>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for NodeDep>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Package>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for PackageId>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Resolve>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Source>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Target>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for TargetKind>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for WorkspaceDefaultMembers>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialOrd for CrateType>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::<PartialOrd for Edition>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::<PartialOrd for PackageId>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::<PartialOrd for TargetKind>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::<Serialize for CrateType>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for DepKindInfo>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for Edition>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for Metadata>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for Node>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for NodeDep>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for Package>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for PackageId>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for Resolve>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for Source>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for Target>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for TargetKind>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Serialize for WorkspaceDefaultMembers>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::<Source>::is_crates_io	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_bench	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_bin	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_cdylib	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_custom_build	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_dylib	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_example	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_kind	params=self:&Self,name:TargetKind	return=bool	vis=pub
+1 method crate::<Target>::is_lib	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_proc_macro	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_rlib	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_staticlib	params=self:&Self	return=bool	vis=pub
+1 method crate::<Target>::is_test	params=self:&Self	return=bool	vis=pub
+1 method crate::<WorkspaceDefaultMembers>::is_available	params=self:&Self	return=bool	vis=pub
+1 method crate::<WorkspaceDefaultMembers>::is_missing	params=self:&Self	return=bool	vis=pub
+1 method crate::dependency::<Clone for Dependency>::clone (derived)	params=self:&Self	return=Self
+1 method crate::dependency::<Clone for DependencyKind>::clone (derived)	params=self:&Self	return=Self
+1 method crate::dependency::<Debug for Dependency>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::dependency::<Debug for DependencyKind>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::dependency::<Default for DependencyKind>::default (derived)	return=Self
+1 method crate::dependency::<Deserialize for Dependency>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::dependency::<Deserialize for DependencyKind>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::dependency::<Display for DependencyKind>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::dependency::<Eq for Dependency>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::dependency::<Hash for Dependency>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::dependency::<Hash for DependencyKind>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::dependency::<PartialEq for Dependency>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::dependency::<PartialEq for DependencyKind>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::dependency::<Serialize for Dependency>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::dependency::<Serialize for DependencyKind>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::diagnostic::<Clone for Applicability>::clone (derived)	params=self:&Self	return=Self
+1 method crate::diagnostic::<Clone for Diagnostic>::clone (derived)	params=self:&Self	return=Self
+1 method crate::diagnostic::<Clone for DiagnosticCode>::clone (derived)	params=self:&Self	return=Self
+1 method crate::diagnostic::<Clone for DiagnosticLevel>::clone (derived)	params=self:&Self	return=Self
+1 method crate::diagnostic::<Clone for DiagnosticSpan>::clone (derived)	params=self:&Self	return=Self
+1 method crate::diagnostic::<Clone for DiagnosticSpanLine>::clone (derived)	params=self:&Self	return=Self
+1 method crate::diagnostic::<Clone for DiagnosticSpanMacroExpansion>::clone (derived)	params=self:&Self	return=Self
+1 method crate::diagnostic::<Debug for Applicability>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::diagnostic::<Debug for Diagnostic>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::diagnostic::<Debug for DiagnosticCode>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::diagnostic::<Debug for DiagnosticLevel>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::diagnostic::<Debug for DiagnosticSpan>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::diagnostic::<Debug for DiagnosticSpanLine>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::diagnostic::<Debug for DiagnosticSpanMacroExpansion>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::diagnostic::<Deserialize for Applicability>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::diagnostic::<Deserialize for Diagnostic>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::diagnostic::<Deserialize for DiagnosticCode>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::diagnostic::<Deserialize for DiagnosticLevel>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::diagnostic::<Deserialize for DiagnosticSpan>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::diagnostic::<Deserialize for DiagnosticSpanLine>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::diagnostic::<Deserialize for DiagnosticSpanMacroExpansion>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::diagnostic::<Display for Diagnostic>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::diagnostic::<Eq for Diagnostic>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::diagnostic::<Eq for DiagnosticCode>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::diagnostic::<Eq for DiagnosticSpan>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::diagnostic::<Eq for DiagnosticSpanLine>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::diagnostic::<Eq for DiagnosticSpanMacroExpansion>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::diagnostic::<Hash for Applicability>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::diagnostic::<Hash for Diagnostic>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::diagnostic::<Hash for DiagnosticCode>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::diagnostic::<Hash for DiagnosticLevel>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::diagnostic::<Hash for DiagnosticSpan>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::diagnostic::<Hash for DiagnosticSpanLine>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::diagnostic::<Hash for DiagnosticSpanMacroExpansion>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::diagnostic::<PartialEq for Applicability>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::diagnostic::<PartialEq for Diagnostic>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::diagnostic::<PartialEq for DiagnosticCode>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::diagnostic::<PartialEq for DiagnosticLevel>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::diagnostic::<PartialEq for DiagnosticSpan>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::diagnostic::<PartialEq for DiagnosticSpanLine>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::diagnostic::<PartialEq for DiagnosticSpanMacroExpansion>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::diagnostic::<Serialize for Applicability>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::diagnostic::<Serialize for Diagnostic>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::diagnostic::<Serialize for DiagnosticCode>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::diagnostic::<Serialize for DiagnosticLevel>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::diagnostic::<Serialize for DiagnosticSpan>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::diagnostic::<Serialize for DiagnosticSpanLine>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::diagnostic::<Serialize for DiagnosticSpanMacroExpansion>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::errors::<Debug for Error>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::errors::<Display for Error>::fmt (derived)	params=self:&Self,__formatter:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::errors::<Error for Error>::source (derived)	params=self:&Self	return=core::option::Option<&(dyn core::error::Error+'static)>
+1 method crate::errors::<From for Error>::from (derived)	params=source:FromUtf8Error	return=Self
+1 method crate::errors::<From for Error>::from (derived)	params=source:Utf8Error	return=Self
+1 method crate::errors::<From for Error>::from (derived)	params=source:io::Error	return=Self
+1 method crate::errors::<From for Error>::from (derived)	params=source:serde_json::Error	return=Self
+1 method crate::messages::<Clone for Artifact>::clone (derived)	params=self:&Self	return=Self
+1 method crate::messages::<Clone for ArtifactDebuginfo>::clone (derived)	params=self:&Self	return=Self
+1 method crate::messages::<Clone for ArtifactProfile>::clone (derived)	params=self:&Self	return=Self
+1 method crate::messages::<Clone for BuildFinished>::clone (derived)	params=self:&Self	return=Self
+1 method crate::messages::<Clone for BuildScript>::clone (derived)	params=self:&Self	return=Self
+1 method crate::messages::<Clone for CompilerMessage>::clone (derived)	params=self:&Self	return=Self
+1 method crate::messages::<Clone for Message>::clone (derived)	params=self:&Self	return=Self
+1 method crate::messages::<Debug for Artifact>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::messages::<Debug for ArtifactDebuginfo>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::messages::<Debug for ArtifactProfile>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::messages::<Debug for BuildFinished>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::messages::<Debug for BuildScript>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::messages::<Debug for CompilerMessage>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::messages::<Debug for Message>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::messages::<Default for ArtifactDebuginfo>::default (derived)	return=Self
+1 method crate::messages::<Deserialize for Artifact>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::messages::<Deserialize for ArtifactDebuginfo>::deserialize	params=d:D	return=Result<ArtifactDebuginfo,D::Error>	generics=D:	where=D:de::Deserializer<'de>
+1 method crate::messages::<Deserialize for ArtifactProfile>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::messages::<Deserialize for BuildFinished>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::messages::<Deserialize for BuildScript>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::messages::<Deserialize for CompilerMessage>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::messages::<Deserialize for Message>::deserialize (derived)	params=__deserializer:__D	return=core::result::Result<Self,__D::Error>	generics=__D:	where=__D:serde::Deserializer<'de>
+1 method crate::messages::<Display for ArtifactDebuginfo>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::messages::<Display for CompilerMessage>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::messages::<Eq for Artifact>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::messages::<Eq for ArtifactDebuginfo>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::messages::<Eq for ArtifactProfile>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::messages::<Eq for BuildFinished>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::messages::<Eq for BuildScript>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::messages::<Eq for CompilerMessage>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::messages::<Eq for Message>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::messages::<Hash for Artifact>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::messages::<Hash for ArtifactDebuginfo>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::messages::<Hash for ArtifactProfile>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::messages::<Hash for BuildFinished>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::messages::<Hash for BuildScript>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::messages::<Hash for CompilerMessage>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::messages::<Hash for Message>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::messages::<Iterator for MessageIter>::next	params=mut self:&mut Self	return=Option<Self::Item>
+1 method crate::messages::<Message>::parse_stream	params=input:R	return=MessageIter<R>	vis=pub	generics=R:Read
+1 method crate::messages::<PartialEq for Artifact>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::messages::<PartialEq for ArtifactDebuginfo>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::messages::<PartialEq for ArtifactProfile>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::messages::<PartialEq for BuildFinished>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::messages::<PartialEq for BuildScript>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::messages::<PartialEq for CompilerMessage>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::messages::<PartialEq for Message>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::messages::<Serialize for Artifact>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::messages::<Serialize for ArtifactDebuginfo>::serialize	params=self:&Self,serializer:S	return=Result<S::Ok,S::Error>	generics=S:	where=S:ser::Serializer
+1 method crate::messages::<Serialize for ArtifactProfile>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::messages::<Serialize for BuildFinished>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::messages::<Serialize for BuildScript>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::messages::<Serialize for CompilerMessage>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 method crate::messages::<Serialize for Message>::serialize (derived)	params=self:&Self,__serializer:__S	return=core::result::Result<__S::Ok,__S::Error>	generics=__S:	where=__S:serde::Serializer
+1 mod crate::dependency
+1 mod crate::diagnostic	vis=pub
+1 mod crate::errors
+1 mod crate::messages
+1 struct crate::DepKindInfo	fields={pub kind:DependencyKind,pub target:Option<dependency::Platform>}	vis=pub
+1 struct crate::Metadata	fields={pub packages:Vec<Package>,pub workspace_members:Vec<PackageId>,pub workspace_default_members:WorkspaceDefaultMembers,pub resolve:Option<Resolve>,pub workspace_root:Utf8PathBuf,pub target_directory:Utf8PathBuf,pub workspace_metadata:serde_json::Value,version:usize}	vis=pub
+1 struct crate::MetadataCommand	fields={cargo_path:Option<PathBuf>,manifest_path:Option<PathBuf>,current_dir:Option<PathBuf>,no_deps:bool,features:Vec<String>,all_features:bool,no_default_features:bool,other_options:Vec<String>,env:BTreeMap<OsString,Option<OsString>>,verbose:bool}	vis=pub
+1 struct crate::Node	fields={pub id:PackageId,pub deps:Vec<NodeDep>,pub dependencies:Vec<PackageId>,pub features:Vec<FeatureName>}	vis=pub
+1 struct crate::NodeDep	fields={pub name:String,pub pkg:PackageId,pub dep_kinds:Vec<DepKindInfo>}	vis=pub
+1 struct crate::Package	fields={pub name:PackageName,pub version:Version,pub authors:Vec<String>,pub id:PackageId,pub source:Option<Source>,pub description:Option<String>,pub dependencies:Vec<Dependency>,pub license:Option<String>,pub license_file:Option<Utf8PathBuf>,pub targets:Vec<Target>,pub features:BTreeMap<String,Vec<String>>,pub manifest_path:Utf8PathBuf,pub categories:Vec<String>,pub keywords:Vec<String>,pub readme:Option<Utf8PathBuf>,pub repository:Option<String>,pub homepage:Option<String>,pub documentation:Option<String>,pub edition:Edition,pub metadata:serde_json::Value,pub links:Option<String>,pub publish:Option<Vec<String>>,pub default_run:Option<String>,pub rust_version:Option<Version>}	vis=pub
+1 struct crate::PackageId	fields={pub repr:String}	vis=pub
+1 struct crate::Resolve	fields={pub nodes:Vec<Node>,pub root:Option<PackageId>}	vis=pub
+1 struct crate::Source	fields={pub repr:String}	vis=pub
+1 struct crate::Target	fields={pub name:String,pub kind:Vec<TargetKind>,pub crate_types:Vec<CrateType>,pub required_features:Vec<String>,pub src_path:Utf8PathBuf,pub edition:Edition,pub doctest:bool,pub test:bool,pub doc:bool}	vis=pub
+1 struct crate::WorkspaceDefaultMembers	fields=(Option<Vec<PackageId>>)	vis=pub
+1 struct crate::dependency::Dependency	fields={pub name:String,pub source:Option<Source>,pub req:VersionReq,pub kind:DependencyKind,pub optional:bool,pub uses_default_features:bool,pub features:Vec<String>,pub target:Option<Platform>,pub rename:Option<String>,pub registry:Option<String>,pub path:Option<Utf8PathBuf>}	vis=pub
+1 struct crate::diagnostic::Diagnostic	fields={pub message:String,pub code:Option<DiagnosticCode>,pub level:DiagnosticLevel,pub spans:Vec<DiagnosticSpan>,pub children:Vec<Diagnostic>,pub rendered:Option<String>}	vis=pub
+1 struct crate::diagnostic::DiagnosticCode	fields={pub code:String,pub explanation:Option<String>}	vis=pub
+1 struct crate::diagnostic::DiagnosticSpan	fields={pub file_name:String,pub byte_start:u32,pub byte_end:u32,pub line_start:usize,pub line_end:usize,pub column_start:usize,pub column_end:usize,pub is_primary:bool,pub text:Vec<DiagnosticSpanLine>,pub label:Option<String>,pub suggested_replacement:Option<String>,pub suggestion_applicability:Option<Applicability>,pub expansion:Option<Box<DiagnosticSpanMacroExpansion>>}	vis=pub
+1 struct crate::diagnostic::DiagnosticSpanLine	fields={pub text:String,pub highlight_start:usize,pub highlight_end:usize}	vis=pub
+1 struct crate::diagnostic::DiagnosticSpanMacroExpansion	fields={pub span:DiagnosticSpan,pub macro_decl_name:String,pub def_site_span:Option<DiagnosticSpan>}	vis=pub
+1 struct crate::messages::Artifact	fields={pub package_id:PackageId,pub manifest_path:Utf8PathBuf,pub target:Target,pub profile:ArtifactProfile,pub features:Vec<String>,pub filenames:Vec<Utf8PathBuf>,pub executable:Option<Utf8PathBuf>,pub fresh:bool}	vis=pub
+1 struct crate::messages::ArtifactProfile	fields={pub opt_level:String,pub debuginfo:ArtifactDebuginfo,pub debug_assertions:bool,pub overflow_checks:bool,pub test:bool}	vis=pub
+1 struct crate::messages::BuildFinished	fields={pub success:bool}	vis=pub
+1 struct crate::messages::BuildScript	fields={pub package_id:PackageId,pub linked_libs:Vec<Utf8PathBuf>,pub linked_paths:Vec<Utf8PathBuf>,pub cfgs:Vec<String>,pub env:Vec<(String,String)>,pub out_dir:Utf8PathBuf}	vis=pub
+1 struct crate::messages::CompilerMessage	fields={pub package_id:PackageId,pub target:Target,pub message:Diagnostic}	vis=pub
+1 struct crate::messages::MessageIter	fields={input:R}	vis=pub	generics=R:
+1 type crate::errors::Result	type=std::result::Result<T,E>	vis=pub	generics=T:,E:=Error
+1 type crate::messages::MessageIterator	type=serde_json::StreamDeserializer<'static,serde_json::de::IoRead<R>,Message>	generics=R:

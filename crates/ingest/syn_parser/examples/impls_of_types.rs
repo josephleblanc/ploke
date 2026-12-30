@@ -12,7 +12,7 @@ use syn_parser::parser::nodes::{
     ImplNodeId, ItemSpan, OrdinaryTypeDefId, PrimaryNodeId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::impls::{Applying, impls_of_trees};
+use syn_parser::resolve::impls::{Applying, Member, OutsideLinks};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 fn main() {
@@ -22,8 +22,10 @@ fn main() {
         None => (&args[..], None),
     };
     println!(
-        "{:<24} {:>6} {:>6} {:>8} {:>7} {:>7} {:>8} {:>8} {:>6} {:>9} {:>9}",
+        "{:<24} {:>4} {:>8} {:>6} {:>6} {:>8} {:>7} {:>7} {:>8} {:>8} {:>6} {:>9} {:>9}",
         "package",
+        "targets",
+        "names ms",
         "types",
         "impls",
         "blanket",
@@ -53,8 +55,10 @@ fn measure(dir: &Path, judge: Option<&Path>) {
     let at = trees.iter().position(|tree| Some(tree.root()) == library);
     let at = at.unwrap_or(0);
     let (homes, start) = (homes(&trees[at]), Instant::now());
-    let impls = &impls_of_trees(&graph, &trees).expect("impls")[at];
-    let index_time = start.elapsed();
+    let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("names");
+    let names_time = start.elapsed();
+    let impls = &member.impls(&[]).expect("impls")[at];
+    let index_time = start.elapsed() - names_time;
 
     let types = graph.defined_types().iter().filter_map(|node| {
         let (id, name, span) = match node {
@@ -82,7 +86,9 @@ fn measure(dir: &Path, judge: Option<&Path>) {
         .collect();
     let count = |is: &dyn Fn(&Applying) -> bool| all().filter(|found| is(found)).count();
     println!(
-        "{name:<24} {:>6} {:>6} {:>8} {:>7} {:>7} {:>8} {:>8} {:>6} {:>9.2} {:>9.1}",
+        "{name:<24} {:>4} {:>8.2} {:>6} {:>6} {:>8} {:>7} {:>7} {:>8} {:>8} {:>6} {:>9.2} {:>9.1}",
+        trees.len(),
+        names_time.as_secs_f64() * 1e3,
         types.len(),
         impls.len(),
         blanket.len(),

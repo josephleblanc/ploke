@@ -46,6 +46,7 @@ pub fn compare_union_crate_and_structural_masks(
     let context = merged.crate_context.as_ref();
     let unread_files = context.map_or_else(Vec::new, |context| context.unread_files.clone());
     let unread_items = merged.graph.unread_items.clone();
+    let unused_files = merged.unused_files();
     let parsed = ParsedRows::new(db)?;
     write_graph(&parsed, merged, &trees)?;
 
@@ -103,6 +104,7 @@ pub fn compare_union_crate_and_structural_masks(
     update.change.build_script_problem = build_script_problem;
     update.change.unread_files = unread_files;
     update.change.unread_items = unread_items;
+    update.change.unused_files = unused_files;
     Ok(update)
 }
 

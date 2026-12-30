@@ -539,7 +539,15 @@ fn add_items<'a>(
         let signature = signatures::of_item(item);
         match item {
             syn::Item::Const(item) => {
-                add("const", &item.ident, signature);
+                // The block around the impl of a `serde` derive. ploke makes only the impl.
+                let is_wrapper = item.ident == "_"
+                    && item
+                        .expr
+                        .to_token_stream()
+                        .to_string()
+                        .contains(" as _serde ;");
+                let derived = if is_wrapper { DERIVED } else { "" };
+                add("const", &format_args!("{}{derived}", item.ident), signature);
                 blocks.push(&*item.expr);
             }
             syn::Item::Enum(item) => add("enum", &item.ident, signature),
@@ -1079,7 +1087,7 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
         }
     }
     let derives = graph.macro_calls().iter();
-    let derives = derives.filter(|call| call.derives_on.is_some());
+    let derives = derives.filter(|call| call.place.derives_on().is_some());
     let derives: HashSet<_> = derives.map(|call| call.id).collect();
     for node in graph.impls() {
         let Some(path) = place(node.id.as_any(), &node.cfgs) else {

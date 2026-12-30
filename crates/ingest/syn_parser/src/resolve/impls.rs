@@ -18,10 +18,10 @@ use crate::{
         ParsedCodeGraph,
         graph::GraphAccess,
         nodes::{
-            AnyNodeId, AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, FunctionNode,
-            FunctionNodeId, GenericParamNodeId, GenericParamOwnerId, GraphNode, ImplNodeId,
-            ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId, OrdinaryTypeTargetId,
-            OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
+            AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
+            FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId, GraphNode,
+            ImplNodeId, ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId,
+            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::GenericParamKind,
@@ -113,9 +113,9 @@ pub enum Proof {
 #[derive(Default)]
 struct Unread {
     calls: Vec<MacroCallNodeId>,
-    /// Those of `#[derive(..)]` are taken to be about their item only.
-    derives: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
-    /// Those in an impl, which can give it more methods.
+    /// Those of `#[derive(..)]`, and attributes, are taken to be about their item only.
+    on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
+    /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
 }
 
@@ -565,19 +565,37 @@ impl<'a> Impls<'a> {
             if !matches!(call.outcome, CallOutcome::Gap(_)) {
                 continue;
             }
-            if let Some(item) = call.derives_on {
-                let calls = impls.unread.derives.entry(item.into()).or_default();
-                calls.push(call.id);
-            } else if let CallOutcome::Gap(CallGap::OtherPackage(_)) = call.outcome
+            let owner = match call.place {
+                CallPlace::Items(owner) => owner,
+                CallPlace::Type { .. } => continue,
+                CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on } => match on {
+                    Some(AttributeInputId::Impl(id)) => {
+                        impls.unread.in_impls.insert(id, call.id);
+                        continue;
+                    }
+                    Some(
+                        AttributeInputId::Struct(_)
+                        | AttributeInputId::Enum(_)
+                        | AttributeInputId::Union(_)
+                        | AttributeInputId::Trait(_),
+                    ) => {
+                        let item = on.expect("just matched").as_any();
+                        impls.unread.on_items.entry(item).or_default().push(call.id);
+                        continue;
+                    }
+                    None | Some(AttributeInputId::Module(_)) => owner,
+                    // An attribute on a function or a method, such as `#[instrument]`
+                    Some(_) => continue,
+                },
+            };
+            if let CallOutcome::Gap(CallGap::OtherPackage(_)) = call.outcome
                 && call
                     .path
                     .last()
                     .is_some_and(|name| WITHOUT_IMPLS.contains(&&name[..]))
             {
                 continue;
-            } else if let CallPlace::Items(owner) = call.place
-                && items.contains(&owner.into())
-            {
+            } else if items.contains(&owner.into()) {
                 impls.unread.calls.push(call.id);
                 if let AnyNodeId::Impl(id) = owner.into() {
                     impls.unread.in_impls.insert(id, call.id);
@@ -639,7 +657,7 @@ impl<'a> Impls<'a> {
             OrdinaryTypeDefId::Union(id) => id.into(),
             OrdinaryTypeDefId::TypeAlias(id) => AnyNodeId::from(id),
         };
-        let own = self.unread.derives.get(&id);
+        let own = self.unread.on_items.get(&id);
         own.into_iter().flatten().copied()
     }
 

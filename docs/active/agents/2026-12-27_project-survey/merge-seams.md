@@ -88,6 +88,28 @@ saved and loaded. After each edit its rows, words and vectors equal those of a n
 | onefile, first part | yes | One gap to the macros was left and is closed: parameters without a name in a trait that a macro or `include!` makes |
 | vectors | yes | Each search compares with every vector, so no item is lost. The time grows with the number of items: 125 ms for ploke with 384 numbers, 242 ms with 1,536. The index is still made and held, though no search reads it: a question to the owner |
 
+## The join of `reach`, `derives`, `attrs` and `tools`
+
+Done in two steps, `dc8c8cab8` and `5d531013a`, so that databases have to be made again only once for each.
+
+| What two lanes did in two ways | Now |
+|---|---|
+| The item of a derive (`derives_on`) and of an attribute macro (`attribute_on`) | One column `macro_call.on_id`; `place` says which of the two it is |
+| What is not expanded in a module: a list of all, or only calls that can hide an item | The list has what can hide an item. Derives, attribute macros and calls in types are counted |
+| The same in the answers for a made item, for a macro and for a search | They said nothing of the rest. Now they give the number too |
+
+One thing had become looser and is back: an attribute of rustc whose effect ploke does not know (`#[coverage]`, `#[cfg_accessible]`,
+`#[test]` ..) is a gap on what has no node of its own. Details and the open point are in section 6 of [merge-attrs.md](merge-attrs.md).
+
+Measured after it: 73 of 78 facts right ([merge-truth.md](merge-truth.md)), and 323 of 327 app checks ([merge-app.md](merge-app.md)).
+
+Open, none of it new:
+
+- `#[cfg_accessible(..)]` on an item that is in the graph: rustc can drop the item, and ploke says nothing. Nightly Rust only.
+- An unknown attribute after or inside an attribute macro, or beside a derive that cannot be read, is not told.
+- An example or test can switch on more features of a dependency than a normal build. A macro behind such a feature is a gap there
+  (`smithay-clipboard`).
+
 ## What to change first
 
 1. **Store why a name has no link.** Today the causes inside a package are counted and thrown away. A table

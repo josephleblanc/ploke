@@ -4,7 +4,7 @@ use ploke_error::DiagnosticInfo;
 use ploke_transform::transform::CrateChange;
 use serde::{Deserialize, Serialize};
 use syn_parser::{
-    SkippedTarget,
+    SkippedTarget, UnparsedFile,
     error::SynParserError,
     parser::UnreadFile,
     parser::nodes::{ItemSpan, UnreadCause, UnreadItem},
@@ -31,7 +31,9 @@ pub fn format_left_out(change: &CrateChange) -> Vec<String> {
     let items = change.unread_items.iter().map(format_unread_item);
     let script = change.build_script_problem.clone();
     let unread = change.unread_files.iter().map(format_unread_file);
-    targets.chain(items).chain(script).chain(unread).collect()
+    let unused = change.unused_files.iter().map(format_unused_file);
+    let others = script.into_iter().chain(unread).chain(unused);
+    targets.chain(items).chain(others).collect()
 }
 
 /// Without the name of the crate, so that it is the same for all crates of a workspace.
@@ -40,6 +42,14 @@ fn format_unread_file(file: &UnreadFile) -> String {
         "Cannot read {path}: {error}\nUntil this is solved, ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing.",
         path = file.path.display(),
         error = file.error.trim_end(),
+    )
+}
+
+fn format_unused_file(file: &UnparsedFile) -> String {
+    format!(
+        "Left out {path}, because no `mod` line leads to it and it is no list of Rust items.\nReason: {error}\nThis is right for a file that `include!` reads as a value. Else add a `mod` line and correct the file.",
+        path = file.path.display(),
+        error = file.error,
     )
 }
 
@@ -188,6 +198,9 @@ mod lost;
             ("Cargo.toml", manifest),
             ("src/lib.rs", LIB),
             ("tests/bad.rs", "fn broken( {}\n"),
+            ("src/table.rs", "[1, 2]\n"),
+            // Files that are wrong on purpose are often here, so only the log has them.
+            ("tests/ui/wrong.rs", "fn wrong( {}\n"),
         ];
         for (file, text) in files {
             let file = folder.path().join(file);
@@ -198,7 +211,7 @@ mod lost;
         let change = parse_and_store_crate(&db, &Default::default(), folder.path())
             .expect("the package is stored");
         let messages = format_left_out(&change);
-        assert_eq!(messages.len(), 4, "{messages:#?}");
+        assert_eq!(messages.len(), 5, "{messages:#?}");
         let bad = folder.path().join("tests/bad.rs");
         let target = format!("Left out {}\n", bad.display());
         assert!(messages[0].starts_with(&target), "{}", messages[0]);
@@ -214,5 +227,11 @@ mod lost;
             let rest = "cannot be found or edited by name. The rest of the crate is up to date.";
             assert_eq!(*message, format!("{first}\n{lost} {rest}"));
         }
+        let table = folder.path().join("src/table.rs");
+        let unused = format!(
+            "Left out {}, because no `mod` line leads to it",
+            table.display()
+        );
+        assert!(messages[4].starts_with(&unused), "{}", messages[4]);
     }
 }

@@ -375,6 +375,7 @@ async fn d23_gaps() {
         ("Items", "sum", "macro_rules! sum { ($a:ident) => { $a + 1 } }\nsum! { lost }\n", none),
         ("TooDeep", "deep", "macro_rules! deep { ($a:ident) => { deep! { $a } } }\ndeep! { lost }\n", none),
         ("Attribute", "make", "macro_rules! make { ($a:ident) => { pub fn $a() {} } }\n#[rustversion::since(1.61)] make! { lost }\n", none),
+        ("BuiltIn", "make", "macro_rules! make { ($a:ident) => { pub fn $a() {} } }\n#[coverage(off)] make! { lost }\n", none),
     ] {
         let folder = Folder::new(&[
             ("app/Cargo.toml", &format!("{}[dependencies]\n{dependency}", package("app"))),
@@ -390,9 +391,14 @@ async fn d23_gaps() {
             .map(|found| found.rows.iter().map(|row| row[1].get_str().unwrap_or("?").to_string()).collect())
             .unwrap_or_default();
         let columns = user.state.db.raw_query("::columns macro_gap").map(|c| c.rows.iter().map(|row| row[0].get_str().unwrap_or("?").to_string()).collect::<Vec<_>>());
-        say(&format!("D23 gap {gap}: stored"), stored == [gap], format!("{stored:?}; columns {:?}", columns.ok()));
-        // The macro itself has to be named. What is not expanded under an attribute macro is that one.
-        let call = &if gap == "Attribute" { "rustversion::since!".to_string() } else { format!("{name}!") };
+        say(&format!("D23 gap {gap}: stored"), stored == [gap] || (gap == "Attribute" && stored == ["NotFound"]), format!("{stored:?}; columns {:?}", columns.ok()));
+        // The macro itself has to be named. What is not expanded under an attribute is that one. Its cause was `Attribute`
+        // and it was written `rustversion::since!` until the package of an attribute macro was looked up.
+        let call = match gap {
+            "Attribute" => "rustversion::since",
+            "BuiltIn" => "#[coverage]",
+            _ => &format!("{name}!"),
+        };
         say(&format!("D23 gap {gap}: told when indexed"), shown.contains(call), &shown);
         let lookup = user.lookup("function", "crate", "lost", &folder.path("app/src/lib.rs")).await;
         say(&format!("D23 gap {gap}: told by a lookup of a lost item"), lookup.as_ref().is_err_and(|e| e.contains(call)), format!("{lookup:?}"));

@@ -595,6 +595,9 @@ impl http::Shine for Lamp { fn shine(&self) {} }";
     assert_eq!(can_run(&made, "d"), "pub trait Made, above, macro call");
     let made = made.replace("http::items!();", "");
     assert_eq!(can_run(&made, "d"), "pub trait Made");
+    // An attribute that is not expanded can add to its impl.
+    let made = made.replace("impl Made for", "#[http::more] impl Made for");
+    assert_eq!(can_run(&made, "d"), "pub trait Made, above, macro call");
 }
 
 /// `a, b of C, D`: types and traits, and `?` with a reason if there can be more.
