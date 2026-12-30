@@ -355,10 +355,10 @@ fn each_changed_token_changes_the_ids_around_it() {
     check(10, 4);
 }
 
-/// Takes minutes.
+/// Compares 330,000 changes. 40 seconds in release.
 #[test]
-#[ignore = "the same with 250 times as many changes"]
+#[ignore = "the same with 40 times as many changes"]
 
 fn many_changed_tokens_change_the_ids_around_them() {
-    check(1, 100);
+    check(1, 20);
 }

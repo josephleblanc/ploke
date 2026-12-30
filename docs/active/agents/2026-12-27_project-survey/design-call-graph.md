@@ -35,9 +35,12 @@ an explicit status.
 The owner's decision: real IDs, made as those of types. `parser/code/ids.rs` is the only place that makes them, and what is in them is private, so plain
 numbers as rustc's `ItemLocalId` can replace them later without a change elsewhere.
 
-- **Made from** the owner, the kind, the part as written with the IDs of the parts in it, and its number among equals in that owner. No places, no layout.
-  What the tree does not keep (tokens of a macro call, byte strings, all of an item in code) goes in as a hash of its text. Left out are lifetimes, `static`
-  and `for<..>` on closures, and attributes on expressions.
+- **Made from** the owner, the kind, the IDs of the parts in it, every token that is in none of them, and its number among equals in that owner. Only places,
+  layout and comments are left out. Nothing has to be listed: a token that nothing here knows still counts. An attribute and `( .. )` are in the ID of what is around
+  the expression. In a macro call it also counts whether two signs touch, since a macro can see that.
+- **Tested on real code** (`parser/code/every_token.rs`): bodies of ploke, syn, tokio, chrono, itertools and regex-automata, one token changed, removed or added
+  at a time. No expression around the change may keep its ID. 330,000 changes that still parsed, 0 kept one.
+
 - **After an edit** an ID means the same code or nothing. If `send(blah)` becomes `receive(blah)`, the old ID of the call, of what it calls, and of
   all around it find nothing. `code.get(id)` says `None`; `code[id]` stops with the ID and the owner in the message. The same if the ID is from another function.
 - **Two equal calls** have the numbers 0 and 1. If the first goes, the second takes its ID. No stored fact can go wrong by that: facts with
@@ -78,14 +81,44 @@ into calls, so that a gap can say what was written.
 | Operators, `?`, `for`, `.await` | Calls of a known item of a trait of `std`, linked as "any impl of it" until types say which |
 | `Drop`; code outside that calls ours (`sort` runs `cmp`) | Whoever makes a value or hands over an impl answers for it. Until types are known: who names a type reaches its impls of traits |
 | `T::go(&x)`, `Default::default()` | "Any impl" of the item of the trait. The impls are one table for each package, joined when asked, so a new impl does not change the rows of callers |
-| Macro calls in code | Kept with their tokens. Later the result is lowered into the same tree, at the place of the call. Until then a gap |
+| Macro calls in code | Later the result is lowered into the same tree, below the ID of the call. Until then a gap |
+
 | Blocks with items | A small module. A scope that *may* have a name, because of a macro or a glob import, stops the search with a gap |
 | Items in code | They have no nodes. Their code counts for the owner around them, and an `impl` in code leads to that owner |
-| Unread, derived and foreign code; attribute macros | No tree, always a gap. On items the mark is `attribute.state` (branch `wren/m-users`) |
+| Unread, derived and foreign code; attribute macros | No tree, a gap until then: see the next section. On items the mark is `attribute.state` (branch `wren/m-users`) |
+
 | Several targets | One tree for each file. Names are looked up for each target, and links **and** gaps of all are kept |
 | Code of dependencies | The same, once for each version and set of features. Not now |
 
+## What resolves each open case
+
+The goal is that a call is **resolved**: every function that it can run is known. **Open** (marked) is a failure that happens to be safe, **missed** (no sign) is a
+fault. So a form that can only mark a thing loses against one that can resolve it later.
+
+| Open today | What resolves it | What the tree has for it |
+|---|---|---|
+| `x.name()`, `T::name()` | Types of expressions, then `Impls::method` | The receiver, and `Local::from` for names |
+| Items of traits, `dyn` | All impls of the trait, for types that the program makes | Types named in code |
+| Calls of values: closures, `fn` pointers, fields | The type of the value. For a pointer all functions with that signature that are named without a call | `Local::from`, arguments of each call, names of fields |
+| `Drop`, operators, `?`, `for`, `.await` | Types, then the impl of the trait of `std` | One kind of call for each. The end of each block for `Drop` |
+| `macro_rules!` in code | Expanding it as for items (`ploke-mbe`) and lowering the result | The path and place of the call |
+| Macros built into rustc (`format_args!`) | A rule for each: which traits it calls on which arguments | The same |
+| Built-in derives, on items and in code | Their code is known, and is lowered as if it were written | The derives of each item, names of fields |
+| Items in code | The same search as for names in modules | Items, imports, generics, fields, also of a `mod` |
+| Code of dependencies | The same tree for each version and set of features. Callbacks through the impls that are handed over | - |
+| Functions that nobody calls but the system (`.init_array`, replaced symbols) | They are starts, by their attributes | - |
+| **Output of procedural macros and build scripts** | **Nothing here.** ploke does not run them. The owner decides | One way in: the lowering takes the expanded syntax in place of the item or call |
+
+A foreign function, inline assembly and `transmute` to a function are not open cases: each is a thing to forbid by itself, and the tree has them by name. The lookup takes
+`Code` apart field by field, so it cannot pass over `unread` and `attributes`.
+
+**Every answer** is `ploke_core::Answer`: `All`, or `AtLeast` with what is missing. A function that returns one has a test in which something is missing.
+
+Goes against this today, and is replaced with the lookup: `uses_of` and `users_of` give a second list that a caller can ignore, and `Reach` and
+`Lookup::OneOf` in `resolve/impls` have their doubts beside the list.
+
 ## Compared with the two other designs
+
 
 *Independent*: `design-bodies-independent.md` (`wren/m-body-design`). *Free*: `2026-12-30_code-inside-functions.md`. The tree and the names on it are needed in all
 three.
@@ -140,13 +173,17 @@ ploke, 30 packages, release, only parsing, all trees held at once, medians of 7 
 27,254 trees with 924,476 expressions, 164,194 patterns, 128,873 local names, 395,829 paths, 86,429 calls, 143,571 method calls, 33,773 operators and
 37,571 macro calls. Nothing was left unread.
 
-What the IDs cost, measured later on a slower machine in the same way:
+What the IDs cost, measured later in the same way:
 
 | | Time | Peak |
 |---|---|---|
-| Flat list | 5.15 s | 445 MB |
-| Tree with plain numbers | 5.38 s | 536 MB |
-| Tree with these IDs | 5.97 s | 654 MB |
+| Flat list | 4.39 s | 447 MB |
+| Tree with plain numbers | 4.71 s | 537 MB |
+| Tree with these IDs | 5.77 s | 651 MB |
 
-So 0.6 s and 118 MB, for about 2 million IDs of 16 bytes.
+So 1.1 s and 114 MB, for the 924,476 expressions and about as many other parts. A first form that did not have every token in it took 0.6 s.
+
+The memory is only used until the package is stored. After indexing ploke and giving free memory back, 511 MB are in use with trees and 512 MB without (medians of
+3). The peak of the whole indexing goes from 907 to 1,176 MB, since all packages are parsed before the first is stored.
+
 
