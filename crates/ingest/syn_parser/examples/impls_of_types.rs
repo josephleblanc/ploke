@@ -1,4 +1,4 @@
-//! How many impls of a package apply to each of its types, by `PackageImpls`, and with `--rustdoc <file.json>` what
+//! How many impls of a package apply to each of its types, by `Impls`, and with `--rustdoc <file.json>` what
 //! rustdoc says about the same package.
 //!
 //! `cargo run --release -p syn_parser --example impls_of_types -- <package dir> [--rustdoc <file.json>]`
@@ -9,13 +9,11 @@ use std::time::Instant;
 
 use syn_parser::GraphAccess;
 use syn_parser::parser::nodes::{
-    AnyTypeId, ImplNodeId, ItemSpan, OrdinaryTypeDefId, PrimaryNodeId, TypeDefNode,
+    ImplNodeId, ItemSpan, OrdinaryTypeDefId, PrimaryNodeId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::impls::{Applying, Doubt, PackageImpls};
+use syn_parser::resolve::impls::{Applying, impls_of_trees};
 use syn_parser::resolve::module_tree::ModuleTree;
-use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
-use syn_parser::resolve::unresolved::UnresolvedTypeSource;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -50,14 +48,12 @@ fn measure(dir: &Path, judge: Option<&Path>) {
     };
     let graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
-    let reports = resolve_types_of_trees(&graph, &trees).expect("types resolve");
     // The library, or else the first program
     let library = graph.library_tree(&trees).map(|tree| tree.root());
     let at = trees.iter().position(|tree| Some(tree.root()) == library);
     let at = at.unwrap_or(0);
     let (homes, start) = (homes(&trees[at]), Instant::now());
-    let impls = PackageImpls::new(&graph, &reports[at], |id| homes.contains_key(&id.into()));
-    let impls = impls.expect("impls");
+    let impls = &impls_of_trees(&graph, &trees).expect("impls")[at];
     let index_time = start.elapsed();
 
     let types = graph.defined_types().iter().filter_map(|node| {
@@ -74,7 +70,7 @@ fn measure(dir: &Path, judge: Option<&Path>) {
     let start = Instant::now();
     let answers = types.iter().map(|(id, ..)| {
         let asked = impls.type_of(*id).expect("the type");
-        impls.applying_to(&asked)
+        impls.applying_to(&asked).expect("an answer")
     });
     let answers: Vec<Vec<Applying>> = answers.collect();
     let asking = start.elapsed();
@@ -102,12 +98,7 @@ fn measure(dir: &Path, judge: Option<&Path>) {
     // The types in the source that leave open what an impl is about
     let mut open = BTreeMap::new();
     for doubt in all().flat_map(|found| &found.doubts) {
-        let missed = reports[at].unresolved.iter();
-        let mut missed = missed.filter(|missed| Doubt::Type(any_id(missed.source)) == *doubt);
-        let what = match missed.next() {
-            Some(missed) => format!("{} ({})", missed.path.join("::"), missed.cause.label()),
-            None => format!("{doubt:?}"),
-        };
+        let what = impls.reason(doubt);
         *open.entry(what).or_insert(0) += 1;
     }
     for (what, pairs) in open {
@@ -188,14 +179,6 @@ fn homes(tree: &ModuleTree) -> HashMap<PrimaryNodeId, PathBuf> {
         }
     }
     homes
-}
-
-fn any_id(source: UnresolvedTypeSource) -> AnyTypeId {
-    match source {
-        UnresolvedTypeSource::Ordinary(id) => id.into(),
-        UnresolvedTypeSource::Trait(id) => id.into(),
-        UnresolvedTypeSource::Macro(id) => id.into(),
-    }
 }
 
 fn node_id(node: &TypeDefNode) -> PrimaryNodeId {

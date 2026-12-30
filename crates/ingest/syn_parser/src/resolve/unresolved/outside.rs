@@ -72,12 +72,24 @@ impl<'a> ModuleNames<'a> {
         skip: Option<ImportNodeId>,
         namespaces: &[Namespace],
     ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let found = self.outside_or_std(user, path, skip, namespaces)?;
+        let mut names = found.iter().map(|path| &path[0]);
+        match names.any(|name| self.index.graph.is_dependency(name)) {
+            true => Ok(found),
+            false => Ok(Vec::new()),
+        }
+    }
+
+    /// The same, with paths that lead to the standard library.
+    pub(in crate::resolve) fn outside_or_std(
+        &'a self,
+        user: Place<'a>,
+        path: &[String],
+        skip: Option<ImportNodeId>,
+        namespaces: &[Namespace],
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
         let mut open = skip.into_iter().collect();
         let mut found = self.outside_paths(user, path, namespaces, &mut open)?;
-        let mut names = found.iter().map(|path| &path[0]);
-        if !names.any(|name| self.index.graph.is_dependency(name)) {
-            return Ok(Vec::new());
-        }
         found.sort_unstable();
         found.dedup();
         Ok(found)

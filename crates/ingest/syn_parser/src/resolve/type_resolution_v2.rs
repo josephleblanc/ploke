@@ -168,6 +168,8 @@ pub(crate) struct TypeRelationResolver<'a> {
     pub(super) index: &'a GraphIndex<'a>,
     names: ModuleNames<'a>,
     library: Option<&'a TypeRelationResolver<'a>>,
+    /// Whether [`UnresolvedType::outside`] gets paths of the standard library too.
+    keeps_std: bool,
 }
 
 impl<'a> TypeRelationResolver<'a> {
@@ -183,6 +185,15 @@ impl<'a> TypeRelationResolver<'a> {
             index,
             names: ModuleNames::new(index, tree, library.map(|library| &library.names)),
             library,
+            keeps_std: false,
+        }
+    }
+
+    /// Paths that lead to the standard library are reported like those that lead to dependencies.
+    pub(super) fn keeping_std(self) -> Self {
+        Self {
+            keeps_std: true,
+            ..self
         }
     }
 
@@ -389,7 +400,12 @@ impl<'a> TypeRelationResolver<'a> {
             };
         }
         let user = self.user(context, module);
-        self.names.outside(user, path, None, &[Namespace::Type])
+        match self.keeps_std {
+            true => self
+                .names
+                .outside_or_std(user, path, None, &[Namespace::Type]),
+            false => self.names.outside(user, path, None, &[Namespace::Type]),
+        }
     }
 
     /// What an import without a link can mean in dependencies.

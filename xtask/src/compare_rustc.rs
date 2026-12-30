@@ -7,6 +7,7 @@
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
+mod impls;
 mod links;
 mod signatures;
 
@@ -52,8 +53,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--list", package] => list_differences(package),
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
+        ["--impls", ref packages @ ..] => list_impls(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --record <name-version>...]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --impls [<name-version>...] | --record <name-version>...]",
         )),
     }
 }
@@ -162,6 +164,50 @@ fn list_links(packages: &[&str]) -> Result<(), XtaskError> {
         "crate", "same", "outside", "unseen", "missing", "wrong"
     );
     counts.iter().for_each(|line| eprintln!("{line}"));
+    Ok(())
+}
+
+/// Prints each answer about a type and a trait that rustc does not give, and how many ploke cannot give, by cause.
+fn list_impls(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut lines = Vec::new();
+    let mut causes: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let mut chosen = chosen(packages)?;
+    if packages.is_empty() {
+        chosen.insert(0, impls::STANDARD.to_string());
+    }
+    for package in chosen {
+        let found = impls::compare(&package)?;
+        for (sign, wrong) in [("yes", &found.wrong_yes), ("no", &found.wrong_no)] {
+            for asked in wrong {
+                println!("{package}\twrong {sign}\t{asked}");
+            }
+        }
+        let undecided: usize = found.undecided.values().map(Vec::len).sum();
+        for (cause, asked) in found.undecided {
+            let known = causes.entry(cause).or_insert((0, asked[0].clone()));
+            known.0 += asked.len();
+        }
+        let line = format!(
+            "{package:<20} {:>7} {:>7} {undecided:>9} {:>9} {:>8} {:>8}",
+            found.yes,
+            found.no,
+            found.wrong_yes.len(),
+            found.wrong_no.len(),
+            found.refused
+        );
+        eprintln!("{line}");
+        lines.push(line);
+    }
+    let causes = causes.into_iter();
+    for (cause, (count, asked)) in causes.sorted_by_key(|(_, (count, _))| std::cmp::Reverse(*count))
+    {
+        println!("{count}\t{cause}\t{asked}");
+    }
+    println!(
+        "{:<20} {:>7} {:>7} {:>9} {:>9} {:>8} {:>8}",
+        "crate", "yes", "no", "undecided", "wrong yes", "wrong no", "refused"
+    );
+    lines.iter().for_each(|line| println!("{line}"));
     Ok(())
 }
 

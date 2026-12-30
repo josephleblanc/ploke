@@ -1,16 +1,13 @@
-//! Which impls of a package apply to a type: a prototype of the first step of `design-trait-resolution.md`. Nothing uses
-//! it yet.
+//! Which impls apply to a type, and whether a type has a trait: `design-trait-resolution.md`. Nothing uses it yet.
 //!
-//! The header of each impl is compared with the type, as rustc does it: the parameters of the impl stand for any type,
-//! and those of the type too, so that `impl Tr for Lamp<u8>` is found for `Lamp<T>`, with "only for `T` = `u8`". Bounds
-//! are not solved. They are handed back as conditions.
+//! The header of each impl is compared with the type, as rustc does it, and then what the impl asks is solved (see
+//! [`solve`]). The parameters of the asked type stand for any type too, so `impl Tr for Lamp<u8>` is found for `Lamp<T>`,
+//! with "only for `T` = `u8`", and `T: Shine` stays as a condition if nothing says what `T` is.
 //!
-//! Where the source does not say what a type is, the answer names that place as a doubt. A type of another package is
-//! never taken for one of this package. Lifetimes are not compared.
+//! Where the source does not say something, the answer names that place as a doubt. A type of another package is never taken
+//! for one of this package. Lifetimes are not compared.
 
-use std::collections::HashMap;
-
-use itertools::Itertools;
+use std::collections::{HashMap, HashSet};
 
 use crate::{
     error::SynParserError,
@@ -18,76 +15,51 @@ use crate::{
         ParsedCodeGraph,
         graph::GraphAccess,
         nodes::{
-            AnyTypeId, GenericParamNodeId, ImplNode, ImplNodeId, OrdinaryTypeDefId,
-            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitNodeId, TraitRefId,
-            TypeDefNode, TypeGenericParamNodeId,
+            AnyNodeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, GenericParamNodeId,
+            GenericParamOwnerId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId, OrdinaryTypeUseId,
+            TraitNodeId, TypeDefNode,
         },
-        relations::TypeRelation,
-        type_nodes::{Bound, GenericArg, GenericArgs, Polarity, SegmentArgs},
-        types::{GenericParamKind, GenericParamNode, TypeNode, WherePredicate},
+        relations::{SyntacticRelation, TypeRelation},
+        types::GenericParamKind,
     },
 };
 
 use super::{
-    type_resolution_v2::TypeRelationReport,
-    unresolved::{Cause, UnresolvedTypeSource},
+    module_tree::ModuleTree,
+    type_resolution_v2::{TypeRelationReport, TypeRelationResolver},
+    unresolved::{GraphIndex, UnresolvedTypeSource},
 };
 
-/// An alias of an alias, and so on. rustc refuses one that leads to itself.
-const MAX_ALIASES: usize = 64;
+/// Macros of `std` that make items, but no impl of a trait that the package can name.
+const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
-/// A type with its names looked up and its aliases replaced.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Ty {
-    /// A struct, enum or union, with an argument for each parameter but the lifetimes.
-    Item(OrdinaryTypeDefId, Vec<Arg>),
-    Param(TypeGenericParamNodeId),
-    Builtin(String),
-    /// A type of another package. Its name says little: it can be an alias, or renamed by an import.
-    Outside {
-        id: AnyTypeId,
-        path: Vec<String>,
-        args: Vec<Arg>,
-    },
-    Reference(bool, Box<Ty>),
-    Pointer(bool, Box<Ty>),
-    Slice(Box<Ty>),
-    Array(Box<Ty>, Const),
-    Tuple(Vec<Ty>),
-    Function {
-        parameters: Vec<Ty>,
-        output: Box<Ty>,
-        is_unsafe: bool,
-        abi: Option<String>,
-    },
-    Never,
-    /// `dyn Shape + Send`, by the first trait.
-    Object {
-        id: AnyTypeId,
-        of_trait: Option<TraitNodeId>,
-    },
-    /// The source does not say what it is: `T::Out`, a macro call, or a name without a link.
-    Open(AnyTypeId),
+mod known;
+mod lower;
+mod solve;
+mod ty;
+
+use lower::{AssocHome, Links, Place, internal, own_args, params_of};
+use solve::{By, Choice, Eval, Solver};
+pub use ty::{Arg, AssocOf, Const, Doubt, Goal, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ImplKey {
+    Own(ImplNodeId),
+    /// One of the impls of `std` that ploke knows.
+    Std(u16),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Arg {
-    Type(Ty),
-    Const(Const),
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Const {
-    Param(GenericParamNodeId),
-    /// A number, a name or an expression.
-    Written(String),
-}
-
-/// `T: Shape`, on the impl.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Condition {
-    pub subject: Ty,
-    pub bound: TraitRefId,
+/// The header of an impl with what it asks and gives.
+struct ImplDef {
+    key: ImplKey,
+    /// Its parameters, each as what it is in the header.
+    params: Vec<Arg>,
+    self_type: Ty,
+    of_trait: Option<TraitRef>,
+    /// `impl !Send for Lamp {}`
+    is_negative: bool,
+    asks: Vec<Goal>,
+    assoc: HashMap<String, Ty>,
 }
 
 /// An impl that applies to a type, if its `conditions` hold.
@@ -98,647 +70,79 @@ pub struct Applying {
     pub is_blanket: bool,
     /// What parameters of the asked type have to be, such as `T` = `u8`.
     pub only_for: Vec<(GenericParamNodeId, Arg)>,
-    pub conditions: Vec<Condition>,
-    /// The impl applies only if these are types, or constants, that fit. The source does not say.
+    /// What these parameters need to have besides, such as `T: Shine`.
+    pub conditions: Vec<Goal>,
+    /// The source does not say whether the impl applies.
     pub doubts: Vec<Doubt>,
 }
 
+/// Whether a type has a trait.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Doubt {
-    Type(AnyTypeId),
-    Consts(Const, Const),
+pub enum Answer {
+    Yes(Proof),
+    No,
+    Undecided(Vec<Doubt>),
 }
 
-struct Header {
-    imple: ImplNodeId,
-    self_type: Ty,
-    conditions: Vec<Condition>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    Impl(ImplKey),
+    /// `T: Shape`, `dyn Shape` or `impl Shape`.
+    Bound,
+    /// A rule of the language, such as that for `Send`.
+    Language,
 }
 
-/// The impls of one target of a package, by what their headers are about.
-pub struct PackageImpls<'a> {
-    types: HashMap<AnyTypeId, &'a TypeNode>,
-    targets: HashMap<OrdinaryTypeSourceId, OrdinaryTypeTargetId>,
-    traits: HashMap<AnyTypeId, TraitNodeId>,
-    causes: HashMap<OrdinaryTypeSourceId, &'a Cause>,
-    defs: HashMap<OrdinaryTypeDefId, &'a TypeDefNode>,
-    headers: Vec<Header>,
-    of_item: HashMap<OrdinaryTypeDefId, Vec<usize>>,
-    /// Those that can be about any type: `impl<T> Shape for T`.
-    of_any: Vec<usize>,
-}
-
-/// What the names in a type mean where it is written.
-struct Place<'p> {
-    self_type: Option<&'p Ty>,
-    params: &'p [GenericParamNode],
-}
-
-impl<'a> PackageImpls<'a> {
-    /// `report` has the links of one target. Impls that are not in that target are left out.
-    pub fn new(
-        graph: &'a ParsedCodeGraph,
-        report: &'a TypeRelationReport,
-        is_in_target: impl Fn(ImplNodeId) -> bool,
-    ) -> Result<Self, SynParserError> {
-        let mut index = Self {
-            types: graph.type_graph().iter().map(|n| (n.id(), n)).collect(),
-            targets: HashMap::new(),
-            traits: HashMap::new(),
-            causes: HashMap::new(),
-            defs: graph
-                .defined_types()
-                .iter()
-                .map(|n| (def_id(n), n))
-                .collect(),
-            headers: Vec::new(),
-            of_item: HashMap::new(),
-            of_any: Vec::new(),
-        };
-        for relation in &report.relations {
-            match *relation {
-                TypeRelation::Ordinary { source, target } => {
-                    index.targets.insert(source, target);
-                }
-                TypeRelation::Trait { source, target } => {
-                    let target = TraitNodeId::try_from(target).map_err(internal)?;
-                    index.traits.insert(source.into(), target);
-                }
-            }
-        }
-        for missed in &report.unresolved {
-            if let UnresolvedTypeSource::Ordinary(source) = missed.source {
-                index.causes.insert(source, &missed.cause);
-            }
-        }
-        for node in graph.impls().iter().filter(|node| is_in_target(node.id)) {
-            let header = index.header(node)?;
-            let place = index.headers.len();
-            match &header.self_type {
-                Ty::Item(id, _) => index.of_item.entry(*id).or_default().push(place),
-                Ty::Param(_) | Ty::Open(_) => index.of_any.push(place),
-                _ => {}
-            }
-            index.headers.push(header);
-        }
-        Ok(index)
-    }
-
-    pub fn len(&self) -> usize {
-        self.headers.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.headers.is_empty()
-    }
-
-    /// `Lamp<T, N>` for the item `Lamp`.
-    pub fn type_of(&self, id: OrdinaryTypeDefId) -> Result<Ty, SynParserError> {
-        let node = self.def(id)?;
-        let args = own_args(params_of(node));
-        match node {
-            TypeDefNode::TypeAlias(node) => {
-                let place = Place {
-                    self_type: None,
-                    params: &node.generic_params,
-                };
-                self.lower(node.type_id, &place, 0)
-            }
-            _ => Ok(Ty::Item(id, args)),
-        }
-    }
-
-    /// The impls that apply to `asked`, in the order of the graph.
-    pub fn applying_to(&self, asked: &Ty) -> Vec<Applying> {
-        let mut places: Vec<usize> = match asked {
-            Ty::Item(id, _) => {
-                let own = self.of_item.get(id).into_iter().flatten();
-                own.chain(&self.of_any).copied().collect()
-            }
-            _ => (0..self.headers.len()).collect(),
-        };
-        places.sort_unstable();
-        let headers = places.into_iter().map(|place| &self.headers[place]);
-        headers
-            .filter_map(|header| {
-                let mut found = Bindings::default();
-                if !found.unify(&header.self_type, asked) {
-                    return None;
-                }
-                let mut params = Vec::new();
-                params_in(asked, &mut params);
-                let params = params.into_iter().unique();
-                let only_for = params.filter_map(|id| {
-                    let value = found.values.get(&id)?;
-                    Some((
-                        id,
-                        match value {
-                            Arg::Type(ty) => Arg::Type(found.replace(ty)),
-                            Arg::Const(value) => Arg::Const(found.known_const(value)),
-                        },
-                    ))
-                });
-                let conditions = header.conditions.iter().map(|condition| Condition {
-                    subject: found.replace(&condition.subject),
-                    bound: condition.bound,
-                });
-                Some(Applying {
-                    imple: header.imple,
-                    is_blanket: matches!(header.self_type, Ty::Param(_)),
-                    only_for: only_for.collect(),
-                    conditions: conditions.collect(),
-                    doubts: found.doubts.clone(),
-                })
-            })
-            .collect()
-    }
-
-    fn header(&self, node: &ImplNode) -> Result<Header, SynParserError> {
-        let mut place = Place {
-            self_type: None,
-            params: &node.generic_params,
-        };
-        let self_type = self.lower(node.self_type, &place, 0)?;
-        place.self_type = Some(&self_type);
-        let mut conditions = Vec::new();
-        let mut add = |subject: &Ty, bounds: &[Bound]| {
-            let bounds = bounds.iter().filter(|of| of.polarity != Polarity::Maybe);
-            conditions.extend(bounds.map(|of| Condition {
-                subject: subject.clone(),
-                bound: of.trait_ref,
-            }));
-        };
-        for param in &node.generic_params {
-            if let GenericParamKind::Type { bounds, .. } = &param.kind {
-                add(&Ty::Param(type_param(param)?), bounds);
-            }
-        }
-        for predicate in &node.where_predicates {
-            if let WherePredicate::Type(predicate) = predicate {
-                add(
-                    &self.lower(predicate.subject, &place, 0)?,
-                    &predicate.bounds,
-                );
-            }
-        }
-        Ok(Header {
-            imple: node.id,
-            self_type,
-            conditions,
-        })
-    }
-
-    fn def(&self, id: OrdinaryTypeDefId) -> Result<&'a TypeDefNode, SynParserError> {
-        let node = self.defs.get(&id).copied();
-        node.ok_or_else(|| SynParserError::InternalState(format!("{id} is not in the graph")))
-    }
-
-    /// The type written as `id` in `place`.
-    fn lower(
-        &self,
-        id: OrdinaryTypeUseId,
-        place: &Place<'_>,
-        aliases: usize,
-    ) -> Result<Ty, SynParserError> {
-        let any = AnyTypeId::from(id);
-        let node = self.types.get(&any).ok_or_else(|| {
-            SynParserError::InternalState(format!("type {any} is not in the graph"))
-        })?;
-        let lower = |id| self.lower(id, place, aliases);
-        let boxed = |id| lower(id).map(Box::new);
-        Ok(match node {
-            TypeNode::Named(node) => {
-                let source = OrdinaryTypeSourceId::from(node.id());
-                if node.path == ["Self"]
-                    && let Some(own) = place.self_type
-                {
-                    return Ok(own.clone());
-                }
-                let Some(target) = self.targets.get(&source) else {
-                    return Ok(match self.causes.get(&source) {
-                        Some(Cause::Builtin) => Ty::Builtin(node.path.join("::")),
-                        Some(Cause::OtherCrate(_)) => Ty::Outside {
-                            id: any,
-                            path: node.path.clone(),
-                            args: self.outside_args(&node.args, place, aliases)?,
-                        },
-                        _ => Ty::Open(any),
-                    });
-                };
-                match *target {
-                    OrdinaryTypeTargetId::GenericParam(id) => Ty::Param(id),
-                    OrdinaryTypeTargetId::AssocType(_) => Ty::Open(any),
-                    OrdinaryTypeTargetId::TypeAlias(alias) => {
-                        let TypeDefNode::TypeAlias(def) = self.def(alias.into())? else {
-                            return Err(internal(format!("{alias} is not a type alias")));
-                        };
-                        if aliases == MAX_ALIASES {
-                            return Err(internal(format!(
-                                "{alias} leads through too many aliases"
-                            )));
-                        }
-                        let params = &def.generic_params;
-                        let args = self.args(any, params, &node.args, place, aliases)?;
-                        let inner = Place {
-                            self_type: None,
-                            params,
-                        };
-                        let of_alias = self.lower(def.type_id, &inner, aliases + 1)?;
-                        let args = of_params(params, args);
-                        rebuild(&of_alias, &|id| args.get(&id).cloned())
-                    }
-                    OrdinaryTypeTargetId::Struct(id) => {
-                        self.item(any, id.into(), &node.args, place, aliases)?
-                    }
-                    OrdinaryTypeTargetId::Enum(id) => {
-                        self.item(any, id.into(), &node.args, place, aliases)?
-                    }
-                    OrdinaryTypeTargetId::Union(id) => {
-                        self.item(any, id.into(), &node.args, place, aliases)?
-                    }
-                }
-            }
-            TypeNode::Paren(node) => lower(node.inner)?,
-            TypeNode::Reference(node) => Ty::Reference(node.is_mutable, boxed(node.referenced)?),
-            TypeNode::RawPointer(node) => Ty::Pointer(node.is_mutable, boxed(node.pointee)?),
-            TypeNode::Slice(node) => Ty::Slice(boxed(node.element)?),
-            TypeNode::Array(node) => {
-                let length = const_named(&node.length, place);
-                Ty::Array(boxed(node.element)?, length)
-            }
-            TypeNode::Tuple(node) => {
-                let elements = node.elements.iter().map(|id| lower(*id));
-                Ty::Tuple(elements.collect::<Result<_, _>>()?)
-            }
-            TypeNode::Function(node) => {
-                let parameters = node.parameters.iter().map(|id| lower(*id));
-                Ty::Function {
-                    parameters: parameters.collect::<Result<_, _>>()?,
-                    output: match node.return_type {
-                        Some(id) => boxed(id)?,
-                        None => Box::new(Ty::Tuple(Vec::new())),
-                    },
-                    is_unsafe: node.is_unsafe,
-                    // `extern fn()` is `extern "C" fn()`.
-                    abi: node
-                        .abi
-                        .clone()
-                        .or_else(|| node.is_extern.then(|| "C".to_string())),
-                }
-            }
-            TypeNode::Never(_) => Ty::Never,
-            TypeNode::TraitObject(node) => {
-                let first = node.bounds.first();
-                Ty::Object {
-                    id: any,
-                    of_trait: first
-                        .and_then(|of| self.traits.get(&of.trait_ref.into()))
-                        .copied(),
-                }
-            }
-            TypeNode::ImplTrait(_)
-            | TypeNode::Inferred(_)
-            | TypeNode::Macro(_)
-            | TypeNode::TraitRef(_) => Ty::Open(any),
-        })
-    }
-
-    fn item(
-        &self,
-        any: AnyTypeId,
-        id: OrdinaryTypeDefId,
-        args: &[SegmentArgs],
-        place: &Place<'_>,
-        aliases: usize,
-    ) -> Result<Ty, SynParserError> {
-        let params = params_of(self.def(id)?);
-        Ok(Ty::Item(id, self.args(any, params, args, place, aliases)?))
-    }
-
-    /// An argument for each of `params` but the lifetimes. `any` is the type that has them.
-    fn args(
-        &self,
-        any: AnyTypeId,
-        params: &[GenericParamNode],
-        written: &[SegmentArgs],
-        place: &Place<'_>,
-        aliases: usize,
-    ) -> Result<Vec<Arg>, SynParserError> {
-        let mut written =
-            angle(written).filter(|arg| matches!(arg, GenericArg::Type(_) | GenericArg::Const(_)));
-        let mut known = HashMap::new();
-        let mut args = Vec::new();
-        for param in params {
-            let arg = match (&param.kind, written.next()) {
-                (GenericParamKind::Lifetime { .. }, _) => continue,
-                (GenericParamKind::Type { .. }, Some(GenericArg::Type(id))) => {
-                    Arg::Type(self.lower(*id, place, aliases)?)
-                }
-                (GenericParamKind::Const { .. }, Some(GenericArg::Type(id))) => {
-                    Arg::Const(match self.types.get(&AnyTypeId::from(*id)) {
-                        Some(TypeNode::Named(node)) => const_named(&node.path.join("::"), place),
-                        _ => return Err(internal(format!("{any} has a type for a constant"))),
-                    })
-                }
-                (GenericParamKind::Const { .. }, Some(GenericArg::Const(text))) => {
-                    Arg::Const(const_named(text, place))
-                }
-                (
-                    GenericParamKind::Type {
-                        default: Some(id), ..
-                    },
-                    None,
-                ) => {
-                    // `struct Lamp<T, U = Vec<T>>`
-                    let own = Place {
-                        self_type: None,
-                        params,
-                    };
-                    let default = self.lower(*id, &own, aliases)?;
-                    Arg::Type(rebuild(&default, &|id| known.get(&id).cloned()))
-                }
-                (
-                    GenericParamKind::Const {
-                        default: Some(text),
-                        ..
-                    },
-                    None,
-                ) => Arg::Const(Const::Written(text.clone())),
-                // rustc refuses these: too few arguments, or one of the wrong kind.
-                (GenericParamKind::Type { .. } | GenericParamKind::Const { .. }, _) => {
-                    Arg::Type(Ty::Open(any))
-                }
-            };
-            known.insert(param.id, arg.clone());
-            args.push(arg);
-        }
-        Ok(args)
-    }
-
-    fn outside_args(
-        &self,
-        written: &[SegmentArgs],
-        place: &Place<'_>,
-        aliases: usize,
-    ) -> Result<Vec<Arg>, SynParserError> {
-        let args = angle(written).filter_map(|arg| match arg {
-            GenericArg::Type(id) => {
-                let source = AnyTypeId::from(*id);
-                if let Some(TypeNode::Named(node)) = self.types.get(&source)
-                    && let [name] = &node.path[..]
-                    && let found @ Const::Param(_) = const_named(name, place)
-                {
-                    return Some(Ok(Arg::Const(found)));
-                }
-                Some(self.lower(*id, place, aliases).map(Arg::Type))
-            }
-            GenericArg::Const(text) => Some(Ok(Arg::Const(const_named(text, place)))),
-            GenericArg::Lifetime(_) | GenericArg::Assoc { .. } => None,
-        });
-        args.collect()
-    }
-}
-
-/// What the parameters of an impl and of the asked type stand for.
+/// Macro calls that are not expanded, and so can make impls.
 #[derive(Default)]
-struct Bindings {
-    values: HashMap<GenericParamNodeId, Arg>,
-    doubts: Vec<Doubt>,
+struct Unread {
+    calls: Vec<MacroCallNodeId>,
+    /// Those of `#[derive(..)]` are taken to be about their item only.
+    derives: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
 }
 
-impl Bindings {
-    /// Makes `a` and `b` equal. `false` if they can never be.
-    fn unify(&mut self, a: &Ty, b: &Ty) -> bool {
-        let (a, b) = (self.known(a), self.known(b));
-        match (&a, &b) {
-            (Ty::Param(a), Ty::Param(b)) if a == b => true,
-            (Ty::Param(id), other) | (other, Ty::Param(id)) => {
-                let id = GenericParamNodeId::from(*id);
-                let mut inside = Vec::new();
-                params_in(&self.replace(other), &mut inside);
-                if inside.contains(&id) {
-                    return false;
-                }
-                self.values.insert(id, Arg::Type(other.clone()));
-                true
-            }
-            (Ty::Open(id), _) | (_, Ty::Open(id)) => self.doubt(Doubt::Type(*id)),
-            (Ty::Item(a, own), Ty::Item(b, other)) => a == b && self.unify_args(own, other),
-            (Ty::Item(..), Ty::Outside { .. }) | (Ty::Outside { .. }, Ty::Item(..)) => false,
-            (
-                Ty::Outside {
-                    path: a, args: own, ..
-                },
-                Ty::Outside {
-                    path: b,
-                    args: other,
-                    ..
-                },
-            ) if a == b && own.len() == other.len() => self.unify_args(own, other),
-            (Ty::Outside { id, .. }, _) | (_, Ty::Outside { id, .. }) => {
-                self.doubt(Doubt::Type(*id))
-            }
-            (Ty::Builtin(a), Ty::Builtin(b)) => a == b,
-            (Ty::Reference(a, own), Ty::Reference(b, other))
-            | (Ty::Pointer(a, own), Ty::Pointer(b, other)) => a == b && self.unify(own, other),
-            (Ty::Slice(a), Ty::Slice(b)) => self.unify(a, b),
-            (Ty::Array(a, own), Ty::Array(b, other)) => {
-                self.unify_consts(own, other) && self.unify(a, b)
-            }
-            (Ty::Tuple(a), Ty::Tuple(b)) => self.unify_all(a, b),
-            (
-                Ty::Function {
-                    parameters: a,
-                    output: own,
-                    is_unsafe,
-                    abi,
-                },
-                Ty::Function {
-                    parameters: b,
-                    output: other,
-                    is_unsafe: b_unsafe,
-                    abi: b_abi,
-                },
-            ) => {
-                is_unsafe == b_unsafe
-                    && abi == b_abi
-                    && self.unify_all(a, b)
-                    && self.unify(own, other)
-            }
-            (Ty::Never, Ty::Never) => true,
-            (Ty::Object { id, of_trait: a }, Ty::Object { of_trait: b, .. }) => match (a, b) {
-                (Some(a), Some(b)) if a != b => false,
-                // The arguments and further traits of the two are not compared.
-                _ => self.doubt(Doubt::Type(*id)),
-            },
-            _ => false,
-        }
-    }
-
-    fn unify_all(&mut self, a: &[Ty], b: &[Ty]) -> bool {
-        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| self.unify(a, b))
-    }
-
-    fn unify_args(&mut self, a: &[Arg], b: &[Arg]) -> bool {
-        a.len() == b.len()
-            && a.iter().zip(b).all(|(a, b)| match (a, b) {
-                (Arg::Type(a), Arg::Type(b)) => self.unify(a, b),
-                (Arg::Const(a), Arg::Const(b)) => self.unify_consts(a, b),
-                (Arg::Type(Ty::Open(id)), _) | (_, Arg::Type(Ty::Open(id))) => {
-                    self.doubt(Doubt::Type(*id))
-                }
-                _ => false,
-            })
-    }
-
-    fn unify_consts(&mut self, a: &Const, b: &Const) -> bool {
-        let (a, b) = (self.known_const(a), self.known_const(b));
-        match (&a, &b) {
-            (a, b) if a == b => true,
-            (Const::Param(id), other) | (other, Const::Param(id)) => {
-                self.values.insert(*id, Arg::Const(other.clone()));
-                true
-            }
-            (Const::Written(own), Const::Written(other)) => {
-                match (own.parse::<u128>(), other.parse::<u128>()) {
-                    (Ok(own), Ok(other)) => own == other,
-                    _ => self.doubt(Doubt::Consts(a.clone(), b.clone())),
-                }
-            }
-        }
-    }
-
-    fn doubt(&mut self, doubt: Doubt) -> bool {
-        if !self.doubts.contains(&doubt) {
-            self.doubts.push(doubt);
-        }
-        true
-    }
-
-    /// `ty`, or what is known of it if it is a parameter.
-    fn known(&self, ty: &Ty) -> Ty {
-        let mut ty = ty;
-        while let Ty::Param(id) = ty
-            && let Some(Arg::Type(value)) = self.values.get(&(*id).into())
-        {
-            ty = value;
-        }
-        ty.clone()
-    }
-
-    fn known_const(&self, value: &Const) -> Const {
-        let mut value = value;
-        while let Const::Param(id) = value
-            && let Some(Arg::Const(known)) = self.values.get(id)
-        {
-            value = known;
-        }
-        value.clone()
-    }
-
-    /// `ty` with everything put in that is known of its parameters.
-    fn replace(&self, ty: &Ty) -> Ty {
-        rebuild(ty, &|id| match self.values.get(&id)? {
-            Arg::Type(ty) => Some(Arg::Type(self.replace(ty))),
-            Arg::Const(value) => Some(Arg::Const(self.known_const(value))),
-        })
-    }
+/// The impls that one target of a package can use: its own, those of the library, and what ploke knows of `std`.
+pub struct Impls<'a> {
+    links: Links<'a>,
+    own: Vec<ImplDef>,
+    /// The impls of each trait.
+    by_trait: HashMap<TraitKey, Vec<ImplKey>>,
+    /// Those of traits of other packages.
+    outside: Vec<ImplKey>,
+    places: HashMap<ImplNodeId, usize>,
+    unread: Unread,
 }
 
-/// `ty` with `value_of` in place of its parameters. What is put in is not looked at again.
-fn rebuild(ty: &Ty, value_of: &dyn Fn(GenericParamNodeId) -> Option<Arg>) -> Ty {
-    let boxed = |ty: &Ty| Box::new(rebuild(ty, value_of));
-    let all = |types: &[Ty]| types.iter().map(|ty| rebuild(ty, value_of)).collect();
-    let args = |args: &[Arg]| args.iter().map(|arg| rebuild_arg(arg, value_of)).collect();
+/// The path of each trait of `std` that ploke knows, without `std::`, and how many parameters it has.
+pub fn known_traits() -> Vec<(String, usize)> {
+    let traits = known::known().traits.iter();
+    traits
+        .map(|of| (of.path.clone(), of.params_len()))
+        .collect()
+}
+
+fn is_about_own(goal: &Goal) -> bool {
+    matches!(goal, Goal::Has(_, of_trait) if matches!(of_trait.key, TraitKey::Own(_)))
+}
+
+/// Whether `std` can have an impl for this type besides those for every type, as `std` does not know this package.
+fn can_be_std(ty: &Ty) -> bool {
     match ty {
-        Ty::Param(id) => match value_of((*id).into()) {
-            Some(Arg::Type(known)) => known,
-            _ => ty.clone(),
-        },
-        Ty::Item(id, own) => Ty::Item(*id, args(own)),
-        Ty::Outside {
-            id,
-            path,
-            args: own,
-        } => Ty::Outside {
-            id: *id,
-            path: path.clone(),
-            args: args(own),
-        },
-        Ty::Reference(is_mutable, inner) => Ty::Reference(*is_mutable, boxed(inner)),
-        Ty::Pointer(is_mutable, inner) => Ty::Pointer(*is_mutable, boxed(inner)),
-        Ty::Slice(inner) => Ty::Slice(boxed(inner)),
-        Ty::Array(inner, length) => Ty::Array(boxed(inner), rebuild_const(length, value_of)),
-        Ty::Tuple(parts) => Ty::Tuple(all(parts)),
-        Ty::Function {
-            parameters,
-            output,
-            is_unsafe,
-            abi,
-        } => Ty::Function {
-            parameters: all(parameters),
-            output: boxed(output),
-            is_unsafe: *is_unsafe,
-            abi: abi.clone(),
-        },
-        Ty::Builtin(_) | Ty::Never | Ty::Object { .. } | Ty::Open(_) => ty.clone(),
+        Ty::Item(TypeKey::Own(_), _) | Ty::Param(_) | Ty::Opaque(..) | Ty::Assoc(_) => false,
+        Ty::Reference(_, inner) => can_be_std(inner),
+        Ty::Object(goals) => {
+            !goals.iter().any(is_about_own)
+        }
+        _ => true,
     }
 }
 
-fn rebuild_arg(arg: &Arg, value_of: &dyn Fn(GenericParamNodeId) -> Option<Arg>) -> Arg {
-    match arg {
-        Arg::Type(ty) => Arg::Type(rebuild(ty, value_of)),
-        Arg::Const(value) => Arg::Const(rebuild_const(value, value_of)),
-    }
-}
-
-fn rebuild_const(value: &Const, value_of: &dyn Fn(GenericParamNodeId) -> Option<Arg>) -> Const {
-    match value {
-        Const::Param(id) => match value_of(*id) {
-            Some(Arg::Const(known)) => known,
-            _ => value.clone(),
-        },
-        Const::Written(_) => value.clone(),
-    }
-}
-
-/// Every parameter that `ty` names.
-fn params_in(ty: &Ty, found: &mut Vec<GenericParamNodeId>) {
-    fn in_const(value: &Const, found: &mut Vec<GenericParamNodeId>) {
-        if let Const::Param(id) = value {
-            found.push(*id);
-        }
-    }
-    match ty {
-        Ty::Param(id) => found.push((*id).into()),
-        Ty::Item(_, args) | Ty::Outside { args, .. } => {
-            for arg in args {
-                match arg {
-                    Arg::Type(ty) => params_in(ty, found),
-                    Arg::Const(value) => in_const(value, found),
-                }
-            }
-        }
-        Ty::Reference(_, inner) | Ty::Pointer(_, inner) | Ty::Slice(inner) => {
-            params_in(inner, found);
-        }
-        Ty::Array(inner, length) => {
-            params_in(inner, found);
-            in_const(length, found);
-        }
-        Ty::Tuple(parts) => parts.iter().for_each(|ty| params_in(ty, found)),
-        Ty::Function {
-            parameters, output, ..
-        } => {
-            parameters.iter().for_each(|ty| params_in(ty, found));
-            params_in(output, found);
-        }
-        Ty::Builtin(_) | Ty::Never | Ty::Object { .. } | Ty::Open(_) => {}
-    }
-}
-
-fn internal(error: impl std::fmt::Display) -> SynParserError {
-    SynParserError::InternalState(error.to_string())
+/// The path of each type of `std` that ploke knows, without `std::`, and for each parameter whether it is a constant.
+pub fn known_types() -> Vec<(String, Vec<bool>)> {
+    let types = known::known().types.iter().filter(|of| !of.is_alias());
+    types
+        .map(|of| (of.path.clone(), of.params_are_const()))
+        .collect()
 }
 
 fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
@@ -750,49 +154,567 @@ fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
     }
 }
 
-fn params_of(node: &TypeDefNode) -> &[GenericParamNode] {
-    match node {
-        TypeDefNode::Struct(node) => &node.generic_params,
-        TypeDefNode::Enum(node) => &node.generic_params,
-        TypeDefNode::Union(node) => &node.generic_params,
-        TypeDefNode::TypeAlias(node) => &node.generic_params,
+impl<'a> Links<'a> {
+    fn new(
+        graph: &'a ParsedCodeGraph,
+        reports: Vec<TypeRelationReport>,
+    ) -> Result<Self, SynParserError> {
+        let mut assoc_homes = HashMap::new();
+        for node in graph.traits() {
+            for own in &node.assoc_types {
+                assoc_homes.insert(own.id, (AssocHome::Trait, &own.name[..]));
+            }
+        }
+        for node in graph.impls() {
+            for own in &node.assoc_types {
+                assoc_homes.insert(own.id, (AssocHome::Impl(node.id), &own.name[..]));
+            }
+        }
+        let mut links = Self {
+            types: graph.type_graph().iter().map(|n| (n.id(), n)).collect(),
+            targets: HashMap::new(),
+            traits: HashMap::new(),
+            unlinked: HashMap::new(),
+            defs: graph
+                .defined_types()
+                .iter()
+                .map(|n| (def_id(n), n))
+                .collect(),
+            trait_nodes: graph.traits().iter().map(|n| (n.id, n)).collect(),
+            impl_nodes: graph.impls().iter().map(|n| (n.id, n)).collect(),
+            assoc_homes,
+            known: known::known(),
+        };
+        for report in reports {
+            for relation in report.relations {
+                match relation {
+                    TypeRelation::Ordinary { source, target } => {
+                        links.targets.entry(source).or_insert(target);
+                    }
+                    TypeRelation::Trait { source, target } => {
+                        let target = TraitNodeId::try_from(target).map_err(internal)?;
+                        links.traits.entry(source.into()).or_insert(target);
+                    }
+                }
+            }
+            for missed in report.unresolved {
+                let id = match missed.source {
+                    UnresolvedTypeSource::Ordinary(id) => id.into(),
+                    UnresolvedTypeSource::Trait(id) => id.into(),
+                    UnresolvedTypeSource::Macro(id) => id.into(),
+                };
+                links.unlinked.entry(id).or_insert(missed);
+            }
+        }
+        Ok(links)
     }
 }
 
-fn type_param(param: &GenericParamNode) -> Result<TypeGenericParamNodeId, SynParserError> {
-    TypeGenericParamNodeId::try_refine(param.id, &param.kind).map_err(internal)
-}
-
-/// The parameters of an item as its arguments.
-fn own_args(params: &[GenericParamNode]) -> Vec<Arg> {
-    let args = params.iter().filter_map(|param| match param.kind {
-        GenericParamKind::Type { .. } => type_param(param).ok().map(Ty::Param).map(Arg::Type),
-        GenericParamKind::Const { .. } => Some(Arg::Const(Const::Param(param.id))),
-        GenericParamKind::Lifetime { .. } => None,
+/// The impls of every target of a package, in the order of `trees`.
+pub fn impls_of_trees<'a>(
+    graph: &'a ParsedCodeGraph,
+    trees: &[ModuleTree],
+) -> Result<Vec<Impls<'a>>, SynParserError> {
+    let index = GraphIndex::new(graph);
+    let library = graph.library_tree(trees);
+    let resolver = library.map(|tree| TypeRelationResolver::new(&index, tree, None).keeping_std());
+    let of_library = resolver.as_ref().map(|of| of.resolve_type_relations());
+    let of_library = of_library.transpose()?;
+    let impls = trees.iter().map(|tree| {
+        let is_library = library.is_some_and(|library| library.root() == tree.root());
+        let mut reports = Vec::new();
+        if !is_library {
+            let own = TypeRelationResolver::new(&index, tree, resolver.as_ref()).keeping_std();
+            reports.push(own.resolve_type_relations()?);
+        }
+        reports.extend(of_library.clone());
+        let trees = [Some(tree), library.filter(|_| !is_library)];
+        Impls::new(
+            graph,
+            reports,
+            &trees.into_iter().flatten().collect::<Vec<_>>(),
+        )
     });
-    args.collect()
+    impls.collect()
 }
 
-fn of_params(params: &[GenericParamNode], args: Vec<Arg>) -> HashMap<GenericParamNodeId, Arg> {
-    let params = params.iter();
-    let params = params.filter(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }));
-    params.map(|param| param.id).zip(args).collect()
-}
+impl<'a> Impls<'a> {
+    fn new(
+        graph: &'a ParsedCodeGraph,
+        reports: Vec<TypeRelationReport>,
+        trees: &[&ModuleTree],
+    ) -> Result<Self, SynParserError> {
+        let mut items: HashSet<AnyNodeId> = HashSet::new();
+        for tree in trees {
+            items.extend(tree.modules().keys().map(|id| AnyNodeId::from(*id)));
+            for relation in tree.tree_relations() {
+                if let SyntacticRelation::Contains { target, .. } = relation.rel() {
+                    items.insert(target.as_any());
+                }
+            }
+        }
+        let mut impls = Self {
+            links: Links::new(graph, reports)?,
+            own: Vec::new(),
+            by_trait: HashMap::new(),
+            outside: Vec::new(),
+            places: HashMap::new(),
+            unread: Unread::default(),
+        };
+        for node in graph
+            .impls()
+            .iter()
+            .filter(|n| items.contains(&n.id.into()))
+        {
+            let place = impls.links.in_impl(node)?;
+            let mut assoc = HashMap::new();
+            for given in &node.assoc_types {
+                let has_values = given
+                    .generic_params
+                    .iter()
+                    .any(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }));
+                if let (Some(id), false) = (given.type_id, has_values) {
+                    assoc.insert(given.name.clone(), impls.links.lower(id, &place)?);
+                }
+            }
+            let def = ImplDef {
+                key: ImplKey::Own(node.id),
+                params: own_args(&node.generic_params),
+                asks: impls.links.asked_in(&place)?,
+                self_type: place.self_type.expect("the type of the header"),
+                of_trait: place.of_trait,
+                is_negative: node.is_negative,
+                assoc,
+            };
+            impls.places.insert(node.id, impls.own.len());
+            impls.index(&def);
+            impls.own.push(def);
+        }
+        for def in &impls.links.known.impls {
+            impls.index(def);
+        }
+        for call in graph.macro_calls() {
+            if !matches!(call.outcome, CallOutcome::Gap(_)) {
+                continue;
+            }
+            if let Some(item) = call.derives_on {
+                let calls = impls.unread.derives.entry(item.into()).or_default();
+                calls.push(call.id);
+            } else if let CallOutcome::Gap(CallGap::OtherPackage(_)) = call.outcome
+                && call
+                    .path
+                    .last()
+                    .is_some_and(|name| WITHOUT_IMPLS.contains(&&name[..]))
+            {
+                continue;
+            } else if let CallPlace::Items(owner) = call.place
+                && items.contains(&owner.into())
+            {
+                impls.unread.calls.push(call.id);
+            }
+        }
+        Ok(impls)
+    }
 
-fn angle(args: &[SegmentArgs]) -> impl Iterator<Item = &GenericArg> {
-    args.iter().flat_map(|of| match &of.args {
-        GenericArgs::Angle(args) => &args[..],
-        GenericArgs::Fn { .. } => &[],
-    })
-}
+    fn index(&mut self, def: &ImplDef) {
+        match &def.of_trait {
+            Some(TraitRef {
+                key: TraitKey::Outside { .. },
+                ..
+            }) => self.outside.push(def.key),
+            Some(of_trait) => {
+                let of_trait = self.by_trait.entry(of_trait.key.clone()).or_default();
+                of_trait.push(def.key);
+            }
+            None => {}
+        }
+    }
 
-/// The constant written as `text`: a parameter of the item, or else what is written.
-fn const_named(text: &str, place: &Place<'_>) -> Const {
-    let mut params = place.params.iter();
-    let found = params
-        .find(|param| matches!(&param.kind, GenericParamKind::Const { name, .. } if name == text));
-    match found {
-        Some(param) => Const::Param(param.id),
-        None => Const::Written(text.to_string()),
+    fn def(&self, key: ImplKey) -> &ImplDef {
+        match key {
+            ImplKey::Own(id) => &self.own[self.places[&id]],
+            ImplKey::Std(at) => &self.links.known.impls[usize::from(at)],
+        }
+    }
+
+    /// The impls whose trait can be this one.
+    fn of_trait(&self, key: &TraitKey) -> impl Iterator<Item = &ImplDef> {
+        let own = self.by_trait.get(key).into_iter().flatten();
+        own.chain(&self.outside).map(|key| self.def(*key))
+    }
+
+    /// The types in the fields of a struct, enum or union.
+    fn parts_of(&self, id: OrdinaryTypeDefId, args: &[Arg]) -> Result<Vec<Ty>, SynParserError> {
+        let node = self.links.def(id)?;
+        let fields: Vec<_> = match node {
+            TypeDefNode::Struct(node) => node.fields.iter().collect(),
+            TypeDefNode::Union(node) => node.fields.iter().collect(),
+            TypeDefNode::Enum(node) => node.variants.iter().flat_map(|own| &own.fields).collect(),
+            TypeDefNode::TypeAlias(_) => return Err(internal(format!("{id} is an alias"))),
+        };
+        let place = self.links.in_def(id)?;
+        let own = own_args(params_of(node));
+        let types = fields.into_iter().map(|field| {
+            let ty = self.links.lower(field.type_id, &place)?;
+            Ok(ty.replace(&|leaf| ty::put_for(&own, args, &leaf)))
+        });
+        types.collect()
+    }
+
+    fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
+        let id = match id {
+            OrdinaryTypeDefId::Struct(id) => id.into(),
+            OrdinaryTypeDefId::Enum(id) => id.into(),
+            OrdinaryTypeDefId::Union(id) => id.into(),
+            OrdinaryTypeDefId::TypeAlias(id) => AnyNodeId::from(id),
+        };
+        let own = self.unread.derives.get(&id);
+        own.into_iter().flatten().copied()
+    }
+
+    /// What `of_trait` gives as `name` if the impl does not say it.
+    fn default_of(
+        &self,
+        name: &str,
+        subject: &Ty,
+        of_trait: &TraitRef,
+    ) -> Result<Option<Ty>, SynParserError> {
+        let TraitKey::Own(id) = of_trait.key else {
+            return Ok(None);
+        };
+        let node = self.links.trait_node(id)?;
+        let given = node.assoc_types.iter().find(|own| own.name == name);
+        let Some(default) = given.and_then(|own| own.type_id) else {
+            return Ok(None);
+        };
+        let ty = self.links.lower(default, &self.links.in_trait(id)?)?;
+        let put = self.links.trait_values(id, &of_trait.args, subject)?;
+        Ok(Some(ty.replace(&put)))
+    }
+
+    /// `goals` with what they say about supertraits.
+    fn with_supertraits(&self, goals: Vec<Goal>) -> Result<Vec<Goal>, SynParserError> {
+        let mut all: Vec<Goal> = Vec::new();
+        let mut next = goals;
+        next.reverse();
+        while let Some(goal) = next.pop() {
+            if all.contains(&goal) {
+                continue;
+            }
+            if let Goal::Has(ty, of_trait) = &goal {
+                next.extend(self.links.supertraits(of_trait, ty, all.len())?);
+            }
+            all.push(goal);
+        }
+        Ok(all)
+    }
+
+    /// Why there can be an impl of `of_trait` for `ty` that is not known.
+    fn places_unread(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
+        let mut doubts = Vec::new();
+        let mut add = |doubt: Doubt| {
+            if !doubts.contains(&doubt) {
+                doubts.push(doubt);
+            }
+        };
+        let args = of_trait.args.iter().filter_map(|arg| match arg {
+            Arg::Type(ty) => Some(ty),
+            Arg::Const(_) => None,
+        });
+        let is_own_trait = matches!(of_trait.key, TraitKey::Own(_));
+        if let TraitKey::Outside { .. } = of_trait.key {
+            add(Doubt::ForeignTrait(of_trait.key.clone()));
+        }
+        let mut has_own = is_own_trait;
+        // A package can have an impl only for its trait, or if one of these is its type. `Vec<Lamp>` is not.
+        for part in std::iter::once(ty).chain(args.clone()) {
+            match self.without_wrappers(part) {
+                Ty::Outside { path, .. } if !is_own_trait => {
+                    add(Doubt::ForeignType(path.clone()));
+                }
+                Ty::Open(id) if !is_own_trait => add(Doubt::Type(*id)),
+                Ty::Item(TypeKey::Own(_), _) => has_own = true,
+                Ty::Object(goals) if goals.iter().any(is_about_own) => has_own = true,
+                _ => {}
+            }
+        }
+        if let Ty::Open(id) = ty {
+            add(Doubt::Type(*id));
+        }
+        if let TraitKey::Std(id) = of_trait.key
+            && can_be_std(ty)
+        {
+            let of = self.links.known.trait_of(id);
+            if of.is_partial {
+                add(Doubt::Partial(of.path.clone()));
+            }
+            for part in std::iter::once(ty).chain(args) {
+                part.any(&mut |part| {
+                    match part {
+                        Ty::Item(TypeKey::Std(id), _) => {
+                            let of = self.links.known.type_of(*id);
+                            if of.is_partial {
+                                add(Doubt::Partial(of.path.clone()));
+                            }
+                        }
+                        // `impl Read for Arc<File>`
+                        Ty::Outside { path, .. } => add(Doubt::ForeignType(path.clone())),
+                        Ty::Open(id) => add(Doubt::Type(*id)),
+                        _ => {}
+                    }
+                    false
+                });
+            }
+        }
+        // Rust allows an impl only in the package of the trait or of a type in the header.
+        if has_own && let Some(call) = self.unread.calls.first() {
+            add(Doubt::Macro(*call));
+        }
+        if let Ty::Item(TypeKey::Own(id), _) = ty {
+            self.macros_on(*id).map(Doubt::Macro).for_each(add);
+        }
+        doubts
+    }
+
+    /// What is behind `&` and `Box`, which count as their inside where Rust asks whose type it is.
+    fn without_wrappers<'t>(&self, ty: &'t Ty) -> &'t Ty {
+        match ty {
+            Ty::Reference(_, inner) => self.without_wrappers(inner),
+            Ty::Item(TypeKey::Std(id), args)
+                if matches!(&self.links.known.type_of(*id).path[..], "boxed::Box" | "pin::Pin") =>
+            {
+                match &args[..] {
+                    [Arg::Type(inner)] => self.without_wrappers(inner),
+                    _ => ty,
+                }
+            }
+            _ => ty,
+        }
+    }
+
+    // ---- Questions ----
+
+    /// The kind of a doubt, with the name that it is about.
+    pub fn reason(&self, doubt: &Doubt) -> String {
+        match doubt {
+            Doubt::Type(id) => match self.links.unlinked.get(id) {
+                Some(missed) => {
+                    format!("name {} ({})", missed.path.join("::"), missed.cause.label())
+                }
+                None => "type that cannot be read".to_string(),
+            },
+            Doubt::Consts(..) => "constants".to_string(),
+            Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
+            Doubt::ForeignTrait(TraitKey::Outside { path, id }) if path.is_empty() => {
+                let missed = self.links.unlinked.get(id);
+                let missed = missed.map(|of| (of.path.join("::"), of.cause.label(), &of.outside));
+                format!("trait without one path: {missed:?}")
+            }
+            Doubt::ForeignTrait(TraitKey::Outside { path, .. }) => {
+                format!("trait {}", path.join("::"))
+            }
+            Doubt::ForeignTrait(_) => "default in a trait of std".to_string(),
+            Doubt::ForeignType(path) => format!("type {}", path.join("::")),
+            Doubt::Partial(path) => format!("std has more: {path}"),
+            Doubt::Macro(_) => "macro call".to_string(),
+            Doubt::If(_) => "open type".to_string(),
+            Doubt::Several => "several impls".to_string(),
+            Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
+            Doubt::TooDeep => "too deep".to_string(),
+        }
+    }
+
+    /// The number of impls in the package.
+    pub fn len(&self) -> usize {
+        self.own.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.own.is_empty()
+    }
+
+    /// `Lamp<T, N>` for the item `Lamp`.
+    pub fn type_of(&self, id: OrdinaryTypeDefId) -> Result<Ty, SynParserError> {
+        let place = self.links.in_def(id)?;
+        match (self.links.def(id)?, place.self_type.clone()) {
+            (TypeDefNode::TypeAlias(node), _) => self.links.lower(node.type_id, &place),
+            (_, own) => own.ok_or_else(|| internal(format!("{id} has no type"))),
+        }
+    }
+
+    /// The trait `id` with `args` for its parameters.
+    pub fn trait_with(&self, id: TraitNodeId, args: Vec<Arg>) -> TraitRef {
+        TraitRef {
+            key: TraitKey::Own(id),
+            args,
+        }
+    }
+
+    /// The trait of `std` at `path`, such as `fmt::Debug`. `None` if ploke does not know it.
+    pub fn std_trait(&self, path: &str, args: Vec<Arg>, subject: &Ty) -> Option<TraitRef> {
+        let path = format!("std::{path}");
+        let path: Vec<_> = path.split("::").map(str::to_string).collect();
+        let id = self.links.known.trait_at(&path)?;
+        Some(TraitRef {
+            key: TraitKey::Std(id),
+            args: self.links.known.trait_args(id, args, subject),
+        })
+    }
+
+    /// What the parameters of an item can be relied on to have, with all supertraits. `None` if the item is unknown.
+    pub fn bounds_in(&self, owner: GenericParamOwnerId) -> Result<Vec<Goal>, SynParserError> {
+        let place = self.place_in(owner)?;
+        let mut goals = self.links.asked_in(&place)?;
+        if let (Some(own @ Ty::Param(_)), Some(of_trait)) = (place.self_type, place.of_trait) {
+            goals.push(own.has(of_trait));
+        }
+        self.with_supertraits(goals)
+    }
+
+    /// What an item asks of types in `<T: Shape>` and `where`.
+    pub fn asked_by(&self, owner: GenericParamOwnerId) -> Result<Vec<Goal>, SynParserError> {
+        self.links.asked_in(&self.place_in(owner)?)
+    }
+
+    /// The type written as `id` in the signature of `owner`.
+    pub fn type_in(
+        &self,
+        owner: GenericParamOwnerId,
+        id: OrdinaryTypeUseId,
+    ) -> Result<Ty, SynParserError> {
+        self.links.lower(id, &self.place_in(owner)?)
+    }
+
+    fn place_in(&self, owner: GenericParamOwnerId) -> Result<Place<'a>, SynParserError> {
+        match owner {
+            GenericParamOwnerId::Trait(id) => self.links.in_trait(id),
+            GenericParamOwnerId::Impl(id) => self.links.in_impl(self.links.impl_nodes[&id]),
+            GenericParamOwnerId::Struct(id) => self.links.in_def(id.into()),
+            GenericParamOwnerId::Enum(id) => self.links.in_def(id.into()),
+            GenericParamOwnerId::Union(id) => self.links.in_def(id.into()),
+            GenericParamOwnerId::TypeAlias(id) => self.links.in_def(id.into()),
+            other => Err(internal(format!("no place for {other:?} yet"))),
+        }
+    }
+
+    /// Whether `ty` has `of_trait`, if `known` holds.
+    pub fn holds(
+        &self,
+        known: &[Goal],
+        ty: &Ty,
+        of_trait: &TraitRef,
+    ) -> Result<Answer, SynParserError> {
+        let mut solver = Solver::new(self, known);
+        Ok(match solver.choose(ty, of_trait)? {
+            Choice::Found { by, more, .. } => {
+                // The question itself is asked again, so that a circle through it is seen.
+                drop(more);
+                let mut solver = Solver::new(self, known);
+                match solver.prove(vec![ty.clone().has(of_trait.clone())])? {
+                    Eval::Yes => Answer::Yes(match by {
+                        By::Impl(key) => Proof::Impl(key),
+                        By::Bound => Proof::Bound,
+                        By::Language => Proof::Language,
+                    }),
+                    Eval::No => Answer::No,
+                    Eval::Maybe(doubts) => Answer::Undecided(doubts),
+                }
+            }
+            Choice::No => Answer::No,
+            Choice::Maybe(doubts) => Answer::Undecided(doubts),
+        })
+    }
+
+    /// Whether all of `goals` hold, if `known` does. `None` if that is not decided, with the reasons.
+    pub fn hold(
+        &self,
+        known: &[Goal],
+        goals: &[Goal],
+    ) -> Result<Result<bool, Vec<Doubt>>, SynParserError> {
+        Ok(match Solver::new(self, known).prove(goals.to_vec())? {
+            Eval::Yes => Ok(true),
+            Eval::No => Ok(false),
+            Eval::Maybe(doubts) => Err(doubts),
+        })
+    }
+
+    /// The impls that apply to `asked`, in the order of the graph.
+    pub fn applying_to(&self, asked: &Ty) -> Result<Vec<Applying>, SynParserError> {
+        let mut found = Vec::new();
+        for def in &self.own {
+            found.extend(self.applying(def, asked)?);
+        }
+        Ok(found)
+    }
+
+    fn applying(&self, def: &ImplDef, asked: &Ty) -> Result<Option<Applying>, SynParserError> {
+        let ImplKey::Own(imple) = def.key else {
+            return Ok(None);
+        };
+        let mut solver = Solver::new(self, &[]);
+        // The parameters of the asked type are open, and get their names back in the answer.
+        let mut names = Vec::new();
+        asked.any(&mut |part| {
+            part.add_params(&mut names);
+            false
+        });
+        let vars: Vec<Arg> = names.iter().map(|name| solver.new_var_for(name)).collect();
+        let open = asked.replace(&|leaf| ty::put_for(&names, &vars, &leaf));
+        let named = |leaf: ty::Leaf<'_>| ty::put_for(&vars, &names, &leaf);
+        // `struct Lamp<T: Shine>(T);`: only for these is there a `Lamp<T>`.
+        if let Ty::Item(TypeKey::Own(id), args) = &open {
+            let own = own_args(params_of(self.links.def(*id)?));
+            let goals = self.links.asked_in(&self.links.in_def(*id)?)?;
+            let goals = self.with_supertraits(goals)?.into_iter();
+            let open = |goal: Goal| goal.replace(&|leaf| ty::put_for(&own, args, &leaf));
+            solver.of_vars = goals.map(open).collect();
+        }
+
+        let values = solver.with_vars(def);
+        let put = |leaf: ty::Leaf<'_>| match leaf {
+            ty::Leaf::Param(key) => values.get(key).cloned(),
+            ty::Leaf::Var(_) => None,
+        };
+        let Some(mut doubts) = solver.equate(&def.self_type.replace(&put), &open)? else {
+            return Ok(None);
+        };
+        let goals = def.asks.iter().map(|goal| goal.replace(&put)).collect();
+        let more = match solver.prove(goals)? {
+            Eval::Yes => Vec::new(),
+            Eval::No => return Ok(None),
+            Eval::Maybe(more) => more,
+        };
+        let mut conditions = Vec::new();
+        for doubt in more {
+            match doubt {
+                Doubt::If(goal) => conditions.push(solver.resolve_goal(&goal).replace(&named)),
+                doubt if !doubts.contains(&doubt) => doubts.push(doubt),
+                _ => {}
+            }
+        }
+        let mut only_for = Vec::new();
+        for (name, var) in names.iter().zip(&vars) {
+            let (Arg::Type(Ty::Param(ParamKey::Own(id)))
+            | Arg::Const(Const::Param(ParamKey::Own(id)))) = name
+            else {
+                continue;
+            };
+            let value = match solver.resolve_arg(var) {
+                Arg::Type(ty) => Arg::Type(solver.normal(&ty)?),
+                value => value,
+            };
+            let value = value.replace(&named);
+            if value != *name && !matches!(value, Arg::Type(Ty::Var(_)) | Arg::Const(Const::Var(_)))
+            {
+                only_for.push((*id, value));
+            }
+        }
+        Ok(Some(Applying {
+            imple,
+            is_blanket: matches!(def.self_type, Ty::Param(_)),
+            only_for,
+            conditions,
+            doubts,
+        }))
     }
 }
