@@ -161,10 +161,9 @@ pub(crate) struct Wanted<'a> {
 impl Wanted<'_> {
     /// `workspace`: the folder with the `Cargo.lock` that the package is built with.
     pub(crate) fn find(&self, workspace: &Path) -> BuildScript {
-        self.find_with(workspace, &CargoSettings::of_process())
-    }
-
-    fn find_with(&self, workspace: &Path, settings: &CargoSettings) -> BuildScript {
+        // `OUT_DIR` is absolute, wherever ploke was started.
+        let workspace = &absolute(workspace);
+        let settings = CargoSettings::of_process();
         let mut command = format!("cargo check -p {}@{}", self.name, self.version);
         let found = settings.folders(workspace).and_then(|folders| {
             let host = folders.host();
@@ -293,6 +292,10 @@ impl Wanted<'_> {
     }
 }
 
+pub(crate) fn absolute(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 fn real_path(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.normalize())
 }
@@ -354,6 +357,15 @@ impl Printed {
             }
         }
         printed
+    }
+}
+
+impl std::fmt::Display for Setting {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.value {
+            Some(value) => write!(f, "{} = \"{value}\"", self.name),
+            None => f.write_str(&self.name),
+        }
     }
 }
 

@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use ploke_error::DiagnosticInfo;
+use ploke_transform::transform::CrateChange;
 use serde::{Deserialize, Serialize};
 use syn_parser::{SkippedTarget, error::SynParserError};
 
@@ -19,8 +20,14 @@ pub fn format_parse_failure(target_dir: &Path, err: &SynParserError) -> String {
     )
 }
 
+/// What the user should know about parts of a crate that are not stored.
+pub fn notices(change: &CrateChange) -> impl Iterator<Item = String> + '_ {
+    let targets = change.skipped_targets.iter().map(format_skipped_target);
+    targets.chain(change.build_script_problem.clone())
+}
+
 /// What to tell the user about a test, example or bench that is not in the database.
-pub fn format_skipped_target(target: &SkippedTarget) -> String {
+fn format_skipped_target(target: &SkippedTarget) -> String {
     format!(
         "Left out {root}\nReason: {error}\nIts items cannot be found or edited by name until this is solved. The rest of the crate is up to date.",
         root = target.root.display(),

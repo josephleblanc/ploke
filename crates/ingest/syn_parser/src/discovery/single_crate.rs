@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::{BuildScript, ScriptGap};
+use super::build_script::{BuildScript, ScriptGap, absolute};
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -650,7 +650,7 @@ impl CrateContext {
     /// variable.
     pub(crate) fn variable(&self, name: &str) -> Result<Option<String>, &ScriptGap> {
         if name == "CARGO_MANIFEST_DIR" {
-            return Ok(Some(self.root_path.display().to_string()));
+            return Ok(Some(absolute(&self.root_path).display().to_string()));
         }
         match &self.build_script {
             None => Ok(None),

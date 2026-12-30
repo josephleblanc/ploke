@@ -12,9 +12,7 @@ use crate::INDEXING_FAILURE_CONTAINMENT_NOTE;
 use crate::app_state::{AppState, IndexTarget, IndexTargetDir, handlers};
 use crate::chat_history::MessageKind;
 use crate::parser::{resolve_index_target, run_parse_resolved};
-use crate::utils::parse_errors::{
-    extract_nested_parser_diagnostics, format_parse_failure, format_skipped_target,
-};
+use crate::utils::parse_errors::{extract_nested_parser_diagnostics, format_parse_failure};
 
 use super::chat::add_msg_immediate;
 
@@ -108,14 +106,14 @@ pub async fn index_workspace(
 
     if needs_parse {
         match run_parse_resolved(Arc::clone(&state.db), &resolved) {
-            Ok(skipped_targets) => {
+            Ok(notices) => {
                 tracing::info!(
                     "Parse of target {} successful",
                     resolved.workspace_root.display()
                 );
-                for target in &skipped_targets {
+                for message in notices {
                     event_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
-                        message: format_skipped_target(target),
+                        message,
                         severity: crate::error::ErrorSeverity::Warning,
                     }));
                 }
