@@ -74,6 +74,7 @@ mod operation;
 mod scopes;
 mod signature;
 mod solve;
+mod table;
 mod text;
 mod ty;
 mod values;
@@ -88,6 +89,7 @@ pub use methods::{
 };
 pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
+pub use table::{Kind, Part, Table, TyAt, Types};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey, TraitRef, Ty,
     TypeKey,

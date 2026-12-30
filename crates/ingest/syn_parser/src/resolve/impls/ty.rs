@@ -281,7 +281,7 @@ impl Ty {
         })
     }
 
-    fn rebuild(&self, parts: &Parts<'_>) -> Ty {
+    pub(super) fn rebuild(&self, parts: &Parts<'_>) -> Ty {
         let boxed = |ty: &Ty| Box::new((parts.ty)(ty));
         let types = |types: &[Ty]| types.iter().map(parts.ty).collect();
         let goals = |goals: &[Goal]| goals.iter().map(|goal| goal.rebuild(parts)).collect();
@@ -392,9 +392,9 @@ fn putting<T>(put: PutIn<'_>, change: impl FnOnce(&Parts<'_>) -> T) -> T {
 }
 
 /// How the parts of something are changed.
-struct Parts<'f> {
-    ty: &'f dyn Fn(&Ty) -> Ty,
-    value: &'f dyn Fn(&Const) -> Const,
+pub(super) struct Parts<'f> {
+    pub(super) ty: &'f dyn Fn(&Ty) -> Ty,
+    pub(super) value: &'f dyn Fn(&Const) -> Const,
 }
 
 impl Parts<'_> {

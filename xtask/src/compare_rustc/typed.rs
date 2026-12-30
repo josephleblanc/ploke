@@ -258,10 +258,10 @@ pub fn add(
     all.bodies += 1;
     let body = all.bodies;
     let code = report.code;
-    let said = |kind, answer: Answer<&Ty, &TypeGap>, is_first| {
+    let said = |kind, answer: Answer<Ty, &TypeGap>, is_first| {
         let (ty, gaps) = match &answer {
-            Answer::All(ty) => (*ty, &[][..]),
-            Answer::AtLeast(more) => (more.found, more.gaps()),
+            Answer::All(ty) => (ty, &[][..]),
+            Answer::AtLeast(more) => (&more.found, more.gaps()),
         };
         let doubt = gaps.iter().find_map(|gap| match gap {
             TypeGap::Doubt(why) => Some(why.clone()),

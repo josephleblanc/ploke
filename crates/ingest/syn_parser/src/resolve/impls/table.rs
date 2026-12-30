@@ -1,0 +1,325 @@
+//! Types as small keys: `design-inference.md`, section 4. A table has each type once, with the keys of the types in it.
+
+use std::hash::Hash;
+use std::sync::Arc;
+
+use fxhash::FxHashMap;
+
+use super::ty::{Arg, Const, Leaf, OpenId, Parts, Ty, TypeKey};
+
+/// A type, by its place in a [`Table`]. In one table two types are the same only if their keys are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TyAt(u32);
+
+/// What stands in a type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Part {
+    Type(TyAt),
+    Const(ConstAt),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ConstAt(u32);
+
+/// A type without what stands in it. That is given for each kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// The arguments.
+    Item(TypeKey),
+    Builtin(&'static str),
+    Reference(bool),
+    Pointer(bool),
+    Slice,
+    /// The type, then the length.
+    Array,
+    Tuple,
+    Never,
+    /// What the body does not know, by its number there.
+    Unknown(u32),
+    /// Every other type. [`Table::rest`] is the type with unknowns in place of its parts.
+    Other(RestAt),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RestAt(u32);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Form {
+    kind: Kind,
+    /// In `lists`.
+    parts: u32,
+}
+
+/// The types of a table, to read them.
+#[derive(Debug, Clone, Default)]
+pub struct Types {
+    forms: Vec<Form>,
+    lists: Vec<Arc<[Part]>>,
+    consts: Vec<Const>,
+    rests: Vec<Arc<Ty>>,
+}
+
+/// Has each type once. New ones can be added.
+#[derive(Debug, Default)]
+pub struct Table {
+    types: Types,
+    forms: Numbers<Form>,
+    lists: Numbers<Arc<[Part]>>,
+    consts: Numbers<Const>,
+    rests: Numbers<Arc<Ty>>,
+}
+
+type Numbers<T> = FxHashMap<T, u32>;
+
+fn number<T: Clone + Eq + Hash>(all: &mut Vec<T>, numbers: &mut Numbers<T>, value: T) -> u32 {
+    *numbers.entry(value).or_insert_with_key(|value| {
+        all.push(value.clone());
+        all.len() as u32 - 1
+    })
+}
+
+impl std::ops::Deref for Table {
+    type Target = Types;
+
+    fn deref(&self) -> &Types {
+        &self.types
+    }
+}
+
+impl Ty {
+    /// Its parts, and itself with the number of each part in place of it.
+    fn taken_apart(&self) -> (Ty, Vec<Arg>) {
+        let parts = std::cell::RefCell::new(Vec::new());
+        let add = |arg: Arg| {
+            let mut parts = parts.borrow_mut();
+            parts.push(arg);
+            parts.len() as u32 - 1
+        };
+        let rest = self.rebuild(&Parts {
+            ty: &|ty| Ty::Var(add(Arg::Type(ty.clone()))),
+            value: &|value| Const::Var(add(Arg::Const(value.clone()))),
+        });
+        (rest, parts.into_inner())
+    }
+}
+
+impl Types {
+    pub fn kind(&self, ty: TyAt) -> Kind {
+        self.forms[ty.0 as usize].kind
+    }
+
+    pub fn parts(&self, ty: TyAt) -> &Arc<[Part]> {
+        &self.lists[self.forms[ty.0 as usize].parts as usize]
+    }
+
+    /// The types that stand directly in `ty`.
+    pub fn types(&self, ty: TyAt) -> impl DoubleEndedIterator<Item = TyAt> {
+        self.parts(ty).iter().filter_map(|part| match part {
+            Part::Type(ty) => Some(*ty),
+            Part::Const(_) => None,
+        })
+    }
+
+    pub fn rest(&self, at: RestAt) -> &Ty {
+        &self.rests[at.0 as usize]
+    }
+
+    pub fn length(&self, at: ConstAt) -> &Const {
+        &self.consts[at.0 as usize]
+    }
+
+    /// The type itself, with [`OpenId::Code`] for what is unknown.
+    pub fn tree(&self, ty: TyAt) -> Ty {
+        let types = || self.types(ty).map(|ty| self.tree(ty));
+        let inner = || Box::new(types().next().expect("this kind has a part"));
+        match self.kind(ty) {
+            Kind::Item(key) => {
+                let args = self.parts(ty).iter();
+                Ty::Item(key, args.map(|part| self.arg(*part)).collect())
+            }
+            Kind::Builtin(name) => Ty::Builtin(name),
+            Kind::Reference(is_mut) => Ty::Reference(is_mut, inner()),
+            Kind::Pointer(is_mut) => Ty::Pointer(is_mut, inner()),
+            Kind::Slice => Ty::Slice(inner()),
+            Kind::Array => match self.parts(ty)[1] {
+                Part::Const(length) => Ty::Array(inner(), self.length(length).clone()),
+                Part::Type(_) => unreachable!("the length stands behind the type"),
+            },
+            Kind::Tuple => Ty::Tuple(types().collect()),
+            Kind::Never => Ty::Never,
+            Kind::Unknown(number) => Ty::Open(Some(OpenId::Code(number))),
+            Kind::Other(rest) => {
+                let parts = self.parts(ty);
+                self.rest(rest).replace(&|leaf| match leaf {
+                    Leaf::Var(at) | Leaf::ConstVar(at) => {
+                        parts.get(at as usize).map(|part| self.arg(*part))
+                    }
+                    Leaf::Param(_) => None,
+                })
+            }
+        }
+    }
+
+    pub fn arg(&self, part: Part) -> Arg {
+        match part {
+            Part::Type(ty) => Arg::Type(self.tree(ty)),
+            Part::Const(value) => Arg::Const(self.length(value).clone()),
+        }
+    }
+
+    /// Says for each hole in the type which one it is: the number of the unknown, or `None` for a constant that is not known.
+    pub fn each_unknown(&self, ty: TyAt, say: &mut dyn FnMut(Option<u32>)) {
+        if let Kind::Unknown(number) = self.kind(ty) {
+            return say(Some(number));
+        }
+        let is_open = |part: &Part| match part {
+            Part::Const(value) => {
+                matches!(self.length(*value), Const::Written(text) if text == "_")
+            }
+            Part::Type(_) => false,
+        };
+        if self.parts(ty).iter().any(is_open) {
+            say(None);
+        }
+        self.types(ty).for_each(|ty| self.each_unknown(ty, say));
+    }
+
+    pub fn has_unknown(&self, ty: TyAt) -> bool {
+        let mut found = false;
+        self.each_unknown(ty, &mut |_| found = true);
+        found
+    }
+}
+
+impl Table {
+    pub fn make(&mut self, kind: Kind, parts: &[Part]) -> TyAt {
+        let parts = match self.lists.get(parts) {
+            Some(known) => *known,
+            None => number(&mut self.types.lists, &mut self.lists, parts.into()),
+        };
+        let form = Form { kind, parts };
+        TyAt(number(&mut self.types.forms, &mut self.forms, form))
+    }
+
+    pub fn add_const(&mut self, value: &Const) -> ConstAt {
+        ConstAt(match self.consts.get(value) {
+            Some(known) => *known,
+            None => number(&mut self.types.consts, &mut self.consts, value.clone()),
+        })
+    }
+
+    pub fn builtin(&mut self, name: &'static str) -> TyAt {
+        self.make(Kind::Builtin(name), &[])
+    }
+
+    pub fn never(&mut self) -> TyAt {
+        self.make(Kind::Never, &[])
+    }
+
+    pub fn unknown(&mut self, number: u32) -> TyAt {
+        self.make(Kind::Unknown(number), &[])
+    }
+
+    pub fn reference(&mut self, is_mut: bool, of: TyAt) -> TyAt {
+        self.make(Kind::Reference(is_mut), &[Part::Type(of)])
+    }
+
+    pub fn tuple(&mut self, types: impl IntoIterator<Item = TyAt>) -> TyAt {
+        let parts: Vec<_> = types.into_iter().map(Part::Type).collect();
+        self.make(Kind::Tuple, &parts)
+    }
+
+    pub fn unit(&mut self) -> TyAt {
+        self.make(Kind::Tuple, &[])
+    }
+
+    /// `ty` as a key. `open` says what stands where it is open.
+    pub fn add(
+        &mut self,
+        ty: &Ty,
+        open: &mut dyn FnMut(&mut Self, Option<OpenId>) -> TyAt,
+    ) -> TyAt {
+        let kind = match ty {
+            Ty::Open(id) => return open(self, *id),
+            Ty::Item(key, _) => Kind::Item(*key),
+            Ty::Builtin(name) => Kind::Builtin(name),
+            Ty::Reference(is_mut, _) => Kind::Reference(*is_mut),
+            Ty::Pointer(is_mut, _) => Kind::Pointer(*is_mut),
+            Ty::Slice(_) => Kind::Slice,
+            Ty::Array(..) => Kind::Array,
+            Ty::Tuple(_) => Kind::Tuple,
+            Ty::Never => Kind::Never,
+            Ty::Param(_)
+            | Ty::Var(_)
+            | Ty::Outside { .. }
+            | Ty::Function { .. }
+            | Ty::Object(_)
+            | Ty::Opaque(..)
+            | Ty::Assoc(_) => {
+                let (rest, args) = ty.taken_apart();
+                let parts: Vec<_> = args.iter().map(|arg| self.add_arg(arg, open)).collect();
+                let rest = RestAt(self.add_rest(rest.into()));
+                return self.make(Kind::Other(rest), &parts);
+            }
+        };
+        let parts: Vec<_> = match ty {
+            Ty::Item(_, args) => args.iter().map(|arg| self.add_arg(arg, open)).collect(),
+            Ty::Reference(_, of) | Ty::Pointer(_, of) | Ty::Slice(of) => {
+                vec![Part::Type(self.add(of, open))]
+            }
+            Ty::Array(of, length) => {
+                vec![
+                    Part::Type(self.add(of, open)),
+                    Part::Const(self.add_const(length)),
+                ]
+            }
+            Ty::Tuple(types) => {
+                let types = types.iter().map(|ty| Part::Type(self.add(ty, open)));
+                types.collect()
+            }
+            _ => Vec::new(),
+        };
+        self.make(kind, &parts)
+    }
+
+    fn add_arg(
+        &mut self,
+        arg: &Arg,
+        open: &mut dyn FnMut(&mut Self, Option<OpenId>) -> TyAt,
+    ) -> Part {
+        match arg {
+            Arg::Type(ty) => Part::Type(self.add(ty, open)),
+            Arg::Const(value) => Part::Const(self.add_const(value)),
+        }
+    }
+
+    /// The key that `ty` of the table `from` has here. `known` are those that were asked before.
+    pub fn take(&mut self, from: &Types, ty: TyAt, known: &mut FxHashMap<TyAt, TyAt>) -> TyAt {
+        if let Some(own) = known.get(&ty) {
+            return *own;
+        }
+        let parts = from.parts(ty).iter().map(|part| match part {
+            Part::Type(ty) => Part::Type(self.take(from, *ty, known)),
+            Part::Const(value) => Part::Const(self.add_const(from.length(*value))),
+        });
+        let parts: Vec<_> = parts.collect();
+        let kind = match from.kind(ty) {
+            Kind::Other(rest) => {
+                Kind::Other(RestAt(self.add_rest(from.rests[rest.0 as usize].clone())))
+            }
+            kind => kind,
+        };
+        let own = self.make(kind, &parts);
+        known.insert(ty, own);
+        own
+    }
+
+    fn add_rest(&mut self, rest: Arc<Ty>) -> u32 {
+        number(&mut self.types.rests, &mut self.rests, rest)
+    }
+
+    /// The types alone. No more can be added.
+    pub fn closed(self) -> Types {
+        self.types
+    }
+}

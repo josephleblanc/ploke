@@ -62,7 +62,7 @@ fn locals(output: &ParserOutput) -> Vec<(String, String)> {
     let report = report.expect("the code of `go`");
     let locals = report.code.locals.iter().map(|(id, local)| {
         let ty = match report.types.local(report.code, id) {
-            Answer::All(ty) => short(&impls[0].text(ty)),
+            Answer::All(ty) => short(&impls[0].text(&ty)),
             Answer::AtLeast(more) => {
                 let gaps = more.gaps().iter().map(|gap| gap.label());
                 format!("? {}", gaps.collect::<Vec<_>>().join(", "))
@@ -299,8 +299,8 @@ fn go(x: (other::A, u8, u8)) { x.unit(); x.wide(); }
     let output = parse_in("2021", code);
     let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
     let wanted = [
-        "unit MethodCall Method@3, ? doubt",
-        "wide MethodCall Method@4, ? doubt",
+        "unit MethodCall Method@3, ? doubt about a type",
+        "wide MethodCall Method@4, ? doubt about a type",
     ];
     assert_eq!(found, wanted);
 }
