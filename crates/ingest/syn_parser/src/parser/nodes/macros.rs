@@ -96,6 +96,7 @@ impl CallGap {
             Self::OtherPackage(_) => "OtherPackage",
             Self::NotOnDisk(_) => "NotOnDisk",
             Self::NotInPackage(_) => "NotInPackage",
+            Self::Unreadable { .. } => "Unreadable",
             Self::Procedural { .. } => "Procedural",
             Self::Late => "Late",
             Self::Definition(_) => "Definition",
@@ -118,6 +119,7 @@ impl CallGap {
             | Self::NotOnDisk(package)
             | Self::NotInPackage(package) => (Some(package.as_str()), None),
             Self::Procedural { package, name } => (Some(package.as_str()), Some(name.into())),
+            Self::Unreadable { package, error } => (Some(package.as_str()), Some(error.into())),
             Self::Definition(error) | Self::Call(error) | Self::Items(error) => {
                 (None, Some(error.into()))
             }
@@ -146,6 +148,9 @@ pub enum CallGap {
     NotOnDisk(String),
     #[error("the package `{0}` has no macro with this name")]
     NotInPackage(String),
+    /// The manifest, or a file that can have the macro.
+    #[error("the package `{package}`, which can have the macro, cannot be read: {error}")]
+    Unreadable { package: String, error: String },
     #[error("`{name}` is a procedural macro of the package `{package}`")]
     Procedural { package: String, name: String },
     #[error("the macro is made by a call that waits for this one")]

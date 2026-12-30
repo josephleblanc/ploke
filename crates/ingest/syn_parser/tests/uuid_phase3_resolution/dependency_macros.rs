@@ -286,6 +286,71 @@ fn a_call_that_cannot_be_expanded_says_why() {
     assert_eq!(functions(&graph), names(&[]));
 }
 
+/// A dependency with an error does not stop the package, and the user is told where the error is.
+#[test]
+fn an_error_in_a_dependency_is_told() {
+    let half = format!("{}mod bad;\n", exported("good", "good"));
+    let bad = format!("{}fn ( {{\n", exported("lost", "lost"));
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nhalf = { path = \"../half\" }\ntorn = { path = \"../torn\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            "half::good! {}\nhalf::lost! {}\ntorn::any! {}\nfn after() {}\n",
+        ),
+        ("half/Cargo.toml", "half 2021"),
+        ("half/src/lib.rs", &half),
+        ("half/src/bad.rs", &bad),
+        ("torn/Cargo.toml", "torn 2021\n[dependencies\n"),
+        ("torn/src/lib.rs", &exported("any", "any")),
+    ]);
+    assert_eq!(
+        functions(&graph),
+        names(&["lib.rs crate::after", "lib.rs crate::good"])
+    );
+    let gaps = gaps(&graph).into_iter();
+    let told: Vec<_> = gaps
+        .map(|(path, gap)| match gap {
+            CallGap::Unreadable { package, error } => (path, package, error),
+            other => panic!("{path} is {other:?}"),
+        })
+        .collect();
+    let [(lost, half, bad_file), (any, torn, manifest)] = &told[..] else {
+        panic!("two gaps, not {told:?}");
+    };
+    assert_eq!((&lost[..], &half[..]), ("half::lost", "half 0.1.0"));
+    assert!(bad_file.contains("half/src/bad.rs"), "{bad_file}");
+    assert_eq!((&any[..], &torn[..]), ("torn::any", "torn"));
+    assert!(manifest.contains("torn/Cargo.toml"), "{manifest}");
+}
+
+/// The tests of a package call its own procedural macros by the name of the library.
+#[test]
+fn a_test_calls_a_procedural_macro_of_its_package() {
+    let graph = parse(&[
+        ("app/Cargo.toml", "app 2021\n[lib]\nproc-macro = true\n"),
+        (
+            "app/src/lib.rs",
+            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn build(input: TokenStream) -> TokenStream { input }\n",
+        ),
+        (
+            "app/tests/calls.rs",
+            "use app::build;\napp::build! {}\nbuild! {}\n",
+        ),
+    ]);
+    let gap = CallGap::Procedural {
+        package: "app 0.1.0".to_string(),
+        name: "build".to_string(),
+    };
+    let expected = [
+        ("app::build".to_string(), gap.clone()),
+        ("build".to_string(), gap),
+    ];
+    assert_eq!(gaps(&graph), expected);
+}
+
 /// Cargo refuses this if both are always there, but an optional dependency can lead back.
 #[test]
 fn packages_that_depend_on_each_other_end() {

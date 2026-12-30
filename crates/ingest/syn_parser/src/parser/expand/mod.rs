@@ -568,6 +568,9 @@ impl<'a> Expansion<'a> {
             let path = file.path().normalize();
             let keeps_macros = file.has_attribute("macro_use");
             self.files.insert(path, (index, keeps_macros));
+            for name in file.procedural_macros() {
+                self.names.add_procedural(name);
+            }
             let mut left = file.take_entries();
             left.reverse();
             self.steps.push(Steps {
@@ -1383,6 +1386,7 @@ impl From<Elsewhere> for CallGap {
             Elsewhere::NotOnDisk(package) => Self::NotOnDisk(package),
             Elsewhere::Procedural { package, name } => Self::Procedural { package, name },
             Elsewhere::Missing(package) => Self::NotInPackage(package),
+            Elsewhere::Unreadable { package, error } => Self::Unreadable { package, error },
             Elsewhere::NotAsked => Self::NotFound,
         }
     }

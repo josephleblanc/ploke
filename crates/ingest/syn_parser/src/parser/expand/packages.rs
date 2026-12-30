@@ -13,7 +13,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::Deserialize;
 use walkdir::WalkDir;
 
-use super::names::{Answer, Line, Names, Way};
+use super::names::{Answer, Elsewhere, Line, Names, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
@@ -135,6 +135,20 @@ impl Packages {
         self.get(number).label()
     }
 
+    /// Why a macro is not in the package.
+    pub(super) fn why_missing(&self, number: Number) -> Elsewhere {
+        let package = self.get(number);
+        let label = package.label();
+        let mut readings = package.names.iter().filter_map(OnceLock::get);
+        match readings.find_map(|names| names.error()) {
+            Some(error) => Elsewhere::Unreadable {
+                package: label,
+                error: error.clone(),
+            },
+            None => Elsewhere::Missing(label),
+        }
+    }
+
     /// The name of its library in the text of others.
     pub(super) fn library(&self, number: Number) -> Option<String> {
         let package = self.get(number);
@@ -150,22 +164,27 @@ impl Packages {
             .map_or_else(Default::default, |context| context.edition)
     }
 
-    /// The package that a manifest means. `None` if its source is not on disk or cannot be read.
+    /// The package that a manifest means, or why it is not read.
     pub(super) fn find(
         &self,
         name: &str,
         spec: &DependencySpec,
         asked: AskedFeatures,
         dependent: &Dependent,
-    ) -> Option<Number> {
-        let folder = self.folder_of(name, spec, dependent)?;
+    ) -> Result<Number, Elsewhere> {
+        let folder = self.folder_of(name, spec, dependent);
+        let folder = folder.ok_or_else(|| Elsewhere::NotOnDisk(name.to_string()))?;
         let is_same = |package: &Arc<Package>| package.folder == folder && package.asked == asked;
         let known = self.known.read().expect("no thread stops in between");
         if let Some(number) = known.iter().position(is_same) {
-            return Some(number as Number);
+            return Ok(number as Number);
         }
         drop(known);
-        let context = library_context(&folder, &asked).ok()?;
+        let context = library_context(&folder, &asked);
+        let context = context.map_err(|error| Elsewhere::Unreadable {
+            package: name.to_string(),
+            error: error.to_string(),
+        })?;
         let mut known = self.known.write().expect("no thread stops in between");
         // Another thread may have been faster.
         let number = known.iter().position(is_same).unwrap_or_else(|| {
@@ -178,7 +197,7 @@ impl Packages {
             }));
             known.len() - 1
         });
-        Some(number as Number)
+        Ok(number as Number)
     }
 
     fn folder_of(

@@ -429,6 +429,11 @@ pub(super) enum Elsewhere {
     },
     /// The package has no macro of this name.
     Missing(String),
+    /// It can be in this package, whose manifest or some file has an error.
+    Unreadable {
+        package: String,
+        error: String,
+    },
     /// This reading of a dependency leaves out what is in others.
     NotAsked,
 }
@@ -460,7 +465,7 @@ struct Dependency {
     spec: DependencySpec,
     asked: AskedFeatures,
     is_renamed: bool,
-    found: OnceLock<Option<Number>>,
+    found: OnceLock<Result<Number, Elsewhere>>,
 }
 
 /// The names in all modules of the package, by target.
@@ -482,6 +487,8 @@ pub(crate) struct Names {
     definitions: HashMap<String, Vec<Definition>>,
     /// The functions of a library of procedural macros, by the name that others use.
     procedural: HashSet<String>,
+    /// Why a file of a dependency was not read, for the first of them.
+    error: Option<String>,
     dependencies: BTreeMap<String, Dependency>,
     /// The names that a definition or a `use` gives to something that can be a macro, in any module. Another
     /// one can only come from another package.
@@ -547,6 +554,7 @@ impl Names {
             made_outside: OnceLock::new(),
             definitions: HashMap::new(),
             procedural: HashSet::new(),
+            error: None,
             dependencies,
             macro_names: HashSet::new(),
             leads_outside: false,
@@ -599,6 +607,15 @@ impl Names {
 
     pub(super) fn add_procedural(&mut self, name: &str) {
         self.procedural.insert(plain(name).to_string());
+        self.macro_names.insert(plain(name).to_string());
+    }
+
+    pub(crate) fn note_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
+
+    pub(super) fn error(&self) -> Option<&String> {
+        self.error.as_ref()
     }
 
     pub(super) fn add_all(&mut self, names: Vec<Named>, definitions: &[Definition]) {
@@ -763,9 +780,7 @@ impl Names {
         };
         let found = search.called(start, &question.path);
         match search.missing.take() {
-            Some(package) if found.is_none() => {
-                search.answer(Some(Meant::Elsewhere(Elsewhere::Missing(package))))
-            }
+            Some(why) if found.is_none() => search.answer(Some(Meant::Elsewhere(why))),
             _ => search.answer(found),
         }
     }
@@ -786,8 +801,7 @@ impl Names {
             is_use: false,
         };
         search.called(start, &question.path);
-        let absent = search.not_on_disk.take()?;
-        Some(Meant::Elsewhere(Elsewhere::NotOnDisk(absent)))
+        search.not_read.take().map(Meant::Elsewhere)
     }
 
     /// The macro that others find at `path::name`.
@@ -798,11 +812,6 @@ impl Names {
         name: &str,
         trail: &Trail,
     ) -> Answer<Meant> {
-        if path.is_empty() && self.procedural.contains(name) {
-            let package = format!("{} {}", self.package, self.version_of_package);
-            let name = name.to_string();
-            return Answer::Found(Meant::Elsewhere(Elsewhere::Procedural { package, name }));
-        }
         let mut search = Search::new(self, packages, (0, AS_LIBRARY), trail);
         let found = match search.from_outside(path) {
             Some(Way::Module(module)) => search.macro_in(&module, name, None),
@@ -845,8 +854,8 @@ impl Names {
             packages.find(package, spec, dependency.asked.clone(), &dependent)
         });
         match found {
-            Some(number) => Way::Package(*number, Vec::new()),
-            None => Way::Closed(Elsewhere::NotOnDisk(dependency.package.clone())),
+            Ok(number) => Way::Package(*number, Vec::new()),
+            Err(why) => Way::Closed(why.clone()),
         }
     }
 }
@@ -895,10 +904,10 @@ struct Search<'a> {
     known: HashMap<Line, Option<Meaning>>,
     trail: Trail,
     needs: Vec<Needed>,
-    /// A package that a path names, and that does not have the macro.
-    missing: Option<String>,
-    /// A package that can have the name, but cannot be read.
-    not_on_disk: Option<String>,
+    /// Why a package that a path names does not give the macro.
+    missing: Option<Elsewhere>,
+    /// Why a package that can have the name was not read.
+    not_read: Option<Elsewhere>,
 }
 
 #[derive(Clone)]
@@ -926,7 +935,7 @@ impl<'a> Search<'a> {
             },
             needs: Vec::new(),
             missing: None,
-            not_on_disk: None,
+            not_read: None,
         }
     }
 
@@ -985,7 +994,7 @@ impl<'a> Search<'a> {
                 Way::Package(number, path) => {
                     let found = self.macro_of(number, &path, name);
                     if found.is_none() {
-                        self.missing = Some(self.packages.label(number));
+                        self.missing = Some(self.packages.why_missing(number));
                     }
                     found
                 }
@@ -1045,8 +1054,8 @@ impl<'a> Search<'a> {
     }
 
     fn note_absent(&mut self, elsewhere: Elsewhere) {
-        if let Elsewhere::NotOnDisk(package) = elsewhere {
-            self.not_on_disk.get_or_insert(package);
+        if let Elsewhere::NotOnDisk(_) | Elsewhere::Unreadable { .. } = elsewhere {
+            self.not_read.get_or_insert(elsewhere);
         }
     }
 
@@ -1079,7 +1088,18 @@ impl<'a> Search<'a> {
                 return Some(found);
             }
         }
-        None
+        // Rust has these only for other crates.
+        let is_library = matches!(&self.names.library, Some((_, library)) if *library == home.target);
+        let is_outside = viewer.is_none_or(|viewer| viewer.target != home.target);
+        let is_procedural = is_library
+            && is_outside
+            && home.path.is_empty()
+            && self.names.procedural.contains(name);
+        is_procedural.then(|| {
+            let package = format!("{} {}", self.names.package, self.names.version_of_package);
+            let name = name.to_string();
+            Meant::Elsewhere(Elsewhere::Procedural { package, name })
+        })
     }
 
     /// What a `use` line in the module `home` gives for a name. What a glob gives, both its own module and the
