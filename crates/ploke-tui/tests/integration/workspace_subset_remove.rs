@@ -256,11 +256,11 @@ async fn workspace_remove_updates_runtime_membership_focus_and_snapshot_metadata
         vec![workspace_root.clone(), nested_root.clone()]
     );
     assert!(
-        !state
+        state
             .db
             .is_hnsw_index_registered(&active_set)
             .expect("post-remove hnsw state"),
-        "workspace remove should leave search availability explicitly invalidated"
+        "workspace remove should make the vector index again from what is left"
     );
 
     let context_rows = state
@@ -464,11 +464,11 @@ async fn workspace_load_crates_restores_removed_member_and_snapshot_metadata() {
         .collect()
     );
     assert!(
-        !state
+        state
             .db
             .is_hnsw_index_registered(&active_set)
             .expect("post-import hnsw state"),
-        "subset import should explicitly invalidate active HNSW availability"
+        "subset import should make the vector index again with what was loaded"
     );
 
     let context_roots = state

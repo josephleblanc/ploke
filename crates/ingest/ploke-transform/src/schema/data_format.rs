@@ -13,12 +13,7 @@ const FORMATS: &[&str] = &[
     // 1 and 2 were written on `wren/run` only.
     "d88414ff-0e47-51ea-b446-1951dadd71ef",
     "82158a33-cc0f-57bc-9285-c9bfbd166439",
-    // 3 to 6 were written on `wren/m-save` only, before it had all other lanes.
-    "450476de-58cc-578a-8ff8-acb3f2885187",
-    "baae2d14-6803-51cd-89a5-0b4a161684ab",
-    "de6eb91c-852b-584f-9249-325565c54b13",
-    "2a4021ad-d93b-53a2-9308-bced9f761155",
-    "34a553b4-f005-566c-b2a3-9268a5e86be7",
+    "5196b47a-e421-52a1-8d5c-cbc596689cad",
 ];
 
 /// What the stored rows mean, IDs and values. Tables and columns are compared by themselves.

@@ -1,0 +1,581 @@
+//! What tools say of macros: where an item comes from, where a macro is used, and what is missing.
+//!
+//! The lists are cut short, since a model reads them. The counts never are.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use ploke_core::ItemText;
+use ploke_db::macro_calls::{
+    CallSite, Gap, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin, gaps, gaps_at, gaps_in,
+    made_by, uses_of,
+};
+use ploke_db::neighbors::ItemAddress;
+use ploke_error::{DomainError, Error, InternalError};
+use ploke_io::IoManagerHandle;
+use serde::{Deserialize, Serialize};
+
+use super::get_code_edges::{NeighborGroup, group};
+use crate::app_state::AppState;
+use crate::rag::utils::NodeKind;
+
+/// How many names of items one list has.
+const NAMES: usize = 40;
+/// How many files or reasons one list has, and how many calls for each.
+const GROUPS: usize = 10;
+const CALLS: usize = 5;
+/// How much is shown of a piece of text, in characters.
+const LENGTH: usize = 120;
+
+/// What there is to say about the macros around one item.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MacroInfo {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<MadeByInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used_by: Option<UsedByInfo>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<MissingInfo>,
+}
+
+/// The macro call that an item came through.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MadeByInfo {
+    /// `lamps! src/lib.rs:13`
+    pub call: String,
+    /// Which text has to be edited to change the item.
+    pub edit: String,
+    /// The parts of the item that are written in the call.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from_call: Vec<String>,
+    /// The arguments to look up the macro.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub definition: Option<NeighborGroup>,
+    pub also_made: ItemList,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<MissingInfo>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemList {
+    pub count: usize,
+    pub items: Vec<NeighborGroup>,
+    /// How many of `count` are not in `items`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub not_shown: usize,
+}
+
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+/// Where a macro is used. All of this can change with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsedByInfo {
+    pub note: String,
+    pub calls: usize,
+    pub items_made: usize,
+    pub files: Vec<UsesInFile>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub files_not_shown: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub missing: Option<MissingInfo>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UsesInFile {
+    pub file_path: String,
+    pub lines: Vec<usize>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub lines_not_shown: usize,
+    pub items_made: usize,
+    pub item_names: Vec<String>,
+}
+
+/// Macro calls that are not expanded, so that the graph lacks what they make.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MissingInfo {
+    pub calls: usize,
+    pub reasons: Vec<Missing>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reasons_not_shown: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Missing {
+    pub reason: String,
+    /// `absent! src/lib.rs:7`
+    pub calls: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub calls_not_shown: usize,
+}
+
+const USES_NOTE: &str = "Calls that stand in the place of an item, in all loaded packages. \
+     Calls in the bodies of functions, in types and in expressions are not in the graph: search the text for those.";
+
+/// The texts of the files with these calls. A file that changed since it was read has none.
+struct Texts<'a> {
+    root: &'a Path,
+    files: BTreeMap<PathBuf, String>,
+}
+
+impl<'a> Texts<'a> {
+    async fn read(
+        io: &IoManagerHandle,
+        root: &'a Path,
+        sites: Vec<CallSite>,
+    ) -> Result<Self, Error> {
+        let wanted = sites.into_iter();
+        let wanted: BTreeMap<_, _> = wanted.map(|site| (site.file_path.clone(), site)).collect();
+        let mut files = BTreeMap::new();
+        for (file, site) in wanted {
+            let read = io.read_full_verified(file.clone(), site.file_hash, site.namespace);
+            let read = read.await.map_err(|error| {
+                Error::Internal(InternalError::CompilerError(format!(
+                    "io channel error: {error}"
+                )))
+            })?;
+            // The calls in it are named without a line
+            if let Ok(text) = read {
+                files.insert(file, text);
+            }
+        }
+        Ok(Self { root, files })
+    }
+
+    fn relative(&self, file: &Path) -> String {
+        file.strip_prefix(self.root)
+            .unwrap_or(file)
+            .display()
+            .to_string()
+    }
+
+    fn text(&self, site: &CallSite) -> Option<&str> {
+        self.files.get(&site.file_path)?.get(site.bytes.clone())
+    }
+
+    fn line(&self, site: &CallSite) -> Option<usize> {
+        let before = self.files.get(&site.file_path)?.get(..site.bytes.start)?;
+        Some(before.matches('\n').count() + 1)
+    }
+
+    /// `lamps! src/lib.rs:13` or `derive(Clone) src/lib.rs:13`
+    fn place(&self, site: &CallSite) -> String {
+        let name = shown_call(&site.path, site.is_derive);
+        let file = self.relative(&site.file_path);
+        match self.line(site) {
+            Some(line) => format!("{name} {file}:{line}"),
+            None => format!("{name} {file} (changed since it was indexed)"),
+        }
+    }
+
+    fn gap_place(&self, gap: &Gap) -> String {
+        let place = self.place(&gap.site);
+        match gap.path == gap.site.path {
+            true => place,
+            false => {
+                let name = shown_call(&gap.path, gap.derives_on.is_some());
+                format!("{name} inside {place}")
+            }
+        }
+    }
+
+    fn missing(&self, gaps: &[Gap]) -> Option<MissingInfo> {
+        if gaps.is_empty() {
+            return None;
+        }
+        let mut by_reason = BTreeMap::<String, Vec<&Gap>>::new();
+        for gap in gaps {
+            let reason = cut(&gap.cause.to_string());
+            by_reason.entry(reason).or_default().push(gap);
+        }
+        let reasons_not_shown = by_reason.len().saturating_sub(GROUPS);
+        let mut by_reason: Vec<_> = by_reason.into_iter().collect();
+        by_reason.sort_by_key(|(_, gaps)| std::cmp::Reverse(gaps.len()));
+        let shown = by_reason.into_iter().take(GROUPS);
+        let shown = shown.map(|(reason, gaps)| Missing {
+            reason,
+            calls: gaps
+                .iter()
+                .take(CALLS)
+                .map(|gap| self.gap_place(gap))
+                .collect(),
+            calls_not_shown: gaps.len().saturating_sub(CALLS),
+        });
+        Some(MissingInfo {
+            calls: gaps.len(),
+            reasons: shown.collect(),
+            reasons_not_shown,
+        })
+    }
+}
+
+fn shown_call(path: &str, is_derive: bool) -> String {
+    match is_derive {
+        true => format!("derive({path})"),
+        false => format!("{path}!"),
+    }
+}
+
+fn cut(text: &str) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    match text.char_indices().nth(LENGTH) {
+        Some((end, _)) => format!("{}...", &text[..end]),
+        None => text,
+    }
+}
+
+fn list(items: Vec<ItemAddress>, unnamed: usize, root: &Path) -> ItemList {
+    let count = items.len() + unnamed;
+    let shown = items.into_iter().take(NAMES).collect();
+    ItemList {
+        count,
+        items: group(shown, root),
+        not_shown: unnamed + (count - unnamed).saturating_sub(NAMES),
+    }
+}
+
+impl MacroInfo {
+    /// `None` if macros have nothing to do with the item.
+    pub(super) async fn find(
+        state: &AppState,
+        kind: NodeKind,
+        item: &ItemText,
+        root: &Path,
+    ) -> Result<Option<Self>, Error> {
+        let made = made_by(&state.db, item.id())?;
+        let uses = match kind {
+            NodeKind::Macro => Some(uses_of(&state.db, item.id())?),
+            _ => None,
+        };
+        let gaps = gaps_in(&state.db, item.id())?;
+        let mut all = sites(&gaps);
+        for made in made.iter() {
+            all.push(made.site.clone());
+            all.extend(sites(&made.gaps));
+        }
+        for found in uses.iter().flatten() {
+            all.push(found.site.clone());
+            all.extend(sites(&found.gaps));
+        }
+        let texts = Texts::read(&state.io_handle, root, all).await?;
+        let info = Self {
+            made_by: made.map(|made| made_by_info(made, &texts)),
+            used_by: uses.map(|uses| used_by_info(&uses, &texts)),
+            missing: texts.missing(&gaps),
+        };
+        Ok((info != Self::default()).then_some(info))
+    }
+}
+
+fn sites(gaps: &[Gap]) -> Vec<CallSite> {
+    gaps.iter().map(|gap| gap.site.clone()).collect()
+}
+
+fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
+    let MadeBy {
+        site,
+        from,
+        text,
+        others: MadeItems { items, unnamed, .. },
+        gaps,
+    } = made;
+    let name = &from.path;
+    let definition = match (&from.definition, &from.package) {
+        (Some(_), _) => format!("the definition of `{name}!`"),
+        (None, Some(package)) => format!(
+            "the definition of `{name}!` in the package {package}, which is not loaded and not to be edited"
+        ),
+        (None, None) => format!("the definition of `{name}!`"),
+    };
+    let mut from_call = Vec::new();
+    let edit = match text {
+        _ if site.is_derive && from.path == site.path => format!(
+            "A derive made it from the type. Change the type, or write the impl instead of `derive({name})`."
+        ),
+        TextOrigin::InCall => {
+            "The item stands word for word in the call. Edit it like any other.".to_string()
+        }
+        TextOrigin::Pieces(pieces) => {
+            let file = texts.files.get(&site.file_path);
+            let words = pieces.iter().filter_map(|piece| file?.get(piece.clone()));
+            for word in words.map(cut) {
+                if !from_call.contains(&word) {
+                    from_call.push(word);
+                }
+            }
+            match pieces.is_empty() {
+                true => {
+                    format!("Nothing of it is in the call. All of its text is in {definition}.")
+                }
+                false => format!(
+                    "`from_call` is in the call: to change that, edit the call. The rest is in {definition}."
+                ),
+            }
+        }
+    };
+    from_call.truncate(GROUPS);
+    MadeByInfo {
+        call: texts.place(&site),
+        edit,
+        from_call,
+        definition: from
+            .definition
+            .and_then(|found| group(vec![found], texts.root).pop()),
+        also_made: list(items, unnamed, texts.root),
+        missing: texts.missing(&gaps),
+    }
+}
+
+fn used_by_info(uses: &[MacroUse], texts: &Texts) -> UsedByInfo {
+    let mut by_file = BTreeMap::<_, Vec<&MacroUse>>::new();
+    for found in uses {
+        by_file
+            .entry(&found.site.file_path)
+            .or_default()
+            .push(found);
+    }
+    let mut names_left = NAMES;
+    let mut files = Vec::new();
+    for (file, uses) in by_file.iter().take(GROUPS) {
+        let lines: BTreeSet<_> = uses
+            .iter()
+            .filter_map(|found| texts.line(&found.site))
+            .collect();
+        let made = || uses.iter().flat_map(|found| &found.made.items);
+        let item_names: Vec<_> = made().take(names_left).map(short_name).collect();
+        names_left -= item_names.len();
+        files.push(UsesInFile {
+            file_path: texts.relative(file),
+            lines_not_shown: lines.len().saturating_sub(GROUPS),
+            lines: lines.into_iter().take(GROUPS).collect(),
+            items_made: uses.iter().map(|found| found.made.count()).sum(),
+            item_names,
+        });
+    }
+    let gaps: Vec<_> = uses
+        .iter()
+        .flat_map(|found| found.gaps.iter().cloned())
+        .collect();
+    UsedByInfo {
+        note: USES_NOTE.to_string(),
+        calls: uses.len(),
+        items_made: uses.iter().map(|found| found.made.count()).sum(),
+        files,
+        files_not_shown: by_file.len().saturating_sub(GROUPS),
+        missing: texts.missing(&gaps),
+    }
+}
+
+/// `Lamp::glow` for a method, `impl Shape for Lamp` for an impl, and else the name.
+fn short_name(item: &ItemAddress) -> String {
+    match (item.kind, item.module_path.last()) {
+        ("impl", _) => format!("impl {}", item.name),
+        ("method" | "assoc_const" | "assoc_type", Some(owner)) => {
+            format!("{owner}::{}", item.name)
+        }
+        _ => item.name.clone(),
+    }
+}
+
+/// Whether the text has this name as a whole word.
+fn has_word(text: &str, word: &str) -> bool {
+    let is_part = |c: char| c.is_alphanumeric() || c == '_';
+    text.split(|c| !is_part(c)).any(|found| found == word)
+}
+
+/// For an item that a lookup does not find: what is missing at that place, or nothing if all of it is known.
+pub(super) async fn missing_note(
+    state: &AppState,
+    root: &Path,
+    file: &Path,
+    module_path: &[String],
+    name: &str,
+) -> Result<String, Error> {
+    let gaps = gaps_at(&state.db, file, module_path)?;
+    let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
+    let has_name = |gap: &&Gap| {
+        texts
+            .text(&gap.site)
+            .is_some_and(|text| has_word(text, name))
+    };
+    let (with_name, others): (Vec<_>, Vec<_>) = gaps.iter().partition(has_name);
+    let Some(missing) = texts.missing(&gaps) else {
+        return Ok(String::new());
+    };
+    let mut note = format!(
+        " This does not prove that it does not exist: {} macro calls there are not expanded, and the graph lacks what they make.",
+        missing.calls
+    );
+    if let [first, ..] = with_name[..] {
+        note += &format!(
+            " `{name}` stands in the call {}: {}.",
+            texts.gap_place(first),
+            cut(&first.cause.to_string())
+        );
+    }
+    let others: Vec<_> = others.into_iter().cloned().collect();
+    note += &reasons(texts.missing(&others));
+    Ok(note)
+}
+
+fn reasons(missing: Option<MissingInfo>) -> String {
+    let Some(missing) = missing else {
+        return String::new();
+    };
+    let mut text = String::new();
+    for Missing {
+        reason,
+        calls,
+        calls_not_shown,
+    } in missing.reasons
+    {
+        text += &format!(" {}", calls.join(", "));
+        if calls_not_shown > 0 {
+            text += &format!(" and {calls_not_shown} more");
+        }
+        text += &format!(": {reason}.");
+    }
+    if missing.reasons_not_shown > 0 {
+        text += &format!(" And {} other reasons.", missing.reasons_not_shown);
+    }
+    text
+}
+
+/// For a search that finds nothing: which calls have words of the search and are not expanded.
+pub(super) async fn search_note(
+    state: &AppState,
+    root: &Path,
+    search: &str,
+) -> Result<Option<String>, Error> {
+    // A search for an item is not for the impl of a derive
+    let mut gaps = gaps(&state.db)?;
+    gaps.retain(|gap| gap.derives_on.is_none());
+    if gaps.is_empty() {
+        return Ok(None);
+    }
+    let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
+    let words = search.split(|c: char| !c.is_alphanumeric() && c != '_');
+    let words: Vec<_> = words.filter(|word| word.len() > 2).collect();
+    let found = gaps.iter().filter(|gap| {
+        let text = texts.text(&gap.site);
+        text.is_some_and(|text| words.iter().any(|word| has_word(text, word)))
+    });
+    let found: Vec<_> = found.cloned().collect();
+    let mut note = format!(
+        "The search does not cover what {} macro calls make, since they are not expanded.",
+        gaps.len()
+    );
+    note += &match texts.missing(&found) {
+        None => " None of them has a word of the search. `code_item_edges` of a module lists them."
+            .to_string(),
+        found => format!(" Words of the search are in:{}", reasons(found)),
+    };
+    Ok(Some(note))
+}
+
+/// What an edit did to the items that macros make.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MacroEffects {
+    pub note: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gone: Option<ItemList>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<ItemList>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new: Option<ItemList>,
+    /// Calls that made items before, and why they do not now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub broken_calls: Option<MissingInfo>,
+}
+
+impl MacroEffects {
+    /// `None` if there is no difference.
+    pub(crate) async fn show(
+        io: &IoManagerHandle,
+        changes: MadeChanges,
+        root: &Path,
+    ) -> Result<Option<Self>, Error> {
+        if changes.is_empty() {
+            return Ok(None);
+        }
+        let MadeChanges {
+            gone,
+            new,
+            changed,
+            broken,
+        } = changes;
+        let texts = Texts::read(io, root, sites(&broken)).await?;
+        let shown = |items: Vec<_>| (!items.is_empty()).then(|| list(items, 0, root));
+        let note = match (gone.is_empty(), broken.is_empty()) {
+            (_, false) => {
+                "The edit broke macro calls: `broken_calls` are not expanded any more, and what they made is `gone`."
+            }
+            (false, true) => "Macros no longer make the items in `gone`.",
+            (true, true) => "The edit changed what macros make.",
+        };
+        Ok(Some(Self {
+            note: note.to_string(),
+            gone: shown(gone),
+            changed: shown(changed),
+            new: shown(new),
+            broken_calls: texts.missing(&broken),
+        }))
+    }
+}
+
+/// For the user, after a change of files: the calls that made items before and do not now.
+pub(crate) async fn broken_calls_note(
+    io: &IoManagerHandle,
+    changes: &MadeChanges,
+    root: &Path,
+) -> Result<Option<String>, Error> {
+    let broken = &changes.broken;
+    let texts = Texts::read(io, root, sites(broken)).await?;
+    let missing = texts.missing(broken);
+    Ok(missing.is_some().then(|| {
+        format!(
+            "{} macro calls no longer make their items, and {} items are gone:{}",
+            broken.len(),
+            changes.gone.len(),
+            reasons(missing)
+        )
+    }))
+}
+
+/// For the user, after indexing: how many calls are not expanded, and the most frequent reasons.
+pub(crate) fn gaps_note(gaps: &[Gap]) -> Option<String> {
+    if gaps.is_empty() {
+        return None;
+    }
+    let mut counts = BTreeMap::<String, usize>::new();
+    for gap in gaps {
+        *counts.entry(cut(&gap.cause.to_string())).or_default() += 1;
+    }
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let shown = counts.iter().take(CALLS);
+    let shown: Vec<_> = shown
+        .map(|(why, count)| format!("{count}: {why}"))
+        .collect();
+    let others = match counts.len().saturating_sub(CALLS) {
+        0 => String::new(),
+        others => format!("\nAnd {others} other reasons."),
+    };
+    Some(format!(
+        "{} macro calls and derives are not expanded, so what they make cannot be found:\n{}{others}",
+        gaps.len(),
+        shown.join("\n")
+    ))
+}
+
+/// The folder that shown paths start from.
+pub(crate) async fn shown_root(state: &AppState) -> Result<PathBuf, Error> {
+    let context = state.with_system_read(|sys| sys.tool_path_context()).await;
+    let root = context.map(|(root, _)| root);
+    root.ok_or_else(|| {
+        Error::Domain(DomainError::Ui {
+            message: "No workspace is loaded.".to_string(),
+        })
+    })
+}

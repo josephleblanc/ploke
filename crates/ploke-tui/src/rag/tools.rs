@@ -758,7 +758,9 @@ pub async fn apply_code_edit_tool(tool_call_params: ToolCallParams) -> Option<Uu
 fn resolve_failed(tool: ToolName, what: &str, error: ploke_db::DbError) -> ToolError {
     match error {
         ploke_db::DbError::MadeByMacro { .. } => {
-            ToolError::new(tool, ToolErrorCode::WrongType, error.to_string())
+            ToolError::new(tool, ToolErrorCode::WrongType, error.to_string()).retry_hint(
+                "Call code_item_edges for this item: `macros.made_by` says which parts of it are written in the call, and where the macro is.",
+            )
         }
         error => ToolError::new(tool, ToolErrorCode::Internal, format!("{what}: {error}")),
     }

@@ -53,6 +53,8 @@ pub struct CrateChange {
     pub files: BTreeMap<Uuid, PathBuf>,
     /// Tests, examples and benches that could not be read. Their items are not stored.
     pub skipped_targets: Vec<SkippedTarget>,
+    /// See `ParsedCodeGraph::build_script_problem`.
+    pub build_script_problem: Option<String>,
     /// Items that the parser cannot read. The table `unread_item` has them.
     pub unread_items: Vec<UnreadItem>,
 }
@@ -729,9 +731,10 @@ fn has_type(value: &DataValue, column_type: &str) -> bool {
         .strip_prefix('[')
         .and_then(|list| list.strip_suffix(']'));
     if let Some(list) = list {
-        let (item, len) = match list.split_once(';') {
-            Some((item, len)) => (item, Some(len)),
-            None => (list, None),
+        // In `[Int;4]` as the item of a list, the `;` belongs to the item
+        let (item, len) = match list.rsplit_once(';') {
+            Some((item, len)) if !len.ends_with(']') => (item, Some(len)),
+            _ => (list, None),
         };
         return matches!(value, DataValue::List(values)
             if len.is_none_or(|len| len == values.len().to_string())

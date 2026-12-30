@@ -210,8 +210,9 @@ default features. `cfg-expr` supplies the platform tables. Items for test builds
 - Of 936 published packages, 928 now parse, up from 924. 155 keep more functions and 110 keep fewer.
 - Packages whose default features are few keep much less: `tower-http` 62 functions instead of 1,212, `tokio` 34 files instead
   of 45. That is what a plain `cargo build` compiles. Choosing features is not possible yet.
-- If the package has a build script, names that only it could set count as unset. They are listed in
-  `ParsedCodeGraph::undecided_cfgs`, with one warning for each package.
+- If the package has a build script, what it set comes from the output that Cargo saved (since 2026-12-30). Without one,
+  names that only it could set count as unset. They are in `ParsedCodeGraph::undecided_cfgs` and the table
+  `build_script`, and the app says to run `cargo check`.
 - A malformed condition is now an error with its location.
 - Conditions on fields, variants and associated items count since 2026-12-28 (task 11), and `cfg_attr(a, cfg(b))` too (F85).
 - **Not done:** conditions on whole files (`#![cfg]`) are not applied (question 5 in test-targets.md). Dependencies made optional for one platform only are not seen as features.

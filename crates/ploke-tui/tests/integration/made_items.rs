@@ -32,18 +32,6 @@ fn made(name: &str, bulb: &str, word: &str) -> String {
 }
 
 impl Indexed {
-    /// Writes a file of `src`, then does what the app does when it sees the change.
-    async fn edit(&self, name: &str, text: &str) {
-        let file = self.root().join("src").join(name);
-        std::fs::write(&file, text).expect("write source");
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        scan_paths_for_change_for_test(&self.state, &self.event_bus, vec![file], tx)
-            .await
-            .expect("scan");
-        rx.await.expect("scan result").expect("a changed file");
-        self.index(false).await;
-    }
-
     /// The functions that a search for exactly this code finds.
     async fn vector_hits(&self, code: &str) -> Vec<String> {
         let rag = self.state.rag.as_ref().expect("rag service");
@@ -86,7 +74,7 @@ async fn an_edit_of_the_macro_changes_what_words_find() {
 
     // No call is in this file.
     let edited = MACROS.replace("tungsten", "halogen");
-    indexed.edit("macros.rs", &edited).await;
+    indexed.edit(&[("macros.rs", &edited)]).await;
     assert_eq!(sorted("halogen").await, both);
     let old = indexed.keyword_hits("tungsten", EVERYWHERE).await;
     assert!(old.is_empty(), "{old:?}");
@@ -96,20 +84,19 @@ async fn an_edit_of_the_macro_changes_what_words_find() {
 async fn a_macro_edited_twice_leaves_items_with_one_vector() {
     let indexed = lamps().await;
     let edited = MACROS.replace("tungsten", "halogen");
-    indexed.edit("macros.rs", &edited).await;
-    indexed.edit("macros.rs", MACROS).await;
+    indexed.edit(&[("macros.rs", &edited)]).await;
+    indexed.edit(&[("macros.rs", MACROS)]).await;
     let code = made("desk", "tungsten", "zanzibar");
     assert_eq!(indexed.vector_hits(&code).await, ["desk"]);
 }
 
 #[tokio::test]
-#[ignore = "lane vectors"]
 async fn an_edit_of_the_macro_removes_the_vector_of_the_old_text() {
     let indexed = lamps().await;
     let old = made("desk", "tungsten", "zanzibar");
     assert_eq!(indexed.vector_hits(&old).await, ["desk"]);
     let edited = MACROS.replace("tungsten", "halogen");
-    indexed.edit("macros.rs", &edited).await;
+    indexed.edit(&[("macros.rs", &edited)]).await;
     let new = made("desk", "halogen", "zanzibar");
     assert_eq!(indexed.vector_hits(&new).await, ["desk"]);
     let found = indexed.vector_hits(&old).await;
@@ -125,12 +112,11 @@ async fn equal_made_items_are_both_found() {
 }
 
 #[tokio::test]
-#[ignore = "lane vectors"]
 async fn one_of_two_equal_made_items_changes() {
     let twins = LIB.replace("floor \"mongolia\"", "desk \"zanzibar\"");
     let indexed = Indexed::with_files(&[("lib.rs", &twins), ("macros.rs", MACROS)]).await;
     let changed = LIB.replace("floor \"mongolia\"", "desk \"mongolia\"");
-    indexed.edit("lib.rs", &changed).await;
+    indexed.edit(&[("lib.rs", &changed)]).await;
     for word in ["zanzibar", "mongolia"] {
         let code = made("desk", "tungsten", word);
         assert_eq!(indexed.vector_hits(&code).await, ["desk"], "{word}");
@@ -149,9 +135,9 @@ async fn items_come_back_when_the_edit_of_a_macro_is_undone() {
     assert_eq!(gaps(), 0);
 
     let narrow = MACROS.replace(" $word:literal", "");
-    indexed.edit("macros.rs", &narrow).await;
+    indexed.edit(&[("macros.rs", &narrow)]).await;
     assert_eq!(gaps(), 2);
-    indexed.edit("macros.rs", MACROS).await;
+    indexed.edit(&[("macros.rs", MACROS)]).await;
     assert_eq!(gaps(), 0);
     assert_eq!(indexed.vector_hits(&code).await, ["desk"]);
 
@@ -171,15 +157,14 @@ async fn items_come_back_when_the_edit_of_a_macro_is_undone() {
     assert_eq!(indexed.vector_hits(&code).await, ["desk"]);
 }
 
-/// Two functions are lost by an edit in another file, and nothing says so.
+/// Two functions are lost by an edit in another file.
 #[tokio::test]
-#[ignore = "no lane yet: no message names a macro call without its items"]
 async fn the_user_is_told_of_a_call_that_makes_nothing() {
     let indexed = lamps().await;
     let mut events = indexed.event_bus.subscribe(EventPriority::Realtime);
     let mut background = indexed.event_bus.subscribe(EventPriority::Background);
     let narrow = MACROS.replace(" $word:literal", "");
-    indexed.edit("macros.rs", &narrow).await;
+    indexed.edit(&[("macros.rs", &narrow)]).await;
     let mut told = Vec::new();
     for receiver in [&mut events, &mut background] {
         while let Ok(event) = receiver.try_recv() {
@@ -191,9 +176,8 @@ async fn the_user_is_told_of_a_call_that_makes_nothing() {
     assert!(told.iter().any(|text| text.contains("lamp!")), "{told:?}");
 }
 
-/// The macro is in a package that is not loaded. A rescan of the caller finds no changed file, so it keeps the old items.
+/// The macro is in a package that is not loaded, and no file of the caller changes.
 #[tokio::test]
-#[ignore = "no lane yet: a macro of a path dependency is not among the files that are looked at"]
 async fn an_edit_of_the_macro_of_a_path_dependency_is_seen() {
     let indexed = Indexed::with_files(&[("lib.rs", "tools::lamp!(desk \"zanzibar\");\n")]).await;
     let root = indexed.root();
