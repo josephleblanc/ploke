@@ -26,12 +26,9 @@ fn process_crate_context(
 ) -> Result<BTreeMap<String, DataValue>, TransformError> {
     let root_file = cozo_file(&ctx.root_path)?;
 
-    let files = ctx.files.iter().map(cozo_file);
-    let mut cozo_files: Vec<DataValue> = Vec::new();
-    for file in files {
-        let f = file?;
-        cozo_files.push(DataValue::from(f));
-    }
+    // A name that is no text can only be one that no `mod` line has. `is_crate_current` then finds no such file.
+    let files = ctx.files.iter().map(|file| file.to_string_lossy());
+    let cozo_files = files.map(|file| DataValue::from(&*file)).collect();
 
     let ctx_params = BTreeMap::from([
         (
