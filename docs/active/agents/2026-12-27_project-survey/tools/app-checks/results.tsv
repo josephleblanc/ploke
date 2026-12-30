@@ -321,3 +321,5 @@ D35.10 the search tool after that	-	-	-	ok
 D36.1 the service refuses all: told why	-	-	-	ok
 D36.2 word search works without vectors	-	-	-	ok
 D36.3 lookup works without vectors	-	-	-	ok
+D5.8 1 of 2: update after rm is refused and names the unloaded member	-	-	-	ok
+D5.8 2 of 3: update after rm is refused and names the unloaded member	-	-	-	ok

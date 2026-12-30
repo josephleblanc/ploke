@@ -9,7 +9,7 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 
 ## Lane `leftapp`, 2026-12-30
 
-318 of 321 are right on `025bd9583`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`). D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
+320 of 323 are right on `70f8d5639`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`). D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
 
 Repaired, each with a test in the suites:
 
@@ -24,6 +24,14 @@ Repaired, each with a test in the suites:
 | D34.5 | A save whose folder is gone was loaded as a success | A warning with the way out |
 
 Found by reading, repaired with these: a run of more than 20 minutes panicked with `Test timed out` (no test); a paused run would have skipped items; a cancelled run counted as completed if an earlier run of the session had done enough items.
+
+### Errors of before that are none now: for the owner
+
+| Before | Now | What is no longer seen | To go back |
+|---|---|---|---|
+| The task that watches a run of the indexer panicked after 20 minutes, with `Test timed out without completion signal`. The run itself went on | No limit | That a run hangs. The progress bar stands still then, and `/index cancel` works only between two batches | The branch of the `sleep` in `IndexerTask::index_workspace` |
+| A run that found fewer items than it counted at its start ended as cancelled, shown as `Indexing failed`, without a keyword index. Only in the first run of a session, since the items of all runs were added up | Completed | That items were deleted during the run | The end of `IndexerTask::run` |
+| A cancelled run was shown as `Indexing failed` | `Indexing cancelled`, with the number of items left | Nothing | `run_event_bus` |
 
 Left, the worst first:
 
