@@ -200,6 +200,11 @@ impl MacroNode {
     pub fn macro_id(&self) -> MacroNodeId {
         self.id
     }
+
+    /// Whether this is a `macro_rules!` with `#[macro_export]`, which makes it an item of the root of its crate.
+    pub fn is_exported(&self) -> bool {
+        self.kind == MacroKind::DeclarativeMacro && self.visibility == VisibilityKind::Public
+    }
 }
 
 impl GraphNode for MacroNode {
