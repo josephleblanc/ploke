@@ -11,6 +11,7 @@ pub mod odd_files;
 mod attributes;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "body_uses")]
+mod body_macros;
 mod body_names;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]

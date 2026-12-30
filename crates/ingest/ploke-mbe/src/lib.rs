@@ -23,7 +23,8 @@ pub use fragment::{Edition, Fragment};
 pub use modelled::ModelledDerive;
 pub use rules::{Rules, Toolchain};
 pub use standard::{
-    Built, BuiltValue, Builtin, Eager, StandardCrate, StandardMacro, StandardRules,
+    Built, BuiltValue, Builtin, Eager, STANDARD_RELEASE, StandardCrate, StandardMacro,
+    StandardRules,
 };
 pub use structural::{MbeError, StructuralItem, collect_structural_items, parse_expanded_items};
 pub use tokens::{

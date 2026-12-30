@@ -39,6 +39,7 @@ mod type_processing_syn1;
 mod type_round_trip;
 mod unnamed_params;
 mod written;
+pub(in crate::parser) use code_visitor::inside;
 
 pub(super) use attribute_processing::state_of_standard;
 pub use code_visitor::CodeVisitor;
@@ -62,6 +63,7 @@ use crate::{
             MacroCallOwner, ModuleNodeId, ModuleNodeInfo, PrimaryNodeId,
         },
         relations::SyntacticRelation,
+        std_source::blank,
     },
     resolve::{
         module_files::declared_files,
@@ -883,6 +885,7 @@ fn open_file_syn1(
         edition: Edition::E2015,
         state,
         undecided_cfgs,
+        moved_code: Vec::new(),
     })
 }
 
@@ -894,6 +897,8 @@ pub(crate) struct OpenFile {
     pub(in crate::parser) state: VisitorState,
     /// See [`ParsedCodeGraph::undecided_cfgs`].
     undecided_cfgs: BTreeSet<String>,
+    /// See [`expand::MovedCode`].
+    moved_code: Vec<expand::MovedCode>,
 }
 
 impl OpenFile {
@@ -933,7 +938,14 @@ impl OpenFile {
 
     pub(in crate::parser) fn settle_places(&mut self) {
         let restated = std::mem::take(&mut self.state.restated);
-        restated.settle(&mut self.state.code_graph);
+        let moved = restated.settle(&mut self.state.code_graph);
+        self.moved_code.extend(moved);
+    }
+
+    pub(in crate::parser) fn move_code(&mut self) {
+        for code in std::mem::take(&mut self.moved_code) {
+            code.apply(&mut self.state.code_graph);
+        }
     }
 
     pub(in crate::parser) fn take_entries(&mut self) -> Vec<expand::Entry> {
@@ -1186,10 +1198,11 @@ pub(crate) fn visit_made_items(
         visitor.visit_made(&made, place);
         checked
     } else {
-        let mut made = made_file(text, place)?;
+        let blanked = active_cfg.is_std().then(|| blank(text).0);
+        let mut made = made_file(blanked.as_deref().unwrap_or(text), place)?;
         cfg_attr::syn2_file::add_active_attributes(&mut made, &mut active)?;
         state.decided.replace(active.decided);
-        let checked = supported_syntax::check_file(&made)?;
+        let checked = supported_syntax::check_file_for(&active_cfg, &made)?;
         state.types.are_here = checked.has_type_calls;
         code_visitor::CodeVisitor::new(state).visit_made(&made, place);
         checked
@@ -1230,6 +1243,12 @@ fn open_file(
         )
     })?;
 
+    let file_hash = FileHash::from_bytes(file_content.as_bytes());
+    let file_content = match crate_context.cfg.is_std() {
+        true => blank(&file_content).0,
+        false => file_content,
+    };
+
     // Check edition for dual-syn dispatch
     if edition == Edition::E2015 {
         new_words::refuse_c_strings(&file_content)?;
@@ -1269,7 +1288,11 @@ fn open_file(
     let mut active = Active::new(&active_cfg, logical_module_path.clone(), None);
     cfg_attr::syn2_file::add_active_attributes(&mut file, &mut active)?;
     let decided = active.decided;
-    let checked = supported_syntax::check_file(&file)?;
+    // `#![cfg(..)]` at the start of the file. For other packages the items stay, with the condition on the module.
+    if active_cfg.is_std() && !attribute_processing::should_include_item(&file.attrs, &active_cfg) {
+        file.items.clear();
+    }
+    let checked = supported_syntax::check_file_for(&active_cfg, &file)?;
     let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions, &decided);
 
     // 1. Create VisitorState with the provided context
@@ -1345,7 +1368,7 @@ fn open_file(
         module_def: ModuleKind::FileBased {
             items: Vec::new(),
             file_path: file_path.clone(),
-            file_hash: FileHash::from_bytes(file_content.as_bytes()),
+            file_hash,
             file_attrs: extract_file_level_attributes(&file.attrs), // Non-CFG attributes
             file_docs: extract_file_level_docstring(&file.attrs),
             // cfgs removed from here, belongs on ModuleNode
@@ -1423,6 +1446,7 @@ validate_unique_rels = <deferred>", file_path.display());
         edition,
         state,
         undecided_cfgs,
+        moved_code: Vec::new(),
     })
 }
 
@@ -1698,7 +1722,7 @@ fn debug_relationships(visitor: &CodeVisitor<'_>) {
     }
 }
 
-/// The threads that parse. Parsing and visiting call themselves for each level of nesting, and a debug build
+/// The threads that parse and look up names in code. Both call themselves for each level of nesting, and a debug build
 /// takes about 50 KB for one, so the usual 2 MB overflow on the types of `typenum`. This is enough for more than
 /// 1,000 levels. Memory that a thread does not use is only reserved.
 static PARSE_THREADS: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>> =
@@ -1706,6 +1730,14 @@ static PARSE_THREADS: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildE
         let threads = rayon::ThreadPoolBuilder::new().stack_size(64 * 1024 * 1024);
         threads.build()
     });
+
+/// See [`PARSE_THREADS`].
+pub(crate) fn parse_threads() -> Result<&'static rayon::ThreadPool, SynParserError> {
+    PARSE_THREADS.as_ref().map_err(|error| {
+        let reason = format!("cannot start the threads that parse: {error}");
+        SynParserError::InternalState(reason)
+    })
+}
 
 /// Runs something that reads Rust text. `proc_macro2` keeps each text until the thread ends, and these threads
 /// do not end, so the texts are dropped after it. No span may be used after that: nodes and errors hold
@@ -1757,12 +1789,9 @@ pub(crate) fn analyze_files(
         discovery_output.crate_contexts.len()
     );
 
-    let threads = match &*PARSE_THREADS {
+    let threads = match parse_threads() {
         Ok(threads) => threads,
-        Err(error) => {
-            let reason = format!("cannot start the threads that parse: {error}");
-            return vec![Err(SynParserError::InternalState(reason))];
-        }
+        Err(error) => return vec![Err(error)],
     };
     let contexts = &discovery_output.crate_contexts;
     let parsed_results: Vec<Result<ParsedCodeGraph, SynParserError>> = threads.install(|| {
@@ -1888,7 +1917,10 @@ fn open_package(
             .unwrap_or_default()
     };
     let mut inputs = next_group(&mut known);
-    let package = crate_context.root_path.normalize();
+    let package = match crate_context.cfg.std() {
+        Some(std) => std.folder().normalize(),
+        None => crate_context.root_path.normalize(),
+    };
     let only_names = expansion
         .as_ref()
         .is_some_and(|expansion| expansion.is_of_dependency());

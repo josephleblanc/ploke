@@ -1168,7 +1168,7 @@ impl<'a> Place<'a> {
 
     /// Why nothing in this module is called `name`. A named import behind one of its glob imports is certain: rustc refuses
     /// code where another one gives something else. Only what a macro makes could hide it.
-    fn not_named(self, name: &str) -> Result<Cause, SynParserError> {
+    pub(super) fn not_named(self, name: &str) -> Result<Cause, SynParserError> {
         let cause = self.not_in();
         if !matches!(cause, Cause::MaybeFromGlob { .. }) {
             return Ok(cause);

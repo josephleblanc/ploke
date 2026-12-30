@@ -97,6 +97,7 @@ pub struct ModuleTree {
     paths_from_root: bool,
     /// Editions 2015 and 2018: a trait stands for its trait object, without `dyn`.
     has_bare_traits: bool,
+    edition: Edition,
 }
 
 impl ModuleTree {
@@ -231,6 +232,10 @@ impl ModuleTree {
         self.paths_from_root
     }
 
+    pub(super) fn edition(&self) -> Edition {
+        self.edition
+    }
+
     pub(super) fn has_bare_traits(&self) -> bool {
         self.has_bare_traits
     }
@@ -292,6 +297,7 @@ impl ModuleTree {
             unresolved_imports: Vec::new(),
             paths_from_root: edition == Edition::E2015,
             has_bare_traits: matches!(edition, Edition::E2015 | Edition::E2018),
+            edition,
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present

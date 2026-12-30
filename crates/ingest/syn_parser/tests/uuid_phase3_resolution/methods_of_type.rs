@@ -915,6 +915,7 @@ struct Lamp; impl Future for Lamp { type Output = u8; fn poll(self: std::pin::Pi
 
         let method = Method {
             declared: Declared::Outside(vec![name.to_string()]),
+            of_std: None,
             runs: Runs::Open(key.expect("a trait")),
             by: Vec::new(),
             output: Ty::Open(None),

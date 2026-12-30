@@ -174,7 +174,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
             Expanded::Type(made) => self.ty(made),
             // The block has them.
             Expanded::Statements => Ok(()),
-            Expanded::Not => {
+            Expanded::Not(_) => {
                 self.not_expanded(call.path, self.code.place_of(id), BodyCause::MacroCall);
                 Ok(())
             }

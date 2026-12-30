@@ -3,8 +3,8 @@
 
 /// A name or a keyword, without `r#`.
 #[derive(Debug, Clone, Copy)]
-pub(super) struct Word<'a> {
-    pub(super) text: &'a str,
+pub(crate) struct Word<'a> {
+    pub(crate) text: &'a str,
     /// What stands between the last word and this one.
     gap: &'a str,
     /// What comes after it.
@@ -28,7 +28,7 @@ impl Word<'_> {
     }
 }
 
-pub(super) fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
+pub(crate) fn words(text: &str) -> impl Iterator<Item = Word<'_>> {
     let is_part = |c: char| c == '_' || c.is_alphanumeric();
     let mut rest = text;
     std::iter::from_fn(move || {
