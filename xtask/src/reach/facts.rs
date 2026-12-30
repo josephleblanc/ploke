@@ -11,6 +11,8 @@ pub struct Facts {
     pub pieces: Vec<Piece>,
     /// Functions under a `cfg` that is off. Nothing is known about them.
     pub switched_off: usize,
+    /// What to say about lines of the list that lead to no item here.
+    pub list_notes: Vec<String>,
 }
 
 /// The number of a piece in [`Facts::pieces`].

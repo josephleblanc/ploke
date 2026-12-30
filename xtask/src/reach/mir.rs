@@ -31,7 +31,7 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     if packages.is_empty() {
         return Err(XtaskError::new(super::USAGE));
     }
-    let facts = super::facts_of(Path::new("."))?;
+    let facts = super::facts_of(Path::new("."), forbidden)?;
     let spread = spread(&facts, forbidden, &Guard::none(&facts));
     let verdict = |piece: usize| spread.reach[piece].verdict;
     let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();

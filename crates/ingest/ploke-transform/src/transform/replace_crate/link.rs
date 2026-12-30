@@ -12,6 +12,10 @@ use syn_parser::resolve::impls::OutsideLinks;
 
 #[cfg(feature = "body_uses")]
 mod code;
+#[cfg(feature = "body_uses")]
+mod listed;
+#[cfg(feature = "body_uses")]
+pub use listed::{NamedItems, items_named};
 
 use super::*;
 #[cfg(feature = "body_uses")]
@@ -757,6 +761,14 @@ impl Lookup<'_> {
                 return Ok(Err(Gap::StandardLibrary(path)));
             }
             Err(gap) => return Ok(Err(gap)),
+        };
+        self.within(package, path)
+    }
+
+    /// The items at `path`, which starts with a name of `package`.
+    fn within(&mut self, package: Uuid, path: &[String]) -> Result<Found, TransformError> {
+        let [name, names @ ..] = path else {
+            return Ok(Err(Gap::NotExported(String::new())));
         };
         if let std::collections::hash_map::Entry::Vacant(free) = self.offers.entry(package) {
             free.insert(Offers::read(self.db, package)?);

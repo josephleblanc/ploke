@@ -4,8 +4,8 @@
 //! the code. What a macro makes is read after all of the code around the call. So what is written outside of macro calls has the
 //! first numbers, also if some macro is not expanded, and what macros make has those after them.
 
-use syn_parser::parser::code::{BlockKind, Expr, ItemKind, Root};
 use syn_parser::parser::bodies::BodyPlace;
+use syn_parser::parser::code::{BlockKind, Expr, ItemKind, Root};
 
 use super::tree::Tree;
 
@@ -113,9 +113,9 @@ fn counted(tree: &Tree, is_async: bool) -> Option<Vec<Number>> {
             around.count += 1;
             let mut inside = [&number.around[..], &[number.own]].concat();
             // The code of `async || ..` is a closure in the closure.
-            let is_async = closure.is_some_and(|at| {
-                matches!(&code[sites.closures[at]], Expr::Closure(own) if own.is_async)
-            });
+            let is_async = closure.is_some_and(
+                |at| matches!(&code[sites.closures[at]], Expr::Closure(own) if own.is_async),
+            );
             inside.extend(is_async.then_some(0));
             open.push(Numbered {
                 start: place.start,

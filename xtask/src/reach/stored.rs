@@ -20,6 +20,8 @@ use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
 
 use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
+use super::listed::Listed;
+use super::lists::Forbidden;
 use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
 use super::tree::{self, Tree};
 use super::unread_features;
@@ -27,11 +29,11 @@ use crate::XtaskError;
 use crate::compare_rustc::failed;
 
 /// As [`to_uuid`] gives it. `uuid` is no dependency of this package.
-type Id = [u8; 16];
+pub type Id = [u8; 16];
 
-struct Rows<'d>(&'d Database);
+pub struct Rows<'d>(pub &'d Database);
 
-fn id(value: &DataValue) -> Result<Id, XtaskError> {
+pub fn id(value: &DataValue) -> Result<Id, XtaskError> {
     to_uuid(value)
         .map(|id| *id.as_bytes())
         .map_err(|e| failed("an ID", e))
@@ -45,7 +47,7 @@ fn some_id(value: &DataValue) -> Result<Option<Id>, XtaskError> {
     }
 }
 
-fn text(value: &DataValue) -> String {
+pub fn text(value: &DataValue) -> String {
     value.get_str().unwrap_or_default().to_string()
 }
 
@@ -65,7 +67,7 @@ fn range(value: &DataValue) -> Option<Range<usize>> {
 }
 
 impl Rows<'_> {
-    fn of(&self, script: &str) -> Result<Vec<Vec<DataValue>>, XtaskError> {
+    pub fn of(&self, script: &str) -> Result<Vec<Vec<DataValue>>, XtaskError> {
         let found = self.0.raw_query(script).map_err(|e| failed(script, e))?;
         Ok(found.rows)
     }
@@ -137,6 +139,7 @@ struct Made {
 #[derive(Debug, Clone, Default)]
 struct Home {
     module: Vec<String>,
+    own: Option<Id>,
     /// The module of the file.
     file: Option<Id>,
     /// The modules without one above, one for each target.
@@ -209,7 +212,11 @@ struct Graph {
 struct Package {
     name: String,
     root: String,
+    /// `core`, if that is another package here. Then `core::go` does not have to be of the standard library.
+    not_std: Option<String>,
 }
+
+const STANDARD_LIBRARY: [&str; 3] = ["std", "core", "alloc"];
 
 struct File {
     path: String,
@@ -228,9 +235,40 @@ impl File {
 /// The fields of a struct, union or variant, by name or number: whether one may be a reference, and what is known of it.
 type Fields = HashMap<String, (bool, Known)>;
 
+struct AllNames {
+    all: Names,
+    /// For where a glob import can bring a type called `u8`, since something behind it was not read.
+    open: Names,
+    /// The modules with such an import.
+    open_in: HashSet<Id>,
+}
+
+impl AllNames {
+    fn at(&self, home: &Home, tree: Option<&Tree>) -> &Names {
+        let is_open = home.own.is_none_or(|own| self.open_in.contains(&own))
+            || !self.open_in.is_empty() && tree.is_some_and(Tree::has_glob);
+        if is_open { &self.open } else { &self.all }
+    }
+
+    /// `globs`: each with its module. One can lead through a module of ours or of another package to what was not read, so if there
+    /// is such an import, no other is certain.
+    fn new(all: Names, globs: Vec<(Id, Vec<String>)>) -> Self {
+        let is_std = |path: &[String]| STANDARD_LIBRARY.contains(&&path[0][..]);
+        let is_unread = |path: &[String]| path.iter().any(|part| all.aliases.contains(part));
+        let globs = globs.iter().filter(|(_, path)| !is_std(path));
+        let open_in = match globs.clone().any(|(_, path)| is_unread(path)) {
+            true => globs.map(|(module, _)| *module).collect(),
+            false => HashSet::new(),
+        };
+        let mut open = all.clone();
+        open.taken.extend(source::NUMBERS.map(str::to_string));
+        Self { all, open, open_in }
+    }
+}
+
 /// What is known of all items before their code is read.
 struct Items {
-    names: Names,
+    names: AllNames,
     signatures: HashMap<Id, Signature>,
     fields: HashMap<Id, Fields>,
     /// The type of an impl, as written, with its trait.
@@ -244,6 +282,8 @@ struct Header {
     of_trait: Option<String>,
     /// Whether it is for all types that the name stands for: `impl<X> L<X>`, not `impl L<u8>`.
     is_general: bool,
+    /// Whether it can be a reference: `impl Shape for &Lamp`.
+    may_be_reference: bool,
     /// The struct with the fields of `self`.
     fields: Option<Id>,
 }
@@ -293,18 +333,22 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
     Ok(trees)
 }
 
-pub fn facts(db: &Database, trees: &Trees) -> Result<Facts, XtaskError> {
+pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
     let graph = Graph::read(&Rows(db))?;
     let known = graph.known(&Rows(db), trees)?;
+    let list = List {
+        forbidden,
+        listed: graph.listed(db, forbidden, &known)?,
+    };
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
     let drafts: Vec<Vec<Draft>> = std::thread::scope(|scope| {
         let parts = graph.owners.chunks(part).map(|owners| {
-            let (graph, known) = (&graph, &known);
+            let (graph, known, list) = (&graph, &known, &list);
             scope.spawn(move || {
                 owners
                     .iter()
-                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id)))
+                    .map(|owner| graph.draft(owner, known, trees.get(&owner.id), list))
                     .collect::<Vec<_>>()
             })
         });
@@ -317,6 +361,7 @@ pub fn facts(db: &Database, trees: &Trees) -> Result<Facts, XtaskError> {
     let mut facts = graph.pieces(&known, drafts);
     graph.unread(&Rows(db), &mut facts)?;
     unread_features::mark(db, &mut facts)?;
+    facts.list_notes = list.listed.notes;
     Ok(facts)
 }
 
@@ -331,6 +376,7 @@ impl Graph {
                 Package {
                     name: text(&row[1]).replace('-', "_"),
                     root: text(&row[2]),
+                    not_std: None,
                 },
             );
         }
@@ -424,6 +470,7 @@ impl Graph {
         for owner in &graph.owners {
             graph.around.entry(owner.id).or_insert(owner.parent);
         }
+        graph.find_not_std(rows)?;
         Ok(graph)
     }
 
@@ -454,6 +501,7 @@ impl Graph {
             }
             if home.module.is_empty() {
                 home.module = own.path.clone();
+                home.own = Some(module);
             }
             if home.file.is_none() && self.files.contains_key(&module) {
                 home.file = Some(module);
@@ -486,8 +534,12 @@ impl Graph {
 
     fn known(&self, rows: &Rows, trees: &Trees) -> Result<Items, XtaskError> {
         let mut names = Names::default();
-        for row in rows.of("?[name, id] := *type_alias{id, name @ 'NOW'}")? {
-            names.aliases.insert(text(&row[0]));
+        for script in [
+            "?[name, id] := *type_alias{id, name @ 'NOW'}",
+            "?[name, id] := *generic_type{id, name @ 'NOW'}",
+        ] {
+            let own = rows.of(script)?;
+            names.aliases.extend(own.iter().map(|row| text(&row[0])));
         }
         for script in [
             "?[name, id] := *type_alias{id, name @ 'NOW'}",
@@ -514,8 +566,75 @@ impl Graph {
         for row in rows.of(script)? {
             names.features.insert(text(&row[0]));
         }
+        // A renamed alias is one too, and so is what a package that was not read may have as one.
+        let script = "stored[id] := *crate_context{namespace: id @ 'NOW'}
+            ?[name] := *dependency{name, package_id @ 'NOW'}, not stored[package_id]";
+        let unread = rows.of(script)?;
+        names.aliases.extend(unread.iter().map(|row| text(&row[0])));
+        let script =
+            "?[id, name, path] := *import{id, visible_name: name, source_path: path @ 'NOW'}";
+        // These are the names that the graph cannot settle, also those that a glob can bring.
+        for script in [
+            "?[name] := *open_name_at{name @ 'NOW'}",
+            "?[name] := *open_code_at{name @ 'NOW'}",
+        ] {
+            let open = rows.of(script)?;
+            names.aliases.extend(open.iter().map(|row| text(&row[0])));
+        }
+        let mut imports: Vec<_> = rows
+            .of(script)?
+            .iter()
+            .map(|row| (text(&row[1]), texts(&row[2])))
+            .collect();
         for tree in trees.values() {
             tree.add_names(&mut names);
+            tree.add_imports(&mut imports);
+        }
+        // Each round takes the imports of those that the last one has found.
+        let mut has_more = true;
+        while has_more {
+            let known = names.aliases.len();
+            for (name, path) in &imports {
+                if path.iter().any(|part| names.aliases.contains(part)) {
+                    names.aliases.insert(name.clone());
+                }
+            }
+            has_more = names.aliases.len() > known;
+        }
+        names
+            .taken
+            .retain(|name| source::NUMBERS.contains(&&name[..]));
+        let script = "?[above, path] := *import{id, module_id: above, source_path: path, is_glob: true @ 'NOW'}";
+        let globs = rows.of(script)?;
+        let globs = globs.iter().map(|row| Ok((id(&row[0])?, texts(&row[1]))));
+        let names = AllNames::new(names, globs.collect::<Result<_, XtaskError>>()?);
+        // The struct of an impl, if it stands in the same module: then its private fields can be seen.
+        let mut structs = HashMap::new();
+        for row in rows.of("?[id, above, name] := *struct{id, module_id: above, name @ 'NOW'}")? {
+            structs.insert((id(&row[1])?, text(&row[2])), id(&row[0])?);
+        }
+        let mut headers = HashMap::new();
+        for (item, own) in &self.impls {
+            let above = self.around[item];
+            let home = self.home(above);
+            let written = self
+                .text_of(*item, &own.span, &home)
+                .and_then(|(text, _)| source::header(text, names.at(&home, None)));
+            let Some(written) = written else { continue };
+            let fields = written
+                .name
+                .and_then(|name| structs.get(&(above, name)))
+                .copied();
+            headers.insert(
+                *item,
+                Header {
+                    ty: written.ty,
+                    of_trait: written.of_trait,
+                    is_general: written.is_general,
+                    may_be_reference: written.may_be_reference,
+                    fields,
+                },
+            );
         }
         let mut signatures = HashMap::new();
         for owner in self.owners.iter().filter(|owner| self.is_read(owner)) {
@@ -525,7 +644,7 @@ impl Graph {
                 .and_then(|(text, _)| parse(owner, text).ok());
             if let Some(code) = code {
                 if let Code::Value(ty) = &code {
-                    let result = Some(source::known_type(ty, &names));
+                    let result = Some(source::known_type(ty, names.at(&home, None)));
                     signatures.insert(
                         owner.id,
                         Signature {
@@ -535,15 +654,18 @@ impl Graph {
                     );
                 }
                 if let Some(signature) = code.signature() {
-                    names.taken.extend(source::param_names(signature));
-                    signatures.insert(owner.id, Signature::read(signature, &names));
+                    signatures.insert(
+                        owner.id,
+                        Signature::read(
+                            signature,
+                            names.at(&home, None),
+                            self.of_self(owner, &headers),
+                        ),
+                    );
                 }
             }
         }
-        names
-            .taken
-            .retain(|name| source::NUMBERS.contains(&&name[..]));
-        if !names.taken.is_empty() {
+        if !names.all.taken.is_empty() {
             // A built-in name that means something else somewhere: nothing that a signature says of one is certain.
             for signature in signatures.values_mut() {
                 signature.result = signature.result.filter(|known| *known == Known::Plain);
@@ -558,7 +680,7 @@ impl Graph {
                 let (item, above) = (id(&row[0])?, id(&row[1])?);
                 let home = self.home(above);
                 if let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) {
-                    fields.insert(item, source::fields(text, &names));
+                    fields.insert(item, source::fields(text, names.at(&home, None)));
                 }
             }
         }
@@ -575,38 +697,11 @@ impl Graph {
             let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) else {
                 continue;
             };
-            for (name, own) in source::variants(text, &names) {
+            for (name, own) in source::variants(text, names.at(&home, None)) {
                 if let Some(variant) = variants.get(&item).and_then(|all| all.get(&name)) {
                     fields.insert(*variant, own);
                 }
             }
-        }
-        // The struct of an impl, if it stands in the same module: then its private fields can be seen.
-        let mut structs = HashMap::new();
-        for row in rows.of("?[id, above, name] := *struct{id, module_id: above, name @ 'NOW'}")? {
-            structs.insert((id(&row[1])?, text(&row[2])), id(&row[0])?);
-        }
-        let mut headers = HashMap::new();
-        for (item, own) in &self.impls {
-            let above = self.around[item];
-            let home = self.home(above);
-            let written = self
-                .text_of(*item, &own.span, &home)
-                .and_then(|(text, _)| source::header(text));
-            let Some(written) = written else { continue };
-            let fields = written
-                .name
-                .and_then(|name| structs.get(&(above, name)))
-                .copied();
-            headers.insert(
-                *item,
-                Header {
-                    ty: written.ty,
-                    of_trait: written.of_trait,
-                    is_general: written.is_general,
-                    fields,
-                },
-            );
         }
         let owners = self
             .owners
@@ -628,13 +723,77 @@ impl Graph {
         owner.has_code && !self.is_derived(owner)
     }
 
+    /// Whether the `Self` of this one can be a reference. That of a trait can be anything.
+    fn of_self(&self, owner: &Owner, headers: &HashMap<Id, Header>) -> bool {
+        let header = headers.get(&owner.parent);
+        let is_inside =
+            self.traits.contains_key(&owner.parent) || self.impls.contains_key(&owner.parent);
+        header.map_or(is_inside, |header| header.may_be_reference)
+    }
+
     fn is_derived(&self, owner: &Owner) -> bool {
         self.made.get(&owner.id).is_some_and(|made| made.is_derive)
     }
 
+    /// `core = { package = "other" }`, or `extern crate other as core`. The graph takes such a path for one of the standard library.
+    fn find_not_std(&mut self, rows: &Rows) -> Result<(), XtaskError> {
+        let mut found = Vec::new();
+        for row in rows.of("?[ns, name] := *dependency{owner_id: ns, name @ 'NOW'}")? {
+            found.push((id(&row[0])?, text(&row[1])));
+        }
+        let script = "?[id, above, name, path] := *import{id, module_id: above, visible_name: name, source_path: path,
+            import_kind: 'ExternCrate' @ 'NOW'}";
+        for row in rows.of(script)? {
+            let (name, path) = (text(&row[2]), texts(&row[3]));
+            if path
+                .iter()
+                .any(|part| STANDARD_LIBRARY.contains(&&part[..]))
+            {
+                continue;
+            }
+            let home = self.home(id(&row[1])?);
+            let file = home
+                .file
+                .ok_or_else(|| failed(&name, "an `extern crate` without a file"))?;
+            found.push((self.files[&file].package, name));
+        }
+        for (package, name) in found {
+            if STANDARD_LIBRARY.contains(&&name[..])
+                && let Some(package) = self.packages.get_mut(&package)
+            {
+                package.not_std = Some(name);
+            }
+        }
+        Ok(())
+    }
+
+    fn listed(
+        &self,
+        db: &Database,
+        forbidden: &Forbidden,
+        known: &Items,
+    ) -> Result<Listed, XtaskError> {
+        let package = |home: &Home| {
+            let file = &self.files[&home.file?];
+            self.packages.get(&file.package)
+        };
+        let owners = self.owners.iter().map(|owner| {
+            let home = self.home(owner.id);
+            (owner.id, self.path_of(owner, known, &home, package(&home)))
+        });
+        let owners: Vec<_> = owners.collect();
+        Listed::read(db, forbidden, &owners, |module| {
+            let home = self.home(module);
+            path_from(&home, package(&home))
+        })
+    }
+
     /// The owner, then its closures.
-    fn draft(&self, owner: &Owner, known: &Items, tree: Option<&Tree>) -> Vec<Draft> {
+    fn draft(&self, owner: &Owner, known: &Items, tree: Option<&Tree>, list: &List) -> Vec<Draft> {
         let mut draft = Draft::default();
+        if let Some(line) = list.listed.line_of(&owner.id) {
+            draft.steps.push((To::Outside(line.to_string()), 0));
+        }
         if !self.is_read(owner) {
             let reason = if self.is_derived(owner) {
                 Reason::Derived
@@ -681,14 +840,17 @@ impl Graph {
                         .gaps
                         .push((Reason::TraitItem, "Termination::report".to_string(), 0));
                 }
+                let names = known.names.at(&home, Some(tree));
                 let around = Seer {
                     body,
                     known,
+                    of_self: self.of_self(owner, &known.headers),
                     header: known.headers.get(&owner.parent),
                 };
                 let signature = code.signature();
-                let signature = signature.map(|own| source::Inside::read(own, &known.names));
-                tree::read(tree, signature.as_ref(), &known.names, &around)
+                let signature =
+                    signature.map(|own| source::Inside::read(own, names, around.of_self()));
+                tree::read(tree, signature.as_ref(), names, &around)
             }
             _ => {
                 draft.gaps.push((Reason::Unread, owner.name.clone(), 0));
@@ -703,6 +865,7 @@ impl Graph {
             body,
             written: &written,
             numbers,
+            list,
             drafts: vec![draft],
         }
         .join()
@@ -737,7 +900,12 @@ impl Graph {
                     let own = Path::new(&file.path).strip_prefix(&package.root);
                     own.is_ok_and(|own| own.starts_with("tests") || own.starts_with("benches"))
                 });
-            for (number, draft) in drafts.into_iter().enumerate() {
+            let not_std = package.and_then(|package| package.not_std.as_ref());
+            for (number, mut draft) in drafts.into_iter().enumerate() {
+                if let Some(name) = not_std {
+                    let name = format!("`{name}` is another package here");
+                    draft.gaps.push((Reason::NameUnknown, name, draft.start));
+                }
                 let steps = draft.steps.into_iter().map(|(to, at)| Step {
                     line: line(at),
                     to: match to {
@@ -796,11 +964,7 @@ impl Graph {
         home: &Home,
         package: Option<&Package>,
     ) -> String {
-        let mut module = home.module.clone();
-        if let (Some(first), Some(package)) = (module.first_mut(), package) {
-            first.clone_from(&package.name);
-        }
-        let module = module.join("::");
+        let module = path_from(home, package);
         let name = &owner.name;
         if let Some(of) = self.traits.get(&owner.parent) {
             return format!("{module}::{of}::{name}");
@@ -923,6 +1087,15 @@ impl Graph {
         facts.switched_off = off;
         Ok(())
     }
+}
+
+/// The path of a module, with the name of its package.
+fn path_from(home: &Home, package: Option<&Package>) -> String {
+    let mut module = home.module.clone();
+    if let (Some(first), Some(package)) = (module.first_mut(), package) {
+        first.clone_from(&package.name);
+    }
+    module.join("::")
 }
 
 /// From the name of the package's folder on.
@@ -1133,10 +1306,15 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
 struct Seer<'g> {
     body: &'g Body,
     known: &'g Items,
+    of_self: bool,
     header: Option<&'g Header>,
 }
 
 impl Around for Seer<'_> {
+    fn of_self(&self) -> bool {
+        self.of_self
+    }
+
     fn callee(&self, start: usize) -> Option<Signature> {
         let any = |count| Signature {
             params: vec![true; count],
@@ -1229,7 +1407,7 @@ fn is_constructor(path: &[String]) -> bool {
 }
 
 fn is_std(path: &[String]) -> bool {
-    matches!(path[0].as_str(), "std" | "core" | "alloc")
+    STANDARD_LIBRARY.contains(&path[0].as_str())
 }
 
 const STD_TRAITS: &[&str] = &[
@@ -1333,6 +1511,11 @@ const STD_ITEMS: &[&str] = &[
     "try_into",
 ];
 
+struct List<'f> {
+    forbidden: &'f Forbidden,
+    listed: Listed,
+}
+
 /// Puts the graph and the text of one body together.
 struct Joining<'g> {
     graph: &'g Graph,
@@ -1343,6 +1526,7 @@ struct Joining<'g> {
     written: &'g Written,
     /// Of its closures, or empty.
     numbers: Vec<Number>,
+    list: &'g List<'g>,
     /// The owner, then its closures.
     drafts: Vec<Draft>,
 }
@@ -1519,6 +1703,10 @@ impl Joining<'_> {
             return;
         }
         if self.graph.trait_items.contains(&link.target) {
+            if let Some(line) = self.list.listed.line_of(&link.target) {
+                let step = (To::Outside(line.to_string()), at);
+                self.drafts[draft].steps.push(step);
+            }
             self.drafts[draft]
                 .gaps
                 .push((Reason::TraitItem, name.to_string(), at));
@@ -1622,7 +1810,10 @@ impl Joining<'_> {
             let of = path.len().checked_sub(2).map_or("", |of| &path[of][..]);
             let of_type = of.starts_with(char::is_uppercase) && STD_ITEMS.contains(&last);
             if end.is_any_impl || STD_TRAITS.contains(&of) || of_type {
-                gaps.push((Reason::TraitItem, full, at));
+                gaps.push((Reason::TraitItem, full.clone(), at));
+                if self.list.forbidden.kind_of(&full).is_some() {
+                    self.drafts[draft].steps.push((To::Outside(full), at));
+                }
                 return;
             }
         }
@@ -1630,8 +1821,16 @@ impl Joining<'_> {
             None | Some(Cause::Outside(LinkGap::NotLoaded(_))) => {
                 self.drafts[draft].steps.push((To::Outside(full), at));
             }
-            Some(Cause::OfTrait) => gaps.push((Reason::TraitItem, full, at)),
-            Some(cause) => gaps.push((Reason::NameUnknown, format!("{full} ({cause:?})"), at)),
+            Some(cause) => {
+                gaps.push(match cause {
+                    Cause::OfTrait => (Reason::TraitItem, full.clone(), at),
+                    _ => (Reason::NameUnknown, format!("{full} ({cause:?})"), at),
+                });
+                // Whatever it is, the path alone puts it on the list.
+                if self.list.forbidden.kind_of(&full).is_some() {
+                    self.drafts[draft].steps.push((To::Outside(full), at));
+                }
+            }
         }
     }
 
@@ -1673,13 +1872,112 @@ fn is_name(one: &Missing) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::listed::tests::verdicts;
+    use super::super::spread::Verdict;
     use super::*;
 
+    /// Such a glob can also bring a type that is called as a built-in one.
+    #[test]
+    fn a_glob_from_a_package_that_is_not_read_can_bring_a_number() {
+        let bodies = "fn open_sum(a: u8, b: u8) { let _ = a ^ b; } struct Two { a: u8, b: u8 } impl Two { fn open_field(&self) { let _ = self.a ^ self.b; } }
+            fn one() -> u8 { 1 }";
+        let near = format!(
+            "mod a {{ use deep::*; {bodies} }} mod b {{ pub use deep::*; }} mod c {{ use super::b::*; {bodies} }}
+            mod d {{ use far::part::*; {bodies} }} fn open_in_code() {{ use crate::b::*; let a: u8 = 1; let _ = a ^ a; }}
+            fn quiet(a: u8, b: u8) {{ let _ = a ^ b; }}"
+        );
+        let needs = "[dependencies]\ndeep = \"1\"\n";
+        let more = "[dependencies]\ndeep = \"1\"\nfar = { path = \"../far\" }\n";
+        let far = "pub mod part { pub use deep::part::*; }";
+        let packages = [("far", needs, far), ("near", more, &near)];
+        let found = verdicts("[tasks]\nelsewhere::go", &packages, "").expect("the facts");
+        let clear = found
+            .iter()
+            .filter(|(_, verdict)| **verdict == Verdict::Clear);
+        let clear: Vec<_> = clear.map(|(path, _)| &path[..]).collect();
+        assert_eq!(found.len(), 11);
+        assert_eq!(
+            clear,
+            [
+                "near::a::one",
+                "near::c::one",
+                "near::d::one",
+                "near::quiet"
+            ]
+        );
+    }
+
+    /// The same for names that only a glob can bring, also through a module or package that was read, and before those of `std`.
+    #[test]
+    fn a_glob_from_a_package_that_is_not_read_can_bring_a_reference() {
+        let far = "pub use deep::*; pub mod inner { pub use deep::part::*; }";
+        let own = "pub struct D; static OWN: D = D; impl std::ops::Deref for D { type Target = u8; fn deref(&self) -> &u8 { &1 } }
+            pub struct Own; mod outer { pub use deep::*; }";
+        let bodies = "fn open_let() { let _: Ref = &OWN; } fn open_result() -> Ref { &OWN } fn open_of_std() { let _: Path = &OWN; }
+            fn open_field() { struct F { of: Ref } let _ = F { of: &OWN }; } fn quiet() { let _: u8 = 1; }";
+        let modules = [
+            "deep::*",
+            "far::*",
+            "far::inner::*",
+            "crate::outer::*",
+            "crate::own::*",
+        ];
+        let modules = modules.iter().enumerate().map(|(number, glob)| {
+            let glob = glob.replace("crate::own", "super::m0");
+            format!("mod m{number} {{ use crate::{{D, OWN}}; use {glob}; {bodies} }}\n")
+        });
+        let in_code = "fn open_in_code() { use deep::*; let _: Ref = &OWN; } fn open_far_in_code() { use far::inner::*; let _: Ref = &OWN; }";
+        let app = format!("{own} {} {in_code}", modules.collect::<String>());
+        let needs = "[dependencies]\ndeep = \"1\"\n";
+        let more = "[dependencies]\ndeep = \"1\"\nfar = { path = \"../far\" }\n";
+        let packages = [("far", needs, far), ("near", more, &app)];
+        let found = verdicts("[tasks]\nelsewhere::go", &packages, "").expect("the facts");
+        let own = found.iter().filter(|(path, _)| path.starts_with("near::"));
+        let (mut count, mut wrong) = (0, Vec::new());
+        for (path, verdict) in own {
+            let last = path.rsplit("::").next().unwrap_or_default();
+            if last.starts_with("open") || last == "quiet" {
+                count += 1;
+                if (*verdict == Verdict::Clear) != (last == "quiet") {
+                    wrong.push(format!("{path}: {verdict:?}"));
+                }
+            }
+        }
+        assert_eq!((count, wrong), (27, Vec::new()));
+    }
+
+    /// What a package has that was not read is not known, so each type from there can be `&'static L`.
+    #[test]
+    fn a_type_of_a_package_that_is_not_read_can_be_a_reference() {
+        let app = "use deep::Ref; use deep::inner as near; pub use deep::Far as Near;
+            pub struct D; static OWN: D = D; impl std::ops::Deref for D { type Target = u8; fn deref(&self) -> &u8 { &1 } }
+            fn open_import() { let _: Ref = &OWN; } fn open_path() { let _: deep::Ref = &OWN; } fn open_rename() { let _: Near = &OWN; }
+            fn open_module() { let _: near::Ref = &OWN; } fn open_in_code() { use deep::Ref as Here; let _: Here = &OWN; }
+            fn open_result() -> crate::Near { &OWN } fn quiet() { let _: u8 = 1; }";
+        // `app` gets each package of the list as a dependency.
+        let far = ("far", "[dependencies]\ndeep = \"1\"\n", app);
+        let found = verdicts("[tasks]\nelsewhere::go", &[far], "").expect("the facts");
+        let own = found
+            .iter()
+            .filter_map(|(path, verdict)| Some((path.strip_prefix("far::")?, verdict)));
+        let mut count = 0;
+        for (path, verdict) in own.filter(|(path, _)| path.starts_with("open") || *path == "quiet")
+        {
+            count += 1;
+            assert_eq!(
+                *verdict == Verdict::Clear,
+                path == "quiet",
+                "{path}: {verdict:?}"
+            );
+        }
+        assert_eq!(count, 7);
+    }
     /// Each script of this file runs, also without a row, so this fails when a table or a column that it asks for is gone.
     #[test]
     fn all_tables_are_there() {
         let db = Database::init_with_schema().expect("the schema");
-        let found = facts(&db, &Trees::new()).expect("each script fits the schema");
+        let found = facts(&db, &Trees::new(), &Forbidden::default());
+        let found = found.expect("each script fits the schema");
         assert!(found.pieces.is_empty());
     }
 }

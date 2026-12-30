@@ -26,6 +26,8 @@ use crate::schema::{create_schema_all, list_stored_relations};
 
 mod link;
 use link::{LINK_TABLES, is_seen_by_others};
+#[cfg(feature = "body_uses")]
+pub use link::{NamedItems, items_named};
 pub use link::{link_packages, outside_links};
 
 /// Tables that hold no rows of the graph: keyword search and the workspace write two of them, the schema

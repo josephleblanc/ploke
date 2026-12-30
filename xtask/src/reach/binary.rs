@@ -51,7 +51,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         _ => {}
     }
     let doors = Doors::ask(Path::new("."), forbidden, true)?;
-    let facts = super::facts_of(Path::new("."))?;
+    let facts = super::facts_of(Path::new("."), forbidden)?;
     let files = built(args)?;
     let ours = facts
         .pieces

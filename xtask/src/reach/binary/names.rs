@@ -91,7 +91,12 @@ impl Name {
 /// The numbers of a closure in its function, from the outside. `None` if one of them is not a number.
 pub fn numbers(text: &str) -> Option<Vec<u32>> {
     let own = text[around(text).len()..].split("::").skip(1);
-    let number = |part: &str| part.strip_prefix("{closure#")?.strip_suffix('}')?.parse().ok();
+    let number = |part: &str| {
+        part.strip_prefix("{closure#")?
+            .strip_suffix('}')?
+            .parse()
+            .ok()
+    };
     own.map(number).collect()
 }
 

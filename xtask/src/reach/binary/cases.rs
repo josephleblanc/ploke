@@ -20,13 +20,22 @@ use crate::reach::programs::{FILES, truth};
 /// Each builds a program.
 const WORKERS: usize = 4;
 /// The doors of these programs.
-const DOORS: [&str; 2] = ["std::process::Command", "std::process::exit"];
+const DOORS: [&str; 6] = [
+    "std::process::Command",
+    "std::process::exit",
+    "std::env::set_current_dir",
+    "std::env::set_var",
+    "std::panic::set_hook",
+    "std::net::ToSocketAddrs",
+];
 const FOREIGN: &str = "abs";
-/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`.
-const NOT_SEEN: [&str; 3] = [
+/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`. The `tokio` of
+/// `takes_the_signal` is not the one that rustc was asked about.
+const NOT_SEEN: [&str; 4] = [
     "outside_panic_hook_from_before",
     "outside_unwrap_prints_error",
     "result_of_main",
+    "takes_the_signal",
 ];
 
 struct Case {
@@ -210,7 +219,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("a folder");
         let files = format!("--- src/main.rs\n{code}");
         let program = [built(folder.path(), &files, &doors, &cut).expect("it builds")];
-        let mut facts = crate::reach::facts_of(folder.path()).expect("ploke reads it");
+        let mut facts = crate::reach::facts_of(folder.path(), &forbidden).expect("ploke reads it");
         let names = |facts: &_| {
             let found = compare(facts, &forbidden, &program).holes.into_iter();
             let name = |hole: String| {
@@ -260,7 +269,9 @@ mod tests {
         let [right, wrong] = holes(&(GONE.to_string() + code));
         assert_eq!(right, [""; 0]);
         // One for each closure, or for all that a macro makes together.
-        let all = ["asks", "asks", "block", "block", "code", "deep", "first", "last"];
+        let all = [
+            "asks", "asks", "block", "block", "code", "deep", "first", "last",
+        ];
         assert_eq!(wrong, all);
     }
 
