@@ -72,6 +72,8 @@ impl<'a> Impls<'a> {
                 Ty::Array(_, Const::Written(length)) if length == "0" => {}
                 Ty::Array(inner, _) | Ty::Slice(inner) => next.push((**inner).clone()),
                 Ty::Tuple(parts) => next.extend(parts.iter().cloned()),
+                // rustc has looked at each field, also those of other packages: `struct NodeId(Uuid)`.
+                Ty::Item(TypeKey::Own(_), _) if self.is_copy(solver, &ty)? => {}
                 Ty::Item(TypeKey::Own(id), args) => {
                     self.own_drop(*id, &mut running);
                     if !matches!(self.links.def(*id)?, TypeDefNode::Union(_)) {
@@ -101,8 +103,8 @@ impl<'a> Impls<'a> {
         Ok(Answer::new(running.methods, running.gaps))
     }
 
-    /// Nobody can write a `Drop` for a type with `Copy`, nor for one that holds something with a `Drop`.
-    fn unless_copy(&self, solver: &mut Solver<'_, 'a>, ty: Ty, running: &mut Running) -> Found<()> {
+    /// A type with `Copy` has no `Drop`, and holds nothing that has one.
+    fn is_copy(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<bool> {
         let copy = TraitRef {
             key: self.trait_of_std("marker", "Copy"),
             args: Vec::new(),
@@ -110,7 +112,11 @@ impl<'a> Impls<'a> {
         let mark = solver.mark();
         let is_copy = solver.prove(vec![Goal::Has(ty.clone(), copy)])? == Eval::Yes;
         solver.undo(mark);
-        if !is_copy {
+        Ok(is_copy)
+    }
+
+    fn unless_copy(&self, solver: &mut Solver<'_, 'a>, ty: Ty, running: &mut Running) -> Found<()> {
+        if !self.is_copy(solver, &ty)? {
             running.doubt([Doubt::Dropped(ty)]);
         }
         Ok(())
