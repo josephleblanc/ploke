@@ -8,14 +8,14 @@
 // fn visit_impl_item_fn(&mut self, i: &'ast syn1::ImplItemFn)
 // fn visit_impl_item_const(&mut self, i: &'ast syn1::ImplItemConst)
 
-use super::assoc_items::{AssocItem, AssocItems};
+use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
 use super::type_processing_syn1::{
-    get_or_create_trait_ref, get_or_create_type, lifetimes_in, split_bounds,
+    convert_bounds, get_or_create_trait_ref, get_or_create_type, split_bounds,
 };
 use crate::parser::nodes::{
     Abi, FnHeader, ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId, Variadic,
@@ -808,10 +808,9 @@ impl<'a> CodeVisitor<'a> {
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
                 let ty = convert_type_syn1_to_syn2(&item.ty);
-                assoc_types.push(
-                    self.state
-                        .assoc_type(common, &generics, Some(&ty), Vec::new()),
-                );
+                let none = syn::punctuated::Punctuated::new();
+                let (node, _) = self.state.assoc_type(common, &generics, &none, Some(&ty));
+                assoc_types.push(node);
             }
         }
         AssocItems {
@@ -832,7 +831,7 @@ impl<'a> CodeVisitor<'a> {
         let mut methods = Vec::new();
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
-        let mut types_kept = Vec::new();
+        let mut type_bounds = Vec::new();
         for item in self.active(
             items.iter(),
             super::attribute_processing_syn1::trait_item_attributes,
@@ -944,46 +943,23 @@ impl<'a> CodeVisitor<'a> {
                 assoc_consts.push(self.state.assoc_const(common, &ty, value));
             }
             if let syn1::TraitItem::Type(item) = item {
-                types_kept.push(item);
                 let visibility = visibility.clone();
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
                 let ty = item.default.as_ref();
                 let ty = ty.map(|(_, ty)| convert_type_syn1_to_syn2(ty));
-                assoc_types.push(self.state.assoc_type(
-                    common,
-                    &generics,
-                    ty.as_ref(),
-                    lifetimes_in(&item.bounds),
-                ));
+                let (ty, bounds) = (ty.as_ref(), convert_bounds(&item.bounds));
+                let (node, bounds) = self.state.assoc_type(common, &generics, &bounds, ty);
+                let index = types_before + assoc_types.len();
+                type_bounds.extend(listed_bounds(index, &node.name, bounds));
+                assoc_types.push(node);
             }
         }
-        let associated_type_bounds: Vec<AssociatedTypeBound> = types_kept
-            .into_iter()
-            .enumerate()
-            .map(|(index, assoc_type)| {
-                let associated_type_index = types_before + index;
-                let bounds = split_bounds(self.state, &assoc_type.bounds)
-                    .traits
-                    .into_iter();
-                let bounds =
-                    bounds
-                        .enumerate()
-                        .map(move |(bound_index, bound)| AssociatedTypeBound {
-                            associated_type_index,
-                            associated_type_name: assoc_type.ident.to_string(),
-                            bound_index,
-                            bound,
-                        });
-                bounds
-            })
-            .flatten()
-            .collect();
         AssocItems {
             methods,
             consts: assoc_consts,
             types: assoc_types,
-            type_bounds: associated_type_bounds,
+            type_bounds,
         }
     }
 

@@ -7,10 +7,10 @@ use cfg_expr::Expression;
 use proc_macro2::{TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::Token;
-use syn::parse::{ParseStream, Parser as _};
+use syn::parse::{ParseStream, Parser};
 
 use super::cfg_evaluator::parse_condition;
-use crate::parser::utils::{convert_attribute_syn1_to_syn2, variadic_param};
+use crate::parser::utils::{convert_attribute_syn1_to_syn2, unread, variadic_name, variadic_param};
 
 /// Keeps the first error found, and the conditions of `cfg` and `cfg_attr` on items.
 #[derive(Default)]
@@ -31,6 +31,19 @@ impl Check {
     fn require<T: syn::parse::Parse>(&mut self, tokens: TokenStream, reason: &str) {
         if syn::parse2::<T>(tokens.clone()).is_err() {
             self.reject(tokens, reason);
+        }
+    }
+
+    /// Reads with `syn` 2 what `syn` 1 returns as plain tokens, and checks it there.
+    fn check_unread<T: syn::parse::Parse>(
+        &mut self,
+        tokens: TokenStream,
+        visit: impl Fn(&mut Self, &T),
+        reason: &str,
+    ) {
+        match syn::parse2::<T>(tokens.clone()) {
+            Ok(read) => visit(self, &read),
+            Err(_) => self.reject(tokens, reason),
         }
     }
 
@@ -75,6 +88,23 @@ pub(super) fn check_file_syn1(file: &syn1::File) -> Result<Vec<Expression>, syn:
     let mut check = Check::default();
     syn1::visit::Visit::visit_file(&mut check, file);
     check.finish()
+}
+
+/// The bound in `~const Tr`, which `syn` returns as plain tokens.
+pub(super) fn tilde_const_bound(tokens: &TokenStream) -> Option<syn::TraitBound> {
+    let parse = |input: ParseStream| {
+        let content;
+        let input = if input.peek(syn::token::Paren) {
+            syn::parenthesized!(content in input);
+            &content
+        } else {
+            input
+        };
+        input.parse::<Token![~]>()?;
+        input.parse::<Token![const]>()?;
+        input.parse::<syn::TraitBound>()
+    };
+    parse.parse2(tokens.clone()).ok()
 }
 
 /// An item of an `extern` block, if the graph can represent it, and whether it is marked `safe`. `syn` returns
@@ -206,6 +236,10 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
             Trait(_) | Lifetime(_) | PreciseCapture(_) => {
                 syn::visit::visit_type_param_bound(self, bound)
             }
+            Verbatim(tokens) => match tilde_const_bound(tokens) {
+                Some(bound) => syn::visit::visit_trait_bound(self, &bound),
+                None => self.reject(bound, "unsupported bound"),
+            },
             _ => self.reject(bound, "unsupported bound"),
         }
     }
@@ -261,7 +295,35 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
         syn1::visit::visit_type_array(self, array);
     }
 
+    fn visit_type_bare_fn(&mut self, pointer: &'ast syn1::TypeBareFn) {
+        let mut known = pointer.clone();
+        if variadic_name(pointer).is_some() {
+            known.inputs.pop();
+        }
+        syn1::visit::visit_type_bare_fn(self, &known);
+    }
+
+    fn visit_bound_lifetimes(&mut self, names: &'ast syn1::BoundLifetimes) {
+        self.require::<syn::BoundLifetimes>(names.to_token_stream(), "unsupported `for<..>`");
+        syn1::visit::visit_bound_lifetimes(self, names);
+    }
+
+    fn visit_type_param(&mut self, param: &'ast syn1::TypeParam) {
+        if unread::in_param(param) {
+            let visit =
+                |check: &mut Self, param: &_| syn::visit::Visit::visit_type_param(check, param);
+            return self.check_unread(param.to_token_stream(), visit, "unsupported bound");
+        }
+        syn1::visit::visit_type_param(self, param);
+    }
+
     fn visit_generic_argument(&mut self, argument: &'ast syn1::GenericArgument) {
+        if unread::in_argument(argument) {
+            let visit =
+                |check: &mut Self, of: &_| syn::visit::Visit::visit_generic_argument(check, of);
+            let reason = "unsupported generic argument";
+            return self.check_unread(argument.to_token_stream(), visit, reason);
+        }
         if let syn1::GenericArgument::Const(expr) = argument {
             self.require::<syn::Expr>(expr.to_token_stream(), "unsupported const argument");
         }
@@ -276,7 +338,7 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
     }
 
     fn visit_trait_bound(&mut self, bound: &'ast syn1::TraitBound) {
-        self.require::<syn::TraitBound>(bound.to_token_stream(), "unsupported trait bound");
+        self.require::<syn::TypeParamBound>(bound.to_token_stream(), "unsupported trait bound");
         syn1::visit::visit_trait_bound(self, bound);
     }
 
@@ -301,10 +363,13 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_bound_is_an_error() {
-        let file = syn::parse_file("pub fn f<T: ~const Default>(_: T) {}\n").unwrap();
-        let error = check_file(&file).unwrap_err();
-        assert_eq!(error.to_string(), "unsupported bound: `~ const Default`");
+    fn wrong_types_beside_tilde_const_are_an_error() {
+        let source = "pub fn f<T: ~const Into<dyn* Send>>(_: T) {}\n";
+        let error = check_file(&syn::parse_file(source).unwrap()).unwrap_err();
+        let legacy = check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap_err();
+        for error in [error, legacy] {
+            assert_eq!(error.to_string(), "unsupported type: `dyn * Send`");
+        }
     }
 
     #[test]

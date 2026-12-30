@@ -38,6 +38,9 @@ pub mod test_targets;
 #[cfg(feature = "typed_type_graph")]
 pub mod type_links;
 #[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "expand_macros")]
+mod type_meaning;
+#[cfg(feature = "typed_type_graph")]
 pub mod type_relations_v2;
 #[cfg(not(feature = "typed_type_graph"))]
 pub mod type_use_resolution;
