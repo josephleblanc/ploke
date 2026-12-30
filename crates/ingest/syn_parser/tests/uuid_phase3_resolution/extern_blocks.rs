@@ -197,3 +197,32 @@ extern "C" { fn cos(x: f64) -> f64; }
         assert_eq!(calls.collect::<Vec<_>>(), ["wasm_bindgen"]);
     }
 }
+
+#[test]
+fn a_macro_call_has_the_conditions_of_its_block() {
+    let text = "#[cfg(unix)]\nextern \"C\" { #[cfg(not(windows))] absent! {} }\n\
+                pub struct S;\n#[cfg(unix)]\nimpl S { absent! {} }\n\
+                #[cfg(windows)]\nextern \"C\" { absent! {} }\n";
+    for edition in ["2015", "2021"] {
+        let output = parse(edition, text).expect("the package parses");
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let calls = graph.macro_calls().iter();
+        let mut found: Vec<_> = calls.map(|call| call.cfgs.join(", ")).collect();
+        found.sort();
+        assert_eq!(found, ["unix", "unix, not (windows)"], "edition {edition}");
+    }
+}
+
+/// `syn` 1 reads it as a parameter with the name `self`.
+#[test]
+fn self_with_a_type_is_a_receiver() {
+    let text = "pub struct S;\nimpl S { fn a(self: Box<Self>, b: u8) {} fn c(self: &mut Self) {} }\n";
+    for edition in ["2015", "2021"] {
+        let output = parse(edition, text).expect("the package parses");
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let methods = graph.impls()[0].methods.iter();
+        let parameters = methods.flat_map(|method| &method.parameters);
+        let found: Vec<_> = parameters.map(|parameter| parameter.is_self).collect();
+        assert_eq!(found, [true, false, true], "edition {edition}");
+    }
+}
