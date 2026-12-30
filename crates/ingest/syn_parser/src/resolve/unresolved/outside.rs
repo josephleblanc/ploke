@@ -87,7 +87,7 @@ impl<'a> ModuleNames<'a> {
         user: Place<'a>,
         path: &[String],
         namespaces: &[Namespace],
-        open: &mut HashSet<ImportNodeId>,
+        open: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let mut place = user;
         let mut rest = path;
@@ -169,7 +169,7 @@ impl<'a> ModuleNames<'a> {
             }
             if found.is_empty() {
                 let mut globs = Vec::new();
-                self.outside_globs(place, &[user], &mut HashSet::new(), open, &mut globs)?;
+                self.outside_globs(place, &[user], &mut FxHashSet::default(), open, &mut globs)?;
                 found.extend(globs.into_iter().map(|mut path| {
                     path.push(name.clone());
                     path
@@ -191,7 +191,7 @@ impl<'a> ModuleNames<'a> {
     fn ends_of(
         &'a self,
         id: ImportNodeId,
-        open: &mut HashSet<ImportNodeId>,
+        open: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         if !open.insert(id) {
             return Ok(Vec::new());
@@ -214,7 +214,7 @@ impl<'a> ModuleNames<'a> {
     fn outside_of_import(
         &'a self,
         id: ImportNodeId,
-        open: &mut HashSet<ImportNodeId>,
+        open: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let (Some(import), Some(home)) = (self.import(id), self.homes.get(&id.into())) else {
             return Ok(Vec::new());
@@ -243,8 +243,8 @@ impl<'a> ModuleNames<'a> {
         &'a self,
         place: Place<'a>,
         users: &[Place<'a>],
-        seen: &mut HashSet<ImportNodeId>,
-        open: &mut HashSet<ImportNodeId>,
+        seen: &mut FxHashSet<ImportNodeId>,
+        open: &mut FxHashSet<ImportNodeId>,
         found: &mut Vec<OutsidePath>,
     ) -> Result<(), SynParserError> {
         let inner_users = [users, &[place]].concat();
@@ -276,11 +276,11 @@ impl<'a> ModuleNames<'a> {
             library: library.map(|name| (name, root.module)),
             ..Exports::default()
         };
-        let mut seen = HashSet::from([root.module]);
+        let mut seen = FxHashSet::from_iter([root.module]);
         let mut open = vec![root];
         while let Some(place) = open.pop() {
             let mut more = Vec::new();
-            let mut offered = self.offered_by(place, &mut HashSet::new(), &mut more)?;
+            let mut offered = self.offered_by(place, &mut FxHashSet::default(), &mut more)?;
             if place.module == root.module {
                 self.add_macros(&mut offered);
             }
@@ -317,7 +317,7 @@ impl<'a> ModuleNames<'a> {
     fn offered_by(
         &'a self,
         place: Place<'a>,
-        seen: &mut HashSet<ModuleNodeId>,
+        seen: &mut FxHashSet<ModuleNodeId>,
         more: &mut Vec<MoreNames>,
     ) -> Result<Offered, SynParserError> {
         let mut offered = Offered::new();
@@ -332,7 +332,7 @@ impl<'a> ModuleNames<'a> {
             more.push(MoreNames::Macro);
         }
         // A name of the module hides the same name of a glob import, also if others cannot see it.
-        let mut hidden: HashSet<(&str, Option<Namespace>)> = HashSet::new();
+        let mut hidden: FxHashSet<(&str, Option<Namespace>)> = FxHashSet::default();
         for (name, ids) in self.names.get(&place.scope()).into_iter().flatten() {
             // Macros are not items of their module: see `add_macros`.
             let ids = ids
@@ -355,7 +355,7 @@ impl<'a> ModuleNames<'a> {
                 if let (true, PrimaryNodeId::Import(import)) = (is_outside, id) {
                     hidden.insert((name, None));
                     if is_public(id) {
-                        let ends = self.ends_of(import, &mut HashSet::new())?;
+                        let ends = self.ends_of(import, &mut FxHashSet::default())?;
                         let targets = offered.entry(name.to_string()).or_default();
                         targets.extend(ends.into_iter().map(ExportTo::Outside));
                     }
@@ -367,7 +367,7 @@ impl<'a> ModuleNames<'a> {
                 continue;
             }
             let Some(inner) = self.read_by(glob) else {
-                let ends = self.outside_of_import(glob, &mut HashSet::from([glob]))?;
+                let ends = self.outside_of_import(glob, &mut FxHashSet::from_iter([glob]))?;
                 more.extend(ends.into_iter().map(MoreNames::Glob));
                 continue;
             };
@@ -420,7 +420,7 @@ impl<'a> Place<'a> {
         name: &str,
         namespace: Namespace,
         user: Place<'a>,
-        open: &HashSet<ImportNodeId>,
+        open: &FxHashSet<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
         let mut seen = open.clone();
         let mut place = self;

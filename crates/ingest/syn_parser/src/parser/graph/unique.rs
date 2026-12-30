@@ -1,7 +1,8 @@
 //! The check that every ID and every relation is in a graph once.
 
-use std::collections::{HashMap, HashSet, hash_map::Entry};
+use std::collections::hash_map::Entry;
 
+use fxhash::{FxHashMap, FxHashSet};
 use itertools::Itertools;
 use uuid::Uuid;
 
@@ -42,7 +43,7 @@ impl From<&Part<'_>> for ClashingItem {
 ///
 /// Two items with one ID would be one row in the database, so that one of them is lost.
 pub(super) fn check_unique(graph: &impl GraphAccess) -> Result<(), SynParserError> {
-    let mut seen: HashMap<Uuid, Part<'_>> = HashMap::new();
+    let mut seen: FxHashMap<Uuid, Part<'_>> = FxHashMap::default();
     for part in parts(graph) {
         match seen.entry(part.id.uuid()) {
             Entry::Vacant(free) => {
@@ -58,11 +59,21 @@ pub(super) fn check_unique(graph: &impl GraphAccess) -> Result<(), SynParserErro
             }
         }
     }
-    let mut relations = HashSet::new();
+    let mut relations = FxHashSet::default();
     match graph.relations().iter().find(|r| !relations.insert(**r)) {
         Some(repeated) => Err(SynParserError::RepeatedRelation(*repeated)),
         None => Ok(()),
     }
+}
+
+/// Whether no ID and no relation is there twice in all `files` together.
+pub(super) fn are_unique(files: &[impl GraphAccess]) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut relations = FxHashSet::default();
+    files.iter().all(|file| {
+        let mut ids = parts(file).into_iter().map(|part| part.id.uuid());
+        ids.all(|id| seen.insert(id)) && file.relations().iter().all(|r| relations.insert(*r))
+    })
 }
 
 /// The path of the module around `id`, for the message.
