@@ -11,8 +11,8 @@ use std::collections::HashSet;
 use super::*;
 use crate::parser::code::{
     Arg, Args, BlockId, BlockKind, Closure, Expanded, Expr, ExprId, ForId, Item, ItemKind, LocalId,
-    Name, OperatorId, OperatorKind, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
-    TypeRefId,
+    Name, OperatorId, OperatorKind, Pat, PatId, PathId, PathStart, Root, Statement, StatementEnd,
+    TypeRef, TypeRefId,
 };
 
 /// A value that the code has. Its type decides what runs.
@@ -385,7 +385,11 @@ impl Walk<'_> {
                     self.all(other.as_slice());
                     self.pat(*pat);
                 }
-                Statement::Expr { code, is_value } if is_given && *is_value => self.given(*code),
+                // An `if` or `match` before the end has the value `()`, so nothing of it is dropped here
+                Statement::Expr {
+                    code,
+                    end: StatementEnd::Value | StatementEnd::Block,
+                } if is_given => self.given(*code),
                 Statement::Expr { code, .. } => self.expr(*code),
                 Statement::Macro(_) => {}
             }

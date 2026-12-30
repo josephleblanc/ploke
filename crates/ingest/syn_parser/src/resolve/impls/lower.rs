@@ -6,7 +6,8 @@ use std::sync::Arc;
 use super::{
     known::Known,
     ty::{
-        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey,
+        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, TraitKey, TraitRef, Ty,
+        TypeKey,
     },
     written::Missing,
 };
@@ -126,6 +127,8 @@ pub(super) struct Links<'a> {
     pub(super) trait_nodes: HashMap<TraitNodeId, &'a TraitNode>,
     pub(super) impl_nodes: HashMap<ImplNodeId, &'a ImplNode>,
     pub(super) assoc_homes: HashMap<AssocTypeNodeId, (AssocHome, &'a str)>,
+    /// Types that only the build script says are there, if nobody knows what it said.
+    pub(super) by_script: HashSet<OrdinaryTypeDefId>,
     /// Paths in other packages that are used as types.
     pub(super) types_outside: HashSet<Vec<String>>,
     pub(super) known: &'a Known,
@@ -249,7 +252,7 @@ impl<'a> Links<'a> {
     fn in_impl_for(&self, node: &'a ImplNode, asked: &Asked) -> Lowered<Place<'a>> {
         let place = Place::of(&node.generic_params, &node.where_predicates);
         let mut place = place.asked_for(asked);
-        let self_type = self.lower(node.self_type, &place)?;
+        let self_type = self.lower_header(node.self_type, &place)?;
         // `impl Add<Self> for Lamp`
         place.self_type = Some(self_type.clone());
         if let Some(of_trait) = node.trait_type {
@@ -257,6 +260,19 @@ impl<'a> Links<'a> {
             place.of_trait = Some(of_trait);
         }
         Ok(place)
+    }
+
+    /// The type that an impl is for. The impl is there only if the type is, so it is this one, also if only the build script
+    /// decides about both.
+    fn lower_header(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
+        if let TypeNode::Named(node) = self.node(id)?
+            && let Some(id @ OrdinaryTypeDefId::Struct(_))
+            | Some(id @ OrdinaryTypeDefId::Enum(_))
+            | Some(id @ OrdinaryTypeDefId::Union(_)) = self.def_at(node.id().into())
+        {
+            return self.lower_item(node, place, id);
+        }
+        self.lower(id, place)
     }
 
     /// The type written as `id` in `place`.
@@ -315,7 +331,7 @@ impl<'a> Links<'a> {
                 Ty::Opaque(OpaqueId::Written(any), goals)
             }
             TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => {
-                Ty::Open(Some(any))
+                Ty::Open(Some(any.into()))
             }
         })
     }
@@ -328,12 +344,10 @@ impl<'a> Links<'a> {
             return Ok(own.clone());
         }
         let source = OrdinaryTypeSourceId::from(node.id());
-        let item = |id: OrdinaryTypeDefId| -> Lowered<Ty> {
-            let params = params_of(self.def(id)?);
-            let own = self.in_def(id)?.asked_for(&place.asked);
-            let args = self.args(any, params, angle(&node.args), place, &own, None)?;
-            Ok(Ty::Item(TypeKey::Own(id), args))
-        };
+        if self.is_by_script(source) {
+            return Ok(Ty::Open(Some(any.into())));
+        }
+        let item = |id| self.lower_item(node, place, id);
         match self.targets.get(&source) {
             Some(OrdinaryTypeTargetId::GenericParam(id)) => {
                 Ok(Ty::Param(ParamKey::Own(GenericParamNodeId::from(*id))))
@@ -347,7 +361,7 @@ impl<'a> Links<'a> {
                     return Err(internal(format!("{id} is not a type alias")));
                 };
                 let Some(asked) = place.asked.with(Question::Alias(id)) else {
-                    return Ok(Ty::Open(Some(any)));
+                    return Ok(Ty::Open(Some(any.into())));
                 };
                 let own = self.in_def(id)?;
                 let params = &def.generic_params;
@@ -378,6 +392,49 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// The type of the package that the name leads to.
+    fn def_at(&self, source: OrdinaryTypeSourceId) -> Option<OrdinaryTypeDefId> {
+        Some(match self.targets.get(&source)? {
+            OrdinaryTypeTargetId::Struct(id) => (*id).into(),
+            OrdinaryTypeTargetId::Enum(id) => (*id).into(),
+            OrdinaryTypeTargetId::Union(id) => (*id).into(),
+            OrdinaryTypeTargetId::TypeAlias(id) => (*id).into(),
+            OrdinaryTypeTargetId::GenericParam(_) | OrdinaryTypeTargetId::AssocType(_) => {
+                return None;
+            }
+        })
+    }
+
+    /// Whether the name leads to one of [`Self::by_script`]. There can be another type with this name.
+    pub(super) fn is_by_script(&self, source: OrdinaryTypeSourceId) -> bool {
+        let id = self.def_at(source);
+        id.is_some_and(|id| self.by_script.contains(&id))
+    }
+
+    /// `Lamp<u8>` for the item `Lamp`, which is no alias.
+    fn lower_item(
+        &self,
+        node: &NamedTypeNode,
+        place: &Place<'a>,
+        id: OrdinaryTypeDefId,
+    ) -> Lowered<Ty> {
+        let any = AnyTypeId::from(OrdinaryTypeUseId::from(node.id()));
+        let params = params_of(self.def(id)?);
+        let own = self.in_def(id)?.asked_for(&place.asked);
+        let args = self.args(any, params, angle(&node.args), place, &own, None)?;
+        Ok(Ty::Item(TypeKey::Own(id), args))
+    }
+
+    pub(super) fn is_by_script_at(&self, id: Option<OpenId>) -> bool {
+        let Some(OpenId::Written(id)) = id else {
+            return false;
+        };
+        match self.types.get(&id) {
+            Some(TypeNode::Named(node)) => self.is_by_script(node.id().into()),
+            _ => false,
+        }
+    }
+
     /// `Self::Out` in an impl that gives `Out`.
     fn lower_given(
         &self,
@@ -391,7 +448,7 @@ impl<'a> Links<'a> {
         let asked = place.asked.with(Question::Given(id, name.to_string()));
         match (given.and_then(|given| given.type_id), asked) {
             (Some(id), Some(asked)) => self.lower(id, &self.in_impl_for(node, &asked)?),
-            _ => Ok(Ty::Open(Some(any))),
+            _ => Ok(Ty::Open(Some(any.into()))),
         }
     }
 
@@ -408,7 +465,7 @@ impl<'a> Links<'a> {
             }
         }
         let Some(missed) = self.unlinked.get(&any) else {
-            return Ok(Ty::Open(Some(any)));
+            return Ok(Ty::Open(Some(any.into())));
         };
         let is_built_in = match (&missed.cause, &missed.outside[..]) {
             (Cause::Builtin, _) => true,
@@ -419,18 +476,18 @@ impl<'a> Links<'a> {
         if is_built_in {
             let name = node.path.last().map(String::as_str);
             let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
-            return Ok(name.map_or(Ty::Open(Some(any)), Ty::Builtin));
+            return Ok(name.map_or(Ty::Open(Some(any.into())), Ty::Builtin));
         }
         let [path] = &missed.outside[..] else {
-            return Ok(Ty::Open(Some(any)));
+            return Ok(Ty::Open(Some(any.into())));
         };
         if node.qualifier.is_some() {
-            return Ok(Ty::Open(Some(any)));
+            return Ok(Ty::Open(Some(any.into())));
         }
         let args = angle(&node.args).filter_map(|arg| self.lower_arg(arg, place).transpose());
         let args: Vec<_> = args.collect::<Lowered<_>>()?;
         if let Some(known) = self.known.type_at(path) {
-            return Ok(known.with(args).unwrap_or(Ty::Open(Some(any))));
+            return Ok(known.with(args).unwrap_or(Ty::Open(Some(any.into()))));
         }
         Ok(Ty::Outside {
             path: path.clone(),
@@ -440,7 +497,7 @@ impl<'a> Links<'a> {
 
     /// `T::Out` or `<T as Shape>::Out`.
     fn lower_assoc(&self, any: AnyTypeId, node: &NamedTypeNode, place: &Place<'a>) -> Lowered<Ty> {
-        let open = Ok(Ty::Open(Some(any)));
+        let open = Ok(Ty::Open(Some(any.into())));
         // `T::Out<'a>` is as good as `T::Out`, as lifetimes are left out everywhere.
         let has_values = node.args.iter().any(|of| match &of.args {
             GenericArgs::Angle(args) => args
@@ -493,7 +550,7 @@ impl<'a> Links<'a> {
                 of_trait,
                 name: name.clone(),
             })),
-            None => Ty::Open(Some(any)),
+            None => Ty::Open(Some(any.into())),
         })
     }
 
@@ -816,7 +873,7 @@ impl<'a> Links<'a> {
                     },
                     ty,
                 ),
-                None => Goal::Unknown(Doubt::Type(Some(any))),
+                None => Goal::Unknown(Doubt::Type(Some(any.into()))),
             });
             Ok(())
         };
@@ -853,10 +910,10 @@ impl<'a> Links<'a> {
                             }));
                             self.add_bounds(&whole, &node.bounds, place, &mut more)?;
                         }
-                        None => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
+                        None => more.push(Goal::Unknown(Doubt::Type(Some(any.into())))),
                     }
                 }
-                _ => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
+                _ => more.push(Goal::Unknown(Doubt::Type(Some(any.into())))),
             }
         }
         Ok((of_trait, more))
@@ -1031,7 +1088,7 @@ impl<'a> Links<'a> {
                 },
             };
             // rustc refuses the rest: too few arguments, or one of the wrong kind.
-            let arg = given.unwrap_or(Arg::Type(Ty::Open(any)));
+            let arg = given.unwrap_or(Arg::Type(Ty::Open(any.map(Into::into))));
             known.insert(param.id, arg.clone());
             args.push(arg);
         }

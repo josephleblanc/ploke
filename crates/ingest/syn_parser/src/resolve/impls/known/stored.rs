@@ -15,8 +15,8 @@ use super::{
         ImplDef, ImplKey,
         lower::internal,
         ty::{
-            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-            TypeKey,
+            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
+            TraitRef, Ty, TypeKey,
         },
     },
     AssocType, Code, Field, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType,
@@ -600,6 +600,7 @@ never_stored!(
     AnyTypeId,
     GenericParamNodeId,
     ImplNodeId,
+    OpenId,
     OrdinaryTypeDefId,
     TraitNodeId
 );

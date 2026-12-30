@@ -10,10 +10,11 @@ use std::rc::Rc;
 use ploke_core::Answer;
 
 use super::super::super::impls::{
-    self, AssocId, Candidates, CodeOwner, CodeSite, Declared, Doubt, Impls, Method, Missing,
-    OutsideMethod, Runs, TraitRef, Ty, TypeKey,
+    self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, Impls, Method,
+    Missing, OpenId, OutsideMethod, Runs, StdItem, TraitRef, Ty, TypeKey, ValueType,
 };
 
+use super::types::{CodeStart, TypeGap};
 use super::*;
 use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
 use crate::parser::code::{
@@ -100,6 +101,8 @@ impl End<'_> {
 pub(super) struct Leads {
     pub(super) found: Vec<Lead>,
     pub(super) gaps: Vec<BodyCause>,
+    /// What the lookup of the item of a type says about it, if just one can be meant.
+    pub(super) one: Option<Box<Method>>,
 }
 
 impl From<Option<Leads>> for Meaning {
@@ -112,14 +115,14 @@ impl Leads {
     pub(super) fn one(to: LeadTo) -> Self {
         Self {
             found: vec![Lead { how: How::One, to }],
-            gaps: Vec::new(),
+            ..Self::default()
         }
     }
 
     pub(super) fn gap(cause: BodyCause) -> Self {
         Self {
-            found: Vec::new(),
             gaps: vec![cause],
+            ..Self::default()
         }
     }
 
@@ -131,7 +134,7 @@ impl Leads {
         let found = all.into_iter().map(|to| Lead { how, to });
         Self {
             found: found.collect(),
-            gaps: Vec::new(),
+            ..Self::default()
         }
     }
 
@@ -161,6 +164,7 @@ impl Leads {
                 .for_each(|lead| lead.how = How::OneOf);
         }
         self.gaps.extend(other.gaps);
+        self.one = None;
         self
     }
 }
@@ -172,6 +176,22 @@ pub(super) struct Names<'r, 'a> {
     pub(super) enums: &'r HashMap<EnumNodeId, &'a EnumNode>,
     /// Constants and the like whose name does not start with a capital.
     pub(super) small: &'r HashSet<&'a str>,
+    pub(super) values: &'r Values,
+}
+
+/// What the graph says about constants and variants.
+#[derive(Default)]
+pub(super) struct Values {
+    /// The types of consts and statics.
+    pub(super) types: HashMap<PrimaryNodeId, OrdinaryTypeUseId>,
+    pub(super) enums: HashMap<VariantNodeId, EnumNodeId>,
+}
+
+/// A struct, or a variant of an enum by its own name, whatever the code calls it.
+#[derive(Debug, Clone)]
+pub(super) struct Constructor {
+    pub(super) of: Ty,
+    pub(super) variant: Option<String>,
 }
 
 /// Where the code of an owner stands.
@@ -673,6 +693,44 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(self.around.get_or_init(|| site).clone())
     }
 
+    pub(super) fn site(&self) -> Known<Rc<CodeSite<'a>>> {
+        self.site_at(&self.ribs)
+    }
+
+    /// The owner as code whose value is `body`.
+    pub(super) fn owner(&self, body: ExprId) -> Known<CodeStart<'a>> {
+        let site = self.around()?;
+        let impls = self.names.impls;
+        let mut params = Vec::new();
+        let output = match (self.site.owner, self.code.owner) {
+            (CodeOwner::AssocConst(id), _) => impls.assoc_const_type(&site, id)?,
+            (_, BodyOwnerId::Const(id)) => impls.plain_type(self.names.values.types[&id.into()])?,
+            (_, BodyOwnerId::Static(id)) => {
+                impls.plain_type(self.names.values.types[&id.into()])?
+            }
+            (owner, _) => {
+                let known = impls.code_types(&site, owner)?;
+                let own = self.code.params.iter().map(|param| param.pat);
+                match known {
+                    Some(Called { inputs, output }) if inputs.len() == own.len() => {
+                        params.extend(own.zip(inputs));
+                        output
+                    }
+                    _ => {
+                        params.extend(own.map(|pat| (pat, Ty::Open(None))));
+                        Ty::Open(None)
+                    }
+                }
+            }
+        };
+        Ok(CodeStart {
+            site,
+            params,
+            body,
+            output,
+        })
+    }
+
     /// With the traits that the blocks up to the end of `ribs` import.
     fn site_at(&self, ribs: &[Rib<'g>]) -> Known<Rc<CodeSite<'a>>> {
         let has_imports = |rib: &Rib<'g>| match rib {
@@ -802,7 +860,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     }
 
     /// What is written, with its names looked up. Open where that is not possible yet.
-    fn type_of(&self, id: TypeRefId) -> Known<Ty> {
+    pub(super) fn type_of(&self, id: TypeRefId) -> Known<Ty> {
         let open = Ty::Open(None);
         let boxed = |id| self.type_of(id).map(Box::new);
         Ok(match &self.code[id] {
@@ -898,7 +956,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         self.arguments(args)
     }
 
-    fn arguments(&self, args: &'g [code::Arg]) -> Known<Vec<impls::Arg>> {
+    pub(super) fn arguments(&self, args: &'g [code::Arg]) -> Known<Vec<impls::Arg>> {
         let mut found = Vec::new();
         for arg in args {
             found.push(match arg {
@@ -1174,6 +1232,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             End::OwnSelf | End::Header(_) => {
                 match self.type_at_end(&end, None, Missing::Open)? {
                     Ty::Item(TypeKey::Own(id), _) => Leads::one(LeadTo::Item(id.into())),
+                    Ty::Open(_) => Leads::gap(BodyCause::NeedsTypes),
                     // Whatever it is, the header of the impl names it.
                     _ if is_type => return Ok(None),
                     _ if matches!(end, End::Header(_)) => Leads::one(LeadTo::InCode),
@@ -1224,7 +1283,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                             how: How::AnyImpl,
                             to: target_of(id),
                         }],
-                        gaps: Vec::new(),
+                        ..Leads::default()
                     },
                     None => Leads::gap(BodyCause::NoSuchItem),
                 });
@@ -1322,7 +1381,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let args = self.args(args)?;
         let site = self.site_at(&self.ribs)?;
         let found = self.names.impls.item(&site, ty, of_trait, name, &args)?;
-        Ok(self.leads_of(found, name))
+        Ok(self.leads_of(found, name, &[]))
     }
 
     fn variant(&self, ty: &Ty, name: &str) -> Option<VariantNodeId> {
@@ -1337,10 +1396,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         variants.find(|node| node.name == name).map(|node| node.id)
     }
 
-    fn leads_of(&self, found: Answer<Candidates, Doubt>, name: &str) -> Leads {
+    /// `gaps` are the causes of the holes in the types of the code.
+    pub(super) fn leads_of(
+        &self,
+        found: Answer<Candidates, Doubt>,
+        name: &str,
+        gaps: &[TypeGap],
+    ) -> Leads {
         let (all, doubts) = match &found {
             Answer::All(all) => (all, &[][..]),
             Answer::AtLeast(some) => (&some.found, some.gaps()),
+        };
+        let one = match &found {
+            Answer::All(all) => all.meant().cloned(),
+            Answer::AtLeast(_) => None,
         };
         let of_methods = all.methods.len();
         let of_outside = all.outside.as_ref();
@@ -1376,8 +1445,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }));
         }
         let mut leads = Leads {
-            found: Vec::new(),
-            gaps: Vec::new(),
+            one: one.map(Box::new),
+            ..Leads::default()
         };
         for lead in found {
             if !leads.found.contains(&lead) {
@@ -1386,6 +1455,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
         let gaps = doubts.iter().map(|doubt| match doubt {
             Doubt::NothingFits => BodyCause::NoSuchItem,
+            Doubt::Type(Some(OpenId::Code(at))) => {
+                BodyCause::NoType(Box::new(gaps[*at as usize].clone()))
+            }
             doubt => BodyCause::Doubt(self.names.impls.reason(doubt)),
         });
         leads.gaps.extend(gaps);
@@ -1410,6 +1482,178 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Lead { how, to }
     }
 
+    // ---- What a value is ----
+
+    /// The type or variant that `path` makes or takes apart, if it leads to just one. The arguments that nobody wrote are
+    /// open.
+    pub(super) fn constructor(
+        &self,
+        path: PathId,
+        leads: &Leads,
+        namespace: Namespace,
+    ) -> Known<Result<Constructor, TypeGap>> {
+        let path = &self.code[path];
+        let to = match only_lead(leads) {
+            Ok(to) => to,
+            Err(gap) => return Ok(Err(gap)),
+        };
+        let args = self.args_of(path);
+        let open = Missing::Open;
+        let (of, variant) = match to {
+            LeadTo::Item(BodyTargetId::Variant(id)) => {
+                let home = self.names.values.enums[id];
+                let named = match path.start {
+                    PathStart::Names | PathStart::Colons => match self.end_of(path, namespace)? {
+                        End::Member(of, _) => self.type_at_end(&of, args.of, open)?,
+                        _ => Ty::Open(None),
+                    },
+                    PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 1)?,
+                };
+                let of = match named {
+                    Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(own)), _) if own == home => named,
+                    _ => {
+                        let args = self.args(args.of.or(args.own))?;
+                        self.names.impls.item_type(home.into(), args, open)?
+                    }
+                };
+                let mut variants = self.names.enums[&home].variants.iter();
+                let variant = variants.find(|own| own.id == *id);
+                (of, variant.map(|own| own.name.clone()))
+            }
+            LeadTo::Item(
+                BodyTargetId::Struct(_) | BodyTargetId::Union(_) | BodyTargetId::TypeAlias(_),
+            ) => {
+                let of = match path.start {
+                    PathStart::Names | PathStart::Colons => {
+                        let end = self.end_of(path, Namespace::Type)?;
+                        self.type_at_end(&end, args.own, open)?
+                    }
+                    PathStart::Type(_) | PathStart::Trait { .. } => self.type_in(path, 0)?,
+                };
+                (of, None)
+            }
+            LeadTo::Outside(own) => {
+                let impls = self.names.impls;
+                // `Option::<u8>::None` or `None::<u8>`
+                let of_enum = self.args(args.of.or(args.own))?;
+                match impls.variant_of_std(own, of_enum) {
+                    Some((of, variant)) => (of, Some(variant)),
+                    None => match impls.outside_type(own, self.args(args.own)?, open) {
+                        of @ Ty::Item(..) => (of, None),
+                        _ => return Ok(Err(TypeGap::Package)),
+                    },
+                }
+            }
+            LeadTo::InCode | LeadTo::Foreign(_) => return Ok(Err(TypeGap::InCode)),
+            LeadTo::Item(_) | LeadTo::Std(_) => return Ok(Err(TypeGap::Missed)),
+        };
+        Ok(match of {
+            Ty::Open(_) => Err(TypeGap::Written),
+            of => Ok(Constructor { of, variant }),
+        })
+    }
+
+    /// What `path` is as a value, or why nobody knows it.
+    pub(super) fn value(
+        &self,
+        id: PathId,
+        leads: &Leads,
+        is_called: bool,
+    ) -> Known<Result<ValueType, TypeGap>> {
+        let impls = self.names.impls;
+        let to = match only_lead(leads) {
+            Ok(to) => to,
+            Err(gap) => return Ok(Err(gap)),
+        };
+        let of_method = |method: &Method, is_const: bool| match is_const {
+            true => ValueType::Is(method.output.clone()),
+            false => ValueType::Called(Called {
+                inputs: Vec::new(),
+                output: method.output.clone(),
+            }),
+        };
+        let constructor = self.constructor(id, leads, Namespace::Value)?;
+        if let Ok(Constructor { of, variant }) = &constructor
+            && let Some(fields) = impls.fields_of(of, variant.as_deref())?
+        {
+            let of = of.clone();
+            let fields = match fields {
+                Answer::All(fields) => fields,
+                Answer::AtLeast(some) => return Ok(Err(self.doubted(some.gaps()))),
+            };
+            let is_unit = fields.is_empty() && !is_called;
+            let inputs = fields.into_iter().map(|(_, ty)| ty).collect();
+            return Ok(Ok(match is_unit {
+                true => ValueType::Is(of),
+                false => ValueType::Called(Called { inputs, output: of }),
+            }));
+        }
+        let path = &self.code[id];
+        let args = self.args_of(path);
+        Ok(match to {
+            LeadTo::Item(BodyTargetId::Function(id)) => {
+                let args = self.args(args.own)?;
+                self.whole(impls.function_types(*id, &args)?)
+                    .map(ValueType::Called)
+            }
+            LeadTo::Item(BodyTargetId::Const(id)) => self.type_of_value((*id).into())?,
+            LeadTo::Item(BodyTargetId::Static(id)) => self.type_of_value((*id).into())?,
+            LeadTo::Item(to @ (BodyTargetId::Method(_) | BodyTargetId::AssocConst(_))) => {
+                let is_const = matches!(to, BodyTargetId::AssocConst(_));
+                match &leads.one {
+                    Some(method) => Ok(of_method(method, is_const)),
+                    // `Shape::unit()`
+                    None => Err(TypeGap::Later),
+                }
+            }
+            LeadTo::Outside(own) => {
+                let is_const = |method: &Method| method.of_std.is_some_and(StdItem::is_const);
+                if let Some(method) = &leads.one {
+                    return Ok(Ok(of_method(method, is_const(method))));
+                }
+                if let Some(found) = impls.value_of_std(own, &self.args(args.own)?)? {
+                    return Ok(self.whole(found));
+                }
+                let Some((name, of)) = own.split_last() else {
+                    return Ok(Err(TypeGap::Package));
+                };
+                let of = impls.outside_type(of, self.args(args.of)?, Missing::Open);
+                if !matches!(of, Ty::Item(..)) {
+                    return Ok(Err(TypeGap::Package));
+                }
+                let site = self.site_at(&self.ribs)?;
+                let found = impls.item(&site, &of, None, name, &self.args(args.own)?)?;
+                match &found {
+                    Answer::All(all) => match all.meant() {
+                        Some(method) => Ok(of_method(method, is_const(method))),
+                        None => Err(TypeGap::of(all)),
+                    },
+                    Answer::AtLeast(some) => Err(self.doubted(some.gaps())),
+                }
+            }
+            LeadTo::InCode | LeadTo::Foreign(_) => Err(TypeGap::InCode),
+            LeadTo::Item(_) | LeadTo::Std(_) => Err(constructor.err().unwrap_or(TypeGap::Missed)),
+        })
+    }
+
+    fn whole<T>(&self, found: Answer<T, Doubt>) -> Result<T, TypeGap> {
+        match found {
+            Answer::All(found) => Ok(found),
+            Answer::AtLeast(some) => Err(self.doubted(some.gaps())),
+        }
+    }
+
+    /// Why the lookup of a method or field does not say what it is.
+    pub(super) fn doubted(&self, doubts: &[Doubt]) -> TypeGap {
+        TypeGap::doubted(self.names.impls, doubts)
+    }
+
+    fn type_of_value(&self, id: PrimaryNodeId) -> Known<Result<ValueType, TypeGap>> {
+        let ty = self.names.values.types[&id];
+        let ty = self.names.impls.plain_type(ty)?;
+        Ok(Ok(ValueType::Is(ty)))
+    }
+
     /// `paths` are all that it can mean in other packages. `String::from` can also be ours: `impl From<Lamp> for String`.
     fn leads_outside(&self, paths: Vec<OutsidePath>, args: PathArgs<'g>) -> Known<Leads> {
         // `Clone::clone(x)` runs what the type of `x` has.
@@ -1424,6 +1668,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     to: LeadTo::Outside(path),
                 }],
                 gaps: Vec::new(),
+                one: None,
             });
         }
         let own = match &paths[..] {
@@ -1461,8 +1706,17 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(match (is_ours, is_one, ty) {
             (false, ..) => leads,
             // Of a type of `std` it is known what it has itself.
-            (true, true, Ty::Item(..)) => self.leads_of(found, &name),
-            _ => leads.or(self.leads_of(found, &name)),
+            (true, true, Ty::Item(..)) => self.leads_of(found, &name, &[]),
+            _ => leads.or(self.leads_of(found, &name, &[])),
         })
+    }
+}
+
+/// The one thing that a name leads to, or why it is not known.
+fn only_lead(leads: &Leads) -> Result<&LeadTo, TypeGap> {
+    match (&leads.found[..], leads.gaps.first()) {
+        (_, Some(gap)) => Err(TypeGap::Name(Box::new(gap.clone()))),
+        ([Lead { to, .. }], None) => Ok(to),
+        _ => Err(TypeGap::Several),
     }
 }
