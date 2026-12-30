@@ -320,14 +320,21 @@ async fn d22_two_packages_in_one_session() {
     let two = Folder::named("two_ws", &[("Cargo.toml", &package("candles")), ("src/lib.rs", "#[macro_use]\nmod macros;\nlamp!(altar \"chapel\");\n"), ("src/macros.rs", &two_macros)]);
     let altar = made("function", "crate", "altar", "src/lib.rs", "chapel");
     let mut user = Session::new(&one.1).await;
+    const WRITTEN: &str = "pub fn written() -> &'static str { \"handwritten\" }";
     user.index().await;
+    let before = (words(&user, "handwritten").await, words(&user, "zanzibar").await, dense(&user, WRITTEN).await);
     user.save().await;
     let shown = user.type_command(&format!("/index start {}", two.1.display())).await;
     let wrong = found(&user, &two.1, &altar, "candle", "chapel").await.0;
     say("D22.1 a second package in the same session is found", wrong.is_empty(), format!("{}; members {:?} ## {shown}", wrong.join("; "), user.members().await));
-    let first = words(&user, "handwritten").await;
-    let looked = user.lookup("function", "crate", "written", &one.path("src/lib.rs")).await;
-    say("D22.6 after the second is indexed, search has nothing of the first, which is no longer open", first.is_empty(), format!("{first:?}; lookup {looked:?}; functions {:?}", user.functions()));
+    let after = (words(&user, "handwritten").await, words(&user, "zanzibar").await, dense(&user, WRITTEN).await);
+    for (label, before, after) in [
+        ("D22.6 the first package is no longer open: its written items are not found by word", before.0, after.0),
+        ("D22.7 the first package is no longer open: its made items are not found by word", before.1, after.1),
+        ("D22.8 the first package is no longer open: its written items are not found by vector", before.2, after.2),
+    ] {
+        say(label, !before.is_empty() && after.is_empty(), format!("before {before:?}, after {after:?}; functions {:?}", user.functions()));
+    }
     let (_, saved) = user.save().await;
 
     let mut next = Session::new(&two.1).await;
@@ -338,6 +345,9 @@ async fn d22_two_packages_in_one_session() {
     say("D22.2 saved and loaded", wrong.is_empty() || refused, format!("refused with a message: {refused}; {} ## {saved} ## {shown}", wrong.join("; ")));
     let extra: Vec<_> = next.functions().into_iter().filter(|name| name != "altar").collect();
     say("D22.3 the saved file of the second has nothing of the first", (shown.contains("Success") && extra.is_empty()) || refused, format!("{extra:?}"));
+    if refused {
+        next.index().await;
+    }
     two.write("src/macros.rs", &two_macros.replace("candle", "lantern"));
     let (typed, shown) = next.update().await;
     let wrong = all_current(&next, &two.1, &[made("function", "crate", "altar", "src/lib.rs", "chapel")], "lantern", &["candle"], &[]).await;
