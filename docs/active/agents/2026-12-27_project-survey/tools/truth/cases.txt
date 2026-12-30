@@ -1,0 +1,914 @@
+#### p01 | 2015 2018 2021
+==== src/lib.rs
+pub struct X;
+pub struct Y;
+pub struct A<const N: usize>;
+pub struct L<'a>(pub &'a u8);
+pub trait B {}
+pub trait Tr { type X; type Y; }
+pub trait Out1 { type Out; }
+pub trait Out2 { type Out; }
+pub mod a { pub struct B; }
+macro_rules! m { ($t:ty) => { $t }; }
+pub type FnTwo = fn(u8, u16);
+pub type FnTwoAgain = fn(u8, u16);
+pub type FnRet = fn(u8) -> u16;
+pub type A3 = A<3>;
+pub type A3Again = A< 3 >;
+pub type A4 = A<4>;
+pub type La<'a, 'b> = (L<'a>, L<'b>);
+pub type DynB = dyn B;
+pub type DynBAgain = dyn B;
+pub type DynMaybeB = dyn ?B;
+pub type DynItemEq = dyn Iterator<Item = X>;
+pub type DynItemArg = dyn Iterator<X>;
+pub type DynXY = dyn Tr<X = u8, Y = u16>;
+pub type DynXYAgain = dyn Tr<X = u8, Y = u16>;
+pub type DynYX = dyn Tr<Y = u8, X = u16>;
+pub type FnOne = extern "C" fn(u8);
+pub type FnVar = extern "C" fn(u8, ...);
+pub type PathGlobal = ::a::B;
+pub type PathLocal = a::B;
+pub type MacParen = m!(u8);
+pub type MacBrack = m![u8];
+pub type MacOther = m!(u16);
+pub type DynFnRet = dyn Fn(X) -> Y;
+pub type DynFnTwo = dyn Fn(X, Y);
+pub type VecU8 = Vec<u8>;
+pub type VecU8Again = Vec<u8>;
+pub type FnUnsafe = unsafe fn(u8, u16);
+pub type FnExternC = extern "C" fn(u8, u16);
+pub type RefShort<'a> = &'a u8;
+pub type RefStatic = &'static u8;
+pub type RefMut = &'static mut u8;
+pub type PtrConst = *const u8;
+pub type PtrMut = *mut u8;
+pub type Arr4 = [u8; 4];
+pub type Arr5 = [u8; 5];
+pub type TupleOne = (u8,);
+pub type Paren = (u8);
+pub type QOut1 = <X as Out1>::Out;
+pub type QOut2 = <X as Out2>::Out;
+pub type QOut1Y = <Y as Out1>::Out;
+pub type FnNameA = fn(aa: u8);
+pub type FnNameB = fn(bb: u8);
+pub type RootX = X;
+pub fn maybe_sized<T: ?Sized>() {}
+pub fn yes_sized<T: Sized>() {}
+pub fn item_bound(x: impl Iterator<Item: B>) {}
+pub fn item_impl(x: impl Iterator<Item = impl B>) {}
+pub fn impl_fn_ret(x: impl Fn(X) -> Y) {}
+pub fn impl_fn_two(x: impl Fn(X, Y)) {}
+pub fn gen_one<T>(own_t: T) {}
+pub fn gen_two<T>(own_t: T) {}
+pub trait TwoAssoc { type First<U>: Into<U>; type Second<U>: Into<U>; }
+pub mod n { pub struct X; pub type NestedX = X; pub type NestedVec = Vec<u8>; }
+impl X { pub fn sx(self_x: Self) {} }
+impl Y { pub fn sy(self_y: Self) {} }
+#### p02 | 2015 2018 2021
+==== src/lib.rs
+pub trait Tr {}
+pub trait Tr2<A> {}
+pub type FnFor = for<'aaa> fn(&'aaa u8) -> &'aaa u8;
+pub type DynFor = dyn for<'bbb> Fn(&'bbb u8);
+pub fn bound_for<F: for<'ccc> Fn(&'ccc u8)>() {}
+pub fn where_for<F>() where for<'ddd> F: Fn(&'ddd u8) {}
+pub fn where_for_in<F>() where F: for<'eee> Fn(&'eee u8) {}
+pub type DynPlus<'fff> = dyn Tr + 'fff;
+pub fn impl_plus<'ggg>(x: &'ggg u8) -> impl Tr + 'ggg { todo!() }
+pub fn where_t<'hhh, T>() where T: 'hhh {}
+pub fn inline_t<'iii, T: 'iii>() {}
+pub fn where_life<'jjj, 'kkk>() where 'jjj: 'kkk {}
+pub fn inline_life<'lll, 'mmm: 'lll>() {}
+pub type Arr4u = [u8; 4usize];
+pub fn arr_n<const N: usize>(arr_param: [u8; N]) {}
+pub type ArrSum = [u8; 1 + 2];
+pub type FnNamed = fn(first_nm: u8, second_nm: u16);
+pub trait SuperLife<'nnn>: 'nnn { type Assoc: 'nnn; }
+pub fn impl_where<'ooo>(x: impl Tr2<&'ooo u8>) {}
+#### p02use | 2015 2018 2021
+==== src/lib.rs
+pub trait Tr {}
+pub fn uses<'uuu, T>(x: &'uuu T) -> impl Tr + use<'uuu, T> { todo!() }
+pub fn uses_none<T>(x: T) -> impl Tr + use<> { todo!() }
+pub fn plain<T>(x: T) -> impl Tr { todo!() }
+#### p02const | 2015 2018 2021
+==== src/lib.rs
+pub trait Tr {}
+pub const fn tilde<T: ~const Tr>() {}
+pub const fn plain<T: Tr>() {}
+#### p02const_new | 2021
+==== src/lib.rs
+pub const trait Tr {}
+pub const fn bracket<T: [const] Tr>() {}
+#### p02const_always | 2021
+==== src/lib.rs
+pub trait Tr {}
+pub const fn always<T: const Tr>() {}
+#### p03 | 2015 2018 2021
+==== src/lib.rs
+/// DOC_EXTERN_CRATE
+#[allow(clippy::mark_extern_crate)]
+extern crate core as my_core;
+/// DOC_IMPORT
+#[allow(clippy::mark_import)]
+pub use std::fmt;
+/// DOC_STRUCT
+#[allow(clippy::mark_struct)]
+pub struct S<#[allow(clippy::mark_generic)] T> {
+    /// DOC_FIELD
+    #[allow(clippy::mark_field)]
+    pub fld: T,
+}
+/// DOC_TUPLE
+pub struct Tup(
+    /// DOC_TUPLE_FIELD
+    #[allow(clippy::mark_tuple_field)]
+    pub u8,
+);
+/// DOC_UNION
+pub union Un {
+    /// DOC_UNION_FIELD
+    #[allow(clippy::mark_union_field)]
+    pub un_a: u8,
+}
+pub enum E {
+    /// DOC_VARIANT
+    #[allow(clippy::mark_variant)]
+    V {
+        /// DOC_VARIANT_FIELD
+        #[allow(clippy::mark_variant_field)]
+        vf: u8,
+    },
+}
+/// DOC_IMPL
+#[allow(clippy::mark_impl)]
+impl<T> S<T> {
+    /// DOC_METHOD
+    #[allow(clippy::mark_method)]
+    pub fn meth(&self, #[allow(clippy::mark_method_param)] p: u8) {}
+    /// DOC_ASSOC_CONST
+    #[allow(clippy::mark_assoc_const)]
+    pub const AC: u8 = 1;
+}
+pub trait Tr {
+    /// DOC_TRAIT_METHOD
+    #[allow(clippy::mark_trait_method)]
+    fn tmeth(&self);
+    /// DOC_ASSOC_TYPE
+    #[allow(clippy::mark_assoc_type)]
+    type At;
+}
+pub fn par(#[allow(clippy::mark_param)] p: u8) {}
+pub fn gen_doc<
+    /// DOC_GENERIC
+    G
+>() {}
+pub fn gen_life<#[allow(clippy::mark_lifetime)] 'a, #[allow(clippy::mark_const_generic)] const N: usize>() {}
+/// DOC_EXTERN_BLOCK
+#[link(name = "mark_extern_block")]
+extern "C" {
+    /// DOC_FOREIGN_FN
+    #[allow(clippy::mark_foreign_fn)]
+    pub fn ffi();
+    /// DOC_FOREIGN_STATIC
+    pub static FFI_S: u8;
+}
+#### p04 | 2015 2018 2021
+==== src/lib.rs
+pub trait Bd {}
+pub struct S<TS>(TS);
+impl<TI> S<TI> {
+    pub fn meth<TM: Bd, 'lm, const CM: usize>(&self, first_mp: u8, second_mp: TM) -> u16 { 0 }
+}
+pub trait Tr<TT: Bd, 'lt, const CT: usize = 7> {
+    type Assoc<TA: Bd, 'la>: Bd;
+    fn tmeth<TX>(&self, trait_mp: TX);
+}
+pub type Alias<TL, 'll> = (TL, &'ll u8);
+pub struct Cd<const CD: usize = 5>;
+pub struct Cbool<const CB: bool = { 1 + 1 == 2 }>;
+pub struct Td<TDEF = u32>(TDEF);
+pub enum En<TE> { V(TE) }
+pub union Un<TU: Copy> { a: TU }
+pub fn free<TF>(free_p: TF) {}
+#### p04ok | 2015 2018 2021
+==== src/lib.rs
+pub trait Bd {}
+pub struct S<TS>(TS);
+impl<TI> S<TI> {
+    pub fn meth<'lm, TM: Bd, const CM: usize>(&'lm self, first_mp: u8, second_mp: TM) -> u16 { 0 }
+}
+pub trait Tr<'lt, TT: Bd, const CT: usize = 7> {
+    type Assoc<'la, TA: Bd>: Bd;
+    fn tmeth<TX>(&self, trait_mp: TX);
+}
+pub type Alias<'ll, TL> = (TL, &'ll u8);
+pub struct Cd<const CD: usize = 5>;
+pub struct Cbool<const CB: bool = { 1 + 1 == 2 }>;
+pub struct Td<TDEF = u32>(TDEF);
+pub enum En<TE> { V(TE) }
+pub union Un<TU: Copy> { a: TU }
+pub fn free<TF>(free_p: TF) {}
+#### p04impl | 2021
+==== src/lib.rs
+pub trait Lend { type Item<'x, G>; }
+impl Lend for u8 { type Item<'xi, GI> = (&'xi u8, GI); }
+#### p05 | 2015 2018 2021
+==== src/lib.rs
+pub struct S;
+pub fn plain_fn() {}
+pub unsafe fn unsafe_fn() {}
+pub const fn const_fn() {}
+pub extern "C" fn extern_fn() {}
+pub extern fn extern_bare_fn() {}
+pub unsafe extern "system" fn both_fn() {}
+impl S {
+    pub fn plain_m(&self) {}
+    pub unsafe fn unsafe_m(&self) {}
+    pub const fn const_m(&self) {}
+    pub extern "C" fn extern_m(&self) {}
+}
+pub trait Tr { unsafe fn unsafe_t(&self); extern "C" fn extern_t(&self); fn plain_t(&self); }
+extern "C" { pub fn foreign_f(); }
+pub unsafe trait UnsafeTr {}
+pub struct Pos;
+pub struct Neg;
+unsafe impl Send for Pos {}
+unsafe impl UnsafeTr for S {}
+impl !Send for Neg {}
+#### p05async | 2018 2021
+==== src/lib.rs
+pub struct S;
+pub fn plain_fn() {}
+pub async fn async_fn() {}
+pub async unsafe fn async_unsafe_fn() {}
+impl S { pub async fn async_m(&self) {} }
+pub trait Tr { async fn async_t(&self); }
+#### p05auto | 2015 2018 2021
+==== src/lib.rs
+pub auto trait AutoTr {}
+pub trait PlainTr {}
+pub unsafe auto trait UnsafeAutoTr {}
+#### p05neg | 2015 2018 2021
+==== src/lib.rs
+pub trait Mine {}
+pub struct Pos;
+pub struct Neg;
+impl Mine for Pos {}
+impl !Mine for Neg {}
+#### p06recv | 2015 2018 2021
+==== src/lib.rs
+use std::rc::Rc;
+pub struct S;
+pub trait Tr { fn dflt(self: Box<Self>); }
+impl S {
+    pub fn by_box(self: Box<Self>, other: u8) {}
+    pub fn by_ref(self: &Self) {}
+    pub fn by_rc(self: Rc<Self>) {}
+    pub fn short(&self) {}
+    pub fn short_mut(&mut self) {}
+    pub fn val(mut self) {}
+    pub fn none(other2: u8) {}
+}
+impl Tr for S { fn dflt(self: Box<Self>) {} }
+#### p06ext | 2015 2018 2021
+==== src/lib.rs
+pub fn before() {}
+unsafe extern "C" {
+    pub safe fn safe_f(x: i32) -> i32;
+    pub unsafe fn unsafe_f();
+    pub fn unmarked_f();
+    pub safe static SAFE_S: u8;
+}
+#### p07body | 2015 2018 2021
+==== src/lib.rs
+pub struct S;
+pub fn good() {}
+#[wrap::it]
+impl S {
+    /// DOC_NOBODY
+    pub fn nobody(&self, x: u8) -> u16;
+    pub fn withbody(&self) {}
+}
+#### p07alias | 2015 2018 2021
+==== src/lib.rs
+pub trait B {}
+pub fn good() {}
+pub trait AliasTr = B + Send;
+#### p07const | 2015 2018 2021
+==== src/lib.rs
+pub struct S;
+pub fn good() {}
+#[wrap::it]
+impl S {
+    pub const NOVALUE: u8;
+    pub fn withbody(&self) {}
+}
+#### p07macro2 | 2018 2021
+==== src/lib.rs
+pub fn good() {}
+pub macro mac_two($x:expr) { $x }
+#### p07static | 2021
+==== src/lib.rs
+pub fn good() {}
+#[wrap::it]
+pub static NOVALUE: u8;
+#### p07freefn | 2021
+==== src/lib.rs
+pub fn good() {}
+#[wrap::it]
+pub fn free_nobody();
+#### p08 | 2015 2021
+==== src/lib.rs
+pub mod used;
+==== src/used.rs
+pub type InUsed = Vec<UsedOnly>;
+pub struct UsedOnly;
+==== src/orphan.rs
+pub type InOrphan = Vec<OrphanOnly>;
+pub struct OrphanOnly;
+pub fn orphan_fn(x: OtherOrphan<u64>, y: impl OrphanTrait) {}
+#### p09 | 2015 2018 2021
+==== src/lib.rs
+macro_rules! decl { () => {}; }
+#[cfg(feature = "nope")]
+extern "C" { decl!(); #[cfg(target_os = "linux")] decl!(); pub fn in_block(); }
+extern "C" { decl!(); }
+#[cfg(unix)]
+extern "C" { decl!(); pub fn in_unix(); }
+#[cfg(feature = "nope")]
+decl!();
+#### p10 | 2015 2018 2021
+==== src/lib.rs
+pub mod inner {
+    pub mod deep {
+        #[macro_export]
+        macro_rules! exported { () => {}; }
+    }
+    macro_rules! local_mac { () => {}; }
+}
+pub mod user_right { use crate::exported as from_root; }
+pub mod user_wrong { use crate::inner::deep::exported as from_module; }
+pub mod user_local { use crate::inner::local_mac as from_local; }
+#### p10b | 2015
+==== src/lib.rs
+pub mod inner {
+    #[macro_export]
+    macro_rules! exported { () => {}; }
+}
+pub mod user_right { use exported as from_root; }
+pub mod user_wrong { use inner::exported as from_module; }
+#### p11 | 2018 2021
+==== src/lib.rs
+pub mod a {
+    pub mod b { pub struct Q; }
+    pub fn b() {}
+    pub mod E0 {}
+    pub enum En { V }
+    pub trait Tt { fn t(); }
+    pub struct St;
+    pub fn only_fn() {}
+    pub const KK: u8 = 1;
+}
+pub mod u1 { use crate::a::b::{self}; }
+pub mod u2 { use crate::a::b::{self as cc}; }
+pub mod u3 { use crate::a::b as both; }
+pub mod u4 { use crate::a::En::{self as en, V}; }
+pub mod u5 { use crate::a::Tt::{self as tt}; }
+pub mod u6 { use crate::a::St::{self as st}; }
+pub mod u7 { use crate::a::only_fn::{self as ff}; }
+pub mod u8x { use crate::a::KK::{self as kk}; }
+pub mod u9 { use std::fmt::{self as format, Debug}; }
+pub mod u10 { use std::fmt::{self}; }
+pub mod u11 { use std::io as myio; }
+#### p11b | 2015
+==== src/lib.rs
+pub mod a {
+    pub mod b { pub struct Q; }
+    pub fn b() {}
+    pub enum En { V }
+    pub trait Tt { fn t(); }
+    pub struct St;
+    pub fn only_fn() {}
+    pub const KK: u8 = 1;
+}
+pub mod u1 { use a::b::{self}; }
+pub mod u2 { use a::b::{self as cc}; }
+pub mod u3 { use a::b as both; }
+pub mod u4 { use a::En::{self as en, V}; }
+pub mod u5 { use a::Tt::{self as tt}; }
+pub mod u6 { use a::St::{self as st}; }
+pub mod u7 { use a::only_fn::{self as ff}; }
+pub mod u8x { use a::KK::{self as kk}; }
+pub mod u9 { use std::fmt::{self as format, Debug}; }
+pub mod u10 { use std::fmt::{self}; }
+pub mod u11 { use std::io as myio; }
+#### p12tout | 2015 2018 2021
+==== src/lib.rs
+pub mod T { pub struct Out; }
+pub trait Tr { type Out; }
+pub fn shadow<T: Tr>(sh: T::Out) {}
+pub fn direct(di: T::Out) {}
+#### p12box | 2015 2018
+==== src/lib.rs
+pub trait Tr {}
+pub mod sub { pub trait Deep {} }
+pub fn bare(ba: Box<Tr>) {}
+pub fn barepath(bp: Box<sub::Deep>) {}
+pub fn bareref(br: &Tr) {}
+pub fn withdyn(wd: Box<dyn Tr>) {}
+#### p12self | 2015 2018 2021
+==== src/lib.rs
+pub trait Dims { fn dims(self_arg: Self) -> u8; }
+pub enum D { One }
+impl<D> Dims for D { fn dims(self_arg: Self) -> u8 { 0 } }
+pub mod other { pub enum D { One } pub trait Dims2 { fn d2(x: Self); } impl Dims2 for D { fn d2(plain_self: Self) {} } }
+#### p12glob | 2015
+==== src/lib.rs
+pub mod shapes { pub trait Lit {} }
+pub mod inner { pub fn glob_f<T: ::shapes::Lit>() {} pub fn glob_g<T: shapes_x::Lit>() {} }
+#### p12selfcrate | 2015 2018 2021
+==== src/lib.rs
+extern crate self as shapes;
+pub trait Lit {}
+pub mod inner { pub fn self_f<T: ::shapes::Lit>() {} }
+#### p12qself | 2015 2018 2021
+==== src/lib.rs
+pub struct S;
+pub struct A;
+pub struct G;
+pub trait Tr<P> { type X; type GX<Q>; }
+pub type Proj = <S as Tr<A>>::X;
+pub type ProjG = <S as Tr<A>>::GX<G>;
+#### p12n | 2015 2018 2021
+==== src/lib.rs
+pub struct A<const N: usize>;
+pub const K: usize = 3;
+pub fn n_param<const N: usize>(np: A<N>) {}
+pub fn k_const(kp: A<K>) {}
+pub fn missing(mp: A<Nowhere>) {}
+#### p13const | 2015 2018 2021
+==== src/lib.rs
+const _: u8 = 1;
+const _: u8 = 2;
+const _: () = { pub struct InA; };
+const _: () = { pub struct InB; };
+#### p13impl | 2015 2018 2021
+==== src/lib.rs
+pub struct S;
+impl S { pub fn a() {} }
+impl S { pub fn b() {} }
+impl S {}
+impl S {}
+#### p13useunder | 2018 2021
+==== src/lib.rs
+pub mod a { pub trait T1 {} pub trait T2 {} }
+use a::T1 as _;
+use a::T2 as _;
+pub mod g1 { use crate::a::*; use std::fmt::*; }
+#### p13dupstruct | 2015 2018 2021
+==== src/lib.rs
+pub struct Dup { pub one: u8 }
+pub struct Dup { pub two: u16 }
+#### p13dupfn | 2021
+==== src/lib.rs
+pub fn dup(a: u8) {}
+pub fn dup(b: u16) {}
+#### p13dupsame | 2021
+==== src/lib.rs
+pub fn dup(a: u8) {}
+pub fn dup(a: u8) {}
+#### p13dupuse | 2021
+==== src/lib.rs
+pub mod a { pub struct Q; }
+use a::Q;
+use a::Q;
+#### p13cfg | 2015 2018 2021
+==== src/lib.rs
+#[cfg(target_os = "linux")]
+pub fn plat() -> u8 { 1 }
+#[cfg(not(target_os = "linux"))]
+pub fn plat() -> u16 { 2 }
+#[cfg(feature = "ff")]
+pub fn feat() -> u8 { 1 }
+#[cfg(not(feature = "ff"))]
+pub fn feat() -> u16 { 2 }
+#### p13block | 2015 2018 2021
+==== src/lib.rs
+pub fn host() { { struct In; impl In { fn x() {} } } { struct In; impl In { fn y() {} } } }
+pub fn host2() { fn helper() {} helper() }
+pub fn host3() { fn helper() -> u8 { 1 } helper(); }
+#### p13path | 2015 2021
+==== src/lib.rs
+#[path = "shared.rs"]
+pub mod one;
+#[path = "shared.rs"]
+pub mod two;
+==== src/shared.rs
+pub struct Shared { pub f: u8 }
+impl Shared { pub fn sm(&self) {} }
+#### p13foreign | 2015 2021
+==== src/lib.rs
+pub mod x { extern "C" { pub fn dupf(a: u8); } extern "C" { pub fn dupf(a: u8); } }
+#### p13macro | 2015 2021
+==== src/lib.rs
+macro_rules! mm { () => {}; }
+macro_rules! mm { (1) => {}; }
+#### p13dupfield | 2021
+==== src/lib.rs
+pub struct Df { pub same: u8, pub same: u16 }
+pub fn dparam(_: u8, _: u16, _: u8) {}
+#### p13dupmeth | 2021
+==== src/lib.rs
+pub struct S;
+impl S { pub fn m() {} pub fn m() {} }
+#### p13dupimpltrait | 2021
+==== src/lib.rs
+pub struct S;
+pub trait T { fn t(); }
+impl T for S { fn t() {} }
+impl T for S { fn t() { 1; } }
+#### p14toml | 2021
+==== Cargo.toml
+[package
+name = "x"
+==== src/lib.rs
+pub fn f() {}
+#### p14type | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = 2021
+==== src/lib.rs
+pub fn f() {}
+#### p14edition | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2077"
+==== src/lib.rs
+pub fn f() {}
+#### p14nopkg | 2021
+==== Cargo.toml
+[dependencies]
+==== src/lib.rs
+pub fn f() {}
+#### p14missing | 2021
+==== Cargo.toml
+!NONE
+==== src/lib.rs
+pub fn f() {}
+#### p14dir | 2021
+==== Cargo.toml
+!DIR
+==== src/lib.rs
+pub fn f() {}
+#### p14nonutf8 | 2021
+==== Cargo.toml
+!NONUTF8
+==== src/lib.rs
+pub fn f() {}
+#### p14libtype | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2021"
+[lib]
+path = 5
+==== src/lib.rs
+pub fn f() {}
+#### p14deps | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+serde = 5
+==== src/lib.rs
+pub fn f() {}
+#### p14nolib | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2021"
+[lib]
+path = "src/not_there.rs"
+==== src/lib.rs
+pub fn f() {}
+#### p14target | 2021
+==== src/lib.rs
+#[cfg(unix)]
+pub fn unix_f() {}
+#[cfg(target_os = "linux")]
+pub fn linux_f() {}
+#[cfg(windows)]
+pub fn windows_f() {}
+pub fn always_f() {}
+#### p17vis | 2015 2018 2021
+==== src/lib.rs
+pub extern crate core as pub_core;
+extern crate std as priv_std;
+pub(crate) extern crate alloc as crate_alloc;
+#### p17edition | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2021"
+[lib]
+edition = "2015"
+==== src/lib.rs
+pub fn async() {}
+pub trait Tt { fn anon(u8); }
+pub fn root_rel(x: ::Thing) {}
+pub struct Thing;
+#### p17deps | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+renamed_dep = { version = "1", package = "real_name" }
+plain_dep = "2"
+dash-dep = "3"
+[target.'cfg(unix)'.dependencies]
+unix_dep = "4"
+[target.'cfg(windows)'.dependencies]
+windows_dep = "5"
+[target.x86_64-unknown-linux-gnu.dependencies]
+triple_dep = "6"
+[dev-dependencies]
+dev_dep = "7"
+[build-dependencies]
+build_dep = "8"
+==== src/lib.rs
+use renamed_dep::R;
+use plain_dep::P;
+use dash_dep::D;
+use unix_dep::U;
+use triple_dep::T;
+use windows_dep::W;
+pub type Tr = renamed_dep::R2;
+pub type Tu = unix_dep::U2;
+pub type Tt = triple_dep::T2;
+pub type Tn = no_such_dep::N2;
+pub type Tw = windows_dep::W2;
+#### p17attr | 2015 2018 2021
+==== src/lib.rs
+pub struct S;
+#[some_rt::main]
+pub fn attr_fn() {}
+#[some_rt::wrap(key = "v")]
+impl S {
+    #[some_rt::inner]
+    pub fn attr_m(&self) {}
+}
+#[some_rt::on_struct]
+pub struct Q;
+#[some_rt::on_trait]
+pub trait Tq {}
+#[some_rt::on_mod]
+pub mod mq {}
+#[derive(Clone, some_rt::Derived)]
+pub struct Dq;
+#### q01 | 2015 2018 2021
+==== src/lib.rs
+pub struct X;
+pub struct Y;
+pub struct A<const N: usize>;
+pub struct L<'a>(pub &'a u8);
+pub trait B {}
+pub trait C {}
+pub trait Tr { type X; type Y; }
+pub trait Out1 { type Out; }
+pub trait Out2 { type Out; }
+pub mod a { pub struct B; }
+macro_rules! m { ($t:ty) => { $t }; }
+pub fn all<'a, 'b>(
+    fn_two: fn(u8, u16), fn_two_again: fn(u8, u16), fn_ret: fn(u8) -> u16, fn_unsafe: unsafe fn(u8, u16), fn_extern: extern "C" fn(u8, u16),
+    a3: A<3>, a3_again: A< 3 >, a4: A<4>, la: L<'a>, lb: L<'b>, la_again: L<'a>, l_none: L,
+    dyn_b: &dyn B, dyn_b_again: &dyn B, dyn_maybe: &dyn ?B, dyn_c: &dyn C, dyn_b_plus: &(dyn B + 'a), dyn_b_paren: &(dyn B),
+    item_eq: &dyn Iterator<Item = X>, item_arg: &dyn Iterator<X>, item_eq_y: &dyn Iterator<Item = Y>,
+    dxy: &dyn Tr<X = u8, Y = u16>, dxy_again: &dyn Tr<X = u8, Y = u16>, dyx: &dyn Tr<Y = u8, X = u16>, dxy_swapped: &dyn Tr<Y = u16, X = u8>,
+    fn_one: extern "C" fn(u8), fn_var: extern "C" fn(u8, ...),
+    p_global: ::a::B, p_local: a::B,
+    mac_paren: m!(u8), mac_brack: m![u8], mac_other: m!(u16), mac_paren_again: m!(u8),
+    df_ret: &dyn Fn(X) -> Y, df_two: &dyn Fn(X, Y), df_one: &dyn Fn(X),
+    vec: Vec<u8>, vec_again: Vec<u8>, vec_x: Vec<u16>,
+    r_a: &'a u8, r_b: &'b u8, r_static: &'static u8, r_none: &u8, r_mut: &'a mut u8, r_a_again: &'a u8,
+    ptr_c: *const u8, ptr_m: *mut u8, arr4: [u8; 4], arr4_again: [u8; 4], arr5: [u8; 5], tup1: (u8,), plain: u8, sl: &[u8],
+    q1: <X as Out1>::Out, q2: <X as Out2>::Out, q1y: <Y as Out1>::Out, q1_again: <X as Out1>::Out,
+    na: fn(aa: u8), nb: fn(bb: u8),
+    for_fn: for<'z> fn(&'z u8, &'a u8), not_for: fn(&'a u8, &'a u8)
+) {}
+pub fn bounds<'a, TM: ?Sized, TS: Sized, TS2: Sized, F: for<'z> Fn(&'z u8), G: Fn(&'z u8), H: B + 'a>(
+    ib: impl Iterator<Item: B>, ii: impl Iterator<Item = impl B>, ifr: impl Fn(X) -> Y, ift: impl Fn(X, Y),
+    ip: impl B + 'a, inp: impl B, im: impl B + ?Sized, ib2: impl B
+) {}
+pub trait TwoAssoc { type First<U>: Into<U>; type Second<U>: Into<U>; fn use_it<U>(u: U) -> Self::First<U>; }
+#### q01use | 2018 2021
+==== src/lib.rs
+pub trait Tr {}
+pub fn uses<'a, 'b, T>(x: &'a T, y: &'b T) -> (impl Tr + use<'a, T>, impl Tr + use<'b, T>, impl Tr) { todo!() }
+#### q01const | 2018 2021
+==== src/lib.rs
+pub trait Tr {}
+pub const fn tilde<T: ~const Tr, U: Tr>() {}
+#### q02 | 2015 2018 2021
+==== src/lib.rs
+pub trait Tr2<A> {}
+pub fn two_preds<'a, 'b, 'c, T, U>() where 'a: 'b + 'c, T: 'a + Clone + 'b, U: 'c, for<'q> T: Tr2<&'q u8> {}
+pub struct Sw<'a, T>(&'a T) where T: 'a;
+impl<'a, T> Sw<'a, T> where T: 'a { pub fn wm<'k>(&self) where 'a: 'k {} }
+pub fn arrs<const N: usize>(e: [u8; { N }], f: [[u8; 2]; 3], g: [u8; N]) {}
+pub type FnUnder = fn(_: u8, u16, nm3: u32);
+#### q17a | 2015
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2015"
+[lib]
+edition = "2021"
+==== src/lib.rs
+pub mod inner { pub struct Thing; pub fn f(x: Thing) {} }
+pub fn root_rel(x: inner::Thing) {}
+pub mod other { pub fn g(x: ::inner::Thing) {} use inner::Thing; }
+pub async fn asy() {}
+#### q17b | 2021
+==== Cargo.toml
+[package]
+name = "x"
+version = "0.1.0"
+edition = "2021"
+[lib]
+edition = "2015"
+==== src/lib.rs
+pub mod inner { pub struct Thing; }
+pub mod other { pub fn g(x: ::inner::Thing) {} }
+pub fn after(y: u8) {}
+#### p14targetmany | 2021
+==== src/lib.rs
+pub mod one;
+pub mod two;
+pub mod three;
+==== src/one.rs
+#[cfg(unix)]
+pub fn a() {}
+==== src/two.rs
+#[cfg(unix)]
+pub fn b() {}
+==== src/three.rs
+#[cfg(unix)]
+pub fn c() {}
+#### t01self | 2015 2018 2021
+==== src/lib.rs
+pub trait From1<I> { fn conv(self_arg: Self) -> u8; }
+pub struct Int;
+impl<T> From1<Int> for T { fn conv(self_arg: Self) -> u8 { 0 } }
+pub struct Node { pub next: Option<Box<Self>> }
+#### t02prim | 2015 2018 2021
+==== src/lib.rs
+#[allow(non_camel_case_types)]
+pub struct f16(pub u8);
+pub mod user { use crate::f16; pub fn own(own_p: f16) {} }
+pub fn root(root_p: f16, prim_p: f32) {}
+#### t03where | 2015 2018 2021
+==== src/lib.rs
+pub trait Borrow1<T> {}
+pub struct Map<K, V>(K, V);
+impl<K, V> Map<K, V> { pub fn get<T>(&self) where K: Borrow1<T> {} }
+#### t04gat | 2021
+==== src/lib.rs
+pub trait Lend { type Item<'x, G>: Into<G>; }
+impl Lend for u8 { type Item<'xi, GI> = (&'xi u8, GI); }
+#### t05usesame | 2018 2021
+==== Cargo.toml
+[package]
+name = "pkg"
+version = "0.1.0"
+edition = "$EDITION"
+[dependencies]
+lamp = { path = "../lamp" }
+==== ../lamp/Cargo.toml
+[package]
+name = "lamp"
+version = "0.1.0"
+edition = "2021"
+==== ../lamp/src/lib.rs
+#[macro_export]
+macro_rules! lamp { ($n:ident) => { pub struct $n; }; }
+==== src/lib.rs
+pub mod by_path { lamp::lamp! { ByPath } }
+pub mod by_use { use lamp::lamp; lamp! { ByUse } }
+pub mod by_name { use lamp::lamp as other; other! { ByName } }
+#### t06dollardep | 2018 2021
+==== Cargo.toml
+[package]
+name = "pkg"
+version = "0.1.0"
+edition = "$EDITION"
+[dependencies]
+lamp = { path = "../lamp" }
+==== ../lamp/Cargo.toml
+[package]
+name = "lamp"
+version = "0.1.0"
+edition = "2021"
+==== ../lamp/src/lib.rs
+pub struct Bulb;
+pub trait Glow {}
+#[macro_export]
+macro_rules! make { ($n:ident) => { pub struct $n(pub $crate::Bulb); impl $crate::Glow for $n {} }; }
+==== src/lib.rs
+pub struct Bulb;
+pub trait Glow { fn needed(); }
+lamp::make! { Desk }
+#### t07dollartest | 2018 2021
+==== src/lib.rs
+pub struct Arg;
+pub trait Tr {}
+pub struct OnlyLib;
+#[macro_export]
+macro_rules! m { ($n:ident) => { pub struct $n(pub $crate::Arg, pub $crate::OnlyLib); impl $crate::Tr for $n {} }; }
+m! { InLib }
+==== tests/it.rs
+pub struct Arg;
+pub trait Tr { fn needed(); }
+pkg::m! { InTest }
+fn main() {}
+#### t08twice | 2018 2021
+==== src/lib.rs
+macro_rules! side { ($n:ident) => { pub enum $n { A } }; }
+#[path = "twice.rs"]
+pub mod left;
+macro_rules! side { ($n:ident) => { pub struct $n; }; }
+#[path = "twice.rs"]
+pub mod right;
+==== src/twice.rs
+pub struct Written;
+side! { Sided }
+#### t09shared | 2018 2021
+==== src/lib.rs
+macro_rules! sh { ($n:ident) => { pub enum $n { A } }; }
+mod shared;
+==== src/main.rs
+macro_rules! sh { ($n:ident) => { pub union $n { a: u8 } }; }
+mod shared;
+fn main() {}
+==== src/shared.rs
+pub struct WShared;
+sh! { Shared }
+#### t10patch | 2021
+==== Cargo.toml
+[package]
+name = "pkg"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+bitflags = "2"
+[patch.crates-io]
+bitflags = { path = "../fakebit" }
+==== ../fakebit/Cargo.toml
+[package]
+name = "bitflags"
+version = "2.99.0"
+edition = "2021"
+==== ../fakebit/src/lib.rs
+#[macro_export]
+macro_rules! bitflags { ($($t:tt)*) => { pub struct Patched; }; }
+==== src/lib.rs
+bitflags::bitflags! { pub struct Unpatched: u8 { const A = 1; } }
+#### t11made | 2015 2018 2021
+==== src/lib.rs
+macro_rules! lamp { ($n:ident, $t:ty) => { pub struct $n { pub glow: $t } impl $n { pub fn shine(&self) -> $t { todo!() } } }; }
+pub struct Bulb;
+lamp! { Desk, Bulb }
+#### t12nofit | 2015 2018 2021
+==== src/lib.rs
+macro_rules! two { ($a:ident, $b:ident) => { pub struct $a; pub struct $b; }; }
+two! { Fine, Good }
+two! { Broken }
+pub struct After;
+#### t13type | 2015 2018 2021
+==== src/lib.rs
+macro_rules! same { ($t:ty) => { $t }; }
+pub struct Bulb;
+pub trait Glow {}
+impl Glow for same!(Bulb) {}
+pub fn takes(made_p: same!(Bulb)) {}
+#### t14derive | 2015 2018 2021
+==== src/lib.rs
+#[derive(Clone, PartialEq)]
+pub struct Bulb { pub watt: u8 }
+#### t15thread | 2015 2018 2021
+==== src/lib.rs
+pub struct Bulb;
+std::thread_local! { pub static LIT: Bulb = Bulb; }
