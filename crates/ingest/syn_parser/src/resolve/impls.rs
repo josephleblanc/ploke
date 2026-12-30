@@ -422,30 +422,25 @@ impl Others<'_, '_> {
 
     /// The traits that `use module::*` brings, and what else it can bring.
     fn add_traits_of(&self, module: ModuleNodeId, import: ImportNodeId, found: &mut TraitsHere) {
-        let exports = self
-            .members
-            .iter()
-            .filter_map(|member| member.exports.as_ref());
-        for exports in exports {
-            let names = exports.names.iter();
-            for export in names.filter(|export| export.module == module) {
-                match &export.to {
-                    ExportTo::Type(Importable::Item(PrimaryNodeId::Trait(id))) => {
-                        found.own.push(*id);
-                    }
-                    ExportTo::Outside(path) => found.outside.push((import, path.clone())),
-                    _ => {}
-                }
-            }
-            for (_, more) in exports.more.iter().filter(|(of, _)| *of == module) {
-                let path = match more {
-                    MoreNames::Glob(path) => path.clone(),
-                    MoreNames::Macro => Vec::new(),
-                };
-                found.globs.push((import, path));
-            }
+        let mut more = ModuleTraits::default();
+        for member in self.members {
+            member.add_traits_of(module, &mut more);
         }
+        found.own.extend(more.own);
+        let outside = more.outside.into_iter();
+        found.outside.extend(outside.map(|path| (import, path)));
+        let globs = more.globs.into_iter();
+        found.globs.extend(globs.map(|path| (import, path)));
     }
+}
+
+/// The traits that a module of the library offers, and the paths that can lead to more. A path is empty for a macro call that
+/// is not expanded.
+#[derive(Debug, Default)]
+pub struct ModuleTraits {
+    pub own: Vec<TraitNodeId>,
+    pub outside: Vec<Vec<String>>,
+    pub globs: Vec<Vec<String>>,
 }
 
 /// A package of the workspace, with the links of each target.
@@ -559,8 +554,45 @@ impl<'a> Member<'a> {
         impls.collect()
     }
 
+    pub fn graph(&self) -> &'a ParsedCodeGraph {
+        self.graph
+    }
+
+    /// The items of its traits and impls.
+    pub(super) fn parts(&self) -> impl Iterator<Item = AssocId> {
+        let impls = self.graph.impls().iter();
+        let impls = impls.map(|node| (&node.methods, &node.assoc_consts));
+        let traits = self.graph.traits().iter();
+        let traits = traits.map(|node| (&node.methods, &node.assoc_consts));
+        impls.chain(traits).flat_map(|(methods, consts)| {
+            let methods = methods.iter().map(|node| AssocId::Method(node.id));
+            methods.chain(consts.iter().map(|node| AssocId::Const(node.id)))
+        })
+    }
+
+    /// See [`ModuleTraits`]. Nothing if the module is in another package.
+    pub(super) fn add_traits_of(&self, module: ModuleNodeId, found: &mut ModuleTraits) {
+        let Some(exports) = &self.exports else {
+            return;
+        };
+        let names = exports.names.iter();
+        for export in names.filter(|export| export.module == module) {
+            match &export.to {
+                ExportTo::Type(Importable::Item(PrimaryNodeId::Trait(id))) => found.own.push(*id),
+                ExportTo::Outside(path) => found.outside.push(path.clone()),
+                _ => {}
+            }
+        }
+        for (_, more) in exports.more.iter().filter(|(of, _)| *of == module) {
+            found.globs.push(match more {
+                MoreNames::Glob(path) => path.clone(),
+                MoreNames::Macro => Vec::new(),
+            });
+        }
+    }
+
     /// What a name in another package can lead to.
-    fn items(&self) -> impl Iterator<Item = (Uuid, AnyNodeId)> {
+    pub(super) fn items(&self) -> impl Iterator<Item = (Uuid, AnyNodeId)> {
         let graph = self.graph;
         let trees = self.targets.iter().flat_map(|target| &target.scopes.trees);
         let modules = trees.flat_map(|tree| tree.modules().keys());

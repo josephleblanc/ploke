@@ -5,6 +5,7 @@
 //! [`Answer`] says whether something is missing.
 
 mod dropped;
+mod elsewhere;
 mod names;
 pub mod sites;
 mod types;
@@ -29,6 +30,8 @@ use crate::parser::nodes::{
 };
 use crate::parser::visitor::parse_threads;
 pub use dropped::{Captured, CodeValue, CodeValues};
+pub use elsewhere::Around;
+use elsewhere::Elsewhere;
 use names::{Names, Site, Values};
 pub use types::{CodeTypes, TypeGap};
 
@@ -75,6 +78,9 @@ pub enum How {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LeadTo {
     Item(BodyTargetId),
+    /// An item of another member of the workspace, known by the type of what is there: the method of `x.glow()`. It holds as
+    /// long as nobody changes a signature in the packages that this one depends on.
+    Elsewhere(BodyTargetId),
     /// An item of another package, as in `outside_name`. What is there is looked up when both packages are stored.
     Outside(OutsidePath),
     /// The same for what an operator calls.
@@ -333,7 +339,11 @@ fn uses_in_target<'g>(
 
 /// What other packages can name of the types and traits of the library. As in rustc, an item that they cannot see is as if it
 /// were not there.
-fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>, SynParserError> {
+fn members_of(
+    graph: &ParsedCodeGraph,
+    impls: &Impls<'_>,
+    elsewhere: &Elsewhere<'_>,
+) -> Result<Vec<Member>, SynParserError> {
     let mut members = Vec::new();
     let mut add = |of: PrimaryNodeId, name: &str, target: BodyTargetId| {
         let name = name.to_string();
@@ -363,7 +373,7 @@ fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>,
                 (node.id.into(), node.id.into())
             }
             TypeDefNode::TypeAlias(node) => match impls.type_of(node.id.into())? {
-                Ty::Item(TypeKey::Own(id), _) => (id, node.id.into()),
+                Ty::Item(TypeKey::Own(id), _) if !elsewhere.has(id.into()) => (id, node.id.into()),
                 _ => continue,
             },
         };
@@ -394,20 +404,41 @@ fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>,
 }
 
 /// As [`resolve_types_of_trees`], and what the code names, over all targets together. Both need the same tables of names.
+/// Nothing is known of other members of the workspace.
 pub fn resolve_types_and_bodies<'g>(
     graph: &'g ParsedCodeGraph,
     trees: &'g [ModuleTree],
 ) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
     let types = resolve_types_of_trees(graph, trees)?;
-    let index = GraphIndex::new(graph);
     let package = Package::read(graph, trees, OutsideLinks::default())?;
-    let impls = package.impls(&[])?;
+    let around = Around {
+        members: &[],
+        lookup: &|_| Vec::new(),
+    };
+    let code = resolve_bodies(&package, trees, around)?;
+    Ok((types, code))
+}
+
+/// What the code of `package` names, where the types can come from other members of the workspace.
+pub fn resolve_bodies<'g: 'm, 'm>(
+    package: &Package<'g>,
+    trees: &'g [ModuleTree],
+    around: Around<'m, 'm>,
+) -> Result<CodeReport<'g>, SynParserError> {
+    let graph = package.graph();
+    let index = GraphIndex::new(graph);
+    let package: &Package<'m> = package;
+    let impls = package.impls(around.members)?;
+    let elsewhere = Elsewhere::new(around);
+    let others = around.members.iter().map(|member| member.graph());
+    let graphs = std::iter::once(graph).chain(others);
+    let graphs: Vec<&'m ParsedCodeGraph> = graphs.collect();
     let library = graph.library_tree(trees);
     let library = library.and_then(|own| trees.iter().position(|tree| tree.root() == own.root()));
     let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));
     let mut enums = HashMap::new();
     let mut small = HashSet::new();
-    for node in graph.defined_types() {
+    for node in graphs.iter().flat_map(|graph| graph.defined_types()) {
         match node {
             TypeDefNode::Enum(node) => {
                 enums.insert(node.id, node);
@@ -423,16 +454,18 @@ pub fn resolve_types_and_bodies<'g>(
         let variants = node.variants.iter();
         values.enums.extend(variants.map(|own| (own.id, *id)));
     }
-    let consts = graph.consts().iter();
-    values
-        .types
-        .extend(consts.map(|node| (node.id.into(), node.type_id)));
-    let statics = graph.statics().iter();
-    values
-        .types
-        .extend(statics.map(|node| (node.id.into(), node.type_id)));
-    small.extend(graph.consts().iter().map(|node| &node.name[..]));
-    small.extend(graph.statics().iter().map(|node| &node.name[..]));
+    for graph in &graphs {
+        let consts = graph.consts().iter();
+        values
+            .types
+            .extend(consts.map(|node| (node.id.into(), node.type_id)));
+        let statics = graph.statics().iter();
+        values
+            .types
+            .extend(statics.map(|node| (node.id.into(), node.type_id)));
+        small.extend(graph.consts().iter().map(|node| &node.name[..]));
+        small.extend(graph.statics().iter().map(|node| &node.name[..]));
+    }
     small.retain(|name| !name.starts_with(char::is_uppercase));
 
     let codes = &graph.graph.codes;
@@ -452,6 +485,7 @@ pub fn resolve_types_and_bodies<'g>(
             enums: &enums,
             small: &small,
             values: &values,
+            elsewhere: &elsewhere,
         };
         let found = uses_in_target(&names, codes)?;
         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
@@ -482,18 +516,17 @@ pub fn resolve_types_and_bodies<'g>(
             }
         }
     }
-    let members = library.map(|at| members_of(graph, &impls[at]));
+    let members = library.map(|at| members_of(graph, &impls[at], &elsewhere));
     let bodies = all.into_iter().zip(codes).map(|(found, code)| {
         found.ok_or_else(|| {
             SynParserError::InternalState(format!("{:?} is in no target", code.owner))
         })
     });
-    let code = CodeReport {
+    Ok(CodeReport {
         bodies: bodies.collect::<Result<_, _>>()?,
 
         without: without_code(graph)?,
 
         members: members.transpose()?.unwrap_or_default(),
-    };
-    Ok((types, code))
+    })
 }

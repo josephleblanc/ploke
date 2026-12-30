@@ -65,6 +65,19 @@ pub(super) fn uses_in<'g, 'a>(
         let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
         own.leads = Answer::new(found, gaps);
     }
+    for one in &mut found.uses {
+        let leads = match &mut one.leads {
+            Answer::All(leads) => leads,
+            Answer::AtLeast(some) => &mut some.found,
+        };
+        for lead in leads {
+            if let LeadTo::Item(id) = lead.to
+                && names.elsewhere.has(id)
+            {
+                lead.to = LeadTo::Elsewhere(id);
+            }
+        }
+    }
     found.types = typed.types;
     found.uses.sort_by_key(|one| (one.place, one.kind));
     found.locals.sort_unstable();

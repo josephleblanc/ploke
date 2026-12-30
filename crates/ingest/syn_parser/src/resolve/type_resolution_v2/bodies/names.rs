@@ -143,7 +143,7 @@ impl Leads {
         let is_std = |lead: &Lead| match &lead.to {
             LeadTo::Std(_) => true,
             LeadTo::Outside(path) => ["std", "core", "alloc"].contains(&&path[0][..]),
-            LeadTo::Item(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
         };
         let is_missing = |gap: &BodyCause| matches!(gap, BodyCause::Name(Cause::NotFound { .. }));
         self.found.iter().all(is_std) && self.gaps.iter().all(is_missing)
@@ -177,6 +177,7 @@ pub(super) struct Names<'r, 'a> {
     /// Constants and the like whose name does not start with a capital.
     pub(super) small: &'r HashSet<&'a str>,
     pub(super) values: &'r Values,
+    pub(super) elsewhere: &'r Elsewhere<'r>,
 }
 
 /// What the graph says about constants and variants.
@@ -765,8 +766,23 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             let asked = (&path[..], Namespace::Type);
             match self.find(&ribs[..=at], asked, None, &mut open)? {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
-                End::Outside(paths) if import.brings == Brings::All => globs.extend(paths),
-                End::Outside(paths) => outside.extend(paths),
+                End::Outside(paths) => {
+                    let elsewhere = self.names.elsewhere;
+                    let is_glob = import.brings == Brings::All;
+                    match elsewhere.item(&paths, Namespace::Type) {
+                        Some(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
+                        Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
+                            let more = elsewhere.traits_in(id);
+                            own.extend(more.own);
+                            outside.extend(more.outside);
+                            globs.extend(more.globs);
+                        }
+                        // It brings in no trait.
+                        Some(_) => {}
+                        None if is_glob => globs.extend(paths),
+                        None => outside.extend(paths),
+                    }
+                }
                 _ => {}
             }
         }
@@ -782,16 +798,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn type_at_end(&self, end: &End<'g>, args: Option<&'g Args>, missing: Missing) -> Known<Ty> {
         let open = Ty::Open(None);
         Ok(match end {
-            End::Own(Importable::Item(id)) => {
-                let id = match *id {
-                    PrimaryNodeId::Struct(id) => OrdinaryTypeDefId::from(id),
-                    PrimaryNodeId::Enum(id) => id.into(),
-                    PrimaryNodeId::Union(id) => id.into(),
-                    PrimaryNodeId::TypeAlias(id) => id.into(),
-                    _ => return Ok(open),
-                };
-                self.names.impls.item_type(id, self.args(args)?, missing)?
-            }
+            End::Own(Importable::Item(id)) => match type_def(*id) {
+                Some(id) => self.names.impls.item_type(id, self.args(args)?, missing)?,
+                None => open,
+            },
             End::OwnSelf => {
                 let around = self.around()?;
                 self.names.impls.self_type(&around).cloned().unwrap_or(open)
@@ -801,13 +811,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let mut names = BUILTIN_TYPES.into_iter();
                 names.find(|own| own == name).map_or(open, Ty::Builtin)
             }
-            End::Outside(paths) => match &paths[..] {
-                [path] => {
-                    let args = self.args(args)?;
-                    self.names.impls.outside_type(path, args, missing)
-                }
-                _ => open,
-            },
+            End::Outside(paths) => self.type_outside(paths, args, missing)?,
             End::Header(item) => match &item.kind {
                 ItemKind::Impl { of, .. } => self.type_of(*of)?,
                 _ => open,
@@ -825,6 +829,26 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             | End::CodeParam
             | End::Either(_)
             | End::Gap(_) => open,
+        })
+    }
+
+    /// The type of another package at `paths`, which are all that it can mean.
+    fn type_outside(
+        &self,
+        paths: &[OutsidePath],
+        args: Option<&'g Args>,
+        missing: Missing,
+    ) -> Known<Ty> {
+        let args = self.args(args)?;
+        let impls = self.names.impls;
+        if let Some(Importable::Item(id)) = self.names.elsewhere.item(paths, Namespace::Type)
+            && let Some(id) = type_def(id)
+        {
+            return impls.item_type(id, args, missing);
+        }
+        Ok(match paths {
+            [path] => impls.outside_type(path, args, missing),
+            _ => Ty::Open(None),
         })
     }
 
@@ -934,10 +958,15 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
                     Some(impls.own_trait(id, args, subject)?)
                 }
-                End::Outside(paths) => match &paths[..] {
-                    [path] => Some(impls.outside_trait(path, args, subject)),
-                    _ => None,
-                },
+                End::Outside(paths) => {
+                    match (self.names.elsewhere.item(&paths, Namespace::Type), &paths[..]) {
+                        (Some(Importable::Item(PrimaryNodeId::Trait(id))), _) => {
+                            Some(impls.own_trait(id, args, subject)?)
+                        }
+                        (None, [path]) => Some(impls.outside_trait(path, args, subject)),
+                        _ => None,
+                    }
+                }
                 _ => None,
             },
         )
@@ -1536,16 +1565,32 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let impls = self.names.impls;
                 // `Option::<u8>::None` or `None::<u8>`
                 let of_enum = self.args(args.of.or(args.own))?;
-                match impls.variant_of_std(own, of_enum) {
-                    Some((of, variant)) => (of, Some(variant)),
-                    None => match impls.outside_type(own, self.args(args.own)?, open) {
-                        of @ Ty::Item(..) => (of, None),
-                        _ => return Ok(Err(TypeGap::Package)),
+                let own_paths = std::slice::from_ref(own);
+                match self.names.elsewhere.item(own_paths, namespace) {
+                    Some(Importable::Variant(id)) => {
+                        let home = self.names.values.enums[&id];
+                        let of = impls.item_type(home.into(), of_enum, open)?;
+                        let mut variants = self.names.enums[&home].variants.iter();
+                        let variant = variants.find(|own| own.id == id);
+                        (of, variant.map(|own| own.name.clone()))
+                    }
+                    Some(Importable::Item(id)) => match type_def(id) {
+                        Some(id) => (impls.item_type(id, self.args(args.own)?, open)?, None),
+                        None => return Ok(Err(TypeGap::Missed)),
+                    },
+                    None => match impls.variant_of_std(own, of_enum) {
+                        Some((of, variant)) => (of, Some(variant)),
+                        None => match impls.outside_type(own, self.args(args.own)?, open) {
+                            of @ Ty::Item(..) => (of, None),
+                            _ => return Ok(Err(TypeGap::Package)),
+                        },
                     },
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => return Ok(Err(TypeGap::InCode)),
-            LeadTo::Item(_) | LeadTo::Std(_) => return Ok(Err(TypeGap::Missed)),
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::Std(_) => {
+                return Ok(Err(TypeGap::Missed));
+            }
         };
         Ok(match of {
             Ty::Open(_) => Err(TypeGap::Written),
@@ -1611,13 +1656,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 if let Some(method) = &leads.one {
                     return Ok(Ok(of_method(method, is_const(method))));
                 }
+                let elsewhere = self.names.elsewhere;
+                match elsewhere.item(std::slice::from_ref(own), Namespace::Value) {
+                    Some(Importable::Item(PrimaryNodeId::Function(id))) => {
+                        let args = self.args(args.own)?;
+                        let called = self.whole(impls.function_types(id, &args)?);
+                        return Ok(called.map(ValueType::Called));
+                    }
+                    Some(Importable::Item(
+                        id @ (PrimaryNodeId::Const(_) | PrimaryNodeId::Static(_)),
+                    )) => return self.type_of_value(id),
+                    _ => {}
+                }
                 if let Some(found) = impls.value_of_std(own, &self.args(args.own)?)? {
                     return Ok(self.whole(found));
                 }
                 let Some((name, of)) = own.split_last() else {
                     return Ok(Err(TypeGap::Package));
                 };
-                let of = impls.outside_type(of, self.args(args.of)?, Missing::Open);
+                let of = self.type_outside(&[of.to_vec()], args.of, Missing::Open)?;
                 if !matches!(of, Ty::Item(..)) {
                     return Ok(Err(TypeGap::Package));
                 }
@@ -1632,7 +1689,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => Err(TypeGap::InCode),
-            LeadTo::Item(_) | LeadTo::Std(_) => Err(constructor.err().unwrap_or(TypeGap::Missed)),
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::Std(_) => {
+                Err(constructor.err().unwrap_or(TypeGap::Missed))
+            }
         })
     }
 
@@ -1670,6 +1729,24 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 gaps: Vec::new(),
                 one: None,
             });
+        }
+        let elsewhere = self.names.elsewhere;
+        // `other::Lamp::new`, or what a trait gives to `Lamp`. Variants and items of modules are linked by their path.
+        if elsewhere.item(&paths, Namespace::Value).is_none()
+            && let [path] = &paths[..]
+            && let Some((name, of)) = path.split_last()
+            && let Some(Importable::Item(id)) = elsewhere.item(&[of.to_vec()], Namespace::Type)
+            && let Some(id) = type_def(id)
+        {
+            let of = self.args(args.of)?;
+            let ty = self.names.impls.item_type(id, of, Missing::Open)?;
+            let site = self.site_at(&self.ribs)?;
+            let args = self.args(args.own)?;
+            let found = self.names.impls.item(&site, &ty, None, name, &args)?;
+            let leads = self.leads_of(found, name, &[]);
+            if !leads.found.is_empty() {
+                return Ok(leads);
+            }
         }
         let own = match &paths[..] {
             [path] => match path.split_last() {
@@ -1710,6 +1787,16 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             _ => leads.or(self.leads_of(found, &name, &[])),
         })
     }
+}
+
+fn type_def(id: PrimaryNodeId) -> Option<OrdinaryTypeDefId> {
+    Some(match id {
+        PrimaryNodeId::Struct(id) => id.into(),
+        PrimaryNodeId::Enum(id) => id.into(),
+        PrimaryNodeId::Union(id) => id.into(),
+        PrimaryNodeId::TypeAlias(id) => id.into(),
+        _ => return None,
+    })
 }
 
 /// The one thing that a name leads to, or why it is not known.
