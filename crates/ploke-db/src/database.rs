@@ -558,10 +558,7 @@ impl Database {
             return Ok(());
         }
         for table in self.list_embedding_vector_relations()? {
-            let index = VectorIndex::of(self, &table);
-            if index.exists()? {
-                index.leave(items)?;
-            }
+            VectorIndex::of(self, &table).leave(items)?;
         }
         Ok(())
     }
@@ -1576,11 +1573,32 @@ impl Database {
     }
 
     /// Write a Cozo backup of the current database to `path`, without vector indices: they are made from the embeddings.
+    ///
+    /// Cozo can only write all tables, and SQLite keeps the space of removed ones. So a database with an index is written
+    /// to a file beside `path` first, and copied from there without the index.
     pub fn write_backup_to_path(&self, path: impl AsRef<std::path::Path>) -> Result<(), DbError> {
-        self.db
-            .backup_db(path.as_ref())
+        let path = path.as_ref();
+        let names = self
+            .relations_vec()
             .map_err(|e| DbError::Cozo(e.to_string()))?;
-        remove_indices(&cozo::new_cozo_sqlite(path)?)
+        if !names
+            .iter()
+            .any(|name| name.contains(':') || is_index_table(name))
+        {
+            return Ok(self.db.backup_db(path)?);
+        }
+        let mut whole = path.as_os_str().to_owned();
+        whole.push(format!(".{}", Uuid::new_v4()));
+        let copy = || -> Result<(), DbError> {
+            self.db.backup_db(&whole)?;
+            let saved = cozo::new_cozo_sqlite(&whole)?;
+            remove_indices(&saved)?;
+            Ok(saved.backup_db(path)?)
+        };
+        let copied = copy();
+        let removed = std::fs::remove_file(&whole);
+        copied?;
+        removed.map_err(|error| DbError::Cozo(format!("{}: {error}", Path::new(&whole).display())))
     }
 
     /// Ensure the relation used to persist the active embedding set for a crate exists.
@@ -3491,6 +3509,36 @@ mod tests {
         let expected: Vec<_> = rows(&db).into_keys().collect();
         assert_eq!(saved.relations_vec()?, expected);
         assert_eq!(items_in_index(&db)?.len(), 1);
+        Ok(())
+    }
+
+    /// SQLite keeps the space of removed rows in the file, so an index that was removed from it would still take its size.
+    #[test]
+    fn a_vector_index_takes_no_space_in_a_saved_file() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        let item = |place: usize| {
+            let mut vector = vec![0.5; set.dims() as usize];
+            // Cozo takes a minute for 100 vectors that are all equally far from each other
+            vector[place] = 1.0 + place as f32;
+            (Uuid::new_v4(), vector)
+        };
+        db.update_embeddings_batch((0..100).map(item).collect())?;
+        let dir = tempfile::tempdir().unwrap();
+        let saved_size = |name: &str| -> Result<u64, PlokeError> {
+            let file = dir.path().join(name);
+            db.write_backup_to_path(&file)?;
+            Ok(std::fs::metadata(file).unwrap().len())
+        };
+        let without = saved_size("without")?;
+        crate::create_index_for_set(&db, &set)?;
+        let with = saved_size("with")?;
+
+        let page = 4096;
+        assert!(with <= without + 2 * page, "{without} -> {with} bytes");
+        let files = std::fs::read_dir(dir.path()).unwrap().count();
+        assert_eq!(files, 2, "a file is left behind");
         Ok(())
     }
 

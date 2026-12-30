@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use ploke_db::macro_calls::users_to_read_again;
+use ploke_db::macro_calls::{gaps, users_to_read_again};
 use ploke_db::{Database, TypeContextSeed, to_uuid};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -350,6 +350,37 @@ fn an_edit_beside_a_macro_leaves_the_rows_of_a_new_database() {
     let users = users_to_read_again(&db, &[root.join("tools")]).expect("users");
     assert_eq!(users, [] as [std::path::PathBuf; 0]);
     assert_like_new(&db, root);
+}
+
+/// A package with an error of syntax has no macros, so what calls them is read again when it is repaired. Other gaps of
+/// the same members do not count.
+#[test]
+fn a_repaired_package_is_looked_at_by_those_that_missed_its_macros() {
+    let folder = workspace();
+    let root = folder.path();
+    edit(root, "room", "tools::lamp!(Night);", "absent!(Night);");
+    write(root, "tools/src/lib.rs", "pub struct {");
+    let db = Database::init_with_schema().expect("a database");
+    for member in ["parts", "lamps", "room"] {
+        store(&db, &root.join(member));
+    }
+    let gaps = gaps(&db).expect("gaps");
+    let causes = gaps
+        .iter()
+        .map(|gap| (gap.path.as_str(), gap.cause.kind_str()));
+    let causes: BTreeSet<_> = causes.collect();
+    let expected = [
+        ("absent", "NotFound"),
+        ("tools::lamp", "Unreadable"),
+        ("tools::offer", "Unreadable"),
+    ];
+    assert_eq!(causes, BTreeSet::from(expected));
+    write(root, "tools/src/lib.rs", TOOLS);
+    store(&db, &root.join("tools"));
+    let users = users_to_read_again(&db, &[root.join("tools")]).expect("users");
+    assert_eq!(users, [root.join("lamps")]);
+    let users = users_to_read_again(&db, &[root.join("parts")]).expect("users");
+    assert_eq!(users, [] as [std::path::PathBuf; 0]);
 }
 
 /// As in `serde`: one name is a trait, and a derive that comes from another member under the name of its attribute.
