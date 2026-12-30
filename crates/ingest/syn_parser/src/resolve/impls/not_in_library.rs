@@ -1,4 +1,4 @@
-//! What a package has only in a build of its tests. A library that another target uses is built without it.
+//! What a package has only in a build of its tests, or in none. A library that another target uses is built without it.
 
 use std::collections::HashSet;
 
@@ -12,16 +12,15 @@ use crate::{
     resolve::module_tree::ModuleTree,
 };
 
-/// The modules of `tree` that only tests have, and what else of `graph` says so itself: items, methods and macro calls.
+/// The modules of `tree` that a build without tests does not have, and what else of `graph` says so itself: items,
+/// methods and macro calls. A file under `#![cfg(feature = "..")]` can be in no build and still be in the graph.
 /// Without the switches of the build, nothing is left out.
-pub(super) fn only_in_tests(graph: &ParsedCodeGraph, tree: &ModuleTree) -> HashSet<AnyNodeId> {
+pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> HashSet<AnyNodeId> {
     let Some(context) = &graph.crate_context else {
         return HashSet::new();
     };
     let cfg = &context.cfg;
-    let is_test = |cfgs: &[String]| {
-        !cfgs.is_empty() && cfg.includes(cfgs) && !cfg.includes_without_tests(cfgs)
-    };
+    let is_test = |cfgs: &[String]| !cfg.includes_without_tests(cfgs);
     let has_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
 
     let is_in_test = |module: &ModuleNode| {

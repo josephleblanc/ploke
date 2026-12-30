@@ -71,7 +71,7 @@ mod in_code;
 mod known;
 mod lower;
 mod methods;
-mod only_tests;
+mod not_in_library;
 mod operation;
 mod scopes;
 mod signature;
@@ -90,7 +90,7 @@ pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
     Runs, Unlisted,
 };
-use only_tests::only_in_tests;
+use not_in_library::not_in_library;
 pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
 pub use solve::{Limits, Spent};
@@ -631,7 +631,7 @@ impl<'a> Impls<'a> {
         for (at, (member, target)) in parts.iter().enumerate() {
             for tree in &target.scopes.trees {
                 if at > 0 || !has_tests {
-                    without.extend(only_in_tests(member.graph, tree));
+                    without.extend(not_in_library(member.graph, tree));
                 }
                 let modules = tree.modules().keys();
                 let modules = modules.filter(|id| !without.contains(&AnyNodeId::from(**id)));

@@ -6,7 +6,7 @@ use syn_parser::{
     resolve::impls::{AssocId, CodeOwner, Member, OutsideLinks, Runs},
 };
 
-use super::impls_of_type::parse;
+use super::impls_of_type::parse_files;
 
 /// Whether ploke is sure that `Lamp::go()` and `lamp.go()` are the `go` of a trait.
 fn are_of_trait(lib: &str) -> [bool; 2] {
@@ -15,8 +15,13 @@ fn are_of_trait(lib: &str) -> [bool; 2] {
 
 /// The same, for the package with its tests or without them.
 fn are_built(lib: &str, has_tests: bool) -> [bool; 2] {
+    are_beside(lib, &[], has_tests)
+}
+
+/// The same, with these files beside `lib.rs`.
+fn are_beside(lib: &str, others: &[(&str, &str)], has_tests: bool) -> [bool; 2] {
     let lib = format!("pub struct Lamp; pub struct PlokeAsk(Lamp); {lib}");
-    let (graph, trees) = parse(&lib);
+    let (graph, trees) = parse_files(&lib, others);
     let package = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let package = match has_tests {
         true => package,
@@ -192,5 +197,23 @@ fn tests_can_be_left_out() {
     ] {
         let lib = format!("{NEAR} {hidden}");
         assert_eq!(are_built(&lib, false), [false; 2], "{hidden}");
+    }
+}
+
+/// A file can be in no build and still be in the graph.
+#[test]
+fn a_file_without_a_build_makes_no_impl() {
+    let lib = format!("{NEAR} mod h3;");
+    for (first, is_sure) in [("#![cfg(feature = \"h3\")]", true), ("", false)] {
+        for rest in [
+            "fn a() { http::make!(Lamp); }",
+            "mod inner { fn a() { http::make!(Lamp); } }",
+            "http::make!(Lamp);",
+            "impl crate::Near for crate::Lamp {}",
+        ] {
+            let text = format!("{first} {rest}");
+            let found = are_beside(&lib, &[("h3.rs", &text)], false);
+            assert_eq!(found, [is_sure; 2], "{text}");
+        }
     }
 }
