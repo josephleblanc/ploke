@@ -47,6 +47,9 @@ embedded[id] := *vectors{node_id: id @ 'NOW'}
 - One script has one timestamp, and at the same timestamp `ASSERT` wins. So retract then assert in one script works, but
   **assert then retract in one script leaves the row in place**. Use separate scripts for that.
 - A later statement in the same script sees earlier writes at `'NOW'`.
+- **A script takes its time before it waits for its turn to write.** If another script writes in between, `@ 'NOW'` in the waiting one
+  does not see that. A script that reads and then writes what follows from it, while others write, has to read `@ 'END'`, the newest
+  row (`vector_index.rs`, seen on 2026-12-30).
 
 ## No indexes on these tables
 

@@ -4,14 +4,18 @@
 //! items with the same text would be an island, and items added near it could not be found (`vector-index-wren.md`).
 //!
 //! The index and its three tables follow from the current rows of the table of embeddings, which has the history. They
-//! have none, and are made again after a database is loaded.
+//! have none. From the moment that the tables are there, each write of an embedding is in them, since it asks for them in
+//! its own transaction. So the index can be made while others write: first the tables, then what was written before.
+//!
+//! These steps read `@ 'END'`, the newest row. A script takes its time before it waits for its turn, so with `@ 'NOW'` it
+//! does not see what was written while it waited, and would put an older vector back.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use uuid::Uuid;
 
-use crate::database::HNSW_SUFFIX;
+use crate::database::{HNSW_SUFFIX, to_uuid};
 use crate::{Database, DbError};
 
 /// The end of the name of the table with the vectors, over which the index is made.
@@ -50,105 +54,131 @@ impl<'a> VectorIndex<'a> {
         Self { db, table }
     }
 
-    fn tables(&self) -> Result<BTreeSet<String>, DbError> {
-        let rows = self.run("::relations", BTreeMap::new())?.rows;
-        let names = rows.iter().filter_map(|row| row[0].get_str());
-        Ok(names.map(str::to_string).collect())
-    }
-
     fn run(&self, script: &str, params: BTreeMap<String, DataValue>) -> Result<NamedRows, DbError> {
         self.db
             .run_script(script, params, ScriptMutability::Mutable)
             .map_err(DbError::from)
     }
 
-    pub(crate) fn exists(&self) -> Result<bool, DbError> {
-        let index = format!("{}{DISTINCT_SUFFIX}{HNSW_SUFFIX}", self.table);
-        Ok(self.tables()?.contains(&index))
+    /// `script` if the table `name` is there or, with `%if_not`, if it is not. Asked in the transaction of the script.
+    fn script_when(condition: &str, name: &str, script: &str) -> String {
+        format!(
+            r#"
+{{ ::relations }} as _tables
+{condition} {{ ?[name] := *_tables{{ name }}, name == "{name}" }} %then
+{script}
+%end
+"#
+        )
     }
 
-    /// Makes the index from the current embeddings.
+    /// `script` if the index has its tables.
+    fn script_if_kept(&self, script: &str) -> String {
+        Self::script_when("%if", &format!("{}{PLACES_SUFFIX}", self.table), script)
+    }
+
+    /// Makes the index from the current embeddings, or completes one.
     pub(crate) fn create(&self, dims: u32) -> Result<(), DbError> {
-        // What is left without its index does not follow the embeddings any more
-        self.remove()?;
+        self.create_tables(dims)?;
+        let missing = self.missing()?;
+        self.fill(&missing)?;
+        self.create_hnsw(dims)
+    }
+
+    /// From here on, new embeddings are written to the tables too.
+    fn create_tables(&self, dims: u32) -> Result<(), DbError> {
         let table = self.table;
-        for columns in [
-            format!("{table}{DISTINCT_SUFFIX} {{ vector_id: Uuid => vector: <F32; {dims}> }}"),
-            format!("{table}{ITEMS_SUFFIX} {{ vector_id: Uuid, node_id: Uuid }}"),
-            format!("{table}{PLACES_SUFFIX} {{ node_id: Uuid => vector_id: Uuid }}"),
-        ] {
-            self.run(&format!(":create {columns}"), BTreeMap::new())?;
-        }
-
-        let script = format!("?[node_id, vector] := *{table} {{ node_id, vector @ 'NOW' }}");
-        let (mut distinct, mut items, mut places) = (BTreeMap::new(), Vec::new(), Vec::new());
-        for row in self.run(&script, BTreeMap::new())?.rows {
-            let [node, vector] = <[DataValue; 2]>::try_from(row)
-                .map_err(|row| DbError::QueryExecution(format!("not an embedding: {row:?}")))?;
-            let DataValue::Vec(Vector::F32(parts)) = &vector else {
-                let found = format!("the vector of {node:?} is not made of `F32`");
-                return Err(DbError::QueryExecution(found));
-            };
-            let id = vector_id(&parts.to_vec());
-            distinct.entry(id).or_insert(vector);
-            items.push(vec![uuid_value(id), node.clone()]);
-            places.push(vec![node, uuid_value(id)]);
-        }
-        let distinct = distinct.into_iter();
-        let distinct = distinct.map(|(id, vector)| vec![uuid_value(id), vector]);
-        let rows =
-            |columns: [&str; 2], rows| NamedRows::new(columns.map(String::from).into(), rows);
-        self.db
-            .import_relations(BTreeMap::from([
-                (
-                    format!("{table}{DISTINCT_SUFFIX}"),
-                    rows(["vector_id", "vector"], distinct.collect()),
-                ),
-                (
-                    format!("{table}{ITEMS_SUFFIX}"),
-                    rows(["vector_id", "node_id"], items),
-                ),
-                (
-                    format!("{table}{PLACES_SUFFIX}"),
-                    rows(["node_id", "vector_id"], places),
-                ),
-            ]))
-            .map_err(DbError::from)?;
-
         let script = format!(
-            r#"
-::hnsw create {table}{DISTINCT_SUFFIX}{HNSW_SUFFIX} {{
-    fields: [vector],
-    dim: {dims},
-    dtype: F32,
-    m: 32,
-    ef_construction: 200,
-    distance: L2
-}}
-"#
+            "{{ :create {table}{DISTINCT_SUFFIX} {{ vector_id: Uuid => vector: <F32; {dims}> }} }}
+             {{ :create {table}{ITEMS_SUFFIX} {{ vector_id: Uuid, node_id: Uuid }} }}
+             {{ :create {table}{PLACES_SUFFIX} {{ node_id: Uuid => vector_id: Uuid }} }}"
         );
+        let places = format!("{table}{PLACES_SUFFIX}");
+        let script = Self::script_when("%if_not", &places, &script);
         self.run(&script, BTreeMap::new())?;
         Ok(())
     }
 
-    /// Removes the index. Embeddings stay.
-    pub(crate) fn remove(&self) -> Result<(), DbError> {
-        let tables = self.tables()?;
-        let index = format!("{}{DISTINCT_SUFFIX}{HNSW_SUFFIX}", self.table);
-        if tables.contains(&index) {
-            self.run(&format!("::hnsw drop {index}"), BTreeMap::new())?;
-        }
-        for suffix in [DISTINCT_SUFFIX, ITEMS_SUFFIX, PLACES_SUFFIX] {
-            let table = format!("{}{suffix}", self.table);
-            if tables.contains(&table) {
-                self.run(&format!("::remove {table}"), BTreeMap::new())?;
+    /// The items whose current vector is not in the tables, with that vector.
+    fn missing(&self) -> Result<Vec<(Uuid, Vec<f64>)>, DbError> {
+        let table = self.table;
+        let script = format!(
+            "{}
+             ?[node_id, vector] := *{table}{{ node_id, vector @ 'END' }}, not held[node_id]",
+            self.rule_of_held(&format!("*{table}{PLACES_SUFFIX}{{ node_id }}"))
+        );
+        let rows = self.run(&script, BTreeMap::new())?.rows;
+        let of_row = |row: Vec<DataValue>| match &row[1] {
+            DataValue::Vec(Vector::F32(parts)) => {
+                let parts = parts.iter().map(|part| f64::from(*part));
+                Ok((to_uuid(&row[0])?, parts.collect()))
             }
+            other => Err(DbError::QueryExecution(format!(
+                "expected a vector of `F32`, found {other:?}"
+            ))),
+        };
+        rows.into_iter().map(of_row).collect()
+    }
+
+    /// Puts these vectors in the tables. An item that got another one or none in the meantime is left as it is.
+    fn fill(&self, vectors: &[(Uuid, Vec<f64>)]) -> Result<(), DbError> {
+        for part in vectors.chunks(1000) {
+            let part = part.iter().map(|(id, vector)| (*id, vector.as_slice()));
+            let (script, params) = self.steps_to_put(part);
+            self.run(&script, params.into())?;
         }
         Ok(())
     }
 
-    /// Steps for the script that writes new embeddings, and their parameters. In one transaction with it, so the index
-    /// always has the current vectors.
+    /// Cozo reads all vectors for it in one transaction, and keeps the index in step with their table from then on.
+    fn create_hnsw(&self, dims: u32) -> Result<(), DbError> {
+        let index = format!("{}{DISTINCT_SUFFIX}{HNSW_SUFFIX}", self.table);
+        let script = format!(
+            r#"
+{{
+    ::hnsw create {index} {{
+        fields: [vector],
+        dim: {dims},
+        dtype: F32,
+        m: 32,
+        ef_construction: 200,
+        distance: L2
+    }}
+}}
+"#
+        );
+        self.run(
+            &Self::script_when("%if_not", &index, &script),
+            BTreeMap::new(),
+        )?;
+        Ok(())
+    }
+
+    /// Removes the index and its tables. Embeddings stay.
+    pub(crate) fn remove(&self) -> Result<(), DbError> {
+        let table = self.table;
+        let index = format!("{table}{DISTINCT_SUFFIX}{HNSW_SUFFIX}");
+        let drop = Self::script_when("%if", &index, &format!("{{ ::hnsw drop {index} }}"));
+        let tables = format!(
+            "{{ ::remove {table}{DISTINCT_SUFFIX}, {table}{ITEMS_SUFFIX}, {table}{PLACES_SUFFIX} }}"
+        );
+        let tables = self.script_if_kept(&tables);
+        self.run(&format!("{drop}{tables}"), BTreeMap::new())?;
+        Ok(())
+    }
+
+    /// The rule `held[node_id]`: the items of `from` whose current vector is the one in the tables.
+    fn rule_of_held(&self, from: &str) -> String {
+        let table = self.table;
+        format!(
+            "held[node_id] := {from}, *{table}{PLACES_SUFFIX}{{ node_id, vector_id }},
+                 *{table}{DISTINCT_SUFFIX}{{ vector_id, vector: placed }},
+                 *{table}{{ node_id, vector: current @ 'END' }}, current == placed"
+        )
+    }
+
+    /// Steps for the script that writes new embeddings, and their parameters. In one transaction with it, so an index
+    /// always has the current vectors. They do nothing if there is no index, or if an item has another vector by then.
     pub(crate) fn steps_to_put<'v>(
         &self,
         vectors: impl Iterator<Item = (Uuid, &'v [f64])>,
@@ -169,29 +199,36 @@ impl<'a> VectorIndex<'a> {
         let script = format!(
             r#"
 {{
-    new[node_id, vector_id] <- $places
-    ?[node_id, vector_id] := new[node_id, _], *{table}{PLACES_SUFFIX}{{ node_id, vector_id }}
+    given[node_id, vector_id] <- $places
+    given_vector[vector_id, vector] <- $distinct
+    ?[node_id, vector_id] := given[node_id, vector_id], given_vector[vector_id, parts],
+        *{table}{{ node_id, vector @ 'END' }}, vector == vec(parts)
+}} as _new
+{{
+    ?[node_id, vector_id] := *_new{{ node_id }}, *{table}{PLACES_SUFFIX}{{ node_id, vector_id }}
 }} as _before
 {{
     ?[vector_id, node_id] := *_before{{ node_id, vector_id }}
     :rm {table}{ITEMS_SUFFIX} {{ vector_id, node_id }}
 }}
 {{
-    ?[node_id, vector_id] <- $places
+    ?[node_id, vector_id] := *_new{{ node_id, vector_id }}
     :put {table}{PLACES_SUFFIX} {{ node_id => vector_id }}
 }}
 {{
-    ?[node_id, vector_id] <- $places
+    ?[node_id, vector_id] := *_new{{ node_id, vector_id }}
     :put {table}{ITEMS_SUFFIX} {{ vector_id, node_id }}
 }}
 {{
-    ?[vector_id, vector] <- $distinct
+    given_vector[vector_id, vector] <- $distinct
+    ?[vector_id, vector] := *_new{{ vector_id }}, given_vector[vector_id, vector]
     :put {table}{DISTINCT_SUFFIX} {{ vector_id => vector }}
 }}
 {}
 "#,
             self.step_without_items()
         );
+        let script = self.script_if_kept(&script);
         let params = [
             ("distinct".to_string(), DataValue::List(distinct)),
             ("places".to_string(), DataValue::List(places)),
@@ -199,14 +236,16 @@ impl<'a> VectorIndex<'a> {
         (script, params)
     }
 
-    /// Takes these items out of the index, and each vector that no other item has.
+    /// Takes those of these items out of the index that do not have their vector any more, and each vector that
+    /// no other item has. An item that was embedded again in the meantime stays.
     pub(crate) fn leave(&self, items: &BTreeSet<Uuid>) -> Result<(), DbError> {
         let table = self.table;
         let script = format!(
             r#"
 {{
     target[node_id] <- $ids
-    ?[node_id, vector_id] := target[node_id], *{table}{PLACES_SUFFIX}{{ node_id, vector_id }}
+    {held}
+    ?[node_id, vector_id] := target[node_id], *{table}{PLACES_SUFFIX}{{ node_id, vector_id }}, not held[node_id]
 }} as _before
 {{
     ?[vector_id, node_id] := *_before{{ node_id, vector_id }}
@@ -216,11 +255,12 @@ impl<'a> VectorIndex<'a> {
     ?[node_id] := *_before{{ node_id }}
     :rm {table}{PLACES_SUFFIX} {{ node_id }}
 }}
-{}
+{without_items}
 "#,
-            self.step_without_items()
+            held = self.rule_of_held("target[node_id]"),
+            without_items = self.step_without_items()
         );
-        self.run(&script, Database::ids_param(items))?;
+        self.run(&self.script_if_kept(&script), Database::ids_param(items))?;
         Ok(())
     }
 
@@ -268,5 +308,91 @@ impl<'a> VectorIndex<'a> {
     set_id = $embedding_set_id
 "#
         )
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use crate::multi_embedding::{
+        db_ext::EmbeddingExt, hnsw_ext::HnswExt, schema::EmbeddingSetExt,
+    };
+    use ploke_core::embeddings::EmbeddingSet;
+
+    /// The index holds what the current embeddings give, whichever way it came about.
+    pub(crate) fn assert_index_follows(db: &Database, set: &EmbeddingSet, step: &str) {
+        let table = set.rel_name.as_ref();
+        let read = |script: String| -> BTreeSet<Vec<DataValue>> {
+            let rows = db.raw_query(&script).expect("rows").rows;
+            rows.into_iter().collect()
+        };
+        let current = read(format!(
+            "?[node_id, vector] := *{table}{{ node_id, vector @ 'NOW' }}"
+        ));
+        for by in ["items", "places"] {
+            let held = read(format!(
+                "?[node_id, vector] := *{table}_distinct_{by}{{ node_id, vector_id }}, *{table}_distinct{{ vector_id, vector }}"
+            ));
+            assert_eq!(held, current, "{step}, {by}");
+        }
+        let vectors = read(format!("?[vector] := *{table}{{ vector @ 'NOW' }}"));
+        let distinct = read(format!("?[vector] := *{table}_distinct{{ vector }}"));
+        assert_eq!(distinct, vectors, "{step}");
+        let ids = read(format!("?[id] := *{table}_distinct{{ vector_id: id }}"));
+        assert_eq!(ids.len(), vectors.len(), "{step}");
+        let indexed = read(format!(
+            "?[id] := *{table}_distinct:hnsw_idx{{ layer: 0, fr_vector_id: id }}"
+        ));
+        assert_eq!(indexed, ids, "{step}");
+    }
+
+    /// Between any two steps, items get a first and another vector, and one is deleted.
+    #[test]
+    fn writes_between_the_steps_are_in_the_index() -> Result<(), ploke_error::Error> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&set)?;
+        let vector = |value: f32| vec![value; set.dims() as usize];
+        let old: Vec<_> = (1..40)
+            .map(|id| (Uuid::from_u128(id), vector(0.5)))
+            .collect();
+        db.update_embeddings_batch(old)?;
+
+        let mut step = 0;
+        let mut write = || -> Result<(), DbError> {
+            step += 1;
+            let [changed, deleted, again] = [1, 2, 3].map(|at| Uuid::from_u128(step * 5 + at));
+            let first = Uuid::from_u128(100 + step);
+            db.update_embeddings_batch(vec![(changed, vector(step as f32)), (first, vector(0.5))])?;
+            let gone = [deleted, again].into();
+            db.import_relations(db.retracted_search_rows(&gone)?)?;
+            // Embedded again before the removal gets to the index
+            db.update_embeddings_batch(vec![(again, vector(0.7))])?;
+            db.leave_index(&gone)
+        };
+        let index = VectorIndex::of(&db, set.rel_name.as_ref());
+        write()?;
+        index.create_tables(set.dims())?;
+        write()?;
+        let missing = index.missing()?;
+        write()?;
+        index.fill(&missing)?;
+        write()?;
+        index.create_hnsw(set.dims())?;
+        write()?;
+        assert_index_follows(&db, &set, "writes between the steps");
+
+        // Another call finds nothing to do
+        assert!(index.missing()?.is_empty());
+        index.create(set.dims())?;
+        assert_index_follows(&db, &set, "made twice");
+        index.remove()?;
+        index.remove()?;
+        assert!(db.relations_vec()?.iter().all(|name| !is_index_table(name)));
+        write()?;
+        index.create(set.dims())?;
+        assert_index_follows(&db, &set, "made again");
+        Ok(())
     }
 }

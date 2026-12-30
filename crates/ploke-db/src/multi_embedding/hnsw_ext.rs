@@ -417,6 +417,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::multi_embedding::vector_index::tests::assert_index_follows;
     use cozo::{NamedRows, UuidWrapper};
     use ploke_core::CrateId;
     use ploke_error::Error;
@@ -975,31 +976,43 @@ mod tests {
         Ok(())
     }
 
-    /// The index holds what the current embeddings give, whichever way it came about.
-    fn assert_index_follows(db: &Database, set: &EmbeddingSet, step: &str) {
-        let table = set.rel_name.as_ref();
-        let read = |script: String| -> BTreeSet<Vec<DataValue>> {
-            let rows = db.raw_query(&script).expect("rows").rows;
-            rows.into_iter().collect()
+    /// Every write is in the index afterwards, whenever it came while the index was made or removed.
+    #[test]
+    fn writes_while_the_index_is_made_are_in_it() -> Result<(), Error> {
+        let db = Database::new(setup_db()?);
+        let set = db.with_active_set(|set| set.clone())?;
+        db.ensure_embedding_relation(&set)?;
+        let write = |items: std::ops::Range<u128>, value: f64| {
+            let vector = vec![value; set.dims() as usize];
+            let items = items.map(|id| (Uuid::from_u128(id), vector.clone()));
+            EmbeddingExt::update_embeddings_batch(&db, items.collect(), &set)
         };
-        let current = read(format!(
-            "?[node_id, vector] := *{table}{{ node_id, vector @ 'NOW' }}"
-        ));
-        for by in ["items", "places"] {
-            let held = read(format!(
-                "?[node_id, vector] := *{table}_distinct_{by}{{ node_id, vector_id }}, *{table}_distinct{{ vector_id, vector }}"
-            ));
-            assert_eq!(held, current, "{step}, {by}");
+        write(1000..1200, 0.1)?;
+        for round in 0..20_u128 {
+            let made = std::sync::atomic::AtomicBool::new(false);
+            std::thread::scope(|threads| {
+                let writer = threads.spawn(|| {
+                    let mut step = 0;
+                    while step < 8 || !made.load(std::sync::atomic::Ordering::Relaxed) {
+                        let first = 1000 + (step * 7 + round) % 200;
+                        write(first..first + 3, step as f64 / 100.0).expect("written");
+                        let item = [Uuid::from_u128(first + 1)].into();
+                        let gone = db.retracted_search_rows(&item).expect("the rows");
+                        db.import_relations(gone).expect("retracted");
+                        db.leave_index(&item).expect("left");
+                        step += 1;
+                    }
+                });
+                VectorIndex::of(&db, set.rel_name.as_ref())
+                    .remove()
+                    .expect("removed");
+                db.create_embedding_index(&set).expect("an index");
+                made.store(true, std::sync::atomic::Ordering::Relaxed);
+                writer.join().expect("the writer");
+            });
+            assert_index_follows(&db, &set, &format!("round {round}"));
         }
-        let vectors = read(format!("?[vector] := *{table}{{ vector @ 'NOW' }}"));
-        let distinct = read(format!("?[vector] := *{table}_distinct{{ vector }}"));
-        assert_eq!(distinct, vectors, "{step}");
-        let ids = read(format!("?[id] := *{table}_distinct{{ vector_id: id }}"));
-        assert_eq!(ids.len(), vectors.len(), "{step}");
-        let indexed = read(format!(
-            "?[id] := *{table}_distinct:hnsw_idx{{ layer: 0, fr_vector_id: id }}"
-        ));
-        assert_eq!(indexed, ids, "{step}");
+        Ok(())
     }
 
     #[test]

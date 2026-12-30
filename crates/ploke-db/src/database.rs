@@ -378,10 +378,7 @@ impl Database {
             return Ok(());
         }
         for table in self.list_embedding_vector_relations()? {
-            let index = VectorIndex::of(self, &table);
-            if index.exists()? {
-                index.leave(items)?;
-            }
+            VectorIndex::of(self, &table).leave(items)?;
         }
         Ok(())
     }
