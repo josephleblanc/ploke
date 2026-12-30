@@ -121,11 +121,13 @@ Nothing that was an error or a gap may be accepted without a word. Checked in th
 | The same without a `Cargo.lock` | gap | impls, with the outcome `ExpandedVersionGuess` |
 | `#[from] list!(u8)`: the impl `From<list!(u8)>` | nothing | the call in the impl is a row with a gap, since all other calls are done by then. Its reason, `Circular`, is not the true one. A call that failed in the item itself is repeated with its true reason, as in built-in derives |
 | `#[derive(Serialize, Serialize)]`: rustc finds two impls of one trait | gap | the first one makes the impl, the second is a gap that says so, as for built-in derives |
-| `#[some_macro] #[derive(Clone)] fn f() {}` | nothing said about the derive | the same: the row is the attribute macro, which gets the derive and can take it away. In the other order rustc refuses the derive, and it is a gap with `place = "Derive"` that names the item in `derives_on` |
+| `#[some_macro] #[derive(Clone)] fn f() {}` | nothing said about the derive | the same: the row is the attribute macro, which gets the derive and can take it away. In the other order rustc refuses the derive, and it is a gap with `place = "Derive"` that names the item in `on_id` |
 | An attribute on an `extern` block | gap `Attribute` | gap with the exact reason (`Procedural`, `NotFound`, ..) |
+| An attribute of rustc that ploke does not know enough of (`#[coverage]`, `#[optimize]`, `#[cfg_accessible]`, `#[test]`), on an `extern` block, a macro call, a `macro_rules!` or an item made twice | gap `Attribute` | gap `BuiltIn` with its name; the first join had dropped it |
+| The same on any other item, which is in the graph as written | nothing | **still nothing**. `#[cfg_accessible(..)]` can take the item away, and `#[test_case]` and `#[bench]` change it. All of them but `#[test]` need nightly Rust. A row for each would close this; the owner decides |
 | An unknown attribute after or inside an attribute macro, or beside a derive that cannot be read | nothing | **still nothing**: rustc would refuse it if the macro does not take it away, and ploke cannot know. The text stays on the item |
 | An attribute macro on an item that is found by its name | nothing | a row and a gap, shown for the item. A search in its module does **not** list it |
 
-The last but one is the only place where a mistake in the source would pass in silence. It could be a gap of its own, at the price of a row for each `#[case(..)]` and `#[getter]`.
+An unknown attribute is the only place where a mistake in the source would pass in silence. It could be a gap of its own, at the price of a row for each `#[case(..)]` and `#[getter]`.
 
 The three refusals of derives (not a type, a second time, a macro in a field of an item with type parameters) were looked for in 993 downloaded packages with 81,039 derives: none.

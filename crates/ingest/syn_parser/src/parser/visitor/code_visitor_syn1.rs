@@ -11,7 +11,7 @@
 use super::MadePlace;
 use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing_syn1::{
-    attribute_macro, extract_attributes, extract_cfg_strings, extract_docstring, refused_derive,
+    extract_attributes, extract_cfg_strings, extract_docstring, refused_derive, unclear_attribute,
 };
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
@@ -1207,7 +1207,7 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
             return false;
         }
-        let Some(attribute) = attribute_macro(attributes) else {
+        let Some(attribute) = unclear_attribute(attributes) else {
             return false;
         };
         if !matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union) {
@@ -1298,7 +1298,7 @@ impl<'a> CodeVisitor<'a> {
             return self.refuse_derive(attrs, block.unwrap_or_default());
         }
         // An attribute macro gets the call, not what it makes.
-        let (path, kind) = match attribute_macro(attrs) {
+        let (path, kind) = match unclear_attribute(attrs) {
             Some(attribute) => {
                 let path_start = attribute.bytes.start;
                 let on = None;
@@ -1507,7 +1507,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         if let Some((kind, name, attributes)) = named_item(item)
-            && attribute_macro(attributes).is_some()
+            && unclear_attribute(attributes).is_some()
             && super::attribute_processing_syn1::should_include_item(
                 attributes,
                 &self.state.active_cfg,
@@ -1637,7 +1637,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return self.refuse_derive(&block.attrs, &[]);
         }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
-        if let Some(attribute) = attribute_macro(&block.attrs) {
+        if let Some(attribute) = unclear_attribute(&block.attrs) {
             let range = block.span().byte_range();
             let kind = CallKind::Attribute {
                 path_start: attribute.bytes.start,
@@ -3469,7 +3469,7 @@ use statement ident: {:?}
             rules,
             &provisional_effective_cfgs,
             Marks {
-                is_sure: attribute_macro(&item_macro.attrs).is_none(),
+                is_sure: unclear_attribute(&item_macro.attrs).is_none(),
                 is_exported,
                 calls_own,
             },

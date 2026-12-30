@@ -116,95 +116,54 @@ pub(crate) fn should_include_item(attrs: &[syn::Attribute], active_cfg: &ActiveC
     active_cfg.includes(&extract_cfg_strings(attrs))
 }
 
-/// The attributes that rustc 1.101 knows by itself (`BUILTIN_ATTRIBUTES`), without those that begin with `rustc_`.
-const BUILT_IN: [&str; 91] = [
+/// The attributes that rustc 1.101 knows by itself (`BUILTIN_ATTRIBUTES`) and that leave an item where it is.
+const BUILT_IN: [&str; 50] = [
     "allow",
-    "allow_internal_unsafe",
-    "allow_internal_unstable",
     "automatically_derived",
     "cfg",
     "cfg_attr",
-    "cfi_encoding",
     "cold",
-    "collapse_debuginfo",
-    "compiler_builtins",
-    "const_continue",
-    "coroutine",
-    "coverage",
     "crate_name",
     "crate_type",
     "debugger_visualizer",
-    "default_lib_allocator",
     "deny",
     "deprecated",
     "doc",
     "expect",
     "export_name",
-    "export_stable",
     "feature",
-    "ffi_const",
-    "ffi_pure",
     "forbid",
-    "force_target_feature",
-    "fundamental",
     "ignore",
     "inline",
     "instruction_set",
-    "instrument_fn",
     "link",
     "link_name",
     "link_ordinal",
     "link_section",
-    "linkage",
-    "loop_match",
-    "macro_escape",
     "macro_export",
     "macro_use",
-    "marker",
-    "may_dangle",
-    "move_size_limit",
-    "must_not_suspend",
     "must_use",
     "naked",
-    "needs_allocator",
-    "needs_panic_runtime",
     "no_builtins",
-    "no_core",
     "no_implicit_prelude",
     "no_link",
     "no_main",
     "no_mangle",
     "no_std",
     "non_exhaustive",
-    "optimize",
     "panic_handler",
-    "panic_runtime",
-    "patchable_function_entry",
     "path",
-    "pin_v2",
     "proc_macro",
     "proc_macro_attribute",
     "proc_macro_derive",
-    "profiler_runtime",
     "recursion_limit",
-    "reexport_test_harness_main",
-    "register_attribute_tool",
-    "register_lint_tool",
-    "register_tool",
     "repr",
-    "sanitize",
     "should_panic",
-    "stable",
     "target_feature",
-    "test_runner",
-    "thread_local",
     "track_caller",
     "type_length_limit",
     // `#[unsafe(no_mangle)]`
     "unsafe",
-    "unstable",
-    "unstable_feature_bound",
-    "unstable_removed",
     "used",
     "warn",
     "windows_subsystem",
@@ -212,6 +171,63 @@ const BUILT_IN: [&str; 91] = [
     "derive",
     "derive_const",
 ];
+
+/// The others, without those that begin with `rustc_`. Nearly all of them are only in nightly Rust.
+const UNSTABLE: [&str; 41] = [
+    "allow_internal_unsafe",
+    "allow_internal_unstable",
+    "cfi_encoding",
+    "collapse_debuginfo",
+    "compiler_builtins",
+    "const_continue",
+    "coroutine",
+    "coverage",
+    "default_lib_allocator",
+    "export_stable",
+    "ffi_const",
+    "ffi_pure",
+    "force_target_feature",
+    "fundamental",
+    "instrument_fn",
+    "linkage",
+    "loop_match",
+    "macro_escape",
+    "marker",
+    "may_dangle",
+    "move_size_limit",
+    "must_not_suspend",
+    "needs_allocator",
+    "needs_panic_runtime",
+    "no_core",
+    "optimize",
+    "panic_runtime",
+    "patchable_function_entry",
+    "pin_v2",
+    "profiler_runtime",
+    "reexport_test_harness_main",
+    "register_attribute_tool",
+    "register_lint_tool",
+    "register_tool",
+    "sanitize",
+    "stable",
+    "test_runner",
+    "thread_local",
+    "unstable",
+    "unstable_feature_bound",
+    "unstable_removed",
+];
+
+/// Whether ploke does not know what this attribute of rustc does to an item: `cfg_accessible` can take it away.
+pub(crate) fn is_unclear(path: &[String]) -> bool {
+    let [name] = path else {
+        return false;
+    };
+    is_unstable(name) || (is_standard_macro(path) && name != "global_allocator")
+}
+
+fn is_unstable(name: &str) -> bool {
+    UNSTABLE.contains(&name) || name.starts_with("rustc_")
+}
 
 /// The attribute macros in the prelude. Another one of the same name hides them, as after `use tokio::test;`.
 const STANDARD_MACROS: [&str; 7] = [
@@ -227,7 +243,7 @@ const STANDARD_MACROS: [&str; 7] = [
 /// Whether the name alone says that an attribute is none of a package: rustc or a tool reads it.
 fn is_reserved(path: &[String]) -> bool {
     match path {
-        [name] => BUILT_IN.contains(&name.as_str()) || name.starts_with("rustc_"),
+        [name] => BUILT_IN.contains(&name.as_str()) || is_unstable(name),
         [tool, ..] => matches!(
             tool.as_str(),
             "clippy" | "diagnostic" | "miri" | "rust_analyzer" | "rustfmt"
@@ -250,26 +266,37 @@ pub(crate) struct AttributePath {
     pub(crate) bytes: std::ops::Range<usize>,
 }
 
+impl AttributePath {
+    fn of(attribute: &syn::Attribute) -> Self {
+        use syn::spanned::Spanned;
+        let path = attribute.path();
+        let start = path.leading_colon.map(|_| String::new()).into_iter();
+        let names = path.segments.iter().map(|name| name.ident.to_string());
+        Self {
+            names: start.chain(names).collect(),
+            bytes: attribute.meta.span().byte_range(),
+        }
+    }
+}
+
 /// The attributes that can be macros, or that a macro reads, such as `#[serde(..)]`.
 pub(crate) fn possible_macros(
     attributes: &[syn::Attribute],
 ) -> impl Iterator<Item = AttributePath> + '_ {
-    use syn::spanned::Spanned;
-    attributes.iter().filter_map(|attribute| {
-        let path = attribute.path();
-        let start = path.leading_colon.map(|_| String::new()).into_iter();
-        let names = path.segments.iter().map(|name| name.ident.to_string());
-        let names: Vec<_> = start.chain(names).collect();
-        (!is_reserved(&names)).then(|| AttributePath {
-            names,
-            bytes: attribute.meta.span().byte_range(),
-        })
-    })
+    let paths = attributes.iter().map(AttributePath::of);
+    paths.filter(|path| !is_reserved(&path.names))
 }
 
 /// The first attribute that is a macro. It gets the item, and what it makes is not known.
-pub(crate) fn attribute_macro(attributes: &[syn::Attribute]) -> Option<AttributePath> {
+fn attribute_macro(attributes: &[syn::Attribute]) -> Option<AttributePath> {
     possible_macros(attributes).find(|path| !is_standard_macro(&path.names))
+}
+
+/// The attribute that leaves open whether something without a node is there as it is written: a macro, or an attribute
+/// of rustc that [`is_unclear`].
+pub(crate) fn unclear_attribute(attributes: &[syn::Attribute]) -> Option<AttributePath> {
+    let mut paths = attributes.iter().map(AttributePath::of);
+    attribute_macro(attributes).or_else(|| paths.find(|path| is_unclear(&path.names)))
 }
 
 /// The first `#[derive(..)]`, by its place, on something that is not a type. rustc refuses it, unless a macro stands

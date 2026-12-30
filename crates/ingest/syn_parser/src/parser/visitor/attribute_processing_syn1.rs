@@ -50,11 +50,11 @@ pub(crate) fn trait_item_attributes(item: &syn1::TraitItem) -> &[syn1::Attribute
     }
 }
 
-/// The first attribute that is a macro.
-pub(crate) fn attribute_macro(
+/// See [`super::attribute_processing::unclear_attribute`].
+pub(crate) fn unclear_attribute(
     attrs: &[syn1::Attribute],
 ) -> Option<super::attribute_processing::AttributePath> {
-    super::attribute_processing::attribute_macro(&convert(attrs))
+    super::attribute_processing::unclear_attribute(&convert(attrs))
 }
 
 /// See [`super::attribute_processing::refused_derive`].

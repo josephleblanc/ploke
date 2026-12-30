@@ -240,6 +240,7 @@ impl CallGap {
             Self::NotInPackage(_) => "NotInPackage",
             Self::Unreadable { .. } => "Unreadable",
             Self::Procedural { .. } => "Procedural",
+            Self::BuiltIn(_) => "BuiltIn",
             Self::Late => "Late",
             Self::Definition(_) => "Definition",
             Self::Call(_) => "Call",
@@ -274,6 +275,7 @@ impl CallGap {
                 package: package?,
                 name: detail?,
             },
+            "BuiltIn" => Self::BuiltIn(detail?),
             "Late" => Self::Late,
             "Definition" => Self::Definition(detail?),
             "Call" => Self::Call(detail?),
@@ -298,7 +300,8 @@ impl CallGap {
             | Self::NotInPackage(package) => (Some(package.as_str()), None),
             Self::Procedural { package, name } => (Some(package.as_str()), Some(name.into())),
             Self::Unreadable { package, error } => (Some(package.as_str()), Some(error.into())),
-            Self::Definition(error)
+            Self::BuiltIn(error)
+            | Self::Definition(error)
             | Self::Call(error)
             | Self::Derive(error)
             | Self::Items(error)
@@ -331,6 +334,8 @@ pub enum CallGap {
     /// The manifest, or a file that can have the macro.
     #[error("the package `{package}`, which can have the macro, cannot be read: {error}")]
     Unreadable { package: String, error: String },
+    #[error("what `#[{0}]`, an attribute of rustc, does to this is not known")]
+    BuiltIn(String),
     /// Only running it would tell what it makes, and ploke never does that.
     #[error("the output of `{name}`, a procedural macro of the package `{package}`, is not known")]
     Procedural { package: String, name: String },
@@ -496,6 +501,7 @@ mod tests {
                 package: text(),
                 name: "a name".to_string(),
             },
+            CallGap::BuiltIn(text()),
             CallGap::Late,
             CallGap::Definition(text()),
             CallGap::Call(text()),
@@ -519,6 +525,7 @@ mod tests {
                 | CallGap::NotInPackage(_)
                 | CallGap::Unreadable { .. }
                 | CallGap::Procedural { .. }
+                | CallGap::BuiltIn(_)
                 | CallGap::Late
                 | CallGap::Definition(_)
                 | CallGap::Call(_)

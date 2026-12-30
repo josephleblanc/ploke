@@ -29,7 +29,7 @@ use syn::spanned::Spanned as _;
 use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
 use super::attribute_processing::{
-    extract_cfg_strings, possible_macros, refused_derive, should_include_item,
+    extract_cfg_strings, is_unclear, possible_macros, refused_derive, should_include_item,
 };
 use super::calculate_cfg_hash_bytes;
 use super::new_words::NewWords;
@@ -280,6 +280,9 @@ impl VisitorState {
                 },
                 builds,
             })),
+            CallKind::Attribute { on: None, .. } if is_unclear(&path) => {
+                gap = CallGap::BuiltIn(path[0].clone());
+            }
             CallKind::Attribute { .. } => self.entries.push(Entry::Attribute(AttributeCall {
                 index,
                 home,

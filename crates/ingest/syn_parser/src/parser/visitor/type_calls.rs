@@ -221,7 +221,7 @@ macro_rules! calls_in_item {
                 Item::Enum(item) => &item.attrs,
                 Item::Fn(item) => &item.attrs,
                 // An attribute macro replaces the block, so nothing in it is visited.
-                Item::ForeignMod(item) if $attributes::attribute_macro(&item.attrs).is_none() => {
+                Item::ForeignMod(item) if $attributes::unclear_attribute(&item.attrs).is_none() => {
                     &item.attrs
                 }
                 Item::Impl(item) => &item.attrs,

@@ -175,6 +175,59 @@ struct S;
     }
 }
 
+/// Most of them are only in nightly Rust, and `cfg_accessible` can take an item away. So what has no node of its own is
+/// a gap, and a definition is not sure. An item is there as written, and nothing tells of them.
+#[test]
+fn an_attribute_of_rustc_with_an_unclear_effect_is_a_gap_where_no_item_has_it() {
+    let lib = "#[coverage(off)] extern \"C\" { fn hidden(); }
+#[rustc_dummy] #[inline] extern \"C\" { fn dummy(); }
+#[test] extern \"C\" { fn tested(); }
+#[inline] #[link(name = \"m\")] extern \"C\" { fn cos(); }
+macro_rules! make { ($name:ident) => { fn $name() {} } }
+#[optimize(size)] make! { small }
+#[cfg_accessible(std::mem)] make! { there }
+#[allow(unused)] make! { made }
+struct S;
+impl S { #[coverage(off)] make! { inner } }
+#[allow_internal_unstable(a)] macro_rules! doubtful { () => {} }
+doubtful! {}
+macro_rules! twice { () => { #[coverage(off)] fn same() {} } }
+twice! {}
+twice! {}
+#[coverage(off)] fn plain() {}
+";
+    for edition in ["2015", "2021"] {
+        let graph = app(edition, lib);
+        let calls = graph.macro_calls().iter().map(|call| {
+            let outcome = match &call.outcome {
+                CallOutcome::Gap(CallGap::BuiltIn(name)) => format!("gap {name}"),
+                other => format!("{other:?}"),
+            };
+            format!("{}: {outcome}", call.path.join("::"))
+        });
+        let mut calls: Vec<_> = calls.collect();
+        calls.sort();
+        let expected = [
+            "cfg_accessible: gap cfg_accessible",
+            "coverage: gap coverage",
+            "coverage: gap coverage",
+            "coverage: gap coverage",
+            "doubtful: ExpandedUnsure",
+            "make: Expanded",
+            "optimize: gap optimize",
+            "rustc_dummy: gap rustc_dummy",
+            "test: gap test",
+            "twice: Expanded",
+            "twice: Expanded",
+        ];
+        assert_eq!(calls, expected, "{edition}");
+        let functions = graph.functions().iter().map(|node| node.name.as_str());
+        let mut functions: Vec<_> = functions.collect();
+        functions.sort();
+        assert_eq!(functions, ["cos", "made", "plain", "same"], "{edition}");
+    }
+}
+
 /// The nodes and all other calls are the same with and without the macro.
 #[test]
 fn an_attribute_macro_changes_no_id() {
