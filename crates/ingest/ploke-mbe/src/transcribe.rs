@@ -5,7 +5,7 @@ use crate::expression::Round;
 use crate::fragment::Fragment;
 use crate::matching::Bound;
 use crate::rules::{Part, Repeat, Rule, Rules};
-use crate::tokens::{Mark, Origin, PackageIndex, Tokens, Writer};
+use crate::tokens::{Context, Mark, Origin, PackageIndex, Tokens, Writer};
 
 pub(crate) fn transcribe(
     rules: &Rules,
@@ -13,6 +13,7 @@ pub(crate) fn transcribe(
     argument: &Tokens,
     bound: &[Bound],
     package: PackageIndex,
+    fresh: Option<&mut dyn FnMut(Context) -> Context>,
 ) -> Result<Tokens, ExpandError> {
     let mut maker = Maker {
         rules,
@@ -20,6 +21,7 @@ pub(crate) fn transcribe(
         argument,
         bound,
         package,
+        fresh,
         rounds: Vec::new(),
         made: Writer::default(),
     };
@@ -27,18 +29,27 @@ pub(crate) fn transcribe(
     Ok(maker.made.finish())
 }
 
-struct Maker<'a> {
+struct Maker<'a, 'f> {
     rules: &'a Rules,
     rule: &'a Rule,
     argument: &'a Tokens,
     bound: &'a [Bound],
     package: PackageIndex,
+    /// The context of what the macro itself writes, from the one in the definition.
+    fresh: Option<&'f mut dyn FnMut(Context) -> Context>,
     /// The present round of each repetition around this place.
     rounds: Vec<Round>,
     made: Writer,
 }
 
-impl<'a> Maker<'a> {
+impl<'a> Maker<'a, '_> {
+    /// Marks what the macro itself wrote since `first`.
+    fn mark_made(&mut self, first: usize) {
+        if let Some(fresh) = &mut self.fresh {
+            self.made.mark_context(first, *fresh);
+        }
+    }
+
     /// What the name stands for in the present round.
     fn lookup(&self, name: usize) -> &'a Bound {
         self.bound[name].in_rounds(&self.rounds)
@@ -46,6 +57,7 @@ impl<'a> Maker<'a> {
 
     fn write(&mut self, parts: &[Part]) -> Result<(), ExpandError> {
         for (index, part) in parts.iter().enumerate() {
+            let first = self.made.len();
             match part {
                 Part::Copy(tokens) => {
                     let definition = &self.rules.tokens;
@@ -54,13 +66,18 @@ impl<'a> Maker<'a> {
                     if self.rules.calls_own {
                         self.made.mark_own_calls(tokens.len(), self.package);
                     }
+                    self.mark_made(first);
                 }
-                Part::Crate => self.made.package(self.package),
+                Part::Crate => {
+                    self.made.package(self.package);
+                    self.mark_made(first);
+                }
                 Part::Expression(expression) => {
                     let names = &self.rule.names;
                     let made = expression.token(names, self.bound, &self.rounds, self.argument)?;
                     if let Some((kind, text)) = made {
                         self.made.word(kind, &text);
+                        self.mark_made(first);
                     }
                 }
                 Part::Name(name) => {
@@ -102,7 +119,9 @@ impl<'a> Maker<'a> {
                     for index in 0..count {
                         if let Some(separator) = separator.clone().filter(|_| index > 0) {
                             let definition = &self.rules.tokens;
+                            let first = self.made.len();
                             self.made.copy(definition, separator, Some(Origin::MADE));
+                            self.mark_made(first);
                         }
                         self.rounds.push(Round { index, len: count });
                         self.write(parts)?;

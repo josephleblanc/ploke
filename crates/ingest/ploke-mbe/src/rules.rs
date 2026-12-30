@@ -7,7 +7,7 @@ use crate::expression::Expression;
 use crate::follow::Follow;
 use crate::fragment::{Edition, Fragment};
 use crate::matching::first_match;
-use crate::tokens::{Bracket, PackageIndex, TokenKind, Tokens};
+use crate::tokens::{Bracket, Context, PackageIndex, TokenKind, Tokens};
 use crate::transcribe::transcribe;
 
 /// The rustc that the code is for.
@@ -190,7 +190,19 @@ impl Rules {
     /// `$crate` means. One definition can be in several crates: a file of the library and a program is.
     pub fn expand(&self, argument: &Tokens, package: PackageIndex) -> Result<Tokens, ExpandError> {
         let (rule, matches) = first_match(self, argument, package)?;
-        transcribe(self, rule, argument, &matches, package)
+        transcribe(self, rule, argument, &matches, package, None)
+    }
+
+    /// The same, and tells the words of the macro from those of the call. `fresh` gives the context of a word that stands in
+    /// the definition. It is asked with the context that the word has there.
+    pub fn expand_in(
+        &self,
+        argument: &Tokens,
+        package: PackageIndex,
+        fresh: &mut dyn FnMut(Context) -> Context,
+    ) -> Result<Tokens, ExpandError> {
+        let (rule, matches) = first_match(self, argument, package)?;
+        transcribe(self, rule, argument, &matches, package, Some(fresh))
     }
 }
 
