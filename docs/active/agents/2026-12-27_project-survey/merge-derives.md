@@ -70,3 +70,10 @@ Two steps are left. Both are in `parser/expand/packages.rs`, which lane `cache` 
 2. The first reading could be left out if the text of the package shows that it cannot give the name: no
    `proc_macro_derive`, and no `use` that leads out of the package except to `std`. A macro of a third package that
    writes such a `use` would be missed, so this needs a decision first.
+
+## Saved databases
+
+Sharing the types changes what is stored, so this is data format 4. Databases of format 3 are refused, also the shared
+test databases of the corpus. `cargo xtask fixtures regenerate --typed` stops at the first one that needs an OpenRouter
+key; `cargo xtask recreate-backup-db --fixture corpus_chrono_type_graph` and so on makes the others, under a name with
+the date of the day.
