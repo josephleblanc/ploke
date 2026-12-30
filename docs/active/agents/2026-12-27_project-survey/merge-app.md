@@ -9,7 +9,7 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 
 ## Lane `leftapp`, 2026-12-30
 
-317 of 321 are right. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`) and D18.2 (lane `vectors`). In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
+318 of 321 are right on `025bd9583`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`). D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
 
 Repaired, each with a test in the suites:
 

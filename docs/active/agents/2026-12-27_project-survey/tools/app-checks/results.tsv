@@ -180,7 +180,7 @@ D17.4 macro edited back: all as at first	WRONG	WRONG	WRONG	ok
 D17.5 the written item beside them is still found	ok	ok	ok	ok
 D17.6 call moved by a line above it	WRONG	ok	WRONG	ok
 D18.1 macros of one name in two packages, another package in use	WRONG	ok	WRONG	ok
-D18.2 macro of a loaded package edited: the item in the other package is current	WRONG	WRONG	WRONG	WRONG
+D18.2 macro of a loaded package edited: the item in the other package is current	WRONG	WRONG	WRONG	ok
 D18.3 the same after /index	WRONG	WRONG	WRONG	ok
 D18.4 the package with the macro is taken out	WRONG	WRONG	WRONG	ok
 D18.5 macro edited in a package that is not loaded: current, or the user is told	WRONG	WRONG	WRONG	ok
