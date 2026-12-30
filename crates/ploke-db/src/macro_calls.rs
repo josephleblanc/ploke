@@ -562,11 +562,15 @@ pub fn users_to_read_again(db: &Database, changed: &[PathBuf]) -> Result<Vec<Pat
         false => gaps_of(now, None)?,
     };
     for gap in gaps {
-        let CallGap::NotInPackage(package) = &gap.cause else {
+        let (CallGap::NotInPackage(package) | CallGap::Unreadable { package, .. }) = &gap.cause
+        else {
             continue;
         };
         let user = gap.site.namespace;
-        let owner = owners.iter().find(|known| known.label == *package);
+        let owner = owners.iter().find(|known| {
+            // Without the version if not even the manifest could be read
+            known.label == *package || known.label.split(' ').next() == Some(package)
+        });
         let Some(owner) = owner.filter(|owner| owner.namespace != user) else {
             continue;
         };
