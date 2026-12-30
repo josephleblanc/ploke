@@ -43,3 +43,4 @@ is counted as 4 characters. Time is the best of 5.
 | Parts, mean | 15 | 52 |
 
 At most 48 related items are added (`TypeContextConfig::max_expanded_hits`). Part of the time is spent on reading their code.
+This was measured before a struct was shown for its field, which can add parts and one short query. It was not measured again.
