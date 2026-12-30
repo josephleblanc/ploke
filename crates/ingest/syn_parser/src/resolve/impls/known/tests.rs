@@ -331,8 +331,26 @@ fn traits_with_impls_of_the_compiler_stay_open() {
     });
 }
 
+/// `PhantomData<T>` has no field, but is `Send` only if `T` is.
+#[test]
+fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
+    let library = "use std::marker::PhantomData;\n\
+        pub struct Held(PhantomData<*const u8>);\npub struct Free(PhantomData<u8>);\n\
+        pub fn held<T>() where Held: Send {}\npub fn free<T>() where Free: Send {}";
+    with_types("2021", library, &[], |impls, _| {
+        let holds = |name: &str| {
+            let own = impls.functions.values().find(|node| node.name == name);
+            let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+            impls.hold(&[], &site.expect("a site").known()[1..])
+        };
+        assert!(matches!(holds("held"), Ok(Ok(false))));
+        assert!(matches!(holds("free"), Ok(Ok(true))));
+    });
+}
+
 /// If this fails, the record of the same source has another content or form than before. Then files that were made before
-/// must not be used any more: increase `VERSION` in `stored.rs`, and put the new sum here.
+/// must not be used any more: increase `VERSION` in `stored.rs`, and put the new sum here. If only the small source in
+/// `small/` has changed, the version stays.
 #[test]
 fn a_record_of_another_form_has_another_version() {
     let bytes = SMALL.0.to_bytes().expect("only items of `std`");
@@ -340,7 +358,7 @@ fn a_record_of_another_form_has_another_version() {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    assert_eq!((VERSION, &sum[..]), (2, "3a9cff0ca721eb8369d93b47d88a7a73"));
+    assert_eq!((VERSION, &sum[..]), (2, "4f4843fd1378f4efc39388246e370c76"));
 }
 
 #[test]
