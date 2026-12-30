@@ -137,7 +137,7 @@ The peak goes from the largest package (about 450 MB) to about 750 MB.
    A check for the loop waits for all of them.
 2. **Fewer packages.** Half of the 156 public names of `ploke-core` stand in at most two other packages, one in nine in ten or more (counted by text). A user has to be read again only if one of its bodies asked something that has another answer now:
    the signature of an item, the items called `name`, the impls of a trait for a type. Those are the questions of rustc and rust-analyzer. The set of questions of a package is small enough to be stored as hashes.
-3. **Interfaces as records.** A rescan of `ploke-tui` needs the interfaces of the 12 packages below it. Reading these again costs 9 s, even for an edit in a body. So they have to be kept: as graphs in memory (294 MB for ploke) or as
+3. **Interfaces as records.** A rescan of `ploke-tui` needs the interfaces of the 12 packages below it. Reading these again costs 8 s, even for an edit in a body. So they have to be kept: as graphs in memory (294 MB for ploke) or as
    records in the form that `std` has (6 MB for all of `std`, loaded in 41 ms).
 
 Point 3 decides the form: a member needs a stored interface as much as a package outside does. Then A and B are the same value from two sources, and what A adds is only that it can be used in the run that makes it.
