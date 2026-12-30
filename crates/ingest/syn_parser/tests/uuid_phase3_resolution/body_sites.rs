@@ -119,6 +119,7 @@ fn what_no_expression_shows_is_a_site() {
         "unsafe: {",
         "call: c",
         "derive: H",
+        "derive: Clone",
         "call: g const",
         "unsafe: unsafe { a() }",
         "call: a",
