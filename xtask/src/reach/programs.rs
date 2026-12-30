@@ -14,7 +14,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-pub const FILES: [(&str, &str, &str); 5] = [
+pub const FILES: [(&str, &str, &str); 6] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -39,6 +39,11 @@ pub const FILES: [(&str, &str, &str); 5] = [
         "tests/rustc_reach/derives.txt",
         "tests/rustc_reach/derives_ran.txt",
         "with derives",
+    ),
+    (
+        "tests/rustc_reach/hidden.txt",
+        "tests/rustc_reach/hidden_ran.txt",
+        "with an impl inside of code",
     ),
 ];
 
@@ -173,7 +178,7 @@ fn program(
     opens_door: bool,
     forbidden: &Forbidden,
 ) -> Result<Program, XtaskError> {
-    let facts = super::facts_of(folder)?;
+    let facts = super::facts_of(folder, forbidden)?;
     let guard = Guard::none(&facts);
     let spread = spread(&facts, forbidden, &guard);
     // `main` stands for a program without `start`.
@@ -205,11 +210,22 @@ mod tests {
     use super::*;
 
     /// Harmless, and forbidden on purpose: `thread::scope` is on the list, a closure counts for whoever writes it, and the
-    /// code of an `async fn` for whoever calls it.
-    const TOO_CAREFUL: [&str; 3] = [
+    /// code of an `async fn` for whoever calls it. The code of a function inside of another one counts for that one.
+    const TOO_CAREFUL: [&str; 4] = [
         "quiet_other_field_same_signature",
         "quiet_lazy_map",
         "quiet_future_not_polled",
+        "hidden_never_called",
+    ];
+
+    /// Their doors are only on the list, and name no program: without their lines the answer would be
+    /// `can't tell`, which counts as not missed.
+    const ONLY_ON_THE_LIST: [&str; 5] = [
+        "changes_the_folder",
+        "changes_the_environment",
+        "changes_the_panic_hook",
+        "takes_the_signal",
+        "asks_a_name_server",
     ];
 
     /// The one thing that this check must not do is to clear a program that opens the door.
@@ -220,7 +236,9 @@ mod tests {
         let mut wrong = Vec::new();
         for (cases, ran, _) in FILES {
             for one in in_file(&root, cases, ran, &forbidden).expect("the programs are read") {
-                if matches!(one.result(), "MISSED" | "WRONGLY FORBIDDEN") {
+                let is_found = one.result() == "found";
+                let is_missed = ONLY_ON_THE_LIST.contains(&&one.name[..]) && !is_found;
+                if is_missed || matches!(one.result(), "MISSED" | "WRONGLY FORBIDDEN") {
                     wrong.push(format!("{}: {}", one.name, one.result()));
                 }
             }

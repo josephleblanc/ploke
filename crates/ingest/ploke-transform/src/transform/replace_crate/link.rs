@@ -12,6 +12,10 @@ use syn_parser::resolve::impls::OutsideLinks;
 
 #[cfg(feature = "body_uses")]
 mod code;
+#[cfg(feature = "body_uses")]
+mod listed;
+#[cfg(feature = "body_uses")]
+pub use listed::{NamedItems, items_named};
 
 use super::*;
 #[cfg(feature = "body_uses")]
@@ -339,7 +343,7 @@ struct Packages {
     /// Folder and version by namespace.
     roots: BTreeMap<Uuid, (PathBuf, String)>,
     dependencies: BTreeMap<Uuid, Vec<Dependency>>,
-    /// Those with a feature that was off when they were read.
+    /// Those with a feature that the build can have and with which they were not read.
     with_less: BTreeSet<Uuid>,
 }
 
@@ -400,9 +404,16 @@ impl Packages {
             });
         }
         let table = table_named(CrateFeatureSchema::SCHEMA.relation)?;
-        let is_on = table.val_index(CrateFeatureSchema::SCHEMA.is_on())?;
+        let schema = CrateFeatureSchema::SCHEMA;
+        let read_with = [schema.is_on(), schema.in_tests()].map(|one| table.val_index(one));
+        let [Ok(is_on), Ok(in_tests)] = read_with else {
+            return Err(no_table(schema.relation));
+        };
+        let in_build = table.val_index(schema.in_build())?;
         for (key, vals) in table.rows_starting_with(db, crates)? {
-            if vals[is_on] == DataValue::Bool(false) {
+            let [is_on, in_tests, in_build] =
+                [is_on, in_tests, in_build].map(|at| vals[at].get_bool());
+            if is_on != Some(true) && in_tests != Some(true) && in_build != Some(false) {
                 self.with_less.insert(first_id(&key)?);
             }
         }
@@ -750,6 +761,14 @@ impl Lookup<'_> {
                 return Ok(Err(Gap::StandardLibrary(path)));
             }
             Err(gap) => return Ok(Err(gap)),
+        };
+        self.within(package, path)
+    }
+
+    /// The items at `path`, which starts with a name of `package`.
+    fn within(&mut self, package: Uuid, path: &[String]) -> Result<Found, TransformError> {
+        let [name, names @ ..] = path else {
+            return Ok(Err(Gap::NotExported(String::new())));
         };
         if let std::collections::hash_map::Entry::Vacant(free) = self.offers.entry(package) {
             free.insert(Offers::read(self.db, package)?);

@@ -407,7 +407,7 @@ struct Search<'q> {
     /// Whether an impl of the package for a trait of another one has such a method, and the trait may be in scope under
     /// another name.
     can_be_foreign: bool,
-    /// A macro call that can make a method.
+    /// Why there can be a method that has no node.
     unread: Option<Doubt>,
     has_std_types: bool,
     /// Whether methods of `std` count whose feature the crate does not name. rustc looks at them last.
@@ -722,12 +722,12 @@ impl<'a> Impls<'a> {
         Ok(self.as_far_as_known(Answer::new(types, end)))
     }
 
-    /// If `std` is known from another release of Rust only, no answer is whole. This says so also where `std` has no part
-    /// in it.
+    /// If `std` is known only from another release of Rust than that of the project, or this is not known, no answer is whole.
+    /// This says so also where `std` has no part in it.
     pub(super) fn as_far_as_known<T>(&self, found: Answer<T, Doubt>) -> Answer<T, Doubt> {
-        if !self.is_other_release {
+        let Some(doubt) = self.release_doubt.clone() else {
             return found;
-        }
+        };
         let (found, mut gaps) = match found {
             Answer::All(found) => (found, Vec::new()),
             Answer::AtLeast(some) => {
@@ -736,7 +736,7 @@ impl<'a> Impls<'a> {
             }
         };
         gaps.retain(|gap| *gap != Doubt::NothingFits);
-        gaps.push(Doubt::OtherRelease);
+        gaps.push(doubt);
         Answer::new(found, gaps)
     }
 
@@ -1054,12 +1054,11 @@ impl<'a> Impls<'a> {
     /// The answer if the name alone gives it.
     fn by_name(&self, site: &CodeSite<'a>, search: &mut Search<'_>) -> Option<Meant> {
         let name = search.name;
-        if self.local_methods.contains(name) {
-            let doubt = Doubt::Local(name.to_string());
+        if let Some(doubt) = self.in_code.named(name) {
             return Some(Answer::new(Candidates::default(), vec![doubt]));
         }
 
-        search.unread = self.unread.calls.first().map(|call| Doubt::Macro(*call));
+        search.unread = self.without_node();
         search.can_be_foreign = self.methods.foreign.contains_key(name);
         // Which one of `std` it is, only the type says.
         if self.methods.has(name) || search.can_be_foreign || self.links.known.is_whole() {
@@ -1191,7 +1190,10 @@ impl<'a> Impls<'a> {
                 return Ok(Some(Answer::All(Candidates::outside())));
             }
             let are_listed = !search.because.iter().any(|doubt| {
-                matches!(doubt, Doubt::Names(_) | Doubt::Partial(_) | Doubt::Macro(_))
+                matches!(
+                    doubt,
+                    Doubt::Names(_) | Doubt::Partial(_) | Doubt::Macro(_) | Doubt::Within(_)
+                )
             });
             sure.append(&mut search.maybe);
             let mut found = Candidates::of(sure);
@@ -1673,7 +1675,8 @@ impl<'a> Impls<'a> {
     }
 
     /// The methods with code that a call of this one can run. An empty [`Answer::All`] is right for a trait without impls:
-    /// then no value has it, and the call never runs.
+    /// then no value has it, and the call never runs. If the method is [`Runs::One`], it is that one with each release of Rust;
+    /// whether the call means this method is a question for [`Self::method`].
     pub fn reach(&self, method: &Method) -> Answer<Vec<AssocId>, Unlisted> {
         let key = match &method.runs {
             Runs::One(id) => return Answer::All(vec![*id]),
@@ -1731,7 +1734,8 @@ impl<'a> Impls<'a> {
         let derives = derives.filter(|(item, _)| is_about(item));
         let derives = derives.flat_map(|(_, calls)| calls);
         let calls = self.unread.calls.iter().chain(derives).min();
-        calls.copied().map(Doubt::Macro).into_iter().for_each(add);
+        let calls = calls.copied().map(Doubt::Macro).into_iter();
+        calls.chain(self.in_code.of_trait()).for_each(add);
         let (is_offered, last) = match key {
             TraitKey::Own(id) => {
                 let node = self.links.trait_nodes[id];
@@ -1755,6 +1759,7 @@ impl<'a> Impls<'a> {
         if self.has_users && is_offered {
             gaps.push(Unlisted::Above);
         }
+        gaps.extend(self.release_doubt.clone().map(Unlisted::Doubt));
         Answer::new(methods, gaps)
     }
 
@@ -1905,7 +1910,22 @@ impl<'a> Impls<'a> {
 
     /// What the function `Lamp::new` or `Shape::unit` with these arguments gives: `subject` is `Lamp<u8>`, and `args`
     /// are those of the function. What is not known is open.
-    pub fn method_output(&self, id: MethodNodeId, subject: Option<&Ty>, args: &[Arg]) -> Found<Ty> {
+    pub fn method_output(
+        &self,
+        id: MethodNodeId,
+        subject: Option<&Ty>,
+        args: &[Arg],
+    ) -> Found<Answer<Ty, Doubt>> {
+        let output = self.method_output_among(id, subject, args)?;
+        Ok(self.as_far_as_known(Answer::All(output)))
+    }
+
+    fn method_output_among(
+        &self,
+        id: MethodNodeId,
+        subject: Option<&Ty>,
+        args: &[Arg],
+    ) -> Found<Ty> {
         let node = self.method_node(id)?;
         let home = self.methods.owners[&AssocId::Method(id)];
         let place = self.in_method(home, node)?;
@@ -1943,7 +1963,12 @@ impl<'a> Impls<'a> {
     }
 
     /// What `f::<args>()` gives.
-    pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
+    pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Ty, Doubt>> {
+        let output = self.function_output_among(id, args)?;
+        Ok(self.as_far_as_known(Answer::All(output)))
+    }
+
+    fn function_output_among(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
         let node = self.functions.get(&id).copied();
         let node = node.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
         let place = Place::of(&node.generic_params, &node.where_predicates);
@@ -1962,9 +1987,10 @@ impl<'a> Impls<'a> {
     /// The type of `x.name` for an `x` of type `ty`. `name` is a number for `x.0`.
     pub fn field(&self, site: &CodeSite<'a>, ty: &Ty, name: &str) -> Found<FieldLookup> {
         Ok(match self.field_among(site, ty, name)? {
-            FieldLookup::One { .. } if self.is_other_release => {
-                FieldLookup::Unknown(vec![Doubt::OtherRelease])
-            }
+            FieldLookup::One { ty, by } => match self.release_doubt.clone() {
+                Some(doubt) => FieldLookup::Unknown(vec![doubt]),
+                None => FieldLookup::One { ty, by },
+            },
             found => found,
         })
     }

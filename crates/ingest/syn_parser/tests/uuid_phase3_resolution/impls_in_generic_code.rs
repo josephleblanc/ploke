@@ -21,8 +21,8 @@ fn answer(impls: &Impls<'_>, node: &StructNode, is_value: bool) -> String {
             panic!("no associated type: {ty:?}");
         };
         let whole = Ty::Assoc(of.clone());
-        let value = impls.normal(&known, &whole).expect("a value");
-        let other = impls.normal(&known, &other).expect("a value");
+        let (value, _) = impls.normal_with_steps(&known, &whole).expect("a value");
+        let (other, _) = impls.normal_with_steps(&known, &other).expect("a value");
         let is_same = impls.hold(&known, &[Goal::Equal(*of, other.clone())]);
         return match is_same.expect("an answer") {
             Ok(true) => "yes".to_string(),

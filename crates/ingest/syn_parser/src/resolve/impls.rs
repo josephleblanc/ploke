@@ -67,6 +67,7 @@ const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"]
 mod drops;
 mod given;
 mod handed;
+mod in_code;
 mod known;
 mod lower;
 mod methods;
@@ -79,6 +80,8 @@ mod ty;
 mod written;
 
 pub use given::StdCall;
+use in_code::InCode;
+pub use in_code::Within;
 pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
@@ -166,12 +169,11 @@ pub struct Impls<'a> {
     unread: Unread,
     functions: HashMap<FunctionNodeId, &'a FunctionNode>,
     methods: methods::Methods<'a>,
-    /// Names of methods in impls inside of functions, which have no nodes.
-    local_methods: HashSet<String>,
+    in_code: InCode,
     /// Whether other packages can use this target.
     has_users: bool,
-    /// Whether what is known of `std` is for another release of Rust than that of the project.
-    is_other_release: bool,
+    /// Why what is known of `std` may not be what the project has: it is for one release of Rust.
+    release_doubt: Option<Doubt>,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
     limits: Limits,
@@ -462,10 +464,14 @@ impl<'a> Member<'a> {
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
         let context = self.graph.crate_context.as_ref();
         let release = context.and_then(|context| context.release.as_deref());
-        let is_other = release.is_some_and(|release| release != known::RELEASE);
+        let doubt = match release {
+            Some(known::RELEASE) => None,
+            Some(_) => Some(Doubt::OtherRelease),
+            None => Some(Doubt::UnknownRelease),
+        };
         let mut impls = self.impls_among(others, known::known())?;
         for impls in &mut impls {
-            impls.is_other_release = is_other;
+            impls.release_doubt = doubt.clone();
         }
         Ok(impls)
     }
@@ -569,9 +575,9 @@ impl<'a> Impls<'a> {
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
-            local_methods: HashSet::new(),
+            in_code: InCode::read(&graphs, &items)?,
             has_users: true,
-            is_other_release: false,
+            release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
             limits: Limits::default(),
@@ -718,6 +724,13 @@ impl<'a> Impls<'a> {
         types.collect()
     }
 
+    /// Why the package can have an impl that has no node.
+    fn without_node(&self) -> Option<Doubt> {
+        let call = self.unread.calls.first();
+        let call = call.map(|call| Doubt::Macro(*call));
+        call.or_else(|| self.in_code.open())
+    }
+
     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
         let id = match id {
             OrdinaryTypeDefId::Struct(id) => id.into(),
@@ -780,6 +793,25 @@ impl<'a> Impls<'a> {
         Ok(all)
     }
 
+    /// Why the package itself can have an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package
+    /// of the trait or of a type in the header. `Vec<Lamp>` is not such a type.
+    fn hidden_impl(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
+        let doubt = self.without_node()?;
+        let is_function = self.links.known.is_function_trait(&of_trait.key);
+        let args = of_trait.args.iter().filter_map(|arg| match arg {
+            Arg::Type(ty) if !is_function => Some(ty),
+            _ => None,
+        });
+        let is_own = |part: &Ty| match self.without_wrappers(part) {
+            Ty::Item(TypeKey::Own(_), _) | Ty::Var(_) => true,
+            Ty::Object(goals) => goals.iter().any(is_about_own),
+            _ => false,
+        };
+        let can_be =
+            matches!(of_trait.key, TraitKey::Own(_)) || std::iter::once(ty).chain(args).any(is_own);
+        can_be.then_some(doubt)
+    }
+
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
     fn places_unread(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
         let mut doubts = Vec::new();
@@ -799,16 +831,12 @@ impl<'a> Impls<'a> {
         if let TraitKey::Outside { .. } = of_trait.key {
             add(Doubt::ForeignTrait(of_trait.key.clone()));
         }
-        let mut has_own = is_own_trait;
-        // A package can have an impl only for its trait, or if one of these is its type. `Vec<Lamp>` is not.
         for part in std::iter::once(ty).chain(args.clone()) {
             match self.without_wrappers(part) {
                 Ty::Outside { path, .. } if !is_own_trait && !is_function => {
                     add(Doubt::ForeignType(path.clone()));
                 }
                 Ty::Open(id) if !is_own_trait => add(Doubt::Type(*id)),
-                Ty::Item(TypeKey::Own(_), _) => has_own = true,
-                Ty::Object(goals) if goals.iter().any(is_about_own) => has_own = true,
                 _ => {}
             }
         }
@@ -847,10 +875,9 @@ impl<'a> Impls<'a> {
                 });
             }
         }
-        // Rust allows an impl only in the package of the trait or of a type in the header.
-        if has_own && let Some(call) = self.unread.calls.first() {
-            add(Doubt::Macro(*call));
-        }
+        self.hidden_impl(ty, of_trait)
+            .into_iter()
+            .for_each(&mut add);
         if let Ty::Item(TypeKey::Own(id), _) = ty {
             self.macros_on(*id).map(Doubt::Macro).for_each(add);
         }
@@ -901,12 +928,14 @@ impl<'a> Impls<'a> {
             Doubt::ForeignType(path) => format!("type {}", path.join("::")),
             Doubt::Partial(path) => format!("std has more: {path}"),
             Doubt::OtherRelease => "std of another release of Rust".to_string(),
+            Doubt::UnknownRelease => "the release of Rust is not known".to_string(),
             Doubt::Macro(_) => "macro call".to_string(),
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
-            Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
+            Doubt::Local(name) => format!("an impl or trait inside of code has `{name}`"),
+            Doubt::Within(_) => "an impl can be inside of code".to_string(),
             Doubt::TooDeep => "too deep".to_string(),
             Doubt::Circle => "a circle of open types".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
@@ -915,13 +944,6 @@ impl<'a> Impls<'a> {
                 format!("what `{}` of std takes", self.links.known.name_of(*item))
             }
         }
-    }
-
-    /// Methods with these names are in impls inside of functions. They count everywhere, and only who reads the code sees
-    /// them.
-    pub fn with_local_methods(mut self, names: impl IntoIterator<Item = String>) -> Self {
-        self.local_methods.extend(names);
-        self
     }
 
     /// With other limits, to see whether an answer comes from one.
@@ -1027,10 +1049,10 @@ impl<'a> Impls<'a> {
     ) -> Result<Answer, SynParserError> {
         let mut solver = Solver::new(self, known);
         let choice = solver.choose(ty, of_trait)?;
+        if let (Some(doubt), Choice::Found { .. } | Choice::No) = (&self.release_doubt, &choice) {
+            return Ok(Answer::Undecided(vec![doubt.clone()]));
+        }
         Ok(match choice {
-            Choice::Found { .. } | Choice::No if self.is_other_release => {
-                Answer::Undecided(vec![Doubt::OtherRelease])
-            }
             Choice::Found { by, more, .. } => {
                 // The question itself is asked again, so that a circle through it is seen.
                 drop(more);
@@ -1051,11 +1073,16 @@ impl<'a> Impls<'a> {
     }
 
     /// `ty` with the value of each `<Lamp as Shape>::Unit` in it that has one, if `known` holds.
-    pub fn normal(&self, known: &[Goal], ty: &Ty) -> Result<Ty, SynParserError> {
-        Ok(self.normal_with_steps(known, ty)?.0)
+    pub fn normal(
+        &self,
+        known: &[Goal],
+        ty: &Ty,
+    ) -> Result<ploke_core::Answer<Ty, Doubt>, SynParserError> {
+        let (ty, _) = self.normal_with_steps(known, ty)?;
+        Ok(self.as_far_as_known(ploke_core::Answer::All(ty)))
     }
 
-    /// [`Self::normal`] and what it took.
+    /// [`Self::normal`] and what it took, as if the release of Rust were known.
     pub fn normal_with_steps(
         &self,
         known: &[Goal],
@@ -1083,11 +1110,11 @@ impl<'a> Impls<'a> {
         goals: &[Goal],
     ) -> Result<(Result<bool, Vec<Doubt>>, Spent), SynParserError> {
         let mut solver = Solver::new(self, known);
-        let answer = match solver.prove(goals.to_vec())? {
-            Eval::Yes | Eval::No if self.is_other_release => Err(vec![Doubt::OtherRelease]),
-            Eval::Yes => Ok(true),
-            Eval::No => Ok(false),
-            Eval::Maybe(doubts) => Err(doubts),
+        let answer = match (solver.prove(goals.to_vec())?, &self.release_doubt) {
+            (Eval::Maybe(doubts), _) => Err(doubts),
+            (_, Some(doubt)) => Err(vec![doubt.clone()]),
+            (Eval::Yes, None) => Ok(true),
+            (Eval::No, None) => Ok(false),
         };
         Ok((answer, solver.spent))
     }
@@ -1098,10 +1125,8 @@ impl<'a> Impls<'a> {
         for def in &self.own {
             found.extend(self.applying(def, asked)?);
         }
-        if self.is_other_release {
-            let doubts = found.iter_mut().map(|of: &mut Applying| &mut of.doubts);
-            doubts.for_each(|doubts| doubts.push(Doubt::OtherRelease));
-        }
+        let doubts = found.iter_mut().map(|of: &mut Applying| &mut of.doubts);
+        doubts.for_each(|doubts| doubts.extend(self.release_doubt.clone()));
         Ok(found)
     }
 

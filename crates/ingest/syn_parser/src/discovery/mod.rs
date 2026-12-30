@@ -24,6 +24,8 @@ pub use workspace::{
     try_parse_manifest,
 };
 
+use crate::parser::KnownPackages;
+use crate::parser::expand::Scan;
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{ActiveCfg, AskedFeatures};
 use itertools::Itertools as _;
@@ -56,6 +58,27 @@ pub fn run_discovery_phase_with_target(
     workspace_root: Option<&Path>,
     target_crates: &[PathBuf], // Expecting absolute paths to crate root directories
     selected_target: Option<&TargetSelector>,
+) -> Result<DiscoveryOutput, DiscoveryError> {
+    let known = KnownPackages::default();
+    let scan = known.scan();
+    discover(workspace_root, target_crates, selected_target, &scan)
+}
+
+/// Discovery of one package, with what `known` has of those around it. They decide which features it has.
+pub fn discover_with_packages(
+    root: &Path,
+    known: &KnownPackages,
+) -> Result<DiscoveryOutput, DiscoveryError> {
+    let scan = known.scan();
+    discover(None, &[root.to_path_buf()], None, &scan)
+}
+
+/// [`run_discovery_phase_with_target`] as a part of a scan that can know packages already.
+pub(crate) fn discover(
+    workspace_root: Option<&Path>,
+    target_crates: &[PathBuf],
+    selected_target: Option<&TargetSelector>,
+    scan: &Scan,
 ) -> Result<DiscoveryOutput, DiscoveryError> {
     let mut crate_contexts = HashMap::new();
     let mut non_fatal_errors: Vec<DiscoveryError> = Vec::new(); // Collect non-fatal errors
@@ -107,7 +130,13 @@ pub fn run_discovery_phase_with_target(
             dev_dependencies,
             build_script,
         } = Tables::of(&manifest, package, crate_root_path)?;
+        let packages = scan.packages_around(crate_root_path, &crate_name, &crate_version);
+        let in_build = packages.compiled_with(crate_root_path);
         let cfg = ActiveCfg::of_package(&features, &dependencies)?;
+        let cfg = match &in_build {
+            Some(features) => cfg.in_build(features.clone()),
+            None => cfg,
+        };
         let found = workspace_root
             .is_none()
             .then(|| workspace_folder(crate_root_path));
@@ -264,17 +293,25 @@ pub fn run_discovery_phase_with_target(
         // Who changes one of these does not change a file of this crate.
         let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
         let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
-        let texts = texts.chain(&compiler);
         // The macros and the list of `std` are those of one release. What is stored names another one only as another.
         let release = build_script::release_of(builds_in);
         let standard = match release.as_deref() {
             Some(ploke_mbe::STANDARD_RELEASE) => "true",
             Some(_) => "other",
-            None => "false",
+            None => "unknown",
         };
         let standard = standard.to_string();
-        let texts = texts.chain([&standard]);
-        let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(text)));
+        let texts = texts.chain(&compiler).chain([&standard]).cloned();
+        let in_build = in_build.iter().flat_map(|features| {
+            let normal = features.normal.iter().map(|name| format!("feature {name}"));
+            let tests = features
+                .tests
+                .iter()
+                .map(|name| format!("test feature {name}"));
+            normal.chain(tests)
+        });
+        let mut texts = texts.chain(in_build);
+        let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(&text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
         let context = CrateContext {

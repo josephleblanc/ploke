@@ -96,6 +96,8 @@ fn impls_of_other_members_count() {
     let package = |name: &str| {
         format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
     };
+    // Without a known release, no answer is whole.
+    write("rust-toolchain", "1.101.0\n");
     write("core/Cargo.toml", &package("core-lib"));
     write("core/src/lib.rs", CORE);
     let depends = "[dependencies]\ncore-lib = { path = \"../core\" }\n";

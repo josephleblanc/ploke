@@ -630,6 +630,241 @@ pub mod inner { pub trait Wide { fn wide() { crate::door() } } impl Wide for u32
 pub use inner::Wide as _;
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 
+== changes_the_folder
+--- src/main.rs
+use std::env; fn start() { door() }
+fn door() { println!("DOOR"); let _ = env::set_current_dir("/"); }
+fn main() { start() }
+
+== changes_the_environment
+--- src/main.rs
+use std::env as e; fn start() { let set = door; set() }
+fn door() { println!("DOOR"); e::set_var("PATH", "/other"); }
+fn main() { start() }
+
+== changes_the_panic_hook
+--- src/main.rs
+fn start() { door() }
+fn door() { println!("DOOR"); std::panic::set_hook(Box::new(|_| {})); }
+fn main() { start() }
+
+== takes_the_signal
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+tokio = { path = "tokio" }
+[workspace]
+--- src/main.rs
+use tokio::signal; fn start() { door() }
+fn door() { println!("DOOR"); signal::ctrl_c() }
+fn main() { start() }
+--- tokio/Cargo.toml
+[package]
+name = "tokio"
+version = "1.0.0"
+edition = "2021"
+[features]
+full = []
+--- tokio/src/lib.rs
+pub mod signal { mod ctrl { pub fn ctrl_c() {} } pub use ctrl::*; }
+
+== number_from_a_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+use ext::*; fn add(a: u8, b: u8) { a + b; } fn start() { add(ext::get(), ext::get()) }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_camel_case_types)] pub struct u8; pub fn get() -> u8 { u8 }
+impl std::ops::Add for u8 { type Output = (); fn add(self, _: u8) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== number_from_a_far_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+use ext::inner; use crate::inner::*; struct Two { a: u8, b: u8 } fn start() { let two = Two { a: get(), b: get() }; two.a + two.b; }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+deep = { path = "../deep" }
+--- ext/src/lib.rs
+pub use deep::inner;
+--- deep/Cargo.toml
+[package]
+name = "deep"
+version = "0.1.0"
+edition = "2021"
+--- deep/src/lib.rs
+pub mod inner { #[allow(non_camel_case_types)] pub struct u8; pub fn get() -> u8 { u8 }
+impl std::ops::Add for u8 { type Output = (); fn add(self, _: u8) { crate::door() } } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== number_is_a_module
+--- src/main.rs
+struct L; mod u8 { pub const MAX: crate::L = crate::L; } impl std::ops::Add for L { type Output = (); fn add(self, _: L) { door() } } fn start() { u8::MAX + u8::MAX; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== number_is_a_parameter
+--- src/main.rs
+struct L; #[allow(non_camel_case_types)] struct W<u8>(u8, u8); #[allow(non_camel_case_types)] impl<u8: std::ops::Add> W<u8> { fn go(self) { self.0 + self.1; } }
+impl std::ops::Add for L { type Output = (); fn add(self, _: L) { door() } } #[allow(non_camel_case_types)] trait Sum { fn sum<u8: std::ops::Add>(a: u8, b: u8) { a + b; } } impl Sum for L {}
+fn start() { W(L, L).go(); L::sum(L, L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; } use a::Ref as Other;
+static OWN: D = D; fn take(_: Other) {} fn start() { take(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed_let
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; } use a::Ref as Other;
+static OWN: D = D; fn start() { let _: Other = &OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed_result
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; pub use self::Ref as Near; } use a::Near as Other;
+static OWN: D = D; fn give() -> Other { &OWN } fn start() { give(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed_in_code
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; }
+static OWN: D = D; fn start() { use a::Ref as Other; let _: Other = &OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_self
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; trait Give { fn go(); } impl Give for &'static T { fn go() { let _: Self = &OWN; } } fn start() { <&T as Give>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_cast
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _ = &OWN as &T; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_range
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _: std::ops::Range<&T> = &OWN..&OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_repeat
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _: [&T; 2] = [&OWN; 2]; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_break
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _: &T = loop { break &OWN }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_parameter_of_a_type
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; struct F<X> { of: X } fn start() { let _: F<&T> = F { of: &OWN }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_from_a_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; mod a { ext::make! {} } use a::*; fn start() { let _: Ref = &OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro] pub fn make(_: TokenStream) -> TokenStream { "pub type Ref = &'static crate::T;".parse().unwrap() }
+
+== package_called_core
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+core = { path = "ext", package = "ext" }
+[workspace]
+--- src/main.rs
+fn start() { let _: u8 = core::Go(1); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_snake_case)] pub fn Go(_: u8) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 }
+
+== crate_called_alloc
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+extern crate ext as alloc; fn start() { let _: u8 = ::alloc::Go(1); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_snake_case)] pub fn Go(_: u8) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 }
+
 == signature_with_u16
 --- Cargo.toml
 [workspace]
@@ -657,3 +892,17 @@ edition = "2021"
 impl u16 { pub fn count_ones(&self) { door() } }
 pub fn made() -> u16 { u16 }
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== asks_a_name_server
+--- src/main.rs
+use std::net::ToSocketAddrs as Ask;
+fn start() { door() }
+fn door() { println!("DOOR"); let _ = Ask::to_socket_addrs(&("localhost", 80)); }
+fn main() { start() }
+
+== asks_a_name_server_by_method
+--- src/main.rs
+use std::net::ToSocketAddrs;
+fn start() { door("localhost:80") }
+fn door(name: &str) { println!("DOOR"); let _ = name.to_socket_addrs(); }
+fn main() { start() }

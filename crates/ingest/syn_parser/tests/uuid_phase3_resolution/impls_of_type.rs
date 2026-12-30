@@ -15,6 +15,8 @@ pub(super) fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nhttp = \"1\"\n";
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), lib).expect("source");
+    // Without a known release, no answer is whole.
+    std::fs::write(dir.path().join("rust-toolchain"), "1.101.0\n").expect("toolchain");
     let mut output = syn_parser::try_run_phases_and_merge(dir.path()).expect("the package parses");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");

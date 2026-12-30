@@ -972,7 +972,7 @@ impl<'q, 'a> Asker<'q, 'a> {
             }
         }
         // A limit can end this before each part has its value, and the type does not say so.
-        if impls.normal(known, &value)? != value {
+        if impls.normal_with_steps(known, &value)?.0 != value {
             return Ok(Said::Open("too deep".to_string()));
         }
         let text = self.text(impls, &node.generic_params, &value);

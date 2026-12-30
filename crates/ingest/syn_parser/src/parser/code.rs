@@ -296,6 +296,8 @@ pub struct Closure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroCall {
     pub path: PathId,
+    /// Whether `impl` or another call stands in the brackets. If not, a macro that makes no impl itself passes none on.
+    pub has_impl: bool,
     pub made: Expanded,
 }
 
@@ -762,6 +764,8 @@ pub struct Generics {
     pub params: Box<[Name]>,
     /// What stands before each `:`, and one of the traits after it.
     pub bounds: Box<[(TypeRefId, PathId)]>,
+    /// The same with no trait after it: `T: 'static`.
+    pub without_traits: Box<[TypeRefId]>,
 }
 
 impl Code {
