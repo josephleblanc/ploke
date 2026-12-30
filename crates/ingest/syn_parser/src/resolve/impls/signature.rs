@@ -23,6 +23,9 @@ pub(super) struct Signature {
     pub(super) inputs: Option<Vec<Ty>>,
     /// What it gives, or the type of the const.
     pub(super) output: Ty,
+    /// The parameters as they are declared, and what stands for each of them here.
+    pub(super) names: Vec<Arg>,
+    pub(super) values: Vec<Arg>,
 }
 
 impl<'a> Impls<'a> {
@@ -84,7 +87,7 @@ impl<'a> Impls<'a> {
         let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
         let given = known.signature_of(item);
         let all = |goals: &[Goal]| goals.iter().map(|goal| goal.replace(&put)).collect();
-        Signature {
+        let mut found = Signature {
             self_type: self_type.map(|ty| ty.replace(&put)),
             around: all(&goals),
             asks: all(given.asks),
@@ -93,6 +96,10 @@ impl<'a> Impls<'a> {
                 .inputs
                 .map(|types| types.iter().map(|ty| ty.replace(&put)).collect()),
             output: given.output.replace(&put),
-        }
+            names: Vec::new(),
+            values: Vec::new(),
+        };
+        (found.names, found.values) = (names, values);
+        found
     }
 }

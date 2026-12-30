@@ -205,6 +205,7 @@ impl<'a> Impls<'a> {
                     running.doubt([Doubt::Dropped(ty.clone())]);
                 }
                 self.through(solver, asks, running)?;
+                next.append(&mut running.made);
                 next.extend(args.iter().filter_map(|arg| match arg {
                     Arg::Type(ty) => Some(ty.clone()),
                     Arg::Const(_) => None,

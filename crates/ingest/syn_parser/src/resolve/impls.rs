@@ -65,6 +65,7 @@ fn has_no_call(ty: &Ty) -> bool {
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
 mod drops;
+mod given;
 mod handed;
 mod known;
 mod lower;
@@ -77,6 +78,7 @@ mod text;
 mod ty;
 mod written;
 
+pub use given::StdCall;
 pub use known::{StdItem, StdRecord};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
@@ -895,6 +897,9 @@ impl<'a> Impls<'a> {
             Doubt::Circle => "a circle of open types".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
             Doubt::Dropped(_) => "what is dropped is not in the type".to_string(),
+            Doubt::Signature(item) => {
+                format!("what `{}` of std takes", self.links.known.name_of(*item))
+            }
         }
     }
 

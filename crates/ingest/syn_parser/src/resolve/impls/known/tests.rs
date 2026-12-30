@@ -23,6 +23,8 @@ use crate::{
     try_run_phases_and_merge,
 };
 
+mod given;
+
 static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
     let (_folder, source) = small(&[
         ("core", include_str!("small/core.rs")),

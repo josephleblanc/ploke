@@ -1,5 +1,6 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
+use super::known::StdItem;
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
@@ -158,6 +159,8 @@ pub enum Doubt {
     /// What runs if a value of this type is dropped. The type does not say it: only the caller, the value or another package
     /// does.
     Dropped(Ty),
+    /// What this function of `std` takes. The hand-written list does not say it.
+    Signature(StdItem),
     /// The question leads to the same one about another type that is still looked for.
     Circle,
     /// Everything is known, and there is no such method or field. The code compiles, so ploke has a fault here, or was asked

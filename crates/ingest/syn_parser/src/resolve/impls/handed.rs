@@ -5,9 +5,10 @@
 
 use super::{
     AssocId, ImplKey, Impls,
+    known::StdItem,
     methods::{Declared, Method, Runs},
     solve::{By, Choice, Eval, Solver},
-    ty::{AssocOf, Doubt, Goal, StdId, TraitKey, TraitRef, Ty},
+    ty::{AssocOf, Doubt, Goal, ParamKey, StdId, TraitKey, TraitRef, Ty},
 };
 use crate::{error::SynParserError, parser::nodes::ImplNodeId};
 
@@ -19,6 +20,8 @@ const MOST: usize = 500;
 pub(super) struct Running {
     pub(super) methods: Vec<Method>,
     pub(super) gaps: Vec<Doubt>,
+    /// Types of values that the code of `std` gets from what it runs, and can drop: `x.clone()`, an `Item`.
+    pub(super) made: Vec<Ty>,
 }
 
 impl Running {
@@ -89,6 +92,7 @@ impl<'a> Impls<'a> {
                 continue;
             }
             // `T: Copy` promises `Clone` too, and `I: IntoIterator` that `I::IntoIter` has `next`.
+            running.made.extend(self.made_by(id, &ty, &of_trait));
             next.extend(self.links.supertraits(&of_trait, &ty)?);
             for name in of.assoc_names() {
                 let value = AssocOf {
@@ -120,6 +124,39 @@ impl<'a> Impls<'a> {
         Ok(())
     }
 
+    /// The types of what the methods of a trait give to whoever calls them, as far as they come from the impl.
+    fn made_by(&self, id: StdId, ty: &Ty, of_trait: &TraitRef) -> Vec<Ty> {
+        let known = self.links.known;
+        let own = ParamKey::SelfOf(Box::new(of_trait.key.clone()));
+        let of = known.trait_of(id);
+        let assoc = |name: &str| {
+            Ty::Assoc(Box::new(AssocOf {
+                subject: ty.clone(),
+                of_trait: of_trait.clone(),
+                name: name.to_string(),
+            }))
+        };
+        // The list does not have all methods.
+        if !known.is_whole() {
+            return of.assoc_names().map(assoc).chain([ty.clone()]).collect();
+        }
+        let mut given = Vec::new();
+        for at in 0..of.method_names().count() {
+            let method = known.signature_of(StdItem::OfTrait(id, at as u32));
+            self.owned(method.output, &mut given);
+        }
+        let has = |is: &dyn Fn(&Ty) -> bool| given.iter().any(|ty| ty.any(&mut |part| is(part)));
+        let mut found = Vec::new();
+        if has(&|part| matches!(part, Ty::Param(key) if *key == own)) {
+            found.push(ty.clone());
+        }
+        let names = of.assoc_names().filter(|name| {
+            has(&|part| matches!(part, Ty::Assoc(of) if of.name == **name && of.of_trait.key == of_trait.key))
+        });
+        found.extend(names.map(assoc));
+        found
+    }
+
     /// The impls of the package that can be the one of `of_trait` for `ty`.
     pub(super) fn own_fitting(
         &self,
@@ -145,7 +182,7 @@ impl<'a> Impls<'a> {
     }
 
     /// Adds each method of the trait, of an impl that only a value or a caller decides.
-    fn all_open(&self, id: StdId, running: &mut Running) {
+    pub(super) fn all_open(&self, id: StdId, running: &mut Running) {
         let of = self.links.known.trait_of(id);
         let key = TraitKey::Std(id);
         let mut names: Vec<_> = of.method_names().collect();
