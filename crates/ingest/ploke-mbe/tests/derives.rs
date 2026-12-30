@@ -1,11 +1,11 @@
 //! The derives in `rustc/derives.rs` and `rustc/derives_rejected.rs`, and what rustc makes of them, which
-//! `rustc/make.sh` has saved. Compared is what this crate makes of an impl: see `wanted_impl`.
+//! `rustc/make.sh` has saved. Compared is what this crate makes of an impl, with the code: see `wanted_impl`.
 
 use std::collections::{BTreeMap, HashMap};
 
 use ploke_mbe::{
-    BuiltinDerive, DeriveError, DeriveFault, DeriveInput, DeriveItem, DerivePath, Edition,
-    PackageIndex, Rules, Tokens,
+    Around, BuiltinDerive, COMPARED, ComparedRustc, DeriveError, DeriveFault, DeriveInput,
+    DeriveItem, DerivePath, Edition, PackageIndex, Rules, Tokens,
 };
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
@@ -85,7 +85,7 @@ fn input(item: &Item) -> Option<DeriveInput<'_>> {
 }
 
 /// The impls for an item, or what is refused. Every path in the files means the derive of `std`.
-fn derive(mut item: Item) -> Vec<Result<String, DeriveError>> {
+fn derive(mut item: Item, compiler: ComparedRustc) -> Vec<Result<String, DeriveError>> {
     open_all(&mut item);
     let input = input(&item).expect("a type");
     let paths = match DerivePath::all(input.attributes()) {
@@ -93,10 +93,18 @@ fn derive(mut item: Item) -> Vec<Result<String, DeriveError>> {
         Err(error) => return vec![Err(error)],
     };
     let read = DeriveItem::read(input, &is_active);
+    let derive_of = |path: &DerivePath| {
+        BuiltinDerive::from_name(path.names.last().expect("a name")).expect("built in")
+    };
     let made = paths.iter().map(|path| {
-        let name = path.names.last().expect("a name");
-        let derive = BuiltinDerive::from_name(name).expect("built in");
-        let read = read.clone().and_then(|item| item.expand(derive));
+        let known = paths.iter().filter(|it| it.attribute <= path.attribute);
+        let known: Vec<_> = known.map(derive_of).collect();
+        let around = Some(Around {
+            compiler,
+            known: &known,
+        });
+        let read = read.clone();
+        let read = read.and_then(|item| item.expand(derive_of(path), around));
         read.map_err(|error| {
             let at = error.at.or(Some(path.bytes.start));
             DeriveError { at, ..error }
@@ -105,8 +113,8 @@ fn derive(mut item: Item) -> Vec<Result<String, DeriveError>> {
     made.collect()
 }
 
-/// The text of an impl. What only the compiler uses is not made: two traits, the hidden method of `Eq`, the
-/// bodies and all attributes. That a derive made the impl, its call says.
+/// The text of an impl. What only the compiler uses is not made: two traits, the hidden method of `Eq`, all
+/// attributes, and in `clone` the declarations that check the types. That a derive made the impl, its call says.
 fn wanted_impl(mut item: syn::ItemImpl) -> Option<String> {
     let trait_name = item.trait_.as_ref()?.1.segments.last()?.ident.to_string();
     if ["StructuralPartialEq", "TrivialClone"].contains(&trait_name.as_str()) {
@@ -118,11 +126,13 @@ fn wanted_impl(mut item: syn::ItemImpl) -> Option<String> {
             panic!("a derive makes only methods");
         };
         method.attrs.clear();
-        method.block.stmts.clear();
+        let is_check = |it: &syn::Stmt| matches!(it, syn::Stmt::Local(it) if it.init.is_none());
+        method.block.stmts.retain(|it| !is_check(it));
         method.sig.ident != "assert_fields_are_eq"
     });
-    // rustc does not repeat `r#` where a name needs none.
-    Some(item.to_token_stream().to_string().replace("r#", ""))
+    // rustc does not repeat `r#` where a name needs none, and puts a comma after the last part of a long line.
+    let text = item.to_token_stream().to_string().replace("r#", "");
+    Some(text.replace(" , }", " }"))
 }
 
 /// The texts of the impls for each type, sorted, since rustc puts those of a later attribute first.
@@ -195,18 +205,47 @@ fn types(text: &str, macros: &mut HashMap<String, Rules>) -> Vec<Item> {
     found
 }
 
+/// The derive comes before `number!()` is expanded, and so does not know that the field is a number.
 #[test]
-fn impls_are_those_of_rustc() {
+fn a_type_that_a_macro_makes_is_not_compared_first() {
+    let read = |first: &str| {
+        let text = format!("struct S {{ a: {first}, b: Vec<u8>, c: u8 }}");
+        let item = syn::parse_str(&text).expect("a struct");
+        DeriveItem::read(input(&item).expect("a type"), &is_active).expect("an item")
+    };
+    let item = read("u8").as_written(read("number!()"));
+    let around = Some(Around {
+        compiler: last(),
+        known: &[],
+    });
+    let made = item.expand(BuiltinDerive::PartialEq, around);
+    let wanted = "self.c == other.c && self.a == other.a && self.b == other.b";
+    assert!(made.expect("an impl").contains(wanted));
+}
+
+#[test]
+fn impls_are_those_of_each_compared_rustc() {
+    COMPARED.into_iter().for_each(assert_same_impls);
+    let release = |version| ComparedRustc::find(version).map(ComparedRustc::release);
+    assert_eq!(release("1.101.0 (4fe83d837 2026-12-22)"), Some("1.101.0"));
+    assert_eq!(release("1.101.0"), Some("1.101.0"));
+    assert_eq!(release("1.101.0-nightly (4fe83d837 2026-11-01)"), None);
+    assert_eq!(release("1.100.0 (4fe83d837 2026-11-12)"), None);
+}
+
+fn assert_same_impls(release: &str) {
+    let compiler = ComparedRustc::find(release).expect("compared");
     let mut impls = Impls::new();
     let mut made = 0;
     for item in types(&read("derives.rs"), &mut HashMap::new()) {
-        for text in derive(item) {
+        for text in derive(item, compiler) {
             let text = text.expect("an impl");
             add(&mut impls, syn::parse_str(&text).expect("an impl"));
             made += 1;
         }
     }
-    let text = read("derives.txt");
+    let text = read(&format!("derives_{release}.txt"));
+    assert!(text.starts_with(&format!("rustc {release} (")));
     let expanded = text.splitn(3, '\n').nth(2).expect("after two lines");
     let mut saved = Impls::new();
     saved_impls(syn::parse_file(expanded).expect("Rust").items, &mut saved);
@@ -216,7 +255,12 @@ fn impls_are_those_of_rustc() {
     }
     let count: usize = saved.values().map(Vec::len).sum();
     assert_eq!((impls.len(), made), (saved.len(), count));
-    assert_eq!(saved.len(), 55, "none was lost on the way");
+    assert_eq!(saved.len(), 68, "none was lost on the way");
+}
+
+fn last() -> ComparedRustc {
+    let release = COMPARED.last().expect("a release");
+    ComparedRustc::find(release).expect("compared")
 }
 
 /// What rustc says in place of this fault.
@@ -249,7 +293,7 @@ fn what_rustc_refuses_is_refused_at_the_same_line() {
         if input(&item).is_none_or(|input| !DerivePath::has_some(input.attributes())) {
             continue;
         }
-        for made in derive(item) {
+        for made in derive(item, last()) {
             let Err(error) = made else {
                 accepted += 1;
                 continue;
@@ -282,7 +326,7 @@ fn what_rustc_refuses_is_refused_at_the_same_line() {
 #[test]
 fn what_is_not_supported_is_an_error() {
     let fault = |text: &str| {
-        let mut made = derive(syn::parse_str(text).expect("an item"));
+        let mut made = derive(syn::parse_str(text).expect("an item"), last());
         made.pop().expect("a derive").expect_err("an error").fault
     };
     let made = fault("#[derive_const(Clone)] struct S;");

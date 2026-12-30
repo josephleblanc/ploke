@@ -15,7 +15,9 @@ mod structural;
 mod tokens;
 mod transcribe;
 
-pub use derive::{BuiltinDerive, DeriveError, DeriveInput, DeriveItem, DerivePath};
+pub use derive::{
+    Around, BuiltinDerive, COMPARED, ComparedRustc, DeriveError, DeriveInput, DeriveItem, DerivePath,
+};
 pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment};
 pub use modelled::ModelledDerive;

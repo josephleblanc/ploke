@@ -1,4 +1,4 @@
-//! Items with derives that rustc accepts. `derives.txt` holds what it makes of them, and `../derives.rs` compares.
+//! Items with derives that rustc accepts. `derives_<release>.txt` holds what it makes of them, and `../derives.rs` compares.
 //! `make.sh` has saved it.
 #![allow(unused, dead_code)]
 #![crate_type = "lib"]
@@ -64,6 +64,85 @@ where
 {
     a: T,
     b: [T::Item; N],
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+#[repr(u8)]
+enum Numbered {
+    A = 3,
+    B = 7,
+}
+
+/// `r#` is not part of a name that is shown.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+enum FiveWords {
+    A,
+    Second,
+    r#type,
+    Fourth {},
+    Z(),
+}
+
+#[derive(Debug, PartialEq, PartialOrd)]
+struct FourFields(u8, String, u8, String);
+
+#[derive(Debug, PartialEq, Hash)]
+struct SixFields {
+    a: String,
+    r#type: u8,
+    c: String,
+    d: (),
+    e: &'static &'static str,
+    f: &'static bool,
+}
+
+#[derive(Debug, PartialEq)]
+enum SixInVariants {
+    A(u8, u8, u8, u8, u8, String),
+    B {
+        a: u8,
+        b: u8,
+        c: u8,
+        d: u8,
+        e: u8,
+        f: u8,
+    },
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+enum OnlyVariant {
+    A { x: String, y: u8 },
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+enum AllFull {
+    A(String),
+    B(u8, u8),
+}
+
+/// More than one between two that have fields, so the numbers of the variants are compared first.
+#[derive(Hash, PartialEq, Eq, PartialOrd, Ord)]
+enum FarApart {
+    A(u8),
+    B,
+    C,
+    D(u8),
+    E(u8),
+}
+
+#[derive(Hash, PartialEq, Eq, PartialOrd, Ord)]
+enum Close {
+    A(u8),
+    B,
+    C(u8),
+    D(u8),
+}
+
+/// The last field has no size.
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Tail {
+    a: u8,
+    rest: [String],
 }
 
 // ---- Parameters ----
@@ -236,6 +315,17 @@ struct CopyFirst(u8);
 #[derive(Clone)]
 struct CopyByHand(u8);
 impl Copy for CopyByHand {}
+
+#[derive(Ord, Eq, PartialEq)]
+#[derive(PartialOrd)]
+struct OrdBefore(u8);
+
+#[derive(PartialOrd)]
+#[derive(Ord, Eq, PartialEq)]
+struct OrdLater(u8);
+
+#[derive(PartialOrd, Ord, Eq, PartialEq)]
+struct OrdOfType<T>(T);
 
 #[derive()]
 struct Nothing;

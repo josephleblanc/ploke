@@ -41,12 +41,12 @@ awk '
     }
 ' starts.txt > starts.table && mv starts.table starts.txt
 
-# The impls of derives, with their bodies.
+# The impls of derives, with their code. `COMPARED` in `src/derive/body.rs` lists the releases that have such a file.
 {
     rustc --version
     echo "RUSTC_BOOTSTRAP=1 rustc --edition 2024 -Zunpretty=expanded derives.rs"
     rustc --edition 2024 -Zunpretty=expanded derives.rs 2>/dev/null
-} > derives.txt
+} > "derives_$(rustc --version | cut -d " " -f 2).txt"
 save derives_rejected 2024 --error-format=short
 
 . ./without_bodies.sh

@@ -1917,7 +1917,7 @@ fn expand_derive(
         KnownDerive::Builtin(derive) => {
             let item = derives.item.as_ref();
             let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
-            item.expand(derive).map_err(|error| error.fault)
+            item.expand(derive, None).map_err(|error| error.fault)
         }
         KnownDerive::Modelled {
             derive,
