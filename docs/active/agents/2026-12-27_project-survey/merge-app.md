@@ -9,7 +9,7 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 
 ## Lane `leftapp`, 2026-12-30
 
-319 of 323 are right on `c035397b0`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`), and D28.3: a run during which a file is saved fails, see below. D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
+319 of 323 are right on `505d5ffb9`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`), and D28.3: a run during which a file is saved fails, see below. D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
 
 Repaired, each with a test in the suites:
 
@@ -41,8 +41,24 @@ Repaired after that, from the list of what was left:
 | D32.6 | A package that did not parse when it was indexed was not read by later messages, and nothing said so | The next message says it once, with the command |
 | D31.4 | A deleted member repeated a parse error with the advice to run `cargo check` | Still an error at each message: the package is not there any more, and `/index` reads the workspace without it |
 | D35.7 | `/index crate <name>` said `Internal state error` | No such crate is loaded, and there is no such folder |
-| D36.1 | `Temporary stopgap; fix the underlying setup issue before the next release` | `Indexing failed: <cause>`. The old text is still in the log. The test that wanted its words compares the whole message now |
+| D36.1 | `Temporary stopgap; fix the underlying setup issue before the next release` | `Indexing failed: <cause>`. The old text is still in the log. The two tests that wanted its words want the cause now, one the whole message and one the file |
 | D35.8 | The search tool without a package named a missing table | `No workspace is loaded.` (by the merge, not by this lane) |
+
+### A panic in a task (F144)
+
+A panic was planted in each place by a test. Nothing in the product makes one.
+
+| Where | Before | After |
+|---|---|---|
+| Parse, store, or the rest of `/index` | No message, a progress bar without end | `Indexing failed: .. while reading <package>: <file>: <text>`. The rows stay, the next `/index` works |
+| A run of the indexer, and an error of its first or last step | Only in the log, or not at all | `Indexing failed: <text>` |
+| Any command | No command was taken any more until a restart | An error with the name of the command, and the next one is taken |
+| A tool | The model waited until the limit of the tool | The tool has failed, with the text |
+| The keyword index | Each later `/index` failed until a restart | This run fails, the next one makes it |
+| The other 31 places where the app starts a task that nobody waits for | Nothing | An error that says what stopped (`spawn_told` in `ploke-tui/src/panics.rs`) |
+| The hook for panics | Put the terminal back for a panic of any thread, and printed nothing | Only for the thread that runs the app, and prints it. Others go to the log |
+
+Can still end without a message: the thread that watches files in `ploke-io` (the app does not start it), and the keyword service by a panic in a search: that search and the later ones fail with an error. An overflow of the stack ends the app, and no code can catch it. The long tasks, such as the manager of the language model, are told and not started again.
 
 Left: `#![doc = include_str!(..)]` is not read, and docs of `use` items are stored and not searched.
 
