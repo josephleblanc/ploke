@@ -193,8 +193,9 @@ impl VisitorState {
             CallKind::Rules { path_start, .. } => self.crate_at(path_start),
             CallKind::Attribute => None,
         };
-        // The text has `crate` for it.
+        // The text has `crate` or the name of the crate for it.
         if home.is_some() && path.len() > 1 {
+            path.retain(|name| !name.is_empty());
             path[0] = "$crate".to_string();
         }
         let id = self.macro_call_id(&path.join("::"), outer.map(AnyNodeId::from), &cfgs);
@@ -405,7 +406,7 @@ impl VisitorState {
     }
 
     /// The crate that `$crate` means, if it stands at this byte of the text.
-    fn crate_at(&self, byte: usize) -> Option<Home> {
+    pub(crate) fn crate_at(&self, byte: usize) -> Option<Home> {
         match &self.source {
             Source::File(_) => None,
             Source::Made(made) => made.crate_at(byte),
