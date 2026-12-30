@@ -272,7 +272,7 @@ D27.1 another branch with 40 other files	-	-	-	ok
 D27.2 and back	-	-	-	ok
 D28.1 edited while /index runs, then a message	-	-	-	ok
 D28.2 edited and scanned while /index runs	-	-	-	ok
-D28.3 the same: no failure is told	-	-	-	ok
+D28.3 the same: no failure is told	-	-	-	WRONG
 D28.4 /index typed again while it runs	-	-	-	ok
 D28.5 the same: nothing is embedded twice	-	-	-	ok
 D29.1 three edits, each scanned at once	-	-	-	ok

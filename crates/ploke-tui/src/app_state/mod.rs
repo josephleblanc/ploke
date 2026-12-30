@@ -37,4 +37,6 @@ pub use handlers::indexing::set_indexing_test_delay_ms;
 
 // Keep tests colocated under app_state after refactor
 #[cfg(test)]
+mod panic_tests;
+#[cfg(test)]
 mod tests;

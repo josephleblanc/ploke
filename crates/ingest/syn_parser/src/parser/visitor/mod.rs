@@ -1,3 +1,4 @@
+use crate::parser::diagnostics::with_place;
 use cargo_toml::Edition;
 use colored::Colorize;
 use itertools::Itertools as _;
@@ -1793,7 +1794,12 @@ fn open_package(
     while !inputs.is_empty() {
         let round: Vec<_> = inputs
             .into_par_iter()
-            .map(|input| with_texts(|| parse_input(crate_context, input, only_names)))
+            .map(|input| {
+                let file = input.file_path.clone();
+                with_place(&file, || {
+                    with_texts(|| parse_input(crate_context, input, only_names))
+                })
+            })
             .collect();
         let first = open.len();
         for file in round {
@@ -1875,6 +1881,9 @@ fn parse_input(
     input: ParseInput,
     only_names: bool,
 ) -> Result<OpenFile, SynParserError> {
+    #[cfg(test)]
+    assert!(!input.file_path.ends_with("planted_panic.rs"), "planted");
+
     let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
     open_file(
         input.file_path.clone(),
