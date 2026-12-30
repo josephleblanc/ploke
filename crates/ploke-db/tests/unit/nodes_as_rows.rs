@@ -834,7 +834,6 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         }
         let (outcome, gap) = match outcome {
             CallOutcome::Expanded => ("Expanded", None),
-            CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", None),
             CallOutcome::ExpandedUnsure => ("ExpandedUnsure", None),
             CallOutcome::ExpandedVersionGuess => ("ExpandedVersionGuess", None),
             CallOutcome::Gap(gap) => ("Gap", Some(gap)),

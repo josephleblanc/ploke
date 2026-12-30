@@ -16,6 +16,8 @@ mod raw_names;
 #[cfg(feature = "typed_type_graph")]
 mod rows_as_items;
 #[cfg(feature = "typed_type_graph")]
+mod shared_files;
+#[cfg(feature = "typed_type_graph")]
 mod source_to_rows;
 #[cfg(feature = "type_bearing_ids")]
 pub mod test_queries;

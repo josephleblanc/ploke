@@ -628,11 +628,7 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
     assert_eq!(files.collect::<Vec<_>>(), [lock]);
 }
 
-/// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with
-/// `ExpandedForFirstMount`, but the second module lacks what is written in the file too. It needs nodes for each
-/// place where a file is mounted, and so other IDs.
 #[test]
-#[ignore = "a file has nodes for one module only"]
 fn a_file_that_is_mounted_twice_is_in_both_modules() {
     let lib = format!(
         "{}#[path = \"twice.rs\"]\nmod left;\n{}#[path = \"twice.rs\"]\nmod right;\n",

@@ -1,5 +1,6 @@
 //! A package's library and binaries are linked separately and kept in one graph.
 
+use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
 
@@ -74,20 +75,25 @@ fn library_and_binaries_are_all_kept() {
 }
 
 #[test]
-fn a_file_used_by_two_targets_is_kept_once() {
+fn a_file_used_by_two_targets_is_kept_for_each() {
     let (_tmp, output) = parsed_package(&[
         ("src/lib.rs", "pub mod shared;\n"),
         ("src/main.rs", "mod shared;\nfn main() {}\n"),
         ("src/shared.rs", "pub fn ping() {}\n"),
     ]);
 
-    assert_eq!(function_names(&output), ["main", "ping"]);
+    assert_eq!(function_names(&output), ["main", "ping", "ping"]);
     let graph = output.merged_graph.as_ref().unwrap();
-    let ping = graph.functions().iter().find(|f| f.name == "ping").unwrap();
-    let ping_id = ping.id.as_any();
+    let pings = graph.functions().iter().filter(|f| f.name == "ping");
+    let pings: HashSet<_> = pings.map(|ping| ping.id.as_any()).collect();
+    assert_eq!((pings.len(), output.module_trees.len()), (2, 2));
     for tree in &output.module_trees {
-        let parents = tree.get_iter_relations_to(&ping_id);
-        assert_eq!(parents.count(), 1, "each target reaches the shared file");
+        let parents = |ping| tree.get_iter_relations_to(ping).count();
+        assert_eq!(
+            pings.iter().map(parents).sum::<usize>(),
+            1,
+            "one is in each target"
+        );
     }
 }
 

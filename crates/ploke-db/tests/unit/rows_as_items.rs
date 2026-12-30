@@ -288,7 +288,8 @@ fn check(db: &Database, all: &[Expected]) {
             &expected.module,
             item.name(),
         );
-        let found: Vec<_> = found.expect("the lookup").iter().map(printed).collect();
+        let found = found.expect("the lookup");
+        let found: Vec<_> = found.iter().map(|one| printed(one.text())).collect();
         assert!(
             found.contains(&printed(item)),
             "looked up: {} in {found:?}",

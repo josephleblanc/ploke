@@ -9,6 +9,7 @@ use crate::{
         PruningResult, TreeRelation,
         module_files::{ModuleFiles, ModuleIndex},
         module_tree::{ModuleTree, PathNormalize},
+        readings::ReadModules,
         type_resolution_v2::TypeRelationResolver,
         unresolved::GraphIndex,
     },
@@ -53,6 +54,9 @@ pub struct ParsedCodeGraph {
     /// `cfg` names on items that only the package's build script could decide, if its result is not known. They
     /// count as unset. See [`Self::build_script_problem`].
     pub undecided_cfgs: BTreeSet<String>,
+    /// Which `mod` line leads to which reading of a file.
+    #[serde(skip)]
+    pub(crate) read_modules: ReadModules,
     /// Files that do not parse, with the error. It counts for the targets that use the file.
     #[serde(skip)]
     pub(crate) unparsed_files: BTreeMap<PathBuf, SynParserError>,
@@ -61,11 +65,35 @@ pub struct ParsedCodeGraph {
     pub skipped_targets: Vec<SkippedTarget>,
 }
 
-/// A test, example or bench that was left out. An error in a library or a program is returned instead.
+/// A test, example or bench that was left out, or any target with the root file of another
+/// ([`SynParserError::SameRoot`]). Any other error in a library or a program is returned instead.
 #[derive(Debug, Clone)]
 pub struct SkippedTarget {
     pub root: PathBuf,
     pub error: SynParserError,
+}
+
+impl SkippedTarget {
+    /// The targets of a package that have the root file of another one.
+    fn of_same_root(package: &CrateContext) -> impl Iterator<Item = Self> {
+        package.same_root.iter().filter_map(|target| {
+            let mut read = package.targets.iter();
+            let other = read.find(|read| read.root == target.root)?;
+            let error = SynParserError::SameRoot {
+                kind: target.kind.clone(),
+                name: target.name.clone(),
+                other_kind: other.kind.clone(),
+                other: other.name.clone(),
+            };
+            let root = target.root.clone();
+            Some(Self { root, error })
+        })
+    }
+
+    /// Whether the file is read, for another target.
+    pub fn has_same_root(&self) -> bool {
+        matches!(self.error, SynParserError::SameRoot { .. })
+    }
 }
 
 /// A file that does not parse, and that the library and the programs do not need, as far as is known.
@@ -256,6 +284,7 @@ impl ParsedCodeGraph {
             graph,
             crate_context: None,
             undecided_cfgs: BTreeSet::new(),
+            read_modules: ReadModules::default(),
             unparsed_files: BTreeMap::new(),
             skipped_targets: Vec::new(),
         }
@@ -369,7 +398,7 @@ impl ParsedCodeGraph {
         let mut root_graphs = Vec::new();
         let mut non_root_graphs = Vec::new();
         for graph in graphs {
-            if ordered_selected_roots.contains(&graph.file_path) {
+            if graph.crate_context.is_some() {
                 root_graphs.push(graph);
             } else {
                 non_root_graphs.push(graph);
@@ -459,6 +488,9 @@ impl ParsedCodeGraph {
         if trees.is_empty() {
             return Err(merged.skipped_targets.remove(0).error);
         }
+        let context = merged.crate_context.as_ref();
+        let same_root = context.into_iter().flat_map(SkippedTarget::of_same_root);
+        merged.skipped_targets.extend(same_root.collect_vec());
         for SkippedTarget { root, error } in &merged.skipped_targets {
             tracing::warn!("left out the target {}: {error}", root.display());
         }
@@ -508,7 +540,7 @@ impl ParsedCodeGraph {
         if let Some(error) = self.unparsed_files.get(&root.normalize()) {
             return Err(error.clone());
         }
-        let root_module = self.find_module_by_file_path_checked(root)?;
+        let root_module = index.root(root).ok_or(SynParserError::RootModuleNotFound)?;
         let files = ModuleFiles::find(root_module, index)?;
         let is_used = |part: &FilePart| part.root.is_some_and(|root| files.has(root));
         let used: Vec<_> = parts.iter().filter(|part| is_used(part)).collect();
@@ -720,6 +752,7 @@ impl ParsedCodeGraph {
     pub fn append_all(&mut self, mut other: Self) -> Result<(), SynParserError> {
         self.graph.append_all(other.graph);
         self.undecided_cfgs.append(&mut other.undecided_cfgs);
+        self.read_modules.append(other.read_modules);
 
         #[cfg(feature = "validate")]
         {
@@ -816,7 +849,7 @@ impl ParsedCodeGraph {
             }
             assert!(self.validate_unique_rels());
         }
-        let root_module = self.find_module_by_file_path_checked(root_file)?;
+        let root_module = self.root_module_of(root_file)?;
         self.build_module_tree_from_root_module(root_module)
     }
 
@@ -874,10 +907,26 @@ impl ParsedCodeGraph {
         Ok(tree)
     }
 
+    /// The module of a root file. The same file as a module of another target does not count.
+    fn root_module_of(&self, root_file: &Path) -> Result<&ModuleNode, SynParserError> {
+        let has_file = |module: &&ModuleNode| {
+            let file = module.file_path();
+            file.is_some_and(|file| file.ends_with(root_file))
+                && !self.read_modules.is_copy(module.id)
+        };
+        let mut found = self.modules().iter().filter(has_file);
+        match (found.next(), found.next()) {
+            (Some(module), None) => Ok(module),
+            (Some(module), Some(_)) => Err(SynParserError::DuplicateNode(module.any_id())),
+            (None, _) => Err(ParsedGraphError::RootFileNotFound(root_file.to_path_buf()).into()),
+        }
+    }
+
     fn select_default_root_module(&self) -> Result<&ModuleNode, SynParserError> {
         self.modules()
             .iter()
             .filter(|module| module.path() == &vec!["crate".to_string()])
+            .filter(|module| !self.read_modules.is_copy(module.id))
             .filter_map(|module| module.file_path().map(|path| (module, path)))
             .min_by(|(_, a), (_, b)| root_selection_key(a).cmp(&root_selection_key(b)))
             .map(|(module, _)| module)
@@ -1092,14 +1141,7 @@ impl ParsedCodeGraph {
             .ok_or_else(|| ParsedGraphError::RootFileNotFound(context.root_path.clone()))?;
 
         // Find the module by its file path.
-        // find_module_by_file_path_checked already returns Result<&ModuleNode, SynParserError>
-        self.find_module_by_file_path_checked(root_path)
-            .map_err(|err| match err {
-                SynParserError::InternalState(_) => SynParserError::ParsedGraphError(
-                    ParsedGraphError::RootFileNotFound(root_path.to_path_buf()),
-                ),
-                _ => err,
-            })
+        self.root_module_of(root_path)
     }
 }
 

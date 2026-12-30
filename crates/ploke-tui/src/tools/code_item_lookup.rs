@@ -269,10 +269,11 @@ for a more fuzzy search."#
                 )));
             }
         };
-        let resolved_item_id = found.nodes[0].id();
         let item = found.nodes.into_iter().next().ok_or_else(|| {
             ploke_error::Error::Internal(InternalError::CompilerError("no item".to_string()))
         })?;
+        let item = item.into_text();
+        let resolved_item_id = item.id();
         let snippet = lookup_support::show_item(&ctx.state.io_handle, item).await?;
         let concise_context = ConciseContext {
             id: resolved_item_id,

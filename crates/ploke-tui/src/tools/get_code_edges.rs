@@ -15,6 +15,7 @@ use ploke_db::{
     Database, DbError,
     helpers::{graph_resolve_edges, graph_resolve_exact},
     neighbors::{ItemAddress, neighbors},
+    one_text::target_roots,
     typed_rows::ResolvedEdgeData,
 };
 use ploke_error::DomainError;
@@ -280,34 +281,50 @@ for a more fuzzy search."#
                 )));
             }
         };
-        let resolved_item_id = found.nodes[0].id();
-        let macros = MacroInfo::find(&ctx.state, node_kind, &found.nodes[0], &primary_root).await?;
-
-        let crate_root = match (node_kind, &mod_path[..], &found.nodes[0]) {
-            (NodeKind::Module, [_], ItemText::InFile(root)) if root.name == "crate" => {
-                Some(root.namespace)
-            }
-            _ => None,
-        };
-        let links = LinkInfo::find(
-            &ctx.state.db,
-            node_kind,
-            resolved_item_id,
-            crate_root,
-            &primary_root,
-        )?;
-
-        let mut resolved_edges = graph_resolve_edges(
+        let one = found.nodes.into_iter().next().ok_or_else(|| {
+            ploke_error::Error::Internal(InternalError::CompilerError("no item".to_string()))
+        })?;
+        let all_edges = graph_resolve_edges(
             &ctx.state.db,
             node_kind.as_relation(),
             &abs_path,
             &found.module_path,
             &params.item_name,
         )?;
-        resolved_edges.retain(|edge| edge.source_id == resolved_item_id);
-        let item = found.nodes.into_iter().next().ok_or_else(|| {
-            ploke_error::Error::Internal(InternalError::CompilerError("no item".to_string()))
-        })?;
+        let mut readings = Vec::new();
+        for item in one.items() {
+            let macros = MacroInfo::find(&ctx.state, node_kind, item, &primary_root).await?;
+
+            let crate_root = match (node_kind, &mod_path[..], item) {
+                (NodeKind::Module, [_], ItemText::InFile(root)) if root.name == "crate" => {
+                    Some(root.namespace)
+                }
+                _ => None,
+            };
+            let links = LinkInfo::find(
+                &ctx.state.db,
+                node_kind,
+                item.id(),
+                crate_root,
+                &primary_root,
+            )?;
+
+            let edges = all_edges.iter().filter(|edge| edge.source_id == item.id());
+            let roots = target_roots(&ctx.state.db, item.id())?;
+            let roots = roots.iter().map(|root| {
+                let root = root.strip_prefix(&primary_root).unwrap_or(root);
+                root.display().to_string()
+            });
+            readings.push(Reading {
+                target: roots.collect(),
+                edge_info: edges.cloned().collect(),
+                neighbors: NeighborInfo::find(&ctx.state.db, item.id(), &primary_root)?,
+                macros,
+                links,
+            });
+        }
+        let item = one.into_text();
+        let resolved_item_id = item.id();
         let snippet = lookup_support::show_item(&ctx.state.io_handle, item).await?;
         let concise_context = ConciseContext {
             id: resolved_item_id,
@@ -321,12 +338,18 @@ for a more fuzzy search."#
             type_context: None,
         };
 
+        let first = readings.remove(0);
         let node_edge_info = NodeEdgeInfo {
             node_info: concise_context,
-            edge_info: resolved_edges,
-            neighbors: NeighborInfo::find(&ctx.state.db, resolved_item_id, &primary_root)?,
-            macros,
-            links,
+            edge_info: first.edge_info,
+            neighbors: first.neighbors,
+            macros: first.macros,
+            links: first.links,
+            target: match readings.is_empty() {
+                true => Vec::new(),
+                false => first.target,
+            },
+            other_readings: readings,
         };
 
         let summary = format!("Resolved {} edges", node_edge_info.edge_info.len());
@@ -356,6 +379,23 @@ pub struct NodeEdgeInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub macros: Option<MacroInfo>,
     /// What it uses of other packages, and who uses it in all of them.
+    pub links: LinkInfo,
+    /// The root file of the target that all this is about, if there are `other_readings`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub target: Vec<String>,
+    /// The same text is an item of other targets too, where it can lead to other items.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_readings: Vec<Reading>,
+}
+
+/// What the item is in one of the places where its file is used. As in [`NodeEdgeInfo`].
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Reading {
+    pub target: Vec<String>,
+    pub edge_info: Vec<ResolvedEdgeData>,
+    pub neighbors: NeighborInfo,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub macros: Option<MacroInfo>,
     pub links: LinkInfo,
 }
 

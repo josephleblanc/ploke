@@ -3,6 +3,7 @@ use std::path::Path;
 use ploke_core::tool_types::ToolName;
 use ploke_core::{EmbeddingData, ItemText};
 use ploke_db::helpers::{find_item_texts, keep_items_of, keep_modules_at};
+use ploke_db::one_text::OneText;
 use ploke_db::{Database, DbError};
 use ploke_io::IoManagerHandle;
 
@@ -73,7 +74,7 @@ pub(super) fn module_path_error_message(received: &str) -> String {
 
 /// The items an exact lookup names, and the module they are in.
 pub(super) struct Found {
-    pub nodes: Vec<ItemText>,
+    pub nodes: Vec<OneText>,
     pub module_path: Vec<String>,
 }
 
