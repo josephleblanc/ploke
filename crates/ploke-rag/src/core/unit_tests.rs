@@ -22,7 +22,9 @@ mod tests {
     use lazy_static::lazy_static;
     #[cfg(feature = "typed_type_graph")]
     use ploke_core::rag_types::TypeContextKind;
-    use ploke_core::{CrateId, EmbeddingData, RetrievalScope};
+    use ploke_core::{
+        CrateId, EmbeddingData, ItemText, RetrievalScope, TrackingHash, file_hash::FileHash,
+    };
     #[cfg(feature = "typed_type_graph")]
     use ploke_db::get_by_id::{GetNodeInfo, NodePaths};
     use ploke_db::{
@@ -774,6 +776,28 @@ mod tests {
                 "expected generic_type name string for {target_id}, got {other:?}"
             ))),
         }
+    }
+
+    #[test]
+    fn a_text_that_each_search_found_as_another_item_is_one_hit() {
+        let item = |id: u128, start: usize| {
+            ItemText::InFile(EmbeddingData {
+                id: Uuid::from_u128(id),
+                name: "tungsten".to_string(),
+                file_path: "/lamps/src/both.rs".into(),
+                file_hash: FileHash([0; 32]),
+                start_byte: start,
+                end_byte: start + 10,
+                node_tracking_hash: TrackingHash(Uuid::nil()),
+                namespace: Uuid::nil(),
+            })
+        };
+        // 1 and 2 are one text, 3 is another
+        let items = [item(1, 0), item(3, 50), item(2, 0)];
+        let mut hits = [(Uuid::from_u128(2), 0.9), (Uuid::from_u128(3), 0.8)];
+        crate::core::name_as_first(&items, &mut hits);
+        let expected = [(Uuid::from_u128(1), 0.9), (Uuid::from_u128(3), 0.8)];
+        assert_eq!(hits, expected);
     }
 
     #[tokio::test]

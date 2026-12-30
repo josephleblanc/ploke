@@ -4,7 +4,9 @@ use std::process::Command;
 
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::nodes::{ItemSpan, OrdinaryTypeDefId, TypeDefNode};
-use syn_parser::resolve::impls::{Applying, Arg, Const, Impls, ParamKey, Ty, impls_of_trees};
+use syn_parser::resolve::impls::{
+    Applying, Arg, Const, Doubt, Impls, ParamKey, Ty, impls_of_trees,
+};
 use syn_parser::{GraphAccess, ModuleTree};
 
 pub(super) fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
@@ -692,5 +694,60 @@ pub struct With<T>(T) where Lamp: Shine, Gen<T>: Shine; pub struct Without<T>(T)
             let answer = impls.hold(&known, &goals).expect("an answer");
             assert_eq!(answer.ok(), Some(name == "With"), "{name} of {order:?}");
         }
+    }
+}
+
+/// Cut down from `ndarray`. `S` stays unknown, and got another name each time that the goal was asked: once 20,000 times, with a
+/// chain of names that filled the stack.
+#[test]
+fn another_name_for_an_unknown_is_no_news() {
+    let lib = "pub struct Lamp; pub struct Desk; pub struct Own<T>(T); pub struct Base<S, D>(S, D); pub trait Data { type Elem; }
+impl<A> Data for Own<A> { type Elem = A; } pub trait Dim {} impl Dim for Lamp {} pub trait Shine {} pub trait Walk { type Item; }
+impl<A, S, D> Shine for Base<S, D> where S: Data<Elem = A>, D: Dim, A: Default {} impl<T> Walk for Vec<T> { type Item = T; }
+pub trait Of {} impl<T, A> Of for T where Base<Own<A>, Lamp>: Shine, T: Walk<Item = A> {}
+impl<A, D> Base<Own<A>, D> { pub fn new() -> Self { todo!() } } pub fn ask() { let _: Base<Own<u8>, Lamp> = Base::<Own<_>, Lamp>::default(); }
+impl<A, S, D> Default for Base<S, D> where S: Data<Elem = A>, D: Dim, A: Default { fn default() -> Self { todo!() } }";
+    compare(
+        lib,
+        &[
+            "Vec<u8>: Of",
+            "Vec<Desk>: Of",
+            "Base<Own<u8>, Lamp>: Default",
+        ],
+    );
+    let (graph, trees) = parse(lib);
+    let site =
+        syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies(&graph, &trees);
+    site.expect("the names in the code");
+}
+
+/// Each step asks about a larger type, once by one and once twice as large. rustc refuses both (E0275), so there is no right
+/// answer, but it has to end, also with 2 MB of stack.
+#[test]
+fn types_that_grow_without_an_end() {
+    let lib = "pub struct Lamp; pub struct Desk; pub struct Gen<T>(T); pub struct Both<T>(T); pub struct Open<T>(T);
+pub trait Shine {} impl<T> Shine for Gen<T> where Gen<Gen<T>>: Shine {} impl<T> Shine for Both<T> where Both<(T, T)>: Shine {}
+impl<T> Shine for Open<Gen<T>> where Open<T>: Shine {} pub trait Walk { type Item; } impl<T> Walk for Vec<T> { type Item = T; }
+pub trait Of {} impl<T, A> Of for T where Open<A>: Shine, T: Walk<Item = A> {}
+pub struct Ask0 where Gen<Lamp>: Shine; pub struct Ask1 where Both<Lamp>: Shine; pub struct Ask2 where Vec<Lamp>: Of;";
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    for (at, expected) in [
+        Err(vec![Doubt::TooDeep]),
+        Err(vec![Doubt::TooDeep]),
+        Ok(false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let OrdinaryTypeDefId::Struct(id) = item(&graph, &format!("Ask{at}")) else {
+            panic!("not a struct");
+        };
+        let goals = impls.asked_by(id.into()).expect("bounds");
+        assert_eq!(
+            impls.hold(&[], &goals).expect("an answer"),
+            expected,
+            "{at}"
+        );
     }
 }
