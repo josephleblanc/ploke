@@ -4,6 +4,7 @@
 //! the type of `x`, and is listed with that cause. Each use has all that it can lead to as far as that is known, and
 //! [`Answer`] says whether something is missing.
 
+mod dropped;
 mod names;
 mod walk;
 
@@ -23,6 +24,7 @@ use crate::parser::nodes::{
     EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
     OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
+pub use dropped::{Captured, CodeValue, CodeValues};
 use names::{Names, Site};
 
 /// What the code of one owner names.

@@ -94,7 +94,7 @@ fn operation<'t>(code: &str, b: &'t Ty, given: &'t Ty) -> Operation<'t> {
 }
 
 /// The text in `ran("..")` of a method.
-fn name_of(graph: &ParsedCodeGraph, method: &Method) -> Option<String> {
+pub(super) fn name_of(graph: &ParsedCodeGraph, method: &Method) -> Option<String> {
     let id = match &method.runs {
         Runs::One(AssocId::Method(id)) => id,
         Runs::One(AssocId::Const(_)) => panic!("a const does not run"),
@@ -107,6 +107,25 @@ fn name_of(graph: &ParsedCodeGraph, method: &Method) -> Option<String> {
     let rest = body.split_once("ran (\"").or(body.split_once("ran(\""));
     let (_, rest) = rest.unwrap_or_else(|| panic!("no `ran` in {body}"));
     Some(rest.split_once('"').expect("a text").0.to_string())
+}
+
+/// Compiles and runs the program `code`.
+#[track_caller]
+pub(super) fn output_of(code: &str) -> String {
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let file = dir.path().join("main.rs");
+    std::fs::write(&file, code).expect("source");
+    let output = Command::new("rustc")
+        .args(["--edition=2021", "-o"])
+        .args([&dir.path().join("judge"), &file])
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    let output = Command::new(dir.path().join("judge"))
+        .output()
+        .expect("it runs");
+    String::from_utf8_lossy(&output.stdout).into_owned()
 }
 
 /// Each line of `asked` is `types | code | what runs | type`. The types are those of `a`, `b` and what the code around
@@ -219,20 +238,7 @@ fn check(lib: &str, asked: &[&str]) {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
     judged += &format!("fn main() {{ {calls} }}\n");
 
-    let dir = tempfile::tempdir().expect("temporary folder");
-    let file = dir.path().join("main.rs");
-    std::fs::write(&file, &judged).expect("source");
-    let output = Command::new("rustc")
-        .args(["--edition=2021", "-o"])
-        .args([&dir.path().join("judge"), &file])
-        .output()
-        .expect("rustc runs");
-    let errors = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{errors}");
-    let output = Command::new(dir.path().join("judge"))
-        .output()
-        .expect("it runs");
-    let text = String::from_utf8_lossy(&output.stdout);
+    let text = output_of(&judged);
     let mut faults = Vec::new();
     assert_eq!(text.lines().count(), rows.len(), "{text}");
     for (at, line) in text.lines().enumerate() {

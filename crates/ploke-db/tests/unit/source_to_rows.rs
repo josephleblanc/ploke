@@ -730,27 +730,82 @@ absent!(desk);
 pub fn sit(_: Desk) {}
 ";
 
-/// Of every value in every row, IDs and hashes too. Only `inputs_hash` is left out: it covers the folder, and an
-/// old one only makes ploke parse the crate again.
+/// Two packages: a feature that only the build turns on, and names of the one in the other, with and without a link.
+fn stored_members(root: &Path) -> Database {
+    use super::links_between_packages::{index, write};
+
+    let head = |name: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+    };
+    let shared = "[workspace]\nresolver = \"2\"\nmembers = [\"far\", \"near\"]\n";
+    write(root, "Cargo.toml", shared);
+    let far = head("far") + "[features]\nloud = []\n";
+    write(root, "far/Cargo.toml", &far);
+    let far = "pub struct Lamp;\nimpl Lamp { pub fn glow(&self) {} }\npub fn light() -> Lamp { Lamp }\n\
+               absent!(desk);\npub struct Cord<'a, 'b: 'a>(pub &'a u8, pub &'b u8, pub absent!());\n\
+               pub struct Held<'a, T: 'a>(pub &'a T);\n\
+               include!(\"more.in\");\n";
+    write(root, "far/src/lib.rs", far);
+    write(root, "far/src/more.in", "pub fn included() {}\n");
+    let near = "[dependencies]\nfar = { path = \"../far\", features = [\"loud\"] }\n";
+    write(root, "near/Cargo.toml", &(head("near") + near));
+    let near = "use far::{Lamp, Missing};\npub fn on(_: Lamp, _: Missing, _: Nowhere) { far::light(); far::dark(); }\n";
+    write(root, "near/src/lib.rs", near);
+    index(root)
+}
+
+/// The tables that have no row in the packages of [`fingerprint`]. It has their columns only, so a change of what a row in
+/// them means is not noticed.
+const WITHOUT_ROWS: &[&str] = &[
+    "bm25_doc_meta",
+    "build_script",
+    "compilation_unit",
+    "compilation_unit_enabled_edge",
+    "compilation_unit_enabled_file",
+    "compilation_unit_enabled_node",
+    "compilation_unit_meta",
+    "inferred_type",
+    "unread_item",
+];
+
+/// Of the columns of every table, and of every value in every row, IDs and hashes too. Left out are
+/// `inputs_hash`, which covers the folder, and an old one only makes ploke parse the crate again, and the ID of a workspace,
+/// which comes from its folder.
 fn fingerprint() -> String {
-    let lamps = copied_lamps();
+    let (lamps, members) = (copied_lamps(), tempfile::tempdir().expect("a folder"));
+    let samples = [
+        (stored(lamps.path()), lamps.path()),
+        (stored_source("2021", CALLS), Path::new("")),
+        (stored_members(members.path()), members.path()),
+    ];
     let mut text = String::new();
-    for db in [stored(lamps.path()), stored_source("2021", CALLS)] {
+    let mut without_rows: BTreeSet<String> = Tables::read(&samples[0].0).0.into_keys().collect();
+    for table in &without_rows {
+        let columns = samples[0].0.raw_query(&format!("::columns {table}"));
+        text += &format!("{table} {:?}\n", columns.expect("columns").rows);
+    }
+    for (db, folder) in samples {
         let mut tables = Tables::read(&db).0;
         let crates = tables.get_mut("crate_context").expect("the crate");
-        let folder = crates[0]["root_path"]
-            .get_str()
-            .expect("a path")
-            .to_string();
+        let own = crates[0]["root_path"].get_str().expect("a path").to_string();
+        let folder = match folder.to_str() {
+            Some("") | None => own,
+            Some(folder) => folder.to_string(),
+        };
         for row in crates {
             row.remove("inputs_hash").expect("the hash of the files");
         }
+        for row in tables.get_mut("workspace_metadata").expect("a table") {
+            row.retain(|column, _| column != "id" && column != "namespace");
+        }
+        tables.retain(|_, rows| !rows.is_empty());
+        without_rows.retain(|table| !tables.contains_key(table));
         let tables = tables.into_iter();
-        let tables = tables.filter(|(_, rows)| !rows.is_empty());
         let sorted = tables.map(|(table, rows)| (table, BTreeSet::from_iter(rows)));
         let rows = format!("{:?}", sorted.collect::<Vec<_>>());
         text += &rows.replace(&folder, "ROOT");
     }
+    assert!(without_rows.iter().eq(WITHOUT_ROWS), "{without_rows:?}");
     Uuid::new_v5(&Uuid::NAMESPACE_OID, text.as_bytes()).to_string()
 }
 
@@ -768,7 +823,7 @@ fn the_data_format_is_known() {
     );
     assert!(
         found == FINGERPRINT,
-        "The same source gives other rows than before. In `FORMATS` (ploke-transform/src/schema/data_format.rs):
+        "The same source gives other rows or columns than before. In `FORMATS` (ploke-transform/src/schema/data_format.rs):
 - If only the source of this test changed, put \"{found}\" in the place of the last line.
 - Otherwise add \"{found}\" as a new line. Saved databases are then refused until their code is indexed again. \
 Make the test databases again (docs/testing/BACKUP_DB_FIXTURES.md), and raise `STARTING_DB_CACHE_VERSION` in ploke-eval."

@@ -659,6 +659,10 @@ pub struct CrateContext {
     /// Files that say which packages the build has and could not be read. Parsing finds them.
     #[serde(skip)]
     pub unread_files: Vec<UnreadFile>,
+    /// Each feature with whether the build of the workspace turns it on, where known. An optional dependency that is a
+    /// feature is among them only if it can be on. `None` before the files are parsed.
+    #[serde(skip)]
+    pub features_in_build: Option<BTreeMap<String, Option<bool>>>,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,

@@ -82,13 +82,21 @@ pub(super) fn transform_dependencies(
         db.put_row(schema.relation, row)?;
     }
     let schema = &CrateFeatureSchema::SCHEMA;
-    for feature in context.features().keys() {
+    let features = context.features_in_build.as_ref().ok_or_else(|| {
+        let name = &context.name;
+        TransformError::Transformation(format!("the build around `{name}` was not read"))
+    })?;
+    for (feature, in_build) in features {
         let row = BTreeMap::from([
             (schema.owner_id().to_string(), cozo_uuid(context.namespace)),
             (schema.name().to_string(), feature.as_str().into()),
             (
                 schema.is_on().to_string(),
                 context.cfg.has_feature(feature).into(),
+            ),
+            (
+                schema.in_build().to_string(),
+                in_build.map_or(DataValue::Null, DataValue::from),
             ),
         ]);
         db.put_row(schema.relation, row)?;
