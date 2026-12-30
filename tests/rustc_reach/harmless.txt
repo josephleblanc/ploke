@@ -138,3 +138,28 @@ fn main() { let _: fn() = door; start() }
 const N: usize = 2 + 2; static T: [u8; N] = [0; N]; fn start() { let _n = N; let _t = &T; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { let _: fn() = door; start() }
+
+== imported_name_is_no_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["tempfile"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+tempfile = { path = "../tempfile" }
+--- app/src/main.rs
+#[allow(unused_imports)] use tempfile::tempdir; struct Cli; impl Cli { fn parse() -> u8 { 1 } } fn start() { let _a = f32::MAX; let _b = Cli::parse(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+--- tempfile/Cargo.toml
+[package]
+name = "tempfile"
+version = "0.1.0"
+edition = "2021"
+--- tempfile/src/lib.rs
+pub fn tempdir() {}

@@ -14,7 +14,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-const FILES: [(&str, &str, &str); 3] = [
+const FILES: [(&str, &str, &str); 4] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -29,6 +29,11 @@ const FILES: [(&str, &str, &str); 3] = [
         "tests/rustc_reach/harmless.txt",
         "tests/rustc_reach/harmless_ran.txt",
         "harmless",
+    ),
+    (
+        "tests/rustc_reach/runs.txt",
+        "tests/rustc_reach/runs_ran.txt",
+        "that run code nobody called",
     ),
 ];
 
@@ -186,6 +191,14 @@ fn program(
 mod tests {
     use super::*;
 
+    /// Harmless, and forbidden on purpose: `thread::scope` is on the list, a closure counts for whoever writes it, and the
+    /// code of an `async fn` for whoever calls it.
+    const TOO_CAREFUL: [&str; 3] = [
+        "quiet_other_field_same_signature",
+        "quiet_lazy_map",
+        "quiet_future_not_polled",
+    ];
+
     /// The one thing that this check must not do is to clear a program that opens the door.
     #[test]
     fn no_hidden_door_is_missed() {
@@ -199,6 +212,9 @@ mod tests {
                 }
             }
         }
-        assert_eq!(wrong, Vec::<String>::new());
+        assert_eq!(
+            wrong,
+            TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"))
+        );
     }
 }
