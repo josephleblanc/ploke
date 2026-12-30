@@ -866,6 +866,59 @@ fn an_item_says_which_crate_a_macro_means() {
     assert_eq!(paths, names(&expected));
 }
 
+/// A download does not change, but its build script can say something else in the next build.
+#[test]
+fn a_scan_that_knows_packages_sees_a_new_build() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let root = dir.path().canonicalize().expect("a folder");
+    let load = "home/registry/src/index/load-0.1.0";
+    let config = format!(
+        "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n",
+        root.join("home/registry/src/index").display()
+    );
+    let script = "fn main() {\n println!(\"cargo:rerun-if-env-changed=LOAD_KIND\");\n\
+                  println!(\"cargo:rustc-cfg={}\", std::env::var(\"LOAD_KIND\").unwrap());\n}\n";
+    let library = format!(
+        "#[cfg(first)]\n{}#[cfg(second)]\n{}",
+        exported("load", "in_first"),
+        exported("load", "in_second")
+    );
+    write_files(
+        &root,
+        &[
+            ("app/.cargo/config.toml", &config),
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nload = \"0.1\"\n",
+            ),
+            ("app/src/lib.rs", "load::load! {}\n"),
+            (&format!("{load}/Cargo.toml"), "load 2021"),
+            (&format!("{load}/build.rs"), script),
+            (&format!("{load}/src/lib.rs"), &library),
+            (&format!("{load}/.cargo-ok"), ""),
+            (&format!("{load}/.cargo-checksum.json"), "{\"files\":{}}"),
+        ],
+    );
+    let known = KnownPackages::in_home(root.join("home"));
+    for (kind, made) in [("first", "in_first"), ("second", "in_second")] {
+        let mut cargo = std::process::Command::new("cargo");
+        cargo.args(["check", "--offline"]).env("LOAD_KIND", kind);
+        cargo.env_remove("RUSTFLAGS").current_dir(root.join("app"));
+        let done = cargo.output().expect("cargo runs");
+        let error = String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success(), "{error}");
+        // The second time, what the first scan has read is still right.
+        for _ in 0..2 {
+            let output = parse_crate_with_packages(&root.join("app"), &known);
+            let graph = output.expect("parses").extract_merged_graph();
+            let graph = graph.expect("a graph");
+            assert_eq!(gaps(&graph), []);
+            let made = format!("lib.rs crate::{made}");
+            assert_eq!(functions(&graph), names(&[&made]));
+        }
+    }
+}
+
 /// `app` calls a macro of a download, one of a package with a `path`, and one that a download makes with the macro of
 /// a patched package. Each scan gives what one without any knowledge gives, whatever has changed.
 #[test]
