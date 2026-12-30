@@ -6,7 +6,7 @@ use crate::parser::nodes::{
 
 /// An item of the standard library that ploke knows, by its place in [`super::known`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct StdId(pub(super) u16);
+pub struct StdId(pub(super) u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeKey {
@@ -30,7 +30,7 @@ pub enum TraitKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ParamKey {
     Own(GenericParamNodeId),
-    Std(u16),
+    Std(u32),
     /// `Self` in this trait.
     SelfOf(Box<TraitKey>),
     /// The type behind `dyn Shape`, in the bounds of [`Ty::Object`].
@@ -83,6 +83,8 @@ pub enum OpaqueId {
     Written(AnyTypeId),
     /// What an `async fn` gives before `.await`.
     Async(AnyNodeId),
+    /// `impl Shape` in the standard library.
+    Std(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -443,6 +445,14 @@ impl Goal {
             Goal::Equal(of, ty) => Goal::Equal(of.rebuild(parts), (parts.ty)(ty)),
             Goal::Unknown(doubt) => Goal::Unknown(doubt.clone()),
         }
+    }
+
+    /// The goal with each type directly in it changed.
+    pub(super) fn each(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
+        self.rebuild(&Parts {
+            ty: change,
+            value: &Const::clone,
+        })
     }
 
     pub(super) fn replace(&self, put: PutIn<'_>) -> Goal {

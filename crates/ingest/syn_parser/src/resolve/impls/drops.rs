@@ -89,7 +89,7 @@ impl<'a> Impls<'a> {
                         self.unless_copy(solver, ty, &mut running)?;
                     }
                 },
-                Ty::Param(_) | Ty::Opaque(OpaqueId::Written(_), _) => {
+                Ty::Param(_) | Ty::Opaque(OpaqueId::Written(_) | OpaqueId::Std(_), _) => {
                     self.unless_copy(solver, ty, &mut running)?;
                 }
                 Ty::Var(_)
@@ -119,7 +119,7 @@ impl<'a> Impls<'a> {
     /// The `Drop` of a type of the package. Rust allows just one for all `Lamp<_>`, so the arguments do not matter.
     fn own_drop(&self, id: OrdinaryTypeDefId, running: &mut Running) {
         let mut has_one = false;
-        for def in self.of_trait(&self.trait_of_std("ops", "Drop")) {
+        for def in self.own_of_trait(&self.trait_of_std("ops", "Drop")) {
             let ImplKey::Own(of) = def.key else {
                 continue;
             };
@@ -177,22 +177,36 @@ impl<'a> Impls<'a> {
             running.doubt([Doubt::Dropped(ty)]);
             return Ok(());
         }
-        next.extend(of.parts_with(args));
+        let parts = of.parts_with(args);
         let of_trait = TraitRef {
             key: self.trait_of_std("ops", "Drop"),
             args: Vec::new(),
         };
-        for def in self.of_trait(&of_trait.key) {
+        for def in self.of_trait(&of_trait.key, &ty) {
             if !matches!(def.key, ImplKey::Std(_)) {
                 continue;
             }
             if let Some((_, asks)) = solver.fit(def, &ty, &of_trait)? {
+                // `io::Error` and `Waker` hold their value behind a pointer that does not say what it is.
+                let mut is_pointer = |part: &Ty| match part {
+                    Ty::Pointer(..) => true,
+                    Ty::Item(TypeKey::Std(id), _) => {
+                        self.links.known.type_of(*id).path == "ptr::NonNull"
+                    }
+                    _ => false,
+                };
+                if args.is_empty() && parts.iter().any(|part| part.any(&mut is_pointer)) {
+                    running.doubt([Doubt::Dropped(ty.clone())]);
+                }
                 self.through(solver, asks, running)?;
                 next.extend(args.iter().filter_map(|arg| match arg {
                     Arg::Type(ty) => Some(ty.clone()),
                     Arg::Const(_) => None,
                 }));
             }
+        }
+        if !of.is_union {
+            next.extend(parts);
         }
         Ok(())
     }

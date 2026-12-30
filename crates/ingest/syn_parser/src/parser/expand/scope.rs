@@ -10,6 +10,7 @@ use ploke_core::TrackingHash;
 
 use super::Source;
 use crate::parser::nodes::{MacroNodeId, ReadFile};
+use crate::parser::types::VisibilityKind;
 
 /// Whose syntax a macro can have. What the stable rustc refuses is a gap.
 const TOOLCHAIN: Toolchain = Toolchain::Stable;
@@ -63,8 +64,19 @@ impl Builds {
     }
 }
 
+/// How a macro of the standard library is defined.
+#[derive(Debug, Clone)]
+pub(crate) struct StdMacro {
+    /// `#[rustc_builtin_macro]`: the compiler has it, and the rules only show how it is called.
+    pub(crate) is_built_in: bool,
+    /// `Some` for `macro name { .. }`: an item like a function, which is found by its path.
+    pub(crate) item: Option<VisibilityKind>,
+    /// Whether a name of an item in its rules means what it means where the macro is defined.
+    pub(crate) has_own_names: bool,
+}
+
 /// What the attributes of a `macro_rules!` say.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct Marks {
     /// `false` if it may be absent, since it stands under an attribute macro.
     pub(crate) is_sure: bool,
@@ -72,6 +84,8 @@ pub(crate) struct Marks {
     pub(crate) is_exported: bool,
     /// `#[macro_export(local_inner_macros)]`: a call `name!` in it means `$crate::name!`.
     pub(crate) calls_own: bool,
+    /// `None` in all other packages.
+    pub(crate) std: Option<StdMacro>,
 }
 
 /// A `macro_rules!`. Its rules are read when the first call needs them.
@@ -156,6 +170,20 @@ impl Definition {
         self.0.marks.is_exported
     }
 
+    /// Who can see it, if it is found by its path and not by its place in the text.
+    pub(super) fn item(&self) -> Option<&VisibilityKind> {
+        self.0.marks.std.as_ref()?.item.as_ref()
+    }
+
+    pub(super) fn has_own_names(&self) -> bool {
+        let std = self.0.marks.std.as_ref();
+        std.is_some_and(|std| std.has_own_names)
+    }
+
+    pub(super) fn is_built_in(&self) -> bool {
+        self.0.marks.std.as_ref().is_some_and(|std| std.is_built_in)
+    }
+
     pub(super) fn text(&self) -> &str {
         self.0.source.text(self.0.rules.clone())
     }
@@ -173,7 +201,13 @@ impl Definition {
         let read = || {
             let tokens = self.0.source.tokens(self.0.rules.clone());
             let tokens = tokens.map_err(|error| error.to_string())?;
-            let rules = Rules::for_toolchain(tokens, edition, TOOLCHAIN);
+            let rules = match &self.0.marks.std {
+                None => Rules::for_toolchain(tokens, edition, TOOLCHAIN),
+                Some(StdMacro { item: None, .. }) => {
+                    Rules::for_toolchain(tokens, edition, Toolchain::Nightly)
+                }
+                Some(StdMacro { item: Some(_), .. }) => Rules::of_item(tokens, edition),
+            };
             let rules = rules.map_err(|error: DefinitionError| error.to_string())?;
             Ok(match self.0.marks.calls_own {
                 true => rules.with_own_calls(),
@@ -286,6 +320,7 @@ mod tests {
         is_sure: true,
         is_exported: false,
         calls_own: false,
+        std: None,
     };
     const ALL: Builds = Builds {
         normal: true,

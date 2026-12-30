@@ -44,6 +44,7 @@ pub(super) fn method_of_std(path: &str, name: &str, runs: Runs) -> Method {
     let path = std::iter::once("std").chain(path.split("::")).chain([name]);
     Method {
         declared: Declared::Outside(path.map(str::to_string).collect()),
+        of_std: None,
         runs,
         by: Vec::new(),
         output: Ty::Open(None),
@@ -127,7 +128,7 @@ impl<'a> Impls<'a> {
         of_trait: &TraitRef,
     ) -> Result<Vec<ImplNodeId>, SynParserError> {
         let mut found = Vec::new();
-        for def in self.of_trait(&of_trait.key) {
+        for def in self.own_of_trait(&of_trait.key) {
             let ImplKey::Own(id) = def.key else {
                 continue;
             };
@@ -149,14 +150,14 @@ impl<'a> Impls<'a> {
         let key = TraitKey::Std(id);
         let mut names: Vec<_> = of.method_names().collect();
         // The list has the methods of `std` that code uses, and an impl can have others.
-        for def in self.of_trait(&key) {
+        for def in self.own_of_trait(&key) {
             if let ImplKey::Own(id) = def.key {
                 let methods = self.links.impl_nodes[&id].methods.iter();
                 names.extend(methods.map(|method| method.name.as_str()));
             }
         }
         // Nobody can write an impl of `Fn`, and the list has no name for its call.
-        if self.links.known.is_function_trait(&key) {
+        if self.links.known.is_function_trait(&key) && !self.links.known.is_whole() {
             names.push("call");
         }
         running.add(
