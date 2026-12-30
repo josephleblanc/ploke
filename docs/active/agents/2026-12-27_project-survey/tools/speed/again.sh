@@ -1,0 +1,12 @@
+#!/bin/bash
+# again.sh <out.jsonl> : for a new commit of merged. Times: nomon, wren and merged in turns, since they depend on the
+# machine. Memory, bytes and rows: merged only, since they do not.
+o=$1; r() { bash "$(dirname "$0")/run.sh" "$1" "$2" "$3" "$4" "$o"; }
+export VERSIONS="nomon wren merged"
+r actions time semver 2; r stages time semver 3
+for p in petgraph syn tokio; do r actions time $p 1; r stages time $p 3; done
+for p in serde anstream toml_edit objc2-quartz-core; do r actions time $p 1; done
+r store time ploke 1
+export VERSIONS=merged
+for p in semver petgraph syn tokio serde; do r space counts $p 1; r stages counts $p 1; done
+r history time semver 1

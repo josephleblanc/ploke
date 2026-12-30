@@ -1,0 +1,22 @@
+# `cargo fetch` with this manifest downloads the packages that are measured, and what they depend on. Nothing is built.
+[package]
+name = "speed-sources"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "main.rs"
+
+[workspace]
+
+[dependencies]
+semver = "=1.0.27"
+petgraph = "=0.8.3"
+syn = "=2.0.100"
+tokio = "=1.52.3"
+serde = "=1.0.228"
+ash = "=0.38.0"
+anstream = "=1.0.1"
+toml_edit = "=0.22.27"
+objc2-quartz-core = "=0.3.2"
