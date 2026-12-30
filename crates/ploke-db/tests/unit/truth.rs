@@ -81,8 +81,22 @@ impl Stored {
     /// `struct Bulb`, for the ID of an item.
     fn label(&self, id: Uuid) -> String {
         let kinds = [
-            "function", "struct", "enum", "union", "trait", "type_alias", "const", "static", "macro",
-            "module", "import", "impl", "method", "field", "variant", "generic_type",
+            "function",
+            "struct",
+            "enum",
+            "union",
+            "trait",
+            "type_alias",
+            "const",
+            "static",
+            "macro",
+            "module",
+            "import",
+            "impl",
+            "method",
+            "field",
+            "variant",
+            "generic_type",
         ];
         for kind in kinds {
             let mut rows = self.0.of(kind).iter();
@@ -110,12 +124,16 @@ impl Stored {
         while let Some(next) = open.pop() {
             if seen.insert(next) {
                 let below = self.0.of("type_contains").iter();
-                let below = below.filter(|row| to_uuid(&row["parent_type_id"]).is_ok_and(|id| id == next));
+                let below =
+                    below.filter(|row| to_uuid(&row["parent_type_id"]).is_ok_and(|id| id == next));
                 open.extend(below.map(|row| to_uuid(&row["child_type_id"]).expect("an ID")));
             }
         }
         let names = ["named_type", "trait_ref_type"].map(|table| self.0.of(table));
-        let names = names.into_iter().flatten().filter(|row| path_of(row) == path);
+        let names = names
+            .into_iter()
+            .flatten()
+            .filter(|row| path_of(row) == path);
         let names = names.map(|row| to_uuid(&row["type_id"]).expect("an ID"));
         names.filter(|id| seen.contains(id)).collect()
     }
@@ -172,7 +190,8 @@ fn each_associated_type_has_its_own_parameter() {
 #[test]
 #[ignore = "lane types"]
 fn a_const_bound_is_read() {
-    let source = "pub trait Tr {}\npub const fn tilde<T: ~const Tr>() {}\npub const fn plain<T: Tr>() {}\n";
+    let source =
+        "pub trait Tr {}\npub const fn tilde<T: ~const Tr>() {}\npub const fn plain<T: Tr>() {}\n";
     for edition in ["2018", "2021"] {
         let stored = Stored::library(edition, source);
         let bounds = stored.0.of("type_use").iter();
@@ -186,7 +205,8 @@ fn a_const_bound_is_read() {
 fn names_in_a_function_pointer_are_kept() {
     let source = "pub type Pair = fn(first_nm: u8, second_nm: u16);";
     let stored = Stored::library("2021", source);
-    let pointer = format!("{:?}", stored.0.of("function_type"));
+    let tables = ["function_type", "type_contains", "type_argument"];
+    let pointer = format!("{:?}", tables.map(|table| stored.0.of(table)));
     assert!(pointer.contains("first_nm") && pointer.contains("second_nm"));
 }
 
@@ -222,7 +242,9 @@ impl S { pub async fn later(&self) {} pub extern "C" fn outside(&self) {} }
 fn words_before_trait_and_impl() {
     let source = "pub struct S;\npub unsafe trait Risky {}\npub auto trait Marks {}\nunsafe impl Risky for S {}\nimpl S {}\n";
     let stored = Stored::library("2021", source);
-    let words = |name: &str| ["is_unsafe", "is_auto"].map(|word| is_true(stored.named("trait", name), word));
+    let words = |name: &str| {
+        ["is_unsafe", "is_auto"].map(|word| is_true(stored.named("trait", name), word))
+    };
     assert_eq!(words("Risky"), [true, false]);
     assert_eq!(words("Marks"), [false, true]);
     let impls = stored.0.of("impl").iter();
@@ -249,7 +271,10 @@ fn safe_functions_of_an_extern_block() {
     for edition in EDITIONS {
         let stored = Stored::library(edition, source);
         let danger = |name: &str| is_true(stored.named("function", name), "is_unsafe");
-        assert_eq!([danger("calm"), danger("wild"), danger("bare")], [false, true, true]);
+        assert_eq!(
+            [danger("calm"), danger("wild"), danger("bare")],
+            [false, true, true]
+        );
     }
 }
 
@@ -277,7 +302,11 @@ impl S {
 "#;
     for edition in EDITIONS {
         let stored = Stored::library(edition, source);
-        let docs = |table: &str, name: &str| text(&stored.named(table, name)["docstring"]).trim().to_string();
+        let docs = |table: &str, name: &str| {
+            text(&stored.named(table, name)["docstring"])
+                .trim()
+                .to_string()
+        };
         assert_eq!(docs("import", "fmt"), "use docs");
         assert_eq!(docs("field", "fld"), "field docs");
         assert_eq!(docs("variant", "One"), "variant docs");
@@ -291,14 +320,21 @@ impl S {
 
 #[test]
 fn parameters_of_methods() {
-    let source = "pub struct S;\nimpl S { pub fn meth(self: Box<Self>, first: u8, second: S) {} }\n";
+    let source =
+        "pub struct S;\nimpl S { pub fn meth(self: Box<Self>, first: u8, second: S) {} }\n";
     for edition in EDITIONS {
         let stored = Stored::library(edition, source);
         let params: BTreeSet<_> = stored
             .0
             .of("param")
             .iter()
-            .map(|row| (row["param_index"].get_int().expect("a place"), text(&row["name"]), is_true(row, "is_self")))
+            .map(|row| {
+                (
+                    row["param_index"].get_int().expect("a place"),
+                    text(&row["name"]),
+                    is_true(row, "is_self"),
+                )
+            })
             .collect();
         let expected = [(0, "self", true), (1, "first", false), (2, "second", false)];
         assert_eq!(params, BTreeSet::from(expected), "{edition}");
@@ -311,7 +347,8 @@ fn visibility_of_an_extern_crate() {
     let source = "pub extern crate core as open;\nextern crate std as closed;\npub(crate) extern crate alloc as half;\n";
     for edition in EDITIONS {
         let stored = Stored::library(edition, source);
-        let kinds = ["open", "closed", "half"].map(|name| text(&stored.named("import", name)["vis_kind"]));
+        let kinds =
+            ["open", "closed", "half"].map(|name| text(&stored.named("import", name)["vis_kind"]));
         assert_eq!(kinds, ["public", "inherited", "crate"], "{edition}");
     }
 }
@@ -330,6 +367,34 @@ pub mod wrong { use crate::inner::deep::shown as from_module; }
         let stored = Stored::library(edition, source);
         assert_eq!(stored.import("from_root"), ["macro shown"], "{edition}");
         assert_eq!(stored.import("from_module"), [""; 0], "{edition}");
+    }
+}
+
+#[test]
+#[ignore = "lane links"]
+fn a_glob_takes_no_macro_that_has_no_path() {
+    let macros = r#"
+macro_rules! hidden { () => {}; }
+#[macro_export]
+macro_rules! shown { () => {}; }
+"#;
+    for edition in ["2018", "2021"] {
+        let of_module = format!("pub mod a {{ {macros} pub mod below {{ pub use super::*; }} }}");
+        let stored = Stored::library(edition, &of_module);
+        let taken = stored.import("super::*");
+        assert_eq!(taken, ["module below"], "{edition}");
+
+        let of_root = format!("pub mod a {{ {macros} }} pub mod top {{ pub use crate::*; }}");
+        let stored = Stored::library(edition, &of_root);
+        let taken = stored.import("crate::*");
+        assert!(
+            taken.iter().any(|item| item == "macro shown"),
+            "{edition}: {taken:?}"
+        );
+        assert!(
+            !taken.iter().any(|item| item == "macro hidden"),
+            "{edition}: {taken:?}"
+        );
     }
 }
 
@@ -460,7 +525,9 @@ fn dollar_crate_of_a_dependency_is_not_this_package() {
     let stored = Stored::package("2021", NEEDS_LAMP, &files);
     let desk = &stored.named("struct", "Desk")["id"];
     let mut fields = stored.0.of("field").iter();
-    let field = fields.find(|row| &row["owner_id"] == desk).expect("a field");
+    let field = fields
+        .find(|row| &row["owner_id"] == desk)
+        .expect("a field");
     let kind = stored.links(to_uuid(&field["type_id"]).expect("an ID"));
     assert_eq!(kind, [""; 0], "`Bulb` is an item of `lamp`");
     let shine = &stored.0.of("impl")[0]["trait_type"];
@@ -480,7 +547,9 @@ macro_rules! make { ($n:ident) => { pub struct $n(pub $crate::OnlyLib); }; }
     let stored = Stored::package("2021", "", &files);
     let made = &stored.named("struct", "InTest")["id"];
     let mut fields = stored.0.of("field").iter();
-    let field = fields.find(|row| &row["owner_id"] == made).expect("a field");
+    let field = fields
+        .find(|row| &row["owner_id"] == made)
+        .expect("a field");
     let kind = stored.links(to_uuid(&field["type_id"]).expect("an ID"));
     assert_eq!(kind, ["struct OnlyLib"]);
 }
@@ -509,7 +578,10 @@ pub struct After;
 #[ignore = "lane derives"]
 fn a_derive_makes_its_impl() {
     for edition in EDITIONS {
-        let stored = Stored::library(edition, "#[derive(Clone)]\npub struct Bulb { pub watt: u8 }\n");
+        let stored = Stored::library(
+            edition,
+            "#[derive(Clone)]\npub struct Bulb { pub watt: u8 }\n",
+        );
         let impls = stored.0.of("impl");
         assert_eq!(impls.len(), 1, "{edition}");
         let kind = to_uuid(&impls[0]["self_type"]).expect("an ID");

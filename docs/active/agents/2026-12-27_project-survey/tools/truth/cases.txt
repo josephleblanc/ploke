@@ -912,3 +912,13 @@ pub struct Bulb { pub watt: u8 }
 ==== src/lib.rs
 pub struct Bulb;
 std::thread_local! { pub static LIT: Bulb = Bulb; }
+#### t17globmacro | 2018 2021
+==== src/lib.rs
+pub mod a {
+    macro_rules! hidden { () => {}; }
+    #[macro_export]
+    macro_rules! shown { () => {}; }
+    pub struct Lamp;
+    pub mod below { pub use super::*; }
+}
+pub mod top { pub use crate::*; }
