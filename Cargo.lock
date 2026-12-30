@@ -639,52 +639,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "async-stdin"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1ff8b5d9b5ec29e0f49583ba71847b8c8888b67a8510133048a380903aa6822"
-dependencies = [
- "tokio",
-]
-
-[[package]]
-name = "async-stream"
-version = "0.3.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0b5a71a6f37880a80d1d7f19efd781e4b5de42c88f0722cc13bcb6cc2cfe8476"
-dependencies = [
- "async-stream-impl",
- "futures-core",
- "pin-project-lite",
-]
-
-[[package]]
-name = "async-stream-impl"
-version = "0.3.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c7c24de15d275a1ecfd47a380fb4d5ec9bfe0933f309ed5e705b775596a3574d"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.100",
-]
-
-[[package]]
 name = "async-task"
 version = "4.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
-
-[[package]]
-name = "async-throttle"
-version = "0.3.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c99532de164435a0b91279e715bff4fa0d164643b409a67761907ffc210ee8f"
-dependencies = [
- "backoff",
- "dashmap 5.5.3",
- "tokio",
-]
 
 [[package]]
 name = "async-trait"
@@ -847,20 +805,6 @@ dependencies = [
  "cmake",
  "dunce",
  "fs_extra",
-]
-
-[[package]]
-name = "backoff"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b62ddb9cb1ec0a098ad4bbf9344d0713fa193ae1a80af55febcff2627b6a00c1"
-dependencies = [
- "futures-core",
- "getrandom 0.2.15",
- "instant",
- "pin-project-lite",
- "rand 0.8.5",
- "tokio",
 ]
 
 [[package]]
@@ -2598,12 +2542,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aaf95b3e5c8f23aa320147307562d361db0ae0d51242340f558153b4eb2439b"
 
 [[package]]
-name = "downcast"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1435fa1053d8b2fbbe9be7e97eca7f33d37b28409959813daefc1446a14247f1"
-
-[[package]]
 name = "downcast-rs"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3256,16 +3194,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fake"
-version = "4.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2f5f203b70a419cb8880d1cfe6bebe488add0a0307d404e9f24021e5fd864b80"
-dependencies = [
- "deunicode",
- "rand 0.9.1",
-]
-
-[[package]]
 name = "fancy-regex"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3484,12 +3412,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fragile"
-version = "2.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "28dd6caf6059519a65843af8fe2a3ae298b14b80179855aeb4adc2c1934ee619"
-
-[[package]]
 name = "fs_extra"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3587,12 +3509,6 @@ name = "futures-task"
 version = "0.3.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f90f7dce0722e95104fcb095585910c0977252f286e354b5e3bd38902cd99988"
-
-[[package]]
-name = "futures-timer"
-version = "3.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f288b0a4f20f9a56b5d1da57e2227c661b7b16168e2f72365f57b63326e29b24"
 
 [[package]]
 name = "futures-util"
@@ -4144,29 +4060,6 @@ dependencies = [
  "thiserror 2.0.18",
  "time",
  "url",
-]
-
-[[package]]
-name = "governor"
-version = "0.10.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3cbe789d04bf14543f03c4b60cd494148aa79438c8440ae7d81a7778147745c3"
-dependencies = [
- "cfg-if 1.0.0",
- "dashmap 6.1.0",
- "futures-sink",
- "futures-timer",
- "futures-util",
- "getrandom 0.3.1",
- "hashbrown 0.15.2",
- "nonzero_ext",
- "parking_lot",
- "portable-atomic",
- "quanta",
- "rand 0.9.1",
- "smallvec",
- "spinning_top",
- "web-time",
 ]
 
 [[package]]
@@ -4906,15 +4799,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "instant"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
-dependencies = [
- "cfg-if 1.0.0",
-]
-
-[[package]]
 name = "ipnet"
 version = "2.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5628,33 +5512,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mockall"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "43766c2b5203b10de348ffe19f7e54564b64f3d6018ff7648d1e2d6d3a0f0a48"
-dependencies = [
- "cfg-if 1.0.0",
- "downcast",
- "fragile",
- "lazy_static",
- "mockall_derive",
- "predicates",
- "predicates-tree",
-]
-
-[[package]]
-name = "mockall_derive"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "af7cbce79ec385a1d4f54baa90a76401eb15d9cab93685f62e7e9f942aa00ae2"
-dependencies = [
- "cfg-if 1.0.0",
- "proc-macro2",
- "quote",
- "syn 2.0.100",
-]
-
-[[package]]
 name = "monostate"
 version = "0.1.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5856,12 +5713,6 @@ dependencies = [
  "memchr",
  "minimal-lexical",
 ]
-
-[[package]]
-name = "nonzero_ext"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "38bf9645c8b145698bb0b18a4637dcacbc421ea49bef2317e4fd8065a387cf21"
 
 [[package]]
 name = "notify"
@@ -6834,10 +6685,6 @@ dependencies = [
 [[package]]
 name = "ploke-common"
 version = "0.1.0"
-dependencies = [
- "syn 2.0.100",
- "thiserror 2.0.18",
-]
 
 [[package]]
 name = "ploke-core"
@@ -6845,7 +6692,6 @@ version = "0.1.0"
 dependencies = [
  "blake3",
  "cozo",
- "lazy_static",
  "proc-macro2",
  "rayon",
  "serde",
@@ -6860,7 +6706,6 @@ name = "ploke-db"
 version = "0.1.0"
 dependencies = [
  "bm25",
- "clap",
  "cozo",
  "criterion 0.7.0",
  "crossbeam-channel",
@@ -6870,7 +6715,6 @@ dependencies = [
  "ploke-common",
  "ploke-core",
  "ploke-db-derive",
- "ploke-embed",
  "ploke-error",
  "ploke-test-utils",
  "ploke-transform",
@@ -6882,7 +6726,6 @@ dependencies = [
  "tempfile",
  "thiserror 1.0.69",
  "tokio",
- "tokio-test",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -6938,7 +6781,6 @@ dependencies = [
  "candle-transformers",
  "cozo",
  "crossbeam-channel",
- "futures",
  "hf-hub",
  "httpmock",
  "itertools 0.14.0",
@@ -6950,7 +6792,6 @@ dependencies = [
  "ploke-llm",
  "ploke-test-utils",
  "ploke-transform",
- "rayon",
  "reqwest 0.12.15",
  "serde",
  "serde_json",
@@ -6967,7 +6808,6 @@ name = "ploke-error"
 version = "0.1.0"
 dependencies = [
  "miette",
- "proc-macro2",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -7018,12 +6858,10 @@ dependencies = [
 name = "ploke-io"
 version = "0.1.0"
 dependencies = [
- "blake3",
  "dashmap 6.1.0",
  "futures",
  "itertools 0.14.0",
  "lazy_static",
- "mockall",
  "mpatch",
  "notify",
  "ploke-common",
@@ -7056,7 +6894,6 @@ dependencies = [
  "futures",
  "fxhash",
  "google-cloud-auth",
- "http 1.3.1",
  "httpmock",
  "itertools 0.14.0",
  "once_cell",
@@ -7116,7 +6953,6 @@ dependencies = [
  "thiserror 2.0.18",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "uuid",
 ]
 
@@ -7145,19 +6981,11 @@ version = "0.1.0"
 name = "ploke-test-macros"
 version = "0.1.0"
 dependencies = [
- "colored 3.0.0",
- "env_logger 0.11.8",
- "heck",
- "itertools 0.14.0",
- "lazy_static",
- "log",
- "ploke-common",
  "ploke-core",
  "proc-macro-error",
  "proc-macro2",
  "quote",
  "syn 2.0.100",
- "syn_parser",
 ]
 
 [[package]]
@@ -7173,10 +7001,7 @@ dependencies = [
  "ploke-db",
  "ploke-error",
  "ploke-transform",
- "proc-macro2",
- "serde",
  "syn_parser",
- "tokio",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -7227,12 +7052,10 @@ name = "ploke-tree-egui"
 version = "0.1.0"
 dependencies = [
  "eframe 0.33.3",
- "egui 0.33.3",
  "getrandom 0.2.15",
  "getrandom 0.3.1",
  "log",
  "ploke-tree",
- "serde",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -7254,11 +7077,8 @@ dependencies = [
  "crossterm 0.29.0",
  "dirs 6.0.0",
  "dotenvy",
- "fake",
- "flume",
  "futures",
  "fxhash",
- "governor",
  "insta",
  "itertools 0.14.0",
  "lasso",
@@ -7266,8 +7086,6 @@ dependencies = [
  "log",
  "loom",
  "mpatch",
- "nonzero_ext",
- "num_cpus",
  "once_cell",
  "percent-encoding",
  "ploke-core",
@@ -7281,7 +7099,6 @@ dependencies = [
  "ploke-transform",
  "proptest",
  "pulldown-cmark",
- "quote",
  "rand 0.9.1",
  "ratatui",
  "regex",
@@ -7295,13 +7112,10 @@ dependencies = [
  "syn_parser",
  "syntect",
  "tempfile",
- "test-context",
  "textwrap 0.16.2",
  "thiserror 2.0.18",
  "tokio",
  "tokio-stream",
- "tokio-test",
- "tokio-utils",
  "toml 0.9.5",
  "tracing",
  "tracing-appender",
@@ -7337,7 +7151,6 @@ name = "ploke-walk-ui"
 version = "0.1.0"
 dependencies = [
  "eframe 0.34.3",
- "egui 0.34.3",
  "egui_kittest",
  "ploke-eval",
  "serde_json",
@@ -7450,32 +7263,6 @@ name = "precomputed-hash"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "925383efa346730478fb4838dbe9137d2a47675ad789c546d150a6e1dd4ab31c"
-
-[[package]]
-name = "predicates"
-version = "3.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a5d19ee57562043d37e82899fade9a22ebab7be9cef5026b07fda9cdd4293573"
-dependencies = [
- "anstyle",
- "predicates-core",
-]
-
-[[package]]
-name = "predicates-core"
-version = "1.0.9"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "727e462b119fe9c93fd0eb1429a5f7647394014cf3c04ab2c0350eeb09095ffa"
-
-[[package]]
-name = "predicates-tree"
-version = "1.0.12"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72dd2d6d381dfb73a193c7fca536518d7caee39fc8503f74e7dc0be0531b425c"
-dependencies = [
- "predicates-core",
- "termtree",
-]
 
 [[package]]
 name = "presser"
@@ -7674,21 +7461,6 @@ name = "quadrature"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2054ccb02f454fcb2bc81e343aa0a171636a6331003fd5ec24c47a10966634b7"
-
-[[package]]
-name = "quanta"
-version = "0.12.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3ab5a9d756f0d97bdc89019bd2e4ea098cf9cde50ee7564dde6b81ccc8f06c7"
-dependencies = [
- "crossbeam-utils",
- "libc",
- "once_cell",
- "raw-cpuid 11.5.0",
- "wasi 0.11.0+wasi-snapshot-preview1",
- "web-sys",
- "winapi",
-]
 
 [[package]]
 name = "quick-error"
@@ -8289,19 +8061,6 @@ dependencies = [
  "bitflags 2.11.1",
  "serde",
  "serde_derive",
-]
-
-[[package]]
-name = "ron"
-version = "0.11.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "db09040cc89e461f1a265139777a2bde7f8d8c67c4936f700c63ce3e2904d468"
-dependencies = [
- "base64 0.22.1",
- "bitflags 2.11.1",
- "serde",
- "serde_derive",
- "unicode-ident",
 ]
 
 [[package]]
@@ -8913,15 +8672,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
 
 [[package]]
-name = "shutdown-async"
-version = "0.1.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e2799e69bde7e68bedd86c6d94bffa783219114f1f31435ddda61f4aeba348ff"
-dependencies = [
- "tokio",
-]
-
-[[package]]
 name = "signal-hook"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9183,15 +8933,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "spinning_top"
-version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d96d2d1d716fb500937168cc09353ffdc7a012be8475ac7308e1bdf0e3923300"
-dependencies = [
- "lock_api",
-]
-
-[[package]]
 name = "spirv"
 version = "0.3.0+sdk-1.3.268.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9397,7 +9138,6 @@ dependencies = [
  "colored 3.0.0",
  "cozo",
  "criterion 0.5.1",
- "dashmap 6.1.0",
  "derive_test_helpers",
  "env_logger 0.11.8",
  "flume",
@@ -9411,11 +9151,9 @@ dependencies = [
  "ploke-core",
  "ploke-error",
  "ploke-mbe",
- "ploke-test-macros",
  "proc-macro2",
  "quote",
  "rayon",
- "ron 0.11.0",
  "serde",
  "serde_json",
  "syn 1.0.109",
@@ -9424,7 +9162,6 @@ dependencies = [
  "syn_parser_macros",
  "tempfile",
  "thiserror 2.0.18",
- "tokio",
  "toml 0.9.5",
  "tracing",
  "tracing-appender",
@@ -9438,7 +9175,6 @@ name = "syn_parser_fixtures"
 version = "0.1.0"
 dependencies = [
  "colored 3.0.0",
- "env_logger 0.11.8",
  "itertools 0.14.0",
  "lazy_static",
  "log",
@@ -9457,9 +9193,6 @@ dependencies = [
 name = "syn_parser_macros"
 version = "0.1.0"
 dependencies = [
- "ploke-core",
- "proc-macro-error",
- "proc-macro2",
  "quote",
  "syn 2.0.100",
 ]
@@ -9602,33 +9335,6 @@ checksum = "633c1a546cee861a1a6d0dc69ebeca693bf4296661ba7852b9d21d159e0506df"
 dependencies = [
  "libc",
  "winapi",
-]
-
-[[package]]
-name = "termtree"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f50febec83f5ee1df3015341d8bd429f2d1cc62bcba7ea2076759d315084683"
-
-[[package]]
-name = "test-context"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb69cce03e432993e2dc1f93f7899b952300fcb6dc44191a1b830b60b8c3c8aa"
-dependencies = [
- "futures",
- "test-context-macros",
-]
-
-[[package]]
-name = "test-context-macros"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "97e0639209021e54dbe19cafabfc0b5574b078c37358945e6d473eabe39bb974"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.100",
 ]
 
 [[package]]
@@ -9911,19 +9617,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tokio-test"
-version = "0.4.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2468baabc3311435b55dd935f702f42cd1b8abb7e754fb7dfb16bd36aa88f9f7"
-dependencies = [
- "async-stream",
- "bytes",
- "futures-core",
- "tokio",
- "tokio-stream",
-]
-
-[[package]]
 name = "tokio-util"
 version = "0.7.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9934,18 +9627,6 @@ dependencies = [
  "futures-sink",
  "pin-project-lite",
  "tokio",
-]
-
-[[package]]
-name = "tokio-utils"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "de75f75f464153a50fe48b9675360e3cf2ae1d7d81f9751363bd2ee4888f5ce8"
-dependencies = [
- "async-stdin",
- "async-throttle",
- "shutdown-async",
- "tub",
 ]
 
 [[package]]
@@ -10206,16 +9887,6 @@ name = "ttf-parser"
 version = "0.25.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2df906b07856748fa3f6e0ad0cbaa047052d4a7dd609e231c4f72cee8c36f31"
-
-[[package]]
-name = "tub"
-version = "0.3.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6bca43faba247bc76eb1d6c1b8b561e4a1c5bdd427cc3d7a007faabea75c683a"
-dependencies = [
- "crossbeam-queue",
- "tokio",
-]
 
 [[package]]
 name = "twox-hash"

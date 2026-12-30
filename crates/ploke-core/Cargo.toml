@@ -12,7 +12,6 @@ serde = { workspace = true, features = ["derive"] }
 proc-macro2 = { workspace = true, features = ["span-locations"] }
 thiserror = { workspace = true }
 cozo = { workspace = true, optional = true }
-lazy_static = { workspace = true }
 blake3 = "1.8"
 rayon = { workspace = true, optional = true }
 tokio = { workspace = true, optional = true }

@@ -23,7 +23,6 @@ ploke-transform = { path = "../ploke-transform" }
 
 # concurrency
 tokio = { workspace = true }
-rayon = { workspace = true }
 crossbeam-channel = { workspace = true }
 
 # error handling
@@ -42,7 +41,6 @@ tokenizers = "0.21"
 ploke-test-utils = { path = "../../test-utils" }
 tracing = { workspace = true }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-futures = "0.3"
 httpmock = "0.7"
 once_cell = "1"
 
