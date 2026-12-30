@@ -72,3 +72,21 @@ The test of the format also asks to raise `STARTING_DB_CACHE_VERSION` in `ploke-
 The line was taken from the merged code, with the columns `place` and `type_id` of lane `typecalls`.
 
 **Together with calls in types:** an attribute of an item that waits for its types is recorded when the item is. A procedural derive gets `list!(T)` in a field as it is written, so serde gives `T` no bound there; rustc does the same (checked).
+
+## 5. Time
+
+Release build, median of 15 parses, two rounds each. "Before" is `wren/merged` at `14e521c74`, with nothing kept between parses.
+
+| Package | Before, first scan | Now, first scan | Now, packages kept |
+|---|---:|---:|---:|
+| `reqwest` 0.13.3 | 81 to 86 ms | 268 to 275 ms | 67 ms |
+| `zbus` 5.15.0 | 319 to 321 ms | 602 to 635 ms | 84 ms |
+| `cargo_metadata` 0.22.0 | 182 to 190 ms | 204 to 218 ms | 75 ms |
+| `tokio` 1.52.3 | 417 to 438 ms | 428 to 439 ms | 394 ms |
+| `syn` 2.0.100 | 358 to 411 ms | 393 to 408 ms | 362 to 373 ms |
+| `openssl` 0.10.83 | 175 to 180 ms | 180 to 181 ms | 179 to 190 ms |
+
+The first scan of a package that uses `#[tokio::test]` now reads `tokio`, about 170 ms of the 190 ms more in `reqwest`: only its `lib.rs` says that `test` comes from `tokio-macros`. The later scans of
+the app keep it (lane `cache`). "Before" was not measured with kept packages. A way to save it, not tried: read only the files that lead to the name.
+
+Four of the 981 packages cannot be parsed, with the same errors before and after: `fxhash` 0.2.1, `erased-serde` 0.4.6 and 0.4.12 (syntax), `strum_macros` 0.26.4 (two functions with one ID).
