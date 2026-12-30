@@ -18,7 +18,7 @@ const GLOW: &str = "pub fn glow(&self) -> &'static str {\n        \"tungsten\"\n
 
 impl Indexed {
     /// Writes these files in `src`, and does what the app does then.
-    async fn edit(&self, files: &[(&str, &str)]) {
+    pub(crate) async fn edit(&self, files: &[(&str, &str)]) {
         let path = |name: &str| self.root().join("src").join(name);
         for (name, text) in files {
             std::fs::write(path(name), text).expect("write source");
