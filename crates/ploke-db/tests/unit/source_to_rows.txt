@@ -166,7 +166,7 @@ syntax_edge: relation_kind="VariantField" source_id=Mode@lib:28.Dim source_kind=
 trait: docstring="Has sides." id=Shape@shapes:1 methods=[area@shapes:6, double@shapes:7] module_id=shapes@shapes:1 name="Shape" span="/// Has sides.\np" to " * 2 }\n}" tracking_hash=some vis_kind="public"
 trait: id=Shade@lib:49 methods=[over@lib:54] module_id=crate@lib:1 name="Shade" span="pub trait Shade " to "L; W];\n}" tracking_hash=some vis_kind="public"
 type_alias: docstring="Many lamps." id=Lamps@lib:31 module_id=crate@lib:1 name="Lamps" span="/// Many lamps.\n" to "a, 'a>>;" tracking_hash=some ty_id=Vec<Lamp<'a, 'a>> vis_kind="public"
-type_alias: id=Byte@place:4 module_id=placed@place:1 name="Byte" span="pub type Byte = byte!();" tracking_hash=some ty_id=byte!() vis_kind="public"
+type_alias: id=Byte@place:4 module_id=placed@place:1 name="Byte" span="pub type Byte = byte!();" tracking_hash=some ty_id=u8 vis_kind="public"
 type_argument: kind="AssocType" name="Item" position=0 segment=0 type_id=Iterator<Item = u8>
 type_argument: kind="AssocType" name="Unit" position=0 segment=0 type_id=Form<Unit = u8>
 type_argument: kind="FunctionParam" position=0 segment=0 type_id=Fn(u8) -> u8
@@ -283,7 +283,7 @@ type_use: id=MethodReturn of glow@lib:20 is_tilde_const=false owner_id=glow@lib:
 type_use: id=MethodReturn of over@lib:54 is_tilde_const=false owner_id=over@lib:54 role="MethodReturn" root_type_id=[L; W]
 type_use: id=StaticType of TOTAL@lib:35 is_tilde_const=false owner_id=TOTAL@lib:35 role="StaticType" root_type_id=*const u8
 type_use: id=TraitSuper of Shape@shapes:1 is_tilde_const=false owner_id=Shape@shapes:1 polarity="Positive" role="TraitSuper" root_type_id=Sized
-type_use: id=TypeAliasTarget of Byte@place:4 is_tilde_const=false owner_id=Byte@place:4 role="TypeAliasTarget" root_type_id=byte!()
+type_use: id=TypeAliasTarget of Byte@place:4 is_tilde_const=false owner_id=Byte@place:4 role="TypeAliasTarget" root_type_id=u8
 type_use: id=TypeAliasTarget of Lamps@lib:31 is_tilde_const=false owner_id=Lamps@lib:31 role="TypeAliasTarget" root_type_id=Vec<Lamp<'a, 'a>>
 type_use: id=TypeAliasTarget of Unit@lib:25 is_tilde_const=false owner_id=Unit@lib:25 role="TypeAliasTarget" root_type_id=(u8, u16)
 type_use: id=WhereGenericParamBound of sell@lib:39.F is_tilde_const=false owner_id=sell@lib:39.F polarity="Positive" role="WhereGenericParamBound" root_type_id=Send

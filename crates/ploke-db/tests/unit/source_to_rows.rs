@@ -98,6 +98,9 @@ impl Tables {
                 }
                 "type_use" => format!("{} of {}", text(&row["role"]), self.show(&row["owner_id"])),
                 _ if key == "type_id" => self.type_text(table, row, id),
+                "macro_call" => {
+                    format!("{}! of {}", text(&row["path"]), self.show(&row["owner_id"]))
+                }
                 _ => {
                     let file = self.file_of(id);
                     let source = std::fs::read_to_string(&file).unwrap();
@@ -374,7 +377,10 @@ fn lines(tables: &Tables) -> Vec<String> {
                 }
                 let shown = match column.as_str() {
                     "tracking_hash" | "file_hash" | "inputs_hash" => "some".to_string(),
-                    "span" => ends(&tables.file_of(to_uuid(&row["id"]).unwrap()), value),
+                    "span" => {
+                        let item = if table == "macro_call" { "owner_id" } else { "id" };
+                        ends(&tables.file_of(to_uuid(&row[item]).unwrap()), value)
+                    }
                     _ => tables.show(value),
                 };
                 line += &format!(" {column}={shown}");

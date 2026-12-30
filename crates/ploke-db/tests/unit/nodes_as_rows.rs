@@ -773,6 +773,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                     ("Procedural", Some(package.clone()), Some(name.clone()))
                 }
                 CallGap::Call(error) => ("Call", None, Some(error.clone())),
+                CallGap::Type(error) => ("Type", None, Some(error.clone())),
                 other => panic!("no test makes {other:?} yet"),
             };
             let values = vec![
@@ -1034,6 +1035,42 @@ as_is!(1);
     assert_eq!(of_call.len(), 1);
     assert_eq!(of_call[0]["call_id"], id_of("as_is"));
     assert_eq!(of_call[0]["made_span"], DataValue::Null);
+}
+
+#[test]
+fn a_call_in_a_type_is_stored_with_the_type_it_makes() {
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = std::fs::canonicalize(folder.path()).expect("folder");
+    std::fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"made\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let source = "
+macro_rules! byte { () => { u8 }; (two) => { 1 + 1 }; }
+pub struct Lamp { light: Vec<byte!()> }
+pub type Lost = byte!(two);
+";
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("write file");
+    std::fs::write(root.join("src/lib.rs"), source).expect("write file");
+    let tables = assert_stored(&root);
+
+    let calls = tables.of("macro_call");
+    let of_item = |table: &str| {
+        let owner = &tables.of(table)[0]["id"];
+        let call = calls.iter().find(|call| call["owner_id"] == *owner);
+        call.expect("the call")
+    };
+    assert!(calls.iter().all(|call| call["place"] == string("Type")));
+    let made = &of_item("struct")["type_id"];
+    let named = tables.of("named_type").iter();
+    let byte = named.filter(|row| row["type_id"] == *made).collect_vec();
+    assert_eq!(byte.len(), 1);
+    assert_eq!(byte[0]["path"], DataValue::List(vec![string("u8")]));
+
+    let lost = of_item("type_alias");
+    assert_eq!(lost["type_id"], DataValue::Null);
+    let gaps = tables.of("macro_gap");
+    assert_eq!(gaps.len(), 1);
+    assert_eq!(gaps[0]["call_id"], lost["id"]);
+    assert_eq!(gaps[0]["cause"], string("Type"));
 }
 
 /// `crate::Lamp` in a file that the library and the program share is an item of each.
