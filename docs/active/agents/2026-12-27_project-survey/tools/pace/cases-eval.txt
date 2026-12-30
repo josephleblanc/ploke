@@ -1,0 +1,7 @@
+a comment line at the top of one file | src/spec.rs |  | // note\n
+one number in the body of one function | src/spec.rs | max_turns: 40, | max_turns: 41,
+a new function at the end of one file | src/spec.rs | use crate::prelude::*; | use crate::prelude::*;\npub fn pace_probe() {}
+other fs for all files: std::fs becomes tokio::fs | src/prelude.rs | pub use std::fs; | pub use tokio::fs;
+another type under an unchanged name | src/prelude.rs | pub use ploke_records::ids::CampaignId; | pub use crate::spec::EvalBudget as CampaignId;
+a macro writes another visibility | src/cli/prototype1_state/typestate/aliases.rs | $vis const $shape: RuntimeShape | pub(super) const $shape: RuntimeShape
+a feature less by default | Cargo.toml | default = ["convert_keyword_2015", "live_api_tests"] | default = ["convert_keyword_2015"]

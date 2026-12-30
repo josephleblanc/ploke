@@ -229,6 +229,35 @@ async fn an_item_says_which_attribute_macro_can_change_it() {
     assert!(!error.contains("#[gone::wrap]"), "{error}");
 }
 
+/// As with `#[async_trait]`: the method has no attribute, and still a macro writes it again.
+#[tokio::test]
+async fn an_item_says_which_macros_are_around_it() {
+    let source = "pub struct Lamp;\n#[gone::wrap] impl Lamp { pub fn glow(&self) {} }\n\
+        #[gone::wrap] pub mod room {\n#[gone::wrap] pub trait Shine { fn shine(&self); }\n}\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let file = "src/lib.rs";
+    let place = |line: usize| {
+        format!("#[gone::wrap] src/lib.rs:{line}: no macro with this name is in scope")
+    };
+    for (kind, module, name, lines) in [
+        ("method", "crate::Lamp", "glow", vec![2]),
+        ("method", "crate::room::Shine", "shine", vec![3, 4]),
+        ("trait", "crate::room", "Shine", vec![3]),
+    ] {
+        let info = macros(&indexed, kind, file, module, name).await;
+        let around = info.expect("macros").may_change_it.expect("a gap");
+        let expected: BTreeSet<_> = lines.into_iter().map(place).collect();
+        assert_eq!(reasons(&around), expected, "{name}");
+    }
+    let lamp = macros(&indexed, "struct", file, "crate", "Lamp").await;
+    let lamp = lamp.expect("macros");
+    assert_eq!(lamp.may_change_it, None);
+    assert_eq!(
+        reasons(&lamp.missing.expect("a gap")),
+        BTreeSet::from([place(2)])
+    );
+}
+
 #[tokio::test]
 async fn a_lookup_that_finds_nothing_says_what_is_missing_there() {
     let indexed = Indexed::with_files(&[("lib.rs", LAMPS)]).await;
@@ -722,7 +751,10 @@ async fn an_answer_counts_what_is_not_expanded_at_its_items() {
         _ => format!("derives: {derives}, attribute macros: {attributes}"),
     };
     let note = found.note.expect("a note");
-    assert!(note.contains(&line("The found items", &counts)), "{note}");
+    assert!(
+        note.contains(&line("The found items or what is around them", &counts)),
+        "{note}"
+    );
     let note = ask("garden").await.note.unwrap_or_default();
     assert!(!note.contains("not expanded"), "{note}");
 }

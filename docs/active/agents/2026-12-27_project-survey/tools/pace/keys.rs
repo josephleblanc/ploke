@@ -329,6 +329,18 @@ fn main() {
     if mode == "alloc" {
         COUNT.store(true, Relaxed);
     }
+    if mode == "parse" {
+        timer(1000);
+        for _ in 0..args[2].parse().unwrap() {
+            let mut line = String::new();
+            let t = mark();
+            let ws = syn_parser::parse_workspace(Path::new(&args[1]), None).unwrap();
+            step(&mut line, "parse", t);
+            drop(ws);
+            println!("{line}");
+        }
+        return save(&args[3]);
+    }
     let db = Database::init_with_schema().unwrap();
     let mut line = String::new();
     let t = mark();
@@ -336,6 +348,101 @@ fn main() {
     drop(db.store_workspace(ws).unwrap());
     step(&mut line, "store", t);
     println!("{line} {}", resident());
+    // Writes a vector for each item, with the check whether it changed or (`plain`) without
+    if mode == "put" {
+        use ploke_db::multi_embedding::hnsw_ext::HnswExt;
+        let plain = std::env::var("PLAIN").is_ok();
+        let set = db.with_active_set(|set| set.clone()).unwrap();
+        db.ensure_embedding_relation(&set).unwrap();
+        if std::env::var("INDEX").is_ok() {
+            db.create_embedding_index(&set).unwrap();
+        }
+        let pending = db.list_pending().unwrap();
+        let (mut took, mut n, mut last) = (0.0, 0, 0);
+        for batch in pending.chunks(32) {
+            let read = db.read_pending(batch).unwrap();
+            let vectors: Vec<_> = read
+                .into_iter()
+                .flat_map(|part| {
+                    let ty = part.ty;
+                    part.into_items().map(move |item| (ty, item))
+                })
+                .map(|(ty, item)| {
+                    n += 1;
+                    let vector =
+                        (0..set.dims()).map(|i| ((n * 7 + i as usize * 13) % 1009) as f32 / 1009.0);
+                    ploke_db::multi_embedding::db_ext::VectorOfText::new(
+                        ty,
+                        &item,
+                        vector.collect(),
+                    )
+                })
+                .collect();
+            let start = std::time::Instant::now();
+            if plain {
+                let vectors = vectors.into_iter().map(|one| (one.id, one.vector));
+                db.update_embeddings_batch(vectors.collect()).unwrap();
+            } else {
+                last += db.embed_unchanged(vectors).unwrap().len();
+            }
+            took += start.elapsed().as_secs_f64() * 1e3;
+        }
+        println!(
+            "plain {plain} dims {} {n} items, written {last}, left {}: {took:.0} ms {}",
+            set.dims(),
+            db.list_pending().unwrap().len(),
+            resident()
+        );
+        return;
+    }
+    if mode.starts_with("pend") {
+        ploke_db::create_index_primary(&db).unwrap();
+        println!("before {}", resident());
+        if mode == "pendprof" {
+            timer(1000);
+        }
+        for _ in 0..args[2].parse().unwrap() {
+            let mut line = String::new();
+            let t = mark();
+            let pending = db.list_pending().unwrap();
+            step(&mut line, "list", t);
+            let (mut with, mut without, mut n, mut size) = (0.0, 0.0, [0, 0], 0);
+            let t = mark();
+            for batch in pending.chunks(32) {
+                let start = std::time::Instant::now();
+                let read = db.read_pending(batch).unwrap();
+                let took = start.elapsed().as_secs_f64() * 1e3;
+                let made = read.iter().any(|part| !part.made.is_empty());
+                *(if made { &mut with } else { &mut without }) += took;
+                n[made as usize] += 1;
+                size += read
+                    .iter()
+                    .flat_map(|part| &part.made)
+                    .map(|item| item.text.len())
+                    .sum::<usize>();
+            }
+            step(&mut line, "batches", t);
+            if let Ok(out) = std::env::var("READ") {
+                let mut all: Vec<_> = pending.iter().map(|item| format!("{item:?}")).collect();
+                for batch in pending.chunks(32) {
+                    for part in db.read_pending(batch).unwrap() {
+                        let ty = part.ty;
+                        all.extend(part.into_items().map(|item| format!("{ty:?} {item:?}")));
+                    }
+                }
+                all.sort();
+                std::fs::write(out, all.join("\n")).unwrap();
+            }
+            println!(
+                "{line} | {} items, made batches {} {with:.0} ms, others {} {without:.0} ms, made texts {size} B {}",
+                pending.len(),
+                n[1],
+                n[0],
+                resident()
+            );
+        }
+        return save(&args[3]);
+    }
     if mode == "ask" {
         return ask(&db, args[2].parse().unwrap(), &args[3]);
     }

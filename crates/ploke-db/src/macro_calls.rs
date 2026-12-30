@@ -517,12 +517,26 @@ picked[id, kind] := no_derive[id, owner, kind], under[owner]
 "#
 );
 
+/// `around[id]`: the calls for attributes on what is around each `asked[item]`. After `of_call` of [`pick_gaps`].
+const AROUND_RULES: &str = concat!(
+    r#"
+reached[id] := asked[id]
+reached[outer] := out_of[_, outer]
+reached[line] := reached[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
+"#,
+    outer_rules!("out_of", "reached"),
+    "around[id] := reached[item], not asked[item], of_call[id, _, item, kind, _], kind == 'Attribute'\n"
+);
+
 /// The calls that are not expanded inside one item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GapsInside {
     pub gaps: Vec<Gap>,
     /// What `gaps` leaves out, since it hides no item: for a module, and for [`gaps_in_items`].
     pub on_items: Option<ItemGaps>,
+    /// Attribute macros on the impl, trait or modules around the item. Each can have changed the item or taken it away.
+    /// [`gaps_in_items`] counts them in `on_items` instead.
+    pub around: Vec<Gap>,
 }
 
 /// Derives, attributes and calls in the place of a type that are not expanded, at some items.
@@ -575,6 +589,7 @@ impl GapCounts {
 
 /// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls and
 /// the derives and attributes on it. A module can be given as its `mod` line or as the file that this leads to.
+/// What is around the item is looked at for attributes only.
 pub fn gaps_in(db: &Database, item: Uuid) -> Result<GapsInside, DbError> {
     // All modules are read once, since derives are in too many of them to go up from each
     let rules = format!(
@@ -585,18 +600,26 @@ down[outer, id] := is_module[_], *module{{ id, module_id: outer @ 'NOW' }}, oute
 down[line, file] := is_module[_], *file_mod{{ owner_id: file, declared_by @ 'NOW' }}, line in declared_by
 on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, kind, cause], kind != 'Items'
 {INSIDE_RULES}
+{AROUND_RULES}
+?[id, kind, cause, count] := around[id], kind = 'Around', cause = null, count = 1
 ?[id, kind, cause, count] := picked[id, kind], kind == 'Items', cause = null, count = 1
 ?[id, kind, cause, count] := picked[id, kind], kind != 'Items', asked[item], not is_module[item], cause = null, count = 1
 ?[id, kind, cause, count] := asked[item], of_call[id, _, item, kind, _], cause = null, count = 1
+?[id, kind, cause, count] := under[on], of_call[id, _, on, kind, _], kind == 'Attribute', asked[item], not is_module[item],
+    cause = null, count = 1
 ?[id, kind, cause, count] := on_items[id, kind, cause, count], under[id]
 "#
     );
     let now = Moment::now(db);
-    let mut calls = BTreeSet::new();
+    let (mut calls, mut around) = (BTreeSet::new(), BTreeSet::new());
     let mut on_items = Vec::new();
     for row in pick_gaps(now, &rules, Database::ids_param(&[item].into()))? {
         let DataValue::List(cause) = &row[2] else {
-            calls.insert(to_uuid(&row[0])?);
+            let found = match row[1].get_str() {
+                Some("Around") => &mut around,
+                _ => &mut calls,
+            };
+            found.insert(to_uuid(&row[0])?);
             continue;
         };
         let place = Place::read(&row[1])?;
@@ -610,20 +633,27 @@ on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, k
     Ok(GapsInside {
         gaps: gaps_of(now, &calls)?,
         on_items: ItemGaps::sum(on_items.into_iter()),
+        around: gaps_of(now, &around)?,
     })
 }
 
-/// The calls that are not expanded in these items, but for the modules among them, which can have too much in them.
+/// The calls that are not expanded in these items, but for the modules among them, which can have too much in them. Attributes
+/// on what is around an item count as those on it.
 pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<GapsInside, DbError> {
     let rules = format!(
         "given[id] <- $ids\nis_module[id] := given[id], *module{{ id @ 'NOW' }}\n\
          asked[id] := given[id], not is_module[id]\n{INSIDE_RULES}\n\
-         ?[id] := picked[id, _]\n?[id] := asked[item], of_call[id, _, item, _, _]"
+         ?[id] := picked[id, _]\n?[id] := asked[item], of_call[id, _, item, _, _]\n?[id] := under[on], of_call[id, _, on, kind, _], kind == 'Attribute'\n{AROUND_RULES}\n?[id] := around[id]"
     );
     let gaps = gaps_where(Moment::now(db), &rules, Database::ids_param(items))?;
     let on_items = ItemGaps::of(&gaps);
     let gaps = gaps.into_iter().filter(Gap::hides_items).collect();
-    Ok(GapsInside { gaps, on_items })
+    let around = Vec::new();
+    Ok(GapsInside {
+        gaps,
+        on_items,
+        around,
+    })
 }
 
 /// The gaps that `rules` pick by their `id`, as for [`pick_gaps`].

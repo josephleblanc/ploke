@@ -195,3 +195,7 @@ Limit: this covers every kind, value and known edge case, not every combination 
 - [x] 10.2 (compares any two commits by building both, so results are not saved for each commit) Save the result per commit and show before and after. Growth with size matters most: the rescan of 2026-12-28 did work for the whole crate for one changed file
 - [ ] 10.3 Time of each test suite, saved the same way. Per-test times need a tool or an unstable flag; ask first
 - [ ] Rule for every task: report before and after, and the cost of a change as well as what it fixes
+
+## Phase 11: dependencies, disk space and build time (owner, 2026-12-30)
+
+Not urgent. List and numbers: `docs/active/agents/2026-12-30_build-size.md`.
