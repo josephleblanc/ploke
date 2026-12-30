@@ -26,7 +26,7 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::path_policy::{PathPolicy, SymlinkPolicy};
 use ploke_io::{IoManagerHandle, NsWriteSnippetData, PatchApplyOptions};
 use ploke_rag::{RagService, TokenBudget};
-use syn_parser::KnownPackages;
+use syn_parser::{KnownPackages, parser::std_source::StdRecords};
 use tokio::sync::{Mutex, RwLock, mpsc, watch};
 
 #[derive(Debug)]
@@ -96,6 +96,14 @@ pub struct SystemState(RwLock<SystemStatus>, KnownPackages);
 impl SystemState {
     pub fn new(status: SystemStatus) -> Self {
         SystemState(RwLock::new(status), KnownPackages::default())
+    }
+
+    /// Uses the records of the standard library that are on this machine. It makes none.
+    pub fn with_std_of_user(self) -> Self {
+        match StdRecords::of_user() {
+            Some(records) => Self(self.0, self.1.with_std(records)),
+            None => self,
+        }
     }
 
     /// The packages that the loaded crates depend on, as the last scan has read them.

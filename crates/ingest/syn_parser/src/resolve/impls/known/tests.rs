@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod given;
+mod in_folder;
 mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {

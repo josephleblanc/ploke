@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
 use ploke_core::Answer;
+use syn_parser::parse_crate_with_packages;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
@@ -24,6 +25,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
 use super::failed;
 use super::links::{definition, end_of};
 use crate::error::XtaskError;
+use crate::std_record::known_packages;
 
 const SAVED: &str = "tests/rustc_bodies";
 
@@ -357,7 +359,8 @@ pub struct Code {
 
 pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
     let package = dir.display();
-    let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
+    let output = parse_crate_with_packages(dir, known_packages()?);
+    let mut output = output.map_err(|e| failed(&package, e))?;
     let graph = output
         .extract_merged_graph()
         .ok_or_else(|| failed(&package, "no graph"))?;

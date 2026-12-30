@@ -53,7 +53,7 @@ impl Database {
     }
 
     /// Whether the stored rows of a crate were made from its files as they are now, by this code, with the macros that
-    /// other packages have, and with the features that they ask for.
+    /// other packages have, with the features that they ask for, and with the record of the standard library that `known` has.
     pub fn is_crate_current(
         &self,
         context: &CrateContext,
@@ -62,7 +62,7 @@ impl Database {
         let Some((stored, files)) = self.crate_inputs(context.namespace)? else {
             return Ok(false);
         };
-        let now = context.inputs_hash_with(files.iter().map(PathBuf::as_path));
+        let now = known.inputs_hash(context, files.iter().map(PathBuf::as_path));
         if Some(stored) != stored_inputs_hash(now) {
             return Ok(false);
         }

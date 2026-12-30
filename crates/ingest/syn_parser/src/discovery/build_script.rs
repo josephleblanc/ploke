@@ -23,6 +23,7 @@ use std::time::SystemTime;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
+use crate::parser::std_source::StdVersion;
 use crate::resolve::module_tree::PathNormalize as _;
 
 /// The folder of the dev profile, the one that ploke reads packages for.
@@ -560,11 +561,11 @@ struct Folders {
 impl Folders {
     /// The platform of the compiler. Without `--target`, everything is built for it.
     fn host(&self) -> Option<String> {
-        self.of_compiler("host: ")
+        line_of(&self.compiler()?, "host: ")
     }
 
-    /// The rest of a line that `rustc -vV` printed when Cargo last asked it.
-    fn of_compiler(&self, start: &str) -> Option<String> {
+    /// What `rustc -vV` printed when Cargo last asked it.
+    fn compiler(&self) -> Option<String> {
         #[derive(Deserialize)]
         struct Info {
             outputs: HashMap<String, Output>,
@@ -576,19 +577,33 @@ impl Folders {
         [&self.build, &self.target].into_iter().find_map(|folder| {
             let text = std::fs::read_to_string(folder.join(".rustc_info.json")).ok()?;
             let info: Info = serde_json::from_str(&text).ok()?;
-            let mut outputs = info.outputs.values();
-            outputs.find_map(|output| {
-                let mut lines = output.stdout.lines();
-                Some(lines.find_map(|line| line.strip_prefix(start))?.into())
-            })
+            let mut outputs = info.outputs.into_values().map(|output| output.stdout);
+            outputs.find(|text| line_of(text, "rustc ").is_some())
         })
     }
 }
 
+/// The rest of the line that starts with `start`.
+fn line_of(text: &str, start: &str) -> Option<String> {
+    let rest = text.lines().find_map(|line| line.strip_prefix(start));
+    rest.map(str::to_string)
+}
+
+/// What `rustc -vV` printed for the last build in `workspace`.
+fn said_by_compiler(workspace: &Path) -> Option<String> {
+    let folders = CargoSettings::of_process().folders(&absolute(workspace));
+    folders.ok()?.compiler()
+}
+
+/// The standard library of the last build in `workspace`, if that was for `target`. `None` also if its rustc was built by
+/// hand and does not name its commit.
+pub(crate) fn standard_of(workspace: &Path, target: &str) -> Option<StdVersion> {
+    StdVersion::of_text(&said_by_compiler(workspace)?, Some(target)).ok()
+}
+
 /// What `rustc --version` printed for the last build in `workspace`, without the `rustc` in front.
 pub(crate) fn compiler_of(workspace: &Path) -> Option<String> {
-    let folders = CargoSettings::of_process().folders(&absolute(workspace));
-    folders.ok()?.of_compiler("rustc ")
+    line_of(&said_by_compiler(workspace)?, "rustc ")
 }
 
 /// The release of Rust of the last build in `workspace`, such as `1.101.0`.

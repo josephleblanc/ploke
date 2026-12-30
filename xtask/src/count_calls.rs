@@ -15,13 +15,14 @@ use ploke_db::code_uses::{Cause, Target, uses_of_all};
 use ploke_db::package_links::LinkGap;
 use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::Meant;
-use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::code::Expanded;
 use syn_parser::resolve::type_resolution_v2::bodies::{CodeUse, LeadTo, resolve_types_and_bodies};
+use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use crate::XtaskError;
 use crate::compare_rustc::failed;
+use crate::std_record::known_packages;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Outcome {
@@ -50,7 +51,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
     };
     let root = Path::new(dir).canonicalize().map_err(|e| failed(dir, e))?;
-    let parsed = parse_workspace(&root, None).map_err(|e| failed(dir, e))?;
+    let known = known_packages()?;
+    let parsed = parse_workspace_with_packages(&root, &ParseWorkspaceConfig::default(), known);
+    let parsed = parsed.map_err(|e| failed(dir, e))?;
 
     let mut counts = Counts::new();
     let mut lines = Vec::new();

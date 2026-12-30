@@ -24,6 +24,7 @@ use uuid::Uuid;
 use super::build_script::{BuildScript, ScriptGap, absolute};
 use crate::parser::UnreadFile;
 use crate::parser::expand::Dependency;
+use crate::parser::std_source::{StdVersion, UsedStd};
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -666,6 +667,13 @@ pub struct CrateContext {
     /// The release of Rust of the last build in the workspace, such as `1.101.0`. `None` if there was no build.
     #[serde(skip)]
     pub release: Option<String>,
+    /// The standard library of that build, with its target. `None` if Cargo has not kept enough to name it.
+    #[serde(skip)]
+    pub std_version: Option<StdVersion>,
+    /// What the source of that standard library says. `None` before the files are parsed, and if whoever parses has no
+    /// record of it: then ploke knows only a part of the standard library.
+    #[serde(skip)]
+    pub used_std: Option<UsedStd>,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
@@ -687,6 +695,20 @@ impl CrateContext {
     pub fn name_in_source(&self, key: &str) -> String {
         let library = self.library_names.get(key).cloned();
         library.unwrap_or_else(|| key.replace('-', "_"))
+    }
+
+    /// What is stored depends on the record, so a crate has to be parsed again if there is one now, or another one.
+    pub(crate) fn read_with(&mut self, std: Option<UsedStd>) {
+        self.inputs_hash = Self::with_std(self.inputs_hash, std.as_ref());
+        self.used_std = std;
+    }
+
+    /// `hash` as it is without a record, so that nothing changes for who has none.
+    pub(crate) fn with_std(hash: Option<InputsHash>, std: Option<&UsedStd>) -> Option<InputsHash> {
+        match std {
+            Some(std) => hash.map(|hash| hash.with(&std.version.label())),
+            None => hash,
+        }
     }
 
     /// Adds files that discovery does not list.

@@ -1,7 +1,10 @@
 //! The file with the record of a toolchain. Reading the source takes seconds and a gigabyte, and the source of a toolchain
 //! never changes. So it is read once, and every program and project after that uses the file.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use super::{Known, StdRecord, make::Source};
 use crate::{
@@ -21,9 +24,15 @@ pub enum Unfit {
     Other(PathBuf),
 }
 
+impl fmt::Debug for StdRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StdRecord").finish_non_exhaustive()
+    }
+}
+
 impl StdVersion {
     /// Different for each toolchain, target and form of the record.
-    fn head(&self) -> String {
+    pub fn label(&self) -> String {
         let Self {
             release,
             commit,
@@ -95,7 +104,7 @@ impl StdRecord {
         drop(known);
         drop(packages);
 
-        let mut all = version.head().into_bytes();
+        let mut all = version.label().into_bytes();
         all.extend(md5(&bytes));
         all.extend(&bytes);
         std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
@@ -122,7 +131,7 @@ impl StdRecord {
 
 /// The bytes of the record, if the file is that of `version` and nothing in it has changed.
 fn inside(mut all: Vec<u8>, version: &StdVersion) -> Option<Vec<u8>> {
-    let rest = all.strip_prefix(version.head().as_bytes())?;
+    let rest = all.strip_prefix(version.label().as_bytes())?;
     let (sum, bytes) = rest.split_first_chunk::<16>()?;
     if md5(bytes) != *sum {
         return None;

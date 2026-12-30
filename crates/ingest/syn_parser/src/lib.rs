@@ -340,7 +340,17 @@ pub fn try_run_phases_union_for_crate_with_dimensions(
     target_crate: &Path,
     dimensions: &CompilationUnitDimensionRequest,
 ) -> Result<ParserOutput, SynParserError> {
-    let files = try_run_phases_and_resolve_with_target(target_crate, None)?;
+    let known = KnownPackages::default();
+    parse_union_with_packages(target_crate, dimensions, &known)
+}
+
+/// The same, but what `known` has of other packages is not read again.
+pub fn parse_union_with_packages(
+    target_crate: &Path,
+    dimensions: &CompilationUnitDimensionRequest,
+    known: &KnownPackages,
+) -> Result<ParserOutput, SynParserError> {
+    let files = parse_files(target_crate, None, &known.scan())?;
     let context = files.context()?;
     let compilation_units =
         enumerate_compilation_unit_keys(context.namespace, &context.targets, dimensions);

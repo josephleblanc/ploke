@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use syn_parser::{
     SkippedTarget, UnparsedFile,
     error::SynParserError,
-    parser::UnreadFile,
     parser::nodes::{ItemSpan, UnreadCause, UnreadItem},
+    parser::{Lost, UnreadFile},
 };
 
 const PARSE_NEXT_STEPS: &str = "Next steps:\n\
@@ -38,8 +38,16 @@ pub fn format_left_out(change: &CrateChange) -> Vec<String> {
 
 /// Without the name of the crate, so that it is the same for all crates of a workspace.
 fn format_unread_file(file: &UnreadFile) -> String {
+    let lost = match file.lost {
+        Lost::Packages => {
+            "ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing."
+        }
+        Lost::StdTypes => {
+            "ploke knows only a part of the standard library. More calls stay open. To solve it, delete the file or make it again."
+        }
+    };
     format!(
-        "Cannot read {path}: {error}\nUntil this is solved, ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing.",
+        "Cannot read {path}: {error}\nUntil this is solved, {lost}",
         path = file.path.display(),
         error = file.error.trim_end(),
     )

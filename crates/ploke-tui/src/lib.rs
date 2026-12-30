@@ -214,7 +214,8 @@ pub async fn try_main() -> color_eyre::Result<()> {
     // tokio::spawn(context_manager.run());
 
     let pwd = current_dir()?;
-    let system = SystemState::default().init_pwd(pwd.clone()).await;
+    let system = SystemState::default().with_std_of_user();
+    let system = system.init_pwd(pwd.clone()).await;
     let rag_budget = rag_budget_from_config(&runtime_cfg.rag);
     let state = Arc::new(AppState {
         chat: ChatState::new(ChatHistory::new()),

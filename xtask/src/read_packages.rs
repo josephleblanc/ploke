@@ -372,7 +372,9 @@ fn read_one(name: &str, dir: &Path, out: &Path) -> Result<(), XtaskError> {
 
 /// As the app does it. Also tells what is left out of the package.
 fn read_and_store(dir: &Path) -> Result<(Database, Vec<String>), String> {
-    let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| e.to_string())?;
+    let known = crate::std_record::known_packages().map_err(|e| e.to_string())?;
+    let mut output =
+        syn_parser::parse_crate_with_packages(dir, known).map_err(|e| e.to_string())?;
     let graph = output.extract_merged_graph().ok_or("no graph")?;
     let trees = output.extract_module_trees();
     let db = Database::init_with_schema().map_err(|e| e.to_string())?;

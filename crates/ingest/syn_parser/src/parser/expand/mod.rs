@@ -72,7 +72,7 @@ pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
 use packages::Needed;
 pub(crate) use packages::{AsDependency, Packages, Scan};
-pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
+pub use packages::{Dependency, DependencyKind, Lost, PackageSource, UnreadFile};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope, StdMacro};
 pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};

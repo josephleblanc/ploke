@@ -17,8 +17,7 @@ use syn_parser::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
     error::SynParserError,
-    parse_crate_with_packages, parse_workspace_with_packages,
-    try_run_phases_union_for_crate_with_dimensions,
+    parse_crate_with_packages, parse_union_with_packages, parse_workspace_with_packages,
 };
 use tracing::instrument;
 
@@ -306,9 +305,10 @@ fn parse_and_store(
     root: &Path,
 ) -> Result<CrateChange, StoreCrateError> {
     if compilation_union_ingest_enabled() {
-        let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
+        let mut parser_output = parse_union_with_packages(
             root,
             &CompilationUnitDimensionRequest::from_env_or_default(),
+            known,
         )?;
         let graphs = parser_output
             .extract_parsed_graphs_for_masks()
