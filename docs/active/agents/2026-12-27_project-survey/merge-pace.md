@@ -154,3 +154,31 @@ While rows were made, `Cargo.lock` was read and parsed again for each member, to
 once for the workspace, so now it also gives the packages of each member (`CrateContext::packages`). First index of
 ploke's workspace, 29 crates, four threads: storing 4.01 -> 3.87 s (mean of five runs each; single runs differ by up to
 0.4 s). A package alone gains one reading of its own lock file, a few ms at most: `ash` stays at 1.9 s.
+
+## The keyword index (2026-12-30, with lanes `derives` and `leftapp`)
+
+The largest step of the first index of `ash`, and one that is made again after each edit. Three lanes worked on it at the same time:
+`derives` lists the items without reading links, `leftapp` reads the names of all impls with docs at once, and this lane has the rest.
+(This lane had both of the others too. Theirs were merged first and stay.)
+
+- **The texts are cut into tokens on all threads**, with the `rayon` that `ploke-db` has already. A part of a name is a piece of
+  the text. Before, each had a list of its characters and a new text of its own, twice: once to count, once to index. Counting and cutting are one
+  function now, so they cannot differ.
+- **A document has each of its tokens once.** `bm25` lists a token at each place, always with the same value, and looks for the first.
+  In a query the places count, so there they stay.
+- **The row of a macro call is read once**, not again for each item that the call made. The row has all the text that the call
+  made. In `syn`, listing all items with their texts: 560 -> 160 ms.
+
+Reading all items, their texts from the files, and making the index; ms, four threads, middle run of four or five:
+
+| | `985f37ea7` | `92a71a51e`, with the other lanes | now |
+|---|---|---|---|
+| `ash` | 3,920 | 1,454 | 1,125 |
+| `ploke` | about 5,000 | 4,303 | 1,870 |
+| `syn` | 694 | 740 | 239 |
+
+**Checked:** in 1,134 downloaded packages the items, their texts, the list of items without a vector and the results of 200 searches in each
+with all scores are the same, bit for bit (`tools/pace/keyrows.rs`, run by `rows.sh`; `keys.rs` measures).
+
+**What is left of the first index** (four threads): of `ash` parsing 0.8 s, linking 0.15, storing 1.8, keyword index 1.1. Vectors come after that. With a model
+that answers at once, `ash` needs 3.7 s for 615 batches and `ploke` 6.6 s for 931; a real model takes far longer.
