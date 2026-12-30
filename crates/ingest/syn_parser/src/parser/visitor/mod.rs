@@ -1062,6 +1062,7 @@ pub(crate) fn visit_made_items(
     let active_cfg = Arc::clone(&state.active_cfg);
     let made_syn1 = match file.edition {
         Edition::E2015 => {
+            new_words::refuse_c_strings(text)?;
             let (known, new_words) = NewWords::blank(text, place.in_extern_block);
             match made_file_syn1(&known, place) {
                 Ok(made) => Some((made, new_words)),
@@ -1127,6 +1128,7 @@ fn open_file(
 
     // Check edition for dual-syn dispatch
     if edition == Edition::E2015 {
+        new_words::refuse_c_strings(&file_content)?;
         match parse_file_syn1(&file_content) {
             // `syn` 1 does not know syntax that came to all editions later, such as `impl Tr + use<T>`.
             Err(_) if syn::parse_file(&file_content).is_ok() => {}
@@ -1699,6 +1701,9 @@ fn parse_package(
     }
 
     let mut context = crate_context.clone();
+    let downloaded = packages.library_names(crate_context);
+    context.library_names.extend(downloaded);
+    context.unread_files = packages.unread_files();
     context.read_also(found);
     let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();
     parsed.extend(files.into_iter().map(|file| Ok(file.close())));

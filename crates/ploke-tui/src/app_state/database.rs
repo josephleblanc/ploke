@@ -1310,12 +1310,14 @@ pub async fn load_workspace_crates_for_test(
     load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await
 }
 
-/// `must_read`: also if no file of the package changed.
+/// `must_read`: also if no file of the package changed. `told`: what the user has been told about other packages of this
+/// scan, which is not said again.
 async fn scan_for_change_target(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
     target: &LoadedCrateScanTarget,
     must_read: bool,
+    told: &mut HashSet<String>,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
     let crate_path = target.root_path.clone();
@@ -1412,6 +1414,9 @@ async fn scan_for_change_target(
             }
         };
         for message in format_left_out(&change) {
+            if !told.insert(message.clone()) {
+                continue;
+            }
             event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
                 message,
                 severity: crate::error::ErrorSeverity::Warning,
@@ -1534,10 +1539,11 @@ async fn scan_targets(
     let mut failed = None;
     let before = chrono::Utc::now().timestamp_micros();
     let mut queue = ScanQueue::new(targets);
+    let mut told = HashSet::new();
     while let Some((target, is_user)) = queue.next(state).await? {
         let (target_tx, target_rx) = oneshot::channel();
         if let Err(error) =
-            scan_for_change_target(state, event_bus, &target, is_user, target_tx).await
+            scan_for_change_target(state, event_bus, &target, is_user, &mut told, target_tx).await
         {
             failed.get_or_insert(error);
             continue;
@@ -1660,9 +1666,10 @@ pub(super) async fn workspace_update(
     }
 
     let mut queue = ScanQueue::new(stale_targets);
+    let mut told = HashSet::new();
     while let Some((target, is_user)) = queue.next(state).await? {
         let (scan_tx, scan_rx) = oneshot::channel();
-        scan_for_change_target(state, event_bus, &target, is_user, scan_tx).await?;
+        scan_for_change_target(state, event_bus, &target, is_user, &mut told, scan_tx).await?;
         if let Ok(Some(_)) = scan_rx.await {
             queue.changed.push(target.root_path);
         }

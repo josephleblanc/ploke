@@ -1,0 +1,68 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 rustc --edition 2024 --emit metadata -o /tmp/ploke-mbe-expansions --error-format=short rejected.rs
+rejected.rs:111:25: error: missing fragment specifier
+rejected.rs:113:26: error: invalid fragment specifier `thing`
+rejected.rs:114:38: error: duplicate matcher binding: duplicate binding
+rejected.rs:115:31: error: repetition matches empty token tree
+rejected.rs:116:35: error: repetition matches empty token tree
+rejected.rs:117:40: error: the `?` macro repetition operator does not take a separator
+rejected.rs:118:27: error: expected one of: `*`, `+`, or `?`
+rejected.rs:119:28: error: expected `=>`, found `{`: expected `=>`
+rejected.rs:120:48: error: expected `;`, found `(`: expected `;`
+rejected.rs:121:32: error: macro rhs must be delimited
+rejected.rs:122:1: error: macros must contain at least one rule
+rejected.rs:126:40: error: `$x:expr` is followed by `+`, which is not allowed for `expr` fragments: not allowed after `expr` fragments
+rejected.rs:127:41: error: `$x:expr` is followed by `(`, which is not allowed for `expr` fragments: not allowed after `expr` fragments
+rejected.rs:129:58: error: `$y:expr` is followed by `-`, which is not allowed for `expr` fragments: not allowed after `expr` fragments
+rejected.rs:131:41: error: `$x:stmt` is followed by `a`, which is not allowed for `stmt` fragments: not allowed after `stmt` fragments
+rejected.rs:132:36: error: `$x:pat` is followed by `|`, which is not allowed for `pat` fragments: not allowed after `pat` fragments
+rejected.rs:135:36: error: `$x:ty` is followed by `+`, which is not allowed for `ty` fragments: not allowed after `ty` fragments
+rejected.rs:136:41: error: `$x:path` is followed by `(`, which is not allowed for `path` fragments: not allowed after `path` fragments
+rejected.rs:138:38: error: `$x:vis` is followed by `+`, which is not allowed for `vis` fragments: not allowed after `vis` fragments
+rejected.rs:139:38: error: `$x:vis` is followed by `priv`, which is not allowed for `vis` fragments: not allowed after `vis` fragments
+rejected.rs:141:48: error: `$x:expr` may be followed by `a`, which is not allowed for `expr` fragments: not allowed after `expr` fragments
+rejected.rs:142:54: error: `$y:ty` may be followed by `a`, which is not allowed for `ty` fragments: not allowed after `ty` fragments
+rejected.rs:142:60: error: `$y:ty` may be followed by `b`, which is not allowed for `ty` fragments: not allowed after `ty` fragments
+rejected.rs:143:46: error: `$x:expr` is followed by `+`, which is not allowed for `expr` fragments: not allowed after `expr` fragments
+rejected.rs:145:39: error: `$x:expr` is followed by `a`, which is not allowed for `expr` fragments: not allowed after `expr` fragments
+rejected.rs:15:14: error: no rules expected `x`: no rules expected this token in macro call
+rejected.rs:16:15: error: unexpected end of macro invocation: missing tokens in macro arguments
+rejected.rs:17:12: error: unexpected end of macro invocation: missing tokens in macro arguments
+rejected.rs:18:1: error: unexpected end of macro invocation: missing tokens in macro arguments
+rejected.rs:19:18: error: no rules expected `f`: no rules expected this token in macro call
+rejected.rs:20:10: error: no rules expected `(`: no rules expected this token in macro call
+rejected.rs:23:10: error: no rules expected `[`: no rules expected this token in macro call
+rejected.rs:24:13: error: no rules expected `b`: no rules expected this token in macro call
+rejected.rs:25:11: error: no rules expected `)`: no rules expected this token in macro call
+rejected.rs:28:12: error: no rules expected `a`: no rules expected this token in macro call
+rejected.rs:31:1: error: unexpected end of macro invocation: missing tokens in macro arguments
+rejected.rs:34:14: error: unexpected end of macro invocation: missing tokens in macro arguments
+rejected.rs:35:11: error: no rules expected `b`: no rules expected this token in macro call
+rejected.rs:38:13: error: no rules expected reserved identifier `_`: no rules expected this token in macro call
+rejected.rs:41:12: error: no rules expected `=`: no rules expected this token in macro call
+rejected.rs:57:20: error: expected expression, found end of macro arguments: expected expression
+rejected.rs:58:21: error: expected expression, found end of macro arguments: expected expression
+rejected.rs:59:18: error: expected one of `>`, a const expression, lifetime, or type, found `<eof>`: expected one of `>`, a const expression, lifetime, or type
+rejected.rs:60:21: error: unexpected token: `x`
+rejected.rs:61:22: error: expected one of `!`, `.`, `::`, `;`, `?`, `{`, `}`, or an operator, found `b`: expected one of 8 possible tokens
+rejected.rs:62:17: error: expected one of `!` or `::`, found `<eof>`: expected one of `!` or `::`
+rejected.rs:63:21: error: expected pattern, found `=`: expected pattern
+rejected.rs:63:23: error: expected a statement
+rejected.rs:64:18: error: expected pattern, found `<eof>`: expected pattern
+rejected.rs:65:18: error: expected identifier, found `<eof>`: expected identifier
+rejected.rs:66:20: error: expected expression, found end of macro arguments: expected expression
+rejected.rs:67:21: error: expected one of `!`, `)`, `,`, `.`, `::`, `?`, `{`, or an operator, found `b`: expected one of 8 possible tokens
+rejected.rs:71:11: error: no rules expected `b`: no rules expected this token in macro call
+rejected.rs:72:10: error: no rules expected `;`: no rules expected this token in macro call
+rejected.rs:73:10: error: no rules expected `,`: no rules expected this token in macro call
+rejected.rs:78:11: error: local ambiguity when calling macro `either`: multiple parsing options: built-in NTs ident ('x') or ident ('y').
+rejected.rs:82:19: error: local ambiguity when calling macro `either_literal`: multiple parsing options: built-in NTs literal ('x') or tt ('y').
+rejected.rs:86:22: error: local ambiguity when calling macro `token_or_fragment`: multiple parsing options: built-in NTs ident ('y') or 1 other option.
+rejected.rs:90:67: error: meta-variable `a` repeats 2 times, but `b` repeats 1 time
+rejected.rs:93:58: error: variable `a` is still repeating at this depth
+rejected.rs:96:60: error: variable `a` is still repeating at this depth
+rejected.rs:99:50: error: attempted to repeat an expression containing no syntax variables matched as repeating at this depth
+rejected.rs:102:49: error: attempted to repeat an expression containing no syntax variables matched as repeating at this depth
+rejected.rs:105:58: error: this must repeat at least once
+rejected.rs:150:15: error: no rules expected `b`: no rules expected this token in macro call
+error: aborting due to 65 previous errors
