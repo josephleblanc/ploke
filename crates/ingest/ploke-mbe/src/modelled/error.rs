@@ -243,10 +243,7 @@ fn shown(format: &str, named: &[String], fields: &[Field]) -> BTreeSet<(usize, F
 }
 
 /// `is_first`: of version 1, where an argument with the name of a field hides it only from the text.
-pub(super) fn expand(
-    item: &syn::DeriveInput,
-    is_first: bool,
-) -> Result<String, DeriveError> {
+pub(super) fn expand(item: &syn::DeriveInput, is_first: bool) -> Result<String, DeriveError> {
     let generics = Generics::new(&item.generics);
     let own = message(&item.attrs)?;
     let is_enum = matches!(item.data, syn::Data::Enum(_));

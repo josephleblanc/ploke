@@ -33,7 +33,7 @@ Fixed (`fea1525bf`).
 `ploke-mbe/src/modelled/`, one file for each package, taken from the sources of `serde_derive` 1.0.230 and `thiserror-impl` 1.0.69 and 2.0.18.
 
 - The rule is chosen by the package and the name that the path leads to. `rkyv::Serialize` stays a gap. `use serde::Serialize as S` works.
-- `macro_call.macro_package` is the version that was read, `serde_derive 1.0.228`. The new column `modelled_on` is the one whose rules were used.
+- `macro_call.macro_package` is the version that was read, `serde_derive 1.0.228`. Such a row has `place = "Derive"`, a package and the outcome `Expanded` or `ExpandedVersionGuess`; a built-in derive has no package.
 - **Only versions that were compared have rules.** The types made for the tests were expanded with 113 versions (`ploke-mbe/tests/rustc/versions.sh`, results in `versions.txt`):
 
   | Package | Same impls, so ploke makes them | Not the same, or not compared: a gap `Procedural` that names the version |
@@ -42,7 +42,7 @@ Fixed (`fea1525bf`).
   | `thiserror-impl` 1 | 1.0.49 to 1.0.69 | 1.0.38 to 1.0.48 write `std::fmt::Display` for `core::fmt::Display`; older ones not compared |
   | `thiserror-impl` 2 | 2.0.1 to 2.0.27 | 2.0.0 has other bounds; any later one |
 
-  Some of these versions leave `#[automatically_derived]` away, and the impls of ploke follow the version in that too. Before, any 1.x and 2.x got impls. A new version
+  Some of these versions leave `#[automatically_derived]` away. The impls of ploke never have it, as those of built-in derives. Before, any 1.x and 2.x got impls. A new version
   needs one run of the script and one number in `ModelledDerive::COMPARED`; a test fails if the list and the results differ.
 - A `#[serde(..)]` or `#[error(..)]` that the rules do not know gives the gap `Derive`, "the attribute `x` is not known". None of the 929 packages has one.
 - serde puts each impl into `const _: () = { .. }`. ploke has the impl only, in the module of the type.
@@ -76,11 +76,14 @@ that does something else, which the major version covers only by convention.
 
 ## 4. What changed in storage
 
-New columns of `macro_call`: `attribute_on`, `modelled_on`. `place` of lane `typecalls` has two more values and says all that `form` of this lane said: `Items`, `Type`, `Derive`, `Attribute`. Only `name!`
+New column of `macro_call`: `attribute_on`. (`modelled_on` was in an earlier state of this lane; no query read it.) `place` of lane `typecalls` has two more values and says all that `form` of this lane said: `Items`, `Type`, `Derive`, `Attribute`. Only `name!`
 can stand for a type, so nothing is lost, and `form` is gone. IDs of written nodes are as before. The rows of the same source are different, so
 `FORMATS` in `ploke-transform/src/schema/data_format.rs` has a new line: a database saved before is refused until its code is indexed again.
 The test of the format also asks to raise `STARTING_DB_CACHE_VERSION` in `ploke-eval`. That is not done: it is still 5, and the owner decides.
 The line was taken from the merged code, with the columns `place` and `type_id` of lane `typecalls`.
+
+**Together with lane `derives`:** the impls share their types. A type with a parameter stays with its impl; `'de`, `__D`, `__S` and `'_request` (of `thiserror`) count as such. A test
+compares the list with all parameters in the made impls; it found `'_request`, which the list by hand did not have.
 
 **Together with calls in types:** an attribute of an item that waits for its types is recorded when the item is. A procedural derive gets `list!(T)` in a field as it is written, so serde gives `T` no bound there; rustc does the same (checked).
 
@@ -114,8 +117,9 @@ Nothing that was an error or a gap may be accepted without a word. Checked in th
 |---|---|---|
 | A missing name in a module with `#[instrument] fn f()` | error `NotFound` | the join with `typecalls` made it "maybe from a macro"; put back to the error, with a test |
 | Impls of `serde` and `thiserror` for a version that nobody compared | gap | the first version of this lane gave impls; a gap again |
-| The same for a compared version | gap | impls; `modelled_on` in the row names the rules that were used |
+| The same for a compared version | gap | impls; the row of the derive names the package and version |
 | The same without a `Cargo.lock` | gap | impls, with the outcome `ExpandedVersionGuess` |
+| `#[from] list!(u8)`: the impl `From<list!(u8)>` | nothing | the call in the impl is a row with a gap, since all other calls are done by then. Its reason, `Circular`, is not the true one; built-in derives have the same |
 | An attribute on an `extern` block | gap `Attribute` | gap with the exact reason (`Procedural`, `NotFound`, ..) |
 | An unknown attribute after or inside an attribute macro, or beside a derive that cannot be read | nothing | **still nothing**: rustc would refuse it if the macro does not take it away, and ploke cannot know. The text stays on the item |
 | An attribute macro on an item that is found by its name | nothing | a row and a gap, shown for the item. A search in its module does **not** list it |

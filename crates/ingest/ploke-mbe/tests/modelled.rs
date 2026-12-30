@@ -3,9 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ploke_mbe::{
-    BuiltinDerive, DeriveFault, DeriveInput, DeriveItem, DerivePath, ModelledDerive,
-};
+use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveInput, DeriveItem, DerivePath, ModelledDerive};
 use quote::ToTokens;
 use syn::{Item, ItemImpl};
 
@@ -339,20 +337,28 @@ fn save_the_versions_with_the_same_impls() {
 /// Types with a parameter are not shared between impls. One that is not in the list would be, without any error.
 #[test]
 fn all_parameters_of_the_made_impls_are_listed() {
+    // Those that no item in the files has itself.
+    const ADDED: [&str; 5] = ["'_request", "'de", "__D", "__H", "__S"];
     let mut added = BTreeSet::new();
     for (file, versions) in [
         ("modelled", Versions::MODELLED),
         ("modelled_first", Versions::FIRST),
         ("derives", Versions::MODELLED),
     ] {
-        let items = syn::parse_file(&read(&format!("{file}.rs"))).expect("Rust").items;
+        let items = syn::parse_file(&read(&format!("{file}.rs")))
+            .expect("Rust")
+            .items;
         for (item, input) in items.iter().filter_map(|item| Some((item, input(item)?))) {
             let built_in = DeriveItem::read(input, &|_| true).expect("an item");
             let paths = DerivePath::all(input.attributes()).expect("a list");
             let names = paths.iter().filter_map(|path| path.names.last());
             let derives = names.filter_map(|name| BuiltinDerive::from_name(name));
             let mut made: Vec<_> = derives.filter_map(|it| built_in.expand(it).ok()).collect();
-            made.extend(derive(item, versions).into_iter().map(|text| text.expect("impls")));
+            made.extend(
+                derive(item, versions)
+                    .into_iter()
+                    .map(|text| text.expect("impls")),
+            );
             let listed = input.names_of_params();
             for made in syn::parse_file(&made.concat()).expect("impls").items {
                 let Item::Impl(made) = made else {
@@ -369,13 +375,16 @@ fn all_parameters_of_the_made_impls_are_listed() {
                         syn::GenericParam::Const(param) => param.ident.to_string(),
                     };
                     assert!(listed.contains(&name), "{name}: {}", made.to_token_stream());
-                    if name.starts_with("__") || name == "'de" {
+                    if ADDED.contains(&&*name) {
                         added.insert(name);
                     }
                 }
             }
         }
     }
-    let expected = ["'de", "__D", "__H", "__S"].map(str::to_string);
-    assert_eq!(added, BTreeSet::from(expected), "the files have all of them");
+    assert_eq!(
+        added,
+        BTreeSet::from(ADDED.map(str::to_string)),
+        "the files have all of them"
+    );
 }

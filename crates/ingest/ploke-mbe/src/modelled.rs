@@ -61,8 +61,9 @@ impl ModelledDerive {
         compared("thiserror-impl", "2.0", 1..=27),
     ];
 
-    /// The parameters that `serde_derive` adds. `thiserror-impl` has none.
-    pub(crate) const PARAMS: [&str; 3] = ["'de", "__D", "__S"];
+    /// The parameters that the impls and their methods have beside those of the item: of `serde_derive`, and the last
+    /// one of `thiserror-impl`.
+    pub(crate) const PARAMS: [&str; 4] = ["'de", "__D", "__S", "'_request"];
 
     /// `package`: name and version, such as `serde_derive 1.0.228`. `name`: the one in `#[proc_macro_derive(name)]`.
     pub fn find(package: &str, name: &str) -> Option<Self> {

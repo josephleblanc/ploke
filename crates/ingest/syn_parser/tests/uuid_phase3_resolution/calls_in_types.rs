@@ -357,7 +357,7 @@ fn a_call_that_a_derived_impl_repeats_is_not_expanded_either() {
                 let text = format!("{RULES}{}\n", item.replace('@', call));
                 let graph = parse(edition, &[("lib.rs", &text)]).expect("parses");
                 let calls = graph.macro_calls();
-                let derive = calls.iter().find(|it| it.derives_on.is_some());
+                let derive = calls.iter().find(|it| it.place.derives_on().is_some());
                 let derive = derive.expect("the derive");
                 assert_eq!(derive.outcome, CallOutcome::Expanded, "{text}");
                 assert_eq!(graph.impls().len(), 1, "{text}");
@@ -377,7 +377,7 @@ fn a_parameter_in_a_call_reaches_the_bounds_of_a_derive() {
         let text = format!("{RULES}#[derive(Clone)] pub struct S<T: Get<u8>>({ty});\n");
         let graph = parse("2021", &[("lib.rs", &text)]).expect("parses");
         let mut calls = graph.macro_calls().iter();
-        let derive = calls.find(|it| it.derives_on.is_some());
+        let derive = calls.find(|it| it.place.derives_on().is_some());
         derive.and_then(|it| it.made_text.clone()).expect("an impl")
     };
     let written = made("Vec<T::Out>");

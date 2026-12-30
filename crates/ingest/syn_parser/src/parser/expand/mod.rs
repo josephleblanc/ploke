@@ -34,8 +34,8 @@ use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, ModelledDerive, Piece, Token
 use rayon::prelude::*;
 
 use super::nodes::{
-    AnyNodeId, AttributeInputId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId,
-    MacroCallOwner, ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
+    AnyNodeId, AttributeInputId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan,
+    MacroCallNodeId, MacroCallOwner, ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -1763,17 +1763,12 @@ fn expand_derive(
         }
     };
     let made = made.map_err(|fault| CallGap::Derive(fault.to_string()))?;
-    // Only a derive of a package leaves calls in its impl: `From<list!(u8)>`.
-    let tokens = match &model {
-        Some(_) => Tokens::made(&made).map_err(|error| CallGap::Derive(error.to_string()))?,
-        None => Tokens::unread(made),
-    };
     let call = &file.state.code_graph.macro_calls[index];
     let on = call.place.derives_on().expect("the call is a derive");
     let text = MadeText {
         call: call.id,
         index,
-        tokens,
+        tokens: Tokens::unread(made),
         outer: None,
         outermost: Arc::default(),
         cfgs: derives.site.own_cfgs.clone(),

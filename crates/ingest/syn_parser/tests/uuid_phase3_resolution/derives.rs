@@ -365,6 +365,7 @@ fn a_version_that_was_not_compared_has_no_impls() {
         };
         let package = is_known.then(|| format!("serde_derive {version}"));
         assert_eq!(call.package, package);
+    }
 }
 
 /// How a type is written, for the few kinds that a derive makes.
@@ -393,9 +394,9 @@ fn uses_in_impls(graph: &ParsedCodeGraph) -> Vec<(String, usize)> {
         let params = node.methods.iter().flat_map(|method| &method.parameters);
         let params = params.map(|param| AnyTypeId::from(param.type_id));
         let header = [
-                node.self_type.into(),
-                node.trait_type.expect("a trait").into(),
-            ];
+            node.self_type.into(),
+            node.trait_type.expect("a trait").into(),
+        ];
         for id in params.chain(header) {
             *uses.entry(id).or_default() += 1;
         }
@@ -468,24 +469,45 @@ fn a_parameter_of_a_modelled_derive_belongs_to_its_impl() {
         ("__S", 1),
         ("__S", 1),
     ];
-    assert_eq!(uses, expected.map(|(text, count)| (text.to_string(), count)));
+    assert_eq!(
+        uses,
+        expected.map(|(text, count)| (text.to_string(), count))
+    );
 }
 
-/// `#[from]` writes the type of the field into the header of an impl, so a call there has to be expanded again.
+/// `#[from]` writes the type of the field into the header of an impl. All other calls are done by then, so a call
+/// there is not expanded. It is a gap of its own inside of the derive, and the type is the call as it is written.
 #[test]
-fn a_call_in_the_header_of_a_modelled_impl_is_expanded() {
-    let lib = "macro_rules! list { ($t:ty) => { Vec<$t> }; }\n\
-        #[derive(fault::Error)] #[error(\"no\")] struct Fault(#[from] list!(u8));\n";
-    let graph = with_known_packages(lib);
-    let types: BTreeMap<_, _> = graph.type_graph().iter().map(|it| (it.id(), it)).collect();
-    let traits = graph.impls().iter().filter_map(|node| node.trait_type);
-    let traits: BTreeSet<_> = traits.map(|id| written(&types, id.into())).collect();
-    let expected = [
-        "::core::convert::From<Vec<u8>>",
-        "::core::error::Error",
-        "::core::fmt::Display",
-    ];
-    assert_eq!(traits, names(&expected));
-    let gaps = outcomes(&graph).into_iter().filter_map(|(_, gap)| gap);
-    assert_eq!(gaps.count(), 0);
+fn a_call_in_the_header_of_a_modelled_impl_is_a_gap() {
+    for (call, argument) in [("list!(u8)", "u8"), ("list!(list!(u8))", "list ! (u8)")] {
+        let lib = format!(
+            "macro_rules! list {{ ($t:ty) => {{ Vec<$t> }}; }}\n\
+             #[derive(fault::Error)] #[error(\"no\")] struct Fault(#[from] {call});\n"
+        );
+        let graph = with_known_packages(&lib);
+        let calls = graph.macro_calls();
+        let derive = calls.iter().find(|it| it.place.derives_on().is_some());
+        let derive = derive.expect("the derive");
+        assert_eq!(derive.outcome, CallOutcome::Expanded);
+        assert_eq!(graph.impls().len(), 3);
+        let inside: Vec<_> = calls
+            .iter()
+            .filter(|it| it.outer == Some(derive.id))
+            .collect();
+        // In `From<..>`, and in the parameter of `from`
+        assert_eq!(inside.len(), 2, "{inside:?}");
+        for call in inside {
+            assert_eq!(call.path, ["list"]);
+            assert!(matches!(call.outcome, CallOutcome::Gap(_)), "{call:?}");
+        }
+        let types = graph.type_graph().iter();
+        let left = types.filter_map(|node| match node {
+            TypeNode::Macro(node) => Some((node.name.as_str(), node.tokens.as_str())),
+            _ => None,
+        });
+        assert_eq!(
+            left.collect::<BTreeSet<_>>(),
+            BTreeSet::from([("list", argument)])
+        );
+    }
 }

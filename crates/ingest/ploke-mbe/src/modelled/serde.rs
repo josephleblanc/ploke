@@ -570,10 +570,7 @@ pub(super) fn deserialize(item: &syn::DeriveInput) -> Result<String, DeriveError
     Ok(match container.remote() {
         Some(remote) => {
             let header = generics.header("", &item.ident, &predicates);
-            format!(
-                "{header} {{ {} }}",
-                method(&text(&item.vis), &remote)
-            )
+            format!("{header} {{ {} }}", method(&text(&item.vis), &remote))
         }
         None => {
             let header = generics.header(&format!("{made} for "), &item.ident, &predicates);
