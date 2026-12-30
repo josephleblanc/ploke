@@ -326,3 +326,40 @@ macro_rules! list { ($t:ty) => { Vec<$t> }; }
 fn without_spaces(text: &str) -> String {
     text.split_whitespace().collect()
 }
+
+/// What `serde` made before is not known, so its derive is left as a gap that names the version, with no impl.
+#[test]
+fn a_version_that_was_not_compared_has_no_impls() {
+    for (version, is_known) in [("1.0.228", true), ("1.0.150", false), ("1.0.231", false)] {
+        let graph = parse_packages(&[
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
+            ),
+            (
+                "app/src/lib.rs",
+                "#[derive(serde_derive::Serialize)] pub struct Lamp;",
+            ),
+            (
+                "serde_derive/Cargo.toml",
+                &format!("serde_derive@{version} 2021\n[lib]\nproc-macro = true\n"),
+            ),
+            (
+                "serde_derive/src/lib.rs",
+                "#[proc_macro_derive(Serialize)] pub fn derive_serialize\
+                 (_: proc_macro::TokenStream) -> proc_macro::TokenStream { panic!(\"it was run\") }\n",
+            ),
+        ]);
+        let gap = (!is_known).then(|| CallGap::Procedural {
+            package: format!("serde_derive {version}"),
+            name: "Serialize".to_string(),
+        });
+        let expected = [("serde_derive::Serialize".to_string(), gap)];
+        assert_eq!(outcomes(&graph), expected);
+        assert_eq!(impls(&graph).len(), is_known as usize, "{version}");
+        let [call] = graph.macro_calls() else {
+            panic!("one call");
+        };
+        assert_eq!(call.modelled_on.is_some(), is_known);
+    }
+}

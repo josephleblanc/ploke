@@ -10,6 +10,8 @@
 mod error;
 mod serde;
 
+use std::ops::RangeInclusive;
+
 use quote::ToTokens;
 use syn::Token as T;
 use syn::punctuated::Punctuated;
@@ -19,8 +21,16 @@ use crate::derive::{DeriveError, DeriveInput};
 use crate::error::DeriveFault;
 
 /// A derive whose rules are known, by the package that has the macro.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ModelledDerive {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModelledDerive {
+    rules: Rules,
+    /// Whether the version says `#[automatically_derived]` at all impls: `serde_derive` not always at those for
+    /// `#[serde(remote)]`, `thiserror-impl` at none or all.
+    is_marked: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Rules {
     Serialize,
     Deserialize,
     /// `Error` of `thiserror-impl` 1.
@@ -29,26 +39,69 @@ pub enum ModelledDerive {
     ErrorTwo,
 }
 
+/// Versions of a package that were seen to make the same impls as the rules, for all types in `tests/rustc`.
+#[derive(Debug)]
+pub struct Compared {
+    pub package: &'static str,
+    /// The version without its last number.
+    pub start: &'static str,
+    pub patches: RangeInclusive<u32>,
+    is_marked: bool,
+}
+
+const fn compared(
+    package: &'static str,
+    start: &'static str,
+    patches: RangeInclusive<u32>,
+    is_marked: bool,
+) -> Compared {
+    Compared {
+        package,
+        start,
+        patches,
+        is_marked,
+    }
+}
+
 impl ModelledDerive {
+    /// What another version makes is not known, so it has no rules. `tests/rustc/versions.txt` has the results.
+    pub const COMPARED: &[Compared] = &[
+        compared("serde_derive", "1.0", 177..=215, false),
+        compared("serde_derive", "1.0", 216..=228, true),
+        compared("serde_derive", "1.0", 230..=230, false),
+        compared("thiserror-impl", "1.0", 49..=63, false),
+        compared("thiserror-impl", "1.0", 64..=69, true),
+        compared("thiserror-impl", "2.0", 1..=27, true),
+    ];
+
     /// `package`: name and version, such as `serde_derive 1.0.228`. `name`: the one in `#[proc_macro_derive(name)]`.
     pub fn find(package: &str, name: &str) -> Option<Self> {
         let (package, version) = package.split_once(' ')?;
-        let major = version.split('.').next()?;
-        Some(match (package, major, name) {
-            ("serde_derive", "1", "Serialize") => Self::Serialize,
-            ("serde_derive", "1", "Deserialize") => Self::Deserialize,
-            ("thiserror-impl", "1", "Error") => Self::ErrorOne,
-            ("thiserror-impl", "2", "Error") => Self::ErrorTwo,
+        // One that is not a number, such as in `1.0.230-rc.1`, was not compared.
+        let (start, patch) = version.rsplit_once('.')?;
+        let patch = patch.parse().ok()?;
+        let known = Self::COMPARED.iter().find(|known| {
+            known.package == package && known.start == start && known.patches.contains(&patch)
+        })?;
+        let rules = match (package, start, name) {
+            ("serde_derive", _, "Serialize") => Rules::Serialize,
+            ("serde_derive", _, "Deserialize") => Rules::Deserialize,
+            ("thiserror-impl", "1.0", "Error") => Rules::ErrorOne,
+            ("thiserror-impl", "2.0", "Error") => Rules::ErrorTwo,
             _ => return None,
+        };
+        Some(Self {
+            rules,
+            is_marked: known.is_marked,
         })
     }
 
     /// The version whose source the rules were taken from.
     pub fn version(self) -> &'static str {
-        match self {
-            Self::Serialize | Self::Deserialize => "serde_derive 1.0.230",
-            Self::ErrorOne => "thiserror-impl 1.0.69",
-            Self::ErrorTwo => "thiserror-impl 2.0.18",
+        match self.rules {
+            Rules::Serialize | Rules::Deserialize => "serde_derive 1.0.230",
+            Rules::ErrorOne => "thiserror-impl 1.0.69",
+            Rules::ErrorTwo => "thiserror-impl 2.0.18",
         }
     }
 
@@ -60,11 +113,11 @@ impl ModelledDerive {
 
     fn made(self, item: &str) -> Result<String, DeriveError> {
         let item = syn::parse_str(item).map_err(syntax)?;
-        match self {
-            Self::Serialize => serde::serialize(&item),
-            Self::Deserialize => serde::deserialize(&item),
-            Self::ErrorOne => error::expand(&item, true),
-            Self::ErrorTwo => error::expand(&item, false),
+        match self.rules {
+            Rules::Serialize => serde::serialize(&item, self.is_marked),
+            Rules::Deserialize => serde::deserialize(&item, self.is_marked),
+            Rules::ErrorOne => error::expand(&item, true, self.is_marked),
+            Rules::ErrorTwo => error::expand(&item, false, self.is_marked),
         }
     }
 
