@@ -23,7 +23,7 @@ pub struct Unread {
 
 /// By the name of the package, as code writes it.
 pub fn read(db: &Database) -> Result<BTreeMap<String, Unread>, XtaskError> {
-    let script = "?[package, name, in_build] := *crate_feature{owner_id: id, name, is_on: false, in_build @ 'NOW'},
+    let script = "?[package, name, in_build] := *crate_feature{owner_id: id, name, is_on: false, in_tests: false, in_build @ 'NOW'},
         in_build != false, *crate_context{id, name: package @ 'NOW'}";
     let mut found = BTreeMap::<String, Unread>::new();
     for row in db.raw_query(script).map_err(|e| failed(script, e))?.rows {
@@ -128,7 +128,8 @@ mod tests {
         let unread = read(&db).expect("the features");
         assert_eq!(unread, BTreeMap::from([("far_lib".to_string(), not_known)]));
 
-        let facts = super::super::stored::facts(&db, &trees).expect("the facts");
+        let facts = super::super::stored::facts(&db, &trees, &Default::default());
+        let facts = facts.expect("the facts");
         let run = facts.pieces.iter().find(|one| one.path == "far_lib::run");
         let (steps, gaps) = super::super::spread::parts(&run.expect("the function").runs);
         // The statement was left out, and is not taken for one that is off.

@@ -1,0 +1,542 @@
+# The types of a package, then under each file the places of expressions and the number of the type. `=` is a name
+# in a pattern. After it stands what the compiler does with the value, and the type that this gives. See
+# `xtask/src/compare_rustc/types.rs`
+&mut std::task::Context
+usize
+bool
+&str
+()
+&[u8]
+&error::Error
+&mut std::fmt::Formatter
+error::Error
+rt::io::ReadBufCursor
+rt::io::ReadBuf
+&mut rt::io::ReadBuf
+std::task::Poll<std::result::Result<(), std::io::Error>>
+&mut [std::mem::MaybeUninit<u8>]
+&mut rt::io::ReadBufCursor
+std::result::Result<(), std::fmt::Error>
+&rt::io::ReadBuf
+std::task::Poll<std::result::Result<usize, std::io::Error>>
+T
+bytes::Bytes
+common::io::rewind::Rewind<T>
+upgrade::OnUpgrade
+&[std::io::IoSlice]
+std::pin::Pin<&mut common::io::rewind::Rewind<T>>
+std::pin::Pin<&mut std::pin::Pin<P>>
+error::Kind
+item@core::pin::{impl#5}::new
+upgrade::Upgraded
+!
+&mut std::fmt::DebugStruct
+<S as crate::service::service::Service<Request>>::Future
+Request
+error::ErrorImpl
+error::Parse
+std::any::TypeId
+std::boxed::Box<dyn [upgrade::Io, core::marker::Send], std::alloc::Global>
+std::boxed::Box<error::ErrorImpl, std::alloc::Global>
+std::pin::Pin<&mut upgrade::Upgraded>
+&mut T
+&mut std::fmt::DebugTuple
+std::fmt::DebugTuple
+&mut http::Extensions
+body::incoming::Incoming
+common::io::rewind::Rewind<std::boxed::Box<dyn [upgrade::Io, core::marker::Send], std::alloc::Global>>
+std::result::Result<std::boxed::Box<T, std::alloc::Global>, std::boxed::Box<dyn [upgrade::Io, core::marker::Send], std::alloc::Global>>
+&dyn [std::error::Error]
+body::incoming::Kind
+std::option::Option<&dyn [std::error::Error]>
+std::option::Option<std::pin::Pin<&mut T>>
+std::pin::Pin<&mut <P as core::ops::deref::Deref>::Target>
+&S
+&Self
+&body::incoming::Incoming
+&dyn [std::fmt::Debug]
+std::option::Option<bytes::Bytes>
+std::pin::Pin<&mut T>
+std::result::Result<upgrade::Upgraded, error::Error>
+&mut common::io::rewind::Rewind<std::boxed::Box<dyn [upgrade::Io, core::marker::Send], std::alloc::Global>>
+F
+S
+item@crate::rt::io::pin_as_deref_mut
+service::util::ServiceFn<F, R>
+std::option::Option<std::boxed::Box<dyn [std::error::Error, core::marker::Send, core::marker::Sync], std::alloc::Global>>
+std::pin::Pin<&mut common::io::rewind::Rewind<std::boxed::Box<dyn [upgrade::Io, core::marker::Send], std::alloc::Global>>>
+&dyn [rt::timer::Sleep]
+&dyn [upgrade::Io, core::marker::Send]
+&mut dyn [rt::timer::Sleep]
+&mut http::Request<B>
+&mut http::Response<B>
+&std::any::TypeId
+&std::boxed::Box<dyn [std::error::Error, core::marker::Send, core::marker::Sync], std::alloc::Global>
+*mut dyn [upgrade::Io]
+[std::mem::MaybeUninit<u8>]
+[u8]
+item@core::any::{impl#10}::of
+item@crate::upgrade::{impl#4}::none
+std::fmt::DebugStruct
+std::option::Option<&E>
+std::option::Option<upgrade::OnUpgrade>
+std::result::Result<upgrade::Parts<T>, upgrade::Upgraded>
+std::task::Poll<std::result::Result<upgrade::Upgraded, error::Error>>
+&E
+&[std::mem::MaybeUninit<u8>]
+&bytes::Bytes
+&mut [u8]
+&mut std::pin::Pin<P>
+&rt::io::ReadBufCursor
+&service::util::ServiceFn<F, R>
+&std::io::IoSlice
+&std::pin::Pin<P>
+&std::rc::Rc<S, std::alloc::Global>
+&std::sync::Arc<S, std::alloc::Global>
+&upgrade::Upgraded
+&usize
+error::User
+http_body::SizeHint
+item@crate::error::{impl#0}::new
+std::boxed::Box<T, std::alloc::Global>
+std::boxed::Box<dyn [std::error::Error, core::marker::Send, core::marker::Sync], std::alloc::Global>
+std::pin::Pin<&mut dyn [rt::timer::Sleep]>
+std::pin::Pin<std::boxed::Box<dyn [rt::timer::Sleep], std::alloc::Global>>
+std::task::Poll<std::option::Option<std::result::Result<http_body::Frame<bytes::Bytes>, error::Error>>>
+&&S
+&&mut S
+&&std::io::IoSlice
+&F
+&T
+&common::io::rewind::Rewind<T>
+&mut std::pin::Pin<std::boxed::Box<dyn [rt::timer::Sleep], std::alloc::Global>>
+&service::util::ServiceFn<F, ReqBody>
+&std::boxed::Box<S, std::alloc::Global>
+&std::sync::Arc<std::sync::Mutex<tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>, std::alloc::Global>
+(T, bytes::Bytes)
+*const [std::mem::MaybeUninit<u8>]
+*mut T
+*mut [u8]
+*mut dyn [rt::timer::Sleep]
+<T as crate::service::service::Service<http::Request<B1>>>::Future
+C
+Ret
+http::Request<B1>
+http::Request<B>
+http::Request<ReqBody>
+http::Response<B>
+std::marker::PhantomData<fn(R) -> ()>
+std::ops::Range<usize>
+std::option::Option<std::sync::Arc<std::sync::Mutex<tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>, std::alloc::Global>>
+std::pin::Pin<&mut Self>
+std::pin::Pin<&mut body::incoming::Incoming>
+std::pin::Pin<&mut upgrade::OnUpgrade>
+std::result::Result<std::result::Result<upgrade::Upgraded, error::Error>, tokio::sync::oneshot::error::RecvError>
+std::time::Instant
+&<P as core::ops::deref::Deref>::Target
+&<body::incoming::Incoming as std::fmt::Debug>::fmt::Empty
+&[u8; 0]
+&common::io::rewind::Rewind<std::boxed::Box<dyn [upgrade::Io, core::marker::Send], std::alloc::Global>>
+&dyn [std::error::Error, core::marker::Send, core::marker::Sync]
+&error::Kind
+&error::TimedOut
+&mut S
+&mut bytes::Bytes
+&mut std::option::Option<bytes::Bytes>
+&mut std::slice::Iter<std::io::IoSlice>
+&mut std::sync::MutexGuard<tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>
+&mut tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>
+&std::option::Option<&error::TimedOut>
+&std::option::Option<std::boxed::Box<dyn [std::error::Error, core::marker::Send, core::marker::Sync], std::alloc::Global>>
+&std::sync::Mutex<tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>
+&upgrade::OnUpgrade
+&upgrade::UpgradeExpected
+(std::boxed::Box<dyn [upgrade::Io, core::marker::Send], std::alloc::Global>, bytes::Bytes)
+*const [u8]
+*const u8
+*mut [std::mem::MaybeUninit<u8>]
+*mut std::mem::MaybeUninit<u8>
+*mut u8
+<P as core::ops::deref::Deref>::Target
+<body::incoming::Incoming as std::fmt::Debug>::fmt::Empty
+[u8; 0]
+closure@crate::error::{impl#3}::source::{closure#0}
+closure@crate::rt::io::Write::poll_write_vectored::{closure#0}
+closure@crate::rt::io::Write::poll_write_vectored::{closure#1}
+closure@crate::upgrade::{impl#5}::poll::{closure#0}
+dyn [rt::timer::Sleep]
+dyn [std::error::Error, core::marker::Send, core::marker::Sync]
+item@alloc::boxed::{impl#17}::from_raw
+item@alloc::boxed::{impl#17}::into_raw
+item@alloc::boxed::{impl#9}::new
+item@core::cmp::min
+item@core::intrinsics::transmute
+item@core::pin::{impl#6}::new_unchecked
+item@core::pin::{impl#8}::into_inner_unchecked
+item@crate::body::_assert_send_sync::_assert_send
+item@crate::body::_assert_send_sync::_assert_sync
+item@crate::body::incoming::{impl#0}::new
+item@crate::common::io::rewind::{impl#0}::new_buffered
+item@crate::error::{impl#0}::new_canceled
+item@crate::error::{impl#0}::new_user
+item@crate::error::{impl#0}::new_user_no_upgrade
+item@crate::service::service::Service::call
+item@http_body::size_hint::{impl#0}::with_exact
+rt::timer::private::Sealed
+service::util::ServiceFn<F, ReqBody>
+std::boxed::Box<S, std::alloc::Global>
+std::boxed::Box<dyn [upgrade::Io], std::alloc::Global>
+std::io::IoSlice
+std::ops::RangeFrom<usize>
+std::ops::RangeFull
+std::ops::RangeTo<usize>
+std::option::Option<&error::TimedOut>
+std::option::Option<&std::boxed::Box<dyn [std::error::Error, core::marker::Send, core::marker::Sync], std::alloc::Global>>
+std::option::Option<&std::io::IoSlice>
+std::option::Option<std::result::Result<http_body::Frame<bytes::Bytes>, error::Error>>
+std::option::Option<usize>
+std::pin::Pin<&mut tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>
+std::pin::Pin<P>
+std::rc::Rc<S, std::alloc::Global>
+std::result::Result<(), std::io::Error>
+std::result::Result<std::sync::MutexGuard<tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>, std::sync::PoisonError<std::sync::MutexGuard<tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>>>
+std::slice::Iter<std::io::IoSlice>
+std::sync::Arc<S, std::alloc::Global>
+std::sync::MutexGuard<tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>>
+std::task::Poll<std::result::Result<std::result::Result<upgrade::Upgraded, error::Error>, tokio::sync::oneshot::error::RecvError>>
+tokio::sync::oneshot::Receiver<std::result::Result<upgrade::Upgraded, error::Error>>
+tokio::sync::oneshot::error::RecvError
+u64
+upgrade::Parts<T>
+upgrade::UpgradeExpected
+
+@src/body/incoming.rs
+139: =12-16/46 36-141:6/42
+140: 9-26/42 20-24/46
+144: 39-146:6/42
+145: 9-22/174 9-35/42 23-34/46
+201: =9-17/128
+209: =9-11/0
+210: 63-280:6/101
+211: 9-279:10/101 15-19/128D42 15-24/46
+212: 28-45/101 40-44/192
+282: =22-27/52 37-292:6/2
+283: 9-291:10/2 15-19/52*42 15-24/46
+284: 28-32/2
+294: =18-23/52 37-316:6/95
+307: 9-315:10/95 15-19/52*42 15-24/46
+308: 28-48/180 28-51/95 49-50/205
+320: =12-17/52 =19-20/7 62-347:6/15
+333: =13-24/40 27-28/7*M7 27-48/40 41-47/3*&3
+334: 9-344:10/39 15-19/52*42 15-24/46
+335: 28-35/40M39 28-49/39 42-48/133*&U53 43-48/157
+346: 9-16/40M39 9-25/15
+@src/body/mod.rs
+44: 24-50:2/4
+45: 32-34/4
+46: 32-34/4
+48: 5-29/172 5-31/4
+49: 5-29/173 5-31/4
+@src/common/io/rewind.rs
+25: =32-34/18 =39-42/19 59-30:6/20
+26: 9-29:10/20
+27: 18-27/54 23-26/19
+28: 20-22/18
+38: =30-34/20 50-40:6/112
+39: 9-51/112 10-14/20 10-20/18 22-26/20 22-30/54 22-50/19
+52: =9-17/23
+53: =9-11/0
+54: =9-16/9
+55: 31-72:6/12
+56: 9-70:10/4 12-50/2 =21-31/19 35-39/23D20 35-43/54M141 35-50/54 51-70:10/4
+58: 13-69:14/4 16-34/2 17-23/19&83 17-34/2 35-69:14/28!4
+59: =21-29/1 32-40/168 32-71/1 41-47/19&83 41-53/1 55-58/9&86 55-70/1
+61: 17-20/9M14 17-51/4 31-50/5*&5 32-38/19D&5 32-50/73 39-49/188 41-49/1
+62: 17-23/19M140 17-41/4 32-40/1
+64: 17-66:18/4 20-38/2 21-27/19&83 21-38/2 39-66:18/4
+65: 21-25/23D20 21-29/54 21-44/4 32-44/54 37-43/19
+68: 17-43/28 24-43/12 36-42/197 39-41/4
+71: 9-17/26 9-34/55 9-53/12 18-33/38 23-27/23D20 23-33/18 45-47/0*M0 49-52/9
+80: =9-17/23
+81: =9-11/0
+82: =9-12/5
+83: 34-85:6/17
+84: 9-17/26 9-34/55 9-54/17 18-33/38 23-27/23D20 23-33/18 46-48/0*M0 50-53/5*&5
+88: =9-17/23
+89: =9-11/0
+90: =9-13/22
+91: 34-93:6/17
+92: 9-17/26 9-34/55 9-64/17 18-33/38 23-27/23D20 23-33/18 55-57/0*M0 59-63/22*&22
+95: =19-27/23 =45-47/0 91-97:6/12
+96: 9-17/26 9-34/55 9-49/12 18-33/38 23-27/23D20 23-33/18 46-48/0*M0
+99: =22-30/23 =48-50/0 94-101:6/12
+100: 9-17/26 9-34/55 9-52/12 18-33/38 23-27/23D20 23-33/18 49-51/0*M0
+103: =26-31/107 41-105:6/2
+104: 9-13/107*20 9-19/18&106 9-39/2
+@src/error.rs
+176: =21-26/6 36-178:6/2
+177: 18-22/6*8 18-28/36*32 18-33/25
+191: =28-33/6 43-193:6/2
+192: 18-22/6*8 18-28/36*32 18-33/25
+196: =20-25/6 35-198:6/2
+197: 18-22/6*8 18-28/36*32 18-33/25
+201: =24-29/6 39-203:6/2
+202: 18-22/6*8 18-28/36*32 18-33/25
+206: =22-27/6 37-218:6/28!2
+211: 9-21/28 16-21/2
+221: =34-39/6 49-227:6/28!2
+223: 9-21/28 16-21/2
+230: =34-39/6 49-242:6/28!2
+235: 9-21/28 16-21/2
+245: =24-29/6 39-251:6/2
+250: 9-14/2
+254: =23-28/6 38-260:6/2
+259: 9-13/6*&6 9-39/189&145 9-49/2
+262: =23-27/25 44-266:6/8
+263: 9-265:10/8
+264: 20-28/167 20-61/36 29-60/32 41-45/25 54-58/62
+268: =40-48/8 =50-55/118 69-271:6/8
+269: 9-13/8 9-19/36*32 9-25/62 9-46/4 28-46/62 33-38/118 33-45/98U98
+270: 9-13/8
+278: =54-59/6 75-289:6/77
+279: =13-22/47 25-29/6*&6 25-38/47
+280: 9-285:10/4 15-36/2 =24-27/45 31-36/47 37-285:10/4
+281: 13-283:14/4 16-52/2 =25-30/81 34-37/45*&45 34-52/77 53-283:14/28!4
+282: 17-35/28 24-35/77 29-34/81*&81
+284: 13-18/47 13-33/4 21-24/45*&45 21-33/47
+288: 9-13/77
+300: 43-302:6/8
+301: 9-19/96 9-35/8 20-34/25
+364: =17-21/94 38-366:6/8
+365: 9-19/96 9-37/8 20-36/25 31-35/94
+385: 50-387:6/8
+386: 9-24/177 9-41/8 25-40/94
+439: =20-25/6 35-537:6/3
+440: 9-536:10/3 15-19/6*8 15-25/36*32 15-30/25
+441: 43-71/3*&3
+446: 40-53/3*&3
+465: 43-76/3*&3
+479: 31-55/3*&3
+529: 44-66/3*&3
+541: =12-17/6 =19-20/7 62-548:6/15
+542: =13-18/40 21-22/7*M7 21-50/40 35-49/3*&3
+543: 9-10/40M39 9-34/39 17-33/137*&U53 18-22/6*8 18-28/36*32 18-33/25
+544: 9-546:10/4 12-50/2 =21-30/70 34-38/6*8 34-44/36*32 34-50/62 51-546:10/4
+545: 13-14/40M39 13-27/39 21-26/70*&U53
+547: 9-10/40M39 9-19/15
+552: =12-17/6 =19-20/7 62-554:6/15
+553: 9-10/7*M7 9-40/15 21-25/6*&6 21-39/3*&3
+558: =15-20/6 59-563:6/47
+559: 9-13/6*8 9-19/36*32 9-560:19/62&146 9-561:22/190 9-562:64/47
+562: 18-63/159 =19-24/70 26-34/136*&U45 26-63/45 27-34/164 28-34/98 29-34/70
+568: =13-16/33 34-570:6/8
+569: 9-19/96 9-37/8 20-36/25 32-35/33
+607: 54-609:6/33
+608: 9-22/33
+613: 58-615:6/33
+614: 9-22/33
+619: 48-621:6/33
+620: 9-19/33
+625: 53-627:6/33
+626: 9-19/33
+633: =12-17/138 =19-20/7 62-635:6/15
+634: 9-10/7*M7 9-43/15 21-42/3*&3
+@src/rt/io.rs
+84: =26-31/51 41-86:6/2
+85: 9-14/2
+90: =9-13/127
+91: =9-11/0
+92: =9-13/22
+93: 46-99:6/17
+94: =13-16/5 19-23/22*&22 19-95:20/199M142 19-96:37/191 19-97:39/5
+96: 19-36/160 =20-21/104 23-36/2 24-25/104**D&5 24-36/2
+97: 21-28/5 22-24/158&134 22-28/73 25-27/187 30-38/161 =31-32/88 34-38/5*&5 35-38/73 36-38/185&88 37-38/88
+98: 9-13/127 9-33/17 25-27/0*M0 29-32/5*&5
+138: =16-19/84 46-146:6/10
+139: =13-16/1 19-22/84*&5 19-28/1
+140: 9-145:10/10
+142: 18-79/13*M13 27-77/13*M13 32-77/72 33-77/153 34-37/84*R115 34-50/115
+143: 21-22/1
+144: 19-22/1
+150: =19-22/13 62-156:6/10
+151: 9-155:10/10
+152: 13-16/13*M13
+153: 21-22/1
+154: 19-20/1
+160: =19-24/16 35-163:6/5
+162: 9-92/5 18-90/5*&5 19-90/73 20-90/151 21-46/82*R113 21-74/113 22-26/16*10 22-30/13*&82 22-46/72 31-32/1 31-45/125 34-38/16*10 34-45/1
+167: =30-47/11 75-177:6/9
+168: 9-176:10/9
+171: 18-175:14/11*M11
+172: 17-98/169 17-174:18/11*M11
+173: 21-25/11*M11
+204: =18-23/16 34-206:6/1
+205: 9-13/16*&16 9-24/1 9-38/1 27-31/16*10 27-38/1
+209: =17-22/16 33-211:6/1
+210: 9-13/16*10 9-17/13*&82 9-23/1
+215: =12-17/16 =19-20/7 62-221:6/15
+216: 9-10/7*M7 9-34/76M29 9-217:43/29*M29 9-218:39/29*M29 9-219:49/29*M29 9-220:22/15 24-33/3*&3
+217: 20-28/3*&3 30-42/93*&U53 31-35/16*10 31-42/1
+218: 20-26/3*&3 28-38/93*&U53 29-33/16*10 29-38/1
+219: 20-30/3*&3 32-48/93*&U53 33-37/16*&16 33-48/1
+232: =26-35/14 63-234:6/13*M13
+233: 9-45/13*M13 14-18/14*9 14-22/11*10 14-26/13*M13 14-45/72 27-31/14*9 27-35/11*10 27-42/1 27-44/186
+242: =27-36/14 =38-39/1 48-245:6/4
+243: 9-13/14*9 9-17/11*10 9-24/1 9-76/4 27-31/14*9 27-35/11*10 27-42/1 27-57/193 27-76/1 55-56/1 65-75/3*&3
+244: 9-13/14*9 9-17/11*10 9-22/1 9-59/4 25-29/14*9 25-33/11*10 25-40/1 25-59/1 45-49/14*9 45-53/11*10 45-58/1
+252: =22-27/86 38-254:6/1
+253: 9-13/86*9 9-17/11*&16 9-29/1
+263: =22-31/14 =33-36/5 45-285:6/4
+265: 13-17/14*9 13-21/11*&16 13-33/1 13-46/2 37-40/5*&5 37-46/1
+266: 13-48/3
+269: =13-16/1 19-22/5*&5 19-28/1
+271: =13-16/1 19-23/14*9 19-27/11*10 19-34/1 19-40/1 37-40/1
+274: 9-279:10/4
+275: 13-17/14*9 13-21/11*10 13-25/13*M13 13-47/72M13 13-276:30/154 13-277:30/155 13-278:61/4 26-30/14*9 26-34/11*10 26-41/1 26-46/125 43-46/1
+278: 43-46/5*&5 43-55/152 57-60/1
+281: 9-283:10/4 12-16/14*9 12-20/11*10 12-25/1 12-31/2 28-31/1 32-283:10/4
+282: 13-17/14*9 13-21/11*10 13-26/1 13-32/4 29-32/1
+284: 9-13/14*9 9-17/11*10 9-24/1 9-30/4 27-30/1
+314: =9-13/24
+315: =9-11/0
+316: =9-12/9
+317: 36-319:6/12
+318: 9-25/60 9-31/49 9-50/12 26-30/24 42-44/0*M0 46-49/9
+371: =9-13/24
+372: =9-11/0
+373: =9-12/5
+374: 39-376:6/17
+375: 9-25/60 9-31/49 9-51/17 26-30/24 43-45/0*M0 47-50/5*&5
+379: =9-13/24
+380: =9-11/0
+381: =9-13/22
+382: 39-384:6/17
+383: 9-25/60 9-31/49 9-61/17 26-30/24 52-54/0*M0 56-60/22*&22
+386: =26-31/89 41-388:6/2
+387: 9-17/156&132 9-37/2 11-16/195&89 12-16/89
+390: =19-23/24 =41-43/0 92-392:6/12
+391: 9-25/60 9-31/49 9-46/12 26-30/24 43-45/0*M0
+394: =22-26/24 =44-46/0 95-396:6/12
+395: 9-25/60 9-31/49 9-49/12 26-30/24 46-48/0*M0
+401: =34-37/24 80-405:2/49
+404: 5-39/85*M85 5-48/49 14-17/24 14-37/85
+@src/rt/timer.rs
+78: =14-19/51 =21-26/108 =54-66/131 77-80:6/4
+79: 9-15/100 9-48/4 10-15/108 18-22/51*&51 18-48/100U100 35-47/131
+87: =18-23/51
+90: 5-92:6/34
+91: 9-27/74 9-29/34
+99: =18-23/64
+102: 5-104:6/2
+103: 9-13/64*&64 9-43/34&69 9-64/2 24-42/181 47-62/74 47-64/34&69
+107: =32-36/99
+110: 5-121:6/48
+111: 9-120:10/48 12-16/99D&64 12-26/2 27-118:10/48
+112: 13-117:14/48
+113: =21-26/66 29-54/171 29-60/66 55-59/99
+114: 17-116:19/48 22-40/170 22-116:18/55
+115: 21-68/38*M38 26-68/18 27-68/114 28-39/66*RU116 28-57/116 33-39/163 34-39/66
+118: 16-120:10/48
+119: 13-17/48
+@src/service/http.rs
+51: =13-22/38 =24-27/120 58-53:6/117
+52: 9-22/179 9-33/117 23-27/38*&106 29-32/120
+@src/service/service.rs
+65: =13-18/102 =20-23/31 50-67:6/30
+66: 9-17/59&50 9-27/30 11-16/50 12-16/102 23-26/31
+76: =13-18/103 =20-23/31 50-78:6/30
+77: 9-17/59&50 9-27/30 11-16/139 12-16/103 23-26/31
+87: =13-18/110 =20-23/31 50-89:6/30
+88: 9-17/59&50 9-27/30 11-16/183 12-16/110 23-26/31
+98: =13-18/90 =20-23/31 50-100:6/30
+99: 9-17/59&50 9-27/30 11-16/196&90 12-16/90 23-26/31
+109: =13-18/91 =20-23/31 50-111:6/30
+110: 9-17/59&50 9-27/30 11-16/200&91 12-16/91 23-26/31
+@src/service/util.rs
+30: =28-29/58
+34: 1-39:2/61
+35: 5-38:6/61
+36: 9-10/58
+37: 15-26/124
+59: =13-18/109 =20-23/122 59-61:6/119
+60: 9-17/58&105 9-22/119 10-14/109*182 18-21/122
+65: =12-17/87 =19-20/7 62-67:6/15
+66: 9-10/7*M7 9-39/76M29 9-48/15 24-38/3*&3
+74: =14-19/87 29-79:6/61
+75: 9-78:10/61
+76: 16-20/87*61 16-22/58&105 16-30/58
+77: 19-30/124
+@src/upgrade.rs
+105: =34-37/18 55-107:2/21
+106: 5-8/18 5-21/21
+151: =56-60/27 88-162:6/79
+152: =14-16/35 =18-21/19 25-29/27 25-32/43 25-45/150
+153: 9-161:10/79 15-17/35 15-36/44
+154: =16-17/97 22-157:15/79 25-157:14/206
+155: 21-23/18 22-23/97
+156: 27-30/19
+158: =17-19/35 24-160:15/79 28-160:14/27
+159: 21-41/175 21-50/43 42-44/35U35 46-49/19
+167: =9-17/37
+168: =9-11/0
+169: =9-12/9
+170: 31-172:6/12
+171: 9-17/26 9-31/63 9-50/12 18-30/57 23-27/37D27 23-30/43 42-44/0*M0 46-49/9
+177: =9-17/37
+178: =9-11/0
+179: =9-12/5
+180: 34-182:6/17
+181: 9-17/26 9-31/63 9-51/17 18-30/57 23-27/37D27 23-30/43 43-45/0*M0 47-50/5*&5
+185: =9-17/37
+186: =9-11/0
+187: =9-13/22
+188: 34-190:6/17
+189: 9-17/26 9-31/63 9-61/17 18-30/57 23-27/37D27 23-30/43 52-54/0*M0 56-60/22*&22
+192: =19-27/37 =45-47/0 91-194:6/12
+193: 9-17/26 9-31/63 9-46/12 18-30/57 23-27/37D27 23-30/43 43-45/0*M0
+196: =22-30/37 =48-50/0 94-198:6/12
+197: 9-17/26 9-31/63 9-49/12 18-30/57 23-27/37D27 23-30/43 46-48/0*M0
+200: =26-31/92 41-202:6/2
+201: 9-13/92*27 9-16/43&135 9-36/2
+206: =12-17/92 =19-20/7 62-208:6/15
+207: 9-10/7*M7 9-35/76M29 9-44/15 24-34/3*&3
+214: 34-216:6/21
+215: 9-31/21 25-29/126
+227: =13-17/129 =35-37/0 79-240:6/80
+228: 9-239:10/80 15-19/129D21 15-22/126
+229: =18-24/111 29-37/26 29-63/194 29-230:26/202 29-237:19/80 38-62/144 43-62/203 44-46/111*D&147 44-53/198 44-62/201M143
+230: 23-25/0*M0
+231: 22-237:18/162 =23-26/130 28-237:18/56 34-37/130
+232: =27-35/27 41-53/56 44-52/27
+233: =28-31/8 37-45/56 41-44/8
+234: =25-42/204 47-236:22/56
+235: 25-80/56 29-55/176 29-57/8 29-79/8 63-78/207
+238: 21-74/80 33-73/56 37-70/178 37-72/8
+244: =12-17/148 =19-20/7 62-246:6/15
+245: 9-10/7*M7 9-36/76M29 9-45/15 24-35/3*&3
+281: =12-17/149 =19-20/7 62-283:6/15
+282: 9-10/7*M7 9-58/15 21-57/3*&3
+291: =24-29/51 41-293:6/34
+292: 9-27/74 9-29/34
+299: =26-31/65 41-302:6/2
+300: =13-14/34 17-32/74 17-34/34
+301: 9-13/65*&65 9-31/34&69 9-36/2 35-36/34&69
+304: =32-36/35 78-314:6/44
+305: 9-313:10/44 12-16/35*&65 12-34/2 35-311:10/44
+307: 13-310:14/44
+308: =21-24/71 40-53/166 40-59/71U71 54-58/35U184
+309: 17-49/44 20-33/165 20-48/97 34-37/71 34-47/114
+311: 16-313:10/44
+312: 13-22/44 17-21/35U35
+325: =23-31/121 46-329:10/21
+326: 13-17/121M67 13-34/41*M41 13-327:39/78 13-328:49/21
+328: 33-48/75
+333: =23-27/67 42-337:10/21
+334: 13-17/67*M67 13-34/41*M41 13-335:39/78 13-336:49/21
+336: 33-48/75
+341: =23-31/123 46-345:10/21
+342: 13-17/123M68 13-34/41*M41 13-343:39/78 13-344:49/21
+344: 33-48/75
+349: =23-27/68 42-353:10/21
+350: 13-17/68*M68 13-34/41*M41 13-351:39/78 13-352:49/21
+352: 33-48/75

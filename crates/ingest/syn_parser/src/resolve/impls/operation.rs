@@ -409,6 +409,7 @@ impl<'a> Impls<'a> {
         };
         solver.undo(mark);
         // rustc asks with an unknown for the right side. If one impl is left, it says what the right side has to be.
+        let mut only = None;
         if let Some(other) = other {
             let Arg::Type(open) = solver.new_var_for(&Arg::Type(Ty::Open(None))) else {
                 unreachable!("a type gives a type")
@@ -431,6 +432,10 @@ impl<'a> Impls<'a> {
                 });
             }
             solver.undo(mark);
+            // The only one that is known, but there can be another.
+            if let [id] = self.own_fitting(solver, of, &any)?[..] {
+                only = Some((id, any));
+            }
         }
         if doubts.is_empty() {
             doubts.push(Doubt::NothingFits);
@@ -445,9 +450,12 @@ impl<'a> Impls<'a> {
         if !outside.is_empty() {
             doubts = outside;
         }
-        for id in self.own_fitting(solver, of, &exact)? {
+        let fitting = self.own_fitting(solver, of, &exact)?;
+        let only = only.filter(|_| fitting.is_empty());
+        let fitting = fitting.into_iter().map(|id| (id, exact.clone()));
+        for (id, of_trait) in fitting.chain(only) {
             let by = By::Impl(ImplKey::Own(id));
-            self.call(solver, (of, &exact, named), &by, Vec::new(), running)?;
+            self.call(solver, (of, &of_trait, named), &by, Vec::new(), running)?;
         }
         running.doubt(doubts.iter().cloned());
         Ok(Err(doubts))
@@ -639,6 +647,20 @@ impl<'a> Impls<'a> {
 
     // ---- `?`, `.await` and `for` ----
 
+    /// Why it is not known what `?` does with this type.
+    fn no_try(&self, ty: &Ty) -> Doubt {
+        let known = self.links.known;
+        match ty {
+            Ty::Open(id) => Doubt::Type(*id),
+            Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
+            // The list has `fmt::Result` as a type of its own
+            Ty::Item(TypeKey::Std(id), _) if !known.is_whole() => {
+                Doubt::Partial(known.type_of(*id).shown())
+            }
+            _ => Doubt::NothingFits,
+        }
+    }
+
     /// `x?`. `Try` is not stable, so these are all types that have it.
     fn tried(&self, solver: &mut Solver<'_, 'a>, of: &Ty, given: &Ty) -> Found<Outcome> {
         let known = self.links.known;
@@ -661,11 +683,11 @@ impl<'a> Impls<'a> {
                         let value = of_std("option::Option", value);
                         (of_std("task::Poll", &value), Some(error))
                     }
-                    _ => return Ok(Outcome::unknown(no_try(inner))),
+                    _ => return Ok(Outcome::unknown(self.no_try(inner))),
                 },
-                _ => return Ok(Outcome::unknown(no_try(inner))),
+                _ => return Ok(Outcome::unknown(self.no_try(inner))),
             },
-            _ => return Ok(Outcome::unknown(no_try(of))),
+            _ => return Ok(Outcome::unknown(self.no_try(of))),
         };
         let mut running = Running::default();
         match (error, error.map(|_| self.error_of(given))) {
@@ -679,7 +701,7 @@ impl<'a> Impls<'a> {
                     }
                 }
             }
-            (_, Some(Err(other))) => running.doubt([no_try(other)]),
+            (_, Some(Err(other))) => running.doubt([self.no_try(other)]),
             (_, None) | (None, Some(Ok(_))) => {}
         }
         Ok(Outcome::new(running, given_as(solver, &value)?))
@@ -815,14 +837,5 @@ impl<'a> Impls<'a> {
         let goals = bounds.iter().map(|goal| goal.replace(&put)).collect();
         // Without knowing, the next steps are looked at too, and what they run counts.
         Ok(solver.prove(goals)? == Eval::Yes)
-    }
-}
-
-/// Why it is not known what `?` does with this type.
-fn no_try(ty: &Ty) -> Doubt {
-    match ty {
-        Ty::Open(id) => Doubt::Type(*id),
-        Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
-        _ => Doubt::NothingFits,
     }
 }

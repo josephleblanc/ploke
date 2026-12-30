@@ -279,7 +279,8 @@ Vec::new().fill();
         "fill MethodCall Method@3",
         "fill MethodCall Method@4",
         "fill MethodCall Method@4",
-        "fill MethodCall or Method@3, or Method@4, ? type from std",
+        // Of a type of which nothing is known, no list says more than the name.
+        "fill MethodCall ? type from std",
     ];
     assert_eq!(found, wanted);
 }
@@ -365,4 +366,148 @@ let taken = String::new(); if let Some(inner) = found {} let same = lamp;";
             "same: Lamp",
         ]
     );
+}
+
+/// What ploke says about each expression in the code of `go` that is written as `wanted`.
+fn types_of(output: &ParserOutput, text: &str, wanted: &str) -> Vec<String> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
+    let mut functions = graph.functions().iter();
+    let go = functions.find(|node| node.name() == "go").expect("`fn go`");
+    let all = reports(output);
+    let report = all.iter().find(|one| one.owner == go.id.into());
+    let report = report.expect("the code of `go`");
+    let start = go.span.written().expect("written there").start;
+    let exprs = report.code.exprs.iter().filter(|(id, _)| {
+        let place = report.code.whole(*id);
+        &text[start + place.start as usize..start + place.end as usize] == wanted
+    });
+    let types = exprs.map(|(id, _)| match report.types.expr(report.code, id) {
+        Answer::All(ty) => short(&impls[0].text(ty)),
+        Answer::AtLeast(more) => {
+            let gaps = more.gaps().iter().map(|gap| gap.label());
+            format!("? {}", gaps.collect::<Vec<_>>().join(", "))
+        }
+    });
+    types.collect()
+}
+
+/// rustc takes only `()` where more code follows without a `;`, and what never ends is of any type that is needed there.
+#[test]
+fn code_that_does_not_go_on_has_the_type_that_is_needed() {
+    let text = "\
+fn go(on: bool, level: Option<u8>) -> u8 {
+if on { return 1 } else { return 2 }
+{ return 3; }
+#[cfg(not(test))] { return 5; }
+let a = match level { Some(own) => own, None => { if on { return 6 } else { return 7 } } };
+if on { return 8 } else { return 9 }
+fn more() {}
+}";
+    let output = parse_in("2021", text);
+    let of = |wanted| types_of(&output, text, wanted);
+    assert_eq!(of("if on { return 1 } else { return 2 }"), ["()"]);
+    assert_eq!(of("{ return 3; }"), ["!"]);
+    let open = "? value that never comes";
+    assert_eq!(of("if on { return 6 } else { return 7 }"), [open]);
+    assert_eq!(of("{ if on { return 6 } else { return 7 } }"), [open]);
+    // An item stands after it, so it is not the value of the function
+    assert_eq!(of("if on { return 8 } else { return 9 }"), ["()"]);
+}
+
+/// Of `x << 1`, the right side is another number: `i32` here.
+#[test]
+fn a_shift_does_not_say_what_the_other_number_is() {
+    let text = "fn go(mut size: usize) { let a = size << 1; size <<= 2; let b = size + 3; }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "1"), ["? number"]);
+    assert_eq!(types_of(&output, text, "2"), ["? number"]);
+    assert_eq!(types_of(&output, text, "3"), ["usize"]);
+}
+
+/// The caller sees `impl Iterator`, and the code itself gives the real type.
+#[test]
+fn a_function_knows_the_type_behind_its_own_impl_trait() {
+    let text = "\
+fn other() -> impl Iterator<Item = u8> { 0..3u8 }
+fn go() -> impl Iterator<Item = u8> { let a = other(); 1..4u8 }";
+    let output = parse_in("2021", text);
+    assert_eq!(
+        types_of(&output, text, "{ let a = other(); 1..4u8 }"),
+        ["? type from later code"]
+    );
+    assert_eq!(
+        types_of(&output, text, "other()"),
+        ["impl Iterator<Item = u8>"]
+    );
+}
+
+/// `F` is not the only type that can be called, although `F` is the only one with a bound here.
+#[test]
+fn a_bound_of_the_code_does_not_say_what_an_unknown_is() {
+    let text = "\
+pub struct Job<B: FnOnce() + Send>(B);
+impl<B: FnOnce() + Send> Job<B> { pub fn new(b: B) -> Box<Self> { Box::new(Job(b)) } }
+fn go<F: FnOnce() + Send>(f: F) { let made = Job::new(|| f()); }";
+    let output = parse_in("2021", text);
+    assert_eq!(
+        types_of(&output, text, "Job::new(|| f())"),
+        ["? type from later code"]
+    );
+}
+
+/// The build script never ran, so nobody knows which of the two types is there.
+#[test]
+fn a_type_that_only_the_build_script_decides_is_open() {
+    let text = "\
+#[cfg(by_script)] pub use std::string::String as Cup;
+#[cfg(not(by_script))] pub struct Cup;
+#[cfg(any(by_script, not(windows)))] pub struct Lamp;
+fn go(cup: Cup, all: Vec<Cup>, lamp: Lamp) { let made = Cup; }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let of = |(name, ty): (String, String)| format!("{name}: {ty}");
+    let found: Vec<_> = locals(&output).into_iter().map(of).collect();
+    let wanted = [
+        "cup: ? written type",
+        "all: ? written type",
+        "lamp: Lamp",
+        "made: ? written type",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// The impl is there only if its type is, so its methods stay, and what is in the type can be something else.
+#[test]
+fn an_impl_for_a_type_that_only_the_build_script_decides_keeps_its_methods() {
+    let text = "\
+#[cfg(by_script)] pub struct Cup(u8);
+#[cfg(not(by_script))] pub struct Cup(String);
+impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; own.fill(); Self::fill(own); } }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let uses = uses_of_parsed(&output, text, |kind| {
+        matches!(kind, UseKind::MethodCall | UseKind::Call)
+    });
+    assert_eq!(
+        uses,
+        ["fill MethodCall Method@3", "Self::fill Call Method@3"]
+    );
+    let inner = reports(&output)
+        .iter()
+        .flat_map(|report| {
+            report
+                .code
+                .locals
+                .iter()
+                .map(move |(id, own)| (report, id, own))
+        })
+        .filter(|(report, _, own)| report.code.text(own.name) == "inner")
+        .map(|(report, id, _)| matches!(report.types.local(report.code, id), Answer::All(_)))
+        .collect::<Vec<_>>();
+    assert_eq!(inner, [false]);
 }

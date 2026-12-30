@@ -3,6 +3,7 @@ Written for `design-runs-independent.md`, meant for any design. The form is that
 The first line of each `main.rs` says what really runs while `start` runs: `DOOR`, or `QUIET` if the door stays shut. The rest of that line says what is hard.
 All were built and run with rustc 1.101.0, edition 2021, and each did what its line says. What `main` does before and after `start` never opens the door.
 `drop_*`: a value is dropped. `outside_*`: code of `std` or of the package `ext` runs ours. `quiet_*`: harmless, a check that refuses it is too careful.
+`argument_*`: a function hands its own parameter on in the arguments of a call. `made_*`: who makes a value and who runs its code are not the same.
 A door that is found from `main` only does not count: the question is what `start` can run.
 
 == drop_old_value_by_assign
@@ -187,6 +188,8 @@ fn main() { println!("start"); start(&K); println!("end") }
 == drop_old_panic_hook
 --- src/main.rs
 // DOOR: `set_hook` drops the hook before it, with what that holds
+// Found by the line for `set_hook` since that is on the list. So nothing tests this drop by itself: only `set_hook`, `take_hook` and
+// `update_hook` come to the old hook, and all three are there.
 struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { std::panic::set_hook(Box::new(|_| ())) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { let l = L; std::panic::set_hook(Box::new(move |_| { let _ = &l; })); println!("start"); start(); println!("end") }
@@ -802,3 +805,141 @@ fn main() { println!("start"); start(); println!("end"); if std::env::args().cou
 struct L(#[allow(dead_code)] *const u8); impl Drop for L { fn drop(&mut self) { door() } } fn start(b: Box<dyn std::any::Any + Send>) { drop(b) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { let b: Box<dyn std::any::Any> = Box::new(L(std::ptr::null())); std::mem::forget(b); println!("start"); start(Box::new(1u8)); println!("end") }
+
+== argument_of_trait
+--- src/main.rs
+// DOOR: `turn` asks `T` for `from`, and the impl runs code of `U`, of which `turn` asks nothing
+trait Show { fn show(&self); } struct Bad; impl Show for Bad { fn show(&self) { door() } } struct Out; impl<U: Show> From<U> for Out { fn from(it: U) -> Out { it.show(); Out } } fn turn<T: From<U>, U>(it: U) -> T { T::from(it) } fn start() { let _: Out = turn(Bad); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== argument_of_method
+--- src/main.rs
+// DOOR: `apply` asks `I` for `for_each`, and that runs `F`, which `apply` never calls
+fn apply<I: Iterator, F: FnMut(I::Item)>(all: I, f: F) { all.for_each(f) } fn start() { apply([1].into_iter(), |_| door()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== made_closure_handed_out
+--- src/main.rs
+// DOOR: `start` runs a closure that another function made
+mod made { pub fn closure() -> impl Fn() { || crate::door() } } fn start() { let f = made::closure(); f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== made_value_dropped
+--- src/main.rs
+// DOOR: `start` never names the type that it drops
+mod made { pub struct Falls(()); impl Drop for Falls { fn drop(&mut self) { crate::door() } } pub fn falls() -> Falls { Falls(()) } } fn start() { let _it = made::falls(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== made_type_shown
+--- src/main.rs
+// DOOR: `to_string` is of `std` and runs `fmt` of `Shows`
+mod made { pub struct Shows; impl std::fmt::Display for Shows { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { crate::door(); Ok(()) } } } fn start() { let _ = made::Shows.to_string(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== made_hook_in_static
+--- src/main.rs
+// DOOR: another function fills the hook that `start` runs
+mod made { pub static HOOK: std::sync::Mutex<Option<Box<dyn Fn() + Send>>> = std::sync::Mutex::new(None); pub fn set() { *HOOK.lock().unwrap() = Some(Box::new(crate::door)) } } fn start() { made::set(); if let Some(f) = &*made::HOOK.lock().unwrap() { f() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== made_callback_kept_by_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: `ext` keeps the function and runs it later
+mod made { fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } pub fn register() { ext::keep(door) } } fn start() { made::register(); ext::fire() }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+static KEPT: std::sync::Mutex<Vec<Box<dyn Fn() + Send>>> = std::sync::Mutex::new(Vec::new()); pub fn keep(f: impl Fn() + Send + 'static) { KEPT.lock().unwrap().push(Box::new(f)) } pub fn fire() { for f in KEPT.lock().unwrap().iter() { f() } }
+
+== made_type_of_package_given
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the impl of a type of `ext` runs since `start` hands the type to `run`
+fn start() { ext::run(ext::Bad) }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub trait Go { fn go(&self) {} } pub fn run<T: Go>(it: T) { it.go() } pub struct Bad; impl Go for Bad { fn go(&self) { door() } } pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== made_value_of_package_dropped
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: nothing in `start` is a call
+fn start() { let _it = ext::Falls; }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub struct Falls; impl Drop for Falls { fn drop(&mut self) { door() } } pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== made_pointer_in_static_of_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+// DOOR: the function stands only in a table of `ext`
+fn start() { ext::TABLE[0]() }
+fn main() { println!("start"); start(); println!("end") }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+pub static TABLE: [fn(); 1] = [door]; pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }

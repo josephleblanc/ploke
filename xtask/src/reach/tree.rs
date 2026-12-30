@@ -11,7 +11,7 @@ use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{
     BlockId, BlockKind, Brings, BuiltValue, Code, Expanded, Expr, ExprId, Function, Item, ItemKind,
     Literal, LocalId, MathOp, Name, Operator, OperatorId, OperatorKind, OrderOp, Param, Pat, PatId,
-    PathId, PathStart, Root, Statement, TypeRef, TypeRefId,
+    PathId, PathStart, Root, Statement, StatementEnd, TypeRef, TypeRefId,
 };
 use syn_parser::resolve::type_resolution_v2::bodies::BodyReport;
 use syn_parser::resolve::type_resolution_v2::bodies::sites::{Around as Inside, SiteKind, Sites};
@@ -23,10 +23,10 @@ use Known::{Number, NumberRef, Other, Plain, Reference};
 
 /// The code of one owner, kept until all packages are stored.
 pub struct Tree {
-    code: Arc<Code>,
+    pub(super) code: Arc<Code>,
     /// Sorted by path.
     locals: Vec<(PathId, LocalId)>,
-    sites: Sites,
+    pub(super) sites: Sites,
     /// The names of the uses of the sites, by path.
     written: HashMap<PathId, String>,
 }
@@ -75,6 +75,36 @@ impl Tree {
         }
     }
 
+    /// The names that imports in the code bring, each with its path.
+    pub fn add_imports(&self, found: &mut Vec<(String, Vec<String>)>) {
+        for (_, block) in self.code.blocks.iter() {
+            for one in &block.imports {
+                if let Brings::Name(name) = one.brings {
+                    let path = one
+                        .path
+                        .iter()
+                        .map(|name| self.code.text(*name).to_string());
+                    found.push((self.code.text(name).to_string(), path.collect()));
+                }
+            }
+        }
+    }
+
+    /// Whether a block has a glob import that is not from the standard library.
+    pub fn has_glob(&self) -> bool {
+        let mut imports = self
+            .code
+            .blocks
+            .iter()
+            .flat_map(|(_, block)| &block.imports);
+        imports.any(|one| matches!(one.brings, Brings::All) && !self.is_of_std(&one.path))
+    }
+
+    fn has_impl(&self) -> bool {
+        let mut items = self.code.blocks.iter().flat_map(|(_, block)| &block.items);
+        items.any(|item| matches!(item.kind, ItemKind::Impl { .. } | ItemKind::Trait { .. }))
+    }
+
     fn is_of_std(&self, path: &[Name]) -> bool {
         let first = path.first().map(|name| self.code.text(*name));
         matches!(first, Some("std" | "core"))
@@ -82,9 +112,12 @@ impl Tree {
 
     fn names_of(&self, item: &Item, names: &mut Names) {
         let params = item.generics.params.iter().copied();
-        for name in item.name.into_iter().chain(params) {
+        for name in item.name.into_iter().chain(params.clone()) {
             names.taken.insert(self.code.text(name).to_string());
         }
+        names
+            .aliases
+            .extend(params.map(|name| self.code.text(name).to_string()));
         match &item.kind {
             ItemKind::Type { .. } => {
                 let name = item.name.map(|name| self.code.text(name).to_string());
@@ -125,6 +158,8 @@ struct Reader<'a> {
     own_self: Option<LocalId>,
     /// Whether what is returned may be changed with `Deref`.
     returns_reference: bool,
+    /// Whether `Self` can be a reference.
+    of_self: bool,
 }
 
 fn bytes(place: BodyPlace) -> Range<usize> {
@@ -156,6 +191,8 @@ pub fn read(
         locals: HashMap::new(),
         own_self,
         returns_reference: false,
+        // An impl in the code has a `Self` of its own.
+        of_self: around.of_self() || tree.has_impl(),
     };
     reader.written.closures = tree
         .sites
@@ -245,10 +282,10 @@ impl Reader<'_> {
             TypeRef::Path(path) => {
                 let own = &self.code[*path];
                 let name = |at: usize| own.names.get(at).map(|name| self.code.text(*name));
-                let last = own.names.last().map(|name| self.code.text(*name));
+                let mut names = own.names.iter().map(|name| self.code.text(*name));
                 matches!(own.start, PathStart::Type(_) | PathStart::Trait { .. })
-                    || own.names.len() > 1 && name(0) == Some("Self")
-                    || last.is_some_and(|last| self.names.aliases.contains(last))
+                    || name(0) == Some("Self") && (own.names.len() > 1 || self.of_self)
+                    || names.any(|name| self.names.aliases.contains(name))
             }
             TypeRef::Array { .. }
             | TypeRef::Function { .. }
@@ -439,8 +476,7 @@ impl Reader<'_> {
         let block = &self.code[id];
         block.items.iter().for_each(|item| self.item(item));
         let mut result = Plain;
-        for (number, statement) in block.statements.iter().enumerate() {
-            let is_last = number + 1 == block.statements.len();
+        for statement in &block.statements {
             match statement {
                 Statement::Let {
                     pat,
@@ -448,13 +484,16 @@ impl Reader<'_> {
                     value,
                     other,
                 } => self.binding(*pat, *ty, *value, *other),
-                Statement::Expr { code, is_value } if *is_value && is_last => {
-                    result = self.expr(*code, fate);
-                }
-                // Without a `;` it is `()`
-                Statement::Expr { code, is_value } => {
-                    self.expr(*code, if *is_value { Moved } else { Ends });
-                }
+                Statement::Expr { code, end } => match end {
+                    StatementEnd::Value => result = self.expr(*code, fate),
+                    // It is `()`
+                    StatementEnd::Block => {
+                        self.expr(*code, Moved);
+                    }
+                    StatementEnd::Semicolon => {
+                        self.expr(*code, Ends);
+                    }
+                },
                 Statement::Macro(_) => {}
             }
         }
@@ -741,7 +780,10 @@ impl Reader<'_> {
                 _ => Reference,
             },
             Expr::Cast { of, to } => {
-                self.expr(*of, Moved);
+                let known = self.expr(*of, Moved);
+                if self.may_be_reference(*to) {
+                    self.adjusted(*of, known);
+                }
                 self.type_known(*to)
             }
             Expr::Closure(own) => {
@@ -780,20 +822,27 @@ impl Reader<'_> {
             }
             Expr::Repeat { value, len } => {
                 let known = self.expr(*value, Moved);
+                self.adjusted(*value, known);
                 self.expr(*len, Moved);
                 self.made(plain_if(known != Other), fate, id, "an array")
             }
             Expr::Range { start, end, .. } => {
                 let ends: Vec<_> = [start, end].into_iter().flatten().copied().collect();
-                let known = plain_if(!self.all(&ends, Moved).contains(&Other));
-                self.made(known, fate, id, "a range")
+                let known = self.all(&ends, Moved);
+                for (end, known) in ends.iter().zip(&known) {
+                    self.adjusted(*end, *known);
+                }
+                self.made(plain_if(!known.contains(&Other)), fate, id, "a range")
             }
             Expr::Return(value) => {
                 self.all(value.as_slice(), Returned);
                 Plain
             }
             Expr::Break { value, .. } => {
-                self.all(value.as_slice(), Moved);
+                for value in value {
+                    let known = self.expr(*value, Moved);
+                    self.adjusted(*value, known);
+                }
                 Plain
             }
             Expr::Yield(value) => {

@@ -454,6 +454,7 @@ pub fn items_of_std_traits(module: &[String], name: &str) -> Option<Vec<Vec<Stri
 
 /// What the source of the standard library says, for one toolchain and target. From [`PackageRecords`] it also has the other
 /// packages that some code uses.
+#[derive(Clone)]
 pub struct StdRecord(pub(super) Known);
 
 impl StdRecord {

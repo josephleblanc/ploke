@@ -11,13 +11,15 @@ use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, GraphNode, ItemSpan, MethodNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Method, impls_of_trees};
+use syn_parser::resolve::impls::{
+    AssocId, CodeOwner, Declared, Doubt, Member, Method, OutsideLinks, StdRecord,
+};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::impls::{
     ModulePlace, RustcError, check, own_types, parents, place_of, some_of, sources, write_questions,
 };
-use super::{XtaskError, copy_package, failed};
+use super::{XtaskError, copy_package, failed, known_to};
 
 /// The most questions about one package for which ploke has a method, and for which it has none.
 const MOST: (usize, usize) = (3000, 1500);
@@ -99,7 +101,8 @@ pub struct Counts {
     pub micros: u128,
 }
 
-pub fn compare(package: &str) -> Result<Counts, XtaskError> {
+/// `std`: also asks the records of the packages that this one uses.
+pub fn compare(package: &str, std: Option<&StdRecord>) -> Result<Counts, XtaskError> {
     let folder = std::path::absolute("target/compare-methods");
     let folder = folder.map_err(|e| failed("target/compare-methods", e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
@@ -126,7 +129,7 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     let for_ploke = |at: usize| format!("pub struct PlokeAsk{at}({});", types[at].1);
     let lines = write_questions(&sources, &places, &all, "", for_ploke)?;
     let mut counts = Counts::default();
-    let questions = questions(&copy, &types, &Added::new(&lines)?, &mut counts)?;
+    let questions = questions(&copy, &types, &Added::new(&lines)?, std, &mut counts)?;
 
     let places = questions.iter().map(|asked| places[asked.ty].clone());
     let places = places.collect_vec();
@@ -249,12 +252,23 @@ fn questions(
     copy: &Path,
     types: &[(ModulePlace, String)],
     added: &Added,
+    std: Option<&StdRecord>,
     counts: &mut Counts,
 ) -> Result<Vec<Question>, XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
     with_graph(copy, |graph, trees, tree| {
         let at = trees.iter().position(|other| other.root() == tree.root());
-        let impls = impls_of_trees(graph, trees).map_err(|e| error(&e))?;
+        let context = graph.crate_context.as_ref();
+        let known = match (context, std) {
+            (Some(context), Some(std)) => Some(known_to(context, std.clone())?),
+            _ => None,
+        };
+        let member = Member::read(graph, trees, OutsideLinks::default()).map_err(|e| error(&e))?;
+        let impls = match &known {
+            Some(known) => member.impls_with(&[], known),
+            None => member.impls(&[]),
+        };
+        let impls = impls.map_err(|e| error(&e))?;
         let impls = &impls[at.expect("the tree is one of them")];
         let places = methods(graph, tree, added);
         let in_tests = in_tests(graph);

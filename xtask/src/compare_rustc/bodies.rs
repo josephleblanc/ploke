@@ -13,18 +13,20 @@ use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
 use ploke_core::Answer;
-use syn_parser::parser::KnownPackages;
+use syn_parser::discovery::CrateContext;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::impls::{PackageRecords, StdRecord};
+use syn_parser::parser::types::TypeNode;
+use syn_parser::resolve::impls::{StdRecord, impls_of_trees};
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_with,
 };
 
-use super::failed;
+use super::{failed, stored_label};
 use super::links::{definition, end_of};
+use super::typed::{self, AllSaid};
 use crate::error::XtaskError;
 
 const SAVED: &str = "tests/rustc_bodies";
@@ -42,7 +44,7 @@ const TYPE: &str = " (type)";
 const ALIAS: &str = " (alias)";
 
 /// `src/lib.rs:12:5: 12:9 (#0)`. `None` if a macro made it, or for a file of another package.
-fn place_of(span: &str) -> Option<Place> {
+pub fn place_of(span: &str) -> Option<Place> {
     let span = span.trim().trim_end_matches(',').strip_suffix(" (#0)")?;
     let (start, end) = span.rsplit_once(": ")?;
     let (rest, column) = start.rsplit_once(':')?;
@@ -341,7 +343,7 @@ fn is_trait_item(wanted: &str, name: &str) -> bool {
 }
 
 /// Whether the item that rustc has in the package `wanted` can be in the one that ploke names. All of `std` has one name.
-fn is_in(wanted: &str, package: Option<&str>) -> bool {
+pub fn is_in(wanted: &str, package: Option<&str>) -> bool {
     const STD: [&str; 3] = ["core", "alloc", "std"];
     package.is_none_or(|own| own == wanted || own == "std" && STD.contains(&wanted))
 }
@@ -399,11 +401,24 @@ impl Lines {
     }
 }
 
+/// The item that a call leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// Its name with that of its trait, if a trait of the package or an impl has it.
+    Here(Option<String>, String),
+    Outside(Vec<String>),
+    Other,
+}
+
 #[derive(Default)]
 pub struct Code {
+    /// The types of the expressions in the library.
+    pub types: AllSaid,
     /// What ploke says about each path in the code of the library.
     pub said: BTreeMap<Place, Said>,
     pub calls: Vec<Place>,
+    /// Each `x.name()`, with what it can lead to if that is all.
+    pub method_calls: BTreeMap<Place, Option<Vec<Target>>>,
     /// Names whose place does not have their text, and how many were looked at.
     pub misplaced: Vec<String>,
     pub places: usize,
@@ -412,8 +427,11 @@ pub struct Code {
     pub functions: Vec<Function>,
 }
 
-/// `std`: also asks the records of the packages that this one uses.
-pub fn of_ploke(dir: &Path, std: Option<StdRecord>) -> Result<Code, XtaskError> {
+/// `known_to`: the records of the packages that this one uses, if they are asked too.
+pub fn of_ploke(
+    dir: &Path,
+    known_to: impl FnOnce(&CrateContext) -> Result<Option<StdRecord>, XtaskError>,
+) -> Result<Code, XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
@@ -528,6 +546,18 @@ pub fn of_ploke(dir: &Path, std: Option<StdRecord>) -> Result<Code, XtaskError> 
         });
         names.extend(place.map(|place| (id, place)));
     }
+    let of_traits = graph.traits().iter().flat_map(|node| {
+        let methods = node.methods.iter();
+        methods.map(|own| (AnyNodeId::from(own.id), node.name.clone()))
+    });
+    let mut in_trait: HashMap<_, _> = of_traits.collect();
+    let all_types: HashMap<_, &TypeNode> =
+        graph.type_graph().iter().map(|node| (node.id(), node)).collect();
+    for node in graph.impls() {
+        let name = node.trait_type.map(|id| stored_label(id.into(), &all_types));
+        let methods = node.methods.iter().map(|own| AnyNodeId::from(own.id));
+        in_trait.extend(methods.filter_map(|id| Some((id, name.clone()?))));
+    }
     let mut place_of = |owner: BodyOwnerId, place: BodyPlace| {
         let owner = AnyNodeId::from(owner);
         let file = file_of(owner)?;
@@ -542,14 +572,9 @@ pub fn of_ploke(dir: &Path, std: Option<StdRecord>) -> Result<Code, XtaskError> 
     let methods = methods.chain(graph.traits().iter().flat_map(|node| &node.methods));
     let methods = methods.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
     let function_names: HashMap<_, _> = functions.chain(methods).collect();
-    let has_records = std.is_some();
-    let known = std.map(|std| {
-        let context = graph.crate_context.as_ref();
-        let context = context.ok_or_else(|| failed(&package, "no manifest"))?;
-        let mut records = PackageRecords::new(&KnownPackages::default(), context, Some(std));
-        records.known_to(context).map_err(|e| failed(&package, e))
-    });
-    let known = known.transpose()?;
+    let context = graph.crate_context.as_ref();
+    let known = known_to(context.ok_or_else(|| failed(&package, "no manifest"))?)?;
+    let has_records = known.is_some();
     let found = resolve_with(&graph, &trees, known.as_ref());
     let (_, code) = found.map_err(|e| failed(&package, e))?;
     // rustc was asked about the library only
@@ -611,8 +636,18 @@ pub fn of_ploke(dir: &Path, std: Option<StdRecord>) -> Result<Code, XtaskError> 
             }
         }
     }
+    let own = trees.iter().position(|other| other.root() == tree.root());
+    let impls = impls_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
+    let types = typed::Names::new(
+        &graph,
+        &impls[own.expect("the library is one of them")],
+        path_of,
+    );
     for report in reports {
         let made = places_of_calls(report.code);
+        typed::add(&mut code.types, &report, &types, &made, |place| {
+            place_of(report.owner, place)
+        });
         let calls = made.iter().filter_map(|call| place_of(report.owner, *call));
         code.calls.extend(calls);
         let whole = spans.get(&report.owner.into());
@@ -677,6 +712,24 @@ pub fn of_ploke(dir: &Path, std: Option<StdRecord>) -> Result<Code, XtaskError> 
                 },
             };
             let place = place_of(report.owner, one.place);
+            if one.kind == UseKind::MethodCall
+                && let Some(place) = &place
+            {
+                let target = |lead: &Lead| match &lead.to {
+                    LeadTo::Item(target) => {
+                        let id = AnyNodeId::from(*target);
+                        let of = in_trait.get(&id).cloned();
+                        Target::Here(of, one.path.join("::"))
+                    }
+                    LeadTo::Outside(path) => Target::Outside(path.clone()),
+                    _ => Target::Other,
+                };
+                let all = match &one.leads {
+                    Answer::All(found) => Some(found.iter().map(target).collect()),
+                    Answer::AtLeast(_) => None,
+                };
+                code.method_calls.insert(place.clone(), all);
+            }
             code.made += usize::from(place.is_none() && matches!(said, Said::Link { .. }));
             code.said.extend(place.map(|place| (place, said)));
         }

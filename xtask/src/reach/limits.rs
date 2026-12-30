@@ -364,7 +364,7 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     if packages.is_empty() {
         return Err(XtaskError::new(super::USAGE));
     }
-    let mut facts = super::facts_of(Path::new("."))?;
+    let mut facts = super::facts_of(Path::new("."), forbidden)?;
     let bodies = packages
         .iter()
         .map(|package| Ok((package.replace('-', "_"), mir::bodies(package)?)));

@@ -9,9 +9,11 @@
 //!
 //! `xtask/reach/cut.txt` loosens the judge. A new line there needs a reason, and a second person or agent who has checked it.
 
+mod bottom;
 mod cases;
 mod cut;
 mod doors;
+mod drops;
 mod names;
 mod program;
 
@@ -25,6 +27,7 @@ use itertools::Itertools;
 
 use self::cut::Cuts;
 use self::doors::Doors;
+use self::drops::Below;
 use self::names::Name;
 use self::program::{Entry, Program};
 use super::facts::{Facts, Piece, PieceKind};
@@ -45,19 +48,26 @@ const SHOWN: usize = 25;
 
 pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     let cut = Cuts::read(Path::new("."))?;
+    let (asked, args) = match args {
+        [first, rest @ ..] if ["--drops", "--bottom"].contains(&&first[..]) => (&first[..], rest),
+        _ => ("", args),
+    };
     match args {
         [] => return Err(XtaskError::new(super::USAGE)),
         [one] if one == "--programs" => return cases::run(forbidden, &cut),
         _ => {}
     }
     let doors = Doors::ask(Path::new("."), forbidden, true)?;
-    let facts = super::facts_of(Path::new("."))?;
+    let facts = super::facts_of(Path::new("."), forbidden)?;
     let files = built(args)?;
     let ours = facts
         .pieces
         .iter()
         .map(|piece| piece.package.replace('-', "_"));
     let ours: HashSet<_> = ours.collect();
+    if asked == "--bottom" {
+        return bottom::print(&files, &doors, &cut, &ours);
+    }
     // Each is a minute of `objdump`.
     let read = |file: &PathBuf| Program::read(file, &doors, &cut, &ours);
     let programs: Vec<_> = std::thread::scope(|scope| {
@@ -68,6 +78,10 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         let ends = running.into_iter().map(|one| one.join().expect("no panic"));
         ends.collect::<Result<_, _>>()
     })?;
+    if asked == "--drops" {
+        drops::print(&programs, &Below::read(Path::new("."))?, &ours);
+        return Ok(());
+    }
     let compared = compare(&facts, forbidden, &programs);
     println!("{}", compared.text(&files, &doors));
     match compared.holes.len() + compared.by_arch.len() {
@@ -154,7 +168,7 @@ impl Judged {
 #[derive(Debug, Default)]
 struct Compared {
     counts: BTreeMap<(Verdict, Judged), usize>,
-    /// Pieces that share their name with one of another verdict, such as the closures of a function.
+    /// Pieces that cannot be told from one of another verdict, such as closures of a function whose numbers are not certain.
     mixed: usize,
     /// `clear` pieces that reach something on the list, with the way.
     holes: Vec<String>,
@@ -180,14 +194,22 @@ fn compare(facts: &Facts, forbidden: &Forbidden, programs: &[Program]) -> Compar
         }
     }
     let mut compared = Compared::default();
-    for pieces in by_name.values() {
-        let verdicts = pieces.iter().map(|piece| spread.reach[*piece].verdict);
+    let of_name = by_name.values().flat_map(|pieces| {
+        let number = |piece: &&usize| facts.pieces[**piece].closure.clone();
+        pieces.iter().into_group_map_by(number).into_iter().sorted()
+    });
+    for (closure, pieces) in of_name {
+        let verdicts = pieces.iter().map(|piece| spread.reach[**piece].verdict);
         let verdicts: BTreeSet<_> = verdicts.collect();
-        let piece = &facts.pieces[pieces[0]];
+        let piece = &facts.pieces[*pieces[0]];
         let name = Name::read(&piece.path);
         let mut found = Vec::new();
         for program in programs {
-            found.extend(program.named(&name).into_iter().map(|at| (program, at)));
+            let own = match &closure {
+                Some(number) => program.numbered(&name, number),
+                None => program.named(&name),
+            };
+            found.extend(own.into_iter().map(|at| (program, at)));
         }
         let reached = found.iter().flat_map(|(program, at)| program.reached(*at));
         let reached: BTreeSet<_> = reached.collect();

@@ -44,8 +44,8 @@ pub mod utils; // Don't re-export `LogStyle` to keep it clear its a utility trai
 use std::path::{Path, PathBuf};
 
 use crate::parser::diagnostics::with_place;
+use discovery::discover;
 use discovery::run_discovery_phase;
-use discovery::run_discovery_phase_with_target;
 use error::SynParserError;
 // Re-export PartialSuccess for internal use or if needed
 pub use error::PartialSuccess;
@@ -254,8 +254,8 @@ fn parse_files(
     // argument for the root path, and so is left empty below for convenience.
     let path_buf = PathBuf::from(target_crate_dir);
 
-    let discovery_output = run_discovery_phase_with_target(None, &[path_buf], selected_target)
-        .map_err(SynParserError::from)?;
+    let discovery_output =
+        discover(None, &[path_buf], selected_target, scan).map_err(SynParserError::from)?;
     // NOTE:2025-12-26
     // commenting out the below so we don't panic on error in the target crate.
     // TODO: Determine whether or not the following error would be a result of an intenral error

@@ -1,0 +1,41 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+hidden_wins	door	door; hide::<impl L>::go; main; start
+hidden_wins_const	door	_::<impl L>::go; door; main; start
+hidden_wins_len	door	A::0::{constant#0}::<impl L>::go; door; main; start
+hidden_wins_arg	door	B::{constant#0}::<impl L>::go; door; main; start
+hidden_wins_default	door	A::{constant#0}::<impl L>::go; door; main; start
+hidden_wins_number	door	A::B::{constant#0}::<impl L>::go; door; main; start
+hidden_wins_const_value	door	door; main; start
+hidden_wins_marker	door	door; main; start
+hidden_wins_macro	door	door; hide::<impl L>::go; main; start
+hidden_wins_alias	door	door; hide::<impl L>::go; main; start
+hidden_deref	door	door; hide::<impl std::ops::Deref for L>::deref; main; start
+hidden_deref_star	door	door; hide::<impl std::ops::Deref for L>::deref; main; start
+hidden_drop	door	door; hide::<impl std::ops::Drop for L>::drop; main; start
+hidden_drop_param	door	door; hide::<impl std::ops::Drop for L>::drop; main; start; take
+hidden_inherent	door	door; hide::<impl L>::go; main; start
+hidden_default	door	door; hide::<impl H for L>::hi; main; start
+hidden_default_as	door	door; hide::<impl H for L>::hi; main; start
+hidden_trait_only	door	door; hide::<impl G for L>::go; main; start
+hidden_method	door	door; hide::<impl L>::m; main; start
+hidden_number	door	door; hide::<impl H for u8>::hi; main; start
+hidden_self_const	door	door; main; start
+hidden_add	door	door; hide::<impl std::ops::Add<L> for u8>::add; main; start
+hidden_in_module	door	door; hide::m::<impl H for L>::hi; main; start
+hidden_by_macro	door	door; hide::<impl H for L>::hi; main; start
+hidden_unsafe_const	door	_::<impl H for L>::hi; door; main; start
+hidden_len	door	A::0::{constant#0}::<impl H for L>::hi; door; main; start
+hidden_same_name	door	door; main; start; start::In::go
+hidden_never_called	-	main; start
+hidden_method_wins	door	door; hide::<impl L>::go; main; start
+hidden_marker	door	<L as A>::go; door; main; start
+hidden_assoc	door	Z::end; door; hide::<impl W for L>::out; main; start
+hidden_second_impl	door	door; hide::<impl V<u16> for L>::go; main; start
+hidden_any_impl	door	<hide::I as R>::go; door; hide; main; start::<hide::I>
+hidden_in_package	door	main; start
+hidden_in_package_with_trait	door	main; start
+hidden_in_package_by_alias	door	main; start
+hidden_in_package_method	door	main; start
+hidden_in_package_of_trait	door	<ext::L as G>::go; main; start
+hidden_in_app_for_package	door	hide::<impl ext::G for L>::go; main; start

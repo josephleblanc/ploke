@@ -6,8 +6,10 @@
 mod against;
 mod binary;
 mod builds;
+mod closures;
 mod facts;
 mod limits;
+mod listed;
 mod lists;
 pub(crate) mod mir;
 mod programs;
@@ -37,7 +39,7 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
        cargo xtask check-reach --programs [--ask-rustc]
        cargo xtask check-reach --mir <package>...
        cargo xtask check-reach --limits <package>...
-       cargo xtask check-reach --binary <package>... | --programs
+       cargo xtask check-reach --binary [--drops | --bottom] <package>... | --programs
 
   dir           a package or workspace, `.` if it is left out. Runs with no protected code, then with the list
   --json        writes all numbers, to compare two runs
@@ -47,7 +49,9 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
   --ask-rustc   first lets rustc say again what the small programs run
   --mir         compares packages of this workspace with the calls that rustc sees
   --limits      counts how many functions of these packages each kind of work could settle at most
-  --binary      judges the answers by the machine code of the programs of these packages. Needs `objdump`";
+  --binary      judges the answers by the machine code of the programs of these packages. Needs `objdump`
+  --drops       lists instead what the `Drop` impls of outside packages reach there
+  --bottom      lists instead the C functions and instructions below `std` that are reached without a line of the list";
 
 struct Args {
     dir: PathBuf,
@@ -105,7 +109,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
     let start = Instant::now();
     let (db, trees) = index(&asked.dir)?;
     let indexed = start.elapsed();
-    let facts = stored::facts(&db, &trees)?;
+    let facts = stored::facts(&db, &trees, &forbidden)?;
     let read = start.elapsed();
     let nothing = Guard::none(&facts);
     let guard = Guard::read(&asked.protected, &facts)?;
@@ -133,6 +137,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
     );
     let unread = unread_features::read(&db)?;
     println!("\n{}", unread_features::text(&unread));
+    println!("\nThe list:\n{}", facts.list_notes.join("\n"));
     println!("\n==== What the list changes, in written code without tests ====\n");
     let difference = report::difference(&before, &after);
     for (old, new, count) in &difference {
@@ -182,7 +187,7 @@ fn index(dir: &Path) -> Result<(Database, Trees), XtaskError> {
     Ok((db, trees))
 }
 
-fn facts_of(dir: &Path) -> Result<Facts, XtaskError> {
+fn facts_of(dir: &Path, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
     let (db, trees) = index(dir)?;
-    stored::facts(&db, &trees)
+    stored::facts(&db, &trees, forbidden)
 }

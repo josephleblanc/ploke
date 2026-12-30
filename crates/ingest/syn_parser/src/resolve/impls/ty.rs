@@ -1,6 +1,6 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
-use super::known::StdItem;
+use super::{in_code::Within, known::StdItem};
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
@@ -201,8 +201,10 @@ pub enum Doubt {
     Hidden(OpaqueId),
     /// Whether this name from another package is a trait with such a method.
     Names(Vec<String>),
-    /// An impl inside of a function has a method of this name.
+    /// An impl or trait inside of code has an item of this name.
     Local(String),
+    /// An impl can be there, and has no node.
+    Within(Within),
     /// The question leads to longer and longer ones.
     TooDeep,
     /// What runs if a value of this type is dropped. The type does not say it: only the caller, the value or another package
@@ -370,6 +372,14 @@ impl Ty {
         match self {
             Ty::Open(None) => hole,
             ty => ty.each(&|part| part.with_holes(hole.clone())),
+        }
+    }
+
+    /// The same, where the real type behind each `impl Shape` is still looked for.
+    pub fn without_hidden(&self) -> Ty {
+        match self {
+            Ty::Opaque(..) => Ty::Open(None),
+            ty => ty.each(&|part| part.without_hidden()),
         }
     }
 

@@ -8,9 +8,11 @@ use std::process::{Command, Stdio};
 
 use super::cut::{Cut, Cuts};
 use super::doors::{Door, Doors};
-use super::names::{Name, around, is_std};
+use super::drops::Below;
+use super::names::{Name, around, is_std, numbers};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
+use crate::reach::closures::Number;
 
 /// Something that a function can reach.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -75,6 +77,13 @@ impl Function {
             && !self.text.contains("{closure")
     }
 
+    /// The package that it is of, or that of the value for `core::ptr::drop_glue::<a::B>`.
+    fn works_for(&self) -> String {
+        let glue = self.text.strip_prefix("core::ptr::drop_glue::<");
+        let name = glue.map(|of| Name::read(of.trim_start_matches(['[', '('])));
+        name.as_ref().unwrap_or(&self.name).package().to_string()
+    }
+
     fn is_rust(&self) -> bool {
         self.text.contains("::")
     }
@@ -104,14 +113,42 @@ impl Program {
         cut: &Cuts,
         ours: &HashSet<String>,
     ) -> Result<Self, XtaskError> {
-        let (functions, at) = functions(file)?;
-        let slots = slots(file)?;
-        let code = Code {
-            functions,
-            at,
-            slots,
-        };
-        Ok(code.program(doors, cut, ours))
+        Ok(Code::read(file)?.program(doors, cut, ours))
+    }
+
+    /// The same for the bottom of `std`: nothing but panics is left out, `Entry::Foreign` is only what `std` names, and the walk ends
+    /// before each function on the list.
+    pub fn bottom(
+        file: &Path,
+        doors: &Doors,
+        cut: &Cuts,
+        ours: &HashSet<String>,
+    ) -> Result<Self, XtaskError> {
+        Ok(Code::read(file)?.bottom(doors, cut, ours))
+    }
+
+    /// What our functions reach, and those of `std` where it is entered: they are called from outside, or nobody calls them.
+    pub fn first(&self) -> Vec<(Entry, &str, bool)> {
+        let mut inner = vec![false; self.functions.len()];
+        let mut outer = vec![false; self.functions.len()];
+        for (at, calls) in self.calls.iter().enumerate() {
+            let by = match is_std(self.functions[at].name.package()) {
+                true => &mut inner,
+                false => &mut outer,
+            };
+            calls.iter().for_each(|to| by[*to as usize] = true);
+        }
+        let own: HashSet<_> = self.by_key.values().flatten().collect();
+        let mut found = Vec::new();
+        for (at, function) in self.functions.iter().enumerate() {
+            let is_ours = own.contains(&(at as u32));
+            let is_entry = is_std(function.name.package()) && (outer[at] || !inner[at]);
+            if is_ours || is_entry {
+                let reached = self.reached(at).into_iter();
+                found.extend(reached.map(|entry| (entry, &function.name.path[..], is_ours)));
+            }
+        }
+        found
     }
 
     /// The functions that a piece has become.
@@ -119,6 +156,16 @@ impl Program {
         let exact = self.by_key.get(&name.key());
         let found = exact.or_else(|| self.by_loose.get(&name.loose_key()?));
         found.into_iter().flatten().map(|at| *at as usize).collect()
+    }
+
+    /// Those of them that can be this closure.
+    pub fn numbered(&self, name: &Name, number: &Number) -> Vec<usize> {
+        let mut found = self.named(name);
+        found.retain(|at| {
+            let numbers = numbers(&self.functions[*at].name.path);
+            numbers.is_none_or(|numbers| number.can_be(&numbers))
+        });
+        found
     }
 
     /// How many different closures a function has here. All have one name in the pieces.
@@ -145,6 +192,39 @@ impl Program {
         let numbers = 0..self.entries.len();
         let there = numbers.filter(|number| bits[number / 64] >> (number % 64) & 1 == 1);
         there.map(|number| self.entries[number].clone()).collect()
+    }
+
+    /// Each `Drop` impl of an outside package with its package, its type, and what it reaches without the types of others.
+    pub fn drops(
+        &self,
+        below: &Below,
+        ours: &HashSet<String>,
+    ) -> Vec<(String, String, BTreeSet<Entry>)> {
+        let mut found = Vec::new();
+        for (at, function) in self.functions.iter().enumerate() {
+            let package = function.name.package();
+            let of = function.name.path.strip_suffix("::drop");
+            let is_drop = function.name.of_trait.as_deref() == Some("core::ops::drop::Drop");
+            let is_outside = !is_std(package) && !ours.contains(package);
+            let (Some(of), true) = (of, is_drop && is_outside) else {
+                continue;
+            };
+            let mut seen = HashSet::from([at]);
+            let mut next = vec![at];
+            let mut reached = BTreeSet::new();
+            while let Some(at) = next.pop() {
+                reached.extend(self.direct[at].iter().copied());
+                for to in &self.calls[at] {
+                    let to = *to as usize;
+                    if below.has(package, &self.functions[to].works_for()) && seen.insert(to) {
+                        next.push(to);
+                    }
+                }
+            }
+            let reached = reached.into_iter().map(|entry| self.entries[entry].clone());
+            found.push((package.to_string(), of.to_string(), reached.collect()));
+        }
+        found
     }
 
     /// The shortest way from a function to an entry.
@@ -187,6 +267,34 @@ enum Target {
 }
 
 impl Code {
+    fn read(file: &Path) -> Result<Self, XtaskError> {
+        let (mut functions, at) = functions(file)?;
+        let mut slots = slots(file)?;
+        // A shared library calls its own functions by name.
+        let own = own_symbols(file)?;
+        for function in &mut functions {
+            for call in &mut function.calls {
+                if let Call::Named(name) = call
+                    && let Some(place) = own.get(name)
+                {
+                    *call = Call::To(*place);
+                }
+            }
+        }
+        for slot in slots.values_mut() {
+            if let Slot::Named(name) = slot
+                && let Some(place) = own.get(name)
+            {
+                *slot = Slot::At(*place);
+            }
+        }
+        Ok(Self {
+            functions,
+            at,
+            slots,
+        })
+    }
+
     fn targets(&self, function: &Function) -> Vec<Target> {
         let mut found = Vec::new();
         let called = |to: &u64| {
@@ -293,6 +401,49 @@ impl Code {
         (closed, hiding)
     }
 
+    fn bottom(self, doors: &Doors, cut: &Cuts, ours: &HashSet<String>) -> Program {
+        // Without memory a program ends with a message, as after a panic. Nearly each function can come there.
+        const NO_MEMORY: [&str; 3] = [
+            "alloc::alloc::handle_alloc_error",
+            "alloc::raw_vec::handle_error",
+            "__rustc::__rust_alloc_error_handler",
+        ];
+        let is_panic = |name: &str| cut.of(name) == Some(Cut::Panic) || NO_MEMORY.contains(&name);
+        let mut entries = Entries::default();
+        let mut calls = vec![Vec::new(); self.functions.len()];
+        let mut direct = vec![Vec::new(); self.functions.len()];
+        for (at, function) in self.functions.iter().enumerate() {
+            let by_std = is_std(function.name.package());
+            if !function.is_rust() || is_panic(&function.name.path) {
+                continue;
+            }
+            for target in self.targets(function) {
+                let name = match target {
+                    Target::Function(to) => {
+                        let callee = &self.functions[to as usize];
+                        let path = &callee.name.path;
+                        let arch = path.strip_prefix("core::core_arch::");
+                        match (callee.is_rust(), arch) {
+                            (false, _) => callee.text.clone(),
+                            (true, Some(arch)) => format!("std::arch::{arch}"),
+                            _ if doors.of(&callee.name).is_some() || is_panic(path) => continue,
+                            _ => {
+                                calls[at].push(to);
+                                continue;
+                            }
+                        }
+                    }
+                    Target::Named(name) => name,
+                    Target::Open | Target::System => continue,
+                };
+                if by_std || name.starts_with("std::arch::") {
+                    direct[at].push(entries.number(Entry::Foreign(name)));
+                }
+            }
+        }
+        self.walked(calls, direct, entries, ours)
+    }
+
     fn program(self, doors: &Doors, cut: &Cuts, ours: &HashSet<String>) -> Program {
         let count = self.functions.len();
         let targets = self.functions.iter().map(|function| self.targets(function));
@@ -364,6 +515,16 @@ impl Code {
                 }
             }
         }
+        self.walked(calls, direct, entries, ours)
+    }
+
+    fn walked(
+        self,
+        mut calls: Vec<Vec<u32>>,
+        direct: Vec<Vec<usize>>,
+        entries: Entries,
+        ours: &HashSet<String>,
+    ) -> Program {
         self.add_closures(&mut calls);
         for all in &mut calls {
             all.sort_unstable();
@@ -398,13 +559,19 @@ impl Code {
     }
 
     /// A closure counts for the function that it is written in, also if that only makes it. The code of an `async fn` is one,
-    /// too. Not for `std`, which is not judged.
+    /// too. In the same way it counts for the closures around it. Not for `std`, which is not judged.
     fn add_closures(&self, calls: &mut [Vec<u32>]) {
         let mut closures: HashMap<&str, Vec<u32>> = HashMap::new();
         for (at, function) in self.functions.iter().enumerate() {
-            let around = around(&function.text);
-            if around != function.text && !is_std(function.name.package()) {
-                closures.entry(around).or_default().push(at as u32);
+            let (mut text, outer) = (&function.text[..], around(&function.text));
+            if is_std(function.name.package()) {
+                continue;
+            }
+            while text != outer
+                && let Some((before, _)) = text.rsplit_once("::")
+            {
+                closures.entry(before).or_default().push(at as u32);
+                text = before;
             }
         }
         for (at, function) in self.functions.iter().enumerate() {
@@ -465,24 +632,49 @@ fn spread(calls: &[Vec<u32>], direct: &[Vec<usize>], width: usize) -> Vec<u64> {
 }
 
 /// The lines that `objdump` writes.
-fn asked(args: &[&str], file: &Path, mut read: impl FnMut(&str)) -> Result<(), XtaskError> {
-    let mut child = Command::new("objdump")
+fn asked(args: &[&str], file: &Path, read: impl FnMut(&str)) -> Result<(), XtaskError> {
+    lines_of("objdump", args, file, read)
+}
+
+/// The functions that a file defines for others, by their name in it.
+fn own_symbols(file: &Path) -> Result<HashMap<String, u64>, XtaskError> {
+    let mut own = HashMap::new();
+    lines_of("nm", &["-D", "--defined-only"], file, |line| {
+        let mut parts = line.split_whitespace();
+        if let (Some(place), Some("T" | "t" | "W"), Some(name)) =
+            (parts.next(), parts.next(), parts.next())
+            && let Ok(place) = u64::from_str_radix(place, 16)
+        {
+            let name = name.split('@').next().unwrap_or(name);
+            own.insert(name.to_string(), place);
+        }
+    })?;
+    Ok(own)
+}
+
+fn lines_of(
+    program: &str,
+    args: &[&str],
+    file: &Path,
+    mut read: impl FnMut(&str),
+) -> Result<(), XtaskError> {
+    let mut child = Command::new(program)
         .args(args)
         .arg(file)
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|e| failed("objdump", e))?;
+        .map_err(|e| failed(program, e))?;
     let mut output = BufReader::new(child.stdout.take().expect("it is piped"));
     let mut line = Vec::new();
     while output
         .read_until(b'\n', &mut line)
-        .map_err(|e| failed("objdump", e))?
+        .map_err(|e| failed(program, e))?
         > 0
     {
         read(String::from_utf8_lossy(&line).trim_end());
         line.clear();
     }
-    let status = child.wait().map_err(|e| failed("objdump", e))?;
+    let status = child.wait().map_err(|e| failed(program, e))?;
     match status.success() {
         true => Ok(()),
         false => Err(failed(file.display(), status)),
