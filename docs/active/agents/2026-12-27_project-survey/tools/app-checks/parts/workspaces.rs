@@ -314,7 +314,10 @@ async fn d5_one_of_several() {
         let words = user.words("alphaedited").await;
         let back = user.functions().contains(&format!("{dropped}_one"));
         let loaded = user.members().await;
-        say(&format!("D5.2 {label}: update after rm and an edit"), words == ["alpha_one"] && !back && loaded == kept, format!("words {words:?}; {dropped} is back in the database: {back}; loaded {loaded:?} ## {shown}"));
+        // Whether an update may run while a member is unloaded is with the owner (F124). Until then it is refused, with a
+        // message that names the member. If it may: `words == ["alpha_one"]` and no `refused`.
+        let refused = shown.contains(&format!("unloaded, not added: {}", folder.path(dropped).display()));
+        say(&format!("D5.2 {label}: update after rm and an edit"), refused && words.is_empty() && !back && loaded == kept, format!("words {words:?}; {dropped} is back in the database: {back}; loaded {loaded:?} ## {shown}"));
         let lookup = user.lookup("function", "crate", "alpha_one", &folder.path("alpha/src/lib.rs")).await;
         say(&format!("D5.3 {label}: lookup after that"), lookup.is_ok(), format!("{:?}", lookup.err()));
 

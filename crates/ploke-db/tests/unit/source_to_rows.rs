@@ -561,13 +561,13 @@ pub unsafe fn f<'a, T: ?Sized, F: for<'x> Fn(&'x u8)>(
     assert_eq!(uses, expected);
 }
 
-/// Names, brackets and `~const` are stored in every edition.
+/// Names and brackets are stored in every edition.
 #[test]
 fn small_words_in_types_are_stored() {
     let source = "
 pub fn pointers(_: fn(a: u8, u8, _: u8), _: unsafe extern \"C\" fn(u8, rest: ...), _: fn(u8)) {}
 pub fn macros(_: m!(a), _: m![a], _: m!{a}) {}
-pub const fn bounds<T: ~const Lit + ?Sized, U>(_: &T) where U: Copy + ~const for<'x> Of<'x> {}
+pub const fn bounds<T: Lit + ?Sized, U>(_: &T) where U: Copy + for<'x> Of<'x> {}
 ";
     let expected = [
         "FunctionParam - &T",
@@ -578,9 +578,9 @@ pub const fn bounds<T: ~const Lit + ?Sized, U>(_: &T) where U: Copy + ~const for
         "FunctionParam - m!{a}",
         "FunctionParam - unsafe extern \"C\" fn(u8, rest: ...)",
         "GenericBound Maybe Sized",
-        "GenericBound Positive ~const Lit",
+        "GenericBound Positive Lit",
         "WherePredicateBound Positive Copy",
-        "WherePredicateBound Positive ~const for<'x> Of<'x>",
+        "WherePredicateBound Positive for<'x> Of<'x>",
         "WherePredicateSubject - U",
     ];
     for edition in ["2015", "2021"] {

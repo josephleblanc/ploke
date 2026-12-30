@@ -1,13 +1,14 @@
 //! Small words in types that change what they mean. Edition 2015 has its own parser, so each source is read in both.
 
-use syn_parser::parser::nodes::AsAnyNodeId;
+use syn_parser::error::SynParserError;
+use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome};
 use syn_parser::parser::relations::TypeRelation;
 use syn_parser::parser::type_nodes::TypeNode;
 use syn_parser::resolve::module_tree::ModuleTree;
-use syn_parser::{GraphAccess, ParsedCodeGraph};
+use syn_parser::{GraphAccess, ParsedCodeGraph, ParserOutput};
 
 /// `lib` as a package of edition 2015, and of 2021.
-fn both(lib: &str) -> [(ParsedCodeGraph, ModuleTree); 2] {
+fn results(lib: &str) -> [(&'static str, Result<ParserOutput, SynParserError>); 2] {
     ["2015", "2021"].map(|edition| {
         let dir = tempfile::tempdir().expect("temporary folder");
         std::fs::create_dir(dir.path().join("src")).expect("src");
@@ -15,54 +16,48 @@ fn both(lib: &str) -> [(ParsedCodeGraph, ModuleTree); 2] {
             format!("[package]\nname = \"words\"\nversion = \"0.1.0\"\nedition = \"{edition}\"\n");
         std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
         std::fs::write(dir.path().join("src/lib.rs"), lib).expect("source");
-        let output = syn_parser::try_run_phases_and_merge(dir.path());
+        (edition, syn_parser::try_run_phases_and_merge(dir.path()))
+    })
+}
+
+fn both(lib: &str) -> [(ParsedCodeGraph, ModuleTree); 2] {
+    results(lib).map(|(edition, output)| {
         let mut output = output.unwrap_or_else(|error| panic!("{edition}: {lib}: {error}"));
         let tree = output.extract_module_trees().remove(0);
         (output.extract_merged_graph().expect("a graph"), tree)
     })
 }
 
-/// How many bounds of the package have `~const`, and how many have not.
-fn tilde_consts(graph: &ParsedCodeGraph) -> [usize; 2] {
-    let text = serde_json::to_string(&graph.graph).expect("JSON");
-    [true, false].map(|is| text.matches(&format!("\"is_tilde_const\":{is}")).count())
-}
-
+/// The stable rustc refuses `~const` everywhere. In what a macro makes, the call is not expanded.
 #[test]
-fn tilde_const_is_read_in_every_place() {
+fn tilde_const_is_refused_in_every_place() {
     let places = [
-        ("pub const fn f<T: ~const Tr>(_: &T) {}", [1, 0]),
-        ("pub const fn f<T: Tr + ~const Tr>(_: &T) {}", [1, 1]),
-        ("pub const fn f<T>(_: &T) where T: ~const Tr {}", [1, 0]),
-        ("pub const fn f<T: Of<X: ~const Tr>>(_: &T) {}", [1, 1]),
-        ("pub struct S<T: ~const Tr = u8>(T);", [1, 0]),
-        ("pub trait Sub: ~const Tr {}", [1, 0]),
-        ("pub trait Sub { type X: ~const Tr; }", [1, 0]),
-        ("impl<T: ~const Tr> Of for T { type X = u8; }", [1, 0]),
-        (
-            "macro_rules! make { ($name:ident) => { pub const fn f<T: ~const $name>(_: &T) {} } }\nmake!(Tr);",
-            [1, 0],
-        ),
+        "pub const fn f<T: ~const Tr>(_: &T) {}",
+        "pub const fn f<T: Tr + ~const Tr>(_: &T) {}",
+        "pub const fn f<T>(_: &T) where T: ~const Tr {}",
+        "pub const fn f<T: Of<X: ~const Tr>>(_: &T) {}",
+        "pub struct S<T: ~const Tr = u8>(T);",
+        "pub trait Sub: ~const Tr {}",
+        "pub trait Sub { type X: ~const Tr; }",
+        "impl<T: ~const Tr> Of for T { type X = u8; }",
+        "pub fn f(_: impl ~const Tr) {}",
+        "pub fn f(_: &dyn ~const Tr) {}",
     ];
-    for (place, expected) in places {
+    for place in places {
         let lib = format!("pub trait Tr {{}}\npub trait Of {{ type X; }}\n{place}\n");
-        let found = both(&lib).map(|(graph, _)| tilde_consts(&graph));
-        assert_eq!(found, [expected; 2], "{place}");
+        for (edition, result) in results(&lib) {
+            let error = result.map(drop).expect_err(place).to_string();
+            assert!(error.contains("`~const` is"), "{edition}: {error}");
+            assert!(error.contains("src/lib.rs:3)"), "{edition}: {error}");
+        }
     }
-}
-
-/// The trait in `~const Tr` is linked to its definition like any other.
-#[test]
-fn tilde_const_does_not_hide_the_trait() {
-    let lib = "pub trait Tr {}\npub const fn f<T: ~const Tr>(_: &T) {}\n";
-    for (graph, tree) in both(lib) {
-        let report = crate::common::type_report(&graph, &tree);
-        let links = report.relations.iter().filter_map(|link| match link {
-            TypeRelation::Trait { target, .. } => Some(target.as_any()),
-            _ => None,
-        });
-        let links: Vec<_> = links.collect();
-        assert_eq!(links, [graph.traits()[0].id.as_any()]);
+    let call = "macro_rules! make { ($name:ident) => { pub fn f<T: ~const $name>(_: &T) {} } }\nmake!(Tr);\n";
+    for (graph, _) in both(&format!("pub trait Tr {{}}\n{call}")) {
+        let CallOutcome::Gap(CallGap::Items(reason)) = &graph.macro_calls()[0].outcome else {
+            panic!("{:?}", graph.macro_calls());
+        };
+        assert_eq!(reason, "`~const` is unstable: `~ const Tr`");
+        assert!(graph.functions().is_empty());
     }
 }
 

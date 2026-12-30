@@ -173,12 +173,15 @@ pub fn compare_parsed_graph(
 ) -> Result<CrateUpdate, TransformError> {
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
     let build_script_problem = parsed_graph.build_script_problem();
+    let context = parsed_graph.crate_context.as_ref();
+    let unread_files = context.map_or_else(Vec::new, |context| context.unread_files.clone());
     let unread_items = parsed_graph.graph.unread_items.clone();
     let parsed = ParsedRows::new()?;
     write_graph(&parsed, parsed_graph, trees)?;
     let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
     update.change.build_script_problem = build_script_problem;
+    update.change.unread_files = unread_files;
     update.change.unread_items = unread_items;
     Ok(update)
 }

@@ -10,6 +10,13 @@ pub(super) fn name_them(tokens: TokenStream) -> Option<TokenStream> {
     has_unnamed.then_some(named)
 }
 
+/// The same for what stands in the block of a trait.
+pub(super) fn name_in_trait(tokens: TokenStream) -> Option<TokenStream> {
+    let mut has_unnamed = false;
+    let named = in_methods(tokens, &mut has_unnamed);
+    has_unnamed.then_some(named)
+}
+
 fn in_items(tokens: TokenStream, has_unnamed: &mut bool) -> TokenStream {
     // From the word `trait` up to its block.
     let mut in_trait = false;
@@ -43,7 +50,6 @@ fn in_items(tokens: TokenStream, has_unnamed: &mut bool) -> TokenStream {
     tokens.collect()
 }
 
-/// `tokens`: what stands in the block of a trait.
 fn in_methods(tokens: TokenStream, has_unnamed: &mut bool) -> TokenStream {
     let mut tokens: Vec<_> = tokens.into_iter().collect();
     // Brackets in the bounds of `fn f<F: Fn(u8)>(F)` have no names, which is right there.

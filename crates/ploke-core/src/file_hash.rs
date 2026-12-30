@@ -189,6 +189,13 @@ impl InputsHash {
         Ok(Self(*hasher.finalize().as_bytes()))
     }
 
+    /// For something that is not the text of a file.
+    pub fn with(self, text: &str) -> Self {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&self.0).update(text.as_bytes());
+        Self(*hasher.finalize().as_bytes())
+    }
+
     /// The hash with further files, which were found only while the first ones were parsed.
     pub fn with_files<'a>(self, paths: impl IntoIterator<Item = &'a Path>) -> io::Result<Self> {
         let mut hasher = blake3::Hasher::new();
