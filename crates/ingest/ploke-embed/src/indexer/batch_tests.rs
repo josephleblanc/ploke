@@ -77,10 +77,28 @@ async fn expect_all_in_batches(db: cozo::Db<cozo::MemStorage>, least: usize) {
     let task = task(db, EmbeddingProcessor::new_mock());
     let page = |ty| task.db.get_rel_with_cursor(ty, 100_000, Uuid::nil());
     let pages = NodeType::primary_and_assoc_nodes().map(|ty| page(ty).expect("a page"));
-    let expected = in_text(&pages);
-    assert!(expected.len() > least * SIZE, "only {}", expected.len());
+    let ids = pages.iter().flat_map(|part| part.clone().into_items());
+    let ids = ids.map(|item| item.id()).collect::<Vec<_>>();
+    let count = ids.len();
+    let mut texts: BTreeMap<Uuid, String> = ids.into_iter().zip(in_text(&pages)).collect();
+    assert_eq!(texts.len(), count, "an item is there twice");
+    assert!(texts.len() > least * SIZE, "only {}", texts.len());
 
-    let mut pending = task.db.list_pending().expect("listed").into_iter();
+    // The kinds one after the other, and in each the files, so that a batch has to read few files
+    let listed = task.db.list_pending().expect("listed");
+    let kinds: Vec<_> = listed.chunk_by(|a, b| a.ty == b.ty).collect();
+    let mut order = NodeType::primary_and_assoc_nodes().into_iter();
+    assert!(kinds.iter().all(|kind| order.any(|ty| ty == kind[0].ty)));
+    for kind in kinds {
+        let files: BTreeSet<_> = kind.iter().map(|item| item.file).collect();
+        let parts = kind.chunk_by(|a, b| a.file == b.file).count();
+        assert_eq!(parts, files.len(), "{:?}", kind[0].ty);
+    }
+    let expected = listed.iter().map(|item| texts.remove(&item.id));
+    let expected: Vec<_> = expected.map(|text| text.expect("in a page")).collect();
+    assert_eq!(texts, BTreeMap::new(), "not listed");
+
+    let mut pending = listed.into_iter();
     for (count, expected) in expected.chunks(SIZE).enumerate() {
         let batch = task.next_batch(&mut pending).expect("read");
         let batch = batch.expect("more items");

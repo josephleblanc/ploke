@@ -149,30 +149,33 @@ fn made_texts(
     if items.is_empty() {
         return Ok(HashMap::new());
     }
-    let places = rows_of(
-        db,
-        r#"
+    let script = r#"
 wanted[item] <- $ids
 made[item, call, made_span] := wanted[item],
     *item_of_call{ item_id: item, call_id: call, made_span @ 'NOW' }
 
+# The row of a call has all the text that it made. So it is read once, and not for each item or rule
+asked[call] := made[item, call, made_span]
+asked[outer] := row_of[call, path, span, place, outer, outcome, is_include], is_null(span), !is_null(outer)
+row_of[call, path, span, place, outer, outcome, is_include] := asked[call],
+    *macro_call{ id: call, path, span, place, outer_id: outer, outcome, included_path @ 'NOW' },
+    is_include = !is_null(included_path)
+
 # From a call that another one made to that one, until one stands in the file
 from[call, call] := made[item, call, made_span]
-from[call, outer] := from[call, inner],
-    *macro_call{ id: inner, span, outer_id: outer @ 'NOW' }, is_null(span), !is_null(outer)
+from[call, outer] := from[call, inner], row_of[inner, _, span, _, outer, _, _], is_null(span), !is_null(outer)
 
-# Each call on this way can be in doubt
-outcomes_of[call, unique(outcome)] := from[call, other], *macro_call{ id: other, outcome @ 'NOW' }
+# Each call on this way can be in doubt, or be an `include!`
+on_way[call, unique(outcome), or(is_include)] := from[call, other], row_of[other, _, _, _, _, outcome, is_include]
 
-# Once for each call and not for each item: the row of a call has all the text that it made
-in_file[call, written, path, span, place] := from[call, written],
-    *macro_call{ id: written, path, span, place @ 'NOW' }, !is_null(span)
+in_file[call, written, path, span, place] := from[call, written], row_of[written, path, span, place, _, _, _],
+    !is_null(span)
 
-?[item, call, made_span, written, path, span, outcomes, place] := made[item, call, made_span],
-    in_file[call, written, path, span, place], outcomes_of[call, outcomes]
-"#,
-        items.iter().copied(),
-    )?;
+?[item, call, made_span, written, path, span, outcomes, place, is_included] := made[item, call, made_span],
+    in_file[call, written, path, span, place], on_way[call, outcomes, is_included]
+"#;
+    let script = format!("{script}{COMPUTE_ONCE}");
+    let places = rows_of(db, &script, items.iter().copied())?;
     let calls = places.iter().map(|row| to_uuid(&row[1]));
     let calls = calls.collect::<Result<BTreeSet<_>, _>>()?;
     // A query of its own, so that the text of a call is not repeated for each of its items
@@ -187,7 +190,8 @@ wanted[id] <- $ids
     let texts = texts.iter().map(|row| Ok((to_uuid(&row[0])?, &row[1])));
     let texts = texts.collect::<Result<HashMap<_, _>, DbError>>()?;
 
-    let starts = places.iter().map(|row| {
+    let from_files = places.iter().filter(|row| row[8] == DataValue::Bool(true));
+    let starts = from_files.map(|row| {
         let (start, end) = two_numbers(&row[2])?;
         Ok((to_uuid(&row[0])?, (to_uuid(&row[1])?, Some(start..end))))
     });
