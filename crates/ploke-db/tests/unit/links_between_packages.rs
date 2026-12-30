@@ -1025,3 +1025,62 @@ fn a_name_behind_a_feature_that_is_off_has_its_own_cause() {
     );
     assert!(outcomes(&index(root)).contains(&linked));
 }
+
+/// Of two glob imports or a glob import and the prelude, one can still have the name. So it is not known to be of `std`,
+/// and not known to be missing.
+#[test]
+fn a_name_is_of_std_only_if_nothing_else_can_have_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"base\", \"option\"]\n",
+    );
+    let member = |name: &str, more: &str, text: &str| {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &manifest);
+        write(root, &format!("{name}/src/lib.rs"), text);
+    };
+    let base = "
+        pub mod plain { pub struct Known; }
+        pub mod noisy { absent!(); }
+        pub mod both { pub use std::collections::*; absent!(); }
+        pub mod maps { pub use std::collections::*; }";
+    member("base", "", base);
+    member("option", "[features]\nmore = []\n", "pub struct Known;");
+    let app = "
+        pub mod a { use base::plain::*; pub type One = Vec<u8>; }
+        pub mod b { use base::noisy::*; pub type Two = String; }
+        pub mod c { use option::*; pub type Three = Option<u8>; }
+        pub mod d { use base::plain::*; use base::noisy::*; pub type Four = Missing; }
+        pub mod e { use base::both::*; pub type Five = HashMap; }
+        pub mod f { use base::maps::*; pub type Six = HashMap; }
+        pub mod g { use option::*; use base::noisy::*; pub type Seven = Box<u8>; }";
+    let uses = "[dependencies]\nbase = { path = \"../base\" }\noption = { path = \"../option\" }\n";
+    member("app", uses, app);
+
+    let found = outcomes(&index(root));
+    let causes = |name: &str| {
+        let of_name = found
+            .iter()
+            .filter(|(path, kind, _)| kind == "Ordinary" && path.rsplit("::").next() == Some(name));
+        of_name
+            .map(|(_, _, end)| end.as_str())
+            .collect::<BTreeSet<_>>()
+    };
+    let expected = [
+        ("Vec", "StandardLibrary"),
+        ("String", "MaybeFromMacro base::noisy::String"),
+        ("Option", "MaybeFromFeature option::Option"),
+        ("Missing", "MaybeFromMacro base::noisy::Missing"),
+        ("Box", "MaybeFromMacro base::noisy::Box"),
+    ];
+    for (name, cause) in expected {
+        assert_eq!(causes(name), BTreeSet::from([cause]), "{name}");
+    }
+    let of_maps = BTreeSet::from(["MaybeFromMacro base::both::HashMap", "StandardLibrary"]);
+    assert_eq!(causes("HashMap"), of_maps);
+}

@@ -498,10 +498,16 @@ impl Lookup<'_> {
         if let Some(missing) = missing {
             return Ok(Err(Gap::MaybeFromGlob(missing)));
         }
-        // No glob import has the name, so it is that of the prelude.
-        let of_std = gaps.contains(&Gap::StandardLibrary);
-        let first = gaps.into_iter().next().unwrap_or(Gap::Ambiguous);
-        Ok(Err(if of_std { Gap::StandardLibrary } else { first }))
+        // rustc does not call a name missing either while a macro there is open. It is of `std` or not there only if no
+        // other place can have it.
+        let rank = |gap: &Gap| match gap {
+            Gap::MaybeFromMacro(_) => 0,
+            Gap::MaybeFromFeature(_) => 1,
+            Gap::StandardLibrary => 2,
+            _ => 3,
+        };
+        let first = gaps.into_iter().min_by_key(rank);
+        Ok(Err(first.unwrap_or(Gap::Ambiguous)))
     }
 
     /// The items at `path`, which is written in the crate `user`.
@@ -593,20 +599,24 @@ impl Lookup<'_> {
         let globs = more.into_iter().flatten();
         let globs = globs.map(|glob| [&glob, std::slice::from_ref(name), rest].concat());
         let globs = globs.collect_vec();
+        let mut of_std = false;
         if !globs.is_empty() {
             match self.first_of(package, &globs)? {
                 Err(Gap::NotStored(missing) | Gap::MaybeFromGlob(missing)) => {
                     return Ok(Err(Gap::MaybeFromGlob(missing)));
                 }
                 Err(Gap::NotExported(_)) => {}
+                Err(Gap::StandardLibrary) => of_std = true,
                 found => return Ok(found),
             }
         }
         let path = path.join("::");
-        Ok(Err(if self.packages.with_less.contains(&package) {
-            Gap::MaybeFromFeature(path)
-        } else if has_macros {
+        Ok(Err(if has_macros {
             Gap::MaybeFromMacro(path)
+        } else if self.packages.with_less.contains(&package) {
+            Gap::MaybeFromFeature(path)
+        } else if of_std {
+            Gap::StandardLibrary
         } else {
             Gap::NotExported(path)
         }))
