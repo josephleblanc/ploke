@@ -54,6 +54,7 @@ fn made(db: &Database, file: &Path, name: &str) -> MadeItem {
     match find(db, file, name) {
         ItemText::Made(item) => item,
         ItemText::InFile(item) => panic!("no file has {item:?}"),
+        ItemText::Docs(item) => panic!("no docs were asked for: {item:?}"),
     }
 }
 
@@ -138,6 +139,7 @@ fn made_items_wait_for_an_embedding_with_their_text() {
         .map(|item| match item {
             ItemText::Made(item) => (item.name, item.text.split_whitespace().collect()),
             ItemText::InFile(item) => (item.name, String::new()),
+            ItemText::Docs(item) => panic!("this source has no docs: {item:?}"),
         })
         .collect();
     texts.sort();

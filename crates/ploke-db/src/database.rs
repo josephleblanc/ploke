@@ -9,6 +9,7 @@ use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
+use crate::item_docs::{all_docs, docs_of};
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
     ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, FILE_CONTENTS_RULES, METHOD_NODE_ANCESTOR_RULE,
@@ -2760,16 +2761,19 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     /// Like [`Self::get_snippet_nodes_ordered`], and for an item that a macro made its text.
     pub fn get_item_texts_ordered(&self, nodes: Vec<Uuid>) -> Result<Vec<ItemText>, PlokeError> {
-        self.snippet_nodes_in_modules(nodes)
+        self.found_in_modules(nodes)
             .map(|nodes| nodes.into_iter().map(|(node, _paths)| node).collect())
     }
 
-    /// Retrieves what is needed to read the code of every item that search covers, except whole files.
+    /// Retrieves what is needed to read the text of all that word search covers: the code of every item, and the docs
+    /// of files and impls.
     pub fn get_all_snippet_nodes(&self) -> Result<Vec<ItemText>, PlokeError> {
-        Ok(items_with_texts(self, &self.all_items()?)?)
+        let mut items = items_with_texts(self, &self.all_items()?)?;
+        items.extend(all_docs(self)?.into_iter().map(ItemText::Docs));
+        Ok(items)
     }
 
-    /// The row of every item that search covers, except whole files, as [`items_with_texts`] takes it.
+    /// The row of every item whose code search covers, as [`items_with_texts`] takes it.
     pub(crate) fn all_items(&self) -> Result<QueryResult, DbError> {
         self.raw_query(&Self::all_items_script())
     }
@@ -2819,7 +2823,7 @@ file_row[file, file_path, file_hash, namespace] :=
         let associated = associated.rows.iter().map(|row| to_uuid(&row[0]));
         let associated = associated.collect::<Result<HashSet<Uuid>, _>>()?;
 
-        let mut found = self.snippet_nodes_in_modules(nodes)?;
+        let mut found = self.found_in_modules(nodes)?;
         for (node, paths) in &mut found {
             if associated.contains(&node.id()) {
                 let owner = assoc_owner(self, node.id())?;
@@ -2828,6 +2832,26 @@ file_row[file, file_path, file_hash, namespace] :=
             }
         }
         Ok(found)
+    }
+
+    /// In the order of `nodes`: items by their code, files and impls by their docs. What has neither is left out.
+    fn found_in_modules(&self, nodes: Vec<Uuid>) -> Result<Vec<(ItemText, NodePaths)>, PlokeError> {
+        let items = self.snippet_nodes_in_modules(nodes.clone())?;
+        if items.len() == nodes.len() {
+            return Ok(items);
+        }
+        let mut others: BTreeSet<Uuid> = nodes.iter().copied().collect();
+        for (item, _) in &items {
+            others.remove(&item.id());
+        }
+        let docs = docs_of(self, &others)?;
+        let mut items = items.into_iter().peekable();
+        let in_order = nodes.iter().filter_map(|id| {
+            items
+                .next_if(|(item, _)| item.id() == *id)
+                .or_else(|| docs.get(id).cloned())
+        });
+        Ok(in_order.collect())
     }
 
     /// Retrieves ordered snippet metadata and the path `module::name` in one strict batch query.

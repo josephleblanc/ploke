@@ -277,7 +277,7 @@ pub struct IndexerTask {
 /// The texts that a run embedded, each with an item that has its vector.
 type EmbeddedTexts = HashMap<Uuid, Uuid>;
 
-/// Reads the code of every stored item that search covers, except whole files.
+/// Reads the text of all that word search covers: the code of every item, and the docs of files and impls.
 ///
 /// An item whose file changed since it was stored has no reliable position any more, so it is left out
 /// with a warning.
@@ -1005,7 +1005,7 @@ fn log_embedding_failure_context(
             file_path = %data.file_path().display(),
             place = ?match data {
                 ItemText::InFile(item) => Some((item.start_byte, item.end_byte)),
-                ItemText::Made(_) => None,
+                ItemText::Made(_) | ItemText::Docs(_) => None,
             },
             snippet_len = snippet.len(),
             snippet_chars = snippet.chars().count(),

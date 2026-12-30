@@ -50,6 +50,8 @@ mod editor_command;
 #[path = "integration/eval_embedding_selection_live.rs"]
 mod eval_embedding_selection_live;
 
+#[path = "integration/docs_in_search.rs"]
+mod docs_in_search;
 #[path = "integration/every_item_shown.rs"]
 mod every_item_shown;
 

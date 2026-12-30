@@ -146,9 +146,12 @@ async fn items_with_the_same_text_get_the_same_vector() {
         dimensions: 384,
     }));
     let task = task(fixture(), uneven);
-    let texts = read_all_snippets(&task.db, &task.io).await.expect("texts");
+    let mut texts = read_all_snippets(&task.db, &task.io).await.expect("texts");
     let listed = task.db.list_pending().expect("listed").into_iter();
     let places: Vec<Uuid> = listed.map(|item| item.id).collect();
+    // The docs of files and impls are for word search, and have no vector
+    texts.retain(|id, _| places.contains(id));
+    assert_eq!(texts.len(), places.len());
     let batch_of = |id: &Uuid| places.iter().position(|item| item == id).unwrap() / SIZE;
     let mut groups: BTreeMap<&String, Vec<Uuid>> = BTreeMap::new();
     for (id, text) in &texts {
