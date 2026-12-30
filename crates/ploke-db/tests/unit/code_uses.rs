@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use ploke_db::code_uses::{CodeUse, Unlinked, UnlinkedName, users_of, uses_of};
+use ploke_db::code_uses::{CodeUse, Unlinked, UnlinkedName, users_of, users_of_path, uses_of};
 use ploke_db::{Database, to_uuid};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -190,6 +190,17 @@ fn uses_of_code_are_found_in_all_members() {
         unlinked("std::mem::drop", Unlinked::NotStored),
     ];
     assert_eq!(unknown.unlinked, wanted);
+
+    assert_eq!(of("run").unlinked, [unlinked("call", Unlinked::OfValue)]);
+    assert_eq!(of("local").unlinked, [unlinked("glow", Unlinked::OfValue)]);
+    for path in [&["std", "mem", "drop"][..], &["serde", "call"]] {
+        let users = users_of_path(&db, path).expect("users");
+        assert_eq!(short(&users), ["unknown Call 1"], "{path:?}");
+    }
+    // Its `drop` may come from the glob import or from the prelude
+    let users = users_of_path(&db, &["std"]).expect("users");
+    assert_eq!(short(&users), ["by_glob Call 1", "unknown Call 1"]);
+    assert_eq!(users_of_path(&db, &["std", "me"]).expect("users"), []);
 
     let of_struct = uses_of(&db, id(&db, "struct", "Lamp")).expect_err("a struct has no code");
     assert!(

@@ -72,8 +72,13 @@ fn links(db: &Database) -> Vec<String> {
 fn gaps(db: &Database) -> Vec<String> {
     rows(
         db,
-        "?[owner_kind, methods, macros, outside, others] := *body_gap{owner_kind, methods, macros, outside, others @ 'NOW'}",
+        "?[owner_kind, methods, macros, others] := *body_gap{owner_kind, methods, macros, others @ 'NOW'}",
     )
+}
+
+fn outside(db: &Database) -> Vec<String> {
+    let script = "?[owner_kind, kind, paths] := *body_outside{owner_kind, names @ 'NOW'}, name in names, kind = get(name, 0), paths = get(name, 1)";
+    rows(db, script)
 }
 
 #[test]
@@ -92,9 +97,10 @@ fn code_has_rows_that_follow_its_changes() {
         "Method new Literal Struct Lamp 1",
     ];
     assert_eq!(links(&db), wanted);
-    let wanted_gaps =
-        ["Function [fade glow] [println] [std::mem::drop] [[not found absent::call]]"];
+    let wanted_gaps = ["Function [fade glow] [println] [[not found absent::call]]"];
     assert_eq!(gaps(&db), wanted_gaps);
+    let wanted_outside = ["Function Call [[std mem drop]]"];
+    assert_eq!(outside(&db), wanted_outside);
 
     let callers = |method: &str| {
         let script = format!(

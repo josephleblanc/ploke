@@ -1,7 +1,7 @@
 //! Links from code to the items of other packages: from `body_outside` to `body_outside_link` or `body_outside_gap`.
 
 use super::*;
-use crate::schema::body_uses::TARGET_TABLES;
+use crate::schema::body_uses::{STANDARD_LIBRARY, TARGET_TABLES};
 
 impl Offers {
     /// `Lamp::name`, where `of` is `Lamp`.
@@ -125,6 +125,11 @@ pub(super) fn link_code(
             places,
         } in names
         {
+            if let [path] = &paths[..]
+                && STANDARD_LIBRARY.contains(&&path[0][..])
+            {
+                continue;
+            }
             let asked = (kind, paths);
             if !known.contains_key(&asked) {
                 let mut lookup = Lookup {

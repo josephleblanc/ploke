@@ -316,19 +316,42 @@ impl<'a> Reader<'a> {
     }
 
     fn path(&mut self, qself: Option<&syn::QSelf>, path: &syn::Path, kind: UseKind) {
-        if path.is_ident("self") {
+        let is_self = path.is_ident("self");
+        if is_self && kind != UseKind::Call {
             return;
         }
         let single = match (qself, &path.leading_colon, path.segments.len()) {
             (None, None, 1) => Some(&path.segments[0].ident),
             _ => None,
         };
-        let Ok(local) = single.map_or(Ok(None), |name| self.local_or_item(name)) else {
-            return;
+        let local = match single {
+            Some(_) if is_self => Err(()),
+            Some(name) => self.local_or_item(name),
+            None => Ok(None),
         };
+        if local.is_err() && kind != UseKind::Call {
+            return;
+        }
         let place = self.place_of_path(qself, path);
         let (start, names) = self.names_of(qself, path);
-        self.push(place, kind, start, names, local);
+        match local {
+            Ok(local) => self.push(place, kind, start, names, local),
+            Err(()) => self.push(place, kind, PathStart::OfValue, names, None),
+        }
+    }
+
+    /// `(self.run)()`, and `make()()`, whose place is the second `(`.
+    fn call_of_value(&mut self, callee: &syn::Expr, open: Span) {
+        let (span, name) = match callee {
+            syn::Expr::Field(syn::ExprField {
+                member: syn::Member::Named(name),
+                ..
+            }) => (name.span(), Some(name)),
+            _ => (open, None),
+        };
+        let place = self.place(span, span);
+        let names = self.names(false, name);
+        self.push(place, UseKind::Call, PathStart::OfValue, names, None);
     }
 
     fn macro_call(&mut self, call: &syn::Macro) {
@@ -529,7 +552,10 @@ impl<'ast> Visit<'ast> for Reader<'_> {
                     syn::Expr::Path(code) => {
                         self.path(code.qself.as_ref(), &code.path, UseKind::Call)
                     }
-                    other => self.visit_expr(other),
+                    other => {
+                        self.visit_expr(other);
+                        self.call_of_value(other, call.paren_token.span.open());
+                    }
                 }
                 call.args.iter().for_each(|code| self.visit_expr(code));
             }

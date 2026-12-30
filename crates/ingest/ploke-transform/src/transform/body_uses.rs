@@ -4,8 +4,8 @@ use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyLink, BodyReport, BodyTargetId, CodeReport, Member,
 };
+use syn_parser::resolve::unresolved::Importable;
 use syn_parser::resolve::unresolved::outside::{ExportTo, Exports};
-use syn_parser::resolve::unresolved::{Cause, Importable};
 
 use super::*;
 use crate::schema::body_uses::{
@@ -17,7 +17,6 @@ use crate::schema::body_uses::{
 struct Gaps<'g> {
     methods: BTreeSet<&'g str>,
     macros: BTreeSet<String>,
-    outside: BTreeSet<String>,
     others: BTreeSet<(&'static str, String)>,
 }
 
@@ -81,7 +80,7 @@ fn transform_links(
 fn transform_outside(db: &impl PutRow, report: &BodyReport) -> Result<(), TransformError> {
     let mut found: BTreeMap<_, Vec<BodyPlace>> = BTreeMap::new();
     for gap in &report.gaps {
-        if let BodyCause::Dependency(paths) = &gap.cause {
+        if let BodyCause::Outside(paths) = &gap.cause {
             let places = found.entry((gap.kind.as_str(), paths)).or_default();
             places.push(gap.place);
         }
@@ -149,7 +148,7 @@ fn transform_members(
 }
 
 fn transform_gaps(db: &impl PutRow, report: &BodyReport) -> Result<(), TransformError> {
-    let is_here = |cause: &BodyCause| !matches!(cause, BodyCause::Dependency(_));
+    let is_here = |cause: &BodyCause| !matches!(cause, BodyCause::Outside(_));
     if !report.gaps.iter().any(|gap| is_here(&gap.cause)) && !report.is_unread {
         return Ok(());
     }
@@ -157,13 +156,10 @@ fn transform_gaps(db: &impl PutRow, report: &BodyReport) -> Result<(), Transform
     for gap in &report.gaps {
         match (gap.kind, &gap.cause) {
             // These have rows in `body_outside`
-            (_, BodyCause::Dependency(_)) => {}
+            (_, BodyCause::Outside(_)) => {}
             (UseKind::MethodCall, _) => known.methods.extend(gap.path.iter().map(String::as_str)),
             (_, BodyCause::MacroCall) => {
                 known.macros.insert(gap.path.join("::"));
-            }
-            (_, BodyCause::Name(Cause::OtherCrate(_))) => {
-                known.outside.insert(gap.path.join("::"));
             }
             (_, cause) => {
                 known.others.insert((cause.label(), gap.path.join("::")));
@@ -187,10 +183,6 @@ fn transform_gaps(db: &impl PutRow, report: &BodyReport) -> Result<(), Transform
         (
             schema.macros(),
             names(known.macros.iter().map(String::as_str)),
-        ),
-        (
-            schema.outside(),
-            names(known.outside.iter().map(String::as_str)),
         ),
         (schema.others(), list(others)),
     ];

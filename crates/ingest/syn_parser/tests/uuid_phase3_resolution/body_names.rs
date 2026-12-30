@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use syn_parser::parser::bodies::BodyOwnerId;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyReport, BodyTargetId, resolve_types_and_bodies,
+    BodyCause, BodyReport, BodyTargetId, resolve_types_and_bodies,
 };
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
@@ -199,8 +199,52 @@ fn local_names_hide_items() {
             .collect();
         assert!(own.is_empty(), "{code}: {own:?}");
     }
-    let found = below_items("fn go(helper: fn()) { helper(); }");
+    let found = below_items("fn go(helper: fn()) { let a = helper; }");
     assert_eq!(found, Vec::<String>::new());
+}
+
+// What such a call runs is not known, and without a record it would look as if there were no call.
+#[test]
+fn a_call_of_a_value_is_a_gap() {
+    for (code, wanted) in [
+        ("run();", vec!["run Call a value"]),
+        ("let helper = || 1; helper();", vec!["helper Call a value"]),
+        ("(desk.run)();", vec!["run Call a value"]),
+        ("(desk.0)();", vec!["( Call a value"]),
+        (
+            "helper()();",
+            vec!["helper Call Function@1", "( Call a value"],
+        ),
+    ] {
+        let found = below_items(&format!("fn go(run: fn(), desk: Desk) {{ {code} }}"));
+        assert_eq!(found, wanted, "{code}");
+    }
+}
+
+// `outside_name` has such paths in full, too.
+#[test]
+fn names_of_other_packages_have_their_full_path() {
+    let code = "\
+use std::process::{self, Command};
+fn go() { Command::new(1); process::exit(1); std::fs::write(1, 2); drop(1); let a = String::from; }
+";
+    let output = parse_in("2021", code);
+    let mut paths = Vec::new();
+    for gap in reports(&output).iter().flat_map(|report| &report.gaps) {
+        let BodyCause::Outside(all) = &gap.cause else {
+            panic!("{gap:?}")
+        };
+        assert_eq!(all.len(), 1);
+        paths.push(format!("{} {}", gap.kind.as_str(), all[0].join("::")));
+    }
+    let wanted = [
+        "Call std::process::Command::new",
+        "Call std::process::exit",
+        "Call std::fs::write",
+        "Call std::prelude::v1::drop",
+        "Value std::prelude::v1::String::from",
+    ];
+    assert_eq!(paths, wanted);
 }
 
 #[test]
@@ -391,7 +435,7 @@ pub trait Shape { fn area(a: byte!()) { helper(); } }
         helper,
         "Lamp::first Call Method@4",
         helper,
-        "None Value other crate",
+        "None Value outside",
         helper,
     ];
     assert_eq!(uses_in("2021", text), wanted);

@@ -83,6 +83,19 @@ impl<'a> ModuleNames<'a> {
         Ok(found)
     }
 
+    /// As [`Self::outside`], also for a path that leads to the standard library.
+    pub(in crate::resolve) fn all_outside(
+        &'a self,
+        user: Place<'a>,
+        path: &[String],
+        namespaces: &[Namespace],
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let mut found = self.outside_paths(user, path, namespaces, &mut FxHashSet::default())?;
+        found.sort_unstable();
+        found.dedup();
+        Ok(found)
+    }
+
     /// `open` has the imports whose own paths are being followed.
     fn outside_paths(
         &'a self,
@@ -177,7 +190,10 @@ impl<'a> ModuleNames<'a> {
                     path
                 }));
                 // Without such a name in a glob import, it is that of the prelude.
-                if is_first && PRELUDE.contains(&name.as_str()) {
+                let is_value = is_last
+                    && namespaces.contains(&Namespace::Value)
+                    && PRELUDE_VALUES.contains(&name.as_str());
+                if is_first && (is_value || PRELUDE.contains(&name.as_str())) {
                     found.push(["std", "prelude", "v1", name].map(str::to_string).to_vec());
                 }
             }

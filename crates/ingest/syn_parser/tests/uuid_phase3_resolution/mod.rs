@@ -7,11 +7,11 @@ pub mod module_files;
 pub mod odd_files;
 
 #[cfg(feature = "typed_type_graph")]
-#[cfg(feature = "body_uses")]
-mod body_names;
-#[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod attributes;
+#[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "body_uses")]
+mod body_names;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod calls_in_types;

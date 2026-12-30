@@ -27,13 +27,12 @@ define_schema!(BodyGapSchema {
     methods: "[String]",
     // Macros that are called and not expanded, as written.
     macros: "[String]",
-    // Paths, as written, that lead to the standard library.
-    outside: "[String]",
     // The cause, such as "of a trait", and the path, which is empty for "unread code": that cannot be read at all.
     others: "[[String]]",
 });
 
-// The names in the code of one owner that lead to dependencies. Where they end is in the next two tables.
+// The names in the code of one owner that lead out of the package. Where they end is in the next two tables, except for
+// those with one path that starts with a name in `STANDARD_LIBRARY`, which is never stored.
 define_schema!(BodyOutsideSchema {
     "body_outside",
     owner_id: "Uuid",
@@ -55,7 +54,8 @@ define_schema!(BodyOutsideLinkSchema {
     places: "[[Int; 2]]",
 });
 
-// The names in `body_outside` without a link, each with the cause in front, as `outside_gap` has it.
+// The names in `body_outside` without a link, each with the cause in front, as `outside_gap` has it. Those
+// of the standard library are left out.
 define_schema!(BodyOutsideGapSchema {
     "body_outside_gap",
     owner_id: "Uuid",
@@ -75,6 +75,9 @@ define_schema!(ExportedMemberSchema {
     // The table that has the item.
     item_table: "String",
 });
+
+/// The packages of the standard library.
+pub const STANDARD_LIBRARY: [&str; 3] = ["std", "core", "alloc"];
 
 /// The tables with the items that a name in code can lead to, each with its name in `target_kind`.
 pub const TARGET_TABLES: [(&str, &str); 8] = [

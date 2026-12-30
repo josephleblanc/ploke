@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use cozo::{DataValue, UuidWrapper};
+use ploke_transform::schema::body_uses::{STANDARD_LIBRARY, TARGET_TABLES};
 use syn_parser::parser::bodies::UseKind;
 use uuid::Uuid;
 
-use crate::database::{to_string, to_uuid};
+use crate::database::{to_string, to_string_list, to_uuid};
 use crate::helpers::Moment;
 use crate::item_text::two_numbers;
 use crate::neighbors::{ItemAddress, addresses};
@@ -37,6 +38,8 @@ pub enum Unlinked {
     NotStored,
     /// The code cannot be read, so nothing is known about its names.
     Unread,
+    /// A call of what a value holds: `run()` for a parameter `run`. The path is empty for `make()()`.
+    OfValue,
     /// As `body_gap` and `body_outside_gap` have it.
     Other(String),
 }
@@ -98,14 +101,17 @@ const USERS: &str = "
 
 /// The lists of the names without a link.
 const UNLINKED: &str = "
-own[owner, methods, macros, outside, others] := owner = $id,
-    *body_gap{ owner_id: owner, methods, macros, outside, others @ 'NOW' }
-?[owner, kind, names] := own[owner, names, _, _, _], kind = 'methods'
-?[owner, kind, names] := own[owner, _, names, _, _], kind = 'macros'
-?[owner, kind, names] := own[owner, _, _, names, _], kind = 'outside'
-?[owner, kind, names] := own[owner, _, _, _, names], kind = 'others'
+own[owner, methods, macros, others] := owner = $id,
+    *body_gap{ owner_id: owner, methods, macros, others @ 'NOW' }
+?[owner, kind, names] := own[owner, names, _, _], kind = 'methods'
+?[owner, kind, names] := own[owner, _, names, _], kind = 'macros'
+?[owner, kind, names] := own[owner, _, _, names], kind = 'others'
 ?[owner, kind, names] := owner = $id, *body_outside_gap{ owner_id: owner, names @ 'NOW' }, kind = 'others'
 ";
+
+const OUTSIDE: &str = "?[owner, names] := *body_outside{ owner_id: owner, names @ 'NOW' }";
+const OUTSIDE_OF_ONE: &str =
+    "?[owner, names] := owner = $id, *body_outside{ owner_id: owner, names @ 'NOW' }";
 
 /// Reads both tables in full.
 const CALLS_OF_METHODS: &str = "
@@ -132,9 +138,20 @@ pub fn uses_of(db: &Database, owner: Uuid) -> Result<Uses, DbError> {
     }
     let found = now.rows(USES, one("id", id_value(owner)))?;
     let names = unlinked(now, UNLINKED, one("id", id_value(owner)), |_| true)?;
+    let mut names: BTreeSet<_> = names.into_iter().map(|(_, name)| name).collect();
+    for (_, name) in outside(now, OUTSIDE_OF_ONE, one("id", id_value(owner)))? {
+        if let [path] = &name.paths[..]
+            && STANDARD_LIBRARY.contains(&&path[0][..])
+        {
+            names.insert(UnlinkedName {
+                path: path.join("::"),
+                cause: Unlinked::NotStored,
+            });
+        }
+    }
     Ok(Uses {
         known: read_uses(now, found)?,
-        unlinked: names.into_iter().map(|(_, name)| name).collect(),
+        unlinked: names.into_iter().collect(),
     })
 }
 
@@ -143,8 +160,10 @@ pub fn uses_of(db: &Database, owner: Uuid) -> Result<Uses, DbError> {
 pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
     let now = Moment::now(db);
     let address = address_of(now, item)?;
-    let tables = &ploke_transform::schema::body_uses::TARGET_TABLES;
-    if !tables.iter().any(|(table, _)| *table == address.kind) {
+    if !TARGET_TABLES
+        .iter()
+        .any(|(table, _)| *table == address.kind)
+    {
         return Err(DbError::QueryConstruction(format!(
             "`{}` is a {}, for which no uses in code are stored",
             address.name, address.kind
@@ -172,6 +191,24 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
     Ok(Users { known, possible })
 }
 
+/// Whose code names `path`, or something below it, in a package that need not be stored: `["std", "process"]` finds
+/// `std::process::Command::new`. Only the path counts that the code or its imports have, so an item that has two is not
+/// found by the other one. A name that can also come from another glob import is among them.
+pub fn users_of_path(db: &Database, path: &[&str]) -> Result<Vec<CodeUse>, DbError> {
+    let now = Moment::now(db);
+    let mut found = Found::new();
+    for (owner, name) in outside(now, OUTSIDE, BTreeMap::new())? {
+        let is_below = |own: &Vec<String>| {
+            own.len() >= path.len() && own.iter().zip(path).all(|(own, name)| own == name)
+        };
+        if name.paths.iter().any(is_below) {
+            let places = found.entry((owner, name.kind)).or_default();
+            places.extend(name.places);
+        }
+    }
+    with_addresses(now, found)
+}
+
 fn one(name: &str, value: DataValue) -> BTreeMap<String, DataValue> {
     BTreeMap::from([(name.to_string(), value)])
 }
@@ -180,14 +217,56 @@ fn id_value(id: Uuid) -> DataValue {
     DataValue::Uuid(UuidWrapper(id))
 }
 
+/// The places by owner and kind, or by target and kind.
+type Found = BTreeMap<(Uuid, String), Vec<(usize, usize)>>;
+
+/// A name in `body_outside`.
+struct OutsideName {
+    kind: String,
+    paths: Vec<Vec<String>>,
+    places: Vec<(usize, usize)>,
+}
+
+fn outside(
+    now: Moment,
+    script: &str,
+    params: BTreeMap<String, DataValue>,
+) -> Result<Vec<(Uuid, OutsideName)>, DbError> {
+    let mut found = Vec::new();
+    for row in now.rows(script, params)? {
+        let owner = to_uuid(&row[0])?;
+        for name in row[1].get_slice().unwrap_or_default() {
+            let Some([kind, paths, places]) = name.get_slice() else {
+                return Err(DbError::Cozo(format!("cannot read the name {name:?}")));
+            };
+            let paths = paths.get_slice().unwrap_or_default().iter();
+            let name = OutsideName {
+                kind: to_string(kind)?,
+                paths: paths.map(to_string_list).collect::<Result<_, _>>()?,
+                places: read_places(places)?,
+            };
+            found.push((owner, name));
+        }
+    }
+    Ok(found)
+}
+
 fn read_uses(now: Moment, rows: Vec<Vec<DataValue>>) -> Result<Vec<CodeUse>, DbError> {
-    let mut found: BTreeMap<(Uuid, String), Vec<(usize, usize)>> = BTreeMap::new();
+    let mut found = Found::new();
     for row in &rows {
-        let places = row[2].get_slice().unwrap_or_default().iter();
-        let places = places.map(two_numbers).collect::<Result<Vec<_>, _>>()?;
+        let places = read_places(&row[2])?;
         let key = (to_uuid(&row[0])?, to_string(&row[1])?);
         found.entry(key).or_default().extend(places);
     }
+    with_addresses(now, found)
+}
+
+fn read_places(places: &DataValue) -> Result<Vec<(usize, usize)>, DbError> {
+    let places = places.get_slice().unwrap_or_default().iter();
+    places.map(two_numbers).collect()
+}
+
+fn with_addresses(now: Moment, found: Found) -> Result<Vec<CodeUse>, DbError> {
     let ids = found.keys().map(|(id, _)| *id).collect();
     let addresses = addresses_of(now, &ids)?;
     let uses = found.into_iter().map(|((id, kind), mut places)| {
@@ -238,8 +317,9 @@ fn unlinked(
             let cause = match &cause[..] {
                 "methods" => Unlinked::MethodCall,
                 "macros" => Unlinked::MacroCall,
-                "outside" | "NotStored" | "StandardLibrary" => Unlinked::NotStored,
+                "NotStored" | "StandardLibrary" => Unlinked::NotStored,
                 "unread code" => Unlinked::Unread,
+                "a value" => Unlinked::OfValue,
                 _ => Unlinked::Other(cause),
             };
             found.insert((owner, UnlinkedName { path, cause }));

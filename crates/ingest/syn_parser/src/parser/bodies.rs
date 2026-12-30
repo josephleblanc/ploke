@@ -100,6 +100,9 @@ pub enum PathStart {
     OfTrait,
     /// `<[u8]>::len`: the names are those after the type.
     OfType,
+    /// A call of what a value holds: `run()` for a parameter `run`, or `(self.run)()` with the name of the field. Without a
+    /// name for `make()()`.
+    OfValue,
 }
 
 /// A name in the code that may lead to an item.

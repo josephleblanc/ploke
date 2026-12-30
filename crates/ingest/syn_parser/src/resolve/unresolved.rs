@@ -1134,6 +1134,19 @@ pub(super) const BUILTIN_TYPES: [&str; 19] = [
     "u128", "usize", "f16", "f32", "f64", "f128",
 ];
 
+/// The functions, constants and constructors of the prelude.
+pub(super) const PRELUDE_VALUES: [&str; 9] = [
+    "Some",
+    "None",
+    "Ok",
+    "Err",
+    "drop",
+    "size_of",
+    "size_of_val",
+    "align_of",
+    "align_of_val",
+];
+
 /// The types and traits of `std::prelude`, all editions.
 const PRELUDE: [&str; 39] = [
     "Option",

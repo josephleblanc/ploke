@@ -7,7 +7,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::super::unresolved::outside::OutsidePath;
+use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
 use crate::parser::bodies::{Body, BodyOwnerId, BodyPlace, BodyUse, PathStart, UseKind, Wanted};
 use crate::parser::nodes::{
@@ -21,19 +21,6 @@ const MAX_ALIASES: usize = 64;
 
 /// Imports in code that lead to each other.
 const MAX_IMPORTS: usize = 32;
-
-/// The functions, constants and constructors of the prelude.
-const PRELUDE_VALUES: [&str; 9] = [
-    "Some",
-    "None",
-    "Ok",
-    "Err",
-    "drop",
-    "size_of",
-    "size_of_val",
-    "align_of",
-    "align_of_val",
-];
 
 /// What the code of one owner names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,9 +69,11 @@ pub struct BodyGap<'g> {
 pub enum BodyCause {
     /// The same as for a type or an import.
     Name(Cause),
-    /// It leads to a dependency, or may do so through a glob import. These are all that it can mean, each in full, as in
+    /// It leads out of the package, or may do so through a glob import. These are all that it can mean, each in full, as in
     /// `outside_name`. What is there is looked up when both packages are stored.
-    Dependency(Vec<OutsidePath>),
+    Outside(Vec<OutsidePath>),
+    /// A call of what a value holds, such as `run()` for a parameter `run`.
+    OfValue,
     /// `x.glow()`, `T::new()` or `<[u8]>::len`.
     NeedsTypes,
     /// The type has no such item of its own, so it is one of a trait.
@@ -102,7 +91,8 @@ impl BodyCause {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Name(cause) => cause.label(),
-            Self::Dependency(_) => "dependency",
+            Self::Outside(_) => "outside",
+            Self::OfValue => "a value",
             Self::NeedsTypes => "needs types",
             Self::OfTrait => "of a trait",
             Self::Several(_) => "several",
@@ -443,7 +433,7 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
         })
     }
 
-    /// Adds to `cause`, for which `path` has no link in the package, where it leads in dependencies.
+    /// Adds to `cause`, for which `path` has no link in the package, where it leads in others.
     fn may_be_outside(
         &self,
         site: &Site<'r>,
@@ -461,10 +451,10 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
             return Ok(cause);
         }
         let names = &self.names.names;
-        let paths = names.outside(site.user, path, None, &[namespace])?;
+        let paths = names.all_outside(site.user, path, &[namespace])?;
         Ok(match paths.is_empty() {
             true => cause,
-            false => BodyCause::Dependency(paths),
+            false => BodyCause::Outside(paths),
         })
     }
 
@@ -698,6 +688,7 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
     ) -> Result<Option<Found>, SynParserError> {
         match (one.kind, one.start) {
             (UseKind::MacroCall, _) => return Ok(Some(Err(BodyCause::MacroCall))),
+            (_, PathStart::OfValue) => return Ok(Some(Err(BodyCause::OfValue))),
             (UseKind::MethodCall, _) | (_, PathStart::OfType) => {
                 return Ok(Some(Err(BodyCause::NeedsTypes)));
             }
@@ -712,7 +703,9 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
         let found = self.in_code(code, one.scope, end, asked, &mut Vec::new())?;
         let Some(found) = found else {
             let pattern = one.local.and_then(|local| local.pattern);
-            return Ok(pattern.and_then(|number| before[number].clone()));
+            let constant = pattern.and_then(|number| before[number].clone());
+            let of_value = (one.kind == UseKind::Call).then_some(Err(BodyCause::OfValue));
+            return Ok(constant.or(of_value));
         };
         let makes_name = one.wanted == Wanted::Constant
             && match &found {
