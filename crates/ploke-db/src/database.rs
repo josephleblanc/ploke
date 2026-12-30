@@ -1879,6 +1879,42 @@ impl Database {
         Ok(db)
     }
 
+    /// A copy with this workspace alone, or `None` if this database holds no other.
+    ///
+    /// A session keeps what was indexed before in the database when another workspace is opened. The history of the
+    /// other crates comes along and ends with their removal.
+    pub async fn copy_of_workspace(
+        &self,
+        root: &Path,
+        members: &[PathBuf],
+    ) -> Result<Option<Database>, PlokeError> {
+        let is_other = |row: &CrateContextRow| !members.iter().any(|m| *m == *row.root_path);
+        let mut others = self.list_crate_context_rows()?;
+        others.retain(is_other);
+        let is_this = |row: &WorkspaceRow| Ok::<_, DbError>(Path::new(&row.root()?) == root);
+        let is_alone = self
+            .workspace_rows()?
+            .iter()
+            .map(is_this)
+            .process_results(|mut all| all.all(|is_this| is_this))?;
+        if others.is_empty() && is_alone {
+            return Ok(None);
+        }
+
+        let copy = Self::init_with_schema()?;
+        copy.replace_tables(self).await?;
+        copy.set_active_set(self.with_active_set(|set| set.clone())?)?;
+        for other in others {
+            copy.remove_namespace(other.namespace).await?;
+        }
+        for row in copy.workspace_rows()? {
+            if !is_this(&row)? {
+                copy.put_workspace_row(row, "RETRACT")?;
+            }
+        }
+        Ok(Some(copy))
+    }
+
     /// Replaces every table by those of `loaded`. Vector indices go with the old tables.
     ///
     /// The new tables are first filled under other names. One transaction then renames the old and the new ones, so

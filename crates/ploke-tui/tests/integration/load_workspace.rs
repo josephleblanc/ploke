@@ -26,8 +26,7 @@ use uuid::Uuid;
 use super::rescan_equals_index::assert_same_rows;
 use super::search_after_indexing::{Indexed, SOURCE};
 
-const OTHER_SOURCE: &str =
-    "pub struct Kettle;\nimpl Kettle { pub fn boil(&self) -> &'static str { \"samovar\" } }\n";
+const OTHER_SOURCE: &str = "pub struct Kettle;\npub fn lid() {}\nimpl Kettle { pub fn boil(&self) -> &'static str { \"samovar\" } }\n";
 
 /// A registry of saved workspaces of its own, in place of the user's.
 struct Registry {
@@ -425,26 +424,136 @@ async fn a_save_that_fails_keeps_the_last_one() {
 
 /// Two packages that are no workspace, indexed one after the other, are both in the database.
 #[tokio::test]
-async fn what_could_not_be_loaded_is_not_saved() {
+async fn a_package_is_saved_without_the_one_indexed_before() {
     let registry = Registry::new().await;
-    let first = Indexed::new().await;
-    let second = Indexed::with_files(&[("lib.rs", OTHER_SOURCE)]).await;
-    let manifest = second.root().join("Cargo.toml");
+    let lamps = Indexed::new().await;
+    let kettles = Indexed::with_files(&[("lib.rs", OTHER_SOURCE)]).await;
+    let manifest = kettles.root().join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest).expect("the manifest");
     std::fs::write(&manifest, text.replace("lamps", "kettles")).expect("another name");
-    let alone = second.with_new_state();
+    let alone = kettles.with_new_state();
     alone.index(true).await;
-    let entry = registry.save(&alone).await;
-    let good = std::fs::read(&entry.snapshot_file).expect("the saved database");
 
-    let both = first.with_package_of(&second);
-    both.index(true).await;
-    let seen = run(&both, StateCommand::Workspace(WorkspaceCmd::SaveDb)).await;
+    let session = lamps.with_package_of(&kettles);
+    session.index(true).await;
+    let crates = |indexed: &Indexed| {
+        let rows = indexed.state.db.list_crate_context_rows().expect("crates");
+        BTreeSet::from_iter(rows.into_iter().map(|row| row.name))
+    };
+    let both = BTreeSet::from(["lamps".to_string(), "kettles".to_string()]);
+    assert_eq!(crates(&session), both);
+    let entry = registry.save(&session).await;
+    assert_eq!(crates(&session), both, "the save changed the session");
+
+    let loaded = kettles.with_new_state();
+    let seen = load(&loaded, &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    assert_same_rows("loaded", &loaded.state.db, &alone.state.db);
+    method(&loaded, "Kettle", "boil").await.expect("the method");
+    assert_eq!(words(&loaded, "samovar").await, ["boil"]);
+    assert!(words(&loaded, "tungsten").await.is_empty());
+
+    // Back to the first package in the same session.
+    lamps.index(true).await;
+    let entry = registry.save(&lamps).await;
+    let loaded = lamps.with_new_state();
+    let seen = load(&loaded, &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    assert_eq!(crates(&loaded), BTreeSet::from(["lamps".to_string()]));
+    method(&loaded, "Lamp", "glow").await.expect("the method");
+}
+
+#[tokio::test]
+async fn what_could_not_be_loaded_is_not_saved() {
+    let registry = Registry::new().await;
+    let indexed = Indexed::new().await;
+    let entry = registry.save(&indexed).await;
+    let good = std::fs::read(&entry.snapshot_file).expect("the saved database");
+    let retracted = "?[id, name, version, namespace, root_path, files, inputs_hash, at] :=
+        *crate_context { id, name, version, namespace, root_path, files, inputs_hash @ 'NOW' }, at = 'RETRACT'
+        :put crate_context { id, at => name, version, namespace, root_path, files, inputs_hash }";
+    indexed
+        .state
+        .db
+        .raw_query_mut(retracted)
+        .expect("retracted");
+
+    let seen = run(&indexed, StateCommand::Workspace(WorkspaceCmd::SaveDb)).await;
 
     assert_eq!(seen.done, Some(false), "{}", seen.text);
     assert!(seen.text.contains("was not saved"), "{}", seen.text);
     let after = std::fs::read(&entry.snapshot_file).expect("the saved database");
     assert!(after == good, "the saved database changed");
+}
+
+/// Members are unloaded and loaded again while the database also holds a package that was indexed before.
+#[tokio::test]
+async fn members_come_and_go_beside_another_package() {
+    let registry = Registry::new().await;
+    let lamps = Indexed::new().await;
+    let workspace = Indexed::with_files(&[]).await;
+    let root = workspace.root();
+    let manifest = "[workspace]\nmembers = [\"desk\", \"shelf\"]\nresolver = \"2\"\n";
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("the manifest");
+    for name in ["desk", "shelf"] {
+        std::fs::create_dir_all(root.join(name).join("src")).expect("a folder");
+        let manifest =
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        std::fs::write(root.join(name).join("Cargo.toml"), manifest).expect("a manifest");
+        let source = format!("pub fn {name}_made() {{}}\n");
+        std::fs::write(root.join(name).join("src/lib.rs"), source).expect("a source");
+    }
+    let alone = workspace.with_new_state();
+    alone.index(true).await;
+
+    let session = lamps.with_package_of(&workspace);
+    session.index(true).await;
+    let entry = registry.save(&session).await;
+    let list = registry.folder.path().join("workspaces.toml");
+    let whole = [&list, &entry.snapshot_file].map(|path| std::fs::read(path).expect("saved"));
+    let members = async |indexed: &Indexed| {
+        let roots = indexed
+            .state
+            .system
+            .loaded_workspace_member_roots_for_test();
+        BTreeSet::from_iter(roots.await)
+    };
+    let [desk, shelf] = ["desk", "shelf"].map(|name| root.join(name));
+
+    let remove = WorkspaceCmd::WorkspaceRemove {
+        crate_ref: "shelf".to_string(),
+    };
+    let seen = run(&session, StateCommand::Workspace(remove)).await;
+    assert!(
+        seen.text.contains("Removed workspace crate 'shelf'"),
+        "{}",
+        seen.text
+    );
+    assert_eq!(members(&session).await, BTreeSet::from([desk.clone()]));
+    let loaded = workspace.with_new_state();
+    let seen = load(&loaded, &registry.entry(&session)).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    assert_eq!(members(&loaded).await, BTreeSet::from([desk.clone()]));
+    let left_out = loaded.state.db.members_left_out(&root).expect("a list");
+    assert_eq!(left_out, Some(vec![shelf.clone()]));
+
+    // The save with both, as another session would have left it.
+    for (path, bytes) in [&list, &entry.snapshot_file].into_iter().zip(whole) {
+        std::fs::write(path, bytes).expect("restored");
+    }
+    let seen = load_crate(&session, &entry, "shelf").await;
+    assert!(
+        seen.text.contains("Loaded workspace crate 'shelf'"),
+        "{}",
+        seen.text
+    );
+    assert_eq!(members(&session).await, BTreeSet::from([desk, shelf]));
+    let left_out = session.state.db.members_left_out(&root).expect("a list");
+    assert_eq!(left_out, Some(Vec::new()));
+    let loaded = workspace.with_new_state();
+    let seen = load(&loaded, &registry.entry(&session)).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    assert_same_rows("loaded", &loaded.state.db, &alone.state.db);
 }
 
 /// Cozo panics when it opens such a file, which stopped every later command.
@@ -578,7 +687,11 @@ async fn items_made_by_macros_are_loaded_with_their_calls() {
     assert_eq!(found["macro_call"].len(), 5);
     assert_eq!(found["item_of_call"].len(), 3);
     assert_eq!(found["macro_gap"].len(), 1);
-    assert!(found["crate_ids"].iter().any(|row| row.contains("macro_call")));
+    assert!(
+        found["crate_ids"]
+            .iter()
+            .any(|row| row.contains("macro_call"))
+    );
     for name in ["floor", "wall", "written"] {
         assert_eq!(function(&loaded, name).await, function(&saved, name).await);
     }
