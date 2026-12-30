@@ -210,7 +210,6 @@ fn names_in_a_function_pointer_are_kept() {
 // ---- items ----
 
 #[test]
-#[ignore = "lane items"]
 fn words_before_fn() {
     let source = r#"
 pub struct S;
@@ -235,7 +234,6 @@ impl S { pub async fn later(&self) {} pub extern "C" fn outside(&self) {} }
 }
 
 #[test]
-#[ignore = "lane items"]
 fn words_before_trait_and_impl() {
     let source = "pub struct S;\npub unsafe trait Risky {}\npub auto trait Marks {}\nunsafe impl Risky for S {}\nimpl S {}\n";
     let stored = Stored::library("2021", source);
@@ -251,7 +249,6 @@ fn words_before_trait_and_impl() {
 }
 
 #[test]
-#[ignore = "lane items"]
 fn a_method_without_a_body_is_stored() {
     let source = "pub struct S;\n#[wrap::it]\nimpl S { pub fn nobody(&self, x: u8) -> u16; pub fn withbody(&self) {} }\n";
     for edition in EDITIONS {
@@ -262,7 +259,6 @@ fn a_method_without_a_body_is_stored() {
 }
 
 #[test]
-#[ignore = "lane items"]
 fn safe_functions_of_an_extern_block() {
     let source = "unsafe extern \"C\" { pub safe fn calm(); pub unsafe fn wild(); pub fn bare(); }";
     for edition in EDITIONS {
