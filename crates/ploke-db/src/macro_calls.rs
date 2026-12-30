@@ -452,14 +452,16 @@ fn cause_of(columns: &[DataValue]) -> Result<CallGap, DbError> {
 const INSIDE_RULES: &str = r#"
 inside[id] := asked[id]
 inside[id] := asked[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
-wanted[owner] := of_call[_, owner, _, kind], kind != 'Derive'
+# Derives are most of the gaps, and make nothing in an item
+no_derive[id, owner, kind] := of_call[id, owner, derives_on, kind], is_null(derives_on)
+wanted[owner] := no_derive[_, owner, _]
 # From a file to the `mod` lines that lead to it, and on
 line_of[file, line] := climbed[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
 climbed[line] := line_of[_, line]
 around[owner, owner] := wanted[owner]
 around[owner, outer] := around[owner, inner], outer_of[inner, outer]
 around[owner, line] := around[owner, file], line_of[file, line]
-picked[id, kind] := of_call[id, owner, _, kind], around[owner, outer], inside[outer]
+picked[id, kind] := no_derive[id, owner, kind], around[owner, outer], inside[outer]
 "#;
 
 /// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls and
