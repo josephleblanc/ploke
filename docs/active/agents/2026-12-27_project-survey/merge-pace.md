@@ -147,3 +147,10 @@ IDs; a hash for each table would spare most of it (question to the owner). Nomon
 glibc's `malloc_trim(0)` gives back about 270 MB in 30 ms; with one after the index and one after each scan the peak of the scan
 is 670 to 690 MB instead of 720, and 360 to 400 MB remain between scans. It is no other allocator, but an `unsafe` call that only
 glibc has. Not built.
+
+## The packages of each member, read once (2026-12-30)
+
+While rows were made, `Cargo.lock` was read and parsed again for each member, to write the table `dependency`. The parse has just read it,
+once for the workspace, so now it also gives the packages of each member (`CrateContext::packages`). First index of
+ploke's workspace, 29 crates, four threads: storing 4.01 -> 3.87 s (mean of five runs each; single runs differ by up to
+0.4 s). A package alone gains one reading of its own lock file, a few ms at most: `ash` stays at 1.9 s.

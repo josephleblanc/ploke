@@ -729,7 +729,7 @@ impl Packages {
         names.collect()
     }
 
-    /// What the manifest of `context` depends on.
+    /// What a package depends on, by its manifest and `Cargo.lock`.
     pub(crate) fn dependencies_of(&self, context: &CrateContext) -> Vec<Dependency> {
         let dependent = Dependent {
             name: &context.name,
