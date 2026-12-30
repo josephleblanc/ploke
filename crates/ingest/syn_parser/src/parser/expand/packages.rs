@@ -7,7 +7,7 @@
 //! with versions that are not on disk. Then it is the highest version on disk that the manifest takes, and what
 //! its macros make is marked as a guess.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -331,7 +331,7 @@ impl Package {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Dependency {
     pub kind: DependencyKind,
-    /// In the source: `md_5`, or the new name if the manifest gives one.
+    /// In the source: `md5`, the name of the library, or the new name if the manifest gives one.
     pub name: String,
     /// In its own manifest: `md-5`.
     pub package: String,
@@ -699,6 +699,25 @@ impl Packages {
         })
     }
 
+    /// `library_names` of `context` for the dependencies without a `path`.
+    pub(crate) fn library_names(&self, context: &CrateContext) -> BTreeMap<String, String> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies.inner_map().iter();
+        let all = normal.chain(context.dev_dependencies.inner_map());
+        // A name that the manifest gives counts for all.
+        let own = all.filter(|(_, spec)| spec.package().is_none() && spec.path().is_none());
+        let names = own.filter_map(|(key, spec)| {
+            let source = self.source_of(key, spec, &dependent)?;
+            let name = self.build().library(&source.folder)?;
+            (name != key.replace('-', "_")).then(|| (key.clone(), name.to_string()))
+        });
+        names.collect()
+    }
+
     /// What the manifest of `context` depends on.
     pub(crate) fn dependencies_of(&self, context: &CrateContext) -> Vec<Dependency> {
         let dependent = Dependent {
@@ -717,7 +736,7 @@ impl Packages {
             let folder = folder.filter(|source| !source.is_guess);
             Dependency {
                 kind,
-                name: name.replace('-', "_"),
+                name: context.name_in_source(name),
                 package: package.to_string(),
                 requirement: spec.requirement().map(str::to_string),
                 locked: locked.map(|locked| locked.version.clone()),

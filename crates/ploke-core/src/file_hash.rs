@@ -189,6 +189,13 @@ impl InputsHash {
         Ok(Self(*hasher.finalize().as_bytes()))
     }
 
+    /// For something that is not the text of a file.
+    pub fn with(self, text: &str) -> Self {
+        let mut hasher = blake3::Hasher::new();
+        hasher.update(&self.0).update(text.as_bytes());
+        Self(*hasher.finalize().as_bytes())
+    }
+
     pub fn read_by(self, code: &str) -> ParsedHash {
         let mut hasher = blake3::Hasher::new();
         hasher.update(&self.0).update(code.as_bytes());

@@ -16,7 +16,7 @@
 use ploke_core::{CrateId, PROJECT_NAMESPACE_UUID, file_hash::InputsHash};
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -629,6 +629,9 @@ pub struct CrateContext {
         reason = "Useful later for resolving dev dependencies"
     )]
     pub dev_dependencies: DevDependencies,
+    /// The names in the source for the dependencies whose library is not called like the package: `md5` for `md-5`.
+    /// Discovery has those with a `path`, parsing adds the others.
+    pub library_names: BTreeMap<String, String>,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
@@ -646,6 +649,12 @@ pub struct CrateContext {
 }
 
 impl CrateContext {
+    /// How the source names the dependency that has this key in the manifest.
+    pub fn name_in_source(&self, key: &str) -> String {
+        let library = self.library_names.get(key).cloned();
+        library.unwrap_or_else(|| key.replace('-', "_"))
+    }
+
     /// What `env!` gives in the package, as far as it is known. `None` if nothing says that there is such a
     /// variable.
     pub(crate) fn variable(&self, name: &str) -> Result<Option<String>, &ScriptGap> {

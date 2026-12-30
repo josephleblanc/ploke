@@ -288,14 +288,14 @@ impl ParsedCodeGraph {
 
     // TODO: Turn this test back on once we complete the migration to using typed ids.
     /// Whether `name`, as the first part of a path, is a dependency of this package. Tests may also name
-    /// those of `[dev-dependencies]`. Cargo allows `-` in names, where paths have `_`.
+    /// those of `[dev-dependencies]`.
     pub fn is_dependency(&self, name: &str) -> bool {
         self.crate_context.as_ref().is_some_and(|context| {
             let normal = context.dependencies().inner_map().keys();
             let dev = context.dev_dependencies().inner_map().keys();
             normal
                 .chain(dev)
-                .any(|dependency| dependency.replace('-', "_") == name)
+                .any(|dependency| context.name_in_source(dependency) == name)
         })
     }
 

@@ -312,7 +312,6 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
 
 /// `[lib] name` gives a library another name than its package has. Its macros are found by that name, and so are its items.
 #[test]
-#[ignore = "only the macros of such a library are found: `is_dependency` and `dependency.name` have the name of the package"]
 fn a_library_with_a_name_of_its_own_is_linked() {
     let folder = workspace();
     let root = folder.path();

@@ -516,6 +516,40 @@ fn the_lock_file_of_a_member_does_not_count() {
     assert_eq!(excluded, CallOutcome::ExpandedVersionGuess);
 }
 
+/// The source names the library, which can have another name than its package. That is in the manifest of the other.
+#[test]
+fn a_downloaded_library_can_have_another_name() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let locked = "[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"rustls-webpki\"]\n\
+        [[package]]\nname = \"rustls-webpki\"\nversion = \"0.1.0\"\n\
+        source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    let download = "home/registry/src/index/rustls-webpki-0.1.0";
+    let files = [
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nrustls-webpki = \"0.1\"\nmine = { path = \"../mine\" }\n\
+             short = { path = \"../mine\", package = \"mine\" }\n",
+        ),
+        ("app/Cargo.lock", locked),
+        ("app/src/lib.rs", "pub use webpki::Cert;\n"),
+        ("mine/Cargo.toml", "mine 2021\n[lib]\nname = \"my-own\"\n"),
+        ("mine/src/lib.rs", ""),
+        (
+            &format!("{download}/Cargo.toml"),
+            "rustls-webpki 2021\n[lib]\nname = \"webpki\"\n",
+        ),
+        (&format!("{download}/src/lib.rs"), "pub struct Cert;\n"),
+    ];
+    write_files(dir.path(), &files);
+    let known = KnownPackages::in_home(dir.path().join("home"));
+    let output = parse_crate_with_packages(&dir.path().join("app"), &known);
+    let graph = output.expect("parses").extract_merged_graph();
+    let graph = graph.expect("a graph");
+    let found = ["webpki", "rustls_webpki", "my_own", "mine", "short"];
+    let found = found.map(|name| graph.is_dependency(name));
+    assert_eq!(found, [true, false, true, false, true]);
+}
+
 /// With `far` in the lock file and not on disk, nobody knows what it asks `load` for.
 #[test]
 fn a_package_that_is_not_on_disk_can_ask_for_more() {

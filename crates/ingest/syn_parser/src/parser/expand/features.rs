@@ -62,6 +62,8 @@ pub(super) struct Build {
     /// With features of their own for each part, see [`Resolver`].
     has_parts: bool,
     macros: HashSet<Arc<Path>>,
+    /// The names of the libraries in the text of others.
+    libraries: HashMap<Arc<Path>, String>,
     /// The manifests that somebody can change.
     pub(super) manifests: Vec<(PathBuf, Option<Mark>)>,
     pub(super) selection: Selection,
@@ -134,6 +136,8 @@ struct Listed {
     name: String,
     version: String,
     is_macro: bool,
+    /// `[lib] name`, or else that of the package.
+    library: String,
     features: Features,
     needs: Vec<Need>,
 }
@@ -168,7 +172,12 @@ impl Listed {
             add(target.build_dependencies, Kind::Build, is_here);
             add(target.dev_dependencies, Kind::Dev, is_here);
         }
+        let library = manifest
+            .lib
+            .as_ref()
+            .and_then(|library| library.name.as_deref());
         Some(Self {
+            library: library.unwrap_or(package.name()).replace('-', "_"),
             name: package.name().to_string(),
             version: package.version.get().ok()?.clone(),
             is_macro: manifest.lib.is_some_and(|library| library.proc_macro),
@@ -309,6 +318,11 @@ impl Build {
 
     pub(super) fn is_macro(&self, folder: &Path) -> bool {
         self.macros.contains(folder)
+    }
+
+    /// The name of the library in the text of others. `None` if the package is not in the build.
+    pub(super) fn library(&self, folder: &Path) -> Option<&str> {
+        self.libraries.get(folder).map(String::as_str)
     }
 
     /// The features of a package that is asked for by one in the part `from`, and its part. `None` if it is not
@@ -526,10 +540,14 @@ impl Resolution<'_> {
                 same.insert(place, own);
             }
         }
+        let listed = self.manifests.iter();
+        let listed = listed.filter_map(|(folder, listed)| Some((folder, listed.as_ref()?)));
+        let libraries = listed.map(|(folder, listed)| (folder.clone(), listed.library.clone()));
         let macros = self.manifests.iter();
         let macros = macros.filter(|(_, listed)| listed.as_ref().is_some_and(|one| one.is_macro));
         Build {
             macros: macros.map(|(folder, _)| folder.clone()).collect(),
+            libraries: libraries.collect(),
             has_parts: self.selection.has_parts,
             manifests: self.changeable,
             selection: self.selection,
