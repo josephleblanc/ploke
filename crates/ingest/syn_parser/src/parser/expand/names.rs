@@ -1234,6 +1234,14 @@ impl<'a> Search<'a> {
                     module.path.pop();
                     found = self.module_in(&module, name, viewer);
                 }
+                // `use bitflags::bitflags;` brings a macro and no module, so the name is still that of the package.
+                if let Some(Way::Package(number, path)) = &found
+                    && !path.is_empty()
+                    && let Some(package) = self.package(name, target)
+                {
+                    let answer = self.packages.module_in(*number, path, &self.trail);
+                    found = self.take(answer).or(Some(package));
+                }
                 found.or_else(|| self.package(name, target))?
             }
         };

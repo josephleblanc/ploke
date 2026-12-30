@@ -27,6 +27,34 @@ fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
     output.extract_merged_graph().expect("a graph")
 }
 
+/// `use bitflags::bitflags;` is how most packages call that macro.
+#[test]
+fn a_macro_can_have_the_name_of_its_package() {
+    let tools = format!(
+        "{}pub mod nested {{ pub use crate::other; }}\n{}",
+        exported("tools", "by_name"),
+        exported("other", "by_module"),
+    );
+    let lib = "mod a { use tools::tools; tools! {} }\nmod b { use tools::tools; tools::tools! {} }\n\
+        mod c { use tools::nested as tools; tools::other! {} }\n";
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n",
+        ),
+        ("app/src/lib.rs", lib),
+        ("tools/Cargo.toml", "tools 2021"),
+        ("tools/src/lib.rs", &tools),
+    ]);
+    assert_eq!(gaps(&graph), []);
+    let expected = [
+        "lib.rs crate::a::by_name",
+        "lib.rs crate::b::by_name",
+        "lib.rs crate::c::by_module",
+    ];
+    assert_eq!(functions(&graph), names(&expected));
+}
+
 fn exported(name: &str, function: &str) -> String {
     format!("#[macro_export]\n{}", makes(name, function))
 }
