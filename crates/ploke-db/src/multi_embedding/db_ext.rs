@@ -1,6 +1,9 @@
 #![allow(clippy::result_large_err)]
 
-use std::{collections::BTreeMap, ops::Deref};
+use std::{
+    collections::{BTreeMap, HashMap},
+    ops::Deref,
+};
 
 use cozo::{DataValue, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
@@ -205,8 +208,8 @@ pub trait EmbeddingExt {
     ) -> Result<Vec<EmbeddingData>, PlokeError>;
 
     /// Every item without an embedding that is in a file, in the order in which they are embedded:
-    /// that of the kinds in [`NodeType::primary_and_assoc_nodes`], and within a kind that of
-    /// `to_string(id)`, as in [`Self::get_rel_with_cursor`].
+    /// that of the kinds in [`NodeType::primary_and_assoc_nodes`]. Within a kind, first what is written in
+    /// files, file by file, and then what macros made, call by call.
     ///
     /// This reads all links, since the file of an item cannot be found otherwise. Call it once, and
     /// then [`Self::read_pending`] for each batch.
@@ -627,16 +630,29 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         let rows = self
             .run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)
             .map_err(DbError::from)?;
-        rows.rows
-            .iter()
-            .map(|row| {
-                Ok(PendingItem {
-                    ty: kinds[to_usize(&row[0])?],
-                    id: to_uuid(&row[2])?,
-                    file: to_uuid(&row[3])?,
-                })
-            })
-            .collect()
+        let made_by = r#"
+?[item, call] := *item_of_call{item_id: item, call_id: call, made_span @ 'NOW'}, !is_null(made_span)
+"#;
+        let made_by = self
+            .run_script(made_by, BTreeMap::new(), ScriptMutability::Immutable)
+            .map_err(DbError::from)?;
+        let made_by = made_by.rows.iter();
+        let made_by = made_by.map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)));
+        let made_by = made_by.collect::<Result<HashMap<_, _>, DbError>>()?;
+        let mut pending = Vec::with_capacity(rows.rows.len());
+        for row in &rows.rows {
+            let kind = to_usize(&row[0])?;
+            let item = PendingItem {
+                ty: kinds[kind],
+                id: to_uuid(&row[2])?,
+                file: to_uuid(&row[3])?,
+            };
+            pending.push((kind, made_by.get(&item.id), item));
+        }
+        // A batch reads the rows of its files and calls, so it should have few of them. It reads what is stored by
+        // then: texts that are held for a run would need a check for what was changed or deleted since.
+        pending.sort_by_key(|(kind, call, item)| (*kind, *call, item.file));
+        Ok(pending.into_iter().map(|(.., item)| item).collect())
     }
 
     fn read_pending(

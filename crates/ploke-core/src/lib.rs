@@ -31,6 +31,7 @@ pub use compilation_unit::{
     COMPILATION_UNIT_ID_NAMESPACE, CompilationUnitKey, CompilationUnitTargetKind,
     features_hash_uuid, normalize_features,
 };
+mod answer;
 mod arc_str;
 
 pub mod rag_types;
@@ -42,6 +43,7 @@ pub mod tool_descriptions;
 #[cfg(feature = "json")]
 pub mod tool_types;
 
+pub use answer::{Answer, AtLeast};
 pub use arc_str::ArcStr;
 pub use workspace::{
     CrateId, CrateInfo, RetrievalScope, WorkspaceId, WorkspaceInfo, WorkspaceRoots,

@@ -36,12 +36,16 @@ fn stored_from(source: &str) -> (tempfile::TempDir, Database, PathBuf) {
     fs::write(folder.path().join("Cargo.toml"), manifest).expect("manifest");
     let file = folder.path().join("src/lib.rs");
     fs::write(&file, source).expect("lib.rs");
-    let mut output = try_run_phases_and_merge(folder.path()).expect("parsed");
+    let db = Database::init_with_schema().expect("database");
+    scan(folder.path(), &db);
+    (folder, db, file)
+}
+
+fn scan(folder: &Path, db: &Database) {
+    let mut output = try_run_phases_and_merge(folder).expect("parsed");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
-    let db = Database::init_with_schema().expect("database");
     db.store_crate(graph, &trees).expect("stored");
-    (folder, db, file)
 }
 
 fn find(db: &Database, file: &Path, name: &str) -> ItemText {
@@ -160,6 +164,82 @@ fn made_items_wait_for_an_embedding_with_their_text() {
     assert_eq!(db.list_pending().expect("listed"), []);
     let left = db.read_pending(&pending).expect("read");
     assert!(left.is_empty(), "embedded since they were listed: {left:?}");
+}
+
+/// The indexer lists all items at the start of a run, which can take minutes. What is changed or deleted by the time of
+/// its batch must not get a vector of its old text.
+#[test]
+fn a_batch_has_made_items_as_they_are_by_then() {
+    let (folder, db, file) = stored();
+    let set = db.with_active_set(|set| set.clone()).expect("the set");
+    db.ensure_embedding_relation(&set).expect("embedding table");
+    let pending = db.list_pending().expect("listed");
+    let read = || {
+        let batches = pending.chunks(1).map(|batch| db.read_pending(batch));
+        let parts = batches.flat_map(|batch| batch.expect("read"));
+        let made = parts.flat_map(|part| part.made).map(|item| {
+            let text: String = item.text.split_whitespace().collect();
+            (item.id, item.name, text)
+        });
+        let mut made: Vec<_> = made.collect();
+        made.sort_by(|a, b| a.1.cmp(&b.1));
+        made
+    };
+    let text = |does: &str, name: &str| format!("pubfn{name}(){{{does}(stringify!({name}))}}");
+    let old = read();
+    let texts: Vec<_> = old.iter().map(|(_, _, text)| text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["desk", "floor", "wall"].map(|name| text("glow", name))
+    );
+
+    let source = SOURCE
+        .replace("glow(", "dim(")
+        .replace("floor wall", "floor");
+    fs::write(&file, source).expect("lib.rs");
+    scan(folder.path(), &db);
+    let expected = old[..2]
+        .iter()
+        .map(|(id, name, _)| (*id, name.clone(), text("dim", name)));
+    assert_eq!(read(), expected.collect::<Vec<_>>());
+}
+
+/// So that few batches need the calls. Within a kind, what is written in files comes first.
+#[test]
+fn the_items_of_one_call_wait_side_by_side() {
+    let names: Vec<_> = (0..20).map(|n| format!("lamp_{n}")).collect();
+    let halves = [names[..10].join(" "), names[10..].join(" ")];
+    let written = names
+        .iter()
+        .map(|name| format!("pub fn own_{name}() {{}}\n"));
+    let source = format!(
+        "macro_rules! lamps {{ ($($name:ident)*) => {{ $( pub fn $name() {{ glow() }} pub struct $name; )* }}; }}\n\
+        lamps!({}); lamps!({});\n{}",
+        halves[0],
+        halves[1],
+        written.collect::<String>(),
+    );
+    let (_folder, db, _file) = stored_from(&source);
+    let set = db.with_active_set(|set| set.clone()).expect("the set");
+    db.ensure_embedding_relation(&set).expect("embedding table");
+    let pending = db.list_pending().expect("listed");
+    let parts = db.read_pending(&pending).expect("read");
+    let place = |id: &Uuid| pending.iter().position(|item| item.id == *id);
+    let with_made = || parts.iter().filter(|part| !part.made.is_empty());
+    for part in with_made() {
+        let last_written = part.v.iter().map(|item| place(&item.id)).max();
+        let made = part
+            .made
+            .iter()
+            .map(|item| (place(&item.id), item.call.start_byte));
+        let mut made: Vec<_> = made.collect();
+        made.sort();
+        assert_eq!(made.len(), 20, "{:?}", part.ty);
+        assert!(last_written < made.first().map(|first| first.0));
+        let calls: Vec<_> = made.chunk_by(|a, b| a.1 == b.1).map(<[_]>::len).collect();
+        assert_eq!(calls, [10, 10], "{:?}", part.ty);
+    }
+    assert_eq!(with_made().count(), 2);
 }
 
 /// Its text is the same for every type, so it would only be in the way of what is searched for.

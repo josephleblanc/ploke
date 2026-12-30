@@ -41,8 +41,19 @@ fn dump(dir: &Path, out: &mut String) -> Result<String, String> {
         let _ = writeln!(out, "{node:?}");
     }
     let pending = db.list_pending().map_err(|e| format!("PENDING {e}"))?;
-    for item in &pending {
-        let _ = writeln!(out, "{item:?}");
+    // Which batch has an item may change, and not what is read of it
+    let mut read = Vec::new();
+    for batch in pending.chunks(32) {
+        let parts = db.read_pending(batch).map_err(|e| format!("READ {e}"))?;
+        for part in parts {
+            let ty = part.ty;
+            read.extend(part.into_items().map(|item| format!("{ty:?} {item:?}")));
+        }
+    }
+    read.extend(pending.iter().map(|item| format!("{item:?}")));
+    read.sort();
+    for line in &read {
+        let _ = writeln!(out, "{line}");
     }
     let names = nodes.iter().map(|node| node.name());
     let words = names.flat_map(|name| name.split(|c: char| !c.is_alphanumeric()));
