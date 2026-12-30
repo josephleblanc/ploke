@@ -165,7 +165,7 @@ pub enum SynParserError {
     }, // Wrap std::io::Error details in a String for simplicity
 
     /// A parsing error from the `syn` crate occurred.
-    #[error("Syn parsing error: {message} (file: {source_path})")]
+    #[error("Syn parsing error: {message} (file: {}{})", source_path.display(), shown_line(source_span))]
     Syn {
         message: String,
         source_path: PathBuf,
@@ -648,6 +648,12 @@ impl From<syn::Error> for SynParserError {
         tracing::trace!("   span: {}", err.to_compile_error());
         SynParserError::syn_parse_in_file(PathBuf::from("<unknown>"), err)
     }
+}
+
+/// `, line 3`, or nothing for an error without a place.
+fn shown_line(span: &Option<SourceSpan>) -> String {
+    let line = span.as_ref().and_then(|span| span.line);
+    line.map_or_else(String::new, |line| format!(", line {line}"))
 }
 
 fn source_span_from_syn_error(source_path: &Path, err: &syn::Error) -> Option<SourceSpan> {

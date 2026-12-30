@@ -12,6 +12,8 @@ use syn::parse::{ParseStream, Parser};
 use super::cfg_evaluator::parse_condition;
 use crate::parser::utils::{convert_attribute_syn1_to_syn2, unread, variadic_name, variadic_param};
 
+const UNSTABLE_CONST: &str = "`~const` is unstable";
+
 /// Keeps the first error found, and the conditions of `cfg` and `cfg_attr` on items.
 #[derive(Default)]
 struct Check {
@@ -258,10 +260,10 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
             Trait(_) | Lifetime(_) | PreciseCapture(_) => {
                 syn::visit::visit_type_param_bound(self, bound)
             }
-            Verbatim(tokens) => match tilde_const_bound(tokens) {
-                Some(bound) => syn::visit::visit_trait_bound(self, &bound),
-                None => self.reject(bound, "unsupported bound"),
-            },
+            // `type_processing` can store it, but the stable rustc refuses it
+            Verbatim(tokens) if tilde_const_bound(tokens).is_some() => {
+                self.reject(bound, UNSTABLE_CONST)
+            }
             _ => self.reject(bound, "unsupported bound"),
         }
     }
@@ -361,6 +363,9 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
     }
 
     fn visit_trait_bound(&mut self, bound: &'ast syn1::TraitBound) {
+        if unread::in_bound(bound) {
+            return self.reject(bound, UNSTABLE_CONST);
+        }
         self.require::<syn::TypeParamBound>(bound.to_token_stream(), "unsupported trait bound");
         syn1::visit::visit_trait_bound(self, bound);
     }
@@ -386,12 +391,14 @@ mod tests {
     }
 
     #[test]
-    fn wrong_types_beside_tilde_const_are_an_error() {
-        let source = "pub fn f<T: ~const Into<dyn* Send>>(_: T) {}\n";
+    fn unsupported_bound_is_an_error() {
+        let source = "pub fn ok() {}\npub fn f<T: ~const Default>(_: T) {}\n";
         let error = check_file(&syn::parse_file(source).unwrap()).unwrap_err();
         let legacy = check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap_err();
         for error in [error, legacy] {
-            assert_eq!(error.to_string(), "unsupported type: `dyn * Send`");
+            let expected = "`~const` is unstable: `~ const Default`";
+            assert_eq!(error.to_string(), expected);
+            assert_eq!(error.span().start().line, 2);
         }
     }
 
