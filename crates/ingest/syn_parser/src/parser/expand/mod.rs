@@ -82,11 +82,11 @@ impl Source {
         }
     }
 
-    /// What stands between the brackets of a call or a definition.
+    /// What stands between the brackets of a call or a definition, as another macro takes it.
     fn tokens(&self, bytes: Range<usize>) -> Result<Tokens, proc_macro2::LexError> {
         match self {
             Self::File(text) => Tokens::lex(text, bytes),
-            Self::Made(made) => Ok(made.tokens.part(bytes)),
+            Self::Made(made) => Ok(made.tokens.part(bytes).with_crate_names(|_| None)),
         }
     }
 }
@@ -569,6 +569,9 @@ impl<'a> Expansion<'a> {
             let path = file.path().normalize();
             let keeps_macros = file.has_attribute("macro_use");
             self.files.insert(path, (index, keeps_macros));
+            for name in file.procedural_macros() {
+                self.names.add_procedural(name);
+            }
             let mut left = file.take_entries();
             left.reverse();
             self.steps.push(Steps {
@@ -891,7 +894,8 @@ impl<'a> Expansion<'a> {
                     match meaning {
                         Meaning::Same { is_sure } => {
                             walk.enter_call(is_sure);
-                            if !is_sure && file.outcome(lookup.call) == &CallOutcome::Expanded {
+                            let outcome = file.outcome(lookup.call);
+                            if !is_sure && is_for_all(outcome) {
                                 file.set_outcome(lookup.call, CallOutcome::ExpandedUnsure);
                             }
                         }
@@ -946,9 +950,7 @@ impl<'a> Expansion<'a> {
                             definition: now, ..
                         }),
                     ) if definition == now => continue,
-                    (Some(Meant::Macro { .. }), _)
-                        if file.outcome(*call) == &CallOutcome::Expanded =>
-                    {
+                    (Some(Meant::Macro { .. }), _) if is_for_all(file.outcome(*call)) => {
                         CallOutcome::ExpandedUnsure
                     }
                     _ => continue,
@@ -980,6 +982,14 @@ impl<'a> Expansion<'a> {
         }
         names
     }
+}
+
+/// Whether nothing is known yet that makes the name mean something else.
+fn is_for_all(outcome: &CallOutcome) -> bool {
+    matches!(
+        outcome,
+        CallOutcome::Expanded | CallOutcome::ExpandedVersionGuess
+    )
 }
 
 impl Walk {
@@ -1273,10 +1283,17 @@ impl Walk {
             else {
                 unreachable!("`meaning_of` gives only macros");
             };
-            self.expand(call, &definition, home, file, rules)?;
-            Ok((definition, is_sure))
+            self.expand(call, &definition, home, file, rules, names)?;
+            let outcome = match home {
+                _ if !is_sure => CallOutcome::ExpandedUnsure,
+                Home::Package(number) if rules.packages.is_guess(number) => {
+                    CallOutcome::ExpandedVersionGuess
+                }
+                _ => CallOutcome::Expanded,
+            };
+            Ok((definition, is_sure, outcome))
         });
-        let (found, is_sure) = match expanded {
+        let (found, is_sure, outcome) = match expanded {
             Ok(expanded) => expanded,
             Err(gap) => {
                 file.set_outcome(index, CallOutcome::Gap(gap));
@@ -1284,10 +1301,6 @@ impl Walk {
             }
         };
         self.enter_call(is_sure);
-        let outcome = match is_sure {
-            true => CallOutcome::Expanded,
-            false => CallOutcome::ExpandedUnsure,
-        };
         file.set_outcome(index, outcome);
         Some(Step::Called(Lookup {
             call: index,
@@ -1305,6 +1318,7 @@ impl Walk {
         home: Home,
         file: &mut OpenFile,
         rules: &Rules,
+        names: &Names,
     ) -> Result<(), CallGap> {
         let recorded = &mut file.state.code_graph.macro_calls[call.index];
         let id = recorded.id;
@@ -1324,6 +1338,12 @@ impl Walk {
         let argument = argument.map_err(|error| CallGap::Call(error.to_string()))?;
         let made = read.expand(&argument, home.into());
         let made = made.map_err(|error| CallGap::Call(error.to_string()))?;
+        // An item says which crate `$crate` is. Else it would mean one of the crate that has the call.
+        let here = names.home(self.module.target);
+        let made = made.with_crate_names(|package| {
+            let home = Home::from(package);
+            (home != here).then(|| names.crate_name(home, rules.packages))
+        });
         let (outer, outermost, level) = match call.source {
             Source::File(_) => {
                 self.made = 0;
@@ -1377,6 +1397,7 @@ impl From<Elsewhere> for CallGap {
             Elsewhere::NotOnDisk(package) => Self::NotOnDisk(package),
             Elsewhere::Procedural { package, name } => Self::Procedural { package, name },
             Elsewhere::Missing(package) => Self::NotInPackage(package),
+            Elsewhere::Unreadable { package, error } => Self::Unreadable { package, error },
             Elsewhere::NotAsked => Self::NotFound,
         }
     }

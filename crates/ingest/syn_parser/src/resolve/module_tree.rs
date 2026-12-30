@@ -1,3 +1,5 @@
+use cargo_toml::Edition;
+
 use crate::parser::graph::PrimaryNodes;
 use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
@@ -93,6 +95,8 @@ pub struct ModuleTree {
     unresolved_imports: Vec<UnresolvedImport>,
     /// Edition 2015: `use` paths, and paths with `::` in front, start at the root of the crate.
     paths_from_root: bool,
+    /// Editions 2015 and 2018: a trait stands for its trait object, without `dyn`.
+    has_bare_traits: bool,
 }
 
 impl ModuleTree {
@@ -227,6 +231,10 @@ impl ModuleTree {
         self.paths_from_root
     }
 
+    pub(super) fn has_bare_traits(&self) -> bool {
+        self.has_bare_traits
+    }
+
     pub fn unresolved_imports(&self) -> &[UnresolvedImport] {
         &self.unresolved_imports
     }
@@ -263,10 +271,7 @@ impl ModuleTree {
             .unwrap_or(&[]) // Returns &[] if None
     }
 
-    pub fn new_from_root(
-        root: &ModuleNode,
-        edition: cargo_toml::Edition,
-    ) -> Result<Self, ModuleTreeError> {
+    pub fn new_from_root(root: &ModuleNode, edition: Edition) -> Result<Self, ModuleTreeError> {
         let root_id = root.id;
         if !root.is_file_based() {
             return Err(ModuleTreeError::RootModuleNotFileBased(root_id));
@@ -285,7 +290,8 @@ impl ModuleTree {
             glob_modules: HashMap::new(),
             are_imports_settled: false,
             unresolved_imports: Vec::new(),
-            paths_from_root: edition == cargo_toml::Edition::E2015,
+            paths_from_root: edition == Edition::E2015,
+            has_bare_traits: matches!(edition, Edition::E2015 | Edition::E2018),
         })
         // Should never happen, but might want to handle this sometime
         // // Initialize path attributes from root if present
@@ -1021,6 +1027,17 @@ impl ModuleTree {
     ) -> Option<ModuleNodeId> {
         self.get_iter_relations_from(&decl_id.as_any())?
             .find_map(|tr| tr.rel().resolves_to_defn(decl_id))
+    }
+
+    /// The `mod name;` that leads to the file with this module.
+    pub(super) fn declaration_of(&self, module: ModuleNodeId) -> Option<ModuleNodeId> {
+        let id = module.as_any();
+        let mut relations = self.get_iter_relations_to(&id);
+        relations.find_map(|relation| match relation.rel() {
+            SyntacticRelation::ResolvesToDefinition { source, .. }
+            | SyntacticRelation::CustomPath { source, .. } => Some(*source),
+            _ => None,
+        })
     }
 
     /// Finds the parent `ModuleNodeId` of a given `ModuleNodeId`.
