@@ -554,3 +554,25 @@ pub fn nowhere() { ::nothing::glow(); }
     assert_eq!(of("of_std"), (vec!["std::process::exit".to_string()], 0));
     assert_eq!(of("nowhere"), (vec![], 1));
 }
+
+/// The threads of a program have 2 MB of stack for this, which is enough for some 100 levels in a debug build.
+#[test]
+fn deeply_nested_code_is_read_stored_and_asked() {
+    const DEPTH: usize = 600;
+    let folder = workspace();
+    let (open, close) = ("run(".repeat(DEPTH), ")".repeat(DEPTH));
+    let blocks = format!("{}deepest();{}", "{ ".repeat(DEPTH), " }".repeat(DEPTH));
+    let text = format!(
+        "pub fn run(a: u8) -> u8 {{ a }}\npub fn deepest() {{}}\n\
+         pub fn calls() -> u8 {{ {open}1{close} }}\npub fn blocks() {{ {blocks} }}\n"
+    );
+    write_member(folder.path(), "app", &text);
+    let db = index(folder.path());
+    let of = |name: &str| parts(uses_of(&db, id(&db, "function", name)));
+    let (calls, gaps) = of("calls");
+    assert_eq!(used(&db, &calls), [format!("run Call {DEPTH}")]);
+    assert_eq!(gaps, []);
+    let (blocks, gaps) = of("blocks");
+    assert_eq!(used(&db, &blocks), ["deepest Call 1"]);
+    assert_eq!(gaps, []);
+}

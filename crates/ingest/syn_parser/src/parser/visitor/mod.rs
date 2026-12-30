@@ -1709,7 +1709,7 @@ fn debug_relationships(visitor: &CodeVisitor<'_>) {
     }
 }
 
-/// The threads that parse. Parsing and visiting call themselves for each level of nesting, and a debug build
+/// The threads that parse and look up names in code. Both call themselves for each level of nesting, and a debug build
 /// takes about 50 KB for one, so the usual 2 MB overflow on the types of `typenum`. This is enough for more than
 /// 1,000 levels. Memory that a thread does not use is only reserved.
 static PARSE_THREADS: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildError>> =
@@ -1717,6 +1717,14 @@ static PARSE_THREADS: LazyLock<Result<rayon::ThreadPool, rayon::ThreadPoolBuildE
         let threads = rayon::ThreadPoolBuilder::new().stack_size(64 * 1024 * 1024);
         threads.build()
     });
+
+/// See [`PARSE_THREADS`].
+pub(crate) fn parse_threads() -> Result<&'static rayon::ThreadPool, SynParserError> {
+    PARSE_THREADS.as_ref().map_err(|error| {
+        let reason = format!("cannot start the threads that parse: {error}");
+        SynParserError::InternalState(reason)
+    })
+}
 
 /// Runs something that reads Rust text. `proc_macro2` keeps each text until the thread ends, and these threads
 /// do not end, so the texts are dropped after it. No span may be used after that: nodes and errors hold
@@ -1768,12 +1776,9 @@ pub(crate) fn analyze_files(
         discovery_output.crate_contexts.len()
     );
 
-    let threads = match &*PARSE_THREADS {
+    let threads = match parse_threads() {
         Ok(threads) => threads,
-        Err(error) => {
-            let reason = format!("cannot start the threads that parse: {error}");
-            return vec![Err(SynParserError::InternalState(reason))];
-        }
+        Err(error) => return vec![Err(error)],
     };
     let contexts = &discovery_output.crate_contexts;
     let parsed_results: Vec<Result<ParsedCodeGraph, SynParserError>> = threads.install(|| {
