@@ -53,8 +53,8 @@ mod written;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
-    Adjust, AssocId, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod,
-    Reach, Runs, Steps,
+    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
+    Runs, Unlisted,
 };
 pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
@@ -813,8 +813,8 @@ impl<'a> Impls<'a> {
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
-            Doubt::NoImpl(_) => "nothing fits".to_string(),
             Doubt::TooDeep => "too deep".to_string(),
+            Doubt::NothingFits => "nothing fits".to_string(),
         }
     }
 

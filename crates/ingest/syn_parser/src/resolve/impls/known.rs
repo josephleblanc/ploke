@@ -992,6 +992,10 @@ impl KnownTrait {
         }
     }
 
+    pub(super) fn method_names(&self) -> impl Iterator<Item = &str> {
+        self.methods.iter().map(|method| method.name.as_str())
+    }
+
     pub(super) fn assoc_names(&self) -> impl Iterator<Item = &str> {
         self.assoc.keys().map(String::as_str)
     }

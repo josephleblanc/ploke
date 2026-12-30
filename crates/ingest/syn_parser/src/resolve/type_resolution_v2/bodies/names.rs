@@ -6,8 +6,13 @@
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
-use super::super::super::impls::{self, CodeOwner, CodeSite, Declared, Lookup, Method, Missing};
-use super::super::super::impls::{AssocId, Impls, OutsideMethod, Runs, TraitRef, Ty, TypeKey};
+use ploke_core::Answer;
+
+use super::super::super::impls::{
+    self, AssocId, Candidates, CodeOwner, CodeSite, Declared, Doubt, Impls, Method, Missing,
+    OutsideMethod, Runs, TraitRef, Ty, TypeKey,
+};
+
 use super::*;
 use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
 use crate::parser::code::{BlockId, Expr, Import, PathId, PathStart, TypeRef, TypeRefId};
@@ -101,6 +106,17 @@ impl Leads {
             found: found.collect(),
             gaps: Vec::new(),
         }
+    }
+
+    /// Whether nothing but an item of the standard library can be meant. `Debug` is no name of the prelude, only its derive is.
+    pub(super) fn is_of_std(&self) -> bool {
+        let is_std = |lead: &Lead| match &lead.to {
+            LeadTo::Std(_) => true,
+            LeadTo::Outside(path) => ["std", "core", "alloc"].contains(&&path[0][..]),
+            LeadTo::Item(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
+        };
+        let is_missing = |gap: &BodyCause| matches!(gap, BodyCause::Name(Cause::NotFound { .. }));
+        self.found.iter().all(is_std) && self.gaps.iter().all(is_missing)
     }
 
     /// One of these or of `other`.
@@ -946,7 +962,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         kind: UseKind,
         args: PathArgs<'g>,
     ) -> Known<Option<Leads>> {
-        let is_type = kind == UseKind::Type;
+        let is_type = matches!(kind, UseKind::Type | UseKind::Impl);
         Ok(Some(match end {
             End::Local | End::Param(_) | End::Builtin(_) => return Ok(None),
             End::CodeParam => return Ok(None),
@@ -1132,78 +1148,74 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         variants.find(|node| node.name == name).map(|node| node.id)
     }
 
-    fn leads_of(&self, found: Lookup, name: &str) -> Leads {
-        let doubts = |because: Vec<impls::Doubt>| {
-            let because = because.iter();
-            let because = because.map(|doubt| BodyCause::Doubt(self.names.impls.reason(doubt)));
-            because.collect::<Vec<_>>()
+    fn leads_of(&self, found: Answer<Candidates, Doubt>, name: &str) -> Leads {
+        let (all, doubts) = match &found {
+            Answer::All(all) => (all, &[][..]),
+            Answer::AtLeast(some) => (&some.found, some.gaps()),
         };
-        match found {
-            Lookup::One(method) => Leads {
-                found: vec![self.lead_of(method, How::One)],
-                gaps: Vec::new(),
-            },
-            // Which one it is not known, but it is one of these.
-            Lookup::OneOf { methods, .. } => Leads {
-                found: self.leads_of_methods(methods),
-                gaps: Vec::new(),
-            },
-            Lookup::Unknown { methods, because } => Leads {
-                found: self.leads_of_methods(methods),
-                gaps: doubts(because),
-            },
-            Lookup::Outside(OutsideMethod {
-                types,
-                traits,
-                because,
-            }) => {
-                let types = types.into_iter().map(|path| match &path[..] {
-                    [own] => ["std", "primitive", own].map(str::to_string).to_vec(),
-                    _ => path,
-                });
-                let paths = types.chain(traits).map(|mut path| {
-                    path.push(name.to_string());
-                    LeadTo::Outside(path)
-                });
-                let mut leads = Leads::one_of(paths.collect());
-                leads.gaps = doubts(because);
-                if leads.found.is_empty() && leads.gaps.is_empty() {
-                    leads.gaps.push(BodyCause::NoSuchItem);
-                }
-                leads
-            }
-            Lookup::None => Leads::gap(BodyCause::NoSuchItem),
-        }
-    }
-
-    fn leads_of_methods(&self, methods: Vec<Method>) -> Vec<Lead> {
-        let how = match methods.len() {
+        let of_methods = all.methods.len();
+        let of_outside = all.outside.as_ref();
+        let of_outside = of_outside.map_or(0, |of| of.types.len() + of.traits.len());
+        let how = match of_methods + of_outside {
             1 => How::One,
             _ => How::OneOf,
         };
-        let mut found = Vec::new();
-        for method in methods {
-            let lead = self.lead_of(method, how);
-            if !found.contains(&lead) {
-                found.push(lead);
+        let methods = all.methods.iter();
+        let mut found: Vec<_> = methods.map(|method| self.lead_of(method, how)).collect();
+        if let Some(OutsideMethod {
+            types,
+            traits,
+            is_any_impl,
+        }) = &all.outside
+        {
+            let how_trait = match is_any_impl {
+                true => How::AnyImpl,
+                false => how,
+            };
+            let types = types.iter().map(|path| match &path[..] {
+                [own] => (how, ["std", "primitive", own].map(str::to_string).to_vec()),
+                _ => (how, path.clone()),
+            });
+            let traits = traits.iter().map(|path| (how_trait, path.clone()));
+            found.extend(types.chain(traits).map(|(how, mut path)| {
+                path.push(name.to_string());
+                Lead {
+                    how,
+                    to: LeadTo::Outside(path),
+                }
+            }));
+        }
+        let mut leads = Leads {
+            found: Vec::new(),
+            gaps: Vec::new(),
+        };
+        for lead in found {
+            if !leads.found.contains(&lead) {
+                leads.found.push(lead);
             }
         }
-        found
+        let gaps = doubts.iter().map(|doubt| match doubt {
+            Doubt::NothingFits => BodyCause::NoSuchItem,
+            doubt => BodyCause::Doubt(self.names.impls.reason(doubt)),
+        });
+        leads.gaps.extend(gaps);
+        leads
     }
 
-    fn lead_of(&self, method: Method, how: How) -> Lead {
+    fn lead_of(&self, method: &Method, how: How) -> Lead {
         let how_open = match how {
             How::One => How::AnyImpl,
             how => how,
         };
-        let outside = |declared: Declared| match declared {
-            Declared::Here(id) => target_of(id),
-            Declared::Outside(path) => LeadTo::Outside(path),
+        let outside = |declared: &Declared| match declared {
+            Declared::Here(id) => target_of(*id),
+            Declared::Outside(path) => LeadTo::Outside(path.clone()),
         };
+
         let (how, to) = match method.runs {
             Runs::One(id) => (how, target_of(id)),
-            Runs::Outside => (how, outside(method.declared)),
-            Runs::Open(_) => (how_open, outside(method.declared)),
+            Runs::Outside => (how, outside(&method.declared)),
+            Runs::Open(_) => (how_open, outside(&method.declared)),
         };
         Lead { how, to }
     }
@@ -1227,11 +1239,24 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             _ => None,
         };
         let leads = Leads::one_of(paths.into_iter().map(LeadTo::Outside).collect());
-        Ok(match own {
-            None | Some((Lookup::Outside(_) | Lookup::None, ..)) => leads,
+        let Some((found, name, ty)) = own else {
+            return Ok(leads);
+        };
+        let (is_ours, is_one) = match &found {
+            Answer::All(all) => (!all.methods.is_empty(), all.one().is_some()),
+            Answer::AtLeast(some) => {
+                let Candidates {
+                    methods, outside, ..
+                } = &some.found;
+                let is_outside = outside.is_some() || some.gaps() == [Doubt::NothingFits];
+                (!methods.is_empty() || !is_outside, false)
+            }
+        };
+        Ok(match (is_ours, is_one, ty) {
+            (false, ..) => leads,
             // Of a type of `std` it is known what it has itself.
-            Some((found @ Lookup::One(_), name, Ty::Item(..))) => self.leads_of(found, &name),
-            Some((found, name, _)) => leads.or(self.leads_of(found, &name)),
+            (true, true, Ty::Item(..)) => self.leads_of(found, &name),
+            _ => leads.or(self.leads_of(found, &name)),
         })
     }
 }

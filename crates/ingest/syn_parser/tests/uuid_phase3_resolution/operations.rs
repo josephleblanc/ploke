@@ -158,7 +158,7 @@ fn check(lib: &str, asked: &[&str]) {
             .map(|field| impls.type_at(&site, field.type_id).expect("a type"))
             .collect();
         let Outcome { runs, ty } = impls
-            .operation(&[], &types[0], operation(row[1], &types[1], &types[2]))
+            .operation(&site, &types[0], operation(row[1], &types[1], &types[2]))
             .expect("an answer");
         let (methods, is_all) = match runs {
             ploke_core::Answer::All(methods) => (methods, true),
@@ -414,25 +414,20 @@ impl std::future::IntoFuture for Soon { type Output = Dark; type IntoFuture = La
     );
 }
 
-/// The answer for `struct Ask(A, B, C);`, which can have bounds, as `runs | type`.
+/// The answer in `fn ask(a: A, b: B, given: C)`, which can have bounds, as `runs | type`.
 fn answer(lib: &str, code: &str) -> String {
     let (graph, trees) = parse(&format!("pub fn ran(_: &'static str) {{}}\n{lib}"));
     let impls: Impls<'_> = impls_of_trees(&graph, &trees).expect("impls").remove(0);
-    let node = graph.defined_types().iter().find_map(|node| match node {
-        TypeDefNode::Struct(node) if node.name == "Ask" => Some(node),
-        _ => None,
-    });
-    let node = node.expect("`struct Ask`");
-    let known = impls.bounds_in(node.id.into()).expect("bounds");
-    let types = node.fields.iter().map(|field| {
-        let ty = impls.type_in(node.id.into(), field.type_id);
-        ty.expect("a type")
-    });
+    let ask = graph.functions().iter().find(|node| node.name == "ask");
+    let ask = ask.expect("`fn ask`");
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+    let types = ask.parameters.iter();
+    let types = types.map(|own| impls.type_at(&site, own.type_id).expect("a type"));
     let mut types: Vec<Ty> = types.collect();
     types.resize(3, Ty::Tuple(Vec::new()));
     let operation = operation(code, &types[1], &types[2]);
     let Outcome { runs, ty } = impls
-        .operation(&known, &types[0], operation)
+        .operation(&site, &types[0], operation)
         .expect("an answer");
     let causes = |gaps: &[syn_parser::resolve::impls::Doubt]| {
         let gaps = gaps.iter().map(|gap| format!("? {}", impls.reason(gap)));
@@ -467,59 +462,59 @@ fn a_bound_leaves_the_impl_open() {
     let same =
         |lib: &str, code: &str, expected: &str| assert_eq!(answer(lib, code), expected, "{lib}");
     same(
-        "pub struct Ask<T: std::ops::Add<Output = u8>>(T, T);",
+        "pub fn ask<T: std::ops::Add<Output = u8>>(a: T, b: T) {}",
         "a + b",
         "open | u8",
     );
     same(
-        "pub struct Ask<T: std::ops::Add>(T, T);",
+        "pub fn ask<T: std::ops::Add>(a: T, b: T) {}",
         "a + b",
         "open | its Output",
     );
     same(
-        "pub struct Ask<T: PartialEq>(Option<T>, Option<T>);",
+        "pub fn ask<T: PartialEq>(a: Option<T>, b: Option<T>) {}",
         "a != b",
         "open | bool",
     );
-    same("pub struct Ask<T: Ord>(T, T);", "a < b", "open | bool");
+    same("pub fn ask<T: Ord>(a: T, b: T) {}", "a < b", "open | bool");
     same(
-        "pub struct Ask<T: Iterator<Item = u8>>(T);",
+        "pub fn ask<T: Iterator<Item = u8>>(a: T) {}",
         "for a",
         "open | u8",
     );
     same(
-        "pub struct Ask(Box<dyn Iterator<Item = u8>>);",
+        "pub fn ask(a: Box<dyn Iterator<Item = u8>>) {}",
         "for a",
         "open | u8",
     );
     same(
-        "pub struct Ask<T: std::future::Future<Output = u8>>(T);",
+        "pub fn ask<T: std::future::Future<Output = u8>>(a: T) {}",
         "a.await",
         "open | u8",
     );
     same(
-        "pub struct Ask(std::pin::Pin<Box<dyn std::future::Future<Output = u8>>>);",
+        "pub fn ask(a: std::pin::Pin<Box<dyn std::future::Future<Output = u8>>>) {}",
         "a.await",
         "open | u8",
     );
     same(
-        "pub struct Ask<T: std::ops::Deref<Target = u8>>(T);",
+        "pub fn ask<T: std::ops::Deref<Target = u8>>(a: T) {}",
         "&*a",
         "open | u8",
     );
     same(
-        "pub struct Ask<T: std::ops::Index<u8, Output = u8>>(T, u8);",
+        "pub fn ask<T: std::ops::Index<u8, Output = u8>>(a: T, b: u8) {}",
         "&a[b]",
         "open | u8",
     );
     same(
-        "pub struct Ask<E, F: From<E>>(Result<u8, E>, (), Result<(), F>);",
+        "pub fn ask<E, F: From<E>>(a: Result<u8, E>, b: (), given: Result<(), F>) {}",
         "a?",
         "open | u8",
     );
     // The function pointer in it says nothing about what it runs, and comparing does not run it.
     same(
-        "pub struct Ask(fn() -> u8, fn() -> u8);",
+        "pub fn ask(a: fn() -> u8, b: fn() -> u8) {}",
         "a == b",
         " | bool",
     );
@@ -537,25 +532,25 @@ fn what_is_not_read_is_a_gap() {
     let lamp = "pub struct Lamp;";
     // The macro can have the impl.
     has(
-        &format!("{lamp} http::make!(Lamp); pub struct Ask(Lamp, u8);"),
+        &format!("{lamp} http::make!(Lamp); pub fn ask(a: Lamp, b: u8) {{}}"),
         "a + b",
         "? macro call",
         "? macro call",
     );
     has(
-        &format!("{lamp} http::make!(Lamp); pub struct Ask(u8, Lamp);"),
+        &format!("{lamp} http::make!(Lamp); pub fn ask(a: u8, b: Lamp) {{}}"),
         "a + b",
         "? macro call",
         "? macro call",
     );
     has(
-        &format!("{lamp} http::make!(Lamp); pub struct Ask(Lamp);"),
+        &format!("{lamp} http::make!(Lamp); pub fn ask(a: Lamp) {{}}"),
         "&*a",
         "? macro call",
         "? macro call",
     );
     has(
-        "#[derive(http::Make)] pub struct Lamp; pub struct Ask(Lamp);",
+        "#[derive(http::Make)] pub struct Lamp; pub fn ask(a: Lamp) {}",
         "for a",
         "? macro call",
         "? macro call",
@@ -563,52 +558,52 @@ fn what_is_not_read_is_a_gap() {
     let add = "impl std::ops::Add<&str> for Lamp { type Output = u8; fn add(self, _: &str) -> u8 { ran(\"Lamp+str\"); 0 } }";
     // The one impl that is known fits only if the macro has none.
     has(
-        &format!("{lamp} {add} http::make!(Lamp); pub struct Ask(Lamp, &'static String);"),
+        &format!("{lamp} {add} http::make!(Lamp); pub fn ask(a: Lamp, b: &'static String) {{}}"),
         "a + b",
         "Lamp+str, ? macro call",
         "? macro call",
     );
     // But a second impl for the same types is not possible.
     has(
-        &format!("{lamp} {add} http::make!(Lamp); pub struct Ask(Lamp, &'static str);"),
+        &format!("{lamp} {add} http::make!(Lamp); pub fn ask(a: Lamp, b: &'static str) {{}}"),
         "a + b",
         "Lamp+str",
         "u8",
     );
     // Types of another package.
     has(
-        "pub struct Ask(http::Uri, http::Uri);",
+        "pub fn ask(a: http::Uri, b: http::Uri) {}",
         "a == b",
         "? type http::Uri",
         "bool",
     );
     has(
-        "pub struct Ask(http::Result<u8>, (), Result<(), u8>);",
+        "pub fn ask(a: http::Result<u8>, b: (), given: Result<(), u8>) {}",
         "a?",
         "? type http::Result",
         "? type http::Result",
     );
     has(
-        "pub struct Ask(Result<u8, http::Error>, (), Result<(), Box<dyn std::error::Error>>);",
+        "pub fn ask(a: Result<u8, http::Error>, b: (), given: Result<(), Box<dyn std::error::Error>>) {}",
         "a?",
         "? type http::Error",
         "u8",
     );
     has(
-        "pub struct Ask(Result<u8, u8>, (), http::Result<()>);",
+        "pub fn ask(a: Result<u8, u8>, b: (), given: http::Result<()>) {}",
         "a?",
         "? type http::Result",
         "u8",
     );
     has(
-        "pub struct Ask(&'static http::Uri, &'static str);",
+        "pub fn ask(a: &'static http::Uri, b: &'static str) {}",
         "a == b",
         "http::Uri",
         "bool",
     );
     // Something that the code cannot do.
     has(
-        &format!("{lamp} pub struct Ask(Lamp, Lamp);"),
+        &format!("{lamp} pub fn ask(a: Lamp, b: Lamp) {{}}"),
         "a + b",
         "? nothing fits",
         "? nothing fits",

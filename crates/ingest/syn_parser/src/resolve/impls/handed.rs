@@ -7,7 +7,7 @@ use super::{
     AssocId, ImplKey, Impls,
     methods::{Declared, Method, Runs},
     solve::{By, Choice, Eval, Solver},
-    ty::{AssocOf, Doubt, Goal, TraitKey, TraitRef, Ty},
+    ty::{AssocOf, Doubt, Goal, StdId, TraitKey, TraitRef, Ty},
 };
 use crate::{error::SynParserError, parser::nodes::ImplNodeId};
 
@@ -74,7 +74,7 @@ impl<'a> Impls<'a> {
             if seen.contains(&goal) {
                 continue;
             }
-            seen.push(goal.clone());
+            seen.push(goal);
             if seen.len() > MOST {
                 running.doubt([Doubt::TooDeep]);
                 return Ok(());
@@ -97,17 +97,17 @@ impl<'a> Impls<'a> {
                 };
                 next.extend(known.assoc_bounds(id, &value));
             }
-            // Any method of such a trait. That of `Fn` has no name here, as nobody can write one.
-            let open = || method_of_std(&of.path, "_", Runs::Open(of_trait.key.clone()));
             match solver.choose(&ty, &of_trait)? {
                 Choice::Found { by, more, .. } => match by {
                     By::Impl(ImplKey::Own(id)) => self.all_of(id, &of.path, running),
-                    By::Bound => running.add([open()]),
+                    By::Bound => self.all_open(id, running),
                     // A function or a pointer to one: which, only the value says.
-                    By::Language if known.is_function_trait(&of_trait.key) => running.add([open()]),
+                    By::Language if known.is_function_trait(&of_trait.key) => {
+                        self.all_open(id, running);
+                    }
                     By::Impl(ImplKey::Std(_)) | By::Language => next.extend(more),
                 },
-                Choice::No => running.doubt([Doubt::NoImpl(Box::new(goal))]),
+                Choice::No => running.doubt([Doubt::NothingFits]),
                 Choice::Maybe(doubts) => {
                     for id in self.own_fitting(solver, &ty, &of_trait)? {
                         self.all_of(id, &of.path, running);
@@ -141,6 +141,29 @@ impl<'a> Impls<'a> {
             solver.undo(mark);
         }
         Ok(found)
+    }
+
+    /// Adds each method of the trait, of an impl that only a value or a caller decides.
+    fn all_open(&self, id: StdId, running: &mut Running) {
+        let of = self.links.known.trait_of(id);
+        let key = TraitKey::Std(id);
+        let mut names: Vec<_> = of.method_names().collect();
+        // The list has the methods of `std` that code uses, and an impl can have others.
+        for def in self.of_trait(&key) {
+            if let ImplKey::Own(id) = def.key {
+                let methods = self.links.impl_nodes[&id].methods.iter();
+                names.extend(methods.map(|method| method.name.as_str()));
+            }
+        }
+        // Nobody can write an impl of `Fn`, and the list has no name for its call.
+        if self.links.known.is_function_trait(&key) {
+            names.push("call");
+        }
+        running.add(
+            names
+                .into_iter()
+                .map(|name| method_of_std(&of.path, name, Runs::Open(key.clone()))),
+        );
     }
 
     /// Adds all methods of this impl of the trait of `std` at `path`.

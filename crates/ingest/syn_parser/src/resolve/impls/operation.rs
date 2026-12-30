@@ -6,7 +6,7 @@
 use ploke_core::Answer;
 
 use super::{
-    Adjust, AssocId, ImplKey, Impls,
+    Adjust, AssocId, CodeSite, ImplKey, Impls,
     handed::{Running, method_of_std},
     methods::{Method, Runs},
     solve::{AssocValue, By, Choice, Eval, Solver},
@@ -182,9 +182,7 @@ fn closed(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
         // `T::Item` is some type that only the caller knows. `Lamp::Item` is that too if a macro can have the impl.
         Ty::Assoc(of) => match solver.value_of(of)? {
             AssocValue::Unknown(doubts) => doubts,
-            AssocValue::None => vec![Doubt::NoImpl(Box::new(
-                of.subject.clone().has(of.of_trait.clone()),
-            ))],
+            AssocValue::None => vec![Doubt::NothingFits],
             AssocValue::Known(_) | AssocValue::Fixed => Vec::new(),
         },
         _ => Vec::new(),
@@ -212,9 +210,14 @@ fn borrow_first(running: &mut Running, is_mutable: bool) {
 }
 
 impl<'a> Impls<'a> {
-    /// What `operation` on a value of type `of` runs and gives, if `known` holds.
-    pub fn operation(&self, known: &[Goal], of: &Ty, operation: Operation<'_>) -> Found<Outcome> {
-        let mut solver = Solver::new(self, known);
+    /// What `operation` on a value of type `of` runs and gives.
+    pub fn operation(
+        &self,
+        site: &CodeSite<'a>,
+        of: &Ty,
+        operation: Operation<'_>,
+    ) -> Found<Outcome> {
+        let mut solver = Solver::new(self, site.known());
         let solver = &mut solver;
         let of = &solver.normal(of)?;
         if let Ty::Open(id) = of {
@@ -268,11 +271,11 @@ impl<'a> Impls<'a> {
     /// What runs where a value of type `from` stands and one of type `to` is needed: `&String` for `&str` runs `deref`.
     pub fn converted(
         &self,
-        known: &[Goal],
+        site: &CodeSite<'a>,
         from: &Ty,
         to: &Ty,
     ) -> Found<Answer<Vec<Method>, Doubt>> {
-        let mut solver = Solver::new(self, known);
+        let mut solver = Solver::new(self, site.known());
         let mut running = Running::default();
         let (from, to) = (solver.normal(from)?, solver.normal(to)?);
         self.convert(&mut solver, &from, &to, &mut running)?;
@@ -328,10 +331,7 @@ impl<'a> Impls<'a> {
         Ok(match solver.value_of(&of)? {
             AssocValue::Known(value) => closed(solver, &value)?,
             AssocValue::Fixed => (Ty::Assoc(Box::new(of)), Vec::new()),
-            AssocValue::None => {
-                let goal = ty.clone().has(of_trait.clone());
-                (Ty::Open(None), vec![Doubt::NoImpl(Box::new(goal))])
-            }
+            AssocValue::None => (Ty::Open(None), vec![Doubt::NothingFits]),
             AssocValue::Unknown(doubts) => (Ty::Open(None), doubts),
         })
     }
@@ -393,8 +393,7 @@ impl<'a> Impls<'a> {
             solver.undo(mark);
         }
         if doubts.is_empty() {
-            let goal = of.clone().has(exact.clone());
-            doubts.push(Doubt::NoImpl(Box::new(goal)));
+            doubts.push(Doubt::NothingFits);
         }
         // Such a type can be an alias of nearly anything, so nearly every impl is in doubt. The cause is the type.
         let outside = [Some(of), other].into_iter().flatten();
@@ -521,10 +520,9 @@ impl<'a> Impls<'a> {
                 return self.index_of(solver, &of, at, is_written, running);
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
-                let goal = of.clone().has(self.trait_for("ops::Index", Some(at), &of));
-                let gap = Doubt::NoImpl(Box::new(goal));
-                running.doubt([gap.clone()]);
-                return Ok(Outcome::new(running, (Ty::Open(None), vec![gap])));
+                running.doubt([Doubt::NothingFits]);
+                let given = (Ty::Open(None), vec![Doubt::NothingFits]);
+                return Ok(Outcome::new(running, given));
             };
             let (methods, gaps) = opened(step.runs);
             running.add(methods);
@@ -739,8 +737,7 @@ impl<'a> Impls<'a> {
                 return Ok(());
             }
             let Some(step) = self.step_down(solver, &own, *is_written)? else {
-                let deref = self.trait_for("ops::Deref", None, &own);
-                running.doubt([Doubt::NoImpl(Box::new(own.has(deref)))]);
+                running.doubt([Doubt::NothingFits]);
                 return Ok(());
             };
             let (methods, gaps) = opened(step.runs);
@@ -777,10 +774,6 @@ fn no_try(ty: &Ty) -> Doubt {
     match ty {
         Ty::Open(id) => Doubt::Type(*id),
         Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
-        ty => {
-            let path = ["std", "ops", "Try"].map(str::to_string).to_vec();
-            let key = TraitKey::Outside { id: None, path };
-            Doubt::NoImpl(Box::new(ty.clone().has(TraitRef::plain(key))))
-        }
+        _ => Doubt::NothingFits,
     }
 }
