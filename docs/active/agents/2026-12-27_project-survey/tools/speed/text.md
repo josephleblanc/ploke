@@ -178,3 +178,25 @@ So `written`, `item_ids`, `inner_ids` and `derives_on` are 2.9 MB of 14.8 in `pl
 `item_ids` says again what `item_of_call` says, and `inner_ids` what `outer_id` says. The rest of the table, about a fifth, is the row itself.
 
 **`type_user`** (14 MB in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).
+
+### e. What the vector index costs
+
+A first index until search is ready, one run each, made-up vectors of length 1, merged at `c4226c064`. "Without": the driver leaves out `create_embedding_index` (`CMP_NO_INDEX=1`), and nothing else changes.
+
+| | all, s | collect items, s | vectors, s | peak / at rest, MB | one search by meaning, ms |
+|---|---|---|---|---|---|
+| `ash`, nomon, with index | 794 | 171 | 608 | 1,234 / 786 | 40, reads the index |
+| `ash`, nomon, without | 155 | 137 | 1.8 | 844 / 337 | - |
+| `ash`, merged, with index | 375 | 2.2 | 367 | 1,210 / 676 | not measured with hits |
+| `ash`, merged, without | 10.3 | 1.5 | 3.0 | 895 / 370 | 119, compares with every vector |
+| `ash`, merged, without, 1,536 numbers | 13.0 | 1.5 | 6.2 | 1,030 / 471 | 162 |
+| `ploke`, nomon, with index | over 1,200 | | | | |
+| `ploke`, nomon, without | 263 | 249 | 2.9 | 1,021 / 461 | - |
+| `ploke`, merged, without | 21.5 | 3.2 | 4.4 | 1,103 / 584 | 127 |
+| `ploke`, merged, without, 1,536 numbers | 25.2 | 3.2 | 8.9 | 1,244 / 745 | 190 |
+
+- Nomon's version cannot index `ploke` with vectors: `index_workspace` stops with a panic after 1,200 s, here at 23,456 of 28,782 items.
+- A search by meaning is the middle of up to 40 questions, each another text, with 12 hits. Whether nomon's hits are the nearest ones was not checked here; [vector-index-wren.md](vector-index-wren.md) has cases where the index misses items after edits.
+- Made-up vectors are all about equally far from each other, which is hard for such an index. With a model it may be made faster. Not measured.
+- `ploke` in merged with the index, nomon with 1,536 numbers, and the saved file of `ash` with the index were not measured: the owner keeps HNSW, and its repair is with another lane.
+- Results for `ash` in merged at `c4226c064` with the index say 468 MB for the saved file. That is too high: the driver wrote a plain copy then, and `/save db` leaves out the index. The driver saves as the app does since.
