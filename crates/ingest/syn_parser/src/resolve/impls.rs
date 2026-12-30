@@ -51,9 +51,10 @@ mod written;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
-    Adjust, AssocId, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod,
-    Reach, Runs, Steps,
+    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
+    Runs, Unlisted,
 };
+
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
@@ -811,6 +812,7 @@ impl<'a> Impls<'a> {
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
             Doubt::TooDeep => "too deep".to_string(),
+            Doubt::NothingFits => "nothing fits".to_string(),
         }
     }
 

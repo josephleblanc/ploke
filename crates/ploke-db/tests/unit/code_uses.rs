@@ -494,3 +494,28 @@ fn a_path_that_was_not_looked_up_is_an_error() {
     let error = uses_of(&db, go).expect_err("nothing says where `glow` leads");
     assert!(error.to_string().contains("never looked up"), "{error}");
 }
+
+/// `create_new_backup_default` opens a file of any format, and `ploke-eval` keeps its starting databases with it. One from
+/// before these tables must not answer that code names nothing.
+#[test]
+fn a_database_without_these_tables_is_an_error() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let (go, glow) = (
+        id(&db, "function", "by_import"),
+        id(&db, "function", "glow"),
+    );
+    for (table, is_way_back) in [("body_user", true), ("body", false)] {
+        db.run_script(
+            &format!("::remove {table}"),
+            Default::default(),
+            cozo::ScriptMutability::Mutable,
+        )
+        .expect("removed");
+        let error = match is_way_back {
+            true => users_of(&db, glow).expect_err("no table for users"),
+            false => uses_of(&db, go).expect_err("no table for code"),
+        };
+        assert!(error.to_string().contains(table), "{error}");
+    }
+}

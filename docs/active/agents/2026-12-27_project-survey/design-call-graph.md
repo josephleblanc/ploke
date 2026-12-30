@@ -114,8 +114,8 @@ A foreign function, inline assembly and `transmute` to a function are not open c
 
 **Every answer** is `ploke_core::Answer`: `All`, or `AtLeast` with what is missing. A function that returns one has a test in which something is missing.
 
-Goes against this today, and is replaced with the lookup: `uses_of` and `users_of` give a second list that a caller can ignore, and `Reach` and
-`Lookup::OneOf` in `resolve/impls` have their doubts beside the list.
+A written call that fits nothing is the gap `NothingFits`, not an empty list: the code compiles, so ploke has a fault there.
+
 
 ## Compared with the two other designs
 
@@ -166,6 +166,9 @@ reads it in Rust.
 - **`body_user`, `body_outside_user`**: the way back, IDs only.
 - **From the item of a trait to those of its impls** there is no table: `type_user` (role `ImplTrait`) and `syntax_edge` have it, and are joined when asked.
 - **Reading** gives `Answer`: complete, or at least this much with the gaps. `users_of` counts everything that can hide a user, so it is complete only in a small package.
+- **Older databases:** the app and `import_from_backup` refuse them by their format. `create_new_backup_default` does not look at the format, and `ploke-eval` opens its
+  starting databases with it. There every question about code is an error, since the tables are missing, and all other tables are as before.
+
 
 **Rows for expressions** do not exist. Rows that point at one, such as for the arguments of a call, can use its ID. A row for each would be 924,000 rows
 for ploke, or 264,000 for calls only. To follow a single call through edits is not a goal (the owner).
