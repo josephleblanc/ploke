@@ -1,420 +1,422 @@
 # Library of rayon-core-1.13.0, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc const crate::sleep::counters::<JobsEventCounter>::DUMMY
-1 assoc type crate::latch::<Deref for LatchRef>::Target
-1 const crate::CURRENT_THREAD_ALREADY_IN_POOL
-1 const crate::GLOBAL_POOL_ALREADY_INITIALIZED
-1 const crate::latch::SET
-1 const crate::latch::SLEEPING
-1 const crate::latch::SLEEPY
-1 const crate::latch::UNSET
-1 const crate::registry::WORKER_THREAD_STATE
-1 const crate::registry::__RUST_STD_INTERNAL_INIT
-1 const crate::sleep::ROUNDS_UNTIL_SLEEPING
-1 const crate::sleep::ROUNDS_UNTIL_SLEEPY
-1 const crate::sleep::counters::INACTIVE_SHIFT
-1 const crate::sleep::counters::JEC_SHIFT
-1 const crate::sleep::counters::ONE_INACTIVE
-1 const crate::sleep::counters::ONE_JEC
-1 const crate::sleep::counters::ONE_SLEEPING
-1 const crate::sleep::counters::SLEEPING_SHIFT
-1 const crate::sleep::counters::THREADS_BITS
-1 const crate::sleep::counters::THREADS_MAX
-1 enum crate::ErrorKind
-1 enum crate::job::JobResult
-1 enum crate::latch::CountLatchKind
-1 enum crate::thread_pool::Yield
-1 fn crate::broadcast::broadcast
-1 fn crate::broadcast::broadcast_in
-1 fn crate::broadcast::spawn_broadcast
-1 fn crate::broadcast::spawn_broadcast_in
-1 fn crate::current_num_threads
-1 fn crate::initialize
-1 fn crate::join::join
-1 fn crate::join::join_context
-1 fn crate::join::join_recover_from_panic
-1 fn crate::max_num_threads
-1 fn crate::registry::default_global_registry
-1 fn crate::registry::global_registry
-1 fn crate::registry::in_worker
-1 fn crate::registry::init_global_registry
-1 fn crate::registry::main_loop
-1 fn crate::registry::set_global_registry
-1 fn crate::scope::do_in_place_scope
-1 fn crate::scope::do_in_place_scope_fifo
-1 fn crate::scope::get_in_place_thread_registry
-1 fn crate::scope::in_place_scope
-1 fn crate::scope::in_place_scope_fifo
-1 fn crate::scope::scope
-1 fn crate::scope::scope_fifo
-1 fn crate::sleep::counters::select_jec
-1 fn crate::sleep::counters::select_thread
-1 fn crate::spawn::spawn
-1 fn crate::spawn::spawn_fifo
-1 fn crate::spawn::spawn_fifo_in
-1 fn crate::spawn::spawn_in
-1 fn crate::spawn::spawn_job
-1 fn crate::thread_pool::current_thread_has_pending_tasks
-1 fn crate::thread_pool::current_thread_index
-1 fn crate::thread_pool::yield_local
-1 fn crate::thread_pool::yield_now
-1 fn crate::unwind::halt_unwinding
-1 fn crate::unwind::resume_unwinding
-1 impl crate::<Configuration>
-1 impl crate::<Debug for Configuration>
-1 impl crate::<Debug for ErrorKind> (derived)
-1 impl crate::<Debug for FnContext> (derived)
-1 impl crate::<Debug for ThreadPoolBuildError> (derived)
-1 impl crate::<Debug for ThreadPoolBuilder>
-1 impl crate::<Default for Configuration> (derived)
-1 impl crate::<Default for ThreadPoolBuilder>
-1 impl crate::<Display for ThreadPoolBuildError>
-1 impl crate::<Error for ThreadPoolBuildError>
-2 impl crate::<FnContext>
-1 impl crate::<ThreadPoolBuildError>
-4 impl crate::<ThreadPoolBuilder>
-1 impl crate::broadcast::<BroadcastContext>
-1 impl crate::broadcast::<Debug for BroadcastContext>
-1 impl crate::job::<ArcJob>
-1 impl crate::job::<HeapJob>
-1 impl crate::job::<Job for ArcJob>
-1 impl crate::job::<Job for HeapJob>
-1 impl crate::job::<Job for JobFifo>
-1 impl crate::job::<Job for StackJob>
-1 impl crate::job::<JobFifo>
-1 impl crate::job::<JobRef>
-1 impl crate::job::<JobResult>
-1 impl crate::job::<Send for JobRef>
-1 impl crate::job::<StackJob>
-1 impl crate::job::<Sync for JobRef>
-1 impl crate::latch::<AsCoreLatch for CoreLatch>
-1 impl crate::latch::<AsCoreLatch for OnceLatch>
-1 impl crate::latch::<AsCoreLatch for SpinLatch>
-1 impl crate::latch::<CoreLatch>
-1 impl crate::latch::<CountLatch>
-1 impl crate::latch::<Debug for CoreLatch> (derived)
-1 impl crate::latch::<Debug for CountLatch> (derived)
-1 impl crate::latch::<Debug for CountLatchKind>
-1 impl crate::latch::<Debug for LockLatch> (derived)
-1 impl crate::latch::<Debug for OnceLatch> (derived)
-1 impl crate::latch::<Deref for LatchRef>
-1 impl crate::latch::<Latch for CountLatch>
-1 impl crate::latch::<Latch for LatchRef>
-1 impl crate::latch::<Latch for LockLatch>
-1 impl crate::latch::<Latch for SpinLatch>
-1 impl crate::latch::<LatchRef>
-1 impl crate::latch::<LockLatch>
-1 impl crate::latch::<OnceLatch>
-1 impl crate::latch::<SpinLatch>
-1 impl crate::latch::<Sync for LatchRef>
-1 impl crate::registry::<Clone for RegistryId> (derived)
-1 impl crate::registry::<Copy for RegistryId> (derived)
-1 impl crate::registry::<CustomSpawn>
-1 impl crate::registry::<Debug for CustomSpawn> (derived)
-1 impl crate::registry::<Debug for DefaultSpawn> (derived)
-1 impl crate::registry::<Debug for RegistryId> (derived)
-1 impl crate::registry::<Debug for ThreadBuilder>
-1 impl crate::registry::<Default for DefaultSpawn> (derived)
-1 impl crate::registry::<Drop for Terminator>
-1 impl crate::registry::<Drop for WorkerThread>
-1 impl crate::registry::<Eq for RegistryId> (derived)
-1 impl crate::registry::<From for WorkerThread>
-1 impl crate::registry::<Ord for RegistryId> (derived)
-1 impl crate::registry::<PartialEq for RegistryId> (derived)
-1 impl crate::registry::<PartialOrd for RegistryId> (derived)
-1 impl crate::registry::<Registry>
-1 impl crate::registry::<StructuralPartialEq for RegistryId> (derived)
-1 impl crate::registry::<ThreadBuilder>
-1 impl crate::registry::<ThreadInfo>
-1 impl crate::registry::<ThreadSpawn for CustomSpawn>
-1 impl crate::registry::<ThreadSpawn for DefaultSpawn>
-1 impl crate::registry::<TrivialClone for RegistryId> (derived)
-1 impl crate::registry::<WorkerThread>
-1 impl crate::registry::<XorShift64Star>
-1 impl crate::scope::<Debug for Scope>
-1 impl crate::scope::<Debug for ScopeFifo>
-1 impl crate::scope::<Scope>
-1 impl crate::scope::<ScopeBase>
-1 impl crate::scope::<ScopeFifo>
-1 impl crate::scope::<ScopePtr>
-1 impl crate::scope::<Send for ScopePtr>
-1 impl crate::scope::<Sync for ScopePtr>
-1 impl crate::sleep::<Default for WorkerSleepState> (derived)
-1 impl crate::sleep::<IdleState>
-1 impl crate::sleep::<Sleep>
-1 impl crate::sleep::counters::<AtomicCounters>
-1 impl crate::sleep::counters::<Clone for Counters> (derived)
-1 impl crate::sleep::counters::<Clone for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<Copy for Counters> (derived)
-1 impl crate::sleep::counters::<Copy for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<Counters>
-1 impl crate::sleep::counters::<Debug for Counters>
-1 impl crate::sleep::counters::<Debug for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<JobsEventCounter>
-1 impl crate::sleep::counters::<PartialEq for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<PartialOrd for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<StructuralPartialEq for JobsEventCounter> (derived)
-1 impl crate::sleep::counters::<TrivialClone for Counters> (derived)
-1 impl crate::sleep::counters::<TrivialClone for JobsEventCounter> (derived)
-1 impl crate::thread_pool::<Clone for Yield> (derived)
-1 impl crate::thread_pool::<Copy for Yield> (derived)
-1 impl crate::thread_pool::<Debug for ThreadPool>
-1 impl crate::thread_pool::<Debug for Yield> (derived)
-1 impl crate::thread_pool::<Drop for ThreadPool>
-1 impl crate::thread_pool::<Eq for Yield> (derived)
-1 impl crate::thread_pool::<PartialEq for Yield> (derived)
-1 impl crate::thread_pool::<StructuralPartialEq for Yield> (derived)
-1 impl crate::thread_pool::<ThreadPool>
-1 impl crate::thread_pool::<TrivialClone for Yield> (derived)
-1 impl crate::unwind::<Drop for AbortIfPanic>
+1 assoc const crate::sleep::counters::<JobsEventCounter>::DUMMY	type=JobsEventCounter	vis=pub(super)
+1 assoc type crate::latch::<Deref for LatchRef>::Target	type=L
+1 const crate::CURRENT_THREAD_ALREADY_IN_POOL	type=&str
+1 const crate::GLOBAL_POOL_ALREADY_INITIALIZED	type=&str
+1 const crate::latch::SET	type=usize
+1 const crate::latch::SLEEPING	type=usize
+1 const crate::latch::SLEEPY	type=usize
+1 const crate::latch::UNSET	type=usize
+1 const crate::registry::WORKER_THREAD_STATE	type=std::thread::LocalKey<Cell<*const WorkerThread>>
+1 const crate::registry::__RUST_STD_INTERNAL_INIT	type=Cell<*const WorkerThread>
+1 const crate::sleep::ROUNDS_UNTIL_SLEEPING	type=u32
+1 const crate::sleep::ROUNDS_UNTIL_SLEEPY	type=u32
+1 const crate::sleep::counters::INACTIVE_SHIFT	type=usize
+1 const crate::sleep::counters::JEC_SHIFT	type=usize
+1 const crate::sleep::counters::ONE_INACTIVE	type=usize
+1 const crate::sleep::counters::ONE_JEC	type=usize
+1 const crate::sleep::counters::ONE_SLEEPING	type=usize
+1 const crate::sleep::counters::SLEEPING_SHIFT	type=usize
+1 const crate::sleep::counters::THREADS_BITS	type=usize
+1 const crate::sleep::counters::THREADS_MAX	type=usize	vis=pub(crate)
+1 enum crate::ErrorKind	variants=GlobalPoolAlreadyInitialized,CurrentThreadAlreadyInPool,IOError(io::Error)
+1 enum crate::job::JobResult	variants=None,Ok(T),Panic(Box<dyn Any+Send>)	vis=pub(super)	generics=T:
+1 enum crate::latch::CountLatchKind	variants=Stealing{latch:CoreLatch,registry:Arc<Registry>,worker_index:usize},Blocking{latch:LockLatch}
+1 enum crate::thread_pool::Yield	variants=Executed,Idle	vis=pub
+1 fn crate::broadcast::broadcast	params=op:OP	return=Vec<R>	vis=pub	generics=OP:,R:	where=OP:Fn(BroadcastContext<'_>)->R+Sync,R:Send
+1 fn crate::broadcast::broadcast_in	words=unsafe	params=op:OP,registry:&Arc<Registry>	return=Vec<R>	vis=pub(super)	generics=OP:,R:	where=OP:Fn(BroadcastContext<'_>)->R+Sync,R:Send
+1 fn crate::broadcast::spawn_broadcast	params=op:OP	vis=pub	generics=OP:	where=OP:Fn(BroadcastContext<'_>)+Send+Sync+'static
+1 fn crate::broadcast::spawn_broadcast_in	words=unsafe	params=op:OP,registry:&Arc<Registry>	vis=pub(super)	generics=OP:	where=OP:Fn(BroadcastContext<'_>)+Send+Sync+'static
+1 fn crate::current_num_threads	return=usize	vis=pub
+1 fn crate::initialize	params=config:Configuration	return=Result<(),Box<dyn Error>>	vis=pub
+1 fn crate::join::join	params=oper_a:A,oper_b:B	return=(RA,RB)	vis=pub	generics=A:,B:,RA:,RB:	where=A:FnOnce()->RA+Send,B:FnOnce()->RB+Send,RA:Send,RB:Send
+1 fn crate::join::join_context	params=oper_a:A,oper_b:B	return=(RA,RB)	vis=pub	generics=A:,B:,RA:,RB:	where=A:FnOnce(FnContext)->RA+Send,B:FnOnce(FnContext)->RB+Send,RA:Send,RB:Send
+1 fn crate::join::join_recover_from_panic	words=unsafe	params=worker_thread:&WorkerThread,job_b_latch:&SpinLatch<'_>,err:Box<dyn Any+Send>	return=!
+1 fn crate::max_num_threads	return=usize	vis=pub
+1 fn crate::registry::default_global_registry	return=Result<Arc<Registry>,ThreadPoolBuildError>
+1 fn crate::registry::global_registry	return=&'static Arc<Registry>	vis=pub(super)
+1 fn crate::registry::in_worker	params=op:OP	return=R	vis=pub(super)	generics=OP:,R:	where=OP:FnOnce(&WorkerThread,bool)->R+Send,R:Send
+1 fn crate::registry::init_global_registry	params=builder:ThreadPoolBuilder<S>	return=Result<&'static Arc<Registry>,ThreadPoolBuildError>	vis=pub(super)	generics=S:	where=S:ThreadSpawn
+1 fn crate::registry::main_loop	words=unsafe	params=thread:ThreadBuilder
+1 fn crate::registry::set_global_registry	params=registry:F	return=Result<&'static Arc<Registry>,ThreadPoolBuildError>	generics=F:	where=F:FnOnce()->Result<Arc<Registry>,ThreadPoolBuildError>
+1 fn crate::scope::do_in_place_scope	params=registry:Option<&Arc<Registry>>,op:OP	return=R	vis=pub(crate)	generics='scope:,OP:,R:	where=OP:FnOnce(&Scope<'scope>)->R
+1 fn crate::scope::do_in_place_scope_fifo	params=registry:Option<&Arc<Registry>>,op:OP	return=R	vis=pub(crate)	generics='scope:,OP:,R:	where=OP:FnOnce(&ScopeFifo<'scope>)->R
+1 fn crate::scope::get_in_place_thread_registry	params=registry:Option<&Arc<Registry>>	return=(Option<&WorkerThread>,Option<&Arc<Registry>>)
+1 fn crate::scope::in_place_scope	params=op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&Scope<'scope>)->R
+1 fn crate::scope::in_place_scope_fifo	params=op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&ScopeFifo<'scope>)->R
+1 fn crate::scope::scope	params=op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&Scope<'scope>)->R+Send,R:Send
+1 fn crate::scope::scope_fifo	params=op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&ScopeFifo<'scope>)->R+Send,R:Send
+1 fn crate::sleep::counters::select_jec	params=word:usize	return=usize
+1 fn crate::sleep::counters::select_thread	params=word:usize,shift:usize	return=usize
+1 fn crate::spawn::spawn	params=func:F	vis=pub	generics=F:	where=F:FnOnce()+Send+'static
+1 fn crate::spawn::spawn_fifo	params=func:F	vis=pub	generics=F:	where=F:FnOnce()+Send+'static
+1 fn crate::spawn::spawn_fifo_in	words=unsafe	params=func:F,registry:&Arc<Registry>	vis=pub(super)	generics=F:	where=F:FnOnce()+Send+'static
+1 fn crate::spawn::spawn_in	words=unsafe	params=func:F,registry:&Arc<Registry>	vis=pub(super)	generics=F:	where=F:FnOnce()+Send+'static
+1 fn crate::spawn::spawn_job	words=unsafe	params=func:F,registry:&Arc<Registry>	return=JobRef	generics=F:	where=F:FnOnce()+Send+'static
+1 fn crate::thread_pool::current_thread_has_pending_tasks	return=Option<bool>	vis=pub
+1 fn crate::thread_pool::current_thread_index	return=Option<usize>	vis=pub
+1 fn crate::thread_pool::yield_local	return=Option<Yield>	vis=pub
+1 fn crate::thread_pool::yield_now	return=Option<Yield>	vis=pub
+1 fn crate::unwind::halt_unwinding	params=func:F	return=thread::Result<R>	vis=pub(super)	generics=F:,R:	where=F:FnOnce()->R
+1 fn crate::unwind::resume_unwinding	params=payload:Box<dyn Any+Send>	return=!	vis=pub(super)
+1 impl crate::<Configuration>	type=Configuration
+1 impl crate::<Debug for Configuration>	trait=fmt::Debug	type=Configuration
+1 impl crate::<Debug for ErrorKind> (derived)	trait=core::fmt::Debug	type=ErrorKind
+1 impl crate::<Debug for FnContext> (derived)	trait=core::fmt::Debug	type=FnContext
+1 impl crate::<Debug for ThreadPoolBuildError> (derived)	trait=core::fmt::Debug	type=ThreadPoolBuildError
+1 impl crate::<Debug for ThreadPoolBuilder>	trait=fmt::Debug	type=ThreadPoolBuilder<S>	generics=S:
+1 impl crate::<Default for Configuration> (derived)	trait=core::default::Default	type=Configuration
+1 impl crate::<Default for ThreadPoolBuilder>	trait=Default	type=ThreadPoolBuilder
+1 impl crate::<Display for ThreadPoolBuildError>	trait=fmt::Display	type=ThreadPoolBuildError
+1 impl crate::<Error for ThreadPoolBuildError>	trait=Error	type=ThreadPoolBuildError
+2 impl crate::<FnContext>	type=FnContext
+1 impl crate::<ThreadPoolBuildError>	type=ThreadPoolBuildError
+2 impl crate::<ThreadPoolBuilder>	type=ThreadPoolBuilder
+1 impl crate::<ThreadPoolBuilder>	type=ThreadPoolBuilder<S>	generics=S:
+1 impl crate::<ThreadPoolBuilder>	type=ThreadPoolBuilder<S>	generics=S:	where=S:ThreadSpawn
+1 impl crate::broadcast::<BroadcastContext>	type=BroadcastContext<'a>	generics='a:
+1 impl crate::broadcast::<Debug for BroadcastContext>	trait=fmt::Debug	type=BroadcastContext<'a>	generics='a:
+1 impl crate::job::<ArcJob>	type=ArcJob<BODY>	generics=BODY:	where=BODY:Fn()+Send+Sync
+1 impl crate::job::<HeapJob>	type=HeapJob<BODY>	generics=BODY:	where=BODY:FnOnce()+Send
+1 impl crate::job::<Job for ArcJob>	trait=Job	type=ArcJob<BODY>	generics=BODY:	where=BODY:Fn()+Send+Sync
+1 impl crate::job::<Job for HeapJob>	trait=Job	type=HeapJob<BODY>	generics=BODY:	where=BODY:FnOnce()+Send
+1 impl crate::job::<Job for JobFifo>	trait=Job	type=JobFifo
+1 impl crate::job::<Job for StackJob>	trait=Job	type=StackJob<L,F,R>	generics=L:,F:,R:	where=L:Latch+Sync,F:FnOnce(bool)->R+Send,R:Send
+1 impl crate::job::<JobFifo>	type=JobFifo
+1 impl crate::job::<JobRef>	type=JobRef
+1 impl crate::job::<JobResult>	type=JobResult<T>	generics=T:
+1 impl crate::job::<Send for JobRef>	words=unsafe	trait=Send	type=JobRef
+1 impl crate::job::<StackJob>	type=StackJob<L,F,R>	generics=L:,F:,R:	where=L:Latch+Sync,F:FnOnce(bool)->R+Send,R:Send
+1 impl crate::job::<Sync for JobRef>	words=unsafe	trait=Sync	type=JobRef
+1 impl crate::latch::<AsCoreLatch for CoreLatch>	trait=AsCoreLatch	type=CoreLatch
+1 impl crate::latch::<AsCoreLatch for OnceLatch>	trait=AsCoreLatch	type=OnceLatch
+1 impl crate::latch::<AsCoreLatch for SpinLatch>	trait=AsCoreLatch	type=SpinLatch<'_>
+1 impl crate::latch::<CoreLatch>	type=CoreLatch
+1 impl crate::latch::<CountLatch>	type=CountLatch
+1 impl crate::latch::<Debug for CoreLatch> (derived)	trait=core::fmt::Debug	type=CoreLatch
+1 impl crate::latch::<Debug for CountLatch> (derived)	trait=core::fmt::Debug	type=CountLatch
+1 impl crate::latch::<Debug for CountLatchKind>	trait=std::fmt::Debug	type=CountLatchKind
+1 impl crate::latch::<Debug for LockLatch> (derived)	trait=core::fmt::Debug	type=LockLatch
+1 impl crate::latch::<Debug for OnceLatch> (derived)	trait=core::fmt::Debug	type=OnceLatch
+1 impl crate::latch::<Deref for LatchRef>	trait=Deref	type=LatchRef<'_,L>	generics=L:
+1 impl crate::latch::<Latch for CountLatch>	trait=Latch	type=CountLatch
+1 impl crate::latch::<Latch for LatchRef>	trait=Latch	type=LatchRef<'_,L>	generics=L:Latch
+1 impl crate::latch::<Latch for LockLatch>	trait=Latch	type=LockLatch
+1 impl crate::latch::<Latch for SpinLatch>	trait=Latch	type=SpinLatch<'_>
+1 impl crate::latch::<LatchRef>	type=LatchRef<'_,L>	generics=L:
+1 impl crate::latch::<LockLatch>	type=LockLatch
+1 impl crate::latch::<OnceLatch>	type=OnceLatch
+1 impl crate::latch::<SpinLatch>	type=SpinLatch<'r>	generics='r:
+1 impl crate::latch::<Sync for LatchRef>	words=unsafe	trait=Sync	type=LatchRef<'_,L>	generics=L:Sync
+1 impl crate::registry::<Clone for RegistryId> (derived)	trait=core::clone::Clone	type=RegistryId
+1 impl crate::registry::<Copy for RegistryId> (derived)	trait=core::marker::Copy	type=RegistryId
+1 impl crate::registry::<CustomSpawn>	type=CustomSpawn<F>	generics=F:	where=F:FnMut(ThreadBuilder)->io::Result<()>
+1 impl crate::registry::<Debug for CustomSpawn> (derived)	trait=core::fmt::Debug	type=CustomSpawn<F>	generics=F:core::fmt::Debug
+1 impl crate::registry::<Debug for DefaultSpawn> (derived)	trait=core::fmt::Debug	type=DefaultSpawn
+1 impl crate::registry::<Debug for RegistryId> (derived)	trait=core::fmt::Debug	type=RegistryId
+1 impl crate::registry::<Debug for ThreadBuilder>	trait=fmt::Debug	type=ThreadBuilder
+1 impl crate::registry::<Default for DefaultSpawn> (derived)	trait=core::default::Default	type=DefaultSpawn
+1 impl crate::registry::<Drop for Terminator>	trait=Drop	type=Terminator<'a>	generics='a:
+1 impl crate::registry::<Drop for WorkerThread>	trait=Drop	type=WorkerThread
+1 impl crate::registry::<Eq for RegistryId> (derived)	trait=core::cmp::Eq	type=RegistryId
+1 impl crate::registry::<From for WorkerThread>	trait=From<ThreadBuilder>	type=WorkerThread
+1 impl crate::registry::<Ord for RegistryId> (derived)	trait=core::cmp::Ord	type=RegistryId
+1 impl crate::registry::<PartialEq for RegistryId> (derived)	trait=core::cmp::PartialEq	type=RegistryId
+1 impl crate::registry::<PartialOrd for RegistryId> (derived)	trait=core::cmp::PartialOrd	type=RegistryId
+1 impl crate::registry::<Registry>	type=Registry
+1 impl crate::registry::<StructuralPartialEq for RegistryId> (derived)	trait=core::marker::StructuralPartialEq	type=RegistryId
+1 impl crate::registry::<ThreadBuilder>	type=ThreadBuilder
+1 impl crate::registry::<ThreadInfo>	type=ThreadInfo
+1 impl crate::registry::<ThreadSpawn for CustomSpawn>	trait=ThreadSpawn	type=CustomSpawn<F>	generics=F:	where=F:FnMut(ThreadBuilder)->io::Result<()>
+1 impl crate::registry::<ThreadSpawn for DefaultSpawn>	trait=ThreadSpawn	type=DefaultSpawn
+1 impl crate::registry::<TrivialClone for RegistryId> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=RegistryId
+1 impl crate::registry::<WorkerThread>	type=WorkerThread
+1 impl crate::registry::<XorShift64Star>	type=XorShift64Star
+1 impl crate::scope::<Debug for Scope>	trait=fmt::Debug	type=Scope<'scope>	generics='scope:
+1 impl crate::scope::<Debug for ScopeFifo>	trait=fmt::Debug	type=ScopeFifo<'scope>	generics='scope:
+1 impl crate::scope::<Scope>	type=Scope<'scope>	generics='scope:
+1 impl crate::scope::<ScopeBase>	type=ScopeBase<'scope>	generics='scope:
+1 impl crate::scope::<ScopeFifo>	type=ScopeFifo<'scope>	generics='scope:
+1 impl crate::scope::<ScopePtr>	type=ScopePtr<T>	generics=T:
+1 impl crate::scope::<Send for ScopePtr>	words=unsafe	trait=Send	type=ScopePtr<T>	generics=T:Sync
+1 impl crate::scope::<Sync for ScopePtr>	words=unsafe	trait=Sync	type=ScopePtr<T>	generics=T:Sync
+1 impl crate::sleep::<Default for WorkerSleepState> (derived)	trait=core::default::Default	type=WorkerSleepState
+1 impl crate::sleep::<IdleState>	type=IdleState
+1 impl crate::sleep::<Sleep>	type=Sleep
+1 impl crate::sleep::counters::<AtomicCounters>	type=AtomicCounters
+1 impl crate::sleep::counters::<Clone for Counters> (derived)	trait=core::clone::Clone	type=Counters
+1 impl crate::sleep::counters::<Clone for JobsEventCounter> (derived)	trait=core::clone::Clone	type=JobsEventCounter
+1 impl crate::sleep::counters::<Copy for Counters> (derived)	trait=core::marker::Copy	type=Counters
+1 impl crate::sleep::counters::<Copy for JobsEventCounter> (derived)	trait=core::marker::Copy	type=JobsEventCounter
+1 impl crate::sleep::counters::<Counters>	type=Counters
+1 impl crate::sleep::counters::<Debug for Counters>	trait=std::fmt::Debug	type=Counters
+1 impl crate::sleep::counters::<Debug for JobsEventCounter> (derived)	trait=core::fmt::Debug	type=JobsEventCounter
+1 impl crate::sleep::counters::<JobsEventCounter>	type=JobsEventCounter
+1 impl crate::sleep::counters::<PartialEq for JobsEventCounter> (derived)	trait=core::cmp::PartialEq	type=JobsEventCounter
+1 impl crate::sleep::counters::<PartialOrd for JobsEventCounter> (derived)	trait=core::cmp::PartialOrd	type=JobsEventCounter
+1 impl crate::sleep::counters::<StructuralPartialEq for JobsEventCounter> (derived)	trait=core::marker::StructuralPartialEq	type=JobsEventCounter
+1 impl crate::sleep::counters::<TrivialClone for Counters> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Counters
+1 impl crate::sleep::counters::<TrivialClone for JobsEventCounter> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=JobsEventCounter
+1 impl crate::thread_pool::<Clone for Yield> (derived)	trait=core::clone::Clone	type=Yield
+1 impl crate::thread_pool::<Copy for Yield> (derived)	trait=core::marker::Copy	type=Yield
+1 impl crate::thread_pool::<Debug for ThreadPool>	trait=fmt::Debug	type=ThreadPool
+1 impl crate::thread_pool::<Debug for Yield> (derived)	trait=core::fmt::Debug	type=Yield
+1 impl crate::thread_pool::<Drop for ThreadPool>	trait=Drop	type=ThreadPool
+1 impl crate::thread_pool::<Eq for Yield> (derived)	trait=core::cmp::Eq	type=Yield
+1 impl crate::thread_pool::<PartialEq for Yield> (derived)	trait=core::cmp::PartialEq	type=Yield
+1 impl crate::thread_pool::<StructuralPartialEq for Yield> (derived)	trait=core::marker::StructuralPartialEq	type=Yield
+1 impl crate::thread_pool::<ThreadPool>	type=ThreadPool
+1 impl crate::thread_pool::<TrivialClone for Yield> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Yield
+1 impl crate::unwind::<Drop for AbortIfPanic>	trait=Drop	type=AbortIfPanic
 1 macro crate::private::private_decl
 1 macro crate::private::private_impl
-1 method crate::<Configuration>::breadth_first
-1 method crate::<Configuration>::build
-1 method crate::<Configuration>::exit_handler
-1 method crate::<Configuration>::into_builder
-1 method crate::<Configuration>::new
-1 method crate::<Configuration>::num_threads
-1 method crate::<Configuration>::panic_handler
-1 method crate::<Configuration>::stack_size
-1 method crate::<Configuration>::start_handler
-1 method crate::<Configuration>::thread_name
-1 method crate::<Debug for Configuration>::fmt
-1 method crate::<Debug for ErrorKind>::fmt (derived)
-1 method crate::<Debug for FnContext>::fmt (derived)
-1 method crate::<Debug for ThreadPoolBuildError>::fmt (derived)
-1 method crate::<Debug for ThreadPoolBuilder>::fmt
-1 method crate::<Default for Configuration>::default (derived)
-1 method crate::<Default for ThreadPoolBuilder>::default
-1 method crate::<Display for ThreadPoolBuildError>::fmt
-1 method crate::<Error for ThreadPoolBuildError>::description
-1 method crate::<Error for ThreadPoolBuildError>::source
-1 method crate::<FnContext>::migrated
-1 method crate::<FnContext>::new
-1 method crate::<ThreadPoolBuildError>::is_unsupported
-1 method crate::<ThreadPoolBuildError>::new
-1 method crate::<ThreadPoolBuilder>::breadth_first
-1 method crate::<ThreadPoolBuilder>::build
-1 method crate::<ThreadPoolBuilder>::build_global
-1 method crate::<ThreadPoolBuilder>::build_scoped
-1 method crate::<ThreadPoolBuilder>::exit_handler
-1 method crate::<ThreadPoolBuilder>::get_breadth_first
-1 method crate::<ThreadPoolBuilder>::get_num_threads
-1 method crate::<ThreadPoolBuilder>::get_spawn_handler
-1 method crate::<ThreadPoolBuilder>::get_stack_size
-1 method crate::<ThreadPoolBuilder>::get_thread_name
-1 method crate::<ThreadPoolBuilder>::new
-1 method crate::<ThreadPoolBuilder>::num_threads
-1 method crate::<ThreadPoolBuilder>::panic_handler
-1 method crate::<ThreadPoolBuilder>::spawn_handler
-1 method crate::<ThreadPoolBuilder>::stack_size
-1 method crate::<ThreadPoolBuilder>::start_handler
-1 method crate::<ThreadPoolBuilder>::take_exit_handler
-1 method crate::<ThreadPoolBuilder>::take_panic_handler
-1 method crate::<ThreadPoolBuilder>::take_start_handler
-1 method crate::<ThreadPoolBuilder>::thread_name
-1 method crate::<ThreadPoolBuilder>::use_current_thread
-1 method crate::broadcast::<BroadcastContext>::index
-1 method crate::broadcast::<BroadcastContext>::num_threads
-1 method crate::broadcast::<BroadcastContext>::with
-1 method crate::broadcast::<Debug for BroadcastContext>::fmt
-1 method crate::job::<ArcJob>::as_job_ref
-1 method crate::job::<ArcJob>::as_static_job_ref
-1 method crate::job::<ArcJob>::new
-1 method crate::job::<HeapJob>::into_job_ref
-1 method crate::job::<HeapJob>::into_static_job_ref
-1 method crate::job::<HeapJob>::new
-1 method crate::job::<Job for ArcJob>::execute
-1 method crate::job::<Job for HeapJob>::execute
-1 method crate::job::<Job for JobFifo>::execute
-1 method crate::job::<Job for StackJob>::execute
-1 method crate::job::<JobFifo>::new
-1 method crate::job::<JobFifo>::push
-1 method crate::job::<JobRef>::execute
-1 method crate::job::<JobRef>::id
-1 method crate::job::<JobRef>::new
-1 method crate::job::<JobResult>::call
-1 method crate::job::<JobResult>::into_return_value
-1 method crate::job::<StackJob>::as_job_ref
-1 method crate::job::<StackJob>::into_result
-1 method crate::job::<StackJob>::new
-1 method crate::job::<StackJob>::run_inline
-1 method crate::job::Job::execute
-1 method crate::latch::<AsCoreLatch for CoreLatch>::as_core_latch
-1 method crate::latch::<AsCoreLatch for OnceLatch>::as_core_latch
-1 method crate::latch::<AsCoreLatch for SpinLatch>::as_core_latch
-1 method crate::latch::<CoreLatch>::fall_asleep
-1 method crate::latch::<CoreLatch>::get_sleepy
-1 method crate::latch::<CoreLatch>::new
-1 method crate::latch::<CoreLatch>::probe
-1 method crate::latch::<CoreLatch>::set
-1 method crate::latch::<CoreLatch>::wake_up
-1 method crate::latch::<CountLatch>::increment
-1 method crate::latch::<CountLatch>::new
-1 method crate::latch::<CountLatch>::wait
-1 method crate::latch::<CountLatch>::with_count
-1 method crate::latch::<Debug for CoreLatch>::fmt (derived)
-1 method crate::latch::<Debug for CountLatch>::fmt (derived)
-1 method crate::latch::<Debug for CountLatchKind>::fmt
-1 method crate::latch::<Debug for LockLatch>::fmt (derived)
-1 method crate::latch::<Debug for OnceLatch>::fmt (derived)
-1 method crate::latch::<Deref for LatchRef>::deref
-1 method crate::latch::<Latch for CountLatch>::set
-1 method crate::latch::<Latch for LatchRef>::set
-1 method crate::latch::<Latch for LockLatch>::set
-1 method crate::latch::<Latch for SpinLatch>::set
-1 method crate::latch::<LatchRef>::new
-1 method crate::latch::<LockLatch>::new
-1 method crate::latch::<LockLatch>::wait
-1 method crate::latch::<LockLatch>::wait_and_reset
-1 method crate::latch::<OnceLatch>::new
-1 method crate::latch::<OnceLatch>::set_and_tickle_one
-1 method crate::latch::<SpinLatch>::cross
-1 method crate::latch::<SpinLatch>::new
-1 method crate::latch::<SpinLatch>::probe
-1 method crate::latch::AsCoreLatch::as_core_latch
-1 method crate::latch::Latch::set
-1 method crate::registry::<Clone for RegistryId>::clone (derived)
-1 method crate::registry::<CustomSpawn>::new
-1 method crate::registry::<Debug for CustomSpawn>::fmt (derived)
-1 method crate::registry::<Debug for DefaultSpawn>::fmt (derived)
-1 method crate::registry::<Debug for RegistryId>::fmt (derived)
-1 method crate::registry::<Debug for ThreadBuilder>::fmt
-1 method crate::registry::<Default for DefaultSpawn>::default (derived)
-1 method crate::registry::<Drop for Terminator>::drop
-1 method crate::registry::<Drop for WorkerThread>::drop
-1 method crate::registry::<Eq for RegistryId>::assert_fields_are_eq (derived)
-1 method crate::registry::<From for WorkerThread>::from
-1 method crate::registry::<Ord for RegistryId>::cmp (derived)
-1 method crate::registry::<PartialEq for RegistryId>::eq (derived)
-1 method crate::registry::<PartialOrd for RegistryId>::partial_cmp (derived)
-1 method crate::registry::<Registry>::catch_unwind
-1 method crate::registry::<Registry>::current
-1 method crate::registry::<Registry>::current_num_threads
-1 method crate::registry::<Registry>::current_thread
-1 method crate::registry::<Registry>::has_injected_job
-1 method crate::registry::<Registry>::id
-1 method crate::registry::<Registry>::in_worker
-1 method crate::registry::<Registry>::in_worker_cold
-1 method crate::registry::<Registry>::in_worker_cross
-1 method crate::registry::<Registry>::increment_terminate_count
-1 method crate::registry::<Registry>::inject
-1 method crate::registry::<Registry>::inject_broadcast
-1 method crate::registry::<Registry>::inject_or_push
-1 method crate::registry::<Registry>::new
-1 method crate::registry::<Registry>::notify_worker_latch_is_set
-1 method crate::registry::<Registry>::num_threads
-1 method crate::registry::<Registry>::pop_injected_job
-1 method crate::registry::<Registry>::terminate
-1 method crate::registry::<Registry>::wait_until_primed
-1 method crate::registry::<ThreadBuilder>::index
-1 method crate::registry::<ThreadBuilder>::name
-1 method crate::registry::<ThreadBuilder>::run
-1 method crate::registry::<ThreadBuilder>::stack_size
-1 method crate::registry::<ThreadInfo>::new
-1 method crate::registry::<ThreadSpawn for CustomSpawn>::__rayon_private__
-1 method crate::registry::<ThreadSpawn for CustomSpawn>::spawn
-1 method crate::registry::<ThreadSpawn for DefaultSpawn>::__rayon_private__
-1 method crate::registry::<ThreadSpawn for DefaultSpawn>::spawn
-1 method crate::registry::<WorkerThread>::current
-1 method crate::registry::<WorkerThread>::execute
-1 method crate::registry::<WorkerThread>::find_work
-1 method crate::registry::<WorkerThread>::has_injected_job
-1 method crate::registry::<WorkerThread>::index
-1 method crate::registry::<WorkerThread>::local_deque_is_empty
-1 method crate::registry::<WorkerThread>::push
-1 method crate::registry::<WorkerThread>::push_fifo
-1 method crate::registry::<WorkerThread>::registry
-1 method crate::registry::<WorkerThread>::set_current
-1 method crate::registry::<WorkerThread>::steal
-1 method crate::registry::<WorkerThread>::take_local_job
-1 method crate::registry::<WorkerThread>::wait_until
-1 method crate::registry::<WorkerThread>::wait_until_cold
-1 method crate::registry::<WorkerThread>::wait_until_out_of_work
-1 method crate::registry::<WorkerThread>::yield_local
-1 method crate::registry::<WorkerThread>::yield_now
-1 method crate::registry::<XorShift64Star>::new
-1 method crate::registry::<XorShift64Star>::next
-1 method crate::registry::<XorShift64Star>::next_usize
-1 method crate::registry::ThreadSpawn::__rayon_private__
-1 method crate::registry::ThreadSpawn::spawn
-1 method crate::scope::<Debug for Scope>::fmt
-1 method crate::scope::<Debug for ScopeFifo>::fmt
-1 method crate::scope::<Scope>::new
-1 method crate::scope::<Scope>::spawn
-1 method crate::scope::<Scope>::spawn_broadcast
-1 method crate::scope::<ScopeBase>::complete
-1 method crate::scope::<ScopeBase>::execute_job
-1 method crate::scope::<ScopeBase>::execute_job_closure
-1 method crate::scope::<ScopeBase>::heap_job_ref
-1 method crate::scope::<ScopeBase>::inject_broadcast
-1 method crate::scope::<ScopeBase>::job_panicked
-1 method crate::scope::<ScopeBase>::maybe_propagate_panic
-1 method crate::scope::<ScopeBase>::new
-1 method crate::scope::<ScopeFifo>::new
-1 method crate::scope::<ScopeFifo>::spawn_broadcast
-1 method crate::scope::<ScopeFifo>::spawn_fifo
-1 method crate::scope::<ScopePtr>::as_ref
-1 method crate::sleep::<Default for WorkerSleepState>::default (derived)
-1 method crate::sleep::<IdleState>::wake_fully
-1 method crate::sleep::<IdleState>::wake_partly
-1 method crate::sleep::<Sleep>::announce_sleepy
-1 method crate::sleep::<Sleep>::new
-1 method crate::sleep::<Sleep>::new_injected_jobs
-1 method crate::sleep::<Sleep>::new_internal_jobs
-1 method crate::sleep::<Sleep>::new_jobs
-1 method crate::sleep::<Sleep>::no_work_found
-1 method crate::sleep::<Sleep>::notify_worker_latch_is_set
-1 method crate::sleep::<Sleep>::sleep
-1 method crate::sleep::<Sleep>::start_looking
-1 method crate::sleep::<Sleep>::wake_any_threads
-1 method crate::sleep::<Sleep>::wake_specific_thread
-1 method crate::sleep::<Sleep>::work_found
-1 method crate::sleep::counters::<AtomicCounters>::add_inactive_thread
-1 method crate::sleep::counters::<AtomicCounters>::increment_jobs_event_counter_if
-1 method crate::sleep::counters::<AtomicCounters>::load
-1 method crate::sleep::counters::<AtomicCounters>::new
-1 method crate::sleep::counters::<AtomicCounters>::sub_inactive_thread
-1 method crate::sleep::counters::<AtomicCounters>::sub_sleeping_thread
-1 method crate::sleep::counters::<AtomicCounters>::try_add_sleeping_thread
-1 method crate::sleep::counters::<AtomicCounters>::try_exchange
-1 method crate::sleep::counters::<Clone for Counters>::clone (derived)
-1 method crate::sleep::counters::<Clone for JobsEventCounter>::clone (derived)
-1 method crate::sleep::counters::<Counters>::awake_but_idle_threads
-1 method crate::sleep::counters::<Counters>::inactive_threads
-1 method crate::sleep::counters::<Counters>::increment_jobs_counter
-1 method crate::sleep::counters::<Counters>::jobs_counter
-1 method crate::sleep::counters::<Counters>::new
-1 method crate::sleep::counters::<Counters>::sleeping_threads
-1 method crate::sleep::counters::<Debug for Counters>::fmt
-1 method crate::sleep::counters::<Debug for JobsEventCounter>::fmt (derived)
-1 method crate::sleep::counters::<JobsEventCounter>::as_usize
-1 method crate::sleep::counters::<JobsEventCounter>::is_active
-1 method crate::sleep::counters::<JobsEventCounter>::is_sleepy
-1 method crate::sleep::counters::<PartialEq for JobsEventCounter>::eq (derived)
-1 method crate::sleep::counters::<PartialOrd for JobsEventCounter>::partial_cmp (derived)
-1 method crate::thread_pool::<Clone for Yield>::clone (derived)
-1 method crate::thread_pool::<Debug for ThreadPool>::fmt
-1 method crate::thread_pool::<Debug for Yield>::fmt (derived)
-1 method crate::thread_pool::<Drop for ThreadPool>::drop
-1 method crate::thread_pool::<PartialEq for Yield>::eq (derived)
-1 method crate::thread_pool::<ThreadPool>::broadcast
-1 method crate::thread_pool::<ThreadPool>::build
-1 method crate::thread_pool::<ThreadPool>::current_num_threads
-1 method crate::thread_pool::<ThreadPool>::current_thread_has_pending_tasks
-1 method crate::thread_pool::<ThreadPool>::current_thread_index
-1 method crate::thread_pool::<ThreadPool>::in_place_scope
-1 method crate::thread_pool::<ThreadPool>::in_place_scope_fifo
-1 method crate::thread_pool::<ThreadPool>::install
-1 method crate::thread_pool::<ThreadPool>::join
-1 method crate::thread_pool::<ThreadPool>::new
-1 method crate::thread_pool::<ThreadPool>::scope
-1 method crate::thread_pool::<ThreadPool>::scope_fifo
-1 method crate::thread_pool::<ThreadPool>::spawn
-1 method crate::thread_pool::<ThreadPool>::spawn_broadcast
-1 method crate::thread_pool::<ThreadPool>::spawn_fifo
-1 method crate::thread_pool::<ThreadPool>::yield_local
-1 method crate::thread_pool::<ThreadPool>::yield_now
-1 method crate::unwind::<Drop for AbortIfPanic>::drop
+1 method crate::<Configuration>::breadth_first	params=mut self:Self	return=Self	vis=pub
+1 method crate::<Configuration>::build	params=self:Self	return=Result<ThreadPool,Box<dyn Error+'static>>	vis=pub
+1 method crate::<Configuration>::exit_handler	params=mut self:Self,exit_handler:H	return=Configuration	vis=pub	generics=H:	where=H:Fn(usize)+Send+Sync+'static
+1 method crate::<Configuration>::into_builder	params=self:Self	return=ThreadPoolBuilder
+1 method crate::<Configuration>::new	return=Configuration	vis=pub
+1 method crate::<Configuration>::num_threads	params=mut self:Self,num_threads:usize	return=Configuration	vis=pub
+1 method crate::<Configuration>::panic_handler	params=mut self:Self,panic_handler:H	return=Configuration	vis=pub	generics=H:	where=H:Fn(Box<dyn Any+Send>)+Send+Sync+'static
+1 method crate::<Configuration>::stack_size	params=mut self:Self,stack_size:usize	return=Self	vis=pub
+1 method crate::<Configuration>::start_handler	params=mut self:Self,start_handler:H	return=Configuration	vis=pub	generics=H:	where=H:Fn(usize)+Send+Sync+'static
+1 method crate::<Configuration>::thread_name	params=mut self:Self,closure:F	return=Self	vis=pub	generics=F:	where=F:FnMut(usize)->String+'static
+1 method crate::<Debug for Configuration>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::<Debug for ErrorKind>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for FnContext>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for ThreadPoolBuildError>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for ThreadPoolBuilder>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::<Default for Configuration>::default (derived)	return=Self
+1 method crate::<Default for ThreadPoolBuilder>::default	return=Self
+1 method crate::<Display for ThreadPoolBuildError>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::<Error for ThreadPoolBuildError>::description	params=self:&Self	return=&str
+1 method crate::<Error for ThreadPoolBuildError>::source	params=self:&Self	return=Option<&(dyn Error+'static)>
+1 method crate::<FnContext>::migrated	params=self:&Self	return=bool	vis=pub
+1 method crate::<FnContext>::new	params=migrated:bool	return=Self
+1 method crate::<ThreadPoolBuildError>::is_unsupported	params=self:&Self	return=bool
+1 method crate::<ThreadPoolBuildError>::new	params=kind:ErrorKind	return=ThreadPoolBuildError
+1 method crate::<ThreadPoolBuilder>::breadth_first	params=mut self:Self	return=Self	vis=pub
+1 method crate::<ThreadPoolBuilder>::build	params=self:Self	return=Result<ThreadPool,ThreadPoolBuildError>	vis=pub
+1 method crate::<ThreadPoolBuilder>::build_global	params=self:Self	return=Result<(),ThreadPoolBuildError>	vis=pub
+1 method crate::<ThreadPoolBuilder>::build_scoped	params=self:Self,wrapper:W,with_pool:F	return=Result<R,ThreadPoolBuildError>	vis=pub	generics=W:,F:,R:	where=W:Fn(ThreadBuilder)+Sync,F:FnOnce(&ThreadPool)->R
+1 method crate::<ThreadPoolBuilder>::exit_handler	params=mut self:Self,exit_handler:H	return=Self	vis=pub	generics=H:	where=H:Fn(usize)+Send+Sync+'static
+1 method crate::<ThreadPoolBuilder>::get_breadth_first	params=self:&Self	return=bool
+1 method crate::<ThreadPoolBuilder>::get_num_threads	params=self:&Self	return=usize
+1 method crate::<ThreadPoolBuilder>::get_spawn_handler	params=mut self:&mut Self	return=&mut S
+1 method crate::<ThreadPoolBuilder>::get_stack_size	params=self:&Self	return=Option<usize>
+1 method crate::<ThreadPoolBuilder>::get_thread_name	params=mut self:&mut Self,index:usize	return=Option<String>
+1 method crate::<ThreadPoolBuilder>::new	return=Self	vis=pub
+1 method crate::<ThreadPoolBuilder>::num_threads	params=mut self:Self,num_threads:usize	return=Self	vis=pub
+1 method crate::<ThreadPoolBuilder>::panic_handler	params=mut self:Self,panic_handler:H	return=Self	vis=pub	generics=H:	where=H:Fn(Box<dyn Any+Send>)+Send+Sync+'static
+1 method crate::<ThreadPoolBuilder>::spawn_handler	params=self:Self,spawn:F	return=ThreadPoolBuilder<CustomSpawn<F>>	vis=pub	generics=F:	where=F:FnMut(ThreadBuilder)->io::Result<()>
+1 method crate::<ThreadPoolBuilder>::stack_size	params=mut self:Self,stack_size:usize	return=Self	vis=pub
+1 method crate::<ThreadPoolBuilder>::start_handler	params=mut self:Self,start_handler:H	return=Self	vis=pub	generics=H:	where=H:Fn(usize)+Send+Sync+'static
+1 method crate::<ThreadPoolBuilder>::take_exit_handler	params=mut self:&mut Self	return=Option<Box<ExitHandler>>
+1 method crate::<ThreadPoolBuilder>::take_panic_handler	params=mut self:&mut Self	return=Option<Box<PanicHandler>>
+1 method crate::<ThreadPoolBuilder>::take_start_handler	params=mut self:&mut Self	return=Option<Box<StartHandler>>
+1 method crate::<ThreadPoolBuilder>::thread_name	params=mut self:Self,closure:F	return=Self	vis=pub	generics=F:	where=F:FnMut(usize)->String+'static
+1 method crate::<ThreadPoolBuilder>::use_current_thread	params=mut self:Self	return=Self	vis=pub
+1 method crate::broadcast::<BroadcastContext>::index	params=self:&Self	return=usize	vis=pub
+1 method crate::broadcast::<BroadcastContext>::num_threads	params=self:&Self	return=usize	vis=pub
+1 method crate::broadcast::<BroadcastContext>::with	params=f:impl FnOnce(BroadcastContext<'_>)->R	return=R	vis=pub(super)	generics=R:
+1 method crate::broadcast::<Debug for BroadcastContext>::fmt	params=self:&Self,fmt:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::job::<ArcJob>::as_job_ref	words=unsafe	params=this:&Arc<Self>	return=JobRef	vis=pub(super)
+1 method crate::job::<ArcJob>::as_static_job_ref	params=this:&Arc<Self>	return=JobRef	vis=pub(super)	where=BODY:'static
+1 method crate::job::<ArcJob>::new	params=job:BODY	return=Arc<Self>	vis=pub(super)
+1 method crate::job::<HeapJob>::into_job_ref	words=unsafe	params=self:Box<Self>	return=JobRef	vis=pub(super)
+1 method crate::job::<HeapJob>::into_static_job_ref	params=self:Box<Self>	return=JobRef	vis=pub(super)	where=BODY:'static
+1 method crate::job::<HeapJob>::new	params=job:BODY	return=Box<Self>	vis=pub(super)
+1 method crate::job::<Job for ArcJob>::execute	words=unsafe	params=this:*const()
+1 method crate::job::<Job for HeapJob>::execute	words=unsafe	params=this:*const()
+1 method crate::job::<Job for JobFifo>::execute	words=unsafe	params=this:*const()
+1 method crate::job::<Job for StackJob>::execute	words=unsafe	params=this:*const()
+1 method crate::job::<JobFifo>::new	return=Self	vis=pub(super)
+1 method crate::job::<JobFifo>::push	words=unsafe	params=self:&Self,job_ref:JobRef	return=JobRef	vis=pub(super)
+1 method crate::job::<JobRef>::execute	words=unsafe	params=self:Self	vis=pub(super)
+1 method crate::job::<JobRef>::id	params=self:&Self	return=impl Eq	vis=pub(super)
+1 method crate::job::<JobRef>::new	words=unsafe	params=data:*const T	return=JobRef	vis=pub(super)	generics=T:	where=T:Job
+1 method crate::job::<JobResult>::call	params=func:impl FnOnce(bool)->T	return=Self
+1 method crate::job::<JobResult>::into_return_value	params=self:Self	return=T	vis=pub(super)
+1 method crate::job::<StackJob>::as_job_ref	words=unsafe	params=self:&Self	return=JobRef	vis=pub(super)
+1 method crate::job::<StackJob>::into_result	words=unsafe	params=self:Self	return=R	vis=pub(super)
+1 method crate::job::<StackJob>::new	params=func:F,latch:L	return=StackJob<L,F,R>	vis=pub(super)
+1 method crate::job::<StackJob>::run_inline	words=unsafe	params=self:Self,stolen:bool	return=R	vis=pub(super)
+1 method crate::job::Job::execute	words=unsafe	params=this:*const()	vis=pub(super)
+1 method crate::latch::<AsCoreLatch for CoreLatch>::as_core_latch	params=self:&Self	return=&CoreLatch
+1 method crate::latch::<AsCoreLatch for OnceLatch>::as_core_latch	params=self:&Self	return=&CoreLatch
+1 method crate::latch::<AsCoreLatch for SpinLatch>::as_core_latch	params=self:&Self	return=&CoreLatch
+1 method crate::latch::<CoreLatch>::fall_asleep	params=self:&Self	return=bool	vis=pub(super)
+1 method crate::latch::<CoreLatch>::get_sleepy	params=self:&Self	return=bool	vis=pub(super)
+1 method crate::latch::<CoreLatch>::new	return=Self
+1 method crate::latch::<CoreLatch>::probe	params=self:&Self	return=bool	vis=pub(super)
+1 method crate::latch::<CoreLatch>::set	words=unsafe	params=this:*const Self	return=bool
+1 method crate::latch::<CoreLatch>::wake_up	params=self:&Self	vis=pub(super)
+1 method crate::latch::<CountLatch>::increment	params=self:&Self	vis=pub(super)
+1 method crate::latch::<CountLatch>::new	params=owner:Option<&WorkerThread>	return=Self	vis=pub(super)
+1 method crate::latch::<CountLatch>::wait	params=self:&Self,owner:Option<&WorkerThread>	vis=pub(super)
+1 method crate::latch::<CountLatch>::with_count	params=count:usize,owner:Option<&WorkerThread>	return=Self	vis=pub(super)
+1 method crate::latch::<Debug for CoreLatch>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::latch::<Debug for CountLatch>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::latch::<Debug for CountLatchKind>::fmt	params=self:&Self,f:&mut std::fmt::Formatter<'_>	return=std::fmt::Result
+1 method crate::latch::<Debug for LockLatch>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::latch::<Debug for OnceLatch>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::latch::<Deref for LatchRef>::deref	params=self:&Self	return=&L
+1 method crate::latch::<Latch for CountLatch>::set	words=unsafe	params=this:*const Self
+1 method crate::latch::<Latch for LatchRef>::set	words=unsafe	params=this:*const Self
+1 method crate::latch::<Latch for LockLatch>::set	words=unsafe	params=this:*const Self
+1 method crate::latch::<Latch for SpinLatch>::set	words=unsafe	params=this:*const Self
+1 method crate::latch::<LatchRef>::new	params=inner:&L	return=LatchRef<'_,L>	vis=pub(super)
+1 method crate::latch::<LockLatch>::new	words=const	return=LockLatch	vis=pub(super)
+1 method crate::latch::<LockLatch>::wait	params=self:&Self	vis=pub(super)
+1 method crate::latch::<LockLatch>::wait_and_reset	params=self:&Self	vis=pub(super)
+1 method crate::latch::<OnceLatch>::new	return=OnceLatch	vis=pub(super)
+1 method crate::latch::<OnceLatch>::set_and_tickle_one	words=unsafe	params=this:*const Self,registry:&Registry,target_worker_index:usize	vis=pub(super)
+1 method crate::latch::<SpinLatch>::cross	params=thread:&'r WorkerThread	return=SpinLatch<'r>	vis=pub(super)
+1 method crate::latch::<SpinLatch>::new	params=thread:&'r WorkerThread	return=SpinLatch<'r>	vis=pub(super)
+1 method crate::latch::<SpinLatch>::probe	params=self:&Self	return=bool	vis=pub(super)
+1 method crate::latch::AsCoreLatch::as_core_latch	params=self:&Self	return=&CoreLatch	vis=pub(super)
+1 method crate::latch::Latch::set	words=unsafe	params=this:*const Self	vis=pub(super)
+1 method crate::registry::<Clone for RegistryId>::clone (derived)	params=self:&Self	return=Self
+1 method crate::registry::<CustomSpawn>::new	params=spawn:F	return=Self	vis=pub(super)
+1 method crate::registry::<Debug for CustomSpawn>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::registry::<Debug for DefaultSpawn>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::registry::<Debug for RegistryId>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::registry::<Debug for ThreadBuilder>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::registry::<Default for DefaultSpawn>::default (derived)	return=Self
+1 method crate::registry::<Drop for Terminator>::drop	params=mut self:&mut Self
+1 method crate::registry::<Drop for WorkerThread>::drop	params=mut self:&mut Self
+1 method crate::registry::<Eq for RegistryId>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::registry::<From for WorkerThread>::from	params=thread:ThreadBuilder	return=Self
+1 method crate::registry::<Ord for RegistryId>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::registry::<PartialEq for RegistryId>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::registry::<PartialOrd for RegistryId>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::registry::<Registry>::catch_unwind	params=self:&Self,f:impl FnOnce()	vis=pub(super)
+1 method crate::registry::<Registry>::current	return=Arc<Registry>	vis=pub(super)
+1 method crate::registry::<Registry>::current_num_threads	return=usize	vis=pub(super)
+1 method crate::registry::<Registry>::current_thread	params=self:&Self	return=Option<&WorkerThread>	vis=pub(super)
+1 method crate::registry::<Registry>::has_injected_job	params=self:&Self	return=bool
+1 method crate::registry::<Registry>::id	params=self:&Self	return=RegistryId	vis=pub(super)
+1 method crate::registry::<Registry>::in_worker	params=self:&Self,op:OP	return=R	vis=pub(super)	generics=OP:,R:	where=OP:FnOnce(&WorkerThread,bool)->R+Send,R:Send
+1 method crate::registry::<Registry>::in_worker_cold	words=unsafe	params=self:&Self,op:OP	return=R	generics=OP:,R:	where=OP:FnOnce(&WorkerThread,bool)->R+Send,R:Send
+1 method crate::registry::<Registry>::in_worker_cross	words=unsafe	params=self:&Self,current_thread:&WorkerThread,op:OP	return=R	generics=OP:,R:	where=OP:FnOnce(&WorkerThread,bool)->R+Send,R:Send
+1 method crate::registry::<Registry>::increment_terminate_count	params=self:&Self	vis=pub(super)
+1 method crate::registry::<Registry>::inject	params=self:&Self,injected_job:JobRef	vis=pub(super)
+1 method crate::registry::<Registry>::inject_broadcast	params=self:&Self,injected_jobs:impl ExactSizeIterator<Item=JobRef>	vis=pub(super)
+1 method crate::registry::<Registry>::inject_or_push	params=self:&Self,job_ref:JobRef	vis=pub(super)
+1 method crate::registry::<Registry>::new	params=mut builder:ThreadPoolBuilder<S>	return=Result<Arc<Self>,ThreadPoolBuildError>	vis=pub(super)	generics=S:	where=S:ThreadSpawn
+1 method crate::registry::<Registry>::notify_worker_latch_is_set	params=self:&Self,target_worker_index:usize	vis=pub(super)
+1 method crate::registry::<Registry>::num_threads	params=self:&Self	return=usize	vis=pub(super)
+1 method crate::registry::<Registry>::pop_injected_job	params=self:&Self	return=Option<JobRef>
+1 method crate::registry::<Registry>::terminate	params=self:&Self	vis=pub(super)
+1 method crate::registry::<Registry>::wait_until_primed	params=self:&Self	vis=pub(super)
+1 method crate::registry::<ThreadBuilder>::index	params=self:&Self	return=usize	vis=pub
+1 method crate::registry::<ThreadBuilder>::name	params=self:&Self	return=Option<&str>	vis=pub
+1 method crate::registry::<ThreadBuilder>::run	params=self:Self	vis=pub
+1 method crate::registry::<ThreadBuilder>::stack_size	params=self:&Self	return=Option<usize>	vis=pub
+1 method crate::registry::<ThreadInfo>::new	params=stealer:Stealer<JobRef>	return=ThreadInfo
+1 method crate::registry::<ThreadSpawn for CustomSpawn>::__rayon_private__	params=self:&Self	return=crate::private::PrivateMarker
+1 method crate::registry::<ThreadSpawn for CustomSpawn>::spawn	params=mut self:&mut Self,thread:ThreadBuilder	return=io::Result<()>
+1 method crate::registry::<ThreadSpawn for DefaultSpawn>::__rayon_private__	params=self:&Self	return=crate::private::PrivateMarker
+1 method crate::registry::<ThreadSpawn for DefaultSpawn>::spawn	params=mut self:&mut Self,thread:ThreadBuilder	return=io::Result<()>
+1 method crate::registry::<WorkerThread>::current	return=*const WorkerThread	vis=pub(super)
+1 method crate::registry::<WorkerThread>::execute	words=unsafe	params=self:&Self,job:JobRef	vis=pub(super)
+1 method crate::registry::<WorkerThread>::find_work	params=self:&Self	return=Option<JobRef>
+1 method crate::registry::<WorkerThread>::has_injected_job	params=self:&Self	return=bool
+1 method crate::registry::<WorkerThread>::index	params=self:&Self	return=usize	vis=pub(super)
+1 method crate::registry::<WorkerThread>::local_deque_is_empty	params=self:&Self	return=bool	vis=pub(super)
+1 method crate::registry::<WorkerThread>::push	words=unsafe	params=self:&Self,job:JobRef	vis=pub(super)
+1 method crate::registry::<WorkerThread>::push_fifo	words=unsafe	params=self:&Self,job:JobRef	vis=pub(super)
+1 method crate::registry::<WorkerThread>::registry	params=self:&Self	return=&Arc<Registry>	vis=pub(super)
+1 method crate::registry::<WorkerThread>::set_current	words=unsafe	params=thread:*const WorkerThread
+1 method crate::registry::<WorkerThread>::steal	params=self:&Self	return=Option<JobRef>
+1 method crate::registry::<WorkerThread>::take_local_job	params=self:&Self	return=Option<JobRef>	vis=pub(super)
+1 method crate::registry::<WorkerThread>::wait_until	words=unsafe	params=self:&Self,latch:&L	vis=pub(super)	generics=L:AsCoreLatch+?Sized
+1 method crate::registry::<WorkerThread>::wait_until_cold	words=unsafe	params=self:&Self,latch:&CoreLatch
+1 method crate::registry::<WorkerThread>::wait_until_out_of_work	words=unsafe	params=self:&Self
+1 method crate::registry::<WorkerThread>::yield_local	params=self:&Self	return=Yield	vis=pub(super)
+1 method crate::registry::<WorkerThread>::yield_now	params=self:&Self	return=Yield	vis=pub(super)
+1 method crate::registry::<XorShift64Star>::new	return=Self
+1 method crate::registry::<XorShift64Star>::next	params=self:&Self	return=u64
+1 method crate::registry::<XorShift64Star>::next_usize	params=self:&Self,n:usize	return=usize
+1 method crate::registry::ThreadSpawn::__rayon_private__	params=self:&Self	return=crate::private::PrivateMarker	vis=pub
+1 method crate::registry::ThreadSpawn::spawn	params=mut self:&mut Self,thread:ThreadBuilder	return=io::Result<()>	vis=pub
+1 method crate::scope::<Debug for Scope>::fmt	params=self:&Self,fmt:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::scope::<Debug for ScopeFifo>::fmt	params=self:&Self,fmt:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::scope::<Scope>::new	params=owner:Option<&WorkerThread>,registry:Option<&Arc<Registry>>	return=Self
+1 method crate::scope::<Scope>::spawn	params=self:&Self,body:BODY	vis=pub	generics=BODY:	where=BODY:FnOnce(&Scope<'scope>)+Send+'scope
+1 method crate::scope::<Scope>::spawn_broadcast	params=self:&Self,body:BODY	vis=pub	generics=BODY:	where=BODY:Fn(&Scope<'scope>,BroadcastContext<'_>)+Send+Sync+'scope
+1 method crate::scope::<ScopeBase>::complete	params=self:&Self,owner:Option<&WorkerThread>,func:FUNC	return=R	generics=FUNC:,R:	where=FUNC:FnOnce()->R
+1 method crate::scope::<ScopeBase>::execute_job	words=unsafe	params=this:*const Self,func:FUNC	generics=FUNC:	where=FUNC:FnOnce()
+1 method crate::scope::<ScopeBase>::execute_job_closure	words=unsafe	params=this:*const Self,func:FUNC	return=Option<R>	generics=FUNC:,R:	where=FUNC:FnOnce()->R
+1 method crate::scope::<ScopeBase>::heap_job_ref	params=self:&Self,job:Box<HeapJob<FUNC>>	return=JobRef	generics=FUNC:	where=FUNC:FnOnce()+Send+'scope
+1 method crate::scope::<ScopeBase>::inject_broadcast	params=self:&Self,job:Arc<ArcJob<FUNC>>	generics=FUNC:	where=FUNC:Fn()+Send+Sync+'scope
+1 method crate::scope::<ScopeBase>::job_panicked	params=self:&Self,err:Box<dyn Any+Send+'static>
+1 method crate::scope::<ScopeBase>::maybe_propagate_panic	params=self:&Self
+1 method crate::scope::<ScopeBase>::new	params=owner:Option<&WorkerThread>,registry:Option<&Arc<Registry>>	return=Self
+1 method crate::scope::<ScopeFifo>::new	params=owner:Option<&WorkerThread>,registry:Option<&Arc<Registry>>	return=Self
+1 method crate::scope::<ScopeFifo>::spawn_broadcast	params=self:&Self,body:BODY	vis=pub	generics=BODY:	where=BODY:Fn(&ScopeFifo<'scope>,BroadcastContext<'_>)+Send+Sync+'scope
+1 method crate::scope::<ScopeFifo>::spawn_fifo	params=self:&Self,body:BODY	vis=pub	generics=BODY:	where=BODY:FnOnce(&ScopeFifo<'scope>)+Send+'scope
+1 method crate::scope::<ScopePtr>::as_ref	words=unsafe	params=self:&Self	return=&T
+1 method crate::sleep::<Default for WorkerSleepState>::default (derived)	return=Self
+1 method crate::sleep::<IdleState>::wake_fully	params=mut self:&mut Self
+1 method crate::sleep::<IdleState>::wake_partly	params=mut self:&mut Self
+1 method crate::sleep::<Sleep>::announce_sleepy	params=self:&Self	return=JobsEventCounter
+1 method crate::sleep::<Sleep>::new	params=n_threads:usize	return=Sleep	vis=pub(super)
+1 method crate::sleep::<Sleep>::new_injected_jobs	params=self:&Self,num_jobs:u32,queue_was_empty:bool	vis=pub(super)
+1 method crate::sleep::<Sleep>::new_internal_jobs	params=self:&Self,num_jobs:u32,queue_was_empty:bool	vis=pub(super)
+1 method crate::sleep::<Sleep>::new_jobs	params=self:&Self,num_jobs:u32,queue_was_empty:bool
+1 method crate::sleep::<Sleep>::no_work_found	params=self:&Self,idle_state:&mut IdleState,latch:&CoreLatch,has_injected_jobs:impl FnOnce()->bool	vis=pub(super)
+1 method crate::sleep::<Sleep>::notify_worker_latch_is_set	params=self:&Self,target_worker_index:usize	vis=pub(super)
+1 method crate::sleep::<Sleep>::sleep	params=self:&Self,idle_state:&mut IdleState,latch:&CoreLatch,has_injected_jobs:impl FnOnce()->bool
+1 method crate::sleep::<Sleep>::start_looking	params=self:&Self,worker_index:usize	return=IdleState	vis=pub(super)
+1 method crate::sleep::<Sleep>::wake_any_threads	params=self:&Self,mut num_to_wake:u32
+1 method crate::sleep::<Sleep>::wake_specific_thread	params=self:&Self,index:usize	return=bool
+1 method crate::sleep::<Sleep>::work_found	params=self:&Self	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::add_inactive_thread	params=self:&Self	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::increment_jobs_event_counter_if	params=self:&Self,increment_when:impl Fn(JobsEventCounter)->bool	return=Counters	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::load	params=self:&Self,ordering:Ordering	return=Counters	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::new	return=AtomicCounters	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::sub_inactive_thread	params=self:&Self	return=usize	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::sub_sleeping_thread	params=self:&Self	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::try_add_sleeping_thread	params=self:&Self,old_value:Counters	return=bool	vis=pub(super)
+1 method crate::sleep::counters::<AtomicCounters>::try_exchange	params=self:&Self,old_value:Counters,new_value:Counters,ordering:Ordering	return=bool
+1 method crate::sleep::counters::<Clone for Counters>::clone (derived)	params=self:&Self	return=Self
+1 method crate::sleep::counters::<Clone for JobsEventCounter>::clone (derived)	params=self:&Self	return=Self
+1 method crate::sleep::counters::<Counters>::awake_but_idle_threads	params=self:Self	return=usize	vis=pub(super)
+1 method crate::sleep::counters::<Counters>::inactive_threads	params=self:Self	return=usize	vis=pub(super)
+1 method crate::sleep::counters::<Counters>::increment_jobs_counter	params=self:Self	return=Counters
+1 method crate::sleep::counters::<Counters>::jobs_counter	params=self:Self	return=JobsEventCounter	vis=pub(super)
+1 method crate::sleep::counters::<Counters>::new	params=word:usize	return=Counters
+1 method crate::sleep::counters::<Counters>::sleeping_threads	params=self:Self	return=usize	vis=pub(super)
+1 method crate::sleep::counters::<Debug for Counters>::fmt	params=self:&Self,fmt:&mut std::fmt::Formatter<'_>	return=std::fmt::Result
+1 method crate::sleep::counters::<Debug for JobsEventCounter>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::sleep::counters::<JobsEventCounter>::as_usize	params=self:Self	return=usize	vis=pub(super)
+1 method crate::sleep::counters::<JobsEventCounter>::is_active	params=self:Self	return=bool	vis=pub(super)
+1 method crate::sleep::counters::<JobsEventCounter>::is_sleepy	params=self:Self	return=bool	vis=pub(super)
+1 method crate::sleep::counters::<PartialEq for JobsEventCounter>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::sleep::counters::<PartialOrd for JobsEventCounter>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::thread_pool::<Clone for Yield>::clone (derived)	params=self:&Self	return=Self
+1 method crate::thread_pool::<Debug for ThreadPool>::fmt	params=self:&Self,fmt:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::thread_pool::<Debug for Yield>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::thread_pool::<Drop for ThreadPool>::drop	params=mut self:&mut Self
+1 method crate::thread_pool::<PartialEq for Yield>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::thread_pool::<ThreadPool>::broadcast	params=self:&Self,op:OP	return=Vec<R>	vis=pub	generics=OP:,R:	where=OP:Fn(BroadcastContext<'_>)->R+Sync,R:Send
+1 method crate::thread_pool::<ThreadPool>::build	params=builder:ThreadPoolBuilder<S>	return=Result<ThreadPool,ThreadPoolBuildError>	vis=pub(super)	generics=S:	where=S:ThreadSpawn
+1 method crate::thread_pool::<ThreadPool>::current_num_threads	params=self:&Self	return=usize	vis=pub
+1 method crate::thread_pool::<ThreadPool>::current_thread_has_pending_tasks	params=self:&Self	return=Option<bool>	vis=pub
+1 method crate::thread_pool::<ThreadPool>::current_thread_index	params=self:&Self	return=Option<usize>	vis=pub
+1 method crate::thread_pool::<ThreadPool>::in_place_scope	params=self:&Self,op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&Scope<'scope>)->R
+1 method crate::thread_pool::<ThreadPool>::in_place_scope_fifo	params=self:&Self,op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&ScopeFifo<'scope>)->R
+1 method crate::thread_pool::<ThreadPool>::install	params=self:&Self,op:OP	return=R	vis=pub	generics=OP:,R:	where=OP:FnOnce()->R+Send,R:Send
+1 method crate::thread_pool::<ThreadPool>::join	params=self:&Self,oper_a:A,oper_b:B	return=(RA,RB)	vis=pub	generics=A:,B:,RA:,RB:	where=A:FnOnce()->RA+Send,B:FnOnce()->RB+Send,RA:Send,RB:Send
+1 method crate::thread_pool::<ThreadPool>::new	params=configuration:crate::Configuration	return=Result<ThreadPool,Box<dyn Error>>	vis=pub
+1 method crate::thread_pool::<ThreadPool>::scope	params=self:&Self,op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&Scope<'scope>)->R+Send,R:Send
+1 method crate::thread_pool::<ThreadPool>::scope_fifo	params=self:&Self,op:OP	return=R	vis=pub	generics='scope:,OP:,R:	where=OP:FnOnce(&ScopeFifo<'scope>)->R+Send,R:Send
+1 method crate::thread_pool::<ThreadPool>::spawn	params=self:&Self,op:OP	vis=pub	generics=OP:	where=OP:FnOnce()+Send+'static
+1 method crate::thread_pool::<ThreadPool>::spawn_broadcast	params=self:&Self,op:OP	vis=pub	generics=OP:	where=OP:Fn(BroadcastContext<'_>)+Send+Sync+'static
+1 method crate::thread_pool::<ThreadPool>::spawn_fifo	params=self:&Self,op:OP	vis=pub	generics=OP:	where=OP:FnOnce()+Send+'static
+1 method crate::thread_pool::<ThreadPool>::yield_local	params=self:&Self	return=Option<Yield>	vis=pub
+1 method crate::thread_pool::<ThreadPool>::yield_now	params=self:&Self	return=Option<Yield>	vis=pub
+1 method crate::unwind::<Drop for AbortIfPanic>::drop	params=mut self:&mut Self
 1 mod crate::broadcast
 1 mod crate::compile_fail
 1 mod crate::compile_fail::quicksort_race1
@@ -436,50 +438,50 @@
 1 mod crate::spawn
 1 mod crate::thread_pool
 1 mod crate::unwind
-1 static crate::registry::THE_REGISTRY
-1 static crate::registry::THE_REGISTRY_SET
-1 struct crate::Configuration
-1 struct crate::FnContext
-1 struct crate::ThreadPoolBuildError
-1 struct crate::ThreadPoolBuilder
-1 struct crate::broadcast::BroadcastContext
-1 struct crate::job::ArcJob
-1 struct crate::job::HeapJob
-1 struct crate::job::JobFifo
-1 struct crate::job::JobRef
-1 struct crate::job::StackJob
-1 struct crate::latch::CoreLatch
-1 struct crate::latch::CountLatch
-1 struct crate::latch::LatchRef
-1 struct crate::latch::LockLatch
-1 struct crate::latch::OnceLatch
-1 struct crate::latch::SpinLatch
-1 struct crate::private::PrivateMarker
-1 struct crate::registry::CustomSpawn
-1 struct crate::registry::DefaultSpawn
-1 struct crate::registry::Registry
-1 struct crate::registry::RegistryId
-1 struct crate::registry::Terminator
-1 struct crate::registry::ThreadBuilder
-1 struct crate::registry::ThreadInfo
-1 struct crate::registry::WorkerThread
-1 struct crate::registry::XorShift64Star
-1 struct crate::scope::Scope
-1 struct crate::scope::ScopeBase
-1 struct crate::scope::ScopeFifo
-1 struct crate::scope::ScopePtr
-1 struct crate::sleep::IdleState
-1 struct crate::sleep::Sleep
-1 struct crate::sleep::WorkerSleepState
-1 struct crate::sleep::counters::AtomicCounters
-1 struct crate::sleep::counters::Counters
-1 struct crate::sleep::counters::JobsEventCounter
-1 struct crate::thread_pool::ThreadPool
-1 struct crate::unwind::AbortIfPanic
-1 trait crate::job::Job
-1 trait crate::latch::AsCoreLatch
-1 trait crate::latch::Latch
-1 trait crate::registry::ThreadSpawn
-1 type crate::ExitHandler
-1 type crate::PanicHandler
-1 type crate::StartHandler
+1 static crate::registry::THE_REGISTRY	words=mut	type=Option<Arc<Registry>>
+1 static crate::registry::THE_REGISTRY_SET	type=Once
+1 struct crate::Configuration	fields={builder:ThreadPoolBuilder}	vis=pub
+1 struct crate::FnContext	fields={migrated:bool,_marker:PhantomData<*mut()>}	vis=pub
+1 struct crate::ThreadPoolBuildError	fields={kind:ErrorKind}	vis=pub
+1 struct crate::ThreadPoolBuilder	fields={num_threads:usize,use_current_thread:bool,panic_handler:Option<Box<PanicHandler>>,get_thread_name:Option<Box<dyn FnMut(usize)->String>>,stack_size:Option<usize>,start_handler:Option<Box<StartHandler>>,exit_handler:Option<Box<ExitHandler>>,spawn_handler:S,breadth_first:bool}	vis=pub	generics=S:=DefaultSpawn
+1 struct crate::broadcast::BroadcastContext	fields={worker:&'a WorkerThread,_marker:PhantomData<&'a mut dyn Fn()>}	vis=pub	generics='a:
+1 struct crate::job::ArcJob	fields={job:BODY}	vis=pub(super)	generics=BODY:	where=BODY:Fn()+Send+Sync
+1 struct crate::job::HeapJob	fields={job:BODY}	vis=pub(super)	generics=BODY:	where=BODY:FnOnce()+Send
+1 struct crate::job::JobFifo	fields={inner:Injector<JobRef>}	vis=pub(super)
+1 struct crate::job::JobRef	fields={pointer:*const(),execute_fn:unsafe fn(*const())}	vis=pub(super)
+1 struct crate::job::StackJob	fields={pub(super)latch:L,func:UnsafeCell<Option<F>>,result:UnsafeCell<JobResult<R>>}	vis=pub(super)	generics=L:,F:,R:	where=L:Latch+Sync,F:FnOnce(bool)->R+Send,R:Send
+1 struct crate::latch::CoreLatch	fields={state:AtomicUsize}	vis=pub(super)
+1 struct crate::latch::CountLatch	fields={counter:AtomicUsize,kind:CountLatchKind}	vis=pub(super)
+1 struct crate::latch::LatchRef	fields={inner:*const L,marker:PhantomData<&'a L>}	vis=pub(super)	generics='a:,L:
+1 struct crate::latch::LockLatch	fields={m:Mutex<bool>,v:Condvar}	vis=pub(super)
+1 struct crate::latch::OnceLatch	fields={core_latch:CoreLatch}	vis=pub(super)
+1 struct crate::latch::SpinLatch	fields={core_latch:CoreLatch,registry:&'r Arc<Registry>,target_worker_index:usize,cross:bool}	vis=pub(super)	generics='r:
+1 struct crate::private::PrivateMarker	vis=pub
+1 struct crate::registry::CustomSpawn	fields=(F)	vis=pub	generics=F:
+1 struct crate::registry::DefaultSpawn	vis=pub
+1 struct crate::registry::Registry	fields={thread_infos:Vec<ThreadInfo>,sleep:Sleep,injected_jobs:Injector<JobRef>,broadcasts:Mutex<Vec<Worker<JobRef>>>,panic_handler:Option<Box<PanicHandler>>,start_handler:Option<Box<StartHandler>>,exit_handler:Option<Box<ExitHandler>>,terminate_count:AtomicUsize}	vis=pub(super)
+1 struct crate::registry::RegistryId	fields={addr:usize}	vis=pub(super)
+1 struct crate::registry::Terminator	fields=(&'a Arc<Registry>)	generics='a:
+1 struct crate::registry::ThreadBuilder	fields={name:Option<String>,stack_size:Option<usize>,worker:Worker<JobRef>,stealer:Stealer<JobRef>,registry:Arc<Registry>,index:usize}	vis=pub
+1 struct crate::registry::ThreadInfo	fields={primed:LockLatch,stopped:LockLatch,terminate:OnceLatch,stealer:Stealer<JobRef>}
+1 struct crate::registry::WorkerThread	fields={worker:Worker<JobRef>,stealer:Stealer<JobRef>,fifo:JobFifo,index:usize,rng:XorShift64Star,registry:Arc<Registry>}	vis=pub(super)
+1 struct crate::registry::XorShift64Star	fields={state:Cell<u64>}
+1 struct crate::scope::Scope	fields={base:ScopeBase<'scope>}	vis=pub	generics='scope:
+1 struct crate::scope::ScopeBase	fields={registry:Arc<Registry>,panic:AtomicPtr<Box<dyn Any+Send+'static>>,job_completed_latch:CountLatch,marker:PhantomData<Box<dyn FnOnce(&Scope<'scope>)+Send+Sync+'scope>>}	generics='scope:
+1 struct crate::scope::ScopeFifo	fields={base:ScopeBase<'scope>,fifos:Vec<JobFifo>}	vis=pub	generics='scope:
+1 struct crate::scope::ScopePtr	fields=(*const T)	generics=T:
+1 struct crate::sleep::IdleState	fields={worker_index:usize,rounds:u32,jobs_counter:JobsEventCounter}	vis=pub(super)
+1 struct crate::sleep::Sleep	fields={worker_sleep_states:Vec<CachePadded<WorkerSleepState>>,counters:AtomicCounters}	vis=pub(super)
+1 struct crate::sleep::WorkerSleepState	fields={is_blocked:Mutex<bool>,condvar:Condvar}
+1 struct crate::sleep::counters::AtomicCounters	fields={value:AtomicUsize}	vis=pub(super)
+1 struct crate::sleep::counters::Counters	fields={word:usize}	vis=pub(super)
+1 struct crate::sleep::counters::JobsEventCounter	fields=(usize)	vis=pub(super)
+1 struct crate::thread_pool::ThreadPool	fields={registry:Arc<Registry>}	vis=pub
+1 struct crate::unwind::AbortIfPanic	vis=pub(super)
+1 trait crate::job::Job	vis=pub(super)
+1 trait crate::latch::AsCoreLatch	vis=pub(super)
+1 trait crate::latch::Latch	vis=pub(super)
+1 trait crate::registry::ThreadSpawn	vis=pub
+1 type crate::ExitHandler	type=dyn Fn(usize)+Send+Sync
+1 type crate::PanicHandler	type=dyn Fn(Box<dyn Any+Send>)+Send+Sync
+1 type crate::StartHandler	type=dyn Fn(usize)+Send+Sync
