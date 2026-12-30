@@ -1,0 +1,454 @@
+//! A name that leads to another member of the workspace is linked to the item there, and stays right when either changes.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use cozo::DataValue;
+use ploke_db::{Database, to_uuid};
+use ploke_transform::transform::rows_of_crate;
+use syn_parser::{parse_workspace, try_run_phases_and_merge};
+use tempfile::TempDir;
+use uuid::Uuid;
+
+const CORE: &str = r#"
+pub mod light {
+    pub struct Lamp;
+    pub enum Color { Red }
+    pub trait Shine { fn shine(&self); }
+    pub fn glow() {}
+    pub(crate) struct Wick;
+    pub mod deep { pub union Bits { a: u8 } }
+}
+mod hidden { pub struct Shade; pub struct Cord; }
+pub use hidden::Shade;
+pub use light::Lamp as Lantern;
+pub mod prelude { pub use crate::light::*; pub use crate::hidden::Cord; }
+#[macro_export]
+macro_rules! light { () => {}; }
+pub mod twice { pub struct Twin; pub fn Twin() {} }
+"#;
+
+/// Names of `core-lib` go through this package.
+const MIDDLE: &str = r#"
+pub use core_lib;
+pub use core_lib::light::Color as Hue;
+pub mod all { pub use core_lib::prelude::*; }
+pub mod other { pub use serde::*; pub struct Own; }
+pub type Alias = core_lib::Lantern;
+"#;
+
+const APP: &str = r#"
+use core_lib::light::{self, Lamp, Shine};
+use core_lib::prelude::*;
+use renamed::Hue;
+use renamed::all::Cord;
+use core_lib::light;
+use core_lib::twice::Twin;
+use core_lib::light::Wick;
+use core_lib::light::Color::Red;
+use core_lib::light::Absent;
+use renamed::other::Unknown;
+use serde::Serialize;
+mod inner { pub use core_lib::Shade; }
+use inner::Shade;
+pub struct Desk {
+    pub lamp: Lamp,
+    pub all: Vec<Option<light::deep::Bits>>,
+    pub hue: Hue,
+    pub cord: Cord,
+    pub shade: Shade,
+    pub through: renamed::core_lib::Lantern,
+    pub by_glob: Color,
+    pub alias: renamed::Alias,
+    pub written: serde::Value,
+}
+impl Shine for Desk { fn shine(&self) {} }
+impl core_lib::light::Shine for Lamp { fn shine(&self) { let _: Self; } }
+"#;
+
+fn write(root: &Path, file: &str, text: &str) {
+    let file = root.join(file);
+    fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+    fs::write(file, text).expect("write file");
+}
+
+fn workspace() -> TempDir {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    // Stored in the order of their names, so `app` comes before what it depends on.
+    let shared = "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"core\", \"middle\"]\n\
+                  [workspace.dependencies]\ncore-lib = { path = \"core\" }\n";
+    write(root, "Cargo.toml", shared);
+    let member = |folder: &str, name: &str, dependencies: &str, text: &str| {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{dependencies}"
+        );
+        write(root, &format!("{folder}/Cargo.toml"), &manifest);
+        write(root, &format!("{folder}/src/lib.rs"), text);
+    };
+    member("core", "core-lib", "", CORE);
+    let middle = "core-lib = { path = \"../core\" }\nserde = \"1\"\n";
+    member("middle", "middle", middle, MIDDLE);
+    let app = "core-lib = { workspace = true }\nserde = \"1\"\n\
+               renamed = { package = \"middle\", path = \"../middle\" }\n";
+    member("app", "app", app, APP);
+    folder
+}
+
+fn index(root: &Path) -> Database {
+    let db = Database::init_with_schema().expect("database");
+    let parsed = parse_workspace(root, None).expect("the workspace parses");
+    db.store_workspace(parsed).expect("stored");
+    db
+}
+
+fn store(db: &Database, root: &Path) {
+    let mut parsed = try_run_phases_and_merge(root).expect("the package parses");
+    let graph = parsed.extract_merged_graph().expect("a graph");
+    db.store_crate(graph, &parsed.extract_module_trees())
+        .expect("stored");
+}
+
+fn text(value: &DataValue) -> String {
+    match value {
+        DataValue::Str(text) => text.to_string(),
+        DataValue::List(names) => names.iter().map(text).collect::<Vec<_>>().join("::"),
+        DataValue::Null => String::new(),
+        other => panic!("not text: {other:?}"),
+    }
+}
+
+/// The name of every item, with the path of its module.
+fn places(db: &Database) -> BTreeMap<Uuid, String> {
+    let mut places = BTreeMap::new();
+    for table in ["struct", "enum", "union", "trait", "type_alias", "function"] {
+        let script = format!(
+            "?[id, path, name] := *{table} {{ id, name, module_id @ 'NOW' }}, *module {{ id: module_id, path @ 'NOW' }}"
+        );
+        for row in db.raw_query(&script).expect("items").rows {
+            let place = format!("{table} {}::{}", text(&row[1]), text(&row[2]));
+            places.insert(to_uuid(&row[0]).expect("an ID"), place);
+        }
+    }
+    for table in ["module", "macro"] {
+        let column = if table == "module" { "path" } else { "name" };
+        let script = format!("?[id, {column}] := *{table} {{ id, {column} @ 'NOW' }}");
+        for row in db.raw_query(&script).expect("items").rows {
+            let place = format!("{table} {}", text(&row[1]));
+            places.insert(to_uuid(&row[0]).expect("an ID"), place);
+        }
+    }
+    places
+}
+
+/// Every name that leads out of `app`: its path, the kind of what is written, and where it leads.
+fn outcomes(db: &Database) -> BTreeSet<(String, String, String)> {
+    let places = places(db);
+    let mut found = BTreeSet::new();
+    let script = "of_app[id] := *crate_context { name, id: crate @ 'NOW' }, name == 'app',
+            *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name', id in ids
+        ?[path, kind, target, table] := of_app[id], *outside_name { source_id: id, kind, path @ 'NOW' },
+            *outside_link { source_id: id, target_id: target, target_table: table @ 'NOW' }";
+    for row in db.raw_query(script).expect("links").rows {
+        let target = &places[&to_uuid(&row[2]).expect("an ID")];
+        assert!(target.starts_with(&text(&row[3])), "{target}: {row:?}");
+        found.insert((text(&row[0]), text(&row[1]), target.clone()));
+    }
+    let script = "of_app[id] := *crate_context { name, id: crate @ 'NOW' }, name == 'app',
+            *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name', id in ids
+        ?[path, kind, cause, detail] := of_app[id], *outside_name { source_id: id, kind, path @ 'NOW' },
+            *outside_gap { source_id: id, cause, detail @ 'NOW' }";
+    for row in db.raw_query(script).expect("gaps").rows {
+        let gap = format!("{} {}", text(&row[2]), text(&row[3]));
+        found.insert((text(&row[0]), text(&row[1]), gap.trim().to_string()));
+    }
+    found
+}
+
+fn expected() -> BTreeSet<(String, String, String)> {
+    let expected = [
+        // Imports
+        ("core_lib::light", "Import", "module crate::light"),
+        (
+            "core_lib::light::Lamp",
+            "Import",
+            "struct crate::light::Lamp",
+        ),
+        (
+            "core_lib::light::Shine",
+            "Import",
+            "trait crate::light::Shine",
+        ),
+        ("core_lib::prelude", "Import", "module crate::prelude"),
+        ("renamed::Hue", "Import", "enum crate::light::Color"),
+        ("renamed::all::Cord", "Import", "struct crate::hidden::Cord"),
+        // A module and a macro have the same name.
+        ("core_lib::light", "Import", "macro light"),
+        (
+            "core_lib::twice::Twin",
+            "Import",
+            "struct crate::twice::Twin",
+        ),
+        (
+            "core_lib::twice::Twin",
+            "Import",
+            "function crate::twice::Twin",
+        ),
+        ("core_lib::Shade", "Import", "struct crate::hidden::Shade"),
+        // Types and traits
+        (
+            "core_lib::light::Lamp",
+            "Ordinary",
+            "struct crate::light::Lamp",
+        ),
+        (
+            "core_lib::light::deep::Bits",
+            "Ordinary",
+            "union crate::light::deep::Bits",
+        ),
+        ("renamed::Hue", "Ordinary", "enum crate::light::Color"),
+        (
+            "renamed::all::Cord",
+            "Ordinary",
+            "struct crate::hidden::Cord",
+        ),
+        ("core_lib::Shade", "Ordinary", "struct crate::hidden::Shade"),
+        (
+            "renamed::core_lib::Lantern",
+            "Ordinary",
+            "struct crate::light::Lamp",
+        ),
+        (
+            "core_lib::prelude::Color",
+            "Ordinary",
+            "enum crate::light::Color",
+        ),
+        ("renamed::Alias", "Ordinary", "type_alias crate::Alias"),
+        (
+            "core_lib::light::Shine",
+            "Trait",
+            "trait crate::light::Shine",
+        ),
+        // No link, with the cause
+        (
+            "core_lib::light::Wick",
+            "Import",
+            "NotExported core_lib::light::Wick",
+        ),
+        (
+            "core_lib::light::Absent",
+            "Import",
+            "NotExported core_lib::light::Absent",
+        ),
+        ("core_lib::light::Color::Red", "Import", "InsideItem"),
+        ("renamed::other::Unknown", "Import", "MaybeFromGlob serde"),
+        ("serde::Serialize", "Import", "NotStored serde"),
+        ("serde::Value", "Ordinary", "NotStored serde"),
+        // A glob import could have brought these.
+        ("core_lib::prelude::Vec", "Ordinary", "StandardLibrary"),
+        ("std::prelude::v1::Vec", "Ordinary", "StandardLibrary"),
+        ("core_lib::prelude::Option", "Ordinary", "StandardLibrary"),
+        ("std::prelude::v1::Option", "Ordinary", "StandardLibrary"),
+    ];
+    let expected = expected.into_iter();
+    expected
+        .map(|(path, kind, to)| (path.to_string(), kind.to_string(), to.to_string()))
+        .collect()
+}
+
+#[track_caller]
+fn assert_same(
+    found: BTreeSet<(String, String, String)>,
+    expected: BTreeSet<(String, String, String)>,
+) {
+    let missing: Vec<_> = expected.difference(&found).collect();
+    let extra: Vec<_> = found.difference(&expected).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "missing {missing:#?}\nnot expected {extra:#?}"
+    );
+}
+
+/// `db` has the rows that a new database would have.
+#[track_caller]
+fn assert_like_new(db: &Database, root: &Path) {
+    let fresh = index(root);
+    let crates = fresh.list_crate_context_rows().expect("crates");
+    assert_eq!(
+        db.list_crate_context_rows().expect("crates").len(),
+        crates.len()
+    );
+    for found in crates {
+        let rows = |db: &Database| rows_of_crate(db, found.namespace).expect("rows");
+        for (now, new) in rows(db).into_iter().zip(rows(&fresh)) {
+            assert_eq!(now, new, "`{}` of `{}`", now.table, found.name);
+        }
+    }
+}
+
+#[test]
+fn names_of_other_members_lead_to_their_items() {
+    let folder = workspace();
+    assert_same(outcomes(&index(folder.path())), expected());
+}
+
+/// `Desk` has a field of type `Lamp`, and the text of `Lamp` is in the other package.
+#[test]
+fn a_type_in_a_signature_leads_to_its_definition() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let script = "?[file, name] := *struct { id: desk, name: owner @ 'NOW' }, owner == 'Desk',
+            *field { owner_id: desk, name: field, type_id @ 'NOW' }, field == 'lamp',
+            *outside_link { source_id: type_id, target_id @ 'NOW' },
+            *struct { id: target_id, name, module_id @ 'NOW' }, *module { id: module_id, path @ 'NOW' },
+            *module_at { namespace, module_id @ 'NOW' }, *crate_context { id: namespace, root_path: file @ 'NOW' }";
+    let rows = db.raw_query(script).expect("the definition").rows;
+    let found: Vec<_> = rows
+        .iter()
+        .map(|row| (text(&row[0]), text(&row[1])))
+        .collect();
+    let core = folder.path().join("core").display().to_string();
+    assert_eq!(found, [(core, "Lamp".to_string())]);
+}
+
+#[test]
+fn links_follow_when_a_member_is_stored_again() {
+    let folder = workspace();
+    let root = folder.path();
+    let db = index(root);
+
+    // Nothing changed: no row is written.
+    for member in ["app", "core", "middle"] {
+        let mut parsed = try_run_phases_and_merge(&root.join(member)).expect("parses");
+        let graph = parsed.extract_merged_graph().expect("a graph");
+        let again = db.store_crate(graph, &parsed.extract_module_trees());
+        assert_eq!(again.expect("stored again").rows, 0, "{member}");
+    }
+
+    // The user changes.
+    write(
+        root,
+        "app/src/lib.rs",
+        &format!("{APP}pub fn new(_: Lamp) {{}}\n"),
+    );
+    store(&db, &root.join("app"));
+    assert_same(outcomes(&db), expected());
+    assert_like_new(&db, root);
+
+    // A name goes, another one comes, and one moves. `app` is not stored again, and sees two of them through `middle`.
+    let changed = CORE
+        .replace("pub struct Cord;", "")
+        .replace("pub use crate::hidden::Cord;", "pub struct Cord;")
+        .replace("pub fn glow() {}", "pub struct Absent;")
+        .replace("pub enum Color { Red }", "pub struct Color;");
+    write(root, "core/src/lib.rs", &changed);
+    store(&db, &root.join("core"));
+    let mut now = expected();
+    let mut turn = |path: &str, kind: &str, old: &str, new: &str| {
+        let row = |to: &str| (path.to_string(), kind.to_string(), to.to_string());
+        assert!(now.remove(&row(old)), "{path}");
+        now.insert(row(new));
+    };
+    for kind in ["Import", "Ordinary"] {
+        let (old, new) = ("struct crate::hidden::Cord", "struct crate::prelude::Cord");
+        turn("renamed::all::Cord", kind, old, new);
+        let (old, new) = ("enum crate::light::Color", "struct crate::light::Color");
+        turn("renamed::Hue", kind, old, new);
+    }
+    let (old, new) = ("enum crate::light::Color", "struct crate::light::Color");
+    turn("core_lib::prelude::Color", "Ordinary", old, new);
+    let (old, new) = (
+        "NotExported core_lib::light::Absent",
+        "struct crate::light::Absent",
+    );
+    turn("core_lib::light::Absent", "Import", old, new);
+    assert_same(outcomes(&db), now);
+    assert_like_new(&db, root);
+
+    // One in the middle changes.
+    write(
+        root,
+        "middle/src/lib.rs",
+        &MIDDLE.replace(" as Hue", " as Tint"),
+    );
+    store(&db, &root.join("middle"));
+    let hue = (
+        "renamed::Hue".into(),
+        "Import".into(),
+        "NotExported renamed::Hue".into(),
+    );
+    assert!(outcomes(&db).contains(&hue));
+    assert_like_new(&db, root);
+}
+
+#[test]
+fn the_order_of_storing_does_not_matter() {
+    let folder = workspace();
+    let root = folder.path();
+    for order in [["core", "middle", "app"], ["app", "middle", "core"]] {
+        let db = Database::init_with_schema().expect("database");
+        for member in order {
+            store(&db, &root.join(member));
+        }
+        assert_same(outcomes(&db), expected());
+    }
+}
+
+#[tokio::test]
+async fn no_link_leads_to_a_removed_member() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let crates = db.list_crate_context_rows().expect("crates");
+    let core = crates.iter().find(|found| found.name == "core-lib");
+    let core = core.expect("the member").namespace;
+    db.remove_namespace(core).await.expect("removed");
+
+    let outcomes = outcomes(&db);
+    let lamp = |kind: &str| {
+        let gap = "NotStored core-lib".to_string();
+        ("core_lib::light::Lamp".to_string(), kind.to_string(), gap)
+    };
+    assert!(outcomes.contains(&lamp("Import")) && outcomes.contains(&lamp("Ordinary")));
+    let alias = (
+        "renamed::Alias".into(),
+        "Ordinary".into(),
+        "type_alias crate::Alias".into(),
+    );
+    assert!(outcomes.contains(&alias), "the other member is still there");
+}
+
+#[test]
+fn the_manifest_says_what_depends_on_what() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let script = "?[from, name, package, source, folder, stored] :=
+            *crate_context { id, name: from @ 'NOW' },
+            *dependency { owner_id: id, name, package, package_id, source, folder @ 'NOW' },
+            here[package_id, stored]
+        here[id, stored] := *dependency { package_id: id @ 'NOW' }, *crate_context { id: found @ 'NOW' }, found == id, stored = 'yes'
+        here[id, stored] := *dependency { package_id: id @ 'NOW' }, not is_here[id], stored = 'no'
+        is_here[id] := *crate_context { id @ 'NOW' }";
+    let rows = db.raw_query(script).expect("dependencies").rows;
+    let root = folder.path().display().to_string();
+    let found: BTreeSet<_> = rows
+        .iter()
+        .filter(|row| text(&row[2]) != "serde")
+        .map(|row| {
+            row.iter()
+                .map(text)
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace(&root, "")
+        })
+        .collect();
+    let expected = [
+        "app core_lib core-lib Path /core yes",
+        "app renamed middle Path /middle yes",
+        "middle core_lib core-lib Path /core yes",
+    ];
+    assert_eq!(found, expected.map(str::to_string).into());
+    let serde = rows.iter().filter(|row| text(&row[2]) == "serde");
+    assert!(serde.clone().all(|row| text(&row[5]) == "no"));
+    assert_eq!(serde.count(), 2);
+}

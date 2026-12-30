@@ -52,6 +52,7 @@ use super::{
     unresolved::{
         BUILTIN_TYPES, Cause, GraphIndex, ModuleNames, Namespace, Place, UnresolvedType,
         UnresolvedTypeSource,
+        outside::{Exports, OutsidePath},
     },
 };
 
@@ -289,11 +290,53 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         };
         let cause = self.explain(context, module, source, path, is_qualified)?;
+        let outside = match cause {
+            Cause::Builtin | Cause::NeedsTypes | Cause::ConstParam(_) | Cause::Macro => Vec::new(),
+            _ => self.outside_of_type(context, module, path)?,
+        };
         Ok(Some(TypeUse::Unresolved(UnresolvedType {
             source,
             path: path.to_vec(),
             cause,
+            outside,
         })))
+    }
+
+    /// What a path without a link can mean in dependencies.
+    fn outside_of_type(
+        &self,
+        context: ResolutionContext,
+        module: ModuleNodeId,
+        path: &[String],
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let owner = context.resolution_context_owner;
+        let path = match path {
+            [name] if name == "Self" => match self.impl_for_self_context(owner) {
+                Some(found) => match self.type_node(found.self_type)? {
+                    TypeNode::Named(node) => &node.path,
+                    _ => return Ok(Vec::new()),
+                },
+                None => return Ok(Vec::new()),
+            },
+            _ => path,
+        };
+        let user = match self.item_around(owner) {
+            Some(item) => self.names.around(item, module),
+            None => self.names.at(module),
+        };
+        self.names.outside(user, path, None, &[Namespace::Type])
+    }
+
+    /// What an import without a link can mean in dependencies.
+    pub(super) fn outside_of_import(
+        &self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let user = self.names.base_of(module, import);
+        let skip = Some(import.id);
+        self.names
+            .outside(user, import.source_path(), skip, &Namespace::ALL)
     }
 
     fn explain(
@@ -1696,6 +1739,7 @@ impl<'a, 'resolver> TypeTreeRelationIter<'a, 'resolver> {
                 source: UnresolvedTypeSource::Macro(node.id()),
                 path: vec![format!("{}!", node.name)],
                 cause: Cause::Macro,
+                outside: Vec::new(),
             }))),
             TypeNode::RawPointer(node) => {
                 self.push(TypeWorkItem::Ordinary(node.pointee));
@@ -1788,4 +1832,16 @@ pub fn resolve_types_of_trees(
             TypeRelationResolver::new(&index, tree, library).resolve_type_relations()
         })
         .collect()
+}
+
+/// What the library of a package offers to others. `None` without a library.
+pub fn exports_of_library(
+    graph: &ParsedCodeGraph,
+    trees: &[ModuleTree],
+) -> Result<Option<Exports>, SynParserError> {
+    let Some(library) = graph.library_tree(trees) else {
+        return Ok(None);
+    };
+    let index = GraphIndex::new(graph);
+    ModuleNames::new(&index, library, None).exports().map(Some)
 }

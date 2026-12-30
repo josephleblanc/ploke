@@ -875,7 +875,14 @@ impl ModuleTree {
                     Some(resolver.explain_unlinked(base, import))
                 }
             };
-            unresolved_imports.extend(cause.map(|cause| UnresolvedImport { import: id, cause }));
+            let Some(cause) = cause else {
+                continue;
+            };
+            unresolved_imports.push(UnresolvedImport {
+                import: id,
+                cause,
+                outside: resolver.outside_of_import(module, import)?,
+            });
         }
         self.unresolved_imports = unresolved_imports;
         Ok(())

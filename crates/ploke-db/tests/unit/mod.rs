@@ -1,6 +1,7 @@
 pub mod database_tests;
 pub mod debug_cozo;
 pub mod index_test;
+mod links_between_packages;
 mod links_of_items;
 mod made_items;
 pub mod method_embeddable;

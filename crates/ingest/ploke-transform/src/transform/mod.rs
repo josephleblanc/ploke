@@ -11,7 +11,7 @@ use syn_parser::parser::nodes::*;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::{graph::CodeGraph, nodes::TypeDefNode, types::VisibilityKind};
 use syn_parser::resolve::module_tree::ModuleTree;
-use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::resolve::type_resolution_v2::{exports_of_library, resolve_types_of_trees};
 use syn_parser::utils::LogStyle;
 
 // ---- local imports ----
@@ -33,6 +33,7 @@ use imports::transform_imports;
 use macro_calls::{transform_item_of_call, transform_macro_calls};
 use macros::transform_macros;
 use module::transform_modules;
+use packages::{OutsideNames, transform_dependencies, transform_exports};
 use replace_crate::{ParsedRows, compare_crate};
 use statics::transform_statics;
 use std::collections::{BTreeMap, BTreeSet};
@@ -56,7 +57,9 @@ pub use union_crate_masks::{
 mod crate_context;
 pub use crate_context::stored_inputs_hash;
 mod replace_crate;
-pub use replace_crate::{CrateChange, CrateRows, CrateUpdate, PutRow, remove_crate, rows_of_crate};
+pub use replace_crate::{
+    CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, remove_crate, rows_of_crate,
+};
 mod workspace;
 // -- primary nodes --
 mod consts;
@@ -68,6 +71,7 @@ mod imports;
 mod macro_calls;
 mod macros;
 mod module;
+mod packages;
 mod parents;
 mod statics;
 mod structs;
@@ -174,10 +178,12 @@ fn write_graph(
 ) -> Result<(), TransformError> {
     let mut type_relations = Vec::new();
     let mut unlinked: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut outside = OutsideNames::default();
     let reports = resolve_types_of_trees(&parsed_graph, trees).map_err(|err| {
         TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
     })?;
     for (tree, report) in trees.iter().zip(reports) {
+        outside.add(tree, &report);
         for unresolved in tree.unresolved_imports() {
             *unlinked.entry(unresolved.cause.label()).or_default() += 1;
         }
@@ -188,6 +194,9 @@ fn write_graph(
     }
     type_relations.sort_unstable();
     type_relations.dedup();
+    let exports = exports_of_library(&parsed_graph, trees).map_err(|err| {
+        TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
+    })?;
 
     let mut code_graph = parsed_graph.graph;
     // The links that only the trees have: from `mod name;` to its file, and from items to imports.
@@ -250,6 +259,11 @@ fn write_graph(
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
 
+    outside.transform(db)?;
+    if let Some(exports) = exports {
+        transform_exports(db, exports, crate_context.namespace)?;
+    }
+    transform_dependencies(db, &crate_context)?;
     tracing::trace!("{}: Starting", "crate_context".log_step());
     transform_crate_context(db, crate_context)?;
 
