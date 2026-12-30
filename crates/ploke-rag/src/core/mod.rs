@@ -178,7 +178,6 @@ pub struct RagService {
     bm_embedder: mpsc::Sender<Bm25Cmd>,
     cfg: RagConfig,
     io: Option<Arc<IoManagerHandle>>,
-    type_context_degraded: bool,
 }
 
 impl RagService {
@@ -186,45 +185,29 @@ impl RagService {
         db: Arc<Database>,
         dense_embedder: Arc<EmbeddingRuntime>,
         bm_embedder: mpsc::Sender<Bm25Cmd>,
-        mut cfg: RagConfig,
+        cfg: RagConfig,
         io: Option<Arc<IoManagerHandle>>,
-    ) -> Result<Self, RagError> {
-        let type_context_degraded = Self::apply_type_context_gate(&db, &mut cfg)?;
-        Ok(Self {
+    ) -> Self {
+        Self {
             db,
             dense_embedder,
             bm_embedder,
             cfg,
             io,
-            type_context_degraded,
-        })
-    }
-
-    #[cfg(feature = "typed_type_graph")]
-    fn apply_type_context_gate(db: &Database, cfg: &mut RagConfig) -> Result<bool, RagError> {
-        if !cfg.type_context.enabled {
-            return Ok(false);
         }
-        if db.has_typed_type_graph_relations()? {
-            return Ok(false);
-        }
-        tracing::warn!(
-            "typed type-context expansion disabled: active database is missing typed-graph relations (type_contains, type_use, type_relation)"
-        );
-        cfg.type_context.enabled = false;
-        Ok(true)
-    }
-
-    #[cfg(not(feature = "typed_type_graph"))]
-    fn apply_type_context_gate(_db: &Database, _cfg: &mut RagConfig) -> Result<bool, RagError> {
-        Ok(false)
     }
 
     /// Construct a new RAG service, starting the BM25 service actor.
     pub fn new(db: Arc<Database>, dense_embedder: Arc<EmbeddingRuntime>) -> Result<Self, RagError> {
         // ensure_tracer_initialized();
         let bm_embedder = bm25_service::start_default(db.clone())?;
-        Self::assemble(db, dense_embedder, bm_embedder, RagConfig::default(), None)
+        Ok(Self::assemble(
+            db,
+            dense_embedder,
+            bm_embedder,
+            RagConfig::default(),
+            None,
+        ))
     }
 
     /// Construct with explicit configuration (no IoManager).
@@ -234,7 +217,7 @@ impl RagService {
         cfg: RagConfig,
     ) -> Result<Self, RagError> {
         let bm_embedder = bm25_service::start_default(db.clone())?;
-        Self::assemble(db, dense_embedder, bm_embedder, cfg, None)
+        Ok(Self::assemble(db, dense_embedder, bm_embedder, cfg, None))
     }
 
     /// Construct with an IoManager and default configuration.
@@ -256,7 +239,13 @@ impl RagService {
         cfg: RagConfig,
         bm25: mpsc::Sender<Bm25Cmd>,
     ) -> Result<Self, RagError> {
-        Self::assemble(db, dense_embedder, bm25, cfg, Some(Arc::new(io)))
+        Ok(Self::assemble(
+            db,
+            dense_embedder,
+            bm25,
+            cfg,
+            Some(Arc::new(io)),
+        ))
     }
 
     /// Construct with both IoManager and rebuild avgld from db contents.
@@ -267,13 +256,23 @@ impl RagService {
         cfg: RagConfig,
     ) -> Result<Self, RagError> {
         let bm_embedder = bm25_service::start_rebuilt(db.clone())?;
-        Self::assemble(db, dense_embedder, bm_embedder, cfg, Some(Arc::new(io)))
+        Ok(Self::assemble(
+            db,
+            dense_embedder,
+            bm_embedder,
+            cfg,
+            Some(Arc::new(io)),
+        ))
     }
 
-    /// Returns true when typed type-context expansion was requested but disabled
-    /// because the active database lacks typed-graph relations.
-    pub fn type_context_degraded(&self) -> bool {
-        self.type_context_degraded
+    /// Why searches add no related items although the configuration asks for them, or `None` if they can.
+    ///
+    /// Indexing, loading and removing crates change what the database holds, so it is asked each time.
+    pub fn type_context_gap(&self) -> Result<Option<TypeLinkGap>, RagError> {
+        if !self.cfg.type_context.enabled {
+            return Ok(None);
+        }
+        Ok(self.db.type_link_gap()?)
     }
 
     /// Convenience constructor for tests with an in-memory database and mock embedder.
@@ -284,7 +283,6 @@ impl RagService {
         ));
         let bm_embedder = bm25_service::start_default(db.clone()).expect("start bm25");
         Self::assemble(db, dense_embedder, bm_embedder, RagConfig::default(), None)
-            .expect("in-memory test database should satisfy type-context gate")
     }
 
     /// Execute a BM25 search against the in-memory sparse index.
@@ -701,6 +699,10 @@ impl RagService {
         if !cfg.enabled || cfg.max_seed_hits == 0 || cfg.max_expanded_hits == 0 || hits.is_empty() {
             return Ok((hits.to_vec(), HashMap::new()));
         }
+        if let Some(gap) = self.type_context_gap()? {
+            tracing::warn!("no related items are added to this search: {gap}");
+            return Ok((hits.to_vec(), HashMap::new()));
+        }
 
         let mut scores: HashMap<Uuid, f32> = HashMap::with_capacity(
             hits.len()
@@ -714,19 +716,22 @@ impl RagService {
 
         let mut expanded_scores: HashMap<Uuid, f32> = HashMap::new();
         let mut expanded_context: HashMap<Uuid, TypeContextInfo> = HashMap::new();
-        let mut owner_terminal_targets: HashSet<Uuid> = HashSet::new();
-        for &(seed_id, seed_score) in hits.iter().take(cfg.max_seed_hits) {
-            owner_terminal_targets.extend(
-                self.db
-                    .type_targets_reachable_from_owner(seed_id)?
-                    .into_iter()
-                    .map(|target| target.target_id),
-            );
-            for seed in [
-                TypeContextSeed::Owner(seed_id),
-                TypeContextSeed::Target(seed_id),
-            ] {
-                for candidate in self.db.expand_type_context(seed, cfg.options)? {
+        let seed_hits = &hits[..hits.len().min(cfg.max_seed_hits)];
+        let seed_ids: Vec<Uuid> = seed_hits.iter().map(|(id, _)| *id).collect();
+        let owner_terminal_targets: HashSet<Uuid> = self
+            .db
+            .type_targets_reachable_from_owners(&seed_ids)?
+            .into_iter()
+            .map(|target| target.target_id)
+            .collect();
+        let seeds = seed_ids
+            .iter()
+            .map(|id| [TypeContextSeed::Owner(*id), TypeContextSeed::Target(*id)]);
+        let seeds: Vec<_> = seeds.flatten().collect();
+        let found = self.db.expand_type_contexts(&seeds, cfg.options)?;
+        for (&(seed_id, seed_score), found) in seed_hits.iter().zip(found.chunks(2)) {
+            for found in found {
+                for candidate in found {
                     if candidate.node_id == seed_id || scores.contains_key(&candidate.node_id) {
                         continue;
                     }
@@ -777,22 +782,22 @@ impl RagService {
                 other => other,
             }
         });
+
+        // Parameters and fields have no code to show, so they are left out before the limit is applied.
+        let expanded_ids = expanded.iter().map(|(id, _)| *id).collect();
+        let materialized_ids: HashSet<Uuid> = self
+            .db
+            .get_item_texts_ordered(expanded_ids)
+            .map_err(|e| RagError::Embed(e.to_string()))?
+            .into_iter()
+            .map(|item| item.id())
+            .collect();
+        expanded.retain(|(id, _)| materialized_ids.contains(id));
         expanded.truncate(cfg.max_expanded_hits);
 
-        let expanded_ids = expanded.iter().map(|(id, _)| *id).collect();
-        let materialized_ids = self
-            .db
-            .embedded_among(&expanded_ids)
-            .map_err(|e| RagError::Embed(e.to_string()))?;
-
-        let mut merged = Vec::with_capacity(hits.len() + materialized_ids.len());
-        merged.extend_from_slice(hits);
-        merged.extend(
-            expanded
-                .into_iter()
-                .filter(|(id, _)| materialized_ids.contains(id)),
-        );
-        expanded_context.retain(|id, _| materialized_ids.contains(id));
+        let shown: HashSet<Uuid> = expanded.iter().map(|(id, _)| *id).collect();
+        expanded_context.retain(|id, _| shown.contains(id));
+        let merged = [hits, expanded.as_slice()].concat();
         Ok((merged, expanded_context))
     }
 
