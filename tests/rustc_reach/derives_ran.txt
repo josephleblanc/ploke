@@ -1,0 +1,21 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+field_clone	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+field_eq	door	<G as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::eq; door; main; start
+field_cmp	door	<G as std::cmp::Ord>::cmp; <L as std::cmp::Ord>::cmp; door; main; start
+field_partial_cmp	door	<G as std::cmp::PartialOrd>::partial_cmp; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+field_hash	door	<G as std::hash::Hash>::hash::<std::hash::DefaultHasher>; <L as std::hash::Hash>::hash::<std::hash::DefaultHasher>; door; main; start
+hasher_of_caller	door	<H as std::hash::Hasher>::write; <H as std::hash::Hasher>::write_u8; <L as std::hash::Hash>::hash::<H>; door; main; start
+field_default	door	<G as std::default::Default>::default; <L as std::default::Default>::default; door; main; start
+field_debug	door	<&G as std::fmt::Debug>::fmt; <G as std::fmt::Debug>::fmt; <L as std::fmt::Debug>::fmt; door; main; start
+copy_in_a_later_attribute	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+copy_with_a_parameter	door	<G as std::clone::Clone>::clone; <L<G> as std::clone::Clone>::clone; door; main; start
+quiet_copy_beside	-	<L as std::clone::Clone>::clone; door; main; start
+quiet_copy_in_an_earlier_attribute	-	<L as std::clone::Clone>::clone; door; main; start
+ord_beside	door	<G as std::cmp::Ord>::cmp; <L as std::cmp::Ord>::cmp; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+quiet_ord_beside	-	<G as std::cmp::Ord>::cmp; <L as std::cmp::Ord>::cmp; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+ord_in_a_later_attribute	door	<G as std::cmp::PartialOrd>::partial_cmp; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; door; main; start
+quiet_default_of_an_enum	-	<L as std::default::Default>::default; door; main; start
+local_type	door	<G as std::clone::Clone>::clone; <start::L as std::clone::Clone>::clone; door; main; start
+packed	door	<G as std::clone::Clone>::clone; <L<G> as std::clone::Clone>::clone; door; main; start
+trait_by_its_path	door	<L as std::convert::TryFrom<u8>>::try_from; door; main; start

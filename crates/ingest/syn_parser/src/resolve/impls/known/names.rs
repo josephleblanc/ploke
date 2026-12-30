@@ -21,6 +21,12 @@ use crate::{
 
 type Offers<'e> = BTreeMap<&'e str, Vec<&'e ExportTo>>;
 
+/// Packages from crates.io that `std` is made of depend on these. Each has only `pub use core::*;`, or the same of `alloc`.
+const OTHER_NAMES: [(&str, &str); 2] = [
+    ("rustc_std_workspace_core", "core"),
+    ("rustc_std_workspace_alloc", "alloc"),
+];
+
 /// What some libraries offer to each other.
 pub(super) struct Shelf<'e> {
     roots: HashMap<&'e str, ModuleNodeId>,
@@ -92,6 +98,11 @@ impl<'e> Shelf<'e> {
             }
             for (module, more) in &exports.more {
                 shelf.more.entry(*module).or_default().push(more);
+            }
+        }
+        for (other, name) in OTHER_NAMES {
+            if let Some(root) = shelf.root(name) {
+                shelf.roots.insert(other, root);
             }
         }
         let enums = enums.into_iter();

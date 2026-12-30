@@ -100,6 +100,32 @@ impl<'a> ModuleNames<'a> {
         Ok(found)
     }
 
+    /// The paths in other packages at which a type can be that the built-in type `name`, written in `user`, gives way to:
+    /// `use other::*` comes before the types of the language. An item or a `use` with the name comes before both. It is not
+    /// here, as this is asked only for a name that means no such item. `std` has no types with these names.
+    pub(in crate::resolve) fn in_place_of_built_in(
+        &'a self,
+        user: Place<'a>,
+        name: &str,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let place = user.definition();
+        let (mut found, mut open) = (Vec::new(), FxHashSet::default());
+        self.outside_globs(
+            place,
+            &[user],
+            &mut FxHashSet::default(),
+            &mut open,
+            &mut found,
+        )?;
+        found.retain(|path| self.index.graph.is_dependency(&path[0]));
+        found
+            .iter_mut()
+            .for_each(|path| path.push(name.to_string()));
+        found.sort_unstable();
+        found.dedup();
+        Ok(found)
+    }
+
     /// `open` has the imports whose own paths are being followed.
     fn outside_paths(
         &'a self,

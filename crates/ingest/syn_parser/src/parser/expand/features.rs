@@ -378,7 +378,8 @@ impl Build {
     pub(super) fn features_of(&self, package: &CrateContext) -> BTreeMap<String, Option<bool>> {
         let enabled = self.of_member(&package.root_path.normalize());
         let in_table = package.features().keys().cloned();
-        let all = in_table.chain(all_features(package.features(), package.dependencies()));
+        let all = all_features(package.features(), package.dependencies());
+        let all = in_table.chain(all.cloned());
         let known = all.map(|name| {
             let is_on = enabled.names.contains(&name);
             (name, (is_on || enabled.is_sure).then_some(is_on))

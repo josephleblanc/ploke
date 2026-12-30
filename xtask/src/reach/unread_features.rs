@@ -120,7 +120,7 @@ mod tests {
         );
         write("Cargo.lock", &lock);
 
-        let db = super::super::index(folder.path()).expect("the database");
+        let (db, trees) = super::super::index(folder.path()).expect("the database");
         let not_known = Unread {
             on: Vec::new(),
             not_known: vec!["loud".to_string()],
@@ -128,12 +128,16 @@ mod tests {
         let unread = read(&db).expect("the features");
         assert_eq!(unread, BTreeMap::from([("far_lib".to_string(), not_known)]));
 
-        let facts = super::super::stored::facts(&db).expect("the facts");
+        let facts = super::super::stored::facts(&db, &trees).expect("the facts");
         let run = facts.pieces.iter().find(|one| one.path == "far_lib::run");
         let (steps, gaps) = super::super::spread::parts(&run.expect("the function").runs);
-        // The statement is not taken for one that is off.
-        assert_eq!(steps.len(), 1, "{steps:?}");
+        // The statement was left out, and is not taken for one that is off.
+        assert!(steps.is_empty(), "{steps:?}");
         let reasons: Vec<_> = gaps.iter().map(|gap| gap.reason).collect();
-        assert!(reasons.contains(&Reason::UnreadFeature), "{gaps:?}");
+        assert_eq!(
+            reasons,
+            [Reason::LeftOut, Reason::UnreadFeature],
+            "{gaps:?}"
+        );
     }
 }

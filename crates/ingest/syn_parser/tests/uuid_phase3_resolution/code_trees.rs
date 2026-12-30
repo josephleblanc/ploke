@@ -314,17 +314,61 @@ fn an_item_in_code_has_its_fields_derives_and_code() {
     };
     assert!(r.is_async && r.body.is_some());
     assert_eq!(calls(&tree).len(), 1);
-    assert_eq!((tree.unread.len(), tree.attributes.len()), (0, 0));
+    let is_open = tree.attributes.iter().any(|one| one.is_open);
+    assert_eq!((tree.unread.len(), is_open), (0, false));
 }
 
 #[test]
 fn attributes_that_can_change_code_are_marked() {
     let text = "fn go() { #[allow(a)] #[cfg(unix)] #[inline] b; #[tokio::main] async fn c() {}
-                #[serde(d)] e; match f { #[g] _ => {} } #[rustfmt::skip] let h = 1; }";
+                #[serde(d)] e; match f { #[g] _ => {} } #[rustfmt::skip] let h = 1;
+                #[cfg_attr(i, inline, doc = \"k\")] fn j() {} #[cfg_attr(i, cfg(k))] l;
+                #[cfg_attr(i, cfg_attr(k, tokio::main))] fn m() {} #[::clippy::n] o; }";
     let tree = tree_of(text);
-    let found = tree.attributes.iter();
-    let found = found.map(|place| &text[place.start as usize..place.end as usize]);
-    let wanted = ["#[tokio::main]", "#[serde(d)]", "#[g]"];
+    let found = tree.attributes.iter().map(|one| {
+        let written = &text[one.place.start as usize..one.place.end as usize];
+        assert!(
+            written.contains(one.path.trim_start_matches(':')),
+            "{one:?}"
+        );
+        (written, one.is_open)
+    });
+    let wanted = [
+        ("#[allow(a)]", false),
+        ("#[cfg(unix)]", false),
+        ("#[inline]", false),
+        ("#[tokio::main]", true),
+        ("#[serde(d)]", true),
+        ("#[g]", true),
+        ("#[rustfmt::skip]", false),
+        ("#[cfg_attr(i, inline, doc = \"k\")]", false),
+        ("#[cfg_attr(i, cfg(k))]", true),
+        ("#[cfg_attr(i, cfg_attr(k, tokio::main))]", true),
+        ("#[::clippy::n]", true),
+    ];
+    assert_eq!(found.collect::<Vec<_>>(), wanted);
+}
+
+/// Another build can have it.
+#[test]
+fn what_a_cfg_leaves_out_is_noted() {
+    let text = "fn go() { #[cfg(windows)] a(); #[cfg(unix)] b();
+                #[cfg(target_os = \"none\")] #[cfg(not(debug_assertions))] { #[cfg(windows)] c(); }
+                match d { #[cfg(windows)] 1 => {} _ => {} } }";
+    let tree = tree_of(text);
+    let found = tree.left_out.iter().map(|one| {
+        let written = &text[one.place.start as usize..one.place.end as usize];
+        (written, one.conditions.join(", ").replace(' ', ""))
+    });
+    let wanted = [
+        ("#[cfg(windows)]", "windows"),
+        (
+            "#[cfg(target_os = \"none\")]",
+            "target_os=\"none\",not(debug_assertions)",
+        ),
+        ("#[cfg(windows)]", "windows"),
+    ];
+    let wanted = wanted.map(|(written, conditions)| (written, conditions.to_string()));
     assert_eq!(found.collect::<Vec<_>>(), wanted);
 }
 

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
 use syn_parser::parser::nodes::{
-    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, ItemSpan, MacroCall,
+    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, DerivedBy, DerivedCode, ItemSpan, MacroCall,
 };
 use syn_parser::parser::types::TypeNode;
 
@@ -270,6 +270,16 @@ mod other { #[derive(rival::Serialize)] #[serde(brand_new)] struct Far; }
         .collect();
     let expected: BTreeSet<_> = expected.iter().map(|text| without_spaces(text)).collect();
     assert_eq!(made, expected);
+
+    for node in graph.impls() {
+        let (call, _) = call_of(&graph, node.span);
+        let wanted = match call.package {
+            Some(_) => DerivedBy::Package,
+            // Nothing was built.
+            None => DerivedBy::Compiler(DerivedCode::OtherCompiler),
+        };
+        assert_eq!(node.derived_by, Some(wanted), "{:?}", call.path);
+    }
 
     let models = graph.macro_calls().iter().filter_map(|call| {
         assert!(call.place.attribute_on().is_none(), "{call:?}");
@@ -545,6 +555,11 @@ fn a_derive_that_rustc_refuses_says_why() {
         ),
         (wrong_item, 0, "#[derive(Clone)] fn f() {}"),
         (wrong_item, 0, "#[derive()] fn f() {}"),
+        (
+            wrong_item,
+            0,
+            "#[::core::prelude::v1::derive(Clone)] fn f() {}",
+        ),
         (wrong_item, 0, "#[derive(Clone)] trait T {}"),
         (wrong_item, 0, "#[derive(Clone)] type A = u8;"),
         (wrong_item, 1, "struct S; #[derive(Clone)] impl S {}"),
@@ -681,6 +696,21 @@ fn a_refused_derive_names_its_item() {
 }
 
 /// The same for the derives of packages: rustc finds two impls of one trait (E0119).
+/// `libc` writes its derives like this.
+#[test]
+fn a_derive_can_be_named_by_the_path_of_a_prelude() {
+    for edition in ["2015", "2021"] {
+        for list in ["::core::prelude::v1::derive", "std::prelude::v1::derive"] {
+            let lib = format!("#[{list}(::core::clone::Clone, Copy)] pub struct Lamp;");
+            let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
+            let made = outcomes(&graph);
+            let wanted = ["::core::clone::Clone", "Copy"].map(|name| (name.to_string(), None));
+            assert_eq!(made, wanted, "{edition} {list}");
+            assert_eq!(graph.impls().len(), 2, "{edition} {list}");
+        }
+    }
+}
+
 #[test]
 fn a_modelled_derive_is_refused_the_second_time() {
     let second = CallGap::Derive("the item has this derive a second time".into());

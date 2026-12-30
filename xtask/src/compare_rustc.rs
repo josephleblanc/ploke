@@ -10,6 +10,7 @@
 //! block of a const or static are.
 
 mod bodies;
+mod derived;
 mod impls;
 mod links;
 mod made;
@@ -17,6 +18,7 @@ mod members;
 mod methods;
 pub mod reach;
 mod signatures;
+mod standard;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -62,6 +64,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--links", ref packages @ ..] => list_links(packages),
         ["--bodies", ref packages @ ..] => list_bodies(packages),
         ["--made", ref packages @ ..] => list_made(packages),
+        ["--derived", ref packages @ ..] => derived::compare(&chosen(packages)?),
         ["--record-bodies", ref packages @ ..] => {
             let packages = chosen(packages)?;
             packages
@@ -70,10 +73,11 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--members"] => members::compare(),
         ["--record-reach"] => reach::record(),
+        ["--std", library] => standard::run(library),
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --members | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --members | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }

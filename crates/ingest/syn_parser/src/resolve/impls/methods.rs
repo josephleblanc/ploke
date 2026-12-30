@@ -443,7 +443,7 @@ fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
 }
 
 /// `path` as in `std_items.rs`.
-fn path_in_std(path: &str) -> Vec<String> {
+pub(super) fn path_in_std(path: &str) -> Vec<String> {
     let names = std::iter::once("std").chain(path.split("::"));
     names.map(str::to_string).collect()
 }
@@ -606,7 +606,13 @@ impl<'a> Impls<'a> {
         for path in globs {
             match known.traits_in(path) {
                 Some(traits) => site.traits.extend(traits),
-                None => site.unread.push(Doubt::Names(path.clone())),
+                // Any trait in there: `other::*::name`.
+                None => {
+                    let is_std = matches!(&path[0][..], "std" | "core" | "alloc");
+                    let any = (!is_std).then(|| "*".to_string());
+                    let path = path.iter().cloned().chain(any).collect();
+                    site.unread.push(Doubt::Names(path));
+                }
             }
         }
         let mut seen = std::collections::HashSet::new();
@@ -659,7 +665,25 @@ impl<'a> Impls<'a> {
     pub fn steps(&self, site: &CodeSite<'a>, ty: &Ty) -> Found<Answer<Vec<Ty>, Doubt>> {
         let mut solver = Solver::new(self, &site.known);
         let Steps { types, end } = self.steps_in(&mut solver, ty)?;
-        Ok(Answer::new(types, end))
+        Ok(self.as_far_as_known(Answer::new(types, end)))
+    }
+
+    /// If `std` is known from another release of Rust only, no answer is whole. This says so also where `std` has no part
+    /// in it.
+    pub(super) fn as_far_as_known<T>(&self, found: Answer<T, Doubt>) -> Answer<T, Doubt> {
+        if !self.is_other_release {
+            return found;
+        }
+        let (found, mut gaps) = match found {
+            Answer::All(found) => (found, Vec::new()),
+            Answer::AtLeast(some) => {
+                let gaps = some.gaps().to_vec();
+                (some.found, gaps)
+            }
+        };
+        gaps.retain(|gap| *gap != Doubt::NothingFits);
+        gaps.push(Doubt::OtherRelease);
+        Answer::new(found, gaps)
     }
 
     fn steps_in(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Steps> {
@@ -715,7 +739,7 @@ impl<'a> Impls<'a> {
         name: &str,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
-        self.or_unstable(|has_unstable| {
+        let found = self.or_unstable(|has_unstable| {
             let search = Search::new(name, args, false);
             self.method_among(
                 site,
@@ -725,7 +749,8 @@ impl<'a> Impls<'a> {
                     ..search
                 },
             )
-        })
+        })?;
+        Ok(self.as_far_as_known(found))
     }
 
     /// As in rustc, methods whose feature the crate does not name are taken only if there is nothing else.
@@ -873,7 +898,7 @@ impl<'a> Impls<'a> {
         name: &str,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
-        self.or_unstable(|has_unstable| {
+        let found = self.or_unstable(|has_unstable| {
             let search = Search::new(name, args, true);
             self.item_among(
                 site,
@@ -884,7 +909,8 @@ impl<'a> Impls<'a> {
                     ..search
                 },
             )
-        })
+        })?;
+        Ok(self.as_far_as_known(found))
     }
 
     fn item_among(
@@ -1856,6 +1882,15 @@ impl<'a> Impls<'a> {
 
     /// The type of `x.name` for an `x` of type `ty`. `name` is a number for `x.0`.
     pub fn field(&self, site: &CodeSite<'a>, ty: &Ty, name: &str) -> Found<FieldLookup> {
+        Ok(match self.field_among(site, ty, name)? {
+            FieldLookup::One { .. } if self.is_other_release => {
+                FieldLookup::Unknown(vec![Doubt::OtherRelease])
+            }
+            found => found,
+        })
+    }
+
+    fn field_among(&self, site: &CodeSite<'a>, ty: &Ty, name: &str) -> Found<FieldLookup> {
         let mut solver = Solver::new(self, &site.known);
         let steps = self.steps_in(&mut solver, ty)?;
         for (at, step) in steps.types.iter().enumerate() {

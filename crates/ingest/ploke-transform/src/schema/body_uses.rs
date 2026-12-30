@@ -45,6 +45,7 @@ define_schema!(BodyOutsideSchema {
     // The cause as in `outside_gap`, and more about it.
     gaps: "[(Int, String, String?)]",
     // `OneOf` paths that lead nowhere, where another meaning of the same names is there and so the right one.
+    // Also those into a built-in type, where a glob import brings in what comes before it.
     unmeant: "[Int]",
 
 });
@@ -131,9 +132,12 @@ impl GapCause {
             Self::OfValue | Self::Foreign => Limit::Nothing,
             Self::NeedsTypes | Self::NoSuchItem | Self::Doubt => Limit::SameName,
             Self::Name | Self::InBody | Self::MaybeMade => Limit::Renamed,
-            Self::MacroCall | Self::Derived | Self::Unread | Self::UnreadPart | Self::Attribute => {
-                Limit::Anything
-            }
+            Self::MacroCall
+            | Self::Derived
+            | Self::PackageDerive
+            | Self::Unread
+            | Self::UnreadPart
+            | Self::Attribute => Limit::Anything,
         }
     }
 }
@@ -174,8 +178,10 @@ stored_names! {
         Name,
         /// A function in an `extern` block, which is not written in Rust.
         Foreign,
-        /// The code that the compiler makes for a derive.
+        /// The code that the compiler makes for a derive of `std`.
         Derived,
+        /// The code that the derive of another package makes.
+        PackageDerive,
         /// None of the code can be read.
         Unread,
         /// This part of the code cannot be read.

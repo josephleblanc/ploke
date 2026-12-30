@@ -13,6 +13,7 @@ mod attributes;
 #[cfg(feature = "body_uses")]
 mod body_macros;
 mod body_names;
+mod body_sites;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod calls_in_types;
@@ -23,6 +24,9 @@ mod code_trees;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod dependency_macros;
+#[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "body_uses")]
+mod derived_code;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod derives;

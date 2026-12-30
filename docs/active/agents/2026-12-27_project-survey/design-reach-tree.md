@@ -1,6 +1,6 @@
 # Design: `check-reach` reads the tree
 
-2026-12-30, branch `wren/m-bodymacros`. Status: agreed with the coordinator and with lane `runs`, whose files `xtask/src/reach` are. Step 1 is being built.
+2026-12-30, branch `wren/m-bodymacros`. Status: agreed with the coordinator and with lane `runs`, whose files `xtask/src/reach` are. Step 1 is built.
 
 Today `reach/source.rs` parses the text of each body a second time with `syn`. It sees no macro call from inside, so each one is a gap, although the
 tree has the expanded code. 480 functions wait for nothing else. That is an upper limit, from a trial in which these gaps were ignored; what stands in the calls brings gaps of its own.
@@ -17,7 +17,8 @@ tree has the expanded code. 480 functions wait for nothing else. That is an uppe
 | What a function of `std` runs of what it is given | `runs`, is there | `Impls::run_by_std`, for the types of all arguments and of the result |
 
 ```rust
-pub struct Site { pub what: SiteKind, pub place: BodyPlace, pub closure: Option<ExprId>, pub is_const: bool }
+pub struct Site { pub what: SiteKind, pub place: BodyPlace, pub around: Around }
+pub struct Around { pub closure: Option<ExprId>, pub is_const: bool }
 
 pub enum SiteKind {
     /// A path that names an item, by its number in the uses. `None`: no use has it, which is a gap.
@@ -28,11 +29,16 @@ pub enum SiteKind {
     Operator(OperatorId), // also `*x`, `x[i]`, `x?` and `x.await`
     Field(ExprId),        // can go through `Deref`
     For(ForId),
-    Convert(ExprId),      // a place where rustc may put a `Deref`
     Macro(MacroCallId),   // not expanded, with the cause
-    Unsafe, Attribute, LeftOut, GlobImport, Derive(PathId), Unread,
+    Derive(PathId),
+    GlobImport(BlockId, usize),
+    Attribute(usize), LeftOut(usize), // by their number in `Code`
+    Unsafe, Unread,
 }
 ```
+
+A conversion, where rustc may put a `Deref`, is not a site: where one stands depends on types, so it comes with them. Until then the rules of `reach/tree.rs` name these places, as those of the
+text did.
 
 In step 2 `runs` has one function for a `Site`, and one for all `CodeValues` of an owner: what is given to the caller counts only if something that is kept can run code. Both take IDs, so nothing is joined by bytes there. For each function of
 `std`, the first one also gives the gap that its own code is not known.
@@ -78,6 +84,21 @@ A forgotten branch is a fault in ploke, not a gap.
 2. **By piece** (`--against`). Each piece that became clear is listed and compared with rustc's MIR: all of its calls and drops lead to clear code. If a package cannot be compared, its pieces are counted as not checked.
 3. `--programs`: none of those with a door is clear. New programs: a door in an argument of `format!`, in a rule of a macro of the code, in a closure that a macro makes, behind `cfg(not(debug_assertions))` in a block, and in `Drop` of a value that a macro makes.
 4. Time and memory before and after.
+
+### The rules for what only one reader has
+
+On all of ploke, outside of macro calls that are now expanded, both readers have the same gaps and steps but for these:
+
+1. `None => ..`: the text took a pattern with a capital letter for a new local name. It is an item, and what is known of it is unknown.
+2. A name that holds `matches!(..)`, `cfg!(..)` or another macro that is expanded now: `!is_plain` is `!` on a `bool`, and a `bool` cannot be converted or dropped. The same for texts from `stringify!`, `concat!` and `env!`.
+3. `|=`, `&=` and `^=` on numbers and `bool`s cannot panic. The text said that they can.
+4. Code under a `cfg` that is off is one gap, `left-out`, in place of the gaps that stand in it.
+5. The place of `x[i]`, of a call in parentheses, of a closure with `move` or `|..|`, of an `unsafe fn` and of a glob import is another by a few bytes. A gap can so fall together with one of the same name that starts there.
+6. `(&[..])` in parentheses is the same as without them.
+7. `self()`, a call of what `self` is, is a gap `function-value` and not `not-in-graph`.
+8. An attribute on an item in the code that is no attribute of rustc is a gap. The text saw those on statements only.
+
+Inside of calls that are expanded, no function has lost a kind of gap but by rules 1 to 4.
 
 ## Other ways, and why not
 

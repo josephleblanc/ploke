@@ -280,7 +280,7 @@ fn uses_of_code_are_found_in_all_members() {
         "MAX Value 1",
         "glow Call 1",
         // Another package could have had one, and has none.
-        "std::prelude::v1::drop Call one of 1",
+        "std::prelude::v1::drop Call 1",
     ];
     assert_eq!(used(&db, &globs), wanted);
 
@@ -306,7 +306,7 @@ fn uses_of_code_are_found_in_all_members() {
     ];
     assert_eq!(hidden(&db, &gaps), wanted);
     let known = users(&db, &of_path(&["std"]).0);
-    assert_eq!(known, ["by_glob Call one of 1", "unknown Call 1"]);
+    assert_eq!(known, ["by_glob Call 1", "unknown Call 1"]);
     assert_eq!(of_path(&["std", "me"]).0, []);
 
     let of_struct = uses_of(&db, id(&db, "struct", "Lamp")).expect_err("a struct has no code");
@@ -446,6 +446,7 @@ impl std::ops::Neg for Lamp { type Output = u8; fn neg(self) -> u8 { 1 } }
 pub fn by_trait<T: Glow>(lamp: T) { T::glow(&lamp) }
 pub fn complete() { by_trait(Lamp) }
 pub fn foreign() { unsafe { abs(1) }; }
+#[wrap::it] impl Lamp { pub fn by_wrap(&self); }
 ",
     );
     let of = |table: &str, name: &str| parts(uses_of(&one.db, id(&one.db, table, name)));
@@ -453,7 +454,11 @@ pub fn foreign() { unsafe { abs(1) }; }
     assert_eq!(used(&one.db, &known), ["Lamp Value 1", "by_trait Call 1"]);
     assert_eq!(gaps, []);
     assert_eq!(missing(&of("function", "abs").1), ["Foreign "]);
-    assert_eq!(missing(&of("method", "clone").1), ["Derived "]);
+    assert_eq!(
+        missing(&of("method", "clone").1),
+        ["Derived (the last build was not with rustc 1.101.0) "]
+    );
+    assert_eq!(missing(&of("method", "by_wrap").1), ["Attribute "]);
     // The code of `T::glow` is that of an impl
     let (known, gaps) = of("function", "by_trait");
     assert_eq!(used(&one.db, &known), ["glow Call any impl 1"]);
@@ -473,9 +478,301 @@ pub fn foreign() { unsafe { abs(1) }; }
     };
     assert_eq!(
         hidden_of("glow"),
-        ["Derived in 1", "by the trait: by_trait"]
+        [
+            "Attribute in 1",
+            "Derived (the last build was not with rustc 1.101.0) in 1",
+            "by the trait: by_trait"
+        ]
     );
-    assert_eq!(hidden_of("neg"), ["Derived in 1", "a trait outside"]);
+    assert_eq!(
+        hidden_of("neg"),
+        [
+            "Attribute in 1",
+            "Derived (the last build was not with rustc 1.101.0) in 1",
+            "a trait outside"
+        ]
+    );
+}
+
+/// The code of `Clone` is the same for each type. What the methods of a package's derive run, only that package knows.
+#[test]
+fn the_gap_of_a_derived_method_says_who_made_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let members = "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"serde\", \"serde_derive\", \"thiserror\", \"thiserror_impl\"]\n";
+    write(root, "Cargo.toml", members);
+    let member = |folder: &str, name: &str, more: &str, text: &str| {
+        let manifest = format!("[package]\nname = {name}\nedition = \"2021\"\n{more}");
+        write(root, &format!("{folder}/Cargo.toml"), &manifest);
+        write_member(root, folder, text);
+    };
+    let derive = |name: &str, helpers: &str| {
+        format!(
+            "#[proc_macro_derive({name}, attributes({helpers}))] pub fn derive_{name}\
+             (_: proc_macro::TokenStream) -> proc_macro::TokenStream {{ panic!() }}\n"
+        )
+    };
+    let macros = "[lib]\nproc-macro = true\n";
+    member(
+        "app",
+        "\"app\"\nversion = \"0.1.0\"",
+        "[dependencies]\nserde = { path = \"../serde\" }\nthiserror = { path = \"../thiserror\" }\n",
+        "#[derive(Clone, serde::Serialize)] pub struct Lamp { pub name: u8 }\n\
+         #[derive(Debug, thiserror::Error)] #[error(\"gone\")] pub struct Gone;\n\
+         pub fn go() { #[derive(Clone)] struct Near; }\n",
+    );
+    member(
+        "serde",
+        "\"serde\"\nversion = \"1.0.228\"",
+        "[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
+        "pub use serde_derive::Serialize;\npub trait Serialize {}\n",
+    );
+    member(
+        "serde_derive",
+        "\"serde_derive\"\nversion = \"1.0.228\"",
+        macros,
+        &derive("Serialize", "serde"),
+    );
+    member(
+        "thiserror",
+        "\"thiserror\"\nversion = \"2.0.18\"",
+        "[dependencies]\nthiserror-impl = { path = \"../thiserror_impl\" }\n",
+        "pub use thiserror_impl::*;\n",
+    );
+    member(
+        "thiserror_impl",
+        "\"thiserror-impl\"\nversion = \"2.0.18\"",
+        macros,
+        &derive("Error", "backtrace, error, from, source"),
+    );
+    let db = index(root);
+    let script = "?[of, name, id] := *method{ id, name, owner_id: owner @ 'NOW' },
+        *impl{ id: owner, self_type: ty @ 'NOW' }, *type_relation{ source_id: ty, target_id @ 'NOW' },
+        *struct{ id: target_id, name: of @ 'NOW' }";
+    let rows = db.raw_query(script).expect("methods").rows;
+    let found = rows.iter().map(|row| {
+        let (known, gaps) = parts(uses_of(&db, to_uuid(&row[2]).expect("an ID")));
+        assert_eq!(known, []);
+        let [of, name] = [0, 1].map(|at| row[at].get_str().expect("a name"));
+        format!("{of}::{name} {}", missing(&gaps).join(", "))
+    });
+    let wanted = [
+        "Gone::fmt Derived (the last build was not with rustc 1.101.0) ",
+        "Gone::fmt PackageDerive ",
+        "Lamp::clone Derived (the last build was not with rustc 1.101.0) ",
+        "Lamp::serialize PackageDerive ",
+    ];
+    assert_eq!(sorted(found), wanted);
+    let gaps = parts(uses_of(&db, id(&db, "function", "go"))).1;
+    assert_eq!(missing(&gaps), ["Derived Clone"]);
+}
+
+/// What a derive writes is only known for one release of rustc, so it is there after a build with that.
+#[test]
+fn a_build_gives_derived_methods_their_code() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let members = "[workspace]\nresolver = \"2\"\nmembers = [\"app\"]\n";
+    write(root, "Cargo.toml", members);
+    let manifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    write(root, "app/Cargo.toml", manifest);
+    let text = "#[derive(Debug, Clone, PartialEq)] pub enum Way { In(u8), Out }\n";
+    write_member(root, "app", text);
+    let db = index(root);
+    let row = |db: &Database, name: &str| {
+        let (found, gaps) = parts(uses_of(db, id(db, "method", name)));
+        (used(db, &found), missing(&gaps))
+    };
+    // `users_of` leaves out what an item's own methods use, so this reads the rows it starts from
+    let users_of_out = |db: &Database| {
+        let script = "?[name] := *variant{ id: target_id, name: 'Out' @ 'NOW' },
+            *body_user{ target_id, owner_id: id @ 'NOW' }, *method{ id, name @ 'NOW' }";
+        let rows = db.raw_query(script).expect("users").rows;
+        let name = |row: &Vec<cozo::DataValue>| row[0].get_str().expect("a name").to_string();
+        sorted(rows.iter().map(name))
+    };
+    let not_built = "Derived (the last build was not with rustc 1.101.0) ".to_string();
+    for name in ["clone", "eq", "fmt"] {
+        assert_eq!(row(&db, name), (vec![], vec![not_built.clone()]));
+    }
+    assert_eq!(users_of_out(&db), [""; 0]);
+
+    let built = r#"{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}"#;
+    write(root, "target/.rustc_info.json", built);
+    store(&db, &root.join("app"));
+    let dyn_gap = "Derived (it hands the fields over as `&dyn Debug`) ".to_string();
+    assert_eq!(row(&db, "fmt"), (vec![], vec![dyn_gap]));
+    let of_clone = [
+        "In Call 1",
+        "In Pattern 1",
+        "Out Pattern 1",
+        "Out Value 1",
+        "std::clone::Clone::clone Call any impl 1",
+    ];
+    let of_eq = [
+        "In Pattern 2",
+        "core::intrinsics::discriminant_value Call 2",
+        "std::cmp::PartialEq::eq Operator any impl 2",
+    ];
+    let without_gaps = |uses: &[&str]| (uses.iter().map(|it| it.to_string()).collect(), vec![]);
+    assert_eq!(row(&db, "clone"), without_gaps(&of_clone));
+    assert_eq!(row(&db, "eq"), without_gaps(&of_eq));
+    assert_eq!(users_of_out(&db), ["clone"]);
+    let fresh = index(root);
+    for name in ["clone", "eq", "fmt"] {
+        assert_eq!(row(&fresh, name), row(&db, name));
+    }
+}
+
+/// `use other::*` can bring in a module or a type with the name of a built-in type, and rustc takes that before the type.
+/// Otherwise a call of `str::from_utf8` could be made to run anything.
+#[test]
+fn a_name_from_a_glob_import_comes_before_a_built_in_type() {
+    let folder = workspace();
+    let root = folder.path();
+    let shared = "\
+pub mod str { pub fn from_utf8(_: &[u8]) {} pub fn parse() {} }
+#[allow(non_camel_case_types)] pub struct u16;
+impl u16 { pub const MAX: u8 = 1; }
+pub trait Wide { fn wide() {} }
+impl Wide for u16 {}
+pub mod of_std { pub use std::*; pub use std::prelude::v1::*; }
+";
+    let calls = "str::from_utf8(&[]); f32::is_nan(1.0); usize::MAX; let a: usize = 1; u16::MAX; u16::wide();";
+    let lines = [
+        "MAX Value 1",
+        "from_utf8 Call 1",
+        "std::primitive::f32::is_nan Call 1",
+        "std::primitive::usize Type 1",
+        "std::primitive::usize::MAX Value 1",
+    ];
+    // Open: that `u16` is the struct says nothing about its traits.
+    let of_traits = [
+        "std::primitive::u16::wide Call one of 1",
+        "wide Call one of 1",
+    ];
+    let ask = |app: &str| {
+        write_member(root, "core", &format!("{CORE}{shared}"));
+        write_member(root, "app", app);
+        let db = index(root);
+        let (known, gaps) = parts(uses_of(&db, id(&db, "function", "go")));
+        (used(&db, &known), missing(&gaps))
+    };
+    for app in [
+        format!("use core_lib::*; pub fn go() {{ {calls} }}"),
+        format!("pub fn go() {{ use core_lib::*; {calls} }}"),
+        format!("use core_lib::light::Shine; use core_lib::*; pub fn go() {{ {calls} }}"),
+    ] {
+        let (known, gaps) = ask(&app);
+        assert_eq!(gaps, ["OfTrait core_lib::u16::wide"], "{app}");
+        let mut wanted: Vec<_> = lines.to_vec();
+        wanted.extend(of_traits);
+        wanted.sort();
+        assert_eq!(known, wanted, "{app}");
+    }
+
+    // Open: a trait that is not stored could have the name for the type, but only where the type is meant.
+    let app =
+        "use serde::Serialize; use core_lib::*; pub fn go() { usize::MAX; str::from_utf8(&[]); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(gaps, ["NotLoaded(\"serde\") serde::Serialize::MAX"]);
+    let wanted = [
+        "from_utf8 Call 1",
+        "std::primitive::usize::MAX Value one of 1",
+    ];
+    assert_eq!(known, wanted);
+
+    // What the package takes from the standard library with `*` is there only if that has it.
+    let calls = "str::from_utf8(&[]); f32::is_nan(1.0); u8::MAX; let a: u8 = 1;";
+    let app = format!("use core_lib::of_std::*; pub fn go() {{ {calls} }}");
+    let (known, gaps) = ask(&app);
+    assert_eq!(gaps, Vec::<String>::new());
+    let wanted = [
+        "std::primitive::f32::is_nan Call 1",
+        "std::primitive::u8 Type 1",
+        "std::str::from_utf8 Call 1",
+        "std::u8::MAX Value 1",
+    ];
+    assert_eq!(known, wanted);
+
+    // Open: a package that is not stored can have the name, also where the one that is stored has none.
+    let app = "use serde::*; use core_lib::*; pub fn go() { str::from_utf8(&[]); usize::MAX; }";
+    let (known, gaps) = ask(app);
+    let wanted = [
+        "from_utf8 Call one of 1",
+        "std::primitive::usize::MAX Value one of 1",
+    ];
+    assert_eq!(known, wanted);
+    let wanted = [
+        "NotLoaded(\"serde\") serde::*::MAX",
+        "NotLoaded(\"serde\") serde::str::from_utf8",
+        "NotLoaded(\"serde\") serde::usize::MAX",
+    ];
+    assert_eq!(gaps, wanted);
+    write_member(root, "middle", &format!("{MIDDLE}pub use serde::*;"));
+    let manifest = std::fs::read_to_string(root.join("middle/Cargo.toml")).expect("a manifest");
+    write(root, "middle/Cargo.toml", &(manifest + "serde = \"1\"\n"));
+    let app = "use renamed::*; pub fn go() { str::from_utf8(&[]); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(known, ["std::primitive::str::from_utf8 Call one of 1"]);
+    let wanted = [
+        "MaybeFromGlob(\"serde\") renamed::str::from_utf8",
+        "NotLoaded(\"serde\") renamed::*::from_utf8",
+    ];
+    assert_eq!(gaps, wanted);
+}
+
+/// `use other::*` can also bring in a trait that has the name for a type.
+#[test]
+fn a_trait_from_a_glob_import_has_the_name() {
+    let folder = workspace();
+    let root = folder.path();
+    let shared = "\
+pub trait Wide { fn wide() {} fn is_nan(_: f32) {} }
+impl Wide for u32 {} impl Wide for f32 {}
+pub mod hidden { pub trait Deep { fn deep() {} } impl Deep for u32 {} }
+pub use hidden::Deep as _;
+pub mod above { pub use crate::*; }
+pub mod of_std { pub use std::prelude::v1::*; pub use std::fmt::Debug; }
+pub mod open { pub use std::os::unix::process::*; }
+";
+    let ask = |app: &str| {
+        write_member(root, "core", &format!("{CORE}{shared}"));
+        write_member(root, "app", &format!("pub struct Own;\n{app}"));
+        let db = index(root);
+        let (known, gaps) = parts(uses_of(&db, id(&db, "function", "go")));
+        (used(&db, &known), missing(&gaps))
+    };
+    let calls = "u32::wide(); u32::deep(); f32::is_nan(1.0);";
+    for app in [
+        format!("use core_lib::*; pub fn go() {{ {calls} }}"),
+        format!("pub fn go() {{ use core_lib::*; {calls} }}"),
+        format!("use core_lib::above::*; pub fn go() {{ {calls} }}"),
+    ] {
+        let (known, gaps) = ask(&app);
+        assert_eq!(gaps, Vec::<String>::new(), "{app}");
+        // ploke has no full list of what built-in types have.
+        let wanted = [
+            "deep Call one of 1",
+            "is_nan Call one of 1",
+            "std::primitive::f32::is_nan Call one of 1",
+            "std::primitive::u32::deep Call one of 1",
+            "std::primitive::u32::wide Call one of 1",
+            "wide Call one of 1",
+        ];
+        assert_eq!(known, wanted, "{app}");
+    }
+
+    let app = "use core_lib::of_std::*; pub fn go() { u32::wide(); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(gaps, Vec::<String>::new());
+    assert_eq!(known, ["std::primitive::u32::wide Call 1"]);
+
+    // Open: ploke does not know which traits this module of the standard library has.
+    let app = "use core_lib::open::*; pub fn go() { u32::wide(); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(known, ["std::primitive::u32::wide Call one of 1"]);
+    assert_eq!(gaps, ["MaybeFromGlob(\"std\") core_lib::open::*::wide"]);
 }
 
 /// `ploke-db` must see a path into the standard library also if another package has a name of its own for it.

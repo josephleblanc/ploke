@@ -6,6 +6,7 @@ use crate::schema::body_uses::{
 };
 use std::collections::HashSet;
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::resolve::impls::{is_beside_type, is_in_std_trait, items_of_std_traits};
 
 impl Offers {
     /// `Lamp::name`, where `of` is `Lamp`.
@@ -19,8 +20,90 @@ impl Offers {
             Some([_, ..]) => Err(Gap::Ambiguous),
             // It may lead to a type of another package
             _ if of.table == "type_alias" => Err(Gap::InsideItem(of.id)),
-            _ => Err(Gap::OfTrait(of.id)),
+            _ => Err(Gap::OfTrait(of.clone())),
         }
+    }
+}
+
+impl Lookup<'_> {
+    /// `name` in a trait that `use other::*` brings in, where `module` of `package` is behind that path.
+    pub(super) fn in_traits(
+        &mut self,
+        (package, module): (Uuid, Uuid),
+        name: &str,
+    ) -> Result<Found, TransformError> {
+        let offers = &self.offers[&package];
+        let names = offers.names.get(&module).into_iter().flatten();
+        let mut traits = BTreeSet::new();
+        let mut outside = BTreeSet::new();
+        for offer in names.flat_map(|(_, all)| all) {
+            match offer {
+                Offer::Item { item, .. } if item.table == "trait" => {
+                    traits.insert(item.clone());
+                }
+                Offer::Item { .. } => {}
+                Offer::Outside(path) => {
+                    outside.insert(path.clone());
+                }
+            }
+        }
+        let more = offers.more.get(&module).cloned().unwrap_or_default();
+        let (mut found, mut gaps) = (BTreeSet::new(), Vec::new());
+        let mut add = |end: Found| match end {
+            Ok(items) => found.extend(items),
+            Err(gap) if is_nowhere(&gap) => {}
+            Err(gap) => gaps.push(gap),
+        };
+        let spaces = std::mem::replace(&mut self.names.spaces, &[Space::Type]);
+        for mut path in outside {
+            let end = self.follow(package, &path)?;
+            path.push(name.to_string());
+            match end {
+                Ok(items) if items.iter().all(|item| item.table != "trait") => {}
+                Ok(_) => add(self.follow(package, &path)?),
+                Err(Gap::StandardLibrary(mut paths)) => {
+                    paths.retain(|path| is_in_std_trait(path, name) != Some(false));
+                    if !paths.is_empty() {
+                        let paths = paths.into_iter();
+                        let paths = paths.map(|path| [path, vec![name.to_string()]].concat());
+                        add(Err(Gap::StandardLibrary(paths.collect())));
+                    }
+                }
+                Err(gap) => add(Err(gap)),
+            }
+        }
+        self.names.spaces = spaces;
+        for glob in &more {
+            add(match glob {
+                Some(path) => {
+                    let any = ["*", name].map(str::to_string);
+                    self.follow(package, &[&path[..], &any].concat())?
+                }
+                None => Err(Gap::MaybeFromMacro(name.to_string())),
+            });
+        }
+        for of in traits {
+            add(self.offers[&package].member(&of, name));
+        }
+        Ok(match (found.is_empty(), gaps.len()) {
+            (true, 0) => Err(Gap::NotExported(format!("*::{name}"))),
+            (false, 0) => Ok(found),
+            (true, 1) => Err(gaps.remove(0)),
+            _ => Err(Gap::Ambiguous),
+        })
+    }
+}
+
+/// `path` starts in the standard library.
+pub(super) fn in_std(path: &[String]) -> Gap {
+    let paths = match path {
+        [of @ .., any, name] if any == "*" => items_of_std_traits(of, name),
+        _ => Some(vec![path.to_vec()]),
+    };
+    match paths {
+        Some(paths) if paths.is_empty() => Gap::NotExported(path.join("::")),
+        Some(paths) => Gap::StandardLibrary(paths.into_iter().collect()),
+        None => Gap::MaybeFromGlob(path[0].clone()),
     }
 }
 
@@ -107,10 +190,19 @@ fn read_uses(list: &DataValue) -> Result<Vec<Use<'_>>, TransformError> {
     uses.collect()
 }
 
+fn names_of(one: &Use) -> Result<Vec<String>, TransformError> {
+    let path = one.to.get_slice().ok_or_else(|| unreadable("a path"))?;
+    let path = path.iter().map(|name| name.get_str().map(str::to_string));
+    path.collect::<Option<_>>()
+        .ok_or_else(|| unreadable("a path"))
+}
+
 /// Whether nothing can have the name at this path. Then another meaning of the same use is the right one.
 fn is_nowhere(gap: &Gap) -> bool {
     match gap {
-        Gap::NotExported(_) | Gap::OfTrait(_) | Gap::OtherKind(_) => true,
+        Gap::NotExported(_) | Gap::OtherKind(_) => true,
+        // A type gets the name from a trait. A trait has it or not.
+        Gap::OfTrait(item) => item.table == "trait",
         Gap::StandardLibrary(_)
         | Gap::NotStored(_)
         | Gap::NoLibrary(_)
@@ -232,16 +324,25 @@ pub(super) fn link_code(
         let mut found: HashSet<_> = own
             .flat_map(|one| one.places.iter().map(|place| (one.kind, place)))
             .collect();
-        let mut nowhere = Vec::new();
-        for (at, one) in outside.iter().enumerate() {
-            let path = one.to.get_slice().ok_or_else(|| unreadable("a path"))?;
-            let path = path.iter().map(|name| name.get_str().map(str::to_string));
-            let path: Option<Vec<_>> = path.collect();
-            let path = path.ok_or_else(|| unreadable("a path"))?;
-            let position = DataValue::from(at as i64);
+        // What is written where a built-in type can be meant: `["str", "len"]`
+        let mut in_types = HashMap::new();
+        for one in outside.iter().filter(|one| one.is_one_of) {
+            if let Some(names) = in_built_in(&names_of(one)?) {
+                let names = names.to_vec();
+                in_types.extend(one.places.iter().map(|at| ((one.kind, at), names.clone())));
+            }
+        }
+        // Where it is not meant, since a glob import brings in the name.
+        let mut hides_type = HashSet::new();
+        let mut ends = Vec::new();
+        for one in &outside {
+            let path = names_of(one)?;
             let has_it = one.places.iter().map(|place| (one.kind, place));
+            let names = has_it.clone().find_map(|at| in_types.get(&at));
+            let is_glob = names.is_some_and(|names| path.ends_with(names));
+            let is_of_type = names.is_some() && (!is_glob || in_built_in(&path).is_some());
             if STANDARD_LIBRARY.contains(&&path[0][..]) {
-                found.extend(has_it);
+                ends.push((None, is_of_type));
                 continue;
             }
             let asked = (one.kind.to_string(), path);
@@ -260,7 +361,34 @@ pub(super) fn link_code(
                 let found = found.and_then(|found| target_of(one.kind, found));
                 known.insert(asked.clone(), found);
             }
-            match &known[&asked] {
+            let mut end = known[&asked].clone();
+            if let Some(names) = names.filter(|_| is_glob) {
+                if let Err(Gap::StandardLibrary(paths)) = &mut end {
+                    paths.retain(|path| is_beside_type(path, names.len()) != Some(false));
+                    if paths.is_empty() {
+                        end = Err(Gap::NotExported(asked.1.join("::")));
+                    }
+                }
+                if matches!(end, Ok(_) | Err(Gap::StandardLibrary(_))) {
+                    hides_type.extend(has_it);
+                }
+            }
+            ends.push((Some(end), is_of_type));
+        }
+
+        let (mut nowhere, mut unmeant) = (Vec::new(), Vec::new());
+        for (at, (one, (end, is_of_type))) in outside.iter().zip(ends).enumerate() {
+            let position = DataValue::from(at as i64);
+            let has_it = one.places.iter().map(|place| (one.kind, place));
+            if one.is_one_of && is_of_type && has_it.clone().all(|at| hides_type.contains(&at)) {
+                unmeant.push(position);
+                continue;
+            }
+            let Some(end) = end else {
+                found.extend(has_it);
+                continue;
+            };
+            match &end {
                 Ok(target) => {
                     targets.insert(*target);
                     links.push(DataValue::List(vec![position, uuid_value(*target)]));
@@ -290,7 +418,6 @@ pub(super) fn link_code(
                 }
             }
         }
-        let mut unmeant = Vec::new();
         for (one, position, gap) in nowhere {
             let mut places = one.places.iter();
             match places.all(|place| found.contains(&(one.kind, place))) {

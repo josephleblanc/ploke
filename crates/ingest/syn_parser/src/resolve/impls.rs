@@ -78,8 +78,8 @@ mod text;
 mod ty;
 mod written;
 
-pub use known::{StdItem, StdRecord, Unfit};
 pub use given::StdCall;
+pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
@@ -169,6 +169,8 @@ pub struct Impls<'a> {
     local_methods: HashSet<String>,
     /// Whether other packages can use this target.
     has_users: bool,
+    /// Whether what is known of `std` is for another release of Rust than that of the project.
+    is_other_release: bool,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
 }
@@ -456,7 +458,14 @@ impl<'a> Member<'a> {
     /// The impls that each target can use, in the order of the trees. `others` are the members that this one depends on, also
     /// through others.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
-        self.impls_among(others, known::known())
+        let context = self.graph.crate_context.as_ref();
+        let release = context.and_then(|context| context.release.as_deref());
+        let is_other = release.is_some_and(|release| release != known::RELEASE);
+        let mut impls = self.impls_among(others, known::known())?;
+        for impls in &mut impls {
+            impls.is_other_release = is_other;
+        }
+        Ok(impls)
     }
 
     /// The same, where `std` says what the standard library has. Without it, ploke knows a part of that.
@@ -560,6 +569,7 @@ impl<'a> Impls<'a> {
             methods: methods::Methods::default(),
             local_methods: HashSet::new(),
             has_users: true,
+            is_other_release: false,
             scopes,
             shared: solve::Shared::default(),
         };
@@ -887,6 +897,7 @@ impl<'a> Impls<'a> {
             Doubt::ForeignTrait(_) => "default in a trait of std".to_string(),
             Doubt::ForeignType(path) => format!("type {}", path.join("::")),
             Doubt::Partial(path) => format!("std has more: {path}"),
+            Doubt::OtherRelease => "std of another release of Rust".to_string(),
             Doubt::Macro(_) => "macro call".to_string(),
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
@@ -947,6 +958,13 @@ impl<'a> Impls<'a> {
         })
     }
 
+    /// The path that a trait of `std` has in all answers, if `path` leads to one: `std::clone::Clone` for
+    /// `core::prelude::v1::Clone`.
+    pub fn std_trait_at(&self, path: &[String]) -> Option<Vec<String>> {
+        let id = self.links.known.trait_at(path)?;
+        Some(methods::path_in_std(&self.links.known.trait_of(id).path))
+    }
+
     /// What the parameters of an item can be relied on to have, with all supertraits. `None` if the item is unknown.
     pub fn bounds_in(&self, owner: GenericParamOwnerId) -> Result<Vec<Goal>, SynParserError> {
         let place = self.place_in(owner)?;
@@ -991,7 +1009,11 @@ impl<'a> Impls<'a> {
         of_trait: &TraitRef,
     ) -> Result<Answer, SynParserError> {
         let mut solver = Solver::new(self, known);
-        Ok(match solver.choose(ty, of_trait)? {
+        let choice = solver.choose(ty, of_trait)?;
+        Ok(match choice {
+            Choice::Found { .. } | Choice::No if self.is_other_release => {
+                Answer::Undecided(vec![Doubt::OtherRelease])
+            }
             Choice::Found { by, more, .. } => {
                 // The question itself is asked again, so that a circle through it is seen.
                 drop(more);
@@ -1023,6 +1045,7 @@ impl<'a> Impls<'a> {
         goals: &[Goal],
     ) -> Result<Result<bool, Vec<Doubt>>, SynParserError> {
         Ok(match Solver::new(self, known).prove(goals.to_vec())? {
+            Eval::Yes | Eval::No if self.is_other_release => Err(vec![Doubt::OtherRelease]),
             Eval::Yes => Ok(true),
             Eval::No => Ok(false),
             Eval::Maybe(doubts) => Err(doubts),
@@ -1034,6 +1057,10 @@ impl<'a> Impls<'a> {
         let mut found = Vec::new();
         for def in &self.own {
             found.extend(self.applying(def, asked)?);
+        }
+        if self.is_other_release {
+            let doubts = found.iter_mut().map(|of: &mut Applying| &mut of.doubts);
+            doubts.for_each(|doubts| doubts.push(Doubt::OtherRelease));
         }
         Ok(found)
     }
