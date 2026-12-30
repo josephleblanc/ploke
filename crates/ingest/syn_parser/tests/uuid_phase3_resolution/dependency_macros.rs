@@ -1,13 +1,19 @@
 //! Macros of other packages. Each test writes `app` and the packages it depends on.
 
+use std::collections::BTreeSet;
+
+use ploke_core::IdTrait;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
-use syn_parser::parser::nodes::CallGap;
-use syn_parser::try_run_phases_and_merge;
+use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, TypeDefNode};
+use syn_parser::parser::relations::TypeRelation;
+use syn_parser::parser::types::TypeNode;
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::{ParserOutput, try_run_phases_and_merge};
 
 use super::macro_calls::{functions, makes, names, outcomes};
 
 /// `files`: by their path. A manifest is written as `name edition` and the lines after the package.
-fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+fn output(files: &[(&str, &str)]) -> ParserOutput {
     let dir = tempfile::tempdir().expect("a folder");
     for (path, text) in files {
         let place = dir.path().join(path);
@@ -23,8 +29,11 @@ fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
         };
         std::fs::write(place, text).expect("a file");
     }
-    let mut output = try_run_phases_and_merge(&dir.path().join("app")).expect("parses");
-    output.extract_merged_graph().expect("a graph")
+    try_run_phases_and_merge(&dir.path().join("app")).expect("parses")
+}
+
+fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+    output(files).extract_merged_graph().expect("a graph")
 }
 
 fn exported(name: &str, function: &str) -> String {
@@ -277,6 +286,210 @@ fn a_call_that_cannot_be_expanded_says_why() {
     assert_eq!(functions(&graph), names(&[]));
 }
 
+/// A dependency with an error does not stop the package, and the user is told where the error is.
+#[test]
+fn an_error_in_a_dependency_is_told() {
+    let half = format!("{}mod bad;\n", exported("good", "good"));
+    let bad = format!("{}fn ( {{\n", exported("lost", "lost"));
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nhalf = { path = \"../half\" }\ntorn = { path = \"../torn\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            "half::good! {}\nhalf::lost! {}\ntorn::any! {}\nfn after() {}\n",
+        ),
+        ("half/Cargo.toml", "half 2021"),
+        ("half/src/lib.rs", &half),
+        ("half/src/bad.rs", &bad),
+        ("torn/Cargo.toml", "torn 2021\n[dependencies\n"),
+        ("torn/src/lib.rs", &exported("any", "any")),
+    ]);
+    assert_eq!(
+        functions(&graph),
+        names(&["lib.rs crate::after", "lib.rs crate::good"])
+    );
+    let gaps = gaps(&graph).into_iter();
+    let told: Vec<_> = gaps
+        .map(|(path, gap)| match gap {
+            CallGap::Unreadable { package, error } => (path, package, error),
+            other => panic!("{path} is {other:?}"),
+        })
+        .collect();
+    let [(lost, half, bad_file), (any, torn, manifest)] = &told[..] else {
+        panic!("two gaps, not {told:?}");
+    };
+    assert_eq!((&lost[..], &half[..]), ("half::lost", "half 0.1.0"));
+    assert!(bad_file.contains("half/src/bad.rs"), "{bad_file}");
+    assert_eq!((&any[..], &torn[..]), ("torn::any", "torn"));
+    assert!(manifest.contains("torn/Cargo.toml"), "{manifest}");
+}
+
+/// The tests of a package call its own procedural macros by the name of the library.
+#[test]
+fn a_test_calls_a_procedural_macro_of_its_package() {
+    let graph = parse(&[
+        ("app/Cargo.toml", "app 2021\n[lib]\nproc-macro = true\n"),
+        (
+            "app/src/lib.rs",
+            "use proc_macro::TokenStream;\n#[proc_macro]\npub fn build(input: TokenStream) -> TokenStream { input }\n",
+        ),
+        (
+            "app/tests/calls.rs",
+            "use app::build;\napp::build! {}\nbuild! {}\n",
+        ),
+    ]);
+    let gap = CallGap::Procedural {
+        package: "app 0.1.0".to_string(),
+        name: "build".to_string(),
+    };
+    let expected = [
+        ("app::build".to_string(), gap.clone()),
+        ("build".to_string(), gap),
+    ];
+    assert_eq!(gaps(&graph), expected);
+}
+
+/// `bitflags` is taken from the registry, where it is because ploke itself is built with it.
+#[test]
+fn the_lock_file_says_whether_a_version_is_a_guess() {
+    let ours = include_str!("../../../../../Cargo.lock");
+    let versions = ours.split("name = \"bitflags\"\nversion = \"").skip(1);
+    let mut versions = versions.filter_map(|rest| rest.split('"').next());
+    let version = versions
+        .find(|version| version.starts_with("2."))
+        .expect("ploke needs bitflags 2");
+    let lock = |version: &str, source: &str| {
+        format!(
+            "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"bitflags\"]\n\
+             [[package]]\nname = \"bitflags\"\nversion = \"{version}\"\n{source}"
+        )
+    };
+    let registry = "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    let manifest = "app 2021\n[dependencies]\nbitflags = \"2\"\n";
+    let patch = "app 2021\n[dependencies]\nbitflags = \"0.1\"\n[patch.crates-io]\nbitflags = { path = \"../mine\" }\n";
+    let mine = "#[macro_export]\nmacro_rules! bitflags { ($($t:tt)*) => { fn patched() {} } }\n";
+    let outcome = |manifest: &str, lock: Option<String>| {
+        let mut files = vec![
+            ("app/Cargo.toml", manifest),
+            (
+                "app/src/lib.rs",
+                "bitflags::bitflags! { struct Flags: u8 { const A = 1; } }\n",
+            ),
+            ("mine/Cargo.toml", "bitflags 2021"),
+            ("mine/src/lib.rs", mine),
+        ];
+        files.extend(lock.as_deref().map(|lock| ("app/Cargo.lock", lock)));
+        let graph = parse(&files);
+        let mut calls = graph.macro_calls().iter();
+        let call = calls.find(|call| call.outer.is_none());
+        let call = call.expect("the call is written");
+        let package = call.package.clone().expect("of another package");
+        (package, call.outcome.clone(), functions(&graph))
+    };
+
+    let (package, sure, _) = outcome(manifest, Some(lock(version, registry)));
+    assert_eq!(package, format!("bitflags {version}"));
+    assert_eq!(sure, CallOutcome::Expanded);
+    // No such version is on disk.
+    let (_, guess, _) = outcome(manifest, Some(lock("2.0.99", registry)));
+    assert_eq!(guess, CallOutcome::ExpandedVersionGuess);
+    let (_, guess, _) = outcome(manifest, None);
+    assert_eq!(guess, CallOutcome::ExpandedVersionGuess);
+
+    let (package, sure, made) = outcome(patch, Some(lock("0.1.0", "")));
+    assert_eq!(package, "bitflags 0.1.0");
+    assert_eq!(sure, CallOutcome::Expanded);
+    assert_eq!(made, names(&["lib.rs crate::patched"]));
+}
+
+/// `app` with `tools` that has one macro if the feature `more` is on, and another one if not.
+fn with_feature(manifest: &str, others: &[(&str, &str)]) -> ParsedCodeGraph {
+    let tools = format!(
+        "#[cfg(feature = \"more\")]\n{}#[cfg(not(feature = \"more\"))]\n{}",
+        exported("make", "with_more"),
+        exported("make", "without"),
+    );
+    let mut files = vec![
+        ("app/Cargo.toml", manifest),
+        ("app/src/lib.rs", "tools::make! {}\n"),
+        (
+            "tools/Cargo.toml",
+            "tools 2021\n[features]\nmore = []\nplain = []\n",
+        ),
+        ("tools/src/lib.rs", &tools),
+    ];
+    files.extend(others);
+    parse(&files)
+}
+
+/// Cargo builds `tools` once, with what all packages of the build ask for. Only the features that `app` asks for
+/// are known here, so the wrong macro is taken, and nothing says so. It needs the features of the whole build, by
+/// the rules of the `resolver` in the workspace.
+#[test]
+#[ignore = "features that another package asks for are not known"]
+fn features_of_the_whole_build_count() {
+    let graph = with_feature(
+        "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\nother = { path = \"../other\" }\n",
+        &[
+            (
+                "other/Cargo.toml",
+                "other 2021\n[dependencies]\ntools = { path = \"../tools\", features = [\"more\"] }\n",
+            ),
+            ("other/src/lib.rs", ""),
+        ],
+    );
+    assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
+}
+
+/// `discovery::Tables::of` puts the dependencies of every `[target.'cfg(..)']` over the plain ones, whether its
+/// `cfg` holds or not. The features have to be added up, and only from tables whose `cfg` holds.
+#[test]
+#[ignore = "a table for another target replaces the features"]
+fn a_table_for_another_target_adds_no_features() {
+    let graph = with_feature(
+        "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\n\
+         [target.'cfg(not(any(unix, windows)))'.dependencies]\n\
+         tools = { path = \"../tools\", features = [\"more\"] }\n",
+        &[],
+    );
+    assert_eq!(functions(&graph), names(&["lib.rs crate::without"]));
+    let graph = with_feature(
+        "app 2021\n[dependencies]\ntools = { path = \"../tools\", features = [\"more\"] }\n\
+         [target.'cfg(any(unix, windows))'.dependencies]\n\
+         tools = { path = \"../tools\", features = [\"plain\"] }\n",
+        &[],
+    );
+    assert_eq!(functions(&graph), names(&["lib.rs crate::with_more"]));
+}
+
+/// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with
+/// `ExpandedForFirstMount`, but the second module lacks what is written in the file too. It needs nodes for each
+/// place where a file is mounted, and so other IDs.
+#[test]
+#[ignore = "a file has nodes for one module only"]
+fn a_file_that_is_mounted_twice_is_in_both_modules() {
+    let lib = format!(
+        "{}#[path = \"twice.rs\"]\nmod left;\n{}#[path = \"twice.rs\"]\nmod right;\n",
+        makes("side", "in_left"),
+        makes("side", "in_right"),
+    );
+    let graph = parse(&[
+        ("app/Cargo.toml", "app 2021"),
+        ("app/src/lib.rs", &lib),
+        ("app/src/twice.rs", "fn written() {}\nside! {}\n"),
+    ]);
+    let made: BTreeSet<_> = graph
+        .functions()
+        .iter()
+        .map(|node| &node.name[..])
+        .collect();
+    assert_eq!(made, BTreeSet::from(["in_left", "in_right", "written"]));
+    let written = graph.functions().iter();
+    assert_eq!(written.filter(|node| node.name == "written").count(), 2);
+}
+
 /// Cargo refuses this if both are always there, but an optional dependency can lead back.
 #[test]
 fn packages_that_depend_on_each_other_end() {
@@ -378,4 +591,160 @@ fn a_call_does_not_mean_an_attribute() {
     assert_eq!(gaps(&graph), []);
     let expected = ["lib.rs crate::both", "lib.rs crate::other"];
     assert_eq!(functions(&graph), names(&expected));
+}
+
+/// `use bitflags::bitflags;` brings the macro. It brings no module, so `bitflags` in a path is still the package.
+#[test]
+fn a_macro_can_have_the_name_of_its_package() {
+    let same = "[dependencies]\nsame = { path = \"../same\" }\n";
+    let app = format!(
+        "{same}both = {{ path = \"../both\" }}\nfacade = {{ path = \"../facade\" }}\nderive = {{ path = \"../derive\" }}\n"
+    );
+    let lib = "use same::same;\nsame! {}\nmod a { use same::same; same! {} mod b { same::same! {} } }\n\
+        mod c { same::same! {} }\nmod d { facade::same! {} }\nmod e { use facade::*; same! {} }\n\
+        mod f { use both::both; both! {} mod g { use super::both; both::inner! {} } }\n\
+        mod h { use derive::derive; derive! {} }\n";
+    let both = format!(
+        "{}{}pub mod both {{ pub use crate::hidden as inner; }}\n",
+        exported("both", "both"),
+        exported("hidden", "inner"),
+    );
+    for edition in ["2018", "2021"] {
+        let graph = parse(&[
+            ("app/Cargo.toml", &format!("app {edition}\n{app}")),
+            ("app/src/lib.rs", lib),
+            ("same/Cargo.toml", "same 2021"),
+            ("same/src/lib.rs", &exported("same", "same")),
+            ("both/Cargo.toml", "both 2021"),
+            ("both/src/lib.rs", &both),
+            ("facade/Cargo.toml", &format!("facade 2021\n{same}")),
+            ("facade/src/lib.rs", "pub use same::same;\n"),
+            (
+                "derive/Cargo.toml",
+                "derive 2021\n[lib]\nproc-macro = true\n",
+            ),
+            (
+                "derive/src/lib.rs",
+                "use proc_macro::TokenStream;\n#[proc_macro]\npub fn derive(input: TokenStream) -> TokenStream { input }\n",
+            ),
+        ]);
+        let gap = CallGap::Procedural {
+            package: "derive 0.1.0".to_string(),
+            name: "derive".to_string(),
+        };
+        assert_eq!(gaps(&graph), [("derive".to_string(), gap)], "{edition}");
+        let expected = [
+            "lib.rs crate::a::b::same",
+            "lib.rs crate::a::same",
+            "lib.rs crate::c::same",
+            "lib.rs crate::d::same",
+            "lib.rs crate::e::same",
+            "lib.rs crate::f::both",
+            "lib.rs crate::f::g::inner",
+            "lib.rs crate::same",
+        ];
+        assert_eq!(functions(&graph), names(&expected), "{edition}");
+    }
+}
+
+/// The types of the fields of each struct: `Desk: ::tools::Bulb -> dep`. The last part is the first line of the
+/// docs of the item that the type is linked to.
+fn fields(output: &ParserOutput) -> Vec<String> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types");
+    let mut fields = Vec::new();
+    for node in graph.defined_types() {
+        let TypeDefNode::Struct(node) = node else {
+            continue;
+        };
+        for field in &node.fields {
+            let id = field.type_id.uuid();
+            let mut types = graph.type_graph().iter();
+            let path = types.find_map(|node| match node {
+                TypeNode::Named(named) if named.id().uuid() == id => Some(named.path.join("::")),
+                _ => None,
+            });
+            let mut links = reports.iter().flat_map(|report| &report.relations);
+            let target = links.find_map(|link| match link {
+                TypeRelation::Ordinary { source, target } if source.uuid() == id => {
+                    Some(target.as_any())
+                }
+                _ => None,
+            });
+            let docs = graph.defined_types().iter().find_map(|node| match node {
+                TypeDefNode::Struct(node) if Some(node.id.as_any()) == target => {
+                    node.docstring.clone()
+                }
+                _ => None,
+            });
+            let docs = docs.map(|docs| format!(" -> {}", docs.trim()));
+            let path = path.expect("a path");
+            fields.push(format!("{}: {path}{}", node.name, docs.unwrap_or_default()));
+        }
+    }
+    fields.sort();
+    fields
+}
+
+/// `app` has a `Bulb` too, and so has the test. What a macro makes says whose it means, in the words of rustc:
+/// `::tools::Bulb` for that of another crate, `crate::Bulb` for that of the crate where the call stands.
+#[test]
+fn an_item_says_which_crate_a_macro_means() {
+    let lamp = "#[macro_export]\nmacro_rules! lamp { ($name:ident) => { pub struct $name(pub $crate::Bulb); } }\n";
+    let own = "#[macro_export]\nmacro_rules! own { ($name:ident) => {\n\
+        mod $name { use {$crate::Bulb as One, $crate::Other}; pub struct Used(One, Other); }\n\
+        ::light::with! { $crate::Bulb, $name }\nmacro_rules! later { ($n:ident) => { pub struct $n($crate::Bulb); } }\n\
+        later! { Late } } }\n";
+    let with = "#[macro_export]\nmacro_rules! with { ($p:path, $name:ident) => { pub struct Both($p, $crate::Bulb); } }\n";
+    let bulb = "pub struct Bulb;\n";
+    let output = output(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nlight = { path = \"../tools\", package = \"tools\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            &format!(
+                "/// app\n{bulb}/// other\npub struct Other;\n{own}light::lamp! {{ Desk }}\nown! {{ a }}\n"
+            ),
+        ),
+        (
+            "app/tests/t.rs",
+            &format!(
+                "/// test\n{bulb}/// wrong\npub struct Other;\nmod t {{ app::own! {{ b }} }}\n"
+            ),
+        ),
+        ("tools/Cargo.toml", "tools 2021"),
+        ("tools/src/lib.rs", &format!("{bulb}{lamp}{with}")),
+    ]);
+    let expected = [
+        // In the test
+        "Both: ::app::Bulb -> app",
+        "Both: ::tools::Bulb",
+        // In the library
+        "Both: ::tools::Bulb",
+        "Both: crate::Bulb -> app",
+        "Desk: ::tools::Bulb",
+        "Late: ::app::Bulb -> app",
+        "Late: crate::Bulb -> app",
+        "Used: One -> app",
+        "Used: One -> app",
+        "Used: Other -> other",
+        "Used: Other -> other",
+    ];
+    assert_eq!(fields(&output), expected);
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let mut calls = graph.macro_calls().iter();
+    let desk = calls.find(|call| call.path.join("::") == "light::lamp");
+    let made = desk.and_then(|call| call.made_text.as_deref());
+    let made = made.expect("a text").replace(' ', "");
+    assert_eq!(made, "pubstructDesk(pub::tools::Bulb);");
+    // The way to a macro is written as before.
+    let paths: BTreeSet<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| call.path.join("::"))
+        .collect();
+    let expected = ["::light::with", "app::own", "later", "light::lamp", "own"];
+    assert_eq!(paths, names(&expected));
 }
