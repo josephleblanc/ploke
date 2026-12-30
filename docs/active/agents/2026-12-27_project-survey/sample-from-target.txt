@@ -1,0 +1,351 @@
+The sample for design-from-target.md, 2026-12-30. Pieces and answers: `check-reach --pieces` at d69fe7118, tests left out, each piece once.
+Drawn by the order of md5("from-target-1" + path + place): F1-F40 of 13,512 functions and methods that cannot be told, C1-C10 of 12,906 closures,
+D1-D10 of 17,343 methods without a written `fn` (derives, and macros of ours), K1-K10 of 289 clear functions and methods.
+
+person   what somebody says who knows Rust and may look things up. "caller": harmless itself, runs what the caller gives. "run-time": the logger decides
+needs    what a machine has to know: T types from what stands in ploke (fields, signatures, local names), S signatures and impls of std,
+         R what a function of std runs, P signatures and impls of packages, Q what a function of a package runs, B the features of the build,
+         G code that a derive or attribute makes, C what the caller gives, D what is set at run time, L a line in the list that says "this C function is harmless"
+machine  what the compiled ploke and ploke-eval say. "only std::arch": processor instructions. For a closure it is the answer for all closures of its function
+tool     the reasons that check-reach printed
+
+F1  <syn_parser::parser::nodes::enums::EnumNode as GraphNode>::cfgs
+    syn_parser/src/parser/nodes/enums.rs:90
+    person: clear | needs: T S R B | machine: nothing
+    tool: coercion,unread-feature
+    gives `&self.cfgs`, a `Vec<String>` as `&[String]`
+F2  ploke_transform::transform::macro_calls::transform_used_macros
+    ploke-transform/src/transform/macro_calls.rs:147
+    person: caller | needs: T S R P Q C | machine: on the list
+    tool: method,trait-item,deref,coercion,question-mark,for,drop,function-value,macro,std,package,name
+    one row for each macro, given to `impl PutRow`. Both of its impls keep the row in memory, but the code of `cozo` below them can reach threads and files
+F3  ploke_eval::cli::prototype1_state::walk::summary::print_json
+    ploke-eval/src/cli/prototype1_state/walk/summary.rs:1004
+    person: clear | needs: T S R P Q G | machine: unknown
+    tool: method,coercion,question-mark,drop,macro,std,package
+    `serde_json` to text, `println!`
+F4  ploke_eval::cli::prototype1_state::walk::controller::LlmInspector::llm_focus
+    ploke-eval/src/cli/prototype1_state/walk/controller.rs:460
+    person: clear | needs: T S R P Q L | machine: on the list
+    tool: method,operator,deref,coercion,question-mark,drop,macro,std
+    reads session files; the home directory comes from a C function
+F5  ploke_eval::cli::prototype1_state::typestate::shape::RuntimeShape::axis_deltas_from
+    ploke-eval/src/cli/prototype1_state/typestate/shape.rs:103
+    person: clear | needs: T S R | machine: unknown
+    tool: method,operator,deref,coercion,for,drop
+    zip, filter_map, collect over an array of own structs
+F6  syn_parser::utils::logging::LogDataStructure::log_spp_reexport_queue_module
+    syn_parser/src/utils/logging.rs:465
+    person: run-time | needs: T B D | machine: not there
+    tool: method,drop,unread-feature
+    two log lines. Where they go, the logger of the program says
+F7  xtask::cli::print_examples
+    xtask/src/cli.rs:319
+    person: clear | needs: S R | machine: not there
+    tool: macro,std
+    one `println!` of a text
+F8  xtask::reach::mir::is_written_at
+    xtask/src/reach/mir.rs:384
+    person: clear | needs: T S R | machine: not there
+    tool: method,operator,deref,coercion,drop,macro,std
+    looks for a word in some lines
+F9  ploke_mbe::modelled::serde::lifetimes_in
+    ploke-mbe/src/modelled/serde.rs:340
+    person: clear | needs: T S R P Q | machine: unknown
+    tool: method,operator,deref,coercion,for,drop,dyn,macro,std,package
+    walks a type of `syn`. `Punctuated::iter` hides its iterator behind a `dyn` of `syn` itself
+F10  ploke_mbe::rules::Reader::is
+    ploke-mbe/src/rules.rs:266
+    person: clear | needs: T S R | machine: nothing
+    tool: method,operator,drop
+    compares two texts
+F11  <syn_parser::parser::nodes::import::ImportNode as GraphNode>::as_import
+    syn_parser/src/parser/nodes/import.rs:239
+    person: clear | needs: T B | machine: nothing
+    tool: coercion,unread-feature
+    `Some(self)`
+F12  xtask::commands::orchestrate::usage::usage_path_for_board
+    xtask/src/commands/orchestrate/usage.rs:160
+    person: clear | needs: T S R | machine: not there
+    tool: method,coercion,drop,std
+    parent folder, join. A path, no file
+F13  syn_parser::parser::code::lower::Lowering::keep
+    syn_parser/src/parser/code/lower.rs:156
+    person: caller | needs: T S R C B | machine: only std::arch
+    tool: method,trait-item,coercion,drop,unread-feature
+    pushes to the list of its type parameter. All impls of that trait are made by one macro here
+F14  <syn_parser::parser::nodes::method::MethodNode as GraphNode>::name
+    syn_parser/src/parser/nodes/method.rs:59
+    person: clear | needs: T S R B | machine: nothing
+    tool: coercion,unread-feature
+    gives `&self.name`
+F15  ploke_eval::cli::protocol_route::truncate_middle
+    ploke-eval/src/cli/protocol_route.rs:161
+    person: clear | needs: T S R | machine: nothing
+    tool: method,operator,drop,macro,std
+    cuts a text
+F16  xtask::profile_ingest::parse_stages
+    xtask/src/profile_ingest.rs:67
+    person: clear | needs: T S R P | machine: not there
+    tool: method,coercion,for,drop,macro,std,name
+    split, trim, push. Open too: does `use other::*` bring another `Ok`?
+F17  syn_parser::parser::graph::code_graph::CodeGraph::append_all
+    syn_parser/src/parser/graph/code_graph.rs:289
+    person: clear | needs: T S R B | machine: nothing
+    tool: method,drop,unread-feature
+    `extend` for 15 fields
+F18  ploke_tree::store::fs::FsRunStore::count_jsonl_records
+    ploke-tree/src/store/fs.rs:950
+    person: caller | needs: T S R P Q C | machine: not there
+    tool: method,trait-item,operator,deref,coercion,question-mark,for,drop,derived,std,package
+    reads a file, `from_str::<T>` for a `T` of the caller
+F19  ploke_eval::protocol_triage_report::pad_to_width
+    ploke-eval/src/protocol_triage_report.rs:347
+    person: clear | needs: T S R | machine: nothing
+    tool: method,operator,drop,macro,std
+    fills a text with spaces
+F20  ploke_eval::cli::prototype1_state::edit_surface::tui::generator_bounds
+    ploke-eval/src/cli/prototype1_state/edit_surface/tui.rs:331
+    person: clear | needs: T S R P Q | machine: only std::arch
+    tool: method,deref,coercion,question-mark,for,drop,macro,std,package
+    copies fields, makes a digest
+F21  ploke_llm::registry::route::LlmRoute::is_direct_google
+    ploke-llm/src/registry/route.rs:76
+    person: clear | needs: B | machine: not there
+    tool: macro,unread-feature
+    `matches!(self, Self::Google(_))`. Only the features are missing
+F22  ploke_eval::intervention::scheduler::sha256_hex
+    ploke-eval/src/intervention/scheduler.rs:388
+    person: clear | needs: T S R P Q L | machine: only std::arch
+    tool: method,macro,std,package
+    `Sha256::digest`, which uses processor instructions
+F23  ploke_eval::closure::summarize_eval
+    ploke-eval/src/closure.rs:1162
+    person: clear | needs: T S R | machine: nothing
+    tool: method,operator,deref,coercion,drop
+    filter and count, five times
+F24  ploke_eval::cli::prototype1_state::walk::server::authority_for
+    ploke-eval/src/cli/prototype1_state/walk/server.rs:3319
+    person: clear | needs: T S R | machine: nothing
+    tool: method,deref,coercion,drop
+    a `match`
+F25  ploke_tui::app::commands::harness::TestEventsBuilder::with_app
+    ploke-tui/src/app/commands/unit_tests/harness.rs:757
+    person: caller | needs: T B C | machine: nothing
+    tool: drop,unread-feature
+    moves two fields of the types `I` and `E`, forgets one of type `A`
+F26  <ploke_tui::app::view::components::context_browser::&'staticstr as From<SearchItemField>>::from
+    ploke-tui/src/app/view/components/context_browser.rs:335
+    person: clear | needs: T B P | machine: not there
+    tool: drop,doubtful-link,unread-feature
+    a `match`. Open: the names of the variants come from `use SearchItemField::*`
+F27  <ploke_eval::cli::prototype1_state::profile::Search as Default>::default
+    ploke-eval/src/cli/prototype1_state/profile.rs:413
+    person: clear | needs: T | machine: nothing
+    tool: trait-item,deref,drop,derived
+    copies the fields of another default
+F28  syn_parser::parser::visitor::code_visitor_syn1::CodeVisitor::signature
+    syn_parser/src/parser/visitor/code_visitor_syn1.rs:147
+    person: clear | needs: T S R P Q B | machine: only std::arch
+    tool: method,trait-item,operator,deref,coercion,question-mark,for,drop,function-value,macro,derived,std,package,name,unread-feature
+    reads a signature of `syn` 1 into own structs
+F29  ploke_egui::ui::view::projection::GraphViewCache::selected_node
+    ploke-egui/src/ui/view/projection.rs:176
+    person: clear | needs: T S R | machine: not there
+    tool: method,coercion,question-mark,drop
+    three getters
+F30  xtask::commands::orchestrate::views::age_seconds
+    xtask/src/commands/orchestrate/views.rs:288
+    person: clear | needs: T S R P Q | machine: not there
+    tool: method,operator,coercion,drop,package
+    `chrono`: now minus then
+F31  ploke_mbe::tokens::Tokens::token_at
+    ploke-mbe/src/tokens.rs:507
+    person: clear | needs: T S R | machine: nothing
+    tool: method,operator,deref,coercion,question-mark,drop,macro
+    binary search in a list
+F32  ploke_eval::protocol_artifacts::validate_decoded_protocol_artifact_field
+    ploke-eval/src/protocol_artifacts.rs:599
+    person: clear | needs: T S R | machine: nothing
+    tool: method,deref,coercion,std
+    compares, copies four texts
+F33  syn_parser::resolve::type_resolution_v2::bodies::members_of
+    syn_parser/src/resolve/type_resolution_v2/bodies.rs:311
+    person: clear | needs: T S R P B | machine: only std::arch
+    tool: method,operator,deref,coercion,question-mark,for,drop,function-value,std,name,unread-feature
+    fills maps from own structs. Open too: does `colored::*` bring another `None`?
+F34  ploke_tui::tools::cargo::handle_message
+    ploke-tui/src/tools/cargo.rs:913
+    person: clear | needs: T S R P B | machine: unknown
+    tool: method,operator,deref,coercion,drop,function-value,macro,name,unread-feature
+    counts messages of `cargo_metadata`; its fields have to be known
+F35  ploke_eval::campaign::campaign_closure_state_path
+    ploke-eval/src/campaign.rs:456
+    person: clear | needs: T S R P Q L | machine: on the list
+    tool: method,trait-item,coercion,question-mark,drop,std,package,name
+    joins a path to the home directory, from a C function
+F36  ploke_tui::llm::manager::session::compact_tool_content_for_llm_replay
+    ploke-tui/src/llm/manager/session.rs:62
+    person: clear | needs: T S R P Q B | machine: only std::arch
+    tool: method,trait-item,operator,deref,coercion,for,drop,macro,std,package,name,unread-feature
+    reads JSON, cuts a text, writes JSON to a text
+F37  syn_parser::parser::visitor::rustversion::Active::within
+    syn_parser/src/parser/visitor/rustversion.rs:196
+    person: caller | needs: T S R C B | machine: only std::arch
+    tool: method,operator,deref,coercion,for,drop,function-value,macro,std,unread-feature
+    calls the closure that it is given
+F38  ploke_eval::cli::prototype1_state::control_evidence::SuccessorOrigin::binary_path
+    ploke-eval/src/cli/prototype1_state/control_evidence.rs:111
+    person: clear | needs: T S R | machine: nothing
+    tool: trait-item,deref,coercion,macro,std
+    a `match`, panics in one arm
+F39  ploke_tree::playback::runtime::RuntimePlaybackRef::step_at
+    ploke-tree/src/playback/runtime.rs:158
+    person: clear | needs: T S R | machine: not there
+    tool: method,deref,coercion,drop
+    looks up a key in a map, with the `Hash` of an own type
+F40  xtask::commands::parse_debug::catch_unwind_silencing_hook
+    xtask/src/commands/parse_debug.rs:4814
+    person: caller | needs: T S R C | machine: not there
+    tool: method,trait-item,deref,coercion,drop,dyn,macro,std,not-in-graph
+    runs a closure of the caller and catches its panic. Sets the panic hook, which no line of the list names
+C1  ploke_llm::manager::handle_endpoint_request_async::{closure}
+    ploke-llm/src/manager/mod.rs:178
+    person: run-time | needs: T S R P G D | machine: on the list
+    tool: method,drop,function-value,macro,std,name,unread-feature
+    a text, then `tracing::warn!`
+C2  ploke_tui::app_state::database::workspace_update::{closure}
+    ploke-tui/src/app_state/database.rs:1733
+    person: clear | needs: T S R | machine: on the list
+    tool: method,deref,drop,unread-feature
+    copies three fields
+C3  ploke_eval::cli::handlers::closure::review_call::{closure}
+    ploke-eval/src/cli/handlers/closure.rs:1632
+    person: clear | needs: T S R | machine: on the list
+    tool: drop,macro,std
+    `format!`
+C4  ploke_tui::llm::manager::session::provider_slug_from_response::{closure}
+    ploke-tui/src/llm/manager/session.rs:2263
+    person: clear | needs: T S R | machine: nothing
+    tool: method,coercion,drop,unread-feature
+    makes an `ArcStr`
+C5  ploke_tui::tools::lookup_support::show_item::{closure}
+    ploke-tui/src/tools/lookup_support.rs:192
+    person: clear | needs: T S R | machine: on the list
+    tool: coercion,drop,function-value,macro,std,unread-feature
+    `format!`, then a closure in a local name
+C6  ploke_eval::cli::prototype1_state::history::SelectionDecisionEntry::new_with_result::{closure}
+    ploke-eval/src/cli/prototype1_state/history/mod.rs:601
+    person: clear | needs: T | machine: nothing
+    tool: deref,coercion,drop
+    `&set.root`. The file and line are those of an `include!`, not of the code
+C7  ploke_tui::rag::tools::apply_ns_code_edit_tool::{closure}
+    ploke-tui/src/rag/tools.rs:1081
+    person: clear | needs: T S R | machine: on the list
+    tool: method,coercion,unread-feature
+    a text in an error
+C8  syn_parser::utils::logging::AccLogCtx::new::{closure}
+    syn_parser/src/utils/logging.rs:643
+    person: clear | needs: T S R | machine: not there
+    tool: method,deref,coercion,drop,unread-feature
+    `m.name.as_str()`
+C9  xtask::reach::limits::run::{closure}
+    xtask/src/reach/limits.rs:457
+    person: clear | needs: T | machine: not there
+    tool: method,operator,deref,drop
+    a bit in a number
+C10  ploke_eval::intervention::branch_registry::mark_treatment_branch_applied::{closure}
+    ploke-eval/src/intervention/branch_registry.rs:599
+    person: clear | needs: T S R | machine: not there
+    tool: operator,deref,drop
+    compares two texts
+D1  <syn_parser::parser::expand::features::Enabled as Default>::default
+    syn_parser/src/parser/expand/features.rs:52
+    person: clear | needs: T S R G | machine: nothing
+    tool: derived,unread-feature
+    Default of a set and a `bool`
+D2  <ploke_tui::llm::manager::session::CancelChatToken as Clone>::clone
+    ploke-tui/src/llm/manager/session.rs:697
+    person: clear | needs: G | machine: not there
+    tool: derived,unread-feature
+    Clone of an enum with `Copy`: `*self`
+D3  <ploke_eval::cli::prototype1_state::typestate::axes::report::Facts as Debug>::fmt
+    ploke-eval/src/cli/prototype1_state/typestate/axes/report.rs:16
+    person: caller | needs: T S R G C | machine: not there
+    tool: derived
+    Debug: writes into the `Formatter` of the caller
+D4  <syn_parser::parser::nodes::ids::internal::LifetimeGenericParamNodeId as Deserialize<'de>>::deserialize
+    syn_parser/src/parser/nodes/ids/internal/mod.rs:1814
+    person: caller | needs: T P Q G C | machine: not there
+    tool: derived,unread-feature
+    Deserialize: reads from the reader of the caller
+D5  <syn_parser::resolve::impls::known::stored::KnownConst as Stored>::put
+    syn_parser/src/resolve/impls/known/stored.rs:666
+    person: clear | needs: T | machine: not there
+    tool: method,drop,unread-feature
+    made by a macro of ours: writes five fields into bytes
+D6  <ploke_tree::playback::runtime::PlaybackScope as Serialize>::serialize
+    ploke-tree/src/playback/runtime.rs:13
+    person: caller | needs: T P Q G C | machine: not there
+    tool: derived
+    Serialize: writes to the serializer of the caller
+D7  <ploke_eval::cli::prototype1_state::history::grant::record::Admitted as Deserialize<'de>>::deserialize
+    ploke-eval/src/cli/prototype1_state/history/mod.rs:601
+    person: caller | needs: T P Q G C | machine: unknown
+    tool: derived
+    Deserialize, of a type behind `include!`
+D8  <ploke_protocol::core::MergeArtifact as Debug>::fmt
+    ploke-protocol/src/core.rs:108
+    person: caller | needs: T S R G C | machine: only std::arch
+    tool: derived,unread-feature
+    Debug of a type with two parameters
+D9  <syn_parser::parser::nodes::statics::StaticNode as PartialEq>::eq
+    syn_parser/src/parser/nodes/statics.rs:13
+    person: clear | needs: T S R G | machine: not there
+    tool: derived,unread-feature
+    compares 11 fields
+D10  <ploke_llm::request::models::ResponseItem as Deserialize<'de>>::deserialize
+    ploke-llm/src/request/models.rs:77
+    person: caller | needs: T P Q G C | machine: only std::arch
+    tool: derived,unread-feature
+    Deserialize with a `HashMap<String, Value>`
+K1  ploke_eval::cli::prototype1_state::session::AttemptReceipt::fence
+    ploke-eval/src/cli/prototype1_state/session.rs:2717
+    person: clear | needs: - | machine: not there
+    getter of a `Copy` field
+K2  ploke_eval::cli::prototype1_state::profile::default_observe_child_stale_after_secs
+    ploke-eval/src/cli/prototype1_state/profile.rs:828
+    person: clear | needs: - | machine: nothing
+    names a constant
+K3  ploke_eval::cli::prototype1_state::observe::RecordSlots::empty
+    ploke-eval/src/cli/prototype1_state/observe.rs:270
+    person: clear | needs: - | machine: nothing
+    an array of `None`
+K4  ploke_egui::ui::view::artifact_tree::Shape::nodes
+    ploke-egui/src/ui/view/artifact_tree/mod.rs:27
+    person: clear | needs: - | machine: not there
+    getter of a `Copy` field
+K5  ploke_egui::ui::app::shell::opening_authority_label
+    ploke-egui/src/ui/app/shell.rs:2656
+    person: clear | needs: - | machine: not there
+    a `match` that gives texts
+K6  ploke_eval::cli::prototype1_state::session::AttemptIntent::retry
+    ploke-eval/src/cli/prototype1_state/session.rs:2380
+    person: clear | needs: - | machine: not there
+    getter of a number
+K7  ploke_mbe::fragment::parens_if
+    ploke-mbe/src/fragment.rs:312
+    person: clear | needs: - | machine: nothing
+    `if` between two variants
+K8  ploke_db::observability::ToolStatus::as_str
+    ploke-db/src/observability.rs:63
+    person: clear | needs: - | machine: nothing
+    a `match` that gives texts
+K9  ploke_eval::cli::prototype1_state::run::core::attach_typed_graph_starting_db_check
+    ploke-eval/src/cli/prototype1_state/run/core.rs:1702
+    person: clear | needs: - | machine: nothing
+    an empty `async fn`
+K10  ploke_eval::cli::prototype1_state::driver::control::ControlPermit::expected
+    ploke-eval/src/cli/prototype1_state/driver/control.rs:253
+    person: clear | needs: - | machine: nothing
+    getter of a `Copy` field
