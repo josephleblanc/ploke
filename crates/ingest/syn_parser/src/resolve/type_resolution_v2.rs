@@ -685,10 +685,7 @@ impl<'a> TypeRelationResolver<'a> {
         module: ModuleNodeId,
         import: &ImportNode,
     ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
-        let base = match self.tree.paths_from_root() {
-            true => self.names.at(self.tree.import_base(module, import)),
-            false => self.names.around(import.id.into(), module),
-        };
+        let base = self.names.base_of(module, import);
         self.start_of_path(import.source_path(), base, Some(import.id))
     }
 

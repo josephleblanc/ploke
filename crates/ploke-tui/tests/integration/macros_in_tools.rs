@@ -530,3 +530,74 @@ async fn derives_are_told_apart_from_calls() {
         "{error}"
     );
 }
+
+const SCRIPT: &str = "fn main() {
+    let file = format!(\"{}/made.rs\", std::env::var(\"OUT_DIR\").unwrap());
+    std::fs::write(file, \"pub struct Made;\").unwrap();
+}
+";
+
+/// No macro has the text of an included item, and a file that the build script writes is there after a build only.
+#[tokio::test]
+async fn an_included_item_says_which_file_to_edit() {
+    let lib = "macro_rules! lamp { ($name:ident) => { pub struct $name { pub bulb: u8 } }; }\n\
+        include!(\"parts/shelves.in\");\n\
+        pub mod built { include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\")); }\n";
+    let indexed = Indexed::with_files(&[("lib.rs", lib)]).await;
+    let root = indexed.root();
+    std::fs::create_dir(root.join("src/parts")).expect("a folder");
+    let shelves = "#[derive(Clone)]\npub struct Shelf;\nlamp!(Desk);\n";
+    std::fs::write(root.join("src/parts/shelves.in"), shelves).expect("the file");
+    std::fs::write(root.join("build.rs"), SCRIPT).expect("the script");
+    indexed.index(true).await;
+
+    let file = "src/lib.rs";
+    let made = async |name: &str| {
+        let found = macros(&indexed, "struct", file, "crate", name).await;
+        found.expect("macros").made_by.expect("a call")
+    };
+    let shelf = made("Shelf").await;
+    assert_eq!(shelf.call, "include! src/lib.rs:2");
+    assert_eq!(
+        shelf.edit,
+        "Its text is in src/parts/shelves.in, which the call brings in. Edit that file."
+    );
+    let found = macros(&indexed, "method", file, "crate::Shelf", "clone").await;
+    let clone = found.expect("macros").made_by.expect("a derive");
+    assert!(
+        clone.edit.starts_with("`derive(Clone)` made it"),
+        "{}",
+        clone.edit
+    );
+    let desk = made("Desk").await;
+    assert_eq!(desk.call, "include! src/lib.rs:2");
+    assert_eq!(
+        desk.edit,
+        "The call of `lamp!` is in src/parts/shelves.in. Edit that file. The rest is in the definition of `lamp!`."
+    );
+    assert_eq!(
+        names(&[desk.definition.expect("the macro")]),
+        set(&["macro crate::lamp"])
+    );
+
+    let missing = macros(&indexed, "module", file, "crate::built", "built").await;
+    let missing = missing.expect("macros").missing.expect("a gap");
+    let [reason] = &missing.reasons[..] else {
+        panic!("{missing:?}")
+    };
+    assert!(
+        reason.reason.contains("cargo check -p lamps@0.1.0"),
+        "{}",
+        reason.reason
+    );
+
+    super::parts_together::build(&root);
+    indexed.index(true).await;
+    let found = macros(&indexed, "struct", file, "crate::built", "Made").await;
+    let made = found.expect("macros").made_by.expect("a call");
+    assert!(
+        made.edit.contains("edit the script and build again"),
+        "{}",
+        made.edit
+    );
+}

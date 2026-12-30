@@ -901,16 +901,12 @@ impl OpenFile {
             let MacroKind::ProcedureMacro { kind } = &node.kind else {
                 return None;
             };
-            match kind {
-                ProcMacroKind::Function => Some((node.name.as_str(), false)),
-                // `#[proc_macro_derive(Name, attributes(..))]`: others do not see the name of the function.
-                ProcMacroKind::Derive => {
-                    let mut attributes = node.attributes.iter();
-                    let attribute = attributes.find(|it| it.name == "proc_macro_derive")?;
-                    Some((attribute.args.first()?.as_str(), true))
-                }
-                ProcMacroKind::Attribute => None,
-            }
+            let is_derive = match kind {
+                ProcMacroKind::Function => false,
+                ProcMacroKind::Derive => true,
+                ProcMacroKind::Attribute => return None,
+            };
+            Some((node.name_for_users()?, is_derive))
         })
     }
 
