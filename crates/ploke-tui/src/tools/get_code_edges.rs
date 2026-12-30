@@ -6,6 +6,7 @@ use std::{
 
 use itertools::Itertools;
 use ploke_core::{
+    ItemText,
     rag_types::{CanonPath, ConciseContext, NodeFilepath},
     tool_descriptions::ToolDescription,
     tool_types::ToolName,
@@ -22,7 +23,9 @@ use uuid::Uuid;
 
 use crate::rag::utils::NodeKind;
 use crate::tools::{
-    Tool, ToolError, ToolErrorCode, ToolInvocationError, ValidatesAbolutePath, lookup_support,
+    Tool, ToolError, ToolErrorCode, ToolInvocationError, ValidatesAbolutePath,
+    link_info::LinkInfo,
+    lookup_support,
     macro_info::{self, MacroInfo},
 };
 
@@ -280,6 +283,20 @@ for a more fuzzy search."#
         let resolved_item_id = found.nodes[0].id();
         let macros = MacroInfo::find(&ctx.state, node_kind, &found.nodes[0], &primary_root).await?;
 
+        let crate_root = match (node_kind, &mod_path[..], &found.nodes[0]) {
+            (NodeKind::Module, [_], ItemText::InFile(root)) if root.name == "crate" => {
+                Some(root.namespace)
+            }
+            _ => None,
+        };
+        let links = LinkInfo::find(
+            &ctx.state.db,
+            node_kind,
+            resolved_item_id,
+            crate_root,
+            &primary_root,
+        )?;
+
         let mut resolved_edges = graph_resolve_edges(
             &ctx.state.db,
             node_kind.as_relation(),
@@ -326,6 +343,7 @@ for a more fuzzy search."#
             edge_info: resolved_edges,
             neighbors: NeighborInfo::find(&ctx.state.db, resolved_item_id, &primary_root)?,
             macros,
+            links,
         };
 
         let summary = format!("Resolved {} edges", node_edge_info.edge_info.len());
@@ -354,6 +372,8 @@ pub struct NodeEdgeInfo {
     /// Where the item comes from, where it is used, and what is missing in it, if that has to do with macros.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub macros: Option<MacroInfo>,
+    /// What it uses of other packages, and who uses it in all of them.
+    pub links: LinkInfo,
 }
 
 /// The items around an item in the module tree.

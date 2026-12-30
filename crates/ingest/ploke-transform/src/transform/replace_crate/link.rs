@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use super::*;
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
-    OutsideLinkSchema, OutsideNameSchema,
+    OutsideLinkSchema, OutsideNameSchema, OutsideUserSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
@@ -32,6 +32,51 @@ const SEEN_BY_OTHERS: [&str; 4] = [
     DependencySchema::SCHEMA.relation,
     CrateFeatureSchema::SCHEMA.relation,
 ];
+
+/// The rows of `outside_user` for some links and gaps of one crate, before and after. Not a table of a crate, since its
+/// rows start with items of others: those of two users of an item could not be told apart.
+#[derive(Default)]
+pub(super) struct LinkUsers {
+    old: Rows,
+    new: Rows,
+}
+
+impl LinkUsers {
+    /// `table` is one of [`LINK_TABLES`].
+    pub(super) fn add(
+        &mut self,
+        table: &Table,
+        old: &Rows,
+        new: &Rows,
+    ) -> Result<(), TransformError> {
+        let is_link = table.name == OutsideLinkSchema::SCHEMA.relation;
+        let reached = match is_link {
+            true => 0,
+            false => table.val_index(OutsideGapSchema::SCHEMA.reached_id())?,
+        };
+        for (from, to) in [(old, &mut self.old), (new, &mut self.new)] {
+            for (key, vals) in from {
+                let target = if is_link { &key[1] } else { &vals[reached] };
+                if *target != DataValue::Null {
+                    to.insert(vec![target.clone(), key[0].clone()], Vec::new());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Returns how many rows were added to `writes`.
+    pub(super) fn push_changes(self, writes: &mut BTreeMap<String, NamedRows>) -> usize {
+        let schema = OutsideUserSchema::SCHEMA;
+        let table = Table {
+            name: schema.relation.to_string(),
+            keys: vec![schema.target_id().into(), schema.source_id().into()],
+            vals: Vec::new(),
+            types: vec!["Uuid".to_string(); 2],
+        };
+        table.push_changes(self.old, self.new, writes)
+    }
+}
 
 /// Whether `writes` can change where the names of other crates lead.
 pub(super) fn is_seen_by_others(writes: &BTreeMap<String, NamedRows>) -> bool {
@@ -153,6 +198,7 @@ fn link_crate(
 
     let mut writes = BTreeMap::new();
     let mut lists = stored.lists.clone();
+    let mut link_users = LinkUsers::default();
     let mut count = 0;
     for (name, new) in new {
         let table = table_named(name)?;
@@ -164,9 +210,12 @@ fn link_crate(
             let ids = ids.into_iter().map(uuid_value).collect();
             lists.insert(key, vec![DataValue::List(ids)]);
         }
-        count += table.push_changes(stored.rows(db, table)?, new, &mut writes);
+        let old = stored.rows(db, table)?;
+        link_users.add(table, &old, &new)?;
+        count += table.push_changes(old, new, &mut writes);
     }
     count += stored.push_changes(lists, &mut writes);
+    count += link_users.push_changes(&mut writes);
     db.import_relations(writes)?;
     Ok(count)
 }

@@ -97,6 +97,15 @@ define_schema!(OutsideGapSchema {
     reached_id: "Uuid?",
 });
 
+// The way back from an item to the imports and types of other packages that lead to it: `outside_link`, and what
+// `outside_gap` reached, such as the enum for `use other::Color::Red`. The users of a type are in `type_user`, under the ID
+// of the type.
+define_schema!(OutsideUserSchema {
+    "outside_user",
+    target_id: "Uuid",
+    source_id: "Uuid",
+});
+
 pub(crate) fn create_package_tables(db: &Db<MemStorage>) -> Result<(), TransformError> {
     DependencySchema::create_and_insert_schema(db)?;
     CrateFeatureSchema::create_and_insert_schema(db)?;
@@ -104,5 +113,6 @@ pub(crate) fn create_package_tables(db: &Db<MemStorage>) -> Result<(), Transform
     ExportedMoreSchema::create_and_insert_schema(db)?;
     OutsideNameSchema::create_and_insert_schema(db)?;
     OutsideLinkSchema::create_and_insert_schema(db)?;
+    OutsideUserSchema::create_and_insert_schema(db)?;
     OutsideGapSchema::create_and_insert_schema(db)
 }

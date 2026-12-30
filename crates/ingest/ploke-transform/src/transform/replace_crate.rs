@@ -19,17 +19,19 @@ use uuid::Uuid;
 use crate::error::TransformError;
 use crate::schema::crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
 use crate::schema::meta::Bm25MetaSchema;
+use crate::schema::packages::OutsideUserSchema;
 use crate::schema::subnode_variants::FileModuleNodeSchema;
 use crate::schema::{create_schema_all, list_stored_relations};
 
 mod link;
 pub use link::link_packages;
-use link::{LINK_TABLES, is_seen_by_others};
+use link::{LINK_TABLES, LinkUsers, is_seen_by_others};
 
 /// Tables that hold no rows of the graph: keyword search and the workspace write two of them, and [`StoredCrates`]
-/// is made from the third.
-const OTHER_TABLES: [&str; 3] = [
+/// is made from the third. The last has the links between packages in the other direction, see [`LinkUsers`].
+const OTHER_TABLES: [&str; 4] = [
     CrateIds::RELATION,
+    OutsideUserSchema::SCHEMA.relation,
     Bm25MetaSchema::SCHEMA.relation,
     WorkspaceMetadataSchema::SCHEMA.relation,
 ];
@@ -248,6 +250,7 @@ fn differences(
     let tables = parsed.0.into_inner().into_values();
     let is_link = |table: &Table| LINK_TABLES.contains(&table.name.as_str());
     let (links, tables): (Vec<_>, Vec<_>) = tables.partition(|(table, _)| is_link(table));
+    let mut link_users = LinkUsers::default();
     // The links are last: one stays for now if its source does.
     for (table, mut new) in tables.into_iter().chain(links) {
         if is_link(&table) {
@@ -265,6 +268,9 @@ fn differences(
             ids.extend(ids_here);
         }
         let old = stored.rows(db, &table)?;
+        if is_link(&table) {
+            link_users.add(&table, &old, &new)?;
+        }
         if table.name == FileModuleNodeSchema::SCHEMA.relation {
             change.files = changed_files(&table, &old, &new)?;
         }
@@ -274,6 +280,7 @@ fn differences(
     let stored_ids = stored.ids_in.values().flatten();
     change.removed = stored_ids.filter(|id| !ids.contains(id)).copied().collect();
     change.rows += stored.push_changes(lists, &mut writes);
+    change.rows += link_users.push_changes(&mut writes);
     change.is_seen_by_others = is_seen_by_others(&writes);
 
     Ok(CrateUpdate { change, writes })
