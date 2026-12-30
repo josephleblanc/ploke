@@ -1231,11 +1231,13 @@ impl Walk {
             };
             let step = match entry {
                 Entry::Step(step) => Some(step),
-                Entry::Derives(derives) => {
+                Entry::Derives(mut derives) => {
+                    derives.builds = self.builds.and(derives.builds);
                     self.derives.push((self.module.clone(), derives));
                     None
                 }
-                Entry::Attribute(call) => {
+                Entry::Attribute(mut call) => {
+                    call.builds = self.builds.and(call.builds);
                     self.attributes.push((self.module.clone(), call));
                     None
                 }

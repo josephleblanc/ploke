@@ -193,3 +193,30 @@ fn an_attribute_macro_changes_no_id() {
     };
     assert_eq!(ids(""), ids("#[run::wrap] #[run::wrap]"));
 }
+
+#[test]
+fn the_tests_of_a_package_call_its_own_macros() {
+    let test = "use run_macros::{Read, wrap};
+#[derive(Read)] #[serde] struct Lamp;
+#[wrap] #[test] fn first() {}
+#[run_macros::main] fn second() {}
+";
+    let graph = parse(&[
+        (
+            "app/Cargo.toml",
+            "run-macros 2021\n[lib]\nproc-macro = true\n",
+        ),
+        ("app/src/lib.rs", MACROS),
+        ("app/tests/all.rs", test),
+    ]);
+    let expected = [
+        "first: wrap: run-macros 0.1.0 wrap",
+        "second: run_macros::main: run-macros 0.1.0 main",
+    ];
+    assert_eq!(attributes(&graph, test), expected);
+    let mut calls = graph.macro_calls().iter();
+    let derive = calls.find(|call| call.path == ["Read"]);
+    let outcome = &derive.expect("the derive is recorded").outcome;
+    let is_found = matches!(outcome, CallOutcome::Gap(CallGap::Procedural { .. }));
+    assert!(is_found, "{outcome:?}");
+}
