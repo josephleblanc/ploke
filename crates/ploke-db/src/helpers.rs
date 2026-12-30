@@ -85,6 +85,41 @@ pub fn graph_resolve_exact(
     items.into_iter().map(place_in_file).collect()
 }
 
+/// The database as it is, or as it was.
+#[derive(Clone, Copy)]
+pub(crate) struct Moment<'a> {
+    db: &'a Database,
+    /// Microseconds since 1970.
+    time: Option<i64>,
+}
+
+impl<'a> Moment<'a> {
+    pub fn now(db: &'a Database) -> Self {
+        Self { db, time: None }
+    }
+
+    pub fn at(db: &'a Database, time: i64) -> Self {
+        let time = Some(time);
+        Self { db, time }
+    }
+
+    /// The rows at this time. The script says `@ 'NOW'` for each table.
+    pub fn rows(
+        self,
+        script: &str,
+        params: BTreeMap<String, DataValue>,
+    ) -> Result<Vec<Vec<DataValue>>, DbError> {
+        let script = match self.time {
+            Some(time) => script.replace("@ 'NOW'", &format!("@ {time}")).into(),
+            None => std::borrow::Cow::from(script),
+        };
+        let found = self
+            .db
+            .run_script(&script, params, ScriptMutability::Immutable);
+        Ok(found.map_err(|e| DbError::Cozo(e.to_string()))?.rows)
+    }
+}
+
 /// The name of the trait or type that an associated item belongs to, as written between the module
 /// and the item in a path: `Lamp` in `crate::lamps::Lamp::new`.
 pub fn assoc_owner(db: &Database, item_id: Uuid) -> Result<String, DbError> {
@@ -94,20 +129,21 @@ owner[owner_id] := id = $id, *assoc_const{id, owner_id @ 'NOW'}
 owner[owner_id] := id = $id, *assoc_type{id, owner_id @ 'NOW'}
 ?[kind, value] := owner[value], kind = 'owner'
 "#;
-    let (_, owner_id) = one_by_id(db, script, item_id)?;
-    owner_label(db, to_uuid(&owner_id)?)
+    let now = Moment::now(db);
+    let (_, owner_id) = one_by_id(now, script, item_id)?;
+    owner_label(now, to_uuid(&owner_id)?)
 }
 
 /// The name of a trait, or of the type of an impl.
-pub(crate) fn owner_label(db: &Database, owner_id: Uuid) -> Result<String, DbError> {
+pub(crate) fn owner_label(moment: Moment, owner_id: Uuid) -> Result<String, DbError> {
     let script = r#"
 ?[kind, value] := id = $id, *trait{id, name: value @ 'NOW'}, kind = 'trait'
 ?[kind, value] := id = $id, *impl{id, self_type: value @ 'NOW'}, kind = 'impl'
 "#;
-    let (kind, value) = one_by_id(db, script, owner_id)?;
+    let (kind, value) = one_by_id(moment, script, owner_id)?;
     match kind.as_str() {
         "trait" => to_string(&value),
-        _ => type_label(db, to_uuid(&value)?),
+        _ => type_label(moment, to_uuid(&value)?),
     }
 }
 
@@ -171,7 +207,7 @@ pub fn keep_modules_at<T: HasItemId>(
 }
 
 /// A type as text, without lifetimes, generic arguments or the path in front of its name.
-fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
+pub(crate) fn type_label(moment: Moment, type_id: Uuid) -> Result<String, DbError> {
     let script = r#"
 ?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
 ?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
@@ -188,10 +224,10 @@ fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
 ?[kind, value] := type_id = $id, *never_type{type_id @ 'NOW'}, kind = 'never', value = null
 ?[kind, value] := type_id = $id, *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'
 "#;
-    let (kind, value) = one_by_id(db, script, type_id)?;
+    let (kind, value) = one_by_id(moment, script, type_id)?;
     let labels = |separator: &str| -> Result<String, DbError> {
         let ids = value.get_slice().unwrap_or(&[]).iter();
-        let labels = ids.map(|id| type_label(db, to_uuid(id)?));
+        let labels = ids.map(|id| type_label(moment, to_uuid(id)?));
         Ok(labels.collect::<Result<Vec<_>, _>>()?.join(separator))
     };
     Ok(match kind.as_str() {
@@ -201,24 +237,21 @@ fn type_label(db: &Database, type_id: Uuid) -> Result<String, DbError> {
                 DbError::QueryExecution(format!("type {type_id} has an empty path"))
             })?)?
         }
-        "slice" => format!("[{}]", type_label(db, to_uuid(&value)?)?),
-        "array" => format!("[{}; _]", type_label(db, to_uuid(&value)?)?),
+        "slice" => format!("[{}]", type_label(moment, to_uuid(&value)?)?),
+        "array" => format!("[{}; _]", type_label(moment, to_uuid(&value)?)?),
         "tuple" => format!("({})", labels(", ")?),
         "dyn" => format!("dyn {}", labels(" + ")?),
         "fn" => "fn(_)".to_string(),
         "never" => "!".to_string(),
         "macro" => format!("{}!", to_string(&value)?),
-        prefix => format!("{prefix}{}", type_label(db, to_uuid(&value)?)?),
+        prefix => format!("{prefix}{}", type_label(moment, to_uuid(&value)?)?),
     })
 }
 
 /// Runs a query for `$id` that must give exactly one `[kind, value]` row.
-fn one_by_id(db: &Database, script: &str, id: Uuid) -> Result<(String, DataValue), DbError> {
+fn one_by_id(moment: Moment, script: &str, id: Uuid) -> Result<(String, DataValue), DbError> {
     let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(id)))]);
-    let rows = db
-        .run_script(script, params, ScriptMutability::Immutable)
-        .map_err(|e| DbError::Cozo(e.to_string()))?
-        .rows;
+    let rows = moment.rows(script, params)?;
     match rows.as_slice() {
         [row] => Ok((to_string(&row[0])?, row[1].clone())),
         _ => Err(DbError::QueryExecution(format!(

@@ -56,6 +56,7 @@ and validated before it is copied or staged.
   The same nine fixtures were made again. A backup made before does not import.
 - 2026-12-29, later: calls of macros and the items that they make are stored (tables `macro_call` and `item_of_call`), and `span` may be empty.
   The same nine fixtures were made again. A backup made before does not import.
+- 2026-12-30: `macro_call` got `written`, `item_ids` and `inner_ids`, and the table `used_macro` is new. A backup made before does not import.
 - 2026-12-30: `type_use` and `type_contains` got `is_tilde_const`, `function_type` got `param_names` and `variadic_name`, and `macro_type` got
   `brackets`. A backup made before does not import. Not made again yet: this is done once after the merge of the two branches.
 - 2026-12-30: `function` and `method` got `is_const`, `is_async`, `is_unsafe`, `is_extern`, `abi`, `is_variadic` and `variadic_name`,
