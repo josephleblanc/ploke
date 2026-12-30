@@ -8,13 +8,13 @@
 // fn visit_impl_item_fn(&mut self, i: &'ast syn1::ImplItemFn)
 // fn visit_impl_item_const(&mut self, i: &'ast syn1::ImplItemConst)
 
-use super::assoc_items::{AssocItem, AssocItems};
+use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing_syn1::{
     extract_attributes, extract_cfg_strings, extract_docstring,
 };
 use super::state::VisitorState;
 use super::type_processing_syn1::{
-    get_or_create_trait_ref, get_or_create_type, lifetimes_in, split_bounds,
+    convert_bounds, get_or_create_trait_ref, get_or_create_type, split_bounds,
 };
 use crate::parser::nodes::{ForeignType, FunctionNodeId, GeneratesAnyNodeId, InitializerId};
 // NodeId wrapper types for individual node types
@@ -242,6 +242,14 @@ impl<'a> CodeVisitor<'a> {
 
         match tree {
             syn1::UseTree::Path(path) => {
+                let start = path.ident.span().byte_range().start;
+                if base_path.is_empty()
+                    && path.ident != "crate"
+                    && self.state.crate_at(start).is_some()
+                {
+                    // `$crate` of another crate, in braces, where the text has its name without `::`.
+                    base_path.push(String::new());
+                }
                 // Push the current segment onto the path and recurse.
                 base_path.push(path.ident.to_string());
                 // The result of the recursive call is the result for this path segment.
@@ -749,10 +757,9 @@ impl<'a> CodeVisitor<'a> {
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
                 let ty = convert_type_syn1_to_syn2(&item.ty);
-                assoc_types.push(
-                    self.state
-                        .assoc_type(common, &generics, Some(&ty), Vec::new()),
-                );
+                let none = syn::punctuated::Punctuated::new();
+                let (node, _) = self.state.assoc_type(common, &generics, &none, Some(&ty));
+                assoc_types.push(node);
             }
         }
         AssocItems {
@@ -773,7 +780,7 @@ impl<'a> CodeVisitor<'a> {
         let mut methods = Vec::new();
         let mut assoc_consts = Vec::new();
         let mut assoc_types = Vec::new();
-        let mut types_kept = Vec::new();
+        let mut type_bounds = Vec::new();
         for item in self.active(
             items.iter(),
             super::attribute_processing_syn1::trait_item_attributes,
@@ -897,46 +904,23 @@ impl<'a> CodeVisitor<'a> {
                 assoc_consts.push(self.state.assoc_const(common, &ty, value));
             }
             if let syn1::TraitItem::Type(item) = item {
-                types_kept.push(item);
                 let visibility = visibility.clone();
                 let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                 let generics = convert_generics_syn1_to_syn2(&item.generics);
                 let ty = item.default.as_ref();
                 let ty = ty.map(|(_, ty)| convert_type_syn1_to_syn2(ty));
-                assoc_types.push(self.state.assoc_type(
-                    common,
-                    &generics,
-                    ty.as_ref(),
-                    lifetimes_in(&item.bounds),
-                ));
+                let (ty, bounds) = (ty.as_ref(), convert_bounds(&item.bounds));
+                let (node, bounds) = self.state.assoc_type(common, &generics, &bounds, ty);
+                let index = types_before + assoc_types.len();
+                type_bounds.extend(listed_bounds(index, &node.name, bounds));
+                assoc_types.push(node);
             }
         }
-        let associated_type_bounds: Vec<AssociatedTypeBound> = types_kept
-            .into_iter()
-            .enumerate()
-            .map(|(index, assoc_type)| {
-                let associated_type_index = types_before + index;
-                let bounds = split_bounds(self.state, &assoc_type.bounds)
-                    .traits
-                    .into_iter();
-                let bounds =
-                    bounds
-                        .enumerate()
-                        .map(move |(bound_index, bound)| AssociatedTypeBound {
-                            associated_type_index,
-                            associated_type_name: assoc_type.ident.to_string(),
-                            bound_index,
-                            bound,
-                        });
-                bounds
-            })
-            .flatten()
-            .collect();
         AssocItems {
             methods,
             consts: assoc_consts,
             types: assoc_types,
-            type_bounds: associated_type_bounds,
+            type_bounds,
         }
     }
 
@@ -2993,28 +2977,6 @@ use statement ident: {:?}
             target: typed_import_id,
         };
         self.state.code_graph.relations.push(module_import_relation);
-        // TODO: Figure out what the heck this is all about
-        let _type_id = {
-            // 1. Construct a representative syn1::Type for the external crate.
-            //    Using just the crate name as the path is simplest.
-            let syn_type_path =
-                syn1::parse_str::<syn1::TypePath>(&crate_name).unwrap_or_else(|_| {
-                    // Fallback if crate_name isn't a valid path segment (highly unlikely)
-                    eprintln!(
-                        "Warning: Could not parse extern crate name '{}' as a TypePath.",
-                        crate_name
-                    );
-                    syn1::parse_str::<syn1::TypePath>("__invalid_extern_crate_name__").unwrap()
-                });
-            let syn_type = syn1::Type::Path(syn_type_path);
-
-            // 2. Use the standard function to get/create the TypeId and register the TypeNode.
-            //    This handles caching and ensures the TypeNode is added to type_graph.
-            //    The synthetic ID will be based on hashing "crate_name".
-            get_or_create_type(self.state, &syn_type)
-        };
-
-        // RelationKind::Uses removed. The TypeId generated here was not meaningful.
 
         // Continue visiting
         visit::visit_item_extern_crate(self, extern_crate);

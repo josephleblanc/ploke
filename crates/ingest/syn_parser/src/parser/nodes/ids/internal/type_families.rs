@@ -77,7 +77,7 @@
 //!
 //! ```text
 //! Ordinary ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! Trait    ⊆ TraitRefId           × TraitTypeTargetId
+//! Trait    ⊆ TypeSourceId         × TraitTypeTargetId
 //! ```
 //!
 //! Some useful subset consequences are encoded directly in conversion APIs:
@@ -746,6 +746,16 @@ impl From<OrdinaryTypeSourceId> for TypeSourceId {
     fn from(id: OrdinaryTypeSourceId) -> Self {
         match id {
             OrdinaryTypeSourceId::Named(id) => TypeSourceId::Named(id),
+        }
+    }
+}
+
+impl From<TypeSourceId> for AnyTypeId {
+    #[inline]
+    fn from(id: TypeSourceId) -> Self {
+        match id {
+            TypeSourceId::Named(id) => AnyTypeId::Named(id),
+            TypeSourceId::TraitRef(id) => AnyTypeId::TraitRef(id),
         }
     }
 }
