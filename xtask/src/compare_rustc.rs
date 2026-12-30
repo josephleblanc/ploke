@@ -1005,15 +1005,22 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
             }
         }
     }
+    for node in graph.defined_types() {
+        if let TypeDefNode::Enum(node) = node {
+            let of = names.get(&node.id.as_any()).cloned().unwrap_or_default();
+            let variants = node.variants.iter();
+            names.extend(variants.map(|v| (v.id.into(), format!("{of}::{}", v.name))));
+        }
+    }
     let mut sources: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
     let of_tree = tree.tree_relations().iter().map(|link| link.rel());
     for relation in graph.relations().iter().chain(of_tree) {
-        if let SyntacticRelation::ImportedBy { source, target } = relation {
-            sources
-                .entry(target.as_any())
-                .or_default()
-                .push(source.as_any());
-        }
+        let (source, target) = match relation {
+            SyntacticRelation::ImportedBy { source, target } => (source.as_any(), target),
+            SyntacticRelation::VariantImportedBy { source, target } => ((*source).into(), target),
+            _ => continue,
+        };
+        sources.entry(target.as_any()).or_default().push(source);
     }
     // A link can lead to an import. rustc names what is behind it, which can be in another package
     let imports: HashSet<_> = graph
