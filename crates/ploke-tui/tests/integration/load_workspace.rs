@@ -567,6 +567,33 @@ async fn what_could_not_be_loaded_is_not_saved() {
     assert!(after == good, "the saved database changed");
 }
 
+/// Two workspaces in one database: which one is open cannot be told, so neither is taken without a word.
+#[tokio::test]
+async fn a_database_of_two_workspaces_is_not_saved() {
+    let registry = Registry::new().await;
+    let indexed = Indexed::workspace(SOURCE, "pub fn attic() {}\n").await;
+    let entry = registry.save(&indexed).await;
+    let good = std::fs::read(&entry.snapshot_file).expect("the saved database");
+    // Its root sorts last, so that the row of the open workspace is the first.
+    let second = "?[id, namespace, root_path, resolver, members, exclude, package_version, left_out, at] :=
+        *workspace_metadata { namespace, resolver, members, exclude, package_version, left_out @ 'NOW' },
+        id = to_uuid('ffffffff-ffff-ffff-ffff-ffffffffffff'), root_path = '/zzz', at = 'ASSERT'
+        :put workspace_metadata { id, at => namespace, root_path, resolver, members, exclude, package_version, left_out }";
+    indexed
+        .state
+        .db
+        .raw_query_mut(second)
+        .expect("a second row");
+
+    let seen = run(&indexed, StateCommand::Workspace(WorkspaceCmd::SaveDb)).await;
+
+    assert_eq!(seen.done, Some(false), "{}", seen.text);
+    let reason = "contains 2 workspace_metadata rows, expected at most one";
+    assert!(seen.text.contains(reason), "{}", seen.text);
+    let after = std::fs::read(&entry.snapshot_file).expect("the saved database");
+    assert!(after == good, "the saved database changed");
+}
+
 /// Members are unloaded and loaded again in a session that had another package open before.
 #[tokio::test]
 async fn members_come_and_go_after_another_package() {
@@ -626,6 +653,13 @@ async fn members_come_and_go_after_another_package() {
     assert_eq!(members(&loaded).await, BTreeSet::from([desk.clone()]));
     let left_out = loaded.state.db.members_left_out(&root).expect("a list");
     assert_eq!(left_out, Some(vec![shelf.clone()]));
+    let seen = run(
+        &loaded,
+        StateCommand::Workspace(WorkspaceCmd::WorkspaceUpdate),
+    )
+    .await;
+    let refused = format!("unloaded, not added: {}.", shelf.display());
+    assert!(seen.text.contains(&refused), "{}", seen.text);
 
     // The save with both, as another session would have left it.
     for (path, bytes) in [&list, &entry.snapshot_file].into_iter().zip(whole) {
