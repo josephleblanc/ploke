@@ -154,6 +154,23 @@ impl ItemText {
         }
     }
 
+    pub fn tracking_hash(&self) -> TrackingHash {
+        match self {
+            Self::InFile(item) => item.node_tracking_hash,
+            Self::Made(item) => item.node_tracking_hash,
+            Self::Docs(item) => item.node_tracking_hash,
+        }
+    }
+
+    /// Of the file at [`Self::file_path`].
+    pub fn file_hash(&self) -> FileHash {
+        match self {
+            Self::InFile(item) => item.file_hash,
+            Self::Made(item) => item.call.file_hash,
+            Self::Docs(item) => item.file_hash,
+        }
+    }
+
     /// The file with the item, or with the call that made it.
     pub fn file_path(&self) -> &Path {
         match self {
