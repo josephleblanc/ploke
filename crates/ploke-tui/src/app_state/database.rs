@@ -1654,7 +1654,11 @@ pub(super) async fn workspace_update(
 }
 
 /// Makes the vector index from the embeddings of `set`, and tells the user if that fails.
-async fn make_vector_index(state: &Arc<AppState>, event_bus: &Arc<EventBus>, set: &EmbeddingSet) {
+async fn make_vector_index(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    set: &ploke_core::embeddings::EmbeddingSet,
+) {
     if let Err(e) = ploke_db::create_index_for_set(&state.db, set) {
         let msg = format!(
             "The vector index for '{}' could not be built: {e}. Search by meaning finds nothing until the workspace is indexed again.",
