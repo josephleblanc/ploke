@@ -93,6 +93,7 @@ mod endpoint_families;
 mod fixed_rules;
 mod invariants;
 mod matrix;
+mod reach;
 mod reachability;
 mod related_owners;
 mod wishlist_contracts;

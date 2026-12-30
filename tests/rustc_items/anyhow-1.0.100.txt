@@ -1,96 +1,102 @@
 # Library of anyhow-1.0.100, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc type crate::chain::<Iterator for Chain>::Item
-1 assoc type crate::error::<Deref for Error>::Target
-1 assoc type crate::ptr::<CastTo for T>::Target
-1 assoc type crate::ptr::CastTo::Target
-1 enum crate::chain::ChainState
-1 fn crate::Ok
-1 fn crate::__private::format_err
-1 fn crate::__private::must_use
-1 fn crate::__private::not
+1 assoc type crate::chain::<Iterator for Chain>::Item	type=&'a(dyn StdError+'static)
+1 assoc type crate::error::<Deref for Error>::Target	type=dyn StdError+Send+Sync+'static
+1 assoc type crate::ptr::<CastTo for T>::Target	type=T
+1 assoc type crate::ptr::CastTo::Target	vis=pub
+1 enum crate::chain::ChainState	variants=Linked{next:Option<&'a(dyn StdError+'static)>},Buffered{rest:vec::IntoIter<&'a(dyn StdError+'static)>}	vis=pub(crate)	generics='a:
+1 fn crate::Ok	params=value:T	return=Result<T>	vis=pub	generics=T:
+1 fn crate::__private::format_err	params=args:Arguments	return=Error	vis=pub
+1 fn crate::__private::must_use	params=error:Error	return=Error	vis=pub
+1 fn crate::__private::not	params=cond:impl Bool	return=bool	vis=pub
 1 fn crate::backtrace::_assert_send_sync
-1 fn crate::ensure::render
-1 fn crate::error::context_backtrace
-1 fn crate::error::context_chain_downcast
-1 fn crate::error::context_chain_drop_rest
-1 fn crate::error::context_downcast
-1 fn crate::error::context_drop_rest
-1 fn crate::error::no_backtrace
-1 fn crate::error::object_boxed
-1 fn crate::error::object_downcast
-1 fn crate::error::object_drop
-1 fn crate::error::object_drop_front
-1 fn crate::error::object_reallocate_boxed
-1 fn crate::error::object_ref
-1 fn crate::error::vtable
-1 impl crate::<Clone for Chain> (derived)
-1 impl crate::__private::not::<Bool for &bool>
-1 impl crate::__private::not::<Bool for bool>
-1 impl crate::chain::<Chain>
-1 impl crate::chain::<Clone for ChainState> (derived)
-1 impl crate::chain::<Default for Chain>
-1 impl crate::chain::<DoubleEndedIterator for Chain>
-1 impl crate::chain::<ExactSizeIterator for Chain>
-1 impl crate::chain::<Iterator for Chain>
-1 impl crate::context::<Context for Option>
-1 impl crate::context::<Context for Result>
-1 impl crate::context::<Debug for ContextError>
-1 impl crate::context::<Debug for Quoted>
-1 impl crate::context::<Display for ContextError>
-2 impl crate::context::<StdError for ContextError>
-1 impl crate::context::<Write for Quoted>
-1 impl crate::context::ext::<StdError for E>
-1 impl crate::context::ext::<StdError for Error>
-1 impl crate::context::private::<Sealed for Option>
-1 impl crate::context::private::<Sealed for Result>
-1 impl crate::ensure::<BothDebug for (A, B)>
-1 impl crate::ensure::<Buf>
-1 impl crate::ensure::<NotBothDebug for &(A, B)>
-1 impl crate::ensure::<Write for Buf>
-2 impl crate::error::<AsRef for Error>
-1 impl crate::error::<Debug for Error>
-1 impl crate::error::<Debug for ErrorImpl>
-1 impl crate::error::<Deref for Error>
-1 impl crate::error::<DerefMut for Error>
-1 impl crate::error::<Display for Error>
-1 impl crate::error::<Display for ErrorImpl>
-1 impl crate::error::<Drop for Error>
-1 impl crate::error::<Error>
-2 impl crate::error::<ErrorImpl>
-3 impl crate::error::<From for Box>
-1 impl crate::error::<From for Error>
-1 impl crate::error::<RefUnwindSafe for Error>
-1 impl crate::error::<StdError for ErrorImpl>
-1 impl crate::error::<UnwindSafe for Error>
-1 impl crate::fmt::<ErrorImpl>
-1 impl crate::fmt::<Write for Indented>
-1 impl crate::kind::<Adhoc>
-1 impl crate::kind::<AdhocKind for &T>
-1 impl crate::kind::<Boxed>
-1 impl crate::kind::<BoxedKind for Box>
-1 impl crate::kind::<Trait>
-1 impl crate::kind::<TraitKind for E>
-1 impl crate::ptr::<CastTo for T>
-1 impl crate::ptr::<Clone for Mut>
-1 impl crate::ptr::<Clone for Own>
-1 impl crate::ptr::<Clone for Ref>
-1 impl crate::ptr::<Copy for Mut>
-1 impl crate::ptr::<Copy for Own>
-1 impl crate::ptr::<Copy for Ref>
-2 impl crate::ptr::<Mut>
-1 impl crate::ptr::<Own>
-1 impl crate::ptr::<Ref>
-1 impl crate::ptr::<Send for Own>
-1 impl crate::ptr::<Sync for Own>
-1 impl crate::wrapper::<Debug for BoxedError>
-1 impl crate::wrapper::<Debug for DisplayError>
-1 impl crate::wrapper::<Debug for MessageError>
-1 impl crate::wrapper::<Display for BoxedError>
-1 impl crate::wrapper::<Display for DisplayError>
-1 impl crate::wrapper::<Display for MessageError>
-1 impl crate::wrapper::<StdError for BoxedError>
-1 impl crate::wrapper::<StdError for DisplayError>
-1 impl crate::wrapper::<StdError for MessageError>
+1 fn crate::ensure::render	params=msg:&'static str,lhs:&dyn Debug,rhs:&dyn Debug	return=Error
+1 fn crate::error::context_backtrace	words=unsafe	params=e:Ref<ErrorImpl>	return=Option<&Backtrace>	generics=C:	where=C:'static
+1 fn crate::error::context_chain_downcast	words=unsafe	params=e:Ref<ErrorImpl>,target:TypeId	return=Option<Ref<()>>	generics=C:	where=C:'static
+1 fn crate::error::context_chain_drop_rest	words=unsafe	params=e:Own<ErrorImpl>,target:TypeId	generics=C:	where=C:'static
+1 fn crate::error::context_downcast	words=unsafe	params=e:Ref<ErrorImpl>,target:TypeId	return=Option<Ref<()>>	generics=C:,E:	where=C:'static,E:'static
+1 fn crate::error::context_drop_rest	words=unsafe	params=e:Own<ErrorImpl>,target:TypeId	generics=C:,E:	where=C:'static,E:'static
+1 fn crate::error::no_backtrace	params=e:Ref<ErrorImpl>	return=Option<&Backtrace>
+1 fn crate::error::object_boxed	words=unsafe	params=e:Own<ErrorImpl>	return=Box<dyn StdError+Send+Sync+'static>	generics=E:	where=E:StdError+Send+Sync+'static
+1 fn crate::error::object_downcast	words=unsafe	params=e:Ref<ErrorImpl>,target:TypeId	return=Option<Ref<()>>	generics=E:	where=E:'static
+1 fn crate::error::object_drop	words=unsafe	params=e:Own<ErrorImpl>	generics=E:
+1 fn crate::error::object_drop_front	words=unsafe	params=e:Own<ErrorImpl>,target:TypeId	generics=E:
+1 fn crate::error::object_reallocate_boxed	words=unsafe	params=e:Own<ErrorImpl>	return=Box<dyn StdError+Send+Sync+'static>	generics=E:	where=E:StdError+Send+Sync+'static
+1 fn crate::error::object_ref	words=unsafe	params=e:Ref<ErrorImpl>	return=Ref<dyn StdError+Send+Sync+'static>	generics=E:	where=E:StdError+Send+Sync+'static
+1 fn crate::error::vtable	words=unsafe	params=p:NonNull<ErrorImpl>	return=&'static ErrorVTable
+1 impl crate::<Clone for Chain> (derived)	trait=core::clone::Clone	type=Chain<'a>	generics='a:
+1 impl crate::__private::not::<Bool for &bool>	trait=Bool	type=&bool
+1 impl crate::__private::not::<Bool for bool>	trait=Bool	type=bool
+1 impl crate::chain::<Chain>	type=Chain<'a>	generics='a:
+1 impl crate::chain::<Clone for ChainState> (derived)	trait=core::clone::Clone	type=ChainState<'a>	generics='a:
+1 impl crate::chain::<Default for Chain>	trait=Default	type=Chain<'_>
+1 impl crate::chain::<DoubleEndedIterator for Chain>	trait=DoubleEndedIterator	type=Chain<'_>
+1 impl crate::chain::<ExactSizeIterator for Chain>	trait=ExactSizeIterator	type=Chain<'_>
+1 impl crate::chain::<Iterator for Chain>	trait=Iterator	type=Chain<'a>	generics='a:
+1 impl crate::context::<Context for Option>	trait=Context<T,Infallible>	type=Option<T>	generics=T:
+1 impl crate::context::<Context for Result>	trait=Context<T,E>	type=Result<T,E>	generics=T:,E:	where=E:ext::StdError+Send+Sync+'static
+1 impl crate::context::<Debug for ContextError>	trait=Debug	type=ContextError<C,E>	generics=C:,E:	where=C:Display,E:Debug
+1 impl crate::context::<Debug for Quoted>	trait=Debug	type=Quoted<C>	generics=C:	where=C:Display
+1 impl crate::context::<Display for ContextError>	trait=Display	type=ContextError<C,E>	generics=C:,E:	where=C:Display
+1 impl crate::context::<StdError for ContextError>	trait=StdError	type=ContextError<C,E>	generics=C:,E:	where=C:Display,E:StdError+'static
+1 impl crate::context::<StdError for ContextError>	trait=StdError	type=ContextError<C,Error>	generics=C:	where=C:Display
+1 impl crate::context::<Write for Quoted>	trait=Write	type=Quoted<&mut fmt::Formatter<'_>>
+1 impl crate::context::ext::<StdError for E>	trait=StdError	type=E	generics=E:	where=E:crate::StdError+Send+Sync+'static
+1 impl crate::context::ext::<StdError for Error>	trait=StdError	type=Error
+1 impl crate::context::private::<Sealed for Option>	trait=Sealed	type=Option<T>	generics=T:
+1 impl crate::context::private::<Sealed for Result>	trait=Sealed	type=Result<T,E>	generics=T:,E:	where=E:ext::StdError
+1 impl crate::ensure::<BothDebug for (A, B)>	trait=BothDebug	type=(A,B)	generics=A:,B:	where=A:Debug,B:Debug
+1 impl crate::ensure::<Buf>	type=Buf
+1 impl crate::ensure::<NotBothDebug for &(A, B)>	trait=NotBothDebug	type=&(A,B)	generics=A:,B:
+1 impl crate::ensure::<Write for Buf>	trait=Write	type=Buf
+1 impl crate::error::<AsRef for Error>	trait=AsRef<dyn StdError+Send+Sync>	type=Error
+1 impl crate::error::<AsRef for Error>	trait=AsRef<dyn StdError>	type=Error
+1 impl crate::error::<Debug for Error>	trait=Debug	type=Error
+1 impl crate::error::<Debug for ErrorImpl>	trait=Debug	type=ErrorImpl<E>	generics=E:	where=E:Debug
+1 impl crate::error::<Deref for Error>	trait=Deref	type=Error
+1 impl crate::error::<DerefMut for Error>	trait=DerefMut	type=Error
+1 impl crate::error::<Display for Error>	trait=Display	type=Error
+1 impl crate::error::<Display for ErrorImpl>	trait=Display	type=ErrorImpl<E>	generics=E:	where=E:Display
+1 impl crate::error::<Drop for Error>	trait=Drop	type=Error
+1 impl crate::error::<Error>	type=Error
+1 impl crate::error::<ErrorImpl>	type=ErrorImpl
+1 impl crate::error::<ErrorImpl>	type=ErrorImpl<E>	generics=E:
+1 impl crate::error::<From for Box>	trait=From<Error>	type=Box<dyn StdError+'static>
+1 impl crate::error::<From for Box>	trait=From<Error>	type=Box<dyn StdError+Send+'static>
+1 impl crate::error::<From for Box>	trait=From<Error>	type=Box<dyn StdError+Send+Sync+'static>
+1 impl crate::error::<From for Error>	trait=From<E>	type=Error	generics=E:	where=E:StdError+Send+Sync+'static
+1 impl crate::error::<RefUnwindSafe for Error>	trait=RefUnwindSafe	type=Error
+1 impl crate::error::<StdError for ErrorImpl>	trait=StdError	type=ErrorImpl<E>	generics=E:	where=E:StdError
+1 impl crate::error::<UnwindSafe for Error>	trait=UnwindSafe	type=Error
+1 impl crate::fmt::<ErrorImpl>	type=ErrorImpl
+1 impl crate::fmt::<Write for Indented>	trait=Write	type=Indented<'_,T>	generics=T:	where=T:Write
+1 impl crate::kind::<Adhoc>	type=Adhoc
+1 impl crate::kind::<AdhocKind for &T>	trait=AdhocKind	type=&T	generics=T:	where=T:?Sized+Display+Debug+Send+Sync+'static
+1 impl crate::kind::<Boxed>	type=Boxed
+1 impl crate::kind::<BoxedKind for Box>	trait=BoxedKind	type=Box<dyn StdError+Send+Sync>
+1 impl crate::kind::<Trait>	type=Trait
+1 impl crate::kind::<TraitKind for E>	trait=TraitKind	type=E	generics=E:	where=E:Into<Error>
+1 impl crate::ptr::<CastTo for T>	trait=CastTo	type=T	generics=T:
+1 impl crate::ptr::<Clone for Mut>	trait=Clone	type=Mut<'a,T>	generics='a:,T:	where=T:?Sized
+1 impl crate::ptr::<Clone for Own>	trait=Clone	type=Own<T>	generics=T:	where=T:?Sized
+1 impl crate::ptr::<Clone for Ref>	trait=Clone	type=Ref<'a,T>	generics='a:,T:	where=T:?Sized
+1 impl crate::ptr::<Copy for Mut>	trait=Copy	type=Mut<'a,T>	generics='a:,T:	where=T:?Sized
+1 impl crate::ptr::<Copy for Own>	trait=Copy	type=Own<T>	generics=T:	where=T:?Sized
+1 impl crate::ptr::<Copy for Ref>	trait=Copy	type=Ref<'a,T>	generics='a:,T:	where=T:?Sized
+1 impl crate::ptr::<Mut>	type=Mut<'a,T>	generics='a:,T:
+1 impl crate::ptr::<Mut>	type=Mut<'a,T>	generics='a:,T:	where=T:?Sized
+1 impl crate::ptr::<Own>	type=Own<T>	generics=T:	where=T:?Sized
+1 impl crate::ptr::<Ref>	type=Ref<'a,T>	generics='a:,T:	where=T:?Sized
+1 impl crate::ptr::<Send for Own>	words=unsafe	trait=Send	type=Own<T>	generics=T:	where=T:?Sized
+1 impl crate::ptr::<Sync for Own>	words=unsafe	trait=Sync	type=Own<T>	generics=T:	where=T:?Sized
+1 impl crate::wrapper::<Debug for BoxedError>	trait=Debug	type=BoxedError
+1 impl crate::wrapper::<Debug for DisplayError>	trait=Debug	type=DisplayError<M>	generics=M:	where=M:Display
+1 impl crate::wrapper::<Debug for MessageError>	trait=Debug	type=MessageError<M>	generics=M:	where=M:Display+Debug
+1 impl crate::wrapper::<Display for BoxedError>	trait=Display	type=BoxedError
+1 impl crate::wrapper::<Display for DisplayError>	trait=Display	type=DisplayError<M>	generics=M:	where=M:Display
+1 impl crate::wrapper::<Display for MessageError>	trait=Display	type=MessageError<M>	generics=M:	where=M:Display+Debug
+1 impl crate::wrapper::<StdError for BoxedError>	trait=StdError	type=BoxedError
+1 impl crate::wrapper::<StdError for DisplayError>	trait=StdError	type=DisplayError<M>	generics=M:	where=M:Display+'static
+1 impl crate::wrapper::<StdError for MessageError>	trait=StdError	type=MessageError<M>	generics=M:	where=M:Display+Debug+'static
 1 macro crate::backtrace::backtrace
 1 macro crate::backtrace::backtrace_if_absent
 1 macro crate::backtrace::impl_backtrace
@@ -102,116 +108,117 @@
 1 macro crate::macros::anyhow
 1 macro crate::macros::bail
 1 macro crate::macros::ensure
-1 method crate::<Clone for Chain>::clone (derived)
-1 method crate::Context::context
-1 method crate::Context::with_context
-1 method crate::__private::not::<Bool for &bool>::not
-1 method crate::__private::not::<Bool for bool>::not
-1 method crate::__private::not::Bool::not
-1 method crate::chain::<Chain>::new
-1 method crate::chain::<Clone for ChainState>::clone (derived)
-1 method crate::chain::<Default for Chain>::default
-1 method crate::chain::<DoubleEndedIterator for Chain>::next_back
-1 method crate::chain::<ExactSizeIterator for Chain>::len
-1 method crate::chain::<Iterator for Chain>::next
-1 method crate::chain::<Iterator for Chain>::size_hint
-1 method crate::context::<Context for Option>::context
-1 method crate::context::<Context for Option>::with_context
-1 method crate::context::<Context for Result>::context
-1 method crate::context::<Context for Result>::with_context
-1 method crate::context::<Debug for ContextError>::fmt
-1 method crate::context::<Debug for Quoted>::fmt
-1 method crate::context::<Display for ContextError>::fmt
-2 method crate::context::<StdError for ContextError>::source
-1 method crate::context::<Write for Quoted>::write_str
-1 method crate::context::ext::<StdError for E>::ext_context
-1 method crate::context::ext::<StdError for Error>::ext_context
-1 method crate::context::ext::StdError::ext_context
-1 method crate::ensure::<BothDebug for (A, B)>::__dispatch_ensure
-1 method crate::ensure::<Buf>::as_str
-1 method crate::ensure::<Buf>::new
-1 method crate::ensure::<NotBothDebug for &(A, B)>::__dispatch_ensure
-1 method crate::ensure::<Write for Buf>::write_str
-1 method crate::ensure::BothDebug::__dispatch_ensure
-1 method crate::ensure::NotBothDebug::__dispatch_ensure
-2 method crate::error::<AsRef for Error>::as_ref
-1 method crate::error::<Debug for Error>::fmt
-1 method crate::error::<Debug for ErrorImpl>::fmt
-1 method crate::error::<Deref for Error>::deref
-1 method crate::error::<DerefMut for Error>::deref_mut
-1 method crate::error::<Display for Error>::fmt
-1 method crate::error::<Display for ErrorImpl>::fmt
-1 method crate::error::<Drop for Error>::drop
-1 method crate::error::<Error>::backtrace
-1 method crate::error::<Error>::chain
-1 method crate::error::<Error>::construct
-1 method crate::error::<Error>::construct_from_adhoc
-1 method crate::error::<Error>::construct_from_boxed
-1 method crate::error::<Error>::construct_from_context
-1 method crate::error::<Error>::construct_from_display
-1 method crate::error::<Error>::construct_from_std
-1 method crate::error::<Error>::context
-1 method crate::error::<Error>::downcast
-1 method crate::error::<Error>::downcast_mut
-1 method crate::error::<Error>::downcast_ref
-1 method crate::error::<Error>::from_boxed
-1 method crate::error::<Error>::into_boxed_dyn_error
-1 method crate::error::<Error>::is
-1 method crate::error::<Error>::msg
-1 method crate::error::<Error>::new
-1 method crate::error::<Error>::reallocate_into_boxed_dyn_error_without_backtrace
-1 method crate::error::<Error>::root_cause
-1 method crate::error::<ErrorImpl>::backtrace
-1 method crate::error::<ErrorImpl>::chain
-1 method crate::error::<ErrorImpl>::erase
-1 method crate::error::<ErrorImpl>::error
-1 method crate::error::<ErrorImpl>::error_mut
-3 method crate::error::<From for Box>::from
-1 method crate::error::<From for Error>::from
-1 method crate::error::<StdError for ErrorImpl>::source
-1 method crate::fmt::<ErrorImpl>::debug
-1 method crate::fmt::<ErrorImpl>::display
-1 method crate::fmt::<Write for Indented>::write_str
-1 method crate::kind::<Adhoc>::new
-1 method crate::kind::<Boxed>::new
-1 method crate::kind::<Trait>::new
-1 method crate::kind::AdhocKind::anyhow_kind
-1 method crate::kind::BoxedKind::anyhow_kind
-1 method crate::kind::TraitKind::anyhow_kind
-1 method crate::ptr::<Clone for Mut>::clone
-1 method crate::ptr::<Clone for Own>::clone
-1 method crate::ptr::<Clone for Ref>::clone
-1 method crate::ptr::<Mut>::by_ref
-1 method crate::ptr::<Mut>::cast
-1 method crate::ptr::<Mut>::deref_mut
-1 method crate::ptr::<Mut>::extend
-1 method crate::ptr::<Mut>::read
-1 method crate::ptr::<Own>::boxed
-1 method crate::ptr::<Own>::by_mut
-1 method crate::ptr::<Own>::by_ref
-1 method crate::ptr::<Own>::cast
-1 method crate::ptr::<Own>::new
-1 method crate::ptr::<Ref>::as_ptr
-1 method crate::ptr::<Ref>::by_mut
-1 method crate::ptr::<Ref>::cast
-1 method crate::ptr::<Ref>::deref
-1 method crate::ptr::<Ref>::from_raw
-1 method crate::ptr::<Ref>::new
-1 method crate::wrapper::<Debug for BoxedError>::fmt
-1 method crate::wrapper::<Debug for DisplayError>::fmt
-1 method crate::wrapper::<Debug for MessageError>::fmt
-1 method crate::wrapper::<Display for BoxedError>::fmt
-1 method crate::wrapper::<Display for DisplayError>::fmt
-1 method crate::wrapper::<Display for MessageError>::fmt
-1 method crate::wrapper::<StdError for BoxedError>::source
-1 mod crate::__private
-1 mod crate::__private::kind
+1 method crate::<Clone for Chain>::clone (derived)	params=self:&Self	return=Self
+1 method crate::Context::context	params=self:Self,context:C	return=Result<T,Error>	vis=pub	generics=C:	where=C:Display+Send+Sync+'static
+1 method crate::Context::with_context	params=self:Self,f:F	return=Result<T,Error>	vis=pub	generics=C:,F:	where=C:Display+Send+Sync+'static,F:FnOnce()->C
+1 method crate::__private::not::<Bool for &bool>::not	params=self:Self	return=bool
+1 method crate::__private::not::<Bool for bool>::not	params=self:Self	return=bool
+1 method crate::__private::not::Bool::not	params=self:Self	return=bool	vis=pub
+1 method crate::chain::<Chain>::new	params=head:&'a(dyn StdError+'static)	return=Self	vis=pub
+1 method crate::chain::<Clone for ChainState>::clone (derived)	params=self:&Self	return=Self
+1 method crate::chain::<Default for Chain>::default	return=Self
+1 method crate::chain::<DoubleEndedIterator for Chain>::next_back	params=mut self:&mut Self	return=Option<Self::Item>
+1 method crate::chain::<ExactSizeIterator for Chain>::len	params=self:&Self	return=usize
+1 method crate::chain::<Iterator for Chain>::next	params=mut self:&mut Self	return=Option<Self::Item>
+1 method crate::chain::<Iterator for Chain>::size_hint	params=self:&Self	return=(usize,Option<usize>)
+1 method crate::context::<Context for Option>::context	params=self:Self,context:C	return=Result<T,Error>	generics=C:	where=C:Display+Send+Sync+'static
+1 method crate::context::<Context for Option>::with_context	params=self:Self,context:F	return=Result<T,Error>	generics=C:,F:	where=C:Display+Send+Sync+'static,F:FnOnce()->C
+1 method crate::context::<Context for Result>::context	params=self:Self,context:C	return=Result<T,Error>	generics=C:	where=C:Display+Send+Sync+'static
+1 method crate::context::<Context for Result>::with_context	params=self:Self,context:F	return=Result<T,Error>	generics=C:,F:	where=C:Display+Send+Sync+'static,F:FnOnce()->C
+1 method crate::context::<Debug for ContextError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::context::<Debug for Quoted>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::context::<Display for ContextError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+2 method crate::context::<StdError for ContextError>::source	params=self:&Self	return=Option<&(dyn StdError+'static)>
+1 method crate::context::<Write for Quoted>::write_str	params=mut self:&mut Self,s:&str	return=fmt::Result
+1 method crate::context::ext::<StdError for E>::ext_context	params=self:Self,context:C	return=Error	generics=C:	where=C:Display+Send+Sync+'static
+1 method crate::context::ext::<StdError for Error>::ext_context	params=self:Self,context:C	return=Error	generics=C:	where=C:Display+Send+Sync+'static
+1 method crate::context::ext::StdError::ext_context	params=self:Self,context:C	return=Error	vis=pub	generics=C:	where=C:Display+Send+Sync+'static
+1 method crate::ensure::<BothDebug for (A, B)>::__dispatch_ensure	params=self:Self,msg:&'static str	return=Error
+1 method crate::ensure::<Buf>::as_str	params=self:&Self	return=&str
+1 method crate::ensure::<Buf>::new	return=Self
+1 method crate::ensure::<NotBothDebug for &(A, B)>::__dispatch_ensure	params=self:Self,msg:&'static str	return=Error
+1 method crate::ensure::<Write for Buf>::write_str	params=mut self:&mut Self,s:&str	return=fmt::Result
+1 method crate::ensure::BothDebug::__dispatch_ensure	params=self:Self,msg:&'static str	return=Error	vis=pub
+1 method crate::ensure::NotBothDebug::__dispatch_ensure	params=self:Self,msg:&'static str	return=Error	vis=pub
+1 method crate::error::<AsRef for Error>::as_ref	params=self:&Self	return=&(dyn StdError+'static)
+1 method crate::error::<AsRef for Error>::as_ref	params=self:&Self	return=&(dyn StdError+Send+Sync+'static)
+1 method crate::error::<Debug for Error>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Debug for ErrorImpl>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Deref for Error>::deref	params=self:&Self	return=&Self::Target
+1 method crate::error::<DerefMut for Error>::deref_mut	params=mut self:&mut Self	return=&mut Self::Target
+1 method crate::error::<Display for Error>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Display for ErrorImpl>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Drop for Error>::drop	params=mut self:&mut Self
+1 method crate::error::<Error>::backtrace	params=self:&Self	return=&std::backtrace::Backtrace	vis=pub
+1 method crate::error::<Error>::chain	params=self:&Self	return=Chain	vis=pub
+1 method crate::error::<Error>::construct	words=unsafe	params=error:E,vtable:&'static ErrorVTable,backtrace:Option<Backtrace>	return=Self	generics=E:	where=E:StdError+Send+Sync+'static
+1 method crate::error::<Error>::construct_from_adhoc	params=message:M,backtrace:Option<Backtrace>	return=Self	vis=pub(crate)	generics=M:	where=M:Display+Debug+Send+Sync+'static
+1 method crate::error::<Error>::construct_from_boxed	params=error:Box<dyn StdError+Send+Sync>,backtrace:Option<Backtrace>	return=Self	vis=pub(crate)
+1 method crate::error::<Error>::construct_from_context	params=context:C,error:E,backtrace:Option<Backtrace>	return=Self	vis=pub(crate)	generics=C:,E:	where=C:Display+Send+Sync+'static,E:StdError+Send+Sync+'static
+1 method crate::error::<Error>::construct_from_display	params=message:M,backtrace:Option<Backtrace>	return=Self	vis=pub(crate)	generics=M:	where=M:Display+Send+Sync+'static
+1 method crate::error::<Error>::construct_from_std	params=error:E,backtrace:Option<Backtrace>	return=Self	vis=pub(crate)	generics=E:	where=E:StdError+Send+Sync+'static
+1 method crate::error::<Error>::context	params=self:Self,context:C	return=Self	vis=pub	generics=C:	where=C:Display+Send+Sync+'static
+1 method crate::error::<Error>::downcast	params=mut self:Self	return=Result<E,Self>	vis=pub	generics=E:	where=E:Display+Debug+Send+Sync+'static
+1 method crate::error::<Error>::downcast_mut	params=mut self:&mut Self	return=Option<&mut E>	vis=pub	generics=E:	where=E:Display+Debug+Send+Sync+'static
+1 method crate::error::<Error>::downcast_ref	params=self:&Self	return=Option<&E>	vis=pub	generics=E:	where=E:Display+Debug+Send+Sync+'static
+1 method crate::error::<Error>::from_boxed	params=boxed_error:Box<dyn StdError+Send+Sync+'static>	return=Self	vis=pub
+1 method crate::error::<Error>::into_boxed_dyn_error	params=self:Self	return=Box<dyn StdError+Send+Sync+'static>	vis=pub
+1 method crate::error::<Error>::is	params=self:&Self	return=bool	vis=pub	generics=E:	where=E:Display+Debug+Send+Sync+'static
+1 method crate::error::<Error>::msg	params=message:M	return=Self	vis=pub	generics=M:	where=M:Display+Debug+Send+Sync+'static
+1 method crate::error::<Error>::new	params=error:E	return=Self	vis=pub	generics=E:	where=E:StdError+Send+Sync+'static
+1 method crate::error::<Error>::reallocate_into_boxed_dyn_error_without_backtrace	params=self:Self	return=Box<dyn StdError+Send+Sync+'static>	vis=pub
+1 method crate::error::<Error>::root_cause	params=self:&Self	return=&(dyn StdError+'static)	vis=pub
+1 method crate::error::<ErrorImpl>::backtrace	words=unsafe	params=this:Ref<Self>	return=&Backtrace	vis=pub(crate)
+1 method crate::error::<ErrorImpl>::chain	words=unsafe	params=this:Ref<Self>	return=Chain	vis=pub(crate)
+1 method crate::error::<ErrorImpl>::erase	params=self:&Self	return=Ref<ErrorImpl>
+1 method crate::error::<ErrorImpl>::error	words=unsafe	params=this:Ref<Self>	return=&(dyn StdError+Send+Sync+'static)	vis=pub(crate)
+1 method crate::error::<ErrorImpl>::error_mut	words=unsafe	params=this:Mut<Self>	return=&mut(dyn StdError+Send+Sync+'static)	vis=pub(crate)
+3 method crate::error::<From for Box>::from	params=error:Error	return=Self
+1 method crate::error::<From for Error>::from	params=error:E	return=Self
+1 method crate::error::<StdError for ErrorImpl>::source	params=self:&Self	return=Option<&(dyn StdError+'static)>
+1 method crate::fmt::<ErrorImpl>::debug	words=unsafe	params=this:Ref<Self>,f:&mut fmt::Formatter	return=fmt::Result	vis=pub(crate)
+1 method crate::fmt::<ErrorImpl>::display	words=unsafe	params=this:Ref<Self>,f:&mut fmt::Formatter	return=fmt::Result	vis=pub(crate)
+1 method crate::fmt::<Write for Indented>::write_str	params=mut self:&mut Self,s:&str	return=fmt::Result
+1 method crate::kind::<Adhoc>::new	params=self:Self,message:M	return=Error	vis=pub	generics=M:	where=M:Display+Debug+Send+Sync+'static
+1 method crate::kind::<Boxed>::new	params=self:Self,error:Box<dyn StdError+Send+Sync>	return=Error	vis=pub
+1 method crate::kind::<Trait>::new	params=self:Self,error:E	return=Error	vis=pub	generics=E:	where=E:Into<Error>
+1 method crate::kind::AdhocKind::anyhow_kind	params=self:&Self	return=Adhoc	vis=pub
+1 method crate::kind::BoxedKind::anyhow_kind	params=self:&Self	return=Boxed	vis=pub
+1 method crate::kind::TraitKind::anyhow_kind	params=self:&Self	return=Trait	vis=pub
+1 method crate::ptr::<Clone for Mut>::clone	params=self:&Self	return=Self
+1 method crate::ptr::<Clone for Own>::clone	params=self:&Self	return=Self
+1 method crate::ptr::<Clone for Ref>::clone	params=self:&Self	return=Self
+1 method crate::ptr::<Mut>::by_ref	params=self:Self	return=Ref<'a,T>	vis=pub
+1 method crate::ptr::<Mut>::cast	params=self:Self	return=Mut<'a,U::Target>	vis=pub	generics=U:CastTo
+1 method crate::ptr::<Mut>::deref_mut	words=unsafe	params=self:Self	return=&'a mut T	vis=pub
+1 method crate::ptr::<Mut>::extend	params=self:Self	return=Mut<'b,T>	vis=pub	generics='b:
+1 method crate::ptr::<Mut>::read	words=unsafe	params=self:Self	return=T	vis=pub
+1 method crate::ptr::<Own>::boxed	words=unsafe	params=self:Self	return=Box<T>	vis=pub
+1 method crate::ptr::<Own>::by_mut	params=mut self:&mut Self	return=Mut<T>	vis=pub
+1 method crate::ptr::<Own>::by_ref	params=self:&Self	return=Ref<T>	vis=pub
+1 method crate::ptr::<Own>::cast	params=self:Self	return=Own<U::Target>	vis=pub	generics=U:CastTo
+1 method crate::ptr::<Own>::new	params=ptr:Box<T>	return=Self	vis=pub
+1 method crate::ptr::<Ref>::as_ptr	params=self:Self	return=*const T	vis=pub
+1 method crate::ptr::<Ref>::by_mut	params=self:Self	return=Mut<'a,T>	vis=pub
+1 method crate::ptr::<Ref>::cast	params=self:Self	return=Ref<'a,U::Target>	vis=pub	generics=U:CastTo
+1 method crate::ptr::<Ref>::deref	words=unsafe	params=self:Self	return=&'a T	vis=pub
+1 method crate::ptr::<Ref>::from_raw	params=ptr:NonNull<T>	return=Self	vis=pub
+1 method crate::ptr::<Ref>::new	params=ptr:&'a T	return=Self	vis=pub
+1 method crate::wrapper::<Debug for BoxedError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::wrapper::<Debug for DisplayError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::wrapper::<Debug for MessageError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::wrapper::<Display for BoxedError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::wrapper::<Display for DisplayError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::wrapper::<Display for MessageError>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::wrapper::<StdError for BoxedError>::source	params=self:&Self	return=Option<&(dyn StdError+'static)>
+1 mod crate::__private	vis=pub
+1 mod crate::__private::kind	vis=pub
 1 mod crate::__private::not
 1 mod crate::backtrace
 1 mod crate::chain
 1 mod crate::context
 1 mod crate::context::ext
-1 mod crate::context::private
+1 mod crate::context::private	vis=pub(crate)
 1 mod crate::ensure
 1 mod crate::error
 1 mod crate::fmt
@@ -219,31 +226,31 @@
 1 mod crate::macros
 1 mod crate::ptr
 1 mod crate::wrapper
-1 struct crate::Chain
-1 struct crate::Error
-1 struct crate::context::Quoted
-1 struct crate::ensure::Buf
-1 struct crate::error::ContextError
-1 struct crate::error::ErrorImpl
-1 struct crate::error::ErrorVTable
-1 struct crate::fmt::Indented
-1 struct crate::kind::Adhoc
-1 struct crate::kind::Boxed
-1 struct crate::kind::Trait
-1 struct crate::ptr::Mut
-1 struct crate::ptr::Own
-1 struct crate::ptr::Ref
-1 struct crate::wrapper::BoxedError
-1 struct crate::wrapper::DisplayError
-1 struct crate::wrapper::MessageError
-1 trait crate::Context
-1 trait crate::__private::not::Bool
-1 trait crate::context::ext::StdError
-1 trait crate::context::private::Sealed
-1 trait crate::ensure::BothDebug
-1 trait crate::ensure::NotBothDebug
-1 trait crate::kind::AdhocKind
-1 trait crate::kind::BoxedKind
-1 trait crate::kind::TraitKind
-1 trait crate::ptr::CastTo
-1 type crate::Result
+1 struct crate::Chain	fields={state:crate::chain::ChainState<'a>}	vis=pub	generics='a:
+1 struct crate::Error	fields={inner:Own<ErrorImpl>}	vis=pub
+1 struct crate::context::Quoted	fields=(C)	generics=C:
+1 struct crate::ensure::Buf	fields={bytes:[MaybeUninit<u8>;40],written:usize}
+1 struct crate::error::ContextError	fields={pub context:C,pub error:E}	vis=pub(crate)	generics=C:,E:
+1 struct crate::error::ErrorImpl	fields={vtable:&'static ErrorVTable,backtrace:Option<Backtrace>,_object:E}	vis=pub(crate)	generics=E:=()
+1 struct crate::error::ErrorVTable	fields={object_drop:unsafe fn(Own<ErrorImpl>),object_ref:unsafe fn(Ref<ErrorImpl>)->Ref<dyn StdError+Send+Sync+'static>,object_boxed:unsafe fn(Own<ErrorImpl>)->Box<dyn StdError+Send+Sync+'static>,object_reallocate_boxed:unsafe fn(Own<ErrorImpl>)->Box<dyn StdError+Send+Sync+'static>,object_downcast:unsafe fn(Ref<ErrorImpl>,TypeId)->Option<Ref<()>>,object_drop_rest:unsafe fn(Own<ErrorImpl>,TypeId),object_backtrace:unsafe fn(Ref<ErrorImpl>)->Option<&Backtrace>}
+1 struct crate::fmt::Indented	fields={inner:&'a mut D,number:Option<usize>,started:bool}	generics='a:,D:
+1 struct crate::kind::Adhoc	vis=pub
+1 struct crate::kind::Boxed	vis=pub
+1 struct crate::kind::Trait	vis=pub
+1 struct crate::ptr::Mut	fields={pub ptr:NonNull<T>,lifetime:PhantomData<&'a mut T>}	vis=pub	generics='a:,T:	where=T:?Sized
+1 struct crate::ptr::Own	fields={pub ptr:NonNull<T>}	vis=pub	generics=T:	where=T:?Sized
+1 struct crate::ptr::Ref	fields={pub ptr:NonNull<T>,lifetime:PhantomData<&'a T>}	vis=pub	generics='a:,T:	where=T:?Sized
+1 struct crate::wrapper::BoxedError	fields=(pub Box<dyn StdError+Send+Sync>)	vis=pub
+1 struct crate::wrapper::DisplayError	fields=(pub M)	vis=pub	generics=M:
+1 struct crate::wrapper::MessageError	fields=(pub M)	vis=pub	generics=M:
+1 trait crate::Context	supers=context::private::Sealed	vis=pub	generics=T:,E:
+1 trait crate::__private::not::Bool	vis=pub
+1 trait crate::context::ext::StdError	vis=pub
+1 trait crate::context::private::Sealed	vis=pub
+1 trait crate::ensure::BothDebug	vis=pub
+1 trait crate::ensure::NotBothDebug	vis=pub
+1 trait crate::kind::AdhocKind	supers=Sized	vis=pub
+1 trait crate::kind::BoxedKind	supers=Sized	vis=pub
+1 trait crate::kind::TraitKind	supers=Sized	vis=pub
+1 trait crate::ptr::CastTo	vis=pub
+1 type crate::Result	type=core::result::Result<T,E>	vis=pub	generics=T:,E:=Error

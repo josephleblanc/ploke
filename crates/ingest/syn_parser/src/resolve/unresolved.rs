@@ -12,16 +12,20 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, CallOutcome, GenericParamNodeId, GenericParamOwnerId, ImplNode,
-        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
-        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
-        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId, TraitRefId, TypeDefNode,
+        AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, GenericParamNodeId, GenericParamOwnerId,
+        ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
+        MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
+        ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId,
+        TraitRefId, TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
 };
 
 use super::{RelationIndexer, module_tree::ModuleTree};
+
+pub mod outside;
+use outside::OutsidePath;
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 
@@ -30,6 +34,8 @@ const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
 pub struct UnresolvedImport {
     pub import: ImportNodeId,
     pub cause: Cause,
+    /// What it can mean in dependencies.
+    pub outside: Vec<OutsidePath>,
 }
 
 /// A path in type position that was not linked to a definition.
@@ -38,6 +44,8 @@ pub struct UnresolvedType {
     pub source: UnresolvedTypeSource,
     pub path: Vec<String>,
     pub cause: Cause,
+    /// What it can mean in dependencies.
+    pub outside: Vec<OutsidePath>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -136,7 +144,7 @@ impl Namespaces {
 }
 
 /// A name can stand for one item in each of these, as in rustc.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Namespace {
     Type,
     Value,
@@ -222,7 +230,11 @@ impl<'a> GraphIndex<'a> {
         let with_macros = graph
             .macro_calls()
             .iter()
-            .filter(|call| matches!(call.outcome, CallOutcome::Gap(_)))
+            // A built-in derive makes nothing with a name, also when it fails.
+            .filter(|call| match &call.outcome {
+                CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
+                _ => false,
+            })
             .filter_map(|call| match call.owner {
                 MacroCallOwner::Module(module) => Some(module),
                 // Only the block sees what is defined there.
@@ -592,7 +604,11 @@ impl<'a> ModuleNames<'a> {
                 items: vec![(self, id)],
             }));
         };
-        if namespace != Namespace::Type && self.import(import_id).is_some_and(is_self_import) {
+        if namespace != Namespace::Type
+            && self
+                .import(import_id)
+                .is_some_and(|import| import.is_self_import)
+        {
             return Ok(None);
         }
         let names = self.target_of(import_id);
@@ -623,7 +639,7 @@ impl<'a> ModuleNames<'a> {
         };
         self.target_of(id).tree.are_imports_settled()
             && !self.is_from_std(id.into())
-            && !self.import(id).is_some_and(is_self_import)
+            && !self.import(id).is_some_and(|import| import.is_self_import)
     }
 
     /// Whether `id` is an import from the standard library.
@@ -782,17 +798,6 @@ impl<'a> ModuleNames<'a> {
             || self.index.graph.is_dependency(name)
             || self.index.own_library.as_deref() == Some(name)
     }
-}
-
-/// Whether `import` is `use lamp::{self}` or `use lamp::{self as other}`. As in rustc, it brings in only what
-/// `lamp` is as a type or module, and no function or macro with that name.
-pub(super) fn is_self_import(import: &ImportNode) -> bool {
-    // The parser sets the flag only for the first form. In the second the path ends in `self`.
-    let ends_in_self = import
-        .source_path()
-        .last()
-        .is_some_and(|name| name == "self");
-    import.is_self_import || (ends_in_self && !import.is_glob)
 }
 
 /// Whether paths go on inside `id`. As in rustc, only then may `self` in braces stand for it.

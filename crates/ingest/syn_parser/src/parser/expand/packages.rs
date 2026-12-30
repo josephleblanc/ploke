@@ -14,11 +14,11 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::Deserialize;
 use walkdir::WalkDir;
 
-use super::names::{Answer, Elsewhere, Line, Names, Way};
+use super::names::{Answer, Elsewhere, Line, Names, Question, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
-use crate::discovery::{CrateContext, DependencySpec, library_context};
+use crate::discovery::{CrateContext, DependencyMap as _, DependencySpec, library_context};
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
 
@@ -90,6 +90,17 @@ pub(super) struct Trail {
     pub(super) lines: Vec<Line>,
     /// Whether only what [`Reading::Alone`] gives is wanted.
     pub(super) is_shallow: bool,
+    /// See [`Question::is_derive`].
+    pub(super) is_derive: bool,
+}
+
+impl Trail {
+    pub(super) fn of(question: &Question) -> Self {
+        Self {
+            is_derive: question.is_derive,
+            ..Self::default()
+        }
+    }
 }
 
 impl Package {
@@ -112,6 +123,39 @@ impl Package {
         };
         self.declared.get_or_init(read).contains(name)
     }
+}
+
+/// A line in the dependency tables of a manifest, and the package that it leads to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Dependency {
+    pub kind: DependencyKind,
+    /// In the source: `md_5`, or the new name if the manifest gives one.
+    pub name: String,
+    /// In its own manifest: `md-5`.
+    pub package: String,
+    pub requirement: Option<String>,
+    /// The version in `Cargo.lock`.
+    pub locked: Option<String>,
+    pub source: PackageSource,
+    /// Where its source is on this machine. `None` if it is not there, or if no lock file says which version the build has.
+    pub folder: Option<PathBuf>,
+    pub is_optional: bool,
+    /// The features that are asked for.
+    pub features: Vec<String>,
+}
+
+/// Those of build scripts are not kept: no build script is parsed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum DependencyKind {
+    Normal,
+    Dev,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PackageSource {
+    Path,
+    Git,
+    Registry,
 }
 
 /// Who depends on a package.
@@ -280,6 +324,45 @@ impl Packages {
             let context = library_context(folder, &AskedFeatures::All);
             matches!(context, Ok(Some(context)) if context.version == locked.version)
         })
+    }
+
+    /// What the manifest of `context` depends on.
+    pub(crate) fn dependencies_of(&self, context: &CrateContext) -> Vec<Dependency> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies().iter();
+        let normal = normal.map(|(name, spec)| (DependencyKind::Normal, name, spec));
+        let dev = context.dev_dependencies().iter();
+        let dev = dev.map(|(name, spec)| (DependencyKind::Dev, name, spec));
+        let all = normal.chain(dev).map(|(kind, name, spec)| {
+            let package = spec.package().unwrap_or(name);
+            let requirement = Requirement::parse(spec.requirement().unwrap_or("*"));
+            let takes = |version: &Version| requirement.as_ref().is_some_and(|r| r.takes(version));
+            let locked = self.lock().find(package, &dependent, takes);
+            let folder = self.source_of(package, spec, &dependent);
+            let folder = folder.filter(|source| !source.is_guess);
+            Dependency {
+                kind,
+                name: name.replace('-', "_"),
+                package: package.to_string(),
+                requirement: spec.requirement().map(str::to_string),
+                locked: locked.map(|locked| locked.version.clone()),
+                source: match (spec.path(), spec.git()) {
+                    (Some(_), _) => PackageSource::Path,
+                    (None, Some(_)) => PackageSource::Git,
+                    (None, None) => PackageSource::Registry,
+                },
+                folder: folder.map(|source| source.folder),
+                is_optional: spec.is_optional() == Some(true),
+                features: spec.features().unwrap_or_default().to_vec(),
+            }
+        });
+        let mut all: Vec<_> = all.collect();
+        all.sort_unstable();
+        all
     }
 
     fn lock(&self) -> &Lock {

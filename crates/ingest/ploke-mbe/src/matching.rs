@@ -9,6 +9,7 @@ use std::ops::Range;
 use syn::parse::{ParseBuffer, ParseStream, Parser};
 
 use crate::error::ExpandError;
+use crate::expression::Round;
 use crate::fragment::{Fragment, Piece, skip_tree};
 use crate::rules::{Repeat, Rule, Rules, Step};
 use crate::tokens::{Bracket, Mark, PackageIndex, TokenKind, Tokens};
@@ -18,6 +19,20 @@ use crate::tokens::{Bracket, Mark, PackageIndex, TokenKind, Tokens};
 pub(crate) enum Bound {
     One(Piece),
     Many(Vec<Bound>),
+}
+
+impl Bound {
+    /// What it is in these rounds. A name outside of an inner repetition is the same in each of its rounds.
+    pub(crate) fn in_rounds(&self, rounds: &[Round]) -> &Self {
+        let mut bound = self;
+        for round in rounds {
+            match bound {
+                Self::Many(list) => bound = &list[round.index],
+                Self::One(_) => break,
+            }
+        }
+        bound
+    }
 }
 
 /// One way to read the call so far.
@@ -348,6 +363,15 @@ impl Run<'_, '_> {
 
     fn read_fragment(&mut self, kind: Fragment) -> Result<Piece, Miss> {
         let start = self.at;
+        if let Some(earlier) = self.argument.fragment_kind(start)
+            && kind.refuses(earlier)
+        {
+            return Err(Miss::Call(ExpandError::Unparsable {
+                kind,
+                found: found_at(self.argument, start),
+                message: format!("an earlier call has read it as {earlier:?}"),
+            }));
+        }
         if let Some(end) = kind.plain_end(self.argument, start) {
             self.skip_trees(end)?;
             let is_negative = kind == Fragment::Literal && self.argument.whole(start) == "-";

@@ -8,7 +8,7 @@ use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
-    ManifestKind, SkippedTarget,
+    ManifestKind,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{
@@ -178,7 +178,7 @@ pub fn run_parse(
     db: Arc<Database>,
     target_dir: Option<PathBuf>,
     pwd: &std::path::Path,
-) -> Result<Vec<SkippedTarget>, SynParserError> {
+) -> Result<Vec<CrateChange>, SynParserError> {
     let resolved = resolve_index_target(target_dir, pwd)
         .map_err(|err| SynParserError::InternalState(err.to_string()))?;
     run_parse_resolved(db, &resolved)
@@ -188,7 +188,7 @@ pub fn run_parse(
 pub fn run_parse_resolved(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
-) -> Result<Vec<SkippedTarget>, SynParserError> {
+) -> Result<Vec<CrateChange>, SynParserError> {
     use syn_parser::utils::LogStyle;
 
     tracing::info!(
@@ -220,10 +220,7 @@ pub fn run_parse_resolved(
         "{}: Parsing and Database Transform Complete",
         "Setup".log_step()
     );
-    let skipped = changes
-        .into_iter()
-        .flat_map(|change| change.skipped_targets);
-    Ok(skipped.collect())
+    Ok(changes)
 }
 
 fn compilation_union_ingest_enabled() -> bool {

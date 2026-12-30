@@ -41,6 +41,7 @@ pub fn compare_union_crate_and_structural_masks(
     let (mut merged, trees) = ParsedCodeGraph::merge_targets(files)
         .map_err(|e| TransformError::Transformation(e.to_string()))?;
     let skipped_targets = std::mem::take(&mut merged.skipped_targets);
+    let unread_items = merged.graph.unread_items.clone();
     let parsed = ParsedRows::new()?;
     write_graph(&parsed, merged, &trees)?;
 
@@ -94,6 +95,7 @@ pub fn compare_union_crate_and_structural_masks(
     }
     let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
+    update.change.unread_items = unread_items;
     Ok(update)
 }
 

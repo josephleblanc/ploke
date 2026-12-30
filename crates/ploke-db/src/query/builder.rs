@@ -233,34 +233,26 @@ impl NodeType {
     pub const EMBEDDABLE_NODE_FIELDS: [&'static str; 4] = ["id", "name", "tracking_hash", "span"];
 
     pub fn embeddable_nodes_now() -> String {
-        let star: &'static str = " *";
-        let left: &'static str = " {";
-        let right: &'static str = " @ 'NOW' }";
-        let hash: &'static str = "hash";
-        let rhs = NodeType::primary_and_assoc_nodes()
+        NodeType::primary_and_assoc_nodes()
             .iter()
-            .map(|n| {
-                [star]
-                    .iter()
-                    .chain(&[n.relation_str()])
-                    .chain(&[left])
-                    .chain(
-                        // changed to method call due to warning from rustc that the `intersperse`
-                        // name may be taken over by an std method. Keep here until something
-                        // happens that makes me want to adjust it again - e.g. update to rustc,
-                        // breaking change from Itertools
-                        Itertools::intersperse(
-                            n.fields()
-                                .iter()
-                                .filter(|s| ["id", "name", "tracking_hash", "span"].contains(s)),
-                            &", ",
-                        ),
-                    )
-                    .chain(&[right])
-                    .join("")
-            })
-            .join(" or ");
-        rhs
+            .map(|kind| kind.embeddable_rows("id, name, tracking_hash, span"))
+            .join(" or ")
+    }
+
+    /// The current rows that can be found by their text: with a vector, and in the keyword index.
+    ///
+    /// The method of a built-in derive cannot: its text is the same for every type, and the item has the
+    /// `#[derive(..)]`. It is a method without a body that no trait declares.
+    pub(crate) fn embeddable_rows(self, columns: &str) -> String {
+        let table = self.relation_str();
+        match self {
+            NodeType::Method => format!(
+                "((*{table} {{ {columns}, body @ 'NOW' }}, body != null) or \
+                 (*{table} {{ {columns}, body, owner_id @ 'NOW' }}, body == null, \
+                 *trait {{ id: owner_id @ 'NOW' }}))"
+            ),
+            _ => format!("*{table} {{ {columns} @ 'NOW' }}"),
+        }
     }
 }
 

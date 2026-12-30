@@ -1,229 +1,229 @@
 # Library of semver-1.0.27, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc const crate::<BuildMetadata>::EMPTY
-1 assoc const crate::<Prerelease>::EMPTY
-1 assoc const crate::<VersionReq>::STAR
-1 assoc const crate::parse::<Op>::DEFAULT
-1 assoc type crate::impls::<Deref for BuildMetadata>::Target
-1 assoc type crate::impls::<Deref for Prerelease>::Target
-1 assoc type crate::parse::<FromStr for BuildMetadata>::Err
-1 assoc type crate::parse::<FromStr for Comparator>::Err
-1 assoc type crate::parse::<FromStr for Prerelease>::Err
-1 assoc type crate::parse::<FromStr for Version>::Err
-1 assoc type crate::parse::<FromStr for VersionReq>::Err
-1 const crate::identifier::PTR_BYTES
-1 const crate::identifier::TAIL_BYTES
-1 enum crate::Op
-1 enum crate::error::ErrorKind
-1 enum crate::error::Position
-1 fn crate::display::digits
-1 fn crate::display::pad
-1 fn crate::eval::matches_caret
-1 fn crate::eval::matches_comparator
-1 fn crate::eval::matches_exact
-1 fn crate::eval::matches_greater
-1 fn crate::eval::matches_impl
-1 fn crate::eval::matches_less
-1 fn crate::eval::matches_req
-1 fn crate::eval::matches_tilde
-1 fn crate::eval::pre_is_compatible
-1 fn crate::identifier::bytes_for_varint
-1 fn crate::identifier::decode_len
-1 fn crate::identifier::inline_as_str
-1 fn crate::identifier::inline_len
-1 fn crate::identifier::ptr_as_str
-1 fn crate::identifier::ptr_to_repr
-1 fn crate::identifier::repr_to_ptr
-1 fn crate::identifier::repr_to_ptr_mut
-1 fn crate::parse::build_identifier
-1 fn crate::parse::comparator
-1 fn crate::parse::dot
-1 fn crate::parse::identifier
-1 fn crate::parse::numeric_identifier
-1 fn crate::parse::op
-1 fn crate::parse::prerelease_identifier
-1 fn crate::parse::version_req
-1 fn crate::parse::wildcard
-1 impl crate::<BuildMetadata>
-1 impl crate::<Clone for BuildMetadata> (derived)
-1 impl crate::<Clone for Comparator> (derived)
-1 impl crate::<Clone for Op> (derived)
-1 impl crate::<Clone for Prerelease> (derived)
-1 impl crate::<Clone for Version> (derived)
-1 impl crate::<Clone for VersionReq> (derived)
-1 impl crate::<Comparator>
-1 impl crate::<Copy for Op> (derived)
-1 impl crate::<Debug for Comparator> (derived)
-1 impl crate::<Debug for Op> (derived)
-1 impl crate::<Debug for VersionReq> (derived)
-1 impl crate::<Default for BuildMetadata> (derived)
-1 impl crate::<Default for Prerelease> (derived)
-1 impl crate::<Default for VersionReq>
-1 impl crate::<Eq for BuildMetadata> (derived)
-1 impl crate::<Eq for Comparator> (derived)
-1 impl crate::<Eq for Op> (derived)
-1 impl crate::<Eq for Prerelease> (derived)
-1 impl crate::<Eq for Version> (derived)
-1 impl crate::<Eq for VersionReq> (derived)
-1 impl crate::<Hash for BuildMetadata> (derived)
-1 impl crate::<Hash for Comparator> (derived)
-1 impl crate::<Hash for Op> (derived)
-1 impl crate::<Hash for Prerelease> (derived)
-1 impl crate::<Hash for Version> (derived)
-1 impl crate::<Hash for VersionReq> (derived)
-1 impl crate::<Ord for Version> (derived)
-1 impl crate::<PartialEq for BuildMetadata> (derived)
-1 impl crate::<PartialEq for Comparator> (derived)
-1 impl crate::<PartialEq for Op> (derived)
-1 impl crate::<PartialEq for Prerelease> (derived)
-1 impl crate::<PartialEq for Version> (derived)
-1 impl crate::<PartialEq for VersionReq> (derived)
-1 impl crate::<PartialOrd for Version> (derived)
-1 impl crate::<Prerelease>
-1 impl crate::<StructuralPartialEq for BuildMetadata> (derived)
-1 impl crate::<StructuralPartialEq for Comparator> (derived)
-1 impl crate::<StructuralPartialEq for Op> (derived)
-1 impl crate::<StructuralPartialEq for Prerelease> (derived)
-1 impl crate::<StructuralPartialEq for Version> (derived)
-1 impl crate::<StructuralPartialEq for VersionReq> (derived)
-1 impl crate::<TrivialClone for Op> (derived)
-1 impl crate::<Version>
-1 impl crate::<VersionReq>
-1 impl crate::display::<Debug for BuildMetadata>
-1 impl crate::display::<Debug for Prerelease>
-1 impl crate::display::<Debug for Version>
-1 impl crate::display::<Display for BuildMetadata>
-1 impl crate::display::<Display for Comparator>
-1 impl crate::display::<Display for Prerelease>
-1 impl crate::display::<Display for Version>
-1 impl crate::display::<Display for VersionReq>
-1 impl crate::error::<Clone for Position> (derived)
-1 impl crate::error::<Copy for Position> (derived)
-1 impl crate::error::<Debug for Error>
-1 impl crate::error::<Display for Error>
-1 impl crate::error::<Display for Position>
-1 impl crate::error::<Display for QuotedChar>
-1 impl crate::error::<Eq for Position> (derived)
-1 impl crate::error::<Error for Error>
-1 impl crate::error::<PartialEq for Position> (derived)
-1 impl crate::error::<StructuralPartialEq for Position> (derived)
-1 impl crate::error::<TrivialClone for Position> (derived)
-1 impl crate::identifier::<Clone for Identifier>
-1 impl crate::identifier::<Drop for Identifier>
-1 impl crate::identifier::<Identifier>
-1 impl crate::identifier::<PartialEq for Identifier>
-1 impl crate::identifier::<Send for Identifier>
-1 impl crate::identifier::<Sync for Identifier>
-1 impl crate::impls::<Default for Identifier>
-1 impl crate::impls::<Deref for BuildMetadata>
-1 impl crate::impls::<Deref for Prerelease>
-1 impl crate::impls::<Eq for Identifier>
-1 impl crate::impls::<FromIterator for VersionReq>
-1 impl crate::impls::<Hash for Identifier>
-1 impl crate::impls::<Ord for BuildMetadata>
-1 impl crate::impls::<Ord for Prerelease>
-1 impl crate::impls::<PartialOrd for BuildMetadata>
-1 impl crate::impls::<PartialOrd for Prerelease>
-1 impl crate::parse::<Error>
-1 impl crate::parse::<FromStr for BuildMetadata>
-1 impl crate::parse::<FromStr for Comparator>
-1 impl crate::parse::<FromStr for Prerelease>
-1 impl crate::parse::<FromStr for Version>
-1 impl crate::parse::<FromStr for VersionReq>
-1 impl crate::parse::<Op>
-1 method crate::<BuildMetadata>::as_str
-1 method crate::<BuildMetadata>::is_empty
-1 method crate::<BuildMetadata>::new
-1 method crate::<Clone for BuildMetadata>::clone (derived)
-1 method crate::<Clone for Comparator>::clone (derived)
-1 method crate::<Clone for Op>::clone (derived)
-1 method crate::<Clone for Prerelease>::clone (derived)
-1 method crate::<Clone for Version>::clone (derived)
-1 method crate::<Clone for VersionReq>::clone (derived)
-1 method crate::<Comparator>::matches
-1 method crate::<Comparator>::parse
-1 method crate::<Debug for Comparator>::fmt (derived)
-1 method crate::<Debug for Op>::fmt (derived)
-1 method crate::<Debug for VersionReq>::fmt (derived)
-1 method crate::<Default for BuildMetadata>::default (derived)
-1 method crate::<Default for Prerelease>::default (derived)
-1 method crate::<Default for VersionReq>::default
-1 method crate::<Eq for BuildMetadata>::assert_fields_are_eq (derived)
-1 method crate::<Eq for Comparator>::assert_fields_are_eq (derived)
-1 method crate::<Eq for Prerelease>::assert_fields_are_eq (derived)
-1 method crate::<Eq for Version>::assert_fields_are_eq (derived)
-1 method crate::<Eq for VersionReq>::assert_fields_are_eq (derived)
-1 method crate::<Hash for BuildMetadata>::hash (derived)
-1 method crate::<Hash for Comparator>::hash (derived)
-1 method crate::<Hash for Op>::hash (derived)
-1 method crate::<Hash for Prerelease>::hash (derived)
-1 method crate::<Hash for Version>::hash (derived)
-1 method crate::<Hash for VersionReq>::hash (derived)
-1 method crate::<Ord for Version>::cmp (derived)
-1 method crate::<PartialEq for BuildMetadata>::eq (derived)
-1 method crate::<PartialEq for Comparator>::eq (derived)
-1 method crate::<PartialEq for Op>::eq (derived)
-1 method crate::<PartialEq for Prerelease>::eq (derived)
-1 method crate::<PartialEq for Version>::eq (derived)
-1 method crate::<PartialEq for VersionReq>::eq (derived)
-1 method crate::<PartialOrd for Version>::partial_cmp (derived)
-1 method crate::<Prerelease>::as_str
-1 method crate::<Prerelease>::is_empty
-1 method crate::<Prerelease>::new
-1 method crate::<Version>::cmp_precedence
-1 method crate::<Version>::new
-1 method crate::<Version>::parse
-1 method crate::<VersionReq>::matches
-1 method crate::<VersionReq>::parse
-1 method crate::display::<Debug for BuildMetadata>::fmt
-1 method crate::display::<Debug for Prerelease>::fmt
-1 method crate::display::<Debug for Version>::fmt
-1 method crate::display::<Display for BuildMetadata>::fmt
-1 method crate::display::<Display for Comparator>::fmt
-1 method crate::display::<Display for Prerelease>::fmt
-1 method crate::display::<Display for Version>::fmt
-1 method crate::display::<Display for VersionReq>::fmt
-1 method crate::error::<Clone for Position>::clone (derived)
-1 method crate::error::<Debug for Error>::fmt
-1 method crate::error::<Display for Error>::fmt
-1 method crate::error::<Display for Position>::fmt
-1 method crate::error::<Display for QuotedChar>::fmt
-1 method crate::error::<PartialEq for Position>::eq (derived)
-1 method crate::identifier::<Clone for Identifier>::clone
-1 method crate::identifier::<Drop for Identifier>::drop
-1 method crate::identifier::<Identifier>::as_str
-1 method crate::identifier::<Identifier>::empty
-1 method crate::identifier::<Identifier>::is_empty
-1 method crate::identifier::<Identifier>::is_empty_or_inline
-1 method crate::identifier::<Identifier>::is_inline
-1 method crate::identifier::<Identifier>::new_unchecked
-1 method crate::identifier::<Identifier>::ptr_eq
-1 method crate::identifier::<PartialEq for Identifier>::eq
-1 method crate::impls::<Default for Identifier>::default
-1 method crate::impls::<Deref for BuildMetadata>::deref
-1 method crate::impls::<Deref for Prerelease>::deref
-1 method crate::impls::<FromIterator for VersionReq>::from_iter
-1 method crate::impls::<Hash for Identifier>::hash
-1 method crate::impls::<Ord for BuildMetadata>::cmp
-1 method crate::impls::<Ord for Prerelease>::cmp
-1 method crate::impls::<PartialOrd for BuildMetadata>::partial_cmp
-1 method crate::impls::<PartialOrd for Prerelease>::partial_cmp
-1 method crate::parse::<Error>::new
-1 method crate::parse::<FromStr for BuildMetadata>::from_str
-1 method crate::parse::<FromStr for Comparator>::from_str
-1 method crate::parse::<FromStr for Prerelease>::from_str
-1 method crate::parse::<FromStr for Version>::from_str
-1 method crate::parse::<FromStr for VersionReq>::from_str
+1 assoc const crate::<BuildMetadata>::EMPTY	type=Self	vis=pub
+1 assoc const crate::<Prerelease>::EMPTY	type=Self	vis=pub
+1 assoc const crate::<VersionReq>::STAR	type=Self	vis=pub
+1 assoc const crate::parse::<Op>::DEFAULT	type=Self
+1 assoc type crate::impls::<Deref for BuildMetadata>::Target	type=str
+1 assoc type crate::impls::<Deref for Prerelease>::Target	type=str
+1 assoc type crate::parse::<FromStr for BuildMetadata>::Err	type=Error
+1 assoc type crate::parse::<FromStr for Comparator>::Err	type=Error
+1 assoc type crate::parse::<FromStr for Prerelease>::Err	type=Error
+1 assoc type crate::parse::<FromStr for Version>::Err	type=Error
+1 assoc type crate::parse::<FromStr for VersionReq>::Err	type=Error
+1 const crate::identifier::PTR_BYTES	type=usize
+1 const crate::identifier::TAIL_BYTES	type=usize
+1 enum crate::Op	variants=Exact,Greater,GreaterEq,Less,LessEq,Tilde,Caret,Wildcard	vis=pub
+1 enum crate::error::ErrorKind	variants=Empty,UnexpectedEnd(Position),UnexpectedChar(Position,char),UnexpectedCharAfter(Position,char),ExpectedCommaFound(Position,char),LeadingZero(Position),Overflow(Position),EmptySegment(Position),IllegalCharacter(Position),WildcardNotTheOnlyComparator(char),UnexpectedAfterWildcard,ExcessiveComparators	vis=pub(crate)
+1 enum crate::error::Position	variants=Major,Minor,Patch,Pre,Build	vis=pub(crate)
+1 fn crate::display::digits	params=val:u64	return=usize
+1 fn crate::display::pad	params=formatter:&mut fmt::Formatter,do_display:impl FnOnce(&mut fmt::Formatter)->fmt::Result,do_len:impl FnOnce()->usize	return=fmt::Result
+1 fn crate::eval::matches_caret	params=cmp:&Comparator,ver:&Version	return=bool
+1 fn crate::eval::matches_comparator	params=cmp:&Comparator,ver:&Version	return=bool	vis=pub(crate)
+1 fn crate::eval::matches_exact	params=cmp:&Comparator,ver:&Version	return=bool
+1 fn crate::eval::matches_greater	params=cmp:&Comparator,ver:&Version	return=bool
+1 fn crate::eval::matches_impl	params=cmp:&Comparator,ver:&Version	return=bool
+1 fn crate::eval::matches_less	params=cmp:&Comparator,ver:&Version	return=bool
+1 fn crate::eval::matches_req	params=req:&VersionReq,ver:&Version	return=bool	vis=pub(crate)
+1 fn crate::eval::matches_tilde	params=cmp:&Comparator,ver:&Version	return=bool
+1 fn crate::eval::pre_is_compatible	params=cmp:&Comparator,ver:&Version	return=bool
+1 fn crate::identifier::bytes_for_varint	params=len:NonZeroUsize	return=usize
+1 fn crate::identifier::decode_len	words=unsafe	params=ptr:*const u8	return=NonZeroUsize
+1 fn crate::identifier::inline_as_str	words=unsafe	params=repr:&Identifier	return=&str
+1 fn crate::identifier::inline_len	words=unsafe	params=repr:&Identifier	return=NonZeroUsize
+1 fn crate::identifier::ptr_as_str	words=unsafe	params=repr:&NonNull<u8>	return=&str
+1 fn crate::identifier::ptr_to_repr	params=original:*mut u8	return=NonNull<u8>
+1 fn crate::identifier::repr_to_ptr	params=modified:NonNull<u8>	return=*const u8
+1 fn crate::identifier::repr_to_ptr_mut	params=repr:NonNull<u8>	return=*mut u8
+1 fn crate::parse::build_identifier	params=input:&str	return=Result<(BuildMetadata,&str),Error>
+1 fn crate::parse::comparator	params=input:&str	return=Result<(Comparator,Position,&str),Error>
+1 fn crate::parse::dot	params=input:&str,pos:Position	return=Result<&str,Error>
+1 fn crate::parse::identifier	params=input:&str,pos:Position	return=Result<(&str,&str),Error>
+1 fn crate::parse::numeric_identifier	params=input:&str,pos:Position	return=Result<(u64,&str),Error>
+1 fn crate::parse::op	params=input:&str	return=(Op,&str)
+1 fn crate::parse::prerelease_identifier	params=input:&str	return=Result<(Prerelease,&str),Error>
+1 fn crate::parse::version_req	params=input:&str,out:&mut Vec<Comparator>,depth:usize	return=Result<usize,Error>
+1 fn crate::parse::wildcard	params=input:&str	return=Option<(char,&str)>
+1 impl crate::<BuildMetadata>	type=BuildMetadata
+1 impl crate::<Clone for BuildMetadata> (derived)	trait=core::clone::Clone	type=BuildMetadata
+1 impl crate::<Clone for Comparator> (derived)	trait=core::clone::Clone	type=Comparator
+1 impl crate::<Clone for Op> (derived)	trait=core::clone::Clone	type=Op
+1 impl crate::<Clone for Prerelease> (derived)	trait=core::clone::Clone	type=Prerelease
+1 impl crate::<Clone for Version> (derived)	trait=core::clone::Clone	type=Version
+1 impl crate::<Clone for VersionReq> (derived)	trait=core::clone::Clone	type=VersionReq
+1 impl crate::<Comparator>	type=Comparator
+1 impl crate::<Copy for Op> (derived)	trait=core::marker::Copy	type=Op
+1 impl crate::<Debug for Comparator> (derived)	trait=core::fmt::Debug	type=Comparator
+1 impl crate::<Debug for Op> (derived)	trait=core::fmt::Debug	type=Op
+1 impl crate::<Debug for VersionReq> (derived)	trait=core::fmt::Debug	type=VersionReq
+1 impl crate::<Default for BuildMetadata> (derived)	trait=core::default::Default	type=BuildMetadata
+1 impl crate::<Default for Prerelease> (derived)	trait=core::default::Default	type=Prerelease
+1 impl crate::<Default for VersionReq>	trait=Default	type=VersionReq
+1 impl crate::<Eq for BuildMetadata> (derived)	trait=core::cmp::Eq	type=BuildMetadata
+1 impl crate::<Eq for Comparator> (derived)	trait=core::cmp::Eq	type=Comparator
+1 impl crate::<Eq for Op> (derived)	trait=core::cmp::Eq	type=Op
+1 impl crate::<Eq for Prerelease> (derived)	trait=core::cmp::Eq	type=Prerelease
+1 impl crate::<Eq for Version> (derived)	trait=core::cmp::Eq	type=Version
+1 impl crate::<Eq for VersionReq> (derived)	trait=core::cmp::Eq	type=VersionReq
+1 impl crate::<Hash for BuildMetadata> (derived)	trait=core::hash::Hash	type=BuildMetadata
+1 impl crate::<Hash for Comparator> (derived)	trait=core::hash::Hash	type=Comparator
+1 impl crate::<Hash for Op> (derived)	trait=core::hash::Hash	type=Op
+1 impl crate::<Hash for Prerelease> (derived)	trait=core::hash::Hash	type=Prerelease
+1 impl crate::<Hash for Version> (derived)	trait=core::hash::Hash	type=Version
+1 impl crate::<Hash for VersionReq> (derived)	trait=core::hash::Hash	type=VersionReq
+1 impl crate::<Ord for Version> (derived)	trait=core::cmp::Ord	type=Version
+1 impl crate::<PartialEq for BuildMetadata> (derived)	trait=core::cmp::PartialEq	type=BuildMetadata
+1 impl crate::<PartialEq for Comparator> (derived)	trait=core::cmp::PartialEq	type=Comparator
+1 impl crate::<PartialEq for Op> (derived)	trait=core::cmp::PartialEq	type=Op
+1 impl crate::<PartialEq for Prerelease> (derived)	trait=core::cmp::PartialEq	type=Prerelease
+1 impl crate::<PartialEq for Version> (derived)	trait=core::cmp::PartialEq	type=Version
+1 impl crate::<PartialEq for VersionReq> (derived)	trait=core::cmp::PartialEq	type=VersionReq
+1 impl crate::<PartialOrd for Version> (derived)	trait=core::cmp::PartialOrd	type=Version
+1 impl crate::<Prerelease>	type=Prerelease
+1 impl crate::<StructuralPartialEq for BuildMetadata> (derived)	trait=core::marker::StructuralPartialEq	type=BuildMetadata
+1 impl crate::<StructuralPartialEq for Comparator> (derived)	trait=core::marker::StructuralPartialEq	type=Comparator
+1 impl crate::<StructuralPartialEq for Op> (derived)	trait=core::marker::StructuralPartialEq	type=Op
+1 impl crate::<StructuralPartialEq for Prerelease> (derived)	trait=core::marker::StructuralPartialEq	type=Prerelease
+1 impl crate::<StructuralPartialEq for Version> (derived)	trait=core::marker::StructuralPartialEq	type=Version
+1 impl crate::<StructuralPartialEq for VersionReq> (derived)	trait=core::marker::StructuralPartialEq	type=VersionReq
+1 impl crate::<TrivialClone for Op> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Op
+1 impl crate::<Version>	type=Version
+1 impl crate::<VersionReq>	type=VersionReq
+1 impl crate::display::<Debug for BuildMetadata>	trait=Debug	type=BuildMetadata
+1 impl crate::display::<Debug for Prerelease>	trait=Debug	type=Prerelease
+1 impl crate::display::<Debug for Version>	trait=Debug	type=Version
+1 impl crate::display::<Display for BuildMetadata>	trait=Display	type=BuildMetadata
+1 impl crate::display::<Display for Comparator>	trait=Display	type=Comparator
+1 impl crate::display::<Display for Prerelease>	trait=Display	type=Prerelease
+1 impl crate::display::<Display for Version>	trait=Display	type=Version
+1 impl crate::display::<Display for VersionReq>	trait=Display	type=VersionReq
+1 impl crate::error::<Clone for Position> (derived)	trait=core::clone::Clone	type=Position
+1 impl crate::error::<Copy for Position> (derived)	trait=core::marker::Copy	type=Position
+1 impl crate::error::<Debug for Error>	trait=Debug	type=Error
+1 impl crate::error::<Display for Error>	trait=Display	type=Error
+1 impl crate::error::<Display for Position>	trait=Display	type=Position
+1 impl crate::error::<Display for QuotedChar>	trait=Display	type=QuotedChar
+1 impl crate::error::<Eq for Position> (derived)	trait=core::cmp::Eq	type=Position
+1 impl crate::error::<Error for Error>	trait=std::error::Error	type=Error
+1 impl crate::error::<PartialEq for Position> (derived)	trait=core::cmp::PartialEq	type=Position
+1 impl crate::error::<StructuralPartialEq for Position> (derived)	trait=core::marker::StructuralPartialEq	type=Position
+1 impl crate::error::<TrivialClone for Position> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Position
+1 impl crate::identifier::<Clone for Identifier>	trait=Clone	type=Identifier
+1 impl crate::identifier::<Drop for Identifier>	trait=Drop	type=Identifier
+1 impl crate::identifier::<Identifier>	type=Identifier
+1 impl crate::identifier::<PartialEq for Identifier>	trait=PartialEq	type=Identifier
+1 impl crate::identifier::<Send for Identifier>	words=unsafe	trait=Send	type=Identifier
+1 impl crate::identifier::<Sync for Identifier>	words=unsafe	trait=Sync	type=Identifier
+1 impl crate::impls::<Default for Identifier>	trait=Default	type=Identifier
+1 impl crate::impls::<Deref for BuildMetadata>	trait=Deref	type=BuildMetadata
+1 impl crate::impls::<Deref for Prerelease>	trait=Deref	type=Prerelease
+1 impl crate::impls::<Eq for Identifier>	trait=Eq	type=Identifier
+1 impl crate::impls::<FromIterator for VersionReq>	trait=FromIterator<Comparator>	type=VersionReq
+1 impl crate::impls::<Hash for Identifier>	trait=Hash	type=Identifier
+1 impl crate::impls::<Ord for BuildMetadata>	trait=Ord	type=BuildMetadata
+1 impl crate::impls::<Ord for Prerelease>	trait=Ord	type=Prerelease
+1 impl crate::impls::<PartialOrd for BuildMetadata>	trait=PartialOrd	type=BuildMetadata
+1 impl crate::impls::<PartialOrd for Prerelease>	trait=PartialOrd	type=Prerelease
+1 impl crate::parse::<Error>	type=Error
+1 impl crate::parse::<FromStr for BuildMetadata>	trait=FromStr	type=BuildMetadata
+1 impl crate::parse::<FromStr for Comparator>	trait=FromStr	type=Comparator
+1 impl crate::parse::<FromStr for Prerelease>	trait=FromStr	type=Prerelease
+1 impl crate::parse::<FromStr for Version>	trait=FromStr	type=Version
+1 impl crate::parse::<FromStr for VersionReq>	trait=FromStr	type=VersionReq
+1 impl crate::parse::<Op>	type=Op
+1 method crate::<BuildMetadata>::as_str	params=self:&Self	return=&str	vis=pub
+1 method crate::<BuildMetadata>::is_empty	params=self:&Self	return=bool	vis=pub
+1 method crate::<BuildMetadata>::new	params=text:&str	return=Result<Self,Error>	vis=pub
+1 method crate::<Clone for BuildMetadata>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Comparator>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Op>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Prerelease>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for Version>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Clone for VersionReq>::clone (derived)	params=self:&Self	return=Self
+1 method crate::<Comparator>::matches	params=self:&Self,version:&Version	return=bool	vis=pub
+1 method crate::<Comparator>::parse	params=text:&str	return=Result<Self,Error>	vis=pub
+1 method crate::<Debug for Comparator>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for Op>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Debug for VersionReq>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::<Default for BuildMetadata>::default (derived)	return=Self
+1 method crate::<Default for Prerelease>::default (derived)	return=Self
+1 method crate::<Default for VersionReq>::default	return=Self
+1 method crate::<Eq for BuildMetadata>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Comparator>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Prerelease>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for Version>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Eq for VersionReq>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::<Hash for BuildMetadata>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Comparator>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Op>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Prerelease>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for Version>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Hash for VersionReq>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::<Ord for Version>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::<PartialEq for BuildMetadata>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Comparator>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Op>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Prerelease>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for Version>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialEq for VersionReq>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::<PartialOrd for Version>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::<Prerelease>::as_str	params=self:&Self	return=&str	vis=pub
+1 method crate::<Prerelease>::is_empty	params=self:&Self	return=bool	vis=pub
+1 method crate::<Prerelease>::new	params=text:&str	return=Result<Self,Error>	vis=pub
+1 method crate::<Version>::cmp_precedence	params=self:&Self,other:&Self	return=Ordering	vis=pub
+1 method crate::<Version>::new	words=const	params=major:u64,minor:u64,patch:u64	return=Self	vis=pub
+1 method crate::<Version>::parse	params=text:&str	return=Result<Self,Error>	vis=pub
+1 method crate::<VersionReq>::matches	params=self:&Self,version:&Version	return=bool	vis=pub
+1 method crate::<VersionReq>::parse	params=text:&str	return=Result<Self,Error>	vis=pub
+1 method crate::display::<Debug for BuildMetadata>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::display::<Debug for Prerelease>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::display::<Debug for Version>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::display::<Display for BuildMetadata>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::display::<Display for Comparator>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::display::<Display for Prerelease>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::display::<Display for Version>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::display::<Display for VersionReq>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Clone for Position>::clone (derived)	params=self:&Self	return=Self
+1 method crate::error::<Debug for Error>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Display for Error>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Display for Position>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Display for QuotedChar>::fmt	params=self:&Self,formatter:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<PartialEq for Position>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::identifier::<Clone for Identifier>::clone	params=self:&Self	return=Self
+1 method crate::identifier::<Drop for Identifier>::drop	params=mut self:&mut Self
+1 method crate::identifier::<Identifier>::as_str	params=self:&Self	return=&str	vis=pub(crate)
+1 method crate::identifier::<Identifier>::empty	words=const	return=Self	vis=pub(crate)
+1 method crate::identifier::<Identifier>::is_empty	params=self:&Self	return=bool	vis=pub(crate)
+1 method crate::identifier::<Identifier>::is_empty_or_inline	params=self:&Self	return=bool
+1 method crate::identifier::<Identifier>::is_inline	params=self:&Self	return=bool
+1 method crate::identifier::<Identifier>::new_unchecked	words=unsafe	params=string:&str	return=Self	vis=pub(crate)
+1 method crate::identifier::<Identifier>::ptr_eq	params=self:&Self,rhs:&Self	return=bool	vis=pub(crate)
+1 method crate::identifier::<PartialEq for Identifier>::eq	params=self:&Self,rhs:&Self	return=bool
+1 method crate::impls::<Default for Identifier>::default	return=Self
+1 method crate::impls::<Deref for BuildMetadata>::deref	params=self:&Self	return=&Self::Target
+1 method crate::impls::<Deref for Prerelease>::deref	params=self:&Self	return=&Self::Target
+1 method crate::impls::<FromIterator for VersionReq>::from_iter	params=iter:I	return=Self	generics=I:	where=I:IntoIterator<Item=Comparator>
+1 method crate::impls::<Hash for Identifier>::hash	params=self:&Self,hasher:&mut H	generics=H:Hasher
+1 method crate::impls::<Ord for BuildMetadata>::cmp	params=self:&Self,rhs:&Self	return=Ordering
+1 method crate::impls::<Ord for Prerelease>::cmp	params=self:&Self,rhs:&Self	return=Ordering
+1 method crate::impls::<PartialOrd for BuildMetadata>::partial_cmp	params=self:&Self,rhs:&Self	return=Option<Ordering>
+1 method crate::impls::<PartialOrd for Prerelease>::partial_cmp	params=self:&Self,rhs:&Self	return=Option<Ordering>
+1 method crate::parse::<Error>::new	params=kind:ErrorKind	return=Self
+1 method crate::parse::<FromStr for BuildMetadata>::from_str	params=text:&str	return=Result<Self,Self::Err>
+1 method crate::parse::<FromStr for Comparator>::from_str	params=text:&str	return=Result<Self,Self::Err>
+1 method crate::parse::<FromStr for Prerelease>::from_str	params=text:&str	return=Result<Self,Self::Err>
+1 method crate::parse::<FromStr for Version>::from_str	params=text:&str	return=Result<Self,Self::Err>
+1 method crate::parse::<FromStr for VersionReq>::from_str	params=text:&str	return=Result<Self,Self::Err>
 1 mod crate::display
 1 mod crate::error
 1 mod crate::eval
 1 mod crate::identifier
 1 mod crate::impls
 1 mod crate::parse
-1 struct crate::BuildMetadata
-1 struct crate::Comparator
-1 struct crate::Prerelease
-1 struct crate::Version
-1 struct crate::VersionReq
-1 struct crate::error::QuotedChar
-1 struct crate::identifier::Identifier
-1 struct crate::parse::Error
+1 struct crate::BuildMetadata	fields={identifier:Identifier}	vis=pub
+1 struct crate::Comparator	fields={pub op:Op,pub major:u64,pub minor:Option<u64>,pub patch:Option<u64>,pub pre:Prerelease}	vis=pub
+1 struct crate::Prerelease	fields={identifier:Identifier}	vis=pub
+1 struct crate::Version	fields={pub major:u64,pub minor:u64,pub patch:u64,pub pre:Prerelease,pub build:BuildMetadata}	vis=pub
+1 struct crate::VersionReq	fields={pub comparators:Vec<Comparator>}	vis=pub
+1 struct crate::error::QuotedChar	fields=(char)
+1 struct crate::identifier::Identifier	fields={head:NonNull<u8>,tail:[u8;TAIL_BYTES]}	vis=pub(crate)
+1 struct crate::parse::Error	fields={pub(crate)kind:ErrorKind}	vis=pub

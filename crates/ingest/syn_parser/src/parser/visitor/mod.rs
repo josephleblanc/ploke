@@ -22,6 +22,8 @@ pub(crate) use cfg_evaluator::AskedFeatures;
 pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
+mod new_words;
+mod signatures;
 mod state;
 mod supported_syntax;
 mod type_processing;
@@ -31,6 +33,7 @@ mod type_round_trip;
 mod written;
 
 pub use code_visitor::CodeVisitor;
+use new_words::NewWords;
 pub use state::VisitorState;
 
 #[cfg(feature = "validate")]
@@ -563,6 +566,10 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
         call.span = remap_span_to_original(call.span, insertion_points);
     }
 
+    for item in &mut graph.unread_items {
+        item.span = remap_span_to_original(item.span, insertion_points);
+    }
+
     for node in &mut graph.foreign_types {
         node.span = remap_span_to_original(node.span, insertion_points);
         normalize_rewritten_name(&mut node.name);
@@ -702,18 +709,28 @@ fn undecided_names(
     conditions.iter().flat_map(names).collect()
 }
 
-fn parse_file_syn1(content: &str) -> Result<syn1::File, syn::Error> {
-    syn1::parse_file(content).map_err(|e| {
-        syn::Error::new(
-            proc_macro2::Span::call_site(),
-            format!("syn1 parse error: {}", e),
-        )
-    })
+/// Also returns the words that `syn` 1 does not know, which are not in the file.
+fn parse_file_syn1(content: &str) -> Result<(syn1::File, NewWords), syn::Error> {
+    let parse = |content: &str| {
+        syn1::parse_file(content).map_err(|e| {
+            syn::Error::new(
+                proc_macro2::Span::call_site(),
+                format!("syn1 parse error: {}", e),
+            )
+        })
+    };
+    let (known, new_words) = NewWords::blank(content, false);
+    let file = parse(&known)?;
+    let file = match blank_cut_prefix(&known, file.shebang.as_deref()) {
+        Some(blanked) => parse(&blanked)?,
+        None => file,
+    };
+    Ok((file, new_words))
 }
 
 /// Analyze a file using syn1 (for Rust 2015 edition)
 fn open_file_syn1(
-    mut file: syn1::File,
+    (mut file, new_words): (syn1::File, NewWords),
     file_content: String,
     file_path: PathBuf,
     package_path: PackagePath,
@@ -723,9 +740,6 @@ fn open_file_syn1(
 ) -> Result<OpenFile, syn::Error> {
     use super::nodes::ModuleKind;
 
-    if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
-        file = parse_file_syn1(&blanked)?;
-    }
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
     let conditions = supported_syntax::check_file_syn1(&file)?;
@@ -738,6 +752,7 @@ fn open_file_syn1(
         active_cfg,
         file_content.as_str().into(),
     );
+    state.new_words = new_words;
     state.current_module_path = logical_module_path.clone();
 
     // Extract CFG strings using syn1
@@ -863,14 +878,25 @@ impl OpenFile {
         std::mem::take(&mut self.state.entries)
     }
 
-    /// Those that are called as `name!`. An attribute or derive of the same name is never meant by that.
-    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = &str> {
+    /// Those that are called as `name!`, and the names of derives, with `true`. An attribute macro of the same name
+    /// is never meant by either.
+    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = (&str, bool)> {
         use super::nodes::{MacroKind, ProcMacroKind};
-        let macros = self.state.code_graph.macros.iter();
-        let named = macros.filter(|node| {
-            matches!(&node.kind, MacroKind::ProcedureMacro { kind } if *kind == ProcMacroKind::Function)
-        });
-        named.map(|node| node.name.as_str())
+        self.state.code_graph.macros.iter().filter_map(|node| {
+            let MacroKind::ProcedureMacro { kind } = &node.kind else {
+                return None;
+            };
+            match kind {
+                ProcMacroKind::Function => Some((node.name.as_str(), false)),
+                // `#[proc_macro_derive(Name, attributes(..))]`: others do not see the name of the function.
+                ProcMacroKind::Derive => {
+                    let mut attributes = node.attributes.iter();
+                    let attribute = attributes.find(|it| it.name == "proc_macro_derive")?;
+                    Some((attribute.args.first()?.as_str(), true))
+                }
+                ProcMacroKind::Attribute => None,
+            }
+        })
     }
 
     pub(in crate::parser) fn outcome(&self, call: usize) -> &CallOutcome {
@@ -1004,17 +1030,23 @@ pub(crate) fn visit_made_items(
     let state = &mut file.state;
     let active_cfg = Arc::clone(&state.active_cfg);
     let made_syn1 = match package.edition {
-        cargo_toml::Edition::E2015 => match made_file_syn1(text, place) {
-            Ok(made) => Some(made),
-            // As in `open_file`.
-            Err(_) if made_file(text, place).is_ok() => None,
-            Err(error) => return Err(syn::Error::new(proc_macro2::Span::call_site(), error)),
-        },
+        cargo_toml::Edition::E2015 => {
+            let (known, new_words) = NewWords::blank(text, place.in_extern_block);
+            match made_file_syn1(&known, place) {
+                Ok(made) => Some((made, new_words)),
+                // As in `open_file`.
+                Err(_) if made_file(text, place).is_ok() => None,
+                Err(error) => {
+                    return Err(syn::Error::new(proc_macro2::Span::call_site(), error));
+                }
+            }
+        }
         _ => None,
     };
-    let conditions = if let Some(mut made) = made_syn1 {
+    let conditions = if let Some((mut made, new_words)) = made_syn1 {
         cfg_attr::syn1_file::add_active_attributes(&mut made, &active_cfg)?;
         let conditions = supported_syntax::check_file_syn1(&made)?;
+        state.new_words = new_words;
         let mut visitor = code_visitor_syn1::CodeVisitor::new(state);
         visitor.visit_made(&made, place.owner);
         conditions
@@ -1201,7 +1233,7 @@ validate_unique_rels = <deferred>", file_path.display());
         // The positions of the calls are those of the rewritten text.
         state
             .entries
-            .retain(|entry| matches!(entry, expand::Entry::Step(_)));
+            .retain(|entry| !matches!(entry, expand::Entry::Call(_)));
         traced_normalize_rewritten_graph(
             &mut state.code_graph,
             &rewrite.insertion_points,

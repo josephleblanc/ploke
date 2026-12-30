@@ -6,13 +6,14 @@
 //! add rows that must change with them. Everything is written in one transaction.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
 use syn_parser::SkippedTarget;
+use syn_parser::parser::nodes::UnreadItem;
 use uuid::Uuid;
 
 use crate::error::TransformError;
@@ -20,6 +21,10 @@ use crate::schema::crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataS
 use crate::schema::meta::Bm25MetaSchema;
 use crate::schema::subnode_variants::FileModuleNodeSchema;
 use crate::schema::{create_schema_all, list_stored_relations};
+
+mod link;
+pub use link::link_packages;
+use link::{LINK_TABLES, is_seen_by_others};
 
 /// Tables that hold no rows of the graph: keyword search and the workspace write two of them, and [`StoredCrates`]
 /// is made from the third.
@@ -34,6 +39,10 @@ const OTHER_TABLES: [&str; 3] = [
 pub struct CrateChange {
     /// Rows written or retracted.
     pub rows: usize,
+    /// The namespaces that were written: that of the crate, and of what was stored from its folder under another name.
+    pub crates: BTreeSet<Uuid>,
+    /// Whether the change can matter for names that lead here from other crates.
+    pub is_seen_by_others: bool,
     /// IDs the crate no longer has.
     pub removed: BTreeSet<Uuid>,
     /// Items whose text changed, by their `tracking_hash`. A macro can change them in files that did not change.
@@ -42,6 +51,8 @@ pub struct CrateChange {
     pub files: BTreeMap<Uuid, PathBuf>,
     /// Tests, examples and benches that could not be read. Their items are not stored.
     pub skipped_targets: Vec<SkippedTarget>,
+    /// Items that the parser cannot read. The table `unread_item` has them.
+    pub unread_items: Vec<UnreadItem>,
 }
 
 /// The differences between a parsed crate and the stored one, not written yet.
@@ -63,7 +74,15 @@ impl CrateUpdate {
         Ok(())
     }
 
+    /// Writes the rows of the crate, and then brings the links between packages up to date.
     pub fn write(self, db: &Db<MemStorage>) -> Result<CrateChange, TransformError> {
+        let mut change = self.write_unlinked(db)?;
+        change.rows += link_packages(db, std::slice::from_ref(&change))?;
+        Ok(change)
+    }
+
+    /// For several crates at once: [`link_packages`] has to follow when all are written.
+    pub fn write_unlinked(self, db: &Db<MemStorage>) -> Result<CrateChange, TransformError> {
         db.import_relations(self.writes)?;
         Ok(self.change)
     }
@@ -71,11 +90,12 @@ impl CrateUpdate {
 
 /// Takes the rows that the `transform_*` functions make.
 pub trait PutRow {
-    /// `row` has a value for every column but `at`. It takes the place of an earlier row with the same key.
+    /// `row` has a value for every column but `at`.
     fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError>;
 }
 
-/// Writes the row at once, which is slow. A whole crate goes through [`ParsedRows`].
+/// Writes the row at once, which is slow, and in the place of an earlier one with the same key. A whole crate goes
+/// through [`ParsedRows`].
 impl PutRow for Db<MemStorage> {
     fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError> {
         let columns = row.keys().join(", ");
@@ -98,16 +118,96 @@ impl ParsedRows {
             .map(|table| (table.name.clone(), (table.clone(), Rows::new())));
         Ok(Self(RefCell::new(tables.collect())))
     }
+
+    /// Some columns of all rows of a table, in the order of the keys.
+    pub(super) fn values<const N: usize>(
+        &self,
+        table: &str,
+        columns: [&str; N],
+    ) -> Result<Vec<[DataValue; N]>, TransformError> {
+        let tables = self.0.borrow();
+        let (table, rows) = tables.get(table).ok_or_else(|| no_table(table))?;
+        let mut places = [0; N];
+        for (place, column) in places.iter_mut().zip(columns) {
+            let key = table.keys.iter().position(|key| key == column);
+            *place = match key {
+                Some(key) => key,
+                None => table.keys.len() + table.val_index(column)?,
+            };
+        }
+        let value = |key: &[DataValue], vals: &[DataValue], place: usize| {
+            let value = key.get(place).or_else(|| vals.get(place - key.len()));
+            value.expect("a row has every column").clone()
+        };
+        let rows = rows.iter();
+        let rows = rows.map(|(key, vals)| places.map(|place| value(key, vals, place)));
+        Ok(rows.collect())
+    }
 }
 
+/// The same row may come twice. Another one with its key is an error, since one of the two would be lost.
 impl PutRow for ParsedRows {
     fn put_row(&self, table: &str, row: BTreeMap<String, DataValue>) -> Result<(), TransformError> {
         let mut tables = self.0.borrow_mut();
         let (table, rows) = tables.get_mut(table).ok_or_else(|| no_table(table))?;
         let (key, vals) = table.key_and_vals(row)?;
-        rows.insert(key, vals);
-        Ok(())
+        let (key, stored) = match rows.entry(key) {
+            Entry::Vacant(free) => {
+                free.insert(vals);
+                return Ok(());
+            }
+            Entry::Occupied(same) if *same.get() == vals => return Ok(()),
+            Entry::Occupied(other) => (other.key().clone(), other.get().clone()),
+        };
+        let table = table.clone();
+        Err(two_contents(&tables, table, &key, [&stored, &vals]))
     }
+}
+
+/// Describes two rows by their key, their names and the columns in which they differ.
+fn two_contents(
+    tables: &Tables,
+    table: Table,
+    key: &[DataValue],
+    rows: [&[DataValue]; 2],
+) -> TransformError {
+    let describe = |column: &String, value: &DataValue| {
+        let text: String = match value {
+            DataValue::Uuid(id) => id.0.to_string(),
+            other => other.to_string().chars().take(200).collect(),
+        };
+        match name_of(tables, value) {
+            Some(name) => format!("{column} {text} (`{name}`)"),
+            None => format!("{column} {text}"),
+        }
+    };
+    let content = |row: &[DataValue]| {
+        let columns = table.vals.iter().enumerate();
+        columns
+            .filter(|(i, column)| *column == "name" || rows[0][*i] != rows[1][*i])
+            .map(|(i, column)| describe(column, &row[i]))
+            .join(", ")
+    };
+    let package = tables.get(CrateContextSchema::SCHEMA.relation);
+    let package = package.and_then(|(_, crates)| name_of(tables, crates.keys().next()?.first()?));
+    let keys = table.keys.iter().zip(key);
+    TransformError::TwoContents {
+        package: package.unwrap_or_default(),
+        key: keys
+            .map(|(column, value)| describe(column, value))
+            .join(", "),
+        contents: rows.map(content),
+        table: table.name,
+    }
+}
+
+/// The name of the item or package with this ID, if its row is there already.
+fn name_of(tables: &Tables, id: &DataValue) -> Option<String> {
+    tables.values().find_map(|(table, rows)| {
+        let name = table.vals.iter().position(|column| column == "name")?;
+        let vals = rows.get(std::slice::from_ref(id))?;
+        vals[name].get_str().map(str::to_string)
+    })
 }
 
 fn no_table(name: &str) -> TransformError {
@@ -136,13 +236,27 @@ fn differences(
     namespace: Uuid,
     replaced: BTreeSet<Uuid>,
 ) -> Result<CrateUpdate, TransformError> {
-    let mut change = CrateChange::default();
+    let mut change = CrateChange {
+        crates: replaced.iter().copied().chain([namespace]).collect(),
+        ..CrateChange::default()
+    };
     let mut writes = BTreeMap::new();
 
     let stored = StoredCrates::read(db, &replaced)?;
     let mut ids = BTreeSet::new();
     let mut lists = Rows::new();
-    for (table, new) in parsed.0.into_inner().into_values() {
+    let tables = parsed.0.into_inner().into_values();
+    let is_link = |table: &Table| LINK_TABLES.contains(&table.name.as_str());
+    let (links, tables): (Vec<_>, Vec<_>) = tables.partition(|(table, _)| is_link(table));
+    // The links are last: one stays for now if its source does.
+    for (table, mut new) in tables.into_iter().chain(links) {
+        if is_link(&table) {
+            for (key, vals) in stored.rows(db, &table)? {
+                if ids.contains(&first_id(&key)?) {
+                    new.insert(key, vals);
+                }
+            }
+        }
         let ids_here: BTreeSet<_> = new.keys().map(|key| first_id(key)).try_collect()?;
         if !ids_here.is_empty() {
             let key = vec![uuid_value(namespace), table.name.as_str().into()];
@@ -160,6 +274,7 @@ fn differences(
     let stored_ids = stored.ids_in.values().flatten();
     change.removed = stored_ids.filter(|id| !ids.contains(id)).copied().collect();
     change.rows += stored.push_changes(lists, &mut writes);
+    change.is_seen_by_others = is_seen_by_others(&writes);
 
     Ok(CrateUpdate { change, writes })
 }
@@ -186,26 +301,14 @@ impl StoredCrates {
              ?[namespace, relation, ids] := wanted[namespace], *{} {{ namespace, relation, ids }}",
             CrateIds::RELATION
         );
-        let mut lists = Rows::new();
-        let mut ids_in = BTreeMap::<_, BTreeSet<_>>::new();
+        let mut stored = Self {
+            lists: Rows::new(),
+            ids_in: BTreeMap::new(),
+        };
         let mut found = BTreeSet::new();
-        for mut row in query(db, &script, ids_param(crates))? {
-            let (Some(name), Some(ids)) = (row[1].get_str(), row[2].get_slice()) else {
-                return Err(TransformError::Database(format!(
-                    "unexpected row in `{}`: {row:?}",
-                    CrateIds::RELATION
-                )));
-            };
-            let mut known = crate_tables()?.iter().map(|table| table.name.as_str());
-            let table = known.find(|known| *known == name);
-            let ids_here = ids_in.entry(table.ok_or_else(|| no_table(name))?);
-            let ids_here = ids_here.or_default();
-            for id in ids {
-                ids_here.insert(first_id(std::slice::from_ref(id))?);
-            }
+        for row in query(db, &script, ids_param(crates))? {
             found.insert(first_id(&row)?);
-            let vals = row.split_off(Self::KEYS.len());
-            lists.insert(row, vals);
+            stored.add_list(row)?;
         }
         let without_list: BTreeSet<_> = crates.difference(&found).copied().collect();
         let name = CrateContextSchema::SCHEMA.relation;
@@ -221,7 +324,53 @@ impl StoredCrates {
                 "the stored crate `{name}` has no list of its items; index it into a new database"
             )));
         }
-        Ok(Self { lists, ids_in })
+        Ok(stored)
+    }
+
+    /// Takes a row of [`CrateIds`].
+    fn add_list(&mut self, mut row: Vec<DataValue>) -> Result<(), TransformError> {
+        let (Some(name), Some(ids)) = (row[1].get_str(), row[2].get_slice()) else {
+            return Err(TransformError::Database(format!(
+                "unexpected row in `{}`: {row:?}",
+                CrateIds::RELATION
+            )));
+        };
+        let mut known = crate_tables()?.iter().map(|table| table.name.as_str());
+        let table = known.find(|known| *known == name);
+        let ids_here = self.ids_in.entry(table.ok_or_else(|| no_table(name))?);
+        let ids_here = ids_here.or_default();
+        for id in ids {
+            ids_here.insert(first_id(std::slice::from_ref(id))?);
+        }
+        let vals = row.split_off(Self::KEYS.len());
+        self.lists.insert(row, vals);
+        Ok(())
+    }
+
+    /// The same for some tables only, where a crate need not have rows.
+    fn read_tables(
+        db: &Db<MemStorage>,
+        namespace: Uuid,
+        tables: &[&str],
+    ) -> Result<Self, TransformError> {
+        let script = format!(
+            "wanted[namespace, relation] <- $keys\n\
+             ?[namespace, relation, ids] := wanted[namespace, relation], *{} {{ namespace, relation, ids }}",
+            CrateIds::RELATION
+        );
+        let keys = tables.iter().map(|table| {
+            let key = vec![uuid_value(namespace), DataValue::from(*table)];
+            DataValue::List(key)
+        });
+        let keys = BTreeMap::from([("keys".to_string(), DataValue::List(keys.collect()))]);
+        let mut found = Self {
+            lists: Rows::new(),
+            ids_in: BTreeMap::new(),
+        };
+        for row in query(db, &script, keys)? {
+            found.add_list(row)?;
+        }
+        Ok(found)
     }
 
     fn rows(&self, db: &Db<MemStorage>, table: &Table) -> Result<Rows, TransformError> {
@@ -485,6 +634,29 @@ impl Table {
             })
     }
 
+    /// A list of names, or `None` for null.
+    fn names(
+        &self,
+        vals: &[DataValue],
+        column: &str,
+    ) -> Result<Option<Vec<String>>, TransformError> {
+        let value = &vals[self.val_index(column)?];
+        if *value == DataValue::Null {
+            return Ok(None);
+        }
+        let names = value.get_slice().map(|names| {
+            let names = names.iter().map(|name| Some(name.get_str()?.to_string()));
+            names.collect::<Option<Vec<_>>>()
+        });
+        let names = names.flatten().ok_or_else(|| {
+            TransformError::Database(format!(
+                "`{}.{column}` is not a list of names: {value:?}",
+                self.name
+            ))
+        })?;
+        Ok(Some(names))
+    }
+
     fn text(&self, vals: &[DataValue], column: &str) -> Result<String, TransformError> {
         let value = &vals[self.val_index(column)?];
         value.get_str().map(str::to_string).ok_or_else(|| {
@@ -639,5 +811,74 @@ mod tests {
         );
         refused(&|row| drop(row.insert("extra".into(), 1.into())), "extra");
         put("no_such_table", &|_| {}).expect_err("an unknown table");
+    }
+
+    #[test]
+    fn a_type_with_two_contents_is_refused() {
+        let rows = ParsedRows::new().expect("the tables of the schema");
+        let id = DataValue::Uuid(UuidWrapper(Uuid::nil()));
+        let row = |is_mutable: bool| {
+            BTreeMap::from([
+                ("type_id".to_string(), id.clone()),
+                ("lifetime".to_string(), DataValue::Null),
+                ("is_mutable".to_string(), DataValue::from(is_mutable)),
+                ("references_type".to_string(), id.clone()),
+            ])
+        };
+        let table = "reference_type";
+        rows.put_row(table, row(false)).expect("a new row");
+        rows.put_row(table, row(false)).expect("the same row again");
+        let error = rows.put_row(table, row(true)).expect_err("another content");
+        let error = error.to_string();
+        assert!(
+            error.contains(table) && error.contains("is_mutable"),
+            "{error}"
+        );
+        assert!(!error.contains("lifetime"), "{error}");
+    }
+
+    #[test]
+    fn two_items_with_one_key_are_named() {
+        let rows = ParsedRows::new().expect("the tables of the schema");
+        let [lamp, glow] = [1, 2].map(|id| DataValue::Uuid(UuidWrapper(Uuid::from_u128(id))));
+        let text = |text: &str| DataValue::from(text);
+        let put = |table: &str, row: &[(&str, DataValue)]| {
+            let row = row
+                .iter()
+                .map(|(column, value)| (column.to_string(), value.clone()));
+            rows.put_row(table, row.collect())
+        };
+        let context = CrateContextSchema::SCHEMA;
+        let package = [
+            (context.id(), lamp.clone()),
+            (context.name(), text("lamp")),
+            (context.version(), text("0.1.0")),
+            (context.namespace(), lamp.clone()),
+            (context.root_path(), text("/lamp")),
+            (context.files(), DataValue::List(Vec::new())),
+            (context.inputs_hash(), DataValue::Null),
+        ];
+        put(context.relation, &package).expect("the package");
+        let put_variant = |name: &str| {
+            let row = [
+                ("id", glow.clone()),
+                ("name", text(name)),
+                ("owner_id", lamp.clone()),
+                ("index", 0.into()),
+                ("discriminant", DataValue::Null),
+                ("docstring", DataValue::Null),
+                ("cfgs", DataValue::Null),
+            ];
+            put("variant", &row)
+        };
+        put_variant("Near").expect("a new row");
+        let error = put_variant("Far").expect_err("another content");
+        assert_eq!(
+            error.to_string(),
+            "package `lamp`: two items have one key in the table `variant`, \
+             id 00000000-0000-0000-0000-000000000002, owner_id 00000000-0000-0000-0000-000000000001 (`lamp`): \
+             one with name \"Near\", the other with name \"Far\". \
+             This is a fault in ploke; storing the package would lose one of them"
+        );
     }
 }
