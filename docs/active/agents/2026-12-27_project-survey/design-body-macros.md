@@ -4,16 +4,7 @@
 
 ## What is there
 
-`check-reach` on ploke, with the list of protected code, written code without tests: 1,866 pieces are clear, 29,234 cannot be told. Functions that each macro keeps open (one can be kept open by several):
-
-| | | | | | |
-|---|---|---|---|---|---|
-| `format!` | 5,478 | `tracing::trace!` | 360 | `println!` | 152 |
-| `stringify!` | 1,533 | `panic!` | 330 | `quote!` | 125 |
-| `matches!` | 1,358 | `unreachable!` | 296 | `assert!` | 113 |
-| `vec!` | 1,356 | `eprintln!` | 253 | `thread_local!` | 101 |
-
-116 names in all. Those of `std` are most of it, so they come first, then our own, then `tracing`, whose macros are read from the package.
+`check-reach` on ploke, with the list of protected code, written code without tests: 1,866 pieces are clear, 29,234 cannot be told. 116 macros keep functions open, most of all those of `std`: `format!` 5,478 functions, `stringify!` 1,533, `matches!` 1,358, `vec!` 1,356, `tracing::trace!` 360, `panic!` 330.
 
 ## The way
 
@@ -44,23 +35,23 @@
 
 ## How others do it
 
-- **rustc** expands before it resolves: `rustc_expand` puts the result into the syntax tree, `mbe/transcribe.rs` marks each made token, and names are looked up later with the marks. `rustc_ast_lowering/src/format.rs` builds what `format_args!` runs.
-- **rust-analyzer** lowers a body on demand and expands each call when it gets to it (`expr_store/lower.rs`, `collect_macro_call`), into the same arena. Statements are put into the block around, definitions are statements with a scope of their own, bindings and paths have a `HygieneId`.
+- **rustc** expands before it resolves: `mbe/transcribe.rs` marks each made token, and names are looked up later with the marks. `rustc_ast_lowering/src/format.rs` builds what `format_args!` runs.
+- **rust-analyzer** lowers a body on demand and expands each call when it gets to it (`expr_store/lower.rs`, `collect_macro_call`), into the same arena. Bindings and paths have a `HygieneId`.
 
 ## Another way, and why not
 
-**Lower bodies at the end**, with macros, as rust-analyzer does. It is simpler: no pending calls, one recursion. It loses because the file is parsed by then and its syntax tree dropped (`syn` trees cannot go to another thread). Keeping the text and parsing every body twice costs about as much as parsing all of ploke, and bodies without macros pay too. **Expanding the text of the body first** and lowering the result once loses all places and changes the IDs of written code.
+**Lower bodies at the end**, with macros, as rust-analyzer does. It is simpler: no pending calls, one recursion. It loses because the syntax tree of the file is dropped by then (`syn` trees cannot go to another thread), and parsing every body twice costs about as much as parsing all of ploke. **Expanding the text of the body first** and lowering the result once loses all places and changes the IDs of written code.
 
 ## What would break it
 
-- A made and a written `x` in one closure; a macro that gets a name and binds it (`mylet!(x)`), and one that binds its own.
+These are tests in `body_macros.rs`, unless they are marked with *.
+
+- A made and a written `x`; a macro that gets a name and binds it, and one that binds its own.
 - A macro in the body that uses a local which is hidden again before the call.
-- `macro_rules!` made by a macro, in a body; the same macro name before and after a new definition.
+- `macro_rules!` made by a macro, in a body; an own macro called `println`.
 - Statement calls whose last expression is the value of the block, with and without `;`.
-- One file in two targets where the name means two macros: a gap, not the first one.
-- A local function called `format`, an own macro `vec`, a crate renamed to `std`.
-- An argument that is copied twice: two parts at one place, and what is dropped or called runs twice.
-- A call that `syn` cannot read (`super let` in `pin!`, written as `let` in our copy): a gap.
+- *One file in two targets where the name means two macros: a gap, not the first one.
+- An argument that is copied twice: two parts at one place, and what is called runs twice.
 
 ## How it is judged
 
