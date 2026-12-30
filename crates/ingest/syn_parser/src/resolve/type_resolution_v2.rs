@@ -39,7 +39,7 @@ use crate::{
             GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId,
             MethodNode, ModuleNodeId, OrdinaryTypeSourceId, OrdinaryTypeTargetId,
             OrdinaryTypeUseId, PrimaryNodeId, SelfScopeOwnerId, StaticNodeId, TraitNodeId,
-            TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId,
+            TraitRefId, TraitTypeTargetId, TypeGenericParamNodeId, TypeSourceId, VariantNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         type_nodes::{Bound, NamedTypeNode, SegmentArgs, types_in},
@@ -51,8 +51,8 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Binding, Cause, GraphIndex, ModuleNames, Namespace, Place, UnresolvedType,
-        UnresolvedTypeSource, has_own_names,
+        BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace, Place,
+        UnresolvedType, UnresolvedTypeSource, has_own_names,
     },
 };
 
@@ -533,10 +533,13 @@ impl<'a> TypeRelationResolver<'a> {
         let found = user.lookup(name, Namespace::Type, user, None)?;
         Ok(found.iter().all(|binding| match binding.items[..] {
             // The standard library has no types with these names, only modules.
-            [] => self.names.is_from_std(binding.id),
+            [] => binding
+                .id
+                .item()
+                .is_some_and(|id| self.names.is_from_std(id)),
             ref items => items
                 .iter()
-                .all(|(_, id)| matches!(id, PrimaryNodeId::Module(_))),
+                .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
         }))
     }
 
@@ -639,16 +642,17 @@ impl<'a> TypeRelationResolver<'a> {
     }
 
     /// What `import`, written in `module`, brings in. A glob import can also name an enum or trait, and then
-    /// this is that item. For one that reads a module, see [`Self::module_of_glob`].
+    /// this is that item and the variants. For one that reads a module, see [`Self::module_of_glob`].
     pub(super) fn import_targets(
         &self,
         module: ModuleNodeId,
         import: &ImportNode,
-    ) -> Result<Vec<PrimaryNodeId>, SynParserError> {
+    ) -> Result<Vec<Importable>, SynParserError> {
         let path = import.source_path();
         if let ImportKind::ExternCrate(_) = import.kind {
             let root = self.names.root_of_extern_crate(import);
-            return Ok(root.map(|root| root.module.into()).into_iter().collect());
+            let root = root.map(|root| Importable::Item(root.module.into()));
+            return Ok(root.into_iter().collect());
         }
         let user = self.names.around(import.id.into(), module);
         // An import does not hide what its own path goes through: `use error::error;`.
@@ -658,9 +662,16 @@ impl<'a> TypeRelationResolver<'a> {
         };
         let mut names = path[start..].iter().filter(|name| *name != "self");
         let last = names.next_back();
-        for name in names {
+        while let Some(name) = names.next() {
             match self.resolve_module(place, name, user, skip)? {
                 Some(inner) => place = inner,
+                // `use Mode::Off;`
+                None if names.next().is_none() && !import.is_glob && !import.is_self_import => {
+                    let found = place.lookup(name, Namespace::Type, user, skip)?;
+                    let variants = self.variants_of(&found);
+                    let variants = variants.filter(|node| Some(&node.name) == last);
+                    return Ok(variants.map(|node| Importable::Variant(node.id)).collect());
+                }
                 None => return Ok(Vec::new()),
             }
         }
@@ -671,13 +682,22 @@ impl<'a> TypeRelationResolver<'a> {
             let mut found = place.lookup(name, Namespace::Type, user, skip)?;
             found.retain(|binding| {
                 let mut items = binding.items.iter();
-                items.any(|(_, id)| matches!(id, PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)))
+                items.any(|(_, id)| {
+                    let item = id.item();
+                    matches!(item, Some(PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)))
+                })
             });
-            return Ok(found.into_iter().map(|binding| binding.id).collect());
+            let variants = self.variants_of(&found);
+            let variants = variants.map(|node| Importable::Variant(node.id));
+            return Ok(found
+                .iter()
+                .map(|binding| binding.id)
+                .chain(variants)
+                .collect());
         }
         // `use self as other` and `use my_library as other`
         let Some(name) = last else {
-            return Ok(vec![place.module.into()]);
+            return Ok(vec![Importable::Item(place.module.into())]);
         };
         let is_self = import.is_self_import;
         // In edition 2015 a single name is a path from the root.
@@ -699,7 +719,10 @@ impl<'a> TypeRelationResolver<'a> {
         if is_self {
             // Without items, it is an import from another crate.
             found.retain(|Binding { items, .. }| {
-                items.is_empty() || items.iter().any(|(_, id)| has_own_names(*id))
+                items.is_empty()
+                    || items
+                        .iter()
+                        .any(|(_, id)| id.item().is_some_and(has_own_names))
             });
         }
         // An import that may still get links hides the names of glob imports, but it may turn out to have none
@@ -707,10 +730,11 @@ impl<'a> TypeRelationResolver<'a> {
         if !self.tree.are_imports_settled() {
             found.retain(|binding| !binding.items.is_empty());
         }
-        let mut targets: Vec<_> = by_text.into_iter().collect();
+        let mut targets: Vec<_> = by_text.into_iter().map(Importable::Item).collect();
         for binding in found {
             // An import in a file that both targets use leads to other items in the library than here.
-            let is_shared = !place.is_in(&self.names) && self.names.has(binding.id);
+            let is_own = binding.id.item().is_some_and(|id| self.names.has(id));
+            let is_shared = !place.is_in(&self.names) && is_own;
             if is_shared && !binding.items.is_empty() {
                 targets.extend(binding.items.iter().map(|(_, id)| *id));
             } else {
@@ -720,6 +744,16 @@ impl<'a> TypeRelationResolver<'a> {
         targets.sort_unstable();
         targets.dedup();
         Ok(targets)
+    }
+
+    /// The variants of the enums that a name stands for.
+    fn variants_of(&self, found: &[Binding<'_>]) -> impl Iterator<Item = &'a VariantNode> {
+        let items = found.iter().flat_map(|binding| &binding.items);
+        let enums = items.filter_map(|(_, id)| match id {
+            Importable::Item(PrimaryNodeId::Enum(id)) => self.index.enums.get(id),
+            _ => None,
+        });
+        enums.flat_map(|node| &node.variants)
     }
 
     fn prove_ordinary_target(&self, target: AnyNodeId) -> Option<OrdinaryTypeTargetId> {
@@ -782,7 +816,7 @@ impl<'a> TypeRelationResolver<'a> {
         let mut resolved: Option<Place<'n>> = None;
         for binding in place.lookup(name, Namespace::Type, user, skip)? {
             for (names, id) in binding.items {
-                let PrimaryNodeId::Module(module) = id else {
+                let Importable::Item(PrimaryNodeId::Module(module)) = id else {
                     continue;
                 };
                 // `mod name;` has no items. They are in the module of the file.
@@ -810,7 +844,7 @@ impl<'a> TypeRelationResolver<'a> {
         user: Place<'n>,
         prove_target: &mut impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
-        let mut resolved: Option<(PrimaryNodeId, T)> = None;
+        let mut resolved: Option<(Importable, T)> = None;
         for binding in place.lookup(name, Namespace::Type, user, None)? {
             for (_, id) in binding.items {
                 let Some(target) = prove_target(id.as_any()) else {

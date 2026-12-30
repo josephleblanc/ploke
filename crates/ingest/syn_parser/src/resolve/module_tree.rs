@@ -6,7 +6,7 @@ use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNo
 use crate::parser::types::VisibilityKind;
 
 use super::type_resolution_v2::TypeRelationResolver;
-use super::unresolved::{GraphIndex, UnresolvedImport};
+use super::unresolved::{GraphIndex, Importable, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -839,9 +839,9 @@ impl ModuleTree {
                 {
                     globs.push((*id, read));
                     let items = resolver.glob_targets(*module, import, read)?;
-                    links.extend(items.iter().map(|source| (*source, *id)));
+                    links.extend(items.iter().map(|source| (Importable::Item(*source), *id)));
                     // Modules may read each other with glob imports, and lookups allow for that.
-                    found.extend(items.into_iter().map(|source| (source, *id, true)));
+                    found.extend(items.into_iter().map(|source| (source.into(), *id, true)));
                     continue;
                 }
                 for source in resolver.import_targets(*module, import)? {
@@ -855,7 +855,7 @@ impl ModuleTree {
             for (source, target, is_glob) in found {
                 // Without the item, which may come from a macro, imports can seem to stand for each other.
                 if is_glob || !self.leads_to(source, target) {
-                    self.add_rel(SyntacticRelation::ImportedBy { source, target }.into());
+                    self.add_rel(source.brought_in_by(target).into());
                     links.insert((source, target));
                     is_done = false;
                 }
@@ -909,11 +909,11 @@ impl ModuleTree {
     }
 
     /// Whether following the links of `source` arrives at the import `target`.
-    fn leads_to(&self, source: PrimaryNodeId, target: ImportNodeId) -> bool {
+    fn leads_to(&self, source: Importable, target: ImportNodeId) -> bool {
         let mut next = vec![source];
         let mut seen = HashSet::new();
         while let Some(source) = next.pop() {
-            let PrimaryNodeId::Import(import) = source else {
+            let Importable::Item(PrimaryNodeId::Import(import)) = source else {
                 continue;
             };
             if import == target {
@@ -922,10 +922,7 @@ impl ModuleTree {
             if seen.insert(import) {
                 let id = import.as_any();
                 let links = self.get_iter_relations_to(&id);
-                next.extend(links.filter_map(|link| match link.rel() {
-                    SyntacticRelation::ImportedBy { source, .. } => Some(*source),
-                    _ => None,
-                }));
+                next.extend(links.filter_map(|link| Importable::of_link(link.rel())));
             }
         }
         false

@@ -13,11 +13,12 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallOutcome, GenericParamNodeId,
-        GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId,
-        InitializerId, ItemSpan, MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode,
-        MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId,
-        StructNode, TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
+        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallOutcome, EnumNode, EnumNodeId,
+        GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind, ImportNode,
+        ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId, MacroCallOwner, MacroKind,
+        MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId, OrdinaryTypeSourceId,
+        PrimaryNodeId, StructNode, TraitNode, TraitNodeId, TraitRefId, TypeDefNode, VariantNode,
+        VariantNodeId,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
@@ -141,6 +142,12 @@ impl Namespaces {
         Self::new(true, !has_named_fields, false)
     }
 
+    /// As for structs, except that a variant without a value is only a type: `Dim { level: u8 }`.
+    fn of_variant(node: &VariantNode) -> Self {
+        let has_named_fields = node.fields.iter().any(|field| field.name.is_some());
+        Self::new(true, !has_named_fields, false)
+    }
+
     fn has(self, namespace: Namespace) -> bool {
         match namespace {
             Namespace::Type => self.types,
@@ -160,6 +167,52 @@ pub(super) enum Namespace {
 
 impl Namespace {
     pub(super) const ALL: [Self; 3] = [Self::Type, Self::Value, Self::Macro];
+}
+
+/// What an import can bring in: an item, or a variant, which only its enum contains.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub(super) enum Importable {
+    Item(PrimaryNodeId),
+    Variant(VariantNodeId),
+}
+
+impl From<PrimaryNodeId> for Importable {
+    fn from(id: PrimaryNodeId) -> Self {
+        Self::Item(id)
+    }
+}
+
+impl Importable {
+    /// The link from this to the import that brings it in.
+    pub(super) fn brought_in_by(self, target: ImportNodeId) -> SyntacticRelation {
+        match self {
+            Self::Item(source) => SyntacticRelation::ImportedBy { source, target },
+            Self::Variant(source) => SyntacticRelation::VariantImportedBy { source, target },
+        }
+    }
+
+    /// The source of a link that [`Self::brought_in_by`] makes.
+    pub(super) fn of_link(link: &SyntacticRelation) -> Option<Self> {
+        match link {
+            SyntacticRelation::ImportedBy { source, .. } => Some(Self::Item(*source)),
+            SyntacticRelation::VariantImportedBy { source, .. } => Some(Self::Variant(*source)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn item(self) -> Option<PrimaryNodeId> {
+        match self {
+            Self::Item(id) => Some(id),
+            Self::Variant(_) => None,
+        }
+    }
+
+    pub(super) fn as_any(self) -> AnyNodeId {
+        match self {
+            Self::Item(id) => id.as_any(),
+            Self::Variant(id) => id.into(),
+        }
+    }
 }
 
 struct Named<'a> {
@@ -184,6 +237,8 @@ pub(crate) struct GraphIndex<'a> {
     pub(super) generics: HashMap<GenericParamOwnerId, Generics<'a>>,
     pub(super) generic_params: HashMap<GenericParamNodeId, &'a GenericParamNode>,
     items: HashMap<PrimaryNodeId, Named<'a>>,
+    pub(super) enums: HashMap<EnumNodeId, &'a EnumNode>,
+    variants: HashMap<VariantNodeId, &'a VariantNode>,
     imports: HashMap<ImportNodeId, &'a ImportNode>,
     /// Each `macro_rules!`. Unlike other items, it is not named by the path of its module.
     macro_rules: HashMap<MacroNodeId, &'a MacroNode>,
@@ -240,6 +295,16 @@ impl<'a> GraphIndex<'a> {
             add(node.id.into(), node, Namespaces::NONE);
         }
         let imports = graph.use_statements().iter().map(|n| (n.id, n)).collect();
+        let enums: HashMap<_, _> = graph
+            .defined_types()
+            .iter()
+            .filter_map(|node| match node {
+                TypeDefNode::Enum(node) => Some((node.id, node)),
+                _ => None,
+            })
+            .collect();
+        let variants = enums.values().flat_map(|node| &node.variants);
+        let variants = variants.map(|node| (node.id, node)).collect();
         let macro_rules = graph.macros().iter();
         let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
         let with_macros = graph
@@ -269,6 +334,8 @@ impl<'a> GraphIndex<'a> {
             generics,
             shadowed: names.filter(|name| BUILTIN_TYPES.contains(name)).collect(),
             items,
+            enums,
+            variants,
             imports,
             macro_rules: macro_rules.map(|node| (node.id, node)).collect(),
             call_spans: calls.map(|call| (call.id, call.span)).collect(),
@@ -592,14 +659,11 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// What an import was linked to.
-    fn sources_of(&self, import: ImportNodeId) -> Vec<PrimaryNodeId> {
+    fn sources_of(&self, import: ImportNodeId) -> Vec<Importable> {
         let id = import.as_any();
         let relations = self.tree.get_iter_relations_to(&id);
         relations
-            .filter_map(|relation| match relation.rel() {
-                SyntacticRelation::ImportedBy { source, .. } => Some(*source),
-                _ => None,
-            })
+            .filter_map(|relation| Importable::of_link(relation.rel()))
             .collect()
     }
 
@@ -627,8 +691,8 @@ impl<'a> ModuleNames<'a> {
             let named = self.index.items.get(&id);
             let is_named = named.is_some_and(|named| named.namespaces.has(namespace));
             return Ok(is_named.then(|| Binding {
-                id,
-                items: vec![(self, id)],
+                id: id.into(),
+                items: vec![(self, id.into())],
             }));
         };
         if namespace != Namespace::Type
@@ -643,6 +707,13 @@ impl<'a> ModuleNames<'a> {
         let is_linked = !sources.is_empty();
         let mut found = Vec::new();
         for source in sources {
+            let source = match source {
+                Importable::Item(id) => id,
+                Importable::Variant(id) => {
+                    found.extend(names.variant(id, namespace));
+                    continue;
+                }
+            };
             let names = match names.library {
                 Some(library) if !names.has(source) && library.has(source) => library,
                 _ => names,
@@ -654,9 +725,39 @@ impl<'a> ModuleNames<'a> {
         }
         let items = found.into_iter().flat_map(|binding| binding.items);
         Ok(Some(Binding {
-            id,
+            id: id.into(),
             items: items.collect(),
         }))
+    }
+
+    /// The variant `id`, if it has a name in `namespace`.
+    pub(super) fn variant(
+        &'a self,
+        id: VariantNodeId,
+        namespace: Namespace,
+    ) -> Option<Binding<'a>> {
+        let node = self.index.variants.get(&id)?;
+        let is_named = Namespaces::of_variant(node).has(namespace);
+        is_named.then(|| Binding {
+            id: Importable::Variant(id),
+            items: vec![(self, Importable::Variant(id))],
+        })
+    }
+
+    /// The variants called `name` that `glob` brings in, as in `use Mode::*;`.
+    fn variants_through(
+        &'a self,
+        glob: ImportNodeId,
+        name: &str,
+        namespace: Namespace,
+    ) -> impl Iterator<Item = Binding<'a>> {
+        let sources = self.target_of(glob).sources_of(glob).into_iter();
+        sources.filter_map(move |source| match source {
+            Importable::Variant(id) if self.index.variants.get(&id)?.name == name => {
+                self.variant(id, namespace)
+            }
+            _ => None,
+        })
     }
 
     /// Whether the import `id`, which leads to no item of the package, may bring in only a macro.
@@ -847,9 +948,9 @@ pub(super) struct Place<'a> {
 
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
 pub(super) struct Binding<'a> {
-    pub(super) id: PrimaryNodeId,
+    pub(super) id: Importable,
     /// Empty for an import without a known target, such as one from another crate.
-    pub(super) items: Vec<(&'a ModuleNames<'a>, PrimaryNodeId)>,
+    pub(super) items: Vec<(&'a ModuleNames<'a>, Importable)>,
 }
 
 impl<'a> Place<'a> {
@@ -948,10 +1049,11 @@ impl<'a> Place<'a> {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
             }
-            let Some(place) = self.names.read_by(glob) else {
-                continue;
+            let through: Vec<_> = match self.names.read_by(glob) {
+                Some(place) => place.lookup_once(name, namespace, &inner_users, seen)?,
+                None => self.names.variants_through(glob, name, namespace).collect(),
             };
-            for binding in place.lookup_once(name, namespace, &inner_users, seen)? {
+            for binding in through {
                 if found.iter().all(|known| known.id != binding.id) {
                     found.push(binding);
                 }

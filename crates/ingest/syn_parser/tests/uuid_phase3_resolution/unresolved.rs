@@ -79,7 +79,7 @@ use made::Made;
 use other_crate::Thing;
 use test_tool::Tool;
 use plain::Real;
-use plain::Pick::One;
+use plain::Pick::Two;
 use plain::Absent;
 use tree::branch;
 pub use std::fmt::Debug;
@@ -118,7 +118,7 @@ pub fn other<T: Shape>(_: T::Other) {}
         ("use made::Made", "macro?"),
         ("use other_crate::Thing", "other crate"),
         ("use plain::Absent", "not found"),
-        ("use plain::Pick::One", "inside item"),
+        ("use plain::Pick::Two", "inside item"),
         ("use std::fmt::Debug", "other crate"),
         ("use test_tool::Tool", "other crate"),
     ];

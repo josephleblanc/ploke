@@ -27,6 +27,7 @@ variants!(relation: SyntacticRelation {
     ModuleImports,
     ReExports: "only `process_export_rels` makes it, and only switched-off tests call that",
     ImportedBy,
+    VariantImportedBy,
     StructField,
     UnionField,
     VariantField,

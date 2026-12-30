@@ -83,8 +83,8 @@ item_rows! {
         ..file(
             "crate",
             "fixture_lamps/src/lib.rs",
-            vec!["Form", "shapes::*", "inner", "Nothing", "base"],
-            (22, vec![], true),
+            vec!["Form", "shapes::*", "inner", "Nothing", "base", "Off"],
+            (23, vec![], true),
         )
     },
     declares_shapes: at(ItemKind::Module, LIB, ROOT, "shapes") => ExpectedModuleNode {
@@ -142,6 +142,8 @@ item_rows! {
         kind: ImportKind::ExternCrate(Inherited),
         ..import_row(vec!["std"], Inherited, whole("extern crate std as base;"))
     },
+    of_variant: at(ItemKind::Import, LIB, ROOT, "Mode::Off")
+        => import_row(vec!["Mode", "Off"], Inherited, whole("Off").after("use Mode::")),
 }
 
 item_rows! {
