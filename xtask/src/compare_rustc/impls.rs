@@ -436,7 +436,7 @@ pub(super) static SECONDS: AtomicU64 = AtomicU64::new(1200);
 /// The same with these flags for rustc.
 pub(super) fn check_with(copy: &Path, flags: &str) -> Result<Vec<RustcError>, XtaskError> {
     let mut command = Command::new("sh");
-    let limits = "ulimit -v 5000000; exec timeout \"$0\" cargo \"$@\"";
+    let limits = "ulimit -v 3500000; exec timeout \"$0\" cargo \"$@\"";
     let seconds = SECONDS.load(Ordering::Relaxed);
     command.args(["-c", limits, &seconds.to_string()]);
     if IS_NEWER.load(Ordering::Relaxed) {

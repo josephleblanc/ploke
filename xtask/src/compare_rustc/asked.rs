@@ -500,8 +500,14 @@ fn compare_impls(
             let words: BTreeSet<&str> = words
                 .flat_map(|error| error.text.split(|char| !is_in_word(char)))
                 .collect();
+            // `dyn Shape + 'a` is not `Sized`, and rustc does not accept the mark in its impl.
+            let refused = marks.edits.iter().filter(|(_, _, _, text)| {
+                let mark = text.trim();
+                errors.iter().any(|error| error.text.contains(mark))
+            });
+            let refused: BTreeSet<&str> = refused.map(|edit| &edit.2[..]).collect();
             let count = left.len();
-            left.retain(|name| !words.contains(name));
+            left.retain(|name| !words.contains(name) && !refused.contains(name));
             if left.len() == count {
                 return Err(failed(package, &errors[0].text));
             }
