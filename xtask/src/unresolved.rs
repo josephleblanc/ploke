@@ -101,7 +101,11 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError
                 CallOutcome::ExpandedForFirstMount => "expanded, differs between targets",
                 CallOutcome::Gap(_) => "not expanded",
             };
-            let text = format!("{}!", call.path.join("::"));
+            let path = call.path.join("::");
+            let text = match call.derives_on {
+                Some(_) => format!("#[derive({path})]"),
+                None => format!("{path}!"),
+            };
             let kind = "macro";
             Some(Gap { kind, cause, text })
         })

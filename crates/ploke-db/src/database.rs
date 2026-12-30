@@ -3439,11 +3439,14 @@ mod tests {
             .map(to_uuid)
             .try_collect()?;
         let mut unique_common_hashes: HashSet<Uuid> = HashSet::new();
+        // Those of derives are not among the common nodes.
+        let mut method_count = 0;
         for node_id in node_ids {
             let anynode_th = db
                 .get_anynode_th(node_id)
                 .expect("all common nodes should have a tracking hash");
             if method_ids.contains(&node_id) {
+                method_count += 1;
                 continue;
             }
             let is_unique = unique_common_hashes.insert(anynode_th);
@@ -3452,7 +3455,7 @@ mod tests {
         let unique_common_count = unique_common_hashes.len();
         assert_eq!(
             common_nodes_count,
-            unique_common_count + method_ids.len(),
+            unique_common_count + method_count,
             "Expect common items to all have tracking hashes"
         );
         info!(target: TRACKING_HASH_TARGET, "All {unique_common_count}/{common_nodes_count} common nodes are unique and have tracking_hash as expected");

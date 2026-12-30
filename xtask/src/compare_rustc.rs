@@ -6,7 +6,7 @@
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -28,7 +28,8 @@ use syn_parser::resolve::module_tree::ModuleTree;
 use crate::error::XtaskError;
 
 const SAVED: &str = "tests/rustc_items";
-/// Ends the line of an item that a built-in derive wrote. ploke does not expand derives.
+/// Ends the line of an item that a built-in derive wrote. ploke leaves out the traits `StructuralPartialEq` and
+/// `TrivialClone` and the hidden method of `Eq`, which only the compiler uses.
 const DERIVED: &str = " (derived)";
 
 /// How often each item occurs. An item is its kind and path, such as `fn crate::a::b`.
@@ -547,10 +548,15 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     }
     let types = graph.type_graph().iter();
     let types: HashMap<AnyTypeId, &TypeNode> = types.map(|node| (node.id(), node)).collect();
+    let derives = graph.macro_calls().iter();
+    let derives = derives.filter(|call| call.derives_on.is_some());
+    let derives: HashSet<_> = derives.map(|call| call.id).collect();
     for node in graph.impls() {
         let Some(path) = place(node.id.as_any(), &node.cfgs) else {
             continue;
         };
+        let is_derived = node.span.call().is_some_and(|call| derives.contains(&call));
+        let derived = if is_derived { DERIVED } else { "" };
         let trait_name = node.trait_type.map(|id| {
             let sign = if node.is_negative { "!" } else { "" };
             format!("{sign}{} for ", stored_label(id.into(), &types))
@@ -560,11 +566,11 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
             "<{trait_name}{}>",
             stored_label(node.self_type.into(), &types)
         );
-        add(format!("impl {path}::{label}"));
+        add(format!("impl {path}::{label}{derived}"));
         for item in node.associated_items() {
             if !only_in_tests(item.cfgs()) {
                 let kind = kind_of(item);
-                add(format!("{kind} {path}::{label}::{}", item.name()));
+                add(format!("{kind} {path}::{label}::{}{derived}", item.name()));
             }
         }
     }
