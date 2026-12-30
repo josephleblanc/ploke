@@ -744,8 +744,8 @@ fn a_derive_in_code_that_is_not_of_std_is_a_macro_call() {
     let code = "\
 use derive_more::Debug;
 fn go() {
-    #[derive(Clone, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
-    { use std::fmt::Debug; #[derive(Debug, PartialEq)] enum Two {} }
+    #[derive(Clone, Copy, serde::Serialize, Debug, Parser, std::hash::Hash)] struct One;
+    { use std::fmt::Debug; #[::core::prelude::v1::derive(Debug, core::cmp::PartialEq, Eq)] enum Two {} }
 }
 ";
     let found = uses_of("2021", &format!("{ITEMS}{code}"), |kind| {

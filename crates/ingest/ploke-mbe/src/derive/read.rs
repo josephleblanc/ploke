@@ -39,19 +39,31 @@ pub(crate) fn syntax(error: syn::Error) -> DeriveError {
 /// The attribute `name`, also behind the path of a prelude: `core::prelude::v1::derive`. Any other path is the
 /// macro of a package.
 fn is_named(attribute: &Attribute, name: &str) -> bool {
-    let names: Vec<_> = attribute.path().segments.iter().collect();
-    match &names[..] {
-        [only] => only.ident == name,
+    let names = attribute.path().segments.iter();
+    let names: Vec<_> = names.map(|it| it.ident.to_string()).collect();
+    leads_to(&names, name)
+}
+
+fn leads_to(names: &[String], name: &str) -> bool {
+    match names {
+        [only] => only == name,
         [root, prelude, _, last] => {
-            (root.ident == "core" || root.ident == "std")
-                && prelude.ident == "prelude"
-                && last.ident == name
+            ["core", "std"].contains(&&root[..]) && prelude == "prelude" && last == name
         }
         _ => false,
     }
 }
 
 impl DerivePath {
+    /// Whether an attribute with this path is a list of derives. The first name is empty for `::name`.
+    pub fn is_list(names: &[String]) -> bool {
+        let names = match names {
+            [first, rest @ ..] if first.is_empty() => rest,
+            all => all,
+        };
+        leads_to(names, "derive") || leads_to(names, "derive_const")
+    }
+
     /// Whether the item has a derive at all.
     pub fn has_some(attributes: &[Attribute]) -> bool {
         let is_derive = |it| is_named(it, "derive") || is_named(it, "derive_const");
