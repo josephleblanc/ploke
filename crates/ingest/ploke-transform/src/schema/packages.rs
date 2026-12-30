@@ -11,7 +11,7 @@ define_schema!(DependencySchema {
     "dependency" keyed_by [name, kind],
     // The crate that depends on the other.
     owner_id: "Uuid",
-    // In the source: `md_5`, or the new name if the manifest gives one.
+    // In the source: `md5`, the name of the library, or the new name if the manifest gives one.
     name: "String",
     kind: "String",
     // In its own manifest: `md-5`.

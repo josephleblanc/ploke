@@ -4,7 +4,7 @@ pub mod single_crate;
 pub mod workspace;
 
 use std::{
-    collections::{HashMap, HashSet, hash_map::Entry},
+    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -258,6 +258,10 @@ pub fn run_discovery_phase_with_target(
             .collect_vec();
         // An unreadable file makes the parse fail, and that reports it.
         let inputs_hash = InputsHash::of_files(inputs.iter().map(PathBuf::as_path)).ok();
+        // Who changes one of these does not change a file of this crate.
+        let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
+        let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
+        let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
         let context = CrateContext {
@@ -269,7 +273,9 @@ pub fn run_discovery_phase_with_target(
             workspace_path: located_workspace_path,
             files, // Clone needed for module mapping below
             targets: target_specs,
-            features,         // Add the parsed features
+            features, // Add the parsed features
+            library_names,
+            unread_files: Vec::new(),
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
@@ -480,6 +486,8 @@ pub(crate) fn library_context(
         workspace_path: None,
         files: vec![library.root.clone()],
         targets,
+        library_names: Default::default(),
+        unread_files: Vec::new(),
         features,
         dependencies,
         dev_dependencies,
@@ -488,6 +496,28 @@ pub(crate) fn library_context(
         build_script,
         inputs_hash: None,
     }))
+}
+
+/// [`CrateContext::library_names`] for the dependencies with a `path`. The others stay as they are for as long as
+/// `Cargo.lock` does.
+fn local_library_names(
+    root: &Path,
+    normal: &Dependencies,
+    dev: &DevDependencies,
+) -> BTreeMap<String, String> {
+    let all = normal.inner_map().iter().chain(dev.inner_map());
+    let own = all.filter(|(_, spec)| spec.package().is_none());
+    let names = own.filter_map(|(key, spec)| {
+        let manifest = std::fs::read_to_string(root.join(spec.path()?).join("Cargo.toml")).ok()?;
+        let manifest: toml::Table = toml::from_str(&manifest).ok()?;
+        let name = manifest
+            .get("lib")?
+            .get("name")?
+            .as_str()?
+            .replace('-', "_");
+        (name != key.replace('-', "_")).then(|| (key.clone(), name))
+    });
+    names.collect()
 }
 
 pub fn discovery_phase(

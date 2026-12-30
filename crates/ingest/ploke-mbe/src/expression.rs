@@ -62,7 +62,8 @@ impl Expression {
                 let parts = parts.split(|part| *part == ",").map(|part| match part {
                     ["$", name] => bound(name).map(ConcatPart::Name),
                     [text] => {
-                        let is_name = syn::parse_str::<proc_macro2::Ident>(text).is_ok();
+                        let is_name = syn::parse_str::<proc_macro2::Ident>(text).is_ok()
+                            && !text.starts_with("r#");
                         let text = string_text(text).or(is_name.then_some(*text))?;
                         Some(ConcatPart::Text(text.to_string()))
                     }

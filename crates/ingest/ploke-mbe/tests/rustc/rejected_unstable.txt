@@ -1,0 +1,22 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 rustc --edition 2024 --emit metadata -o /tmp/ploke-mbe-expansions --error-format=short rejected_unstable.rs
+rejected_unstable.rs:45:67: error: expected identifier or string literal
+rejected_unstable.rs:46:64: error: expected identifier or string literal
+rejected_unstable.rs:47:57: error: `concat` must have at least two elements
+rejected_unstable.rs:48:56: error: meta-variables within meta-variable expressions must be referenced using a dollar sign
+rejected_unstable.rs:49:58: error: unrecognized metavariable expression: not a valid metavariable expression
+rejected_unstable.rs:50:36: error: unexpected token: $
+rejected_unstable.rs:50:36: note: `$$` and meta-variable expressions are not allowed inside macro parameter definitions
+rejected_unstable.rs:8:62: error: depth parameter of meta-variable expression `count` must be less than 1
+rejected_unstable.rs:12:51: error: `count` can not be placed inside the innermost repetition
+rejected_unstable.rs:15:55: error: variable `a` is not recognized in meta-variable expression
+rejected_unstable.rs:18:59: error: meta-variable expression `index` with depth parameter must be called inside of a macro repetition
+rejected_unstable.rs:21:60: error: depth parameter of meta-variable expression `len` must be less than 1
+rejected_unstable.rs:25:57: error: variable `a` is not recognized in meta-variable expression
+rejected_unstable.rs:28:68: error: metavariables of `${concat(..)}` must be of type `ident`, `literal` or `tt`
+rejected_unstable.rs:31:62: error: metavariables of `${concat(..)}` must be of type `ident`, `literal` or `tt`
+rejected_unstable.rs:31:62: error: `${concat(..)}` currently does not support raw identifiers
+rejected_unstable.rs:31:53: error: `${concat(..)}` is not generating a valid identifier
+rejected_unstable.rs:39:57: error: variable `a` is not recognized in meta-variable expression
+rejected_unstable.rs:42:69: error: `${concat(...)}` variable is still repeating at this depth
+error: aborting due to 18 previous errors

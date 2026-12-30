@@ -1,5 +1,6 @@
 //! Macros of other packages. Each test writes `app` and the packages it depends on.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -516,6 +517,40 @@ fn the_lock_file_of_a_member_does_not_count() {
     assert_eq!(excluded, CallOutcome::ExpandedVersionGuess);
 }
 
+/// The source names the library, which can have another name than its package. That is in the manifest of the other.
+#[test]
+fn a_downloaded_library_can_have_another_name() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let locked = "[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"rustls-webpki\"]\n\
+        [[package]]\nname = \"rustls-webpki\"\nversion = \"0.1.0\"\n\
+        source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    let download = "home/registry/src/index/rustls-webpki-0.1.0";
+    let files = [
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nrustls-webpki = \"0.1\"\nmine = { path = \"../mine\" }\n\
+             short = { path = \"../mine\", package = \"mine\" }\n",
+        ),
+        ("app/Cargo.lock", locked),
+        ("app/src/lib.rs", "pub use webpki::Cert;\n"),
+        ("mine/Cargo.toml", "mine 2021\n[lib]\nname = \"my-own\"\n"),
+        ("mine/src/lib.rs", ""),
+        (
+            &format!("{download}/Cargo.toml"),
+            "rustls-webpki 2021\n[lib]\nname = \"webpki\"\n",
+        ),
+        (&format!("{download}/src/lib.rs"), "pub struct Cert;\n"),
+    ];
+    write_files(dir.path(), &files);
+    let known = KnownPackages::in_home(dir.path().join("home"));
+    let output = parse_crate_with_packages(&dir.path().join("app"), &known);
+    let graph = output.expect("parses").extract_merged_graph();
+    let graph = graph.expect("a graph");
+    let found = ["webpki", "rustls_webpki", "my_own", "mine", "short"];
+    let found = found.map(|name| graph.is_dependency(name));
+    assert_eq!(found, [true, false, true, false, true]);
+}
+
 /// With `far` in the lock file and not on disk, nobody knows what it asks `load` for.
 #[test]
 fn a_package_that_is_not_on_disk_can_ask_for_more() {
@@ -529,6 +564,7 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
     let app = |needs: &str| {
         format!("[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [{needs}]\n")
     };
+    let unread = RefCell::new(Vec::new());
     let outcome = |manifest: &str, lock: String| {
         write_files(
             dir.path(),
@@ -548,7 +584,8 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
         let graph = output.expect("parses").extract_merged_graph();
         let graph = graph.expect("a graph");
         assert_eq!(functions(&graph), names(&["lib.rs crate::loaded"]));
-        graph.macro_calls()[0].outcome.clone()
+        unread.replace(graph.crate_context.expect("the crate").unread_files);
+        graph.graph.macro_calls[0].outcome.clone()
     };
     let load = "app 2021\n[dependencies]\nload = \"0.1\"\n";
     let lock = [app("\"load\""), locked("load", "")].concat();
@@ -569,6 +606,7 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
     // For another platform, it is no part of the build.
     let there = format!("{load}[target.'cfg(windows)'.dependencies]\nfar = \"0.1\"\n");
     assert_eq!(outcome(&there, needs.concat()), CallOutcome::Expanded);
+    assert_eq!(unread.take(), []);
     // It is on disk, and its manifest cannot be read.
     let manifest = (
         "home/registry/src/index/far-0.1.0/Cargo.toml",
@@ -579,6 +617,13 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
         outcome(&far, needs.concat()),
         CallOutcome::ExpandedVersionGuess
     );
+    let files = unread.take().into_iter().map(|file| file.path);
+    assert_eq!(files.collect::<Vec<_>>(), [dir.path().join(manifest.0)]);
+    let torn = [app("\"load\""), "<<<<<<< HEAD\n".to_string()].concat();
+    assert_eq!(outcome(load, torn), CallOutcome::ExpandedVersionGuess);
+    let files = unread.take().into_iter().map(|file| file.path);
+    let lock = dir.path().join("app/Cargo.lock");
+    assert_eq!(files.collect::<Vec<_>>(), [lock]);
 }
 
 /// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with
