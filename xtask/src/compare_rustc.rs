@@ -411,7 +411,15 @@ fn add_items<'a>(
         let signature = signatures::of_item(item);
         match item {
             syn::Item::Const(item) => {
-                add("const", &item.ident, signature);
+                // The block around the impl of a `serde` derive. ploke makes only the impl.
+                let is_wrapper = item.ident == "_"
+                    && item
+                        .expr
+                        .to_token_stream()
+                        .to_string()
+                        .contains(" as _serde ;");
+                let derived = if is_wrapper { DERIVED } else { "" };
+                add("const", &format_args!("{}{derived}", item.ident), signature);
                 blocks.push(&*item.expr);
             }
             syn::Item::Enum(item) => add("enum", &item.ident, signature),

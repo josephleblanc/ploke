@@ -68,7 +68,33 @@ fn one_form(text: &str) -> String {
         }
         out.push(c);
     }
-    out.trim_end_matches(',').trim().to_string()
+    with_public_names(out.trim_end_matches(',').trim())
+}
+
+/// The derives of `serde` and `thiserror` name what they need by a hidden path with their version in it:
+/// `_serde::__private230::Result`. ploke gives the item that it is.
+fn with_public_names(text: &str) -> String {
+    let text = text.replace("_serde::", "serde::");
+    let mut parts = text.split("::__private");
+    let mut out = parts.next().unwrap_or_default().to_string();
+    for part in parts {
+        let name = part.trim_start_matches(|c: char| c.is_ascii_digit());
+        let module = [
+            ("::Result", "result"),
+            ("::Default", "default"),
+            ("::Error", "error"),
+        ]
+        .into_iter()
+        .find(|(start, _)| name.starts_with(start));
+        match (
+            module,
+            out.strip_suffix("serde").or(out.strip_suffix("thiserror")),
+        ) {
+            (Some((_, module)), Some(before)) => out = format!("{before}core::{module}{name}"),
+            _ => out.push_str(&format!("::__private{part}")),
+        }
+    }
+    out
 }
 
 // ---- rustc: what `syn` reads in the expanded source ----------------------------------------------
@@ -677,6 +703,15 @@ mod tests {
             (":: core :: fmt :: Result", "core::fmt::Result"),
             ("Vec < & 'a mut T , >", "Vec<&'a mut T>"),
             ("< T as :: a :: B > :: Out", "<T as a::B>::Out"),
+            (
+                "_serde :: __private230 :: Result < T >",
+                "core::result::Result<T>",
+            ),
+            (
+                "& dyn :: thiserror :: __private18 :: Error",
+                "&dyn core::error::Error",
+            ),
+            ("a :: __private1 :: Result", "a::__private1::Result"),
             (
                 "unsafe extern \"C\" fn (u8 , ...)",
                 "unsafe extern \"C\"fn(u8,...)",
