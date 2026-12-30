@@ -120,6 +120,7 @@ Parse and store on one machine with 4 threads, best of 5, and the peak of memory
 **The same text and the model:** in one run each text is asked for once, also for two modules of one file. If a second place appears *later*, its items are asked for again although their text has a vector. Changing that means changing how vectors are stored, which is parked.
 
 **Open:**
+- If a macro call in such a file makes *different* texts in two targets, a lookup by name is refused and says why, since file, module and name are the same. Search finds both. Before, only the text of the first target existed, with a note. It would need the target in the question. No downloaded package has this.
 - Search takes its best hits first and puts equal texts together after that, so copies can push other results out.
 - The list of users in the tools does not say in which target a user is. Two programs with the same file at the same path show the same name twice.
 - A database from before has no copies, and a scan of an unchanged package does not add them. So the data format has to change. The fingerprint does not notice, since its package has no such file.

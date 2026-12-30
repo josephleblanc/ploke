@@ -246,7 +246,10 @@ for a more fuzzy search."#
                     ),
                 }));
             }
-            Ok(_) => {
+            Ok(found) => {
+                if let Some(message) = lookup_support::made_differently(&found.nodes) {
+                    return Err(ploke_error::Error::Domain(DomainError::Ui { message }));
+                }
                 let err = ploke_error::Error::Internal(InternalError::InvalidState(
                     "Multiple items matched search query. This violates an invariant that all items are unique when searched for using file path, module path, and item name. Please consider filing an issue at the ploke github.",
                 ));

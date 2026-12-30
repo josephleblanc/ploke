@@ -72,6 +72,25 @@ pub(super) fn module_path_error_message(received: &str) -> String {
     )
 }
 
+/// What to tell if the texts are what one macro call makes in several targets, where it means another macro in each.
+/// `None` for anything else: then two items with one name are a fault of ploke.
+pub(super) fn made_differently(texts: &[OneText]) -> Option<String> {
+    let mut calls = texts.iter().map(|one| match one.text() {
+        ItemText::Made(made) => Some((made, (&made.call.file_path, made.call.start_byte))),
+        _ => None,
+    });
+    let (made, place) = calls.next()??;
+    let is_one_call = calls.all(|call| call.is_some_and(|(_, other)| other == place));
+    is_one_call.then(|| {
+        format!(
+            "`{}` has {} different texts: several targets use {}, and a macro call in it makes another item in each. Neither can be chosen by name. `request_code_context` finds each by its text.",
+            made.name,
+            texts.len(),
+            made.call.file_path.display()
+        )
+    })
+}
+
 /// The items an exact lookup names, and the module they are in.
 pub(super) struct Found {
     pub nodes: Vec<OneText>,

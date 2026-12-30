@@ -108,3 +108,29 @@ async fn the_links_of_an_item_in_a_shared_file_are_told_for_each_target() {
     let found = edges(single).await;
     assert!(found.target.is_empty() && found.other_readings.is_empty());
 }
+
+/// A macro makes another text in each target. Neither is taken for the other.
+#[tokio::test]
+async fn a_lookup_of_two_texts_with_one_name_is_refused() {
+    let lamp = |text: &str| {
+        format!(
+            "macro_rules! lamp {{ () => {{ pub fn glow() -> &'static str {{ \"{text}\" }} }} }}\nmod both;\n"
+        )
+    };
+    let main = format!("{}fn main() {{}}\n", lamp("zanzibar"));
+    let library = lamp("tungsten");
+    let files = [
+        ("lib.rs", &library[..]),
+        ("main.rs", &main),
+        ("both.rs", "lamp! {}\n"),
+    ];
+    let indexed = Indexed::with_files(&files).await;
+    let glow = TUNGSTEN.replace("tungsten", "glow");
+    let params = CodeItemLookup::deserialize_params(&glow).expect("valid arguments");
+    let result = CodeItemLookup::execute(params, ctx(&indexed)).await;
+    let error = result
+        .map(|found| found.content)
+        .expect_err("two texts")
+        .to_string();
+    assert!(error.contains("`glow` has 2 different texts"), "{error}");
+}
