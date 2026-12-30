@@ -1769,9 +1769,10 @@ fn open_package(
                 Err(error) => errors.push(error),
             }
         }
-        let mut named_by = |files: &[OpenFile]| {
-            let mut named = BTreeSet::new();
-            for file in files {
+        let mut named_by = |files: &[OpenFile], wanted: Option<BTreeSet<PathBuf>>| {
+            let is_all = wanted.is_none();
+            let mut named = wanted.unwrap_or_default();
+            for file in files.iter().filter(|_| is_all) {
                 match declared_files(&file.state.code_graph) {
                     Ok(files) => named.extend(files),
                     Err(error) => errors.push(error.into()),
@@ -1785,13 +1786,13 @@ fn open_package(
         // What a call makes can have a `mod` line too.
         let named = loop {
             let Some(expansion) = expansion.as_mut() else {
-                break named_by(&open[first..]);
+                break named_by(&open[first..], None);
             };
             if let Err(error) = expansion.advance(&mut open) {
                 errors.push(error.into());
                 break BTreeSet::new();
             }
-            let named = named_by(&open);
+            let named = named_by(&open, expansion.wanted_files());
             if !named.is_empty() {
                 break named;
             }

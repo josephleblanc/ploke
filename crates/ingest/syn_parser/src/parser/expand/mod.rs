@@ -24,7 +24,7 @@
 //! The design is `docs/active/agents/2026-12-27_project-survey/design-macros.md`.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::ops::Range;
 use std::path::PathBuf;
@@ -581,6 +581,20 @@ struct Rules<'a> {
     folder: PathBuf,
 }
 
+impl Rules<'_> {
+    /// See [`packages::Reading::Root`].
+    fn only_root(&self) -> bool {
+        let dependency = self.as_dependency.as_ref();
+        dependency.is_some_and(|dependency| dependency.only_root)
+    }
+}
+
+/// Whether a module file can say `#![macro_use]`, which changes the macros of the text after its `mod` line.
+fn say_macro_use(files: &[(PathBuf, Place)]) -> bool {
+    let mut texts = files.iter().map(|(path, _)| std::fs::read_to_string(path));
+    texts.any(|text| text.is_ok_and(|text| text.contains("macro_use")))
+}
+
 /// The expansion of the calls in one package.
 pub(crate) struct Expansion<'a> {
     rules: Rules<'a>,
@@ -634,6 +648,13 @@ impl<'a> Expansion<'a> {
 
     pub(crate) fn is_of_dependency(&self) -> bool {
         self.rules.as_dependency.is_some()
+    }
+
+    /// The files of modules that are wanted, if not all are.
+    pub(crate) fn wanted_files(&self) -> Option<BTreeSet<PathBuf>> {
+        let files = self.mounts.iter().flat_map(|mount| &mount.files);
+        let files = files.map(|(path, _)| path.clone());
+        self.rules.only_root().then(|| files.collect())
     }
 
     /// Expands what can be expanded with the files that are open. `open` only grows from call to call.
@@ -1352,8 +1373,12 @@ impl Walk {
                     return Ok(());
                 }
                 let module = module_of(file, *module);
+                let paths = self.place.files_of(module)?;
+                if rules.only_root() && !keeps_macros && !say_macro_use(&paths) {
+                    return Ok(());
+                }
                 let mount = Mount {
-                    files: self.place.files_of(module)?,
+                    files: paths,
                     module: self.module.child(&module.name),
                     scope: self.scope.clone(),
                     builds: self.builds.and(*builds),

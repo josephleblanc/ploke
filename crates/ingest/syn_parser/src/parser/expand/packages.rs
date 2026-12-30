@@ -40,6 +40,9 @@ pub(super) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "t
 /// and that it can give.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Reading {
+    /// Only the file of its library and the files with `#[macro_use]`, for a procedural macro that a `use` there names.
+    /// See [`Trail::at_root`].
+    Root,
     /// Only its own macros are expanded. A `use` still leads to other packages.
     Alone,
     /// Macros of other packages too, since one of them can make the name.
@@ -254,7 +257,7 @@ struct Package {
     /// For [`Reading::AllFeatures`], once that is read.
     full_script: OnceLock<Script>,
     /// By [`Reading`].
-    names: [OnceLock<Arc<Names>>; 3],
+    names: [OnceLock<Arc<Names>>; 4],
     /// See [`Self::declares`].
     declared: OnceLock<HashSet<String>>,
 }
@@ -276,6 +279,8 @@ pub(super) struct Trail {
     pub(super) lines: Vec<Line>,
     /// Whether only what [`Reading::Alone`] gives is wanted.
     pub(super) is_shallow: bool,
+    /// Whether only what [`Reading::Root`] gives is wanted.
+    pub(super) at_root: bool,
     pub(super) kind: NameKind,
 }
 
@@ -798,6 +803,12 @@ impl Packages {
         if package.context.is_none() {
             return Answer::Unknown;
         }
+        if trail.at_root {
+            return match package.names[Reading::Root as usize].get() {
+                Some(names) => question(names),
+                None => Answer::Needs(vec![(number, Reading::Root)]),
+            };
+        }
         for reading in READINGS {
             // With the features of the build, what is not there is not there for rustc either.
             if reading == Reading::AllFeatures && package.is_sure && !package.source.is_guess {
@@ -891,6 +902,7 @@ impl Packages {
         let as_dependency = AsDependency {
             number,
             expands_others: reading == Reading::WithOthers,
+            only_root: reading == Reading::Root,
             above,
         };
         let names = read_macros(&context, self, as_dependency);
@@ -905,6 +917,8 @@ pub(crate) struct AsDependency {
     pub(super) number: Number,
     /// Whether it is expanded with the macros of its own dependencies.
     pub(super) expands_others: bool,
+    /// Whether the files of modules are left out, but for those with `#[macro_use]`.
+    pub(super) only_root: bool,
     /// This package and those that wait for it. Cargo refuses a circle, but a manifest can have one.
     pub(super) above: Vec<Number>,
 }

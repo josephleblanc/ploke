@@ -264,3 +264,75 @@ fn an_item_with_a_call_in_its_types_has_its_attributes() {
         assert!(types.count() > 0);
     }
 }
+
+/// Who has the name decides, also if it is only seen after reading more of a package than its first file.
+#[test]
+fn a_name_is_not_taken_from_the_first_file_too_early() {
+    let library = "run 2021\n[dependencies]\nrun-macros = { path = \"../macros\" }\n\
+        other-macros = { path = \"../other\" }\n";
+    let macros = |name: &str| format!("{name} 2021\n[lib]\nproc-macro = true\n");
+    // The library, the start of the app, and the package that has `wrap` there
+    let cases = [
+        // In the first file, behind a macro in another one, and next to a trait of this name
+        (
+            "#[macro_use] mod rules; mod deep; both! { pub use run_macros::wrap; } pub use deep::wrap;",
+            "use run::wrap;",
+            "run-macros",
+        ),
+        // Only a module that is not read at first has it
+        (
+            "mod deep; pub use deep::inner::wrap;",
+            "use run::wrap;",
+            "other-macros",
+        ),
+        (
+            "mod deep; pub use deep::inner::*;",
+            "use run::wrap;",
+            "other-macros",
+        ),
+        // The name of the app comes before that of the glob
+        (
+            "mod deep; pub use deep::inner::wrap;",
+            "use run::wrap; use run_macros::*;",
+            "other-macros",
+        ),
+        // `run_macros` is a module of `run`, and not the package
+        (
+            "pub mod deep; pub use deep::*;",
+            "use run::*; use run_macros::wrap;",
+            "other-macros",
+        ),
+    ];
+    for (lib, start, expected) in cases {
+        let app = format!("{start}\n#[wrap] fn act() {{}}\n");
+        let graph = parse(&[
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nrun = { path = \"../run\" }\nrun-macros = { path = \"../macros\" }\n",
+            ),
+            ("app/src/lib.rs", &app),
+            ("run/Cargo.toml", library),
+            ("run/src/lib.rs", lib),
+            (
+                "run/src/rules.rs",
+                "macro_rules! both { ($($all:item)*) => { $($all)* }; }",
+            ),
+            (
+                "run/src/deep.rs",
+                "pub trait wrap {} pub mod inner { pub use other_macros::wrap; }\n\
+                 pub mod run_macros { pub use other_macros::wrap; }",
+            ),
+            ("macros/Cargo.toml", &macros("run-macros")),
+            ("macros/src/lib.rs", MACROS),
+            ("other/Cargo.toml", &macros("other-macros")),
+            ("other/src/lib.rs", MACROS),
+        ]);
+        let [call] = graph.macro_calls() else {
+            panic!("{:?}", graph.macro_calls());
+        };
+        let CallOutcome::Gap(CallGap::Procedural { package, .. }) = &call.outcome else {
+            panic!("{lib} {start}: {:?}", call.outcome);
+        };
+        assert_eq!(package.split(' ').next(), Some(expected), "{lib} {start}");
+    }
+}
