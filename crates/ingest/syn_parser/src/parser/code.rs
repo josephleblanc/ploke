@@ -2,65 +2,26 @@
 //!
 //! It is made while the file is parsed ([`lower`]), since the graph keeps the code only as text, and says what is written:
 //! no name is looked up, and nothing is left out. What cannot be read is there as `Unread`. The parts refer to each other
-//! by number, as in `hir_def::expr_store` of rust-analyzer.
+//! by ID, as in `hir_def::expr_store` of rust-analyzer.
 //!
-//! Items, types and code are three worlds of IDs: no number here is a `NodeId` or `TypeId`. Only the lowering can make one,
-//! when it has seen that syntax, so a [`MethodCallId`] is proof of a method call. A number holds within one tree, and the
-//! same source gives the same numbers, so the owner and a number name a piece of code outside of it.
+//! Items, types and code are three worlds of IDs: no ID here is a `NodeId` or `TypeId`. Only the lowering can make one, when
+//! it has seen that syntax, so a [`MethodCallId`] is proof of a method call. How they are made is in [`ids`] alone.
+
 //!
 //! Each walk over the tree is a `match` without a last arm for the rest, so that a new kind cannot be forgotten.
 
+mod ids;
 pub(crate) mod lower;
 
-use std::marker::PhantomData;
 use std::ops::Index;
 
 use ploke_mbe::Piece;
 
 use super::bodies::{BodyOwnerId, BodyPlace};
-
-macro_rules! numbers {
-    ($($(#[$doc:meta])* $name:ident),+ $(,)?) => {$(
-        $(#[$doc])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub struct $name(u32);
-
-        impl Number for $name {
-            fn at(self) -> usize {
-                self.0 as usize
-            }
-            fn new(at: usize) -> Self {
-                Self(at.try_into().expect("code has fewer than 2^32 parts"))
-            }
-        }
-    )+};
-}
-numbers!(
-    /// An expression.
-    ExprId,
-    /// A pattern.
-    PatId,
-    /// A name that a pattern can make, such as `x` in `let x`.
-    LocalId,
-    /// A type that is written in the code.
-    TypeRefId,
-    /// The inside of `{ .. }`.
-    BlockId,
-    /// A word of the code. The same word has the same number.
-    Name,
-    /// Each place where a path is written: in an expression, a pattern, a type, a bound or a macro call.
-    PathId,
-    /// `f(..)`
-    CallId,
-    /// `x.f(..)`
-    MethodCallId,
-    /// `a + b`, `*x`, `x[i]`, `x?` or `x.await`: a call of a trait of `std` that nobody writes as one.
-    OperatorId,
-    /// `for x in y { .. }`
-    ForId,
-    /// `name!(..)`, also in patterns and types.
-    MacroCallId,
-);
+pub use ids::{
+    BlockId, CallId, ExprId, ForId, LocalId, MacroCallId, MethodCallId, Name, OperatorId, Part,
+    PatId, PathId, Text, TypeRefId,
+};
 
 /// All code that can run other code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -72,40 +33,54 @@ pub enum CallSiteId {
     Macro(MacroCallId),
 }
 
-/// Private, so that no one else can make a number.
-trait Number: Copy {
-    fn at(self) -> usize;
-    fn new(at: usize) -> Self;
-}
-
-/// What the numbers of the type `I` stand for.
+/// All parts of one kind in the code of one owner, in the order of the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct List<I, T> {
+pub struct List<I, T, P = ()> {
+    ids: Vec<I>,
     all: Vec<T>,
-    of: PhantomData<I>,
+    places: Vec<P>,
+    /// The numbers of the parts, by their IDs. Empty until all parts are there.
+    order: Box<[u32]>,
 }
 
-impl<I, T> Default for List<I, T> {
+impl<I, T, P> Default for List<I, T, P> {
     fn default() -> Self {
         Self {
+            ids: Vec::new(),
             all: Vec::new(),
-            of: PhantomData,
+            places: Vec::new(),
+            order: Box::default(),
         }
     }
 }
 
-#[allow(private_bounds)]
-impl<I: Number, T> List<I, T> {
-    fn push(&mut self, one: T) -> I {
+impl<I: Copy + Ord, T, P> List<I, T, P> {
+    fn push(&mut self, id: I, one: T, place: P) {
+        self.ids.push(id);
         self.all.push(one);
-        I::new(self.all.len() - 1)
+        self.places.push(place);
+    }
+
+    fn finish(&mut self) {
+        self.ids.shrink_to_fit();
+        self.all.shrink_to_fit();
+        self.places.shrink_to_fit();
+        let count = u32::try_from(self.ids.len()).expect("code has fewer than 2^32 parts");
+        self.order = (0..count).collect();
+        self.order.sort_unstable_by_key(|&at| self.ids[at as usize]);
+        let mut pairs = self.order.windows(2);
+        let is_unique = pairs.all(|two| self.ids[two[0] as usize] != self.ids[two[1] as usize]);
+        assert!(is_unique, "two parts of a body have one ID");
+    }
+
+    fn find(&self, id: I) -> Option<usize> {
+        let by_id = |&at: &u32| self.ids[at as usize].cmp(&id);
+        let found = self.order.binary_search_by(by_id).ok()?;
+        Some(self.order[found] as usize)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (I, &T)> {
-        self.all
-            .iter()
-            .enumerate()
-            .map(|(at, one)| (I::new(at), one))
+        self.ids.iter().copied().zip(&self.all)
     }
 
     pub fn len(&self) -> usize {
@@ -117,15 +92,8 @@ impl<I: Number, T> List<I, T> {
     }
 }
 
-#[allow(private_bounds)]
-impl<I: Number, T> Index<I> for List<I, T> {
-    type Output = T;
-    fn index(&self, id: I) -> &T {
-        &self.all[id.at()]
-    }
-}
-
 /// The code of one owner.
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Code {
     pub owner: BodyOwnerId,
@@ -134,20 +102,19 @@ pub struct Code {
     pub root: Root,
     /// What is written in a way that `syn` does not read, wherever it stands. It can name and run anything.
     pub unread: Vec<BodyPlace>,
-    pub exprs: List<ExprId, Expr>,
-    pub pats: List<PatId, Pat>,
+    pub exprs: List<ExprId, Expr, ExprPlace>,
+    pub pats: List<PatId, Pat, BodyPlace>,
     pub locals: List<LocalId, Local>,
     pub types: List<TypeRefId, TypeRef>,
-    pub blocks: List<BlockId, Block>,
-    pub paths: List<PathId, Path>,
+    pub blocks: List<BlockId, Block, BodyPlace>,
+    pub paths: List<PathId, Path, BodyPlace>,
+
     pub calls: List<CallId, Call>,
     pub method_calls: List<MethodCallId, MethodCall>,
     pub operators: List<OperatorId, Operator>,
     pub loops: List<ForId, For>,
-    pub macro_calls: List<MacroCallId, MacroCall>,
+    pub macro_calls: List<MacroCallId, MacroCall, BodyPlace>,
     names: List<Name, Box<str>>,
-    expr_places: List<ExprId, ExprPlace>,
-    pat_places: List<PatId, BodyPlace>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -179,36 +146,55 @@ impl Code {
             loops: List::default(),
             macro_calls: List::default(),
             names: List::default(),
-            expr_places: List::default(),
-            pat_places: List::default(),
         }
     }
 
+    /// `None` for an ID of other code, also of this body before an edit. Where the part has to be there, `code[id]` says so.
+    pub fn get<I: Part>(&self, id: I) -> Option<&I::Of> {
+        let list = I::list(self);
+        list.find(id).map(|at| &list.all[at])
+    }
+
+    pub fn place_of<I: Part>(&self, id: I) -> I::Place {
+        let list = I::list(self);
+        let at = list.find(id);
+        list.places[at.unwrap_or_else(|| self.has_no(id))]
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn has_no<I: Part>(&self, id: I) -> ! {
+        panic!("{id:?} is not in the code of {:?}", self.owner)
+    }
+
     pub fn text(&self, name: Name) -> &str {
-        &self.names[name]
+        &self[name]
     }
 
     /// The word or sign that says what the expression does: the path of a name, `name` in `x.name()`, the `(` of a call,
     /// or an operator.
     pub fn sign(&self, id: ExprId) -> BodyPlace {
-        self.expr_places[id].sign
+        self.place_of(id).sign
     }
 
     /// All of the expression, as rustc has it: with the parentheses around it.
     pub fn whole(&self, id: ExprId) -> BodyPlace {
-        self.expr_places[id].whole
-    }
-
-    /// The word or sign of a pattern.
-    pub fn place_of(&self, id: PatId) -> BodyPlace {
-        self.pat_places[id]
+        self.place_of(id).whole
     }
 }
 
+impl<I: Part> Index<I> for Code {
+    type Output = I::Of;
+    fn index(&self, id: I) -> &I::Of {
+        self.get(id).unwrap_or_else(|| self.has_no(id))
+    }
+}
+
+/// See [`Code::sign`] and [`Code::whole`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ExprPlace {
-    sign: BodyPlace,
-    whole: BodyPlace,
+pub struct ExprPlace {
+    pub sign: BodyPlace,
+    pub whole: BodyPlace,
 }
 
 /// `a::b::<T>`, `::a::b`, `<Lamp>::new` or `<Lamp as Shape>::new`.
@@ -218,7 +204,6 @@ pub struct Path {
     pub names: Box<[Name]>,
     /// The number of a name, and what stands in `<..>` after it.
     pub args: Option<Box<[(u32, Args)]>>,
-    pub place: BodyPlace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,17 +220,14 @@ pub enum PathStart {
     },
 }
 
-/// Each has its own expression in `at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Call {
-    pub at: ExprId,
     pub callee: ExprId,
     pub args: Box<[ExprId]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MethodCall {
-    pub at: ExprId,
     pub of: ExprId,
     pub name: Name,
     pub types: Option<Box<[Arg]>>,
@@ -254,7 +236,6 @@ pub struct MethodCall {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Operator {
-    pub at: ExprId,
     pub kind: OperatorKind,
     pub of: ExprId,
     /// The right side, or the index.
@@ -263,7 +244,6 @@ pub struct Operator {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct For {
-    pub at: ExprId,
     pub label: Option<Name>,
     pub pat: PatId,
     pub over: ExprId,
@@ -284,7 +264,8 @@ pub struct Closure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroCall {
     pub path: PathId,
-    pub place: BodyPlace,
+    /// What stands in the brackets.
+    pub written: Text,
 }
 
 /// The arguments of a name in a path.
@@ -309,7 +290,7 @@ pub enum Arg {
     IsConst(Name, ExprId),
     /// `Item: Shape`
     Has(Name, Box<[PathId]>),
-    Unread,
+    Unread(Text),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,7 +326,8 @@ pub enum Expr {
     MethodCall(MethodCallId),
     Operator(OperatorId),
     /// `&&` and `||`, which are part of the language and call nothing.
-    Lazy(ExprId, ExprId),
+    Lazy(LazyOp, ExprId, ExprId),
+
     /// `Lamp { on: true, ..rest }`
     Struct {
         path: PathId,
@@ -396,7 +378,13 @@ pub enum Expr {
     /// `_`
     Underscore,
     /// Syntax that `syn` does not read.
-    Unread,
+    Unread(Text),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LazyOp {
+    And,
+    Or,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -452,9 +440,10 @@ pub enum OrderOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Literal {
     Text(Name),
-    Bytes,
-    CText,
+    Bytes(Text),
+    CText(Text),
     Byte(u8),
+
     Char(char),
     /// `0x10u8` has the digits `16`.
     Int {
@@ -466,7 +455,7 @@ pub enum Literal {
         suffix: Option<Name>,
     },
     Bool(bool),
-    Unread,
+    Unread(Text),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -504,14 +493,16 @@ pub enum Pat {
     Range {
         start: Option<ExprId>,
         end: Option<ExprId>,
+        has_end: bool,
     },
     Typed(PatId, TypeRefId),
+
     /// `_`
     Wild,
     /// `..`
     Rest,
     Macro(MacroCallId),
-    Unread,
+    Unread(Text),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -563,7 +554,7 @@ pub enum TypeRef {
     /// `_`
     Infer,
     Macro(MacroCallId),
-    Unread,
+    Unread(Text),
 }
 
 /// The inside of `{ .. }`. Its items and imports hold in all of it, as in a small module.
@@ -574,8 +565,8 @@ pub struct Block {
     pub statements: Box<[Statement]>,
     /// The words in macro calls and macros here that can make items: any of them can be the name of one.
     pub made_names: Box<[Name]>,
-    /// The `}`, where the values of the block are dropped.
-    pub end: BodyPlace,
+    /// All of each item and macro here, since `items` does not say everything about them.
+    pub written: Box<[Text]>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -703,9 +694,10 @@ impl Code {
             params: _,
             root: _,
             unread,
-            exprs: _,
-            pats: _,
+            exprs,
+            pats,
             locals: _,
+
             types: _,
             blocks,
             paths,
@@ -715,26 +707,19 @@ impl Code {
             loops: _,
             macro_calls,
             names: _,
-            expr_places,
-            pat_places,
         } = self;
-        unread.iter_mut().for_each(move_one);
-        pat_places.all.iter_mut().for_each(move_one);
-        let places = expr_places.all.iter_mut();
-        places.for_each(|place| {
+        let places = [
+            unread,
+            &mut pats.places,
+            &mut blocks.places,
+            &mut paths.places,
+            &mut macro_calls.places,
+        ];
+        places.into_iter().flatten().for_each(move_one);
+        exprs.places.iter_mut().for_each(|place| {
             [&mut place.sign, &mut place.whole]
                 .into_iter()
                 .for_each(move_one)
         });
-        blocks
-            .all
-            .iter_mut()
-            .for_each(|block| move_one(&mut block.end));
-        paths
-            .all
-            .iter_mut()
-            .for_each(|path| move_one(&mut path.place));
-        let calls = macro_calls.all.iter_mut();
-        calls.for_each(|call| move_one(&mut call.place));
     }
 }

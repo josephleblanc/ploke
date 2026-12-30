@@ -26,11 +26,31 @@ an explicit status.
 
 | June | Here | Why |
 |---|---|---|
-| `CallId(Uuid)` | A number in a list of one body, with a typed ID | The compiler checks the same. The same source gives the same numbers, so (owner, kind, number) can be a key in the database later without another tree |
+
 | Only calls have IDs | All expressions, patterns and names | What `x.name()` runs depends on `x`, and that on any other expression |
 | Owners are functions and methods | Also consts, statics, macros | Their code runs as well |
 | Relations `BodyContainsCall` | The tree | Containment cannot be missing or wrong |
-| Not checked: | That a number belongs to *this* body | It is an index, as in rust-analyzer |
+
+## IDs in a body
+
+The owner's decision: real IDs, made as those of types. `parser/code/ids.rs` is the only place that makes them, and what is in them is private, so plain
+numbers as rustc's `ItemLocalId` can replace them later without a change elsewhere.
+
+- **Made from** the owner, the kind, the part as written with the IDs of the parts in it, and its number among equals in that owner. No places, no layout.
+  What the tree does not keep (tokens of a macro call, byte strings, all of an item in code) goes in as a hash of its text. Left out are lifetimes, `static`
+  and `for<..>` on closures, and attributes on expressions.
+- **After an edit** an ID means the same code or nothing. If `send(blah)` becomes `receive(blah)`, the old ID of the call, of what it calls, and of
+  all around it find nothing. `code.get(id)` says `None`; `code[id]` stops with the ID and the owner in the message. The same if the ID is from another function.
+- **Two equal calls** have the numbers 0 and 1. If the first goes, the second takes its ID. No stored fact can go wrong by that: facts with
+  such IDs are only stored as part of all facts of their body, which are replaced in one step, and no other table may keep such an ID. The same rule covers an
+  `x` that stays as written while its `let` changes. Today no table has one.
+- **The same text gives the same IDs.** Each body is lowered alone, from front to back, so other files, threads and a rescan change nothing. A macro call has its ID
+  from its path and tokens. What it makes, once it is expanded, hangs below that ID, so no other ID in the body changes.
+- **Keeping trees of unchanged functions** is possible later. A tree depends on the ID of the owner, its text, the active `cfg`s, the edition, and later on what its
+  macros make, and on nothing else. The tracking hash stands for the text only, so the others have to be compared too. What names *lead to* is not in the tree and has to be looked up
+  again: `use disk::save;` to `use network::save;` changes `save(file)` in a function whose hash stays (tested).
+- **A fingerprint of what a function does** is possible later: the ID of the outermost expression already changes with each part, and not with the layout.
+
 
 ## How others do it
 
@@ -98,10 +118,9 @@ Owner, target, and how the target is meant (runs, only named, any impl, one of a
 of gaps with kind, cause, limit, path and place. One table from the item of a trait to the items of impls. One that starts with the target.
 Forms, rows and bytes: to be added here before that step.
 
-**An ID in the database for each expression is open** (the owner decides). Owner and place already name an expression in one state of the code. It would
-make possible: rows that point at an expression, such as the arguments of a call. It costs up to 924,000 rows for ploke,
-or 264,000 for calls only. The number of an expression changes with an edit above it in the same body, so alone it does not follow
-a call through edits.
+**Rows for expressions** do not exist. Rows that point at one, such as for the arguments of a call, can use its ID. A row for each would be 924,000 rows
+for ploke, or 264,000 for calls only. To follow a single call through edits is not a goal (the owner).
+
 
 ## What it makes harder later
 
@@ -120,4 +139,15 @@ ploke, 30 packages, release, only parsing, all trees held at once, medians of 7 
 | Tree | 4.84 s | 529 MB |
 
 27,254 trees with 924,476 expressions, 164,194 patterns, 128,873 local names, 395,829 paths, 86,429 calls, 143,571 method calls, 33,773 operators and
-37,571 macro calls: 116 MB. Nothing was left unread.
+37,571 macro calls. Nothing was left unread.
+
+What the IDs cost, measured later on a slower machine in the same way:
+
+| | Time | Peak |
+|---|---|---|
+| Flat list | 5.15 s | 445 MB |
+| Tree with plain numbers | 5.38 s | 536 MB |
+| Tree with these IDs | 5.97 s | 654 MB |
+
+So 0.6 s and 118 MB, for about 2 million IDs of 16 bytes.
+

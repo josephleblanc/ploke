@@ -73,7 +73,7 @@ impl VisitorState {
         if self.keeps_bodies() {
             let inputs = &signature.inputs;
             let code = quote::quote!(fn code(#inputs) #block);
-            match syn::parse2::<syn::ItemFn>(code) {
+            match syn::parse2::<syn::ItemFn>(self.new_words.restore(code)) {
                 Ok(code) => self.read_body(owner, item, &code.sig.inputs, &code.block),
                 Err(_) => self.unread_body(owner.into()),
             }
@@ -87,7 +87,7 @@ impl VisitorState {
         value: &syn1::Expr,
     ) {
         if self.keeps_bodies() {
-            match syn::parse2(value.to_token_stream()) {
+            match syn::parse2(self.new_words.restore(value.to_token_stream())) {
                 Ok(value) => self.read_value(owner, item, &value),
                 Err(_) => self.unread_body(owner.into()),
             }

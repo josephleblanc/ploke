@@ -11,7 +11,8 @@ fn trees(output: &ParserOutput) -> Vec<&Code> {
     graph.graph.codes.iter().map(|code| &**code).collect()
 }
 
-/// Each expression of `fn go`, in the order of the numbers: the sign that says what it does, and all of it.
+/// Each expression of `fn go`, the parts of one before it: the sign that says what it does, and all of it.
+
 fn expressions(edition: &str, code: &str) -> Vec<String> {
     let text = format!("// before\nfn go() {{ {code} }}\n");
     let start = text.find("fn").expect("a function");
@@ -190,7 +191,7 @@ fn a_local_name_knows_where_its_value_comes_from() {
 }
 
 fn literal(tree: &Code, id: ExprId) -> Option<&str> {
-    match &tree.exprs[id] {
+    match &tree[id] {
         Expr::Literal(Literal::Int { digits, .. }) => Some(tree.text(*digits)),
         _ => None,
     }
@@ -256,12 +257,175 @@ fn a_block_has_its_items_and_imports() {
     assert_eq!(made, ["fn", "n"]);
 }
 
-// Outside of this tree, the owner and a number name an expression.
 #[test]
-fn the_same_source_gives_the_same_numbers() {
+fn the_same_source_gives_the_same_ids() {
     let text = "fn go() { let a = f(1); a.g(|b| b + 2) }";
     let (first, again) = (tree_of(text), tree_of(&format!("// moved\n{text}")));
     assert_eq!(first, again);
+}
+
+/// The calls with their IDs, as the text of what they call.
+fn calls(tree: &Code) -> Vec<(ExprId, &str)> {
+    let calls = tree.calls.iter().map(|(id, call)| {
+        let Expr::Path(path) = &tree[call.callee] else {
+            panic!("not a name")
+        };
+        (id.expr(), tree.text(tree[*path].names[0]))
+    });
+    calls.collect()
+}
+
+#[test]
+fn a_changed_call_does_not_keep_its_id() {
+    let old = tree_of("fn go() { a(); send(blah); b() }");
+    let new = tree_of("fn go() { a(); receive(blah); b() }");
+    let [(a, _), (send, "send"), (b, _)] = calls(&old)[..] else {
+        panic!("{:?}", calls(&old))
+    };
+    assert!(matches!(old[send], Expr::Call(_)));
+    assert_eq!(new.get(send), None);
+    // Nor what it calls, nor what it is in
+    let Expr::Call(call) = old[send] else {
+        panic!("a call")
+    };
+    assert_eq!(new.get(call), None);
+    assert_eq!(new.get(old[call].callee), None);
+    let Root::Code(root) = old.root else {
+        panic!("{:?}", old.root)
+    };
+    assert_eq!(new.get(root), None);
+    assert_eq!([new.get(a), new.get(b)], [old.get(a), old.get(b)]);
+}
+
+#[test]
+fn equal_calls_have_different_ids() {
+    let two = tree_of("fn go() { send(1); send(1); }");
+    let [(first, _), (second, _)] = calls(&two)[..] else {
+        panic!("{:?}", calls(&two))
+    };
+    assert_ne!(first, second);
+    // The one that stays is the first now. So facts of a body are only replaced together
+    let one = tree_of("fn go() { send(1); }");
+    assert_eq!(calls(&one), [(first, "send")]);
+    assert_eq!(one.get(second), None);
+}
+
+/// Else it would be some other expression, without a word.
+#[test]
+fn an_id_means_nothing_in_the_code_of_another_owner() {
+    let output = parse_in("2021", "fn first() { send(1) }\nfn second() { send(1) }");
+    let all = trees(&output);
+    let [first, second] = all[..] else {
+        panic!("{} trees", all.len())
+    };
+    for (id, _) in first.exprs.iter() {
+        assert_eq!(second.get(id), None);
+    }
+    let (id, _) = calls(first)[0];
+    let look_up = std::panic::AssertUnwindSafe(|| second.whole(id));
+    let panic = std::panic::catch_unwind(look_up).expect_err("refused");
+    let message = panic.downcast::<String>().expect("a message");
+    let wanted = format!("{id:?} is not in the code of {:?}", second.owner);
+    assert_eq!(*message, wanted);
+}
+
+/// Each pair would be the same tree if something were left out.
+#[test]
+fn all_that_is_written_is_in_the_ids() {
+    let root = |code: &str| match tree_of(&format!("fn go() {{ {code} }}")).root {
+        Root::Code(id) => id,
+        other => panic!("{other:?}"),
+    };
+    for (one, other) in [
+        ("a && b", "a || b"),
+        ("a + b", "a - b"),
+        ("a += b", "a + b"),
+        ("a < b", "a <= b"),
+        ("(a - b) - c", "a - (b - c)"),
+        ("1u8", "1u16"),
+        ("1.0", "1.5"),
+        ("\"a\"", "\"b\""),
+        ("b\"a\"", "b\"b\""),
+        ("c\"a\"", "c\"b\""),
+        ("'a'", "'b'"),
+        ("b'a'", "b'b'"),
+        ("m!(a)", "m!(b)"),
+        ("m!(a)", "n!(a)"),
+        ("match a { 1..2 => {} }", "match a { 1..=2 => {} }"),
+        ("match a { b => {} }", "match a { ref b => {} }"),
+        ("match a { m!(b) => {} }", "match a { m!(c) => {} }"),
+        ("a..b", "a..=b"),
+        ("&a", "&mut a"),
+        ("&raw const a", "&raw mut a"),
+        ("a", "a;"),
+        ("|a| b", "move |a| b"),
+        ("unsafe { a }", "{ a }"),
+        ("a as u8", "a as i8"),
+        ("a::<u8>()", "a::<u16>()"),
+        ("a::<[u8; 1]>()", "a::<[u8; 2]>()"),
+        ("<A as B>::c()", "<A>::B::c()"),
+        ("::a::b()", "a::b()"),
+        ("a.b", "a.c"),
+        ("a.b", "a.b()"),
+        ("A { b: 1 }", "A { c: 1 }"),
+        ("use a::b;", "use a::c;"),
+        ("use a::b;", "use a::b as _;"),
+        ("struct A { b: u8 }", "struct A { c: u8 }"),
+        ("fn a() {}", "async fn a() {}"),
+        ("mod a { fn b() {} }", "mod a { fn c() {} }"),
+        (
+            "macro_rules! a { () => { b(1) } }",
+            "macro_rules! a { () => { b(2) } }",
+        ),
+    ] {
+        assert_ne!(root(one), root(other), "{one} | {other}");
+        assert_eq!(root(one), root(&format!(" /* c */ {one}")), "{one}");
+    }
+}
+
+/// Files are read in parallel, and after an edit the whole package is read again.
+#[test]
+fn ids_do_not_depend_on_other_code_or_on_threads() {
+    let file = |at: usize| {
+        format!(
+            "pub fn f(a: u8) {{ let b = a + {at}; g(|c| b.h(c)) }}\npub const C: u8 = 1 + {at};\n"
+        )
+    };
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let src = dir.path().join("src");
+    std::fs::create_dir(&src).expect("folder");
+    let manifest = "[package]\nname = \"names\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
+    let modules: String = (0..20).map(|at| format!("mod m{at};\n")).collect();
+    std::fs::write(src.join("lib.rs"), modules).expect("source file");
+    let write = |at: usize, text: String| {
+        std::fs::write(src.join(format!("m{at}.rs")), text).expect("source file")
+    };
+    (0..20).for_each(|at| write(at, file(at)));
+    let read = |threads: usize| {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(threads);
+        let pool = pool.build().expect("threads");
+        let output = pool.install(|| syn_parser::try_run_phases_and_merge(dir.path()));
+        let output = output.expect("the package parses");
+        let trees = trees(&output).into_iter();
+        let trees = trees.map(|tree| (tree.owner, tree.clone()));
+        trees.collect::<std::collections::BTreeMap<_, _>>()
+    };
+    let first = read(1);
+    assert_eq!(first.len(), 40);
+    assert_eq!(read(8), first);
+
+    // Another function above it in one file, and another body in a second one
+    write(3, format!("fn new() {{ 1; 2; 3 }}\n{}", file(3)));
+    write(4, file(4).replace("a + 4", "a * (4 + 4)"));
+    let edited = read(8);
+    let changed = first
+        .iter()
+        .filter(|(owner, tree)| edited.get(owner) != Some(tree));
+    assert_eq!(changed.count(), 1);
+
+    (3..5).for_each(|at| write(at, file(at)));
+    assert_eq!(read(8), first);
 }
 
 /// Its code was read from what the call made, which has other spaces.
@@ -297,6 +461,7 @@ as_is! {
         ("{", &block),
     ];
     assert_eq!(exprs.collect::<Vec<_>>(), wanted);
-    let (_, block) = tree.blocks.iter().next().expect("a block");
-    assert_eq!(at(block.end), "}");
+    let (block, _) = tree.blocks.iter().next().expect("a block");
+
+    assert_eq!(at(tree.place_of(block)), "}");
 }

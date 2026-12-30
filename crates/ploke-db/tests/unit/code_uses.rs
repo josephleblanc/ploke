@@ -7,7 +7,7 @@ use ploke_db::{Database, to_uuid};
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use super::links_between_packages::{index, store, write};
+use super::links_between_packages::{assert_like_new, index, store, write};
 
 const CORE: &str = "\
 pub mod light {
@@ -258,4 +258,81 @@ fn links_follow_changes_of_either_member() {
     let users = short(&users_of(&db, glow).expect("users").known);
     assert!(!users.contains(&"by_rename Call 1".to_string()));
     assert_eq!(users.len(), USERS_OF_GLOW.len() - 1);
+}
+
+/// A member that uses `core`. Its edits are followed by the database, which is compared with a new one.
+
+struct Edited {
+    folder: TempDir,
+    db: Database,
+}
+
+impl Edited {
+    fn new(text: &str) -> Self {
+        let folder = workspace();
+        write_member(folder.path(), "app", text);
+        let db = index(folder.path());
+        Self { folder, db }
+    }
+
+    fn write(&self, text: &str) {
+        let root = self.folder.path();
+        write_member(root, "app", text);
+        store(&self.db, &root.join("app"));
+        assert_like_new(&self.db, root);
+    }
+
+    /// What the function `go` names, with the module and kind.
+    fn of_go(&self) -> Vec<String> {
+        let uses = uses_of(&self.db, id(&self.db, "function", "go")).expect("uses");
+        assert_eq!(uses.unlinked, []);
+        let known = uses.known.iter().map(|one| {
+            let module = one.address.module_path.join("::");
+            let kind = one.kind.as_str();
+            format!("{module}::{} {kind} {:?}", one.address.name, one.places)
+        });
+        known.collect()
+    }
+}
+
+/// The text of `go` stays, so its tree and the IDs in it could stay too. What its names lead to cannot.
+#[test]
+fn an_edited_import_leads_unchanged_code_to_another_function() {
+    let source = "\
+mod disk { pub fn save(_: u8) {} }
+mod network { pub fn save(_: u8) {} }
+use disk::save;
+pub fn go(file: u8) { save(file) }
+";
+    let one = Edited::new(source);
+    let hash = || {
+        let script = "?[tracking_hash] := *function{ name: 'go', tracking_hash @ 'NOW' }";
+        one.db.raw_query(script).expect("the function").rows
+    };
+    let before = hash();
+    assert_eq!(before.len(), 1);
+    assert_eq!(one.of_go(), ["crate::disk::save Call [22..26]"]);
+    one.write(&source.replace("use disk::", "use network::"));
+    assert_eq!(hash(), before);
+    assert_eq!(one.of_go(), ["crate::network::save Call [22..26]"]);
+}
+
+#[test]
+fn no_row_leads_to_a_function_that_the_code_no_longer_calls() {
+    let source = "\
+pub fn send(_: u8) {}
+pub fn receive(_: u8) {}
+pub fn go(blah: u8) { send(blah); send(blah) }
+";
+    let one = Edited::new(source);
+    let send = id(&one.db, "function", "send");
+    assert_eq!(one.of_go(), ["crate::send Call [22..26, 34..38]"]);
+    one.write(&source.replacen("send(blah)", "receive(blah)", 1));
+    assert_eq!(
+        one.of_go(),
+        ["crate::receive Call [22..29]", "crate::send Call [37..41]"]
+    );
+    one.write(&source.replace("send(blah)", "receive(blah)"));
+    assert_eq!(one.of_go(), ["crate::receive Call [22..29, 37..44]"]);
+    assert_eq!(users_of(&one.db, send).expect("users").known, []);
 }
