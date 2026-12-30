@@ -1,11 +1,12 @@
 # Design: the signatures of the standard library
 
 2026-12-30, lane `std`, branch `wren/m-std`. Goal: for a type or trait of `core`, `alloc` or `std`, ploke says what its methods, fields, associated types, bounds and impls are, by the same functions that answer for our own code
-(`resolve/impls`), exactly for the toolchain that builds the project. Nothing is built yet. Everything measured here is from a throwaway probe on the source of 1.101.0.
+(`resolve/impls`), exactly for the toolchain that builds the project. Everything measured here is from a throwaway probe on the source of 1.101.0.
+Second version, after a design made independently (`design-std-independent.md` on `wren/m-std-second`) came to the same choice. Taken from it: bodies in the record from the start, three edges that a program has once, a closed list of `cfg` names, two witnesses.
 
 ## The idea
 
-**The three packages are read once for each toolchain by ploke's own parser, and reduced to a table. The solver reads that table in place of the hand-written `std_items.rs`.**
+**The three packages are read once for each toolchain by ploke's own parser, and kept as one record. The solver reads that record in place of the hand-written `std_items.rs`. It has the same form as our own code after its names are resolved: nothing in it is an answer that was worked out without our types.**
 
 The solver reaches `std` only through one struct, `Known` (`resolve/impls/known.rs`), with keys of its own (`StdId`). So what fills it can change without the solver noticing. Today it is a file of 1,593 lines written by hand: 80 of its types and traits are marked as not complete, and types have no methods of their own (`Vec::push`), no fields and no parameters of methods.
 
@@ -13,17 +14,20 @@ The solver reaches `std` only through one struct, `Known` (`resolve/impls/known.
 
 | | Files | Read, 4 threads | Types | Traits | Impls | Methods in impls | Macro calls expanded | Not expanded |
 |---|---|---|---|---|---|---|---|---|
-| `core` | 294 | 1.3 s | 529 | 260 | 9,289 | 14,684 | 3,724 | 427 |
+| `core` | 294 | 1.3 s | 532 | 260 | 9,298 | 14,694 | 3,734 | 421 |
 | `alloc` | 97 | 1.5 s | 161 | 48 | 1,651 | 2,834 | 181 | 31 |
-| `std` | 654 | 1.9 s | 294 | 19 | 1,437 (tests included) | 2,370 | 314 | 161 |
+| `std` | 654 | 1.9 s | 417 | 43 | 1,848 (tests included) | 3,336 | 469 | 262 |
 
-At most 0.3 GB for `core`. The impls of numbers, tuples and `NonZero` are made by macros of `std` itself, and ploke's expander makes them: 9,289 impls come from a source in which most are not written out.
+With `cfg_select!` (`3048fe412`); without it `std` had 294 types and 1,437 impls. At most 0.3 GB for `core`. Not in it yet: 105 files of `stdarch` and `portable-simd` that `core` takes in with `#[path]` (`core::arch`), and 14 of `backtrace` and `std_float` in `std`. The impls of numbers, tuples and `NonZero` are made by macros of `std` itself, and ploke's expander makes them: 9,289 impls come from a source in which most are not written out.
 
 ## Which source, which version
 
 - The folder `lib/rustlib/src/rust/library` of the toolchain that builds the project, found with `rustc --print sysroot` in the project's folder, so that `rust-toolchain.toml` and overrides count. The reader itself takes a folder and the version that it is for, so another place is possible.
-- The version is release **and** commit, from `rustc -vV`. `rust-src` carries the commit in `git-commit-hash` only in the archive, not in the installed folder. So for the installed folder the toolchain vouches, and for any other folder the caller.
-- **If it is missing:** nothing is downloaded. The answer is a gap of its own kind that names the toolchain and the command (`rustup component add rust-src`), shown once after indexing. Until then the hand-written table answers as today, and all of it counts as *not complete* unless the toolchain is 1.101, against which it was checked.
+- The version is release **and** commit, from `rustc -vV`.
+- **The folder is checked against the library that gets linked, not trusted.** rustc writes the MD5 of each source file into `lib<name>-<hash>.rmeta`, next to the `.rlib`. Its format is private, but 16 bytes can be looked for without reading it. Tried: of the files of `core`, `alloc` and `std` that are compiled for this target, all 283, 87 and 218 are found, and the other 392 are not even named there. So for each file that the reader takes, its MD5 has to be in the `.rmeta`, and each file that the `.rmeta` names has to be read. A changed file, a source of another version and a wrong `cfg` before a `mod` line are errors.
+  - The SHA-256 in `multirust-channel-manifest.toml` is that of the archive. An unpacked folder cannot be compared with it, since the archive has no list of hashes. It is used where it helps: in the message that says which archive is missing.
+  - **What stays trusted:** the installed `.rmeta` and `.rlib` belong together and are those that `rustup` checked. MD5 finds mistakes, not somebody who builds a collision; who can write into the toolchain has won anyway (it is protected, B3). MD5 is about 50 lines of our own; no package for it is in the tree.
+- **If it is missing:** nothing is downloaded. The answer is a gap of its own kind that names the toolchain and the command (`rustup component add rust-src`), shown once after indexing. Until then the hand-written table answers. It was checked against 1.101 only, so for any other toolchain each answer that rests on it is `AtLeast` with this gap, never `All`.
 
 ## Syntax that `syn` does not know
 
@@ -37,42 +41,56 @@ At most 0.3 GB for `core`. The impls of numbers, tuples and `NonZero` are made b
 | `final fn` | 2 | No impl can replace this method. Kept: a call then runs exactly this one |
 | `super let` | 2 | In a body: how long a value lives. Dropped |
 
-**How a loss is seen.** The list is closed: a token is only overwritten as part of a named form. After that three things are errors for the whole table, not remarks: a file that does not parse; something that `syn` keeps as plain tokens (`Verbatim`) and that is not `pub macro` or `safe fn`; and a removed token without a form. A new Rust version with a new form therefore stops loudly. It does not read less.
+The forms stand in one file, so that it can go when `syn` 3 comes, which reads all but two files (a new major version, for the owner).
+
+**How a loss is seen.** The list is closed: a token is only overwritten as part of a named form. After that three things are errors for the whole record, not remarks: a file that does not parse; something that `syn` keeps as plain tokens (`Verbatim`) and that is not `pub macro` or `safe fn`; and a removed token without a form. A new Rust version with a new form therefore stops loudly. It does not read less.
 
 ## `cfg` and macros
 
-- **`cfg`:** as `std` was built, not as the project is: no tests, no debug assertions, default features and `backtrace`, `panic-unwind`. The unstable names (`target_thread_local`, `target_has_reliable_f16`, `target_has_atomic_load_store`) come from `RUSTC_BOOTSTRAP=1 rustc --print cfg --target <triple>`, which only prints. A name that rustc does not print is unset. One table for each target.
-- **Not expanded, by cause.** Each has to be repaired or shown to make no impl:
+- **`cfg`:** as `std` was built, not as the project is: no tests, no debug assertions, no overflow or `ub_checks`, features `backtrace` and `panic-unwind` (from its manifest; the list of files in the `.rmeta` is the check). What is set comes from `RUSTC_BOOTSTRAP=1 rustc --print cfg --target <triple>`, which only prints. One record for each target.
+- **A name has to be declared, or it is an error.** rustc says which names exist (`--print check-cfg`, 34 of them), each manifest adds its own (`[lints.rust.unexpected_cfgs]` and `[features]`), and the build script of `std` five more, which are read from its text and decided in a small table. A declared name that is not set is false. An undeclared one stops the reading. `core` declares `feature` with any value, so an unknown feature there is false.
+- **Not expanded, by cause.** Each has to be repaired or shown to make no impl. A test over the whole source asserts that no other is left, so the next version cannot bring one unseen:
 
 | Cause | Calls | Repair |
 |---|---|---|
-| `#[lang]`, `#[lint::..]` and other attributes of rustc | about 350 | A list: they change nothing about signatures |
-| `pub macro` definitions (`marker_impls`, `float_impl`, `impl_tuples`) | about 40 | Read them as `macro_rules!`; names are looked up where the macro is defined |
-| `cfg_select!`, stable since 1.95 | 52 | Built into the expander. Also needed for our own code |
+| `#[lang]`, `#[lint::..]` and other attributes of rustc | about 350 | A closed list that says for each whether it matters to an answer. `rustc_skip_during_method_dispatch` does (`[1].into_iter()`). One that is not in the list is an error for the record |
+| `pub macro` definitions (`marker_impls`, `float_impl`, `impl_tuples`) | about 40 | Read them as rules that are found by path. See below |
+| `cfg_select!`, stable since 1.95 | 52 | Done for all code (`3048fe412`) |
 | `#[derive_const(..)]` | 25 | As `#[derive(..)]` |
 | `pattern_type!` | 29 | A type that nothing outside can name; its own kind of open type |
 | `${concat(..)}`, `${ignore(..)}` | 35 | 33 are in tests. The two others make impls of tuples and `Display`: support both |
-| `include!` of three files of documentation | 6 | They hold only comments and empty modules |
+| `include!` of three files of documentation | 6 | They hold only documentation, on empty constants without a name |
+
+**Hygiene of `pub macro`.** A name that such a macro writes itself is looked up where the macro is defined; one of `macro_rules!` where it is called. The expander has only the second. The result differs if the two places give the name another meaning, or if only the first has it. So for each such name both places are asked. If they agree, nothing is lost. If not, it is an error for the record, not a guess.
+
+**What derives leave out.** `StructuralPartialEq` and `TrivialClone` are missing with us too: `ploke-mbe` leaves them out on purpose. For `std` that is wrong: at least 11 impls in `core` and `alloc` choose their body by `T: TrivialClone`. For our own types it is the same question once bodies count, since `vec.extend_from_slice` runs `clone` or copies bytes. Both are added for the record of `std`; for our own code it means new rows, which is a decision of its own.
 
 A macro call that stays open and can make an impl leaves its *trait and type names* open, as today in our own code. The goal is that there is none.
 
-## The table
+## The record
 
 For each type: parameters, fields with visibility (they decide `Send`), and its own methods. For each trait: parameters, supertraits, associated types with bounds, methods with their full signature and whether they have a body. For each impl: header, conditions, associated types, and which methods it has. For each method also `unsafe`, and `#[unstable]`: rustc looks for stable methods first and takes an unstable one only if there is none (`rustc_hir_typeck/src/method/probe.rs`, `pick_core`). Private items stay in, since fields lead to them.
 Names are looked up by the parser as for any package. Paths between the three are followed in memory, through the list of exports that each package already has (`exports_of_library`), so `std::vec::Vec`, `alloc::vec::Vec` and `std::prelude::v1::Vec` are one item.
 
 - **Where:** one file for each toolchain and target in the user's cache folder, `ploke/std/<release>-<commit>-<target>-<version of the reader>`. Read once for each machine, not for each project. Nothing goes into the project's database, and **no stored table changes**.
-- **IDs:** `StdId` stays a place in the table and never leaves the process. What goes out is the path where the item is defined, with the version of the table. No existing ID changes. Nodes for `std` in the database would need care: `derive_crate_namespace` leaves the version out on purpose, so `core` of two toolchains would share all IDs. Should they be stored one day, the namespace has to have release and commit in it.
-- **Time and memory (estimates, to be measured):** made once in 5 to 7 s with four threads. The table 3 to 6 MB, loaded in under 100 ms and kept once for the process, however many packages are open.
+- **IDs:** `StdId` stays a place in the record and never leaves the process. What goes out is the path where the item is defined, with the version of the record. No existing ID changes. Nodes for `std` in the database would need care: `derive_crate_namespace` leaves the version out on purpose, so `core` of two toolchains would share all IDs. Should they be stored one day, the namespace has to have release and commit in it.
+- **Time and memory (estimates, to be measured):** made once in 5 to 7 s with four threads. The record 3 to 6 MB without bodies, loaded in under 100 ms and kept once for the process, however many packages are open.
 
-**Bodies, later.** The check wants to know which function of `std` reaches a forbidden one. The parser has every body in hand while it makes the table. When lane `calls` has its tree, the same pass can keep one more list for each function: what it calls. That ends in three things that can be listed: functions of `libc` (whose source is in `rust-src/vendor`), intrinsics and assembly. Then the deny list for `std` is computed from those and not written by hand. The table has a place for each function, public or not, so that this adds a column and changes no key.
+**Bodies are part of the format from its first version.** For each function one of: *kept*, *not read* (open, never "calls nothing"), *has none* (foreign function, intrinsic). A kept body is the tree of lane `calls`, with each name in it already replaced by its item, since names do not depend on our types. A method call stays what it is: its name, its arguments and the traits in scope there. So `sort_by(f)` and `collect()` are solved at our call, by the solver that does it for our code. What a call in it can be:
+
+1. a known function, with type arguments in terms of the parameters around it;
+2. a call on a parameter, `dyn` or function pointer, and the `Drop` of a `T`: solved at our call;
+3. an edge to one of three places that a program has once: **panic hook, allocator, allocation error**. The other design measured why: 1,539 of 3,352 compiled functions of `std` (46%) reach the start of a process or thread, an open or an unlink, since any `v[i]` can panic and the default hook prints a backtrace. With these edges it is 78 (2%). Each of the three is checked once for the whole program;
+4. the ground: foreign functions, system calls by number, intrinsics, assembly. A closed list. One without a line there is open.
+
+They are filled in after the signatures, first for the functions that ploke's own code calls. Nothing before has to be done again for it: the reader never drops a body, it only does not lower it yet, and each function has its place in the record, public or not.
 
 ## Two ways, and why this one
 
-| | **A. `std` as three more packages of the workspace** | **B. A table for each toolchain** (chosen) |
+| | **A. `std` as three more packages of the workspace** | **B. A record for each toolchain** (chosen) |
 |---|---|---|
-| How | `Member::read` for each; the solver finds `Vec` as one of our own types | The same reading, then reduced |
-| For it | No second form of an item. Bodies are there at once | Read once for each machine. The solver keeps its keys and its rules about `Sized`, `Fn`, `Drop` |
+| How | `Member::read` for each; the solver finds `Vec` as one of our own types | The same reading, kept without what only the graph needs (docs, places in the text, hashes) |
+| For it | No second form of an item | Read once for each machine. The solver keeps its keys and its rules about `Sized`, `Fn`, `Drop` |
 | Against it | Every start of ploke reads 1,045 files again (5 s) or keeps a graph of some 100 MB. The rules of the language name traits by `StdId`; each would then have two identities, in about 40 places. IDs without a version | A second form of an item, to be kept in step with what the solver asks |
 
 Also looked at: **rustdoc JSON** is exact, but needs the same source, an unstable option, a build of `std` of a minute or more, and its format changes with versions. It is the judge instead. **`libstd.rmeta`** is on every machine and has all of it, but only the same rustc can read it. **Growing the table by hand** has stopped paying: 45% of the questions between items of `std` are undecided.
@@ -82,21 +100,25 @@ It finds `Sized` and `Fn` by `#[lang]` (`hir-def/src/lang_item.rs`), and methods
 
 ## For the owner: required or shipped
 
-| | `rust-src` required | Tables shipped with ploke |
+| | `rust-src` required | Records shipped with ploke |
 |---|---|---|
-| Size | 6 MB to download, 84 MB on disk for each toolchain | 3 to 6 MB for each toolchain **and** target (estimate) |
+| Size | 6 MB to download, 84 MB on disk for each toolchain | For each toolchain **and** target 3 to 6 MB without bodies (estimate); with bodies several times that, to be measured |
 | What a user does | `rustup component add rust-src` once for each toolchain. Without `rustup`: a package of the distribution | Nothing |
 | Another version | Works for any stable version, unless new syntax stops it loudly | Only versions that ploke was released with. A new Rust every six weeks needs a new file |
-| Licence | Nothing is passed on | `std` is MIT or Apache 2.0. The table is made from it, so the notice goes along |
-| Bodies later | There | Only what the table was made with |
+| Licence | Nothing is passed on | `std` is MIT or Apache 2.0. The record is made from it, so the notice goes along |
+| Bodies | All | All that were kept when it was made. A shipped record can answer the question about bodies as well as the source can, if its version was made with them |
+| Checked against the linked library | Yes, each file | Yes: it carries the MD5 of each file it was made from |
 
 Both can be had together: shipped for some versions, and the source for the rest. The reader takes a folder and a version either way.
 
 ## Steps, each with the test that fails first
 
-1. **Read.** The three packages go through with no file refused, and every macro call that is not expanded is on a list with its reason. A made-up new form (`frozen trait X`) stops with its place. Reading of our own packages stays the same: rows of all downloaded packages compared.
-2. **Table.** Every line of `std_items.rs` follows from the table. It was checked by rustc, so each difference is a fault of one of them.
-3. **Solver.** `known()` takes the table. `compare-rustc --impls` and `--methods` on the 13 packages: wrong stays 0, and undecided falls from 45% for `std` alone.
-4. **Judge.** 200 types and traits that ploke uses most, against rustdoc JSON made from the same source: methods, impls and associated types, as resolved, open and missed. Then how many of ploke's method calls have a receiver from `std`, and for how many of them this gives the method.
+1. **Read.** The three packages go through with no file refused, all files agree with the `.rmeta`, and every macro call that is not expanded is on a list with its reason. An unknown `cfg` name or attribute stops with its place. A made-up new form (`frozen trait X`) stops with its place. Reading of our own packages stays the same: rows of all downloaded packages compared.
+2. **Record.** Every line of `std_items.rs` follows from it. It was checked by rustc, so each difference is a fault of one of them.
+3. **Solver.** `known()` takes the record. `compare-rustc --impls` and `--methods` on the 13 packages: wrong stays 0, and undecided falls from 45% for `std` alone.
+4. **Judge, in `xtask` only: two witnesses.** Rustdoc JSON of the same source for signatures: 200 types and traits that ploke uses most, methods, impls and associated types, as resolved, open and missed. The calls in the compiled `.rlib` for bodies: a door that the compiled function reaches and the record does not is a fault. A planted fault (an impl, a `cfg`, a call taken away) has to make them fail. Then how many of ploke's method calls have a receiver from `std`, and for how many of them this gives the method.
+5. **Bodies** of the functions of `std` that ploke calls, once the tree of lane `calls` is stable.
 
-**Not known yet:** whether special impls (`default fn`, 20 private traits) lead to "several fit" where rustc picks the narrower one; whether a table for one target is enough for a project that builds for two; the size of the table.
+**What to expect.** Between impls, `std` settles at most 6% of the method questions that are open today. Signatures are needed for the types of expressions; the gain for the check is in the bodies.
+
+**Not known yet:** whether special impls (`default fn`, 20 private traits) lead to "several fit" where rustc picks the narrower one; whether a record for one target is enough for a project that builds for two; the size of the record with bodies.
