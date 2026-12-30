@@ -1465,7 +1465,9 @@ impl<'s, 'a> Solver<'s, 'a> {
         let made: Vec<_> = values.values().cloned().collect();
         let is_open =
             value.any(&mut |ty| matches!(ty, Ty::Var(_)) && made.contains(&Arg::Type(ty.clone())));
-        Ok(match is_open && !doubts.is_empty() {
+        // With an unknown in the question, the doubts are about that, and it is asked again when more is known.
+        let is_closed = !subject.has(of_trait).has_vars();
+        Ok(match (is_open || is_closed) && !doubts.is_empty() {
             true => AssocValue::Unknown(doubts),
             false => AssocValue::Known(value),
         })

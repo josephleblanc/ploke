@@ -183,6 +183,23 @@ pub trait Shine {} impl<I: Iterator<Item = u8>> Shine for (I,) {}",
     );
 }
 
+/// The value of an impl may not be said as long as nobody knows whether the impl counts.
+#[test]
+fn an_impl_in_doubt_has_no_value() {
+    // Nobody can say what the macro makes: `impl Foo for Lamp`, or an own `impl Tr for Lamp`.
+    let lib = "http::more!();
+pub trait Foo {} pub trait Tr { type Out; } pub struct Lamp;
+impl<T: Foo> Tr for T { type Out = u8; }";
+    let (graph, trees) = parse(&format!("{lib}\npub struct Ask0(<Lamp as Tr>::Out, u8);"));
+    let impls = impls(&graph, &trees);
+    let mut nodes = graph.defined_types().iter().filter_map(|node| match node {
+        TypeDefNode::Struct(node) if node.name == "Ask0" => Some(node),
+        _ => None,
+    });
+    let node = nodes.next().expect("the question");
+    assert_eq!(answer(&impls, node, true), "open");
+}
+
 /// A bound counts before an impl, also where it says less. `alias-bound-preference.rs`, `param-candidate-shadows-project.rs`.
 #[test]
 fn bounds_hide_impls() {
