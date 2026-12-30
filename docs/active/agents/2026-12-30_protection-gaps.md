@@ -11,7 +11,13 @@ loop, over many generations, without a person watching. First with static analys
 
 This continues the target of June, `6114c8bd1:docs/workflow/evalnomicon/drafts/formal/detached-process-callgraph-proof-target.md` (not on this branch): no process outlives the runtime that started it, except through an admitted handoff.
 
+For the agent this means no shell (the owner, 2026-12-30): neither a tool that takes a command line, which does not exist today, nor the way around it, where the agent writes code or a setting and `cargo test` or `cargo check` runs it (B1 to B3, E1, E2).
+
+The test for each case, from the owner: "could this stop the loop?" The places that may need a low-level function are kept in the Claude doc "Ploke: what could stop the loop"; each needs a reason to exist.
+
 A finished claim has this form: **"No child that passes the check can do X, provided that the things under 'Always trusted' work."** A child about which that cannot be shown is refused. So a limit of the check costs harmless edits, and lets nothing dangerous through.
+
+**Forbidden depends on the place** (the owner, 2026-12-30): inside the protected part of the graph, reaching a low-level function is allowed. Where it cannot be told there what is reached, nothing is refused, but the owner sees it.
 
 **Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
 

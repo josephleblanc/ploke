@@ -11,9 +11,9 @@ use ploke_transform::schema::edges::TypeUseRole;
 use uuid::Uuid;
 
 use crate::database::{to_string, to_string_list, to_uuid};
-use crate::helpers::Moment;
+use crate::helpers::{Moment, spellings};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules};
-use crate::neighbors::{ItemAddress, addresses};
+use crate::neighbors::{ItemAddress, addresses, item_rules};
 use crate::{Database, DbError};
 
 /// A loaded package. In order of the name.
@@ -55,6 +55,15 @@ pub enum LinkGap {
 }
 
 impl LinkGap {
+    /// The causes in `outside_gap` with which a name can still lead to an item that is stored.
+    const OPEN: [&str; 5] = [
+        "NotStored",
+        "MaybeFromGlob",
+        "MaybeFromFeature",
+        "MaybeFromMacro",
+        "Ambiguous",
+    ];
+
     fn read(cause: &str, detail: Option<&str>) -> Result<Self, DbError> {
         let package = || detail.unwrap_or_default().to_string();
         Ok(match cause {
@@ -136,7 +145,14 @@ pub struct PackageUsers {
     pub globs: BTreeSet<ModulePlace>,
 }
 
-pub type Users = BTreeMap<Package, PackageUsers>;
+/// Who uses an item. Code in bodies is not recorded, so nobody is here for that.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Users {
+    pub known: BTreeMap<Package, PackageUsers>,
+    /// Those that name something that is called like the item, where it is not known what that is. By the reason. An item
+    /// that is in `known` is not here again. A name that only an unknown `use .. as ..` gives the item is not found.
+    pub possible: BTreeMap<LinkGap, BTreeMap<Package, PackageUsers>>,
+}
 
 /// A line of a manifest.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -163,16 +179,37 @@ fn one_id(id: Uuid) -> BTreeMap<String, DataValue> {
     BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(id)))])
 }
 
-fn packages(moment: Moment, ids: &BTreeSet<Uuid>) -> Result<BTreeMap<Uuid, Package>, DbError> {
-    let script = "wanted[id] <- $ids
-        ?[id, name, version] := wanted[id], *crate_context{ id, name, version @ 'NOW' }";
-    let rows = moment.rows(script, Database::ids_param(ids))?;
-    let rows = rows.iter().map(|row| {
-        let id = to_uuid(&row[0])?;
-        let (name, version) = (to_string(&row[1])?, to_string(&row[2])?);
-        Ok((id, Package { name, version, id }))
-    });
-    rows.collect()
+/// The loaded packages, each with its folder.
+struct Loaded(BTreeMap<Uuid, (Package, String)>);
+
+impl Loaded {
+    fn read(now: Moment) -> Result<Self, DbError> {
+        let script = "?[id, name, version, root] := *crate_context{ id, name, version, root_path: root @ 'NOW' }";
+        let rows = now.rows(script, BTreeMap::new())?;
+        let rows = rows.iter().map(|row| {
+            let id = to_uuid(&row[0])?;
+            let (name, version) = (to_string(&row[1])?, to_string(&row[2])?);
+            Ok((id, (Package { name, version, id }, to_string(&row[3])?)))
+        });
+        Ok(Self(rows.collect::<Result<_, DbError>>()?))
+    }
+
+    /// As the rows of a rule.
+    fn ids(&self) -> DataValue {
+        let ids = self.0.keys().map(|id| DataValue::Uuid(UuidWrapper(*id)));
+        DataValue::List(ids.map(|id| DataValue::List(vec![id])).collect())
+    }
+
+    /// The one that a line of a manifest means. Two versions of a package have one ID, so the folder decides, or the
+    /// version if there is none.
+    fn package(&self, id: &Uuid, folder: &DataValue, locked: &DataValue) -> Option<&Package> {
+        let (package, root) = self.0.get(id)?;
+        let is_same = match folder.get_str() {
+            Some(folder) => folder == root,
+            None => locked.get_str() == Some(&package.version),
+        };
+        is_same.then_some(package)
+    }
 }
 
 /// Where an item or `use` line is.
@@ -183,7 +220,11 @@ struct Place {
     owner: Option<Uuid>,
 }
 
-fn places(moment: Moment, ids: &BTreeSet<Uuid>) -> Result<BTreeMap<Uuid, Place>, DbError> {
+fn places(
+    moment: Moment,
+    loaded: &Loaded,
+    ids: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, Place>, DbError> {
     if ids.is_empty() {
         return Ok(BTreeMap::new());
     }
@@ -203,10 +244,8 @@ in_module[id, module, owner] := wanted[id], outer_of[id, owner], not is_module[o
 "#
     );
     let rows = moment.rows(&script, Database::ids_param(ids))?;
-    let namespaces = rows.iter().map(|row| to_uuid(&row[1]));
-    let packages = packages(moment, &namespaces.collect::<Result<_, _>>()?)?;
     let rows = rows.iter().map(|row| {
-        let package = packages.get(&to_uuid(&row[1])?).ok_or(DbError::NotFound)?;
+        let (package, _) = loaded.0.get(&to_uuid(&row[1])?).ok_or(DbError::NotFound)?;
         let place = Place {
             package: package.clone(),
             module: ModulePlace {
@@ -271,7 +310,7 @@ pub fn uses_of(db: &Database, item: Uuid) -> Result<Uses, DbError> {
             }
         }
     }
-    let places = places(now, &targets)?;
+    let places = places(now, &Loaded::read(now)?, &targets)?;
     for (id, address) in addresses(now, &targets)? {
         let place = places.get(&id).ok_or(DbError::NotFound)?;
         let items = uses.items.entry(place.package.clone()).or_default();
@@ -288,7 +327,7 @@ asked[line] := *file_mod{ owner_id: $id, declared_by @ 'NOW' }, line in declared
 asked[file] := *syntax_edge{ source_id: $id, target_id: file, relation_kind @ 'NOW' },
     relation_kind in ["ResolvesToDefinition", "CustomPath"]
 name[id] := asked[id]
-crate[id] := *crate_context{ id @ 'NOW' }
+crate[id] <- $crates
 name[type] := asked[id], crate[crate_id], *outside_user{ crate_id, target_id: id, source_id: type @ 'NOW' }
 owner[owner, role, depth] := name[id], *type_user{ target_id: id, role, owner_id: owner, depth @ 'NOW' }
 
@@ -319,69 +358,268 @@ glob[id] := of_module[id], *import{ id, is_glob @ 'NOW' }, is_glob == true
 ?[id, how, depth] := glob[id], not named[id], how = 'glob', depth = 0
 "#;
 
+/// `fit[source, cause, detail, first]`: the types and `use` lines that name something called `$names`, without a link.
+/// `first` is the package that the path starts with.
+const POSSIBLE: &str = r#"
+open[source, cause, detail] := *outside_gap{ source_id: source, cause, detail @ 'NOW' }, is_in(cause, $causes)
+named[source, cause, detail, kind, path] := open[source, cause, detail], *outside_name{ source_id: source, kind, path @ 'NOW' }
+fit[source, cause, detail, first] := named[source, cause, detail, _, path], is_in(last(path), $names), first = first(path)
+fit[source, cause, detail, first] := named[source, cause, detail, kind, path], kind == 'Import', length(path) > 2,
+    is_in(get(path, length(path) - 2), $enum_names), first = first(path)
+?[id, how, cause, detail, first] := fit[source, cause, detail, first],
+    *type_user{ target_id: source, role: how, owner_id: id @ 'NOW' }
+?[id, how, cause, detail, first] := fit[id, cause, detail, first], *import{ id @ 'NOW' }, how = 'import'
+"#;
+
+/// Items and `use` lines, by how they use an item.
+#[derive(Default)]
+struct Found {
+    items: BTreeMap<Uuid, BTreeSet<UseKind>>,
+    imports: BTreeSet<Uuid>,
+    globs: BTreeSet<Uuid>,
+}
+
+impl Found {
+    fn by_package(
+        self,
+        places: &BTreeMap<Uuid, Place>,
+    ) -> Result<BTreeMap<Package, PackageUsers>, DbError> {
+        let mut users = BTreeMap::<Package, PackageUsers>::new();
+        let place = |id: &Uuid| places.get(id).ok_or(DbError::NotFound);
+        for (id, kinds) in self.items {
+            let of_package = users.entry(place(&id)?.package.clone()).or_default();
+            of_package.items.insert(id, kinds);
+        }
+        for id in self.imports {
+            let Place {
+                package, module, ..
+            } = place(&id)?;
+            let of_package = users.entry(package.clone()).or_default();
+            of_package.imports.insert(module.clone());
+        }
+        for id in self.globs {
+            let Place {
+                package, module, ..
+            } = place(&id)?;
+            let of_package = users.entry(package.clone()).or_default();
+            of_package.globs.insert(module.clone());
+        }
+        Ok(users)
+    }
+}
+
+fn use_kind(role: &str) -> Result<(TypeUseRole, UseKind), DbError> {
+    let role = TypeUseRole::from_name(role)
+        .ok_or_else(|| DbError::Cozo(format!("unknown type-use role {role:?}")))?;
+    Ok((role, role.into()))
+}
+
 /// Who uses an item, in all loaded packages. The item and its own methods do not count, those in all impls of a type.
 pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
     let now = Moment::now(db);
     let script = [outer_rules!("outer_of", "asked"), USERS, COMPUTE_ONCE].concat();
     let mut owners = BTreeMap::<_, BTreeSet<UseKind>>::new();
-    let (mut imports, mut globs) = (BTreeSet::new(), BTreeSet::new());
+    let mut found = Found::default();
     let mut own = BTreeSet::from([item]);
-    for row in now.rows(&script, one_id(item))? {
+    let loaded = Loaded::read(now)?;
+    let mut params = one_id(item);
+    params.insert("crates".to_string(), loaded.ids());
+    for row in now.rows(&script, params)? {
         let id = to_uuid(&row[0])?;
         match to_string(&row[1])?.as_str() {
-            "import" => _ = imports.insert(id),
-            "glob" => _ = globs.insert(id),
+            "import" => _ = found.imports.insert(id),
+            "glob" => _ = found.globs.insert(id),
             role => {
-                let role = TypeUseRole::from_name(role)
-                    .ok_or_else(|| DbError::Cozo(format!("unknown type-use role {role:?}")))?;
+                let (role, kind) = use_kind(role)?;
                 if role == TypeUseRole::ImplSelf && row[2] == DataValue::from(0) {
                     own.insert(id);
                 }
-                owners.entry(id).or_default().insert(role.into());
+                owners.entry(id).or_default().insert(kind);
             }
         }
     }
-    let parts = match owners.is_empty() {
+    let lines = Lines::read(now, &loaded)?;
+    let candidates = candidates(now, item, &found.imports, lines.can_miss_users())?;
+
+    let named = candidates.iter().map(|candidate| candidate.id);
+    let parts = named.chain(owners.keys().copied()).collect::<BTreeSet<_>>();
+    let parts = match parts.is_empty() {
         true => BTreeMap::new(),
-        false => db.items_of_parts(&owners.keys().copied().collect())?,
+        false => db.items_of_parts(&parts)?,
     };
-    let mut items = BTreeMap::<_, BTreeSet<UseKind>>::new();
+    let item_of = |id: Uuid| parts.get(&id).copied().unwrap_or(id);
     for (owner, kinds) in owners {
-        let user = parts.get(&owner).copied().unwrap_or(owner);
-        if user != item {
-            items.entry(user).or_default().extend(kinds);
+        found.items.entry(item_of(owner)).or_default().extend(kinds);
+    }
+    let all = found.items.keys().chain(&found.imports).chain(&found.globs);
+    let mut all: BTreeSet<_> = all.copied().collect();
+    all.extend(candidates.iter().map(|candidate| item_of(candidate.id)));
+    all.insert(item);
+    let places = places(now, &loaded, &all)?;
+    let is_own = |id: &Uuid| {
+        let owner = places.get(id).and_then(|place| place.owner);
+        *id == item || owner.is_some_and(|owner| own.contains(&owner))
+    };
+    found.items.retain(|id, _| !is_own(id));
+
+    let mut possible = BTreeMap::<LinkGap, Found>::new();
+    if !candidates.is_empty() {
+        let of = &places.get(&item).ok_or(DbError::NotFound)?.package;
+        let ways = lines.ways_to(of.id);
+        for Candidate {
+            id,
+            kind,
+            cause,
+            first,
+        } in candidates
+        {
+            let id = item_of(id);
+            let user = &places.get(&id).ok_or(DbError::NotFound)?.package;
+            let is_known = found.items.contains_key(&id) || found.imports.contains(&id);
+            if is_known || is_own(&id) || !ways.contains(&(user.id, &first)) {
+                continue;
+            }
+            let of_cause = possible.entry(cause).or_default();
+            match kind {
+                Some(kind) => _ = of_cause.items.entry(id).or_default().insert(kind),
+                None => _ = of_cause.imports.insert(id),
+            }
         }
     }
-    let all = items.keys().chain(&imports).chain(&globs);
-    let places = places(now, &all.copied().collect())?;
-    let place = |id: &Uuid| places.get(id).ok_or(DbError::NotFound);
-    let mut users = Users::new();
-    for (id, kinds) in items {
-        let Place { package, owner, .. } = place(&id)?;
-        if owner.is_some_and(|owner| own.contains(&owner)) {
-            continue;
+    let possible = possible
+        .into_iter()
+        .map(|(cause, found)| Ok((cause, found.by_package(&places)?)));
+    Ok(Users {
+        possible: possible.collect::<Result<_, DbError>>()?,
+        known: found.by_package(&places)?,
+    })
+}
+
+/// Someone that names an item without a link.
+struct Candidate {
+    id: Uuid,
+    /// `None` for a `use` line.
+    kind: Option<UseKind>,
+    cause: LinkGap,
+    /// The package that the path starts with.
+    first: String,
+}
+
+/// Those that name something called like `item`. `imports`: the `use` lines that lead to it, which can give it other names.
+/// Most names without a link lead to packages that are not loaded, so these are only read if they can matter.
+fn candidates(
+    now: Moment,
+    item: Uuid,
+    imports: &BTreeSet<Uuid>,
+    with_not_loaded: bool,
+) -> Result<Vec<Candidate>, DbError> {
+    let script = [
+        "wanted[id] := id = $item\n",
+        &item_rules(),
+        "imported[id] <- $ids
+        ?[name, kind] := item[_, kind, name]
+        ?[name, kind] := imported[id], *import{ id, visible_name: name, vis_kind, is_glob @ 'NOW' }, vis_kind == 'public',
+            is_glob == false, item[_, kind, _]\n",
+        COMPUTE_ONCE,
+    ];
+    let mut params = Database::ids_param(imports);
+    params.insert("item".to_string(), DataValue::Uuid(UuidWrapper(item)));
+    let rows = now.rows(&script.concat(), params)?;
+    let mut names = Vec::new();
+    let mut is_enum = false;
+    for row in &rows {
+        names.extend(spellings(&to_string(&row[0])?));
+        is_enum |= row[1].get_str() == Some(crate::NodeType::Enum.relation_str());
+    }
+    let enum_names = if is_enum { names.clone() } else { Vec::new() };
+    let causes = LinkGap::OPEN.iter();
+    let causes = causes.filter(|cause| with_not_loaded || **cause != "NotStored");
+    let causes = causes.map(|cause| DataValue::from(*cause)).collect();
+    let params = [
+        ("names", names),
+        ("enum_names", enum_names),
+        ("causes", causes),
+    ];
+    let params = params.map(|(name, list)| (name.to_string(), DataValue::List(list)));
+    let script = [POSSIBLE, COMPUTE_ONCE].concat();
+    let rows = now.rows(&script, params.into())?;
+    let rows = rows.iter().map(|row| {
+        let kind = match to_string(&row[1])?.as_str() {
+            "import" => None,
+            role => Some(use_kind(role)?.1),
+        };
+        Ok(Candidate {
+            id: to_uuid(&row[0])?,
+            kind,
+            cause: LinkGap::read(&to_string(&row[2])?, row[3].get_str())?,
+            first: to_string(&row[4])?,
+        })
+    });
+    rows.collect()
+}
+
+/// The lines of the manifests of all loaded packages.
+struct Lines(Vec<Line>);
+
+struct Line {
+    owner: Uuid,
+    name: String,
+    is_dev: bool,
+    loaded: Option<Uuid>,
+    is_registry: bool,
+}
+
+impl Lines {
+    /// The table is small, so reading all of it is cheap.
+    fn read(now: Moment, loaded: &Loaded) -> Result<Self, DbError> {
+        let script = "?[owner_id, name, kind, package_id, folder, locked, source] :=
+            *dependency{ owner_id, name, kind, package_id, folder, locked, source @ 'NOW' }";
+        let rows = now.rows(script, BTreeMap::new())?;
+        let lines = rows.iter().map(|row| {
+            let found = loaded.package(&to_uuid(&row[3])?, &row[4], &row[5]);
+            Ok(Line {
+                owner: to_uuid(&row[0])?,
+                name: to_string(&row[1])?,
+                is_dev: row[2].get_str() == Some("Dev"),
+                loaded: found.map(|package| package.id),
+                is_registry: row[6].get_str() == Some("Registry"),
+            })
+        });
+        Ok(Self(lines.collect::<Result<_, DbError>>()?))
+    }
+
+    /// Whether a package that is not loaded can have items of loaded ones. A registry takes no package that depends on a
+    /// folder, so one that comes from there can only have items of others that do.
+    fn can_miss_users(&self) -> bool {
+        self.0.iter().any(|line| match line.loaded {
+            Some(_) => line.is_registry,
+            None => !line.is_registry,
+        })
+    }
+
+    /// The dependencies through which the items of `target` can be reached, each with the package that has the line.
+    fn ways_to(&self, target: Uuid) -> BTreeSet<(Uuid, &str)> {
+        let mut own = self.0.iter().filter(|line| line.loaded == Some(target));
+        let from_registry = own.any(|line| line.is_registry);
+        let leads = |line: &Line, with_it: &BTreeSet<Uuid>| match line.loaded {
+            Some(id) => with_it.contains(&id),
+            None => from_registry || !line.is_registry,
+        };
+        let mut with_it = BTreeSet::from([target]);
+        loop {
+            // A dependency for tests only cannot be passed on
+            let passed_on = self.0.iter().filter(|line| !line.is_dev);
+            let more = passed_on.filter(|line| leads(line, &with_it));
+            let more: BTreeSet<_> = more.map(|line| line.owner).collect();
+            let before = with_it.len();
+            with_it.extend(more);
+            if with_it.len() == before {
+                break;
+            }
         }
-        users
-            .entry(package.clone())
-            .or_default()
-            .items
-            .insert(id, kinds);
+        let ways = self.0.iter().filter(|line| leads(line, &with_it));
+        ways.map(|line| (line.owner, line.name.as_str())).collect()
     }
-    for id in imports {
-        let Place {
-            package, module, ..
-        } = place(&id)?;
-        let of_package = users.entry(package.clone()).or_default();
-        of_package.imports.insert(module.clone());
-    }
-    for id in globs {
-        let Place {
-            package, module, ..
-        } = place(&id)?;
-        let of_package = users.entry(package.clone()).or_default();
-        of_package.globs.insert(module.clone());
-    }
-    Ok(users)
 }
 
 /// The names of some users, in order.
@@ -394,24 +632,9 @@ pub fn addresses_of(db: &Database, ids: &BTreeSet<Uuid>) -> Result<Vec<ItemAddre
 /// What a package depends on directly, and which loaded packages depend on it. `None` if it is not loaded.
 pub fn package_links(db: &Database, package: Uuid) -> Result<Option<PackageLinks>, DbError> {
     let now = Moment::now(db);
-    let script = "?[id, name, version, root] := *crate_context{ id, name, version, root_path: root @ 'NOW' }";
-    let mut loaded = BTreeMap::new();
-    for row in now.rows(script, BTreeMap::new())? {
-        let id = to_uuid(&row[0])?;
-        let (name, version) = (to_string(&row[1])?, to_string(&row[2])?);
-        loaded.insert(id, (Package { name, version, id }, to_string(&row[3])?));
-    }
-    let Some((this, _)) = loaded.get(&package) else {
+    let loaded = Loaded::read(now)?;
+    let Some((this, _)) = loaded.0.get(&package) else {
         return Ok(None);
-    };
-    // Two versions of a package have one ID, so the folder decides, or the version if there is none
-    let loaded_as = |id: &Uuid, folder: &DataValue, locked: &DataValue| {
-        let (package, root) = loaded.get(id)?;
-        let is_same = match folder.get_str() {
-            Some(folder) => folder == root,
-            None => locked.get_str() == Some(&package.version),
-        };
-        is_same.then_some(package)
     };
     let mut links = PackageLinks {
         package: this.clone(),
@@ -422,7 +645,7 @@ pub fn package_links(db: &Database, package: Uuid) -> Result<Option<PackageLinks
         *dependency{ owner_id: $id, name, kind, package, package_id, requirement, locked, folder, is_optional @ 'NOW' }";
     for row in now.rows(script, one_id(package))? {
         let text = |value: &DataValue| value.get_str().map(str::to_string);
-        let found = loaded_as(&to_uuid(&row[3])?, &row[6], &row[5]);
+        let found = loaded.package(&to_uuid(&row[3])?, &row[6], &row[5]);
         let version = found.map(|package| package.version.clone());
         links.depends_on.push(Dependency {
             name: to_string(&row[0])?,
@@ -438,9 +661,9 @@ pub fn package_links(db: &Database, package: Uuid) -> Result<Option<PackageLinks
     let script = "?[owner_id, kind, locked, folder] :=
         *dependency{ owner_id, name, kind, package_id, locked, folder @ 'NOW' }, package_id == $id";
     for row in now.rows(script, one_id(package))? {
-        let user = loaded.get(&to_uuid(&row[0])?);
+        let user = loaded.0.get(&to_uuid(&row[0])?);
         if let Some((user, _)) = user
-            && loaded_as(&package, &row[3], &row[2]).is_some()
+            && loaded.package(&package, &row[3], &row[2]).is_some()
         {
             let is_dev = row[1].get_str() == Some("Dev");
             let only_dev = links.used_by.entry(user.clone()).or_insert(is_dev);

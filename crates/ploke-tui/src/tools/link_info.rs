@@ -56,8 +56,8 @@ pub struct NoLink {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsersInfo {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub note: Option<String>,
+    /// What is not recorded.
+    pub note: String,
     /// Items that name it in an impl, field or signature.
     pub users: usize,
     /// Modules with a `use` line for it.
@@ -65,6 +65,25 @@ pub struct UsersInfo {
     /// Those with the most users first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub packages: Vec<UsersInPackage>,
+    /// Those that name something that is called like it, where it is not known what that is. They are in no count above.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub possible: Vec<PossibleUsers>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PossibleUsers {
+    /// Why it is not known.
+    pub cause: String,
+    pub users: usize,
+    pub imports: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub first: Vec<NeighborGroup>,
+    /// How many users are not in `first`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub not_shown: usize,
+    /// `src/lib.rs crate::inner`
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub imported_in: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -110,6 +129,8 @@ fn is_zero(count: &usize) -> bool {
 
 const CALLS_NOTE: &str =
     "Only `use` lines are recorded. Search the text for its name to find calls and paths.";
+const BODIES_NOTE: &str =
+    "Code in the bodies of functions is not recorded. Search the text for its name to find that.";
 
 impl LinkInfo {
     pub(super) fn find(
@@ -137,8 +158,8 @@ impl LinkInfo {
             paths: paths.into_iter().take(FIRST).collect(),
         });
         let note = match kind {
-            NodeKind::Function | NodeKind::Const | NodeKind::Static => Some(CALLS_NOTE.to_string()),
-            _ => None,
+            NodeKind::Function | NodeKind::Const | NodeKind::Static => CALLS_NOTE,
+            _ => BODIES_NOTE,
         };
         let used_by = match kind.is_assoc() {
             true => None,
@@ -154,14 +175,10 @@ impl LinkInfo {
     }
 }
 
-fn users_info(
-    db: &Database,
-    users: Users,
-    note: Option<String>,
-    root: &Path,
-) -> Result<UsersInfo, DbError> {
+fn users_info(db: &Database, users: Users, note: &str, root: &Path) -> Result<UsersInfo, DbError> {
+    let Users { known, possible } = users;
     let count = |users: &PackageUsers| users.items.len() + users.imports.len();
-    let mut users: Vec<_> = users.into_iter().collect();
+    let mut users: Vec<_> = known.into_iter().collect();
     users.sort_by_key(|(_, users)| std::cmp::Reverse(count(users)));
     let mut names_left = NAMES;
     let mut packages = Vec::new();
@@ -192,11 +209,30 @@ fn users_info(
             glob_imports: users.globs.len(),
         });
     }
+    let possible = possible.into_iter().map(|(cause, users)| {
+        let items = users.values().flat_map(|users| users.items.keys());
+        let imports = users.values().flat_map(|users| &users.imports);
+        let count = items.clone().count();
+        let first: BTreeSet<_> = items.take(FIRST).copied().collect();
+        Ok(PossibleUsers {
+            cause: cause.to_string(),
+            users: count,
+            imports: imports.clone().count(),
+            not_shown: count - first.len(),
+            first: group(addresses_of(db, &first)?, root),
+            imported_in: imports
+                .take(FIRST)
+                .map(|place| shown(place, root))
+                .collect(),
+        })
+    });
+    let possible = possible.collect::<Result<_, DbError>>()?;
     Ok(UsersInfo {
-        note,
+        note: note.to_string(),
         users: users.iter().map(|(_, users)| users.items.len()).sum(),
         imports: users.iter().map(|(_, users)| users.imports.len()).sum(),
         packages,
+        possible,
     })
 }
 
