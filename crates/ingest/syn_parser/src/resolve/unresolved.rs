@@ -13,10 +13,11 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, CallOutcome, GenericParamNodeId, GenericParamOwnerId, ImplNode,
-        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
-        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
-        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId, TraitRefId, TypeDefNode,
+        AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, GenericParamNodeId, GenericParamOwnerId,
+        ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
+        MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
+        ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId,
+        TraitRefId, TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
@@ -223,7 +224,11 @@ impl<'a> GraphIndex<'a> {
         let with_macros = graph
             .macro_calls()
             .iter()
-            .filter(|call| matches!(call.outcome, CallOutcome::Gap(_)))
+            // A built-in derive makes nothing with a name, also when it fails.
+            .filter(|call| match &call.outcome {
+                CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
+                _ => false,
+            })
             .filter_map(|call| match call.owner {
                 MacroCallOwner::Module(module) => Some(module),
                 // Only the block sees what is defined there.

@@ -922,7 +922,7 @@ pub fn canonical_db_without_types() -> Result<Database, Error> {
     let path = FIXTURE_NODES_CANONICAL.checked_path()?.into_path();
     let db = Database::init_with_schema()?;
     let mut relations = db.prior_rels_for_current_schema_backup_import()?;
-    let holds_types = ["type_relation", "type_use", "type_contains"];
+    let holds_types = ["type_relation", "type_use", "type_contains", "type_user"];
     relations.retain(|relation| !holds_types.contains(&relation.as_str()));
     db.import_from_backup(&path, &relations)
         .map_err(DbError::from)?;

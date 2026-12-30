@@ -1,6 +1,7 @@
 //! Writes what a rule makes of a call.
 
 use crate::error::ExpandError;
+use crate::expression::Round;
 use crate::fragment::Fragment;
 use crate::matching::Bound;
 use crate::rules::{Part, Repeat, Rule, Rules};
@@ -32,23 +33,15 @@ struct Maker<'a> {
     argument: &'a Tokens,
     bound: &'a [Bound],
     package: PackageIndex,
-    /// The number of the present round, for each repetition around this place.
-    rounds: Vec<usize>,
+    /// The present round of each repetition around this place.
+    rounds: Vec<Round>,
     made: Writer,
 }
 
 impl<'a> Maker<'a> {
-    /// What the name stands for in the present round. A name outside of an inner repetition is the
-    /// same in each of its rounds.
+    /// What the name stands for in the present round.
     fn lookup(&self, name: usize) -> &'a Bound {
-        let mut bound = &self.bound[name];
-        for round in &self.rounds {
-            match bound {
-                Bound::Many(list) => bound = &list[*round],
-                Bound::One(_) => break,
-            }
-        }
-        bound
+        self.bound[name].in_rounds(&self.rounds)
     }
 
     fn write(&mut self, parts: &[Part]) -> Result<(), ExpandError> {
@@ -63,6 +56,13 @@ impl<'a> Maker<'a> {
                     }
                 }
                 Part::Crate => self.made.package(self.package),
+                Part::Expression(expression) => {
+                    let names = &self.rule.names;
+                    let made = expression.token(names, self.bound, &self.rounds, self.argument)?;
+                    if let Some((kind, text)) = made {
+                        self.made.word(kind, &text);
+                    }
+                }
                 Part::Name(name) => {
                     let Bound::One(piece) = self.lookup(*name) else {
                         let name = self.rule.names[*name].text.clone();
@@ -99,12 +99,12 @@ impl<'a> Maker<'a> {
                     if count == 0 && *repeat == Repeat::OneOrMore {
                         return Err(ExpandError::EmptyRepetition);
                     }
-                    for round in 0..count {
-                        if let Some(separator) = separator.clone().filter(|_| round > 0) {
+                    for index in 0..count {
+                        if let Some(separator) = separator.clone().filter(|_| index > 0) {
                             let definition = &self.rules.tokens;
                             self.made.copy(definition, separator, Some(Origin::MADE));
                         }
-                        self.rounds.push(round);
+                        self.rounds.push(Round { index, len: count });
                         self.write(parts)?;
                         self.rounds.pop();
                     }
@@ -117,21 +117,28 @@ impl<'a> Maker<'a> {
     /// How often the names in these parts repeat here, if one of them does.
     fn count(&self, parts: &[Part]) -> Result<Option<usize>, ExpandError> {
         let mut count = None;
+        let mut add = |found: Option<usize>| match (count, found) {
+            (Some(one), Some(other)) if one != other => {
+                Err(ExpandError::DifferentLengths(one, other))
+            }
+            _ => {
+                count = count.or(found);
+                Ok(())
+            }
+        };
+        let length = |name: usize| match self.lookup(name) {
+            Bound::Many(list) => Some(list.len()),
+            Bound::One(_) => None,
+        };
         for part in parts {
-            let found = match part {
-                Part::Name(name) => match self.lookup(*name) {
-                    Bound::Many(list) => Some(list.len()),
-                    Bound::One(_) => None,
-                },
-                Part::Repeat { parts, .. } => self.count(parts)?,
-                Part::Copy(_) | Part::Crate => None,
-            };
-            match (count, found) {
-                (Some(one), Some(other)) if one != other => {
-                    return Err(ExpandError::DifferentLengths(one, other));
+            match part {
+                Part::Name(name) => add(length(*name))?,
+                Part::Expression(expression) => {
+                    let names = expression.names().into_iter();
+                    names.map(length).try_for_each(&mut add)?;
                 }
-                (None, found) => count = found,
-                _ => {}
+                Part::Repeat { parts, .. } => add(self.count(parts)?)?,
+                Part::Copy(_) | Part::Crate => {}
             }
         }
         Ok(count)

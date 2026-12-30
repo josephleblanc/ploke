@@ -14,7 +14,8 @@ Tokens are estimated as characters / 4. Lists are cut (40 names, 10 files or rea
 | Why is this item not found | the errors of `code_item_lookup` and `code_item_edges`, the note of `request_code_context` | about 60 and 20 for each more reason |
 | What did my edit do to made items | `macro_effects` in the result of an applied edit | 40 and more |
 
-Without macros around an item, nothing is added.
+Without macros around an item, nothing is added. A derive counts as a call, but not in `macro_effects`, and not as a reason why a struct or
+function is not found.
 
 The search note only comes when a search has no result at all. A dense search nearly always has one.
 
@@ -51,4 +52,5 @@ Read, not changed:
    not say that a macro made it.
 2. `CommonFields::try_from_query_result` in `ploke-db/src/get_by_id/mod.rs` needs a place in a file, so it fails for a made item. I found no
    caller.
-3. `request_code_context` can show a module whose text has a call that is not expanded, and does not say so.
+3. The comment above made code (`show_items` in `ploke-io`) and the refusal of an edit say "`Clone!`" for what `derive(Clone)` made.
+4. `request_code_context` can show a module whose text has a call that is not expanded, and does not say so.
