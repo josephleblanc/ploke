@@ -10,6 +10,7 @@ use super::*;
 pub(super) fn transform_imports(
     db: &impl PutRow,
     imports: Vec<ImportNode>,
+    parents: &Parents,
 ) -> Result<(), TransformError> {
     for import in imports.into_iter() {
         // let schema = &FUNCTION_NODE_SCHEMA;
@@ -50,6 +51,10 @@ pub(super) fn transform_imports(
         import_params.insert(
             schema.docstring().to_string(),
             text_or_null(&import.docstring),
+        );
+        import_params.insert(
+            schema.module_id().to_string(),
+            parents.module_of(import.id.into())?,
         );
         put_attributes(db, import.id.as_any(), &import.attributes)?;
         db.put_row(schema.relation, import_params)?;
@@ -148,7 +153,7 @@ mod tests {
 
     use crate::{
         schema::{log_db_result, primary_nodes::ImportNodeSchema},
-        transform::imports::transform_imports,
+        transform::{imports::transform_imports, parents::Parents},
     };
 
     #[test]
@@ -185,7 +190,8 @@ mod tests {
         create_import_schema(&db)?;
 
         // transform and insert impls into cozo
-        transform_imports(&db, merged.graph.use_statements)?;
+        let parents = Parents::new(&merged.graph.relations)?;
+        transform_imports(&db, merged.graph.use_statements, &parents)?;
 
         Ok(())
     }

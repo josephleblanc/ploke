@@ -58,6 +58,7 @@ pub mod create_file;
 pub mod error;
 pub mod get_code_edges;
 pub mod insert_rust_item;
+pub mod link_info;
 pub mod list_dir;
 mod lookup_support;
 pub mod macro_info;

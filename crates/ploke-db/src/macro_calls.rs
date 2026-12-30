@@ -368,19 +368,31 @@ pub fn gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
 /// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls. A
 /// module can be given as its `mod` line or as the file that this leads to.
 pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
-    let mut gaps = gaps(db)?;
-    if gaps.is_empty() {
-        return Ok(gaps);
-    }
-    let script =
-        "?[id] := *type_user{ target_id: $id, role: 'ImplSelf', owner_id: id, depth: 0 @ 'NOW' }";
+    // A workspace can have thousands of gaps, so those of the item are picked before more is read about them
+    let script = format!(
+        r#"
+inside[id] := id = $id
+inside[id] := *type_user{{ target_id: $id, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }}, depth == 0
+inside[id] := inside[outer], *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
+    relation_kind in ["Contains", "ResolvesToDefinition", "CustomPath", "ImplAssociatedItem", "TraitAssociatedItem"]
+of_call[id, owner, derives_on] := *macro_gap{{ call_id: id @ 'NOW' }},
+    *macro_call{{ id, owner_id: owner, derives_on @ 'NOW' }}
+?[id] := of_call[id, owner, _], inside[owner]
+?[id] := of_call[id, _, derives_on], derives_on == $id
+{COMPUTE_ONCE}
+"#
+    );
+    let now = Moment::now(db);
     let params = BTreeMap::from([("id".to_string(), uuid_value(item))]);
-    let mut inside = BTreeSet::from([item]);
-    for row in Moment::now(db).rows(script, params)? {
-        inside.insert(to_uuid(&row[0])?);
+    let calls = now.rows(&script, params)?;
+    let calls: BTreeSet<_> = calls
+        .iter()
+        .map(|row| to_uuid(&row[0]))
+        .collect::<Result<_, _>>()?;
+    match calls.is_empty() {
+        true => Ok(Vec::new()),
+        false => gaps_of(now, Some(&calls)),
     }
-    gaps.retain(|gap| !gap.around.is_disjoint(&inside) || gap.derives_on == Some(item));
-    Ok(gaps)
 }
 
 /// The calls that are not expanded and could make what is asked for at this path, in the package that has `file`.

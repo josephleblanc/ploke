@@ -75,10 +75,13 @@ the whole table. What is stored for the other direction:
 
 | From | To | Read |
 |---|---|---|
-| an item | the module, impl or trait around it | `module_id` or `owner_id` in its own row (`outer_rules!`, `ABOVE_WANTED_RULES`). Imports have neither |
+| an item | the module, impl or trait around it | `module_id` or `owner_id` in its own row (`outer_rules!`, `ABOVE_WANTED_RULES`) |
 | the module of a file | the `mod` lines that lead to it | `file_mod.declared_by` |
 | the path of a module | the module | `module_at`, with the `namespace` of the crate first |
 | an item of the crate | who uses it in a type, and its impls (role `ImplSelf`, depth 0) | `type_user` |
+| an item | the `use` lines and types of other packages that lead to it | `outside_user`, whose key starts with `crate_id`: join it with all of `crate_context` |
+| such a type | who uses it | `type_user`, with the ID of the type as `target_id` |
+| an item | the `use` lines for it in its package | `syntax_edge` with `ImportedBy`, from the item |
 
 - A value inside the braces counts as a known column. `*syntax_edge{source_id: x, target_id, relation_kind: "Contains" @ 'NOW'}` knows
   the first and the third column, and for that gap reads the whole table. Write `relation_kind @ 'NOW'}, relation_kind == "Contains"`.
