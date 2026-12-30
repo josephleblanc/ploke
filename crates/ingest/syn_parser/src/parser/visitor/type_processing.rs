@@ -12,8 +12,9 @@ use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
 use syn::{
-    BoundLifetimes, GenericArgument, GenericParam, Lifetime, MacroDelimiter, Path, PathArguments,
-    PathSegment, ReturnType, Token, TraitBound, TraitBoundModifier, Type, TypeParamBound, TypePath,
+    BoundLifetimes, GenericArgument, GenericParam, Lifetime, Macro, MacroDelimiter, Path,
+    PathArguments, PathSegment, ReturnType, Token, TraitBound, TraitBoundModifier, Type,
+    TypeParamBound, TypePath,
 };
 
 /// Tokens with a space between them. The IDs of types with constants depend on it, so a test holds such a text, in case
@@ -119,6 +120,11 @@ impl<'ast> Visit<'ast> for NamesInType<'_> {
 
     fn visit_lifetime(&mut self, lifetime: &'ast Lifetime) {
         self.add(lifetime.to_string());
+    }
+
+    /// The text in its brackets may name a parameter.
+    fn visit_macro(&mut self, _: &'ast Macro) {
+        self.has_param = true;
     }
 }
 
