@@ -180,6 +180,15 @@ pub enum StdItem {
     ConstOfImpl(u32, u32),
 }
 
+impl StdItem {
+    pub fn is_const(self) -> bool {
+        match self {
+            Self::Const(_) | Self::ConstOfTrait(..) | Self::ConstOfImpl(..) => true,
+            Self::Function(_) | Self::OfTrait(..) | Self::OfImpl(..) => false,
+        }
+    }
+}
+
 /// What is declared of a [`StdItem`], with its own parameters.
 pub(super) struct Given<'k> {
     pub(super) asks: &'k [Goal],
@@ -1030,6 +1039,30 @@ impl Known {
         }
     }
 
+    /// The type and the name of the variant that `path` leads to. Without the record of `std` nobody has checked that the
+    /// type has such a variant.
+    pub(super) fn variant_at<'p>(&'p self, path: &'p [String]) -> Option<(&'p KnownType, &'p str)> {
+        if self.is_whole {
+            return self.tree.at(path).iter().find_map(|item| match item {
+                NamedItem::Constructor(id, Some(at)) => {
+                    let of = self.type_of(*id);
+                    Some((of, &of.variants[*at as usize][..]))
+                }
+                _ => None,
+            });
+        }
+        let (name, of) = path.split_last()?;
+        if let Some(of) = self.type_at(of) {
+            return Some((of, name));
+        }
+        let of = match (&Self::canonical(path)?[..], &of[1..]) {
+            ("Some" | "None", [_, _]) => "option::Option",
+            ("Ok" | "Err", [_, _]) => "result::Result",
+            _ => return None,
+        };
+        Some((self.type_of(self.type_named(of)), name))
+    }
+
     /// The function, const or static at `path`.
     pub(super) fn value_at(&self, path: &[String]) -> Option<StdItem> {
         self.tree.at(path).iter().find_map(|item| match item {
@@ -1322,6 +1355,30 @@ impl Known {
         let is_open = self.is_whole && field.is_public && field.variant.is_none();
         let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
         is_open.then(|| field.ty.replace(&put))
+    }
+
+    /// All fields of the type, or of one variant of it. `None` if they are not known, or if others may not see them all.
+    pub(super) fn fields_with(
+        &self,
+        id: StdId,
+        args: &[Arg],
+        variant: Option<&str>,
+    ) -> Option<Vec<(Option<String>, Ty)>> {
+        let of = self.type_of(id);
+        let number = match variant {
+            Some(name) => {
+                let mut variants = of.variants.iter();
+                Some(variants.position(|own| own == name)? as u32)
+            }
+            None => None,
+        };
+        let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
+        let fields = of.fields.iter().filter(|field| field.variant == number);
+        let fields = fields.map(|field| {
+            let is_open = variant.is_some() || field.is_public;
+            is_open.then(|| (field.name.clone(), field.ty.replace(&put)))
+        });
+        self.is_whole.then(|| fields.collect()).flatten()
     }
 
     /// What the trait gives as `name` if an impl does not say it.

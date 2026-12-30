@@ -76,6 +76,7 @@ mod signature;
 mod solve;
 mod text;
 mod ty;
+mod values;
 mod written;
 
 pub use given::StdCall;
@@ -88,8 +89,10 @@ pub use methods::{
 pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
-    Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
+    Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey, TraitRef, Ty,
+    TypeKey,
 };
+pub use values::{Called, FieldTypes, ValueType};
 pub use written::Missing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -942,16 +945,25 @@ impl<'a> Impls<'a> {
 
     // ---- Questions ----
 
+    fn missed(&self, id: Option<OpenId>) -> Option<&super::unresolved::UnresolvedType> {
+        match id? {
+            OpenId::Written(id) => self.links.unlinked.get(&id),
+            OpenId::Code(_) => None,
+        }
+    }
+
     /// The kind of a doubt, with the name that it is about.
     pub fn reason(&self, doubt: &Doubt) -> String {
         match doubt {
-            Doubt::Type(id) => match id.and_then(|id| self.links.unlinked.get(&id)) {
+            Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
+            Doubt::Type(id) => match self.missed(*id) {
                 Some(missed) => {
                     format!("name {} ({})", missed.path.join("::"), missed.cause.label())
                 }
                 None => "type that cannot be read".to_string(),
             },
             Doubt::Consts(..) => "constants".to_string(),
+            Doubt::Paths(a, b) if b.is_empty() => format!("which type? {}", a.join("::")),
             Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
             Doubt::ForeignTrait(TraitKey::Outside { path, id }) if path.is_empty() => {
                 let missed = id.and_then(|id| self.links.unlinked.get(&id));

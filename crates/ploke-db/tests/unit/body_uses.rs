@@ -123,8 +123,10 @@ fn code_has_rows_that_follow_its_changes() {
     let wanted_gaps = [
         "Function Call Name not found absent::call",
         "Function MacroCall MacroCall null println",
-        "Function MethodCall NeedsTypes null fade",
-        "Function MethodCall NeedsTypes null glow",
+        // `Lamp` has no `glow`, so what comes after it has no type.
+        "Function MethodCall NeedsTypes fault in types fade",
+        "Function MethodCall NeedsTypes fault in types glow",
+        "Function MethodCall NoSuchItem null glow",
     ];
     assert_eq!(gaps(&db), wanted_gaps);
     assert_eq!(outside(&db), ["Function Call One [std mem drop]"]);

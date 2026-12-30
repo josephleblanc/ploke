@@ -207,7 +207,7 @@ fn names_of_items_lead_to_them() {
 
 fn what_needs_types_is_a_gap_with_its_cause() {
     for (code, wanted) in [
-        ("lamp.glow();", "glow MethodCall ? needs types"),
+        ("let f = |x| x.glow();", "glow MethodCall ? closure"),
         ("<fn()>::area();", "<fn()>::area Call ? needs types"),
         ("missing();", "missing Call ? not found"),
         ("Lamp::missing();", "Lamp::missing Call ? no such item"),

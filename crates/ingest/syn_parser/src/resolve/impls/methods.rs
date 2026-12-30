@@ -211,6 +211,14 @@ impl Candidates {
         }
     }
 
+    /// The only one, also if it is outside.
+    pub fn meant(&self) -> Option<&Method> {
+        match (&self.methods[..], &self.outside) {
+            ([], Some(outside)) => outside.one.as_deref(),
+            _ => self.one(),
+        }
+    }
+
     fn of(methods: Vec<Method>) -> Self {
         Self {
             methods,
@@ -346,7 +354,7 @@ impl<'a> Methods<'a> {
     }
 }
 
-type Found<T> = Result<T, SynParserError>;
+pub(super) type Found<T> = Result<T, SynParserError>;
 
 /// A method that can be meant.
 #[derive(Clone)]
@@ -564,6 +572,24 @@ impl<'a> Impls<'a> {
         if let (Some(own @ Ty::Param(_)), Some(of_trait)) = (&place.self_type, &place.of_trait) {
             known.push(own.clone().has(of_trait.clone()));
         }
+        // `x: impl Shape` is a parameter with a bound, in other words.
+        let params = match owner {
+            CodeOwner::Function(id) => &self.function_node(id)?.parameters[..],
+            CodeOwner::Method(id) => &self.method_node(id)?.parameters[..],
+            CodeOwner::AssocConst(_) | CodeOwner::Item(_) | CodeOwner::Inside(_) => &[],
+        };
+        for param in params {
+            let ty = self.links.lower(param.type_id, &place)?;
+            ty.any(&mut |part| {
+                if let Ty::Opaque(_, goals) = part {
+                    known.extend(goals.iter().filter_map(|goal| match goal {
+                        Goal::Has(_, of_trait) => Some(part.clone().has(of_trait.clone())),
+                        _ => None,
+                    }));
+                }
+                false
+            });
+        }
         let mut site = CodeSite {
             place,
             module,
@@ -649,7 +675,7 @@ impl<'a> Impls<'a> {
         }
     }
 
-    fn method_node(&self, id: MethodNodeId) -> Found<&'a MethodNode> {
+    pub(super) fn method_node(&self, id: MethodNodeId) -> Found<&'a MethodNode> {
         match self.methods.nodes.get(&AssocId::Method(id)) {
             Some(AssocNode::Method(node)) => Ok(node),
             _ => Err(internal(format!("{id} is not in the graph"))),
@@ -1756,7 +1782,7 @@ impl<'a> Impls<'a> {
     }
 
     /// The parameters in `params`, and what each stands for.
-    fn arguments(
+    pub(super) fn arguments(
         &self,
         solver: &mut Solver<'_, 'a>,
         params: &'a [GenericParamNode],
@@ -1803,7 +1829,7 @@ impl<'a> Impls<'a> {
     }
 
     /// `ty` with everything put in that is known, and nothing left that only this question knows.
-    fn closed(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Ty> {
+    pub(super) fn closed(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Ty> {
         let ty = solver.normal(ty)?;
         Ok(ty.without_vars())
     }
@@ -1847,10 +1873,33 @@ impl<'a> Impls<'a> {
         }
     }
 
+    pub(super) fn function_node(
+        &self,
+        id: FunctionNodeId,
+    ) -> Found<&'a crate::parser::nodes::FunctionNode> {
+        let node = self.functions.get(&id).copied();
+        node.ok_or_else(|| internal(format!("{id} is not in the graph")))
+    }
+
+    /// The place in the signature of the method.
+    pub(super) fn around_method(&self, id: MethodNodeId) -> Found<Place<'a>> {
+        self.in_method(
+            self.methods.owners[&AssocId::Method(id)],
+            self.method_node(id)?,
+        )
+    }
+
+    /// What the method gives, or the type of the const, as it is written.
+    pub(super) fn declared_type(&self, id: AssocId) -> Found<Ty> {
+        let node = self.methods.nodes.get(&id).copied();
+        let node = node.ok_or_else(|| internal(format!("{id:?} is not in the graph")))?;
+        let (_, ty) = self.written_signature(self.methods.owners[&id], node)?;
+        Ok(ty)
+    }
+
     /// What `f::<args>()` gives.
     pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
-        let node = self.functions.get(&id).copied();
-        let node = node.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
+        let node = self.function_node(id)?;
         let place = Place::of(&node.generic_params, &node.where_predicates);
         let output = self.output_of(
             node.id.into(),

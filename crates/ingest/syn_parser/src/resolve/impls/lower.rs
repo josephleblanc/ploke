@@ -315,7 +315,7 @@ impl<'a> Links<'a> {
                 Ty::Opaque(OpaqueId::Written(any), goals)
             }
             TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => {
-                Ty::Open(Some(any))
+                Ty::Open(Some(any.into()))
             }
         })
     }
@@ -347,7 +347,7 @@ impl<'a> Links<'a> {
                     return Err(internal(format!("{id} is not a type alias")));
                 };
                 let Some(asked) = place.asked.with(Question::Alias(id)) else {
-                    return Ok(Ty::Open(Some(any)));
+                    return Ok(Ty::Open(Some(any.into())));
                 };
                 let own = self.in_def(id)?;
                 let params = &def.generic_params;
@@ -391,7 +391,7 @@ impl<'a> Links<'a> {
         let asked = place.asked.with(Question::Given(id, name.to_string()));
         match (given.and_then(|given| given.type_id), asked) {
             (Some(id), Some(asked)) => self.lower(id, &self.in_impl_for(node, &asked)?),
-            _ => Ok(Ty::Open(Some(any))),
+            _ => Ok(Ty::Open(Some(any.into()))),
         }
     }
 
@@ -408,23 +408,23 @@ impl<'a> Links<'a> {
             }
         }
         let Some(missed) = self.unlinked.get(&any) else {
-            return Ok(Ty::Open(Some(any)));
+            return Ok(Ty::Open(Some(any.into())));
         };
         if matches!(missed.cause, crate::resolve::unresolved::Cause::Builtin) {
             let name = node.path.last().map(String::as_str);
             let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
-            return Ok(name.map_or(Ty::Open(Some(any)), Ty::Builtin));
+            return Ok(name.map_or(Ty::Open(Some(any.into())), Ty::Builtin));
         }
         let [path] = &missed.outside[..] else {
-            return Ok(Ty::Open(Some(any)));
+            return Ok(Ty::Open(Some(any.into())));
         };
         if node.qualifier.is_some() {
-            return Ok(Ty::Open(Some(any)));
+            return Ok(Ty::Open(Some(any.into())));
         }
         let args = angle(&node.args).filter_map(|arg| self.lower_arg(arg, place).transpose());
         let args: Vec<_> = args.collect::<Lowered<_>>()?;
         if let Some(known) = self.known.type_at(path) {
-            return Ok(known.with(args).unwrap_or(Ty::Open(Some(any))));
+            return Ok(known.with(args).unwrap_or(Ty::Open(Some(any.into()))));
         }
         Ok(Ty::Outside {
             path: path.clone(),
@@ -434,7 +434,7 @@ impl<'a> Links<'a> {
 
     /// `T::Out` or `<T as Shape>::Out`.
     fn lower_assoc(&self, any: AnyTypeId, node: &NamedTypeNode, place: &Place<'a>) -> Lowered<Ty> {
-        let open = Ok(Ty::Open(Some(any)));
+        let open = Ok(Ty::Open(Some(any.into())));
         // `T::Out<'a>` is as good as `T::Out`, as lifetimes are left out everywhere.
         let has_values = node.args.iter().any(|of| match &of.args {
             GenericArgs::Angle(args) => args
@@ -487,7 +487,7 @@ impl<'a> Links<'a> {
                 of_trait,
                 name: name.clone(),
             })),
-            None => Ty::Open(Some(any)),
+            None => Ty::Open(Some(any.into())),
         })
     }
 
@@ -810,7 +810,7 @@ impl<'a> Links<'a> {
                     },
                     ty,
                 ),
-                None => Goal::Unknown(Doubt::Type(Some(any))),
+                None => Goal::Unknown(Doubt::Type(Some(any.into()))),
             });
             Ok(())
         };
@@ -847,10 +847,10 @@ impl<'a> Links<'a> {
                             }));
                             self.add_bounds(&whole, &node.bounds, place, &mut more)?;
                         }
-                        None => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
+                        None => more.push(Goal::Unknown(Doubt::Type(Some(any.into())))),
                     }
                 }
-                _ => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
+                _ => more.push(Goal::Unknown(Doubt::Type(Some(any.into())))),
             }
         }
         Ok((of_trait, more))
@@ -1025,7 +1025,7 @@ impl<'a> Links<'a> {
                 },
             };
             // rustc refuses the rest: too few arguments, or one of the wrong kind.
-            let arg = given.unwrap_or(Arg::Type(Ty::Open(any)));
+            let arg = given.unwrap_or(Arg::Type(Ty::Open(any.map(Into::into))));
             known.insert(param.id, arg.clone());
             args.push(arg);
         }

@@ -242,12 +242,14 @@ fn users_are_found_in_all_members() {
     let (known, _) = parts(users_of(&db, id(&db, "function", "run")));
     assert_eq!(users(&db, &known), ["as_value Call 1"]);
 
-    // The type of `lamp` is not known, only the name of the method
+    // The type of `lamp` is known by its name in the other package, which could also be that of an alias. So this is "one
+    // of", until the packages are read together.
     let (known, gaps) = parts(users_of(&db, id(&db, "method", "glow")));
-    assert_eq!(known, []);
+    assert_eq!(users(&db, &known), ["method MethodCall one of 1"]);
     let gaps = hidden(&db, &gaps);
     assert_eq!(gaps[..1], anywhere);
-    assert_eq!(gaps[1..], ["method may: NeedsTypes glow"]);
+    let open = "method may: Doubt (which type? core_lib::light::Lamp) glow";
+    assert_eq!(gaps[1..], [open]);
 }
 
 #[test]
@@ -299,8 +301,8 @@ fn uses_of_code_are_found_in_all_members() {
     let (known, gaps) = of_path(&["std", "mem", "drop"]);
     assert_eq!(users(&db, &known), ["unknown Call 1"]);
     let wanted = [
+        "Doubt (which type? core_lib::light::Lamp) in 1",
         "MacroCall in 1",
-        "NeedsTypes in 1",
         "NotLoaded(\"serde\") in 1",
         "OfTrait in 1",
     ];
