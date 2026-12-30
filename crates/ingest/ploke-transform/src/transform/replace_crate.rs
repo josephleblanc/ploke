@@ -709,15 +709,11 @@ impl Table {
             }
             *cell = value;
         }
+        let columns = self.keys.iter().chain(&self.vals).zip(&self.types);
         let places = (0..cells.len()).filter(|place| *place != self.keys.len());
-        for (place, column_type) in places.zip(&self.types) {
+        for (place, (column, column_type)) in places.zip(columns) {
             let cell = &cells[place];
             if !has_type(cell, column_type) {
-                let column = self.keys.iter().chain(&self.vals);
-                let column = column
-                    .zip(&self.types)
-                    .nth(place - usize::from(place > self.keys.len()));
-                let column = column.map_or("", |(column, _)| column);
                 let found = Some(cell).filter(|cell| **cell != DataValue::Bot);
                 return invalid(format!(
                     "`{}.{column}` must be `{column_type}`, found {found:?}",
@@ -1029,12 +1025,7 @@ mod tests {
         let rows = ParsedRows::new().expect("the tables of the schema");
         let [lamp, glow] = [1, 2].map(|id| DataValue::Uuid(UuidWrapper(Uuid::from_u128(id))));
         let text = |text: &str| DataValue::from(text);
-        let put = |table: &str, row: &[(&str, DataValue)]| {
-            let row = row
-                .iter()
-                .map(|(column, value)| (column.to_string(), value.clone()));
-            rows.put_row(table, row.collect())
-        };
+        let put = |table: &str, row: &[(&str, DataValue)]| rows.put_row(table, row.iter().cloned());
         let context = CrateContextSchema::SCHEMA;
         let package = [
             (context.id(), lamp.clone()),
