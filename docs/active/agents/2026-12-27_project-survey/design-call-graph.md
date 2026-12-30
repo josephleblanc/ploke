@@ -12,21 +12,55 @@ of call shapes for tests.
 >   Edits outside the item change nothing. IDs of existing nodes did not change.
 > - **Names in code** (`parser/visitor/bodies.rs`, `resolve/type_resolution_v2/bodies.rs`), as the ribs of rustc: `let` holds from the next statement to the end of the block, parameters of closures and names of patterns in their arm or body. Items and `use` in a
 >   block hold in the whole block, also above their line. An item in code does not see the locals around it. A name alone in a pattern is a constant or unit struct if there is one, and otherwise a new local name. Assumption: a name in lower case in a pattern
->   is always a local name, so a constant in lower case gets no row there. A name that is surely local has no row.
+>   is always a local name, so a constant in lower case gets no row there. A name that is surely local has no row, unless it is called: then what runs is not known, and it is a gap with the cause "a value".
 > - **`Lamp::new`** is the item `new` of the impls of `Lamp` without a trait, if there is just one. With several (`Lamp<u8>`, `Lamp<u16>`) the cause is "several", and with none "of a trait". `Self::x` in the impl of a trait also finds the item of that impl.
 > - **Not read:** arguments of macro calls in code (a gap for each call), code of built-in derives, types in code, modules inside functions. Items inside functions have no nodes, so names that lead to them have the cause "in the body".
 >   Code of items that a macro made is read, but it is in no file, so the comparison with rustc only counts its links.
-> - **Stored:** `body_link {owner_id, target_id, kind => owner_kind, target_kind, places}` and `body_gap {owner_id => owner_kind, methods, macros, outside, others}`. `body_gap` has each name once: methods called as `x.glow()`, macros that are not expanded, paths into other
->   packages, and the rest with the cause in front. Paths are written as `a::b`. "Who may call a method named `glow`" is `*body_gap{owner_id, methods @ 'NOW'}, is_in('glow', methods)`. Not stored: where a name without a link stands, and how often. If the builds of a package differ, a name can have several links, and it is a gap
+> - **Stored:** `body_link {owner_id, target_id, kind => owner_kind, target_kind, places}` and `body_gap {owner_id => owner_kind, methods, macros, others}`. `body_gap` has each name once: methods called as `x.glow()`, macros that are not expanded, and the rest with the cause in front. Paths are written as `a::b`. "Who may call a method named `glow`" is `*body_gap{owner_id, methods @ 'NOW'}, is_in('glow', methods)`. Not stored: where a name without a link stands, and how often. If the builds of a package differ, a name can have several links, and it is a gap
 >   only if no build has a link.
+> - **Out of the package:** `body_outside` has, for each owner, the names that lead to other packages and to the standard library, with their full paths, the kind (call, value, literal, pattern) and the places. Imports and aliases are followed: `use std::process::Command as C; C::new(..)` is `std::process::Command::new`.
+>   Names of the prelude are `std::prelude::v1::..`. `exported_member` has the `pub` items of the types and traits that others can name, with those that an alias leads to. Both follow from one
+>   package alone. The pass that links packages (`replace_crate/link/code.rs`) makes `body_outside_link`, with the columns of `body_link`, and `body_outside_gap`, a list of cause and path for each owner. It runs again if either package changes. It is the same pass and
+>   the same lookup as for imports and types. A name that a macro in the module may define gets no link, even if a glob import has it. Paths that lead only to the standard library have no row in `body_outside_gap`, since it is never stored.
+> - **Queries** (`ploke-db/src/code_uses.rs`, no tool uses them): `users_of(item)` gives whose code names it, in all packages, each with its kind and places, and apart from that who may: the name fits, and what it leads to is not known. `uses_of(owner)` gives what its code names, and each
+>   name without a link with the cause. `users_of_path(["std", "process"])` gives whose code names something outside, or anything below that path. Asking about an item of another kind is an error. In ploke `users_of` takes about 0.21 s (up to 0.4 s with 685 possible users), since a target is found by reading the whole table (71 ms of it for `body_link`), and `uses_of` 7 ms. A table that starts with the target would make it fast,
+>   for about 5% more rows; worth it when a tool asks.
 > - **Saved databases:** one made with the feature is refused without it, and the other way round, since the number of its data format is negative. Before that, it opened, and then storing a crate failed each time. All other rows and IDs are the same with and
 >   without the feature; the test `the_data_format_is_known` compares them.
 > - **The judge** is not MIR but two other outputs: `-Zunpretty=hir-tree` has what names decide, `-Zunpretty=thir-tree` what types decide (`Lamp::new`, and the method of every `x.glow()`, which the next step can use). Both have the place in the text, so each
 >   name is compared by itself. Saved in `tests/rustc_bodies/`; run `cargo run -p xtask --features body_uses -- compare-rustc --bodies`.
 > - **Against rustc**, 12 packages: 4,782 links are the same and none is wrong. 1,116 links in code that a macro made and 665 at places where rustc prints nothing (at the first count of 668: 585 in tests, 44 patterns such as `Self::Off`, 39 behind a `cfg` that is off) are **not checked**. Of the names
 >   that rustc leads to the package and that have no link, 3,736 are method calls and 104 others need types. Each place is also compared with the text there: 71,174 names, none misplaced. rustix has few links because its `backend` is chosen by a build script that has not run.
-> - **Cost** on ploke's own workspace after lane `pace`, release build: 8.65 to 9.42 s, 8.9% more (medians of 20 runs each in two sessions, which gave 10.1% and 7.6%, so the limit of 10% is met but not by much); rows 1,185,626 to 1,262,988, 6.5% more (56,137 links, 21,168 rows of gaps); 264.6 to 283.9 MB,
->   7.3% more. Of the extra time about 0.16 s is parsing, 0.1 s resolving, 0.1 s making the rows, 0.2 s importing them. The feature is still off; whether to turn it on is for the owner.
+> - **Links between packages against rustc**, once, with throwaway code, for 14 members of ploke with their tests (not `ploke-tui`, whose output does not fit in 8 GB, nor `ploke-eval` and the egui crates): 2,570 of the 6,770 linked places lie there, and all lead to the item that rustc has. For 2,499 the path or place is the same, 65 lead to
+>   items that a macro made, for which rustc gives the place in the macro, and 6 were compared by hand. The other 4,200 are not checked. Without a link are 1,811 names, all but 4 method calls (those 4 stand in macro calls), 29 behind a feature that ploke does not turn on, and 4 of traits. Of the links inside these members
+>   14,390 are the same, and the 2,748 that the comparison printed were sorted by kind: `Self`, two names for one test crate, items made by macros, and code that `#[tokio::test]` puts at the same place. None is wrong.
+> - **Cost** on ploke's own workspace, release build, 20 runs each in turn: 9.05 to 10.02 s (medians), 10.7% more; rows 1,276,241 to 1,388,209, 8.8% more (57,406 links, 20,200 rows of gaps, 13,278 of names that lead out, 8,073 links and 5,733 rows of gaps between packages, 7,278 exported members); 300.1 to 333.4 MB, 11.1% more. So time and size
+>   are slightly above the limit of 10%. The feature is still off; whether to turn it on is for the owner.
+> - **What is known of the calls**, the measure for protection (`cargo run -p xtask --features body_uses -- count-calls .`, ploke with its tests, 2026-12-30). A call that is not known counts as one that may reach anything.
+>
+>   | 221,626 written calls | | |
+>   |---|---|---|
+>   | exactly one | 41,702 | 18.8% |
+>   | one of a complete list | 71 | 0.0% |
+>   | outside, with the full path | 35,191 | 15.9%: 27,057 standard library, 8,134 other packages |
+>   | unknown: `x.name()` | 138,458 | 62.5% |
+>   | unknown: item of a trait | 3,054 | 1.4% |
+>   | unknown: a value is called | 1,481 | 0.7% |
+>   | unknown: may come from a glob import | 1,104 | 0.5% |
+>   | unknown: others | 565 | 0.3%: item in a body 228, built-in type 167, behind a feature 66, needs types 40, alias or `Self` of a foreign type 38, macro 25, inside an item 1 |
+>
+>   Besides, 718 places name a function of ours without calling it (`run(glow)`): they have the kind `Value`, so they are told apart from calls. 36,334 macro calls in code are not expanded, and calls in their arguments are not in the count.
+> - **What a deny list still lacks** in these records:
+>   - `x.name()` without the type of `x`, also when the method lies outside (`Command::spawn`). Lane `traits` answers this.
+>   - Calls inside macro calls, which are only listed by the name of the macro.
+>   - Calls that nobody writes: `Drop`, `Deref`, operators, `?`, `for`, `.await`.
+>   - Code outside that calls ours back: `vec.sort()` runs `Lamp::cmp`, `lamp.to_string()` our `fmt`, and closures are handed over. `Outside` does not mean that nothing of ours runs.
+>   - What a value holds when it is called. A function that is named and not called has to count as reachable from there.
+>   - What a dependency does itself: `Outside` is a path, and what lies behind it is not read. A list has to name wrappers too (`tokio::process`, `duct`).
+>   - One name for each function: `std::fs::write` has one, but `std::prelude::v1::drop` is `std::mem::drop`, `core::` and `std::` are the same, and packages re-export. The path is the one that the code and its imports have.
+>   - A path such as `Command::new` with a foreign type can also mean an item of a trait of ours (24 places have a name for which that is possible).
+>   - `unsafe`, inline assembly and `extern` blocks are not in these records.
+>   - Targets, features and `cfg` that are not read.
 > - **Forms that were measured** before `pace` (rows and MB more than without the feature): a row for each name, 26.6% and 24.4%; links by place and gaps by body, 7.8% and 8.1%; links by target and gaps by owner and cause, 8.6% and 9.4%; links by target and gaps by body, 6.6% and 7.5%, which was taken.
 
 ## Two questions that need different answers
