@@ -10,7 +10,7 @@ use crate::{
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{EmbeddingData, ItemText};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -249,44 +249,105 @@ pub fn keep_modules_at<T: HasItemId>(
 
 /// A type as text, without lifetimes, generic arguments or the path in front of its name.
 pub(crate) fn type_label(moment: Moment, type_id: Uuid) -> Result<String, DbError> {
-    let script = r#"
-?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
-?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
-?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
-?[kind, value] := type_id = $id, *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
-?[kind, value] := type_id = $id, *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
-?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
-?[kind, value] := type_id = $id, *tuple_type{type_id, element_types: value @ 'NOW'}, kind = 'tuple'
-?[kind, value] := type_id = $id, *trait_object_type{type_id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
-?[kind, value] := type_id = $id, *trait_ref_type{type_id, path: value @ 'NOW'}, kind = 'named'
-?[kind, value] := type_id = $id, *function_type{type_id @ 'NOW'}, kind = 'fn', value = null
-?[kind, value] := type_id = $id, *never_type{type_id @ 'NOW'}, kind = 'never', value = null
-?[kind, value] := type_id = $id, *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'
+    TypeLabels::read(moment, BTreeSet::from([type_id]))?.of(type_id)
+}
+
+/// What is needed to write types as [`type_label`] does: for each type its kind, and its name or the types in it.
+pub(crate) struct TypeLabels(HashMap<Uuid, (String, DataValue)>);
+
+impl TypeLabels {
+    /// Reads all the types with one query, then those in them with the next, and so on.
+    pub fn read(moment: Moment, mut wanted: BTreeSet<Uuid>) -> Result<Self, DbError> {
+        let script = r#"
+asked[type_id] <- $ids
+?[type_id, kind, value] := asked[type_id], *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
+?[type_id, kind, value] := asked[type_id], *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
+?[type_id, kind, value] := asked[type_id], *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
+?[type_id, kind, value] := asked[type_id], *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
+?[type_id, kind, value] := asked[type_id], *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
+?[type_id, kind, value] := asked[type_id], *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
+?[type_id, kind, value] := asked[type_id], *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
+?[type_id, kind, value] := asked[type_id], *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
+?[type_id, kind, value] := asked[type_id], *tuple_type{type_id, element_types: value @ 'NOW'}, kind = 'tuple'
+?[type_id, kind, value] := asked[type_id], *trait_object_type{type_id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
+?[type_id, kind, value] := asked[type_id], *trait_ref_type{type_id, path: value @ 'NOW'}, kind = 'named'
+?[type_id, kind, value] := asked[type_id], *function_type{type_id @ 'NOW'}, kind = 'fn', value = null
+?[type_id, kind, value] := asked[type_id], *never_type{type_id @ 'NOW'}, kind = 'never', value = null
+?[type_id, kind, value] := asked[type_id], *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'
 "#;
-    let (kind, value) = one_by_id(moment, script, type_id)?;
-    let labels = |separator: &str| -> Result<String, DbError> {
-        let ids = value.get_slice().unwrap_or(&[]).iter();
-        let labels = ids.map(|id| type_label(moment, to_uuid(id)?));
-        Ok(labels.collect::<Result<Vec<_>, _>>()?.join(separator))
-    };
-    Ok(match kind.as_str() {
-        "named" => {
-            let name = value.get_slice().and_then(|path| path.last());
-            to_string(name.ok_or_else(|| {
-                DbError::QueryExecution(format!("type {type_id} has an empty path"))
-            })?)?
+        let mut known = HashMap::new();
+        while !wanted.is_empty() {
+            let mut inner = BTreeSet::new();
+            for row in moment.rows(script, Database::ids_param(&wanted))? {
+                let [id, kind, value] = row.as_slice() else {
+                    unreachable!("the query has three columns")
+                };
+                let (id, kind) = (to_uuid(id)?, to_string(kind)?);
+                for part in parts_of(&kind, value) {
+                    inner.insert(to_uuid(part)?);
+                }
+                if known.insert(id, (kind, value.clone())).is_some() {
+                    return Err(not_one_row(id, "more than one"));
+                }
+            }
+            if let Some(id) = wanted.iter().find(|id| !known.contains_key(id)) {
+                return Err(not_one_row(*id, "0"));
+            }
+            wanted = inner;
+            wanted.retain(|id| !known.contains_key(id));
         }
-        "slice" => format!("[{}]", type_label(moment, to_uuid(&value)?)?),
-        "array" => format!("[{}; _]", type_label(moment, to_uuid(&value)?)?),
-        "tuple" => format!("({})", labels(", ")?),
-        "dyn" => format!("dyn {}", labels(" + ")?),
-        "fn" => "fn(_)".to_string(),
-        "never" => "!".to_string(),
-        "macro" => format!("{}!", to_string(&value)?),
-        prefix => format!("{prefix}{}", type_label(moment, to_uuid(&value)?)?),
-    })
+        Ok(Self(known))
+    }
+
+    /// `Shape for Lamp`, or `Lamp` for an impl without a trait.
+    pub fn of_impl(
+        &self,
+        self_type: &DataValue,
+        trait_type: &DataValue,
+    ) -> Result<String, DbError> {
+        let self_type = self.of(to_uuid(self_type)?)?;
+        Ok(match trait_type {
+            DataValue::Null => self_type,
+            found => format!("{} for {self_type}", self.of(to_uuid(found)?)?),
+        })
+    }
+
+    /// The text of a type that was asked for, or of one in it.
+    pub fn of(&self, type_id: Uuid) -> Result<String, DbError> {
+        let (kind, value) = self.0.get(&type_id).ok_or(DbError::NotFound)?;
+        let parts = parts_of(kind, value).iter();
+        let parts = parts.map(|id| self.of(to_uuid(id)?));
+        let parts = parts.collect::<Result<Vec<_>, _>>()?;
+        Ok(match kind.as_str() {
+            "named" => {
+                let name = value.get_slice().and_then(|path| path.last());
+                to_string(name.ok_or_else(|| {
+                    DbError::QueryExecution(format!("type {type_id} has an empty path"))
+                })?)?
+            }
+            "slice" => format!("[{}]", parts.concat()),
+            "array" => format!("[{}; _]", parts.concat()),
+            "tuple" => format!("({})", parts.join(", ")),
+            "dyn" => format!("dyn {}", parts.join(" + ")),
+            "fn" => "fn(_)".to_string(),
+            "never" => "!".to_string(),
+            "macro" => format!("{}!", to_string(value)?),
+            prefix => format!("{prefix}{}", parts.concat()),
+        })
+    }
+}
+
+/// The types that a type of this kind is made of.
+fn parts_of<'a>(kind: &str, value: &'a DataValue) -> &'a [DataValue] {
+    match kind {
+        "named" | "fn" | "never" | "macro" => &[],
+        "tuple" | "dyn" => value.get_slice().unwrap_or(&[]),
+        _ => std::slice::from_ref(value),
+    }
+}
+
+fn not_one_row(id: Uuid, found: &str) -> DbError {
+    DbError::QueryExecution(format!("expected one row for {id}, found {found}"))
 }
 
 /// Runs a query for `$id` that must give exactly one `[kind, value]` row.
@@ -295,10 +356,7 @@ fn one_by_id(moment: Moment, script: &str, id: Uuid) -> Result<(String, DataValu
     let rows = moment.rows(script, params)?;
     match rows.as_slice() {
         [row] => Ok((to_string(&row[0])?, row[1].clone())),
-        _ => Err(DbError::QueryExecution(format!(
-            "expected one row for {id}, found {}",
-            rows.len()
-        ))),
+        _ => Err(not_one_row(id, &rows.len().to_string())),
     }
 }
 

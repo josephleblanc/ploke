@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{
     Database, DbError, NodeType,
     database::{to_string, to_string_list, to_uuid},
-    helpers::{Moment, owner_label, type_label},
+    helpers::{Moment, TypeLabels, owner_label},
     multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules},
 };
 
@@ -165,11 +165,9 @@ pub(crate) fn impl_label(moment: Moment, id: Uuid) -> Result<String, DbError> {
     let [row] = rows.as_slice() else {
         return Err(DbError::NotFound);
     };
-    let self_type = type_label(moment, to_uuid(&row[0])?)?;
-    Ok(match &row[1] {
-        DataValue::Null => self_type,
-        found => format!("{} for {self_type}", type_label(moment, to_uuid(found)?)?),
-    })
+    let types = row.iter().filter(|id| **id != DataValue::Null);
+    let labels = TypeLabels::read(moment, types.map(to_uuid).collect::<Result<_, _>>()?)?;
+    labels.of_impl(&row[0], &row[1])
 }
 
 fn one_id(id: Uuid) -> BTreeMap<String, DataValue> {

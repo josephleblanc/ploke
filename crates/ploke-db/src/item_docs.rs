@@ -12,14 +12,13 @@ use itertools::Itertools;
 use ploke_core::{ItemDocs, ItemText, TrackingHash, file_hash::FileHash};
 use uuid::Uuid;
 
-use crate::database::{to_string, to_string_list};
+use crate::database::{to_string, to_string_list, to_uuid};
 use crate::get_by_id::NodePaths;
-use crate::helpers::{Moment, owner_label};
+use crate::helpers::{Moment, TypeLabels};
 use crate::item_text::two_numbers;
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
-use crate::neighbors::impl_label;
 use crate::result::Row;
-use crate::{Database, DbError};
+use crate::{Database, DbError, QueryResult};
 
 /// `$from` limits the files and impls. The query must define it, or leave it empty for all.
 macro_rules! docs_script {
@@ -35,12 +34,12 @@ macro_rules! docs_script {
             ),
             ABOVE_WANTED_RULES,
             r#"
-?[file_path, id, name, sign, docs, place, path, file_hash, namespace] := wanted[id],
+?[file_path, id, name, sign, docs, place, path, file_hash, namespace, self_type, trait_type] := wanted[id],
     *file_mod{ owner_id: id, file_docs: docs, file_path, file_hash, namespace @ 'NOW' },
     *module{ id, name, path @ 'NOW' },
-    sign = '', place = null
-?[file_path, id, name, sign, docs, place, path, file_hash, namespace] := wanted[id],
-    *impl{ id, docstring: docs, span: place, is_negative, module_id @ 'NOW' },
+    sign = '', place = null, self_type = null, trait_type = null
+?[file_path, id, name, sign, docs, place, path, file_hash, namespace, self_type, trait_type] := wanted[id],
+    *impl{ id, docstring: docs, span: place, is_negative, module_id, self_type, trait_type @ 'NOW' },
     *module{ id: module_id, path @ 'NOW' },
     above[id, file],
     *file_mod{ owner_id: file, file_path, file_hash, namespace @ 'NOW' },
@@ -56,7 +55,8 @@ macro_rules! docs_script {
 /// The docs of every file and every impl that has some.
 pub(crate) fn all_docs(db: &Database) -> Result<Vec<ItemDocs>, DbError> {
     let rows = db.raw_query(&docs_script!(""))?;
-    let docs = rows.row_refs().map(|row| Ok(read_docs(db, &row)?.0));
+    let labels = read_labels(db, &rows)?;
+    let docs = rows.row_refs().map(|row| Ok(read_docs(&row, &labels)?.0));
     docs.collect()
 }
 
@@ -70,24 +70,40 @@ pub(crate) fn docs_of(
     }
     let script = format!("asked[id] <- $ids\n{}", docs_script!("asked[id], "));
     let rows = db.raw_query_params(&script, Database::ids_param(ids))?;
+    let labels = read_labels(db, &rows)?;
     let docs = rows.row_refs().map(|row| {
-        let (docs, canon) = read_docs(db, &row)?;
+        let (docs, canon) = read_docs(&row, &labels)?;
         let file = docs.file_path.display().to_string();
         Ok((docs.id, (ItemText::Docs(docs), NodePaths { file, canon })))
     });
     docs.collect()
 }
 
+/// The labels of the types and traits of all impls among the rows. One query for each takes longer than all the rest.
+fn read_labels(db: &Database, rows: &QueryResult) -> Result<TypeLabels, DbError> {
+    let mut types = BTreeSet::new();
+    for row in rows.row_refs() {
+        for column in ["self_type", "trait_type"] {
+            let found = row.value(column)?;
+            if *found != DataValue::Null {
+                types.insert(to_uuid(found)?);
+            }
+        }
+    }
+    TypeLabels::read(Moment::now(db), types)
+}
+
 /// With the path of the module, or of the type that the impl is for, as methods have it.
-fn read_docs(db: &Database, row: &Row<'_>) -> Result<(ItemDocs, String), DbError> {
+fn read_docs(row: &Row<'_>, labels: &TypeLabels) -> Result<(ItemDocs, String), DbError> {
     let id = row.get::<Uuid>("id")?;
     let docs = row.get::<String>("docs")?;
     let mut path = to_string_list(row.value("path")?)?;
     let (name, text) = match row.value("name")? {
         DataValue::Null => {
-            let now = Moment::now(db);
-            path.push(owner_label(now, id)?);
-            let name = format!("{}{}", row.get::<String>("sign")?, impl_label(now, id)?);
+            let self_type = row.value("self_type")?;
+            path.push(labels.of(to_uuid(self_type)?)?);
+            let label = labels.of_impl(self_type, row.value("trait_type")?)?;
+            let name = format!("{}{label}", row.get::<String>("sign")?);
             let text = format!("{}\nimpl {name}", with_marks("///", &docs));
             (name, text)
         }
