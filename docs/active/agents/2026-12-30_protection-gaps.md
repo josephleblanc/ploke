@@ -19,7 +19,7 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 
 **Forbidden depends on the place** (the owner, 2026-12-30): inside the protected part of the graph, reaching a low-level function is allowed. Where it cannot be told there what is reached, nothing is refused, but the owner sees it.
 
-**Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
+**Today no such claim can be made.** A first check measures how far away it is (`check-reach`, below) and blocks nothing. The call graph is on a branch, switched off, and knows calls by name only.
 
 ## How to read the tables
 
@@ -101,7 +101,7 @@ A limit set from outside (processes, memory, disk) is an **alarm and not a prote
 | | Now | Aim |
 |---|---|---|
 | Calls in ploke whose target is known, listed completely, or named outside | 34.7% of 221,626 (one of ours 18.8%, outside with full path 15.9%), without calls inside 36,334 macro calls; 2026-12-30, branch `wren/m-calls` | All, or the function counts as "not shown" |
-| Functions shown to reach no door | None yet | As many as possible: this is the surface open to edits |
+| Pieces of ploke's code without tests (functions, closures, consts and so on) shown to reach no forbidden function | 1,866 of 32,247, of them 644 functions, methods and closures. 1,206 reach one, 584 of these from outside of the provisional protected places. 29,175 cannot be told; types would settle at most 16,572 of them. 2026-12-30, `cargo xtask check-reach` on branch `wren/m-check` | As many as possible: this is the surface open to edits |
 | Times an outer limit went off | Not measured | 0 |
 
 ## Order
