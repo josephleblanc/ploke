@@ -1,6 +1,6 @@
 # ploke compared with rustc
 
-`cargo xtask compare-rustc` lists, for 12 pinned crates, how many items ploke has and how many rustc sees. `--list <name-version>` prints each difference.
+`cargo xtask compare-rustc` lists, for 12 pinned crates, how many items ploke has and how many rustc sees. `--list <name-version>` prints each difference. `--signatures` and `--links` compare more than names: see [merge-values.md](merge-values.md).
 It takes about 8 seconds and compiles nothing, because rustc's side is saved in `tests/rustc_items/`.
 
 **What is compared:** the library with its default features, after macro expansion and `cfg`. Modules, functions, types, traits, impls, consts, statics, macros and associated items, each by
@@ -78,7 +78,7 @@ After step 10, for the nine built-in derives. "Derived" is as above. "Missing" a
 | semver-1.0.27 | 77 | 14 |
 | tokio-1.52.3 | 61 | 5 |
 
-What is left is `StructuralPartialEq` and the hidden method in `Eq`, which only the compiler uses, and in `rustix` also derives on types that are missing themselves.
+What is left is `StructuralPartialEq`, `TrivialClone` and the hidden method in `Eq`, which only the compiler uses, and in `rustix` also derives on types that are missing themselves.
 
 ## Why
 

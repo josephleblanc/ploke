@@ -1,0 +1,1305 @@
+# Kind, module or item, name or path, definitions. See `xtask/src/compare_rustc/links.rs`
+use	crate::backend	fd	crate::maybe_polyfill::os::fd
+use	crate::backend::arch	choose	crate::backend::arch::asm
+use	crate::backend::arch::asm	A0	crate::backend::reg::A0
+use	crate::backend::arch::asm	A1	crate::backend::reg::A1
+use	crate::backend::arch::asm	A2	crate::backend::reg::A2
+use	crate::backend::arch::asm	A3	crate::backend::reg::A3
+use	crate::backend::arch::asm	A4	crate::backend::reg::A4
+use	crate::backend::arch::asm	A5	crate::backend::reg::A5
+use	crate::backend::arch::asm	ArgReg	crate::backend::reg::ArgReg
+use	crate::backend::arch::asm	FromAsm	crate::backend::reg::FromAsm
+use	crate::backend::arch::asm	R0	crate::backend::reg::R0
+use	crate::backend::arch::asm	RetReg	crate::backend::reg::RetReg
+use	crate::backend::arch::asm	SyscallNumber	crate::backend::reg::SyscallNumber
+use	crate::backend::arch::asm	_	crate::backend::reg::ToAsm
+use	crate::backend::arch::asm	asm	core::arch::asm
+use	crate::backend::c	BLKPBSZGET	linux_raw_sys::ioctl::BLKPBSZGET
+use	crate::backend::c	BLKSSZGET	linux_raw_sys::ioctl::BLKSSZGET
+use	crate::backend::c	EBADF	linux_raw_sys::errno::EBADF
+use	crate::backend::c	EINVAL	linux_raw_sys::errno::EINVAL
+use	crate::backend::c	FD_SETSIZE	linux_raw_sys::general::__FD_SETSIZE
+use	crate::backend::c	FICLONE	linux_raw_sys::ioctl::FICLONE
+use	crate::backend::c	FIOCLEX	linux_raw_sys::ioctl::FIOCLEX
+use	crate::backend::c	FIONBIO	linux_raw_sys::ioctl::FIONBIO
+use	crate::backend::c	FIONCLEX	linux_raw_sys::ioctl::FIONCLEX
+use	crate::backend::c	FIONREAD	linux_raw_sys::ioctl::FIONREAD
+use	crate::backend::c	FS_IOC_GETFLAGS	linux_raw_sys::ioctl::FS_IOC_GETFLAGS
+use	crate::backend::c	FS_IOC_SETFLAGS	linux_raw_sys::ioctl::FS_IOC_SETFLAGS
+use	crate::backend::c	O_CLOEXEC	linux_raw_sys::general::O_CLOEXEC
+use	crate::backend::c	O_NOCTTY	linux_raw_sys::general::O_NOCTTY
+use	crate::backend::c	O_NONBLOCK	linux_raw_sys::general::O_NONBLOCK
+use	crate::backend::c	O_RDWR	linux_raw_sys::general::O_RDWR
+use	crate::backend::c	fd_set	linux_raw_sys::general::__kernel_fd_set
+use	crate::backend::c	gid_t	linux_raw_sys::general::__kernel_gid_t
+use	crate::backend::c	iovec	linux_raw_sys::general::iovec
+use	crate::backend::c	pid_t	linux_raw_sys::general::__kernel_pid_t
+use	crate::backend::c	time_t	linux_raw_sys::general::__kernel_time64_t
+use	crate::backend::c	timespec	linux_raw_sys::general::__kernel_timespec
+use	crate::backend::c	uid_t	linux_raw_sys::general::__kernel_uid_t
+use	crate::backend::conv	ArgNumber	crate::backend::reg::ArgNumber
+use	crate::backend::conv	ArgReg	crate::backend::reg::ArgReg
+use	crate::backend::conv	BorrowedFd	std::os::fd::owned::BorrowedFd
+use	crate::backend::conv	CStr	core::ffi::c_str::CStr
+use	crate::backend::conv	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+use	crate::backend::conv	OwnedFd	std::os::fd::owned::OwnedFd
+use	crate::backend::conv	R0	crate::backend::reg::R0
+use	crate::backend::conv	RawFd	std::os::fd::raw::RawFd
+use	crate::backend::conv	RetReg	crate::backend::reg::RetReg
+use	crate::backend::conv	_	std::os::fd::raw::AsRawFd | std::os::fd::raw::FromRawFd
+use	crate::backend::conv	__kernel_loff_t	linux_raw_sys::general::__kernel_loff_t
+use	crate::backend::conv	as_mut_ptr	crate::utils::as_mut_ptr
+use	crate::backend::conv	as_ptr	crate::utils::as_ptr
+use	crate::backend::conv	c	crate::backend::c
+use	crate::backend::conv	io	crate::io
+use	crate::backend::conv	null_mut	core::ptr::null_mut
+use	crate::backend::conv	raw_arg	crate::backend::reg::raw_arg
+use	crate::backend::conv	try_decode_c_int	crate::backend::io::errno::try_decode_c_int
+use	crate::backend::conv	try_decode_c_uint	crate::backend::io::errno::try_decode_c_uint
+use	crate::backend::conv	try_decode_raw_fd	crate::backend::io::errno::try_decode_raw_fd
+use	crate::backend::conv	try_decode_u64	crate::backend::io::errno::try_decode_u64
+use	crate::backend::conv	try_decode_usize	crate::backend::io::errno::try_decode_usize
+use	crate::backend::conv	try_decode_void	crate::backend::io::errno::try_decode_void
+use	crate::backend::conv	try_decode_void_star	crate::backend::io::errno::try_decode_void_star
+use	crate::backend::io::errno	RawFd	std::os::fd::raw::RawFd
+use	crate::backend::io::errno	RetNumber	crate::backend::reg::RetNumber
+use	crate::backend::io::errno	RetReg	crate::backend::reg::RetReg
+use	crate::backend::io::errno	c	crate::backend::c
+use	crate::backend::io::errno	errno	linux_raw_sys::errno
+use	crate::backend::io::errno	io	crate::io
+use	crate::backend::io::syscalls	BorrowedFd	std::os::fd::owned::BorrowedFd
+use	crate::backend::io::syscalls	DupFlags	crate::backend::io::types::DupFlags
+use	crate::backend::io::syscalls	F_DUPFD_CLOEXEC	linux_raw_sys::general::F_DUPFD_CLOEXEC
+use	crate::backend::io::syscalls	F_GETFD	linux_raw_sys::general::F_GETFD
+use	crate::backend::io::syscalls	F_SETFD	linux_raw_sys::general::F_SETFD
+use	crate::backend::io::syscalls	FdFlags	crate::backend::io::types::FdFlags
+use	crate::backend::io::syscalls	IoSlice	core::io::io_slice::IoSlice
+use	crate::backend::io::syscalls	IoSliceMut	core::io::io_slice::IoSliceMut
+use	crate::backend::io::syscalls	IoctlOutput	crate::ioctl::IoctlOutput
+use	crate::backend::io::syscalls	MAX_IOV	crate::backend::MAX_IOV
+use	crate::backend::io::syscalls	Opcode	crate::ioctl::Opcode
+use	crate::backend::io::syscalls	OwnedFd	std::os::fd::owned::OwnedFd
+use	crate::backend::io::syscalls	RawFd	std::os::fd::raw::RawFd
+use	crate::backend::io::syscalls	ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+use	crate::backend::io::syscalls	_	std::os::fd::owned::AsFd
+use	crate::backend::io::syscalls	c	crate::backend::c
+use	crate::backend::io::syscalls	c_uint	crate::backend::conv::c_uint
+use	crate::backend::io::syscalls	cmp	core::cmp
+use	crate::backend::io::syscalls	io	crate::io
+use	crate::backend::io::syscalls	loff_t_from_u64	crate::backend::conv::loff_t_from_u64
+use	crate::backend::io::syscalls	pass_usize	crate::backend::conv::pass_usize
+use	crate::backend::io::syscalls	raw_fd	crate::backend::conv::raw_fd
+use	crate::backend::io::syscalls	ret	crate::backend::conv::ret
+use	crate::backend::io::syscalls	ret_c_int	crate::backend::conv::ret_c_int
+use	crate::backend::io::syscalls	ret_c_uint	crate::backend::conv::ret_c_uint
+use	crate::backend::io::syscalls	ret_discarded_fd	crate::backend::conv::ret_discarded_fd
+use	crate::backend::io::syscalls	ret_owned_fd	crate::backend::conv::ret_owned_fd
+use	crate::backend::io::syscalls	ret_usize	crate::backend::conv::ret_usize
+use	crate::backend::io::syscalls	slice	crate::backend::conv::slice
+use	crate::backend::io::types	bitflags	bitflags::bitflags
+use	crate::backend::io::types	ffi	crate::ffi
+use	crate::backend::reg	PhantomData	core::marker::PhantomData
+use	crate::backend::reg	Range	core::ops::range::Range
+use	crate::backend::reg	RawFd	std::os::fd::raw::RawFd
+use	crate::backend::reg	c	crate::backend::c
+use	crate::buffer	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+use	crate::buffer	Vec	alloc::vec::Vec
+use	crate::buffer	slice	core::slice
+use	crate::ffi	CStr	core::ffi::c_str::CStr
+use	crate::ffi	CString	alloc::ffi::c_str::CString
+use	crate::ffi	FromBytesWithNulError	core::ffi::c_str::FromBytesWithNulError
+use	crate::ffi	NulError	alloc::ffi::c_str::NulError
+use	crate::ffi	c_char	std::os::raw::c_char
+use	crate::ffi	c_int	std::os::raw::c_int
+use	crate::ffi	c_long	std::os::raw::c_long
+use	crate::ffi	c_longlong	std::os::raw::c_longlong
+use	crate::ffi	c_short	std::os::raw::c_short
+use	crate::ffi	c_uint	std::os::raw::c_uint
+use	crate::ffi	c_ulong	std::os::raw::c_ulong
+use	crate::ffi	c_ulonglong	std::os::raw::c_ulonglong
+use	crate::ffi	c_ushort	std::os::raw::c_ushort
+use	crate::ffi	c_void	std::os::raw::c_void
+use	crate::io	Errno	crate::backend::io::errno::Errno
+use	crate::io	Result	crate::io::errno::Result
+use	crate::io	retry_on_intr	crate::io::errno::retry_on_intr
+use	crate::io::close	RawFd	std::os::fd::raw::RawFd
+use	crate::io::close	backend	crate::backend
+use	crate::io::dup	AsFd	std::os::fd::owned::AsFd
+use	crate::io::dup	DupFlags	crate::backend::io::types::DupFlags
+use	crate::io::dup	OwnedFd	std::os::fd::owned::OwnedFd
+use	crate::io::dup	backend	crate::backend
+use	crate::io::dup	io	crate::io
+use	crate::io::errno	Errno	crate::backend::io::errno::Errno
+use	crate::io::errno	backend	crate::backend
+use	crate::io::errno	error	std::error
+use	crate::io::errno	fmt	core::fmt
+use	crate::io::errno	result	core::result
+use	crate::io::fcntl	AsFd	std::os::fd::owned::AsFd
+use	crate::io::fcntl	FdFlags	crate::backend::io::types::FdFlags
+use	crate::io::fcntl	OwnedFd	std::os::fd::owned::OwnedFd
+use	crate::io::fcntl	RawFd	std::os::fd::raw::RawFd
+use	crate::io::fcntl	backend	crate::backend
+use	crate::io::fcntl	io	crate::io
+use	crate::io::ioctl	AsFd	std::os::fd::owned::AsFd
+use	crate::io::ioctl	backend	crate::backend
+use	crate::io::ioctl	c	crate::backend::c
+use	crate::io::ioctl	io	crate::io
+use	crate::io::ioctl	ioctl	crate::ioctl
+use	crate::io::read_write	AsFd	std::os::fd::owned::AsFd
+use	crate::io::read_write	Buffer	crate::buffer::Buffer
+use	crate::io::read_write	IoSlice	core::io::io_slice::IoSlice
+use	crate::io::read_write	IoSliceMut	core::io::io_slice::IoSliceMut
+use	crate::io::read_write	ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+use	crate::io::read_write	backend	crate::backend
+use	crate::io::read_write	io	crate::io
+use	crate::ioctl	AsFd	std::os::fd::owned::AsFd
+use	crate::ioctl	BorrowedFd	std::os::fd::owned::BorrowedFd
+use	crate::ioctl	Result	crate::io::errno::Result
+use	crate::ioctl	c	crate::ffi
+use	crate::ioctl	mem	core::mem
+use	crate::ioctl	platform	crate::ioctl::linux
+use	crate::ioctl::linux	Direction	crate::ioctl::Direction
+use	crate::ioctl::linux	Opcode	crate::ioctl::Opcode
+use	crate::ioctl::linux::consts	Opcode	crate::ioctl::Opcode
+use	crate::ioctl::patterns	Ioctl	crate::ioctl::Ioctl
+use	crate::ioctl::patterns	IoctlOutput	crate::ioctl::IoctlOutput
+use	crate::ioctl::patterns	Opcode	crate::ioctl::Opcode
+use	crate::ioctl::patterns	Result	crate::io::errno::Result
+use	crate::ioctl::patterns	addr_of_mut	core::ptr::addr_of_mut
+use	crate::ioctl::patterns	c	crate::backend::c
+use	crate::ioctl::patterns	fmt	core::fmt
+use	crate::ioctl::patterns	mem	core::mem
+use	crate::maybe_polyfill::io	IoSlice	core::io::io_slice::IoSlice
+use	crate::maybe_polyfill::io	IoSliceMut	core::io::io_slice::IoSliceMut
+use	crate::maybe_polyfill::os::fd	AsFd	std::os::fd::owned::AsFd
+use	crate::maybe_polyfill::os::fd	AsRawFd	std::os::fd::raw::AsRawFd
+use	crate::maybe_polyfill::os::fd	BorrowedFd	std::os::fd::owned::BorrowedFd
+use	crate::maybe_polyfill::os::fd	FromRawFd	std::os::fd::raw::FromRawFd
+use	crate::maybe_polyfill::os::fd	IntoRawFd	std::os::fd::raw::IntoRawFd
+use	crate::maybe_polyfill::os::fd	OwnedFd	std::os::fd::owned::OwnedFd
+use	crate::maybe_polyfill::os::fd	RawFd	std::os::fd::raw::RawFd
+use	crate::utils	NonNull	core::ptr::non_null::NonNull
+use	crate::utils	align_of	core::mem::align_of
+use	crate::utils	c_void	core::ffi::c_void
+use	crate::utils	null	core::ptr::null
+use	crate::utils	null_mut	core::ptr::null_mut
+use	crate::utils	size_of	core::mem::size_of
+path	crate::backend::MAX_IOV	usize	primitive
+path	crate::backend::arch::asm::syscall0_readonly	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall0_readonly	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall0_readonly	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall1	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall1	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall1	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall1	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall1	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall1_noreturn	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall1_noreturn	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall1_noreturn	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall1_readonly	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall1_readonly	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall1_readonly	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall1_readonly	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall1_readonly	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall2	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall2	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall2	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall2	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall2	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall2	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall2_readonly	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall2_readonly	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall2_readonly	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall2_readonly	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall2_readonly	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall2_readonly	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall3	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall3	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall3	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall3	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall3	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall3	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall3	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall3_readonly	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall3_readonly	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall3_readonly	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall3_readonly	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall3_readonly	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall3_readonly	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall3_readonly	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall4	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall4	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall4	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall4	A3	crate::backend::reg::A3
+path	crate::backend::arch::asm::syscall4	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall4	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall4	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall4	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall4_readonly	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall4_readonly	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall4_readonly	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall4_readonly	A3	crate::backend::reg::A3
+path	crate::backend::arch::asm::syscall4_readonly	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall4_readonly	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall4_readonly	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall4_readonly	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall5	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall5	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall5	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall5	A3	crate::backend::reg::A3
+path	crate::backend::arch::asm::syscall5	A4	crate::backend::reg::A4
+path	crate::backend::arch::asm::syscall5	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall5	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall5	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall5	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall5_readonly	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall5_readonly	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall5_readonly	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall5_readonly	A3	crate::backend::reg::A3
+path	crate::backend::arch::asm::syscall5_readonly	A4	crate::backend::reg::A4
+path	crate::backend::arch::asm::syscall5_readonly	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall5_readonly	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall5_readonly	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall5_readonly	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall6	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall6	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall6	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall6	A3	crate::backend::reg::A3
+path	crate::backend::arch::asm::syscall6	A4	crate::backend::reg::A4
+path	crate::backend::arch::asm::syscall6	A5	crate::backend::reg::A5
+path	crate::backend::arch::asm::syscall6	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall6	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall6	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall6	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::arch::asm::syscall6_readonly	A0	crate::backend::reg::A0
+path	crate::backend::arch::asm::syscall6_readonly	A1	crate::backend::reg::A1
+path	crate::backend::arch::asm::syscall6_readonly	A2	crate::backend::reg::A2
+path	crate::backend::arch::asm::syscall6_readonly	A3	crate::backend::reg::A3
+path	crate::backend::arch::asm::syscall6_readonly	A4	crate::backend::reg::A4
+path	crate::backend::arch::asm::syscall6_readonly	A5	crate::backend::reg::A5
+path	crate::backend::arch::asm::syscall6_readonly	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::arch::asm::syscall6_readonly	R0	crate::backend::reg::R0
+path	crate::backend::arch::asm::syscall6_readonly	RetReg	crate::backend::reg::RetReg
+path	crate::backend::arch::asm::syscall6_readonly	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::c::CLOCK_MONOTONIC	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::CLOCK_MONOTONIC_COARSE	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::CLOCK_MONOTONIC_RAW	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::CLOCK_PROCESS_CPUTIME_ID	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::CLOCK_REALTIME	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::CLOCK_REALTIME_COARSE	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::CLOCK_THREAD_CPUTIME_ID	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::PIPE_BUF	usize	primitive
+path	crate::backend::c::SIGABRT	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGALRM	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGBUS	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGCHLD	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGCONT	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGFPE	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGHUP	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGILL	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGINT	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGIO	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGKILL	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGPIPE	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGPROF	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGPWR	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGQUIT	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGSEGV	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGSTKFLT	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGSTOP	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGSYS	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGTERM	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGTRAP	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGTSTP	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGTTIN	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGTTOU	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGURG	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGUSR1	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGUSR2	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGVTALRM	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGWINCH	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGXCPU	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::SIGXFSZ	c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::c::size_t	usize	primitive
+path	crate::backend::conv::by_mut	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::by_mut	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::by_mut	Num	param Num
+path	crate::backend::conv::by_mut	Sized	core::marker::Sized
+path	crate::backend::conv::by_mut	T	param T
+path	crate::backend::conv::by_ref	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::by_ref	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::by_ref	Num	param Num
+path	crate::backend::conv::by_ref	Sized	core::marker::Sized
+path	crate::backend::conv::by_ref	T	param T
+path	crate::backend::conv::c_int	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::c_int	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::c_int	Num	param Num
+path	crate::backend::conv::c_int	c::c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::conv::c_uint	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::c_uint	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::c_uint	Num	param Num
+path	crate::backend::conv::c_uint	c::c_uint	linux_raw_sys::ctypes::c_uint
+path	crate::backend::conv::dev_t	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::dev_t	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::dev_t	Num	param Num
+path	crate::backend::conv::dev_t	u64	primitive
+path	crate::backend::conv::loff_t	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::loff_t	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::loff_t	Num	param Num
+path	crate::backend::conv::loff_t	__kernel_loff_t	linux_raw_sys::general::__kernel_loff_t
+path	crate::backend::conv::loff_t_from_u64	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::loff_t_from_u64	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::loff_t_from_u64	Num	param Num
+path	crate::backend::conv::loff_t_from_u64	u64	primitive
+path	crate::backend::conv::no_fd	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::no_fd	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::no_fd	Num	param Num
+path	crate::backend::conv::opt_mut	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::opt_mut	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::opt_mut	Num	param Num
+path	crate::backend::conv::opt_mut	Option	core::option::Option
+path	crate::backend::conv::opt_mut	Sized	core::marker::Sized
+path	crate::backend::conv::opt_mut	T	param T
+path	crate::backend::conv::opt_ref	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::opt_ref	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::opt_ref	Num	param Num
+path	crate::backend::conv::opt_ref	Option	core::option::Option
+path	crate::backend::conv::opt_ref	Sized	core::marker::Sized
+path	crate::backend::conv::opt_ref	T	param T
+path	crate::backend::conv::pass_usize	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::pass_usize	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::pass_usize	Num	param Num
+path	crate::backend::conv::pass_usize	usize	primitive
+path	crate::backend::conv::raw_fd	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::raw_fd	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::raw_fd	Num	param Num
+path	crate::backend::conv::raw_fd	RawFd	std::os::fd::raw::RawFd
+path	crate::backend::conv::ret	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret	io::Result	crate::io::errno::Result
+path	crate::backend::conv::ret_c_int	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_c_int	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_c_int	c::c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::conv::ret_c_int	io::Result	crate::io::errno::Result
+path	crate::backend::conv::ret_c_int_infallible	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_c_int_infallible	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_c_int_infallible	c::c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::conv::ret_c_uint	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_c_uint	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_c_uint	c::c_uint	linux_raw_sys::ctypes::c_uint
+path	crate::backend::conv::ret_c_uint	io::Result	crate::io::errno::Result
+path	crate::backend::conv::ret_c_uint_infallible	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_c_uint_infallible	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_c_uint_infallible	c::c_uint	linux_raw_sys::ctypes::c_uint
+path	crate::backend::conv::ret_discarded_fd	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_discarded_fd	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_discarded_fd	io::Result	crate::io::errno::Result
+path	crate::backend::conv::ret_infallible	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_infallible	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_owned_fd	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::backend::conv::ret_owned_fd	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_owned_fd	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_owned_fd	io::Result	crate::io::errno::Result
+path	crate::backend::conv::ret_u64	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_u64	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_u64	io::Result	crate::io::errno::Result
+path	crate::backend::conv::ret_u64	u64	primitive
+path	crate::backend::conv::ret_usize	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_usize	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_usize	io::Result	crate::io::errno::Result
+path	crate::backend::conv::ret_usize	usize	primitive
+path	crate::backend::conv::ret_usize_infallible	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_usize_infallible	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_usize_infallible	usize	primitive
+path	crate::backend::conv::ret_void_star	R0	crate::backend::reg::R0
+path	crate::backend::conv::ret_void_star	RetReg	crate::backend::reg::RetReg
+path	crate::backend::conv::ret_void_star	c::c_void	core::ffi::c_void
+path	crate::backend::conv::ret_void_star	io::Result	crate::io::errno::Result
+path	crate::backend::conv::size_of	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::size_of	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::size_of	Num	param Num
+path	crate::backend::conv::size_of	Sized	core::marker::Sized
+path	crate::backend::conv::size_of	T	param T
+path	crate::backend::conv::slice	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::slice	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::slice	Num0	param Num0
+path	crate::backend::conv::slice	Num1	param Num1
+path	crate::backend::conv::slice	Sized	core::marker::Sized
+path	crate::backend::conv::slice	T	param T
+path	crate::backend::conv::slice_just_addr	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::slice_just_addr	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::slice_just_addr	Num	param Num
+path	crate::backend::conv::slice_just_addr	Sized	core::marker::Sized
+path	crate::backend::conv::slice_just_addr	T	param T
+path	crate::backend::conv::slice_just_addr_mut	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::slice_just_addr_mut	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::slice_just_addr_mut	Num	param Num
+path	crate::backend::conv::slice_just_addr_mut	Sized	core::marker::Sized
+path	crate::backend::conv::slice_just_addr_mut	T	param T
+path	crate::backend::conv::slice_mut	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::slice_mut	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::slice_mut	Num0	param Num0
+path	crate::backend::conv::slice_mut	Num1	param Num1
+path	crate::backend::conv::slice_mut	Sized	core::marker::Sized
+path	crate::backend::conv::slice_mut	T	param T
+path	crate::backend::conv::zero	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::conv::zero	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::conv::zero	Num	param Num
+path	crate::backend::io::errno::Errno	u16	primitive
+path	crate::backend::io::errno::try_decode_c_int	Num	param Num
+path	crate::backend::io::errno::try_decode_c_int	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::io::errno::try_decode_c_int	RetReg	crate::backend::reg::RetReg
+path	crate::backend::io::errno::try_decode_c_int	c::c_int	linux_raw_sys::ctypes::c_int
+path	crate::backend::io::errno::try_decode_c_int	io::Result	crate::io::errno::Result
+path	crate::backend::io::errno::try_decode_c_uint	Num	param Num
+path	crate::backend::io::errno::try_decode_c_uint	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::io::errno::try_decode_c_uint	RetReg	crate::backend::reg::RetReg
+path	crate::backend::io::errno::try_decode_c_uint	c::c_uint	linux_raw_sys::ctypes::c_uint
+path	crate::backend::io::errno::try_decode_c_uint	io::Result	crate::io::errno::Result
+path	crate::backend::io::errno::try_decode_raw_fd	Num	param Num
+path	crate::backend::io::errno::try_decode_raw_fd	RawFd	std::os::fd::raw::RawFd
+path	crate::backend::io::errno::try_decode_raw_fd	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::io::errno::try_decode_raw_fd	RetReg	crate::backend::reg::RetReg
+path	crate::backend::io::errno::try_decode_raw_fd	io::Result	crate::io::errno::Result
+path	crate::backend::io::errno::try_decode_u64	Num	param Num
+path	crate::backend::io::errno::try_decode_u64	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::io::errno::try_decode_u64	RetReg	crate::backend::reg::RetReg
+path	crate::backend::io::errno::try_decode_u64	io::Result	crate::io::errno::Result
+path	crate::backend::io::errno::try_decode_u64	u64	primitive
+path	crate::backend::io::errno::try_decode_usize	Num	param Num
+path	crate::backend::io::errno::try_decode_usize	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::io::errno::try_decode_usize	RetReg	crate::backend::reg::RetReg
+path	crate::backend::io::errno::try_decode_usize	io::Result	crate::io::errno::Result
+path	crate::backend::io::errno::try_decode_usize	usize	primitive
+path	crate::backend::io::errno::try_decode_void	Num	param Num
+path	crate::backend::io::errno::try_decode_void	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::io::errno::try_decode_void	RetReg	crate::backend::reg::RetReg
+path	crate::backend::io::errno::try_decode_void	io::Result	crate::io::errno::Result
+path	crate::backend::io::errno::try_decode_void_star	Num	param Num
+path	crate::backend::io::errno::try_decode_void_star	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::io::errno::try_decode_void_star	RetReg	crate::backend::reg::RetReg
+path	crate::backend::io::errno::try_decode_void_star	c::c_void	core::ffi::c_void
+path	crate::backend::io::errno::try_decode_void_star	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::close	RawFd	std::os::fd::raw::RawFd
+path	crate::backend::io::syscalls::dup	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::dup	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::backend::io::syscalls::dup	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::dup2	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::dup2	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::backend::io::syscalls::dup2	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::dup3	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::dup3	DupFlags	crate::backend::io::types::DupFlags
+path	crate::backend::io::syscalls::dup3	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::backend::io::syscalls::dup3	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::fcntl_dupfd_cloexec	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::fcntl_dupfd_cloexec	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::backend::io::syscalls::fcntl_dupfd_cloexec	RawFd	std::os::fd::raw::RawFd
+path	crate::backend::io::syscalls::fcntl_dupfd_cloexec	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::fcntl_getfd	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::fcntl_getfd	FdFlags	crate::backend::io::types::FdFlags
+path	crate::backend::io::syscalls::fcntl_getfd	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::fcntl_setfd	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::fcntl_setfd	FdFlags	crate::backend::io::types::FdFlags
+path	crate::backend::io::syscalls::fcntl_setfd	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::ioctl	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::ioctl	IoctlOutput	crate::ioctl::IoctlOutput
+path	crate::backend::io::syscalls::ioctl	Opcode	crate::ioctl::Opcode
+path	crate::backend::io::syscalls::ioctl	c::c_void	core::ffi::c_void
+path	crate::backend::io::syscalls::ioctl	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::ioctl_readonly	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::ioctl_readonly	IoctlOutput	crate::ioctl::IoctlOutput
+path	crate::backend::io::syscalls::ioctl_readonly	Opcode	crate::ioctl::Opcode
+path	crate::backend::io::syscalls::ioctl_readonly	c::c_void	core::ffi::c_void
+path	crate::backend::io::syscalls::ioctl_readonly	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::pread	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::pread	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::pread	u64	primitive
+path	crate::backend::io::syscalls::pread	u8	primitive
+path	crate::backend::io::syscalls::pread	usize	primitive
+path	crate::backend::io::syscalls::preadv	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::preadv	IoSliceMut	core::io::io_slice::IoSliceMut
+path	crate::backend::io::syscalls::preadv	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::preadv	u64	primitive
+path	crate::backend::io::syscalls::preadv	usize	primitive
+path	crate::backend::io::syscalls::preadv2	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::preadv2	IoSliceMut	core::io::io_slice::IoSliceMut
+path	crate::backend::io::syscalls::preadv2	ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+path	crate::backend::io::syscalls::preadv2	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::preadv2	u64	primitive
+path	crate::backend::io::syscalls::preadv2	usize	primitive
+path	crate::backend::io::syscalls::pwrite	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::pwrite	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::pwrite	u64	primitive
+path	crate::backend::io::syscalls::pwrite	u8	primitive
+path	crate::backend::io::syscalls::pwrite	usize	primitive
+path	crate::backend::io::syscalls::pwritev	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::pwritev	IoSlice	core::io::io_slice::IoSlice
+path	crate::backend::io::syscalls::pwritev	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::pwritev	u64	primitive
+path	crate::backend::io::syscalls::pwritev	usize	primitive
+path	crate::backend::io::syscalls::pwritev2	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::pwritev2	IoSlice	core::io::io_slice::IoSlice
+path	crate::backend::io::syscalls::pwritev2	ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+path	crate::backend::io::syscalls::pwritev2	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::pwritev2	u64	primitive
+path	crate::backend::io::syscalls::pwritev2	usize	primitive
+path	crate::backend::io::syscalls::read	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::read	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::read	u8	primitive
+path	crate::backend::io::syscalls::read	usize	primitive
+path	crate::backend::io::syscalls::readv	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::readv	IoSliceMut	core::io::io_slice::IoSliceMut
+path	crate::backend::io::syscalls::readv	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::readv	usize	primitive
+path	crate::backend::io::syscalls::write	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::write	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::write	u8	primitive
+path	crate::backend::io::syscalls::write	usize	primitive
+path	crate::backend::io::syscalls::writev	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::backend::io::syscalls::writev	IoSlice	core::io::io_slice::IoSlice
+path	crate::backend::io::syscalls::writev	io::Result	crate::io::errno::Result
+path	crate::backend::io::syscalls::writev	usize	primitive
+path	crate::backend::io::types::DupFlags	$crate::__private::PublicFlags	bitflags::traits::PublicFlags
+path	crate::backend::io::types::DupFlags	DupFlags	crate::backend::io::types::DupFlags
+path	crate::backend::io::types::FdFlags	$crate::__private::PublicFlags	bitflags::traits::PublicFlags
+path	crate::backend::io::types::FdFlags	FdFlags	crate::backend::io::types::FdFlags
+path	crate::backend::io::types::InternalBitFlags	ffi::c_uint	std::os::raw::c_uint
+path	crate::backend::io::types::ReadWriteFlags	$crate::__private::PublicFlags	bitflags::traits::PublicFlags
+path	crate::backend::io::types::ReadWriteFlags	ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+path	crate::backend::reg::ArgNumber	private::Sealed	crate::backend::reg::private::Sealed
+path	crate::backend::reg::ArgReg	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::reg::ArgReg	Num	param Num
+path	crate::backend::reg::ArgReg	Opaque	crate::backend::reg::Opaque
+path	crate::backend::reg::ArgReg	PhantomData	core::marker::PhantomData
+path	crate::backend::reg::FromAsm	private::Sealed	crate::backend::reg::private::Sealed
+path	crate::backend::reg::FromAsm::from_asm	Opaque	crate::backend::reg::Opaque
+path	crate::backend::reg::FromAsm::from_asm	Self	Self
+path	crate::backend::reg::Opaque	c::c_void	core::ffi::c_void
+path	crate::backend::reg::RetNumber	private::Sealed	crate::backend::reg::private::Sealed
+path	crate::backend::reg::RetReg	Num	param Num
+path	crate::backend::reg::RetReg	Opaque	crate::backend::reg::Opaque
+path	crate::backend::reg::RetReg	PhantomData	core::marker::PhantomData
+path	crate::backend::reg::RetReg	RetNumber	crate::backend::reg::RetNumber
+path	crate::backend::reg::SyscallNumber	PhantomData	core::marker::PhantomData
+path	crate::backend::reg::SyscallNumber	usize	primitive
+path	crate::backend::reg::ToAsm	private::Sealed	crate::backend::reg::private::Sealed
+path	crate::backend::reg::ToAsm::to_asm	Opaque	crate::backend::reg::Opaque
+path	crate::backend::reg::ToAsm::to_asm	Self	Self
+path	crate::backend::reg::nr	SyscallNumber	crate::backend::reg::SyscallNumber
+path	crate::backend::reg::nr	u32	primitive
+path	crate::backend::reg::raw_arg	ArgNumber	crate::backend::reg::ArgNumber
+path	crate::backend::reg::raw_arg	ArgReg	crate::backend::reg::ArgReg
+path	crate::backend::reg::raw_arg	Num	param Num
+path	crate::backend::reg::raw_arg	Opaque	crate::backend::reg::Opaque
+path	crate::buffer::Buffer	T	param T
+path	crate::buffer::Buffer	private::Sealed	crate::buffer::private::Sealed
+path	crate::buffer::SpareCapacity	T	param T
+path	crate::buffer::SpareCapacity	Vec	alloc::vec::Vec
+path	crate::buffer::private::Sealed::assume_init	Self	Self
+path	crate::buffer::private::Sealed::assume_init	usize	primitive
+path	crate::buffer::private::Sealed::parts_mut	Self	Self
+path	crate::buffer::private::Sealed::parts_mut	T	param T
+path	crate::buffer::private::Sealed::parts_mut	usize	primitive
+path	crate::buffer::spare_capacity	SpareCapacity	crate::buffer::SpareCapacity
+path	crate::buffer::spare_capacity	T	param T
+path	crate::buffer::spare_capacity	Vec	alloc::vec::Vec
+path	crate::io::close::close	RawFd	std::os::fd::raw::RawFd
+path	crate::io::dup::dup	AsFd	std::os::fd::owned::AsFd
+path	crate::io::dup::dup	Fd	param Fd
+path	crate::io::dup::dup	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::io::dup::dup	io::Result	crate::io::errno::Result
+path	crate::io::dup::dup2	AsFd	std::os::fd::owned::AsFd
+path	crate::io::dup::dup2	Fd	param Fd
+path	crate::io::dup::dup2	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::io::dup::dup2	io::Result	crate::io::errno::Result
+path	crate::io::dup::dup3	AsFd	std::os::fd::owned::AsFd
+path	crate::io::dup::dup3	DupFlags	crate::backend::io::types::DupFlags
+path	crate::io::dup::dup3	Fd	param Fd
+path	crate::io::dup::dup3	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::io::dup::dup3	io::Result	crate::io::errno::Result
+path	crate::io::errno::Result	Errno	crate::backend::io::errno::Errno
+path	crate::io::errno::Result	T	param T
+path	crate::io::errno::Result	result::Result	core::result::Result
+path	crate::io::errno::retry_on_intr	F	param F
+path	crate::io::errno::retry_on_intr	FnMut	core::ops::function::FnMut
+path	crate::io::errno::retry_on_intr	Result	crate::io::errno::Result
+path	crate::io::errno::retry_on_intr	T	param T
+path	crate::io::fcntl::fcntl_dupfd_cloexec	AsFd	std::os::fd::owned::AsFd
+path	crate::io::fcntl::fcntl_dupfd_cloexec	Fd	param Fd
+path	crate::io::fcntl::fcntl_dupfd_cloexec	OwnedFd	std::os::fd::owned::OwnedFd
+path	crate::io::fcntl::fcntl_dupfd_cloexec	RawFd	std::os::fd::raw::RawFd
+path	crate::io::fcntl::fcntl_dupfd_cloexec	io::Result	crate::io::errno::Result
+path	crate::io::fcntl::fcntl_getfd	AsFd	std::os::fd::owned::AsFd
+path	crate::io::fcntl::fcntl_getfd	Fd	param Fd
+path	crate::io::fcntl::fcntl_getfd	FdFlags	crate::backend::io::types::FdFlags
+path	crate::io::fcntl::fcntl_getfd	io::Result	crate::io::errno::Result
+path	crate::io::fcntl::fcntl_setfd	AsFd	std::os::fd::owned::AsFd
+path	crate::io::fcntl::fcntl_setfd	Fd	param Fd
+path	crate::io::fcntl::fcntl_setfd	FdFlags	crate::backend::io::types::FdFlags
+path	crate::io::fcntl::fcntl_setfd	io::Result	crate::io::errno::Result
+path	crate::io::ioctl::ioctl_fioclex	AsFd	std::os::fd::owned::AsFd
+path	crate::io::ioctl::ioctl_fioclex	Fd	param Fd
+path	crate::io::ioctl::ioctl_fioclex	io::Result	crate::io::errno::Result
+path	crate::io::ioctl::ioctl_fionbio	AsFd	std::os::fd::owned::AsFd
+path	crate::io::ioctl::ioctl_fionbio	Fd	param Fd
+path	crate::io::ioctl::ioctl_fionbio	bool	primitive
+path	crate::io::ioctl::ioctl_fionbio	io::Result	crate::io::errno::Result
+path	crate::io::ioctl::ioctl_fionclex	AsFd	std::os::fd::owned::AsFd
+path	crate::io::ioctl::ioctl_fionclex	Fd	param Fd
+path	crate::io::ioctl::ioctl_fionclex	io::Result	crate::io::errno::Result
+path	crate::io::ioctl::ioctl_fionread	AsFd	std::os::fd::owned::AsFd
+path	crate::io::ioctl::ioctl_fionread	Fd	param Fd
+path	crate::io::ioctl::ioctl_fionread	io::Result	crate::io::errno::Result
+path	crate::io::ioctl::ioctl_fionread	u64	primitive
+path	crate::io::read_write::pread	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::pread	Buf	param Buf
+path	crate::io::read_write::pread	Buffer	crate::buffer::Buffer
+path	crate::io::read_write::pread	Fd	param Fd
+path	crate::io::read_write::pread	io::Result	crate::io::errno::Result
+path	crate::io::read_write::pread	u64	primitive
+path	crate::io::read_write::pread	u8	primitive
+path	crate::io::read_write::preadv	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::preadv	Fd	param Fd
+path	crate::io::read_write::preadv	IoSliceMut	core::io::io_slice::IoSliceMut
+path	crate::io::read_write::preadv	io::Result	crate::io::errno::Result
+path	crate::io::read_write::preadv	u64	primitive
+path	crate::io::read_write::preadv	usize	primitive
+path	crate::io::read_write::preadv2	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::preadv2	Fd	param Fd
+path	crate::io::read_write::preadv2	IoSliceMut	core::io::io_slice::IoSliceMut
+path	crate::io::read_write::preadv2	ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+path	crate::io::read_write::preadv2	io::Result	crate::io::errno::Result
+path	crate::io::read_write::preadv2	u64	primitive
+path	crate::io::read_write::preadv2	usize	primitive
+path	crate::io::read_write::pwrite	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::pwrite	Fd	param Fd
+path	crate::io::read_write::pwrite	io::Result	crate::io::errno::Result
+path	crate::io::read_write::pwrite	u64	primitive
+path	crate::io::read_write::pwrite	u8	primitive
+path	crate::io::read_write::pwrite	usize	primitive
+path	crate::io::read_write::pwritev	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::pwritev	Fd	param Fd
+path	crate::io::read_write::pwritev	IoSlice	core::io::io_slice::IoSlice
+path	crate::io::read_write::pwritev	io::Result	crate::io::errno::Result
+path	crate::io::read_write::pwritev	u64	primitive
+path	crate::io::read_write::pwritev	usize	primitive
+path	crate::io::read_write::pwritev2	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::pwritev2	Fd	param Fd
+path	crate::io::read_write::pwritev2	IoSlice	core::io::io_slice::IoSlice
+path	crate::io::read_write::pwritev2	ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+path	crate::io::read_write::pwritev2	io::Result	crate::io::errno::Result
+path	crate::io::read_write::pwritev2	u64	primitive
+path	crate::io::read_write::pwritev2	usize	primitive
+path	crate::io::read_write::read	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::read	Buf	param Buf
+path	crate::io::read_write::read	Buffer	crate::buffer::Buffer
+path	crate::io::read_write::read	Fd	param Fd
+path	crate::io::read_write::read	io::Result	crate::io::errno::Result
+path	crate::io::read_write::read	u8	primitive
+path	crate::io::read_write::readv	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::readv	Fd	param Fd
+path	crate::io::read_write::readv	IoSliceMut	core::io::io_slice::IoSliceMut
+path	crate::io::read_write::readv	io::Result	crate::io::errno::Result
+path	crate::io::read_write::readv	usize	primitive
+path	crate::io::read_write::write	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::write	Fd	param Fd
+path	crate::io::read_write::write	io::Result	crate::io::errno::Result
+path	crate::io::read_write::write	u8	primitive
+path	crate::io::read_write::write	usize	primitive
+path	crate::io::read_write::writev	AsFd	std::os::fd::owned::AsFd
+path	crate::io::read_write::writev	Fd	param Fd
+path	crate::io::read_write::writev	IoSlice	core::io::io_slice::IoSlice
+path	crate::io::read_write::writev	io::Result	crate::io::errno::Result
+path	crate::io::read_write::writev	usize	primitive
+path	crate::ioctl::Ioctl::IS_MUTATING	bool	primitive
+path	crate::ioctl::Ioctl::as_ptr	Self	Self
+path	crate::ioctl::Ioctl::as_ptr	c::c_void	std::os::raw::c_void
+path	crate::ioctl::Ioctl::opcode	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::Ioctl::opcode	Self	Self
+path	crate::ioctl::Ioctl::output_from_ptr	IoctlOutput	crate::ioctl::IoctlOutput
+path	crate::ioctl::Ioctl::output_from_ptr	Result	crate::io::errno::Result
+path	crate::ioctl::Ioctl::output_from_ptr	Self	Self
+path	crate::ioctl::Ioctl::output_from_ptr	c::c_void	std::os::raw::c_void
+path	crate::ioctl::IoctlOutput	c::c_int	std::os::raw::c_int
+path	crate::ioctl::Opcode	_Opcode	crate::ioctl::_Opcode
+path	crate::ioctl::_Opcode	c::c_uint	std::os::raw::c_uint
+path	crate::ioctl::_ioctl	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::ioctl::_ioctl	IoctlOutput	crate::ioctl::IoctlOutput
+path	crate::ioctl::_ioctl	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::_ioctl	Result	crate::io::errno::Result
+path	crate::ioctl::_ioctl	c::c_void	std::os::raw::c_void
+path	crate::ioctl::_ioctl_readonly	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	crate::ioctl::_ioctl_readonly	IoctlOutput	crate::ioctl::IoctlOutput
+path	crate::ioctl::_ioctl_readonly	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::_ioctl_readonly	Result	crate::io::errno::Result
+path	crate::ioctl::_ioctl_readonly	c::c_void	std::os::raw::c_void
+path	crate::ioctl::ioctl	AsFd	std::os::fd::owned::AsFd
+path	crate::ioctl::ioctl	F	param F
+path	crate::ioctl::ioctl	I	param I
+path	crate::ioctl::ioctl	Ioctl	crate::ioctl::Ioctl
+path	crate::ioctl::ioctl	Result	crate::io::errno::Result
+path	crate::ioctl::linux::DIR_MASK	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::DIR_SHIFT	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::GROUP_BITS	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::GROUP_MASK	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::GROUP_SHIFT	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::NUM_BITS	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::NUM_MASK	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::NUM_SHIFT	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::SIZE_MASK	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::SIZE_SHIFT	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::compose_opcode	Direction	crate::ioctl::Direction
+path	crate::ioctl::linux::compose_opcode	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::consts::DIR_BITS	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::consts::NONE	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::consts::READ	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::consts::SIZE_BITS	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::linux::consts::WRITE	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::opcode::from_components	Direction	crate::ioctl::Direction
+path	crate::ioctl::opcode::from_components	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::opcode::from_components	u8	primitive
+path	crate::ioctl::opcode::from_components	usize	primitive
+path	crate::ioctl::opcode::none	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::opcode::none	u8	primitive
+path	crate::ioctl::opcode::read	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::opcode::read	u8	primitive
+path	crate::ioctl::opcode::read_write	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::opcode::read_write	u8	primitive
+path	crate::ioctl::opcode::write	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::opcode::write	u8	primitive
+path	crate::ioctl::patterns::Getter	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::patterns::Getter	Output	param Output
+path	crate::ioctl::patterns::Getter	mem::MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	crate::ioctl::patterns::IntegerSetter	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::patterns::IntegerSetter	c::c_void	core::ffi::c_void
+path	crate::ioctl::patterns::NoArg	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::patterns::Setter	Input	param Input
+path	crate::ioctl::patterns::Setter	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::patterns::Updater	Opcode	crate::ioctl::Opcode
+path	crate::ioctl::patterns::Updater	Value	param Value
+path	crate::utils::as_mut_ptr	T	param T
+path	crate::utils::as_ptr	T	param T
+path	crate::utils::check_raw_pointer	NonNull	core::ptr::non_null::NonNull
+path	crate::utils::check_raw_pointer	Option	core::option::Option
+path	crate::utils::check_raw_pointer	T	param T
+path	crate::utils::check_raw_pointer	c_void	core::ffi::c_void
+path	crate::utils::option_as_mut_ptr	Option	core::option::Option
+path	crate::utils::option_as_mut_ptr	T	param T
+path	crate::utils::option_as_ptr	Option	core::option::Option
+path	crate::utils::option_as_ptr	T	param T
+path	src/backend/linux_raw/conv.rs:112:6	Self	Self
+path	src/backend/linux_raw/conv.rs:112:6	T	param T
+path	src/backend/linux_raw/conv.rs:113:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:113:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:113:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:113:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:113:2	T	param T
+path	src/backend/linux_raw/conv.rs:120:6	Self	Self
+path	src/backend/linux_raw/conv.rs:120:6	T	param T
+path	src/backend/linux_raw/conv.rs:121:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:121:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:121:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:121:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:121:2	T	param T
+path	src/backend/linux_raw/conv.rs:128:6	CStr	core::ffi::c_str::CStr
+path	src/backend/linux_raw/conv.rs:128:6	Self	Self
+path	src/backend/linux_raw/conv.rs:129:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:129:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:129:2	CStr	core::ffi::c_str::CStr
+path	src/backend/linux_raw/conv.rs:129:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:129:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:141:6	CStr	core::ffi::c_str::CStr
+path	src/backend/linux_raw/conv.rs:141:6	Option	core::option::Option
+path	src/backend/linux_raw/conv.rs:141:6	Self	Self
+path	src/backend/linux_raw/conv.rs:142:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:142:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:142:2	CStr	core::ffi::c_str::CStr
+path	src/backend/linux_raw/conv.rs:142:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:142:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:142:2	Option	core::option::Option
+path	src/backend/linux_raw/conv.rs:152:6	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	src/backend/linux_raw/conv.rs:152:6	Self	Self
+path	src/backend/linux_raw/conv.rs:153:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:153:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:153:2	BorrowedFd	std::os::fd::owned::BorrowedFd
+path	src/backend/linux_raw/conv.rs:153:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:153:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:514:6	Self	Self
+path	src/backend/linux_raw/conv.rs:514:6	crate::io::FdFlags	crate::backend::io::types::FdFlags
+path	src/backend/linux_raw/conv.rs:515:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:515:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:515:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:515:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:515:2	crate::io::FdFlags	crate::backend::io::types::FdFlags
+path	src/backend/linux_raw/conv.rs:537:6	Self	Self
+path	src/backend/linux_raw/conv.rs:537:6	crate::io::DupFlags	crate::backend::io::types::DupFlags
+path	src/backend/linux_raw/conv.rs:538:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:538:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:538:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:538:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:538:2	crate::io::DupFlags	crate::backend::io::types::DupFlags
+path	src/backend/linux_raw/conv.rs:544:6	Self	Self
+path	src/backend/linux_raw/conv.rs:544:6	crate::io::ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+path	src/backend/linux_raw/conv.rs:545:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:545:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:545:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:545:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:545:2	crate::io::ReadWriteFlags	crate::backend::io::types::ReadWriteFlags
+path	src/backend/linux_raw/conv.rs:827:6	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/backend/linux_raw/conv.rs:827:6	Self	Self
+path	src/backend/linux_raw/conv.rs:827:6	T	param T
+path	src/backend/linux_raw/conv.rs:828:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:828:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:828:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:828:2	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/backend/linux_raw/conv.rs:828:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:828:2	T	param T
+path	src/backend/linux_raw/conv.rs:834:6	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/backend/linux_raw/conv.rs:834:6	Self	Self
+path	src/backend/linux_raw/conv.rs:834:6	T	param T
+path	src/backend/linux_raw/conv.rs:835:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/conv.rs:835:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/conv.rs:835:2	From	core::convert::From
+path	src/backend/linux_raw/conv.rs:835:2	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/backend/linux_raw/conv.rs:835:2	Num	param Num
+path	src/backend/linux_raw/conv.rs:835:2	T	param T
+path	src/backend/linux_raw/io/errno.rs:277:62	Self	Self
+path	src/backend/linux_raw/io/errno.rs:279:69	Self	Self
+path	src/backend/linux_raw/io/errno.rs:281:75	Self	Self
+path	src/backend/linux_raw/io/errno.rs:283:57	Self	Self
+path	src/backend/linux_raw/io/errno.rs:285:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:287:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:289:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:291:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:293:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:295:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:297:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:299:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:301:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:303:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:305:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:307:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:309:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:311:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:313:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:315:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:317:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:319:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:321:69	Self	Self
+path	src/backend/linux_raw/io/errno.rs:323:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:325:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:327:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:329:57	Self	Self
+path	src/backend/linux_raw/io/errno.rs:331:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:333:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:335:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:337:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:339:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:341:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:343:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:345:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:347:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:349:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:351:71	Self	Self
+path	src/backend/linux_raw/io/errno.rs:358:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:360:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:362:55	Self	Self
+path	src/backend/linux_raw/io/errno.rs:364:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:366:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:368:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:370:71	Self	Self
+path	src/backend/linux_raw/io/errno.rs:372:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:374:71	Self	Self
+path	src/backend/linux_raw/io/errno.rs:376:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:378:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:380:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:382:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:384:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:386:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:388:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:390:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:392:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:394:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:396:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:398:71	Self	Self
+path	src/backend/linux_raw/io/errno.rs:400:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:402:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:404:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:406:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:408:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:410:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:412:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:414:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:416:71	Self	Self
+path	src/backend/linux_raw/io/errno.rs:418:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:420:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:422:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:424:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:427:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:429:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:431:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:433:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:435:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:437:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:439:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:441:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:443:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:445:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:447:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:449:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:451:71	Self	Self
+path	src/backend/linux_raw/io/errno.rs:453:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:455:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:457:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:459:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:461:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:463:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:465:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:467:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:469:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:471:79	Self	Self
+path	src/backend/linux_raw/io/errno.rs:473:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:476:66	Self	Self
+path	src/backend/linux_raw/io/errno.rs:478:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:480:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:482:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:484:69	Self	Self
+path	src/backend/linux_raw/io/errno.rs:486:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:488:69	Self	Self
+path	src/backend/linux_raw/io/errno.rs:490:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:492:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:494:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:496:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:498:79	Self	Self
+path	src/backend/linux_raw/io/errno.rs:500:69	Self	Self
+path	src/backend/linux_raw/io/errno.rs:502:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:504:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:506:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:508:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:510:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:512:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:514:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:516:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:518:79	Self	Self
+path	src/backend/linux_raw/io/errno.rs:520:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:522:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:524:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:526:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:528:65	Self	Self
+path	src/backend/linux_raw/io/errno.rs:530:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:532:67	Self	Self
+path	src/backend/linux_raw/io/errno.rs:535:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:537:73	Self	Self
+path	src/backend/linux_raw/io/errno.rs:539:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:541:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:543:63	Self	Self
+path	src/backend/linux_raw/io/errno.rs:545:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:547:71	Self	Self
+path	src/backend/linux_raw/io/errno.rs:549:59	Self	Self
+path	src/backend/linux_raw/io/errno.rs:551:61	Self	Self
+path	src/backend/linux_raw/io/errno.rs:552:2	Errno	crate::backend::io::errno::Errno
+path	src/backend/linux_raw/io/errno.rs:70:6	Option	core::option::Option
+path	src/backend/linux_raw/io/errno.rs:70:6	Self	Self
+path	src/backend/linux_raw/io/errno.rs:70:6	std::io::Error	core::io::error::Error
+path	src/backend/linux_raw/io/errno.rs:76:6	Self	Self
+path	src/backend/linux_raw/io/errno.rs:76:6	i32	primitive
+path	src/backend/linux_raw/io/errno.rs:82:6	Self	Self
+path	src/backend/linux_raw/io/errno.rs:82:6	i32	primitive
+path	src/backend/linux_raw/io/errno.rs:96:6	Self	Self
+path	src/backend/linux_raw/io/errno.rs:96:6	u32	primitive
+path	src/backend/linux_raw/io/errno.rs:97:2	Errno	crate::backend::io::errno::Errno
+path	src/backend/linux_raw/reg.rs:118:6	Self	Self
+path	src/backend/linux_raw/reg.rs:118:6	usize	primitive
+path	src/backend/linux_raw/reg.rs:129:6	RawFd	std::os::fd::raw::RawFd
+path	src/backend/linux_raw/reg.rs:129:6	Self	Self
+path	src/backend/linux_raw/reg.rs:140:6	Self	Self
+path	src/backend/linux_raw/reg.rs:140:6	c::c_int	linux_raw_sys::ctypes::c_int
+path	src/backend/linux_raw/reg.rs:151:6	Self	Self
+path	src/backend/linux_raw/reg.rs:151:6	c::c_uint	linux_raw_sys::ctypes::c_uint
+path	src/backend/linux_raw/reg.rs:156:6	Self	Self
+path	src/backend/linux_raw/reg.rs:156:6	c::c_void	core::ffi::c_void
+path	src/backend/linux_raw/reg.rs:162:6	Self	Self
+path	src/backend/linux_raw/reg.rs:162:6	u64	primitive
+path	src/backend/linux_raw/reg.rs:168:6	Self	Self
+path	src/backend/linux_raw/reg.rs:179:6	Self	Self
+path	src/backend/linux_raw/reg.rs:179:6	u16	primitive
+path	src/backend/linux_raw/reg.rs:184:6	Self	Self
+path	src/backend/linux_raw/reg.rs:184:6	bool	primitive
+path	src/backend/linux_raw/reg.rs:189:6	Self	Self
+path	src/backend/linux_raw/reg.rs:189:6	bool	primitive
+path	src/backend/linux_raw/reg.rs:194:6	Range	core::ops::range::Range
+path	src/backend/linux_raw/reg.rs:194:6	Self	Self
+path	src/backend/linux_raw/reg.rs:194:6	bool	primitive
+path	src/backend/linux_raw/reg.rs:194:6	isize	primitive
+path	src/backend/linux_raw/reg.rs:195:2	Num	param Num
+path	src/backend/linux_raw/reg.rs:195:2	RetNumber	crate::backend::reg::RetNumber
+path	src/backend/linux_raw/reg.rs:195:2	RetReg	crate::backend::reg::RetReg
+path	src/backend/linux_raw/reg.rs:204:6	Opaque	crate::backend::reg::Opaque
+path	src/backend/linux_raw/reg.rs:204:6	Self	Self
+path	src/backend/linux_raw/reg.rs:205:2	FromAsm	crate::backend::reg::FromAsm
+path	src/backend/linux_raw/reg.rs:205:2	Num	param Num
+path	src/backend/linux_raw/reg.rs:205:2	RetNumber	crate::backend::reg::RetNumber
+path	src/backend/linux_raw/reg.rs:205:2	RetReg	crate::backend::reg::RetReg
+path	src/backend/linux_raw/reg.rs:217:6	Opaque	crate::backend::reg::Opaque
+path	src/backend/linux_raw/reg.rs:217:6	Self	Self
+path	src/backend/linux_raw/reg.rs:218:2	SyscallNumber	crate::backend::reg::SyscallNumber
+path	src/backend/linux_raw/reg.rs:218:2	ToAsm	crate::backend::reg::ToAsm
+path	src/backend/linux_raw/reg.rs:245:73	Num	param Num
+path	src/backend/linux_raw/reg.rs:245:73	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:245:73	super::ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:245:73	super::ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/reg.rs:246:65	Num	param Num
+path	src/backend/linux_raw/reg.rs:246:65	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:246:65	super::RetNumber	crate::backend::reg::RetNumber
+path	src/backend/linux_raw/reg.rs:246:65	super::RetReg	crate::backend::reg::RetReg
+path	src/backend/linux_raw/reg.rs:247:52	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:247:52	super::SyscallNumber	crate::backend::reg::SyscallNumber
+path	src/backend/linux_raw/reg.rs:248:33	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:248:33	super::A0	crate::backend::reg::A0
+path	src/backend/linux_raw/reg.rs:249:33	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:249:33	super::A1	crate::backend::reg::A1
+path	src/backend/linux_raw/reg.rs:250:33	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:250:33	super::A2	crate::backend::reg::A2
+path	src/backend/linux_raw/reg.rs:251:33	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:251:33	super::A3	crate::backend::reg::A3
+path	src/backend/linux_raw/reg.rs:252:33	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:252:33	super::A4	crate::backend::reg::A4
+path	src/backend/linux_raw/reg.rs:253:33	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:253:33	super::A5	crate::backend::reg::A5
+path	src/backend/linux_raw/reg.rs:258:33	Sealed	crate::backend::reg::private::Sealed
+path	src/backend/linux_raw/reg.rs:258:33	super::R0	crate::backend::reg::R0
+path	src/backend/linux_raw/reg.rs:64:25	A0	crate::backend::reg::A0
+path	src/backend/linux_raw/reg.rs:64:25	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:65:25	A1	crate::backend::reg::A1
+path	src/backend/linux_raw/reg.rs:65:25	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:66:25	A2	crate::backend::reg::A2
+path	src/backend/linux_raw/reg.rs:66:25	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:67:25	A3	crate::backend::reg::A3
+path	src/backend/linux_raw/reg.rs:67:25	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:68:25	A4	crate::backend::reg::A4
+path	src/backend/linux_raw/reg.rs:68:25	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:69:25	A5	crate::backend::reg::A5
+path	src/backend/linux_raw/reg.rs:69:25	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:79:25	R0	crate::backend::reg::R0
+path	src/backend/linux_raw/reg.rs:79:25	RetNumber	crate::backend::reg::RetNumber
+path	src/backend/linux_raw/reg.rs:98:6	Opaque	crate::backend::reg::Opaque
+path	src/backend/linux_raw/reg.rs:98:6	Self	Self
+path	src/backend/linux_raw/reg.rs:99:2	ArgNumber	crate::backend::reg::ArgNumber
+path	src/backend/linux_raw/reg.rs:99:2	ArgReg	crate::backend::reg::ArgReg
+path	src/backend/linux_raw/reg.rs:99:2	Num	param Num
+path	src/backend/linux_raw/reg.rs:99:2	ToAsm	crate::backend::reg::ToAsm
+path	src/buffer.rs:109:34	Buffer	crate::buffer::Buffer
+path	src/buffer.rs:109:34	T	param T
+path	src/buffer.rs:110:53	Buffer	crate::buffer::Buffer
+path	src/buffer.rs:110:53	T	param T
+path	src/buffer.rs:110:53	usize	primitive
+path	src/buffer.rs:112:37	Buffer	crate::buffer::Buffer
+path	src/buffer.rs:112:37	T	param T
+path	src/buffer.rs:112:37	Vec	alloc::vec::Vec
+path	src/buffer.rs:113:47	Buffer	crate::buffer::Buffer
+path	src/buffer.rs:113:47	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:113:47	T	param T
+path	src/buffer.rs:114:66	Buffer	crate::buffer::Buffer
+path	src/buffer.rs:114:66	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:114:66	T	param T
+path	src/buffer.rs:114:66	usize	primitive
+path	src/buffer.rs:116:50	Buffer	crate::buffer::Buffer
+path	src/buffer.rs:116:50	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:116:50	T	param T
+path	src/buffer.rs:116:50	Vec	alloc::vec::Vec
+path	src/buffer.rs:118:50	Buffer	crate::buffer::Buffer
+path	src/buffer.rs:118:50	SpareCapacity	crate::buffer::SpareCapacity
+path	src/buffer.rs:118:50	T	param T
+path	src/buffer.rs:121:25	usize	primitive
+path	src/buffer.rs:126:6	Self	Self
+path	src/buffer.rs:126:6	T	param T
+path	src/buffer.rs:126:6	usize	primitive
+path	src/buffer.rs:131:6	Self	Self
+path	src/buffer.rs:131:6	usize	primitive
+path	src/buffer.rs:132:2	T	param T
+path	src/buffer.rs:132:2	private::Sealed	crate::buffer::private::Sealed
+path	src/buffer.rs:135:25	usize	primitive
+path	src/buffer.rs:140:6	Self	Self
+path	src/buffer.rs:140:6	T	param T
+path	src/buffer.rs:140:6	usize	primitive
+path	src/buffer.rs:145:6	Self	Self
+path	src/buffer.rs:145:6	usize	primitive
+path	src/buffer.rs:146:2	T	param T
+path	src/buffer.rs:146:2	private::Sealed	crate::buffer::private::Sealed
+path	src/buffer.rs:146:2	usize	primitive
+path	src/buffer.rs:153:25	usize	primitive
+path	src/buffer.rs:158:6	Self	Self
+path	src/buffer.rs:158:6	T	param T
+path	src/buffer.rs:158:6	usize	primitive
+path	src/buffer.rs:163:6	Self	Self
+path	src/buffer.rs:163:6	usize	primitive
+path	src/buffer.rs:164:2	T	param T
+path	src/buffer.rs:164:2	Vec	alloc::vec::Vec
+path	src/buffer.rs:164:2	private::Sealed	crate::buffer::private::Sealed
+path	src/buffer.rs:167:59	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:167:59	T	param T
+path	src/buffer.rs:172:6	Self	Self
+path	src/buffer.rs:172:6	T	param T
+path	src/buffer.rs:172:6	usize	primitive
+path	src/buffer.rs:182:6	Self	Self
+path	src/buffer.rs:182:6	usize	primitive
+path	src/buffer.rs:183:2	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:183:2	T	param T
+path	src/buffer.rs:183:2	private::Sealed	crate::buffer::private::Sealed
+path	src/buffer.rs:186:59	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:186:59	T	param T
+path	src/buffer.rs:191:6	Self	Self
+path	src/buffer.rs:191:6	T	param T
+path	src/buffer.rs:191:6	usize	primitive
+path	src/buffer.rs:201:6	Self	Self
+path	src/buffer.rs:201:6	usize	primitive
+path	src/buffer.rs:202:2	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:202:2	T	param T
+path	src/buffer.rs:202:2	private::Sealed	crate::buffer::private::Sealed
+path	src/buffer.rs:202:2	usize	primitive
+path	src/buffer.rs:206:59	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:206:59	T	param T
+path	src/buffer.rs:211:6	Self	Self
+path	src/buffer.rs:211:6	T	param T
+path	src/buffer.rs:211:6	usize	primitive
+path	src/buffer.rs:221:6	Self	Self
+path	src/buffer.rs:221:6	usize	primitive
+path	src/buffer.rs:222:2	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/buffer.rs:222:2	T	param T
+path	src/buffer.rs:222:2	Vec	alloc::vec::Vec
+path	src/buffer.rs:222:2	private::Sealed	crate::buffer::private::Sealed
+path	src/buffer.rs:282:25	usize	primitive
+path	src/buffer.rs:288:6	Self	Self
+path	src/buffer.rs:288:6	T	param T
+path	src/buffer.rs:288:6	usize	primitive
+path	src/buffer.rs:295:6	Self	Self
+path	src/buffer.rs:295:6	usize	primitive
+path	src/buffer.rs:296:2	SpareCapacity	crate::buffer::SpareCapacity
+path	src/buffer.rs:296:2	T	param T
+path	src/buffer.rs:296:2	private::Sealed	crate::buffer::private::Sealed
+path	src/io/errno.rs:25:6	Self	Self
+path	src/io/errno.rs:25:6	std::io::ErrorKind	core::io::error::ErrorKind
+path	src/io/errno.rs:26:2	Errno	crate::backend::io::errno::Errno
+path	src/io/errno.rs:38:6	Self	Self
+path	src/io/errno.rs:38:6	fmt::Formatter	core::fmt::Formatter
+path	src/io/errno.rs:38:6	fmt::Result	core::fmt::Result
+path	src/io/errno.rs:39:2	Errno	crate::backend::io::errno::Errno
+path	src/io/errno.rs:39:2	fmt::Display	core::fmt::Display
+path	src/io/errno.rs:51:6	Self	Self
+path	src/io/errno.rs:51:6	fmt::Formatter	core::fmt::Formatter
+path	src/io/errno.rs:51:6	fmt::Result	core::fmt::Result
+path	src/io/errno.rs:52:2	Errno	crate::backend::io::errno::Errno
+path	src/io/errno.rs:52:2	fmt::Debug	core::fmt::Debug
+path	src/io/errno.rs:55:31	Errno	crate::backend::io::errno::Errno
+path	src/io/errno.rs:55:31	error::Error	core::error::Error
+path	src/io/errno.rs:62:6	Errno	crate::backend::io::errno::Errno
+path	src/io/errno.rs:62:6	Self	Self
+path	src/io/errno.rs:63:2	Errno	crate::backend::io::errno::Errno
+path	src/io/errno.rs:63:2	From	core::convert::From
+path	src/io/errno.rs:63:2	std::io::Error	core::io::error::Error
+path	src/ioctl/patterns.rs:102:6	Self	Self
+path	src/ioctl/patterns.rs:102:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:106:6	IoctlOutput	crate::ioctl::IoctlOutput
+path	src/ioctl/patterns.rs:106:6	Result	crate::io::errno::Result
+path	src/ioctl/patterns.rs:106:6	Self	Self
+path	src/ioctl/patterns.rs:106:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:107:2	Getter	crate::ioctl::patterns::Getter
+path	src/ioctl/patterns.rs:107:2	Ioctl	crate::ioctl::Ioctl
+path	src/ioctl/patterns.rs:107:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:107:2	Output	param Output
+path	src/ioctl/patterns.rs:129:6	Self	Self
+path	src/ioctl/patterns.rs:129:6	fmt::Formatter	core::fmt::Formatter
+path	src/ioctl/patterns.rs:129:6	fmt::Result	core::fmt::Result
+path	src/ioctl/patterns.rs:130:2	Input	param Input
+path	src/ioctl/patterns.rs:130:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:130:2	Setter	crate::ioctl::patterns::Setter
+path	src/ioctl/patterns.rs:130:2	fmt::Debug	core::fmt::Debug
+path	src/ioctl/patterns.rs:143:6	Input	param Input
+path	src/ioctl/patterns.rs:143:6	Self	Self
+path	src/ioctl/patterns.rs:144:2	Input	param Input
+path	src/ioctl/patterns.rs:144:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:144:2	Setter	crate::ioctl::patterns::Setter
+path	src/ioctl/patterns.rs:149:37	bool	primitive
+path	src/ioctl/patterns.rs:153:6	Self	Self
+path	src/ioctl/patterns.rs:153:6	self::Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:157:6	Self	Self
+path	src/ioctl/patterns.rs:157:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:161:6	IoctlOutput	crate::ioctl::IoctlOutput
+path	src/ioctl/patterns.rs:161:6	Result	crate::io::errno::Result
+path	src/ioctl/patterns.rs:161:6	Self	Self
+path	src/ioctl/patterns.rs:161:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:162:2	Input	param Input
+path	src/ioctl/patterns.rs:162:2	Ioctl	crate::ioctl::Ioctl
+path	src/ioctl/patterns.rs:162:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:162:2	Setter	crate::ioctl::patterns::Setter
+path	src/ioctl/patterns.rs:189:6	Self	Self
+path	src/ioctl/patterns.rs:189:6	Value	param Value
+path	src/ioctl/patterns.rs:190:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:190:2	Updater	crate::ioctl::patterns::Updater
+path	src/ioctl/patterns.rs:190:2	Value	param Value
+path	src/ioctl/patterns.rs:195:36	bool	primitive
+path	src/ioctl/patterns.rs:199:6	Self	Self
+path	src/ioctl/patterns.rs:199:6	self::Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:203:6	Self	Self
+path	src/ioctl/patterns.rs:203:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:207:6	IoctlOutput	crate::ioctl::IoctlOutput
+path	src/ioctl/patterns.rs:207:6	Result	crate::io::errno::Result
+path	src/ioctl/patterns.rs:207:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:208:2	Ioctl	crate::ioctl::Ioctl
+path	src/ioctl/patterns.rs:208:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:208:2	T	param T
+path	src/ioctl/patterns.rs:208:2	Updater	crate::ioctl::patterns::Updater
+path	src/ioctl/patterns.rs:22:6	Self	Self
+path	src/ioctl/patterns.rs:22:6	fmt::Formatter	core::fmt::Formatter
+path	src/ioctl/patterns.rs:22:6	fmt::Result	core::fmt::Result
+path	src/ioctl/patterns.rs:234:6	Self	Self
+path	src/ioctl/patterns.rs:234:6	usize	primitive
+path	src/ioctl/patterns.rs:23:2	NoArg	crate::ioctl::patterns::NoArg
+path	src/ioctl/patterns.rs:23:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:23:2	fmt::Debug	core::fmt::Debug
+path	src/ioctl/patterns.rs:246:6	Self	Self
+path	src/ioctl/patterns.rs:246:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:247:2	IntegerSetter	crate::ioctl::patterns::IntegerSetter
+path	src/ioctl/patterns.rs:247:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:252:37	bool	primitive
+path	src/ioctl/patterns.rs:256:6	Self	Self
+path	src/ioctl/patterns.rs:256:6	self::Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:260:6	Self	Self
+path	src/ioctl/patterns.rs:260:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:267:6	IoctlOutput	crate::ioctl::IoctlOutput
+path	src/ioctl/patterns.rs:267:6	Result	crate::io::errno::Result
+path	src/ioctl/patterns.rs:267:6	Self	Self
+path	src/ioctl/patterns.rs:267:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:268:2	IntegerSetter	crate::ioctl::patterns::IntegerSetter
+path	src/ioctl/patterns.rs:268:2	Ioctl	crate::ioctl::Ioctl
+path	src/ioctl/patterns.rs:268:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:34:6	Self	Self
+path	src/ioctl/patterns.rs:35:2	NoArg	crate::ioctl::patterns::NoArg
+path	src/ioctl/patterns.rs:35:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:40:37	bool	primitive
+path	src/ioctl/patterns.rs:44:6	Self	Self
+path	src/ioctl/patterns.rs:44:6	self::Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:48:6	Self	Self
+path	src/ioctl/patterns.rs:48:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:52:6	IoctlOutput	crate::ioctl::IoctlOutput
+path	src/ioctl/patterns.rs:52:6	Result	crate::io::errno::Result
+path	src/ioctl/patterns.rs:52:6	Self	Self
+path	src/ioctl/patterns.rs:52:6	c::c_void	core::ffi::c_void
+path	src/ioctl/patterns.rs:53:2	Ioctl	crate::ioctl::Ioctl
+path	src/ioctl/patterns.rs:53:2	NoArg	crate::ioctl::patterns::NoArg
+path	src/ioctl/patterns.rs:53:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:72:6	Self	Self
+path	src/ioctl/patterns.rs:72:6	fmt::Formatter	core::fmt::Formatter
+path	src/ioctl/patterns.rs:72:6	fmt::Result	core::fmt::Result
+path	src/ioctl/patterns.rs:73:2	Getter	crate::ioctl::patterns::Getter
+path	src/ioctl/patterns.rs:73:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:73:2	Output	param Output
+path	src/ioctl/patterns.rs:73:2	fmt::Debug	core::fmt::Debug
+path	src/ioctl/patterns.rs:88:6	Self	Self
+path	src/ioctl/patterns.rs:89:2	Getter	crate::ioctl::patterns::Getter
+path	src/ioctl/patterns.rs:89:2	Opcode	crate::ioctl::Opcode
+path	src/ioctl/patterns.rs:89:2	Output	param Output
+path	src/ioctl/patterns.rs:92:26	Output	param Output
+path	src/ioctl/patterns.rs:94:36	bool	primitive
+path	src/ioctl/patterns.rs:98:6	Self	Self
+path	src/ioctl/patterns.rs:98:6	self::Opcode	crate::ioctl::Opcode

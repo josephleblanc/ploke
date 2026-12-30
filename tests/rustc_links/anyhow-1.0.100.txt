@@ -1,0 +1,825 @@
+# Kind, module or item, name or path, definitions. See `xtask/src/compare_rustc/links.rs`
+use	crate	Display	core::fmt::Display
+use	crate	ErrorImpl	crate::error::ErrorImpl
+use	crate	Own	crate::ptr::Own
+use	crate	StdError	core::error::Error
+use	crate	format_err	crate::macros::anyhow
+use	crate::__private	Arguments	core::fmt::Arguments
+use	crate::__private	Bool	crate::__private::not::Bool
+use	crate::__private	BothDebug	crate::ensure::BothDebug
+use	crate::__private	Err	core::result::Result::Err
+use	crate::__private	Error	crate::Error
+use	crate::__private	NotBothDebug	crate::ensure::NotBothDebug
+use	crate::__private	concat	core::macros::builtin::concat
+use	crate::__private	fmt	alloc::fmt
+use	crate::__private	format	alloc::macros::format
+use	crate::__private	format_args	core::macros::builtin::format_args
+use	crate::__private	stringify	core::macros::builtin::stringify
+use	crate::__private::kind	AdhocKind	crate::kind::AdhocKind
+use	crate::__private::kind	BoxedKind	crate::kind::BoxedKind
+use	crate::__private::kind	TraitKind	crate::kind::TraitKind
+use	crate::backtrace	Backtrace	std::backtrace::Backtrace
+use	crate::backtrace	BacktraceStatus	std::backtrace::BacktraceStatus
+use	crate::chain	Chain	crate::Chain
+use	crate::chain	StdError	core::error::Error
+use	crate::chain	Vec	alloc::vec::Vec
+use	crate::chain	vec	alloc::vec
+use	crate::context	Context	crate::Context
+use	crate::context	ContextError	crate::error::ContextError
+use	crate::context	Debug	core::fmt::Debug | core::fmt::macros::Debug
+use	crate::context	Display	core::fmt::Display
+use	crate::context	Error	crate::Error
+use	crate::context	Infallible	core::convert::Infallible
+use	crate::context	StdError	core::error::Error
+use	crate::context	Write	core::fmt::Write
+use	crate::context	fmt	core::fmt
+use	crate::ensure	Debug	core::fmt::Debug | core::fmt::macros::Debug
+use	crate::ensure	Error	crate::Error
+use	crate::ensure	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+use	crate::ensure	String	alloc::string::String
+use	crate::ensure	Write	core::fmt::Write
+use	crate::ensure	fmt	core::fmt
+use	crate::ensure	ptr	core::ptr
+use	crate::ensure	slice	core::slice
+use	crate::ensure	str	core::str
+use	crate::error	Backtrace	std::backtrace::Backtrace
+use	crate::error	Box	alloc::boxed::Box
+use	crate::error	Chain	crate::Chain
+use	crate::error	Debug	core::fmt::Debug | core::fmt::macros::Debug
+use	crate::error	Deref	core::ops::deref::Deref
+use	crate::error	DerefMut	core::ops::deref::DerefMut
+use	crate::error	Display	core::fmt::Display
+use	crate::error	Error	crate::Error
+use	crate::error	ManuallyDrop	core::mem::manually_drop::ManuallyDrop
+use	crate::error	Mut	crate::ptr::Mut
+use	crate::error	NonNull	core::ptr::non_null::NonNull
+use	crate::error	Own	crate::ptr::Own
+use	crate::error	Ref	crate::ptr::Ref
+use	crate::error	RefUnwindSafe	core::panic::unwind_safe::RefUnwindSafe
+use	crate::error	StdError	core::error::Error
+use	crate::error	TypeId	core::any::TypeId
+use	crate::error	UnwindSafe	core::panic::unwind_safe::UnwindSafe
+use	crate::error	fmt	core::fmt
+use	crate::error	ptr	core::ptr
+use	crate::fmt	Chain	crate::Chain
+use	crate::fmt	Debug	core::fmt::Debug | core::fmt::macros::Debug
+use	crate::fmt	ErrorImpl	crate::error::ErrorImpl
+use	crate::fmt	Ref	crate::ptr::Ref
+use	crate::fmt	Write	core::fmt::Write
+use	crate::fmt	fmt	core::fmt
+use	crate::kind	Box	alloc::boxed::Box
+use	crate::kind	Debug	core::fmt::Debug | core::fmt::macros::Debug
+use	crate::kind	Display	core::fmt::Display
+use	crate::kind	Error	crate::Error
+use	crate::kind	StdError	core::error::Error
+use	crate::ptr	Box	alloc::boxed::Box
+use	crate::ptr	NonNull	core::ptr::non_null::NonNull
+use	crate::ptr	PhantomData	core::marker::PhantomData
+use	crate::wrapper	Box	alloc::boxed::Box
+use	crate::wrapper	Debug	core::fmt::Debug | core::fmt::macros::Debug
+use	crate::wrapper	Display	core::fmt::Display
+use	crate::wrapper	StdError	core::error::Error
+use	crate::wrapper	fmt	core::fmt
+path	crate::Chain	crate::chain::ChainState	crate::chain::ChainState
+path	crate::Context	context::private::Sealed	crate::context::private::Sealed
+path	crate::Context::context	C	param C
+path	crate::Context::context	Display	core::fmt::Display
+path	crate::Context::context	Error	crate::Error
+path	crate::Context::context	Result	crate::Result
+path	crate::Context::context	Self	Self
+path	crate::Context::context	Send	core::marker::Send
+path	crate::Context::context	Sync	core::marker::Sync
+path	crate::Context::context	T	param T
+path	crate::Context::with_context	C	param C
+path	crate::Context::with_context	Display	core::fmt::Display
+path	crate::Context::with_context	Error	crate::Error
+path	crate::Context::with_context	F	param F
+path	crate::Context::with_context	FnOnce	core::ops::function::FnOnce
+path	crate::Context::with_context	Result	crate::Result
+path	crate::Context::with_context	Self	Self
+path	crate::Context::with_context	Send	core::marker::Send
+path	crate::Context::with_context	Sync	core::marker::Sync
+path	crate::Context::with_context	T	param T
+path	crate::Error	ErrorImpl	crate::error::ErrorImpl
+path	crate::Error	Own	crate::ptr::Own
+path	crate::Ok	Result	crate::Result
+path	crate::Ok	T	param T
+path	crate::Result	E	param E
+path	crate::Result	Error	crate::Error
+path	crate::Result	T	param T
+path	crate::Result	core::result::Result	core::result::Result
+path	crate::__private::format_err	Arguments	core::fmt::Arguments
+path	crate::__private::format_err	Error	crate::Error
+path	crate::__private::must_use	Error	crate::Error
+path	crate::__private::not	Bool	crate::__private::not::Bool
+path	crate::__private::not	bool	primitive
+path	crate::chain::ChainState	Option	core::option::Option
+path	crate::chain::ChainState	StdError	core::error::Error
+path	crate::chain::ChainState	vec::IntoIter	alloc::vec::into_iter::IntoIter
+path	crate::context::Quoted	C	param C
+path	crate::context::ext::StdError::ext_context	C	param C
+path	crate::context::ext::StdError::ext_context	Display	core::fmt::Display
+path	crate::context::ext::StdError::ext_context	Error	crate::Error
+path	crate::context::ext::StdError::ext_context	Self	Self
+path	crate::context::ext::StdError::ext_context	Send	core::marker::Send
+path	crate::context::ext::StdError::ext_context	Sync	core::marker::Sync
+path	crate::ensure::BothDebug::__dispatch_ensure	Error	crate::Error
+path	crate::ensure::BothDebug::__dispatch_ensure	Self	Self
+path	crate::ensure::BothDebug::__dispatch_ensure	str	primitive
+path	crate::ensure::Buf	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	crate::ensure::Buf	u8	primitive
+path	crate::ensure::Buf	usize	primitive
+path	crate::ensure::NotBothDebug::__dispatch_ensure	Error	crate::Error
+path	crate::ensure::NotBothDebug::__dispatch_ensure	Self	Self
+path	crate::ensure::NotBothDebug::__dispatch_ensure	str	primitive
+path	crate::ensure::render	Debug	core::fmt::Debug
+path	crate::ensure::render	Error	crate::Error
+path	crate::ensure::render	str	primitive
+path	crate::error::ContextError	C	param C
+path	crate::error::ContextError	E	param E
+path	crate::error::ErrorImpl	Backtrace	std::backtrace::Backtrace
+path	crate::error::ErrorImpl	E	param E
+path	crate::error::ErrorImpl	ErrorVTable	crate::error::ErrorVTable
+path	crate::error::ErrorImpl	Option	core::option::Option
+path	crate::error::ErrorVTable	Backtrace	std::backtrace::Backtrace
+path	crate::error::ErrorVTable	Box	alloc::boxed::Box
+path	crate::error::ErrorVTable	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::ErrorVTable	Option	core::option::Option
+path	crate::error::ErrorVTable	Own	crate::ptr::Own
+path	crate::error::ErrorVTable	Ref	crate::ptr::Ref
+path	crate::error::ErrorVTable	Send	core::marker::Send
+path	crate::error::ErrorVTable	StdError	core::error::Error
+path	crate::error::ErrorVTable	Sync	core::marker::Sync
+path	crate::error::ErrorVTable	TypeId	core::any::TypeId
+path	crate::error::context_backtrace	Backtrace	std::backtrace::Backtrace
+path	crate::error::context_backtrace	C	param C
+path	crate::error::context_backtrace	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::context_backtrace	Option	core::option::Option
+path	crate::error::context_backtrace	Ref	crate::ptr::Ref
+path	crate::error::context_chain_downcast	C	param C
+path	crate::error::context_chain_downcast	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::context_chain_downcast	Option	core::option::Option
+path	crate::error::context_chain_downcast	Ref	crate::ptr::Ref
+path	crate::error::context_chain_downcast	TypeId	core::any::TypeId
+path	crate::error::context_chain_drop_rest	C	param C
+path	crate::error::context_chain_drop_rest	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::context_chain_drop_rest	Own	crate::ptr::Own
+path	crate::error::context_chain_drop_rest	TypeId	core::any::TypeId
+path	crate::error::context_downcast	C	param C
+path	crate::error::context_downcast	E	param E
+path	crate::error::context_downcast	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::context_downcast	Option	core::option::Option
+path	crate::error::context_downcast	Ref	crate::ptr::Ref
+path	crate::error::context_downcast	TypeId	core::any::TypeId
+path	crate::error::context_drop_rest	C	param C
+path	crate::error::context_drop_rest	E	param E
+path	crate::error::context_drop_rest	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::context_drop_rest	Own	crate::ptr::Own
+path	crate::error::context_drop_rest	TypeId	core::any::TypeId
+path	crate::error::no_backtrace	Backtrace	std::backtrace::Backtrace
+path	crate::error::no_backtrace	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::no_backtrace	Option	core::option::Option
+path	crate::error::no_backtrace	Ref	crate::ptr::Ref
+path	crate::error::object_boxed	Box	alloc::boxed::Box
+path	crate::error::object_boxed	E	param E
+path	crate::error::object_boxed	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::object_boxed	Own	crate::ptr::Own
+path	crate::error::object_boxed	Send	core::marker::Send
+path	crate::error::object_boxed	StdError	core::error::Error
+path	crate::error::object_boxed	Sync	core::marker::Sync
+path	crate::error::object_downcast	E	param E
+path	crate::error::object_downcast	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::object_downcast	Option	core::option::Option
+path	crate::error::object_downcast	Ref	crate::ptr::Ref
+path	crate::error::object_downcast	TypeId	core::any::TypeId
+path	crate::error::object_drop	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::object_drop	Own	crate::ptr::Own
+path	crate::error::object_drop_front	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::object_drop_front	Own	crate::ptr::Own
+path	crate::error::object_drop_front	TypeId	core::any::TypeId
+path	crate::error::object_reallocate_boxed	Box	alloc::boxed::Box
+path	crate::error::object_reallocate_boxed	E	param E
+path	crate::error::object_reallocate_boxed	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::object_reallocate_boxed	Own	crate::ptr::Own
+path	crate::error::object_reallocate_boxed	Send	core::marker::Send
+path	crate::error::object_reallocate_boxed	StdError	core::error::Error
+path	crate::error::object_reallocate_boxed	Sync	core::marker::Sync
+path	crate::error::object_ref	E	param E
+path	crate::error::object_ref	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::object_ref	Ref	crate::ptr::Ref
+path	crate::error::object_ref	Send	core::marker::Send
+path	crate::error::object_ref	StdError	core::error::Error
+path	crate::error::object_ref	Sync	core::marker::Sync
+path	crate::error::vtable	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::vtable	ErrorVTable	crate::error::ErrorVTable
+path	crate::error::vtable	NonNull	core::ptr::non_null::NonNull
+path	crate::fmt::Indented	D	param D
+path	crate::fmt::Indented	Option	core::option::Option
+path	crate::fmt::Indented	bool	primitive
+path	crate::fmt::Indented	usize	primitive
+path	crate::kind::AdhocKind	Sized	core::marker::Sized
+path	crate::kind::AdhocKind::anyhow_kind	Adhoc	crate::kind::Adhoc
+path	crate::kind::AdhocKind::anyhow_kind	Self	Self
+path	crate::kind::BoxedKind	Sized	core::marker::Sized
+path	crate::kind::BoxedKind::anyhow_kind	Boxed	crate::kind::Boxed
+path	crate::kind::BoxedKind::anyhow_kind	Self	Self
+path	crate::kind::TraitKind	Sized	core::marker::Sized
+path	crate::kind::TraitKind::anyhow_kind	Self	Self
+path	crate::kind::TraitKind::anyhow_kind	Trait	crate::kind::Trait
+path	crate::ptr::Mut	NonNull	core::ptr::non_null::NonNull
+path	crate::ptr::Mut	PhantomData	core::marker::PhantomData
+path	crate::ptr::Mut	Sized	core::marker::Sized
+path	crate::ptr::Mut	T	param T
+path	crate::ptr::Own	NonNull	core::ptr::non_null::NonNull
+path	crate::ptr::Own	Sized	core::marker::Sized
+path	crate::ptr::Own	T	param T
+path	crate::ptr::Ref	NonNull	core::ptr::non_null::NonNull
+path	crate::ptr::Ref	PhantomData	core::marker::PhantomData
+path	crate::ptr::Ref	Sized	core::marker::Sized
+path	crate::ptr::Ref	T	param T
+path	crate::wrapper::BoxedError	Box	alloc::boxed::Box
+path	crate::wrapper::BoxedError	Send	core::marker::Send
+path	crate::wrapper::BoxedError	StdError	core::error::Error
+path	crate::wrapper::BoxedError	Sync	core::marker::Sync
+path	crate::wrapper::DisplayError	M	param M
+path	crate::wrapper::MessageError	M	param M
+path	src/chain.rs:101:6	Self	Self
+path	src/chain.rs:102:2	Chain	crate::Chain
+path	src/chain.rs:102:2	Default	core::default::Default
+path	src/chain.rs:32:6	Self	Self
+path	src/chain.rs:32:6	StdError	core::error::Error
+path	src/chain.rs:33:2	Chain	crate::Chain
+path	src/chain.rs:36:46	StdError	core::error::Error
+path	src/chain.rs:48:6	Option	core::option::Option
+path	src/chain.rs:48:6	Self	Self
+path	src/chain.rs:53:6	Option	core::option::Option
+path	src/chain.rs:53:6	Self	Self
+path	src/chain.rs:53:6	usize	primitive
+path	src/chain.rs:54:2	Chain	crate::Chain
+path	src/chain.rs:54:2	Iterator	core::iter::traits::iterator::Iterator
+path	src/chain.rs:73:6	Option	core::option::Option
+path	src/chain.rs:73:6	Self	Self
+path	src/chain.rs:74:2	Chain	crate::Chain
+path	src/chain.rs:74:2	DoubleEndedIterator	core::iter::traits::double_ended::DoubleEndedIterator
+path	src/chain.rs:90:6	Self	Self
+path	src/chain.rs:90:6	usize	primitive
+path	src/chain.rs:91:2	Chain	crate::Chain
+path	src/chain.rs:91:2	ExactSizeIterator	core::iter::traits::exact_size::ExactSizeIterator
+path	src/context.rs:101:6	C	param C
+path	src/context.rs:101:6	Display	core::fmt::Display
+path	src/context.rs:101:6	Error	crate::Error
+path	src/context.rs:101:6	Result	core::result::Result
+path	src/context.rs:101:6	Self	Self
+path	src/context.rs:101:6	Send	core::marker::Send
+path	src/context.rs:101:6	Sync	core::marker::Sync
+path	src/context.rs:101:6	T	param T
+path	src/context.rs:112:6	C	param C
+path	src/context.rs:112:6	Display	core::fmt::Display
+path	src/context.rs:112:6	Error	crate::Error
+path	src/context.rs:112:6	F	param F
+path	src/context.rs:112:6	FnOnce	core::ops::function::FnOnce
+path	src/context.rs:112:6	Result	core::result::Result
+path	src/context.rs:112:6	Self	Self
+path	src/context.rs:112:6	Send	core::marker::Send
+path	src/context.rs:112:6	Sync	core::marker::Sync
+path	src/context.rs:112:6	T	param T
+path	src/context.rs:113:2	Context	crate::Context
+path	src/context.rs:113:2	Infallible	core::convert::Infallible
+path	src/context.rs:113:2	Option	core::option::Option
+path	src/context.rs:113:2	T	param T
+path	src/context.rs:125:6	Self	Self
+path	src/context.rs:125:6	fmt::Formatter	core::fmt::Formatter
+path	src/context.rs:125:6	fmt::Result	core::fmt::Result
+path	src/context.rs:126:2	C	param C
+path	src/context.rs:126:2	ContextError	crate::error::ContextError
+path	src/context.rs:126:2	Debug	core::fmt::Debug
+path	src/context.rs:126:2	Display	core::fmt::Display
+path	src/context.rs:126:2	E	param E
+path	src/context.rs:134:6	Self	Self
+path	src/context.rs:134:6	fmt::Formatter	core::fmt::Formatter
+path	src/context.rs:134:6	fmt::Result	core::fmt::Result
+path	src/context.rs:135:2	C	param C
+path	src/context.rs:135:2	ContextError	crate::error::ContextError
+path	src/context.rs:135:2	Display	core::fmt::Display
+path	src/context.rs:135:2	E	param E
+path	src/context.rs:144:6	Option	core::option::Option
+path	src/context.rs:144:6	Self	Self
+path	src/context.rs:144:6	StdError	core::error::Error
+path	src/context.rs:150:2	C	param C
+path	src/context.rs:150:2	ContextError	crate::error::ContextError
+path	src/context.rs:150:2	Display	core::fmt::Display
+path	src/context.rs:150:2	E	param E
+path	src/context.rs:150:2	StdError	core::error::Error
+path	src/context.rs:158:6	Option	core::option::Option
+path	src/context.rs:158:6	Self	Self
+path	src/context.rs:158:6	StdError	core::error::Error
+path	src/context.rs:164:2	C	param C
+path	src/context.rs:164:2	ContextError	crate::error::ContextError
+path	src/context.rs:164:2	Display	core::fmt::Display
+path	src/context.rs:164:2	Error	crate::Error
+path	src/context.rs:164:2	StdError	core::error::Error
+path	src/context.rs:177:6	Self	Self
+path	src/context.rs:177:6	fmt::Formatter	core::fmt::Formatter
+path	src/context.rs:177:6	fmt::Result	core::fmt::Result
+path	src/context.rs:178:2	C	param C
+path	src/context.rs:178:2	Debug	core::fmt::Debug
+path	src/context.rs:178:2	Display	core::fmt::Display
+path	src/context.rs:178:2	Quoted	crate::context::Quoted
+path	src/context.rs:183:6	Self	Self
+path	src/context.rs:183:6	fmt::Result	core::fmt::Result
+path	src/context.rs:183:6	str	primitive
+path	src/context.rs:184:2	Quoted	crate::context::Quoted
+path	src/context.rs:184:2	Write	core::fmt::Write
+path	src/context.rs:184:2	fmt::Formatter	core::fmt::Formatter
+path	src/context.rs:191:65	E	param E
+path	src/context.rs:191:65	Result	core::result::Result
+path	src/context.rs:191:65	Sealed	crate::context::private::Sealed
+path	src/context.rs:191:65	T	param T
+path	src/context.rs:191:65	ext::StdError	crate::context::ext::StdError
+path	src/context.rs:192:36	Option	core::option::Option
+path	src/context.rs:192:36	Sealed	crate::context::private::Sealed
+path	src/context.rs:192:36	T	param T
+path	src/context.rs:29:10	C	param C
+path	src/context.rs:29:10	Display	core::fmt::Display
+path	src/context.rs:29:10	Error	crate::Error
+path	src/context.rs:29:10	Self	Self
+path	src/context.rs:29:10	Send	core::marker::Send
+path	src/context.rs:29:10	Sync	core::marker::Sync
+path	src/context.rs:30:6	E	param E
+path	src/context.rs:30:6	Send	core::marker::Send
+path	src/context.rs:30:6	StdError	crate::context::ext::StdError
+path	src/context.rs:30:6	Sync	core::marker::Sync
+path	src/context.rs:30:6	crate::StdError	core::error::Error
+path	src/context.rs:38:10	C	param C
+path	src/context.rs:38:10	Display	core::fmt::Display
+path	src/context.rs:38:10	Error	crate::Error
+path	src/context.rs:38:10	Self	Self
+path	src/context.rs:38:10	Send	core::marker::Send
+path	src/context.rs:38:10	Sync	core::marker::Sync
+path	src/context.rs:39:6	Error	crate::Error
+path	src/context.rs:39:6	StdError	crate::context::ext::StdError
+path	src/context.rs:56:6	C	param C
+path	src/context.rs:56:6	Display	core::fmt::Display
+path	src/context.rs:56:6	Error	crate::Error
+path	src/context.rs:56:6	Result	core::result::Result
+path	src/context.rs:56:6	Self	Self
+path	src/context.rs:56:6	Send	core::marker::Send
+path	src/context.rs:56:6	Sync	core::marker::Sync
+path	src/context.rs:56:6	T	param T
+path	src/context.rs:67:6	C	param C
+path	src/context.rs:67:6	Display	core::fmt::Display
+path	src/context.rs:67:6	Error	crate::Error
+path	src/context.rs:67:6	F	param F
+path	src/context.rs:67:6	FnOnce	core::ops::function::FnOnce
+path	src/context.rs:67:6	Result	core::result::Result
+path	src/context.rs:67:6	Self	Self
+path	src/context.rs:67:6	Send	core::marker::Send
+path	src/context.rs:67:6	Sync	core::marker::Sync
+path	src/context.rs:67:6	T	param T
+path	src/context.rs:68:2	Context	crate::Context
+path	src/context.rs:68:2	E	param E
+path	src/context.rs:68:2	Result	core::result::Result
+path	src/context.rs:68:2	Send	core::marker::Send
+path	src/context.rs:68:2	Sync	core::marker::Sync
+path	src/context.rs:68:2	T	param T
+path	src/context.rs:68:2	ext::StdError	crate::context::ext::StdError
+path	src/ensure.rs:21:6	Error	crate::Error
+path	src/ensure.rs:21:6	Self	Self
+path	src/ensure.rs:21:6	str	primitive
+path	src/ensure.rs:22:2	A	param A
+path	src/ensure.rs:22:2	B	param B
+path	src/ensure.rs:22:2	BothDebug	crate::ensure::BothDebug
+path	src/ensure.rs:22:2	Debug	core::fmt::Debug
+path	src/ensure.rs:32:6	Error	crate::Error
+path	src/ensure.rs:32:6	Self	Self
+path	src/ensure.rs:32:6	str	primitive
+path	src/ensure.rs:33:2	A	param A
+path	src/ensure.rs:33:2	B	param B
+path	src/ensure.rs:33:2	NotBothDebug	crate::ensure::NotBothDebug
+path	src/ensure.rs:46:6	Self	Self
+path	src/ensure.rs:55:6	Self	Self
+path	src/ensure.rs:55:6	str	primitive
+path	src/ensure.rs:56:2	Buf	crate::ensure::Buf
+path	src/ensure.rs:78:6	Self	Self
+path	src/ensure.rs:78:6	fmt::Result	core::fmt::Result
+path	src/ensure.rs:78:6	str	primitive
+path	src/ensure.rs:79:2	Buf	crate::ensure::Buf
+path	src/ensure.rs:79:2	Write	core::fmt::Write
+path	src/error.rs:1087:6	ErrorImpl	crate::error::ErrorImpl
+path	src/error.rs:1087:6	Ref	crate::ptr::Ref
+path	src/error.rs:1087:6	Self	Self
+path	src/error.rs:1088:2	E	param E
+path	src/error.rs:1088:2	ErrorImpl	crate::error::ErrorImpl
+path	src/error.rs:1095:6	Ref	crate::ptr::Ref
+path	src/error.rs:1095:6	Self	Self
+path	src/error.rs:1095:6	Send	core::marker::Send
+path	src/error.rs:1095:6	StdError	core::error::Error
+path	src/error.rs:1095:6	Sync	core::marker::Sync
+path	src/error.rs:1111:6	Mut	crate::ptr::Mut
+path	src/error.rs:1111:6	Self	Self
+path	src/error.rs:1111:6	Send	core::marker::Send
+path	src/error.rs:1111:6	StdError	core::error::Error
+path	src/error.rs:1111:6	Sync	core::marker::Sync
+path	src/error.rs:1128:6	Backtrace	std::backtrace::Backtrace
+path	src/error.rs:1128:6	Ref	crate::ptr::Ref
+path	src/error.rs:1128:6	Self	Self
+path	src/error.rs:1141:6	Chain	crate::Chain
+path	src/error.rs:1141:6	Ref	crate::ptr::Ref
+path	src/error.rs:1141:6	Self	Self
+path	src/error.rs:1142:2	ErrorImpl	crate::error::ErrorImpl
+path	src/error.rs:1150:6	Option	core::option::Option
+path	src/error.rs:1150:6	Self	Self
+path	src/error.rs:1150:6	StdError	core::error::Error
+path	src/error.rs:1156:2	E	param E
+path	src/error.rs:1156:2	ErrorImpl	crate::error::ErrorImpl
+path	src/error.rs:1156:2	StdError	core::error::Error
+path	src/error.rs:1164:6	Self	Self
+path	src/error.rs:1164:6	fmt::Formatter	core::fmt::Formatter
+path	src/error.rs:1164:6	fmt::Result	core::fmt::Result
+path	src/error.rs:1165:2	Debug	core::fmt::Debug
+path	src/error.rs:1165:2	E	param E
+path	src/error.rs:1165:2	ErrorImpl	crate::error::ErrorImpl
+path	src/error.rs:1173:6	Self	Self
+path	src/error.rs:1173:6	fmt::Formatter	core::fmt::Formatter
+path	src/error.rs:1173:6	fmt::Result	core::fmt::Result
+path	src/error.rs:1174:2	Display	core::fmt::Display
+path	src/error.rs:1174:2	E	param E
+path	src/error.rs:1174:2	ErrorImpl	crate::error::ErrorImpl
+path	src/error.rs:1181:6	Error	crate::Error
+path	src/error.rs:1181:6	Self	Self
+path	src/error.rs:1182:2	Box	alloc::boxed::Box
+path	src/error.rs:1182:2	Error	crate::Error
+path	src/error.rs:1182:2	From	core::convert::From
+path	src/error.rs:1182:2	Send	core::marker::Send
+path	src/error.rs:1182:2	StdError	core::error::Error
+path	src/error.rs:1182:2	Sync	core::marker::Sync
+path	src/error.rs:1189:6	Error	crate::Error
+path	src/error.rs:1189:6	Self	Self
+path	src/error.rs:1190:2	Box	alloc::boxed::Box
+path	src/error.rs:1190:2	Error	crate::Error
+path	src/error.rs:1190:2	From	core::convert::From
+path	src/error.rs:1190:2	Send	core::marker::Send
+path	src/error.rs:1190:2	StdError	core::error::Error
+path	src/error.rs:1197:6	Error	crate::Error
+path	src/error.rs:1197:6	Self	Self
+path	src/error.rs:1198:2	Box	alloc::boxed::Box
+path	src/error.rs:1198:2	Error	crate::Error
+path	src/error.rs:1198:2	From	core::convert::From
+path	src/error.rs:1198:2	StdError	core::error::Error
+path	src/error.rs:1204:6	Self	Self
+path	src/error.rs:1204:6	Send	core::marker::Send
+path	src/error.rs:1204:6	StdError	core::error::Error
+path	src/error.rs:1204:6	Sync	core::marker::Sync
+path	src/error.rs:1205:2	AsRef	core::convert::AsRef
+path	src/error.rs:1205:2	Error	crate::Error
+path	src/error.rs:1205:2	Send	core::marker::Send
+path	src/error.rs:1205:2	StdError	core::error::Error
+path	src/error.rs:1205:2	Sync	core::marker::Sync
+path	src/error.rs:1211:6	Self	Self
+path	src/error.rs:1211:6	StdError	core::error::Error
+path	src/error.rs:1212:2	AsRef	core::convert::AsRef
+path	src/error.rs:1212:2	Error	crate::Error
+path	src/error.rs:1212:2	StdError	core::error::Error
+path	src/error.rs:1215:29	Error	crate::Error
+path	src/error.rs:1215:29	UnwindSafe	core::panic::unwind_safe::UnwindSafe
+path	src/error.rs:1218:32	Error	crate::Error
+path	src/error.rs:1218:32	RefUnwindSafe	core::panic::unwind_safe::RefUnwindSafe
+path	src/error.rs:147:6	Box	alloc::boxed::Box
+path	src/error.rs:147:6	Self	Self
+path	src/error.rs:147:6	Send	core::marker::Send
+path	src/error.rs:147:6	StdError	core::error::Error
+path	src/error.rs:147:6	Sync	core::marker::Sync
+path	src/error.rs:177:6	Backtrace	std::backtrace::Backtrace
+path	src/error.rs:177:6	E	param E
+path	src/error.rs:177:6	Option	core::option::Option
+path	src/error.rs:177:6	Self	Self
+path	src/error.rs:177:6	Send	core::marker::Send
+path	src/error.rs:177:6	StdError	core::error::Error
+path	src/error.rs:177:6	Sync	core::marker::Sync
+path	src/error.rs:209:6	Backtrace	std::backtrace::Backtrace
+path	src/error.rs:209:6	Debug	core::fmt::Debug
+path	src/error.rs:209:6	Display	core::fmt::Display
+path	src/error.rs:209:6	M	param M
+path	src/error.rs:209:6	Option	core::option::Option
+path	src/error.rs:209:6	Self	Self
+path	src/error.rs:209:6	Send	core::marker::Send
+path	src/error.rs:209:6	Sync	core::marker::Sync
+path	src/error.rs:241:6	Backtrace	std::backtrace::Backtrace
+path	src/error.rs:241:6	Display	core::fmt::Display
+path	src/error.rs:241:6	M	param M
+path	src/error.rs:241:6	Option	core::option::Option
+path	src/error.rs:241:6	Self	Self
+path	src/error.rs:241:6	Send	core::marker::Send
+path	src/error.rs:241:6	Sync	core::marker::Sync
+path	src/error.rs:278:6	Backtrace	std::backtrace::Backtrace
+path	src/error.rs:278:6	C	param C
+path	src/error.rs:278:6	Display	core::fmt::Display
+path	src/error.rs:278:6	E	param E
+path	src/error.rs:278:6	Option	core::option::Option
+path	src/error.rs:278:6	Self	Self
+path	src/error.rs:278:6	Send	core::marker::Send
+path	src/error.rs:278:6	StdError	core::error::Error
+path	src/error.rs:278:6	Sync	core::marker::Sync
+path	src/error.rs:311:6	Backtrace	std::backtrace::Backtrace
+path	src/error.rs:311:6	Box	alloc::boxed::Box
+path	src/error.rs:311:6	Option	core::option::Option
+path	src/error.rs:311:6	Self	Self
+path	src/error.rs:311:6	Send	core::marker::Send
+path	src/error.rs:311:6	StdError	core::error::Error
+path	src/error.rs:311:6	Sync	core::marker::Sync
+path	src/error.rs:340:6	Backtrace	std::backtrace::Backtrace
+path	src/error.rs:340:6	E	param E
+path	src/error.rs:340:6	ErrorVTable	crate::error::ErrorVTable
+path	src/error.rs:340:6	Option	core::option::Option
+path	src/error.rs:340:6	Self	Self
+path	src/error.rs:340:6	Send	core::marker::Send
+path	src/error.rs:340:6	StdError	core::error::Error
+path	src/error.rs:340:6	Sync	core::marker::Sync
+path	src/error.rs:40:6	E	param E
+path	src/error.rs:40:6	Self	Self
+path	src/error.rs:40:6	Send	core::marker::Send
+path	src/error.rs:40:6	StdError	core::error::Error
+path	src/error.rs:40:6	Sync	core::marker::Sync
+path	src/error.rs:432:6	C	param C
+path	src/error.rs:432:6	Display	core::fmt::Display
+path	src/error.rs:432:6	Self	Self
+path	src/error.rs:432:6	Send	core::marker::Send
+path	src/error.rs:432:6	Sync	core::marker::Sync
+path	src/error.rs:464:6	Self	Self
+path	src/error.rs:464:6	std::backtrace::Backtrace	std::backtrace::Backtrace
+path	src/error.rs:491:6	Chain	crate::Chain
+path	src/error.rs:491:6	Self	Self
+path	src/error.rs:502:6	Self	Self
+path	src/error.rs:502:6	StdError	core::error::Error
+path	src/error.rs:517:6	Debug	core::fmt::Debug
+path	src/error.rs:517:6	Display	core::fmt::Display
+path	src/error.rs:517:6	E	param E
+path	src/error.rs:517:6	Self	Self
+path	src/error.rs:517:6	Send	core::marker::Send
+path	src/error.rs:517:6	Sync	core::marker::Sync
+path	src/error.rs:517:6	bool	primitive
+path	src/error.rs:552:6	Debug	core::fmt::Debug
+path	src/error.rs:552:6	Display	core::fmt::Display
+path	src/error.rs:552:6	E	param E
+path	src/error.rs:552:6	Result	core::result::Result
+path	src/error.rs:552:6	Self	Self
+path	src/error.rs:552:6	Send	core::marker::Send
+path	src/error.rs:552:6	Sync	core::marker::Sync
+path	src/error.rs:601:6	Debug	core::fmt::Debug
+path	src/error.rs:601:6	Display	core::fmt::Display
+path	src/error.rs:601:6	E	param E
+path	src/error.rs:601:6	Option	core::option::Option
+path	src/error.rs:601:6	Self	Self
+path	src/error.rs:601:6	Send	core::marker::Send
+path	src/error.rs:601:6	Sync	core::marker::Sync
+path	src/error.rs:622:6	Debug	core::fmt::Debug
+path	src/error.rs:622:6	Display	core::fmt::Display
+path	src/error.rs:622:6	E	param E
+path	src/error.rs:622:6	Option	core::option::Option
+path	src/error.rs:622:6	Self	Self
+path	src/error.rs:622:6	Send	core::marker::Send
+path	src/error.rs:622:6	Sync	core::marker::Sync
+path	src/error.rs:671:6	Box	alloc::boxed::Box
+path	src/error.rs:671:6	Self	Self
+path	src/error.rs:671:6	Send	core::marker::Send
+path	src/error.rs:671:6	StdError	core::error::Error
+path	src/error.rs:671:6	Sync	core::marker::Sync
+path	src/error.rs:714:6	Box	alloc::boxed::Box
+path	src/error.rs:714:6	Self	Self
+path	src/error.rs:714:6	Send	core::marker::Send
+path	src/error.rs:714:6	StdError	core::error::Error
+path	src/error.rs:714:6	Sync	core::marker::Sync
+path	src/error.rs:731:2	Error	crate::Error
+path	src/error.rs:742:6	E	param E
+path	src/error.rs:742:6	Self	Self
+path	src/error.rs:743:2	E	param E
+path	src/error.rs:743:2	Error	crate::Error
+path	src/error.rs:743:2	From	core::convert::From
+path	src/error.rs:743:2	Send	core::marker::Send
+path	src/error.rs:743:2	StdError	core::error::Error
+path	src/error.rs:743:2	Sync	core::marker::Sync
+path	src/error.rs:747:56	Send	core::marker::Send
+path	src/error.rs:747:56	StdError	core::error::Error
+path	src/error.rs:747:56	Sync	core::marker::Sync
+path	src/error.rs:751:6	Self	Self
+path	src/error.rs:752:2	Deref	core::ops::deref::Deref
+path	src/error.rs:752:2	Error	crate::Error
+path	src/error.rs:758:6	Self	Self
+path	src/error.rs:759:2	DerefMut	core::ops::deref::DerefMut
+path	src/error.rs:759:2	Error	crate::Error
+path	src/error.rs:764:6	Self	Self
+path	src/error.rs:764:6	fmt::Formatter	core::fmt::Formatter
+path	src/error.rs:764:6	fmt::Result	core::fmt::Result
+path	src/error.rs:765:2	Display	core::fmt::Display
+path	src/error.rs:765:2	Error	crate::Error
+path	src/error.rs:770:6	Self	Self
+path	src/error.rs:770:6	fmt::Formatter	core::fmt::Formatter
+path	src/error.rs:770:6	fmt::Result	core::fmt::Result
+path	src/error.rs:771:2	Debug	core::fmt::Debug
+path	src/error.rs:771:2	Error	crate::Error
+path	src/error.rs:779:6	Self	Self
+path	src/error.rs:780:2	Drop	core::ops::drop::Drop
+path	src/error.rs:780:2	Error	crate::Error
+path	src/error.rs:86:6	Debug	core::fmt::Debug
+path	src/error.rs:86:6	Display	core::fmt::Display
+path	src/error.rs:86:6	M	param M
+path	src/error.rs:86:6	Self	Self
+path	src/error.rs:86:6	Send	core::marker::Send
+path	src/error.rs:86:6	Sync	core::marker::Sync
+path	src/fmt.rs:100:6	Self	Self
+path	src/fmt.rs:100:6	fmt::Result	core::fmt::Result
+path	src/fmt.rs:100:6	str	primitive
+path	src/fmt.rs:101:2	Indented	crate::fmt::Indented
+path	src/fmt.rs:101:2	T	param T
+path	src/fmt.rs:101:2	Write	core::fmt::Write
+path	src/fmt.rs:18:6	Ref	crate::ptr::Ref
+path	src/fmt.rs:18:6	Self	Self
+path	src/fmt.rs:18:6	fmt::Formatter	core::fmt::Formatter
+path	src/fmt.rs:18:6	fmt::Result	core::fmt::Result
+path	src/fmt.rs:66:6	Ref	crate::ptr::Ref
+path	src/fmt.rs:66:6	Self	Self
+path	src/fmt.rs:66:6	fmt::Formatter	core::fmt::Formatter
+path	src/fmt.rs:66:6	fmt::Result	core::fmt::Result
+path	src/fmt.rs:67:2	ErrorImpl	crate::error::ErrorImpl
+path	src/kind.rs:112:54	Box	alloc::boxed::Box
+path	src/kind.rs:112:54	BoxedKind	crate::kind::BoxedKind
+path	src/kind.rs:112:54	Send	core::marker::Send
+path	src/kind.rs:112:54	StdError	core::error::Error
+path	src/kind.rs:112:54	Sync	core::marker::Sync
+path	src/kind.rs:120:6	Box	alloc::boxed::Box
+path	src/kind.rs:120:6	Error	crate::Error
+path	src/kind.rs:120:6	Self	Self
+path	src/kind.rs:120:6	Send	core::marker::Send
+path	src/kind.rs:120:6	StdError	core::error::Error
+path	src/kind.rs:120:6	Sync	core::marker::Sync
+path	src/kind.rs:121:2	Boxed	crate::kind::Boxed
+path	src/kind.rs:65:86	AdhocKind	crate::kind::AdhocKind
+path	src/kind.rs:65:86	Debug	core::fmt::Debug
+path	src/kind.rs:65:86	Display	core::fmt::Display
+path	src/kind.rs:65:86	Send	core::marker::Send
+path	src/kind.rs:65:86	Sized	core::marker::Sized
+path	src/kind.rs:65:86	Sync	core::marker::Sync
+path	src/kind.rs:65:86	T	param T
+path	src/kind.rs:74:6	Debug	core::fmt::Debug
+path	src/kind.rs:74:6	Display	core::fmt::Display
+path	src/kind.rs:74:6	Error	crate::Error
+path	src/kind.rs:74:6	M	param M
+path	src/kind.rs:74:6	Self	Self
+path	src/kind.rs:74:6	Send	core::marker::Send
+path	src/kind.rs:74:6	Sync	core::marker::Sync
+path	src/kind.rs:75:2	Adhoc	crate::kind::Adhoc
+path	src/kind.rs:87:48	E	param E
+path	src/kind.rs:87:48	Error	crate::Error
+path	src/kind.rs:87:48	Into	core::convert::Into
+path	src/kind.rs:87:48	TraitKind	crate::kind::TraitKind
+path	src/kind.rs:96:6	E	param E
+path	src/kind.rs:96:6	Error	crate::Error
+path	src/kind.rs:96:6	Into	core::convert::Into
+path	src/kind.rs:96:6	Self	Self
+path	src/kind.rs:97:2	Trait	crate::kind::Trait
+path	src/ptr.rs:100:6	NonNull	core::ptr::non_null::NonNull
+path	src/ptr.rs:100:6	Self	Self
+path	src/ptr.rs:100:6	T	param T
+path	src/ptr.rs:107:6	CastTo	crate::ptr::CastTo
+path	src/ptr.rs:107:6	Ref	crate::ptr::Ref
+path	src/ptr.rs:107:6	Self	Self
+path	src/ptr.rs:107:6	U	param U
+path	src/ptr.rs:115:6	Mut	crate::ptr::Mut
+path	src/ptr.rs:115:6	Self	Self
+path	src/ptr.rs:115:6	T	param T
+path	src/ptr.rs:120:6	Self	Self
+path	src/ptr.rs:120:6	T	param T
+path	src/ptr.rs:124:6	Self	Self
+path	src/ptr.rs:124:6	T	param T
+path	src/ptr.rs:125:2	Ref	crate::ptr::Ref
+path	src/ptr.rs:125:2	Sized	core::marker::Sized
+path	src/ptr.rs:125:2	T	param T
+path	src/ptr.rs:136:51	Copy	core::marker::Copy
+path	src/ptr.rs:136:51	Mut	crate::ptr::Mut
+path	src/ptr.rs:136:51	Sized	core::marker::Sized
+path	src/ptr.rs:136:51	T	param T
+path	src/ptr.rs:13:50	Own	crate::ptr::Own
+path	src/ptr.rs:13:50	Send	core::marker::Send
+path	src/ptr.rs:13:50	Sized	core::marker::Sized
+path	src/ptr.rs:13:50	T	param T
+path	src/ptr.rs:144:6	Self	Self
+path	src/ptr.rs:145:2	Clone	core::clone::Clone
+path	src/ptr.rs:145:2	Mut	crate::ptr::Mut
+path	src/ptr.rs:145:2	Sized	core::marker::Sized
+path	src/ptr.rs:145:2	T	param T
+path	src/ptr.rs:15:50	Own	crate::ptr::Own
+path	src/ptr.rs:15:50	Sized	core::marker::Sized
+path	src/ptr.rs:15:50	Sync	core::marker::Sync
+path	src/ptr.rs:15:50	T	param T
+path	src/ptr.rs:164:6	CastTo	crate::ptr::CastTo
+path	src/ptr.rs:164:6	Mut	crate::ptr::Mut
+path	src/ptr.rs:164:6	Self	Self
+path	src/ptr.rs:164:6	U	param U
+path	src/ptr.rs:172:6	Ref	crate::ptr::Ref
+path	src/ptr.rs:172:6	Self	Self
+path	src/ptr.rs:172:6	T	param T
+path	src/ptr.rs:179:6	Mut	crate::ptr::Mut
+path	src/ptr.rs:179:6	Self	Self
+path	src/ptr.rs:179:6	T	param T
+path	src/ptr.rs:17:43	Copy	core::marker::Copy
+path	src/ptr.rs:17:43	Own	crate::ptr::Own
+path	src/ptr.rs:17:43	Sized	core::marker::Sized
+path	src/ptr.rs:17:43	T	param T
+path	src/ptr.rs:183:6	Self	Self
+path	src/ptr.rs:183:6	T	param T
+path	src/ptr.rs:184:2	Mut	crate::ptr::Mut
+path	src/ptr.rs:184:2	Sized	core::marker::Sized
+path	src/ptr.rs:184:2	T	param T
+path	src/ptr.rs:189:6	Self	Self
+path	src/ptr.rs:189:6	T	param T
+path	src/ptr.rs:190:2	Mut	crate::ptr::Mut
+path	src/ptr.rs:190:2	T	param T
+path	src/ptr.rs:198:21	T	param T
+path	src/ptr.rs:199:2	CastTo	crate::ptr::CastTo
+path	src/ptr.rs:199:2	T	param T
+path	src/ptr.rs:25:6	Self	Self
+path	src/ptr.rs:26:2	Clone	core::clone::Clone
+path	src/ptr.rs:26:2	Own	crate::ptr::Own
+path	src/ptr.rs:26:2	Sized	core::marker::Sized
+path	src/ptr.rs:26:2	T	param T
+path	src/ptr.rs:36:6	Box	alloc::boxed::Box
+path	src/ptr.rs:36:6	Self	Self
+path	src/ptr.rs:36:6	T	param T
+path	src/ptr.rs:42:6	CastTo	crate::ptr::CastTo
+path	src/ptr.rs:42:6	Own	crate::ptr::Own
+path	src/ptr.rs:42:6	Self	Self
+path	src/ptr.rs:42:6	U	param U
+path	src/ptr.rs:46:6	Box	alloc::boxed::Box
+path	src/ptr.rs:46:6	Self	Self
+path	src/ptr.rs:46:6	T	param T
+path	src/ptr.rs:53:6	Ref	crate::ptr::Ref
+path	src/ptr.rs:53:6	Self	Self
+path	src/ptr.rs:53:6	T	param T
+path	src/ptr.rs:60:6	Mut	crate::ptr::Mut
+path	src/ptr.rs:60:6	Self	Self
+path	src/ptr.rs:60:6	T	param T
+path	src/ptr.rs:61:2	Own	crate::ptr::Own
+path	src/ptr.rs:61:2	Sized	core::marker::Sized
+path	src/ptr.rs:61:2	T	param T
+path	src/ptr.rs:72:51	Copy	core::marker::Copy
+path	src/ptr.rs:72:51	Ref	crate::ptr::Ref
+path	src/ptr.rs:72:51	Sized	core::marker::Sized
+path	src/ptr.rs:72:51	T	param T
+path	src/ptr.rs:80:6	Self	Self
+path	src/ptr.rs:81:2	Clone	core::clone::Clone
+path	src/ptr.rs:81:2	Ref	crate::ptr::Ref
+path	src/ptr.rs:81:2	Sized	core::marker::Sized
+path	src/ptr.rs:81:2	T	param T
+path	src/ptr.rs:92:6	Self	Self
+path	src/ptr.rs:92:6	T	param T
+path	src/wrapper.rs:19:6	Self	Self
+path	src/wrapper.rs:19:6	fmt::Formatter	core::fmt::Formatter
+path	src/wrapper.rs:19:6	fmt::Result	core::fmt::Result
+path	src/wrapper.rs:20:2	Debug	core::fmt::Debug
+path	src/wrapper.rs:20:2	Display	core::fmt::Display
+path	src/wrapper.rs:20:2	M	param M
+path	src/wrapper.rs:20:2	MessageError	crate::wrapper::MessageError
+path	src/wrapper.rs:28:6	Self	Self
+path	src/wrapper.rs:28:6	fmt::Formatter	core::fmt::Formatter
+path	src/wrapper.rs:28:6	fmt::Result	core::fmt::Result
+path	src/wrapper.rs:29:2	Debug	core::fmt::Debug
+path	src/wrapper.rs:29:2	Display	core::fmt::Display
+path	src/wrapper.rs:29:2	M	param M
+path	src/wrapper.rs:29:2	MessageError	crate::wrapper::MessageError
+path	src/wrapper.rs:31:75	Debug	core::fmt::Debug
+path	src/wrapper.rs:31:75	Display	core::fmt::Display
+path	src/wrapper.rs:31:75	M	param M
+path	src/wrapper.rs:31:75	MessageError	crate::wrapper::MessageError
+path	src/wrapper.rs:31:75	StdError	core::error::Error
+path	src/wrapper.rs:42:6	Self	Self
+path	src/wrapper.rs:42:6	fmt::Formatter	core::fmt::Formatter
+path	src/wrapper.rs:42:6	fmt::Result	core::fmt::Result
+path	src/wrapper.rs:43:2	Debug	core::fmt::Debug
+path	src/wrapper.rs:43:2	Display	core::fmt::Display
+path	src/wrapper.rs:43:2	DisplayError	crate::wrapper::DisplayError
+path	src/wrapper.rs:43:2	M	param M
+path	src/wrapper.rs:51:6	Self	Self
+path	src/wrapper.rs:51:6	fmt::Formatter	core::fmt::Formatter
+path	src/wrapper.rs:51:6	fmt::Result	core::fmt::Result
+path	src/wrapper.rs:52:2	Display	core::fmt::Display
+path	src/wrapper.rs:52:2	DisplayError	crate::wrapper::DisplayError
+path	src/wrapper.rs:52:2	M	param M
+path	src/wrapper.rs:54:67	Display	core::fmt::Display
+path	src/wrapper.rs:54:67	DisplayError	crate::wrapper::DisplayError
+path	src/wrapper.rs:54:67	M	param M
+path	src/wrapper.rs:54:67	StdError	core::error::Error
+path	src/wrapper.rs:64:6	Self	Self
+path	src/wrapper.rs:64:6	fmt::Formatter	core::fmt::Formatter
+path	src/wrapper.rs:64:6	fmt::Result	core::fmt::Result
+path	src/wrapper.rs:65:2	BoxedError	crate::wrapper::BoxedError
+path	src/wrapper.rs:65:2	Debug	core::fmt::Debug
+path	src/wrapper.rs:71:6	Self	Self
+path	src/wrapper.rs:71:6	fmt::Formatter	core::fmt::Formatter
+path	src/wrapper.rs:71:6	fmt::Result	core::fmt::Result
+path	src/wrapper.rs:72:2	BoxedError	crate::wrapper::BoxedError
+path	src/wrapper.rs:72:2	Display	core::fmt::Display
+path	src/wrapper.rs:78:6	Option	core::option::Option
+path	src/wrapper.rs:78:6	Self	Self
+path	src/wrapper.rs:78:6	StdError	core::error::Error
+path	src/wrapper.rs:84:2	BoxedError	crate::wrapper::BoxedError
+path	src/wrapper.rs:84:2	StdError	core::error::Error

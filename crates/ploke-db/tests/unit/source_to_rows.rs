@@ -56,6 +56,10 @@ impl Tables {
         Self(tables)
     }
 
+    pub fn all(&self) -> &BTreeMap<String, Vec<Row>> {
+        &self.0
+    }
+
     pub fn of(&self, table: &str) -> &[Row] {
         &self.0[table]
     }
