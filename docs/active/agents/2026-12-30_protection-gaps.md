@@ -24,13 +24,14 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 
 | # | Gap | Today | How it closes | End |
 |---|---|---|---|---|
-| R1 | **Method calls.** Which `x.run()` is meant depends on the type of `x` | About 60% of ploke's written calls. In work (`wren/m-calls`, `wren/m-traits`) | Types of expressions, trait resolution | Closed or refused |
+| R1 | **Method calls.** Which `x.run()` is meant depends on the type of `x` | 138,458 of 221,626 written calls in ploke with its tests (62.5%). In work (`wren/m-calls`, `wren/m-traits`) | Types of expressions, trait resolution | Closed or refused |
 | R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded | Added from the types, compared with rustc's MIR | Closed |
 | R3 | **Function values:** function pointers, closures, `dyn Trait` | Not followed | Each function whose value is taken, and each impl of the trait, counts as called | Closed, with some harmless code refused |
 | R4 | **Code of dependencies.** A harmless looking function of a crate can start a process | Items are read for links; bodies are not followed | A record for each dependency: which of its functions reach which door. Made once for each version | Closed for Rust, see U2 for C |
 | R5 | **Macros that ploke cannot expand** | Each call is recorded with its reason. Without a `Cargo.lock`, or if its version is not on disk, ploke takes the highest version that fits and marks the call. For the check such a call counts as not expanded | Procedural macros run in a closed-off process, or their output is read from the build | Closed or refused |
 | R6 | **Other build settings.** Features, targets and `cfg` change which code exists | One setting is stored | Check exactly the setting that is built | Closed |
 | R7 | **Code that runs without a call:** functions placed in a start-up section (`link_section`), exported names (`no_mangle`) that replace others | Not looked at | Refused outside protected code | Refused |
+| R9 | **Code outside that calls ours back:** `vec.sort()` runs our `cmp`, `to_string()` our `fmt`, and closures are handed over | "Outside" does not say that | The impls and closures that are handed over count as called | Closed, with some harmless code refused |
 | R8 | **ploke misreads the code** | Compared with rustc for 12 packages: 6 items missing, 94 extra, 19 signatures differ | More packages, and the callees as well as the items | As small as measured, never zero by itself |
 
 ## 2. Code that runs while a child is built
@@ -92,7 +93,7 @@ A limit set from outside (processes, memory, disk) is an **alarm and not a prote
 
 | | Now | Aim |
 |---|---|---|
-| Calls in ploke whose target is known, listed completely, or named outside | About 40% by a rough count; exact count in work | All, or the function counts as "not shown" |
+| Calls in ploke whose target is known, listed completely, or named outside | 34.7% of 221,626 (one of ours 18.8%, outside with full path 15.9%), without calls inside 36,334 macro calls; 2026-12-30, branch `wren/m-calls` | All, or the function counts as "not shown" |
 | Functions shown to reach no door | None yet | As many as possible: this is the surface open to edits |
 | Times an outer limit went off | Not measured | 0 |
 
