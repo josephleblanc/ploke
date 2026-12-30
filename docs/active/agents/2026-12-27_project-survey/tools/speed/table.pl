@@ -19,8 +19,10 @@ for my $f (@ARGV) { open my $h,'<',$f or die "$f: $!"; while (<$h>) { next unles
       if ($e->{unseen}) { put($p,"$k until search is current, ms",$v,'unseen'); next }
       put($p,"$k until search is current, ms",$v,$e->{scan}{ms}+($e->{refresh}{spans}{'Indexer::run'}{to}//$e->{keyword_index}{ms}));
       put($p,"- $k: scan, ms",$v,$e->{scan}{ms}); }
-    for my $q (['lookup','lookup'],['edges_tool','edges'],['near_small','neighbours, small file'],['near_large','neighbours, large file'],['related','related types of 12 hits'],['keyword','keyword search'],['meaning','search by meaning'],['all_gaps','(part) all gaps']) {
+    for my $q (['lookup','lookup'],['lookup_nothing','lookup that finds nothing'],['edges_tool','edges'],['near_small','neighbours, small file'],['near_large','neighbours, large file'],['related','related types of 12 hits'],['keyword','keyword search'],['meaning','search by meaning'],['all_gaps','(part) all gaps']) {
       put($p,"question: $q->[1], ms",$v,$j->{questions}{$q->[0]}{ms}) if $j->{questions} }
+    my ($items,$rows)=(0,0); $rows+=$_->[1]//$_->[0] for values %{$j->{stored}{rows}}; $items+=($j->{stored}{rows}{$_}||[0])->[0]//0 for @code;
+    put($p,'holds: code items',$v,$items); put($p,'holds: rows of all tables',$v,$rows);
     put($p,'saved file'.($what eq 'store'?' without vectors':'').', MB',$v,$j->{stored}{backup_mb});
   } elsif ($what eq 'stages') { for (qw(parse link store)) { put($p,"step: $_, ms",$v,$j->{$_}{ms}) if $mode eq 'time';
       if ($mode eq 'counts') { put($p,"peak live memory in $_, MB",$v,$j->{$_}{live_peak_mb}); put($p,"live memory after $_, MB",$v,$j->{$_}{live_mb}) } }

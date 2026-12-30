@@ -385,6 +385,11 @@ impl App {
         }).await;
         out["lookup"] = cost; out["lookup"]["answer"] = json!(answer.map(|a| a.len()).map_err(|e| e.chars().take(200).collect::<String>()));
         let (cost, answer) = ask(repeats, async || {
+            let params = LookupParams { item_name: Cow::from("no_such_item"), file_path: path.to_string_lossy(), node_kind: Cow::from(kind), module_path: Cow::from(module) };
+            CodeItemLookup::execute(params, self.context()).await.map(|a| a.content).map_err(|e| e.to_string())
+        }).await;
+        out["lookup_nothing"] = cost; out["lookup_nothing"]["answer"] = json!(answer.map(|a| a.len()).map_err(|e| e.chars().take(200).collect::<String>()));
+        let (cost, answer) = ask(repeats, async || {
             let params = EdgesParams { item_name: Cow::from(name), file_path: path.to_string_lossy(), node_kind: Cow::from(kind), module_path: Cow::from(module) };
             CodeItemEdges::execute(params, self.context()).await.map(|a| a.content).map_err(|e| e.to_string())
         }).await;
