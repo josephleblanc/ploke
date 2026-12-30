@@ -1,6 +1,6 @@
 use super::*;
 use crate::schema::macro_calls::{
-    ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
+    IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
 };
 
 fn cozo_id(id: impl Into<AnyNodeId>) -> DataValue {
@@ -24,6 +24,7 @@ pub(super) fn transform_macro_calls(
     namespace: uuid::Uuid,
 ) -> Result<(), TransformError> {
     transform_used_macros(db, &calls, namespace)?;
+    transform_included_files(db, &calls, namespace)?;
     let mut inner = BTreeMap::<_, Vec<_>>::new();
     for call in &calls {
         if let Some(outer) = call.outer {
@@ -145,6 +146,35 @@ fn transform_used_macros(
                 DataValue::Bytes(file.hash.0.to_vec()),
             ),
             (schema.call_ids().to_string(), cozo_ids(calls)),
+        ]);
+        db.put_row(schema.relation, row)?;
+    }
+    Ok(())
+}
+
+/// One row for each file, also if several calls include it.
+fn transform_included_files(
+    db: &impl PutRow,
+    calls: &[MacroCall],
+    namespace: uuid::Uuid,
+) -> Result<(), TransformError> {
+    let files = calls.iter().filter_map(|call| call.included.as_ref());
+    let files: BTreeMap<_, _> = files.map(|file| (&file.path, file.hash)).collect();
+    let schema = &IncludedFileSchema::SCHEMA;
+    for (path, hash) in files {
+        let row = BTreeMap::from([
+            (
+                schema.namespace().to_string(),
+                DataValue::Uuid(cozo::UuidWrapper(namespace)),
+            ),
+            (
+                schema.file_path().to_string(),
+                path.display().to_string().into(),
+            ),
+            (
+                schema.file_hash().to_string(),
+                hash.map_or(DataValue::Null, |hash| DataValue::Bytes(hash.0.to_vec())),
+            ),
         ]);
         db.put_row(schema.relation, row)?;
     }

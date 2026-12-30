@@ -62,3 +62,13 @@ define_schema!(UsedMacroSchema {
     file_hash: "Bytes",
     call_ids: "[Uuid]",
 });
+
+// The files that `include!` brought into a crate, and their hashes. The crate comes first, as in `used_macro`. Discovery
+// does not find them, as their paths are known only when the calls are expanded.
+define_schema!(IncludedFileSchema {
+    "included_file" keyed_by [namespace, file_path],
+    namespace: "Uuid",
+    file_path: "String",
+    // Null if there was no such file.
+    file_hash: "Bytes?",
+});

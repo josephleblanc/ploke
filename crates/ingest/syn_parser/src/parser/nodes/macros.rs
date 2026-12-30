@@ -50,6 +50,8 @@ pub struct MacroCall {
     /// The package that has the definition, if it is another one, with the version that was read:
     /// `bitflags 2.9.1`.
     pub package: Option<String>,
+    /// The file that the call brings in, if it is an `include!`.
+    pub included: Option<IncludedFile>,
     /// What the call made, if some of it is not in the file.
     pub made_text: Option<String>,
     /// Which pieces of `made_text` stand in the call that is written in the file.
@@ -74,6 +76,14 @@ pub struct UsedMacro {
 pub struct ReadFile {
     pub path: PathBuf,
     pub hash: FileHash,
+}
+
+/// The file of an `include!`, as it was when the call was expanded.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct IncludedFile {
+    pub path: PathBuf,
+    /// `None` if there was no such file.
+    pub hash: Option<FileHash>,
 }
 
 /// Bytes of a made text, and those of the file that they come from.

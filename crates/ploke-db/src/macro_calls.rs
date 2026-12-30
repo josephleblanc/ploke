@@ -574,22 +574,34 @@ pub fn outdated_users(db: &Database) -> Result<Vec<PathBuf>, DbError> {
     Ok(shared.roots(&users))
 }
 
-/// Whether a file with a macro that this crate used is different now, for packages that are not loaded. Reads the files.
+/// The hash of a file, or null if it is not there.
+fn hash_now(file: &DataValue) -> Result<DataValue, DbError> {
+    let bytes = std::fs::read(to_string(file)?).ok();
+    let hash = bytes.map(|bytes| DataValue::Bytes(FileHash::from_bytes(&bytes).0.to_vec()));
+    Ok(hash.unwrap_or(DataValue::Null))
+}
+
+/// Whether a file is different now that is no source file of this crate and that its items come from: one that it includes,
+/// or one with a macro that it used, for packages that are not loaded. Reads the files.
 pub(crate) fn uses_changed_file(db: &Database, namespace: Uuid) -> Result<bool, DbError> {
     let now = Moment::now(db);
+    let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
+    let script = "?[file, hash] := *included_file{ namespace: $id, file_path: file, file_hash: hash @ 'NOW' }";
+    for row in now.rows(script, params.clone())? {
+        if hash_now(&row[0])? != row[1] {
+            return Ok(true);
+        }
+    }
     let script = r#"
 ?[file, hash, root] := *used_macro{ namespace: $id, package_root: root, file_path: file, file_hash: hash @ 'NOW' }
 "#;
-    let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
     let crates = stored_crates(now)?;
     for row in now.rows(script, params)? {
         let root = Path::new(&to_string(&row[2])?).normalize();
         if crates.iter().any(|known| known.root == root) {
             continue;
         }
-        let bytes = std::fs::read(to_string(&row[0])?).ok();
-        let hash = bytes.map(|bytes| DataValue::Bytes(FileHash::from_bytes(&bytes).0.to_vec()));
-        if hash.as_ref() != Some(&row[1]) {
+        if hash_now(&row[0])? != row[1] {
             return Ok(true);
         }
     }
