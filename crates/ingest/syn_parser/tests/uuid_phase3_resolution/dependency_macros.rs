@@ -513,9 +513,22 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
         outcome(&far, needs.concat()),
         CallOutcome::ExpandedVersionGuess
     );
+    // The lock file is older than the manifest.
+    let old = [app("\"load\""), locked("load", "")].concat();
+    assert_eq!(outcome(&far, old), CallOutcome::ExpandedVersionGuess);
     // For another platform, it is no part of the build.
     let there = format!("{load}[target.'cfg(windows)'.dependencies]\nfar = \"0.1\"\n");
     assert_eq!(outcome(&there, needs.concat()), CallOutcome::Expanded);
+    // It is on disk, and its manifest cannot be read.
+    let manifest = (
+        "home/registry/src/index/far-0.1.0/Cargo.toml",
+        "far 2021\n[",
+    );
+    write_files(dir.path(), &[manifest]);
+    assert_eq!(
+        outcome(&far, needs.concat()),
+        CallOutcome::ExpandedVersionGuess
+    );
 }
 
 /// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with

@@ -280,6 +280,9 @@ struct Resolution<'a> {
     needs: HashMap<Place, BTreeSet<(Arc<Path>, bool)>>,
     /// Packages in the lock file that are part of the build and not on disk.
     absent: Vec<(String, String)>,
+    /// Something is needed that neither the disk nor the lock file tells about. Not set without a lock file: then
+    /// all versions of downloads are guesses already, and Cargo has built nothing to compare with.
+    is_blind: bool,
 }
 
 impl Build {
@@ -295,6 +298,7 @@ impl Build {
             enabled: HashMap::new(),
             needs: HashMap::new(),
             absent: Vec::new(),
+            is_blind: false,
         };
         resolution.run(false);
         if resolution.selection.has_parts {
@@ -408,6 +412,7 @@ impl Resolution<'_> {
         });
         for (folder, mark, listed) in read.collect::<Vec<_>>() {
             self.changeable.extend(mark);
+            self.is_blind |= listed.is_none() && self.packages.has_lock();
             self.manifests.insert(folder, listed);
         }
     }
@@ -441,6 +446,7 @@ impl Resolution<'_> {
             let name = need.spec.package().unwrap_or(&need.key);
             let Some(source) = self.packages.source_of(name, &need.spec, &dependent) else {
                 let locked = self.packages.locked(name, &need.spec, &dependent);
+                self.is_blind |= locked.is_none() && self.packages.has_lock();
                 self.absent.extend(locked);
                 return None;
             };
@@ -458,10 +464,8 @@ impl Resolution<'_> {
     /// The lock file says what a package that is not on disk needs, but not with which features.
     fn doubt_what_absent_ones_need(&mut self) {
         let doubtful = self.packages.reached(std::mem::take(&mut self.absent));
-        if doubtful.is_empty() {
-            return;
-        }
         for ((folder, _), enabled) in &mut self.enabled {
+            enabled.is_sure &= !self.is_blind;
             if let Some(Some(listed)) = self.manifests.get(folder) {
                 let id = (listed.name.clone(), listed.version.clone());
                 enabled.is_sure &= !doubtful.contains(&id);

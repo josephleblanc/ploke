@@ -561,6 +561,10 @@ impl Packages {
         self.lock().find(name, dependent, takes)
     }
 
+    pub(super) fn has_lock(&self) -> bool {
+        self.root.lock_file.is_some()
+    }
+
     /// The name and version that the lock file has for a dependency.
     pub(super) fn locked(
         &self,
