@@ -11,6 +11,7 @@ use ploke_transform::transform::{
     store_parsed_workspace, stored_inputs_hash,
 };
 use syn_parser::discovery::CrateContext;
+use syn_parser::parser::BuildFeatures;
 use syn_parser::resolve::module_tree::PathNormalize as _;
 use syn_parser::{KnownPackages, ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
 use uuid::Uuid;
@@ -70,6 +71,42 @@ impl Database {
         Ok(!outdated_users(self)?.contains(&root)
             && !uses_changed_file(self, context.namespace)?
             && self.features_in_build(context.namespace)? == known.features_in_build(context))
+    }
+
+    /// The folders of the crates that were read with other features than the build around them has now. The manifest of
+    /// another package can change that while all files of the crate stay the same.
+    pub fn crates_with_other_features(
+        &self,
+        known: &KnownPackages,
+    ) -> Result<Vec<PathBuf>, DbError> {
+        let rows = |script: &str| {
+            let found = self.run_script(script, BTreeMap::new(), ScriptMutability::Immutable);
+            found.map(|found| found.rows).map_err(DbError::from)
+        };
+        let mut read_with = BTreeMap::<Uuid, [BTreeSet<String>; 2]>::new();
+        let script = "?[owner_id, name, is_on, in_tests] := *crate_feature { owner_id, name, is_on, in_tests @ 'NOW' }";
+        for row in rows(script)? {
+            let of_crate = read_with.entry(to_uuid(&row[0])?).or_default();
+            for (names, is_on) in of_crate.iter_mut().zip(&row[2..]) {
+                if is_on.get_bool() == Some(true) {
+                    names.insert(to_string(&row[1])?);
+                }
+            }
+        }
+        let script = "?[id, root_path, name, version] := *crate_context { id, root_path, name, version @ 'NOW' }";
+        let mut crates = Vec::new();
+        for row in rows(script)? {
+            let [root, name, version] = [1, 2, 3].map(|at| to_string(&row[at]));
+            crates.push((to_uuid(&row[0])?, PathBuf::from(root?), name?, version?));
+        }
+        let places = crates.iter();
+        let places = places.map(|(_, root, name, version)| (&**root, &**name, &**version));
+        let now = known.features_of_builds(places);
+        let others = crates.iter().zip(now).filter(|((id, ..), now)| {
+            let [normal, tests] = read_with.remove(id).unwrap_or_default();
+            *now != Some(BuildFeatures { normal, tests })
+        });
+        Ok(others.map(|((_, root, ..), _)| root.normalize()).collect())
     }
 
     /// As stored, see `CrateContext::features_in_build`.

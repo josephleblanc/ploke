@@ -92,7 +92,11 @@ pub(super) fn transform_dependencies(
             (schema.name().to_string(), feature.as_str().into()),
             (
                 schema.is_on().to_string(),
-                context.cfg.has_feature(feature).into(),
+                context.cfg.has_feature(feature, false).into(),
+            ),
+            (
+                schema.in_tests().to_string(),
+                context.cfg.has_feature(feature, true).into(),
             ),
             (
                 schema.in_build().to_string(),

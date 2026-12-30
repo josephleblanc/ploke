@@ -24,6 +24,8 @@ const FORMATS: &[&str] = &[
     "f46e08a1-9444-51ad-a8aa-f15bf58b0c40",
     // `open_code_at` and `open_code_total`
     "0d5bc325-761f-5d30-9c3d-29f00a31e715",
+    // A member has the features of the build around it. `crate_feature.in_tests`
+    "960a894d-1cfe-58d7-b134-bdcfe0e7e8d8",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

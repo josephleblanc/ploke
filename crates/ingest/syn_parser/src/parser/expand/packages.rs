@@ -18,7 +18,7 @@ use ploke_core::file_hash::FileHash;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
-use super::features::{Build, Part, Selection};
+use super::features::{Build, BuildFeatures, Part, Selection};
 use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
@@ -109,6 +109,21 @@ impl KnownPackages {
         self.scan().packages_of(package).features_in_build(package)
     }
 
+    /// For each package, its folder, name and version, the features with which the build around it compiles it. `None` if
+    /// the build does not have it.
+    pub fn features_of_builds<'a>(
+        &self,
+        packages: impl IntoIterator<Item = (&'a Path, &'a str, &'a str)>,
+    ) -> Vec<Option<BuildFeatures>> {
+        let scan = self.scan();
+        let packages = packages.into_iter();
+        let features = packages.map(|(folder, name, version)| {
+            scan.packages_around(folder, name, version)
+                .compiled_with(folder)
+        });
+        features.collect()
+    }
+
     pub(crate) fn scan(&self) -> Scan<'_> {
         let open = Mutex::default();
         Scan { known: self, open }
@@ -130,7 +145,12 @@ pub(crate) struct Scan<'a> {
 impl Scan<'_> {
     /// The packages that this one can depend on.
     pub(crate) fn packages_of(&self, package: &CrateContext) -> Arc<Packages> {
-        let root = Root::of(package);
+        self.packages_around(&package.root_path, &package.name, &package.version)
+    }
+
+    /// The same for the package in this folder.
+    pub(crate) fn packages_around(&self, own: &Path, name: &str, version: &str) -> Arc<Packages> {
+        let root = Root::of(own, name, version);
         let mut open = self.open.lock().expect("no thread stops in between");
         if let Some(packages) = open.iter().find(|one| one.root == root) {
             return packages.clone();
@@ -174,12 +194,8 @@ impl Root {
         Self { folder, lock_file }
     }
 
-    fn of(package: &CrateContext) -> Self {
-        let own = &package.root_path;
-        let named = format!(
-            "\nname = \"{}\"\nversion = \"{}\"\n",
-            package.name, package.version
-        );
+    fn of(own: &Path, name: &str, version: &str) -> Self {
+        let named = format!("\nname = \"{name}\"\nversion = \"{version}\"\n");
         let is_locked = |folder: &Path| {
             let text = std::fs::read_to_string(folder.join("Cargo.lock"));
             text.is_ok_and(|text| text.replace('\r', "").contains(&named))
@@ -187,8 +203,8 @@ impl Root {
         // Cargo refuses to build a package that the workspace around it neither has nor excludes.
         let is_member = |folder: &Path| Selection::of(folder).has(&own.normalize());
         let mut folder = workspace_folder(own);
-        if folder != *own && !is_locked(&folder) && !is_member(&folder) {
-            folder = own.clone();
+        if folder != own && !is_locked(&folder) && !is_member(&folder) {
+            folder = own.to_path_buf();
         }
         let lock_file = Some(folder.join("Cargo.lock")).filter(|file| file.is_file());
         Self { folder, lock_file }
@@ -802,6 +818,11 @@ impl Packages {
         package: &CrateContext,
     ) -> BTreeMap<String, Option<bool>> {
         self.build().features_of(package)
+    }
+
+    /// See [`Build::compiled_with`].
+    pub(crate) fn compiled_with(&self, folder: &Path) -> Option<BuildFeatures> {
+        self.build().compiled_with(&folder.normalize())
     }
 
     /// The files that say which packages there are and could not be read. Without them, versions and features are guesses.

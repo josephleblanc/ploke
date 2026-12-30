@@ -1549,7 +1549,8 @@ pub(super) async fn scan_for_change(
     Ok(())
 }
 
-/// The packages to scan. After the given ones come those that use a macro which changed with them.
+/// The packages to scan. After the given ones come those that use a macro which changed with them, and those that have other
+/// features, since the manifest of another one asks for them.
 struct ScanQueue {
     targets: VecDeque<LoadedCrateScanTarget>,
     /// The folders of the packages that changed since the last look for users.
@@ -1575,12 +1576,21 @@ impl ScanQueue {
         if self.targets.is_empty() {
             let changed = std::mem::take(&mut self.changed);
             let users = ploke_db::macro_calls::users_to_read_again(&state.db, &changed)?;
-            if !users.is_empty() {
+            let others = match changed.is_empty() {
+                true => Vec::new(),
+                false => {
+                    let known = state.system.known_packages();
+                    state.db.crates_with_other_features(known)?
+                }
+            };
+            if !users.is_empty() || !others.is_empty() {
                 let (_, loaded) = loaded_crate_targets(state).await?;
                 let loaded = loaded.into_iter();
-                let found = loaded.filter(|one| users.contains(&one.root_path.normalize()));
-                self.targets
-                    .extend(found.filter(|one| self.users.insert(one.crate_id)));
+                self.targets.extend(loaded.filter(|one| {
+                    let root = one.root_path.normalize();
+                    let is_user = users.contains(&root) && self.users.insert(one.crate_id);
+                    is_user || others.contains(&root)
+                }));
             }
         }
         let next = self.targets.pop_front();
