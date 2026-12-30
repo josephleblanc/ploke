@@ -893,7 +893,8 @@ impl<'a> Expansion<'a> {
                     match meaning {
                         Meaning::Same { is_sure } => {
                             walk.enter_call(is_sure);
-                            if !is_sure && file.outcome(lookup.call) == &CallOutcome::Expanded {
+                            let outcome = file.outcome(lookup.call);
+                            if !is_sure && is_for_all(outcome) {
                                 file.set_outcome(lookup.call, CallOutcome::ExpandedUnsure);
                             }
                         }
@@ -948,9 +949,7 @@ impl<'a> Expansion<'a> {
                             definition: now, ..
                         }),
                     ) if definition == now => continue,
-                    (Some(Meant::Macro { .. }), _)
-                        if file.outcome(*call) == &CallOutcome::Expanded =>
-                    {
+                    (Some(Meant::Macro { .. }), _) if is_for_all(file.outcome(*call)) => {
                         CallOutcome::ExpandedUnsure
                     }
                     _ => continue,
@@ -982,6 +981,14 @@ impl<'a> Expansion<'a> {
         }
         names
     }
+}
+
+/// Whether nothing is known yet that makes the name mean something else.
+fn is_for_all(outcome: &CallOutcome) -> bool {
+    matches!(
+        outcome,
+        CallOutcome::Expanded | CallOutcome::ExpandedVersionGuess
+    )
 }
 
 impl Walk {
@@ -1276,9 +1283,16 @@ impl Walk {
                 unreachable!("`meaning_of` gives only macros");
             };
             self.expand(call, &definition, home, file, rules, names)?;
-            Ok((definition, is_sure))
+            let outcome = match home {
+                _ if !is_sure => CallOutcome::ExpandedUnsure,
+                Home::Package(number) if rules.packages.is_guess(number) => {
+                    CallOutcome::ExpandedVersionGuess
+                }
+                _ => CallOutcome::Expanded,
+            };
+            Ok((definition, is_sure, outcome))
         });
-        let (found, is_sure) = match expanded {
+        let (found, is_sure, outcome) = match expanded {
             Ok(expanded) => expanded,
             Err(gap) => {
                 file.set_outcome(index, CallOutcome::Gap(gap));
@@ -1286,10 +1300,6 @@ impl Walk {
             }
         };
         self.enter_call(is_sure);
-        let outcome = match is_sure {
-            true => CallOutcome::Expanded,
-            false => CallOutcome::ExpandedUnsure,
-        };
         file.set_outcome(index, outcome);
         Some(Step::Called(Lookup {
             call: index,

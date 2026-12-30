@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use ploke_core::IdTrait;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
-use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, TypeDefNode};
+use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, TypeDefNode};
 use syn_parser::parser::relations::TypeRelation;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
@@ -349,6 +349,59 @@ fn a_test_calls_a_procedural_macro_of_its_package() {
         ("build".to_string(), gap),
     ];
     assert_eq!(gaps(&graph), expected);
+}
+
+/// `bitflags` is taken from the registry, where it is because ploke itself is built with it.
+#[test]
+fn the_lock_file_says_whether_a_version_is_a_guess() {
+    let ours = include_str!("../../../../../Cargo.lock");
+    let versions = ours.split("name = \"bitflags\"\nversion = \"").skip(1);
+    let mut versions = versions.filter_map(|rest| rest.split('"').next());
+    let version = versions
+        .find(|version| version.starts_with("2."))
+        .expect("ploke needs bitflags 2");
+    let lock = |version: &str, source: &str| {
+        format!(
+            "version = 4\n[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"bitflags\"]\n\
+             [[package]]\nname = \"bitflags\"\nversion = \"{version}\"\n{source}"
+        )
+    };
+    let registry = "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
+    let manifest = "app 2021\n[dependencies]\nbitflags = \"2\"\n";
+    let patch = "app 2021\n[dependencies]\nbitflags = \"0.1\"\n[patch.crates-io]\nbitflags = { path = \"../mine\" }\n";
+    let mine = "#[macro_export]\nmacro_rules! bitflags { ($($t:tt)*) => { fn patched() {} } }\n";
+    let outcome = |manifest: &str, lock: Option<String>| {
+        let mut files = vec![
+            ("app/Cargo.toml", manifest),
+            (
+                "app/src/lib.rs",
+                "bitflags::bitflags! { struct Flags: u8 { const A = 1; } }\n",
+            ),
+            ("mine/Cargo.toml", "bitflags 2021"),
+            ("mine/src/lib.rs", mine),
+        ];
+        files.extend(lock.as_deref().map(|lock| ("app/Cargo.lock", lock)));
+        let graph = parse(&files);
+        let mut calls = graph.macro_calls().iter();
+        let call = calls.find(|call| call.outer.is_none());
+        let call = call.expect("the call is written");
+        let package = call.package.clone().expect("of another package");
+        (package, call.outcome.clone(), functions(&graph))
+    };
+
+    let (package, sure, _) = outcome(manifest, Some(lock(version, registry)));
+    assert_eq!(package, format!("bitflags {version}"));
+    assert_eq!(sure, CallOutcome::Expanded);
+    // No such version is on disk.
+    let (_, guess, _) = outcome(manifest, Some(lock("2.0.99", registry)));
+    assert_eq!(guess, CallOutcome::ExpandedVersionGuess);
+    let (_, guess, _) = outcome(manifest, None);
+    assert_eq!(guess, CallOutcome::ExpandedVersionGuess);
+
+    let (package, sure, made) = outcome(patch, Some(lock("0.1.0", "")));
+    assert_eq!(package, "bitflags 0.1.0");
+    assert_eq!(sure, CallOutcome::Expanded);
+    assert_eq!(made, names(&["lib.rs crate::patched"]));
 }
 
 /// Cargo refuses this if both are always there, but an optional dependency can lead back.

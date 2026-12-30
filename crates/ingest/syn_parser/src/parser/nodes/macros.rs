@@ -63,6 +63,9 @@ pub enum CallOutcome {
     /// Between the call and the definition above it is a `#[macro_use]` file that is not read. If that defines
     /// a macro of the same name, the items are not the right ones.
     ExpandedUnsure,
+    /// No `Cargo.lock` names the version of the package that has the macro, or the one that it names is not on
+    /// disk. The items are those of the highest version on disk that the manifest takes.
+    ExpandedVersionGuess,
 }
 
 impl CallOutcome {
@@ -72,6 +75,7 @@ impl CallOutcome {
             Self::Gap(_) => "Gap",
             Self::ExpandedForFirstMount => "ExpandedForFirstMount",
             Self::ExpandedUnsure => "ExpandedUnsure",
+            Self::ExpandedVersionGuess => "ExpandedVersionGuess",
         }
     }
 }

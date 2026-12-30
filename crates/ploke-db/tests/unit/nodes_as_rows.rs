@@ -762,6 +762,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             CallOutcome::Expanded => ("Expanded", None),
             CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", None),
             CallOutcome::ExpandedUnsure => ("ExpandedUnsure", None),
+            CallOutcome::ExpandedVersionGuess => ("ExpandedVersionGuess", None),
             CallOutcome::Gap(gap) => ("Gap", Some(gap)),
         };
         if let Some(gap) = gap {
