@@ -163,6 +163,15 @@ impl Tokens {
         Ok(tokens)
     }
 
+    /// The tokens of a text that no file has, such as the impl of a derive.
+    pub fn made(text: &str) -> Result<Self, LexError> {
+        let mut tokens = Self::written(text.parse()?, text);
+        for token in &mut tokens.table {
+            token.origin = Origin::MADE;
+        }
+        Ok(tokens)
+    }
+
     /// Where these bytes of a made text stand in the file, if `call` has them word for word in one piece.
     /// `call` is what stands in the brackets of the outermost call.
     ///

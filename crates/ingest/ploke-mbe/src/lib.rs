@@ -2,6 +2,7 @@
 //!
 //! This crate knows tokens and rules, not files, names or packages.
 
+mod derive;
 mod error;
 mod fragment;
 mod matching;
@@ -10,7 +11,8 @@ mod structural;
 mod tokens;
 mod transcribe;
 
-pub use error::{DefinitionError, ExpandError};
+pub use derive::{BuiltinDerive, DeriveError, DeriveInput, DeriveItem, DerivePath};
+pub use error::{DefinitionError, DeriveFault, ExpandError};
 pub use fragment::{Edition, Fragment};
 pub use rules::Rules;
 pub use structural::{MbeError, StructuralItem, collect_structural_items, parse_expanded_items};
