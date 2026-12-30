@@ -184,33 +184,33 @@ type_argument: kind="Lifetime" name="static" position=1 segment=2 type_id=super:
 type_argument: kind="Type" position=0 segment=0 type_id=Box<Self>
 type_argument: kind="Type" position=0 segment=0 type_id=Option<&'b mut Lamp<'a, 'b>>
 type_argument: kind="Type" position=0 segment=0 type_id=Vec<Lamp<'a, 'a>>
-type_contains: child_type_id=&'b mut Lamp<'a, 'b> kind="Argument" parent_type_id=Option<&'b mut Lamp<'a, 'b>> position=0
-type_contains: child_type_id=Iterator<Item = u8> kind="TraitBound" parent_type_id=dyn Iterator<Item = u8> polarity="Positive" position=0
-type_contains: child_type_id=Iterator<Item = u8> kind="TraitBound" parent_type_id=impl Iterator<Item = u8> polarity="Positive" position=0
-type_contains: child_type_id=L kind="Element" parent_type_id=[L; W] position=-1
-type_contains: child_type_id=Lamp<'a, 'a> kind="Argument" parent_type_id=Vec<Lamp<'a, 'a>> position=0
-type_contains: child_type_id=Lamp<'a, 'b> kind="Referenced" parent_type_id=&'b mut Lamp<'a, 'b> position=-1
-type_contains: child_type_id=Self kind="Argument" parent_type_id=Box<Self> position=0
-type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
-type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
-type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
-type_contains: child_type_id=Self kind="Referenced" parent_type_id=&Self position=-1
-type_contains: child_type_id=Self kind="Referenced" parent_type_id=&mut Self position=-1
-type_contains: child_type_id=T kind="Element" parent_type_id=[T; N] position=-1
-type_contains: child_type_id=[u8] kind="Pointee" parent_type_id=*mut [u8] position=-1
-type_contains: child_type_id=dyn Iterator<Item = u8> kind="Referenced" parent_type_id=&dyn Iterator<Item = u8> position=-1
-type_contains: child_type_id=str kind="Referenced" parent_type_id=&'a str position=-1
-type_contains: child_type_id=u16 kind="Element" parent_type_id=(u8, u16) position=1
-type_contains: child_type_id=u16 kind="Element" parent_type_id=[u16; 2] position=-1
-type_contains: child_type_id=u8 kind="Argument" parent_type_id=Form<Unit = u8> position=0
-type_contains: child_type_id=u8 kind="Argument" parent_type_id=Iterator<Item = u8> position=0
-type_contains: child_type_id=u8 kind="Element" parent_type_id=(u8, u16) position=0
-type_contains: child_type_id=u8 kind="Element" parent_type_id=[u8] position=-1
-type_contains: child_type_id=u8 kind="FunctionParam" parent_type_id=Fn(u8) -> u8 position=0
-type_contains: child_type_id=u8 kind="FunctionParam" parent_type_id=unsafe extern "C" fn(u8) position=0
-type_contains: child_type_id=u8 kind="FunctionReturn" parent_type_id=Fn(u8) -> u8 position=1
-type_contains: child_type_id=u8 kind="Inner" parent_type_id=(u8) position=-1
-type_contains: child_type_id=u8 kind="Pointee" parent_type_id=*const u8 position=-1
+type_contains: child_type_id=&'b mut Lamp<'a, 'b> is_tilde_const=false kind="Argument" parent_type_id=Option<&'b mut Lamp<'a, 'b>> position=0
+type_contains: child_type_id=Iterator<Item = u8> is_tilde_const=false kind="TraitBound" parent_type_id=dyn Iterator<Item = u8> polarity="Positive" position=0
+type_contains: child_type_id=Iterator<Item = u8> is_tilde_const=false kind="TraitBound" parent_type_id=impl Iterator<Item = u8> polarity="Positive" position=0
+type_contains: child_type_id=L is_tilde_const=false kind="Element" parent_type_id=[L; W] position=-1
+type_contains: child_type_id=Lamp<'a, 'a> is_tilde_const=false kind="Argument" parent_type_id=Vec<Lamp<'a, 'a>> position=0
+type_contains: child_type_id=Lamp<'a, 'b> is_tilde_const=false kind="Referenced" parent_type_id=&'b mut Lamp<'a, 'b> position=-1
+type_contains: child_type_id=Self is_tilde_const=false kind="Argument" parent_type_id=Box<Self> position=0
+type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
+type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
+type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
+type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
+type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&mut Self position=-1
+type_contains: child_type_id=T is_tilde_const=false kind="Element" parent_type_id=[T; N] position=-1
+type_contains: child_type_id=[u8] is_tilde_const=false kind="Pointee" parent_type_id=*mut [u8] position=-1
+type_contains: child_type_id=dyn Iterator<Item = u8> is_tilde_const=false kind="Referenced" parent_type_id=&dyn Iterator<Item = u8> position=-1
+type_contains: child_type_id=str is_tilde_const=false kind="Referenced" parent_type_id=&'a str position=-1
+type_contains: child_type_id=u16 is_tilde_const=false kind="Element" parent_type_id=(u8, u16) position=1
+type_contains: child_type_id=u16 is_tilde_const=false kind="Element" parent_type_id=[u16; 2] position=-1
+type_contains: child_type_id=u8 is_tilde_const=false kind="Argument" parent_type_id=Form<Unit = u8> position=0
+type_contains: child_type_id=u8 is_tilde_const=false kind="Argument" parent_type_id=Iterator<Item = u8> position=0
+type_contains: child_type_id=u8 is_tilde_const=false kind="Element" parent_type_id=(u8, u16) position=0
+type_contains: child_type_id=u8 is_tilde_const=false kind="Element" parent_type_id=[u8] position=-1
+type_contains: child_type_id=u8 is_tilde_const=false kind="FunctionParam" parent_type_id=Fn(u8) -> u8 position=0
+type_contains: child_type_id=u8 is_tilde_const=false kind="FunctionParam" parent_type_id=unsafe extern "C" fn(u8) position=0
+type_contains: child_type_id=u8 is_tilde_const=false kind="FunctionReturn" parent_type_id=Fn(u8) -> u8 position=1
+type_contains: child_type_id=u8 is_tilde_const=false kind="Inner" parent_type_id=(u8) position=-1
+type_contains: child_type_id=u8 is_tilde_const=false kind="Pointee" parent_type_id=*const u8 position=-1
 type_impl: impl_id=impl@lib:18 target_id=Lamp@lib:9
 type_impl: impl_id=impl@lib:23 target_id=Lamp@lib:9
 type_impl: impl_id=impl@lib:47 target_id=Bits@lib:30
@@ -229,66 +229,66 @@ type_relation: relation_kind="Ordinary" source_id=T source_kind="NamedTypeId" ta
 type_relation: relation_kind="Ordinary" source_id=super::super::Lamp<'static, 'static> source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Trait" source_id=Form source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
 type_relation: relation_kind="Trait" source_id=Form<Unit = u8> source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
-type_use: id=AssociatedTypeBound of Shape@shapes:1 owner_id=Shape@shapes:1 polarity="Positive" role="AssociatedTypeBound" root_type_id=Copy
-type_use: id=ConstType of COUNT@lib:33 owner_id=COUNT@lib:33 role="ConstType" root_type_id=usize
-type_use: id=ConstType of DARK@lib:50 owner_id=DARK@lib:50 role="ConstType" root_type_id=bool
-type_use: id=ConstType of SIDES@lib:24 owner_id=SIDES@lib:24 role="ConstType" root_type_id=usize
-type_use: id=ConstType of SIDES@shapes:3 owner_id=SIDES@shapes:3 role="ConstType" root_type_id=usize
-type_use: id=ConstType of WATTS@lib:19 owner_id=WATTS@lib:19 role="ConstType" root_type_id=u32
-type_use: id=ConstType of _@lib:42 owner_id=_@lib:42 role="ConstType" root_type_id=()
-type_use: id=FieldType of Bits@lib:30.half owner_id=Bits@lib:30.half role="FieldType" root_type_id=[u16; 2]
-type_use: id=FieldType of Bits@lib:30.whole owner_id=Bits@lib:30.whole role="FieldType" root_type_id=u32
-type_use: id=FieldType of Bulb@lib:48.on owner_id=Bulb@lib:48.on role="FieldType" root_type_id=bool
-type_use: id=FieldType of Lamp@lib:9.name owner_id=Lamp@lib:9.name role="FieldType" root_type_id=&'a str
-type_use: id=FieldType of Lamp@lib:9.other owner_id=Lamp@lib:9.other role="FieldType" root_type_id=Option<&'b mut Lamp<'a, 'b>>
-type_use: id=FieldType of Lamp@lib:9.parts owner_id=Lamp@lib:9.parts role="FieldType" root_type_id=[T; N]
-type_use: id=FieldType of Mode@lib:28.Bright.level owner_id=Mode@lib:28.Bright.level role="FieldType" root_type_id=u16
-type_use: id=FieldType of Mode@lib:28.Dim.0 owner_id=Mode@lib:28.Dim.0 role="FieldType" root_type_id=u8
-type_use: id=FieldType of Pair@shapes:13.0 owner_id=Pair@shapes:13.0 role="FieldType" root_type_id=u8
-type_use: id=FieldType of Pair@shapes:13.1 owner_id=Pair@shapes:13.1 role="FieldType" root_type_id=super::super::Lamp<'static, 'static>
-type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="FunctionParam" root_type_id=(u8)
-type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="FunctionParam" root_type_id=*mut [u8]
-type_use: id=FunctionParam of found@place:1 owner_id=found@place:1 role="FunctionParam" root_type_id=unsafe extern "C" fn(u8)
-type_use: id=FunctionParam of sell@lib:39 owner_id=sell@lib:39 role="FunctionParam" root_type_id=&dyn Iterator<Item = u8>
-type_use: id=FunctionParam of sell@lib:39 owner_id=sell@lib:39 role="FunctionParam" root_type_id=F
-type_use: id=FunctionParam of sell@lib:39 owner_id=sell@lib:39 role="FunctionParam" root_type_id=S
-type_use: id=FunctionReturn of hidden@lib:42 owner_id=hidden@lib:42 role="FunctionReturn" root_type_id=!
-type_use: id=FunctionReturn of sell@lib:39 owner_id=sell@lib:39 role="FunctionReturn" root_type_id=impl Iterator<Item = u8>
-type_use: id=GenericBound of Lamp@lib:9 owner_id=Lamp@lib:9 polarity="Positive" role="GenericBound" root_type_id=Clone
-type_use: id=GenericBound of Lamp@lib:9 owner_id=Lamp@lib:9 polarity="Positive" role="GenericBound" root_type_id=Send
-type_use: id=GenericBound of over@lib:54 owner_id=over@lib:54 polarity="Positive" role="GenericBound" root_type_id=Clone
-type_use: id=GenericBound of sell@lib:39 owner_id=sell@lib:39 polarity="Positive" role="GenericBound" root_type_id=Fn(u8) -> u8
-type_use: id=GenericBound of sell@lib:39 owner_id=sell@lib:39 polarity="Positive" role="GenericBound" root_type_id=Form<Unit = u8>
-type_use: id=GenericParamBound of Lamp@lib:9.T owner_id=Lamp@lib:9.T polarity="Positive" role="GenericParamBound" root_type_id=Clone
-type_use: id=GenericParamBound of Lamp@lib:9.T owner_id=Lamp@lib:9.T polarity="Positive" role="GenericParamBound" root_type_id=Send
-type_use: id=GenericParamBound of over@lib:54.L owner_id=over@lib:54.L polarity="Positive" role="GenericParamBound" root_type_id=Clone
-type_use: id=GenericParamBound of sell@lib:39.F owner_id=sell@lib:39.F polarity="Positive" role="GenericParamBound" root_type_id=Fn(u8) -> u8
-type_use: id=GenericParamBound of sell@lib:39.S owner_id=sell@lib:39.S polarity="Positive" role="GenericParamBound" root_type_id=Form<Unit = u8>
-type_use: id=ImplSelf of impl@lib:18 owner_id=impl@lib:18 role="ImplSelf" root_type_id=Lamp<'a, 'b>
-type_use: id=ImplSelf of impl@lib:23 owner_id=impl@lib:23 role="ImplSelf" root_type_id=Lamp<'_, '_>
-type_use: id=ImplSelf of impl@lib:47 owner_id=impl@lib:47 role="ImplSelf" root_type_id=Bits
-type_use: id=ImplTrait of impl@lib:23 owner_id=impl@lib:23 role="ImplTrait" root_type_id=Form
-type_use: id=MethodParam of area@lib:26 owner_id=area@lib:26 role="MethodParam" root_type_id=&Self
-type_use: id=MethodParam of area@shapes:6 owner_id=area@shapes:6 role="MethodParam" root_type_id=&Self
-type_use: id=MethodParam of double@shapes:7 owner_id=double@shapes:7 role="MethodParam" root_type_id=&Self
-type_use: id=MethodParam of glow@lib:20 owner_id=glow@lib:20 role="MethodParam" root_type_id=&mut Self
-type_use: id=MethodParam of glow@lib:20 owner_id=glow@lib:20 role="MethodParam" root_type_id=u8
-type_use: id=MethodParam of over@lib:54 owner_id=over@lib:54 role="MethodParam" root_type_id=&Self
-type_use: id=MethodParam of over@lib:54 owner_id=over@lib:54 role="MethodParam" root_type_id=L
-type_use: id=MethodParam of taken@lib:47 owner_id=taken@lib:47 role="MethodParam" root_type_id=Box<Self>
-type_use: id=MethodReturn of area@lib:26 owner_id=area@lib:26 role="MethodReturn" root_type_id=Self::Unit
-type_use: id=MethodReturn of area@shapes:6 owner_id=area@shapes:6 role="MethodReturn" root_type_id=Self::Unit
-type_use: id=MethodReturn of double@shapes:7 owner_id=double@shapes:7 role="MethodReturn" root_type_id=usize
-type_use: id=MethodReturn of glow@lib:20 owner_id=glow@lib:20 role="MethodReturn" root_type_id=bool
-type_use: id=MethodReturn of over@lib:54 owner_id=over@lib:54 role="MethodReturn" root_type_id=[L; W]
-type_use: id=StaticType of TOTAL@lib:35 owner_id=TOTAL@lib:35 role="StaticType" root_type_id=*const u8
-type_use: id=TraitSuper of Shape@shapes:1 owner_id=Shape@shapes:1 polarity="Positive" role="TraitSuper" root_type_id=Sized
-type_use: id=TypeAliasTarget of Byte@place:4 owner_id=Byte@place:4 role="TypeAliasTarget" root_type_id=byte!()
-type_use: id=TypeAliasTarget of Lamps@lib:31 owner_id=Lamps@lib:31 role="TypeAliasTarget" root_type_id=Vec<Lamp<'a, 'a>>
-type_use: id=TypeAliasTarget of Unit@lib:25 owner_id=Unit@lib:25 role="TypeAliasTarget" root_type_id=(u8, u16)
-type_use: id=WhereGenericParamBound of sell@lib:39.F owner_id=sell@lib:39.F polarity="Positive" role="WhereGenericParamBound" root_type_id=Send
-type_use: id=WherePredicateBound of sell@lib:39 owner_id=sell@lib:39 polarity="Positive" role="WherePredicateBound" root_type_id=Send
-type_use: id=WherePredicateSubject of sell@lib:39 owner_id=sell@lib:39 role="WherePredicateSubject" root_type_id=F
+type_use: id=AssociatedTypeBound of Shape@shapes:1 is_tilde_const=false owner_id=Shape@shapes:1 polarity="Positive" role="AssociatedTypeBound" root_type_id=Copy
+type_use: id=ConstType of COUNT@lib:33 is_tilde_const=false owner_id=COUNT@lib:33 role="ConstType" root_type_id=usize
+type_use: id=ConstType of DARK@lib:50 is_tilde_const=false owner_id=DARK@lib:50 role="ConstType" root_type_id=bool
+type_use: id=ConstType of SIDES@lib:24 is_tilde_const=false owner_id=SIDES@lib:24 role="ConstType" root_type_id=usize
+type_use: id=ConstType of SIDES@shapes:3 is_tilde_const=false owner_id=SIDES@shapes:3 role="ConstType" root_type_id=usize
+type_use: id=ConstType of WATTS@lib:19 is_tilde_const=false owner_id=WATTS@lib:19 role="ConstType" root_type_id=u32
+type_use: id=ConstType of _@lib:42 is_tilde_const=false owner_id=_@lib:42 role="ConstType" root_type_id=()
+type_use: id=FieldType of Bits@lib:30.half is_tilde_const=false owner_id=Bits@lib:30.half role="FieldType" root_type_id=[u16; 2]
+type_use: id=FieldType of Bits@lib:30.whole is_tilde_const=false owner_id=Bits@lib:30.whole role="FieldType" root_type_id=u32
+type_use: id=FieldType of Bulb@lib:48.on is_tilde_const=false owner_id=Bulb@lib:48.on role="FieldType" root_type_id=bool
+type_use: id=FieldType of Lamp@lib:9.name is_tilde_const=false owner_id=Lamp@lib:9.name role="FieldType" root_type_id=&'a str
+type_use: id=FieldType of Lamp@lib:9.other is_tilde_const=false owner_id=Lamp@lib:9.other role="FieldType" root_type_id=Option<&'b mut Lamp<'a, 'b>>
+type_use: id=FieldType of Lamp@lib:9.parts is_tilde_const=false owner_id=Lamp@lib:9.parts role="FieldType" root_type_id=[T; N]
+type_use: id=FieldType of Mode@lib:28.Bright.level is_tilde_const=false owner_id=Mode@lib:28.Bright.level role="FieldType" root_type_id=u16
+type_use: id=FieldType of Mode@lib:28.Dim.0 is_tilde_const=false owner_id=Mode@lib:28.Dim.0 role="FieldType" root_type_id=u8
+type_use: id=FieldType of Pair@shapes:13.0 is_tilde_const=false owner_id=Pair@shapes:13.0 role="FieldType" root_type_id=u8
+type_use: id=FieldType of Pair@shapes:13.1 is_tilde_const=false owner_id=Pair@shapes:13.1 role="FieldType" root_type_id=super::super::Lamp<'static, 'static>
+type_use: id=FunctionParam of found@place:1 is_tilde_const=false owner_id=found@place:1 role="FunctionParam" root_type_id=(u8)
+type_use: id=FunctionParam of found@place:1 is_tilde_const=false owner_id=found@place:1 role="FunctionParam" root_type_id=*mut [u8]
+type_use: id=FunctionParam of found@place:1 is_tilde_const=false owner_id=found@place:1 role="FunctionParam" root_type_id=unsafe extern "C" fn(u8)
+type_use: id=FunctionParam of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 role="FunctionParam" root_type_id=&dyn Iterator<Item = u8>
+type_use: id=FunctionParam of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 role="FunctionParam" root_type_id=F
+type_use: id=FunctionParam of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 role="FunctionParam" root_type_id=S
+type_use: id=FunctionReturn of hidden@lib:42 is_tilde_const=false owner_id=hidden@lib:42 role="FunctionReturn" root_type_id=!
+type_use: id=FunctionReturn of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 role="FunctionReturn" root_type_id=impl Iterator<Item = u8>
+type_use: id=GenericBound of Lamp@lib:9 is_tilde_const=false owner_id=Lamp@lib:9 polarity="Positive" role="GenericBound" root_type_id=Clone
+type_use: id=GenericBound of Lamp@lib:9 is_tilde_const=false owner_id=Lamp@lib:9 polarity="Positive" role="GenericBound" root_type_id=Send
+type_use: id=GenericBound of over@lib:54 is_tilde_const=false owner_id=over@lib:54 polarity="Positive" role="GenericBound" root_type_id=Clone
+type_use: id=GenericBound of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 polarity="Positive" role="GenericBound" root_type_id=Fn(u8) -> u8
+type_use: id=GenericBound of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 polarity="Positive" role="GenericBound" root_type_id=Form<Unit = u8>
+type_use: id=GenericParamBound of Lamp@lib:9.T is_tilde_const=false owner_id=Lamp@lib:9.T polarity="Positive" role="GenericParamBound" root_type_id=Clone
+type_use: id=GenericParamBound of Lamp@lib:9.T is_tilde_const=false owner_id=Lamp@lib:9.T polarity="Positive" role="GenericParamBound" root_type_id=Send
+type_use: id=GenericParamBound of over@lib:54.L is_tilde_const=false owner_id=over@lib:54.L polarity="Positive" role="GenericParamBound" root_type_id=Clone
+type_use: id=GenericParamBound of sell@lib:39.F is_tilde_const=false owner_id=sell@lib:39.F polarity="Positive" role="GenericParamBound" root_type_id=Fn(u8) -> u8
+type_use: id=GenericParamBound of sell@lib:39.S is_tilde_const=false owner_id=sell@lib:39.S polarity="Positive" role="GenericParamBound" root_type_id=Form<Unit = u8>
+type_use: id=ImplSelf of impl@lib:18 is_tilde_const=false owner_id=impl@lib:18 role="ImplSelf" root_type_id=Lamp<'a, 'b>
+type_use: id=ImplSelf of impl@lib:23 is_tilde_const=false owner_id=impl@lib:23 role="ImplSelf" root_type_id=Lamp<'_, '_>
+type_use: id=ImplSelf of impl@lib:47 is_tilde_const=false owner_id=impl@lib:47 role="ImplSelf" root_type_id=Bits
+type_use: id=ImplTrait of impl@lib:23 is_tilde_const=false owner_id=impl@lib:23 role="ImplTrait" root_type_id=Form
+type_use: id=MethodParam of area@lib:26 is_tilde_const=false owner_id=area@lib:26 role="MethodParam" root_type_id=&Self
+type_use: id=MethodParam of area@shapes:6 is_tilde_const=false owner_id=area@shapes:6 role="MethodParam" root_type_id=&Self
+type_use: id=MethodParam of double@shapes:7 is_tilde_const=false owner_id=double@shapes:7 role="MethodParam" root_type_id=&Self
+type_use: id=MethodParam of glow@lib:20 is_tilde_const=false owner_id=glow@lib:20 role="MethodParam" root_type_id=&mut Self
+type_use: id=MethodParam of glow@lib:20 is_tilde_const=false owner_id=glow@lib:20 role="MethodParam" root_type_id=u8
+type_use: id=MethodParam of over@lib:54 is_tilde_const=false owner_id=over@lib:54 role="MethodParam" root_type_id=&Self
+type_use: id=MethodParam of over@lib:54 is_tilde_const=false owner_id=over@lib:54 role="MethodParam" root_type_id=L
+type_use: id=MethodParam of taken@lib:47 is_tilde_const=false owner_id=taken@lib:47 role="MethodParam" root_type_id=Box<Self>
+type_use: id=MethodReturn of area@lib:26 is_tilde_const=false owner_id=area@lib:26 role="MethodReturn" root_type_id=Self::Unit
+type_use: id=MethodReturn of area@shapes:6 is_tilde_const=false owner_id=area@shapes:6 role="MethodReturn" root_type_id=Self::Unit
+type_use: id=MethodReturn of double@shapes:7 is_tilde_const=false owner_id=double@shapes:7 role="MethodReturn" root_type_id=usize
+type_use: id=MethodReturn of glow@lib:20 is_tilde_const=false owner_id=glow@lib:20 role="MethodReturn" root_type_id=bool
+type_use: id=MethodReturn of over@lib:54 is_tilde_const=false owner_id=over@lib:54 role="MethodReturn" root_type_id=[L; W]
+type_use: id=StaticType of TOTAL@lib:35 is_tilde_const=false owner_id=TOTAL@lib:35 role="StaticType" root_type_id=*const u8
+type_use: id=TraitSuper of Shape@shapes:1 is_tilde_const=false owner_id=Shape@shapes:1 polarity="Positive" role="TraitSuper" root_type_id=Sized
+type_use: id=TypeAliasTarget of Byte@place:4 is_tilde_const=false owner_id=Byte@place:4 role="TypeAliasTarget" root_type_id=byte!()
+type_use: id=TypeAliasTarget of Lamps@lib:31 is_tilde_const=false owner_id=Lamps@lib:31 role="TypeAliasTarget" root_type_id=Vec<Lamp<'a, 'a>>
+type_use: id=TypeAliasTarget of Unit@lib:25 is_tilde_const=false owner_id=Unit@lib:25 role="TypeAliasTarget" root_type_id=(u8, u16)
+type_use: id=WhereGenericParamBound of sell@lib:39.F is_tilde_const=false owner_id=sell@lib:39.F polarity="Positive" role="WhereGenericParamBound" root_type_id=Send
+type_use: id=WherePredicateBound of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 polarity="Positive" role="WherePredicateBound" root_type_id=Send
+type_use: id=WherePredicateSubject of sell@lib:39 is_tilde_const=false owner_id=sell@lib:39 role="WherePredicateSubject" root_type_id=F
 type_use_associated_type_bound_slot: associated_type_index=0 associated_type_name="Unit" bound_index=0 type_use_id=AssociatedTypeBound of Shape@shapes:1
 type_use_field_slot: field_index=0 type_use_id=FieldType of Bits@lib:30.whole
 type_use_field_slot: field_index=0 type_use_id=FieldType of Bulb@lib:48.on

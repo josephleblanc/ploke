@@ -1,16 +1,18 @@
 use super::state::VisitorState;
+use super::supported_syntax::tilde_const_bound;
 use crate::parser::nodes::{ImplTraitTypeId, NamedTypeId};
 use crate::parser::type_nodes::{
     ArrayType, AssocValue, Bound, FunctionType, GenericArg, GenericArgs, ImplTraitType,
-    InferredType, MacroType, NamedType, NeverType, ParenType, Polarity, Qualifier, RawPointerType,
-    ReferenceType, SegmentArgs, SliceType, TraitObjectType, TraitRef, TupleType,
+    InferredType, MacroBrackets, MacroType, NamedType, NeverType, ParamNames, ParenType, Polarity,
+    Qualifier, RawPointerType, ReferenceType, SegmentArgs, SliceType, TraitObjectType, TraitRef,
+    TupleType,
 };
 use crate::parser::type_slots::{OrdinaryTypeUseId, TraitTypeUseId};
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn::{
-    BoundLifetimes, GenericArgument, GenericParam, Path, PathArguments, PathSegment, ReturnType,
-    Token, TraitBound, TraitBoundModifier, Type, TypeParamBound, TypePath,
+    BoundLifetimes, GenericArgument, GenericParam, MacroDelimiter, Path, PathArguments,
+    PathSegment, ReturnType, Token, TraitBound, TraitBoundModifier, Type, TypeParamBound, TypePath,
 };
 
 /// Tokens with a space between them. The IDs of types with constants depend on it, so a test holds such a text, in case
@@ -89,8 +91,9 @@ pub(crate) fn get_or_create_trait_ref(state: &mut VisitorState, path: &Path) -> 
     state.intern(TraitRef { path, args })
 }
 
-fn trait_bound(state: &mut VisitorState, bound: &TraitBound) -> Bound {
+fn trait_bound(state: &mut VisitorState, bound: &TraitBound, is_tilde_const: bool) -> Bound {
     Bound {
+        is_tilde_const,
         polarity: match bound.modifier {
             TraitBoundModifier::None => Polarity::Positive,
             TraitBoundModifier::Maybe(_) => Polarity::Maybe,
@@ -125,7 +128,11 @@ pub(crate) fn split_bounds(
     let mut all = Bounds::default();
     for bound in bounds {
         match bound {
-            TypeParamBound::Trait(bound) => all.traits.push(trait_bound(state, bound)),
+            TypeParamBound::Trait(bound) => all.traits.push(trait_bound(state, bound, false)),
+            TypeParamBound::Verbatim(tokens) => {
+                let bound = tilde_const_bound(tokens).expect("`supported_syntax` checks it");
+                all.traits.push(trait_bound(state, &bound, true));
+            }
             TypeParamBound::Lifetime(name) => all.lifetimes.push(name.ident.to_string()),
             TypeParamBound::PreciseCapture(names) => {
                 all.captures = Some(names.params.iter().map(as_written).collect());
@@ -134,14 +141,6 @@ pub(crate) fn split_bounds(
         }
     }
     all
-}
-
-pub(crate) fn lifetimes_in(bounds: &Punctuated<TypeParamBound, Token![+]>) -> Vec<String> {
-    let names = bounds.iter().filter_map(|bound| match bound {
-        TypeParamBound::Lifetime(name) => Some(name.ident.to_string()),
-        _ => None,
-    });
-    names.collect()
 }
 
 fn impl_trait(
@@ -221,7 +220,20 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
         }
         Type::BareFn(ty) => {
             let parameters = ty.inputs.iter();
+            let name_of =
+                |name: &Option<(syn::Ident, _)>| name.as_ref().map(|(name, _)| name.to_string());
+            let mut names: Vec<_> = parameters
+                .clone()
+                .map(|input| name_of(&input.name))
+                .collect();
+            if names.iter().all(Option::is_none) {
+                names.clear();
+            }
             let shape = FunctionType {
+                names: ParamNames {
+                    parameters: names,
+                    variadic: ty.variadic.as_ref().and_then(|last| name_of(&last.name)),
+                },
                 for_lifetimes: for_lifetimes(&ty.lifetimes),
                 is_variadic: ty.variadic.is_some(),
                 parameters: parameters
@@ -265,6 +277,11 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
             let shape = MacroType {
                 name: ty.mac.path.to_token_stream().to_string(),
                 tokens: ty.mac.tokens.to_string(),
+                brackets: match ty.mac.delimiter {
+                    MacroDelimiter::Paren(_) => MacroBrackets::Paren,
+                    MacroDelimiter::Brace(_) => MacroBrackets::Brace,
+                    MacroDelimiter::Bracket(_) => MacroBrackets::Bracket,
+                },
             };
             state.intern(shape).into()
         }
@@ -274,7 +291,7 @@ pub(crate) fn get_or_create_type(state: &mut VisitorState, ty: &Type) -> Ordinar
 }
 
 #[cfg(test)]
-mod typed_tests {
+pub(super) mod typed_tests {
     use super::*;
     use crate::discovery::{Dependencies, Features};
     use crate::parser::nodes::AnyTypeId;
@@ -286,7 +303,7 @@ mod typed_tests {
     use std::sync::Arc;
     use uuid::Uuid;
 
-    fn test_state() -> VisitorState {
+    pub(in crate::parser::visitor) fn test_state() -> VisitorState {
         let namespace = Uuid::new_v4();
         let root = PathBuf::from("/tmp/typed-type-graph-test");
         let cfg = ActiveCfg::of_package(&Features::default(), &Dependencies::default(), false);
@@ -347,6 +364,13 @@ mod typed_tests {
             ("impl B", "impl B + use<>"),
             ("fn(u8)", "fn(u8, ...)"),
             ("fn(&'a u8)", "for<'a> fn(&'a u8)"),
+            ("fn(u8)", "fn(a: u8)"),
+            ("fn(a: u8, u8)", "fn(u8, a: u8)"),
+            ("fn(u8, ...)", "fn(u8, a: ...)"),
+            ("I<B<T: Tr>>", "I<B<T: ~const Tr>>"),
+            ("m!(a)", "m![a]"),
+            ("m!(a)", "m!{a}"),
+            ("m![a]", "m!{a}"),
         ];
         for (one, other) in pairs {
             let mut state = test_state();

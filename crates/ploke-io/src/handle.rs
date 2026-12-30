@@ -465,6 +465,10 @@ fn doubt_note(call: &CallPlace) -> String {
             "// Not certain: a file that is not read can define another `{}!`.\n",
             call.path
         ),
+        Some(CallDoubt::OtherVersion) => format!(
+            "// Not certain: no `Cargo.lock` says which version of its package `{}!` is from.\n",
+            call.path
+        ),
     }
 }
 

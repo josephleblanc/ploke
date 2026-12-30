@@ -84,6 +84,9 @@ pub enum CallOutcome {
     /// Between the call and the definition above it is a `#[macro_use]` file that is not read. If that defines
     /// a macro of the same name, the items are not the right ones.
     ExpandedUnsure,
+    /// No `Cargo.lock` names the version of the package that has the macro, or the one that it names is not on
+    /// disk. The items are those of the highest version on disk that the manifest takes.
+    ExpandedVersionGuess,
 }
 
 impl CallOutcome {
@@ -93,6 +96,7 @@ impl CallOutcome {
             Self::Gap(_) => "Gap",
             Self::ExpandedForFirstMount => "ExpandedForFirstMount",
             Self::ExpandedUnsure => "ExpandedUnsure",
+            Self::ExpandedVersionGuess => "ExpandedVersionGuess",
         }
     }
 }
@@ -117,6 +121,7 @@ impl CallGap {
             Self::OtherPackage(_) => "OtherPackage",
             Self::NotOnDisk(_) => "NotOnDisk",
             Self::NotInPackage(_) => "NotInPackage",
+            Self::Unreadable { .. } => "Unreadable",
             Self::Procedural { .. } => "Procedural",
             Self::Late => "Late",
             Self::Definition(_) => "Definition",
@@ -167,6 +172,7 @@ impl CallGap {
             | Self::NotOnDisk(package)
             | Self::NotInPackage(package) => (Some(package.as_str()), None),
             Self::Procedural { package, name } => (Some(package.as_str()), Some(name.into())),
+            Self::Unreadable { package, error } => (Some(package.as_str()), Some(error.into())),
             Self::Definition(error) | Self::Call(error) | Self::Items(error) => {
                 (None, Some(error.into()))
             }
@@ -195,6 +201,9 @@ pub enum CallGap {
     NotOnDisk(String),
     #[error("the package `{0}` has no macro with this name")]
     NotInPackage(String),
+    /// The manifest, or a file that can have the macro.
+    #[error("the package `{package}`, which can have the macro, cannot be read: {error}")]
+    Unreadable { package: String, error: String },
     #[error("`{name}` is a procedural macro of the package `{package}`")]
     Procedural { package: String, name: String },
     #[error("the macro is made by a call that waits for this one")]
@@ -248,6 +257,11 @@ impl MacroNode {
     /// Returns the typed ID for this macro node.
     pub fn macro_id(&self) -> MacroNodeId {
         self.id
+    }
+
+    /// Whether this is a `macro_rules!` with `#[macro_export]`, which makes it an item of the root of its crate.
+    pub fn is_exported(&self) -> bool {
+        self.kind == MacroKind::DeclarativeMacro && self.visibility == VisibilityKind::Public
     }
 }
 

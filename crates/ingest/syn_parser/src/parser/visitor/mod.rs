@@ -26,6 +26,8 @@ mod state;
 mod supported_syntax;
 mod type_processing;
 mod type_processing_syn1;
+#[cfg(test)]
+mod type_round_trip;
 
 pub use code_visitor::CodeVisitor;
 pub use state::VisitorState;
@@ -699,8 +701,18 @@ fn undecided_names(
     conditions.iter().flat_map(names).collect()
 }
 
+fn parse_file_syn1(content: &str) -> Result<syn1::File, syn::Error> {
+    syn1::parse_file(content).map_err(|e| {
+        syn::Error::new(
+            proc_macro2::Span::call_site(),
+            format!("syn1 parse error: {}", e),
+        )
+    })
+}
+
 /// Analyze a file using syn1 (for Rust 2015 edition)
 fn open_file_syn1(
+    mut file: syn1::File,
     file_content: String,
     file_path: PathBuf,
     package_path: PackagePath,
@@ -710,18 +722,8 @@ fn open_file_syn1(
 ) -> Result<OpenFile, syn::Error> {
     use super::nodes::ModuleKind;
 
-    // Parse with syn1
-    let parse = |content: &str| {
-        syn1::parse_file(content).map_err(|e| {
-            syn::Error::new(
-                proc_macro2::Span::call_site(),
-                format!("syn1 parse error: {}", e),
-            )
-        })
-    };
-    let mut file = parse(&file_content)?;
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
-        file = parse(&blanked)?;
+        file = parse_file_syn1(&blanked)?;
     }
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
@@ -1000,10 +1002,16 @@ pub(crate) fn visit_made_items(
 ) -> Result<(), syn::Error> {
     let state = &mut file.state;
     let active_cfg = Arc::clone(&state.active_cfg);
-    let conditions = if package.edition == cargo_toml::Edition::E2015 {
-        let made = made_file_syn1(text, place);
-        let mut made =
-            made.map_err(|error| syn::Error::new(proc_macro2::Span::call_site(), error))?;
+    let made_syn1 = match package.edition {
+        cargo_toml::Edition::E2015 => match made_file_syn1(text, place) {
+            Ok(made) => Some(made),
+            // As in `open_file`.
+            Err(_) if made_file(text, place).is_ok() => None,
+            Err(error) => return Err(syn::Error::new(proc_macro2::Span::call_site(), error)),
+        },
+        _ => None,
+    };
+    let conditions = if let Some(mut made) = made_syn1 {
         cfg_attr::syn1_file::add_active_attributes(&mut made, &active_cfg)?;
         let conditions = supported_syntax::check_file_syn1(&made)?;
         let mut visitor = code_visitor_syn1::CodeVisitor::new(state);
@@ -1051,18 +1059,25 @@ fn open_file(
 
     // Check edition for dual-syn dispatch
     if crate_context.edition == cargo_toml::Edition::E2015 {
-        // Use syn1 for Rust 2015 edition (handles bare trait objects)
-        return open_file_syn1(
-            file_content,
-            file_path,
-            package_path,
-            crate_namespace,
-            logical_module_path,
-            crate_context,
-        );
+        match parse_file_syn1(&file_content) {
+            // `syn` 1 does not know syntax that came to all editions later, such as `impl Tr + use<T>`.
+            Err(_) if syn::parse_file(&file_content).is_ok() => {}
+            // Use syn1 for Rust 2015 edition (handles bare trait objects)
+            parsed => {
+                return open_file_syn1(
+                    parsed?,
+                    file_content,
+                    file_path,
+                    package_path,
+                    crate_namespace,
+                    logical_module_path,
+                    crate_context,
+                );
+            }
+        }
     }
 
-    // Use syn2 for Rust 2018+ editions
+    // Use syn2 for Rust 2018+ editions, and for what only it can read
     let (mut file, mut legacy_rewrite) =
         try_parse_file_with_legacy_keyword_fallback(&file_content, crate_context)?;
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
@@ -1632,7 +1647,11 @@ pub(crate) fn read_macros(
     });
     let mut expansion = expand::Expansion::new(package, packages, Some(as_dependency));
     let mut opened = open_package(package, roots.collect(), Some(&mut expansion));
-    expansion.finish(&mut opened.files)
+    let mut names = expansion.finish(&mut opened.files);
+    if let Some(error) = opened.errors.first() {
+        names.note_error(error.to_string());
+    }
+    names
 }
 
 struct OpenPackage {
