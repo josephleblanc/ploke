@@ -90,7 +90,7 @@ fn rows_of(db: &Database, wanted: impl Fn(&str) -> bool) -> BTreeMap<String, BTr
     rows
 }
 
-fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
+pub(crate) fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
     let (current, expected) = (graph_rows(db), graph_rows(fresh));
     assert!(
         !expected["function"].is_empty(),
