@@ -1,3 +1,4 @@
+use syn_parser::parser::type_nodes::ParamNames;
 use tracing::instrument;
 
 use crate::schema::types::*;
@@ -90,7 +91,19 @@ pub(super) fn transform_types(
                     .as_ref()
                     .map(|abi| DataValue::Str(abi.into()))
                     .unwrap_or(DataValue::Null);
+                let ParamNames {
+                    parameters,
+                    variadic,
+                } = &node.names;
+                let text = |name: &Option<String>| {
+                    name.as_deref().map_or(DataValue::Null, DataValue::from)
+                };
                 let params = BTreeMap::from([
+                    (
+                        schema.param_names().to_string(),
+                        DataValue::List(parameters.iter().map(text).collect()),
+                    ),
+                    (schema.variadic_name().to_string(), text(variadic)),
                     (
                         schema.for_lifetimes().to_string(),
                         cozo_names(&node.for_lifetimes),
@@ -201,6 +214,10 @@ pub(super) fn transform_types(
                     (
                         schema.tokens().to_string(),
                         DataValue::Str((&node.tokens).into()),
+                    ),
+                    (
+                        schema.brackets().to_string(),
+                        DataValue::from(node.brackets.as_str()),
                     ),
                 ]);
                 (schema.relation, params)

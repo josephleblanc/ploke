@@ -7,12 +7,61 @@ use syn::{
     spanned::Spanned,
 };
 
+/// `rest: ...` after the parameters of a function. `syn` 1 leaves it among them if it has a name or a comma after it.
+pub(crate) fn variadic_param(signature: &syn1::Signature) -> Option<&syn1::PatType> {
+    let dots = signature.variadic.as_ref()?.dots.spans[0].byte_range();
+    match signature.inputs.last()? {
+        syn1::FnArg::Typed(last) if last.ty.span().byte_range().start == dots.start => Some(last),
+        _ => None,
+    }
+}
+
 // ============================================================================
 // Syn1 to Syn2 Type Conversion
 // ============================================================================
 // These functions convert syn1 types to syn2 types, allowing us to use the
 // same processing logic for both syn versions. This is primarily needed for
 // handling Rust 2015 syntax that syn2 rejects but syn1 accepts.
+
+/// What `syn` 1 returns as plain tokens although `syn` 2 can read it.
+pub(crate) mod unread {
+    /// `T: ~const Tr`: all bounds and the default are the tokens of the default.
+    pub(crate) fn in_param(param: &syn1::TypeParam) -> bool {
+        param.eq_token.is_none() && matches!(param.default, Some(syn1::Type::Verbatim(_)))
+    }
+
+    /// `~const Tr` elsewhere: `const` is the first name of the path.
+    pub(crate) fn in_bound(bound: &syn1::TraitBound) -> bool {
+        bound.path.segments[0].ident == "const"
+    }
+
+    /// `Item<'a> = T` and `N = 3`.
+    pub(crate) fn in_argument(argument: &syn1::GenericArgument) -> bool {
+        use syn1::GenericArgument::{Binding, Type};
+        match argument {
+            Type(ty) | Binding(syn1::Binding { ty, .. }) => matches!(ty, syn1::Type::Verbatim(_)),
+            _ => false,
+        }
+    }
+}
+
+/// The name in `fn(u8, rest: ...)`, which `syn` 1 returns as a last parameter with the type `...`.
+pub(crate) fn variadic_name(pointer: &syn1::TypeBareFn) -> Option<&syn1::Ident> {
+    let last = pointer
+        .inputs
+        .last()
+        .filter(|_| pointer.variadic.is_none())?;
+    let syn1::Type::Verbatim(tokens) = &last.ty else {
+        return None;
+    };
+    let (name, _) = last.name.as_ref()?;
+    (tokens.to_string() == "...").then_some(name)
+}
+
+/// Reads with `syn` 2 what `supported_syntax` has read before.
+fn read_again<T: syn::parse::Parse>(part: &impl ToTokens) -> T {
+    syn::parse2(part.to_token_stream()).expect("checked by `supported_syntax`")
+}
 
 /// Converts a syn1::Type to a syn::Type.
 pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
@@ -31,35 +80,41 @@ pub fn convert_type_syn1_to_syn2(ty: &syn1::Type) -> syn::Type {
             })
         }
 
-        syn1::Type::BareFn(bare) => syn::Type::BareFn(syn::TypeBareFn {
-            lifetimes: bare
-                .lifetimes
-                .as_ref()
-                .map(convert_bound_lifetimes_syn1_to_syn2),
-            unsafety: bare.unsafety.map(|_| syn::token::Unsafe::default()),
-            abi: bare.abi.as_ref().map(convert_abi_syn1_to_syn2),
-            fn_token: syn::token::Fn::default(),
-            paren_token: syn::token::Paren::default(),
-            inputs: bare
-                .inputs
-                .iter()
-                .map(|b| syn::BareFnArg {
-                    attrs: vec![], // Skip attribute conversion for now
-                    name: b
-                        .name
-                        .as_ref()
-                        .map(|(ident, _colon)| (ident.clone(), syn::token::Colon::default())),
-                    ty: convert_type_syn1_to_syn2(&b.ty),
-                })
-                .collect(),
-            variadic: bare.variadic.as_ref().map(|_| syn::BareVariadic {
-                attrs: vec![], // Skip attribute conversion
-                name: None,    // syn1 Variadic doesn't have name, syn2 BareVariadic does
-                dots: syn::token::DotDotDot::default(),
-                comma: None, // Could try to detect from input but using default
-            }),
-            output: convert_return_type_syn1_to_syn2(&bare.output),
-        }),
+        syn1::Type::BareFn(bare) => {
+            let last_name = variadic_name(bare);
+            let count = bare.inputs.len() - usize::from(last_name.is_some());
+            let is_variadic = bare.variadic.is_some() || last_name.is_some();
+            syn::Type::BareFn(syn::TypeBareFn {
+                lifetimes: bare
+                    .lifetimes
+                    .as_ref()
+                    .map(convert_bound_lifetimes_syn1_to_syn2),
+                unsafety: bare.unsafety.map(|_| syn::token::Unsafe::default()),
+                abi: bare.abi.as_ref().map(convert_abi_syn1_to_syn2),
+                fn_token: syn::token::Fn::default(),
+                paren_token: syn::token::Paren::default(),
+                inputs: bare
+                    .inputs
+                    .iter()
+                    .take(count)
+                    .map(|b| syn::BareFnArg {
+                        attrs: vec![], // Skip attribute conversion for now
+                        name: b
+                            .name
+                            .as_ref()
+                            .map(|(ident, _colon)| (ident.clone(), syn::token::Colon::default())),
+                        ty: convert_type_syn1_to_syn2(&b.ty),
+                    })
+                    .collect(),
+                variadic: is_variadic.then(|| syn::BareVariadic {
+                    attrs: vec![], // Skip attribute conversion
+                    name: last_name.map(|name| (name.clone(), syn::token::Colon::default())),
+                    dots: syn::token::DotDotDot::default(),
+                    comma: None, // Could try to detect from input but using default
+                }),
+                output: convert_return_type_syn1_to_syn2(&bare.output),
+            })
+        }
 
         syn1::Type::Group(grp) => syn::Type::Group(syn::TypeGroup {
             group_token: syn::token::Group::default(),
@@ -186,6 +241,7 @@ fn convert_path_arguments_syn1_to_syn2(args: &syn1::PathArguments) -> syn::PathA
 /// Converts syn1::GenericArgument to syn::GenericArgument.
 fn convert_generic_argument_syn1_to_syn2(arg: &syn1::GenericArgument) -> syn::GenericArgument {
     match arg {
+        arg if unread::in_argument(arg) => read_again(arg),
         syn1::GenericArgument::Lifetime(lt) => syn::GenericArgument::Lifetime(syn::Lifetime::new(
             &format!("'{}", lt.ident),
             proc_macro2::Span::call_site(),
@@ -230,6 +286,7 @@ fn convert_type_param_bound_syn1_to_syn2(bound: &syn1::TypeParamBound) -> syn::T
             &format!("'{}", lt.ident),
             proc_macro2::Span::call_site(),
         )),
+        syn1::TypeParamBound::Trait(bound) if unread::in_bound(bound) => read_again(bound),
         syn1::TypeParamBound::Trait(trait_bound) => syn::TypeParamBound::Trait(syn::TraitBound {
             paren_token: trait_bound
                 .paren_token
@@ -330,7 +387,7 @@ fn convert_bound_lifetimes_syn1_to_syn2(bl: &syn1::BoundLifetimes) -> syn::Bound
     }
 }
 
-/// Converts syn1::Generics to syn::Generics. The default of a const is left out.
+/// Converts syn1::Generics to syn::Generics.
 pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::Generics {
     let lifetime = |lifetime: &syn1::Lifetime| {
         syn::Lifetime::new(
@@ -339,6 +396,11 @@ pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::G
         )
     };
     let params = generics.params.iter().map(|param| match param {
+        syn1::GenericParam::Type(param) if unread::in_param(param) => {
+            let param: syn::TypeParam = read_again(param);
+            let attrs = vec![];
+            syn::GenericParam::Type(syn::TypeParam { attrs, ..param })
+        }
         syn1::GenericParam::Type(param) => syn::GenericParam::Type(syn::TypeParam {
             attrs: vec![],
             ident: param.ident.clone(),
@@ -407,7 +469,7 @@ pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::G
 }
 
 /// Converts syn1::Abi to syn::Abi.
-fn convert_abi_syn1_to_syn2(abi: &syn1::Abi) -> syn::Abi {
+pub(crate) fn convert_abi_syn1_to_syn2(abi: &syn1::Abi) -> syn::Abi {
     syn::Abi {
         extern_token: syn::token::Extern::default(),
         name: abi

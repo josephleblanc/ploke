@@ -1,0 +1,736 @@
+# Kind, module or item, name or path, definitions. See `xtask/src/compare_rustc/links.rs`
+use	crate	Error	crate::error::Error
+use	crate	HeaderMap	http::header::map::HeaderMap
+use	crate	Method	http::method::Method
+use	crate	Request	http::request::Request
+use	crate	Response	http::response::Response
+use	crate	Result	crate::error::Result
+use	crate	StatusCode	http::status::StatusCode
+use	crate	Uri	http::uri::Uri
+use	crate	Version	http::version::Version
+use	crate	header	http::header
+use	crate	http	http
+use	crate::body	Body	http_body::Body
+use	crate::body	Buf	bytes::buf::buf_impl::Buf
+use	crate::body	Bytes	bytes::bytes::Bytes
+use	crate::body	Frame	http_body::frame::Frame
+use	crate::body	Incoming	crate::body::incoming::Incoming
+use	crate::body	SizeHint	http_body::size_hint::SizeHint
+use	crate::body::incoming	Body	http_body::Body
+use	crate::body::incoming	Bytes	bytes::bytes::Bytes
+use	crate::body::incoming	Context	core::task::wake::Context
+use	crate::body::incoming	Frame	http_body::frame::Frame
+use	crate::body::incoming	Pin	core::pin::Pin
+use	crate::body::incoming	Poll	core::task::poll::Poll
+use	crate::body::incoming	SizeHint	http_body::size_hint::SizeHint
+use	crate::body::incoming	fmt	alloc::fmt
+use	crate::common::io	Rewind	crate::common::io::rewind::Rewind
+use	crate::common::io::rewind	Buf	bytes::buf::buf_impl::Buf
+use	crate::common::io::rewind	Bytes	bytes::bytes::Bytes
+use	crate::common::io::rewind	Context	core::task::wake::Context
+use	crate::common::io::rewind	Pin	core::pin::Pin
+use	crate::common::io::rewind	Poll	core::task::poll::Poll
+use	crate::common::io::rewind	Read	crate::rt::io::Read
+use	crate::common::io::rewind	ReadBufCursor	crate::rt::io::ReadBufCursor
+use	crate::common::io::rewind	Write	crate::rt::io::Write
+use	crate::common::io::rewind	cmp	core::cmp
+use	crate::common::io::rewind	io	std::io
+use	crate::error	StdError	core::error::Error
+use	crate::error	fmt	alloc::fmt
+use	crate::rt	Read	crate::rt::io::Read
+use	crate::rt	ReadBuf	crate::rt::io::ReadBuf
+use	crate::rt	ReadBufCursor	crate::rt::io::ReadBufCursor
+use	crate::rt	Sleep	crate::rt::timer::Sleep
+use	crate::rt	Timer	crate::rt::timer::Timer
+use	crate::rt	Write	crate::rt::io::Write
+use	crate::rt::io	Context	core::task::wake::Context
+use	crate::rt::io	DerefMut	core::ops::deref::DerefMut
+use	crate::rt::io	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+use	crate::rt::io	Pin	core::pin::Pin
+use	crate::rt::io	Poll	core::task::poll::Poll
+use	crate::rt::io	fmt	alloc::fmt
+use	crate::rt::timer	Duration	core::time::Duration
+use	crate::rt::timer	Future	core::future::future::Future
+use	crate::rt::timer	Instant	std::time::Instant
+use	crate::rt::timer	Pin	core::pin::Pin
+use	crate::rt::timer	TypeId	core::any::TypeId
+use	crate::service	HttpService	crate::service::http::HttpService
+use	crate::service	Service	crate::service::service::Service
+use	crate::service	service_fn	crate::service::util::service_fn
+use	crate::service::http	Body	http_body::Body
+use	crate::service::http	Future	core::future::future::Future
+use	crate::service::http	Request	http::request::Request
+use	crate::service::http	Response	http::response::Response
+use	crate::service::http	Service	crate::service::service::Service
+use	crate::service::http	StdError	core::error::Error
+use	crate::service::service	Future	core::future::future::Future
+use	crate::service::util	Body	http_body::Body
+use	crate::service::util	Future	core::future::future::Future
+use	crate::service::util	PhantomData	core::marker::PhantomData
+use	crate::service::util	Request	http::request::Request
+use	crate::service::util	Response	http::response::Response
+use	crate::service::util	Service	crate::service::service::Service
+use	crate::service::util	StdError	core::error::Error
+use	crate::service::util	fmt	alloc::fmt
+use	crate::upgrade	Arc	alloc::rcs::arc::Arc
+use	crate::upgrade	Bytes	bytes::bytes::Bytes
+use	crate::upgrade	Context	core::task::wake::Context
+use	crate::upgrade	Future	core::future::future::Future
+use	crate::upgrade	Mutex	std::sync::poison::mutex::Mutex
+use	crate::upgrade	Pin	core::pin::Pin
+use	crate::upgrade	Poll	core::task::poll::Poll
+use	crate::upgrade	Read	crate::rt::io::Read
+use	crate::upgrade	ReadBufCursor	crate::rt::io::ReadBufCursor
+use	crate::upgrade	Rewind	crate::common::io::rewind::Rewind
+use	crate::upgrade	StdError	core::error::Error
+use	crate::upgrade	TypeId	core::any::TypeId
+use	crate::upgrade	Write	crate::rt::io::Write
+use	crate::upgrade	fmt	alloc::fmt
+use	crate::upgrade	io	std::io
+use	crate::upgrade	oneshot	tokio::sync::oneshot
+use	crate::upgrade::sealed	OnUpgrade	crate::upgrade::OnUpgrade
+path	crate::body::incoming::Incoming	Kind	crate::body::incoming::Kind
+path	crate::common::io::rewind::Rewind	Bytes	bytes::bytes::Bytes
+path	crate::common::io::rewind::Rewind	Option	core::option::Option
+path	crate::common::io::rewind::Rewind	T	param T
+path	crate::error::Cause	Box	alloc::boxed::Box
+path	crate::error::Cause	Send	core::marker::Send
+path	crate::error::Cause	StdError	core::error::Error
+path	crate::error::Cause	Sync	core::marker::Sync
+path	crate::error::Error	Box	alloc::boxed::Box
+path	crate::error::Error	ErrorImpl	crate::error::ErrorImpl
+path	crate::error::ErrorImpl	Cause	crate::error::Cause
+path	crate::error::ErrorImpl	Kind	crate::error::Kind
+path	crate::error::ErrorImpl	Option	core::option::Option
+path	crate::error::Kind	Parse	crate::error::Parse
+path	crate::error::Kind	User	crate::error::User
+path	crate::error::Result	Error	crate::error::Error
+path	crate::error::Result	T	param T
+path	crate::error::Result	std::result::Result	core::result::Result
+path	crate::rt::Executor::execute	Fut	param Fut
+path	crate::rt::Executor::execute	Self	Self
+path	crate::rt::io::Read::poll_read	Context	core::task::wake::Context
+path	crate::rt::io::Read::poll_read	Pin	core::pin::Pin
+path	crate::rt::io::Read::poll_read	Poll	core::task::poll::Poll
+path	crate::rt::io::Read::poll_read	ReadBufCursor	crate::rt::io::ReadBufCursor
+path	crate::rt::io::Read::poll_read	Result	core::result::Result
+path	crate::rt::io::Read::poll_read	Self	Self
+path	crate::rt::io::Read::poll_read	std::io::Error	core::io::error::Error
+path	crate::rt::io::ReadBuf	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	crate::rt::io::ReadBuf	u8	primitive
+path	crate::rt::io::ReadBuf	usize	primitive
+path	crate::rt::io::ReadBufCursor	ReadBuf	crate::rt::io::ReadBuf
+path	crate::rt::io::Write::is_write_vectored	Self	Self
+path	crate::rt::io::Write::is_write_vectored	bool	primitive
+path	crate::rt::io::Write::poll_flush	Context	core::task::wake::Context
+path	crate::rt::io::Write::poll_flush	Pin	core::pin::Pin
+path	crate::rt::io::Write::poll_flush	Poll	core::task::poll::Poll
+path	crate::rt::io::Write::poll_flush	Result	core::result::Result
+path	crate::rt::io::Write::poll_flush	Self	Self
+path	crate::rt::io::Write::poll_flush	std::io::Error	core::io::error::Error
+path	crate::rt::io::Write::poll_shutdown	Context	core::task::wake::Context
+path	crate::rt::io::Write::poll_shutdown	Pin	core::pin::Pin
+path	crate::rt::io::Write::poll_shutdown	Poll	core::task::poll::Poll
+path	crate::rt::io::Write::poll_shutdown	Result	core::result::Result
+path	crate::rt::io::Write::poll_shutdown	Self	Self
+path	crate::rt::io::Write::poll_shutdown	std::io::Error	core::io::error::Error
+path	crate::rt::io::Write::poll_write	Context	core::task::wake::Context
+path	crate::rt::io::Write::poll_write	Pin	core::pin::Pin
+path	crate::rt::io::Write::poll_write	Poll	core::task::poll::Poll
+path	crate::rt::io::Write::poll_write	Result	core::result::Result
+path	crate::rt::io::Write::poll_write	Self	Self
+path	crate::rt::io::Write::poll_write	std::io::Error	core::io::error::Error
+path	crate::rt::io::Write::poll_write	u8	primitive
+path	crate::rt::io::Write::poll_write	usize	primitive
+path	crate::rt::io::Write::poll_write_vectored	Context	core::task::wake::Context
+path	crate::rt::io::Write::poll_write_vectored	Pin	core::pin::Pin
+path	crate::rt::io::Write::poll_write_vectored	Poll	core::task::poll::Poll
+path	crate::rt::io::Write::poll_write_vectored	Result	core::result::Result
+path	crate::rt::io::Write::poll_write_vectored	Self	Self
+path	crate::rt::io::Write::poll_write_vectored	std::io::Error	core::io::error::Error
+path	crate::rt::io::Write::poll_write_vectored	std::io::IoSlice	core::io::io_slice::IoSlice
+path	crate::rt::io::Write::poll_write_vectored	usize	primitive
+path	crate::rt::io::pin_as_deref_mut	DerefMut	core::ops::deref::DerefMut
+path	crate::rt::io::pin_as_deref_mut	P	param P
+path	crate::rt::io::pin_as_deref_mut	Pin	core::pin::Pin
+path	crate::rt::timer::Sleep	Future	core::future::future::Future
+path	crate::rt::timer::Sleep	Send	core::marker::Send
+path	crate::rt::timer::Sleep	Sync	core::marker::Sync
+path	crate::rt::timer::Sleep::__type_id	Self	Self
+path	crate::rt::timer::Sleep::__type_id	TypeId	core::any::TypeId
+path	crate::rt::timer::Sleep::__type_id	private::Sealed	crate::rt::timer::private::Sealed
+path	crate::rt::timer::Timer::reset	Box	alloc::boxed::Box
+path	crate::rt::timer::Timer::reset	Instant	std::time::Instant
+path	crate::rt::timer::Timer::reset	Pin	core::pin::Pin
+path	crate::rt::timer::Timer::reset	Self	Self
+path	crate::rt::timer::Timer::reset	Sleep	crate::rt::timer::Sleep
+path	crate::rt::timer::Timer::sleep	Box	alloc::boxed::Box
+path	crate::rt::timer::Timer::sleep	Duration	core::time::Duration
+path	crate::rt::timer::Timer::sleep	Pin	core::pin::Pin
+path	crate::rt::timer::Timer::sleep	Self	Self
+path	crate::rt::timer::Timer::sleep	Sleep	crate::rt::timer::Sleep
+path	crate::rt::timer::Timer::sleep_until	Box	alloc::boxed::Box
+path	crate::rt::timer::Timer::sleep_until	Instant	std::time::Instant
+path	crate::rt::timer::Timer::sleep_until	Pin	core::pin::Pin
+path	crate::rt::timer::Timer::sleep_until	Self	Self
+path	crate::rt::timer::Timer::sleep_until	Sleep	crate::rt::timer::Sleep
+path	crate::service::http::HttpService	ReqBody	param ReqBody
+path	crate::service::http::HttpService	sealed::Sealed	crate::service::http::sealed::Sealed
+path	crate::service::http::HttpService::Error	Box	alloc::boxed::Box
+path	crate::service::http::HttpService::Error	Into	core::convert::Into
+path	crate::service::http::HttpService::Error	Send	core::marker::Send
+path	crate::service::http::HttpService::Error	StdError	core::error::Error
+path	crate::service::http::HttpService::Error	Sync	core::marker::Sync
+path	crate::service::http::HttpService::Future	Future	core::future::future::Future
+path	crate::service::http::HttpService::Future	Response	http::response::Response
+path	crate::service::http::HttpService::Future	Result	core::result::Result
+path	crate::service::http::HttpService::Future	Self	Self
+path	crate::service::http::HttpService::ResBody	Body	http_body::Body
+path	crate::service::http::HttpService::call	ReqBody	param ReqBody
+path	crate::service::http::HttpService::call	Request	http::request::Request
+path	crate::service::http::HttpService::call	Self	Self
+path	crate::service::service::Service::Future	Future	core::future::future::Future
+path	crate::service::service::Service::Future	Result	core::result::Result
+path	crate::service::service::Service::Future	Self	Self
+path	crate::service::service::Service::call	Request	param Request
+path	crate::service::service::Service::call	Self	Self
+path	crate::service::util::ServiceFn	F	param F
+path	crate::service::util::ServiceFn	PhantomData	core::marker::PhantomData
+path	crate::service::util::ServiceFn	R	param R
+path	crate::service::util::service_fn	F	param F
+path	crate::service::util::service_fn	Fn	core::ops::function::Fn
+path	crate::service::util::service_fn	Future	core::future::future::Future
+path	crate::service::util::service_fn	R	param R
+path	crate::service::util::service_fn	Request	http::request::Request
+path	crate::service::util::service_fn	S	param S
+path	crate::service::util::service_fn	ServiceFn	crate::service::util::ServiceFn
+path	crate::upgrade::Io	Read	crate::rt::io::Read
+path	crate::upgrade::Io	Unpin	core::marker::Unpin
+path	crate::upgrade::Io	Write	crate::rt::io::Write
+path	crate::upgrade::Io::__hyper_type_id	Self	Self
+path	crate::upgrade::Io::__hyper_type_id	TypeId	core::any::TypeId
+path	crate::upgrade::OnUpgrade	Arc	alloc::rcs::arc::Arc
+path	crate::upgrade::OnUpgrade	Mutex	std::sync::poison::mutex::Mutex
+path	crate::upgrade::OnUpgrade	Option	core::option::Option
+path	crate::upgrade::OnUpgrade	Upgraded	crate::upgrade::Upgraded
+path	crate::upgrade::OnUpgrade	crate::Result	crate::error::Result
+path	crate::upgrade::OnUpgrade	oneshot::Receiver	tokio::sync::oneshot::Receiver
+path	crate::upgrade::Parts	Bytes	bytes::bytes::Bytes
+path	crate::upgrade::Parts	T	param T
+path	crate::upgrade::Upgraded	Box	alloc::boxed::Box
+path	crate::upgrade::Upgraded	Io	crate::upgrade::Io
+path	crate::upgrade::Upgraded	Rewind	crate::common::io::rewind::Rewind
+path	crate::upgrade::Upgraded	Send	core::marker::Send
+path	crate::upgrade::on	OnUpgrade	crate::upgrade::OnUpgrade
+path	crate::upgrade::on	T	param T
+path	crate::upgrade::on	sealed::CanUpgrade	crate::upgrade::sealed::CanUpgrade
+path	crate::upgrade::sealed::CanUpgrade::on_upgrade	OnUpgrade	crate::upgrade::OnUpgrade
+path	crate::upgrade::sealed::CanUpgrade::on_upgrade	Self	Self
+path	src/body/incoming.rs:141:6	Incoming	crate::body::incoming::Incoming
+path	src/body/incoming.rs:141:6	Kind	crate::body::incoming::Kind
+path	src/body/incoming.rs:146:6	Incoming	crate::body::incoming::Incoming
+path	src/body/incoming.rs:187:2	Incoming	crate::body::incoming::Incoming
+path	src/body/incoming.rs:190:23	Bytes	bytes::bytes::Bytes
+path	src/body/incoming.rs:191:31	crate::Error	crate::error::Error
+path	src/body/incoming.rs:280:6	Context	core::task::wake::Context
+path	src/body/incoming.rs:280:6	Frame	http_body::frame::Frame
+path	src/body/incoming.rs:280:6	Option	core::option::Option
+path	src/body/incoming.rs:280:6	Pin	core::pin::Pin
+path	src/body/incoming.rs:280:6	Poll	core::task::poll::Poll
+path	src/body/incoming.rs:280:6	Result	core::result::Result
+path	src/body/incoming.rs:280:6	Self	Self
+path	src/body/incoming.rs:292:6	Self	Self
+path	src/body/incoming.rs:292:6	bool	primitive
+path	src/body/incoming.rs:316:6	Self	Self
+path	src/body/incoming.rs:316:6	SizeHint	http_body::size_hint::SizeHint
+path	src/body/incoming.rs:317:2	Body	http_body::Body
+path	src/body/incoming.rs:317:2	Incoming	crate::body::incoming::Incoming
+path	src/body/incoming.rs:347:6	Self	Self
+path	src/body/incoming.rs:347:6	fmt::Formatter	core::fmt::Formatter
+path	src/body/incoming.rs:347:6	fmt::Result	core::fmt::Result
+path	src/body/incoming.rs:348:2	Incoming	crate::body::incoming::Incoming
+path	src/body/incoming.rs:348:2	fmt::Debug	core::fmt::Debug
+path	src/common/io/rewind.rs:101:6	Context	core::task::wake::Context
+path	src/common/io/rewind.rs:101:6	Pin	core::pin::Pin
+path	src/common/io/rewind.rs:101:6	Poll	core::task::poll::Poll
+path	src/common/io/rewind.rs:101:6	Self	Self
+path	src/common/io/rewind.rs:101:6	io::Result	core::io::error::Result
+path	src/common/io/rewind.rs:105:6	Self	Self
+path	src/common/io/rewind.rs:105:6	bool	primitive
+path	src/common/io/rewind.rs:106:2	Rewind	crate::common::io::rewind::Rewind
+path	src/common/io/rewind.rs:106:2	T	param T
+path	src/common/io/rewind.rs:106:2	Unpin	core::marker::Unpin
+path	src/common/io/rewind.rs:106:2	Write	crate::rt::io::Write
+path	src/common/io/rewind.rs:30:6	Bytes	bytes::bytes::Bytes
+path	src/common/io/rewind.rs:30:6	Self	Self
+path	src/common/io/rewind.rs:30:6	T	param T
+path	src/common/io/rewind.rs:40:6	Bytes	bytes::bytes::Bytes
+path	src/common/io/rewind.rs:40:6	Self	Self
+path	src/common/io/rewind.rs:40:6	T	param T
+path	src/common/io/rewind.rs:45:2	Rewind	crate::common::io::rewind::Rewind
+path	src/common/io/rewind.rs:45:2	T	param T
+path	src/common/io/rewind.rs:72:6	Context	core::task::wake::Context
+path	src/common/io/rewind.rs:72:6	Pin	core::pin::Pin
+path	src/common/io/rewind.rs:72:6	Poll	core::task::poll::Poll
+path	src/common/io/rewind.rs:72:6	ReadBufCursor	crate::rt::io::ReadBufCursor
+path	src/common/io/rewind.rs:72:6	Self	Self
+path	src/common/io/rewind.rs:72:6	io::Result	core::io::error::Result
+path	src/common/io/rewind.rs:73:2	Read	crate::rt::io::Read
+path	src/common/io/rewind.rs:73:2	Rewind	crate::common::io::rewind::Rewind
+path	src/common/io/rewind.rs:73:2	T	param T
+path	src/common/io/rewind.rs:73:2	Unpin	core::marker::Unpin
+path	src/common/io/rewind.rs:85:6	Context	core::task::wake::Context
+path	src/common/io/rewind.rs:85:6	Pin	core::pin::Pin
+path	src/common/io/rewind.rs:85:6	Poll	core::task::poll::Poll
+path	src/common/io/rewind.rs:85:6	Self	Self
+path	src/common/io/rewind.rs:85:6	io::Result	core::io::error::Result
+path	src/common/io/rewind.rs:85:6	u8	primitive
+path	src/common/io/rewind.rs:85:6	usize	primitive
+path	src/common/io/rewind.rs:93:6	Context	core::task::wake::Context
+path	src/common/io/rewind.rs:93:6	Pin	core::pin::Pin
+path	src/common/io/rewind.rs:93:6	Poll	core::task::poll::Poll
+path	src/common/io/rewind.rs:93:6	Self	Self
+path	src/common/io/rewind.rs:93:6	io::IoSlice	core::io::io_slice::IoSlice
+path	src/common/io/rewind.rs:93:6	io::Result	core::io::error::Result
+path	src/common/io/rewind.rs:93:6	usize	primitive
+path	src/common/io/rewind.rs:97:6	Context	core::task::wake::Context
+path	src/common/io/rewind.rs:97:6	Pin	core::pin::Pin
+path	src/common/io/rewind.rs:97:6	Poll	core::task::poll::Poll
+path	src/common/io/rewind.rs:97:6	Self	Self
+path	src/common/io/rewind.rs:97:6	io::Result	core::io::error::Result
+path	src/error.rs:178:6	Self	Self
+path	src/error.rs:178:6	bool	primitive
+path	src/error.rs:193:6	Self	Self
+path	src/error.rs:193:6	bool	primitive
+path	src/error.rs:198:6	Self	Self
+path	src/error.rs:198:6	bool	primitive
+path	src/error.rs:203:6	Self	Self
+path	src/error.rs:203:6	bool	primitive
+path	src/error.rs:218:6	Self	Self
+path	src/error.rs:218:6	bool	primitive
+path	src/error.rs:227:6	Self	Self
+path	src/error.rs:227:6	bool	primitive
+path	src/error.rs:242:6	Self	Self
+path	src/error.rs:242:6	bool	primitive
+path	src/error.rs:251:6	Self	Self
+path	src/error.rs:251:6	bool	primitive
+path	src/error.rs:260:6	Self	Self
+path	src/error.rs:260:6	bool	primitive
+path	src/error.rs:266:6	Error	crate::error::Error
+path	src/error.rs:266:6	Kind	crate::error::Kind
+path	src/error.rs:271:6	C	param C
+path	src/error.rs:271:6	Cause	crate::error::Cause
+path	src/error.rs:271:6	Error	crate::error::Error
+path	src/error.rs:271:6	Into	core::convert::Into
+path	src/error.rs:271:6	Self	Self
+path	src/error.rs:289:6	E	param E
+path	src/error.rs:289:6	Option	core::option::Option
+path	src/error.rs:289:6	Self	Self
+path	src/error.rs:289:6	StdError	core::error::Error
+path	src/error.rs:302:6	Error	crate::error::Error
+path	src/error.rs:366:6	Error	crate::error::Error
+path	src/error.rs:366:6	User	crate::error::User
+path	src/error.rs:387:6	Error	crate::error::Error
+path	src/error.rs:537:6	Self	Self
+path	src/error.rs:537:6	str	primitive
+path	src/error.rs:538:2	Error	crate::error::Error
+path	src/error.rs:548:6	Self	Self
+path	src/error.rs:548:6	fmt::Formatter	core::fmt::Formatter
+path	src/error.rs:548:6	fmt::Result	core::fmt::Result
+path	src/error.rs:549:2	Error	crate::error::Error
+path	src/error.rs:549:2	fmt::Debug	core::fmt::Debug
+path	src/error.rs:554:6	Self	Self
+path	src/error.rs:554:6	fmt::Formatter	core::fmt::Formatter
+path	src/error.rs:554:6	fmt::Result	core::fmt::Result
+path	src/error.rs:555:2	Error	crate::error::Error
+path	src/error.rs:555:2	fmt::Display	core::fmt::Display
+path	src/error.rs:563:6	Option	core::option::Option
+path	src/error.rs:563:6	Self	Self
+path	src/error.rs:563:6	StdError	core::error::Error
+path	src/error.rs:564:2	Error	crate::error::Error
+path	src/error.rs:564:2	StdError	core::error::Error
+path	src/error.rs:570:6	Error	crate::error::Error
+path	src/error.rs:570:6	Parse	crate::error::Parse
+path	src/error.rs:571:2	Error	crate::error::Error
+path	src/error.rs:571:2	From	core::convert::From
+path	src/error.rs:571:2	Parse	crate::error::Parse
+path	src/error.rs:609:6	Parse	crate::error::Parse
+path	src/error.rs:609:6	http::method::InvalidMethod	http::method::InvalidMethod
+path	src/error.rs:610:2	From	core::convert::From
+path	src/error.rs:610:2	Parse	crate::error::Parse
+path	src/error.rs:610:2	http::method::InvalidMethod	http::method::InvalidMethod
+path	src/error.rs:615:6	Parse	crate::error::Parse
+path	src/error.rs:615:6	http::status::InvalidStatusCode	http::status::InvalidStatusCode
+path	src/error.rs:616:2	From	core::convert::From
+path	src/error.rs:616:2	Parse	crate::error::Parse
+path	src/error.rs:616:2	http::status::InvalidStatusCode	http::status::InvalidStatusCode
+path	src/error.rs:621:6	Parse	crate::error::Parse
+path	src/error.rs:621:6	http::uri::InvalidUri	http::uri::InvalidUri
+path	src/error.rs:622:2	From	core::convert::From
+path	src/error.rs:622:2	Parse	crate::error::Parse
+path	src/error.rs:622:2	http::uri::InvalidUri	http::uri::InvalidUri
+path	src/error.rs:627:6	Parse	crate::error::Parse
+path	src/error.rs:627:6	http::uri::InvalidUriParts	http::uri::InvalidUriParts
+path	src/error.rs:628:2	From	core::convert::From
+path	src/error.rs:628:2	Parse	crate::error::Parse
+path	src/error.rs:628:2	http::uri::InvalidUriParts	http::uri::InvalidUriParts
+path	src/error.rs:635:6	Self	Self
+path	src/error.rs:635:6	fmt::Formatter	core::fmt::Formatter
+path	src/error.rs:635:6	fmt::Result	core::fmt::Result
+path	src/error.rs:636:2	TimedOut	crate::error::TimedOut
+path	src/error.rs:636:2	fmt::Display	core::fmt::Display
+path	src/error.rs:638:30	StdError	core::error::Error
+path	src/error.rs:638:30	TimedOut	crate::error::TimedOut
+path	src/rt/io.rs:146:6	Self	Self
+path	src/rt/io.rs:146:6	u8	primitive
+path	src/rt/io.rs:156:6	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/rt/io.rs:156:6	Self	Self
+path	src/rt/io.rs:156:6	u8	primitive
+path	src/rt/io.rs:163:6	Self	Self
+path	src/rt/io.rs:163:6	u8	primitive
+path	src/rt/io.rs:177:6	ReadBufCursor	crate::rt::io::ReadBufCursor
+path	src/rt/io.rs:177:6	Self	Self
+path	src/rt/io.rs:206:6	Self	Self
+path	src/rt/io.rs:206:6	usize	primitive
+path	src/rt/io.rs:211:6	Self	Self
+path	src/rt/io.rs:211:6	usize	primitive
+path	src/rt/io.rs:212:2	ReadBuf	crate::rt::io::ReadBuf
+path	src/rt/io.rs:221:6	Self	Self
+path	src/rt/io.rs:221:6	fmt::Formatter	core::fmt::Formatter
+path	src/rt/io.rs:221:6	fmt::Result	core::fmt::Result
+path	src/rt/io.rs:222:2	ReadBuf	crate::rt::io::ReadBuf
+path	src/rt/io.rs:222:2	fmt::Debug	core::fmt::Debug
+path	src/rt/io.rs:234:6	MaybeUninit	core::mem::maybe_uninit::MaybeUninit
+path	src/rt/io.rs:234:6	Self	Self
+path	src/rt/io.rs:234:6	u8	primitive
+path	src/rt/io.rs:245:6	Self	Self
+path	src/rt/io.rs:245:6	usize	primitive
+path	src/rt/io.rs:254:6	Self	Self
+path	src/rt/io.rs:254:6	usize	primitive
+path	src/rt/io.rs:285:6	Self	Self
+path	src/rt/io.rs:285:6	u8	primitive
+path	src/rt/io.rs:286:2	ReadBufCursor	crate::rt::io::ReadBufCursor
+path	src/rt/io.rs:296:10	Context	core::task::wake::Context
+path	src/rt/io.rs:296:10	Pin	core::pin::Pin
+path	src/rt/io.rs:296:10	Poll	core::task::poll::Poll
+path	src/rt/io.rs:296:10	ReadBufCursor	crate::rt::io::ReadBufCursor
+path	src/rt/io.rs:296:10	Self	Self
+path	src/rt/io.rs:296:10	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:302:2	Box	alloc::boxed::Box
+path	src/rt/io.rs:302:2	Read	crate::rt::io::Read
+path	src/rt/io.rs:302:2	Sized	core::marker::Sized
+path	src/rt/io.rs:302:2	T	param T
+path	src/rt/io.rs:302:2	Unpin	core::marker::Unpin
+path	src/rt/io.rs:306:2	Read	crate::rt::io::Read
+path	src/rt/io.rs:306:2	Sized	core::marker::Sized
+path	src/rt/io.rs:306:2	T	param T
+path	src/rt/io.rs:306:2	Unpin	core::marker::Unpin
+path	src/rt/io.rs:319:6	Context	core::task::wake::Context
+path	src/rt/io.rs:319:6	Pin	core::pin::Pin
+path	src/rt/io.rs:319:6	Poll	core::task::poll::Poll
+path	src/rt/io.rs:319:6	ReadBufCursor	crate::rt::io::ReadBufCursor
+path	src/rt/io.rs:319:6	Self	Self
+path	src/rt/io.rs:319:6	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:320:2	DerefMut	core::ops::deref::DerefMut
+path	src/rt/io.rs:320:2	P	param P
+path	src/rt/io.rs:320:2	Pin	core::pin::Pin
+path	src/rt/io.rs:320:2	Read	crate::rt::io::Read
+path	src/rt/io.rs:330:10	Context	core::task::wake::Context
+path	src/rt/io.rs:330:10	Pin	core::pin::Pin
+path	src/rt/io.rs:330:10	Poll	core::task::poll::Poll
+path	src/rt/io.rs:330:10	Self	Self
+path	src/rt/io.rs:330:10	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:330:10	u8	primitive
+path	src/rt/io.rs:330:10	usize	primitive
+path	src/rt/io.rs:338:10	Context	core::task::wake::Context
+path	src/rt/io.rs:338:10	Pin	core::pin::Pin
+path	src/rt/io.rs:338:10	Poll	core::task::poll::Poll
+path	src/rt/io.rs:338:10	Self	Self
+path	src/rt/io.rs:338:10	std::io::IoSlice	core::io::io_slice::IoSlice
+path	src/rt/io.rs:338:10	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:338:10	usize	primitive
+path	src/rt/io.rs:342:10	Self	Self
+path	src/rt/io.rs:342:10	bool	primitive
+path	src/rt/io.rs:346:10	Context	core::task::wake::Context
+path	src/rt/io.rs:346:10	Pin	core::pin::Pin
+path	src/rt/io.rs:346:10	Poll	core::task::poll::Poll
+path	src/rt/io.rs:346:10	Self	Self
+path	src/rt/io.rs:346:10	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:353:10	Context	core::task::wake::Context
+path	src/rt/io.rs:353:10	Pin	core::pin::Pin
+path	src/rt/io.rs:353:10	Poll	core::task::poll::Poll
+path	src/rt/io.rs:353:10	Self	Self
+path	src/rt/io.rs:353:10	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:359:2	Box	alloc::boxed::Box
+path	src/rt/io.rs:359:2	Sized	core::marker::Sized
+path	src/rt/io.rs:359:2	T	param T
+path	src/rt/io.rs:359:2	Unpin	core::marker::Unpin
+path	src/rt/io.rs:359:2	Write	crate::rt::io::Write
+path	src/rt/io.rs:363:2	Sized	core::marker::Sized
+path	src/rt/io.rs:363:2	T	param T
+path	src/rt/io.rs:363:2	Unpin	core::marker::Unpin
+path	src/rt/io.rs:363:2	Write	crate::rt::io::Write
+path	src/rt/io.rs:376:6	Context	core::task::wake::Context
+path	src/rt/io.rs:376:6	Pin	core::pin::Pin
+path	src/rt/io.rs:376:6	Poll	core::task::poll::Poll
+path	src/rt/io.rs:376:6	Self	Self
+path	src/rt/io.rs:376:6	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:376:6	u8	primitive
+path	src/rt/io.rs:376:6	usize	primitive
+path	src/rt/io.rs:384:6	Context	core::task::wake::Context
+path	src/rt/io.rs:384:6	Pin	core::pin::Pin
+path	src/rt/io.rs:384:6	Poll	core::task::poll::Poll
+path	src/rt/io.rs:384:6	Self	Self
+path	src/rt/io.rs:384:6	std::io::IoSlice	core::io::io_slice::IoSlice
+path	src/rt/io.rs:384:6	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:384:6	usize	primitive
+path	src/rt/io.rs:388:6	Self	Self
+path	src/rt/io.rs:388:6	bool	primitive
+path	src/rt/io.rs:392:6	Context	core::task::wake::Context
+path	src/rt/io.rs:392:6	Pin	core::pin::Pin
+path	src/rt/io.rs:392:6	Poll	core::task::poll::Poll
+path	src/rt/io.rs:392:6	Self	Self
+path	src/rt/io.rs:392:6	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:396:6	Context	core::task::wake::Context
+path	src/rt/io.rs:396:6	Pin	core::pin::Pin
+path	src/rt/io.rs:396:6	Poll	core::task::poll::Poll
+path	src/rt/io.rs:396:6	Self	Self
+path	src/rt/io.rs:396:6	std::io::Result	core::io::error::Result
+path	src/rt/io.rs:397:2	DerefMut	core::ops::deref::DerefMut
+path	src/rt/io.rs:397:2	P	param P
+path	src/rt/io.rs:397:2	Pin	core::pin::Pin
+path	src/rt/io.rs:397:2	Write	crate::rt::io::Write
+path	src/rt/timer.rs:104:6	Self	Self
+path	src/rt/timer.rs:104:6	Sleep	crate::rt::timer::Sleep
+path	src/rt/timer.rs:104:6	T	param T
+path	src/rt/timer.rs:104:6	bool	primitive
+path	src/rt/timer.rs:121:6	Option	core::option::Option
+path	src/rt/timer.rs:121:6	Pin	core::pin::Pin
+path	src/rt/timer.rs:121:6	Self	Self
+path	src/rt/timer.rs:121:6	Sleep	crate::rt::timer::Sleep
+path	src/rt/timer.rs:121:6	T	param T
+path	src/rt/timer.rs:122:2	Sleep	crate::rt::timer::Sleep
+path	src/service/http.rs:46:23	B2	param B2
+path	src/service/http.rs:48:27	T	param T
+path	src/service/http.rs:49:29	T	param T
+path	src/service/http.rs:53:6	B1	param B1
+path	src/service/http.rs:53:6	Request	http::request::Request
+path	src/service/http.rs:53:6	Self	Self
+path	src/service/http.rs:54:2	B1	param B1
+path	src/service/http.rs:54:2	B2	param B2
+path	src/service/http.rs:54:2	Body	http_body::Body
+path	src/service/http.rs:54:2	Box	alloc::boxed::Box
+path	src/service/http.rs:54:2	HttpService	crate::service::http::HttpService
+path	src/service/http.rs:54:2	Into	core::convert::Into
+path	src/service/http.rs:54:2	Request	http::request::Request
+path	src/service/http.rs:54:2	Response	http::response::Response
+path	src/service/http.rs:54:2	Send	core::marker::Send
+path	src/service/http.rs:54:2	Service	crate::service::service::Service
+path	src/service/http.rs:54:2	StdError	core::error::Error
+path	src/service/http.rs:54:2	Sync	core::marker::Sync
+path	src/service/http.rs:54:2	T	param T
+path	src/service/http.rs:61:2	B1	param B1
+path	src/service/http.rs:61:2	B2	param B2
+path	src/service/http.rs:61:2	Body	http_body::Body
+path	src/service/http.rs:61:2	Request	http::request::Request
+path	src/service/http.rs:61:2	Response	http::response::Response
+path	src/service/http.rs:61:2	Service	crate::service::service::Service
+path	src/service/http.rs:61:2	T	param T
+path	src/service/http.rs:61:2	sealed::Sealed	crate::service::http::sealed::Sealed
+path	src/service/service.rs:100:6	Request	param Request
+path	src/service/service.rs:100:6	Self	Self
+path	src/service/service.rs:101:2	Request	param Request
+path	src/service/service.rs:101:2	S	param S
+path	src/service/service.rs:101:2	Service	crate::service::service::Service
+path	src/service/service.rs:101:2	Sized	core::marker::Sized
+path	src/service/service.rs:101:2	std::rc::Rc	alloc::rcs::rc::Rc
+path	src/service/service.rs:104:33	S	param S
+path	src/service/service.rs:105:27	S	param S
+path	src/service/service.rs:106:29	S	param S
+path	src/service/service.rs:111:6	Request	param Request
+path	src/service/service.rs:111:6	Self	Self
+path	src/service/service.rs:112:2	Request	param Request
+path	src/service/service.rs:112:2	S	param S
+path	src/service/service.rs:112:2	Service	crate::service::service::Service
+path	src/service/service.rs:112:2	Sized	core::marker::Sized
+path	src/service/service.rs:112:2	std::sync::Arc	alloc::rcs::arc::Arc
+path	src/service/service.rs:60:33	S	param S
+path	src/service/service.rs:61:27	S	param S
+path	src/service/service.rs:62:29	S	param S
+path	src/service/service.rs:67:6	Request	param Request
+path	src/service/service.rs:67:6	Self	Self
+path	src/service/service.rs:68:2	Request	param Request
+path	src/service/service.rs:68:2	S	param S
+path	src/service/service.rs:68:2	Service	crate::service::service::Service
+path	src/service/service.rs:68:2	Sized	core::marker::Sized
+path	src/service/service.rs:71:33	S	param S
+path	src/service/service.rs:72:27	S	param S
+path	src/service/service.rs:73:29	S	param S
+path	src/service/service.rs:78:6	Request	param Request
+path	src/service/service.rs:78:6	Self	Self
+path	src/service/service.rs:79:2	Request	param Request
+path	src/service/service.rs:79:2	S	param S
+path	src/service/service.rs:79:2	Service	crate::service::service::Service
+path	src/service/service.rs:79:2	Sized	core::marker::Sized
+path	src/service/service.rs:82:33	S	param S
+path	src/service/service.rs:83:27	S	param S
+path	src/service/service.rs:84:29	S	param S
+path	src/service/service.rs:89:6	Request	param Request
+path	src/service/service.rs:89:6	Self	Self
+path	src/service/service.rs:90:2	Box	alloc::boxed::Box
+path	src/service/service.rs:90:2	Request	param Request
+path	src/service/service.rs:90:2	S	param S
+path	src/service/service.rs:90:2	Service	crate::service::service::Service
+path	src/service/service.rs:90:2	Sized	core::marker::Sized
+path	src/service/service.rs:93:33	S	param S
+path	src/service/service.rs:94:27	S	param S
+path	src/service/service.rs:95:29	S	param S
+path	src/service/util.rs:55:46	ResBody	param ResBody
+path	src/service/util.rs:55:46	crate::Response	http::response::Response
+path	src/service/util.rs:56:20	E	param E
+path	src/service/util.rs:57:23	Ret	param Ret
+path	src/service/util.rs:61:6	ReqBody	param ReqBody
+path	src/service/util.rs:61:6	Request	http::request::Request
+path	src/service/util.rs:61:6	Self	Self
+path	src/service/util.rs:62:2	Body	http_body::Body
+path	src/service/util.rs:62:2	Box	alloc::boxed::Box
+path	src/service/util.rs:62:2	E	param E
+path	src/service/util.rs:62:2	F	param F
+path	src/service/util.rs:62:2	Fn	core::ops::function::Fn
+path	src/service/util.rs:62:2	Future	core::future::future::Future
+path	src/service/util.rs:62:2	Into	core::convert::Into
+path	src/service/util.rs:62:2	ReqBody	param ReqBody
+path	src/service/util.rs:62:2	Request	http::request::Request
+path	src/service/util.rs:62:2	ResBody	param ResBody
+path	src/service/util.rs:62:2	Response	http::response::Response
+path	src/service/util.rs:62:2	Result	core::result::Result
+path	src/service/util.rs:62:2	Ret	param Ret
+path	src/service/util.rs:62:2	Send	core::marker::Send
+path	src/service/util.rs:62:2	Service	crate::service::service::Service
+path	src/service/util.rs:62:2	ServiceFn	crate::service::util::ServiceFn
+path	src/service/util.rs:62:2	StdError	core::error::Error
+path	src/service/util.rs:62:2	Sync	core::marker::Sync
+path	src/service/util.rs:67:6	Self	Self
+path	src/service/util.rs:67:6	fmt::Formatter	core::fmt::Formatter
+path	src/service/util.rs:67:6	fmt::Result	core::fmt::Result
+path	src/service/util.rs:68:2	F	param F
+path	src/service/util.rs:68:2	R	param R
+path	src/service/util.rs:68:2	ServiceFn	crate::service::util::ServiceFn
+path	src/service/util.rs:68:2	fmt::Debug	core::fmt::Debug
+path	src/service/util.rs:79:6	Self	Self
+path	src/service/util.rs:80:2	Clone	core::clone::Clone
+path	src/service/util.rs:80:2	F	param F
+path	src/service/util.rs:80:2	R	param R
+path	src/service/util.rs:80:2	ServiceFn	crate::service::util::ServiceFn
+path	src/service/util.rs:82:53	Copy	core::marker::Copy
+path	src/service/util.rs:82:53	F	param F
+path	src/service/util.rs:82:53	R	param R
+path	src/service/util.rs:82:53	ServiceFn	crate::service::util::ServiceFn
+path	src/upgrade.rs:162:6	Parts	crate::upgrade::Parts
+path	src/upgrade.rs:162:6	Read	crate::rt::io::Read
+path	src/upgrade.rs:162:6	Result	core::result::Result
+path	src/upgrade.rs:162:6	Self	Self
+path	src/upgrade.rs:162:6	T	param T
+path	src/upgrade.rs:162:6	Unpin	core::marker::Unpin
+path	src/upgrade.rs:162:6	Write	crate::rt::io::Write
+path	src/upgrade.rs:163:2	Upgraded	crate::upgrade::Upgraded
+path	src/upgrade.rs:172:6	Context	core::task::wake::Context
+path	src/upgrade.rs:172:6	Pin	core::pin::Pin
+path	src/upgrade.rs:172:6	Poll	core::task::poll::Poll
+path	src/upgrade.rs:172:6	ReadBufCursor	crate::rt::io::ReadBufCursor
+path	src/upgrade.rs:172:6	Self	Self
+path	src/upgrade.rs:172:6	io::Result	core::io::error::Result
+path	src/upgrade.rs:173:2	Read	crate::rt::io::Read
+path	src/upgrade.rs:173:2	Upgraded	crate::upgrade::Upgraded
+path	src/upgrade.rs:182:6	Context	core::task::wake::Context
+path	src/upgrade.rs:182:6	Pin	core::pin::Pin
+path	src/upgrade.rs:182:6	Poll	core::task::poll::Poll
+path	src/upgrade.rs:182:6	Self	Self
+path	src/upgrade.rs:182:6	io::Result	core::io::error::Result
+path	src/upgrade.rs:182:6	u8	primitive
+path	src/upgrade.rs:182:6	usize	primitive
+path	src/upgrade.rs:190:6	Context	core::task::wake::Context
+path	src/upgrade.rs:190:6	Pin	core::pin::Pin
+path	src/upgrade.rs:190:6	Poll	core::task::poll::Poll
+path	src/upgrade.rs:190:6	Self	Self
+path	src/upgrade.rs:190:6	io::IoSlice	core::io::io_slice::IoSlice
+path	src/upgrade.rs:190:6	io::Result	core::io::error::Result
+path	src/upgrade.rs:190:6	usize	primitive
+path	src/upgrade.rs:194:6	Context	core::task::wake::Context
+path	src/upgrade.rs:194:6	Pin	core::pin::Pin
+path	src/upgrade.rs:194:6	Poll	core::task::poll::Poll
+path	src/upgrade.rs:194:6	Self	Self
+path	src/upgrade.rs:194:6	io::Result	core::io::error::Result
+path	src/upgrade.rs:198:6	Context	core::task::wake::Context
+path	src/upgrade.rs:198:6	Pin	core::pin::Pin
+path	src/upgrade.rs:198:6	Poll	core::task::poll::Poll
+path	src/upgrade.rs:198:6	Self	Self
+path	src/upgrade.rs:198:6	io::Result	core::io::error::Result
+path	src/upgrade.rs:202:6	Self	Self
+path	src/upgrade.rs:202:6	bool	primitive
+path	src/upgrade.rs:203:2	Upgraded	crate::upgrade::Upgraded
+path	src/upgrade.rs:203:2	Write	crate::rt::io::Write
+path	src/upgrade.rs:208:6	Self	Self
+path	src/upgrade.rs:208:6	fmt::Formatter	core::fmt::Formatter
+path	src/upgrade.rs:208:6	fmt::Result	core::fmt::Result
+path	src/upgrade.rs:209:2	Upgraded	crate::upgrade::Upgraded
+path	src/upgrade.rs:209:2	fmt::Debug	core::fmt::Debug
+path	src/upgrade.rs:216:6	Self	Self
+path	src/upgrade.rs:222:2	OnUpgrade	crate::upgrade::OnUpgrade
+path	src/upgrade.rs:225:50	Result	core::result::Result
+path	src/upgrade.rs:225:50	Upgraded	crate::upgrade::Upgraded
+path	src/upgrade.rs:225:50	crate::Error	crate::error::Error
+path	src/upgrade.rs:240:6	Context	core::task::wake::Context
+path	src/upgrade.rs:240:6	Pin	core::pin::Pin
+path	src/upgrade.rs:240:6	Poll	core::task::poll::Poll
+path	src/upgrade.rs:240:6	Self	Self
+path	src/upgrade.rs:241:2	Future	core::future::future::Future
+path	src/upgrade.rs:241:2	OnUpgrade	crate::upgrade::OnUpgrade
+path	src/upgrade.rs:246:6	Self	Self
+path	src/upgrade.rs:246:6	fmt::Formatter	core::fmt::Formatter
+path	src/upgrade.rs:246:6	fmt::Result	core::fmt::Result
+path	src/upgrade.rs:247:2	OnUpgrade	crate::upgrade::OnUpgrade
+path	src/upgrade.rs:247:2	fmt::Debug	core::fmt::Debug
+path	src/upgrade.rs:283:6	Self	Self
+path	src/upgrade.rs:283:6	fmt::Formatter	core::fmt::Formatter
+path	src/upgrade.rs:283:6	fmt::Result	core::fmt::Result
+path	src/upgrade.rs:284:2	UpgradeExpected	crate::upgrade::UpgradeExpected
+path	src/upgrade.rs:284:2	fmt::Display	core::fmt::Display
+path	src/upgrade.rs:286:37	StdError	core::error::Error
+path	src/upgrade.rs:286:37	UpgradeExpected	crate::upgrade::UpgradeExpected
+path	src/upgrade.rs:296:52	Io	crate::upgrade::Io
+path	src/upgrade.rs:296:52	Read	crate::rt::io::Read
+path	src/upgrade.rs:296:52	T	param T
+path	src/upgrade.rs:296:52	Unpin	core::marker::Unpin
+path	src/upgrade.rs:296:52	Write	crate::rt::io::Write
+path	src/upgrade.rs:302:6	Io	crate::upgrade::Io
+path	src/upgrade.rs:302:6	Self	Self
+path	src/upgrade.rs:302:6	T	param T
+path	src/upgrade.rs:302:6	bool	primitive
+path	src/upgrade.rs:314:6	Box	alloc::boxed::Box
+path	src/upgrade.rs:314:6	Io	crate::upgrade::Io
+path	src/upgrade.rs:314:6	Result	core::result::Result
+path	src/upgrade.rs:314:6	Self	Self
+path	src/upgrade.rs:314:6	T	param T
+path	src/upgrade.rs:315:2	Io	crate::upgrade::Io
+path	src/upgrade.rs:315:2	Send	core::marker::Send
+path	src/upgrade.rs:329:10	OnUpgrade	crate::upgrade::OnUpgrade
+path	src/upgrade.rs:329:10	Self	Self
+path	src/upgrade.rs:330:6	B	param B
+path	src/upgrade.rs:330:6	CanUpgrade	crate::upgrade::sealed::CanUpgrade
+path	src/upgrade.rs:330:6	http::Request	http::request::Request
+path	src/upgrade.rs:337:10	OnUpgrade	crate::upgrade::OnUpgrade
+path	src/upgrade.rs:337:10	Self	Self
+path	src/upgrade.rs:338:6	B	param B
+path	src/upgrade.rs:338:6	CanUpgrade	crate::upgrade::sealed::CanUpgrade
+path	src/upgrade.rs:338:6	http::Request	http::request::Request
+path	src/upgrade.rs:345:10	OnUpgrade	crate::upgrade::OnUpgrade
+path	src/upgrade.rs:345:10	Self	Self
+path	src/upgrade.rs:346:6	B	param B
+path	src/upgrade.rs:346:6	CanUpgrade	crate::upgrade::sealed::CanUpgrade
+path	src/upgrade.rs:346:6	http::Response	http::response::Response
+path	src/upgrade.rs:353:10	OnUpgrade	crate::upgrade::OnUpgrade
+path	src/upgrade.rs:353:10	Self	Self
+path	src/upgrade.rs:354:6	B	param B
+path	src/upgrade.rs:354:6	CanUpgrade	crate::upgrade::sealed::CanUpgrade
+path	src/upgrade.rs:354:6	http::Response	http::response::Response
