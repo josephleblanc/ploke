@@ -1487,19 +1487,46 @@ pub(super) async fn scan_for_change(
     Ok(())
 }
 
-/// The loaded packages whose macro calls use a macro that changed with the packages in `changed`. Their own files did
-/// not change.
-async fn users_of_changed_macros(
-    state: &Arc<AppState>,
-    changed: &[PathBuf],
-) -> Result<Vec<LoadedCrateScanTarget>, ploke_error::Error> {
-    let users = ploke_db::macro_calls::users_to_read_again(&state.db, changed)?;
-    if users.is_empty() {
-        return Ok(Vec::new());
+/// The packages to scan. After the given ones come those that use a macro which changed with them.
+struct ScanQueue {
+    targets: VecDeque<LoadedCrateScanTarget>,
+    /// The folders of the packages that changed since the last look for users.
+    changed: Vec<PathBuf>,
+    /// Each is read once, so that this ends.
+    users: HashSet<CrateId>,
+}
+
+impl ScanQueue {
+    fn new(targets: Vec<LoadedCrateScanTarget>) -> Self {
+        Self {
+            targets: targets.into(),
+            changed: Vec::new(),
+            users: HashSet::new(),
+        }
     }
-    let (_, mut targets) = loaded_crate_targets(state).await?;
-    targets.retain(|target| users.contains(&target.root_path.normalize()));
-    Ok(targets)
+
+    /// The next package, and whether it must be read though its own files may be unchanged.
+    async fn next(
+        &mut self,
+        state: &Arc<AppState>,
+    ) -> Result<Option<(LoadedCrateScanTarget, bool)>, ploke_error::Error> {
+        if self.targets.is_empty() {
+            let changed = std::mem::take(&mut self.changed);
+            let users = ploke_db::macro_calls::users_to_read_again(&state.db, &changed)?;
+            if !users.is_empty() {
+                let (_, loaded) = loaded_crate_targets(state).await?;
+                let loaded = loaded.into_iter();
+                let found = loaded.filter(|one| users.contains(&one.root_path.normalize()));
+                self.targets
+                    .extend(found.filter(|one| self.users.insert(one.crate_id)));
+            }
+        }
+        let next = self.targets.pop_front();
+        Ok(next.map(|target| {
+            let is_user = self.users.contains(&target.crate_id);
+            (target, is_user)
+        }))
+    }
 }
 
 /// Scans each of `targets` and returns the changed files, or `None` if there are none.
@@ -1514,21 +1541,8 @@ async fn scan_targets(
     let mut changed_paths = Vec::new();
     let mut changed_crates = Vec::new();
     let mut failed = None;
-    let mut targets = VecDeque::from(targets);
-    let mut changed_roots = Vec::new();
-    let mut users = HashSet::new();
-    loop {
-        let Some(target) = targets.pop_front() else {
-            // Each package once, so that this ends
-            let changed = std::mem::take(&mut changed_roots);
-            let found = users_of_changed_macros(state, &changed).await?.into_iter();
-            targets.extend(found.filter(|user| users.insert(user.crate_id)));
-            if targets.is_empty() {
-                break;
-            }
-            continue;
-        };
-        let is_user = users.contains(&target.crate_id);
+    let mut queue = ScanQueue::new(targets);
+    while let Some((target, is_user)) = queue.next(state).await? {
         let (target_tx, target_rx) = oneshot::channel();
         if let Err(error) =
             scan_for_change_target(state, event_bus, &target, is_user, target_tx).await
@@ -1539,7 +1553,7 @@ async fn scan_targets(
         match target_rx.await {
             Ok(Some(paths)) => {
                 changed_crates.push(target.crate_id);
-                changed_roots.push(target.root_path.clone());
+                queue.changed.push(target.root_path.clone());
                 for path in paths {
                     if !changed_paths.contains(&path) {
                         changed_paths.push(path);
@@ -1654,10 +1668,13 @@ pub(super) async fn workspace_update(
         return Ok(());
     }
 
-    for target in &stale_targets {
+    let mut queue = ScanQueue::new(stale_targets);
+    while let Some((target, is_user)) = queue.next(state).await? {
         let (scan_tx, scan_rx) = oneshot::channel();
-        scan_for_change_target(state, event_bus, target, scan_tx).await?;
-        let _ = scan_rx.await;
+        scan_for_change_target(state, event_bus, &target, is_user, scan_tx).await?;
+        if let Ok(Some(_)) = scan_rx.await {
+            queue.changed.push(target.root_path);
+        }
     }
 
     crate::app_state::handlers::indexing::index_target(
