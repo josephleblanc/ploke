@@ -790,7 +790,10 @@ fn a_scan_that_knows_packages_gives_the_same() {
     };
     let (load, top_folder) = (registry("load"), registry("top"));
     let write = |files: &[(String, String)]| {
-        let files: Vec<_> = files.iter().map(|(path, text)| (&**path, &**text)).collect();
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, text)| (&**path, &**text))
+            .collect();
         write_files(dir.path(), &files);
     };
     let one = |path: &str, text: String| write(&[(path.to_string(), text)]);

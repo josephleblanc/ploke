@@ -150,15 +150,17 @@ async fn index_fixture(fixture_path: PathBuf) -> Result<(Database, i64), TestErr
     let db_clone = Arc::clone(&db_arc);
     let resolved_clone = resolved.clone();
 
-    tokio::task::spawn_blocking(move || run_parse_resolved(db_clone, &Default::default(), &resolved_clone))
-        .await
-        .map_err(|e| {
-            TestError::Other(Box::new(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                format!("Task join error: {:?}", e),
-            )))
-        })?
-        .map_err(|e| TestError::Other(Box::new(e)))?;
+    tokio::task::spawn_blocking(move || {
+        run_parse_resolved(db_clone, &Default::default(), &resolved_clone)
+    })
+    .await
+    .map_err(|e| {
+        TestError::Other(Box::new(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            format!("Task join error: {:?}", e),
+        )))
+    })?
+    .map_err(|e| TestError::Other(Box::new(e)))?;
 
     // Get timestamp after indexing
     let timestamp_micros = db_arc.current_validity_micros()?;

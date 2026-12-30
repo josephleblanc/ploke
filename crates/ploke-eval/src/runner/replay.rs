@@ -120,11 +120,14 @@ pub(crate) async fn prepare_workspace_for_replay(
             detail: err.to_string(),
         })?;
 
-    run_parse_resolved(Arc::clone(&state.db), state.system.known_packages(), &resolved).map_err(|err| {
-        PrepareError::DatabaseSetup {
-            phase: "replay_run_parse_resolved",
-            detail: err.to_string(),
-        }
+    run_parse_resolved(
+        Arc::clone(&state.db),
+        state.system.known_packages(),
+        &resolved,
+    )
+    .map_err(|err| PrepareError::DatabaseSetup {
+        phase: "replay_run_parse_resolved",
+        detail: err.to_string(),
     })?;
 
     let outcome = state
