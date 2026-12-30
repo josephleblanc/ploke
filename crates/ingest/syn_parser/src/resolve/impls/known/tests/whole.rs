@@ -173,7 +173,7 @@ fn with_std(item: &impl ToTokens) -> String {
 fn each_line_of_the_list_follows_from_the_source() {
     let record = &WHOLE.0;
     let mut faults = Vec::new();
-    for of in known().traits.iter() {
+    for of in known().std().traits.iter() {
         let Some(id) = record.trait_at(&path_in_std(&of.path)) else {
             faults.push(format!("no trait `{}`", of.path));
             continue;
@@ -186,7 +186,7 @@ fn each_line_of_the_list_follows_from_the_source() {
             faults.push(format!("no type `{}::{name}`", of.path));
         }
     }
-    for of in known().types.iter() {
+    for of in known().std().types.iter() {
         if record.type_at(&path_in_std(&of.path)).is_none() {
             faults.push(format!("no type `{}`", of.path));
         }

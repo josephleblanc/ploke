@@ -3,7 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Known, StdRecord, make::Source};
+use super::{
+    super::ty::PackageId,
+    Known, Record, StdRecord,
+    make::{Source, record_of},
+};
 use crate::{
     error::SynParserError,
     parser::std_source::{StdError, StdSource, StdVersion, md5::md5},
@@ -11,7 +15,7 @@ use crate::{
 
 /// Which form the files have: the MD5 of the text of `stored.rs` and of the record of the source in `small/`. A test
 /// compares it, so no file of another form is used, and two branches cannot give one name to two forms.
-pub(super) const FORM: &str = "bdc4b4293751620f0a5c988907a3ae7e";
+pub(super) const FORM: &str = "76d0f0b3ecd8e98a9df3d0fa1e0e633e";
 
 /// Why there is no record in a file.
 #[derive(Debug)]
@@ -45,8 +49,8 @@ impl StdVersion {
 impl StdRecord {
     /// `sources`: `core`, `alloc` and `std`, or others in their place. Each can use those before it.
     pub fn of(sources: &[Source<'_>]) -> Result<Self, SynParserError> {
-        let bytes = super::make::record_of(sources)?.to_bytes()?;
-        let record = Known::from_bytes(bytes);
+        let bytes = record_of(sources)?.to_bytes(PackageId::STD)?;
+        let record = of_std(bytes);
         Ok(Self(record))
     }
 
@@ -61,7 +65,7 @@ impl StdRecord {
             Err(error) => return Err(StdError::at(&path, error)),
         };
         Ok(match inside(bytes, version) {
-            Some(bytes) => Ok(Self(Known::from_bytes(bytes))),
+            Some(bytes) => Ok(Self(of_std(bytes))),
             None => Err(Unfit::Other(path)),
         })
     }
@@ -90,8 +94,8 @@ impl StdRecord {
                 (graph, &output.module_trees[..])
             })
             .collect();
-        let known = super::make::record_of(&sources).map_err(Box::new)?;
-        let bytes = known.to_bytes().map_err(Box::new)?;
+        let known = record_of(&sources).map_err(Box::new)?;
+        let bytes = known.to_bytes(PackageId::STD).map_err(Box::new)?;
         drop(known);
         drop(packages);
 
@@ -104,7 +108,7 @@ impl StdRecord {
         let part = path.with_extension(format!("part{}", std::process::id()));
         std::fs::write(&part, all).map_err(|error| StdError::at(&part, error))?;
         std::fs::rename(&part, &path).map_err(|error| StdError::at(&path, error))?;
-        Ok(Self(Known::from_bytes(bytes)))
+        Ok(Self(of_std(bytes)))
     }
 
     /// The record of `version`, from `folder` if it is there and fits, else from the source. `source` is asked only then.
@@ -118,6 +122,10 @@ impl StdRecord {
             Err(Unfit::Missing | Unfit::Other(_)) => Self::make(folder, version, &source()?),
         }
     }
+}
+
+fn of_std(bytes: Vec<u8>) -> Known {
+    Known::of_std(Record::from_bytes(PackageId::STD, bytes))
 }
 
 /// The bytes of the record, if the file is that of `version` and nothing in it has changed.

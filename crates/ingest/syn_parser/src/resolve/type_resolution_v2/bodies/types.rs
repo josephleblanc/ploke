@@ -157,6 +157,7 @@ impl CodeTypes {
         ty.each_hole(&mut |hole| {
             let gap = match hole {
                 Some(OpenId::Code(at)) => &self.gaps[at as usize],
+                Some(OpenId::Std(_)) => &TypeGap::Std,
                 Some(OpenId::Written(_)) | None => &TypeGap::Written,
             };
             if !gaps.contains(&gap) {

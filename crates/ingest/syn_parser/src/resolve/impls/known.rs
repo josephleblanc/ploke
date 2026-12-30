@@ -172,14 +172,14 @@ pub(super) struct KnownFn {
 /// A function, method or const of the standard library, by its place in the record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum StdItem {
-    Function(u32),
+    Function(StdId),
     /// A const or static.
-    Const(u32),
+    Const(StdId),
     OfTrait(StdId, u32),
     ConstOfTrait(StdId, u32),
-    /// The number of the impl, and that of the method in it.
-    OfImpl(u32, u32),
-    ConstOfImpl(u32, u32),
+    /// The impl, and the number of the method in it.
+    OfImpl(StdId, u32),
+    ConstOfImpl(StdId, u32),
 }
 
 impl StdItem {
@@ -269,9 +269,13 @@ impl KnownTrait {
     }
 }
 
+/// What ploke knows of the packages that are not read as code. The standard library is the first.
+pub(super) struct Known(Vec<Record>);
+
+/// What one of them has. The packages that the standard library is made of have one together.
 #[derive(Default)]
-pub(super) struct Known {
-    /// Whether it is made from the source, so that what is not in it is not in `std`.
+pub(super) struct Record {
+    /// Whether it is made from the source, so that what is not in it is not in the package.
     is_whole: bool,
     index: Index,
     pub(super) types: List<KnownType>,
@@ -288,8 +292,31 @@ pub(super) struct Known {
     tree: Tree,
     /// What could not be read, with how often.
     open: BTreeMap<String, usize>,
+    /// Why this is not known, by the number in [`OpenId::Std`](super::OpenId). The file has none.
+    gaps: List<Gap>,
     /// The name of each parameter, by the number in [`ParamKey::Std`].
     params: List<String>,
+}
+
+/// Why a type or bound in a record is not known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gap {
+    /// ploke found nothing for this name. The second says why.
+    Name(String, String),
+    /// A macro call with this name.
+    Macro(String),
+    /// Something in a form that ploke does not read.
+    Form,
+}
+
+impl std::fmt::Display for Gap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Gap::Name(name, why) => write!(f, "name {name} ({why})"),
+            Gap::Macro(name) => write!(f, "type from `{name}!`"),
+            Gap::Form => write!(f, "type that cannot be read"),
+        }
+    }
 }
 
 /// The release of Rust that `std_items.rs` describes.
@@ -340,7 +367,7 @@ pub struct StdRecord(pub(super) Known);
 impl StdRecord {
     /// What it has, for whoever checks it. That reads all of it.
     pub fn counts(&self) -> Vec<(&'static str, usize)> {
-        let known = &self.0;
+        let known = self.0.std();
         let methods = known.items.iter().map(|items| items.methods.len());
         vec![
             ("types", known.types.len()),
@@ -355,7 +382,7 @@ impl StdRecord {
 
     /// What could not be read, with how often.
     pub fn open(&self) -> &BTreeMap<String, usize> {
-        &self.0.open
+        &self.0.std().open
     }
 }
 
@@ -514,9 +541,34 @@ fn filled(params: &[Param], mut args: Vec<Arg>, subject: Option<&Ty>) -> Option<
 }
 
 impl Known {
+    pub(super) fn of_std(record: Record) -> Self {
+        Self(vec![record])
+    }
+
+    pub(super) fn std(&self) -> &Record {
+        &self.0[0]
+    }
+
+    fn std_mut(&mut self) -> &mut Record {
+        &mut self.0[0]
+    }
+
+    /// That of the package in which `id` is.
+    fn record(&self, id: StdId) -> &Record {
+        &self.0[id.package.0 as usize]
+    }
+
+    fn type_mut(&mut self, id: StdId) -> &mut KnownType {
+        &mut self.0[id.package.0 as usize].types[id.at()]
+    }
+
+    fn trait_mut(&mut self, id: StdId) -> &mut KnownTrait {
+        &mut self.0[id.package.0 as usize].traits[id.at()]
+    }
+
     fn read(text: &str) -> Self {
         let file = syn::parse_file(text).expect("`std_items.rs` is Rust");
-        let mut known = Self::default();
+        let mut known = Self::of_std(Record::default());
         let mut items = Vec::new();
         flat(file.items, "", &mut items);
         // Names first, as the items can stand in any order.
@@ -530,9 +582,9 @@ impl Known {
                 }
                 syn::Item::Trait(node) => {
                     let path = format!("{module}{}", node.ident);
-                    let id = StdId(known.traits.len() as u32);
-                    known.trait_paths.insert(path.clone(), id);
-                    known.traits.push(KnownTrait {
+                    let id = StdId::std(known.std().traits.len());
+                    known.std_mut().trait_paths.insert(path.clone(), id);
+                    known.std_mut().traits.push(KnownTrait {
                         path,
                         home: Home::Public("std".to_string()),
                         params: Vec::new(),
@@ -596,14 +648,15 @@ impl Known {
                 known.add_impl(node);
             }
         }
-        known.index = Index::of(&known.impls, known.traits.len());
+        let own = known.std_mut();
+        own.index = Index::of(&own.impls, own.traits.len());
         known
     }
 
     fn name_type(&mut self, path: String, attrs: &[syn::Attribute]) {
-        let key = StdId(self.types.len() as u32);
-        self.type_paths.insert(path.clone(), key);
-        self.types.push(KnownType {
+        let key = StdId::std(self.std().types.len());
+        self.std_mut().type_paths.insert(path.clone(), key);
+        self.std_mut().types.push(KnownType {
             key,
             path,
             home: Home::Public("std".to_string()),
@@ -618,18 +671,19 @@ impl Known {
     }
 
     fn add_path(&mut self, other: &str, path: &str) {
-        if let Some(id) = self.type_paths.get(path) {
-            self.type_paths.insert(other.to_string(), *id);
-        } else if let Some(id) = self.trait_paths.get(path) {
-            self.trait_paths.insert(other.to_string(), *id);
+        let own = self.std_mut();
+        if let Some(id) = own.type_paths.get(path) {
+            own.type_paths.insert(other.to_string(), *id);
+        } else if let Some(id) = own.trait_paths.get(path) {
+            own.trait_paths.insert(other.to_string(), *id);
         } else {
             panic!("`{path}` is not in `std_items.rs`");
         }
     }
 
     fn add_type(&mut self, path: &str, params: Vec<Param>, parts: Vec<Ty>, alias: Option<Ty>) {
-        let id = self.type_paths[path];
-        let own = &mut self.types[id.0 as usize];
+        let id = self.std().type_paths[path];
+        let own = self.type_mut(id);
         let fields = parts.into_iter().map(|ty| Field {
             variant: None,
             name: None,
@@ -640,7 +694,7 @@ impl Known {
     }
 
     fn add_trait(&mut self, path: &str, node: &syn::ItemTrait) {
-        let id = self.trait_paths[path];
+        let id = self.std().trait_paths[path];
         let own = Ty::Param(ParamKey::SelfOf(Box::new(TraitKey::Std(id))));
         let around = Names {
             self_type: Some(own.clone()),
@@ -658,10 +712,10 @@ impl Known {
                 assoc.insert(item.ident.to_string(), AssocType::default());
             }
         }
-        self.traits[id.0 as usize].assoc = assoc;
+        self.trait_mut(id).assoc = assoc;
         let mut above = Vec::new();
         self.add_bounds(&own, &node.supertraits, &names, &mut above);
-        self.traits[id.0 as usize].above = above;
+        self.trait_mut(id).above = above;
         let mut methods = Vec::new();
         for item in &node.items {
             let item = match item {
@@ -687,15 +741,15 @@ impl Known {
             let marker = Ty::Param(ParamKey::Object);
             self.add_bounds(&marker, &item.bounds, &names, &mut goals);
             self.add_sized(&marker, &item.bounds, &mut goals);
-            let own = &mut self.traits[id.0 as usize];
+            let own = self.trait_mut(id);
             let given = AssocType {
                 bounds: goals,
                 default: None,
             };
             own.assoc.insert(item.ident.to_string(), given);
         }
-        self.traits[id.0 as usize].params = params;
-        self.traits[id.0 as usize].methods = methods;
+        self.trait_mut(id).params = params;
+        self.trait_mut(id).methods = methods;
     }
 
     fn method_of(&mut self, sig: &syn::Signature, names: &Names) -> KnownFn {
@@ -730,8 +784,9 @@ impl Known {
             };
             assoc.insert(item.ident.to_string(), self.lower(&item.ty, &names));
         }
-        self.impls.push(ImplDef {
-            key: ImplKey::Std(self.impls.len() as u32),
+        let own = self.std_mut();
+        own.impls.push(ImplDef {
+            key: ImplKey::Std(StdId::std(own.impls.len())),
             params: params.iter().map(Param::as_arg).collect(),
             self_type,
             of_trait: Some(of_trait),
@@ -750,8 +805,8 @@ impl Known {
                 syn::GenericParam::Const(param) => (&param.ident, true),
                 syn::GenericParam::Lifetime(_) => continue,
             };
-            let key = ParamKey::Std(self.params.len() as u32);
-            self.params.push(name.to_string());
+            let key = ParamKey::Std(StdId::std(self.std().params.len()));
+            self.std_mut().params.push(name.to_string());
             names.params.push(NamedParam {
                 name: name.to_string(),
                 key: key.clone(),
@@ -828,7 +883,7 @@ impl Known {
 
     fn lower_trait(&self, path: &syn::Path, subject: &Ty, names: &Names) -> (TraitRef, Vec<Goal>) {
         let name = joined(path);
-        let id = self.trait_paths.get(&name);
+        let id = self.std().trait_paths.get(&name);
         let id = *id.unwrap_or_else(|| panic!("`std_items.rs`: no trait `{name}`"));
         let last = &path.segments.last().expect("a name").arguments;
         let (args, equal) = self.lower_args(last, names);
@@ -1006,7 +1061,7 @@ impl Known {
         if let Some(builtin) = BUILTIN_TYPES.into_iter().find(|own| *own == name) {
             return Ty::Builtin(builtin);
         }
-        let id = self.type_paths.get(&name);
+        let id = self.std().type_paths.get(&name);
         let id = *id.unwrap_or_else(|| panic!("`std_items.rs`: no type `{name}`"));
         let last = &node.path.segments.last().expect("a name").arguments;
         Ty::Item(TypeKey::Std(id), self.lower_args(last, names).0)
@@ -1027,28 +1082,38 @@ impl Known {
     }
 
     pub(super) fn type_at(&self, path: &[String]) -> Option<&KnownType> {
-        let id = match self.is_whole {
-            true => self.tree.at(path).iter().find_map(|item| match item {
-                NamedItem::Type(id) => Some(*id),
-                _ => None,
-            })?,
-            false => *self.type_paths.get(&Self::canonical(path)?)?,
+        let id = match self.is_whole() {
+            true => self
+                .std()
+                .tree
+                .at(path)
+                .iter()
+                .find_map(|item| match item {
+                    NamedItem::Type(id) => Some(*id),
+                    _ => None,
+                })?,
+            false => *self.std().type_paths.get(&Self::canonical(path)?)?,
         };
         Some(self.type_of(id))
     }
 
     pub(super) fn trait_at(&self, path: &[String]) -> Option<StdId> {
-        match self.is_whole {
-            true => self.tree.at(path).iter().find_map(NamedItem::as_trait),
-            false => self.trait_paths.get(&Self::canonical(path)?).copied(),
+        match self.is_whole() {
+            true => self
+                .std()
+                .tree
+                .at(path)
+                .iter()
+                .find_map(NamedItem::as_trait),
+            false => self.std().trait_paths.get(&Self::canonical(path)?).copied(),
         }
     }
 
     /// The type and the name of the variant that `path` leads to. Without the record of `std` nobody has checked that the
     /// type has such a variant.
     pub(super) fn variant_at<'p>(&'p self, path: &'p [String]) -> Option<(&'p KnownType, &'p str)> {
-        if self.is_whole {
-            return self.tree.at(path).iter().find_map(|item| match item {
+        if self.is_whole() {
+            return self.std().tree.at(path).iter().find_map(|item| match item {
                 NamedItem::Constructor(id, Some(at)) => {
                     let of = self.type_of(*id);
                     Some((of, &of.variants[*at as usize][..]))
@@ -1070,7 +1135,7 @@ impl Known {
 
     /// The function, const or static at `path`.
     pub(super) fn value_at(&self, path: &[String]) -> Option<StdItem> {
-        self.tree.at(path).iter().find_map(|item| match item {
+        self.std().tree.at(path).iter().find_map(|item| match item {
             NamedItem::Function(at) => Some(StdItem::Function(*at)),
             NamedItem::Value(at) => Some(StdItem::Const(*at)),
             _ => None,
@@ -1078,20 +1143,20 @@ impl Known {
     }
 
     pub(super) fn type_of(&self, id: StdId) -> &KnownType {
-        &self.types[id.0 as usize]
+        &self.record(id).types[id.at()]
     }
 
     pub(super) fn trait_of(&self, id: StdId) -> &KnownTrait {
-        &self.traits[id.0 as usize]
+        &self.record(id).traits[id.at()]
     }
 
     /// `path` as in the file.
     pub(super) fn trait_named(&self, path: &str) -> StdId {
-        self.trait_paths[path]
+        self.std().trait_paths[path]
     }
 
     pub(super) fn type_named(&self, path: &str) -> StdId {
-        self.type_paths[path]
+        self.std().type_paths[path]
     }
 
     /// The traits whose methods code can use without a `use`.
@@ -1099,21 +1164,21 @@ impl Known {
     /// In the hand-written table that is the prelude of the latest edition. Where an older one lacks a trait, code that
     /// compiles means another one with the name, and then both fit.
     pub(super) fn prelude_traits(&self, edition: Edition) -> Vec<TraitKey> {
-        if self.is_whole {
+        if self.is_whole() {
             let path = ["std", "prelude", tree::prelude_of(edition)].map(str::to_string);
             return self
                 .traits_in(&path)
                 .expect("a record without a prelude is not made");
         }
         let paths = PRELUDE.split_whitespace();
-        let traits = paths.filter_map(|path| self.trait_paths.get(path));
+        let traits = paths.filter_map(|path| self.std().trait_paths.get(path));
         traits.copied().map(TraitKey::Std).collect()
     }
 
     /// The traits that `use path::*` brings. `None` if that can be more than ploke knows.
     pub(super) fn traits_in(&self, path: &[String]) -> Option<Vec<TraitKey>> {
-        if self.is_whole {
-            let found = self.tree.inside(path)?;
+        if self.is_whole() {
+            let found = self.std().tree.inside(path)?;
             let traits = found.iter().filter_map(NamedItem::as_trait);
             return Some(traits.map(TraitKey::Std).collect());
         }
@@ -1139,9 +1204,9 @@ impl Known {
         let [module, name, ..] = path else {
             return false;
         };
-        if self.is_whole {
+        if self.is_whole() {
             let path = ["std", module, name].map(str::to_string);
-            return !self.tree.at(&path).is_empty();
+            return !self.std().tree.at(&path).is_empty();
         }
         // A built-in type has no types in it.
         let is_type = name.starts_with(char::is_uppercase) && name.contains(char::is_lowercase);
@@ -1176,8 +1241,8 @@ impl Known {
 
     /// Whether `path`, at which there is no trait that ploke knows, names something else of `std`.
     pub(super) fn is_no_trait(&self, path: &[String]) -> bool {
-        if self.is_whole {
-            return !self.tree.at(path).is_empty();
+        if self.is_whole() {
+            return !self.std().tree.at(path).is_empty();
         }
         const OTHERS: [&str; 22] = [
             "Allocator",
@@ -1218,37 +1283,46 @@ impl Known {
         let TraitKey::Std(id) = key else {
             return false;
         };
-        let path = &self.traits[id.0 as usize].path;
+        let path = &self.trait_of(*id).path;
         ["ops::Fn", "ops::FnMut", "ops::FnOnce"].contains(&path.as_str())
     }
 
     /// The impls of the trait that can be about `ty`, or all of them.
     pub(super) fn impls_of(&self, id: StdId, ty: Option<&Ty>) -> impl Iterator<Item = &ImplDef> {
-        let found = self.index.impls(id, ty).into_iter();
-        found.map(|at| &self.impls[at as usize])
+        let of = self.record(id);
+        let found = of.index.impls(id, ty).into_iter();
+        found.map(|at| &of.impls[at as usize])
+    }
+
+    pub(super) fn impl_of(&self, id: StdId) -> &ImplDef {
+        &self.record(id).impls[id.at()]
+    }
+
+    pub(super) fn gap(&self, id: StdId) -> &Gap {
+        &self.record(id).gaps[id.at()]
     }
 
     /// What impls without a trait can give `ty` as `name`. The file does not have these.
     pub(super) fn items_of(&self, ty: &Ty, name: &str) -> Vec<StdItem> {
-        self.index.items(ty, name)
+        self.std().index.items(ty, name)
     }
 
-    pub(super) fn param_name(&self, number: u32) -> &str {
-        &self.params[number as usize]
+    pub(super) fn param_name(&self, id: StdId) -> &str {
+        &self.record(id).params[id.at()]
     }
 
     pub(super) fn is_whole(&self) -> bool {
-        self.is_whole
+        self.std().is_whole
     }
 
     fn function(&self, item: StdItem) -> Result<&KnownFn, &KnownConst> {
-        let of_impl = |at: u32| &self.items[at as usize];
+        let of_impl = |id: StdId| &self.record(id).items[id.at()];
         let of_trait = |id: StdId| self.trait_of(id);
         match item {
-            StdItem::Function(at) => Ok(&self.functions[at as usize].2),
+            StdItem::Function(id) => Ok(&self.record(id).functions[id.at()].2),
             StdItem::OfTrait(id, at) => Ok(&of_trait(id).methods[at as usize]),
             StdItem::OfImpl(of, at) => Ok(&of_impl(of).methods[at as usize]),
-            StdItem::Const(at) => Err(&self.consts[at as usize].2),
+            StdItem::Const(id) => Err(&self.record(id).consts[id.at()].2),
             StdItem::ConstOfTrait(id, at) => Err(&of_trait(id).consts[at as usize]),
             StdItem::ConstOfImpl(of, at) => Err(&of_impl(of).consts[at as usize]),
         }
@@ -1289,8 +1363,8 @@ impl Known {
     /// The type of the impl that has the item.
     pub(super) fn self_of(&self, item: StdItem) -> Option<&Ty> {
         match item {
-            StdItem::OfImpl(at, _) | StdItem::ConstOfImpl(at, _) => {
-                Some(&self.impls[at as usize].self_type)
+            StdItem::OfImpl(id, _) | StdItem::ConstOfImpl(id, _) => {
+                Some(&self.impl_of(id).self_type)
             }
             _ => None,
         }
@@ -1299,7 +1373,7 @@ impl Known {
     /// What the impl that has the item asks for.
     pub(super) fn asks_around(&self, item: StdItem) -> &[Goal] {
         match item {
-            StdItem::OfImpl(at, _) | StdItem::ConstOfImpl(at, _) => &self.impls[at as usize].asks,
+            StdItem::OfImpl(id, _) | StdItem::ConstOfImpl(id, _) => &self.impl_of(id).asks,
             _ => &[],
         }
     }
@@ -1357,7 +1431,7 @@ impl Known {
             Some(own) => own == name,
             None => name.parse() == Ok(*at),
         })?;
-        let is_open = self.is_whole && field.is_public && field.variant.is_none();
+        let is_open = self.is_whole() && field.is_public && field.variant.is_none();
         let put = |leaf: Leaf<'_>| put_in(&of.params, args, &leaf);
         is_open.then(|| field.ty.replace(&put))
     }
@@ -1383,7 +1457,7 @@ impl Known {
             let is_open = variant.is_some() || field.is_public;
             is_open.then(|| (field.name.clone(), field.ty.replace(&put)))
         });
-        self.is_whole.then(|| fields.collect()).flatten()
+        self.is_whole().then(|| fields.collect()).flatten()
     }
 
     /// What the trait gives as `name` if an impl does not say it.
@@ -1411,23 +1485,23 @@ impl Known {
     }
 
     pub(super) fn params_of_trait(&self, id: StdId) -> Vec<Arg> {
-        let params = self.traits[id.0 as usize].params.iter();
+        let params = self.trait_of(id).params.iter();
         params.map(Param::as_arg).collect()
     }
 
     /// The number of the method `name` in a trait.
     pub(super) fn method(&self, id: StdId, name: &str) -> Option<usize> {
-        let mut methods = self.traits[id.0 as usize].methods.iter();
+        let mut methods = self.trait_of(id).methods.iter();
         methods.position(|method| method.name == name)
     }
 
     fn declares_item(&self, id: StdId, name: &str) -> bool {
-        let mut consts = self.traits[id.0 as usize].consts.iter();
+        let mut consts = self.trait_of(id).consts.iter();
         self.method(id, name).is_some() || consts.any(|own| own.name == name)
     }
 
     pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {
-        &self.traits[id.0 as usize].methods[at].name
+        &self.trait_of(id).methods[at].name
     }
 
     pub(super) fn is_deref(&self, key: &TraitKey) -> bool {
@@ -1443,7 +1517,7 @@ impl Known {
         args: &[Arg],
         subject: &Ty,
     ) -> (String, Option<Ty>, Ty) {
-        let of = &self.traits[id.0 as usize];
+        let of = self.trait_of(id);
         let method = &of.methods[at];
         let put = |leaf: Leaf<'_>| of.value(id, args, subject, &leaf);
         (
@@ -1459,7 +1533,7 @@ impl Known {
     /// The name of a type to which `std` may give a method `name` without a trait and with a `self` of the type `ty`: `Vec`
     /// for `&Vec<u8>`. The file does not have those.
     pub(super) fn with_own_self(&self, ty: &Ty, name: &str) -> Option<&str> {
-        if self.is_whole {
+        if self.is_whole() {
             return None;
         }
         match ty {
@@ -1484,7 +1558,7 @@ impl Known {
 
     /// The name of a type to which `std` may give functions, such as `Rc::downgrade`.
     pub(super) fn with_own_functions(&self, ty: &Ty) -> Option<&str> {
-        if self.is_whole {
+        if self.is_whole() {
             return None;
         }
         Some(match ty {
@@ -1525,20 +1599,20 @@ impl Known {
     /// Whether a type has public fields that ploke does not know.
     pub(super) fn has_fields(&self, id: StdId) -> bool {
         let path = &self.type_of(id).path;
-        !self.is_whole && (path.starts_with("ops::Range") || path == "cmp::Reverse")
+        !self.is_whole() && (path.starts_with("ops::Range") || path == "cmp::Reverse")
     }
 
     pub(super) fn sized(&self) -> StdId {
-        self.trait_paths["marker::Sized"]
+        self.std().trait_paths["marker::Sized"]
     }
 
     pub(super) fn declares(&self, id: StdId, name: &str) -> bool {
-        self.traits[id.0 as usize].assoc.contains_key(name)
+        self.trait_of(id).assoc.contains_key(name)
     }
 
     /// Whether the trait or one above it does.
     pub(super) fn can_declare(&self, id: StdId, name: &str) -> bool {
-        let mut above = self.traits[id.0 as usize].above.iter();
+        let mut above = self.trait_of(id).above.iter();
         self.declares(id, name)
             || above.any(|goal| match goal {
                 Goal::Has(
@@ -1553,19 +1627,19 @@ impl Known {
     }
 
     pub(super) fn trait_args(&self, id: StdId, args: Vec<Arg>, subject: &Ty) -> Vec<Arg> {
-        let params = &self.traits[id.0 as usize].params;
+        let params = &self.trait_of(id).params;
         filled(params, args.clone(), Some(subject)).unwrap_or(args)
     }
 
     pub(super) fn supertraits(&self, id: StdId, args: &[Arg], subject: &Ty) -> Vec<Goal> {
-        let of = &self.traits[id.0 as usize];
+        let of = self.trait_of(id);
         let goals = of.above.iter();
         let goals = goals.map(|goal| goal.replace(&|leaf| of.value(id, args, subject, &leaf)));
         goals.collect()
     }
 
     pub(super) fn assoc_bounds(&self, id: StdId, of: &AssocOf) -> Vec<Goal> {
-        let own = &self.traits[id.0 as usize];
+        let own = self.trait_of(id);
         let goals = own.assoc.get(&of.name).into_iter();
         let goals = goals.flat_map(|given| &given.bounds);
         let goals = goals.map(|goal| {

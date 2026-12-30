@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use super::{
     super::{
-        ImplDef,
+        ImplDef, ImplKey,
         ty::{StdId, TraitKey, TraitRef, Ty, TypeKey},
     },
     Items, StdItem,
@@ -135,9 +135,9 @@ impl Index {
         let mut by_trait: Vec<ByHead<u32>> = (0..traits).map(|_| ByHead::default()).collect();
         for (def, at) in impls.iter().zip(0..) {
             if let Some(TraitRef { key, .. }) = &def.of_trait
-                && let TraitKey::Std(StdId(id)) = key
+                && let TraitKey::Std(id) = key
             {
-                by_trait[*id as usize].add(&def.self_type, at);
+                by_trait[id.at()].add(&def.self_type, at);
             }
         }
         Self {
@@ -153,7 +153,10 @@ impl Index {
         items: &List<Items>,
     ) -> List<ByHead<StdItem>> {
         let mut by_name: Vec<ByHead<StdItem>> = names.iter().map(|_| ByHead::default()).collect();
-        for ((def, own), at) in impls.iter().zip(items.iter()).zip(0..) {
+        for (def, own) in impls.iter().zip(items.iter()) {
+            let ImplKey::Std(at) = def.key else {
+                continue;
+            };
             if def.of_trait.is_some() {
                 continue;
             }
@@ -175,7 +178,7 @@ impl Index {
 
     /// The impls of the trait that can be about `ty`, or all of them.
     pub(super) fn impls(&self, id: StdId, ty: Option<&Ty>) -> Vec<u32> {
-        self.impls[id.0 as usize].about(ty)
+        self.impls[id.at()].about(ty)
     }
 
     /// What impls without a trait can give `ty` as `name`.

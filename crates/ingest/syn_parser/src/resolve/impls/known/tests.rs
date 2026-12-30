@@ -9,9 +9,9 @@ use super::super::{
     CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
     methods::{Declared, Runs},
     solve::Solver,
-    ty::{Arg, Const},
+    ty::{Arg, Const, PackageId, TypeKey},
 };
-use super::{Home, Known, KnownType, Unfit, file::FORM};
+use super::{Home, KnownType, Record, Unfit, file::FORM};
 use crate::{
     parser::{
         graph::GraphAccess,
@@ -427,16 +427,26 @@ fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
 #[test]
 fn a_record_of_another_form_has_another_name() {
     let mut all = include_bytes!("stored.rs").to_vec();
-    all.extend(SMALL.0.to_bytes().expect("only items of `std`"));
+    all.extend(
+        SMALL
+            .0
+            .std()
+            .to_bytes(PackageId::STD)
+            .expect("only items of `std`"),
+    );
     let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
     assert_eq!(FORM, sum);
 }
 
 #[test]
 fn a_record_is_the_same_after_it_was_a_file() {
-    let bytes = SMALL.0.to_bytes().expect("only items of `std`");
-    let again = Known::from_bytes(bytes.clone());
-    assert!(again.to_bytes().expect("only items of `std`") == bytes);
+    let bytes = SMALL
+        .0
+        .std()
+        .to_bytes(PackageId::STD)
+        .expect("only items of `std`");
+    let again = Record::from_bytes(PackageId::STD, bytes.clone());
+    assert!(again.to_bytes(PackageId::STD).expect("only items of `std`") == bytes);
 }
 
 #[test]
@@ -582,6 +592,7 @@ fn what_is_dropped_in_each_type_of_std() {
     };
     let types: Vec<(String, Vec<bool>)> = record
         .0
+        .std()
         .types
         .iter()
         .filter(public)
@@ -680,7 +691,7 @@ fn what_is_dropped_in_each_type_of_std() {
                 true => Arg::Const(Const::Written("1".to_string())),
                 false => Arg::Type(lamp.clone()),
             });
-            let of = record.0.types.iter().find(|of| {
+            let of = record.0.std().types.iter().find(|of| {
                 of.path == *path && matches!(&of.home, Home::Public(library) if library == "std")
             });
             let ty = of.and_then(|of| of.with(args.collect())).expect("the type");
@@ -722,9 +733,11 @@ fn what_is_dropped_in_each_type_of_std() {
                 "env::ArgsOs",
                 "fs::File",
                 "path::PathBuf",
+                "process::Child",
                 "process::ChildStdin",
                 "process::ChildStdout",
                 "process::ChildStderr",
+                "process::Output",
                 "process::Stdio",
                 "ffi::OsString",
                 "io::PipeReader",
@@ -744,5 +757,36 @@ fn what_is_dropped_in_each_type_of_std() {
                 "os::unix::net::UnixStream",
             ]
         );
+    });
+}
+
+/// A type that is not known says why, and is not the same as another one with the same cause.
+#[test]
+fn a_gap_in_a_record_has_its_cause() {
+    let odd = "\npub struct Odd { pub b: NoSuch, pub c: NoSuch }";
+    let core = include_str!("small/core.rs").to_string() + odd;
+    let (_folder, source) = small(&[
+        ("core", &core),
+        ("alloc", include_str!("small/alloc.rs")),
+        ("libc", include_str!("small/libc.rs")),
+        ("hashbrown", include_str!("small/hashbrown.rs")),
+        ("std", include_str!("small/std.rs")),
+    ]);
+    let record = record_of(&source);
+    with_types_and(("2021", &record), "", &["core::Odd"], |impls, types| {
+        let field = |name: &str| {
+            let Ty::Item(TypeKey::Std(id), args) = &types[0] else {
+                panic!("{types:?}");
+            };
+            let ty = record.0.field_of(*id, args, name).expect("a field");
+            let Ty::Open(id) = ty else {
+                panic!("{ty:?}");
+            };
+            (id, impls.reason(&Doubt::Type(id)))
+        };
+        let (b, c) = (field("b"), field("c"));
+        assert_eq!(b.1, "name NoSuch (not found)");
+        assert_eq!(b.1, c.1);
+        assert_ne!(b.0, c.0);
     });
 }

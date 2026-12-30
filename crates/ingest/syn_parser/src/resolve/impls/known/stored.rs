@@ -15,12 +15,12 @@ use super::{
         ImplDef, ImplKey,
         lower::internal,
         ty::{
-            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
-            TraitRef, Ty, TypeKey,
+            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, PackageId, ParamKey, StdId,
+            TraitKey, TraitRef, Ty, TypeKey,
         },
     },
-    AssocType, Code, Field, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType,
-    Param, StdItem,
+    AssocType, Code, Field, Gap, Home, Index, Items, KnownConst, KnownFn, KnownTrait, KnownType,
+    Param, Record, StdItem,
     tree::{NamedItem, Tree},
 };
 use crate::{
@@ -47,6 +47,7 @@ pub(in super::super) trait Stored: Sized {
 pub(super) struct Bytes {
     all: Vec<u8>,
     names: Place,
+    package: PackageId,
 }
 
 /// Where a list is: the start of each entry and the end of the last one, then the entries.
@@ -129,6 +130,7 @@ impl<'b> In<'b> {
 pub(in super::super) struct Out {
     pub(super) bytes: Vec<u8>,
     names: Names,
+    package: PackageId,
     /// What has no place in a record.
     wrong: Option<String>,
 }
@@ -276,12 +278,13 @@ impl<T: Stored> IndexMut<usize> for List<T> {
 
 // ---- The whole ----
 
-impl Known {
-    /// The record in bytes. An error if something in it is not of `std`.
-    pub(super) fn to_bytes(&self) -> Result<Vec<u8>, SynParserError> {
+impl Record {
+    /// The record of `package` in bytes. An error if something in it is not of that.
+    pub(super) fn to_bytes(&self, package: PackageId) -> Result<Vec<u8>, SynParserError> {
         let mut out = Out {
             bytes: Vec::new(),
             names: Names::Found(BTreeSet::new()),
+            package,
             wrong: None,
         };
         self.put(&mut out, &[]);
@@ -294,7 +297,7 @@ impl Known {
         out.bytes.clear();
         self.put(&mut out, &names);
         match out.wrong {
-            Some(wrong) => Err(internal(format!("`{wrong}` in the record of `std`"))),
+            Some(wrong) => Err(internal(format!("`{wrong}` in a record"))),
             None => Ok(out.bytes),
         }
     }
@@ -314,6 +317,7 @@ impl Known {
             trait_paths,
             tree: Tree { roots, modules },
             open,
+            gaps,
             params,
         } = self;
         let starts = out.room(SECTIONS);
@@ -347,6 +351,8 @@ impl Known {
         start(out);
         params.put(out);
         start(out);
+        gaps.put(out);
+        start(out);
         modules.put(out);
         start(out);
         index.put(out);
@@ -356,9 +362,10 @@ impl Known {
     }
 
     /// The record that [`Self::to_bytes`] wrote. The bytes are known to be the same.
-    pub(super) fn from_bytes(all: Vec<u8>) -> Self {
+    pub(super) fn from_bytes(package: PackageId, all: Vec<u8>) -> Self {
         let mut bytes = Bytes {
             all,
+            package,
             names: Place { start: 0, len: 0 },
         };
         let starts: Vec<_> = (0..SECTIONS).map(|at| bytes.number(at * WIDTH)).collect();
@@ -372,7 +379,7 @@ impl Known {
             is_whole: Stored::take(&mut from),
             tree: Tree {
                 roots: Stored::take(&mut from),
-                modules: List::at(&bytes, starts[9]),
+                modules: List::at(&bytes, starts[10]),
             },
             type_paths: Stored::take(&mut from),
             trait_paths: Stored::take(&mut from),
@@ -384,16 +391,17 @@ impl Known {
             functions: List::at(&bytes, starts[6]),
             consts: List::at(&bytes, starts[7]),
             params: List::at(&bytes, starts[8]),
+            gaps: List::at(&bytes, starts[9]),
             index: Index {
-                impls: List::at(&bytes, starts[10]),
-                items: List::at(&bytes, starts[11]),
+                impls: List::at(&bytes, starts[11]),
+                items: List::at(&bytes, starts[12]),
                 names: Some(bytes.clone()),
             },
         }
     }
 }
 
-const SECTIONS: usize = 12;
+const SECTIONS: usize = 13;
 
 // ---- Each part ----
 
@@ -600,31 +608,37 @@ never_stored!(
     AnyTypeId,
     GenericParamNodeId,
     ImplNodeId,
-    OpenId,
     OrdinaryTypeDefId,
     TraitNodeId
 );
 
+/// Only the place in the package, whose number is another one in each run.
 impl Stored for StdId {
     fn put(&self, to: &mut Out) {
-        self.0.put(to);
+        if self.package != to.package {
+            to.wrong.get_or_insert_with(|| format!("{self:?}"));
+        }
+        self.at().put(to);
     }
 
     fn take(from: &mut In<'_>) -> Self {
-        StdId(Stored::take(from))
+        StdId::new(from.of.package, Stored::take(from))
     }
 }
 
-/// Of a bound that could not be read, only that is kept. [`Known::open`] says what it was.
+/// The only one that a bound in a record can have.
 impl Stored for Doubt {
     fn put(&self, to: &mut Out) {
-        if *self != Doubt::Type(None) {
-            to.wrong.get_or_insert_with(|| format!("{self:?}"));
+        match self {
+            Doubt::Type(id) => id.put(to),
+            _ => {
+                to.wrong.get_or_insert_with(|| format!("{self:?}"));
+            }
         }
     }
 
-    fn take(_: &mut In<'_>) -> Self {
-        Doubt::Type(None)
+    fn take(from: &mut In<'_>) -> Self {
+        Doubt::Type(Stored::take(from))
     }
 }
 
@@ -633,6 +647,8 @@ stored!(enum TraitKey { 0 = Own(id), 1 = Std(id), 2 = Outside { id, path } });
 stored!(enum ParamKey { 0 = Own(id), 1 = Std(number), 2 = SelfOf(key), 3 = Object });
 stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
 stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });
+stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id) });
+stored!(enum Gap { 0 = Name(name, why), 1 = Macro(name), 2 = Form });
 stored!(enum Ty {
     0 = Item(key, args),
     1 = Param(key),

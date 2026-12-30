@@ -22,21 +22,21 @@ pub(super) fn prelude_of(edition: Edition) -> &'static str {
 /// The modules that others can reach, by their names. The first ones are the roots.
 #[derive(Default)]
 pub(super) struct Tree {
-    pub(super) roots: BTreeMap<String, u32>,
+    pub(super) roots: BTreeMap<String, StdId>,
     pub(super) modules: List<BTreeMap<String, Vec<NamedItem>>>,
 }
 
 /// An item with the name that a module gives it. A name can stand for one in each namespace.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum NamedItem {
-    Module(u32),
+    Module(StdId),
     Type(StdId),
     Trait(StdId),
     /// `Some(..)`, and the name of a struct as a value.
     Constructor(StdId, Option<u32>),
-    Function(u32),
+    Function(StdId),
     /// A const or static.
-    Value(u32),
+    Value(StdId),
     Macro,
 }
 
@@ -70,14 +70,14 @@ impl Tree {
     pub(super) fn inside(&self, path: &[String]) -> Option<Vec<NamedItem>> {
         match self.module(path) {
             Some(id) => {
-                let names = self.modules[id as usize].values();
+                let names = self.modules[id.at()].values();
                 Some(names.flatten().copied().collect())
             }
             None => (!self.at(path).is_empty()).then(Vec::new),
         }
     }
 
-    fn module(&self, path: &[String]) -> Option<u32> {
+    fn module(&self, path: &[String]) -> Option<StdId> {
         let (library, names) = path.split_first()?;
         let mut module = *self.roots.get(library)?;
         for name in names {
@@ -90,8 +90,8 @@ impl Tree {
         Some(module)
     }
 
-    fn named(&self, module: u32, name: &str) -> &[NamedItem] {
-        let found = self.modules[module as usize].get(name);
+    fn named(&self, module: StdId, name: &str) -> &[NamedItem] {
+        let found = self.modules[module.at()].get(name);
         found.map_or(&[], |found| &found[..])
     }
 }

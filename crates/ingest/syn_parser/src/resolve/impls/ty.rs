@@ -5,9 +5,35 @@ use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
 
-/// An item of the standard library that ploke knows, by its place in [`super::known`].
+/// A package of which ploke has a record. The number holds for one run only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct StdId(pub(super) u32);
+pub struct PackageId(pub(super) u16);
+
+impl PackageId {
+    pub(super) const STD: Self = Self(0);
+}
+
+/// Something in the record of a package: a type, a trait, an impl, a parameter and so on, by its place among these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StdId {
+    pub(super) package: PackageId,
+    number: u32,
+}
+
+impl StdId {
+    pub(super) fn new(package: PackageId, at: usize) -> Self {
+        let number = u32::try_from(at).expect("a record is small");
+        Self { package, number }
+    }
+
+    pub(super) fn std(at: usize) -> Self {
+        Self::new(PackageId::STD, at)
+    }
+
+    pub(super) fn at(self) -> usize {
+        self.number as usize
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeKey {
@@ -31,7 +57,7 @@ pub enum TraitKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ParamKey {
     Own(GenericParamNodeId),
-    Std(u32),
+    Std(StdId),
     /// `Self` in this trait.
     SelfOf(Box<TraitKey>),
     /// The type behind `dyn Shape`, in the bounds of [`Ty::Object`].
@@ -84,6 +110,8 @@ pub enum OpenId {
     Written(AnyTypeId),
     /// The hole with this number in the types of one body. The body has its cause.
     Code(u32),
+    /// One of those in a record, which has the cause. Each place has a number of its own.
+    Std(StdId),
 }
 
 impl From<AnyTypeId> for OpenId {
@@ -100,7 +128,7 @@ pub enum OpaqueId {
     /// What an `async fn` gives before `.await`.
     Async(AnyNodeId),
     /// `impl Shape` in the standard library.
-    Std(u32),
+    Std(StdId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
