@@ -25,7 +25,7 @@ use proc_macro2::{Delimiter, Spacing, Span, TokenStream, TokenTree};
 use uuid::Uuid;
 
 use super::*;
-use crate::parser::nodes::AnyNodeId;
+use crate::parser::nodes::{AnyNodeId, MacroCallNodeId};
 
 /// A kind of ID, and what it stands for. No other module can add one: `Made` cannot be named outside.
 pub trait Part: Made {
@@ -102,6 +102,13 @@ parts! {
     12 MacroCallId: macro_calls, MacroCall, BodyPlace;
     /// `macro_rules! name { .. }`. It is in no other ID: what is around it has its tokens.
     13 MacroRulesId: macro_rules, MacroRules, ();
+}
+
+/// A call around the code, which has made the item.
+impl From<MacroCallNodeId> for MacroCallId {
+    fn from(call: MacroCallNodeId) -> Self {
+        Self(AnyNodeId::from(call).uuid())
+    }
 }
 
 /// These calls are expressions, and have the ID of their expression.

@@ -31,7 +31,7 @@ pub(super) fn parse_with(edition: &str, text: &str, add: impl Fn(&Path)) -> Pars
     try_run_phases_and_merge(dir.path()).expect("the package parses")
 }
 
-fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
+pub(super) fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let found = resolve_types_and_bodies(graph, &output.module_trees);
     found.expect("bodies").1.bodies

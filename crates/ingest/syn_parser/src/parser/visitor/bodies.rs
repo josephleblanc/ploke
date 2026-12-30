@@ -5,8 +5,8 @@ use quote::ToTokens;
 use super::state::VisitorState;
 use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::Code;
-use crate::parser::code::lower::{Lowering, OpenCode};
-use crate::parser::expand::{Entry, OpenBody, Step};
+use crate::parser::code::lower::{Lowering, MadeItem, OpenCode};
+use crate::parser::expand::{Entry, OpenBody, Source, Step};
 use crate::parser::nodes::ItemSpan;
 
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
@@ -23,8 +23,17 @@ impl VisitorState {
         if self.keeps_bodies() {
             let owner = owner.into();
             let start = self.start_in_text(item);
-            let code = Lowering::function(owner, start, &self.active_cfg, inputs, block);
+            let item = self.made_item();
+            let code = Lowering::function(owner, start, &self.active_cfg, inputs, block, item);
             self.keep_code(code, start);
+        }
+    }
+
+    /// `None` for an item that stands in a file.
+    fn made_item(&self) -> Option<MadeItem> {
+        match &self.source {
+            Source::File(_) => None,
+            Source::Made(made) => Some(MadeItem::new(made.clone(), self.text_start)),
         }
     }
 
@@ -53,7 +62,8 @@ impl VisitorState {
         if self.keeps_bodies() {
             let owner = owner.into();
             let start = self.start_in_text(item);
-            let code = Lowering::value(owner, start, &self.active_cfg, value);
+            let item = self.made_item();
+            let code = Lowering::value(owner, start, &self.active_cfg, value, item);
             self.keep_code(code, start);
         }
     }

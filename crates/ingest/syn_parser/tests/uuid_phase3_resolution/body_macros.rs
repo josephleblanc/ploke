@@ -2,11 +2,14 @@
 
 use std::path::Path;
 
+use ploke_core::Answer;
 use syn_parser::ParserOutput;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::code::{Code, Expanded, Expr, NotExpanded, Root, Statement};
 
-use super::body_names::{parse_with, uses_of_parsed};
+use syn_parser::resolve::type_resolution_v2::bodies::{How, Lead};
+
+use super::body_names::{parse_with, reports, uses_of_parsed};
 
 /// Cargo writes this in a build. ploke only expands the macros of the standard library that it knows.
 fn build_with(release: &str) -> impl Fn(&Path) {
@@ -313,4 +316,35 @@ as_is! {
     /* a note */ fn go()   { same!( helper( ) ); }
 }";
     assert_eq!(uses(text), ["helper Call Function@1"]);
+}
+
+/// The words of a macro that makes an item are its own, too. Those that only one has written keep their IDs.
+#[test]
+fn a_made_function_tells_its_locals_from_the_words_of_the_caller() {
+    let text = "\
+pub fn x() {}
+macro_rules! make { ($name:ident, $e:expr) => { fn $name(x: u8) { $e; x(); let y = 1; y(); } }; }
+macro_rules! again { ($name:ident, $e:expr) => { make!($name, { let x = 2; $e }); }; }
+macro_rules! show { ($e:expr) => { $e }; }
+macro_rules! nested { ($name:ident, $e:expr) => { fn $name(x: u8) { show!($e); show!(x()); show!(x()) } }; }
+make!(a, x());
+again!(b, x());
+make!(c, show!(x()));
+nested!(d, x());";
+    let output = parse(text);
+    let mut codes = 0;
+    for report in reports(&output) {
+        let calls = report.uses.iter().filter(|one| one.kind == UseKind::Call);
+        // `x` of the caller is the function, and the others are locals
+        let is_function = calls.map(|one| match &one.leads {
+            Answer::All(found) => matches!(found[..], [Lead { how: How::One, .. }]),
+            Answer::AtLeast(_) => false,
+        });
+        let is_function: Vec<_> = is_function.collect();
+        if !is_function.is_empty() {
+            assert_eq!(is_function, [true, false, false], "{report:?}");
+            codes += 1;
+        }
+    }
+    assert_eq!(codes, 4);
 }

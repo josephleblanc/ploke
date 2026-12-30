@@ -30,7 +30,9 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece, Tokens};
+use ploke_mbe::{
+    BuiltinDerive, Context, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece, Tokens,
+};
 use rayon::prelude::*;
 
 use super::nodes::{
@@ -73,6 +75,7 @@ pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
 pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
+pub(crate) use words::words;
 
 /// As in rustc, if no target of the package asks for more.
 const DEEPEST: usize = 128;
@@ -108,6 +111,13 @@ impl Source {
         }
     }
 
+    fn marks(&self) -> &[ItemMark] {
+        match self {
+            Self::File(_) => &[],
+            Self::Made(made) => &made.marks,
+        }
+    }
+
     fn text(&self, bytes: Range<usize>) -> &str {
         match self {
             Self::File(text) => &text[bytes],
@@ -137,7 +147,9 @@ pub(crate) struct MadeText {
     pub(crate) call: MacroCallNodeId,
     /// Its place in `CodeGraph::macro_calls`.
     index: usize,
-    tokens: Tokens,
+    pub(crate) tokens: Tokens,
+    /// What the contexts of the tokens stand for, from 1 on.
+    pub(crate) marks: Vec<ItemMark>,
     /// The text that has the call, and where in it, if another call made that.
     outer: Option<(Arc<MadeText>, Range<usize>)>,
     /// What stands in the brackets of the call in the file, if this call stands in one that another made.
@@ -166,9 +178,19 @@ pub(crate) struct Derived {
     failed: Arc<[FailedCall]>,
 }
 
+/// A call of a macro that has made items.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ItemMark {
+    pub(crate) call: MacroCallNodeId,
+    /// That of the definition.
+    pub(crate) edition: Edition,
+}
+
 /// What a call gives before it is visited.
 struct Made {
     tokens: Tokens,
+    /// See [`MadeText::marks`].
+    marks: Vec<ItemMark>,
     /// What stands in the brackets of the call.
     argument: Tokens,
     /// The file, if it is an `include!`.
@@ -1693,6 +1715,7 @@ impl Walk {
         };
         Ok(Some(Made {
             tokens: tokens.without_origins(),
+            marks: Vec::new(),
             argument: argument_of(call)?,
             included: Some(Arc::new(included)),
         }))
@@ -1718,6 +1741,7 @@ impl Walk {
         }
         Ok(Some(Made {
             tokens: selected.tokens,
+            marks: call.source.marks().to_vec(),
             argument,
             included: None,
         }))
@@ -1756,7 +1780,13 @@ impl Walk {
         let read = definition.rules(edition);
         let read = read.map_err(|error| CallGap::Definition(error.clone()))?;
         let argument = argument_of(call)?;
-        let made = read.expand(&argument, home.into());
+        let mut marks = call.source.marks().to_vec();
+        marks.push(ItemMark {
+            call: recorded.id,
+            edition,
+        });
+        let own = u32::try_from(marks.len()).expect("the depth of calls is limited");
+        let made = read.expand_in(&argument, home.into(), &mut |_| Context(own));
         let made = made.map_err(|error| CallGap::Call(error.to_string()))?;
         // An item says which crate `$crate` is. Else it would mean one of the crate that has the call.
         let here = names.home(self.module.target);
@@ -1766,6 +1796,7 @@ impl Walk {
         });
         Ok(Made {
             tokens: made,
+            marks,
             argument,
             included: None,
         })
@@ -1803,6 +1834,7 @@ impl Walk {
             call: id,
             index: call.index,
             tokens: made.tokens,
+            marks: made.marks,
             outer,
             outermost,
             cfgs: call.site.own_cfgs.clone(),
@@ -1975,6 +2007,7 @@ fn expand_derive(
         call: call.id,
         index,
         tokens: Tokens::unread(made),
+        marks: Vec::new(),
         outer: None,
         outermost: Arc::default(),
         cfgs: derives.site.own_cfgs.clone(),

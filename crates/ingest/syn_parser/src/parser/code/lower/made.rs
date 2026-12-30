@@ -13,6 +13,7 @@ use syn::parse::{ParseStream, Parser as _};
 
 use super::super::ids::Maker;
 use super::*;
+use crate::parser::expand::{MadeText, words};
 use crate::parser::visitor::inside;
 
 /// What the expansion has to know of some code.
@@ -24,6 +25,68 @@ pub(in crate::parser) struct OpenCode {
     pub(in crate::parser) links: Vec<(LinkKind, Link)>,
     /// Where the rules of each `macro_rules!` stand in the text that was read.
     pub(in crate::parser) rules: Vec<(MacroRulesId, Range<usize>)>,
+    pub(in crate::parser) item: Option<MadeItem>,
+}
+
+/// The text of an item that a macro call around it has made.
+#[derive(Debug, Clone)]
+pub(in crate::parser) struct MadeItem {
+    text: Arc<MadeText>,
+    /// Where the piece that was parsed starts in it.
+    text_start: usize,
+    /// The words of locals and labels in the code that more than one has written: the macro and who calls it. Only they
+    /// are told apart. For all others it makes no difference, and they keep their IDs.
+    shared: HashSet<String>,
+}
+
+impl MadeItem {
+    pub(in crate::parser) fn new(text: Arc<MadeText>, text_start: usize) -> Self {
+        Self {
+            text,
+            text_start,
+            shared: HashSet::new(),
+        }
+    }
+
+    /// `bytes`: where the code stands.
+    fn find_shared(&mut self, declared: &HashSet<String>, bytes: Range<usize>) {
+        let bytes = self.text_start + bytes.start..self.text_start + bytes.end;
+        let mut first: HashMap<&str, Context> = HashMap::new();
+        for (token, context) in self.text.tokens.in_context(bytes) {
+            for word in words(token) {
+                let known = first.entry(word.text).or_insert(context);
+                if *known != context && declared.contains(word.text) {
+                    self.shared.insert(word.text.to_string());
+                }
+            }
+        }
+    }
+}
+
+/// The names of locals and labels in some code. All words in the brackets of a macro call can be one.
+#[derive(Default)]
+pub(super) struct Declared(HashSet<String>);
+
+impl Declared {
+    fn add(&mut self, token: &str) {
+        self.0
+            .extend(words(token).map(|word| word.text.to_string()));
+    }
+}
+
+impl<'ast> Visit<'ast> for Declared {
+    fn visit_pat_ident(&mut self, own: &'ast syn::PatIdent) {
+        self.add(&own.ident.to_string());
+        syn::visit::visit_pat_ident(self, own);
+    }
+
+    fn visit_label(&mut self, own: &'ast syn::Label) {
+        self.add(&own.name.ident.to_string());
+    }
+
+    fn visit_macro(&mut self, own: &'ast syn::Macro) {
+        self.add(&own.tokens.to_string());
+    }
 }
 
 /// A number in [`OpenCode::links`]. `None` where only what is around the code counts.
@@ -167,6 +230,33 @@ fn imports_of(tree: &syn::UseTree, path: &mut Vec<String>, found: &mut Vec<Block
 }
 
 impl<'a> Lowering<'a> {
+    /// Tells the words of the macro that made the item from those of its caller. `end`: where the code ends in the piece
+    /// that was parsed.
+    pub(super) fn stand_in(
+        &mut self,
+        item: Option<MadeItem>,
+        end: usize,
+        declare: impl FnOnce(&mut Declared),
+    ) {
+        if let Some(mut item) = item.filter(|item| !item.text.marks.is_empty()) {
+            let mut declared = Declared::default();
+            declare(&mut declared);
+            item.find_shared(&declared.0, self.start..end);
+            self.go_on_in(item);
+        }
+    }
+
+    fn go_on_in(&mut self, item: MadeItem) {
+        let marks = item.text.marks.iter().map(|mark| Mark {
+            call: mark.call.into(),
+            definition: None,
+            inside: Context::ROOT,
+            edition: mark.edition,
+        });
+        self.made.marks = marks.collect();
+        self.open.item = Some(item);
+    }
+
     // ---- What the expansion has to know ----
 
     pub(super) fn link(&mut self, kind: LinkKind) {
@@ -252,19 +342,25 @@ impl<'a> Lowering<'a> {
 
     pub(super) fn local_word(&mut self, word: &str, span: Span) -> Name {
         let name = self.word(word);
-        match &self.made.tokens {
-            None => name,
-            Some(tokens) => {
-                let context = tokens.context_at(span.byte_range().start);
-                self.in_context(name, word, context)
-            }
-        }
+        let start = span.byte_range().start;
+        let context = match (&self.made.tokens, &self.open.item) {
+            (Some(tokens), _) => tokens.context_at(start),
+            (None, Some(item)) => item.text.tokens.context_at(item.text_start + start),
+            (None, None) => Context::ROOT,
+        };
+        self.in_context(name, word, context)
     }
 
     fn in_context(&mut self, name: Name, word: &str, context: Context) -> Name {
         let Some(at) = (context.0 as usize).checked_sub(1) else {
             return name;
         };
+        if let Some(item) = &self.open.item
+            && at < item.text.marks.len()
+            && !item.shared.contains(word)
+        {
+            return name;
+        }
         if let Some(known) = self.made.hidden.get(&(name, context)) {
             return *known;
         }
@@ -289,15 +385,28 @@ impl<'a> Lowering<'a> {
     /// Goes on with code that has been read. `open` then gets what is in the text that calls have made.
     pub(in crate::parser) fn resume(
         code: Code,
-        links: Vec<(LinkKind, Link)>,
+        open: &OpenCode,
         active_cfg: &'a ActiveCfg,
     ) -> Self {
         let owner = code.owner;
         let mut lowering = Self::new(owner, 0, active_cfg, TokenStream::new());
         let names = code.names.iter();
+        let names = names.filter(|(name, _)| code.hidden(*name).is_none());
         lowering.known = names.map(|(name, word)| (word.clone(), name)).collect();
         lowering.code = code;
-        lowering.open.links = links;
+        lowering.open.links = open.links.clone();
+        if let Some(item) = &open.item {
+            lowering.go_on_in(item.clone());
+            let marks = (1..).zip(&lowering.made.marks);
+            for (number, mark) in marks {
+                for (name, hidden) in lowering.code.hidden.iter() {
+                    if lowering.ids.hidden(hidden.inside, mark.call) == name {
+                        let known = (hidden.inside, Context(number));
+                        lowering.made.hidden.insert(known, name);
+                    }
+                }
+            }
+        }
         lowering
     }
 
@@ -311,6 +420,7 @@ impl<'a> Lowering<'a> {
             calls: std::mem::take(&mut self.open.calls),
             links: Vec::new(),
             rules: std::mem::take(&mut self.open.rules),
+            item: None,
         }
     }
 

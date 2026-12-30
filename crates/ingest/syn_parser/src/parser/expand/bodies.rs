@@ -147,7 +147,10 @@ impl Text<'_> {
     fn context_at(&self, byte: usize) -> Context {
         match self {
             Self::Made(tokens) => tokens.context_at(byte),
-            Self::Read(_) => Context::ROOT,
+            Self::Read(body) => match &body.source {
+                Source::File(_) => Context::ROOT,
+                Source::Made(made) => made.tokens.context_at(byte + body.text_start),
+            },
         }
     }
 }
@@ -310,8 +313,7 @@ fn conditions(graph: &CodeGraph) -> HashMap<BodyOwnerId, (Vec<String>, bool)> {
 
 impl<'a> Body<'a> {
     fn expand(&self, code: &Code) -> Result<Expanded, Vec<Needed>> {
-        let links = self.body.open.links.clone();
-        let mut lowering = Lowering::resume(code.clone(), links, self.active_cfg);
+        let mut lowering = Lowering::resume(code.clone(), &self.body.open, self.active_cfg);
         let mut state = State {
             texts: Vec::new(),
             rules: HashMap::new(),

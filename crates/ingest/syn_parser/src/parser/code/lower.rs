@@ -15,7 +15,7 @@ use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::parser::visitor::supported_syntax::known_foreign_item;
 
 mod made;
-pub(in crate::parser) use made::{BlockImport, Link, LinkKind, Mark, OpenCall, OpenCode};
+pub(in crate::parser) use made::{BlockImport, Link, LinkKind, MadeItem, Mark, OpenCall, OpenCode};
 use made::{Made, Stands};
 
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
@@ -62,9 +62,15 @@ impl<'a> Lowering<'a> {
         active_cfg: &'a ActiveCfg,
         inputs: &Inputs,
         block: &syn::Block,
+        item: Option<MadeItem>,
     ) -> (Code, OpenCode) {
         let code = quote::quote!(#inputs #block);
         let mut lowering = Self::new(owner, start, active_cfg, code);
+        let end = block.brace_token.span.close().byte_range().end;
+        lowering.stand_in(item, end, |declared| {
+            inputs.iter().for_each(|input| declared.visit_fn_arg(input));
+            declared.visit_block(block);
+        });
         let mut attributes = Attributes(Vec::new());
         inputs
             .iter()
@@ -83,8 +89,11 @@ impl<'a> Lowering<'a> {
         start: usize,
         active_cfg: &'a ActiveCfg,
         value: &syn::Expr,
+        item: Option<MadeItem>,
     ) -> (Code, OpenCode) {
         let mut lowering = Self::new(owner, start, active_cfg, value.to_token_stream());
+        let end = value.span().byte_range().end;
+        lowering.stand_in(item, end, |declared| declared.visit_expr(value));
         let mut attributes = Attributes(Vec::new());
         attributes.visit_expr(value);
         lowering.attributes(attributes);
@@ -1639,7 +1648,8 @@ mod tests {
         let cfg = ActiveCfg::of_package(&Default::default(), &Default::default()).expect("a cfg");
         let code: syn::ItemFn = syn::parse_str(text).expect("a function");
         let owner = FunctionNodeId::new_test(ploke_core::NodeId::Synthetic(Uuid::nil()));
-        Lowering::function(owner.into(), 0, &cfg, &code.sig.inputs, &code.block).0
+        let (inputs, block) = (&code.sig.inputs, &code.block);
+        Lowering::function(owner.into(), 0, &cfg, inputs, block, None).0
     }
 
     #[test]
