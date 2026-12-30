@@ -70,12 +70,13 @@ pub const MAX_TYPE_DEPTH: u32 = 32;
 /// An enum that is stored by the names of its variants. The transform writes them and `ploke-db` reads them, both by
 /// this one list.
 macro_rules! stored_names {
-    ($(#[$meta:meta])* $Name:ident { $($Variant:ident),+ $(,)? }) => {
+    ($(#[$meta:meta])* $Name:ident { $($(#[$about:meta])* $Variant:ident),+ $(,)? }) => {
         $(#[$meta])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
         pub enum $Name {
-            $($Variant),+
+            $($(#[$about])* $Variant),+
         }
+
 
         impl $Name {
             pub fn as_str(self) -> &'static str {
@@ -93,6 +94,8 @@ macro_rules! stored_names {
         }
     };
 }
+#[cfg(feature = "body_uses")]
+pub(super) use stored_names;
 
 stored_names! {
     /// The place in an item where a type is written: the `role` of a `type_use` row.

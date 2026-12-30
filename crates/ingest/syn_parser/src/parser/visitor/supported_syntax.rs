@@ -25,7 +25,7 @@ struct Check {
 
 /// What a text is found to have.
 #[derive(Debug)]
-pub(super) struct Checked {
+pub(in crate::parser) struct Checked {
     /// The `cfg` conditions on its items.
     pub(super) conditions: Vec<Expression>,
     /// Whether a macro call stands in the place of a type.
@@ -93,7 +93,7 @@ impl Check {
 }
 
 /// Checks a file parsed for edition 2018 or later.
-pub(super) fn check_file(file: &syn::File) -> Result<Checked, syn::Error> {
+pub(in crate::parser) fn check_file(file: &syn::File) -> Result<Checked, syn::Error> {
     let mut check = Check::default();
     syn::visit::Visit::visit_file(&mut check, file);
     check.finish()
@@ -132,7 +132,9 @@ pub(super) fn tilde_const_bound(tokens: &TokenStream) -> Option<syn::TraitBound>
 
 /// An item of an `extern` block, if the graph can represent it, and whether it is marked `safe`. `syn` returns
 /// `safe fn` as plain tokens.
-pub(super) fn known_foreign_item(item: &syn::ForeignItem) -> Option<(syn::ForeignItem, bool)> {
+pub(in crate::parser) fn known_foreign_item(
+    item: &syn::ForeignItem,
+) -> Option<(syn::ForeignItem, bool)> {
     use syn::ForeignItem::*;
     match item {
         Fn(_) | Static(_) | Type(_) | Macro(_) => Some((item.clone(), false)),

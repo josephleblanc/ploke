@@ -25,8 +25,8 @@ use crate::schema::subnode_variants::FileModuleNodeSchema;
 use crate::schema::{create_schema_all, list_stored_relations};
 
 mod link;
-pub use link::link_packages;
 use link::{LINK_TABLES, is_seen_by_others};
+pub use link::{link_packages, outside_links};
 
 /// Tables that hold no rows of the graph: keyword search and the workspace write two of them, the schema
 /// writes [`DATA_FORMAT_TABLE`], and [`StoredCrates`] is made from the fourth.
@@ -1047,12 +1047,26 @@ fn has_type(value: &DataValue, column_type: &str) -> bool {
     if let Some(list) = list {
         // In `[Int;4]` as the item of a list, the `;` belongs to the item
         let (item, len) = match list.rsplit_once(';') {
-            Some((item, len)) if !len.ends_with(']') => (item, Some(len)),
+            Some((item, len)) if !len.ends_with([']', ')']) => (item, Some(len)),
             _ => (list, None),
         };
         return matches!(value, DataValue::List(values)
             if len.is_none_or(|len| len == values.len().to_string())
                 && values.iter().all(|value| has_type(value, item)));
+    }
+    let tuple = column_type
+        .strip_prefix('(')
+        .and_then(|tuple| tuple.strip_suffix(')'));
+    if let Some(tuple) = tuple {
+        let mut depth = 0;
+        let types = tuple.split(|c| {
+            depth += i32::from("([".contains(c)) - i32::from(")]".contains(c));
+            c == ',' && depth == 0
+        });
+        let types: Vec<_> = types.collect();
+        return matches!(value, DataValue::List(values)
+            if values.len() == types.len()
+                && values.iter().zip(types).all(|(value, of)| has_type(value, of)));
     }
     match column_type {
         "Uuid" => matches!(value, DataValue::Uuid(_)),
@@ -1092,6 +1106,19 @@ fn query(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tuples_have_the_type_of_each_part() {
+        let list = |values: Vec<DataValue>| DataValue::List(values);
+        let places = |place: Vec<DataValue>| list(vec![list(place)]);
+        let row = |name: DataValue, place| list(vec![list(vec![name, places(place)])]);
+        let of = "[(String,[[Int;2]])]";
+        let place = || vec![1.into(), 2.into()];
+        assert!(has_type(&row("a".into(), place()), of));
+        assert!(!has_type(&row(1.into(), place()), of));
+        assert!(!has_type(&row("a".into(), vec![1.into()]), of));
+        assert!(!has_type(&list(vec![list(vec!["a".into()])]), of));
+    }
 
     #[test]
     fn a_row_that_does_not_fit_its_table_is_refused_by_name() {

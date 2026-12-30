@@ -1,0 +1,1812 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/broadcast/mod.rs
+104:9-104:25 crate::broadcast::BroadcastContext (type)
+104:9-104:31 src/broadcast/mod.rs:60:6
+107:21-107:43 core
+107:30-107:41 src/registry.rs:373:6
+108:26-108:38 crate::registry::WorkerThread (type)
+108:26-108:47 src/registry.rs:704:6
+108:50-108:56 core
+109:17-109:27 crate::latch::CountLatch (type)
+109:17-109:39 src/latch.rs:378:6
+111:10-111:13 core
+111:18-111:26 crate::job::StackJob (type)
+111:18-111:31 src/job.rs:95:6
+111:36-111:44 crate::latch::LatchRef (type)
+111:36-111:49 src/latch.rs:438:6
+112:10-112:17 core
+113:20-113:31 core
+113:25-113:29 core
+113:32-113:35 core
+113:46-113:56 src/job.rs:99:6
+115:14-115:30 src/registry.rs:489:6
+115:5-115:40 core
+118:11-118:15 src/latch.rs:400:6
+119:10-119:19 core
+119:22-119:25 core
+119:36-119:47 src/job.rs:107:6
+119:51-119:58 core
+128:68-128:76 crate::registry::Registry (type)
+130:12-130:32 crate::broadcast::BroadcastContext (type)
+132:15-132:21 crate::job::ArcJob (type)
+132:15-132:26 src/job.rs:188:6
+133:24-133:34 core
+135:13-135:66 core
+135:22-135:34 src/registry.rs:384:6
+135:38-135:54 crate::broadcast::BroadcastContext (type)
+135:38-135:60 src/broadcast/mod.rs:60:6
+136:13-136:33 core
+136:22-136:31 src/registry.rs:600:6
+140:21-140:43 core
+140:30-140:41 src/registry.rs:373:6
+141:35-141:38 core
+144:18-144:43 src/registry.rs:589:6
+144:9-144:45 core
+146:9-146:15 crate::job::ArcJob (type)
+146:9-146:34 src/job.rs:203:6
+149:14-149:30 src/registry.rs:489:6
+149:5-149:40 core
+21:12-21:32 crate::broadcast::BroadcastContext (type)
+25:14-25:26 crate::broadcast::broadcast_in
+25:32-25:40 crate::registry::Registry (type)
+25:32-25:49 src/registry.rs:334:6
+38:12-38:32 crate::broadcast::BroadcastContext (type)
+41:14-41:32 crate::broadcast::spawn_broadcast_in
+41:38-41:46 crate::registry::Registry (type)
+41:38-41:55 src/registry.rs:334:6
+46:17-46:29 crate::registry::WorkerThread (type)
+52:10-52:30 crate::broadcast::BroadcastContext (type)
+53:42-53:62 crate::broadcast::BroadcastContext (type)
+54:29-54:41 crate::registry::WorkerThread (type)
+54:29-54:50 src/registry.rs:704:6
+55:32-55:39 core
+56:11-56:27 crate::broadcast::BroadcastContext (type)
+56:9-56:10 core
+58:22-58:33 core
+64:19-64:23 Self (type)
+65:21-65:26 src/registry.rs:725:6
+76:25-76:29 Self (type)
+77:21-77:29 src/registry.rs:719:6
+77:32-77:43 src/registry.rs:373:6
+77:9-77:45 core
+81:25-81:45 crate::broadcast::BroadcastContext (type)
+82:13-82:17 Self (type)
+83:13-83:25 core
+84:14-84:19 core
+84:35-84:40 src/broadcast/mod.rs:66:6
+85:14-85:19 core
+85:41-85:52 src/broadcast/mod.rs:78:6
+86:14-86:19 core
+86:32-86:59 core
+86:44-86:52 src/registry.rs:719:6
+86:55-86:57 src/registry.rs:369:6
+87:14-87:20 core
+97:65-97:73 crate::registry::Registry (type)
+99:12-99:32 crate::broadcast::BroadcastContext (type)
+@src/job.rs
+101:37-101:41 Self (type)
+102:19-102:29 core
+102:32-102:38 core
+102:9-102:40 core
+105:38-105:42 Self (type)
+106:21-106:31 core
+106:34-106:51 src/job.rs:234:6
+110:15-110:18 crate::job::Job (type)
+110:23-110:40 crate::job::StackJob (type)
+112:8-112:13 crate::latch::Latch (type)
+117:38-117:42 Self (type)
+118:21-118:41 crate::unwind::AbortIfPanic
+119:32-119:35 core
+119:39-119:43 core
+119:46-119:52 core
+120:23-120:26 core
+120:32-120:41 crate::job::JobResult (type)
+120:32-120:47 src/job.rs:222:6
+121:9-121:19 crate::latch::Latch::set
+122:9-122:20 core
+139:12-139:25 crate::job::HeapJob (type)
+143:41-143:45 Self (type)
+144:18-144:25 crate::job::HeapJob (type)
+144:9-144:17 alloc
+150:49-150:53 Self (type)
+150:59-150:65 crate::job::JobRef (type)
+151:21-151:34 alloc
+151:9-151:15 crate::job::JobRef (type)
+151:9-151:20 src/job.rs:53:6
+155:49-155:53 Self (type)
+155:59-155:65 crate::job::JobRef (type)
+159:23-159:35 src/job.rs:152:6
+163:12-163:15 crate::job::Job (type)
+163:20-163:33 crate::job::HeapJob (type)
+168:20-168:33 alloc
+168:47-168:51 Self (type)
+169:9-169:19 core
+182:12-182:24 crate::job::ArcJob (type)
+186:41-186:45 Self (type)
+187:18-187:24 crate::job::ArcJob (type)
+187:9-187:17 alloc
+193:48-193:52 Self (type)
+193:58-193:64 crate::job::JobRef (type)
+194:21-194:34 alloc
+194:35-194:45 core
+194:9-194:15 crate::job::JobRef (type)
+194:9-194:20 src/job.rs:53:6
+198:48-198:52 Self (type)
+198:58-198:64 crate::job::JobRef (type)
+202:18-202:22 Self (type)
+202:18-202:34 src/job.rs:195:6
+206:12-206:15 crate::job::Job (type)
+206:20-206:32 crate::job::ArcJob (type)
+211:20-211:33 alloc
+211:47-211:51 Self (type)
+212:9-212:19 core
+216:9-216:21 crate::job::JobResult (type)
+217:46-217:50 Self (type)
+218:15-218:37 crate::unwind::halt_unwinding
+218:41-218:45 core
+219:13-219:15 core
+219:22-219:35 crate::job::JobResult::Ok
+220:13-220:16 core
+220:23-220:39 crate::job::JobResult::Panic
+228:37-228:41 Self (type)
+230:13-230:28 crate::job::JobResult::None
+231:13-231:26 crate::job::JobResult::Ok
+232:13-232:29 crate::job::JobResult::Panic
+232:36-232:60 crate::unwind::resume_unwinding
+239:21-239:27 crate::job::JobRef (type)
+242:6-242:13 crate::job::JobFifo (type)
+243:28-243:32 Self (type)
+244:9-244:16 crate::job::JobFifo (type)
+245:20-245:33 crossbeam_deque
+249:32-249:36 Self (type)
+249:47-249:53 crate::job::JobRef (type)
+249:58-249:64 crate::job::JobRef (type)
+253:20-253:24 crossbeam_deque
+254:9-254:15 crate::job::JobRef (type)
+254:9-254:20 src/job.rs:53:6
+258:14-258:21 crate::job::JobFifo (type)
+258:6-258:9 crate::job::Job (type)
+261:38-261:42 Self (type)
+263:30-263:35 crossbeam_deque
+264:17-264:31 crossbeam_deque
+264:58-264:65 src/job.rs:65:6
+265:17-265:29 crossbeam_deque
+266:17-266:29 crossbeam_deque
+38:22-38:28 crate::job::JobRef (type)
+39:22-39:28 crate::job::JobRef (type)
+41:6-41:12 crate::job::JobRef (type)
+44:52-44:58 crate::job::JobRef (type)
+46:12-46:15 crate::job::Job (type)
+49:9-49:15 crate::job::JobRef (type)
+51:25-51:44 crate::job::Job::execute
+58:23-58:27 Self (type)
+63:34-63:38 Self (type)
+74:8-74:13 crate::latch::Latch (type)
+80:24-80:36 crate::job::JobResult (type)
+83:15-83:32 crate::job::StackJob (type)
+85:8-85:13 crate::latch::Latch (type)
+89:45-89:62 crate::job::StackJob (type)
+90:9-90:17 crate::job::StackJob (type)
+92:19-92:34 core
+92:35-92:39 core
+93:21-93:36 core
+93:37-93:52 crate::job::JobResult::None
+97:38-97:42 Self (type)
+97:47-97:53 crate::job::JobRef (type)
+98:9-98:15 crate::job::JobRef (type)
+98:9-98:20 src/job.rs:53:6
+@src/join/mod.rs
+101:54-101:63 crate::FnContext (type)
+102:18-102:19 core
+105:18-105:22 crate::join::join::call
+105:32-105:36 crate::join::join::call
+105:5-105:17 crate::join::join_context
+117:15-117:24 crate::FnContext (type)
+118:15-118:24 crate::FnContext (type)
+123:33-123:42 crate::FnContext (type)
+124:17-124:18 core
+124:19-124:28 crate::FnContext (type)
+124:19-124:33 src/lib.rs:854:6
+128:33-128:42 crate::FnContext (type)
+129:25-129:26 core
+129:27-129:36 crate::FnContext (type)
+129:27-129:41 src/lib.rs:854:6
+132:5-132:24 crate::registry::in_worker
+136:21-136:29 crate::job::StackJob (type)
+136:21-136:34 src/job.rs:95:6
+136:35-136:41 crate::join::join_context::call_b
+136:51-136:60 crate::latch::SpinLatch (type)
+136:51-136:65 src/latch.rs:168:6
+137:31-137:41 src/job.rs:99:6
+138:34-138:36 src/job.rs:60:6
+139:23-139:27 src/registry.rs:732:6
+142:24-142:46 crate::unwind::halt_unwinding
+142:47-142:53 crate::join::join_context::call_a
+144:13-144:15 core
+145:13-145:16 core
+145:25-145:48 crate::join::join_recover_from_panic
+153:28-153:33 src/latch.rs:184:6
+154:17-154:21 core
+154:43-154:57 src/registry.rs:763:6
+157:31-157:41 src/registry.rs:777:6
+158:43-158:48 src/latch.rs:184:6
+161:16-161:36 core
+161:32-161:34 src/job.rs:60:6
+165:38-165:48 src/job.rs:103:6
+168:27-168:34 src/registry.rs:867:6
+171:26-171:37 src/job.rs:107:6
+180:21-180:33 crate::registry::WorkerThread (type)
+181:19-181:32 crate::latch::SpinLatch (type)
+184:19-184:29 src/registry.rs:777:6
+185:5-185:29 crate::unwind::resume_unwinding
+@src/latch.rs
+101:32-101:36 Self (type)
+103:14-103:30 core
+103:31-103:37 crate::latch::SLEEPY
+103:39-103:47 crate::latch::SLEEPING
+103:49-103:65 core
+103:67-103:84 core
+104:14-104:19 core
+111:28-111:32 Self (type)
+112:18-112:23 src/latch.rs:135:6
+115:22-115:38 core
+115:39-115:47 crate::latch::SLEEPING
+115:49-115:54 crate::latch::UNSET
+115:56-115:72 core
+115:74-115:91 core
+126:32-126:36 Self (type)
+127:39-127:43 core
+127:44-127:47 crate::latch::SET
+127:49-127:65 core
+128:22-128:30 crate::latch::SLEEPING
+133:26-133:30 Self (type)
+134:20-134:24 core
+134:25-134:42 core
+134:47-134:50 crate::latch::SET
+138:22-138:31 crate::latch::CoreLatch (type)
+138:6-138:17 crate::latch::AsCoreLatch (type)
+140:23-140:27 Self (type)
+140:33-140:42 crate::latch::CoreLatch (type)
+149:17-149:26 crate::latch::CoreLatch (type)
+150:23-150:31 crate::registry::Registry (type)
+155:10-155:23 crate::latch::SpinLatch (type)
+161:35-161:47 crate::registry::WorkerThread (type)
+161:52-161:65 crate::latch::SpinLatch (type)
+162:9-162:18 crate::latch::SpinLatch (type)
+163:25-163:34 crate::latch::CoreLatch (type)
+163:25-163:39 src/latch.rs:85:6
+164:30-164:38 src/registry.rs:719:6
+165:41-165:46 src/registry.rs:725:6
+174:37-174:49 crate::registry::WorkerThread (type)
+174:54-174:67 crate::latch::SpinLatch (type)
+175:9-175:18 crate::latch::SpinLatch (type)
+177:15-177:24 crate::latch::SpinLatch (type)
+177:15-177:29 src/latch.rs:168:6
+182:26-182:30 Self (type)
+183:25-183:30 src/latch.rs:135:6
+187:22-187:35 crate::latch::SpinLatch (type)
+187:6-187:17 crate::latch::AsCoreLatch (type)
+189:23-189:27 Self (type)
+189:33-189:42 crate::latch::CoreLatch (type)
+194:16-194:29 crate::latch::SpinLatch (type)
+194:6-194:11 crate::latch::Latch (type)
+196:32-196:36 Self (type)
+197:24-197:32 crate::registry::Registry (type)
+203:13-203:42 core
+203:14-203:24 core
+210:13-210:29 core
+215:12-215:21 crate::latch::CoreLatch (type)
+215:12-215:26 src/latch.rs:129:6
+220:22-220:48 src/registry.rs:605:6
+233:6-233:15 crate::latch::LockLatch (type)
+235:34-235:43 crate::latch::LockLatch (type)
+236:9-236:18 crate::latch::LockLatch (type)
+237:16-237:26 std
+238:16-238:28 std
+243:35-243:39 Self (type)
+244:32-244:36 std
+244:39-244:45 core
+245:16-245:22 core
+246:28-246:32 std
+246:40-246:46 core
+248:9-248:15 core
+252:25-252:29 Self (type)
+253:32-253:36 std
+253:39-253:45 core
+254:16-254:22 core
+255:28-255:32 std
+255:40-255:46 core
+260:16-260:25 crate::latch::LockLatch (type)
+260:6-260:11 crate::latch::Latch (type)
+262:32-262:36 Self (type)
+263:35-263:39 std
+263:42-263:48 core
+264:9-264:15 core
+265:19-265:29 std
+283:17-283:26 crate::latch::CoreLatch (type)
+286:6-286:15 crate::latch::OnceLatch (type)
+288:28-288:37 crate::latch::OnceLatch (type)
+289:9-289:13 Self (type)
+290:25-290:34 crate::latch::CoreLatch (type)
+290:25-290:39 src/latch.rs:85:6
+298:22-298:26 Self (type)
+299:20-299:28 crate::registry::Registry (type)
+302:12-302:21 crate::latch::CoreLatch (type)
+302:12-302:26 src/latch.rs:129:6
+303:22-303:48 src/registry.rs:605:6
+308:22-308:31 crate::latch::OnceLatch (type)
+308:6-308:17 crate::latch::AsCoreLatch (type)
+310:23-310:27 Self (type)
+310:33-310:42 crate::latch::CoreLatch (type)
+323:11-323:25 crate::latch::CountLatchKind (type)
+331:16-331:25 crate::latch::CoreLatch (type)
+337:23-337:31 crate::registry::Registry (type)
+343:23-343:32 crate::latch::LockLatch (type)
+346:26-346:40 crate::latch::CountLatchKind (type)
+347:13-347:17 Self (type)
+349:13-349:37 crate::latch::CountLatchKind::Stealing (type)
+350:19-350:30 core
+350:43-350:48 core
+350:56-350:62 core
+352:13-352:37 crate::latch::CountLatchKind::Blocking (type)
+353:19-353:30 core
+353:43-353:48 core
+353:56-353:62 core
+359:6-359:16 crate::latch::CountLatch (type)
+360:38-360:50 crate::registry::WorkerThread (type)
+360:56-360:60 Self (type)
+361:9-361:13 Self (type)
+361:9-361:25 src/latch.rs:378:6
+364:59-364:71 crate::registry::WorkerThread (type)
+364:77-364:81 Self (type)
+365:9-365:13 Self (type)
+366:22-366:38 core
+368:17-368:21 core
+368:32-368:56 crate::latch::CountLatchKind::Stealing (type)
+369:28-369:37 crate::latch::CoreLatch (type)
+369:28-369:42 src/latch.rs:85:6
+370:31-370:41 core
+370:48-370:56 src/registry.rs:719:6
+371:41-371:46 src/registry.rs:725:6
+373:17-373:21 core
+373:25-373:49 crate::latch::CountLatchKind::Blocking (type)
+374:28-374:37 crate::latch::LockLatch (type)
+374:28-374:42 src/latch.rs:240:6
+381:30-381:34 Self (type)
+382:40-382:49 core
+382:53-382:70 core
+386:25-386:29 Self (type)
+386:46-386:58 crate::registry::WorkerThread (type)
+388:13-388:37 crate::latch::CountLatchKind::Stealing (type)
+393:35-393:41 core
+394:34-394:47 core
+394:43-394:45 src/registry.rs:369:6
+394:49-394:70 core
+394:55-394:63 src/registry.rs:719:6
+394:66-394:68 src/registry.rs:369:6
+395:55-395:60 src/registry.rs:725:6
+396:23-396:33 src/registry.rs:777:6
+398:13-398:37 crate::latch::CountLatchKind::Blocking (type)
+398:57-398:61 src/latch.rs:257:6
+403:16-403:26 crate::latch::CountLatch (type)
+403:6-403:11 crate::latch::Latch (type)
+405:32-405:36 Self (type)
+406:28-406:37 core
+406:41-406:57 core
+410:17-410:41 crate::latch::CountLatchKind::Stealing (type)
+415:36-415:46 core
+416:24-416:33 crate::latch::CoreLatch (type)
+416:24-416:38 src/latch.rs:129:6
+417:25-417:74 core
+417:34-417:60 src/registry.rs:605:6
+420:17-420:41 crate::latch::CountLatchKind::Blocking (type)
+420:59-420:68 crate::latch::LockLatch (type)
+420:59-420:73 crate::latch::Latch::set
+432:9-432:24 crate::latch::LatchRef (type)
+433:37-433:52 crate::latch::LatchRef (type)
+434:9-434:17 crate::latch::LatchRef (type)
+436:21-436:32 core
+441:31-441:46 crate::latch::LatchRef (type)
+443:19-443:34 crate::latch::LatchRef (type)
+446:15-446:19 Self (type)
+452:16-452:21 crate::latch::Latch (type)
+452:26-452:41 crate::latch::LatchRef (type)
+452:9-452:14 crate::latch::Latch (type)
+454:32-454:36 Self (type)
+455:9-455:15 crate::latch::Latch::set
+54:33-54:42 crate::latch::CoreLatch (type)
+79:6-79:15 crate::latch::CoreLatch (type)
+81:17-81:21 Self (type)
+82:9-82:13 Self (type)
+83:20-83:36 core
+91:31-91:35 Self (type)
+93:14-93:30 core
+93:31-93:36 crate::latch::UNSET
+93:38-93:44 crate::latch::SLEEPY
+93:46-93:62 core
+93:64-93:81 core
+94:14-94:19 core
+@src/lib.rs
+115:5-115:30 crate::sleep::counters::THREADS_MAX
+137:5-137:30 crate::registry::Registry (type)
+137:5-137:51 src/registry.rs:348:6
+143:11-143:20 crate::ErrorKind (type)
+170:34-170:46 crate::registry::DefaultSpawn (type)
+181:31-181:43 crate::PanicHandler (alias)
+190:31-190:43 crate::StartHandler (alias)
+193:30-193:41 crate::ExitHandler (alias)
+208:14-208:31 crate::ThreadPoolBuilder (type)
+226:18-226:35 crate::ThreadPoolBuilder (type)
+227:21-227:25 Self (type)
+228:9-228:26 crate::ThreadPoolBuilder (type)
+231:28-231:32 core
+232:30-232:34 core
+233:25-233:29 core
+234:28-234:32 core
+235:27-235:31 core
+236:28-236:40 crate::registry::DefaultSpawn
+242:6-242:23 crate::ThreadPoolBuilder (type)
+244:21-244:25 Self (type)
+245:9-245:13 Self (type)
+245:9-245:22 core
+251:9-251:29 crate::ThreadPoolBuilder (type)
+253:8-253:19 crate::registry::ThreadSpawn (type)
+256:18-256:22 Self (type)
+256:34-256:44 crate::thread_pool::ThreadPool (type)
+256:46-256:66 crate::ThreadPoolBuildError (type)
+257:9-257:19 crate::thread_pool::ThreadPool (type)
+257:9-257:26 src/thread_pool/mod.rs:66:6
+277:25-277:29 Self (type)
+277:45-277:65 crate::ThreadPoolBuildError (type)
+278:24-278:54 crate::registry::init_global_registry
+279:18-279:35 src/registry.rs:394:6
+279:9-279:37 core
+280:9-280:11 core
+284:6-284:23 crate::ThreadPoolBuilder (type)
+322:34-322:38 Self (type)
+322:79-322:99 crate::ThreadPoolBuildError (type)
+324:15-324:28 crate::registry::ThreadBuilder (type)
+325:20-325:30 crate::thread_pool::ThreadPool (type)
+327:9-327:27 std
+329:18-329:31 src/lib.rs:449:6
+330:39-330:64 std
+331:28-331:32 core
+331:48-331:52 src/registry.rs:40:6
+332:43-332:47 std
+332:53-332:62 alloc
+334:28-334:32 core
+334:48-334:58 src/registry.rs:45:6
+335:43-335:53 std
+337:29-337:41 std
+337:52-337:59 core
+338:21-338:23 core
+340:18-340:23 src/lib.rs:258:6
+341:13-341:15 core
+341:16-341:25 core
+346:9-346:29 crate::ThreadPoolBuilder (type)
+433:29-433:33 Self (type)
+433:48-433:81 crate::ThreadPoolBuilder (type)
+433:66-433:80 crate::registry::CustomSpawn (type)
+435:18-435:31 crate::registry::ThreadBuilder (type)
+437:9-437:26 crate::ThreadPoolBuilder (type)
+438:28-438:39 crate::registry::CustomSpawn (type)
+438:28-438:44 src/registry.rs:113:6
+452:31-452:35 Self (type)
+458:25-458:29 Self (type)
+463:17-463:46 std
+464:22-464:25 core
+464:32-464:35 core
+465:22-465:31 core
+468:19-468:27 std
+469:18-469:20 core
+470:18-470:26 core
+470:31-470:46 core
+470:47-470:49 core
+470:51-470:53 core
+472:17-472:21 core
+473:17-473:21 core
+473:35-473:42 core
+478:19-478:27 std
+479:18-479:20 core
+480:18-480:26 core
+480:31-480:46 core
+480:47-480:49 core
+480:51-480:53 core
+482:17-482:21 core
+483:22-483:29 core
+489:29-489:33 Self (type)
+490:38-490:44 core
+491:14-491:15 core
+491:9-491:13 core
+496:31-496:35 Self (type)
+496:52-496:56 Self (type)
+500:32-500:36 core
+500:37-500:45 alloc
+529:28-529:32 Self (type)
+529:57-529:61 Self (type)
+547:35-547:39 Self (type)
+547:44-547:48 Self (type)
+553:32-553:36 Self (type)
+553:52-553:64 crate::PanicHandler (alias)
+554:28-554:32 core
+571:33-571:37 Self (type)
+571:60-571:64 Self (type)
+575:30-575:34 core
+575:35-575:43 alloc
+580:24-580:28 Self (type)
+585:27-585:31 Self (type)
+585:55-585:59 Self (type)
+586:27-586:31 core
+618:30-618:34 Self (type)
+618:39-618:43 Self (type)
+623:27-623:31 Self (type)
+628:32-628:36 Self (type)
+628:52-628:64 crate::StartHandler (alias)
+629:28-629:32 core
+638:33-638:37 Self (type)
+638:60-638:64 Self (type)
+642:30-642:34 core
+642:35-642:43 alloc
+647:31-647:35 Self (type)
+647:51-647:62 crate::ExitHandler (alias)
+648:27-648:31 core
+657:32-657:36 Self (type)
+657:58-657:62 Self (type)
+661:29-661:33 core
+661:34-661:42 alloc
+667:6-667:19 crate::Configuration (type)
+669:21-669:34 crate::Configuration (type)
+670:9-670:22 crate::Configuration (type)
+671:22-671:39 crate::ThreadPoolBuilder (type)
+671:22-671:44 src/lib.rs:246:6
+676:18-676:22 Self (type)
+676:34-676:44 crate::thread_pool::ThreadPool (type)
+677:22-677:27 src/lib.rs:258:6
+677:30-677:37 core
+677:38-677:47 core
+681:31-681:35 Self (type)
+681:52-681:56 Self (type)
+685:37-685:48 src/lib.rs:502:6
+690:28-690:32 Self (type)
+690:57-690:70 crate::Configuration (type)
+691:37-691:48 src/lib.rs:532:6
+696:33-696:37 Self (type)
+696:60-696:73 crate::Configuration (type)
+700:37-700:50 src/lib.rs:577:6
+705:27-705:31 Self (type)
+705:55-705:59 Self (type)
+706:37-706:47 src/lib.rs:588:6
+711:30-711:34 Self (type)
+711:39-711:43 Self (type)
+712:37-712:50 src/lib.rs:621:6
+717:33-717:37 Self (type)
+717:60-717:73 crate::Configuration (type)
+721:37-721:50 src/lib.rs:644:6
+726:32-726:36 Self (type)
+726:58-726:71 crate::Configuration (type)
+730:37-730:49 src/lib.rs:663:6
+735:21-735:25 Self (type)
+735:30-735:47 crate::ThreadPoolBuilder (type)
+740:6-740:26 crate::ThreadPoolBuildError (type)
+741:18-741:27 crate::ErrorKind (type)
+741:32-741:52 crate::ThreadPoolBuildError (type)
+742:9-742:29 crate::ThreadPoolBuildError (type)
+745:24-745:28 Self (type)
+746:30-746:48 crate::ErrorKind::IOError
+746:55-746:93 core
+746:57-746:61 core
+746:67-746:93 core
+756:16-756:36 crate::ThreadPoolBuildError (type)
+758:21-758:25 Self (type)
+760:13-760:52 crate::ErrorKind::GlobalPoolAlreadyInitialized
+760:56-760:87 crate::GLOBAL_POOL_ALREADY_INITIALIZED
+761:13-761:50 crate::ErrorKind::CurrentThreadAlreadyInPool
+761:54-761:84 crate::CURRENT_THREAD_ALREADY_IN_POOL
+762:13-762:31 crate::ErrorKind::IOError
+762:44-762:55 core
+766:16-766:20 Self (type)
+768:13-768:52 crate::ErrorKind::GlobalPoolAlreadyInitialized
+768:55-768:92 crate::ErrorKind::CurrentThreadAlreadyInPool
+768:96-768:100 core
+769:13-769:31 crate::ErrorKind::IOError
+769:38-769:42 core
+774:23-774:43 crate::ThreadPoolBuildError (type)
+775:13-775:17 Self (type)
+777:13-777:50 crate::ErrorKind::CurrentThreadAlreadyInPool
+777:54-777:84 crate::CURRENT_THREAD_ALREADY_IN_POOL
+777:85-777:88 core
+778:13-778:52 crate::ErrorKind::GlobalPoolAlreadyInitialized
+778:56-778:87 crate::GLOBAL_POOL_ALREADY_INITIALIZED
+778:88-778:91 core
+779:13-779:31 crate::ErrorKind::IOError
+779:40-779:43 core
+787:27-787:40 crate::Configuration (type)
+788:12-788:24 src/lib.rs:737:6
+788:27-788:39 src/lib.rs:281:6
+788:42-788:49 core
+788:50-788:59 core
+791:24-791:44 crate::ThreadPoolBuilder (type)
+792:13-792:17 Self (type)
+793:13-793:30 crate::ThreadPoolBuilder (type)
+808:29-808:47 crate::{impl#9}::fmt::ClosurePlaceholder (type)
+809:21-809:25 Self (type)
+810:19-810:28 core
+813:47-813:53 core
+813:56-813:59 core
+813:64-813:82 src/lib.rs:807:35
+814:43-814:49 core
+814:52-814:55 core
+814:60-814:78 src/lib.rs:807:35
+815:43-815:49 core
+815:52-815:55 core
+815:60-815:78 src/lib.rs:807:35
+816:41-816:47 core
+816:50-816:53 core
+816:58-816:76 src/lib.rs:807:35
+818:11-818:23 core
+819:14-819:19 core
+820:14-820:19 core
+821:14-821:19 core
+822:14-822:19 core
+823:14-823:19 core
+824:14-824:19 core
+825:14-825:19 core
+826:14-826:19 core
+827:14-827:20 core
+832:21-832:34 crate::Configuration (type)
+833:13-833:17 Self (type)
+834:22-834:25 core
+847:6-847:15 crate::FnContext (type)
+849:31-849:35 Self (type)
+850:9-850:18 crate::FnContext (type)
+852:22-852:33 core
+857:6-857:15 crate::FnContext (type)
+861:22-861:26 Self (type)
+@src/registry.rs
+1000:15-1000:19 src/registry.rs:996:6
+107:9-107:23 crate::registry::CustomSpawn (type)
+109:14-109:27 crate::registry::ThreadBuilder (type)
+111:36-111:40 Self (type)
+112:9-112:20 crate::registry::CustomSpawn
+116:25-116:39 crate::registry::CustomSpawn (type)
+116:9-116:20 crate::registry::ThreadSpawn (type)
+118:14-118:27 crate::registry::ThreadBuilder (type)
+123:19-123:23 Self (type)
+123:33-123:46 crate::registry::ThreadBuilder (type)
+124:9-124:17 core
+129:23-129:33 crate::registry::ThreadInfo (type)
+130:12-130:17 crate::sleep::Sleep (type)
+131:29-131:35 crate::job::JobRef (type)
+132:34-132:40 crate::job::JobRef (type)
+133:31-133:43 crate::PanicHandler (alias)
+134:31-134:43 crate::StartHandler (alias)
+135:30-135:41 crate::ExitHandler (alias)
+156:37-156:45 crate::registry::Registry (type)
+156:50-156:54 core
+157:33-157:42 std
+162:49-162:57 crate::registry::Registry (type)
+163:25-163:48 crate::registry::default_global_registry
+163:5-163:24 crate::registry::set_global_registry
+164:10-164:17 core
+167:27-167:43 crate::registry::THE_REGISTRY_SET
+167:44-167:56 std
+168:57-168:69 crate::registry::THE_REGISTRY
+169:26-169:32 core
+169:35-169:40 core
+171:10-171:16 core
+177:14-177:34 crate::ThreadPoolBuilder (type)
+178:26-178:34 crate::registry::Registry (type)
+178:37-178:57 crate::ThreadPoolBuildError (type)
+180:8-180:19 crate::registry::ThreadSpawn (type)
+182:28-182:36 crate::registry::Registry (type)
+182:28-182:41 src/registry.rs:322:6
+182:5-182:24 crate::registry::set_global_registry
+187:63-187:71 crate::registry::Registry (type)
+187:74-187:94 crate::ThreadPoolBuildError (type)
+189:31-189:39 crate::registry::Registry (type)
+189:42-189:62 crate::ThreadPoolBuildError (type)
+191:22-191:25 core
+191:26-191:46 crate::ThreadPoolBuildError (type)
+191:26-191:51 src/lib.rs:743:6
+192:9-192:48 crate::ErrorKind::GlobalPoolAlreadyInitialized
+195:22-195:31 std
+195:5-195:21 crate::registry::THE_REGISTRY_SET
+196:18-196:26 core
+196:29-196:32 core
+196:48-196:56 crate::registry::Registry (type)
+200:35-200:47 crate::registry::THE_REGISTRY
+200:49-200:54 core
+200:55-200:59 core
+201:33-201:45 crate::registry::THE_REGISTRY
+201:48-201:54 core
+201:57-201:73 core
+209:44-209:52 crate::registry::Registry (type)
+209:55-209:75 crate::ThreadPoolBuildError (type)
+210:18-210:26 crate::registry::Registry (type)
+210:18-210:31 src/registry.rs:322:6
+210:32-210:49 crate::ThreadPoolBuilder (type)
+210:32-210:54 src/lib.rs:246:6
+218:41-218:44 core
+218:53-218:67 src/lib.rs:747:6
+219:23-219:35 crate::registry::WorkerThread (type)
+219:23-219:44 src/registry.rs:704:6
+219:47-219:54 core
+220:23-220:40 crate::ThreadPoolBuilder (type)
+220:23-220:45 src/lib.rs:246:6
+220:48-220:59 src/lib.rs:532:6
+220:63-220:81 src/lib.rs:550:6
+221:31-221:39 crate::registry::Registry (type)
+221:31-221:44 src/registry.rs:322:6
+222:28-222:33 core
+230:31-230:39 crate::registry::Registry (type)
+232:19-232:33 crate::registry::Terminator (type)
+233:18-233:22 Self (type)
+234:16-234:25 src/registry.rs:600:6
+234:9-234:27 core
+238:6-238:14 crate::registry::Registry (type)
+240:22-240:42 crate::ThreadPoolBuilder (type)
+241:21-241:25 Self (type)
+241:28-241:48 crate::ThreadPoolBuildError (type)
+243:12-243:23 crate::registry::ThreadSpawn (type)
+246:25-246:33 core
+246:42-246:57 src/lib.rs:486:6
+246:61-246:83 crate::max_num_threads
+248:37-248:54 src/lib.rs:625:6
+251:14-251:17 core
+253:21-253:37 crossbeam_deque
+255:21-255:37 crossbeam_deque
+258:38-258:45 crossbeam_deque
+25:20-25:26 crate::job::JobRef (type)
+261:14-261:19 core
+264:14-264:17 core
+265:30-265:46 crossbeam_deque
+266:38-266:45 crossbeam_deque
+269:14-269:19 core
+26:22-26:28 crate::job::JobRef (type)
+271:24-271:32 alloc
+271:33-271:41 crate::registry::Registry (type)
+272:36-272:45 core
+272:48-272:51 core
+272:52-272:62 crate::registry::ThreadInfo (type)
+272:52-272:67 src/registry.rs:641:6
+272:69-272:76 core
+273:20-273:25 crate::sleep::Sleep (type)
+273:20-273:30 src/sleep/mod.rs:66:6
+274:28-274:41 crossbeam_deque
+275:25-275:35 std
+276:30-276:46 core
+277:36-277:54 src/lib.rs:555:6
+278:36-278:54 src/lib.rs:630:6
+279:35-279:52 src/lib.rs:649:6
+27:19-27:27 crate::registry::Registry (type)
+283:21-283:31 crate::registry::Terminator
+285:51-285:60 core
+285:63-285:66 core
+285:87-285:96 core
+286:26-286:39 crate::registry::ThreadBuilder (type)
+287:31-287:46 src/lib.rs:492:6
+288:37-288:51 src/lib.rs:582:6
+289:27-289:37 core
+296:21-296:33 crate::registry::WorkerThread (type)
+296:21-296:42 src/registry.rs:704:6
+296:45-296:52 core
+297:28-297:31 core
+297:32-297:52 crate::ThreadPoolBuildError (type)
+297:32-297:57 src/lib.rs:743:6
+298:25-298:62 crate::ErrorKind::CurrentThreadAlreadyInPool
+304:37-304:50 alloc
+304:51-304:59 alloc
+304:60-304:72 crate::registry::WorkerThread (type)
+304:60-304:78 core
+307:21-307:33 crate::registry::WorkerThread (type)
+307:21-307:46 src/registry.rs:713:6
+308:21-308:31 crate::latch::Latch::set
+308:33-308:54 core
+308:54-308:61 core
+313:20-313:23 core
+313:37-313:54 src/lib.rs:454:6
+313:57-313:62 crate::registry::ThreadSpawn::spawn
+314:24-314:27 core
+314:28-314:48 crate::ThreadPoolBuildError (type)
+314:28-314:53 src/lib.rs:743:6
+314:54-314:72 crate::ErrorKind::IOError
+319:9-319:20 core
+31:6-31:19 crate::registry::ThreadBuilder (type)
+321:9-321:11 core
+324:36-324:44 crate::registry::Registry (type)
+326:33-326:45 crate::registry::WorkerThread (type)
+326:33-326:54 src/registry.rs:704:6
+327:45-327:52 core
+328:17-328:32 crate::registry::global_registry
+332:13-332:23 core
+33:19-33:23 Self (type)
+341:33-341:45 crate::registry::WorkerThread (type)
+341:33-341:54 src/registry.rs:704:6
+342:30-342:37 core
+343:17-343:32 crate::registry::global_registry
+343:17-343:48 core
+343:35-343:46 src/registry.rs:373:6
+345:17-345:56 core
+345:43-345:54 src/registry.rs:373:6
+351:35-351:39 Self (type)
+351:52-351:64 crate::registry::WorkerThread (type)
+353:26-353:38 crate::registry::WorkerThread (type)
+353:26-353:47 src/registry.rs:704:6
+353:50-353:56 core
+354:16-354:38 core
+354:16-354:51 core
+354:23-354:31 src/registry.rs:719:6
+354:34-354:36 src/registry.rs:369:6
+354:47-354:49 src/registry.rs:369:6
+355:17-355:21 core
+357:17-357:21 core
+363:23-363:27 Self (type)
+363:32-363:42 crate::registry::RegistryId (type)
+366:9-366:19 crate::registry::RegistryId (type)
+367:34-367:38 Self (type)
+371:32-371:36 Self (type)
+372:27-372:30 alloc
+375:33-375:37 Self (type)
+376:16-376:19 core
+376:27-376:49 crate::unwind::halt_unwinding
+378:31-378:51 crate::unwind::AbortIfPanic
+379:20-379:24 core
+380:17-380:24 core
+381:17-381:28 core
+38:18-38:22 Self (type)
+390:38-390:42 Self (type)
+392:25-392:29 src/latch.rs:257:6
+39:19-39:27 core
+414:35-414:39 Self (type)
+414:50-414:56 crate::job::JobRef (type)
+415:29-415:41 crate::registry::WorkerThread (type)
+415:29-415:50 src/registry.rs:704:6
+417:31-417:38 core
+417:44-417:76 core
+417:44-417:89 core
+417:61-417:69 src/registry.rs:719:6
+417:72-417:74 src/registry.rs:369:6
+417:85-417:87 src/registry.rs:369:6
+418:34-418:38 src/registry.rs:732:6
+420:22-420:28 src/registry.rs:444:6
+428:27-428:31 Self (type)
+428:47-428:53 crate::job::JobRef (type)
+435:34-435:38 core
+435:39-435:56 core
+43:24-43:28 Self (type)
+440:50-440:58 crossbeam_deque
+442:28-442:32 crossbeam_deque
+443:20-443:37 src/sleep/mod.rs:221:6
+446:26-446:30 Self (type)
+447:29-447:37 crossbeam_deque
+450:26-450:30 Self (type)
+450:42-450:48 crate::job::JobRef (type)
+452:38-452:43 crossbeam_deque
+453:17-453:31 crossbeam_deque
+453:47-453:51 core
+454:17-454:29 crossbeam_deque
+454:40-454:44 core
+455:17-455:29 crossbeam_deque
+465:37-465:41 Self (type)
+465:88-465:94 crate::job::JobRef (type)
+466:25-466:36 src/registry.rs:373:6
+466:54-466:57 core
+468:46-468:50 std
+468:53-468:59 core
+476:38-476:42 core
+476:43-476:60 core
+481:24-481:40 core
+481:35-481:38 alloc
+481:56-481:59 core
+482:38-482:55 core
+482:49-482:53 core
+482:56-482:59 core
+483:24-483:28 crossbeam_deque
+486:26-486:37 src/registry.rs:373:6
+487:24-487:50 src/sleep/mod.rs:202:6
+496:37-496:41 Self (type)
+498:21-498:33 crate::registry::WorkerThread (type)
+49:16-49:20 Self (type)
+502:33-502:45 crate::registry::WorkerThread (type)
+502:33-502:54 src/registry.rs:704:6
+503:30-503:37 core
+504:22-504:36 src/registry.rs:540:6
+505:23-505:55 core
+505:23-505:68 core
+505:40-505:48 src/registry.rs:719:6
+505:51-505:53 src/registry.rs:369:6
+505:64-505:66 src/registry.rs:369:6
+506:22-506:37 src/registry.rs:563:6
+50:18-50:27 crate::registry::main_loop
+511:17-511:19 core
+517:38-517:42 Self (type)
+519:21-519:33 crate::registry::WorkerThread (type)
+522:42-522:51 crate::latch::LockLatch (type)
+522:62-522:71 crate::latch::LockLatch (type)
+522:62-522:76 src/latch.rs:240:6
+524:20-524:24 std
+524:9-524:19 /rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/std/src/thread/local.rs:292:101
+526:27-526:39 crate::registry::WorkerThread (type)
+526:27-526:48 src/registry.rs:704:6
+526:51-526:58 core
+527:23-527:31 crate::job::StackJob (type)
+527:23-527:36 src/job.rs:95:6
+529:41-529:53 crate::registry::WorkerThread (type)
+529:41-529:62 src/registry.rs:704:6
+530:56-530:63 core
+531:21-531:23 core
+533:17-533:25 crate::latch::LatchRef (type)
+533:17-533:30 src/latch.rs:438:6
+535:18-535:24 src/registry.rs:444:6
+535:29-535:39 src/job.rs:99:6
+536:13-536:39 core
+536:23-536:37 src/latch.rs:249:6
+538:17-538:28 src/job.rs:107:6
+543:39-543:43 Self (type)
+543:62-543:74 crate::registry::WorkerThread (type)
+545:21-545:33 crate::registry::WorkerThread (type)
+54:21-54:34 crate::registry::ThreadBuilder (type)
+550:23-550:53 core
+550:23-550:66 core
+550:38-550:46 src/registry.rs:719:6
+550:49-550:51 src/registry.rs:369:6
+550:62-550:64 src/registry.rs:369:6
+551:21-551:30 crate::latch::SpinLatch (type)
+551:21-551:37 src/latch.rs:179:6
+552:19-552:27 crate::job::StackJob (type)
+552:19-552:32 src/job.rs:95:6
+554:37-554:49 crate::registry::WorkerThread (type)
+554:37-554:58 src/registry.rs:704:6
+555:52-555:59 core
+556:17-556:19 core
+55:13-55:17 Self (type)
+560:14-560:20 src/registry.rs:444:6
+560:25-560:35 src/job.rs:99:6
+561:24-561:34 src/registry.rs:777:6
+562:13-562:24 src/job.rs:107:6
+56:11-56:23 core
+57:14-57:19 core
+57:29-57:47 core
+57:43-57:45 src/registry.rs:369:6
+585:46-585:50 Self (type)
+586:45-586:54 core
+586:58-586:74 core
+588:29-588:39 core
+58:14-58:19 core
+594:30-594:34 Self (type)
+595:33-595:42 core
+595:46-595:62 core
+596:37-596:61 core
+596:55-596:59 core
+596:62-596:71 core
+597:26-597:35 crate::latch::OnceLatch (type)
+597:26-597:55 src/latch.rs:305:6
+59:14-59:19 core
+603:47-603:51 Self (type)
+604:20-604:46 src/sleep/mod.rs:202:6
+60:14-60:19 core
+617:13-617:22 crate::latch::LockLatch (type)
+61:14-61:20 core
+621:14-621:23 crate::latch::LockLatch (type)
+627:16-627:25 crate::latch::OnceLatch (type)
+630:22-630:28 crate::job::JobRef (type)
+633:6-633:16 crate::registry::ThreadInfo (type)
+634:29-634:35 crate::job::JobRef (type)
+634:41-634:51 crate::registry::ThreadInfo (type)
+635:9-635:19 crate::registry::ThreadInfo (type)
+636:21-636:30 crate::latch::LockLatch (type)
+636:21-636:35 src/latch.rs:240:6
+637:22-637:31 crate::latch::LockLatch (type)
+637:22-637:36 src/latch.rs:240:6
+638:24-638:33 crate::latch::OnceLatch (type)
+638:24-638:38 src/latch.rs:292:6
+649:20-649:26 crate::job::JobRef (type)
+652:22-652:28 crate::job::JobRef (type)
+655:11-655:18 crate::job::JobFifo (type)
+660:10-660:24 crate::registry::XorShift64Star (type)
+662:19-662:27 crate::registry::Registry (type)
+671:45-671:57 crate::registry::WorkerThread (type)
+671:69-671:78 core
+671:79-671:88 core
+674:11-674:24 crate::registry::ThreadBuilder (type)
+674:30-674:42 crate::registry::WorkerThread (type)
+675:21-675:34 crate::registry::ThreadBuilder (type)
+675:39-675:43 Self (type)
+676:9-676:13 Self (type)
+679:19-679:26 crate::job::JobFifo (type)
+679:19-679:31 src/job.rs:247:6
+681:18-681:32 crate::registry::XorShift64Star (type)
+681:18-681:37 src/registry.rs:986:6
+687:15-687:27 crate::registry::WorkerThread (type)
+688:18-688:22 Self (type)
+690:29-690:33 std
+690:9-690:28 crate::registry::WORKER_THREAD_STATE
+691:23-691:26 core
+691:29-691:31 core
+692:15-692:18 core
+692:19-692:28 core
+697:6-697:18 crate::registry::WorkerThread (type)
+702:39-702:51 crate::registry::WorkerThread (type)
+703:29-703:32 std
+703:9-703:28 crate::registry::WORKER_THREAD_STATE
+708:42-708:54 crate::registry::WorkerThread (type)
+709:29-709:33 std
+709:9-709:28 crate::registry::WORKER_THREAD_STATE
+710:23-710:26 core
+710:29-710:36 core
+711:15-711:18 core
+717:29-717:33 Self (type)
+717:43-717:51 crate::registry::Registry (type)
+723:26-723:30 Self (type)
+728:32-728:36 Self (type)
+728:43-728:49 crate::job::JobRef (type)
+729:43-729:51 crossbeam_deque
+730:21-730:25 crossbeam_deque
+731:29-731:46 src/sleep/mod.rs:238:6
+731:9-731:28 core
+735:37-735:41 Self (type)
+735:48-735:54 crate::job::JobRef (type)
+736:14-736:18 src/registry.rs:732:6
+736:29-736:33 src/job.rs:255:6
+740:41-740:45 Self (type)
+741:21-741:29 crossbeam_deque
+749:35-749:39 Self (type)
+749:51-749:57 crate::job::JobRef (type)
+74:33-74:46 crate::registry::ThreadBuilder (type)
+750:38-750:41 crossbeam_deque
+752:23-752:30 core
+757:32-757:37 crossbeam_deque
+758:17-758:31 crossbeam_deque
+758:47-758:51 core
+759:17-759:29 crossbeam_deque
+759:40-759:44 core
+760:17-760:29 crossbeam_deque
+765:26-765:30 Self (type)
+766:23-766:31 crossbeam_deque
+766:37-766:69 core
+766:51-766:67 src/registry.rs:448:6
+772:40-772:51 crate::latch::AsCoreLatch (type)
+772:63-772:67 Self (type)
+773:27-773:40 crate::latch::AsCoreLatch::as_core_latch
+774:19-774:24 src/latch.rs:135:6
+775:18-775:33 src/registry.rs:817:6
+780:32-780:36 Self (type)
+780:46-780:55 crate::latch::CoreLatch (type)
+786:27-786:47 crate::unwind::AbortIfPanic
+788:30-788:35 src/latch.rs:135:6
+791:20-791:24 core
+791:37-791:51 src/registry.rs:763:6
+792:22-792:29 src/registry.rs:867:6
+796:34-796:53 core
+796:54-796:67 src/sleep/mod.rs:77:6
+797:26-797:31 src/latch.rs:135:6
+798:24-798:28 core
+798:41-798:50 src/registry.rs:842:6
+799:21-799:40 core
+799:41-799:51 src/sleep/mod.rs:85:6
+800:26-800:33 src/registry.rs:867:6
+804:21-805:31 core
+806:26-806:39 src/sleep/mod.rs:108:6
+806:72-806:88 src/registry.rs:767:6
+812:13-812:32 core
+812:33-812:43 src/sleep/mod.rs:85:6
+816:9-816:20 core
+819:39-819:43 Self (type)
+820:44-820:56 crate::registry::WorkerThread (type)
+820:44-820:65 src/registry.rs:704:6
+821:25-821:39 core
+824:14-824:24 src/registry.rs:777:6
+824:47-824:54 core
+827:28-827:42 src/registry.rs:763:6
+827:45-827:52 core
+830:42-830:49 core
+830:9-830:19 crate::latch::Latch::set
+833:19-833:23 Self (type)
+833:35-833:41 crate::job::JobRef (type)
+839:14-839:28 src/registry.rs:763:6
+840:14-840:21 core
+840:30-840:35 src/registry.rs:905:6
+841:14-841:21 core
+841:25-841:57 core
+841:39-841:55 src/registry.rs:458:6
+844:30-844:34 Self (type)
+844:39-844:44 crate::thread_pool::Yield (type)
+845:20-845:29 src/registry.rs:842:6
+846:13-846:17 core
+847:22-847:29 src/registry.rs:867:6
+848:17-848:32 crate::thread_pool::Yield::Executed
+84:22-84:34 crate::registry::DefaultSpawn (type)
+84:6-84:17 crate::registry::ThreadSpawn (type)
+850:13-850:17 core
+850:21-850:32 crate::thread_pool::Yield::Idle
+854:32-854:36 Self (type)
+854:41-854:46 crate::thread_pool::Yield (type)
+855:20-855:34 src/registry.rs:763:6
+856:13-856:17 core
+857:22-857:29 src/registry.rs:867:6
+858:17-858:32 crate::thread_pool::Yield::Executed
+860:13-860:17 core
+860:21-860:32 crate::thread_pool::Yield::Idle
+865:35-865:39 Self (type)
+865:46-865:52 crate::job::JobRef (type)
+866:13-866:20 src/job.rs:65:6
+873:15-873:19 Self (type)
+873:31-873:37 crate::job::JobRef (type)
+875:28-875:48 src/registry.rs:742:6
+878:29-878:55 core
+878:56-878:64 alloc
+879:40-879:43 core
+87:19-87:23 Self (type)
+87:33-87:46 crate::registry::ThreadBuilder (type)
+881:20-881:24 core
+886:34-886:44 src/registry.rs:1001:6
+888:18-888:23 core
+889:18-889:24 core
+88:21-88:41 std
+890:18-890:26 core
+892:42-892:47 crossbeam_deque
+893:25-893:39 crossbeam_deque
+893:48-893:52 core
+894:25-894:37 crossbeam_deque
+894:41-894:45 core
+895:25-895:37 crossbeam_deque
+897:29-897:33 core
+89:16-89:20 core
+89:36-89:40 src/registry.rs:40:6
+901:20-901:27 core
+90:19-90:23 std
+90:29-90:37 alloc
+910:29-910:42 crate::registry::ThreadBuilder (type)
+911:26-911:38 crate::registry::WorkerThread (type)
+911:26-911:44 core
+912:5-912:17 crate::registry::WorkerThread (type)
+912:5-912:30 src/registry.rs:713:6
+913:21-913:44 core
+917:38-917:45 core
+917:5-917:15 crate::latch::Latch::set
+922:23-922:43 crate::unwind::AbortIfPanic
+925:12-925:16 core
+926:18-926:30 src/registry.rs:384:6
+926:34-926:41 core
+929:19-929:41 src/registry.rs:831:6
+92:16-92:20 core
+92:42-92:52 src/registry.rs:45:6
+932:5-932:16 core
+935:12-935:16 core
+936:18-936:30 src/registry.rs:384:6
+936:34-936:41 core
+93:19-93:29 std
+948:17-948:29 crate::registry::WorkerThread (type)
+952:28-952:40 crate::registry::WorkerThread (type)
+952:28-952:49 src/registry.rs:704:6
+953:26-953:33 core
+957:13-957:15 core
+959:13-959:28 crate::registry::global_registry
+959:13-959:44 core
+959:31-959:40 src/registry.rs:514:6
+95:11-95:16 std
+95:27-95:30 src/registry.rs:51:6
+96:9-96:11 core
+972:6-972:20 crate::registry::XorShift64Star (type)
+973:17-973:21 Self (type)
+977:30-977:48 std
+978:43-978:59 core
+979:20-979:31 core
+979:32-979:39 src/registry.rs:978:63
+979:40-979:49 core
+979:53-979:70 core
+980:27-980:33 core
+983:9-983:23 crate::registry::XorShift64Star (type)
+984:20-984:29 core
+988:14-988:18 Self (type)
+989:32-989:35 core
+994:20-994:23 core
+995:11-995:23 core
+999:20-999:24 Self (type)
+@src/scope/mod.rs
+25:11-25:28 crate::scope::ScopeBase (type)
+279:17-279:30 crate::scope::Scope (type)
+282:5-282:14 crate::registry::in_worker
+283:21-283:36 crate::scope::Scope (type)
+283:21-283:41 src/scope/mod.rs:469:6
+283:42-283:46 core
+283:62-283:66 core
+284:20-284:28 src/scope/mod.rs:675:6
+284:29-284:33 core
+284:52-284:54 core
+32:11-32:28 crate::scope::ScopeBase (type)
+33:16-33:23 crate::job::JobFifo (type)
+368:17-368:34 crate::scope::ScopeFifo (type)
+371:5-371:14 crate::registry::in_worker
+372:21-372:40 crate::scope::ScopeFifo (type)
+372:21-372:45 src/scope/mod.rs:567:6
+372:46-372:50 core
+372:66-372:70 core
+373:20-373:28 src/scope/mod.rs:675:6
+373:29-373:33 core
+373:52-373:54 core
+39:19-39:27 crate::registry::Registry (type)
+400:17-400:30 crate::scope::Scope (type)
+402:23-402:27 core
+402:5-402:22 crate::scope::do_in_place_scope
+405:70-405:78 crate::registry::Registry (type)
+407:17-407:30 crate::scope::Scope (type)
+409:30-409:58 crate::scope::get_in_place_thread_registry
+410:17-410:32 crate::scope::Scope (type)
+410:17-410:37 src/scope/mod.rs:469:6
+411:16-411:24 src/scope/mod.rs:675:6
+411:36-411:38 core
+415:27-415:35 crate::registry::Registry (type)
+416:15-416:27 crate::registry::WorkerThread (type)
+416:42-416:50 crate::registry::Registry (type)
+417:27-417:39 crate::registry::WorkerThread (type)
+417:27-417:48 src/registry.rs:704:6
+417:51-417:57 core
+418:15-418:22 core
+418:37-418:44 core
+421:22-421:37 crate::registry::global_registry
+422:10-422:33 core
+422:17-422:31 src/registry.rs:360:6
+422:35-422:39 core
+451:17-451:34 crate::scope::ScopeFifo (type)
+453:28-453:32 core
+453:5-453:27 crate::scope::do_in_place_scope_fifo
+456:75-456:83 crate::registry::Registry (type)
+458:17-458:34 crate::scope::ScopeFifo (type)
+460:30-460:58 crate::scope::get_in_place_thread_registry
+461:17-461:36 crate::scope::ScopeFifo (type)
+461:17-461:41 src/scope/mod.rs:567:6
+462:16-462:24 src/scope/mod.rs:675:6
+462:36-462:38 core
+465:14-465:27 crate::scope::Scope (type)
+466:27-466:39 crate::registry::WorkerThread (type)
+466:64-466:72 crate::registry::Registry (type)
+466:79-466:83 Self (type)
+467:20-467:29 crate::scope::ScopeBase (type)
+467:20-467:34 src/scope/mod.rs:640:6
+468:9-468:14 crate::scope::Scope (type)
+46:26-46:36 crate::latch::CountLatch (type)
+523:25-523:29 Self (type)
+525:23-525:36 crate::scope::Scope (type)
+527:25-527:33 crate::scope::ScopePtr
+528:19-528:26 crate::job::HeapJob (type)
+528:19-528:31 src/job.rs:145:6
+530:35-530:41 src/scope/mod.rs:772:6
+531:13-531:22 crate::scope::ScopeBase (type)
+531:13-531:35 src/scope/mod.rs:684:6
+531:57-531:61 core
+533:33-533:45 src/scope/mod.rs:650:6
+538:28-538:42 src/registry.rs:423:6
+538:9-538:51 core
+53:41-53:54 crate::scope::Scope (type)
+545:35-545:39 Self (type)
+547:19-547:32 crate::scope::Scope (type)
+547:34-547:54 crate::broadcast::BroadcastContext (type)
+549:25-549:33 crate::scope::ScopePtr
+550:19-550:25 crate::job::ArcJob (type)
+550:19-550:30 src/job.rs:188:6
+552:35-552:41 src/scope/mod.rs:772:6
+554:32-554:48 crate::broadcast::BroadcastContext (type)
+554:32-554:54 src/broadcast/mod.rs:60:6
+554:66-554:70 core
+555:13-555:22 crate::scope::ScopeBase (type)
+555:13-555:35 src/scope/mod.rs:684:6
+557:19-557:35 src/scope/mod.rs:663:6
+561:14-561:31 crate::scope::ScopeFifo (type)
+562:27-562:39 crate::registry::WorkerThread (type)
+562:64-562:72 crate::registry::Registry (type)
+562:79-562:83 Self (type)
+563:20-563:29 crate::scope::ScopeBase (type)
+563:20-563:34 src/scope/mod.rs:640:6
+564:27-564:54 core
+564:41-564:52 src/registry.rs:373:6
+565:38-565:41 core
+565:46-565:53 crate::job::JobFifo (type)
+565:46-565:58 src/job.rs:247:6
+565:62-565:69 core
+566:9-566:18 crate::scope::ScopeFifo (type)
+582:30-582:34 Self (type)
+584:23-584:40 crate::scope::ScopeFifo (type)
+586:25-586:33 crate::scope::ScopePtr
+587:19-587:26 crate::job::HeapJob (type)
+587:19-587:31 src/job.rs:145:6
+589:35-589:41 src/scope/mod.rs:772:6
+590:13-590:22 crate::scope::ScopeBase (type)
+590:13-590:35 src/scope/mod.rs:684:6
+590:57-590:61 core
+592:33-592:45 src/scope/mod.rs:650:6
+596:15-596:50 core
+596:34-596:48 src/registry.rs:360:6
+597:13-597:17 core
+598:39-598:55 core
+598:47-598:52 src/registry.rs:725:6
+600:33-600:37 src/registry.rs:732:6
+600:43-600:47 src/job.rs:255:6
+602:13-602:17 core
+602:21-602:55 core
+602:40-602:46 src/registry.rs:444:6
+610:35-610:39 Self (type)
+612:19-612:36 crate::scope::ScopeFifo (type)
+612:38-612:58 crate::broadcast::BroadcastContext (type)
+614:25-614:33 crate::scope::ScopePtr
+615:19-615:25 crate::job::ArcJob (type)
+615:19-615:30 src/job.rs:188:6
+617:35-617:41 src/scope/mod.rs:772:6
+619:32-619:48 crate::broadcast::BroadcastContext (type)
+619:32-619:54 src/broadcast/mod.rs:60:6
+619:66-619:70 core
+620:13-620:22 crate::scope::ScopeBase (type)
+620:13-620:35 src/scope/mod.rs:684:6
+622:19-622:35 src/scope/mod.rs:663:6
+626:14-626:31 crate::scope::ScopeBase (type)
+628:27-628:39 crate::registry::WorkerThread (type)
+628:64-628:72 crate::registry::Registry (type)
+628:79-628:83 Self (type)
+629:33-629:47 core
+630:13-630:17 core
+630:34-630:42 src/registry.rs:719:6
+631:13-631:17 core
+631:21-631:36 crate::registry::global_registry
+634:9-634:18 crate::scope::ScopeBase (type)
+635:23-635:33 core
+636:20-636:34 core
+636:35-636:48 core
+637:34-637:44 crate::latch::CountLatch (type)
+637:34-637:49 src/latch.rs:362:6
+638:21-638:32 core
+642:28-642:32 Self (type)
+642:43-642:56 crate::job::HeapJob (type)
+642:62-642:68 crate::job::JobRef (type)
+647:38-647:47 src/latch.rs:384:6
+648:17-648:29 src/job.rs:152:6
+652:32-652:36 Self (type)
+652:47-652:59 crate::job::ArcJob (type)
+656:25-656:52 core
+656:39-656:50 src/registry.rs:373:6
+657:39-657:42 core
+658:38-658:47 src/latch.rs:384:6
+659:13-659:19 crate::job::ArcJob (type)
+659:13-659:31 src/job.rs:195:6
+662:23-662:39 src/registry.rs:489:6
+662:9-662:49 core
+667:27-667:31 Self (type)
+667:48-667:60 crate::registry::WorkerThread (type)
+671:31-671:35 Self (type)
+671:31-671:56 src/scope/mod.rs:702:6
+672:34-672:38 src/latch.rs:400:6
+673:14-673:35 src/scope/mod.rs:732:6
+674:16-674:22 core
+679:46-679:50 Self (type)
+683:29-683:33 Self (type)
+683:29-683:54 src/scope/mod.rs:702:6
+689:57-689:61 Self (type)
+693:28-693:50 crate::unwind::halt_unwinding
+694:13-694:15 core
+694:22-694:26 core
+695:13-695:16 core
+696:25-696:37 src/scope/mod.rs:721:6
+697:17-697:21 core
+700:9-700:19 crate::latch::Latch::set
+704:22-704:26 Self (type)
+706:23-706:27 core
+706:28-706:45 core
+706:47-706:54 core
+707:23-707:36 core
+708:27-708:44 core
+708:45-708:53 alloc
+709:69-709:73 core
+712:18-712:34 core
+712:49-712:66 core
+712:68-712:85 core
+713:18-713:23 core
+718:38-718:62 core
+723:31-723:35 Self (type)
+727:32-727:36 core
+727:37-727:50 core
+727:54-727:71 core
+728:19-728:26 core
+729:34-729:47 alloc
+730:13-730:37 crate::unwind::resume_unwinding
+735:29-735:42 crate::scope::Scope (type)
+736:13-736:17 Self (type)
+737:13-737:25 core
+738:14-738:19 core
+738:32-738:55 core
+738:51-738:53 src/registry.rs:369:6
+739:14-739:19 core
+740:14-740:19 core
+741:14-741:20 core
+745:29-745:46 crate::scope::ScopeFifo (type)
+746:13-746:17 Self (type)
+747:13-747:25 core
+748:14-748:19 core
+748:45-748:48 alloc
+749:14-749:19 core
+749:32-749:55 core
+749:51-749:53 src/registry.rs:369:6
+750:14-750:19 core
+751:14-751:19 core
+752:14-752:20 core
+763:31-763:42 crate::scope::ScopePtr (type)
+766:31-766:42 crate::scope::ScopePtr (type)
+768:9-768:20 crate::scope::ScopePtr (type)
+770:23-770:27 Self (type)
+@src/sleep/counters.rs
+101:25-101:29 Self (type)
+101:54-101:62 crate::sleep::counters::Counters (type)
+102:34-102:38 core
+102:9-102:17 crate::sleep::counters::Counters (type)
+102:9-102:22 src/sleep/counters.rs:223:6
+106:22-106:26 Self (type)
+106:39-106:47 crate::sleep::counters::Counters (type)
+106:60-106:68 crate::sleep::counters::Counters (type)
+108:14-108:30 core
+108:73-108:90 core
+109:14-109:19 core
+120:40-120:44 Self (type)
+121:20-121:29 core
+121:30-121:42 crate::sleep::counters::ONE_INACTIVE
+121:44-121:60 core
+129:10-129:14 Self (type)
+130:33-130:49 crate::sleep::counters::JobsEventCounter (type)
+131:10-131:18 crate::sleep::counters::Counters (type)
+133:34-133:38 src/sleep/counters.rs:103:6
+133:39-133:55 core
+134:16-134:30 core
+134:41-134:53 src/sleep/counters.rs:237:6
+135:43-135:65 src/sleep/counters.rs:232:6
+136:25-136:37 src/sleep/counters.rs:110:6
+136:60-136:76 core
+151:40-151:44 Self (type)
+152:25-152:33 crate::sleep::counters::Counters (type)
+152:25-152:38 src/sleep/counters.rs:223:6
+152:50-152:59 core
+152:60-152:72 crate::sleep::counters::ONE_INACTIVE
+152:74-152:90 core
+154:23-154:39 src/sleep/counters.rs:244:6
+158:23-158:39 src/sleep/counters.rs:260:6
+158:55-158:71 src/sleep/counters.rs:244:6
+161:23-161:39 src/sleep/counters.rs:260:6
+162:23-162:39 src/sleep/counters.rs:244:6
+167:42-167:58 src/sleep/counters.rs:260:6
+168:9-168:17 core
+176:40-176:44 Self (type)
+177:25-177:33 crate::sleep::counters::Counters (type)
+177:25-177:38 src/sleep/counters.rs:223:6
+177:50-177:59 core
+177:60-177:72 crate::sleep::counters::ONE_SLEEPING
+177:74-177:90 core
+179:23-179:39 src/sleep/counters.rs:260:6
+183:23-183:39 src/sleep/counters.rs:260:6
+183:55-183:71 src/sleep/counters.rs:244:6
+186:23-186:39 src/sleep/counters.rs:260:6
+187:23-187:39 src/sleep/counters.rs:244:6
+192:44-192:48 Self (type)
+192:61-192:69 crate::sleep::counters::Counters (type)
+194:23-194:39 src/sleep/counters.rs:244:6
+198:23-198:39 src/sleep/counters.rs:260:6
+198:44-198:55 crate::sleep::counters::THREADS_MAX
+203:27-203:39 crate::sleep::counters::ONE_SLEEPING
+205:14-205:26 src/sleep/counters.rs:110:6
+205:49-205:65 core
+211:23-211:34 crate::sleep::counters::THREADS_MAX
+216:13-216:22 crate::sleep::counters::JEC_SHIFT
+219:6-219:14 crate::sleep::counters::Counters (type)
+221:28-221:36 crate::sleep::counters::Counters (type)
+222:9-222:17 crate::sleep::counters::Counters (type)
+226:31-226:35 Self (type)
+226:40-226:48 crate::sleep::counters::Counters (type)
+229:9-229:17 crate::sleep::counters::Counters (type)
+230:29-230:41 core
+230:42-230:49 crate::sleep::counters::ONE_JEC
+235:32-235:36 Self (type)
+235:41-235:57 crate::sleep::counters::JobsEventCounter (type)
+236:26-236:36 crate::sleep::counters::select_jec
+236:9-236:25 crate::sleep::counters::JobsEventCounter
+242:36-242:40 Self (type)
+243:34-243:48 crate::sleep::counters::INACTIVE_SHIFT
+243:9-243:22 crate::sleep::counters::select_thread
+247:42-247:46 Self (type)
+249:18-249:34 src/sleep/counters.rs:260:6
+249:45-249:61 src/sleep/counters.rs:244:6
+251:18-251:34 src/sleep/counters.rs:260:6
+252:18-252:34 src/sleep/counters.rs:244:6
+254:14-254:30 src/sleep/counters.rs:244:6
+254:40-254:56 src/sleep/counters.rs:260:6
+258:36-258:40 Self (type)
+259:34-259:48 crate::sleep::counters::SLEEPING_SHIFT
+259:9-259:22 crate::sleep::counters::select_thread
+263:26-263:34 crate::sleep::counters::Counters (type)
+264:13-264:17 Self (type)
+266:13-266:25 core
+267:14-267:19 core
+268:14-268:19 core
+268:34-268:46 src/sleep/counters.rs:237:6
+269:14-269:19 core
+269:38-269:54 src/sleep/counters.rs:244:6
+270:14-270:19 core
+270:38-270:54 src/sleep/counters.rs:260:6
+271:14-271:20 core
+29:6-29:22 crate::sleep::counters::JobsEventCounter (type)
+30:29-30:45 crate::sleep::counters::JobsEventCounter (type)
+30:48-30:64 crate::sleep::counters::JobsEventCounter
+30:65-30:75 core
+33:28-33:32 Self (type)
+42:29-42:33 Self (type)
+43:15-43:23 src/sleep/counters.rs:35:6
+50:29-50:33 Self (type)
+51:15-51:24 src/sleep/counters.rs:44:6
+65:35-65:47 crate::sleep::counters::THREADS_BITS
+70:35-70:47 crate::sleep::counters::THREADS_BITS
+74:30-74:42 crate::sleep::counters::THREADS_BITS
+77:45-77:57 crate::sleep::counters::THREADS_BITS
+84:34-84:48 crate::sleep::counters::INACTIVE_SHIFT
+87:29-87:38 crate::sleep::counters::JEC_SHIFT
+89:6-89:20 crate::sleep::counters::AtomicCounters (type)
+91:28-91:42 crate::sleep::counters::AtomicCounters (type)
+92:9-92:23 crate::sleep::counters::AtomicCounters (type)
+93:20-93:36 core
+@src/sleep/mod.rs
+100:13-100:30 std
+101:39-101:60 crate::sleep::ROUNDS_UNTIL_SLEEPING
+103:13-103:30 std
+105:49-105:70 crate::sleep::ROUNDS_UNTIL_SLEEPING
+106:18-106:23 src/sleep/mod.rs:194:6
+111:25-111:29 Self (type)
+111:34-111:50 crate::sleep::counters::JobsEventCounter (type)
+113:14-113:45 src/sleep/counters.rs:143:6
+113:46-113:62 crate::sleep::counters::JobsEventCounter (type)
+113:46-113:73 src/sleep/counters.rs:52:6
+114:14-114:26 src/sleep/counters.rs:237:6
+119:10-119:14 Self (type)
+120:26-120:35 crate::sleep::IdleState (type)
+121:17-121:26 crate::latch::CoreLatch (type)
+126:19-126:29 src/latch.rs:95:6
+130:52-130:66 core
+131:30-131:52 core
+131:53-131:57 std
+131:60-131:66 core
+132:24-132:35 core
+136:19-136:30 src/latch.rs:105:6
+137:24-137:34 src/sleep/mod.rs:318:6
+142:42-142:46 src/sleep/counters.rs:103:6
+142:47-142:63 core
+145:51-145:60 src/sleep/counters.rs:44:6
+146:16-146:66 core
+146:25-146:37 src/sleep/counters.rs:237:6
+151:28-151:39 src/sleep/mod.rs:323:6
+152:23-152:30 src/latch.rs:117:6
+157:30-157:53 src/sleep/counters.rs:206:6
+170:34-170:50 core
+170:9-170:33 core
+171:12-171:29 core
+175:27-175:46 src/sleep/counters.rs:189:6
+185:13-185:24 core
+186:19-186:30 core
+187:30-187:49 core
+187:50-187:54 std
+187:67-187:73 core
+192:20-192:30 src/sleep/mod.rs:318:6
+193:15-193:22 src/latch.rs:117:6
+200:47-200:51 Self (type)
+201:14-201:34 src/sleep/mod.rs:311:6
+214:38-214:42 Self (type)
+218:34-218:50 core
+218:9-218:33 core
+220:14-220:22 src/sleep/mod.rs:272:6
+236:38-236:42 Self (type)
+237:14-237:22 src/sleep/mod.rs:272:6
+242:18-242:22 Self (type)
+248:14-248:45 src/sleep/counters.rs:143:6
+248:46-248:62 crate::sleep::counters::JobsEventCounter (type)
+248:46-248:73 src/sleep/counters.rs:44:6
+249:43-249:65 src/sleep/counters.rs:255:6
+24:42-24:58 crate::sleep::WorkerSleepState (type)
+250:37-250:53 src/sleep/counters.rs:260:6
+266:31-266:39 core
+267:18-267:34 src/sleep/mod.rs:286:6
+269:31-269:39 core
+26:15-26:29 crate::sleep::counters::AtomicCounters (type)
+270:18-270:34 src/sleep/mod.rs:286:6
+275:26-275:30 Self (type)
+277:50-277:53 alloc
+278:25-278:45 src/sleep/mod.rs:311:6
+288:30-288:34 Self (type)
+289:52-289:59 core
+291:30-291:52 core
+291:53-291:57 std
+291:60-291:66 core
+292:12-292:23 core
+293:13-293:24 core
+294:13-294:32 core
+294:33-294:43 std
+305:27-305:46 src/sleep/counters.rs:189:6
+314:6-314:15 crate::sleep::IdleState (type)
+315:24-315:28 Self (type)
+317:29-317:45 crate::sleep::counters::JobsEventCounter (type)
+317:29-317:52 src/sleep/counters.rs:30:77
+320:25-320:29 Self (type)
+321:23-321:42 crate::sleep::ROUNDS_UNTIL_SLEEPY
+322:29-322:45 crate::sleep::counters::JobsEventCounter (type)
+322:29-322:52 src/sleep/counters.rs:30:77
+43:19-43:35 crate::sleep::counters::JobsEventCounter (type)
+57:36-57:55 crate::sleep::ROUNDS_UNTIL_SLEEPY
+59:6-59:11 crate::sleep::Sleep (type)
+60:44-60:49 crate::sleep::Sleep (type)
+61:30-61:41 crate::sleep::counters::THREADS_MAX
+62:9-62:14 crate::sleep::Sleep (type)
+63:49-63:52 core
+63:57-63:73 core
+63:77-63:84 core
+64:23-64:37 crate::sleep::counters::AtomicCounters (type)
+64:23-64:42 src/sleep/counters.rs:95:6
+69:34-69:38 Self (type)
+69:64-69:73 crate::sleep::IdleState (type)
+70:23-70:42 src/sleep/counters.rs:122:6
+72:9-72:18 crate::sleep::IdleState (type)
+75:27-75:43 crate::sleep::counters::JobsEventCounter (type)
+75:27-75:50 src/sleep/counters.rs:30:77
+80:31-80:35 Self (type)
+83:45-83:64 src/sleep/counters.rs:169:6
+84:14-84:30 src/sleep/mod.rs:286:6
+89:10-89:14 Self (type)
+90:26-90:35 crate::sleep::IdleState (type)
+91:17-91:26 crate::latch::CoreLatch (type)
+94:32-94:51 crate::sleep::ROUNDS_UNTIL_SLEEPY
+95:13-95:30 std
+97:40-97:59 crate::sleep::ROUNDS_UNTIL_SLEEPY
+98:44-98:59 src/sleep/mod.rs:115:6
+@src/spawn/mod.rs
+135:14-135:27 crate::spawn::spawn_fifo_in
+135:35-135:43 crate::registry::Registry (type)
+135:35-135:52 src/registry.rs:334:6
+141:63-141:71 crate::registry::Registry (type)
+150:23-150:43 crate::unwind::AbortIfPanic
+151:19-151:28 crate::spawn::spawn_job
+155:11-155:36 core
+155:20-155:34 src/registry.rs:360:6
+156:32-156:41 src/registry.rs:737:6
+156:9-156:13 core
+157:17-157:41 core
+157:26-157:32 src/registry.rs:444:6
+157:9-157:13 core
+159:5-159:16 core
+63:14-63:22 crate::spawn::spawn_in
+63:30-63:38 crate::registry::Registry (type)
+63:30-63:47 src/registry.rs:334:6
+69:58-69:66 crate::registry::Registry (type)
+78:23-78:43 crate::unwind::AbortIfPanic
+79:19-79:28 crate::spawn::spawn_job
+80:14-80:28 src/registry.rs:423:6
+80:5-80:37 core
+81:5-81:16 core
+84:48-84:56 crate::registry::Registry (type)
+84:62-84:68 crate::job::JobRef (type)
+90:14-90:39 src/registry.rs:589:6
+90:5-90:41 core
+92:5-92:12 crate::job::HeapJob (type)
+92:5-92:17 src/job.rs:145:6
+93:24-93:34 core
+95:13-95:40 core
+95:22-95:34 src/registry.rs:384:6
+96:13-96:33 core
+96:22-96:31 src/registry.rs:600:6
+99:6-99:25 src/job.rs:160:6
+@src/thread_pool/mod.rs
+137:28-137:32 Self (type)
+142:23-142:32 src/registry.rs:514:6
+142:40-142:42 core
+142:9-142:45 core
+187:30-187:34 Self (type)
+189:16-189:36 crate::broadcast::BroadcastContext (type)
+193:18-193:41 crate::broadcast::broadcast_in
+207:33-207:37 Self (type)
+208:23-208:34 src/registry.rs:373:6
+208:9-208:36 core
+232:34-232:38 Self (type)
+233:20-233:50 core
+233:34-233:48 src/registry.rs:360:6
+234:19-234:24 src/registry.rs:725:6
+234:9-234:13 core
+259:46-259:50 Self (type)
+260:20-260:50 core
+260:34-260:48 src/registry.rs:360:6
+261:20-261:40 src/registry.rs:742:6
+261:9-261:13 core
+267:32-267:36 Self (type)
+274:14-274:21 src/thread_pool/mod.rs:143:6
+274:25-274:29 crate::join::join
+283:34-283:38 Self (type)
+285:21-285:34 crate::scope::Scope (type)
+288:14-288:21 src/thread_pool/mod.rs:143:6
+288:25-288:30 crate::scope::scope
+298:39-298:43 Self (type)
+300:21-300:38 crate::scope::ScopeFifo (type)
+303:14-303:21 src/thread_pool/mod.rs:143:6
+303:25-303:35 crate::scope::scope_fifo
+311:43-311:47 Self (type)
+313:21-313:34 crate::scope::Scope (type)
+315:27-315:31 core
+315:9-315:26 crate::scope::do_in_place_scope
+323:48-323:52 Self (type)
+325:21-325:38 crate::scope::ScopeFifo (type)
+327:32-327:36 core
+327:9-327:31 crate::scope::do_in_place_scope_fifo
+338:23-338:27 Self (type)
+343:18-343:33 crate::spawn::spawn_in
+354:28-354:32 Self (type)
+359:18-359:38 crate::spawn::spawn_fifo_in
+366:33-366:37 Self (type)
+368:16-368:36 crate::broadcast::BroadcastContext (type)
+371:18-371:47 crate::broadcast::spawn_broadcast_in
+381:23-381:27 Self (type)
+381:39-381:44 crate::thread_pool::Yield (type)
+382:20-382:50 core
+382:34-382:48 src/registry.rs:360:6
+383:19-383:28 src/registry.rs:852:6
+383:9-383:13 core
+393:25-393:29 Self (type)
+393:41-393:46 crate::thread_pool::Yield (type)
+394:20-394:50 core
+394:34-394:48 src/registry.rs:360:6
+395:19-395:30 src/registry.rs:862:6
+395:9-395:13 core
+399:15-399:25 crate::thread_pool::ThreadPool (type)
+400:18-400:22 Self (type)
+401:23-401:32 src/registry.rs:600:6
+401:9-401:34 core
+405:21-405:31 crate::thread_pool::ThreadPool (type)
+406:13-406:17 Self (type)
+407:13-407:25 core
+408:14-408:19 core
+408:41-408:60 src/thread_pool/mod.rs:209:6
+409:14-409:19 core
+409:27-409:45 core
+409:41-409:43 src/registry.rs:369:6
+410:14-410:20 core
+440:20-440:32 crate::registry::WorkerThread (type)
+440:20-440:41 src/registry.rs:704:6
+440:44-440:50 core
+441:19-441:24 src/registry.rs:725:6
+441:9-441:13 core
+454:20-454:32 crate::registry::WorkerThread (type)
+454:20-454:41 src/registry.rs:704:6
+454:44-454:50 core
+455:20-455:40 src/registry.rs:742:6
+455:9-455:13 core
+471:30-471:35 crate::thread_pool::Yield (type)
+473:22-473:34 crate::registry::WorkerThread (type)
+473:22-473:43 src/registry.rs:704:6
+473:46-473:52 core
+474:21-474:30 src/registry.rs:852:6
+474:9-474:13 core
+47:19-47:27 crate::registry::Registry (type)
+488:32-488:37 crate::thread_pool::Yield (type)
+490:22-490:34 crate::registry::WorkerThread (type)
+490:22-490:43 src/registry.rs:704:6
+490:46-490:52 core
+491:21-491:32 src/registry.rs:862:6
+491:9-491:13 core
+50:6-50:16 crate::thread_pool::ThreadPool (type)
+54:31-54:51 crate::Configuration (type)
+54:63-54:73 crate::thread_pool::ThreadPool (type)
+55:35-55:47 src/lib.rs:737:6
+55:51-55:58 core
+55:59-55:68 core
+55:9-55:13 Self (type)
+55:9-55:20 src/thread_pool/mod.rs:66:6
+59:18-59:38 crate::ThreadPoolBuilder (type)
+60:17-60:27 crate::thread_pool::ThreadPool (type)
+60:29-60:49 crate::ThreadPoolBuildError (type)
+62:12-62:23 crate::registry::ThreadSpawn (type)
+64:24-64:32 crate::registry::Registry (type)
+64:24-64:37 src/registry.rs:322:6
+65:12-65:22 crate::thread_pool::ThreadPool (type)
+65:9-65:11 core
+@src/unwind.rs
+17:25-17:41 core
+17:5-17:24 std
+21:5-21:25 std
+26:15-26:27 crate::unwind::AbortIfPanic (type)
+27:18-27:22 Self (type)
+29:9-29:30 std

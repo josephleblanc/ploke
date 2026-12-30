@@ -1,4 +1,6 @@
+pub mod bodies;
 pub mod channel;
+pub mod code;
 pub mod diagnostics;
 #[cfg_attr(not(feature = "expand_macros"), allow(dead_code))]
 pub(crate) mod expand;

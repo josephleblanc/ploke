@@ -1,0 +1,702 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/dependency.rs
+15:10-15:24 crate::dependency::DependencyKind (type)
+15:10-19:11 crate::dependency::DependencyKind::Normal
+15:10-22:16 crate::dependency::DependencyKind::Development
+15:10-25:10 crate::dependency::DependencyKind::Build
+15:10-28:12 crate::dependency::DependencyKind::Unknown
+19:5-19:11 Self (type)
+31:23-31:37 crate::dependency::DependencyKind (type)
+32:13-32:17 Self (type)
+33:17-33:38 serde_json
+33:45-33:51 core
+35:11-35:20 core
+35:23-35:39 core
+35:29-35:32 alloc
+40:61-40:75 crate::dependency::DependencyKind (type)
+44:33-44:36 core
+44:5-44:29 serde_core
+44:54-44:71 core
+52:12-52:22 crate::dependency::Dependency (type)
+53:5-53:42 serde
+55:5-55:33 serde
+56:24-56:30 crate::Source (type)
+57:5-57:29 serde
+59:5-59:39 serde_core
+60:32-60:55 crate::dependency::parse_dependency_kind
+61:15-61:29 crate::dependency::DependencyKind (type)
+62:5-62:56 serde
+64:5-64:66 serde
+66:5-66:58 serde
+68:5-68:51 serde
+74:5-74:78 serde
+77:5-77:76 serde
+81:5-81:58 serde
+@src/diagnostic.rs
+114:10-114:25 crate::diagnostic::DiagnosticLevel (type)
+114:10-117:8 crate::diagnostic::DiagnosticLevel::Ice
+114:10-119:10 crate::diagnostic::DiagnosticLevel::Error
+114:10-121:12 crate::diagnostic::DiagnosticLevel::Warning
+114:10-124:16 crate::diagnostic::DiagnosticLevel::FailureNote
+114:10-126:9 crate::diagnostic::DiagnosticLevel::Note
+114:10-128:9 crate::diagnostic::DiagnosticLevel::Help
+136:12-136:22 crate::diagnostic::Diagnostic (type)
+137:5-137:46 serde
+139:5-139:54 serde
+13:12-13:26 crate::diagnostic::DiagnosticCode (type)
+140:22-140:36 crate::diagnostic::DiagnosticCode (type)
+141:5-141:77 serde
+142:16-142:31 crate::diagnostic::DiagnosticLevel (type)
+143:5-143:72 serde
+144:20-144:34 crate::diagnostic::DiagnosticSpan (type)
+145:5-145:40 serde
+146:23-146:33 crate::diagnostic::Diagnostic (type)
+147:5-147:45 serde
+14:5-14:25 serde
+151:23-151:33 crate::diagnostic::Diagnostic (type)
+152:13-152:17 Self (type)
+153:16-153:20 core
+154:15-154:24 core
+154:25-154:33 core
+156:15-156:24 core
+158:9-158:11 core
+16:5-16:36 serde
+25:12-25:30 crate::diagnostic::DiagnosticSpanLine (type)
+26:5-26:51 serde
+28:5-28:94 serde
+30:5-30:92 serde
+39:12-39:40 crate::diagnostic::DiagnosticSpanMacroExpansion (type)
+40:5-40:70 serde
+43:15-43:29 crate::diagnostic::DiagnosticSpan (type)
+45:5-45:73 serde
+48:5-48:48 serde
+49:31-49:45 crate::diagnostic::DiagnosticSpan (type)
+57:12-57:26 crate::diagnostic::DiagnosticSpan (type)
+58:5-58:68 serde
+60:5-60:71 serde
+62:5-62:64 serde
+64:5-64:39 serde
+66:5-66:39 serde
+68:5-68:35 serde
+70:5-70:35 serde
+72:5-72:77 serde
+81:5-81:73 serde
+82:19-82:37 crate::diagnostic::DiagnosticSpanLine (type)
+83:5-83:62 serde
+85:5-85:67 serde
+88:5-88:41 serde
+89:42-89:55 crate::diagnostic::Applicability (type)
+90:5-90:70 serde
+91:31-91:59 crate::diagnostic::DiagnosticSpanMacroExpansion (type)
+97:10-102:20 crate::diagnostic::Applicability::HasPlaceholders
+97:10-105:19 crate::diagnostic::Applicability::MaybeIncorrect
+97:10-107:16 crate::diagnostic::Applicability::Unspecified
+97:10-97:23 crate::diagnostic::Applicability (type)
+97:10-99:22 crate::diagnostic::Applicability::MachineApplicable
+@src/errors.rs
+27:13-27:62 thiserror
+34:13-34:52 thiserror
+35:10-35:14 thiserror
+38:13-38:65 thiserror
+39:12-39:16 thiserror
+42:13-42:65 thiserror
+43:15-43:19 thiserror
+46:13-46:63 thiserror
+47:12-47:16 thiserror
+4:24-4:29 crate::errors::Error (type)
+@src/lib.rs
+1005:26-1005:30 Self (type)
+1005:42-1005:50 crate::CargoOpt (type)
+1005:60-1005:75 crate::MetadataCommand (type)
+1007:13-1007:35 crate::CargoOpt::SomeFeatures
+1007:63-1007:69 core
+1008:13-1008:40 crate::CargoOpt::NoDefaultFeatures
+1015:13-1015:34 crate::CargoOpt::AllFeatures
+1027:31-1027:35 Self (type)
+1027:78-1027:93 crate::MetadataCommand (type)
+1028:38-1028:42 core
+1050:14-1050:18 Self (type)
+1053:15-1053:30 crate::MetadataCommand (type)
+1054:18-1054:24 alloc
+1054:29-1054:33 core
+1054:37-1054:41 core
+1054:46-1054:50 core
+1072:47-1072:51 Self (type)
+1072:69-1072:84 crate::MetadataCommand (type)
+1073:18-1073:24 alloc
+1073:29-1073:33 core
+1073:37-1073:41 core
+1078:25-1078:29 Self (type)
+1078:54-1078:69 crate::MetadataCommand (type)
+1085:27-1085:31 Self (type)
+1088:14-1088:19 core
+1089:14-1089:21 core
+1089:25-1089:33 std
+1089:43-1089:46 core
+1089:47-1089:60 core
+1089:62-1089:64 core
+1090:14-1090:28 core
+1090:32-1090:45 core
+1091:23-1091:35 std
+1092:13-1092:17 std
+1095:17-1095:20 std
+1098:16-1098:20 core
+1098:46-1098:52 core
+1099:17-1099:28 std
+1102:27-1102:35 alloc
+1103:17-1103:20 std
+1103:35-1103:38 std
+1103:39-1103:62 core
+1103:53-1103:57 alloc
+1106:17-1106:20 std
+1109:17-1109:20 std
+1112:16-1112:20 core
+1113:17-1113:20 std
+1113:40-1113:43 std
+1113:44-1113:69 core
+1113:58-1113:67 std
+1115:13-1115:17 std
+1119:17-1119:21 core
+1119:34-1119:37 std
+1120:17-1120:21 core
+1120:29-1120:39 std
+1129:45-1129:61 crate::errors::Result (alias)
+1129:52-1129:60 crate::Metadata (type)
+1130:20-1130:40 serde_json
+1130:46-1130:52 core
+1131:9-1131:11 core
+1135:18-1135:22 Self (type)
+1135:27-1135:43 crate::errors::Result (alias)
+1135:34-1135:42 crate::Metadata (type)
+1136:32-1136:45 src/lib.rs:1125:6
+1138:21-1138:27 std
+1138:28-1138:42 std
+1140:30-1140:36 std
+1141:27-1141:34 std
+1142:20-1142:23 core
+1142:24-1142:44 crate::errors::Error::CargoMetadata (type)
+1143:25-1143:42 alloc
+1146:22-1146:31 core
+1146:32-1146:46 core
+1147:14-1147:19 core
+1148:14-1148:18 core
+1148:31-1148:42 core
+1149:14-1149:19 core
+1149:20-1149:33 crate::errors::Error::NoJson
+1150:9-1150:13 Self (type)
+1150:9-1150:20 src/lib.rs:1132:6
+1168:25-1168:54 serde_core
+1169:24-1169:26 core
+1169:27-1169:31 core
+1169:9-1169:13 core
+1170:9-1170:13 core
+1173:17-1173:28 core
+1173:21-1173:26 core
+1175:20-1175:23 core
+1175:24-1175:48 serde_core
+1179:20-1179:23 core
+1179:24-1179:48 serde_core
+1185:12-1185:19 core
+1185:25-1185:30 core
+1185:8-1185:24 core
+1187:13-1187:21 alloc
+1190:5-1190:7 core
+1190:8-1190:12 core
+1191:24-1191:28 core
+1191:30-1191:37 core
+1191:38-1191:62 serde_core
+1191:9-1191:23 semver
+140:12-140:21 crate::PackageId (type)
+141:5-141:52 serde_core
+145:23-145:32 crate::PackageId (type)
+146:13-146:17 Self (type)
+147:9-147:26 core
+153:21-153:44 serde_json
+161:12-161:20 crate::Metadata (type)
+162:5-162:77 serde
+163:23-163:30 crate::Package (type)
+164:5-164:40 serde
+165:32-165:41 crate::PackageId (type)
+166:5-166:46 core
+172:44-172:81 crate::WorkspaceDefaultMembers (type)
+173:36-173:59 crate::WorkspaceDefaultMembers (type)
+174:5-174:27 serde
+175:25-175:32 crate::Resolve (type)
+176:5-176:23 serde
+178:5-178:25 serde
+186:5-186:67 core
+187:65-187:74 crate::is_null
+189:5-189:36 serde
+193:6-193:14 crate::Metadata (type)
+195:26-195:30 Self (type)
+195:43-195:50 crate::Package (type)
+197:13-197:17 core
+199:41-199:47 core
+200:17-200:37 core
+200:31-200:35 core
+200:38-200:42 core
+200:49-200:64 core
+202:13-202:17 core
+204:42-204:80 core
+204:62-204:66 camino
+205:17-206:28 core
+206:22-206:26 core
+207:22-207:26 core
+207:33-207:72 core
+213:32-213:36 Self (type)
+213:46-213:53 crate::Package (type)
+214:9-215:20 core
+215:14-215:18 core
+216:14-216:20 core
+216:26-216:64 core
+216:49-216:57 core
+217:14-217:21 core
+225:40-225:44 Self (type)
+225:54-225:61 crate::Package (type)
+226:9-227:20 core
+227:14-227:18 core
+228:14-228:20 core
+228:26-228:72 core
+228:57-228:65 core
+229:14-229:21 core
+233:30-233:39 crate::PackageId (type)
+233:45-233:53 crate::Metadata (type)
+234:19-234:26 crate::Package (type)
+236:15-236:19 Self (type)
+236:30-236:39 crate::PackageId (type)
+236:45-236:49 Self (type)
+237:9-238:20 core
+238:14-238:18 core
+239:14-239:18 core
+239:23-239:35 core
+240:14-240:28 core
+255:12-255:35 crate::WorkspaceDefaultMembers (type)
+255:36-255:42 serde_core
+255:47-255:56 crate::PackageId (type)
+257:6-257:29 crate::WorkspaceDefaultMembers (type)
+266:26-266:30 Self (type)
+267:16-267:23 core
+278:24-278:28 Self (type)
+279:16-279:23 core
+283:27-283:50 crate::WorkspaceDefaultMembers (type)
+284:20-284:29 crate::PackageId (type)
+286:15-286:19 Self (type)
+286:25-286:29 Self (type)
+287:9-289:101 core
+288:14-288:20 core
+289:14-289:20 core
+298:12-298:19 crate::Resolve (type)
+299:5-299:38 serde
+300:20-300:24 crate::Node (type)
+302:5-302:51 serde
+303:22-303:31 crate::PackageId (type)
+306:30-306:39 crate::PackageId (type)
+306:45-306:52 crate::Resolve (type)
+307:19-307:23 crate::Node (type)
+309:15-309:19 Self (type)
+309:30-309:39 crate::PackageId (type)
+309:45-309:49 Self (type)
+310:9-311:20 core
+311:14-311:18 core
+312:14-312:18 core
+312:23-312:35 core
+313:14-313:28 core
+322:12-322:16 crate::Node (type)
+323:5-323:43 serde
+324:13-324:22 crate::PackageId (type)
+325:5-325:45 core
+329:19-329:26 crate::NodeDep (type)
+331:5-331:65 serde
+333:27-333:36 crate::PackageId (type)
+335:5-335:38 core
+345:12-345:19 crate::NodeDep (type)
+346:5-346:53 serde
+355:5-355:46 serde
+356:14-356:23 crate::PackageId (type)
+357:5-357:35 core
+361:24-361:35 crate::DepKindInfo (type)
+369:12-369:23 crate::DepKindInfo (type)
+370:5-370:32 serde_core
+371:32-371:67 crate::dependency::parse_dependency_kind
+372:15-372:29 crate::dependency::DependencyKind (type)
+373:5-373:48 serde
+395:12-395:19 crate::Package (type)
+396:5-396:128 serde
+399:5-399:138 serde
+401:5-401:138 core
+405:5-405:43 serde
+406:13-406:22 crate::PackageId (type)
+407:5-407:40 serde
+411:24-411:30 crate::Source (type)
+412:5-412:146 serde
+415:5-415:56 serde
+417:27-417:37 crate::dependency::Dependency (type)
+418:5-418:156 serde
+421:5-421:162 serde
+426:5-426:69 serde
+428:22-428:28 crate::Target (type)
+429:5-429:89 serde
+432:5-432:41 serde
+434:5-434:144 core
+438:5-438:140 core
+442:5-442:136 serde
+445:5-445:142 serde
+449:5-449:139 serde
+454:5-454:149 serde
+459:5-459:174 core
+466:18-466:25 crate::Edition (type)
+467:5-467:140 core
+488:44-488:53 crate::is_null
+491:5-491:64 serde
+494:5-494:179 serde
+501:5-501:142 serde
+508:5-508:149 core
+513:32-513:58 crate::deserialize_rust_version
+535:6-535:13 crate::Package (type)
+537:26-537:30 Self (type)
+538:27-538:33 core
+538:36-538:39 core
+539:13-540:26 core
+540:18-540:24 camino
+541:18-541:27 core
+541:28-541:47 core
+542:18-542:22 camino
+547:20-547:24 Self (type)
+548:21-548:27 core
+548:30-548:33 core
+549:13-550:26 core
+550:18-550:24 camino
+551:18-551:27 core
+551:28-551:47 core
+552:18-552:22 camino
+563:12-563:18 crate::Source (type)
+564:5-564:58 serde_core
+568:6-568:12 crate::Source (type)
+570:26-570:30 Self (type)
+571:9-571:77 core
+575:23-575:29 crate::Source (type)
+576:13-576:17 Self (type)
+577:9-577:26 core
+586:12-586:18 crate::Target (type)
+587:5-587:74 serde
+589:5-589:24 serde
+596:19-596:29 crate::TargetKind (type)
+597:5-597:48 core
+605:26-605:35 crate::CrateType (type)
+607:5-607:6 core
+613:5-613:51 serde
+615:5-615:37 core
+618:18-618:25 crate::Edition (type)
+619:5-619:76 serde_core
+623:23-623:37 crate::default_true
+626:5-626:73 serde_core
+629:23-629:37 crate::default_true
+632:5-632:65 serde_core
+635:23-635:37 crate::default_true
+651:6-651:12 crate::Target (type)
+653:21-653:25 Self (type)
+653:33-653:43 crate::TargetKind (type)
+654:19-654:23 core
+654:26-654:29 core
+654:37-654:50 core
+654:9-654:25 core
+659:19-659:34 crate::TargetKind::Lib
+660:19-660:34 crate::TargetKind::Bin
+661:23-661:42 crate::TargetKind::Example
+662:20-662:36 crate::TargetKind::Test
+663:21-663:38 crate::TargetKind::Bench
+664:28-664:51 crate::TargetKind::CustomBuild
+665:26-665:47 crate::TargetKind::ProcMacro
+666:22-666:40 crate::TargetKind::CDyLib
+667:21-667:38 crate::TargetKind::DyLib
+668:20-668:36 crate::TargetKind::RLib
+669:25-669:46 crate::TargetKind::StaticLib
+682:10-682:20 crate::TargetKind (type)
+682:10-685:10 crate::TargetKind::Bench
+682:10-688:8 crate::TargetKind::Bin
+682:10-691:16 crate::TargetKind::CustomBuild
+682:10-694:11 crate::TargetKind::CDyLib
+682:10-697:10 crate::TargetKind::DyLib
+682:10-700:12 crate::TargetKind::Example
+682:10-703:8 crate::TargetKind::Lib
+682:10-706:14 crate::TargetKind::ProcMacro
+682:10-709:9 crate::TargetKind::RLib
+682:10-712:14 crate::TargetKind::StaticLib
+682:10-715:9 crate::TargetKind::Test
+682:10-718:12 crate::TargetKind::Unknown
+718:13-718:19 serde_core
+721:21-721:31 crate::TargetKind (type)
+722:29-722:33 Self (type)
+724:26-724:45 crate::TargetKind::Example
+725:23-725:39 crate::TargetKind::Test
+726:24-726:41 crate::TargetKind::Bench
+727:31-727:54 crate::TargetKind::CustomBuild
+728:22-728:37 crate::TargetKind::Bin
+729:22-729:37 crate::TargetKind::Lib
+730:23-730:39 crate::TargetKind::RLib
+731:24-731:41 crate::TargetKind::DyLib
+732:25-732:43 crate::TargetKind::CDyLib
+733:28-733:49 crate::TargetKind::StaticLib
+734:29-734:50 crate::TargetKind::ProcMacro
+735:18-735:37 crate::TargetKind::Unknown
+735:40-735:49 alloc
+740:18-740:28 crate::TargetKind (type)
+743:49-743:53 Self (type)
+743:55-743:59 Self (type)
+744:12-744:22 crate::TargetKind (type)
+744:12-744:28 core
+744:9-744:11 core
+748:23-748:33 crate::TargetKind (type)
+749:13-749:17 Self (type)
+751:13-751:17 Self (type)
+751:36-751:39 core
+752:13-752:17 Self (type)
+752:32-752:35 core
+753:13-753:17 Self (type)
+753:49-753:52 core
+754:13-754:17 Self (type)
+754:38-754:41 core
+755:13-755:17 Self (type)
+755:36-755:39 core
+756:13-756:17 Self (type)
+756:40-756:43 core
+757:13-757:17 Self (type)
+757:32-757:35 core
+758:13-758:17 Self (type)
+758:45-758:48 core
+759:13-759:17 Self (type)
+759:34-759:37 core
+760:13-760:17 Self (type)
+760:44-760:47 core
+761:13-761:17 Self (type)
+761:34-761:37 core
+762:13-762:17 Self (type)
+762:35-762:38 core
+776:10-776:19 crate::CrateType (type)
+776:10-779:8 crate::CrateType::Bin
+776:10-782:11 crate::CrateType::CDyLib
+776:10-785:10 crate::CrateType::DyLib
+776:10-788:8 crate::CrateType::Lib
+776:10-791:14 crate::CrateType::ProcMacro
+776:10-794:9 crate::CrateType::RLib
+776:10-797:14 crate::CrateType::StaticLib
+776:10-800:12 crate::CrateType::Unknown
+800:13-800:19 serde_core
+803:21-803:30 crate::CrateType (type)
+804:29-804:33 Self (type)
+806:22-806:36 crate::CrateType::Bin
+807:22-807:36 crate::CrateType::Lib
+808:23-808:38 crate::CrateType::RLib
+809:24-809:40 crate::CrateType::DyLib
+810:25-810:42 crate::CrateType::CDyLib
+811:28-811:48 crate::CrateType::StaticLib
+812:29-812:49 crate::CrateType::ProcMacro
+813:18-813:36 crate::CrateType::Unknown
+813:39-813:48 alloc
+818:18-818:27 crate::CrateType (type)
+821:49-821:53 Self (type)
+821:55-821:59 Self (type)
+822:12-822:21 crate::CrateType (type)
+822:12-822:27 core
+822:9-822:11 core
+826:23-826:32 crate::CrateType (type)
+827:13-827:17 Self (type)
+829:13-829:17 Self (type)
+829:32-829:35 core
+830:13-830:17 Self (type)
+830:38-830:41 core
+831:13-831:17 Self (type)
+831:36-831:39 core
+832:13-832:17 Self (type)
+832:32-832:35 core
+833:13-833:17 Self (type)
+833:45-833:48 core
+834:13-834:17 Self (type)
+834:34-834:37 core
+835:13-835:17 Self (type)
+835:44-835:47 core
+836:13-836:17 Self (type)
+836:35-836:38 core
+846:10-846:17 crate::Edition (type)
+846:10-849:10 crate::Edition::E2015
+846:10-852:10 crate::Edition::E2018
+846:10-855:10 crate::Edition::E2021
+846:10-858:10 crate::Edition::E2024
+846:10-861:11 crate::Edition::_E2027
+846:10-864:11 crate::Edition::_E2030
+867:6-867:13 crate::Edition (type)
+869:20-869:24 Self (type)
+872:13-872:18 crate::Edition::E2015
+873:13-873:18 crate::Edition::E2018
+874:13-874:18 crate::Edition::E2021
+875:13-875:18 crate::Edition::E2024
+876:13-876:19 crate::Edition::_E2027
+877:13-877:19 crate::Edition::_E2030
+882:23-882:30 crate::Edition (type)
+883:13-883:17 Self (type)
+884:11-884:20 core
+884:26-884:32 src/lib.rs:879:6
+888:18-888:25 crate::Edition (type)
+889:21-889:25 Self (type)
+890:9-890:13 Self (type)
+939:6-939:21 crate::MetadataCommand (type)
+942:21-942:36 crate::MetadataCommand (type)
+943:9-943:24 crate::MetadataCommand (type)
+943:9-943:33 core
+948:28-948:32 Self (type)
+948:68-948:83 crate::MetadataCommand (type)
+949:27-949:31 core
+949:37-949:41 core
+953:31-953:35 Self (type)
+953:71-953:86 crate::MetadataCommand (type)
+954:30-954:34 core
+954:40-954:44 core
+958:29-958:33 Self (type)
+958:69-958:84 crate::MetadataCommand (type)
+959:28-959:32 core
+959:38-959:42 core
+963:25-963:29 Self (type)
+963:39-963:54 crate::MetadataCommand (type)
+@src/messages.rs
+100:17-100:19 core
+103:29-103:33 Self (type)
+103:57-103:74 crate::messages::ArtifactDebuginfo (type)
+107:22-107:31 serde_core
+110:29-110:33 Self (type)
+110:58-110:75 crate::messages::ArtifactDebuginfo (type)
+115:31-115:54 crate::messages::ArtifactDebuginfo::None
+116:34-116:60 crate::messages::ArtifactDebuginfo::Limited
+117:31-117:54 crate::messages::ArtifactDebuginfo::Full
+118:47-118:84 crate::messages::ArtifactDebuginfo::LineDirectivesOnly
+119:43-119:76 crate::messages::ArtifactDebuginfo::LineTablesOnly
+120:26-120:58 crate::messages::ArtifactDebuginfo::UnknownString
+120:61-120:70 alloc
+122:17-122:19 core
+125:30-125:34 Self (type)
+125:46-125:63 crate::messages::ArtifactDebuginfo (type)
+129:17-129:19 core
+129:20-129:43 crate::messages::ArtifactDebuginfo::None
+133:11-133:26 serde_core
+133:27-133:34 src/messages.rs:81:24
+137:23-137:40 crate::messages::ArtifactDebuginfo (type)
+138:13-138:17 Self (type)
+140:13-140:36 crate::messages::ArtifactDebuginfo::None
+140:42-140:52 core
+141:13-141:39 crate::messages::ArtifactDebuginfo::Limited
+141:45-141:55 core
+142:13-142:36 crate::messages::ArtifactDebuginfo::Full
+142:42-142:52 core
+143:13-143:50 crate::messages::ArtifactDebuginfo::LineDirectivesOnly
+143:56-143:65 core
+144:13-144:46 crate::messages::ArtifactDebuginfo::LineTablesOnly
+144:52-144:61 core
+145:13-145:42 crate::messages::ArtifactDebuginfo::UnknownInt
+146:13-146:45 crate::messages::ArtifactDebuginfo::UnknownString
+146:54-146:63 core
+146:64-146:65 core
+156:12-156:20 crate::messages::Artifact (type)
+157:5-157:45 serde
+158:21-158:30 crate::PackageId (type)
+159:5-159:38 core
+15:12-15:27 crate::messages::ArtifactProfile (type)
+162:5-162:50 serde
+163:17-163:23 crate::Target (type)
+164:5-164:52 serde
+165:18-165:33 crate::messages::ArtifactProfile (type)
+166:5-166:47 serde
+168:5-168:50 serde
+16:5-16:61 serde
+171:5-171:36 serde
+173:5-173:55 serde
+183:12-183:27 crate::messages::CompilerMessage (type)
+184:5-184:44 serde
+185:21-185:30 crate::PackageId (type)
+186:5-186:44 serde
+187:17-187:23 crate::Target (type)
+188:5-188:39 serde
+189:18-189:28 crate::diagnostic::Diagnostic (type)
+18:5-18:39 core
+197:12-197:23 crate::messages::BuildScript (type)
+198:5-198:59 serde
+199:21-199:30 crate::PackageId (type)
+200:5-200:25 serde
+202:5-202:48 serde
+204:5-204:54 serde
+206:5-206:60 serde
+208:5-208:79 core
+20:20-20:37 crate::messages::ArtifactDebuginfo (type)
+21:5-21:77 serde
+220:12-220:25 crate::messages::BuildFinished (type)
+221:5-221:56 serde
+229:10-229:17 crate::messages::Message (type)
+229:10-231:21 crate::messages::Message::CompilerArtifact
+229:10-233:20 crate::messages::Message::CompilerMessage
+229:10-235:24 crate::messages::Message::BuildScriptExecuted
+229:10-240:18 crate::messages::Message::BuildFinished
+229:10-244:13 crate::messages::Message::TextLine
+231:22-231:30 crate::messages::Artifact (type)
+233:21-233:36 crate::messages::CompilerMessage (type)
+235:25-235:36 crate::messages::BuildScript (type)
+240:19-240:32 crate::messages::BuildFinished (type)
+247:6-247:13 crate::messages::Message (type)
+24:5-24:38 serde
+250:47-250:61 crate::messages::MessageIter (type)
+251:9-251:20 crate::messages::MessageIter (type)
+255:23-255:38 crate::messages::CompilerMessage (type)
+256:13-256:17 Self (type)
+266:31-266:45 crate::messages::MessageIter (type)
+267:28-267:35 crate::messages::Message (type)
+268:18-268:22 Self (type)
+268:34-268:38 Self (type)
+269:24-269:35 alloc
+26:5-26:39 serde
+271:14-271:23 alloc
+272:14-272:17 core
+274:21-274:25 core
+276:24-276:44 core
+276:29-276:38 core
+277:30-277:38 alloc
+277:44-277:47 alloc
+279:44-279:78 serde_json
+279:79-279:84 core
+280:34-280:57 serde_json
+281:21-281:25 core
+281:26-281:33 crate::messages::Message (type)
+281:26-281:46 serde_core
+281:66-281:75 core
+281:76-281:93 crate::messages::Message::TextLine
+284:14-284:23 core
+290:72-290:79 crate::messages::Message (type)
+295:45-295:63 crate::messages::MessageIterator (alias)
+296:5-296:42 serde_json
+296:50-296:59 serde_json
+296:62-296:69 crate::messages::Message (type)
+36:5-36:9 Self (type)
+59:25-59:42 crate::messages::ArtifactDebuginfo (type)
+60:22-60:26 Self (type)
+65:13-65:17 Self (type)
+65:29-65:38 serde_core
+66:13-66:17 Self (type)
+66:64-66:73 serde_core
+67:13-67:17 Self (type)
+67:56-67:65 serde_core
+68:13-68:17 Self (type)
+68:32-68:41 serde_core
+69:13-69:17 Self (type)
+69:29-69:38 serde_core
+70:13-70:17 Self (type)
+70:38-70:47 serde_core
+71:13-71:17 Self (type)
+71:41-71:50 serde_core
+76:36-76:53 crate::messages::ArtifactDebuginfo (type)
+77:39-77:56 crate::messages::ArtifactDebuginfo (type)
+83:34-83:41 crate::messages::{impl#1}::deserialize::Visitor (type)
+84:26-84:43 crate::messages::ArtifactDebuginfo (type)
+86:27-86:31 Self (type)
+87:27-87:36 core
+90:29-90:33 Self (type)
+90:57-90:74 crate::messages::ArtifactDebuginfo (type)
+95:26-95:49 crate::messages::ArtifactDebuginfo::None
+96:26-96:52 crate::messages::ArtifactDebuginfo::Limited
+97:26-97:49 crate::messages::ArtifactDebuginfo::Full
+98:26-98:55 crate::messages::ArtifactDebuginfo::UnknownInt

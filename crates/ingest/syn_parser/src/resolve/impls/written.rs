@@ -1,0 +1,135 @@
+//! Types and traits that code names. Who asks has looked up the names in them, since only the code has its own scopes.
+
+use super::{
+    lower::{by_param, known_in},
+    *,
+};
+
+/// What the arguments are that nobody wrote.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// Their defaults, as in `let x: Lamp`.
+    Default,
+    /// Anything, as in `Lamp::new()`.
+    Open,
+}
+
+impl<'a> Impls<'a> {
+    /// `id` with `args`. An alias gives the type behind it.
+    pub fn item_type(
+        &self,
+        id: OrdinaryTypeDefId,
+        args: Vec<Arg>,
+        missing: Missing,
+    ) -> Result<Ty, SynParserError> {
+        let node = self.links.def(id)?;
+        let inside = self.links.in_def(id)?;
+        let args = args.into_iter().map(Some).collect();
+        let params = params_of(node);
+        let links = &self.links;
+        let args = links.with_missing(None, params, args, &inside, None, missing)?;
+        let TypeDefNode::TypeAlias(node) = node else {
+            return Ok(Ty::Item(TypeKey::Own(id), args));
+        };
+        let args = by_param(params, &args);
+        let ty = links.lower(node.type_id, &inside.deeper(0))?;
+        Ok(ty.replace(&|leaf| known_in(&args, leaf)))
+    }
+
+    /// The type of another package at `path`.
+    pub fn outside_type(&self, path: &[String], args: Vec<Arg>, missing: Missing) -> Ty {
+        match self.links.known.type_at(path) {
+            Some(known) => known.with_missing(args, missing).unwrap_or(Ty::Open(None)),
+            None => Ty::Outside {
+                id: None,
+                path: path.to_vec(),
+                args,
+            },
+        }
+    }
+
+    /// The trait `id` of this package, asked of `subject`.
+    pub fn own_trait(
+        &self,
+        id: TraitNodeId,
+        args: Vec<Arg>,
+        subject: &Ty,
+    ) -> Result<TraitRef, SynParserError> {
+        let params = &self.links.trait_node(id)?.generic_params;
+        let inside = self.links.in_trait(id)?;
+        let args = args.into_iter().map(Some).collect();
+        let subject = Some(subject);
+        let missing = Missing::Default;
+        let links = &self.links;
+        let args = links.with_missing(None, params, args, &inside, subject, missing)?;
+        Ok(TraitRef {
+            key: TraitKey::Own(id),
+            args,
+        })
+    }
+
+    /// The trait of another package at `path`.
+    pub fn outside_trait(&self, path: &[String], args: Vec<Arg>, subject: &Ty) -> TraitRef {
+        match self.links.known.trait_at(path) {
+            Some(id) => TraitRef {
+                key: TraitKey::Std(id),
+                args: self.links.known.trait_args(id, args, subject),
+            },
+            None => TraitRef {
+                key: TraitKey::Outside {
+                    id: None,
+                    path: path.to_vec(),
+                },
+                args,
+            },
+        }
+    }
+
+    /// The associated type `<subject as of_trait>::name`. Without a trait, the bounds at `site` say which one it is.
+    pub fn assoc_type(
+        &self,
+        site: &CodeSite<'a>,
+        subject: Ty,
+        of_trait: Option<TraitRef>,
+        name: &str,
+    ) -> Result<Ty, SynParserError> {
+        let of_trait = match of_trait {
+            Some(of_trait) if self.links.declares(&of_trait.key, name)? == Some(false) => None,
+            Some(of_trait) => Some(of_trait),
+            None => self.links.asked_with(site.place(), &subject, name)?,
+        };
+        Ok(of_trait.map_or(Ty::Open(None), |of_trait| {
+            Ty::Assoc(Box::new(AssocOf {
+                subject,
+                of_trait,
+                name: name.to_string(),
+            }))
+        }))
+    }
+
+    /// The item `name` that the trait `id` itself declares.
+    pub fn declared_in(&self, id: TraitNodeId, name: &str) -> Option<AssocId> {
+        self.methods.declared_in(id, name)
+    }
+
+    /// The `pub` items in impls without a trait, with the type in the header.
+    pub fn offered(&self) -> impl Iterator<Item = (OrdinaryTypeDefId, &'a str, AssocId)> {
+        self.own.iter().flat_map(|def| {
+            let id = match (def.key, &def.self_type) {
+                (ImplKey::Own(own), Ty::Item(TypeKey::Own(id), _)) if def.of_trait.is_none() => {
+                    Some((own, *id))
+                }
+                _ => None,
+            };
+            id.into_iter().flat_map(|(own, id)| {
+                let items = methods::offered_by(self.links.impl_nodes[&own]);
+                items.map(move |(name, item)| (id, name, item))
+            })
+        })
+    }
+
+    /// Whether an impl of this package can have an item of this name for a type of another one.
+    pub fn may_have(&self, name: &str) -> bool {
+        self.methods.is_given(name)
+    }
+}

@@ -1,0 +1,97 @@
+//! `--record-reach`: what each small package in `tests/rustc_reach/cases.txt` runs, for the test `what_start_reaches` in
+//! `ploke-db`.
+//!
+//! rustc is asked twice: the program is run, and `-Zprint-mono-items` lists the functions that it needs.
+
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::Path;
+use std::process::Command;
+
+use super::failed;
+use crate::error::XtaskError;
+
+const CASES: &str = "tests/rustc_reach/cases.txt";
+const RAN: &str = "tests/rustc_reach/ran.txt";
+const MANIFEST: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+                        [features]\noff = []\n[workspace]\n";
+
+pub(super) fn record() -> Result<(), XtaskError> {
+    let cases = std::fs::read_to_string(CASES).map_err(|e| failed(CASES, e))?;
+    let mut text = String::from(
+        "# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by\n\
+         # `cargo xtask compare-rustc --record-reach`\n",
+    );
+    for case in cases.split("\n== ").skip(1) {
+        let (name, files) = case.split_once('\n').ok_or_else(|| failed(CASES, case))?;
+        let folder = std::path::absolute(Path::new("target/compare-rustc/reach").join(name));
+        let folder = folder.map_err(|e| failed(name, e))?;
+        write_case(&folder, files).map_err(|e| failed(name, e))?;
+        let cargo = |args: &[&str]| -> Result<String, XtaskError> {
+            let output = Command::new("cargo")
+                .args(args)
+                .current_dir(&folder)
+                .env("RUSTC_BOOTSTRAP", "1")
+                .env("CARGO_TARGET_DIR", folder.join("target"))
+                .output()
+                .map_err(|e| failed("cargo", e))?;
+            match output.status.success() {
+                true => String::from_utf8(output.stdout).map_err(|e| failed(name, e)),
+                false => Err(failed(name, String::from_utf8_lossy(&output.stderr))),
+            }
+        };
+        let ran = cargo(&["run", "--offline", "--quiet", "-p", "app"])?.contains("DOOR");
+        let print = ["-Zprint-mono-items=yes", "-Zmir-opt-level=0"];
+        let asked = [
+            &[
+                "rustc",
+                "--offline",
+                "--quiet",
+                "-p",
+                "app",
+                "--bin",
+                "app",
+                "--",
+            ][..],
+            &print,
+        ];
+        let listed = cargo(&asked.concat())?;
+        let functions: BTreeSet<_> = listed.lines().filter_map(own_function).collect();
+        let functions: Vec<_> = functions.into_iter().collect();
+        let ran = if ran { "door" } else { "-" };
+        writeln!(text, "{name}\t{ran}\t{}", functions.join("; ")).expect("write to a string");
+    }
+    std::fs::write(RAN, text).map_err(|e| failed(RAN, e))
+}
+
+/// The files of a case, each after a line `--- src/main.rs`.
+fn write_case(folder: &Path, files: &str) -> std::io::Result<()> {
+    let _ = std::fs::remove_dir_all(folder);
+    let mut has_manifest = false;
+    for file in format!("\n{files}").split("\n--- ").skip(1) {
+        let (path, text) = file.split_once('\n').unwrap_or((file, ""));
+        has_manifest |= path == "Cargo.toml";
+        let path = folder.join(path);
+        std::fs::create_dir_all(path.parent().unwrap_or(folder))?;
+        std::fs::write(path, text)?;
+    }
+    match has_manifest {
+        true => Ok(()),
+        false => std::fs::write(folder.join("Cargo.toml"), MANIFEST),
+    }
+}
+
+/// The function in a line such as `MONO_ITEM fn <L as T>::go @@ app.1-cgu.0[Internal]`, if the package has it.
+fn own_function(line: &str) -> Option<String> {
+    let (name, _) = line.strip_prefix("MONO_ITEM fn ")?.split_once(" @@ ")?;
+    let of = name.trim_start_matches(['<', '&', '{', '(']);
+    let of = of.trim_start_matches("mut ").trim_start_matches("closure@");
+    let outside = [
+        "std::", "core::", "alloc::", "fn(", ") as ", "str as ", "u8 as ",
+    ];
+    let is_own = !outside.iter().any(|start| of.starts_with(start))
+        && ![" - shim", "::precondition_check"]
+            .iter()
+            .any(|made| name.contains(made));
+    is_own.then(|| name.to_string())
+}

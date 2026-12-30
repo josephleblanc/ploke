@@ -1,0 +1,242 @@
+use std::collections::{BTreeSet, HashMap};
+
+use ploke_core::Answer;
+use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace};
+use syn_parser::parser::code::Root;
+use syn_parser::resolve::type_resolution_v2::bodies::{
+    BodyCause, BodyReport, BodyTargetId, CodeReport, CodeUse, How, Lead, LeadTo, Member, NoCode,
+};
+use syn_parser::resolve::unresolved::Importable;
+use syn_parser::resolve::unresolved::outside::{ExportTo, Exports};
+
+use super::*;
+use crate::schema::body_uses::{
+    BodySchema, BodyUserSchema, CODE_ITSELF, ExportedMemberSchema, GapCause, Meant, TARGET_TABLES,
+};
+
+/// Values of a cell, in the order in which they were first seen, each with its places.
+#[derive(Default)]
+struct Cell {
+    rows: Vec<(Vec<DataValue>, Vec<BodyPlace>)>,
+    known: HashMap<Vec<DataValue>, usize>,
+}
+
+impl Cell {
+    fn add(&mut self, row: Vec<DataValue>, places: &[BodyPlace]) {
+        let at = *self.known.entry(row).or_insert_with_key(|row| {
+            self.rows.push((row.clone(), Vec::new()));
+            self.rows.len() - 1
+        });
+        self.rows[at].1.extend(places);
+    }
+
+    fn list(self) -> DataValue {
+        let rows = self.rows.into_iter().map(|(mut row, places)| {
+            row.push(cozo_places(places));
+            DataValue::List(row)
+        });
+        DataValue::List(rows.collect())
+    }
+}
+
+/// A row of `body`.
+#[derive(Default)]
+struct Row {
+    links: Cell,
+    outside: Cell,
+    gaps: Cell,
+    targets: BTreeSet<BodyTargetId>,
+}
+
+impl Row {
+    fn of(report: &BodyReport) -> Self {
+        let mut row = Self::default();
+        report.uses.iter().for_each(|one| row.add(one));
+        let code = report.code;
+        let mut of_code = |cause, places: &[BodyPlace]| {
+            row.add_gap(CODE_ITSELF, (cause, None), String::new(), places);
+        };
+        if code.root == Root::Unread {
+            of_code(GapCause::Unread, &[]);
+        }
+        if !code.unread.is_empty() {
+            of_code(GapCause::UnreadPart, &code.unread);
+        }
+        if !code.attributes.is_empty() {
+            of_code(GapCause::Attribute, &code.attributes);
+        }
+        row
+    }
+
+    fn without(why: NoCode) -> Self {
+        let mut row = Self::default();
+        let cause = match why {
+            NoCode::Foreign => GapCause::Foreign,
+            NoCode::Derived => GapCause::Derived,
+            // The impls have the code.
+            NoCode::Declared => return row,
+        };
+        row.add_gap(CODE_ITSELF, (cause, None), String::new(), &[]);
+        row
+    }
+
+    fn add(&mut self, one: &CodeUse) {
+        let kind = one.kind.as_str();
+        let place = [one.place];
+        let (found, gaps) = match &one.leads {
+            Answer::All(found) => (found, &[][..]),
+            Answer::AtLeast(more) => (&more.found, more.gaps()),
+        };
+        for Lead { how, to } in found {
+            let how = match how {
+                How::One => Meant::One,
+                How::OneOf => Meant::OneOf,
+                How::AnyImpl => Meant::AnyImpl,
+            };
+            let front = [kind, how.as_str()].map(DataValue::from).to_vec();
+            let mut add_path = |path: DataValue| {
+                self.outside
+                    .add([front.clone(), vec![path]].concat(), &place)
+            };
+            match to {
+                LeadTo::Item(id) => {
+                    self.targets.insert(*id);
+                    let id = AnyNodeId::from(*id).to_cozo_uuid();
+                    self.links.add([front, vec![id]].concat(), &place);
+                }
+                LeadTo::Outside(path) => add_path(names(path.iter().map(String::as_str))),
+                LeadTo::Std(path) => add_path(names(path.split("::"))),
+                LeadTo::Foreign(name) => {
+                    self.add_gap(kind, (GapCause::Foreign, None), name.clone(), &place)
+                }
+                // What it does is among the uses of the owner.
+                LeadTo::InCode => {}
+            }
+        }
+        for gap in gaps {
+            self.add_gap(kind, cause_of(gap), one.path.join("::"), &place);
+        }
+    }
+
+    fn add_gap(
+        &mut self,
+        kind: &str,
+        (cause, detail): (GapCause, Option<&str>),
+        path: String,
+        places: &[BodyPlace],
+    ) {
+        let detail = detail.map_or(DataValue::Null, DataValue::from);
+        let row = vec![kind.into(), cause.as_str().into(), detail, path.into()];
+        self.gaps.add(row, places);
+    }
+
+    fn put(self, db: &impl PutRow, owner: BodyOwnerId) -> Result<(), TransformError> {
+        let id = AnyNodeId::from(owner).to_cozo_uuid();
+        let schema = &BodyUserSchema::SCHEMA;
+        for target in self.targets {
+            let target = AnyNodeId::from(target).to_cozo_uuid();
+            let row = [
+                (schema.target_id(), target),
+                (schema.owner_id(), id.clone()),
+                (schema.owner_kind(), owner.kind_str().into()),
+            ];
+            db.put_row(schema.relation, row)?;
+        }
+        let schema = &BodySchema::SCHEMA;
+        let row = [
+            (schema.owner_id(), id),
+            (schema.owner_kind(), owner.kind_str().into()),
+            (schema.links(), self.links.list()),
+            (schema.outside(), self.outside.list()),
+            (schema.gaps(), self.gaps.list()),
+        ];
+        db.put_row(schema.relation, row)?;
+        Ok(())
+    }
+}
+
+fn cause_of(cause: &BodyCause) -> (GapCause, Option<&str>) {
+    let stored = match cause {
+        BodyCause::Name(cause) => return (GapCause::Name, Some(cause.label())),
+        BodyCause::Doubt(reason) => return (GapCause::Doubt, Some(reason)),
+        BodyCause::OfValue => GapCause::OfValue,
+        BodyCause::NeedsTypes => GapCause::NeedsTypes,
+        BodyCause::NoSuchItem => GapCause::NoSuchItem,
+        BodyCause::InBody => GapCause::InBody,
+        BodyCause::MaybeMade => GapCause::MaybeMade,
+        BodyCause::MacroCall => GapCause::MacroCall,
+    };
+    (stored, None)
+}
+
+fn names<'n>(names: impl IntoIterator<Item = &'n str>) -> DataValue {
+    DataValue::List(names.into_iter().map(DataValue::from).collect())
+}
+
+fn cozo_places(mut places: Vec<BodyPlace>) -> DataValue {
+    places.sort_unstable();
+    let places = places.into_iter().map(|place| {
+        let ends = [place.start, place.end].map(|byte| i64::from(byte).into());
+        DataValue::List(ends.to_vec())
+    });
+    DataValue::List(places.collect())
+}
+
+/// `exports` are the names of the library that others can use.
+pub(super) fn transform_code(
+    db: &impl PutRow,
+    code: CodeReport,
+    exports: Option<&Exports>,
+) -> Result<(), TransformError> {
+    transform_members(db, code.members, exports)?;
+    for report in &code.bodies {
+        Row::of(report).put(db, report.owner)?;
+    }
+    for (owner, why) in code.without {
+        Row::without(why).put(db, owner)?;
+    }
+    Ok(())
+}
+
+fn table_of(target: BodyTargetId) -> &'static str {
+    let mut tables = TARGET_TABLES.iter();
+    let table = tables.find(|(_, kind)| *kind == target.kind_str());
+    table.expect("each kind has a table").0
+}
+
+/// Only of types and traits that others can name.
+fn transform_members(
+    db: &impl PutRow,
+    members: Vec<Member>,
+    exports: Option<&Exports>,
+) -> Result<(), TransformError> {
+    let offered = exports.into_iter().flat_map(|exports| &exports.names);
+    let offered = offered.filter_map(|export| match &export.to {
+        ExportTo::Type(Importable::Item(id)) => Some(*id),
+        _ => None,
+    });
+    let offered: BTreeSet<PrimaryNodeId> = offered.collect();
+    let schema = &ExportedMemberSchema::SCHEMA;
+    let mut last = None;
+    let mut position = 0;
+    for member in members {
+        if !offered.contains(&member.of) {
+            continue;
+        }
+        let key = Some((member.of, member.name.clone()));
+        position = if key == last { position + 1 } else { 0 };
+        last = key;
+        let row = [
+            (schema.owner_id(), member.of.as_any().to_cozo_uuid()),
+            (schema.name(), member.name.into()),
+            (schema.position(), position.into()),
+            (
+                schema.item_id(),
+                AnyNodeId::from(member.target).to_cozo_uuid(),
+            ),
+            (schema.item_table(), table_of(member.target).into()),
+        ];
+        db.put_row(schema.relation, row)?;
+    }
+    Ok(())
+}

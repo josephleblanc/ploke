@@ -106,6 +106,7 @@ struct FunctionItem<'a> {
     vis: &'a syn1::Visibility,
     sig: &'a syn1::Signature,
     body: Option<String>,
+    code: Option<&'a syn1::Block>,
     span: ItemSpan,
     tokens: proc_macro2::TokenStream,
     block: Option<ExternBlock<'a>>,
@@ -841,6 +842,11 @@ impl<'a> CodeVisitor<'a> {
                     ),
                     cfgs: method_item_cfgs,
                 };
+                if has_body {
+                    let (id, span) = (method_node.id, method_node.span);
+                    self.state
+                        .read_body_syn1(id, span, &method.sig, &method.block);
+                }
                 methods.push(method_node);
                 self.record_attributes(method_node_id, &method.attrs, &[]);
                 // ANCHOR_END: method_from_impl_node
@@ -857,6 +863,7 @@ impl<'a> CodeVisitor<'a> {
                 let ty = convert_type_syn1_to_syn2(&item.ty);
                 let value = Some(self.state.source_text(&item.expr));
                 let node = self.state.assoc_const(common, &ty, value);
+                self.state.read_value_syn1(node.id, node.span, &item.expr);
                 self.record_attributes(node.id, &item.attrs, &[]);
                 assoc_consts.push(node);
             }
@@ -983,6 +990,10 @@ impl<'a> CodeVisitor<'a> {
                     ),
                     cfgs: method_item_cfgs,
                 };
+                if let Some(block) = &method.default {
+                    let (id, span) = (method_node.id, method_node.span);
+                    self.state.read_body_syn1(id, span, &method.sig, block);
+                }
                 methods.push(method_node);
                 self.record_attributes(method_node_id, &method.attrs, &[]);
                 // ANCHOR_END: method_from_trait_node
@@ -1000,6 +1011,9 @@ impl<'a> CodeVisitor<'a> {
                 let value = item.default.as_ref().map(|(_, value)| value);
                 let value = value.map(|value| self.state.source_text(value));
                 let node = self.state.assoc_const(common, &ty, value);
+                if let Some((_, value)) = &item.default {
+                    self.state.read_value_syn1(node.id, node.span, value);
+                }
                 self.record_attributes(node.id, &item.attrs, &[]);
                 assoc_consts.push(node);
             }
@@ -1070,6 +1084,10 @@ impl<'a> CodeVisitor<'a> {
         // Pop the function's ID from the scope stack AFTER processing types/generics
         // Use helper function for logging
         self.pop_primary_scope(&fn_name);
+        if let Some(code) = item.code {
+            self.state
+                .read_body_syn1(fn_typed_id, item.span, item.sig, code);
+        }
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(item.attrs);
@@ -1603,6 +1621,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 cfgs: item_cfgs,
             };
             let typed_macro_id = macro_node.macro_id();
+            self.state
+                .read_body_syn1(typed_macro_id, span, &func.sig, &func.block);
             self.state.code_graph.macros.push(macro_node);
             self.record_attributes(typed_macro_id, &func.attrs, &[]);
             let relation = SyntacticRelation::Contains {
@@ -1618,6 +1638,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 vis: &func.vis,
                 sig: &func.sig,
                 body: Some(self.state.source_text(&func.block)),
+                code: Some(&func.block),
                 span,
                 tokens: func.to_token_stream(),
                 block: None,
@@ -1668,6 +1689,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         vis: &item.vis,
                         sig: &item.sig,
                         body: None,
+                        code: None,
                         span,
                         tokens,
                         block: Some(ExternBlock {
@@ -3273,6 +3295,8 @@ use statement ident: {:?}
 
         // Convert const ID
         let typed_const_id: crate::parser::nodes::ConstNodeId = const_any_id.try_into().unwrap();
+        self.state
+            .read_value_syn1(typed_const_id, span, &item_const.expr);
 
         // Construct ConstNode directly
         let const_node = ConstNode {
@@ -3340,6 +3364,8 @@ use statement ident: {:?}
         let Some((static_id, cfgs)) = added else {
             return;
         };
+        self.state
+            .read_value_syn1(static_id, span, &item_static.expr);
 
         // Nested items inside static initializers must hash against the static scope for the same
         // reason as consts.
