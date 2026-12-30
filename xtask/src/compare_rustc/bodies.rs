@@ -17,12 +17,14 @@ use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::resolve::impls::impls_of_trees;
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
 };
 
 use super::failed;
 use super::links::{definition, end_of};
+use super::typed::{self, AllSaid};
 use crate::error::XtaskError;
 
 const SAVED: &str = "tests/rustc_bodies";
@@ -389,6 +391,8 @@ impl Lines {
 
 #[derive(Default)]
 pub struct Code {
+    /// The types of the expressions in the library.
+    pub types: AllSaid,
     /// What ploke says about each path in the code of the library.
     pub said: BTreeMap<Place, Said>,
     pub calls: Vec<Place>,
@@ -590,8 +594,18 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
             }
         }
     }
+    let own = trees.iter().position(|other| other.root() == tree.root());
+    let impls = impls_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
+    let types = typed::Names::new(
+        &graph,
+        &impls[own.expect("the library is one of them")],
+        path_of,
+    );
     for report in reports {
         let made = places_of_calls(report.code);
+        typed::add(&mut code.types, &report, &types, &made, |place| {
+            place_of(report.owner, place)
+        });
         let calls = made.iter().filter_map(|call| place_of(report.owner, *call));
         code.calls.extend(calls);
         let whole = spans.get(&report.owner.into());
