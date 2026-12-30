@@ -18,6 +18,12 @@ pub enum Toolchain {
     Nightly,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Form {
+    MacroRules,
+    Item,
+}
+
 /// A `macro_rules!` definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rules {
@@ -107,6 +113,22 @@ impl Rules {
         edition: Edition,
         toolchain: Toolchain,
     ) -> Result<Self, DefinitionError> {
+        Self::read(tokens, edition, toolchain, Form::MacroRules)
+    }
+
+    /// Those of `macro name(..) { .. }`: the matcher and the body in brackets. Or of `macro name { .. }`: what stands in
+    /// the brackets. Only the nightly rustc has these. A name in the body means what it means where the macro is
+    /// defined; the result does not tell it from one of the call.
+    pub fn of_item(tokens: Tokens, edition: Edition) -> Result<Self, DefinitionError> {
+        Self::read(tokens, edition, Toolchain::Nightly, Form::Item)
+    }
+
+    fn read(
+        tokens: Tokens,
+        edition: Edition,
+        toolchain: Toolchain,
+        form: Form,
+    ) -> Result<Self, DefinitionError> {
         let mut rules = Vec::new();
         let mut at = 0;
         if tokens.is_empty() {
@@ -133,14 +155,25 @@ impl Rules {
             }
             let matcher = reader.brackets(at, "a matcher in brackets")?;
             at = matcher.end + 1;
-            if at >= tokens.len() || tokens.whole(at) != "=>" {
-                return Err(reader.expected(at, "`=>`"));
+            let is_only = form == Form::Item
+                && rules.is_empty()
+                && matches!(tokens.kind(at), Some(TokenKind::Open(_)))
+                && tokens.after_tree(at) == tokens.len();
+            if !is_only {
+                if at >= tokens.len() || tokens.whole(at) != "=>" {
+                    return Err(reader.expected(at, "`=>`"));
+                }
+                at += 2;
             }
-            let template = reader.brackets(at + 2, "the body of a rule in brackets")?;
+            let template = reader.brackets(at, "the body of a rule in brackets")?;
             at = template.end + 1;
             if at < tokens.len() {
-                if tokens.whole(at) != ";" {
-                    return Err(reader.expected(at, "`;` between two rules"));
+                let (separator, expected) = match form {
+                    Form::MacroRules => (";", "`;` between two rules"),
+                    Form::Item => (",", "`,` between two rules"),
+                };
+                if tokens.whole(at) != separator {
+                    return Err(reader.expected(at, expected));
                 }
                 at += 1;
             }
