@@ -181,3 +181,125 @@ fn a_derive_that_makes_nothing_says_why() {
     };
     assert_eq!(path, "derive");
 }
+
+/// The app with this file, and packages named as those of `serde` and `thiserror`. `rival` has a derive with the same
+/// name.
+fn with_known_packages(lib: &str) -> ParsedCodeGraph {
+    let macros = "proc-macro = true\n";
+    let derive = |name: &str, helpers: &str| {
+        format!(
+            "#[proc_macro_derive({name}, attributes({helpers}))] pub fn derive_{name}\
+             (_: proc_macro::TokenStream) -> proc_macro::TokenStream {{ panic!(\"it was run\") }}\n"
+        )
+    };
+    let serde = [derive("Serialize", "serde"), derive("Deserialize", "serde")].concat();
+    parse_packages(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nserde = { path = \"../serde\" }\nrival = { path = \"../rival\" }\n\
+             fault = { path = \"../thiserror\", package = \"thiserror\" }\n",
+        ),
+        ("app/src/lib.rs", lib),
+        (
+            "serde/Cargo.toml",
+            "serde@1.0.228 2021\n[dependencies]\nserde_derive = { path = \"../serde_derive\" }\n",
+        ),
+        (
+            "serde/src/lib.rs",
+            "pub use serde_derive::{Deserialize, Serialize};\npub trait Serialize {}\npub trait Deserialize<'de> {}\n",
+        ),
+        (
+            "serde_derive/Cargo.toml",
+            &format!("serde_derive@1.0.228 2021\n[lib]\n{macros}"),
+        ),
+        ("serde_derive/src/lib.rs", &serde),
+        (
+            "thiserror/Cargo.toml",
+            "thiserror@2.0.18 2021\n[dependencies]\nthiserror-impl = { path = \"../thiserror_impl\" }\n",
+        ),
+        ("thiserror/src/lib.rs", "pub use thiserror_impl::*;\n"),
+        (
+            "thiserror_impl/Cargo.toml",
+            &format!("thiserror-impl@2.0.18 2021\n[lib]\n{macros}"),
+        ),
+        (
+            "thiserror_impl/src/lib.rs",
+            &derive("Error", "backtrace, error, from, source"),
+        ),
+        (
+            "rival/Cargo.toml",
+            &format!("rival@1.0.0 2021\n[lib]\n{macros}"),
+        ),
+        ("rival/src/lib.rs", &derive("Serialize", "serde")),
+    ])
+}
+
+#[test]
+fn the_derives_of_serde_and_thiserror_are_made_by_their_rules() {
+    let lib = r#"
+use serde::{Deserialize as De, Serialize};
+#[derive(Serialize, De, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Lamp<'a, T> {
+    /// How it shines.
+    #[serde(borrow)] name: Name<'a>,
+    #[cfg(foo)] absent: Absent<T>,
+    #[cfg_attr(not(foo), serde(skip_serializing))] kind: T,
+}
+mod faults {
+    #[derive(Debug, fault::Error)]
+    pub enum Fault { #[error("{0}")] Io(#[from] Broken), #[error("gone")] Gone }
+}
+mod other { #[derive(rival::Serialize)] #[serde(brand_new)] struct Far; }
+#[derive(Serialize)] #[serde(brand_new)] struct New;
+"#;
+    let graph = with_known_packages(lib);
+    let expected = [
+        "crate Lamp Clone: <'a, T: ::core::clone::Clone> ::core::clone::Clone for Lamp<'a, T> [clone] []",
+        "crate Lamp De: <'de: 'a, 'a, T> ::serde::Deserialize<'de> for Lamp<'a, T> where T: ::serde::Deserialize<'de> [deserialize] []",
+        "crate Lamp Serialize: <'a, T> ::serde::Serialize for Lamp<'a, T> [serialize] []",
+        "crate::faults Fault Debug: ::core::fmt::Debug for Fault [fmt] []",
+        "crate::faults Fault fault::Error: ::core::convert::From<Broken> for Fault [from] []",
+        "crate::faults Fault fault::Error: ::core::error::Error for Fault [source] []",
+        "crate::faults Fault fault::Error: ::core::fmt::Display for Fault [fmt] []",
+    ];
+    let made: BTreeSet<_> = impls(&graph)
+        .iter()
+        .map(|text| without_spaces(text))
+        .collect();
+    let expected: BTreeSet<_> = expected.iter().map(|text| without_spaces(text)).collect();
+    assert_eq!(made, expected);
+
+    let models = graph.macro_calls().iter().filter_map(|call| {
+        assert!(call.form.attribute_on().is_none(), "{call:?}");
+        let model = call.modelled_on.as_deref()?;
+        let package = call.package.as_deref().expect("the package that was read");
+        assert_eq!(call.outcome, CallOutcome::Expanded);
+        Some(format!("{}: {package} by {model}", call.path.join("::")))
+    });
+    let expected = [
+        "Serialize: serde_derive 1.0.228 by serde_derive 1.0.230",
+        "De: serde_derive 1.0.228 by serde_derive 1.0.230",
+        "fault::Error: thiserror-impl 2.0.18 by thiserror-impl 2.0.18",
+    ];
+    assert_eq!(models.collect::<BTreeSet<_>>(), names(&expected));
+
+    let gaps: Vec<_> = outcomes(&graph)
+        .into_iter()
+        .filter_map(|(path, gap)| Some((path, gap?)))
+        .collect();
+    let unknown = CallGap::Derive("the attribute `brand_new` is not known".to_string());
+    let rival = CallGap::Procedural {
+        package: "rival 1.0.0".to_string(),
+        name: "Serialize".to_string(),
+    };
+    let expected = [
+        ("Serialize".to_string(), unknown),
+        ("rival::Serialize".to_string(), rival),
+    ];
+    assert_eq!(gaps, expected);
+}
+
+fn without_spaces(text: &str) -> String {
+    text.split_whitespace().collect()
+}

@@ -19,7 +19,7 @@ use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::{ItemKind, PackagePath};
-use ploke_mbe::{DeriveInput, DeriveItem, DerivePath};
+use ploke_mbe::{BuiltinDerive, DeriveInput, DeriveItem, DerivePath, ModelledDerive};
 use quote::ToTokens;
 use syn::spanned::Spanned as _;
 use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
@@ -245,6 +245,7 @@ impl VisitorState {
             outer,
             definition: None,
             package: None,
+            modelled_on: None,
             made_text: None,
             outcome: CallOutcome::Gap(CallGap::TurnedOff),
         });
@@ -279,6 +280,12 @@ impl VisitorState {
             Ok(paths) => {
                 let active_cfg = &self.active_cfg;
                 let is_active = |attributes: &[_]| should_include_item(attributes, active_cfg);
+                let is_other = |path: &DerivePath| {
+                    let name = path.names.last().expect("a path has a name");
+                    BuiltinDerive::from_name(name).is_none()
+                };
+                let has_other = paths.iter().any(is_other);
+                let text = has_other.then(|| ModelledDerive::text_of(item, &is_active));
                 let item = DeriveItem::read(item, &is_active);
                 let item = item.map_err(|error| error.to_string());
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
@@ -289,6 +296,7 @@ impl VisitorState {
                 let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
                 self.entries.push(Entry::Derives(Derives {
                     item,
+                    text,
                     builds: self.active_cfg.builds(builds),
                     calls,
                     level: match &self.source {
@@ -350,6 +358,7 @@ impl VisitorState {
                 outer,
                 definition: None,
                 package: None,
+                modelled_on: None,
                 made_text: None,
                 outcome: outcome.clone(),
             });

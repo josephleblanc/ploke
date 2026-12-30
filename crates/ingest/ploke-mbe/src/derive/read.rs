@@ -13,7 +13,7 @@ use super::{DeriveError, DeriveInput, DeriveItem, DerivePath, ItemKind, Param};
 use crate::error::DeriveFault;
 
 /// Whether an item with these attributes is there.
-type IsActive<'a> = &'a dyn Fn(&[Attribute]) -> bool;
+pub(crate) type IsActive<'a> = &'a dyn Fn(&[Attribute]) -> bool;
 
 fn text(part: &impl ToTokens) -> String {
     part.to_token_stream().to_string()
@@ -23,12 +23,12 @@ fn texts<'p, P: ToTokens + 'p>(parts: impl IntoIterator<Item = &'p P>) -> Vec<St
     parts.into_iter().map(text).collect()
 }
 
-pub(super) fn error_at(part: &impl ToTokens, fault: DeriveFault) -> DeriveError {
+pub(crate) fn error_at(part: &impl ToTokens, fault: DeriveFault) -> DeriveError {
     let at = Some(part.span().byte_range().start);
     DeriveError { at, fault }
 }
 
-fn syntax(error: syn::Error) -> DeriveError {
+pub(crate) fn syntax(error: syn::Error) -> DeriveError {
     let message = error.to_string();
     DeriveError {
         at: Some(error.span().byte_range().start),

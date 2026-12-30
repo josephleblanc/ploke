@@ -21,6 +21,8 @@ define_schema!(MacroCallSchema {
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
     macro_package: "String?",
+    // Whose rules ploke followed, if it did not run a procedural macro but knows it: `serde_derive 1.0.230`.
+    modelled_on: "String?",
     span: "[Int; 2]?",
     cfgs: "[String]",
     outcome: "String",

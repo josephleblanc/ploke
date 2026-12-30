@@ -48,6 +48,10 @@ pub(super) fn transform_macro_calls(
                 text_or_null(&call.package),
             ),
             (
+                schema.modelled_on().to_string(),
+                text_or_null(&call.modelled_on),
+            ),
+            (
                 schema.made_text().to_string(),
                 text_or_null(&call.made_text),
             ),

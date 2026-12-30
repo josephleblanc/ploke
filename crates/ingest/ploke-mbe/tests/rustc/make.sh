@@ -46,3 +46,30 @@ awk '
     rustc --edition 2024 -Zunpretty=expanded derives.rs 2>/dev/null
 } > derives.txt
 save derives_rejected 2024 --error-format=short
+
+# Leaves out what stands in the functions.
+without_bodies() {
+    awk '
+        inside { if ($0 == end) { inside = 0; print } ; next }
+        /^ *(pub(\([a-z]+\))? )?fn / { is_head = 1; end = $0; sub(/[^ ].*/, "}", end) }
+        { print }
+        is_head && /\{$/ { is_head = 0; inside = 1 }
+        is_head && /[};]$/ { is_head = 0 }
+    '
+}
+
+# The impls of derives from packages: `modelled file dependencies`. It needs these versions in the registry.
+modelled() {
+    folder=/tmp/ploke-mbe-$1
+    mkdir -p "$folder"
+    printf "[package]\nname = \"$1\"\nedition = \"2024\"\n[lib]\npath = \"$PWD/$1.rs\"\n[workspace]\n[dependencies]\n$2" \
+        > "$folder/Cargo.toml"
+    {
+        rustc --version
+        echo "RUSTC_BOOTSTRAP=1 cargo rustc -- -Zunpretty=expanded, with $2"
+        cargo rustc --offline --manifest-path "$folder/Cargo.toml" -- -Zunpretty=expanded | without_bodies
+    } > "$1.txt"
+    rm -r "$folder"
+}
+modelled modelled "serde = { version = \"=1.0.230\", features = [\"derive\"] }\nthiserror = \"=2.0.18\""
+modelled modelled_first "thiserror = \"=1.0.69\""

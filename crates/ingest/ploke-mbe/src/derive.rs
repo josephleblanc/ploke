@@ -5,7 +5,7 @@
 //! `StructuralPartialEq` and `TrivialClone`, the hidden method of `Eq`, and `#[inline]` and the like.
 
 mod make;
-mod read;
+pub(crate) mod read;
 mod search;
 
 use std::ops::Range;

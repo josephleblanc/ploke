@@ -756,6 +756,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             outer,
             definition,
             package,
+            modelled_on,
             made_text,
             outcome,
         } = call;
@@ -804,6 +805,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("cfgs", strings(cfgs)),
             ("outcome", string(outcome)),
             ("macro_package", maybe(package)),
+            ("modelled_on", maybe(modelled_on)),
             ("made_text", maybe(made_text)),
         ];
         all.row("macro_call", values);

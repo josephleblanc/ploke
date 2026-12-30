@@ -30,7 +30,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Tokens};
+use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, ModelledDerive, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
@@ -205,6 +205,8 @@ pub(crate) struct Call {
 pub(crate) struct Derives {
     /// What they need of the item, or why it cannot be read.
     pub(crate) item: Result<DeriveItem, String>,
+    /// The item by [`ModelledDerive::text_of`], if some derive on it can be modelled.
+    pub(crate) text: Option<String>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
     /// How many calls the item is inside of.
@@ -1031,16 +1033,8 @@ impl<'a> Expansion<'a> {
                             let on = file.state.code_graph.macro_calls[index].form.derives_on();
                             helpers.add(on.expect("it is a derive"), names);
                         }
-                        let made = derive
-                            .map_err(CallGap::from)
-                            .and_then(|derive| expand_derive(index, derive, &derives, file, rules));
-                        file.set_outcome(
-                            index,
-                            match made {
-                                Ok(()) => CallOutcome::Expanded,
-                                Err(gap) => CallOutcome::Gap(gap),
-                            },
-                        );
+                        let made = expand_derive(index, derive, &derives, file, rules);
+                        file.set_outcome(index, made.unwrap_or_else(CallOutcome::Gap));
                     }
                 });
             }
@@ -1552,15 +1546,37 @@ fn visit_made(
 /// Expands one derive on an item.
 fn expand_derive(
     index: usize,
-    derive: BuiltinDerive,
+    derive: Result<BuiltinDerive, Elsewhere>,
     derives: &Derives,
     file: &mut OpenFile,
     rules: &Rules,
-) -> Result<(), CallGap> {
-    let item = derives.item.as_ref();
-    let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
-    let made = item.expand(derive);
-    let made = made.map_err(|error| CallGap::Derive(error.to_string()))?;
+) -> Result<CallOutcome, CallGap> {
+    let mut model = None;
+    let made = match derive {
+        Ok(derive) => {
+            let item = derives.item.as_ref();
+            let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
+            item.expand(derive).map_err(|error| error.fault)
+        }
+        Err(elsewhere) => {
+            let Elsewhere::Procedural {
+                package,
+                name,
+                is_guess,
+                ..
+            } = &elsewhere
+            else {
+                return Err(elsewhere.into());
+            };
+            let modelled = ModelledDerive::find(package, name).zip(derives.text.as_ref());
+            let Some((derive, item)) = modelled else {
+                return Err(elsewhere.into());
+            };
+            model = Some((package.clone(), derive.version(), *is_guess));
+            derive.expand(item)
+        }
+    };
+    let made = made.map_err(|fault| CallGap::Derive(fault.to_string()))?;
     let tokens = Tokens::made(&made).map_err(|error| CallGap::Derive(error.to_string()))?;
     let text = MadeText {
         call: file.state.code_graph.macro_calls[index].id,
@@ -1576,7 +1592,17 @@ fn expand_derive(
         owner: derives.site.owner,
         in_extern_block: false,
     };
-    visit_made(index, text, &derives.site, place, file, rules)
+    visit_made(index, text, &derives.site, place, file, rules)?;
+    let Some((package, version, is_guess)) = model else {
+        return Ok(CallOutcome::Expanded);
+    };
+    let recorded = &mut file.state.code_graph.macro_calls[index];
+    recorded.package = Some(package);
+    recorded.modelled_on = Some(version.to_string());
+    Ok(match is_guess {
+        true => CallOutcome::ExpandedVersionGuess,
+        false => CallOutcome::Expanded,
+    })
 }
 
 impl From<Elsewhere> for CallGap {

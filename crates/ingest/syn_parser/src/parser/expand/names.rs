@@ -449,6 +449,8 @@ pub(super) enum Elsewhere {
         name: String,
         /// See [`Procedural::helpers`].
         helpers: Vec<String>,
+        /// See [`CallOutcome::ExpandedVersionGuess`].
+        is_guess: bool,
     },
     /// It is built into the compiler.
     Derive(BuiltinDerive),
@@ -1023,7 +1025,11 @@ impl<'a> Search<'a> {
 
     fn macro_of(&mut self, number: Number, path: &[String], name: &str) -> Option<Meant> {
         let answer = self.packages.macro_in(number, path, name, &self.trail);
-        self.take(answer)
+        let mut found = self.take(answer);
+        if let Some(Meant::Elsewhere(Elsewhere::Procedural { is_guess, .. })) = &mut found {
+            *is_guess |= self.packages.is_guess(number);
+        }
+        found
     }
 
     fn contents(&self, module: &Module) -> Option<&'a Contents> {
@@ -1165,6 +1171,7 @@ impl<'a> Search<'a> {
                 package,
                 name,
                 helpers,
+                is_guess: false,
             })
         })
     }
