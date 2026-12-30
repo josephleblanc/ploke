@@ -320,8 +320,16 @@ impl Lines {
     }
 }
 
-/// The paths in the code of the library, what ploke says about each, and where macro calls stand.
-pub fn of_ploke(dir: &Path) -> Result<(BTreeMap<Place, Said>, Vec<Place>), XtaskError> {
+#[derive(Default)]
+pub struct Code {
+    /// What ploke says about each path in the code of the library.
+    pub said: BTreeMap<Place, Said>,
+    pub calls: Vec<Place>,
+    /// Links in code that a macro made. It is in no file, so these are not compared.
+    pub made: usize,
+}
+
+pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
@@ -447,7 +455,11 @@ pub fn of_ploke(dir: &Path) -> Result<(BTreeMap<Place, Said>, Vec<Place>), Xtask
     let reports = resolve_bodies_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
     let report = trees.iter().zip(reports);
     let report = report.filter(|(own, _)| own.root() == tree.root());
-    let (mut said, mut calls) = (BTreeMap::new(), Vec::new());
+    let Code {
+        mut said,
+        mut calls,
+        mut made,
+    } = Code::default();
     for (_, report) in report {
         for link in report.links {
             let id = AnyNodeId::from(link.target);
@@ -455,6 +467,8 @@ pub fn of_ploke(dir: &Path) -> Result<(BTreeMap<Place, Said>, Vec<Place>), Xtask
                 let target = names.get(&id).cloned();
                 let in_impl = of_trait.get(&id).cloned();
                 said.insert(place, Said::Link { target, in_impl });
+            } else {
+                made += 1;
             }
         }
         for gap in report.gaps {
@@ -471,12 +485,35 @@ pub fn of_ploke(dir: &Path) -> Result<(BTreeMap<Place, Said>, Vec<Place>), Xtask
             }
         }
     }
-    Ok((said, calls))
+    Ok(Code { said, calls, made })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A wrong link into the impl of a trait must not count as the item of the trait
+    #[test]
+    fn wrong_links_are_found() {
+        let place = ("src/a.rs".to_string(), "3:5-3:9".to_string());
+        let result = |rustc: &str, target: &str, in_impl: Option<&str>| {
+            let rustc = Bodies::from([(place.clone(), rustc.to_string())]);
+            let said = Said::Link {
+                target: Some(target.to_string()),
+                in_impl: in_impl.map(str::to_string),
+            };
+            let found = compare(&rustc, &BTreeMap::from([(place.clone(), said)]), &[]);
+            (found.same, found.wrong.len())
+        };
+        assert_eq!(result("crate::go", "crate::go", None), (1, 0));
+        assert_eq!(result("crate::go", "crate::other", None), (0, 1));
+        assert_eq!(result("core", "crate::go", None), (0, 1));
+        let own = ("src/a.rs:9:6", Some("area"));
+        assert_eq!(result("crate::Shape::area", own.0, own.1), (1, 0));
+        assert_eq!(result("core", own.0, own.1), (1, 0));
+        assert_eq!(result("crate::Shape::size", own.0, own.1), (0, 1));
+        assert_eq!(result("src/a.rs:20:6", own.0, own.1), (0, 1));
+    }
 
     #[test]
     fn places_are_read() {

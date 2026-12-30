@@ -37,8 +37,14 @@ pub(super) fn transform_body_uses(
             (schema.target_id().to_string(), target.to_cozo_uuid()),
             (schema.end().to_string(), offset(end)),
             (schema.kind().to_string(), link.kind.as_str().into()),
-            (schema.owner_kind().to_string(), link.owner.kind_str().into()),
-            (schema.target_kind().to_string(), link.target.kind_str().into()),
+            (
+                schema.owner_kind().to_string(),
+                link.owner.kind_str().into(),
+            ),
+            (
+                schema.target_kind().to_string(),
+                link.target.kind_str().into(),
+            ),
         ]);
         db.put_row(schema.relation, row)?;
     }
@@ -65,7 +71,10 @@ pub(super) fn transform_body_uses(
     let unread = reports.iter().flat_map(|report| &report.unread);
     for owner in unread.collect::<BTreeSet<_>>() {
         let row = BTreeMap::from([
-            (schema.owner_id().to_string(), AnyNodeId::from(*owner).to_cozo_uuid()),
+            (
+                schema.owner_id().to_string(),
+                AnyNodeId::from(*owner).to_cozo_uuid(),
+            ),
             (schema.start().to_string(), offset(0)),
             (schema.end().to_string(), offset(0)),
             (schema.kind().to_string(), "Body".into()),

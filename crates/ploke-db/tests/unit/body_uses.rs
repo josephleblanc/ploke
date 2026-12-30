@@ -30,13 +30,19 @@ fn store(db: &Database, folder: &Path, text: &str) -> usize {
     let mut output = try_run_phases_and_merge(folder).expect("the package parses");
     let graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
-    transform_parsed_graph(db, graph, &trees).expect("the package is stored").rows
+    transform_parsed_graph(db, graph, &trees)
+        .expect("the package is stored")
+        .rows
 }
 
 fn rows(db: &Database, script: &str) -> Vec<String> {
     let text = |value: &DataValue| match value {
         DataValue::Str(text) => text.to_string(),
-        DataValue::List(names) => names.iter().filter_map(DataValue::get_str).collect::<Vec<_>>().join("::"),
+        DataValue::List(names) => names
+            .iter()
+            .filter_map(DataValue::get_str)
+            .collect::<Vec<_>>()
+            .join("::"),
         other => format!("{other:?}"),
     };
     let rows = db.raw_query(script).expect("the query runs").rows;
@@ -62,7 +68,10 @@ fn links(db: &Database) -> Vec<String> {
 }
 
 fn gaps(db: &Database) -> Vec<String> {
-    rows(db, "?[kind, path, cause] := *body_gap{kind, path, cause @ 'NOW'}")
+    rows(
+        db,
+        "?[kind, path, cause] := *body_gap{kind, path, cause @ 'NOW'}",
+    )
 }
 
 #[test]
@@ -95,7 +104,11 @@ fn code_has_rows_that_follow_its_changes() {
     store(&db, folder.path(), &moved);
     assert_eq!(rows(&db, written), before);
 
-    store(&db, folder.path(), &TEXT.replace("let other = Lamp::new();", ""));
+    store(
+        &db,
+        folder.path(),
+        &TEXT.replace("let other = Lamp::new();", ""),
+    );
     assert_eq!(links(&db), wanted[1..]);
     assert_eq!(gaps(&db), wanted_gaps);
 }

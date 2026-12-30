@@ -85,7 +85,6 @@ harness = false
 [features]
 default = [
     "expand_macros",
-    "body_uses",
     "type_bearing_ids",
     "typed_type_graph",
     "reexport",

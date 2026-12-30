@@ -2,8 +2,11 @@
 
 use std::collections::HashMap;
 
+use syn_parser::parser::bodies::BodyOwnerId;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
-use syn_parser::resolve::type_resolution_v2::bodies::{BodyReport, resolve_bodies_of_trees};
+use syn_parser::resolve::type_resolution_v2::bodies::{
+    BodyReport, BodyTargetId, resolve_bodies_of_trees,
+};
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 fn parse_in(edition: &str, text: &str) -> ParserOutput {
@@ -302,4 +305,34 @@ fn places_count_from_the_item() {
     let text = "fn helper() {}\nfn go() { helper(); }\n";
     assert_eq!(place(text), place(&format!("// a comment\n{text}")));
     assert_eq!(place(text).len(), 1);
+}
+
+#[test]
+#[cfg(feature = "expand_macros")]
+fn code_that_a_macro_made_is_read_too() {
+    let text = "\
+pub fn helper() {}
+macro_rules! make {
+($name:ident, $called:path) => { pub fn $name() { $crate::helper(); $called(); let helper = 1; helper; } };
+}
+pub mod inner {
+pub fn deep() {}
+make!(made, deep);
+}
+";
+    let output = parse_in("2021", text);
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let id_of = |name: &str| {
+        let mut functions = graph.functions().iter();
+        functions
+            .find(|node| node.name == name)
+            .expect("a function")
+            .id
+    };
+    let mut links = report(&output).links;
+    links.sort_by_key(|link| link.place);
+    let found: Vec<_> = links.iter().map(|link| (link.owner, link.target)).collect();
+    let made = BodyOwnerId::from(id_of("made"));
+    let wanted = ["helper", "deep"].map(|name| (made, BodyTargetId::Function(id_of(name))));
+    assert_eq!(found, wanted);
 }

@@ -182,8 +182,8 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
     }
     let mut counts = Vec::new();
     for package in chosen(packages)? {
-        let (ploke, calls) = bodies::of_ploke(&package_dir(&package)?)?;
-        let found = bodies::compare(&bodies::saved(&package)?, &ploke, &calls);
+        let ploke = bodies::of_ploke(&package_dir(&package)?)?;
+        let found = bodies::compare(&bodies::saved(&package)?, &ploke.said, &ploke.calls);
         for ((file, place), rustc, ploke) in &found.wrong {
             println!("{package}\twrong\t{file}:{place}\t{rustc}\t{ploke}");
         }
@@ -206,13 +206,14 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
                 .join(", ")
         };
         counts.push(format!(
-            "{package:<20} same {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}\n    no link: {}\n    outside: {}",
+            "{package:<20} same {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}, made by macros {}\n    no link: {}\n    outside: {}",
             found.same,
             found.wrong.len(),
             found.unseen.len(),
             found.unknown.len(),
             found.in_macros,
             found.not_compared,
+            ploke.made,
             show(missing.collect()),
             show(outside.collect()),
         ));

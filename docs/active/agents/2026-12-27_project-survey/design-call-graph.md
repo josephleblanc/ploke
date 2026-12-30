@@ -14,11 +14,16 @@ of call shapes for tests.
 >   block hold in the whole block, also above their line. An item in code does not see the locals around it. A name alone in a pattern is a constant or unit struct if there is one, and otherwise a new local name. Assumption: a name in lower case in a pattern
 >   is always a local name, so a constant in lower case gets no row there. A name that is surely local has no row.
 > - **`Lamp::new`** is the item `new` of the impls of `Lamp` without a trait, if there is just one. With several (`Lamp<u8>`, `Lamp<u16>`) the cause is "several", and with none "of a trait". `Self::x` in the impl of a trait also finds the item of that impl.
-> - **Not read:** arguments of macro calls in code (a gap for each call), code of items that a macro made, types in code, modules inside functions. Items inside functions have no nodes, so names that lead to them have the cause "in the body".
+> - **Not read:** arguments of macro calls in code (a gap for each call), code of built-in derives, types in code, modules inside functions. Items inside functions have no nodes, so names that lead to them have the cause "in the body".
+>   Code of items that a macro made is read, but it is in no file, so the comparison with rustc only counts its links.
 > - **Stored:** `body_link {owner_id, start, target_id => end, kind, owner_kind, target_kind}` and `body_gap {owner_id, start => end, kind, owner_kind, path, cause}`. If the builds of a package differ, a name can have several links, and it has a gap only if no
 >   build has a link.
 > - **The judge** is not MIR but two other outputs: `-Zunpretty=hir-tree` has what names decide, `-Zunpretty=thir-tree` what types decide (`Lamp::new`, and the method of every `x.glow()`, which the next step can use). Both have the place in the text, so each
 >   name is compared by itself. Saved in `tests/rustc_bodies/`; run `cargo run -p xtask --features body_uses -- compare-rustc --bodies`.
+> - **Against rustc**, 12 packages: 4,409 links are the same and none is wrong. 1,116 links in code that a macro made and 668 at places where rustc prints nothing (585 in tests, 44 patterns such as `Self::Off`, 39 behind a `cfg` that is off) are **not checked**. Of the names
+>   that rustc leads to the package and that have no link, 3,735 are method calls. Of the other 582, 369 are variants that came by an import (`use Mode::*`), which lane `traits` teaches the lookup, and 103 need types. rustix has few links because its `backend` is chosen by a build script that has not run.
+> - **Cost** on ploke's own workspace, release build, medians of 6 runs: parsing 9.7 to 10.9 s, storing 6.2 to 7.9 s, together 18% more; rows 1,148,696 to 1,454,054, 27% more (68,764 links, 236,537 gaps, of these 131,927 method calls and 35,025 macro calls, most of them `assert_eq!`,
+>   `format!`, `assert!` and `vec!`). Both are over the limit of 15% and 20%, so the feature is off. The links alone would be 6% of the rows.
 
 ## Two questions that need different answers
 

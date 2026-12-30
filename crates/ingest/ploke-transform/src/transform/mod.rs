@@ -62,6 +62,8 @@ pub use replace_crate::{
 };
 mod workspace;
 // -- primary nodes --
+#[cfg(feature = "body_uses")]
+mod body_uses;
 mod consts;
 mod edges;
 mod enums;
@@ -78,8 +80,6 @@ mod structs;
 mod traits;
 mod type_alias;
 mod unions;
-#[cfg(feature = "body_uses")]
-mod body_uses;
 mod unread_items;
 
 // -- types --
