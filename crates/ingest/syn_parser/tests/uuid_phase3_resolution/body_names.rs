@@ -758,3 +758,79 @@ fn go() {
     ];
     assert_eq!(found, wanted);
 }
+
+/// Modules and built-in types share some names. A path leads through the module if that has the next name, and else into the
+/// type. rustc's MIR gives the same functions and consts.
+#[test]
+fn a_module_with_the_name_of_a_built_in_type() {
+    let shape = "pub trait Shape { fn area(); } impl Shape for str { fn area() {} } impl Shape for f32 { fn area() {} } impl Shape for u8 { fn area() {} }\n";
+    let calls = "str::from_utf8(b); let a = f32::consts::PI; let a = f32::MAX; f32::is_nan(1.0); f32::area(); <str as Shape>::area(); <f32 as Shape>::area();";
+    let of_modules = [
+        "str::from_utf8 Call std::str::from_utf8",
+        "f32::consts::PI Value std::f32::consts::PI",
+        "f32::MAX Value std::f32::MAX",
+        "f32::is_nan Call std::primitive::f32::is_nan",
+        "f32::area Call Method@1, ? doubt",
+        "<str as Shape>::area Call Method@1",
+        "<f32 as Shape>::area Call Method@1",
+    ];
+    let lib = "mod lib { pub use std::str; pub use std::f32; }";
+    for text in [
+        format!("use std::str; use std::f32; fn go(b: &[u8]) {{ {calls} }}"),
+        format!("fn go(b: &[u8]) {{ use std::str; use std::f32; {calls} }}"),
+        format!("use std::{{f32, str}}; fn go(b: &[u8]) {{ {{ {calls} }} }}"),
+        format!("use crate::lib::*; {lib} fn go(b: &[u8]) {{ {calls} }}"),
+        format!("use crate::lib::{{str, f32}}; {lib} fn go(b: &[u8]) {{ {calls} }}"),
+        format!("{lib} fn go(b: &[u8]) {{ use crate::lib::{{str, f32}}; {calls} }}"),
+        format!("{lib} fn go(b: &[u8]) {{ use crate::lib::*; {calls} }}"),
+    ] {
+        assert_eq!(uses(&format!("{shape}{text}")), of_modules, "{text}");
+    }
+
+    let calls = "u8::mine(); let a = u8::MAX; u8::area(); <u8 as Shape>::area();";
+    let of_type = [
+        "u8::MAX Value std::primitive::u8::MAX",
+        "u8::area Call Method@1, ? doubt",
+        "<u8 as Shape>::area Call Method@1",
+    ];
+    let own = "mod u8 { pub fn mine() {} }";
+    for text in [
+        format!("\n\n{own} fn go() {{ {calls} }}"),
+        format!("use inner::*; mod inner {{\n\npub {own} }} fn go() {{ {calls} }}"),
+        format!("fn go() {{ use inner::u8; {calls} }} mod inner {{\n\npub {own} }}"),
+    ] {
+        let found = uses(&format!("{shape}{text}"));
+        assert_eq!(found[0], "u8::mine Call Function@4", "{text}");
+        assert_eq!(found[1..], of_type, "{text}");
+    }
+    let found = uses(&format!("{shape}fn go() {{ {own} {calls} }}"));
+    // Open: a module in a function does not say which names it surely does not have.
+    let open = [
+        "u8::mine Call in the code",
+        "u8::MAX Value ? in the body",
+        "u8::area Call ? in the body",
+        "<u8 as Shape>::area Call Method@1",
+    ];
+    assert_eq!(found, open);
+
+    // Open: another package is not read, so the import can be for a macro, a module or a type.
+    let text = "use serde::str; fn go(b: &[u8]) { let a: &str = b; str::from_utf8(b); }";
+    let found = uses_of("2021", text, |_| true);
+    let either = [
+        "str Type or serde::str",
+        "str::from_utf8 Call or serde::str::from_utf8, or std::primitive::str::from_utf8",
+    ];
+    assert_eq!(found, either);
+
+    // Open: what a macro call that is not expanded makes in the module could be `MAX`.
+    let text =
+        "use inner::*; mod inner { pub mod u8 { other::make!(); } } fn go() { let a = u8::MAX; }";
+    assert_eq!(uses(text), ["u8::MAX Value ? macro?"]);
+
+    let found = uses("fn go(b: &[u8]) { str::from_utf8(b); let a = f32::MAX; }");
+    let of_types = [
+        "str::from_utf8 Call std::primitive::str::from_utf8",
+        "f32::MAX Value std::primitive::f32::MAX",
+    ];
+    assert_eq!(found, of_types);
+}

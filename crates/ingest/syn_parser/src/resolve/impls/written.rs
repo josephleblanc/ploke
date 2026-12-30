@@ -36,6 +36,14 @@ impl<'a> Impls<'a> {
         Ok(ty.replace(&|leaf| known_in(&args, leaf)))
     }
 
+    /// Whether the standard library has `path`, of which the last `count` names start with that of a built-in type. `None`
+    /// if it is not a path of the standard library.
+    pub fn is_beside_type(&self, path: &[String], count: usize) -> Option<bool> {
+        let is_std = matches!(path.first()?.as_str(), "std" | "core" | "alloc");
+        let has = || path.len() == count + 1 && self.links.known.is_beside_type(&path[1..]);
+        is_std.then(has)
+    }
+
     /// The type of another package at `path`.
     pub fn outside_type(&self, path: &[String], args: Vec<Arg>, missing: Missing) -> Ty {
         match self.links.known.type_at(path) {
