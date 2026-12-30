@@ -175,7 +175,7 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     );
     assert_eq!(house.imported_in, ["house/src/lib.rs crate"]);
 
-    // Calls are not recorded, and the answer says so
+    // Calls are not in the answer, and it says so
     let glow = links(&indexed, "function", file, "crate::light", "glow").await;
     let users = glow.used_by.expect("users");
     assert_eq!((users.users, users.imports), (0, 1));
