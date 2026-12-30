@@ -3,6 +3,7 @@
 //! Measures how far ploke is from a deny list for a program that changes its own code. It blocks nothing, and its lists are
 //! provisional. How it is computed is in `docs/active/agents/2026-12-27_project-survey/design-check-reach.md`.
 
+mod zz;
 mod against;
 mod facts;
 mod limits;
@@ -93,10 +94,13 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
 
 fn check(asked: &Args) -> Result<(), XtaskError> {
     let forbidden = Forbidden::read(&asked.forbidden)?;
+    let _ = lists::ZZ_FORBID.set(Forbidden::read(&asked.forbidden)?);
     let start = Instant::now();
     let db = index(&asked.dir)?;
+    zz::load(&db, &asked.dir)?;
     let indexed = start.elapsed();
     let facts = stored::facts(&db)?;
+    zz::sizes(&facts);
     let read = start.elapsed();
     let nothing = Guard::none(&facts);
     let guard = Guard::read(&asked.protected, &facts)?;
@@ -153,6 +157,17 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
         let earlier = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
         let changes = against::changes(&earlier, &after.pieces())?;
         println!("\n==== Against {} ====\n\n{changes}", file.display());
+    }
+    if let Ok(file) = std::env::var("ZZ_GAPS") {
+        let mut text = String::new();
+        for piece in &after.facts.pieces {
+            let gaps: &[facts::Gap] = match &piece.runs { ploke_core::Answer::All(_) => &[], ploke_core::Answer::AtLeast(more) => more.gaps() };
+            for gap in gaps {
+                if !matches!(gap.reason.key(), "name" | "not-in-graph" | "doubtful-link") || !piece.is_counted() { continue; }
+                text += &format!("{}\t{:?}\t{}\t{}\t{}\t{}:{}\n", gap.reason.key(), piece.kind, piece.package, gap.name.replace(char::is_control, " "), piece.path, piece.file, gap.line);
+            }
+        }
+        std::fs::write(&file, text).expect("written");
     }
     if let Some(file) = &asked.pieces {
         std::fs::write(file, after.pieces()).map_err(|e| failed(file.display(), e))?;

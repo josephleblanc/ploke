@@ -224,6 +224,8 @@ type Fields = HashMap<String, (bool, Known)>;
 
 /// What is known of all items before their code is read.
 struct Items {
+    clean: Names,
+    tainted: HashSet<Id>,
     names: Names,
     signatures: HashMap<Id, Signature>,
     fields: HashMap<Id, Fields>,
@@ -452,6 +454,19 @@ impl Graph {
 
     fn known(&self, rows: &Rows) -> Result<Items, XtaskError> {
         let mut names = Names::default();
+        let mut taken: HashSet<String> = HashSet::new();
+        let mut tainted: HashSet<Id> = HashSet::new();
+        let package_in = |above: Id| self.home(above).file.map(|file| self.files[&file].package);
+        for table in ["type_alias", "struct", "enum", "union"] {
+            for row in rows.of(&format!("?[name, above, id] := *{table}{{id, module_id: above, name @ 'NOW'}}"))? {
+                if source::NUMBERS.contains(&&text(&row[0])[..]) { tainted.extend(package_in(id(&row[1])?)); }
+            }
+        }
+        for row in rows.of("?[name, above, path, id] := *import{id, visible_name: name, source_path: path @ 'NOW'}, *syntax_edge{source_id: above, target_id: id @ 'NOW'}")? {
+            if source::NUMBERS.contains(&&text(&row[0])[..]) && !matches!(&texts(&row[2])[..], [first, _] if first == "std" || first == "core") {
+                tainted.extend(package_in(id(&row[1])?));
+            }
+        }
         for row in rows.of("?[name, id] := *type_alias{id, name @ 'NOW'}")? {
             names.aliases.insert(text(&row[0]));
         }
@@ -462,8 +477,7 @@ impl Graph {
             "?[name, id] := *union{id, name @ 'NOW'}",
             "?[name, id] := *generic_type{id, name @ 'NOW'}",
         ] {
-            names
-                .taken
+            taken
                 .extend(rows.of(script)?.iter().map(|row| text(&row[0])));
         }
         for row in rows
@@ -471,7 +485,7 @@ impl Graph {
         {
             // `use std::str` is a module, which leaves the type its name.
             if !matches!(&texts(&row[2])[..], [first, _] if first == "std" || first == "core") {
-                names.taken.insert(text(&row[0]));
+                taken.insert(text(&row[0]));
             }
         }
         // On in the build, or not known, though the package was read without it.
@@ -487,7 +501,8 @@ impl Graph {
                 .text_of(owner.id, &owner.span, &home)
                 .and_then(|(text, _)| parse(owner, text).ok());
             if let Some(code) = code {
-                names.taken.extend(source::taken_names(&code));
+                if source::taken_names(&code).iter().any(|name| source::NUMBERS.contains(&&name[..])) { tainted.extend(home.file.map(|file| self.files[&file].package)); }
+                taken.extend(source::taken_names(&code));
                 names.aliases.extend(source::alias_names(&code));
                 if let Code::Value(ty, _) = &code {
                     let result = Some(source::known_type(ty, &names));
@@ -504,12 +519,14 @@ impl Graph {
                 }
             }
         }
-        names
-            .taken
-            .retain(|name| source::NUMBERS.contains(&&name[..]));
+        taken.retain(|name| source::NUMBERS.contains(&&name[..]));
+        println!("ZZ packages with a taken built-in name {}, own {:?}", tainted.len(), tainted.iter().map(|id| &self.packages[id].name).collect::<Vec<_>>());
+        let clean = Names { taken: HashSet::new(), aliases: names.aliases.clone(), features: names.features.clone() };
+        names.taken = taken;
         if !names.taken.is_empty() {
             // A built-in name that means something else somewhere: nothing that a signature says of one is certain.
-            for signature in signatures.values_mut() {
+            for (owner, signature) in signatures.iter_mut() {
+                if !self.home(*owner).file.is_some_and(|file| tainted.contains(&self.files[&file].package)) { continue; }
                 signature.result = signature.result.filter(|known| *known == Known::Plain);
             }
         }
@@ -522,7 +539,7 @@ impl Graph {
                 let (item, above) = (id(&row[0])?, id(&row[1])?);
                 let home = self.home(above);
                 if let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) {
-                    fields.insert(item, source::fields(text, &names));
+                    fields.insert(item, source::fields(text, if package_in(above).is_some_and(|one| tainted.contains(&one)) { &names } else { &clean }));
                 }
             }
         }
@@ -539,7 +556,7 @@ impl Graph {
             let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) else {
                 continue;
             };
-            for (name, own) in source::variants(text, &names) {
+            for (name, own) in source::variants(text, if package_in(above).is_some_and(|one| tainted.contains(&one)) { &names } else { &clean }) {
                 if let Some(variant) = variants.get(&item).and_then(|all| all.get(&name)) {
                     fields.insert(*variant, own);
                 }
@@ -579,6 +596,8 @@ impl Graph {
             .map(|(number, owner)| (owner.id, number))
             .collect();
         Ok(Items {
+            clean,
+            tainted,
             names,
             signatures,
             fields,
@@ -643,7 +662,7 @@ impl Graph {
                     known,
                     header: known.headers.get(&owner.parent),
                 };
-                source::read(&code, &known.names, &around)
+                source::read(&code, if home.file.is_some_and(|file| known.tainted.contains(&self.files[&file].package)) { &known.names } else { &known.clean }, &around)
             }
             _ => {
                 draft.gaps.push((Reason::Unread, owner.name.clone(), 0));
@@ -1046,11 +1065,11 @@ fn bodies(rows: &Rows) -> Result<HashMap<Id, Body>, XtaskError> {
             };
             for bytes in places {
                 match (&gap.cause, gap.kind) {
-                    (Cause::Inside(cause, _), kind) => own.missing.push(Missing {
+                    (Cause::Inside(cause, detail), kind) => own.missing.push(Missing {
                         bytes,
                         kind,
                         cause: *cause,
-                        path: gap.path.clone(),
+                        path: match cause { GapCause::Name => format!("{} [{}]", gap.path, detail.as_deref().unwrap_or("")), _ => gap.path.clone() },
                     }),
                     (cause, Some(kind)) => add_end(
                         kind,
@@ -1457,6 +1476,12 @@ impl Joining<'_> {
 
     fn link(&mut self, link: &Link, name: &str, draft: usize) {
         let at = link.bytes.start;
+        if let Some(paths) = ploke_db::code_uses::ZZ_WRITTEN.lock().expect("lock").get(&link.target) {
+            let forbidden = super::lists::ZZ_FORBID.get().expect("set");
+            for path in paths.iter().filter(|path| forbidden.kind_of(path).is_some()) {
+                self.drafts[draft].steps.push((To::Outside(path.clone()), at));
+            }
+        }
         if matches!(link.target_kind, "Struct" | "Union" | "Variant") {
             return;
         }
@@ -1542,9 +1567,9 @@ impl Joining<'_> {
         let (sure, unsure): (Vec<_>, Vec<_>) =
             one.ends.iter().partition(|end| end.is_sure || is_alone);
         if !unsure.is_empty() {
-            let paths: Vec<_> = unsure.iter().map(|end| end.path.join("::")).collect();
+            let paths: Vec<_> = unsure.iter().map(|end| format!("{}<{:?}>", end.path.join("::"), end.cause)).collect();
             let gaps = &mut self.drafts[draft].gaps;
-            gaps.push((Reason::NameUnknown, paths.join(" or "), at));
+            gaps.push((Reason::NameUnknown, format!("{:?}/{}/{} {}", one.kind, one.bytes.len(), sure.len(), paths.join(" or ")), at));
         }
         for end in sure {
             self.end(end, at, draft);

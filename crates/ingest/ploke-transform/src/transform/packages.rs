@@ -54,7 +54,15 @@ pub(super) fn transform_dependencies(
             PackageSource::Git => "Git",
             PackageSource::Registry => "Registry",
         };
-        let id = derive_crate_namespace(&dependency.package, "");
+        let id = {
+            let version = dependency.locked.as_deref().unwrap_or("");
+            let version = match &dependency.folder {
+                Some(folder) => syn_parser::discovery::zz_version(folder, version),
+                None if matches!(dependency.source, PackageSource::Path) => "",
+                None => version,
+            };
+            derive_crate_namespace(&dependency.package, version)
+        };
         let folder = dependency.folder.as_deref();
         let folder = folder.map(|folder| folder.to_string_lossy().into_owned());
         let row = BTreeMap::from([

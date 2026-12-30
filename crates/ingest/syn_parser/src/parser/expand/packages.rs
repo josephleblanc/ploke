@@ -180,6 +180,12 @@ impl Root {
 
     fn of(package: &CrateContext) -> Self {
         let own = &package.root_path;
+        if let Some(folder) = std::env::var_os("ZZ_ROOT").map(PathBuf::from)
+            && own.to_string_lossy().contains("/.cargo/")
+        {
+            let lock_file = Some(folder.join("Cargo.lock"));
+            return Self { folder, lock_file };
+        }
         let named = format!(
             "\nname = \"{}\"\nversion = \"{}\"\n",
             package.name, package.version

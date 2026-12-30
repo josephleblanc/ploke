@@ -13,6 +13,8 @@ pub struct Forbidden {
     entries: Vec<Entry>,
 }
 
+pub static ZZ_FORBID: std::sync::OnceLock<Forbidden> = std::sync::OnceLock::new();
+
 #[derive(Debug)]
 struct Entry {
     path: String,

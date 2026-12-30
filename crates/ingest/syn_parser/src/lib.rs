@@ -244,6 +244,31 @@ pub fn try_run_phases_and_resolve_with_target(
     parse_files(target_crate_dir, selected_target, &scan)
 }
 
+/// `None` without a library.
+pub fn zz_read_library(
+    root: &Path,
+    features: &[String],
+    builds_in: &Path,
+    known: &KnownPackages,
+) -> Result<Option<(ParserOutput, usize, bool)>, SynParserError> {
+    let asked = parser::visitor::AskedFeatures::These {
+        names: features.iter().cloned().collect(),
+        default: false,
+    };
+    let Some(context) = discovery::library_context(root, &asked, builds_in)? else {
+        return Ok(None);
+    };
+    let script_open = context.build_script.as_ref().is_some_and(|script| script.run().is_none());
+    let found = discovery::DiscoveryOutput {
+        crate_contexts: [(root.to_path_buf(), context)].into(),
+        workspace: None,
+        warnings: Vec::new(),
+    };
+    let files = ParsedFiles::collect(analyze_files(&found, &known.scan()))?.all_parsed()?;
+    let count = files.len();
+    Ok(Some((merge_parsed_files(files)?, count, script_open)))
+}
+
 fn parse_files(
     target_crate_dir: &Path,
     selected_target: Option<&TargetSelector>,

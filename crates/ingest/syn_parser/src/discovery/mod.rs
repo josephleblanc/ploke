@@ -100,7 +100,7 @@ pub fn run_discovery_phase_with_target(
         let autobenches_enabled = package.autobenches;
         let crate_version = package.version().to_string();
 
-        let namespace = derive_crate_namespace(&crate_name, &crate_version);
+        let namespace = derive_crate_namespace(&crate_name, zz_version(crate_root_path, &crate_version));
         let Tables {
             features,
             dependencies,
@@ -510,7 +510,7 @@ pub(crate) fn library_context(
         id: CrateId::from_root_path(root),
         name: package.name().to_string(),
         version: package.version().to_string(),
-        namespace: derive_crate_namespace(package.name(), package.version()),
+        namespace: derive_crate_namespace(package.name(), zz_version(root, package.version())),
         root_path: root.to_path_buf(),
         workspace_path: None,
         files: vec![library.root.clone()],

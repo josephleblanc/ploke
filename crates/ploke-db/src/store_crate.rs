@@ -22,6 +22,13 @@ use crate::macro_calls::{outdated_users, uses_changed_file};
 use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
 
 impl Database {
+    pub fn zz_store_unlinked(&self, graph: ParsedCodeGraph, trees: &[ModuleTree]) -> Result<CrateChange, TransformError> {
+        let update = compare_parsed_graph(self, graph, trees)?;
+        self.write_update(update, |update| update.write_unlinked(self))
+    }
+    pub fn zz_link(&self, changes: &[CrateChange]) -> Result<usize, TransformError> {
+        ploke_transform::transform::link_packages(self, changes)
+    }
     pub fn store_crate(
         &self,
         graph: ParsedCodeGraph,

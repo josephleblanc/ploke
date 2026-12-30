@@ -400,7 +400,9 @@ impl Packages {
         let table = table_named(CrateFeatureSchema::SCHEMA.relation)?;
         let is_on = table.val_index(CrateFeatureSchema::SCHEMA.is_on())?;
         for (key, vals) in table.rows_starting_with(db, crates)? {
-            if vals[is_on] == DataValue::Bool(false) {
+            let is_sure = std::env::var_os("ZZ_SURE").is_some()
+                && self.roots.get(&first_id(&key)?).is_some_and(|(root, _)| root.to_string_lossy().contains("/.cargo/"));
+            if vals[is_on] == DataValue::Bool(false) && !is_sure {
                 self.with_less.insert(first_id(&key)?);
             }
         }

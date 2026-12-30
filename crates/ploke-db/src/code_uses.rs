@@ -616,6 +616,10 @@ impl Body {
             }
             match ends.0.remove(&position) {
                 Some(End::Targets(targets)) => {
+                    if let [Target::Item(one)] = &targets[..] {
+                        let mut written = ZZ_WRITTEN.lock().expect("lock");
+                        written.entry(*one.as_bytes()).or_default().insert(path.join("::"));
+                    }
                     let how = match targets.len() {
                         1 => how,
                         _ => Meant::OneOf,
@@ -627,7 +631,7 @@ impl Body {
                 Some(End::Gap(cause)) => all_gaps.push(CodeGap {
                     kind: Some(kind),
                     cause,
-                    path: path.join("::"),
+                    path: format!("{}{}", match how { Meant::One => "", Meant::OneOf => "?", Meant::AnyImpl => "*" }, path.join("::")),
                     places,
                 }),
                 Some(End::Unmeant) => {}
@@ -672,6 +676,8 @@ impl Body {
         })
     }
 }
+
+pub static ZZ_WRITTEN: std::sync::LazyLock<std::sync::Mutex<HashMap<[u8; 16], std::collections::BTreeSet<String>>>> = std::sync::LazyLock::new(Default::default);
 
 /// Where a path into another package leads.
 enum End {

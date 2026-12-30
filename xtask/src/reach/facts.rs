@@ -4,6 +4,8 @@ use ploke_core::Answer;
 
 /// All code that can run, also code that nobody could read. Whatever is missing here cannot be reported as open, so each source
 /// of facts has to add a piece with a gap for it.
+pub static ZZ_OWN: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
+
 #[derive(Debug, Default)]
 pub struct Facts {
     pub pieces: Vec<Piece>,
@@ -39,7 +41,7 @@ impl Piece {
     /// Whether it is among the functions that the report ranks reasons by: written by someone, and not a test.
     pub fn is_counted(&self) -> bool {
         use PieceKind::*;
-        !self.is_test && matches!(self.kind, Function | Method | Closure | Value | ProcMacro)
+        ZZ_OWN.get().is_none_or(|own| own.contains(&self.package)) && !self.is_test && matches!(self.kind, Function | Method | Closure | Value | ProcMacro)
     }
 }
 

@@ -44,6 +44,7 @@ pub fn read(db: &Database) -> Result<BTreeMap<String, Unread>, XtaskError> {
 pub fn mark(db: &Database, facts: &mut Facts) -> Result<(), XtaskError> {
     let unread = read(db)?;
     for piece in &mut facts.pieces {
+        if super::facts::ZZ_OWN.get().is_some_and(|own| !own.contains(&piece.package)) { continue; }
         let Some(Unread { on, not_known }) = unread.get(&piece.package) else {
             continue;
         };

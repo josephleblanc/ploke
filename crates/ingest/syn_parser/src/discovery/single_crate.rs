@@ -843,7 +843,13 @@ fn dependency_spec_from_cargo(dep: &cargo_toml::Dependency) -> DependencySpec {
 /// # Returns
 /// A `Uuid` representing the namespace for this crate, derived from
 /// the `PROJECT_NAMESPACE_UUID`.
-pub fn derive_crate_namespace(name: &str, _version: &str) -> Uuid {
+pub fn zz_version<'a>(root: &Path, version: &'a str) -> &'a str {
+    if root.to_string_lossy().contains("/.cargo/") { version } else { "" }
+}
+pub fn derive_crate_namespace(name: &str, version: &str) -> Uuid {
+    if !version.is_empty() {
+        return Uuid::new_v5(&PROJECT_NAMESPACE_UUID, format!("{name} {version}").as_bytes());
+    }
     // Combine crate name within the project namespace for stable UUIDs across version changes.
     Uuid::new_v5(&PROJECT_NAMESPACE_UUID, name.as_bytes())
 }
