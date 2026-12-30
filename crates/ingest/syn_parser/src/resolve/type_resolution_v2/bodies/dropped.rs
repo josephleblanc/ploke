@@ -385,9 +385,10 @@ impl Walk<'_> {
                     self.all(other.as_slice());
                     self.pat(*pat);
                 }
+                // An `if` or `match` before the end has the value `()`, so nothing of it is dropped here
                 Statement::Expr {
                     code,
-                    end: StatementEnd::Value,
+                    end: StatementEnd::Value | StatementEnd::Block,
                 } if is_given => self.given(*code),
                 Statement::Expr { code, .. } => self.expr(*code),
                 Statement::Macro(_) => {}
