@@ -25,6 +25,8 @@ pub(super) fn transform_macro_calls(
 ) -> Result<(), TransformError> {
     transform_used_macros(db, &calls, namespace)?;
     transform_included_files(db, &calls, namespace)?;
+    let includes = calls.iter().filter(|call| call.included.is_some());
+    let includes: BTreeSet<_> = includes.map(|call| call.id).collect();
     let mut inner = BTreeMap::<_, Vec<_>>::new();
     for call in &calls {
         if let Some(outer) = call.outer {
@@ -46,6 +48,11 @@ pub(super) fn transform_macro_calls(
             DataValue::List(bytes.map(|byte| (byte as i64).into()).to_vec())
         });
         let derives_on = call.derives_on.map(cozo_id);
+        let is_included = call.outer.is_some_and(|outer| includes.contains(&outer));
+        let outer_span = match is_included {
+            true => cozo_made_span(call.span),
+            false => DataValue::Null,
+        };
         let included = call.included.map(|file| file.path.display().to_string());
         let (place, made_type) = match call.place {
             CallPlace::Items(_) => ("Items", None),
@@ -74,6 +81,7 @@ pub(super) fn transform_macro_calls(
                 definition.unwrap_or(DataValue::Null),
             ),
             (schema.span().to_string(), cozo_span(call.span)),
+            (schema.outer_span().to_string(), outer_span),
             (schema.cfgs().to_string(), DataValue::List(cfgs)),
             (schema.outcome().to_string(), call.outcome.kind_str().into()),
             (
@@ -172,9 +180,12 @@ fn transform_included_files(
     namespace: uuid::Uuid,
 ) -> Result<(), TransformError> {
     let files = calls.iter().filter_map(|call| call.included.as_ref());
-    let files: BTreeMap<_, _> = files.map(|file| (&file.path, file.hash)).collect();
+    let files: BTreeMap<_, _> = files.map(|file| (&file.path, file)).collect();
     let schema = &IncludedFileSchema::SCHEMA;
-    for (path, hash) in files {
+    for (path, IncludedFile { hash, lines, .. }) in files {
+        let lines = lines.iter().map(|(made, line)| {
+            DataValue::List(vec![(*made as i64).into(), (*line as i64).into()])
+        });
         let row = BTreeMap::from([
             (
                 schema.namespace().to_string(),
@@ -188,6 +199,7 @@ fn transform_included_files(
                 schema.file_hash().to_string(),
                 hash.map_or(DataValue::Null, |hash| DataValue::Bytes(hash.0.to_vec())),
             ),
+            (schema.lines().to_string(), DataValue::List(lines.collect())),
         ]);
         db.put_row(schema.relation, row)?;
     }

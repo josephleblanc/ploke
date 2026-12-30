@@ -11,7 +11,7 @@ Shows all edges for the target item, and the items around it. Use it to move thr
 
 - `made_by`: the macro call or derive that made the item, which text to edit for a change, and what else the same call made.
 - `used_by`, for a `macro`: its calls in all loaded packages, and what they make. All of that can change with an edit of it.
-- `missing`, for a module or a type: the calls in it that are not expanded, with the reasons. The items that they make are in no answer of any tool.
+- `missing`, for a module or a type: the calls in it that are not expanded, with the reasons. The items that they make are in no answer of any tool. For a module, `reasons` names only the calls that can make items of it. Derives and calls in the place of a type at the items in the module are only counted, in `on_items`: ask for the item to see which of its impls or types are missing.
 
 A derive such as `derive(Clone)` counts as a call. What attribute macros and calls inside function bodies make is not recorded and not counted.
 

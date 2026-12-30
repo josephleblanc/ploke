@@ -139,7 +139,7 @@ pub(crate) struct MadeText {
     pub(crate) level: usize,
     derived: Option<Derived>,
     /// The file that this is, or is in, if `include!` has brought it.
-    included: Option<PathBuf>,
+    included: Option<Arc<ReadFile>>,
 }
 
 /// Where the types in the impl of a derive belong. An item has many such impls with the same few types in them.
@@ -159,7 +159,7 @@ struct Made {
     /// What stands in the brackets of the call.
     argument: Tokens,
     /// The file, if it is an `include!`.
-    included: Option<PathBuf>,
+    included: Option<Arc<ReadFile>>,
 }
 
 /// A step in the text of a file.
@@ -1512,23 +1512,32 @@ impl Walk {
         names: &Names,
     ) -> Result<Option<Made>, CallGap> {
         let from = match &call.source {
-            Source::Made(made) => made.included.as_deref(),
+            Source::Made(made) => made.included.as_ref().map(|found| found.path.as_path()),
             Source::File(_) => None,
         };
         let from = from.unwrap_or(file.path());
         let argument = call.source.text(call.argument.clone());
         let path = include::file(argument, from, rules.package)?;
         let (included, text) = include::read(path.clone());
+        let hash = included.hash;
         file.state.code_graph.macro_calls[call.index].included = Some(included);
         let text = text?;
         if rules.as_dependency.is_some() && !names.has_declaration(&text) {
             return Ok(None);
         }
-        let tokens = Tokens::made(&text);
+        let tokens = Tokens::lex(&text, 0..text.len());
+        let tokens = tokens.map_err(|error| CallGap::Items(error.to_string()))?;
+        if let Some(included) = &mut file.state.code_graph.macro_calls[call.index].included {
+            included.lines = lines_of(&tokens, &text);
+        }
+        let included = ReadFile {
+            hash: hash.expect("a file that is read has a hash"),
+            path,
+        };
         Ok(Some(Made {
-            tokens: tokens.map_err(|error| CallGap::Items(error.to_string()))?,
+            tokens: tokens.without_origins(),
             argument: argument_of(call)?,
-            included: Some(path),
+            included: Some(Arc::new(included)),
         }))
     }
 
@@ -1635,6 +1644,21 @@ impl Walk {
     }
 }
 
+/// See [`IncludedFile::lines`].
+fn lines_of(tokens: &Tokens, file: &str) -> Vec<(usize, usize)> {
+    let mut lines = Vec::new();
+    let (mut line, mut seen) = (1, 0);
+    for (made, origin) in tokens.starts() {
+        let at = origin.written().expect("the tokens are read from the file");
+        line += file[seen..at].matches('\n').count();
+        seen = at;
+        if lines.last().is_none_or(|(_, last)| *last != line) {
+            lines.push((made, line));
+        }
+    }
+    lines
+}
+
 fn argument_of(call: &Call) -> Result<Tokens, CallGap> {
     let argument = call.source.tokens(call.argument.clone());
     argument.map_err(|error| CallGap::Call(error.to_string()))
@@ -1650,7 +1674,14 @@ fn visit_made(
     let text = Arc::new(text);
     file.state.source = Source::Made(text.clone());
     file.stand_at(site.clone());
+    let around = text
+        .included
+        .as_ref()
+        .map(|included| std::mem::replace(&mut file.state.file, included.clone()));
     let visited = visit_made_items(file, text.tokens.text(), place);
+    if let Some(around) = around {
+        file.state.file = around;
+    }
     if visited.is_ok() {
         file.keep_made_text();
     }
@@ -1667,12 +1698,14 @@ impl OpenFile {
         self.state.restated.has_made = false;
     }
 
-    /// Keeps the text that a call made if an item that was just visited is not in the file.
+    /// Keeps the text that a call made if an item that was just visited is not in the file. That of a file that is
+    /// brought is kept in any case, since what is in it is found by its bytes there.
     fn keep_made_text(&mut self) {
-        if let Source::Made(made) = &self.state.source
-            && self.state.restated.has_made
-        {
-            let recorded = &mut self.state.code_graph.macro_calls[made.index];
+        let Source::Made(made) = &self.state.source else {
+            return;
+        };
+        let recorded = &mut self.state.code_graph.macro_calls[made.index];
+        if self.state.restated.has_made || recorded.included.is_some() {
             recorded.made_text = Some(made.tokens.text().to_string());
             recorded.written = pieces_of(made);
         }

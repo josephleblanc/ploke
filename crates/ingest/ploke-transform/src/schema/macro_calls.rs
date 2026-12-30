@@ -16,6 +16,9 @@ define_schema!(MacroCallSchema {
     derives_on: "Uuid?",
     // The call that made this one.
     outer_id: "Uuid?",
+    // Its bytes in the `made_text` of that call if that is an `include!`, and null for all others: they are not needed to
+    // find the line that an item in such a file comes from.
+    outer_span: "[Int; 2]?",
     // The definition that the name means here.
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
@@ -77,4 +80,7 @@ define_schema!(IncludedFileSchema {
     file_path: "String",
     // Null if there was no such file.
     file_hash: "Bytes?",
+    // The text of the file has its tokens only when it is a `made_text`. For each line with tokens, the first byte there
+    // and the number of the line: `[made, line]`.
+    lines: "[[Int; 2]]",
 });

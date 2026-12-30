@@ -22,7 +22,8 @@ pub const EXECUTION_DEBUG_TARGET: &str = "ploke_exec";
 pub mod io_types;
 pub use io_types::{
     CallDoubt, CallPlace, ChangedFileData, CreateFileData, CreateFileResult, EmbeddingData,
-    FileData, ItemDocs, ItemText, MadeItem, OnExists, WriteResult, WriteSnippetData,
+    FileData, IncludedPlace, ItemDocs, ItemText, MadeItem, OnExists, WriteResult, WriteSnippetData,
+    shown_call,
 };
 pub mod compilation_unit;
 pub use compilation_unit::{

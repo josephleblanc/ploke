@@ -788,6 +788,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         all.attributes(*id, attributes);
     }
     let mut included_files = BTreeMap::new();
+    let includes = macro_calls.iter().filter(|call| call.included.is_some());
+    let includes: BTreeSet<_> = includes.map(|call| call.id).collect();
     let mut used = BTreeMap::<_, (_, Vec<_>)>::new();
     for call in macro_calls {
         if let Some(UsedMacro {
@@ -815,12 +817,20 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             written,
             outcome,
         } = call;
+        let outer_span = match outer {
+            Some(outer) if includes.contains(outer) => through_call(*place).1,
+            _ => DataValue::Null,
+        };
         let included_path = included
             .as_ref()
             .map(|file| file.path.display().to_string());
-        if let Some(IncludedFile { path, hash }) = included {
+        if let Some(IncludedFile { path, hash, lines }) = included {
             let hash = hash.map(|hash| DataValue::Bytes(hash.0.to_vec()));
-            let row = [uuid(namespace), hash.unwrap_or(DataValue::Null)];
+            let lines = lines
+                .iter()
+                .map(|(made, line)| DataValue::List(vec![int(*made), int(*line)]));
+            let hash = hash.unwrap_or(DataValue::Null);
+            let row = [uuid(namespace), hash, DataValue::List(lines.collect())];
             included_files.insert(path.display().to_string(), row);
         }
         let (outcome, gap) = match outcome {
@@ -883,6 +893,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("included_path", maybe(&included_path)),
             ("made_text", maybe(made_text)),
             ("written", DataValue::List(written.collect())),
+            ("outer_span", outer_span),
         ];
         all.row("macro_call", values);
     }
@@ -902,11 +913,12 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         ];
         all.row("used_macro", values);
     }
-    for (path, [namespace, hash]) in included_files {
+    for (path, [namespace, hash, lines]) in included_files {
         let values = vec![
             ("namespace", namespace),
             ("file_path", string(&path)),
             ("file_hash", hash),
+            ("lines", lines),
         ];
         all.row("included_file", values);
     }
@@ -1157,6 +1169,7 @@ macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
 lamps!(Desk Floor);
 as_is! { fn written() {} }
 tools::light!();
+include!("parts.rs");
 absent!();
 gone::lamp!();
 as_is!(1);
@@ -1164,6 +1177,10 @@ as_is!(1);
     for (path, text) in [
         ("Cargo.toml", manifest),
         ("src/lib.rs", source),
+        (
+            "src/parts.rs",
+            "// A comment\n\nstruct Part;\nstruct Other { }",
+        ),
         ("../tools/Cargo.toml", tools),
         ("../tools/src/lib.rs", lamps),
     ] {
@@ -1182,6 +1199,7 @@ as_is!(1);
         "as_is",
         "as_is",
         "gone::lamp",
+        "include",
         "lamp",
         "lamp",
         "lamps",
@@ -1213,6 +1231,21 @@ as_is!(1);
         let items = tables.of("item_of_call").iter();
         assert_eq!(items.filter(|row| row["call_id"] == call["id"]).count(), 3);
     }
+    let brought = calls
+        .iter()
+        .filter(|call| call["included_path"] != DataValue::Null);
+    let brought =
+        brought.map(|call| ["path", "included_path", "made_text"].map(|name| call[name].clone()));
+    let file = root.join("src/parts.rs").display().to_string();
+    let expected = [
+        string("include"),
+        string(&file),
+        string("struct Part;\nstruct Other { }"),
+    ];
+    assert_eq!(brought.collect_vec(), [expected]);
+    let lines = [[0, 3], [13, 4]].map(|line| DataValue::List(line.map(int).to_vec()));
+    let found = tables.of("included_file").iter().map(|row| &row["lines"]);
+    assert_eq!(found.collect_vec(), [&DataValue::List(lines.to_vec())]);
     let written = tables.of("function").iter();
     let written = written.map(|row| &row["id"]).next().expect("`written`");
     let of_call = tables.of("item_of_call").iter();

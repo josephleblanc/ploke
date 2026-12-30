@@ -124,6 +124,9 @@ pub struct IncludedFile {
     pub path: PathBuf,
     /// `None` if there was no such file.
     pub hash: Option<FileHash>,
+    /// Which line of the file each byte of the `made_text` is from: the first byte of each line that has some, and
+    /// the number of the line, from 1. The text has the tokens of the file, not its spaces and comments.
+    pub lines: Vec<(usize, usize)>,
 }
 
 /// Bytes of a made text, and those of the file that they come from.

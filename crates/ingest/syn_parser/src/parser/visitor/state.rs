@@ -77,7 +77,7 @@ pub struct VisitorState {
     /// For the item that is visited, see [`Self::repeatable_node_id`].
     pub(crate) reserved: Option<Reserved>,
     /// Its path in the package, and what it was read as.
-    file: Arc<ReadFile>,
+    pub(in crate::parser) file: Arc<ReadFile>,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,

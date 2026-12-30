@@ -229,8 +229,8 @@ pub async fn index_workspace(
             .await;
     }
     if needs_parse {
-        let message = match ploke_db::macro_calls::gaps(&state.db) {
-            Ok(gaps) => gaps_note(&gaps),
+        let message = match ploke_db::macro_calls::gap_counts(&state.db) {
+            Ok(counts) => gaps_note(counts),
             Err(error) => Some(format!(
                 "Cannot tell which macro calls are not expanded: {error}"
             )),
