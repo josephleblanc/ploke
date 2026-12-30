@@ -284,7 +284,7 @@ pub(super) struct Source {
 }
 
 /// What led to a question.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Trail {
     /// The `use` lines from one package to the next.
     pub(super) lines: Vec<Line>,
@@ -845,17 +845,26 @@ impl Packages {
         number: Number,
         name: &str,
         trail: &Trail,
-        question: impl Fn(&Names) -> Answer<T>,
+        question: impl Fn(&Names, &Trail) -> Answer<T>,
     ) -> Answer<T> {
         let package = self.get(number);
         if package.context.is_none() {
             return Answer::Unknown;
         }
-        if trail.at_root {
-            return match package.names[Reading::Root as usize].get() {
-                Some(names) => question(names),
-                None => Answer::Needs(vec![(number, Reading::Root)]),
+        if trail.kind != NameKind::Bang {
+            let Some(names) = package.names[Reading::Root as usize].get() else {
+                return Answer::Needs(vec![(number, Reading::Root)]);
             };
+            if trail.at_root {
+                return question(names, trail);
+            }
+            // A doubt about another package is no reason to read all of this one.
+            let mut trail = trail.clone();
+            trail.at_root = true;
+            match question(names, &trail) {
+                Answer::Unknown => {}
+                answer => return answer,
+            }
         }
         for reading in READINGS {
             // With the features of the build, what is not there is not there for rustc either.
@@ -877,7 +886,7 @@ impl Packages {
             let Some(names) = package.names[reading as usize].get() else {
                 return Answer::Needs(vec![(number, reading)]);
             };
-            match question(names) {
+            match question(names, trail) {
                 Answer::Unknown => {}
                 answer => return answer,
             }
@@ -912,7 +921,7 @@ impl Packages {
         name: &str,
         trail: &Trail,
     ) -> Answer<super::names::Meant> {
-        self.ask(number, name, trail, |names| {
+        self.ask(number, name, trail, |names, trail| {
             names.macro_from_outside(self, path, name, trail)
         })
     }
@@ -922,7 +931,7 @@ impl Packages {
         let Some(name) = path.last() else {
             return Answer::Found(Way::Package(number, Vec::new()));
         };
-        self.ask(number, name, trail, |names| {
+        self.ask(number, name, trail, |names, trail| {
             names.module_from_outside(self, path, trail)
         })
     }
@@ -1083,6 +1092,7 @@ impl Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parser::nodes::{CallGap, CallOutcome};
 
     #[test]
     fn a_folder_of_the_registry_is_a_name_and_a_version() {
@@ -1200,19 +1210,64 @@ mod tests {
         assert_eq!(folder(&packages, "app", "far", "*"), None);
     }
 
+    fn write_in(dir: &Path, path: &str, text: &str) {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
+        std::fs::write(path, text).expect("a file");
+    }
+
+    fn package(name: &str, rest: &str) -> String {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}")
+    }
+
+    /// `other` can have a module `load`. That is a reason to read `other`, and not to read all of `load`.
+    #[test]
+    fn a_glob_of_one_package_leaves_another_unread() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let write = |path: &str, text: &str| write_in(dir.path(), path, text);
+        let needs =
+            "[dependencies]\nload = { path = \"../load\" }\nother = { path = \"../other\" }\n";
+        write("app/Cargo.toml", &package("app", needs));
+        write("app/src/lib.rs", "use other::*;\n#[load::wrap] fn act() {}");
+        write(
+            "load/Cargo.toml",
+            &package("load", "[lib]\nproc-macro = true\n"),
+        );
+        let wrap = "#[proc_macro_attribute] pub fn wrap(_: T, item: T) -> T { item }";
+        write("load/src/lib.rs", wrap);
+        write("other/Cargo.toml", &package("other", ""));
+        write("other/src/lib.rs", "mod deep;\npub use deep::*;");
+        write("other/src/deep.rs", "pub struct Lamp;");
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        let graph = crate::parse_crate_with_packages(&dir.path().join("app"), &known);
+        let graph = graph.expect("parses").merged_graph.expect("one graph");
+        let kept = known.kept.lock().expect("no panic").pop();
+        let kept = kept.expect("the packages are kept");
+        let is_read = |name: &str| {
+            let known = kept.known.read().expect("no panic");
+            let mut packages = known.iter().flatten();
+            let package = packages.find(|one| one.source.folder.ends_with(name));
+            let package = package.expect("it was asked");
+            package.names[Reading::Alone as usize].get().is_some()
+        };
+        assert!(is_read("other"));
+        assert!(!is_read("load"));
+        let [call] = &graph.graph.macro_calls[..] else {
+            panic!("{:?}", graph.graph.macro_calls);
+        };
+        assert!(
+            matches!(&call.outcome, CallOutcome::Gap(CallGap::Procedural { package, .. }) if package == "load 0.1.0"),
+            "{:?}",
+            call.outcome
+        );
+    }
+
     /// Without a lock file nobody knows the features, so `load` is read with all of them too.
     #[test]
     fn a_download_with_a_build_script_stays() {
         let dir = tempfile::tempdir().expect("a folder");
-        let write = |path: &str, text: &str| {
-            let path = dir.path().join(path);
-            std::fs::create_dir_all(path.parent().expect("a folder")).expect("folders");
-            std::fs::write(path, text).expect("a file");
-        };
+        let write = |path: &str, text: &str| write_in(dir.path(), path, text);
         let load = "home/registry/src/index/load-0.1.0";
-        let package = |name: &str, rest: &str| {
-            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}")
-        };
         write(
             "app/Cargo.toml",
             &package("app", "[dependencies]\nload = \"0.1\"\n"),
