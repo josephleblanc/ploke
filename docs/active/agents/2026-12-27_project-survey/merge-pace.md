@@ -111,16 +111,19 @@ The programs are in `tools/pace`: copy `pace.rs` and `rows.rs` to `crates/ingest
 Measured with `tools/pace/edit.rs`: ploke's workspace at `69c448be0` is stored, one function is added to
 `ploke-eval/src/spec.rs`, and the crate is parsed and stored again as the app does it. Without the keyword index and
 vectors, so the peak is lower than that of the whole app. "Live" is what the program holds, "process" what the system
-gives it. MB; before is `bc17f0d14`, nomon is `796c51eca`; four threads.
+gives it. MB; before is `0806f4812`, nomon is `796c51eca`; four threads.
 
 | | nomon | before | now |
 |---|---|---|---|
-| Live before the scan: the database | 134 | 231 | 231 |
-| Live after the parse | 188 | 338 | 338 |
-| Live at the peak | 341 | 522 | 411 |
-| Of that above the database | 206 | 291 | 180 |
-| Process, peak of the first scan | 531 | 835 | 722 |
-| Second and third scan, ms | 2,830 to 3,110 | 3,960 to 4,260 | 4,230 to 4,290 |
+| Live before the scan: the database | 134 | 215 | 215 |
+| Live after the parse | 188 | 314 | 314 |
+| Live at the peak | 341 | 486 | 384 |
+| Of that above the database | 206 | 271 | 169 |
+| Process, peak of the first scan | 531 | 760 | 670 |
+| Second and third scan, ms | 2,830 to 3,110 | 3,400 to 3,510 | 3,500 to 3,550 |
+| First index: live at the peak | 256 | 389 | 405 |
+
+The shares and counts below are from the same measurement at `bc17f0d14`, before lanes `reach` and `derives`.
 
 **What was alive at the peak, before:** the database 44%, all new rows of the crate 51% (put there before the first
 table was compared), what was left of the graph 4%. Old rows were not in it: they were read later, one table at a time.
@@ -133,11 +136,11 @@ state. A row that comes for a table after its comparison is an error that names 
 What is alive at the peak now: the database 56%, the graph of the crate about 27%, the rows of `type_use`,
 `type_contains` and the like 14%.
 
-**The database itself is larger than nomon's by 97 MB**, because it has more: implementations that derives make (18,100
+**The database itself is larger than nomon's by 81 MB** (97 then), because it has more: implementations that derives make (18,100
 rows of `impl`, nomon 3,621), so also more `type_use` (136,000, nomon 74,000), `type_user` (74,000 rows, 14 MB), calls of
 macros (19,661 rows, 14 MB) and the links between packages.
 
-**The time** of a scan is 1 s for the parse and 3.2 s for storing. Half of storing is Cozo reading the old rows by their
+**The time** of a scan is 1 s for the parse and 2.6 s for storing (3.2 then). Half of storing is Cozo reading the old rows by their
 IDs; a hash for each table would spare most of it (question to the owner). Nomon stores in 1.9 to 2.1 s, with fewer rows.
 
 **Free memory that the process keeps:** after the first index the process has 640 MB, of which 231 are in use. One call of
