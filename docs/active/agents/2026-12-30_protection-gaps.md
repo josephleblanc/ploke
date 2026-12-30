@@ -25,8 +25,10 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 | # | Gap | Today | How it closes | End |
 |---|---|---|---|---|
 | R1 | **Method calls.** Which `x.run()` is meant depends on the type of `x` | About 60% of ploke's written calls. In work (`wren/m-calls`, `wren/m-traits`) | Types of expressions, trait resolution | Closed or refused |
-| R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded | Added from the types, compared with rustc's MIR | Closed |
+| R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded. By a text search in ploke, tests included: 11,600 `?`, 4,600 `.await`, 3,700 `for`; they can run 262 `From`, 44 `Drop`, 32 `Deref`, 51 iterators, 147 operators of ours | Added from the types, compared with rustc's MIR | Closed |
 | R3 | **Function values:** function pointers, closures, `dyn Trait` | Not followed | Each function whose value is taken, and each impl of the trait, counts as called | Closed, with some harmless code refused |
+| R9 | **Code outside that calls ours back:** `vec.sort()` runs our `cmp`, `x.to_string()` our `fmt`, `x.into()` our `from`, and closures are handed over | The call is named as outside, and nothing says what it runs of ours | Every impl of an outside trait, for the types that the call gets, counts as called | Closed, with some harmless code refused |
+| R10 | **Code for tests only.** A method under `#[cfg(test)]` is in the graph as any other | Calls outside of tests can be led to it | As R6 | Closed |
 | R4 | **Code of dependencies.** A harmless looking function of a crate can start a process | Items are read for links; bodies are not followed | A record for each dependency: which of its functions reach which door. Made once for each version | Closed for Rust, see U2 for C |
 | R5 | **Macros that ploke cannot expand** | Each call is recorded with its reason. Without a `Cargo.lock`, or if its version is not on disk, ploke takes the highest version that fits and marks the call. For the check such a call counts as not expanded | Procedural macros run in a closed-off process, or their output is read from the build | Closed or refused |
 | R6 | **Other build settings.** Features, targets and `cfg` change which code exists | One setting is stored | Check exactly the setting that is built | Closed |
