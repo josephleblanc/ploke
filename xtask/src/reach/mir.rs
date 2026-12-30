@@ -40,7 +40,8 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     }
     for package in packages {
         let bodies = bodies(package)?;
-        let of_package = package.replace('-', "_");
+        let of_package = package.split('+').next().unwrap_or_default();
+        let of_package = of_package.replace('-', "_");
         let mut with_body = vec![false; facts.pieces.len()];
         let own = facts
             .pieces
@@ -52,11 +53,19 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
             .collect();
         let (mut unknown, mut looked_at, mut panics) = (0, 0, 0);
         let mut open = HashSet::new();
+        let mut sources: HashMap<&str, String> = HashMap::new();
+        let mut missing = std::collections::BTreeSet::new();
         let mut compared: BTreeMap<Verdict, usize> = BTreeMap::new();
         let mut faults: BTreeMap<String, Vec<&str>> = BTreeMap::new();
         for body in &bodies {
             let Some(piece) = piece_of(&facts, &by_name, body) else {
                 unknown += 1;
+                let text = sources
+                    .entry(&body.file)
+                    .or_insert_with(|| std::fs::read_to_string(&body.file).unwrap_or_default());
+                if is_written_at(text, body) {
+                    missing.insert((&body.file[..], body.line, last(&body.name)));
+                }
                 continue;
             };
             if !with_body[piece] {
@@ -113,6 +122,13 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
             "\n{package}: {} functions and closures in the MIR, {unknown} that no piece of code fits",
             bodies.len()
         );
+        println!(
+            "  functions written in the source without a piece: {}. The graph lacks them, or has them at a macro call. What they call was not compared",
+            missing.len()
+        );
+        for (file, line, name) in missing {
+            println!("    without a piece: {name} {file}:{line}");
+        }
         let compared = compared
             .iter()
             .map(|(verdict, count)| format!("{} {count}", verdict.label()));
@@ -148,7 +164,10 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     Ok(())
 }
 
+/// `package` can have features: `ploke-core+json`. Without them it is built with its default ones, not with those that the
+/// rest of the workspace turns on.
 pub(super) fn bodies(package: &str) -> Result<Vec<Body>, XtaskError> {
+    let (package, features) = package.split_once('+').unwrap_or((package, ""));
     let folder = std::path::absolute(FOLDER).map_err(|e| failed(FOLDER, e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(FOLDER, e))?;
     let file = folder.join(format!("{package}.mir"));
@@ -163,6 +182,7 @@ pub(super) fn bodies(package: &str) -> Result<Vec<Body>, XtaskError> {
             "--target-dir",
         ])
         .arg(&folder)
+        .args(["--features", &features.replace('+', ",")])
         .arg("--")
         .arg(format!("--emit=mir={}", file.display()))
         .args([
@@ -359,6 +379,19 @@ pub(super) fn piece_of(
             && (header..=body.line).contains(&piece.line)
     });
     fitting.max_by_key(|number| facts.pieces[*number].line)
+}
+
+/// Whether the function has its own words at that place, unlike one that a derive or macro made. A closure does not count.
+fn is_written_at(text: &str, body: &Body) -> bool {
+    let start = format!("fn {}", last(&body.name));
+    // The place is that of the result, which can stand some lines below the name.
+    let before = text.lines().take(body.line).collect::<Vec<_>>();
+    let near = before.iter().rev().take(12);
+    !body.name.contains("{closure")
+        && near.into_iter().any(|line| {
+            let rest = line.split_once(&start).map(|(_, rest)| rest);
+            rest.is_some_and(|rest| rest.starts_with(['(', '<']))
+        })
 }
 
 /// `<a::B as c::D>::e` is `(a::B, Some(c::D))`, and `a::B::e` is `(a::B, None)`.
