@@ -977,8 +977,11 @@ impl OpenFile {
         }
         if !states.is_empty() {
             graph.for_each_attributes(|on, _, attributes| {
+                // Two items that share an ID can have fewer. `check_unique` refuses the target then, and names both.
                 for (index, state) in states.get(&on).into_iter().flatten() {
-                    attributes[*index].state = *state;
+                    if let Some(attribute) = attributes.get_mut(*index) {
+                        attribute.state = *state;
+                    }
                 }
             });
         }

@@ -1164,9 +1164,7 @@ impl<'a> Expansion<'a> {
                     (
                         None | Some(Meant::BuiltIn(_) | Meant::Elsewhere(_)),
                         Some(Meant::Macro { .. }),
-                    ) => {
-                        CallOutcome::Gap(CallGap::Late)
-                    }
+                    ) => CallOutcome::Gap(CallGap::Late),
                     (
                         Some(Meant::Macro { definition, .. }),
                         Some(Meant::Macro {
