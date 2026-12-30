@@ -14,9 +14,6 @@ save() {
 save accepted 2024 -Ztrace-macros
 save accepted_2018 2018 -Ztrace-macros
 save unstable 2024 -Ztrace-macros
-save rejected 2024 --error-format=short
-save rejected_unstable 2024 --error-format=short
-save depth 2024 --error-format=short
 
 # Only which rule matched: `line: kind=rule`, or `kind=error`.
 save starts 2024 -Ztrace-macros

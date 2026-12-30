@@ -452,7 +452,12 @@ impl Tokens {
             let ends = (first..).take_while(is_fragment_end).count();
             first + ends
         };
-        first_at(bytes.start)..first_at(bytes.end)
+        // `$v` for a visibility that is not there belongs to what is before it
+        let mut end = first_at(bytes.end);
+        while self.fragment_kind(end).is_some() && self.table[end].end as usize == end + 1 {
+            end += 2;
+        }
+        first_at(bytes.start)..end
     }
 
     /// The table index right after the token tree that starts here. Characters that belong together,

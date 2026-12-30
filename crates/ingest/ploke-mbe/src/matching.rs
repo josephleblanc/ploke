@@ -313,6 +313,15 @@ impl Run<'_, '_> {
 
     fn read_fragment(&mut self, kind: Fragment) -> Result<Piece, Miss> {
         let start = self.at;
+        if let Some(earlier) = self.argument.fragment_kind(start)
+            && kind.refuses(earlier)
+        {
+            return Err(Miss::Call(ExpandError::Unparsable {
+                kind,
+                found: found_at(self.argument, start),
+                message: format!("an earlier call has read it as {earlier:?}"),
+            }));
+        }
         if let Some(end) = kind.plain_end(self.argument, start) {
             self.skip_trees(end)?;
             let is_negative = kind == Fragment::Literal && self.argument.whole(start) == "-";
