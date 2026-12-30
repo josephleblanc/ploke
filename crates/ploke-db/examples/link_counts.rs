@@ -133,6 +133,10 @@ fn main() {
         let count = db.raw_query(&script).expect("count").rows;
         eprintln!("{table} {:?}", count[0][0]);
     }
+    let script = "outside[id] := *outside_name { source_id: id @ 'NOW' }
+        ?[count(user)] := outside[id], *type_user { target_id: id, role, owner_id: user @ 'NOW' }";
+    let count = db.raw_query(script).expect("count").rows;
+    eprintln!("type_user, of types that lead outside {:?}", count[0][0]);
 
     // The packages that are stored, by the name that each user gives them
     let script = "of_crate[id, crate, user] := *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name',
