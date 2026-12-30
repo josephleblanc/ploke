@@ -26,6 +26,7 @@ use crate::parser::{
 use super::{RelationIndexer, module_tree::ModuleTree};
 
 pub mod outside;
+pub(super) mod traits_here;
 use outside::OutsidePath;
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;

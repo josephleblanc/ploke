@@ -62,7 +62,8 @@ mod crate_context;
 pub use crate_context::stored_inputs_hash;
 mod replace_crate;
 pub use replace_crate::{
-    CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, remove_crate, rows_of_crate,
+    CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, outside_links, remove_crate,
+    rows_of_crate,
 };
 mod workspace;
 // -- primary nodes --

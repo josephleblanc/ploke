@@ -54,6 +54,7 @@ use super::{
         BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace, Place,
         UnresolvedType, UnresolvedTypeSource, has_own_names,
         outside::{Exports, OutsidePath},
+        traits_here::TraitsHere,
     },
 };
 
@@ -170,6 +171,8 @@ pub(crate) struct TypeRelationResolver<'a> {
     pub(super) index: &'a GraphIndex<'a>,
     names: ModuleNames<'a>,
     library: Option<&'a TypeRelationResolver<'a>>,
+    /// Whether [`UnresolvedType::outside`] gets paths of the standard library too.
+    keeps_std: bool,
 }
 
 impl<'a> TypeRelationResolver<'a> {
@@ -185,6 +188,15 @@ impl<'a> TypeRelationResolver<'a> {
             index,
             names: ModuleNames::new(index, tree, library.map(|library| &library.names)),
             library,
+            keeps_std: false,
+        }
+    }
+
+    /// Paths that lead to the standard library are reported like those that lead to dependencies.
+    pub(super) fn keeping_std(self) -> Self {
+        Self {
+            keeps_std: true,
+            ..self
         }
     }
 
@@ -391,7 +403,12 @@ impl<'a> TypeRelationResolver<'a> {
             };
         }
         let user = self.user(context, module);
-        self.names.outside(user, path, None, &[Namespace::Type])
+        match self.keeps_std {
+            true => self
+                .names
+                .outside_or_std(user, path, None, &[Namespace::Type]),
+            false => self.names.outside(user, path, None, &[Namespace::Type]),
+        }
     }
 
     /// What an import without a link can mean in dependencies.
@@ -622,6 +639,20 @@ impl<'a> TypeRelationResolver<'a> {
             _ => self.names.at(module),
         };
         Ok(Some((start, place)))
+    }
+
+    /// The traits that code of `item` can use, which stands in `module`. See [`ModuleNames::traits_at`].
+    pub(super) fn traits_around(
+        &self,
+        item: PrimaryNodeId,
+        module: ModuleNodeId,
+    ) -> Result<TraitsHere, SynParserError> {
+        self.names.traits_at(self.names.around(item, module))
+    }
+
+    /// The same for the module itself.
+    pub(super) fn traits_in(&self, module: ModuleNodeId) -> Result<TraitsHere, SynParserError> {
+        self.names.traits_at(self.names.at(module))
     }
 
     pub(super) fn import(&self, id: ImportNodeId) -> Result<&'a ImportNode, SynParserError> {

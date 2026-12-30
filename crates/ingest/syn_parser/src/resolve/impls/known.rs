@@ -1,0 +1,987 @@
+//! What ploke knows of the standard library, from the declarations in `std_items.rs`.
+//!
+//! ploke does not read the source of `std`, which need not be on this machine. The file has a part of it, written as Rust.
+//! What it says of an item is complete, unless the item is `#[partial]`: a trait and a type that are both in it, without
+//! an impl, do not go together. So a wrong or missing line would give a wrong answer, and `compare-rustc --impls` asks
+//! rustc about these pairs.
+
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use proc_macro2::{Group, TokenStream, TokenTree};
+use quote::ToTokens;
+
+use super::{
+    ImplDef, ImplKey,
+    ty::{Arg, AssocOf, Const, Goal, Leaf, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey},
+};
+use crate::resolve::unresolved::BUILTIN_TYPES;
+
+/// Names of the prelude that are declared in a module.
+const PRELUDE: &str = "marker::Copy marker::Send marker::Sized marker::Sync marker::Unpin ops::Drop ops::Fn ops::FnMut \
+    ops::FnOnce clone::Clone default::Default cmp::PartialEq cmp::Eq cmp::PartialOrd cmp::Ord convert::AsRef \
+    convert::AsMut convert::Into convert::From convert::TryFrom convert::TryInto borrow::ToOwned string::ToString \
+    string::String vec::Vec boxed::Box option::Option result::Result iter::Iterator iter::IntoIterator iter::Extend \
+    iter::DoubleEndedIterator iter::ExactSizeIterator iter::FromIterator future::Future future::IntoFuture";
+
+/// `ints! { impl Debug for N {} }` stands for one impl for each of these types.
+const LISTS: [(&str, &str); 12] = [
+    (
+        "bits",
+        "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize bool",
+    ),
+    ("signed", "i8 i16 i32 i64 i128 isize f16 f32 f64 f128"),
+    (
+        "ranges",
+        "ops::Range ops::RangeFrom ops::RangeTo ops::RangeInclusive",
+    ),
+    ("enders", "option result"),
+    (
+        "ints",
+        "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize",
+    ),
+    ("floats", "f16 f32 f64 f128"),
+    (
+        "numbers",
+        "i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f16 f32 f64 f128",
+    ),
+    ("short_ints", "i8 i16 i32 isize u8 u16 u32 usize"),
+    ("shorter_ints", "i8 i16 u8 u16"),
+    ("words", "bool char"),
+    (
+        "array_lengths",
+        "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32",
+    ),
+    ("shared", "rc::Rc sync::Arc"),
+];
+
+/// Other paths to the same item.
+const MORE_PATHS: &str = "collections::hash_map::HashMap=collections::HashMap \
+    collections::hash_map::RandomState=hash::RandomState collections::hash_map::DefaultHasher=hash::DefaultHasher \
+    collections::hash_set::HashSet=collections::HashSet collections::btree_map::BTreeMap=collections::BTreeMap \
+    collections::btree_set::BTreeSet=collections::BTreeSet collections::vec_deque::VecDeque=collections::VecDeque \
+    collections::binary_heap::BinaryHeap=collections::BinaryHeap";
+
+static KNOWN: LazyLock<Known> = LazyLock::new(|| Known::read(include_str!("std_items.rs")));
+
+pub(super) struct KnownType {
+    key: StdId,
+    pub(super) path: String,
+    params: Vec<Param>,
+    /// `type Result<T> = result::Result<T, io::Error>`
+    alias: Option<Ty>,
+    /// Types that stand for what is in it: they decide whether it is `Send` or `Sized`.
+    pub(super) parts: Vec<Ty>,
+    /// It has traits that the file does not name.
+    pub(super) is_partial: bool,
+}
+
+struct Param {
+    key: ParamKey,
+    is_const: bool,
+    default: Option<Ty>,
+}
+
+impl Param {
+    fn as_arg(&self) -> Arg {
+        match self.is_const {
+            true => Arg::Const(Const::Param(self.key.clone())),
+            false => Arg::Type(Ty::Param(self.key.clone())),
+        }
+    }
+}
+
+/// What it takes as `self` and gives. Its other parameters are not known.
+struct KnownMethod {
+    name: String,
+    /// `None` for a function such as `default`.
+    receiver: Option<Ty>,
+    output: Ty,
+}
+
+pub(super) struct KnownTrait {
+    pub(super) path: String,
+    params: Vec<Param>,
+    above: Vec<Goal>,
+    methods: Vec<KnownMethod>,
+    /// Each associated type with its bounds.
+    assoc: HashMap<String, Vec<Goal>>,
+    pub(super) is_auto: bool,
+    /// Types of `std` have it that the file does not name.
+    pub(super) is_partial: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Known {
+    pub(super) types: Vec<KnownType>,
+    pub(super) traits: Vec<KnownTrait>,
+    pub(super) impls: Vec<ImplDef>,
+    type_paths: HashMap<String, StdId>,
+    trait_paths: HashMap<String, StdId>,
+    params: u16,
+}
+
+pub(super) fn known() -> &'static Known {
+    &KNOWN
+}
+
+#[derive(Clone)]
+struct NamedParam {
+    name: String,
+    key: ParamKey,
+    is_const: bool,
+}
+
+/// The names that a part of the file can use.
+#[derive(Default, Clone)]
+struct Names {
+    params: Vec<NamedParam>,
+    self_type: Option<Ty>,
+    of_trait: Option<TraitRef>,
+    /// What is asked of the parameters, to find the trait of `I::Item`.
+    asks: Vec<Goal>,
+}
+
+fn is_partial(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| attr.path().is_ident("partial"))
+}
+
+/// `tokens` with `new` for each `N`.
+fn swapped(tokens: TokenStream, new: &TokenStream) -> TokenStream {
+    let tokens = tokens.into_iter().map(|token| match token {
+        TokenTree::Ident(name) if name == "N" => new.clone(),
+        TokenTree::Group(group) => {
+            let inner = swapped(group.stream(), new);
+            TokenTree::Group(Group::new(group.delimiter(), inner)).into()
+        }
+        token => token.into(),
+    });
+    tokens.collect()
+}
+
+/// The items in `items`, each with the module that it is in, and with those that a list or `#[derive(..)]` makes.
+fn flat(items: Vec<syn::Item>, module: &str, found: &mut Vec<(String, syn::Item)>) {
+    for item in items {
+        match item {
+            syn::Item::Mod(node) => {
+                let name = format!("{module}{}::", node.ident);
+                flat(node.content.expect("a module with items").1, &name, found);
+            }
+            syn::Item::Macro(node) => {
+                let name = joined(&node.mac.path);
+                let list = LISTS.iter().find(|(list, _)| *list == name);
+                let (_, list) = list.unwrap_or_else(|| panic!("`std_items.rs`: no list `{name}`"));
+                for new in list.split_whitespace() {
+                    let new = new.parse().expect("a type or number");
+                    let file: syn::File = syn::parse2(swapped(node.mac.tokens.clone(), &new))
+                        .expect("items in a list");
+                    flat(file.items, module, found);
+                }
+            }
+            syn::Item::Struct(node) => {
+                let params = node
+                    .generics
+                    .type_params()
+                    .map(|param| param.ident.to_string());
+                let params: Vec<_> = params.collect();
+                for attr in node
+                    .attrs
+                    .iter()
+                    .filter(|attr| attr.path().is_ident("derive"))
+                {
+                    let paths =
+                        syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated;
+                    for path in attr.parse_args_with(paths).expect("traits") {
+                        let of = joined(&path);
+                        let asks = params.iter().map(|param| format!("{param}: {of}"));
+                        let asks = asks.collect::<Vec<_>>().join(", ");
+                        let (name, args) = (&node.ident, params.join(", "));
+                        let made = format!("impl<{asks}> {of} for {module}{name}<{args}> {{}}");
+                        let made = syn::parse_str(&made).expect("an impl");
+                        found.push((module.to_string(), made));
+                    }
+                }
+                found.push((module.to_string(), node.into()));
+            }
+            item => found.push((module.to_string(), item)),
+        }
+    }
+}
+
+fn joined(path: &syn::Path) -> String {
+    let names = path.segments.iter().map(|part| part.ident.to_string());
+    names.collect::<Vec<_>>().join("::")
+}
+
+fn put_in(params: &[Param], args: &[Arg], leaf: &Leaf<'_>) -> Option<Arg> {
+    let Leaf::Param(key) = leaf else {
+        return None;
+    };
+    let at = params.iter().position(|param| param.key == **key)?;
+    args.get(at).cloned()
+}
+
+impl KnownType {
+    /// The type with these arguments. `None` if their number is not right.
+    pub(super) fn with(&self, args: Vec<Arg>) -> Option<Ty> {
+        let args = filled(&self.params, args, None)?;
+        Some(match &self.alias {
+            Some(alias) => alias.replace(&|leaf| put_in(&self.params, &args, &leaf)),
+            None => Ty::Item(TypeKey::Std(self.key), args),
+        })
+    }
+
+    pub(super) fn parts_with(&self, args: &[Arg]) -> Vec<Ty> {
+        let parts = self.parts.iter();
+        let parts = parts.map(|part| part.replace(&|leaf| put_in(&self.params, args, &leaf)));
+        parts.collect()
+    }
+
+    /// The type with arguments of its own, for a judge.
+    pub(super) fn params_are_const(&self) -> Vec<bool> {
+        self.params.iter().map(|param| param.is_const).collect()
+    }
+
+    pub(super) fn is_alias(&self) -> bool {
+        self.alias.is_some()
+    }
+}
+
+/// `args` with the defaults of the parameters that have none.
+fn filled(params: &[Param], mut args: Vec<Arg>, subject: Option<&Ty>) -> Option<Vec<Arg>> {
+    if args.len() > params.len() {
+        return None;
+    }
+    for param in &params[args.len()..] {
+        let default = param.default.as_ref()?.replace(&|leaf| match leaf {
+            Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
+            leaf => put_in(params, &args, &leaf),
+        });
+        args.push(Arg::Type(default));
+    }
+    let mut pairs = params.iter().zip(&args);
+    pairs
+        .all(|(param, arg)| param.is_const == matches!(arg, Arg::Const(_)))
+        .then_some(args)
+}
+
+impl Known {
+    fn read(text: &str) -> Self {
+        let file = syn::parse_file(text).expect("`std_items.rs` is Rust");
+        let mut known = Self::default();
+        let mut items = Vec::new();
+        flat(file.items, "", &mut items);
+        // Names first, as the items can stand in any order.
+        for (module, item) in &items {
+            match item {
+                syn::Item::Struct(node) => {
+                    known.name_type(format!("{module}{}", node.ident), &node.attrs)
+                }
+                syn::Item::Type(node) => {
+                    known.name_type(format!("{module}{}", node.ident), &node.attrs)
+                }
+                syn::Item::Trait(node) => {
+                    let path = format!("{module}{}", node.ident);
+                    let id = StdId(known.traits.len() as u16);
+                    known.trait_paths.insert(path.clone(), id);
+                    known.traits.push(KnownTrait {
+                        path,
+                        params: Vec::new(),
+                        above: Vec::new(),
+                        methods: Vec::new(),
+                        assoc: HashMap::new(),
+                        is_auto: node.auto_token.is_some(),
+                        is_partial: is_partial(&node.attrs),
+                    });
+                }
+                syn::Item::Impl(_) => {}
+                other => panic!("`std_items.rs`: {}", other.to_token_stream()),
+            }
+        }
+        for path in PRELUDE.split_whitespace() {
+            let name = path.rsplit("::").next().expect("a name");
+            known.add_path(name, path);
+        }
+        for pair in MORE_PATHS.split_whitespace() {
+            let (other, path) = pair.split_once('=').expect("two paths");
+            known.add_path(other, path);
+        }
+        for (module, item) in &items {
+            if let syn::Item::Trait(node) = item {
+                known.add_trait(&format!("{module}{}", node.ident), node);
+            }
+        }
+        // A second time, as bounds can name an associated type of a trait further down.
+        for (module, item) in &items {
+            match item {
+                syn::Item::Trait(node) => {
+                    known.add_trait(&format!("{module}{}", node.ident), node);
+                }
+                syn::Item::Struct(node) => {
+                    let (params, names) = known.generics(&node.generics, Names::default());
+                    let parts = node.fields.iter();
+                    let parts = parts.map(|field| known.lower(&field.ty, &names)).collect();
+                    known.add_type(&format!("{module}{}", node.ident), params, parts, None);
+                }
+                syn::Item::Type(node) => {
+                    let (params, names) = known.generics(&node.generics, Names::default());
+                    let alias = known.lower(&node.ty, &names);
+                    let path = format!("{module}{}", node.ident);
+                    known.add_type(&path, params, Vec::new(), Some(alias));
+                }
+                _ => {}
+            }
+        }
+        for (_, item) in &items {
+            if let syn::Item::Impl(node) = item {
+                known.add_impl(node);
+            }
+        }
+        known
+    }
+
+    fn name_type(&mut self, path: String, attrs: &[syn::Attribute]) {
+        let key = StdId(self.types.len() as u16);
+        self.type_paths.insert(path.clone(), key);
+        self.types.push(KnownType {
+            key,
+            path,
+            params: Vec::new(),
+            alias: None,
+            parts: Vec::new(),
+            is_partial: is_partial(attrs),
+        });
+    }
+
+    fn add_path(&mut self, other: &str, path: &str) {
+        if let Some(id) = self.type_paths.get(path) {
+            self.type_paths.insert(other.to_string(), *id);
+        } else if let Some(id) = self.trait_paths.get(path) {
+            self.trait_paths.insert(other.to_string(), *id);
+        } else {
+            panic!("`{path}` is not in `std_items.rs`");
+        }
+    }
+
+    fn add_type(&mut self, path: &str, params: Vec<Param>, parts: Vec<Ty>, alias: Option<Ty>) {
+        let id = self.type_paths[path];
+        let own = &mut self.types[id.0 as usize];
+        (own.params, own.parts, own.alias) = (params, parts, alias);
+    }
+
+    fn add_trait(&mut self, path: &str, node: &syn::ItemTrait) {
+        let id = self.trait_paths[path];
+        let own = Ty::Param(ParamKey::SelfOf(Box::new(TraitKey::Std(id))));
+        let around = Names {
+            self_type: Some(own.clone()),
+            ..Names::default()
+        };
+        let (params, mut names) = self.generics(&node.generics, around);
+        let args = params.iter().map(Param::as_arg);
+        names.of_trait = Some(TraitRef {
+            key: TraitKey::Std(id),
+            args: args.collect(),
+        });
+        let mut assoc = HashMap::new();
+        for item in &node.items {
+            if let syn::TraitItem::Type(item) = item {
+                assoc.insert(item.ident.to_string(), Vec::new());
+            }
+        }
+        self.traits[id.0 as usize].assoc = assoc;
+        let mut above = Vec::new();
+        self.add_bounds(&own, &node.supertraits, &names, &mut above);
+        self.traits[id.0 as usize].above = above;
+        let mut methods = Vec::new();
+        for item in &node.items {
+            let item = match item {
+                syn::TraitItem::Type(item) => item,
+                syn::TraitItem::Fn(item) => {
+                    methods.push(self.method_of(&item.sig, &names));
+                    continue;
+                }
+                syn::TraitItem::Macro(item) => {
+                    // `names! { &self: len is_empty }`
+                    let text = item.mac.tokens.to_string();
+                    let (receiver, list) = text.split_once(':').expect("a receiver");
+                    for name in list.split_whitespace() {
+                        let sig = format!("fn {name}({receiver}) -> _");
+                        let sig = syn::parse_str(&sig).expect("a signature");
+                        methods.push(self.method_of(&sig, &names));
+                    }
+                    continue;
+                }
+                _ => panic!("`std_items.rs`: an item in `{path}`"),
+            };
+            let mut goals = Vec::new();
+            let marker = Ty::Param(ParamKey::Object);
+            self.add_bounds(&marker, &item.bounds, &names, &mut goals);
+            self.add_sized(&marker, &item.bounds, &mut goals);
+            let own = &mut self.traits[id.0 as usize];
+            own.assoc.insert(item.ident.to_string(), goals);
+        }
+        self.traits[id.0 as usize].params = params;
+        self.traits[id.0 as usize].methods = methods;
+    }
+
+    fn method_of(&mut self, sig: &syn::Signature, names: &Names) -> KnownMethod {
+        KnownMethod {
+            name: sig.ident.to_string(),
+            receiver: sig.receiver().map(|own| self.lower(&own.ty, names)),
+            output: match &sig.output {
+                syn::ReturnType::Default => Ty::unit(),
+                syn::ReturnType::Type(_, ty) => self.lower(ty, names),
+            },
+        }
+    }
+
+    fn add_impl(&mut self, node: &syn::ItemImpl) {
+        let (params, mut names) = self.generics(&node.generics, Names::default());
+        let self_type = self.lower(&node.self_ty, &names);
+        names.self_type = Some(self_type.clone());
+        let (is_negative, path, _) = node.trait_.as_ref().expect("an impl of a trait");
+        let (of_trait, _) = self.lower_trait(path, &self_type, &names);
+        names.of_trait = Some(of_trait.clone());
+        let mut assoc = HashMap::new();
+        for item in &node.items {
+            let syn::ImplItem::Type(item) = item else {
+                panic!("`std_items.rs`: only types are read in impls");
+            };
+            assoc.insert(item.ident.to_string(), self.lower(&item.ty, &names));
+        }
+        self.impls.push(ImplDef {
+            key: ImplKey::Std(self.impls.len() as u16),
+            params: params.iter().map(Param::as_arg).collect(),
+            self_type,
+            of_trait: Some(of_trait),
+            is_negative: is_negative.is_some(),
+            asks: names.asks,
+            assoc,
+        });
+    }
+
+    fn generics(&mut self, node: &syn::Generics, around: Names) -> (Vec<Param>, Names) {
+        let mut names = around;
+        let mut params = Vec::new();
+        for param in &node.params {
+            let (name, is_const) = match param {
+                syn::GenericParam::Type(param) => (&param.ident, false),
+                syn::GenericParam::Const(param) => (&param.ident, true),
+                syn::GenericParam::Lifetime(_) => continue,
+            };
+            let key = ParamKey::Std(self.params);
+            self.params += 1;
+            names.params.push(NamedParam {
+                name: name.to_string(),
+                key: key.clone(),
+                is_const,
+            });
+            let default = match param {
+                syn::GenericParam::Type(param) => param.default.as_ref(),
+                _ => None,
+            };
+            params.push(Param {
+                key,
+                is_const,
+                default: default.map(|ty| self.lower(ty, &names)),
+            });
+        }
+        let mut asked = Vec::new();
+        for param in node.type_params() {
+            let subject = names.named(&param.ident.to_string());
+            let subject = Ty::Param(subject.expect("a parameter").key);
+            asked.push((subject, &param.bounds));
+        }
+        let predicates = node.where_clause.iter().flat_map(|node| &node.predicates);
+        let predicates = predicates.filter_map(|asked| match asked {
+            syn::WherePredicate::Type(asked) => Some(asked),
+            _ => None,
+        });
+        let predicates: Vec<_> = predicates.collect();
+        for (subject, bounds) in asked {
+            let mut goals = Vec::new();
+            self.add_bounds(&subject, bounds, &names, &mut goals);
+            self.add_sized(&subject, bounds, &mut goals);
+            names.asks.extend(goals);
+        }
+        for asked in predicates {
+            let subject = self.lower(&asked.bounded_ty, &names);
+            let mut goals = Vec::new();
+            self.add_bounds(&subject, &asked.bounds, &names, &mut goals);
+            names.asks.extend(goals);
+        }
+        (params, names)
+    }
+
+    fn add_bounds<'b>(
+        &self,
+        subject: &Ty,
+        bounds: impl IntoIterator<Item = &'b syn::TypeParamBound>,
+        names: &Names,
+        goals: &mut Vec<Goal>,
+    ) {
+        for bound in bounds {
+            if let syn::TypeParamBound::Trait(bound) = bound
+                && matches!(bound.modifier, syn::TraitBoundModifier::None)
+            {
+                let (of_trait, more) = self.lower_trait(&bound.path, subject, names);
+                goals.push(subject.clone().has(of_trait));
+                goals.extend(more);
+            }
+        }
+    }
+
+    fn add_sized<'b>(
+        &self,
+        subject: &Ty,
+        bounds: impl IntoIterator<Item = &'b syn::TypeParamBound>,
+        goals: &mut Vec<Goal>,
+    ) {
+        let mut bounds = bounds.into_iter();
+        let is_maybe = |bound: &syn::TypeParamBound| matches!(bound, syn::TypeParamBound::Trait(bound) if matches!(bound.modifier, syn::TraitBoundModifier::Maybe(_)));
+        if !bounds.any(is_maybe) {
+            let sized = TraitRef::plain(TraitKey::Std(self.sized()));
+            goals.push(subject.clone().has(sized));
+        }
+    }
+
+    fn lower_trait(&self, path: &syn::Path, subject: &Ty, names: &Names) -> (TraitRef, Vec<Goal>) {
+        let name = joined(path);
+        let id = self.trait_paths.get(&name);
+        let id = *id.unwrap_or_else(|| panic!("`std_items.rs`: no trait `{name}`"));
+        let last = &path.segments.last().expect("a name").arguments;
+        let (args, equal) = self.lower_args(last, names);
+        let args = self.trait_args(id, args, subject);
+        let of_trait = TraitRef {
+            key: TraitKey::Std(id),
+            args,
+        };
+        let equal = equal.into_iter().map(|(name, ty)| {
+            let of_trait = self.declaring(&of_trait, subject, &name);
+            let of_trait = of_trait.unwrap_or_else(|| panic!("`std_items.rs`: no type `{name}`"));
+            let of = AssocOf {
+                subject: subject.clone(),
+                of_trait,
+                name,
+            };
+            Goal::Equal(of, ty)
+        });
+        let equal = equal.collect();
+        (of_trait, equal)
+    }
+
+    fn declaring(&self, of_trait: &TraitRef, subject: &Ty, name: &str) -> Option<TraitRef> {
+        let TraitKey::Std(id) = of_trait.key else {
+            return None;
+        };
+        if self.declares(id, name) {
+            return Some(of_trait.clone());
+        }
+        let above = self.supertraits(id, &of_trait.args, subject);
+        above.iter().find_map(|goal| match goal {
+            Goal::Has(_, above) => self.declaring(above, subject, name),
+            _ => None,
+        })
+    }
+
+    fn lower_args(
+        &self,
+        args: &syn::PathArguments,
+        names: &Names,
+    ) -> (Vec<Arg>, Vec<(String, Ty)>) {
+        let (mut found, mut equal) = (Vec::new(), Vec::new());
+        match args {
+            syn::PathArguments::None => {}
+            syn::PathArguments::AngleBracketed(args) => {
+                for arg in &args.args {
+                    match arg {
+                        syn::GenericArgument::Type(ty) => {
+                            let named = names.named(&ty.to_token_stream().to_string());
+                            found.push(match named {
+                                Some(param) if param.is_const => {
+                                    Arg::Const(Const::Param(param.key))
+                                }
+                                _ => Arg::Type(self.lower(ty, names)),
+                            });
+                        }
+                        syn::GenericArgument::AssocType(of) => {
+                            equal.push((of.ident.to_string(), self.lower(&of.ty, names)));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            syn::PathArguments::Parenthesized(args) => {
+                let inputs = args.inputs.iter().map(|ty| self.lower(ty, names));
+                found.push(Arg::Type(Ty::Tuple(inputs.collect())));
+                let output = match &args.output {
+                    syn::ReturnType::Default => Ty::unit(),
+                    syn::ReturnType::Type(_, ty) => self.lower(ty, names),
+                };
+                equal.push(("Output".to_string(), output));
+            }
+        }
+        (found, equal)
+    }
+
+    fn lower(&self, ty: &syn::Type, names: &Names) -> Ty {
+        let boxed = |ty: &syn::Type| Box::new(self.lower(ty, names));
+        match ty {
+            syn::Type::Path(node) => self.lower_path(node, names),
+            syn::Type::Reference(node) => {
+                Ty::Reference(node.mutability.is_some(), boxed(&node.elem))
+            }
+            syn::Type::Ptr(node) => Ty::Pointer(node.mutability.is_some(), boxed(&node.elem)),
+            syn::Type::Slice(node) => Ty::Slice(boxed(&node.elem)),
+            syn::Type::Array(node) => {
+                let length = node.len.to_token_stream().to_string();
+                let length = match names.named(&length) {
+                    Some(param) => Const::Param(param.key),
+                    None => Const::Written(length),
+                };
+                Ty::Array(boxed(&node.elem), length)
+            }
+            syn::Type::Tuple(node) => {
+                Ty::Tuple(node.elems.iter().map(|ty| self.lower(ty, names)).collect())
+            }
+            syn::Type::BareFn(node) => Ty::Function {
+                parameters: node
+                    .inputs
+                    .iter()
+                    .map(|own| self.lower(&own.ty, names))
+                    .collect(),
+                output: match &node.output {
+                    syn::ReturnType::Default => Box::new(Ty::unit()),
+                    syn::ReturnType::Type(_, ty) => boxed(ty),
+                },
+                is_unsafe: false,
+                is_variadic: false,
+                abi: None,
+            },
+            syn::Type::Never(_) => Ty::Never,
+            syn::Type::Infer(_) => Ty::Open(None),
+            syn::Type::Paren(node) => self.lower(&node.elem, names),
+            syn::Type::TraitObject(node) => {
+                let mut goals = Vec::new();
+                self.add_bounds(
+                    &Ty::Param(ParamKey::Object),
+                    &node.bounds,
+                    names,
+                    &mut goals,
+                );
+                Ty::Object(goals)
+            }
+            other => panic!("`std_items.rs`: {}", other.to_token_stream()),
+        }
+    }
+
+    fn lower_path(&self, node: &syn::TypePath, names: &Names) -> Ty {
+        if let Some(of) = &node.qself {
+            let subject = self.lower(&of.ty, names);
+            let mut path = node.path.clone();
+            let name = path.segments.pop().expect("a name").into_value().ident;
+            path.segments.pop_punct();
+            let (of_trait, _) = self.lower_trait(&path, &subject, names);
+            return Ty::Assoc(Box::new(AssocOf {
+                subject,
+                of_trait,
+                name: name.to_string(),
+            }));
+        }
+        let name = joined(&node.path);
+        if name == "Self" {
+            return names.self_type.clone().expect("`Self` outside of an item");
+        }
+        if let Some(param) = names.named(&name) {
+            return Ty::Param(param.key);
+        }
+        if let Some((first, name)) = name.split_once("::") {
+            let subject = match first {
+                "Self" => names.self_type.clone(),
+                first => names.named(first).map(|param| Ty::Param(param.key)),
+            };
+            if let Some(subject) = subject {
+                let asked = names.asks.iter().filter_map(|goal| match goal {
+                    Goal::Has(ty, of_trait) if *ty == subject => Some(of_trait),
+                    _ => None,
+                });
+                let own = names.of_trait.iter().filter(|_| first == "Self");
+                let mut traits = own.chain(asked);
+                let of_trait = traits.find_map(|of| self.declaring(of, &subject, name));
+                return Ty::Assoc(Box::new(AssocOf {
+                    subject,
+                    of_trait: of_trait
+                        .unwrap_or_else(|| panic!("`std_items.rs`: no `{first}::{name}`")),
+                    name: name.to_string(),
+                }));
+            }
+        }
+        if let Some(builtin) = BUILTIN_TYPES.into_iter().find(|own| *own == name) {
+            return Ty::Builtin(builtin);
+        }
+        let id = self.type_paths.get(&name);
+        let id = *id.unwrap_or_else(|| panic!("`std_items.rs`: no type `{name}`"));
+        let last = &node.path.segments.last().expect("a name").arguments;
+        Ty::Item(TypeKey::Std(id), self.lower_args(last, names).0)
+    }
+
+    /// The part of `path` after `std`, `core` or `alloc`, as the file names it.
+    fn canonical(path: &[String]) -> Option<String> {
+        let [root, names @ ..] = path else {
+            return None;
+        };
+        if !matches!(root.as_str(), "std" | "core" | "alloc") {
+            return None;
+        }
+        match names {
+            [prelude, _, name] if prelude == "prelude" => Some(name.clone()),
+            names => Some(names.join("::")),
+        }
+    }
+
+    pub(super) fn type_at(&self, path: &[String]) -> Option<&KnownType> {
+        let id = self.type_paths.get(&Self::canonical(path)?)?;
+        Some(&self.types[id.0 as usize])
+    }
+
+    pub(super) fn trait_at(&self, path: &[String]) -> Option<StdId> {
+        self.trait_paths.get(&Self::canonical(path)?).copied()
+    }
+
+    pub(super) fn type_of(&self, id: StdId) -> &KnownType {
+        &self.types[id.0 as usize]
+    }
+
+    pub(super) fn trait_of(&self, id: StdId) -> &KnownTrait {
+        &self.traits[id.0 as usize]
+    }
+
+    /// `path` as in the file.
+    pub(super) fn trait_named(&self, path: &str) -> StdId {
+        self.trait_paths[path]
+    }
+
+    /// The traits whose methods code can use without a `use`.
+    pub(super) fn prelude_traits(&self) -> impl Iterator<Item = TraitKey> {
+        let paths = PRELUDE.split_whitespace();
+        paths.filter_map(|path| self.trait_paths.get(path).copied().map(TraitKey::Std))
+    }
+
+    /// The traits that `use path::*` brings. `None` if that can be more than the file has.
+    pub(super) fn traits_in(&self, path: &[String]) -> Option<Vec<TraitKey>> {
+        let traits = match Self::canonical(path)?.as_str() {
+            "io::prelude" => &["io::Read", "io::Write", "io::Seek", "io::BufRead"][..],
+            _ => return None,
+        };
+        let traits = traits
+            .iter()
+            .map(|path| TraitKey::Std(self.trait_named(path)));
+        Some(traits.collect())
+    }
+
+    /// Whether `path`, which is not in the file, names something else than a trait of `std`.
+    pub(super) fn is_no_trait(&self, path: &[String]) -> bool {
+        const OTHERS: [&str; 22] = [
+            "Allocator",
+            "GlobalAlloc",
+            "AsciiExt",
+            "CoerceUnsized",
+            "Concat",
+            "Coroutine",
+            "DispatchFromDyn",
+            "FromResidual",
+            "IsTerminal",
+            "Join",
+            "Pattern",
+            "RandomSource",
+            "Residual",
+            "Searcher",
+            "ReverseSearcher",
+            "DoubleEndedSearcher",
+            "SliceIndex",
+            "Step",
+            "Termination",
+            "ToSocketAddrs",
+            "Try",
+            "Unsize",
+        ];
+        let Some(path) = Self::canonical(path) else {
+            return false;
+        };
+        let (module, name) = path.rsplit_once("::").unwrap_or(("", &path));
+        // Those of one platform are not listed: `os::unix::fs::PermissionsExt`.
+        let is_other = ["os", "simd", "arch"]
+            .iter()
+            .any(|first| module.starts_with(first));
+        !is_other && !OTHERS.contains(&name)
+    }
+
+    pub(super) fn is_function_trait(&self, key: &TraitKey) -> bool {
+        let TraitKey::Std(id) = key else {
+            return false;
+        };
+        let path = &self.traits[id.0 as usize].path;
+        ["ops::Fn", "ops::FnMut", "ops::FnOnce"].contains(&path.as_str())
+    }
+
+    pub(super) fn params_of_trait(&self, id: StdId) -> Vec<Arg> {
+        let params = self.traits[id.0 as usize].params.iter();
+        params.map(Param::as_arg).collect()
+    }
+
+    /// The number of the method `name` in a trait.
+    pub(super) fn method(&self, id: StdId, name: &str) -> Option<usize> {
+        let mut methods = self.traits[id.0 as usize].methods.iter();
+        methods.position(|method| method.name == name)
+    }
+
+    pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {
+        &self.traits[id.0 as usize].methods[at].name
+    }
+
+    pub(super) fn is_deref(&self, key: &TraitKey) -> bool {
+        let names = ["ops::Deref", "ops::DerefMut"];
+        matches!(key, TraitKey::Std(id) if names.contains(&&self.trait_of(*id).path[..]))
+    }
+
+    /// The path of a method, what it takes as `self`, and what it gives.
+    pub(super) fn method_with(
+        &self,
+        id: StdId,
+        at: usize,
+        args: &[Arg],
+        subject: &Ty,
+    ) -> (String, Option<Ty>, Ty) {
+        let of = &self.traits[id.0 as usize];
+        let method = &of.methods[at];
+        let put = |leaf: Leaf<'_>| of.value(id, args, subject, &leaf);
+        (
+            format!("{}::{}", of.path, method.name),
+            method
+                .receiver
+                .as_ref()
+                .map(|receiver| receiver.replace(&put)),
+            method.output.replace(&put),
+        )
+    }
+
+    /// The name of a type to which `std` may give a method `name` without a trait and with a `self` of the type `ty`: `Vec`
+    /// for `&Vec<u8>`. The file does not have those.
+    pub(super) fn with_own_self(&self, ty: &Ty, name: &str) -> Option<&str> {
+        match ty {
+            Ty::Reference(_, inner) => self.with_own_self(inner, name),
+            Ty::Item(TypeKey::Std(id), args) => self.with_own_method(ty, name).or_else(|| {
+                // `slice::into_vec(self: Box<[T]>)`, `Path::into_path_buf(self: Box<Path>)`
+                match args.first() {
+                    Some(Arg::Type(inner)) if self.type_of(*id).path == "boxed::Box" => match inner
+                    {
+                        Ty::Slice(_) | Ty::Builtin("str") | Ty::Object(_) => {
+                            self.with_own_method(inner, name)
+                        }
+                        Ty::Item(TypeKey::Std(_), _) => self.with_own_method(inner, name),
+                        _ => None,
+                    },
+                    _ => None,
+                }
+            }),
+            ty => self.with_own_method(ty, name),
+        }
+    }
+
+    /// The name of a type to which `std` may give functions, such as `Rc::downgrade`.
+    pub(super) fn with_own_functions(&self, ty: &Ty) -> Option<&str> {
+        Some(match ty {
+            Ty::Item(TypeKey::Std(id), _) => &self.type_of(*id).path,
+            Ty::Builtin(name) => name,
+            Ty::Slice(_) | Ty::Array(..) | Ty::Pointer(..) | Ty::Object(_) => "a built-in type",
+            _ => return None,
+        })
+    }
+
+    /// The same for a method of the type itself, whatever its `self` is.
+    pub(super) fn with_own_method(&self, ty: &Ty, name: &str) -> Option<&str> {
+        // These pointers have functions instead, such as `Rc::downgrade(&x)`, to leave the names to what they point to.
+        const OF_POINTERS: [&str; 4] = [
+            "downcast",
+            "downcast_unchecked",
+            "assume_init",
+            "into_array",
+        ];
+        Some(match ty {
+            // `dyn Any` and `dyn Error`
+            Ty::Object(_) if ["is", "downcast_ref", "downcast_mut"].contains(&name) => "dyn",
+            Ty::Item(TypeKey::Std(id), _)
+                if ["boxed::Box", "rc::Rc", "sync::Arc"].contains(&&self.type_of(*id).path[..])
+                    && !OF_POINTERS.contains(&name) =>
+            {
+                return None;
+            }
+            Ty::Item(TypeKey::Std(id), _) => &self.type_of(*id).path,
+            Ty::Builtin(name) => name,
+            Ty::Slice(_) => "slice",
+            Ty::Array(..) => "array",
+            Ty::Pointer(..) => "pointer",
+            _ => return None,
+        })
+    }
+
+    /// Whether a type has public fields.
+    pub(super) fn has_fields(&self, id: StdId) -> bool {
+        let path = &self.type_of(id).path;
+        path.starts_with("ops::Range") || path == "cmp::Reverse"
+    }
+
+    pub(super) fn sized(&self) -> StdId {
+        self.trait_paths["marker::Sized"]
+    }
+
+    pub(super) fn declares(&self, id: StdId, name: &str) -> bool {
+        self.traits[id.0 as usize].assoc.contains_key(name)
+    }
+
+    pub(super) fn trait_args(&self, id: StdId, args: Vec<Arg>, subject: &Ty) -> Vec<Arg> {
+        let params = &self.traits[id.0 as usize].params;
+        filled(params, args.clone(), Some(subject)).unwrap_or(args)
+    }
+
+    pub(super) fn supertraits(&self, id: StdId, args: &[Arg], subject: &Ty) -> Vec<Goal> {
+        let of = &self.traits[id.0 as usize];
+        let goals = of.above.iter();
+        let goals = goals.map(|goal| goal.replace(&|leaf| of.value(id, args, subject, &leaf)));
+        goals.collect()
+    }
+
+    pub(super) fn assoc_bounds(&self, id: StdId, of: &AssocOf) -> Vec<Goal> {
+        let own = &self.traits[id.0 as usize];
+        let goals = own.assoc.get(&of.name).into_iter().flatten();
+        let goals = goals.map(|goal| {
+            goal.replace(&|leaf| match leaf {
+                Leaf::Param(ParamKey::Object) => Some(Arg::Type(Ty::Assoc(Box::new(of.clone())))),
+                leaf => own.value(id, &of.of_trait.args, &of.subject, &leaf),
+            })
+        });
+        goals.collect()
+    }
+}
+
+impl KnownTrait {
+    fn value(&self, id: StdId, args: &[Arg], subject: &Ty, leaf: &Leaf<'_>) -> Option<Arg> {
+        match leaf {
+            Leaf::Param(ParamKey::SelfOf(key)) if **key == TraitKey::Std(id) => {
+                Some(Arg::Type(subject.clone()))
+            }
+            leaf => put_in(&self.params, args, leaf),
+        }
+    }
+
+    pub(super) fn params_len(&self) -> usize {
+        self.params.len()
+    }
+}
+
+impl Names {
+    fn named(&self, name: &str) -> Option<NamedParam> {
+        let mut params = self.params.iter().rev();
+        params.find(|param| param.name == name).cloned()
+    }
+}

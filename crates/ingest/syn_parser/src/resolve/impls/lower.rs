@@ -1,0 +1,829 @@
+//! From types as written to [`Ty`].
+
+use std::collections::{HashMap, HashSet};
+
+use super::{
+    known::Known,
+    ty::{
+        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey,
+    },
+};
+use crate::{
+    error::SynParserError,
+    parser::{
+        nodes::{
+            AnyTypeId, AssocTypeNodeId, GenericParamNodeId, ImplNode, ImplNodeId,
+            OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
+            TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
+        },
+        type_nodes::{
+            AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs,
+        },
+        types::{GenericParamKind, GenericParamNode, TypeNode, WherePredicate},
+    },
+    resolve::unresolved::{BUILTIN_TYPES, UnresolvedType},
+};
+
+/// An alias of an alias, or a trait that is asked for in its own bounds. rustc refuses what leads to itself.
+const MAX_STEPS: usize = 32;
+
+/// The parameters of an item with what it asks of them.
+#[derive(Clone, Copy)]
+pub(super) struct Asks<'a> {
+    pub(super) params: &'a [GenericParamNode],
+    pub(super) predicates: &'a [WherePredicate],
+}
+
+/// What the names in a type mean where it is written.
+#[derive(Clone)]
+pub(super) struct Place<'a> {
+    pub(super) self_type: Option<Ty>,
+    /// The trait around it, or that of the header of the impl around it: `Self::Out` is looked for there.
+    pub(super) of_trait: Option<TraitRef>,
+    /// From the inside out: the method, then the impl.
+    pub(super) asks: Vec<Asks<'a>>,
+    steps: usize,
+}
+
+impl<'a> Place<'a> {
+    pub(super) fn of(params: &'a [GenericParamNode], predicates: &'a [WherePredicate]) -> Self {
+        Self {
+            self_type: None,
+            of_trait: None,
+            asks: vec![Asks { params, predicates }],
+            steps: 0,
+        }
+    }
+
+    fn params(&self) -> impl Iterator<Item = &'a GenericParamNode> {
+        self.asks.iter().flat_map(|asks| asks.params)
+    }
+
+    fn deeper(mut self, steps: usize) -> Self {
+        self.steps = steps + 1;
+        self
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum AssocHome {
+    Trait,
+    Impl(ImplNodeId),
+}
+
+/// The links of one target, and the nodes that they lead to.
+pub(super) struct Links<'a> {
+    pub(super) types: HashMap<AnyTypeId, &'a TypeNode>,
+    pub(super) targets: HashMap<OrdinaryTypeSourceId, OrdinaryTypeTargetId>,
+    pub(super) traits: HashMap<AnyTypeId, TraitNodeId>,
+    pub(super) unlinked: HashMap<AnyTypeId, UnresolvedType>,
+    pub(super) defs: HashMap<OrdinaryTypeDefId, &'a TypeDefNode>,
+    pub(super) trait_nodes: HashMap<TraitNodeId, &'a TraitNode>,
+    pub(super) impl_nodes: HashMap<ImplNodeId, &'a ImplNode>,
+    pub(super) assoc_homes: HashMap<AssocTypeNodeId, (AssocHome, &'a str)>,
+    /// Paths in other packages that are used as types.
+    pub(super) types_outside: HashSet<Vec<String>>,
+    pub(super) known: &'static Known,
+}
+
+type Lowered<T> = Result<T, SynParserError>;
+
+pub(super) fn internal(error: impl std::fmt::Display) -> SynParserError {
+    SynParserError::InternalState(error.to_string())
+}
+
+pub(super) fn params_of(node: &TypeDefNode) -> &[GenericParamNode] {
+    match node {
+        TypeDefNode::Struct(node) => &node.generic_params,
+        TypeDefNode::Enum(node) => &node.generic_params,
+        TypeDefNode::Union(node) => &node.generic_params,
+        TypeDefNode::TypeAlias(node) => &node.generic_params,
+    }
+}
+
+fn predicates_of(node: &TypeDefNode) -> &[WherePredicate] {
+    match node {
+        TypeDefNode::Struct(node) => &node.where_predicates,
+        TypeDefNode::Enum(node) => &node.where_predicates,
+        TypeDefNode::Union(node) => &node.where_predicates,
+        TypeDefNode::TypeAlias(node) => &node.where_predicates,
+    }
+}
+
+/// The parameters of an item as its arguments.
+pub(super) fn own_args(params: &[GenericParamNode]) -> Vec<Arg> {
+    let args = params.iter().filter_map(|param| match param.kind {
+        GenericParamKind::Type { .. } => Some(Arg::Type(Ty::Param(ParamKey::Own(param.id)))),
+        GenericParamKind::Const { .. } => Some(Arg::Const(Const::Param(ParamKey::Own(param.id)))),
+        GenericParamKind::Lifetime { .. } => None,
+    });
+    args.collect()
+}
+
+fn with_values(params: &[GenericParamNode]) -> impl Iterator<Item = &GenericParamNode> {
+    let params = params.iter();
+    params.filter(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }))
+}
+
+fn by_param(params: &[GenericParamNode], args: &[Arg]) -> HashMap<GenericParamNodeId, Arg> {
+    let ids = with_values(params).map(|param| param.id);
+    ids.zip(args.iter().cloned()).collect()
+}
+
+fn known_in(known: &HashMap<GenericParamNodeId, Arg>, leaf: Leaf<'_>) -> Option<Arg> {
+    match leaf {
+        Leaf::Param(ParamKey::Own(id)) => known.get(id).cloned(),
+        _ => None,
+    }
+}
+
+fn angle(args: &[SegmentArgs]) -> impl Iterator<Item = &GenericArg> {
+    args.iter().flat_map(|of| match &of.args {
+        GenericArgs::Angle(args) => &args[..],
+        GenericArgs::Fn { .. } => &[],
+    })
+}
+
+/// The constant written as `text`: a parameter of the item, or else what is written.
+fn const_named(text: &str, place: &Place<'_>) -> Const {
+    let bare = text.trim_matches(|c: char| c == '{' || c == '}' || c.is_whitespace());
+    let found = place
+        .params()
+        .find(|param| matches!(&param.kind, GenericParamKind::Const { name, .. } if name == bare));
+    match found {
+        Some(param) => Const::Param(ParamKey::Own(param.id)),
+        None => Const::Written(text.to_string()),
+    }
+}
+
+impl<'a> Links<'a> {
+    pub(super) fn def(&self, id: OrdinaryTypeDefId) -> Lowered<&'a TypeDefNode> {
+        let node = self.defs.get(&id).copied();
+        node.ok_or_else(|| internal(format!("{id} is not in the graph")))
+    }
+
+    pub(super) fn trait_node(&self, id: TraitNodeId) -> Lowered<&'a TraitNode> {
+        let node = self.trait_nodes.get(&id).copied();
+        node.ok_or_else(|| internal(format!("{id} is not in the graph")))
+    }
+
+    fn node(&self, id: impl Into<AnyTypeId>) -> Lowered<&'a TypeNode> {
+        let id = id.into();
+        let node = self.types.get(&id).copied();
+        node.ok_or_else(|| internal(format!("type {id} is not in the graph")))
+    }
+
+    pub(super) fn in_def(&self, id: OrdinaryTypeDefId) -> Lowered<Place<'a>> {
+        let node = self.def(id)?;
+        let mut place = Place::of(params_of(node), predicates_of(node));
+        if !matches!(node, TypeDefNode::TypeAlias(_)) {
+            place.self_type = Some(Ty::Item(TypeKey::Own(id), own_args(params_of(node))));
+        }
+        Ok(place)
+    }
+
+    pub(super) fn in_trait(&self, id: TraitNodeId) -> Lowered<Place<'a>> {
+        let node = self.trait_node(id)?;
+        let mut place = Place::of(&node.generic_params, &node.where_predicates);
+        let key = TraitKey::Own(id);
+        place.self_type = Some(Ty::Param(ParamKey::SelfOf(Box::new(key.clone()))));
+        place.of_trait = Some(TraitRef {
+            key,
+            args: own_args(&node.generic_params),
+        });
+        Ok(place)
+    }
+
+    pub(super) fn in_impl(&self, node: &'a ImplNode) -> Lowered<Place<'a>> {
+        self.in_impl_after(node, 0)
+    }
+
+    fn in_impl_after(&self, node: &'a ImplNode, steps: usize) -> Lowered<Place<'a>> {
+        let mut place = Place::of(&node.generic_params, &node.where_predicates).deeper(steps);
+        let self_type = self.lower(node.self_type, &place)?;
+        if let Some(of_trait) = node.trait_type {
+            let (of_trait, _) = self.lower_trait(of_trait, &self_type, &place)?;
+            place.of_trait = Some(of_trait);
+        }
+        place.self_type = Some(self_type);
+        Ok(place)
+    }
+
+    /// The type written as `id` in `place`.
+    pub(super) fn lower(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
+        let any = AnyTypeId::from(id);
+        let lower = |id| self.lower(id, place);
+        let boxed = |id| lower(id).map(Box::new);
+        Ok(match self.node(id)? {
+            TypeNode::Named(node) => self.lower_named(any, node, place)?,
+            TypeNode::Paren(node) => lower(node.inner)?,
+            TypeNode::Reference(node) => Ty::Reference(node.is_mutable, boxed(node.referenced)?),
+            TypeNode::RawPointer(node) => Ty::Pointer(node.is_mutable, boxed(node.pointee)?),
+            TypeNode::Slice(node) => Ty::Slice(boxed(node.element)?),
+            TypeNode::Array(node) => {
+                Ty::Array(boxed(node.element)?, const_named(&node.length, place))
+            }
+            TypeNode::Tuple(node) => {
+                let elements = node.elements.iter().map(|id| lower(*id));
+                Ty::Tuple(elements.collect::<Lowered<_>>()?)
+            }
+            TypeNode::Function(node) => {
+                let parameters = node.parameters.iter().map(|id| lower(*id));
+                Ty::Function {
+                    parameters: parameters.collect::<Lowered<_>>()?,
+                    output: match node.return_type {
+                        Some(id) => boxed(id)?,
+                        None => Box::new(Ty::unit()),
+                    },
+                    is_unsafe: node.is_unsafe,
+                    is_variadic: node.is_variadic,
+                    // `extern fn()` is `extern "C" fn()`, and `extern "Rust" fn()` is `fn()`.
+                    abi: node
+                        .abi
+                        .clone()
+                        .or_else(|| node.is_extern.then(|| "C".to_string()))
+                        .filter(|abi| abi.trim_matches('"') != "Rust"),
+                }
+            }
+            TypeNode::Never(_) => Ty::Never,
+            TypeNode::TraitObject(node) => {
+                let mut goals = Vec::new();
+                self.add_bounds(
+                    &Ty::Param(ParamKey::Object),
+                    &node.bounds,
+                    place,
+                    &mut goals,
+                )?;
+                Ty::Object(goals)
+            }
+            TypeNode::ImplTrait(node) => {
+                let mut goals = Vec::new();
+                let own = Ty::Opaque(OpaqueId::Written(any), Vec::new());
+                self.add_bounds(&own, &node.bounds, place, &mut goals)?;
+                self.add_sized(&own, &node.bounds, &mut goals);
+                Ty::Opaque(OpaqueId::Written(any), goals)
+            }
+            TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => {
+                Ty::Open(Some(any))
+            }
+        })
+    }
+
+    fn lower_named(&self, any: AnyTypeId, node: &NamedTypeNode, place: &Place<'a>) -> Lowered<Ty> {
+        if node.path == ["Self"]
+            && node.qualifier.is_none()
+            && let Some(own) = &place.self_type
+        {
+            return Ok(own.clone());
+        }
+        let source = OrdinaryTypeSourceId::from(node.id());
+        let item = |id: OrdinaryTypeDefId| -> Lowered<Ty> {
+            let params = params_of(self.def(id)?);
+            let own = self.in_def(id)?;
+            let args = self.args(any, params, angle(&node.args), place, &own, None)?;
+            Ok(Ty::Item(TypeKey::Own(id), args))
+        };
+        match self.targets.get(&source) {
+            Some(OrdinaryTypeTargetId::GenericParam(id)) => {
+                Ok(Ty::Param(ParamKey::Own(GenericParamNodeId::from(*id))))
+            }
+            Some(OrdinaryTypeTargetId::Struct(id)) => item((*id).into()),
+            Some(OrdinaryTypeTargetId::Enum(id)) => item((*id).into()),
+            Some(OrdinaryTypeTargetId::Union(id)) => item((*id).into()),
+            Some(OrdinaryTypeTargetId::TypeAlias(id)) => {
+                let id = OrdinaryTypeDefId::from(*id);
+                let TypeDefNode::TypeAlias(def) = self.def(id)? else {
+                    return Err(internal(format!("{id} is not a type alias")));
+                };
+                if place.steps >= MAX_STEPS {
+                    return Err(internal(format!("{id} leads through too many aliases")));
+                }
+                let own = self.in_def(id)?.deeper(place.steps);
+                let params = &def.generic_params;
+                let args = self.args(any, params, angle(&node.args), place, &own, None)?;
+                let args = by_param(params, &args);
+                let of_alias = self.lower(def.type_id, &own)?;
+                Ok(of_alias.replace(&|leaf| known_in(&args, leaf)))
+            }
+            Some(OrdinaryTypeTargetId::AssocType(id)) => {
+                let (home, name) = self.assoc_homes[id];
+                match home {
+                    AssocHome::Impl(id) => self.lower_given(any, id, name, place),
+                    AssocHome::Trait => self.lower_assoc(any, node, place),
+                }
+            }
+            None if self.traits.contains_key(&any) => {
+                // `Box<Shape>` for `Box<dyn Shape>`, before edition 2021
+                let object = Ty::Param(ParamKey::Object);
+                let args = self.trait_args(any, &node.args, &object, place)?;
+                let (of_trait, more) = args;
+                let mut goals = vec![object.has(of_trait)];
+                goals.extend(more);
+                Ok(Ty::Object(goals))
+            }
+            None => self.lower_unlinked(any, node, place),
+        }
+    }
+
+    /// `Self::Out` in an impl that gives `Out`.
+    fn lower_given(
+        &self,
+        any: AnyTypeId,
+        id: ImplNodeId,
+        name: &str,
+        place: &Place<'a>,
+    ) -> Lowered<Ty> {
+        let node = self.impl_nodes[&id];
+        let given = node.assoc_types.iter().find(|given| given.name == name);
+        match given.and_then(|given| given.type_id) {
+            Some(id) if place.steps < MAX_STEPS => {
+                self.lower(id, &self.in_impl_after(node, place.steps)?)
+            }
+            _ => Ok(Ty::Open(Some(any))),
+        }
+    }
+
+    fn lower_unlinked(
+        &self,
+        any: AnyTypeId,
+        node: &NamedTypeNode,
+        place: &Place<'a>,
+    ) -> Lowered<Ty> {
+        if node.qualifier.is_some() || node.path.len() == 2 {
+            let found = self.lower_assoc(any, node, place)?;
+            if !matches!(found, Ty::Open(_)) {
+                return Ok(found);
+            }
+        }
+        let Some(missed) = self.unlinked.get(&any) else {
+            return Ok(Ty::Open(Some(any)));
+        };
+        if matches!(missed.cause, crate::resolve::unresolved::Cause::Builtin) {
+            let name = node.path.last().map(String::as_str);
+            let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
+            return Ok(name.map_or(Ty::Open(Some(any)), Ty::Builtin));
+        }
+        let [path] = &missed.outside[..] else {
+            return Ok(Ty::Open(Some(any)));
+        };
+        if node.qualifier.is_some() {
+            return Ok(Ty::Open(Some(any)));
+        }
+        let args = angle(&node.args).filter_map(|arg| self.lower_arg(arg, place).transpose());
+        let args: Vec<_> = args.collect::<Lowered<_>>()?;
+        if let Some(known) = self.known.type_at(path) {
+            return Ok(known.with(args).unwrap_or(Ty::Open(Some(any))));
+        }
+        Ok(Ty::Outside {
+            id: any,
+            path: path.clone(),
+            args,
+        })
+    }
+
+    /// `T::Out` or `<T as Shape>::Out`.
+    fn lower_assoc(&self, any: AnyTypeId, node: &NamedTypeNode, place: &Place<'a>) -> Lowered<Ty> {
+        let open = Ok(Ty::Open(Some(any)));
+        if place.steps >= MAX_STEPS || !node.args.is_empty() {
+            return open;
+        }
+        let (subject, of_trait, name) = match (&node.qualifier, &node.path[..]) {
+            (Some(qualifier), [name]) => {
+                let subject = self.lower(qualifier.self_type, place)?;
+                (subject, qualifier.of_trait, name)
+            }
+            (None, [subject, name]) if subject == "Self" => match &place.self_type {
+                Some(own) => (own.clone(), None, name),
+                None => return open,
+            },
+            (None, [subject, name]) => {
+                let mut params = place.params();
+                let param = params.find(|param| match &param.kind {
+                    GenericParamKind::Type { name, .. } => name == subject,
+                    _ => false,
+                });
+                match param {
+                    Some(param) => (Ty::Param(ParamKey::Own(param.id)), None, name),
+                    None => return open,
+                }
+            }
+            _ => return open,
+        };
+        let of_trait = match of_trait {
+            Some(id) => {
+                let (of_trait, _) = self.lower_trait(id, &subject, place)?;
+                match self.declares(&of_trait.key, name)? {
+                    Some(false) => return open,
+                    // For a trait of another package, only that one can know.
+                    Some(true) | None => Some(of_trait),
+                }
+            }
+            None => {
+                let deeper = place.clone().deeper(place.steps);
+                let mut found = None;
+                for bound in self.traits_of(&subject, &deeper)? {
+                    found = self.declaring(&bound, &subject, name, place.steps)?;
+                    if found.is_some() {
+                        break;
+                    }
+                }
+                found
+            }
+        };
+        Ok(match of_trait {
+            Some(of_trait) => Ty::Assoc(Box::new(AssocOf {
+                subject,
+                of_trait,
+                name: name.clone(),
+            })),
+            None => Ty::Open(Some(any)),
+        })
+    }
+
+    /// The traits that the items around `place` ask of `subject`, without what they ask of the types in these.
+    fn traits_of(&self, subject: &Ty, place: &Place<'a>) -> Lowered<Vec<TraitRef>> {
+        let mut found = Vec::new();
+        if place.self_type.as_ref() == Some(subject) {
+            found.extend(place.of_trait.clone());
+        }
+        let mut add = |bounds: &[Bound]| -> Lowered<()> {
+            for bound in bounds.iter().filter(|of| of.polarity != Polarity::Maybe) {
+                found.push(self.lower_trait(bound.trait_ref, subject, place)?.0);
+            }
+            Ok(())
+        };
+        for asks in &place.asks {
+            for param in asks.params {
+                if let GenericParamKind::Type { bounds, .. } = &param.kind
+                    && *subject == Ty::Param(ParamKey::Own(param.id))
+                {
+                    add(bounds)?;
+                }
+            }
+            for predicate in asks.predicates {
+                // `T::Out: Shape` says nothing of `T`, and could lead back to this question.
+                if let WherePredicate::Type(predicate) = predicate
+                    && let TypeNode::Named(node) = self.node(predicate.subject)?
+                    && node.qualifier.is_none()
+                    && node.path.len() == 1
+                    && self.lower(predicate.subject, place)? == *subject
+                {
+                    add(&predicate.bounds)?;
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    /// Whether the trait itself has an associated type `name`. `None` if that is not known.
+    fn declares(&self, key: &TraitKey, name: &str) -> Lowered<Option<bool>> {
+        Ok(match key {
+            TraitKey::Own(id) => {
+                let node = self.trait_node(*id)?;
+                Some(node.assoc_types.iter().any(|own| own.name == name))
+            }
+            TraitKey::Std(id) => Some(self.known.declares(*id, name)),
+            TraitKey::Outside { .. } => None,
+        })
+    }
+
+    /// `of_trait` or the supertrait of it that has the associated type `name`.
+    pub(super) fn declaring(
+        &self,
+        of_trait: &TraitRef,
+        subject: &Ty,
+        name: &str,
+        steps: usize,
+    ) -> Lowered<Option<TraitRef>> {
+        if self.declares(&of_trait.key, name)? == Some(true) {
+            return Ok(Some(of_trait.clone()));
+        }
+        if steps >= MAX_STEPS {
+            return Ok(None);
+        }
+        for goal in self.supertraits(of_trait, subject, steps + 1)? {
+            if let Goal::Has(_, above) = goal
+                && let Some(found) = self.declaring(&above, subject, name, steps + 1)?
+            {
+                return Ok(Some(found));
+            }
+        }
+        Ok(None)
+    }
+
+    /// What `subject: of_trait` says besides: `Self` in the bounds of the trait is `subject`.
+    pub(super) fn supertraits(
+        &self,
+        of_trait: &TraitRef,
+        subject: &Ty,
+        steps: usize,
+    ) -> Lowered<Vec<Goal>> {
+        let id = match &of_trait.key {
+            TraitKey::Own(id) => *id,
+            TraitKey::Std(id) => return Ok(self.known.supertraits(*id, &of_trait.args, subject)),
+            TraitKey::Outside { .. } => return Ok(Vec::new()),
+        };
+        let node = self.trait_node(id)?;
+        let place = self.in_trait(id)?.deeper(steps);
+        let own = place.self_type.clone().expect("a trait has a `Self`");
+        let mut goals = Vec::new();
+        self.add_bounds(&own, &node.super_traits, &place, &mut goals)?;
+        for predicate in &node.where_predicates {
+            if let WherePredicate::Type(predicate) = predicate
+                && self.lower(predicate.subject, &place)? == own
+            {
+                self.add_bounds(&own, &predicate.bounds, &place, &mut goals)?;
+            }
+        }
+        let put = self.trait_values(id, &of_trait.args, subject)?;
+        Ok(goals.iter().map(|goal| goal.replace(&put)).collect())
+    }
+
+    /// What the parameters of the trait `id` and its `Self` stand for.
+    pub(super) fn trait_values(
+        &self,
+        id: TraitNodeId,
+        args: &[Arg],
+        subject: &Ty,
+    ) -> Lowered<impl Fn(Leaf<'_>) -> Option<Arg> + use<>> {
+        let args = by_param(&self.trait_node(id)?.generic_params, args);
+        let subject = subject.clone();
+        Ok(move |leaf: Leaf<'_>| match leaf {
+            Leaf::Param(ParamKey::SelfOf(key)) if **key == TraitKey::Own(id) => {
+                Some(Arg::Type(subject.clone()))
+            }
+            leaf => known_in(&args, leaf),
+        })
+    }
+
+    /// What the trait `id` promises of its associated type `name`, for `subject`.
+    pub(super) fn assoc_bounds(&self, of: &AssocOf) -> Lowered<Vec<Goal>> {
+        let id = match &of.of_trait.key {
+            TraitKey::Own(id) => *id,
+            TraitKey::Std(id) => return Ok(self.known.assoc_bounds(*id, of)),
+            TraitKey::Outside { .. } => return Ok(Vec::new()),
+        };
+        let node = self.trait_node(id)?;
+        let place = self.in_trait(id)?;
+        let whole = Ty::Assoc(Box::new(of.clone()));
+        let marker = Ty::Param(ParamKey::Object);
+        let bounds = node.associated_type_bounds.iter();
+        let bounds = bounds.filter(|bound| bound.associated_type_name == of.name);
+        let bounds: Vec<_> = bounds.map(|bound| bound.bound.clone()).collect();
+        let mut goals = Vec::new();
+        self.add_bounds(&marker, &bounds, &place, &mut goals)?;
+        self.add_sized(&marker, &bounds, &mut goals);
+        let put = self.trait_values(id, &of.of_trait.args, &of.subject)?;
+        let put = |leaf: Leaf<'_>| match leaf {
+            Leaf::Param(ParamKey::Object) => Some(Arg::Type(whole.clone())),
+            leaf => put(leaf),
+        };
+        Ok(goals.iter().map(|goal| goal.replace(&put)).collect())
+    }
+
+    /// The trait written as `id`, asked of `subject`, and what its arguments ask besides, such as `Item = u8`.
+    pub(super) fn lower_trait(
+        &self,
+        id: TraitRefId,
+        subject: &Ty,
+        place: &Place<'a>,
+    ) -> Lowered<(TraitRef, Vec<Goal>)> {
+        let any = AnyTypeId::from(id);
+        let TypeNode::TraitRef(node) = self.node(any)? else {
+            return Err(internal(format!("{any} is not a trait reference")));
+        };
+        self.trait_args(any, &node.args, subject, place)
+    }
+
+    fn trait_args(
+        &self,
+        any: AnyTypeId,
+        written: &[SegmentArgs],
+        subject: &Ty,
+        place: &Place<'a>,
+    ) -> Lowered<(TraitRef, Vec<Goal>)> {
+        let outside = || {
+            let missed = self.unlinked.get(&any);
+            missed.and_then(|missed| match &missed.outside[..] {
+                [path] => Some(path),
+                _ => None,
+            })
+        };
+        let own = self.traits.get(&any).copied();
+        let std = outside().and_then(|path| self.known.trait_at(path));
+        let mut args = match (own, std) {
+            (Some(id), _) => {
+                let params = &self.trait_node(id)?.generic_params;
+                let inside = self.in_trait(id)?.deeper(place.steps);
+                self.args(any, params, angle(written), place, &inside, Some(subject))?
+            }
+            (None, _) => {
+                let args = angle(written).filter_map(|arg| self.lower_arg(arg, place).transpose());
+                args.collect::<Lowered<Vec<_>>>()?
+            }
+        };
+        let mut output = None;
+        for of in written {
+            if let GenericArgs::Fn { inputs, output: to } = &of.args {
+                let inputs = inputs.iter().map(|id| self.lower(*id, place));
+                args = vec![Arg::Type(Ty::Tuple(inputs.collect::<Lowered<_>>()?))];
+                output = Some(match to {
+                    Some(id) => self.lower(*id, place)?,
+                    None => Ty::unit(),
+                });
+            }
+        }
+        let key = match (own, std) {
+            (Some(id), _) => TraitKey::Own(id),
+            (None, Some(id)) => {
+                args = self.known.trait_args(id, args, subject);
+                TraitKey::Std(id)
+            }
+            (None, None) => TraitKey::Outside {
+                id: any,
+                path: outside().cloned().unwrap_or_default(),
+            },
+        };
+        let of_trait = TraitRef { key, args };
+        let mut more = Vec::new();
+        let equal = |name: &str, ty: Ty, more: &mut Vec<Goal>| -> Lowered<()> {
+            let found = self.declaring(&of_trait, subject, name, place.steps)?;
+            more.push(match found {
+                Some(of_trait) => Goal::Equal(
+                    AssocOf {
+                        subject: subject.clone(),
+                        of_trait,
+                        name: name.to_string(),
+                    },
+                    ty,
+                ),
+                None => Goal::Unknown(Doubt::Type(Some(any))),
+            });
+            Ok(())
+        };
+        if let Some(output) = output {
+            equal("Output", output, &mut more)?;
+        }
+        for arg in angle(written) {
+            let GenericArg::Assoc {
+                name,
+                own_args,
+                value,
+            } = arg
+            else {
+                continue;
+            };
+            let is_plain = own_args
+                .as_ref()
+                .is_none_or(|args| args.split(',').all(|arg| arg.contains('\'')));
+            match value {
+                AssocValue::Type(id) if is_plain => {
+                    equal(name, self.lower(*id, place)?, &mut more)?;
+                }
+                AssocValue::Bounds(id) if is_plain => {
+                    let found = self.declaring(&of_trait, subject, name, place.steps)?;
+                    let TypeNode::ImplTrait(node) = self.node(OrdinaryTypeUseId::from(*id))? else {
+                        return Err(internal(format!("the bounds of {any} are not bounds")));
+                    };
+                    match found {
+                        Some(of_trait) => {
+                            let whole = Ty::Assoc(Box::new(AssocOf {
+                                subject: subject.clone(),
+                                of_trait,
+                                name: name.clone(),
+                            }));
+                            self.add_bounds(&whole, &node.bounds, place, &mut more)?;
+                        }
+                        None => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
+                    }
+                }
+                _ => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
+            }
+        }
+        Ok((of_trait, more))
+    }
+
+    pub(super) fn add_bounds(
+        &self,
+        subject: &Ty,
+        bounds: &[Bound],
+        place: &Place<'a>,
+        goals: &mut Vec<Goal>,
+    ) -> Lowered<()> {
+        for bound in bounds.iter().filter(|of| of.polarity != Polarity::Maybe) {
+            let (of_trait, more) = self.lower_trait(bound.trait_ref, subject, place)?;
+            goals.push(subject.clone().has(of_trait));
+            goals.extend(more);
+        }
+        Ok(())
+    }
+
+    /// Every parameter and associated type is `Sized`, unless `?Sized` takes that away.
+    pub(super) fn add_sized(&self, subject: &Ty, bounds: &[Bound], goals: &mut Vec<Goal>) {
+        if bounds.iter().all(|of| of.polarity != Polarity::Maybe) {
+            let sized = TraitKey::Std(self.known.sized());
+            goals.push(subject.clone().has(TraitRef::plain(sized)));
+        }
+    }
+
+    /// Everything that the items around `place` ask.
+    pub(super) fn asked_in(&self, place: &Place<'a>) -> Lowered<Vec<Goal>> {
+        let mut goals = Vec::new();
+        for asks in &place.asks {
+            for param in asks.params {
+                let GenericParamKind::Type { bounds, .. } = &param.kind else {
+                    continue;
+                };
+                let subject = Ty::Param(ParamKey::Own(param.id));
+                self.add_bounds(&subject, bounds, place, &mut goals)?;
+                let predicates = asks.predicates.iter().filter_map(|asked| match asked {
+                    WherePredicate::Type(asked) => Some(asked),
+                    WherePredicate::Lifetime { .. } => None,
+                });
+                let mut all = bounds.clone();
+                for asked in predicates {
+                    let has_maybe = asked.bounds.iter().any(|of| of.polarity == Polarity::Maybe);
+                    if has_maybe && self.lower(asked.subject, place)? == subject {
+                        all.extend(asked.bounds.iter().cloned());
+                    }
+                }
+                self.add_sized(&subject, &all, &mut goals);
+            }
+            for predicate in asks.predicates {
+                if let WherePredicate::Type(predicate) = predicate {
+                    let subject = self.lower(predicate.subject, place)?;
+                    self.add_bounds(&subject, &predicate.bounds, place, &mut goals)?;
+                }
+            }
+        }
+        Ok(goals)
+    }
+
+    /// An argument for each of `params` but the lifetimes. `any` is the type or trait that has them, `inside` the place
+    /// of their defaults, and `subject` what `Self` is in these.
+    fn args<'w>(
+        &self,
+        any: AnyTypeId,
+        params: &'a [GenericParamNode],
+        written: impl Iterator<Item = &'w GenericArg>,
+        place: &Place<'a>,
+        inside: &Place<'a>,
+        subject: Option<&Ty>,
+    ) -> Lowered<Vec<Arg>> {
+        let mut written =
+            written.filter(|arg| matches!(arg, GenericArg::Type(_) | GenericArg::Const(_)));
+        let mut known = HashMap::new();
+        let mut args = Vec::new();
+        for param in with_values(params) {
+            let is_const = matches!(param.kind, GenericParamKind::Const { .. });
+            let given = match written.next() {
+                Some(GenericArg::Type(id)) if is_const => match self.node(*id)? {
+                    TypeNode::Named(node) => {
+                        Some(Arg::Const(const_named(&node.path.join("::"), place)))
+                    }
+                    _ => None,
+                },
+                Some(arg) => self.lower_arg(arg, place)?,
+                None => match &param.kind {
+                    GenericParamKind::Type {
+                        default: Some(id), ..
+                    } if inside.steps < MAX_STEPS => {
+                        // `struct Lamp<T, U = Vec<T>>`, `trait Add<Rhs = Self>`
+                        let default = self.lower(*id, &inside.clone().deeper(inside.steps))?;
+                        Some(Arg::Type(default.replace(&|leaf| match leaf {
+                            Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
+                            leaf => known_in(&known, leaf),
+                        })))
+                    }
+                    GenericParamKind::Const {
+                        default: Some(text),
+                        ..
+                    } => Some(Arg::Const(Const::Written(text.clone()))),
+                    _ => None,
+                },
+            };
+            // rustc refuses the rest: too few arguments, or one of the wrong kind.
+            let arg = given.unwrap_or(Arg::Type(Ty::Open(Some(any))));
+            known.insert(param.id, arg.clone());
+            args.push(arg);
+        }
+        Ok(args)
+    }
+
+    /// `None` for a lifetime and for `Item = u8`.
+    fn lower_arg(&self, arg: &GenericArg, place: &Place<'a>) -> Lowered<Option<Arg>> {
+        Ok(match arg {
+            GenericArg::Type(id) => {
+                if let TypeNode::Named(node) = self.node(*id)?
+                    && let [name] = &node.path[..]
+                    && let found @ Const::Param(_) = const_named(name, place)
+                {
+                    return Ok(Some(Arg::Const(found)));
+                }
+                Some(Arg::Type(self.lower(*id, place)?))
+            }
+            GenericArg::Const(text) => Some(Arg::Const(const_named(text, place))),
+            GenericArg::Lifetime(_) | GenericArg::Assoc { .. } => None,
+        })
+    }
+}

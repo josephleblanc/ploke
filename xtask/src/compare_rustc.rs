@@ -8,7 +8,9 @@
 //! block of a const or static are.
 
 mod bodies;
+mod impls;
 mod links;
+mod methods;
 mod reach;
 mod signatures;
 
@@ -62,8 +64,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .try_for_each(|package| record_bodies(package))
         }
         ["--record-reach"] => reach::record(),
+        ["--impls", ref packages @ ..] => list_impls(packages),
+        ["--methods", ref packages @ ..] => list_methods(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -226,6 +230,91 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
         ));
     }
     counts.iter().for_each(|line| eprintln!("{line}"));
+    Ok(())
+}
+
+/// Prints each answer about a type and a trait that rustc does not give, and how many ploke cannot give, by cause.
+fn list_impls(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut lines = Vec::new();
+    let mut causes: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    let mut chosen = chosen(packages)?;
+    if packages.is_empty() {
+        chosen.insert(0, impls::STANDARD.to_string());
+    }
+    for package in chosen {
+        let found = impls::compare(&package)?;
+        for (sign, wrong) in [("yes", &found.wrong_yes), ("no", &found.wrong_no)] {
+            for asked in wrong {
+                println!("{package}\twrong {sign}\t{asked}");
+            }
+        }
+        let undecided: usize = found.undecided.values().map(Vec::len).sum();
+        for (cause, asked) in found.undecided {
+            let known = causes.entry(cause).or_insert((0, asked[0].clone()));
+            known.0 += asked.len();
+        }
+        let line = format!(
+            "{package:<20} {:>7} {:>7} {undecided:>9} {:>9} {:>8} {:>8}",
+            found.yes,
+            found.no,
+            found.wrong_yes.len(),
+            found.wrong_no.len(),
+            found.refused
+        );
+        eprintln!("{line}");
+        lines.push(line);
+    }
+    let causes = causes.into_iter();
+    for (cause, (count, asked)) in causes.sorted_by_key(|(_, (count, _))| std::cmp::Reverse(*count))
+    {
+        println!("{count}\t{cause}\t{asked}");
+    }
+    println!(
+        "{:<20} {:>7} {:>7} {:>9} {:>9} {:>8} {:>8}",
+        "crate", "yes", "no", "undecided", "wrong yes", "wrong no", "refused"
+    );
+    lines.iter().for_each(|line| println!("{line}"));
+    Ok(())
+}
+
+/// Prints each `x.name()` for which ploke names another method than rustc, and how many ploke cannot tell, by cause.
+fn list_methods(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut lines = Vec::new();
+    let mut causes: BTreeMap<String, (usize, String)> = BTreeMap::new();
+    for package in chosen(packages)? {
+        let found = methods::compare(&package)?;
+        for wrong in &found.wrong {
+            println!("{package}\twrong\t{wrong}");
+        }
+        for (cause, asked) in found.unknown {
+            let known = causes.entry(cause).or_insert((0, asked[0].clone()));
+            known.0 += asked.len();
+        }
+        let line = format!(
+            "{package:<20} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>8} {:>9} {:>6}",
+            found.one,
+            found.outside,
+            found.none,
+            found.first,
+            found.other,
+            found.wrong.len(),
+            found.refused,
+            found.asked,
+            found.micros
+        );
+        eprintln!("{line}");
+        lines.push(line);
+    }
+    let causes = causes.into_iter();
+    for (cause, (count, asked)) in causes.sorted_by_key(|(_, (count, _))| std::cmp::Reverse(*count))
+    {
+        println!("{count}\t{cause}\t{asked}");
+    }
+    println!(
+        "{:<20} {:>7} {:>7} {:>7} {:>7} {:>7} {:>7} {:>8} {:>9} {:>6}",
+        "crate", "one", "outside", "none", "first", "other", "wrong", "refused", "lookups", "us"
+    );
+    lines.iter().for_each(|line| println!("{line}"));
     Ok(())
 }
 

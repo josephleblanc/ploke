@@ -1,0 +1,432 @@
+//! Types and traits with their names looked up, and what can be asked about them.
+
+use crate::parser::nodes::{
+    AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
+};
+
+/// An item of the standard library that ploke knows, by its place in [`super::known`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StdId(pub(super) u16);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TypeKey {
+    Own(OrdinaryTypeDefId),
+    Std(StdId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TraitKey {
+    Own(TraitNodeId),
+    Std(StdId),
+    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait.
+    Outside {
+        id: AnyTypeId,
+        path: Vec<String>,
+    },
+}
+
+/// A parameter as the item that declares it sees it: some type that nobody knows.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ParamKey {
+    Own(GenericParamNodeId),
+    Std(u16),
+    /// `Self` in this trait.
+    SelfOf(Box<TraitKey>),
+    /// The type behind `dyn Shape`, in the bounds of [`Ty::Object`].
+    Object,
+}
+
+/// A type with its names looked up and its aliases replaced. Lifetimes are left out: rustc does not look at them either when
+/// it chooses an impl.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Ty {
+    /// A struct, enum or union, with an argument for each parameter but the lifetimes.
+    Item(TypeKey, Vec<Arg>),
+    Param(ParamKey),
+    /// A type that is still looked for.
+    Var(u32),
+    Builtin(&'static str),
+    /// A type of another package. Its name says little: it can be an alias, or renamed by an import.
+    Outside {
+        id: AnyTypeId,
+        path: Vec<String>,
+        args: Vec<Arg>,
+    },
+    Reference(bool, Box<Ty>),
+    Pointer(bool, Box<Ty>),
+    Slice(Box<Ty>),
+    Array(Box<Ty>, Const),
+    Tuple(Vec<Ty>),
+    Function {
+        parameters: Vec<Ty>,
+        output: Box<Ty>,
+        is_unsafe: bool,
+        is_variadic: bool,
+        abi: Option<String>,
+    },
+    Never,
+    /// `dyn Shape + Send`. The bounds are about [`ParamKey::Object`].
+    Object(Vec<Goal>),
+    /// `impl Shape`, some type of which only the bounds are known. They are about the type itself.
+    Opaque(OpaqueId, Vec<Goal>),
+    /// `<T as Shape>::Unit`.
+    Assoc(Box<AssocOf>),
+    /// The source does not say what it is: a macro call, or a name without a link. Without an ID, whoever asks does not
+    /// know it.
+    Open(Option<AnyTypeId>),
+}
+
+/// The one place that makes this type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OpaqueId {
+    /// `impl Shape`
+    Written(AnyTypeId),
+    /// What an `async fn` gives before `.await`.
+    Async(AnyNodeId),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct AssocOf {
+    pub subject: Ty,
+    pub of_trait: TraitRef,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct TraitRef {
+    pub key: TraitKey,
+    /// Without lifetimes, and without the type that has the trait.
+    pub args: Vec<Arg>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Arg {
+    Type(Ty),
+    Const(Const),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Const {
+    Param(ParamKey),
+    Var(u32),
+    /// A number, a name or an expression.
+    Written(String),
+}
+
+/// What a bound or `where` clause asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Goal {
+    /// `T: Shape`
+    Has(Ty, TraitRef),
+    /// `<T as Shape>::Unit == u8`, from `T: Shape<Unit = u8>`.
+    Equal(AssocOf, Ty),
+    /// Something that cannot be read.
+    Unknown(Doubt),
+}
+
+/// Why something cannot be decided.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Doubt {
+    /// What this type is, or which trait it names.
+    Type(Option<AnyTypeId>),
+    /// Whether two constants are the same.
+    Consts(Const, Const),
+    /// Whether two types of other packages are the same: `std::io::Error` can also be called `IoError` elsewhere.
+    Paths(Vec<String>, Vec<String>),
+    /// Which impls another package has for this trait.
+    ForeignTrait(TraitKey),
+    /// Which traits a type of another package has.
+    ForeignType(Vec<String>),
+    /// Which impls `std` has for this trait or type, as ploke knows only some.
+    Partial(String),
+    /// This macro call is not expanded, and can make an impl.
+    Macro(MacroCallNodeId),
+    /// This decides it, and is about a type that is still looked for.
+    If(Box<Goal>),
+    /// Several impls fit, as the question leaves open what decides between them.
+    Several,
+    /// Whether what is behind `impl Shape` is `Send`. Only the code says that.
+    Hidden(OpaqueId),
+    /// Whether this name from another package is a trait with such a method.
+    Names(Vec<String>),
+    /// An impl inside of a function has a method of this name.
+    Local(String),
+    /// The question leads to longer and longer ones.
+    TooDeep,
+}
+
+pub(super) enum Leaf<'t> {
+    Param(&'t ParamKey),
+    Var(u32),
+}
+
+/// What to put in place of a parameter or an unknown.
+pub(super) type PutIn<'f> = &'f dyn Fn(Leaf<'_>) -> Option<Arg>;
+
+/// What stands in `to` at the place where `from` has this parameter or unknown.
+pub(super) fn put_for(from: &[Arg], to: &[Arg], leaf: &Leaf<'_>) -> Option<Arg> {
+    let is_same = |arg: &Arg| match (arg, leaf) {
+        (Arg::Type(Ty::Param(own)) | Arg::Const(Const::Param(own)), Leaf::Param(key)) => {
+            own == *key
+        }
+        (Arg::Type(Ty::Var(own)) | Arg::Const(Const::Var(own)), Leaf::Var(var)) => own == var,
+        _ => false,
+    };
+    to.get(from.iter().position(is_same)?).cloned()
+}
+
+impl Ty {
+    /// The parameters that this type names itself, not those in the types in it.
+    pub(super) fn add_params(&self, found: &mut Vec<Arg>) {
+        let mut add = |arg: Arg| {
+            if !found.contains(&arg) {
+                found.push(arg);
+            }
+        };
+        match self {
+            Ty::Param(_) => add(Arg::Type(self.clone())),
+            Ty::Array(_, length @ Const::Param(_)) => add(Arg::Const(length.clone())),
+            Ty::Item(_, args) | Ty::Outside { args, .. } => {
+                let is_param = |arg: &&Arg| {
+                    matches!(arg, Arg::Type(Ty::Param(_)) | Arg::Const(Const::Param(_)))
+                };
+                args.iter()
+                    .filter(is_param)
+                    .for_each(|arg| add(arg.clone()));
+            }
+            _ => {}
+        }
+    }
+
+    /// The number of types in it, with itself.
+    pub(super) fn size(&self) -> usize {
+        let mut count = 0;
+        self.any(&mut |_| {
+            count += 1;
+            false
+        });
+        count
+    }
+
+    pub(super) fn has(self, of_trait: TraitRef) -> Goal {
+        Goal::Has(self, of_trait)
+    }
+
+    pub(super) fn unit() -> Self {
+        Self::Tuple(Vec::new())
+    }
+
+    /// The type with `put` in place of its parameters and unknowns. What is put in is not looked at again.
+    pub(super) fn replace(&self, put: PutIn<'_>) -> Ty {
+        let known = match self {
+            Ty::Param(key) => put(Leaf::Param(key)),
+            Ty::Var(var) => put(Leaf::Var(*var)),
+            _ => None,
+        };
+        match known {
+            Some(Arg::Type(known)) => known,
+            _ => putting(put, |parts| self.rebuild(parts)),
+        }
+    }
+
+    /// The type with nothing in it that only one question knows.
+    pub(super) fn without_vars(&self) -> Ty {
+        if let Ty::Var(_) = self {
+            return Ty::Open(None);
+        }
+        self.rebuild(&Parts {
+            ty: &Ty::without_vars,
+            value: &|value| match value {
+                Const::Var(_) => Const::Written("_".to_string()),
+                value => value.clone(),
+            },
+        })
+    }
+
+    /// The type with each type directly in it changed.
+    pub(super) fn each(&self, change: &dyn Fn(&Ty) -> Ty) -> Ty {
+        self.rebuild(&Parts {
+            ty: change,
+            value: &Const::clone,
+        })
+    }
+
+    fn rebuild(&self, parts: &Parts<'_>) -> Ty {
+        let boxed = |ty: &Ty| Box::new((parts.ty)(ty));
+        let types = |types: &[Ty]| types.iter().map(parts.ty).collect();
+        let goals = |goals: &[Goal]| goals.iter().map(|goal| goal.rebuild(parts)).collect();
+        match self {
+            Ty::Item(key, args) => Ty::Item(*key, parts.args(args)),
+            Ty::Outside { id, path, args } => Ty::Outside {
+                id: *id,
+                path: path.clone(),
+                args: parts.args(args),
+            },
+            Ty::Reference(is_mutable, inner) => Ty::Reference(*is_mutable, boxed(inner)),
+            Ty::Pointer(is_mutable, inner) => Ty::Pointer(*is_mutable, boxed(inner)),
+            Ty::Slice(inner) => Ty::Slice(boxed(inner)),
+            Ty::Array(inner, length) => Ty::Array(boxed(inner), (parts.value)(length)),
+            Ty::Tuple(own) => Ty::Tuple(types(own)),
+            Ty::Function {
+                parameters,
+                output,
+                is_unsafe,
+                is_variadic,
+                abi,
+            } => Ty::Function {
+                parameters: types(parameters),
+                output: boxed(output),
+                is_unsafe: *is_unsafe,
+                is_variadic: *is_variadic,
+                abi: abi.clone(),
+            },
+            Ty::Object(bounds) => Ty::Object(goals(bounds)),
+            Ty::Opaque(id, bounds) => Ty::Opaque(*id, goals(bounds)),
+            Ty::Assoc(of) => Ty::Assoc(Box::new(of.rebuild(parts))),
+            Ty::Param(_) | Ty::Var(_) | Ty::Builtin(_) | Ty::Never | Ty::Open(_) => self.clone(),
+        }
+    }
+
+    /// Whether `is` holds for a type in this one, or for this one.
+    pub(super) fn any(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+        fn in_args(args: &[Arg], is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+            args.iter().any(|arg| match arg {
+                Arg::Type(ty) => ty.any(is),
+                Arg::Const(_) => false,
+            })
+        }
+        fn in_goals(goals: &[Goal], is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+            goals.iter().any(|goal| match goal {
+                Goal::Has(ty, of) => ty.any(is) || in_args(&of.args, is),
+                Goal::Equal(of, ty) => {
+                    of.subject.any(is) || in_args(&of.of_trait.args, is) || ty.any(is)
+                }
+                Goal::Unknown(_) => false,
+            })
+        }
+        if is(self) {
+            return true;
+        }
+        match self {
+            Ty::Item(_, args) | Ty::Outside { args, .. } => in_args(args, is),
+            Ty::Reference(_, inner)
+            | Ty::Pointer(_, inner)
+            | Ty::Slice(inner)
+            | Ty::Array(inner, _) => inner.any(is),
+            Ty::Tuple(parts) => parts.iter().any(|ty| ty.any(is)),
+            Ty::Function {
+                parameters, output, ..
+            } => parameters.iter().any(|ty| ty.any(is)) || output.any(is),
+            Ty::Object(bounds) | Ty::Opaque(_, bounds) => in_goals(bounds, is),
+            Ty::Assoc(of) => of.subject.any(is) || in_args(&of.of_trait.args, is),
+            Ty::Param(_) | Ty::Var(_) | Ty::Builtin(_) | Ty::Never | Ty::Open(_) => false,
+        }
+    }
+}
+
+fn putting<T>(put: PutIn<'_>, change: impl FnOnce(&Parts<'_>) -> T) -> T {
+    change(&Parts {
+        ty: &|ty| ty.replace(put),
+        value: &|value| value.replace(put),
+    })
+}
+
+/// How the parts of something are changed.
+struct Parts<'f> {
+    ty: &'f dyn Fn(&Ty) -> Ty,
+    value: &'f dyn Fn(&Const) -> Const,
+}
+
+impl Parts<'_> {
+    fn args(&self, args: &[Arg]) -> Vec<Arg> {
+        let args = args.iter().map(|arg| match arg {
+            Arg::Type(ty) => Arg::Type((self.ty)(ty)),
+            Arg::Const(value) => Arg::Const((self.value)(value)),
+        });
+        args.collect()
+    }
+}
+
+impl Const {
+    pub(super) fn replace(&self, put: PutIn<'_>) -> Const {
+        let known = match self {
+            Const::Param(key) => put(Leaf::Param(key)),
+            Const::Var(var) => put(Leaf::Var(*var)),
+            Const::Written(_) => None,
+        };
+        match known {
+            Some(Arg::Const(known)) => known,
+            _ => self.clone(),
+        }
+    }
+
+    /// The value, if it is written as such. `None` for a name or an expression.
+    pub(super) fn value(&self) -> Option<String> {
+        let Const::Written(text) = self else {
+            return None;
+        };
+        let text = text.trim();
+        let inner = text
+            .strip_prefix('{')
+            .and_then(|text| text.strip_suffix('}'));
+        let text = inner.unwrap_or(text).trim();
+        if matches!(text, "true" | "false") {
+            return Some(text.to_string());
+        }
+        let number: syn::LitInt = syn::parse_str(text).ok()?;
+        Some(number.base10_digits().to_string())
+    }
+}
+
+impl Arg {
+    pub(super) fn replace(&self, put: PutIn<'_>) -> Arg {
+        match self {
+            Arg::Type(ty) => Arg::Type(ty.replace(put)),
+            Arg::Const(value) => Arg::Const(value.replace(put)),
+        }
+    }
+}
+
+impl TraitRef {
+    pub(super) fn plain(key: TraitKey) -> Self {
+        Self {
+            key,
+            args: Vec::new(),
+        }
+    }
+
+    fn rebuild(&self, parts: &Parts<'_>) -> TraitRef {
+        TraitRef {
+            key: self.key.clone(),
+            args: parts.args(&self.args),
+        }
+    }
+
+    pub(super) fn replace(&self, put: PutIn<'_>) -> TraitRef {
+        putting(put, |parts| self.rebuild(parts))
+    }
+}
+
+impl AssocOf {
+    fn rebuild(&self, parts: &Parts<'_>) -> AssocOf {
+        AssocOf {
+            subject: (parts.ty)(&self.subject),
+            of_trait: self.of_trait.rebuild(parts),
+            name: self.name.clone(),
+        }
+    }
+}
+
+impl Goal {
+    fn rebuild(&self, parts: &Parts<'_>) -> Goal {
+        match self {
+            Goal::Has(ty, of) => Goal::Has((parts.ty)(ty), of.rebuild(parts)),
+            Goal::Equal(of, ty) => Goal::Equal(of.rebuild(parts), (parts.ty)(ty)),
+            Goal::Unknown(doubt) => Goal::Unknown(doubt.clone()),
+        }
+    }
+
+    pub(super) fn replace(&self, put: PutIn<'_>) -> Goal {
+        putting(put, |parts| self.rebuild(parts))
+    }
+}

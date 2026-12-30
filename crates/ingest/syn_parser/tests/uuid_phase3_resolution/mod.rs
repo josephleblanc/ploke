@@ -38,6 +38,7 @@ mod macro_scope;
 #[cfg(feature = "expand_macros")]
 mod made_links;
 pub mod merge_changes;
+mod methods_of_type;
 
 pub mod backlink_imports;
 pub mod backlink_imports_spp;

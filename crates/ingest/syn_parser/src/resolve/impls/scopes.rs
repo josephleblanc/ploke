@@ -1,0 +1,137 @@
+//! In which module each item stands, and which traits are in scope there.
+
+use std::collections::HashMap;
+
+use super::{Others, lower::internal};
+use crate::{
+    error::SynParserError,
+    parser::{
+        nodes::{AnyNodeId, InitializerId, ModuleNodeId, PrimaryNodeId, TraitNodeId},
+        relations::SyntacticRelation,
+        types::VisibilityKind,
+    },
+    resolve::{
+        module_tree::ModuleTree, type_resolution_v2::TypeRelationResolver,
+        unresolved::traits_here::TraitsHere,
+    },
+};
+
+/// A module, or the block of a const or static in it.
+type Scope = (ModuleNodeId, Option<InitializerId>);
+
+/// `here` with the traits of other members of the workspace among its own.
+fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
+    let mut found = TraitsHere {
+        own: here.own.clone(),
+        ..TraitsHere::default()
+    };
+    for (id, path) in &here.outside {
+        if !others.can_be(AnyNodeId::from(*id).uuid(), path) {
+            continue;
+        }
+        match others.target(AnyNodeId::from(*id).uuid()) {
+            Some(items) => {
+                let traits = items
+                    .iter()
+                    .filter_map(|item| TraitNodeId::try_from(*item).ok());
+                found.own.extend(traits);
+            }
+            None => found.outside.push((*id, path.clone())),
+        }
+    }
+    for (id, path) in &here.globs {
+        let items = others
+            .target(AnyNodeId::from(*id).uuid())
+            .unwrap_or_default();
+        let modules = items
+            .iter()
+            .filter_map(|item| ModuleNodeId::try_from(*item).ok());
+        let mut is_known = false;
+        for module in modules {
+            is_known = true;
+            others.add_traits_of(module, *id, &mut found);
+        }
+        if !is_known {
+            found.globs.push((*id, path.clone()));
+        }
+    }
+    found
+}
+
+#[derive(Default)]
+pub(super) struct Scopes<'a> {
+    /// The target, and the library if that is another one.
+    pub(super) trees: Vec<&'a ModuleTree>,
+    homes: HashMap<AnyNodeId, Scope>,
+    traits: HashMap<Scope, TraitsHere>,
+}
+
+impl<'a> Scopes<'a> {
+    pub(super) fn read(
+        tree: &'a ModuleTree,
+        resolver: &TypeRelationResolver<'_>,
+    ) -> Result<Self, SynParserError> {
+        let mut scopes = Self::default();
+        scopes.trees.push(tree);
+        for id in tree.modules().keys() {
+            let scope = (*id, None);
+            scopes.traits.insert(scope, resolver.traits_in(*id)?);
+            scopes.homes.insert((*id).into(), scope);
+        }
+        for relation in tree.tree_relations() {
+            let SyntacticRelation::Contains { source, target } = relation.rel() else {
+                continue;
+            };
+            if matches!(target, PrimaryNodeId::Module(_)) {
+                continue;
+            }
+            let block = tree.initializer_of(*target);
+            let scope = (*source, block);
+            if block.is_some() && !scopes.traits.contains_key(&scope) {
+                let traits = resolver.traits_around(*target, *source)?;
+                scopes.traits.insert(scope, traits);
+            }
+            scopes.homes.entry((*target).into()).or_insert(scope);
+        }
+        Ok(scopes)
+    }
+
+    /// Adds those of another target. An item that is in both keeps its place.
+    pub(super) fn add(&mut self, other: &Self, others: &Others<'_, '_>) {
+        self.trees.extend(&other.trees);
+        for (item, scope) in &other.homes {
+            self.homes.entry(*item).or_insert(*scope);
+        }
+        for (scope, traits) in &other.traits {
+            let own = self.traits.entry(*scope);
+            own.or_insert_with(|| with_others(traits, others));
+        }
+    }
+
+    /// The module of an item, and the traits in scope there. For a module, those inside of it.
+    pub(super) fn of(
+        &self,
+        item: AnyNodeId,
+    ) -> Result<(ModuleNodeId, &TraitsHere), SynParserError> {
+        let scope = self.homes.get(&item);
+        let scope = scope.ok_or_else(|| internal(format!("{item} is in no module")))?;
+        Ok((scope.0, &self.traits[scope]))
+    }
+
+    /// Whether code in `user` may name something in `home` with this visibility.
+    pub(super) fn is_visible(
+        &self,
+        visibility: &VisibilityKind,
+        home: ModuleNodeId,
+        user: ModuleNodeId,
+    ) -> Result<bool, SynParserError> {
+        let mut trees = self.trees.iter();
+        let has = |tree: &&&ModuleTree, id: &ModuleNodeId| tree.modules().contains_key(id);
+        let tree = trees.find(|tree| has(tree, &home) && has(tree, &user));
+        Ok(match tree {
+            Some(tree) => tree.is_in_scope(visibility, home, user)?,
+            // Another target sees only what is `pub`.
+            None => *visibility == VisibilityKind::Public,
+        })
+    }
+}
