@@ -1,0 +1,108 @@
+# Design: what the functions of the standard library do
+
+2026-12-30, lane `std`. Second half of [design-std.md](design-std.md); nothing of this is built. Question: for a function of `std` that ploke or one of its packages calls, what does it reach by itself, down to the foreign functions, intrinsics and assembly at the bottom? Until its body is read, `std::cmp::max` is "can't tell" like an unknown function.
+
+## The idea
+
+**Each function of `std` is read once for each toolchain, with its own parameters left open, and kept as a list of steps. A step that depends on our types stays a question and is answered at our call. A person judges the bottom, once for all of `std`, and not the thousands of functions at the top.**
+
+## What was measured
+
+The program `ploke` (default features, debug build), compiled together with the source of `std` and without inlining, then read from its machine code. "Function" is one in the source; the same function for several types counts once.
+
+| | |
+|---|---|
+| Functions of `std` that ploke's own 13 packages call directly | 1,457, with 19,367 sets of types |
+| From there all the way down | 5,897 functions, 171,006 with types |
+| In the whole program, all packages | 10,504 functions, 304,188 with types |
+| **Foreign names that all of `std` needs on x86-64 Linux** | **181**, 11 of them weak. ploke's packages reach about 100 |
+| Also at the bottom | 279 intrinsics, 204 of them without a body; 15 places that make a system call by its number, each a constant; names given to `dlsym`; `asm!` |
+
+So the bottom is a list of a few hundred lines.
+
+**What the 1,457 do**, with panics and the allocator as edges of their own:
+
+| | Functions |
+|---|---|
+| Arithmetic and memory only | 842 |
+| The same, and they call what we give them (`T: Ord`, a closure) | 192 |
+| A call through a pointer or `dyn`, no other ground | 355 |
+| Reach another foreign function: files, time, locks, random numbers, threads | 68 |
+
+For 177 of them the answer differs with the types they are called with.
+
+**Edges that a program has once.** How many of the 1,457 reach a function that opens or changes files:
+
+| Nothing cut | Panic cut | Panic, allocator and its error cut |
+|---|---|---|
+| 683 | 179 | 40 |
+
+**The source, read with the tree of lane `calls`:** 31,842 bodies with 36,346 calls, 32,152 method calls and 23,830 operators. In 4,092 bodies (13%) something is not read, 3,609 of them in `core`. Nearly all are macros: `assert!`, `panic!`, `cfg!`, and those of the vector functions (`static_assert_uimm_bits!`, `simd_shuffle!`).
+
+## What is stored
+
+For each function one of: *steps*, *not read*, *has none* (foreign, intrinsic). A step is one of:
+
+1. a known function, with its type arguments in terms of the parameters around it;
+2. a method of a trait on a type that has a parameter in it (`T::cmp`, `<Vec<T> as SpecExtend<T, I>>::spec_extend`), so also each choice between special impls;
+3. a call through `dyn` or a function pointer;
+4. a value that is dropped, with its type;
+5. panic, allocator, or allocation error;
+6. a name of the ground;
+7. a gap, with the same reasons and places as in our own code.
+
+**Steps and not the tree.** This differs from what I wrote before. A generic body is checked without knowing its callers, in rustc too (`typeck` once, `Instance::try_resolve` for each use). So the caller's types can only decide which impl a step means, and kind 2 keeps that open. The tree would add about 800,000 parts and no answer. Should something else need it, it is made again from the source.
+
+The form of the record goes to version 2. It stays one file for each toolchain and target, outside of the project's database, and no stored table changes. Size and memory are measured in step 2; entries stay as bytes until asked for.
+
+## How an answer is made
+
+- **Inside `std`, once:** functions that can call each other form a group (as in `design-check-reach.md`). Each group gets the ground, the edges and the gaps below it, and the open questions of kinds 2 to 4 in terms of its own parameters.
+- **At our call:** the arguments are put in, and only the questions are asked, by the solver that answers for our code. Walking every function with its types, as rustc does, would be 171,006 walks for ploke. If questions grow without end (a function that calls itself with a larger type), the answer is a gap.
+- **`dyn`:** every type that is turned into this `dyn` in the program, the rule of lane `runs`. It is needed inside `std` too: `fs::read` opens the file in a closure that it hands on as `&dyn Fn`, and its machine code shows `read` but not `open64`. `core::fmt` is the largest case: 367 of the 1,457 go through `Formatter`, which writes to a `dyn Write`.
+- **Three answers of different types:** reaches these, clear, open for these reasons. "Can panic" and "can allocate" stay in each of them.
+
+**Panic, allocator, its error** end the walk at a closed list of functions. Each is then checked once for the whole program: who calls `set_hook` and with what, `#[global_allocator]`, and the hook of `std` itself. Two things stay with the caller: the drops that run while a panic goes up, and `Display` of a value of ours in the message, which the hook runs.
+
+**The ground** is a list with one line for each name and what it can do: nothing, reads, changes files, starts something, waits, ends the program. A name without a line is open. Intrinsics that run what they are given (`catch_unwind`, `const_eval_select`) are steps of kind 1 or 2.
+
+**Doors stay at the top**, since `File::open` and `File::create` both end in `open64`. The bottom proves that the list of doors is whole: each way up from a line that is not harmless has to meet a door or a reviewed exception, such as `HashMap::new` (random numbers) or `Mutex::lock` (waits). The 68 above are the size of that work for ploke's own calls. An exception holds for one version of `std`.
+
+**Links that no path shows:** `extern "Rust"` names (16 in this program, such as `__rust_alloc` and `rust_begin_unwind`) and lang items are found by a closed list and by `#[lang]`. A new one is an error when the record is made. `cfg` is decided for the target, as today.
+
+## How it is judged
+
+| Witness, in `xtask` only | What it has to show | Cost |
+|---|---|---|
+| rustc's MIR of `std` | Each call and drop in it is a step of ours. More steps than rustc are counted too | 18 s, 262 MB on disk. Needs `RUSTC_BOOTSTRAP=1` and runs the build scripts of `std` |
+| The program above | What a function reaches in machine code, we say too | 2 min 40 s, 2.7 GB on disk; reading it 1 to 2 min |
+| Planted faults | A call, a drop or a `cfg` taken away makes one of the two fail | |
+
+Resolved, open and missed are reported apart, and open ones by how many of our functions they keep from being cleared. The reader of machine code needs tests of its own: it was wrong three times before the numbers above, each time without a sign.
+
+## Other ways
+
+| | Why not |
+|---|---|
+| **rustc's MIR as the source**, not the judge | The strongest other way: exact, 18 s, and it removes the weakest point below. But the owner wants no nightly rustc in the product, its text has no fixed form, and it runs build scripts. It could make a record that is *shipped* with ploke, which is question 21 |
+| **Machine code as the source** | Knows only functions with types that exist already, and does not show what is behind a pointer |
+| **A list of harmless functions, by hand** | 1,457 lines today for ploke alone, more with each edit, and a wrong line says "clear" |
+| **`std` as three more packages in the graph** | Read again at each start |
+| **Each call walked with its types** | Exact, and what rustc's collector does (`rustc_monomorphize/src/collector.rs`), but for one program and not for each function |
+
+rust-analyzer lowers the bodies of `std` like those of any crate and runs them in its interpreter, with intrinsics and foreign functions listed by hand (`hir-ty/src/mir/eval/shim.rs`). It has no question like ours. The names of functions in rustc and rust-analyzer here are from memory; I did not open their source for this page.
+
+## Weakest points
+
+- **How well ploke works out types inside `std` is not known.** `std` uses special impls, `unsafe` and nightly forms more than any package. Step 1 measures it.
+- The ground is judged by hand, and that `unsafe` in `std` does what it says is trusted.
+- All counts are for one program, one target, and a debug build with its extra checks.
+- What this settles of ploke's own functions is not known. The limit today is 686 of 3,734 in eight packages.
+
+## Steps
+
+1. **Measure before the format is fixed.** Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. If more than one in ten stays open after the obvious repairs, I come back with the numbers, and rustc's MIR for a shipped record is on the table again.
+2. Steps in the record, the closed lists of edges and ground. A test fails for a name without a line.
+3. Answers for groups, used by `check-reach` in place of "a path outside".
+4. `hashbrown` and the other packages linked into `std`; without the first, `HashMap` stays open.
+5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.
