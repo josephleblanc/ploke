@@ -252,6 +252,7 @@ pub fn keep_items_of<T: HasItemId>(
     owner: &str,
 ) -> Result<Vec<T>, DbError> {
     let owner = owner.split('<').next().unwrap_or(owner).trim();
+    let owner = owner.replace("r#", "");
     let now = Moment::now(db);
     let ids: BTreeSet<_> = items.iter().map(HasItemId::item_id).collect();
     let script = r#"
@@ -273,7 +274,7 @@ wanted[id] <- $ids
         let label = label.ok_or_else(|| {
             DbError::QueryExecution(format!("the associated item {id} has no owner"))
         })?;
-        if label == owner {
+        if label.replace("r#", "") == owner {
             kept.push(item);
         }
     }

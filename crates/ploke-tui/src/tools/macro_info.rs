@@ -9,14 +9,13 @@ use std::path::{Path, PathBuf};
 use ploke_core::file_hash::FileHash;
 use ploke_core::{IncludedPlace, ItemText, shown_call};
 use ploke_db::macro_calls::{
-    CallSite, ContainerName, Gap, GapCounts, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin,
-    call_gaps, gaps_at, gaps_in, gaps_in_items, made_by, made_containers, uses_of,
+    CallSite, ContainerName, Gap, GapCount, GapCounts, MacroUse, MadeBy, MadeChanges, MadeItems,
+    TextOrigin, call_gaps, gaps_at, gaps_in, gaps_in_items, made_by, made_containers, uses_of,
 };
 use ploke_db::neighbors::ItemAddress;
 use ploke_error::{DomainError, Error, InternalError};
 use ploke_io::IoManagerHandle;
 use serde::{Deserialize, Serialize};
-use syn_parser::parser::nodes::CallGap;
 use uuid::Uuid;
 
 use super::get_code_edges::{NeighborGroup, group};
@@ -488,7 +487,7 @@ pub(super) async fn search_note(
     root: &Path,
     search: &str,
 ) -> Result<Option<String>, Error> {
-    // A search for an item is not for the impl of a derive
+    // A search for an item is not for the impl of a derive or for a type
     let gaps = call_gaps(&state.db)?;
     if gaps.is_empty() {
         return Ok(None);
@@ -669,39 +668,71 @@ pub(crate) async fn broken_calls_note(
     }))
 }
 
-/// For the user, after indexing: how many calls and derives are not expanded, and the most frequent reasons.
+/// Macros that are named for one reason, in what the user is told.
+const NAMED_CALLS: usize = 3;
+
+/// For the user, after indexing: how many calls are not expanded, the most frequent reasons, and of which macros.
+/// Derives have a part of their own: they are so many that they would hide the calls.
 pub(crate) fn gaps_note(counts: GapCounts) -> Option<String> {
-    let GapCounts { calls, derives } = counts;
-    let part = |what: &str, counts: Vec<(CallGap, usize)>| {
-        let all: usize = counts.iter().map(|(_, count)| count).sum();
-        let mut by_reason = BTreeMap::<String, usize>::new();
-        for (cause, count) in counts {
-            *by_reason.entry(cut(&cause.to_string())).or_default() += count;
-        }
-        let mut by_reason: Vec<_> = by_reason.into_iter().collect();
-        by_reason.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-        let shown = by_reason.iter().take(CALLS);
-        let shown: Vec<_> = shown
-            .map(|(why, count)| format!("{count}: {why}"))
-            .collect();
-        let others = match by_reason.len().saturating_sub(CALLS) {
-            0 => String::new(),
-            others => format!("\nAnd {others} other reasons."),
-        };
-        (all > 0).then(|| format!("{all} {what}:\n{}{others}", shown.join("\n")))
-    };
+    let GapCounts {
+        calls,
+        types,
+        derives,
+    } = counts;
     let parts = [
-        part(
+        (
             "macro calls are not expanded, so what they make cannot be found",
             calls,
+            false,
         ),
-        part(
+        (
+            "macro calls in the place of a type are not expanded, so these types are not known",
+            types,
+            false,
+        ),
+        (
             "derives are not expanded, so their impls are missing",
             derives,
+            true,
         ),
     ];
-    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    let parts = parts
+        .into_iter()
+        .filter(|(_, counts, _)| !counts.is_empty());
+    let parts: Vec<_> = parts
+        .map(|(what, counts, is_derive)| {
+            let all: usize = counts.iter().map(|found| found.count).sum();
+            format!("{all} {what}:\n{}", reasons_with_names(counts, is_derive))
+        })
+        .collect();
     (!parts.is_empty()).then(|| parts.join("\n"))
+}
+
+fn reasons_with_names(counts: Vec<GapCount>, is_derive: bool) -> String {
+    let mut reasons = BTreeMap::<String, (usize, BTreeSet<String>)>::new();
+    for GapCount { cause, path, count } in counts {
+        let (all, names) = reasons.entry(cut(&cause.to_string())).or_default();
+        *all += count;
+        names.insert(shown_call(&path, is_derive));
+    }
+    let mut reasons: Vec<_> = reasons.into_iter().collect();
+    reasons.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));
+    let shown = reasons.iter().take(CALLS);
+    let shown: Vec<_> = shown
+        .map(|(why, (count, names))| {
+            let some: Vec<_> = names.iter().take(NAMED_CALLS).cloned().collect();
+            let more = match names.len().saturating_sub(NAMED_CALLS) {
+                0 => String::new(),
+                more => format!(" and {more} more"),
+            };
+            format!("{count}: {why} ({}{more})", some.join(", "))
+        })
+        .collect();
+    let others = match reasons.len().saturating_sub(CALLS) {
+        0 => String::new(),
+        others => format!("\nAnd {others} other reasons."),
+    };
+    shown.join("\n") + others.as_str()
 }
 
 /// The folder that shown paths start from.

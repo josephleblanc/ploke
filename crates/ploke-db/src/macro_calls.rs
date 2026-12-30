@@ -102,6 +102,15 @@ pub struct Gap {
     pub call: Uuid,
     /// The type with the `#[derive(..)]`, if it is one. That makes impls only.
     pub derives_on: Option<Uuid>,
+    /// It stands for a type, so no item is missing: the type of one is not known.
+    pub is_type: bool,
+}
+
+impl Gap {
+    /// Whether an item with a name, other than a method of a type, can be missing because of it.
+    pub fn hides_items(&self) -> bool {
+        self.derives_on.is_none() && !self.is_type
+    }
 }
 
 /// One place in a file where a macro is used.
@@ -182,7 +191,7 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     let others = made.into_iter().filter(|other| *other != item).collect();
     let mut gaps = gaps_of(now, &calls_in(now, &root)?)?;
     // [`gaps_in`] tells of a derive with the type that it is on
-    gaps.retain(|gap| gap.derives_on.is_none());
+    gaps.retain(Gap::hides_items);
     Ok(Some(MadeBy {
         site,
         included,
@@ -375,39 +384,61 @@ fn show(named: &Named, ids: &BTreeSet<Uuid>) -> MadeItems {
 pub fn gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
     gaps_where(
         Moment::now(db),
-        "?[id] := of_call[id, _, _]",
+        "?[id] := of_call[id, _, _, _]",
         BTreeMap::new(),
     )
 }
 
-/// [`gaps`] without derives. Those make impls only, and most packages have many that are procedural macros.
+/// Those of [`gaps`] that hide items ([`Gap::hides_items`]). Derives make impls only, and most packages have many that
+/// are procedural macros.
 pub fn call_gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
-    let rules = "?[id] := of_call[id, _, derives_on], is_null(derives_on)";
+    let rules = "?[id] := of_call[id, _, _, 'Items']";
     gaps_where(Moment::now(db), rules, BTreeMap::new())
 }
 
-/// How often there is each reason why something is not expanded.
+/// How often a macro is not expanded for one reason.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GapCount {
+    pub cause: CallGap,
+    pub path: String,
+    pub count: usize,
+}
+
+/// All gaps, by what is missing because of them.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GapCounts {
-    pub calls: Vec<(CallGap, usize)>,
-    pub derives: Vec<(CallGap, usize)>,
+    /// Those with [`Gap::hides_items`].
+    pub calls: Vec<GapCount>,
+    pub types: Vec<GapCount>,
+    pub derives: Vec<GapCount>,
 }
 
 pub fn gap_counts(db: &Database) -> Result<GapCounts, DbError> {
-    let script = r#"
-?[is_derive, cause, package, detail, count(id)] := *macro_gap{ call_id: id, cause, package, detail @ 'NOW' },
-    *macro_call{ id, derives_on @ 'NOW' }, is_derive = !is_null(derives_on)
-"#;
+    let script = format!(
+        r#"
+?[kind, cause, package, detail, path, count(id)] := *macro_gap{{ call_id: id, cause, package, detail @ 'NOW' }},
+    *macro_call{{ id, path, derives_on, place @ 'NOW' }}, kind = {KIND}
+"#
+    );
     let mut counts = GapCounts::default();
-    for row in Moment::now(db).rows(script, BTreeMap::new())? {
-        let list = match row[0] == DataValue::from(true) {
-            true => &mut counts.derives,
-            false => &mut counts.calls,
+    for row in Moment::now(db).rows(&script, BTreeMap::new())? {
+        let list = match row[0].get_str() {
+            Some("Items") => &mut counts.calls,
+            Some("Type") => &mut counts.types,
+            Some("Derive") => &mut counts.derives,
+            _ => return Err(DbError::Cozo(format!("no kind of a call: {row:?}"))),
         };
-        list.push((cause_of(&row[1..4])?, to_usize(&row[4])?));
+        list.push(GapCount {
+            cause: cause_of(&row[1..4])?,
+            path: to_string(&row[4])?,
+            count: to_usize(&row[5])?,
+        });
     }
     Ok(counts)
 }
+
+/// What stands for `Items`, `Type` or `Derive` in a query, from `place` and `derives_on` of a call.
+const KIND: &str = "if(is_null(derives_on), place, 'Derive')";
 
 /// From the columns `cause`, `package` and `detail`.
 fn cause_of(columns: &[DataValue]) -> Result<CallGap, DbError> {
@@ -418,19 +449,20 @@ fn cause_of(columns: &[DataValue]) -> Result<CallGap, DbError> {
     found.ok_or_else(|| DbError::Cozo(format!("no gap: {columns:?}")))
 }
 
-/// `picked[id]`: the calls that are in an `asked[item]`, or in an impl of one that is a type. Goes up from the calls that
-/// are not expanded, which are fewer than the items of a package. The query must have [`ABOVE_WANTED_RULES`].
+/// `picked[id, kind]`: the calls that are in an `asked[item]`, or in an impl of one that is a type. Goes up from the
+/// calls that are not expanded, which are fewer than the items of a package. The query must have
+/// [`ABOVE_WANTED_RULES`].
 const INSIDE_RULES: &str = r#"
 inside[id] := asked[id]
 inside[id] := asked[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
-wanted[owner] := of_call[_, owner, derives_on], is_null(derives_on)
+wanted[owner] := of_call[_, owner, _, kind], kind != 'Derive'
 # From a file to the `mod` lines that lead to it, and on
 line_of[file, line] := climbed[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
 climbed[line] := line_of[_, line]
 around[owner, owner] := wanted[owner]
 around[owner, outer] := around[owner, inner], outer_of[inner, outer]
 around[owner, line] := around[owner, file], line_of[file, line]
-picked[id] := of_call[id, owner, derives_on], is_null(derives_on), around[owner, outer], inside[outer]
+picked[id, kind] := of_call[id, owner, _, kind], around[owner, outer], inside[outer]
 "#;
 
 /// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls and
@@ -438,8 +470,10 @@ picked[id] := of_call[id, owner, derives_on], is_null(derives_on), around[owner,
 /// given as its `mod` line or as the file that this leads to.
 pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
     let rules = format!(
-        "asked[id] <- $ids\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id]\n\
-         ?[id] := of_call[id, _, derives_on], asked[derives_on]"
+        "asked[id] <- $ids\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id, 'Items']\n\
+         is_module[id] := asked[id], *module{{ id @ 'NOW' }}\n\
+         ?[id] := picked[id, 'Type'], asked[item], not is_module[item]\n\
+         ?[id] := of_call[id, _, derives_on, _], asked[derives_on]"
     );
     gaps_where(Moment::now(db), &rules, Database::ids_param(&[item].into()))
 }
@@ -448,21 +482,21 @@ pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
 pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<Vec<Gap>, DbError> {
     let rules = format!(
         "given[id] <- $ids\nis_module[id] := given[id], *module{{ id @ 'NOW' }}\n\
-         asked[id] := given[id], not is_module[id]\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id]"
+         asked[id] := given[id], not is_module[id]\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id, 'Items']"
     );
     gaps_where(Moment::now(db), &rules, Database::ids_param(items))
 }
 
-/// The gaps that `rules` pick. They have `of_call[id, owner, derives_on]` for each one. A workspace can have thousands,
-/// so more is only read about those that are picked.
+/// The gaps that `rules` pick. They have `of_call[id, owner, derives_on, kind]` for each one, with a [`KIND`]. A
+/// workspace can have thousands, so more is only read about those that are picked.
 fn gaps_where(
     moment: Moment,
     rules: &str,
     params: BTreeMap<String, DataValue>,
 ) -> Result<Vec<Gap>, DbError> {
     let script = format!(
-        "of_call[id, owner, derives_on] := *macro_gap{{ call_id: id @ 'NOW' }},\n\
-         *macro_call{{ id, owner_id: owner, derives_on @ 'NOW' }}\n{rules}\n{COMPUTE_ONCE}"
+        "of_call[id, owner, derives_on, kind] := *macro_gap{{ call_id: id @ 'NOW' }},\n\
+         *macro_call{{ id, owner_id: owner, derives_on, place @ 'NOW' }}, kind = {KIND}\n{rules}\n{COMPUTE_ONCE}"
     );
     let rows = moment.rows(&script, params)?;
     let calls = rows.iter().map(|row| to_uuid(&row[0]));
@@ -517,7 +551,7 @@ pub fn made_containers(
     let mut found = Vec::new();
     for row in now.rows(&script, params)? {
         if let Some(name) = own_name
-            && owner_label(now, to_uuid(&row[0])?)? != name
+            && owner_label(now, to_uuid(&row[0])?)?.replace("r#", "") != name.replace("r#", "")
         {
             continue;
         }
@@ -548,21 +582,21 @@ pub fn gaps_at(db: &Database, file: &Path, path: &[String]) -> Result<Vec<Gap>, 
         return Ok(Vec::new());
     };
     let mut last = path.len();
-    let (rules, params) = loop {
-        let (rules, mut params) = module_rules(&path[..last]);
+    let params = loop {
+        let (_, mut params) = module_rules(&path[..last]);
         params.insert("namespace".to_string(), uuid_value(owner.namespace));
-        let script = format!("{rules}\n{HERE_RULE}\n?[id] := here[id]");
+        let script = format!("{HERE_RULE}\n?[id] := here[id]");
         if last == 1 || !now.rows(&script, params.clone())?.is_empty() {
-            // A derive makes no item of a module. It can make a method of the type that follows on the path.
+            // A derive or a type makes no item of a module. It can be why the type that follows on the path lacks a
+            // method: the type of an impl can be a call.
             let of_type = path.get(last).map_or(Vec::new(), |name| spellings(name));
             params.insert("type_names".to_string(), DataValue::List(of_type));
-            break (rules, params);
+            break params;
         }
         last -= 1;
     };
     let rules = format!(
         r#"
-{rules}
 {HERE_RULE}
 type_name[name] := name in $type_names
 within[id] := here[id]
@@ -573,16 +607,22 @@ within[id] := inner[id], *trait{{ id @ 'NOW' }}
 named[id] := inner[id], *struct{{ id, name @ 'NOW' }}, type_name[name]
 named[id] := inner[id], *enum{{ id, name @ 'NOW' }}, type_name[name]
 named[id] := inner[id], *union{{ id, name @ 'NOW' }}, type_name[name]
-?[id] := of_call[id, owner, derives_on], is_null(derives_on), within[owner]
-?[id] := of_call[id, _, derives_on], named[derives_on]
+?[id] := of_call[id, owner, _, 'Items'], within[owner]
+?[id] := of_call[id, owner, _, 'Type'], within[owner], type_name[_]
+?[id] := of_call[id, _, derives_on, _], named[derives_on]
 "#
     );
     gaps_where(now, &rules, params)
 }
 
-/// `here[id]`: those of [`module_rules`] in the package `$namespace`.
+/// `here[id]`: the module with the path of [`module_rules`] in the package `$namespace`. Since the package is known, the
+/// packages are not read for it.
 const HERE_RULE: &str = r#"
-here[id] := namespace = $namespace, path_to[namespace, depth, path], depth == $depth,
+name_at[depth, name] <- $inner_names
+path_here[depth, path] := depth = 0, path = $root
+path_here[depth, path] := path_here[above, outer], depth = above + 1, name_at[depth, name], path = append(outer, name),
+    namespace = $namespace, *module_at{ namespace, path @ 'NOW' }
+here[id] := path_here[depth, path], depth == $depth, namespace = $namespace,
     *module_at{ namespace, path, module_id: id @ 'NOW' }
 "#;
 
@@ -597,8 +637,8 @@ fn gaps_of(moment: Moment, calls: &BTreeSet<Uuid>) -> Result<Vec<Gap>, DbError> 
     }
     let script = r#"
 asked[id] <- $ids
-?[id, name, cause, package, detail, derives_on] := asked[id], *macro_gap{ call_id: id, cause, package, detail @ 'NOW' },
-    *macro_call{ id, path: name, derives_on @ 'NOW' }
+?[id, name, cause, package, detail, derives_on, place] := asked[id], *macro_gap{ call_id: id, cause, package, detail @ 'NOW' },
+    *macro_call{ id, path: name, derives_on, place @ 'NOW' }
 "#;
     let rows = moment.rows(script, Database::ids_param(calls))?;
     let ids = rows.iter().map(|row| to_uuid(&row[0]));
@@ -615,6 +655,7 @@ asked[id] <- $ids
                 DataValue::Null => None,
                 id => Some(to_uuid(id)?),
             },
+            is_type: row[6].get_str() == Some("Type"),
         });
     }
     gaps.sort_by(|a, b| place_of(&a.site).cmp(&place_of(&b.site)));
@@ -698,7 +739,7 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
             .collect(),
     )?;
     let mut gaps = gaps_of(now, &inside.values().flatten().copied().collect())?;
-    gaps.retain(|gap| gap.derives_on.is_none());
+    gaps.retain(Gap::hides_items);
     let mut shown = Vec::new();
     for (site, items, calls) in uses.into_values() {
         let inside: BTreeSet<_> = calls

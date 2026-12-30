@@ -232,22 +232,21 @@ mod ids {
                 None => [0u8; 16], // Placeholder for None
             };
 
-            let synthetic_data: Vec<u8> = crate_namespace
-                .as_bytes()
-                .iter()
-                .chain(b"::FILE::")
-                .chain(&fp_bytes)
-                .chain(b"::REL_PATH::")
-                .chain(relative_path.join("::").as_bytes())
-                .chain(b"::PARENT_ID::")
-                .chain(&parent_id_bytes) // Add parent ID bytes
-                .chain(b"::KIND::")
-                .chain(&item_kind_bytes) // Add item kind bytes
-                .chain(b"::NAME::")
-                .chain(item_name.as_bytes())
-                .chain(cfg_bytes.unwrap_or(&[0u8; 0]))
-                .copied()
-                .collect();
+            let synthetic_data = [
+                &crate_namespace.as_bytes()[..],
+                b"::FILE::",
+                &fp_bytes,
+                b"::REL_PATH::",
+                relative_path.join("::").as_bytes(),
+                b"::PARENT_ID::",
+                &parent_id_bytes, // Add parent ID bytes
+                b"::KIND::",
+                &item_kind_bytes, // Add item kind bytes
+                b"::NAME::",
+                item_name.as_bytes(),
+                cfg_bytes.unwrap_or_default(),
+            ]
+            .concat();
 
             Self::Synthetic(uuid::Uuid::new_v5(&PROJECT_NAMESPACE_UUID, &synthetic_data))
         }
@@ -426,20 +425,21 @@ mod ids {
             file_path: &PackagePath,
             item_tokens: &proc_macro2::TokenStream,
         ) -> Self {
-            let fp_bytes = file_path.id_bytes();
-            let item_string = item_tokens.to_string();
+            Self::of_text(crate_namespace, file_path, &item_tokens.to_string())
+        }
 
+        /// [`Self::generate`] for tokens whose text is there already.
+        pub fn of_text(crate_namespace: Uuid, file_path: &PackagePath, item_text: &str) -> Self {
             // Combine namespace, file path bytes, and item string bytes.
             // Using separators for clarity.
-            let tracking_data: Vec<u8> = crate_namespace
-                .as_bytes()
-                .iter()
-                .chain(b"::FILE::")
-                .chain(&fp_bytes)
-                .chain(b"::CONTENT::")
-                .chain(item_string.as_bytes())
-                .copied()
-                .collect();
+            let tracking_data = [
+                &crate_namespace.as_bytes()[..],
+                b"::FILE::",
+                &file_path.id_bytes(),
+                b"::CONTENT::",
+                item_text.as_bytes(),
+            ]
+            .concat();
 
             // Generate the UUIDv5 using the project's root namespace
             // (or crate_namespace? Let's use PROJECT_NAMESPACE for consistency with other IDs)

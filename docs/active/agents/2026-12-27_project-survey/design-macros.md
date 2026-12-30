@@ -328,6 +328,17 @@ Each step: the test fails first, then all 1,240 packages parse as before or the 
 After step 5 the most visible crates are whole. Step 9 meets the owner's target. For a call in a type, the item around it waits as one entry and is visited once the call is replaced. Its text stays the written one.
 **The reference must grow with this:** `compare-rustc` counts by last names of trait and type. A made impl with a wrong generic argument passes. A second test should compare the made text with rustc's expanded text, token by token, for calls in the fixtures.
 
+> **As built (2026-12-30), step 12, first half: calls in types**, in `parser/expand/types.rs` and `parser/visitor/type_calls.rs`.
+> - An item with calls in its types waits behind them (`Entry::Visit`) and is visited once, from its written text. Only where the visitor meets a call, it takes the type that the call made. So places, hashes and bodies are the written ones.
+> - Not done: visiting at once and putting the types in later. Every type around a call, the impl and all in it would need a new ID in nodes and relations.
+> - The number that tells equal impls or `const _` apart is taken when the file is opened, so waiting changes no ID. The name of an impl has the made type: 287 impls in 13 of 938 packages, with what is in them, got the ID that they have with the type written out.
+> - `macro_call` has `place` ("Items" or "Type") and `type_id`, the type that the call made. `owner_id` is then the narrowest item that has the type. A result that is no type is the gap `Type`.
+> - Derives read the item with the made types.
+> - Still text: calls in expressions, also in the length of an array (`[A; count!(a b)]`, 12 signatures of `itertools`), and calls in types inside function bodies.
+> - Not known until its turn: a `use`, `mod` or exported macro in the block of a `const` whose own type is a call. A call that needs it has the gap `NotFound`.
+> - 938 packages: 4,354 calls expanded, 130 not. 125 of these were `Token!` in `syn` 1, whose definition comes through `include!("await.rs")`; since `include!` is read, they are expanded too (measured for `syn` 1 alone).
+> - Cost: a procedural macro package that only had `Token![..]` in types now needs `syn` for it: +124 to 365 ms in 18 packages, such as `zbus_macros` from 29 to 235 ms. Median of 12 runs, before and after: `itertools` 168 and 166 ms, `syn` 632 and 643, `tokio` 673 and 664.
+
 ## 11. The choices, questioned
 
 | Choice | Thrown away? | Grows with | Goes around something? | Harder later |

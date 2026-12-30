@@ -479,8 +479,8 @@ async fn indexing_tells_how_many_calls_are_not_expanded() {
     let [told] = &told[..] else {
         panic!("{told:?}");
     };
-    let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope\n\
-        1 derives are not expanded, so their impls are missing:\n1: no `macro_rules!` with this name is in scope";
+    let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope (absent!, gone::legs!)\n\
+        1 derives are not expanded, so their impls are missing:\n1: no `macro_rules!` with this name is in scope (#[derive(Nowhere)])";
     assert_eq!(told, expected);
 }
 
@@ -723,6 +723,7 @@ pub struct Door { pub lamp: u8 }
 macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
 macro_rules! deep { () => { deep!{} }; }
 absent! { one }
+pub fn sized(_size: absent!()) {}
 as_is!(1);
 deep! {}
 include!("none.rs");
@@ -761,6 +762,10 @@ macro_rules! late { () => {}; }
     // Not the derive: it makes no item of the module
     assert_eq!(missing.calls, 9);
     let missing = macros(&indexed, "struct", file, "crate", "Door").await;
+    let missing = missing.expect("macros").missing.expect("a gap");
+    assert_eq!(missing.calls, 1);
+    // The same for a call in the place of a type
+    let missing = macros(&indexed, "function", file, "crate", "sized").await;
     let missing = missing.expect("macros").missing.expect("a gap");
     assert_eq!(missing.calls, 1);
     let arguments = arguments("struct", file, "crate", "Hidden");

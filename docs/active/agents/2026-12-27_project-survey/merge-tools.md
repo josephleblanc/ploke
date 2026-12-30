@@ -17,21 +17,53 @@ Tokens are estimated as characters / 4. Lists are cut (40 names, 10 files or rea
 Without macros around an item, nothing is added. A derive counts as a call, but not in `macro_effects`, and not as a reason why a struct or
 function is not found.
 
-The search note only comes when a search has no result at all. A dense search nearly always has one.
+A search with results names only gaps that bear on it: those in a found impl, trait or type, and those whose call has a name of the search (a
+word with `_` or a capital letter, or the only word). A gap in a found module does not count, since a root module has all of them.
+
+Where a derive that is not expanded counts: for its type (`macros.missing`), for a method that is not found in its type, and in the message
+after indexing, in a part of its own. It does not count for a module, for what a call made, for the uses of a macro, or for a search: it makes no
+item of these, and in ploke 4,276 of 4,278 gaps are derives, so they hid the two calls.
+
+## Files that `include!` brings
+
+The items stand in the module with the `include!`, so a lookup still names the file with that call. What to edit is told with the file that is
+brought: "The text of the item is in src/parts.rs:2. Edit that file." If the file is below `OUT_DIR`: "An edit there is lost: edit `build.rs`
+or what that reads." The comment above the text and the refusal of an edit say the same. A call in such a file, a gap and a use of a macro have
+its place too, and `used_macro.file_path` is that file for a macro that it defines.
+
+New columns of `macro_call` (databases have to be made again): `outer_span` (where the call stands in what another call made), `included_file`,
+`is_built` and `included_lines` (the lines of that file, since `made_text` has its tokens without spaces and comments). No ID changes.
+
+## Containers for `insert_rust_item`
+
+If the text of the file has no such module, trait or impl among its items, the graph is asked. A container that a call has word for word is
+used like any other. For one that a macro made, the error names the call. If a gap there could make it, the error says so.
 
 ## Time
 
-Debug build, `syn` 2.0.100 (2,057 calls, 2,427 made items, 1 gap):
+Release build, one run, medians of three calls. "Before" is `e57235e76` for ploke and part 1 (`fcca56055`) for `syn`; "after" has the gaps
+picked first, the labels of impls read at once, and 40 addresses instead of 100.
 
-| Query | Time |
-| --- | --- |
-| all gaps | 28 ms |
-| packages with outdated macros | 4 ms |
-| changes after an edit that changed nothing | 129 ms, reads one row of each macro call |
-| uses of a macro that makes 795 items | 5.4 s before the limit of 100 addresses, not measured since |
+ploke's workspace (20,593 calls and derives, 33,517 made items, 4,278 gaps, of which 4,276 are derives):
 
-An address costs about 7 ms in this build. Nothing was measured in a release build, and nothing on ploke's own workspace: indexing it in
-a debug build did not end in the time there was. `lookup_cost.rs` checks that the allocations do not grow with the crate.
+| What | Before | After |
+| --- | --- | --- |
+| gap message after indexing | 606 ms | 19 ms |
+| a lookup that finds nothing | 550 ms | 27 to 32 ms |
+| `code_item_edges` of `define_eval_schema!` (76 calls, 2,074 items) | 775 ms | 69 ms |
+| `code_item_edges` of an item that it made | 747 ms | 57 ms |
+| `code_item_edges` of the root module of `ploke-db` | 698 ms | 61 ms |
+| which packages to read again after a change of `ploke-db` | not measured (the lane `speed` has 498 ms for the scan) | 6 ms |
+| what macros make differently, nothing changed / 63 items changed | 41 / 97 ms | 40 / 100 ms |
+
+`syn` 2.0.100 (2,059 calls and derives, 2,429 made items, 2 gaps):
+
+| What | Before | After |
+| --- | --- | --- |
+| `code_item_edges` of `define_keywords!` (795 items) | 174 ms | 82 ms |
+| `code_item_edges` of an item that it made | 187 ms | 90 ms |
+| `code_item_edges` of `ast_struct!` (97 calls) | 269 ms | 30 ms |
+| lookup of `Target` of one of many types | 44 ms | 25 ms |
 
 ## When a macro of another package changes
 
@@ -44,16 +76,10 @@ a debug build did not end in the time there was. `lookup_cost.rs` checks that th
 Not seen: a file of an unloaded package that matters without having the macro (a `use` that is added or removed, or the maker of a macro
 that is itself made by a macro).
 
-## Existing queries that treat made items by accident
+## Left
 
-Read, not changed:
-
-1. `insert_rust_item` looks for the trait, impl or module in the text of the file. For a made one it says "No .. container found", and does
-   not say that a macro made it.
-2. `CommonFields::try_from_query_result` in `ploke-db/src/get_by_id/mod.rs` needs a place in a file, so it fails for a made item. I found no
-   caller.
-3. The comment above made code (`show_items` in `ploke-io`) and the refusal of an edit say "`Clone!`" for what `derive(Clone)` made.
-4. `request_code_context` can show a module whose text has a call that is not expanded, and does not say so.
+`CommonFields::try_from_query_result` in `ploke-db/src/get_by_id/mod.rs` needs a place in a file, so it fails for a made item. I found no
+caller.
 
 ## Checks
 
