@@ -733,7 +733,7 @@ fn note_file(
         (_, Some((row, vals))) => drop(files.insert(first_id(row)?, path(vals)?.into())),
         // A new row with the same ID says where the file is now.
         (Some((row, vals)), None) => {
-            drop(files.entry(first_id(row)?).or_insert(path(vals)?.into()))
+            files.entry(first_id(row)?).or_insert(path(vals)?.into());
         }
         (None, None) => {}
     }
