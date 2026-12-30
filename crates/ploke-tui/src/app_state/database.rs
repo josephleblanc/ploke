@@ -432,9 +432,11 @@ fn crate_name_for_root_path(
     Ok(name.to_string())
 }
 
+/// Compares the manifest with the members that are loaded. Those in `left_out` were unloaded, and are no change.
 fn workspace_drift_status(
     workspace_root: &std::path::Path,
     loaded_members: &[PathBuf],
+    left_out: &[PathBuf],
 ) -> Result<Option<WorkspaceDriftStatus>, ploke_error::Error> {
     let manifest = try_parse_manifest(workspace_root, syn_parser::ManifestKind::WorkspaceRoot)
         .map_err(|err| {
@@ -452,7 +454,11 @@ fn workspace_drift_status(
     let loaded: BTreeSet<_> = loaded_members.iter().cloned().collect();
     let current: BTreeSet<_> = workspace.members.into_iter().collect();
 
-    let added_member_roots = current.difference(&loaded).cloned().collect::<Vec<_>>();
+    let added_member_roots = current.difference(&loaded);
+    let added_member_roots = added_member_roots
+        .filter(|root| !left_out.contains(root))
+        .cloned()
+        .collect::<Vec<_>>();
     let removed_member_roots = loaded.difference(&current).cloned().collect::<Vec<_>>();
 
     if added_member_roots.is_empty() && removed_member_roots.is_empty() {
@@ -570,15 +576,20 @@ async fn collect_workspace_status_report(
         }));
     }
 
-    let drift = match workspace_root.as_ref() {
-        Some(root) if targets.len() > 1 => {
+    // A package outside a workspace is loaded as its own root and has no list of members.
+    let left_out = match &workspace_root {
+        Some(root) => state.db.members_left_out(root)?,
+        None => None,
+    };
+    let drift = match workspace_root.as_ref().zip(left_out) {
+        Some((root, left_out)) => {
             let member_roots = targets
                 .iter()
                 .map(|target| target.root_path.clone())
                 .collect::<Vec<_>>();
-            workspace_drift_status(root, &member_roots)?
+            workspace_drift_status(root, &member_roots, &left_out)?
         }
-        _ => None,
+        None => None,
     };
 
     let mut members = Vec::with_capacity(targets.len());

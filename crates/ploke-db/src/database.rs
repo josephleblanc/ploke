@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, RwLock};
-use std::{ops::Deref, panic::Location, path::Path};
+use std::{ops::Deref, panic::Location};
 
 use crate::NodeType;
 use crate::QueryResult;
@@ -207,6 +208,61 @@ impl ImmutQuery for Database {
     fn raw_query(&self, query: &str) -> Result<NamedRows, DbError> {
         self.run_script(query, BTreeMap::new(), cozo::ScriptMutability::Immutable)
             .map_err(DbError::from)
+    }
+}
+
+/// The current row of `workspace_metadata` for one workspace, by column.
+struct WorkspaceRow(BTreeMap<String, DataValue>);
+
+impl WorkspaceRow {
+    const MEMBERS: &'static str = "members";
+    const LEFT_OUT: &'static str = "left_out";
+
+    fn columns() -> Vec<String> {
+        let schema = &WorkspaceMetadataSchema::SCHEMA;
+        let columns = schema.keys().chain(schema.vals());
+        columns.map(|column| column.to_string()).collect()
+    }
+
+    fn from_values(values: Vec<DataValue>) -> Self {
+        Self(Self::columns().into_iter().zip(values).collect())
+    }
+
+    /// The rows as a table to export or write.
+    fn table(rows: Vec<Self>) -> RelationExportRows {
+        let schema = &WorkspaceMetadataSchema::SCHEMA;
+        let rows = rows.into_iter().map(|Self(mut row)| {
+            let columns = Self::columns().into_iter();
+            columns.filter_map(|column| row.remove(&column)).collect()
+        });
+        RelationExportRows {
+            relation: schema.relation.to_string(),
+            key_fields: schema.keys().map(|column| column.to_string()).collect(),
+            val_fields: schema.vals().map(|column| column.to_string()).collect(),
+            rows: rows.collect(),
+        }
+    }
+
+    fn root(&self) -> Result<String, DbError> {
+        to_string(&self.0["root_path"])
+    }
+
+    fn roots_in(&self, column: &str) -> Result<BTreeSet<String>, DbError> {
+        Ok(to_string_list(&self.0[column])?.into_iter().collect())
+    }
+
+    /// Puts the crate among the loaded members or among those left out, and takes it from the other list.
+    fn move_to(&mut self, column: &'static str, crate_root: &str) -> Result<(), DbError> {
+        for list in [Self::MEMBERS, Self::LEFT_OUT] {
+            let mut roots = self.roots_in(list)?;
+            match list == column {
+                true => roots.insert(crate_root.to_string()),
+                false => roots.remove(crate_root),
+            };
+            let roots = roots.into_iter().map(DataValue::from).collect();
+            self.0.insert(list.to_string(), DataValue::List(roots));
+        }
+        Ok(())
     }
 }
 
@@ -501,80 +557,51 @@ impl Database {
             .collect()
     }
 
+    fn workspace_rows(&self) -> Result<Vec<WorkspaceRow>, DbError> {
+        let columns = WorkspaceRow::columns().join(", ");
+        let table = WorkspaceMetadataSchema::SCHEMA.relation;
+        let found = self.raw_query(&format!("?[{columns}] := *{table} {{ {columns} @ 'NOW' }}"))?;
+        Ok(found
+            .rows
+            .into_iter()
+            .map(WorkspaceRow::from_values)
+            .collect())
+    }
+
+    /// `at` is `ASSERT` or `RETRACT`.
+    fn put_workspace_row(&self, row: WorkspaceRow, at: &str) -> Result<(), DbError> {
+        let table = WorkspaceRow::table(vec![row]);
+        self.import_relations(Self::rows_to_write(&[table], at))
+            .map_err(DbError::from)
+    }
+
+    /// The members of this workspace that were unloaded, or `None` if no workspace with this root is stored.
+    pub fn members_left_out(&self, workspace_root: &Path) -> Result<Option<Vec<PathBuf>>, DbError> {
+        for row in self.workspace_rows()? {
+            if Path::new(&row.root()?) == workspace_root {
+                let left_out = row.roots_in(WorkspaceRow::LEFT_OUT)?;
+                return Ok(Some(left_out.into_iter().map(PathBuf::from).collect()));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The row of the workspace that has this crate loaded, as it is when this crate is loaded alone.
     fn collect_workspace_metadata_rows_for_root(
         &self,
         exported_root_path: &str,
     ) -> Result<(Vec<String>, RelationExportRows), DbError> {
-        let rows = self.raw_query(
-            r#"?[id, namespace, root_path, resolver, members, exclude, package_version] :=
-*workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-        )?;
-
-        let mut workspace_members = Vec::new();
-        let mut exported_rows = Vec::new();
-        if let Some(row) = rows.rows.first() {
-            let id = row
-                .first()
-                .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.id".into()))?
-                .clone();
-            let namespace = row
-                .get(1)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.namespace".into())
-                })?
-                .clone();
-            let root_path = row
-                .get(2)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.root_path".into())
-                })?
-                .clone();
-            let resolver = row
-                .get(3)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.resolver".into())
-                })?
-                .clone();
-            let exclude = row
-                .get(5)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.exclude".into())
-                })?
-                .clone();
-            let package_version = row
-                .get(6)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.package_version".into())
-                })?
-                .clone();
-            workspace_members.push(exported_root_path.to_string());
-            exported_rows.push(vec![
-                id,
-                namespace,
-                root_path,
-                resolver,
-                DataValue::List(vec![DataValue::from(exported_root_path.to_string())]),
-                exclude,
-                package_version,
-            ]);
+        for mut row in self.workspace_rows()? {
+            let members = row.roots_in(WorkspaceRow::MEMBERS)?;
+            if members.contains(exported_root_path) {
+                for other in members.iter().filter(|root| *root != exported_root_path) {
+                    row.move_to(WorkspaceRow::LEFT_OUT, other)?;
+                }
+                let exported = vec![exported_root_path.to_string()];
+                return Ok((exported, WorkspaceRow::table(vec![row])));
+            }
         }
-
-        Ok((
-            workspace_members,
-            RelationExportRows {
-                relation: "workspace_metadata".to_string(),
-                key_fields: vec!["id".to_string()],
-                val_fields: vec![
-                    "namespace".to_string(),
-                    "root_path".to_string(),
-                    "resolver".to_string(),
-                    "members".to_string(),
-                    "exclude".to_string(),
-                    "package_version".to_string(),
-                ],
-                rows: exported_rows,
-            },
-        ))
+        Ok((Vec::new(), WorkspaceRow::table(Vec::new())))
     }
 
     fn collect_active_embedding_set_rows_for_crate_name(
@@ -703,46 +730,22 @@ impl Database {
             .find(|row| row.root_path == artifact.crate_context.root_path)
             .map(|row| row.root_path.clone());
 
-        let workspace_root_mismatch = if let Some(existing_row) = self
-            .raw_query(
-                r#"?[root_path] := *workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-            )
-            .map_err(NamespaceImportError::from)?
-            .rows
-            .first()
-        {
-            if let Some(imported_workspace) = artifact
-                .relation_exports
-                .iter()
-                .find(|rows| rows.relation == "workspace_metadata")
-                .and_then(|rows| rows.rows.first())
-            {
-                let existing_root = existing_row
-                    .first()
-                    .ok_or_else(|| {
-                        NamespaceImportError::from(DbError::QueryExecution(
-                            "missing workspace_metadata.root_path".into(),
-                        ))
-                    })
-                    .and_then(|value| to_string(value).map_err(NamespaceImportError::from))?;
-                let imported_root = imported_workspace
-                    .get(2)
-                    .ok_or_else(|| {
-                        NamespaceImportError::from(DbError::QueryExecution(
-                            "missing exported workspace_metadata.root_path".into(),
-                        ))
-                    })
-                    .and_then(|value| to_string(value).map_err(NamespaceImportError::from))?;
-                if existing_root != imported_root {
-                    Some((existing_root, imported_root))
-                } else {
-                    None
+        let imported = Self::relation_export(artifact, "workspace_metadata")
+            .map_err(NamespaceImportError::from)?;
+        let imported = imported.rows.first().cloned();
+        let workspace_root_mismatch = match imported.map(WorkspaceRow::from_values) {
+            Some(imported) => {
+                let imported = imported.root().map_err(NamespaceImportError::from)?;
+                let existing = self.workspace_rows().map_err(NamespaceImportError::from)?;
+                let existing = existing.iter().map(WorkspaceRow::root);
+                let existing = existing.collect::<Result<Vec<_>, _>>();
+                let existing = existing.map_err(NamespaceImportError::from)?;
+                match existing.first() {
+                    Some(other) if !existing.contains(&imported) => Some((other.clone(), imported)),
+                    _ => None,
                 }
-            } else {
-                None
             }
-        } else {
-            None
+            None => None,
         };
 
         if duplicate_namespace.is_some()
@@ -768,121 +771,21 @@ impl Database {
         artifact: &NamespaceExportArtifact,
     ) -> Result<bool, DbError> {
         let workspace_export = Self::relation_export(artifact, "workspace_metadata")?;
-        let Some(export_row) = workspace_export.rows.first() else {
+        let Some(exported) = workspace_export.rows.first() else {
             return Ok(false);
         };
-
-        let current = self.raw_query(
-            r#"?[id, namespace, root_path, resolver, members, exclude, package_version] :=
-*workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-        )?;
-
-        if current.rows.is_empty() {
-            self.write_rows(std::slice::from_ref(workspace_export))?;
-            return Ok(true);
+        let exported = WorkspaceRow::from_values(exported.clone());
+        let root = exported.root()?;
+        for mut row in self.workspace_rows()? {
+            if row.root()? == root {
+                for member in exported.roots_in(WorkspaceRow::MEMBERS)? {
+                    row.move_to(WorkspaceRow::MEMBERS, &member)?;
+                }
+                self.put_workspace_row(row, "ASSERT")?;
+                return Ok(true);
+            }
         }
-        if current.rows.len() > 1 {
-            return Err(DbError::QueryExecution(format!(
-                "expected at most one workspace_metadata row, found {}",
-                current.rows.len()
-            )));
-        }
-
-        let row = &current.rows[0];
-        let mut members = row
-            .get(4)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.members".into()))
-            .and_then(to_string_list)?;
-        let imported_member = export_row
-            .get(4)
-            .ok_or_else(|| {
-                DbError::QueryExecution("missing exported workspace_metadata.members".into())
-            })
-            .and_then(to_string_list)?
-            .into_iter()
-            .next()
-            .ok_or_else(|| {
-                DbError::QueryExecution("exported workspace metadata had no member".into())
-            })?;
-        members.push(imported_member);
-        members.sort();
-        members.dedup();
-
-        let mut params = BTreeMap::new();
-        params.insert(
-            "id".into(),
-            row.first()
-                .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.id".into()))?
-                .clone(),
-        );
-        params.insert(
-            "namespace".into(),
-            row.get(1)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.namespace".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "root_path".into(),
-            row.get(2)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.root_path".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "resolver".into(),
-            row.get(3)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.resolver".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "members".into(),
-            DataValue::List(members.into_iter().map(DataValue::from).collect()),
-        );
-        params.insert(
-            "exclude".into(),
-            row.get(5)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.exclude".into())
-                })?
-                .clone(),
-        );
-        params.insert(
-            "package_version".into(),
-            row.get(6)
-                .ok_or_else(|| {
-                    DbError::QueryExecution("missing workspace_metadata.package_version".into())
-                })?
-                .clone(),
-        );
-        let script = r#"
-?[id, namespace, root_path, resolver, members, exclude, package_version, at] <- [[
-    $id,
-    $namespace,
-    $root_path,
-    $resolver,
-    $members,
-    $exclude,
-    $package_version,
-    'ASSERT'
-]]
-
-:put workspace_metadata {
-    id,
-    namespace,
-    root_path,
-    resolver,
-    members,
-    exclude,
-    package_version,
-    at
-}"#;
-        self.run_script(script, params, cozo::ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
+        self.put_workspace_row(exported, "ASSERT")?;
         Ok(true)
     }
 
@@ -948,117 +851,21 @@ impl Database {
         &self,
         removed_root_path: &str,
     ) -> Result<bool, DbError> {
-        let rows = self.raw_query(
-            r#"?[id, namespace, root_path, resolver, members, exclude, package_version] :=
-*workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version @ 'NOW' }"#,
-        )?;
-
-        if rows.rows.is_empty() {
-            return Ok(false);
+        let mut was_member = false;
+        for mut row in self.workspace_rows()? {
+            let members = row.roots_in(WorkspaceRow::MEMBERS)?;
+            if !members.contains(removed_root_path) {
+                continue;
+            }
+            was_member = true;
+            if members.len() == 1 {
+                self.put_workspace_row(row, "RETRACT")?;
+            } else {
+                row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
+                self.put_workspace_row(row, "ASSERT")?;
+            }
         }
-        if rows.rows.len() > 1 {
-            return Err(DbError::QueryExecution(format!(
-                "expected at most one workspace_metadata row, found {}",
-                rows.rows.len()
-            )));
-        }
-
-        let row = &rows.rows[0];
-        let id = row
-            .first()
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.id".into()))?
-            .clone();
-        let namespace = row
-            .get(1)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.namespace".into()))?
-            .clone();
-        let root_path = row
-            .get(2)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.root_path".into()))?
-            .clone();
-        let resolver = row
-            .get(3)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.resolver".into()))?
-            .clone();
-        let members = row
-            .get(4)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.members".into()))
-            .and_then(to_string_list)?;
-        let exclude = row
-            .get(5)
-            .ok_or_else(|| DbError::QueryExecution("missing workspace_metadata.exclude".into()))?
-            .clone();
-        let package_version = row
-            .get(6)
-            .ok_or_else(|| {
-                DbError::QueryExecution("missing workspace_metadata.package_version".into())
-            })?
-            .clone();
-
-        let updated_members = members
-            .into_iter()
-            .filter(|member| member != removed_root_path)
-            .map(DataValue::from)
-            .collect::<Vec<_>>();
-        if updated_members.len()
-            == row
-                .get(4)
-                .and_then(|value| match value {
-                    DataValue::List(items) => Some(items.len()),
-                    _ => None,
-                })
-                .unwrap_or_default()
-        {
-            return Ok(false);
-        }
-
-        if updated_members.is_empty() {
-            let script = r#"
-?[id, namespace, root_path, resolver, members, exclude, package_version, at] :=
-    *workspace_metadata { id, namespace, root_path, resolver, members, exclude, package_version },
-    at = 'RETRACT'
-
-:put workspace_metadata { id, at => namespace, root_path, resolver, members, exclude, package_version }
-"#;
-            self.run_script(script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-                .map_err(DbError::from)?;
-            return Ok(true);
-        }
-
-        let mut params = BTreeMap::new();
-        params.insert("id".into(), id);
-        params.insert("namespace".into(), namespace);
-        params.insert("root_path".into(), root_path);
-        params.insert("resolver".into(), resolver);
-        params.insert("members".into(), DataValue::List(updated_members));
-        params.insert("exclude".into(), exclude);
-        params.insert("package_version".into(), package_version);
-
-        let script = r#"
-?[id, namespace, root_path, resolver, members, exclude, package_version, at] <- [[
-    $id,
-    $namespace,
-    $root_path,
-    $resolver,
-    $members,
-    $exclude,
-    $package_version,
-    'ASSERT'
-]]
-
-:put workspace_metadata {
-    id,
-    namespace,
-    root_path,
-    resolver,
-    members,
-    exclude,
-    package_version,
-    at
-}"#;
-        self.run_script(script, params, cozo::ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
-        Ok(true)
+        Ok(was_member)
     }
 
     /// Read-only access via closure (keeps lock scope tiny).
@@ -2040,8 +1847,7 @@ impl Database {
     /// Import a backup in two passes so embedding-set metadata is read first, allowing per-set
     /// vector relations to be created before vector rows are imported.
     pub fn import_backup_with_embeddings(&self, backup: &Path) -> Result<(), DbError> {
-        self.copy_backup(backup)
-            .map(|_| ())
+        self.copy_backup(backup).map(|_| ())
     }
 
     /// Opens a saved database as one of its own. The file is only read.

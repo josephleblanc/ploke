@@ -41,7 +41,10 @@ define_schema!(WorkspaceMetadataSchema {
     namespace: "Uuid",
     root_path: "String",
     resolver: "String?",
+    // Those that are loaded.
     members: "[String]",
     exclude: "[String]?",
     package_version: "String?",
+    // Members of the manifest that were unloaded. Those in neither list were added since the workspace was read.
+    left_out: "[String]",
 });

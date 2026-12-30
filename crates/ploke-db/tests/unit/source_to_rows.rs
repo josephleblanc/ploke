@@ -637,7 +637,10 @@ fn fingerprint() -> String {
     for db in [stored(lamps.path()), stored_source("2021", CALLS)] {
         let mut tables = Tables::read(&db).0;
         let crates = tables.get_mut("crate_context").expect("the crate");
-        let folder = crates[0]["root_path"].get_str().expect("a path").to_string();
+        let folder = crates[0]["root_path"]
+            .get_str()
+            .expect("a path")
+            .to_string();
         for row in crates {
             row.remove("inputs_hash").expect("the hash of the files");
         }

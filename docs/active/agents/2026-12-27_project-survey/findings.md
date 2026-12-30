@@ -711,6 +711,8 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 
 **F124. `/status` with two or more loaded packages calls a package "added" that was left out on purpose.** The members that were not chosen are not stored, so it cannot tell. The same reason for which F116 was turned down. *Read only, by the review of task 2. For the owner, with F116.*
 
+*F116 and F124, fixed 2026-12-30 on `wren/merged`:* the row in `workspace_metadata` has a column `left_out` with the members that were unloaded with `/workspace rm`. The status and the update compare the manifest with both lists, also with one member loaded.
+
 **F125. A plain `cargo check --workspace` did not compile** from `89e613eaa` to the commit of this entry. My fault: the helpers of the tests became a library, which without `typed_type_graph` contains a module that needs the removed `type_resolution` (F110). The suites always turn the feature on, so they could not show it. *Fixed: the feature is a default of that library.*
 
 **F127. An edit made outside ploke was noticed in one of the loaded crates only.** Before each message ploke scans for changed files, but only in "the" crate in focus (F117). Edits in the other members stayed out of the graph without a word, until the workspace was indexed again. Edits that ploke makes itself were always scanned in the right crate. Found 2026-12-29 by the design for F117. *Fixed with it: all loaded crates are scanned, and what changed is embedded again once, not once for each crate.* Two faults of the first version, found by the review and fixed: a crate that parsed cleared the recorded failure of another one, and embedding again without parsing took new members of the manifest for loaded, after which every scan stopped.

@@ -139,6 +139,8 @@ fn process_workspace_metadata(
         (schema.members().to_string(), members),
         (schema.exclude().to_string(), exclude),
         (schema.package_version().to_string(), package_version),
+        // The whole workspace was read.
+        (schema.left_out().to_string(), DataValue::List(Vec::new())),
     ]))
 }
 
