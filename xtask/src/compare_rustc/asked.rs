@@ -970,9 +970,10 @@ impl<'q, 'a> Asker<'q, 'a> {
             if let Err(doubts) = impls.hold(known, &[is_itself])? {
                 return Ok(self.open(impls, &doubts));
             }
-            if impls.normal(known, &value)? != value {
-                return Ok(Said::Open("too deep".to_string()));
-            }
+        }
+        // A limit can end this before each part has its value, and the type does not say so.
+        if impls.normal(known, &value)? != value {
+            return Ok(Said::Open("too deep".to_string()));
         }
         let text = self.text(impls, &node.generic_params, &value);
         let mut words = text.split(|char: char| !char.is_alphanumeric() && char != '_');
