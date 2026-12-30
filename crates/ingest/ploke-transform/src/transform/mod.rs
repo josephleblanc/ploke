@@ -25,7 +25,6 @@ use crate::macro_traits::cozo_span;
 // -- transforms
 use consts::transform_consts;
 use edges::transform_relations;
-use edges::transform_type_impls;
 use edges::transform_type_relations;
 use enums::transform_enums;
 use impls::transform_impls;
@@ -42,6 +41,7 @@ use traits::transform_traits;
 use type_alias::transform_type_aliases;
 use type_graph::transform_type_graph_edges;
 use type_node::transform_types;
+use type_users::put_type_users;
 use unions::transform_unions;
 
 mod fields;
@@ -78,6 +78,7 @@ mod unions;
 // -- types --
 mod type_graph;
 mod type_node;
+mod type_users;
 
 // -- primary node transforms
 use functions::transform_functions;
@@ -168,7 +169,7 @@ pub fn compare_parsed_graph(
 
 /// Hands over the rows of a crate.
 fn write_graph(
-    db: &impl PutRow,
+    db: &ParsedRows,
     parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],
 ) -> Result<(), TransformError> {
@@ -213,6 +214,11 @@ fn write_graph(
         code_graph.foreign_types.len(),
     );
 
+    // First, so that an error about another row can name the package.
+    let namespace = crate_context.namespace;
+    tracing::trace!("{}: Starting", "crate_context".log_step());
+    transform_crate_context(db, crate_context)?;
+
     code_graph.try_for_each_span(|item, span| match item {
         // A call that another one made has that in its own row
         Some(AnyNodeId::MacroCall(_)) | None => Ok(()),
@@ -232,10 +238,9 @@ fn write_graph(
     tracing::trace!("{}: Starting", "traits".log_step());
     transform_traits(db, code_graph.traits, &parents)?;
     tracing::trace!("{}: Starting", "impls".log_step());
-    transform_type_impls(db, &code_graph.impls, &type_relations)?;
     transform_impls(db, code_graph.impls, &parents)?;
     tracing::trace!("{}: Starting", "modules".log_step());
-    transform_modules(db, code_graph.modules, crate_context.namespace, &parents)?;
+    transform_modules(db, code_graph.modules, namespace, &parents)?;
     tracing::trace!("{}: Starting", "consts".log_step());
     transform_consts(db, code_graph.consts, &parents)?;
     tracing::trace!("{}: Starting", "statics".log_step());
@@ -249,9 +254,7 @@ fn write_graph(
     transform_relations(db, links)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
-
-    tracing::trace!("{}: Starting", "crate_context".log_step());
-    transform_crate_context(db, crate_context)?;
+    put_type_users(db)?;
 
     Ok(())
 }

@@ -20,7 +20,7 @@ use uuid::Uuid;
 use crate::{
     error::TransformError,
     schema::{
-        edges::{TypeContainsSchema, TypeUseSchema},
+        edges::{TypeContainmentKind, TypeContainsSchema, TypeUseRole, TypeUseSchema},
         secondary_nodes::LifetimeBoundSchema,
         types::TypeArgumentSchema,
     },
@@ -33,82 +33,6 @@ use crate::{
 // and `type_relation` rows before DB/RAG/TUI tests consume them. Keep new
 // containment kinds or root roles reflected there instead of adding ad hoc
 // downstream-only expectations.
-
-#[derive(Debug, Clone, Copy)]
-enum TypeUseRole {
-    FunctionParam,
-    FunctionReturn,
-    MethodParam,
-    MethodReturn,
-    FieldType,
-    TypeAliasTarget,
-    ImplSelf,
-    ImplTrait,
-    TraitSuper,
-    AssociatedTypeBound,
-    ConstType,
-    StaticType,
-    GenericBound,
-    GenericParamBound,
-    WherePredicateSubject,
-    WherePredicateBound,
-    WhereGenericParamBound,
-}
-
-impl TypeUseRole {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::FunctionParam => "FunctionParam",
-            Self::FunctionReturn => "FunctionReturn",
-            Self::MethodParam => "MethodParam",
-            Self::MethodReturn => "MethodReturn",
-            Self::FieldType => "FieldType",
-            Self::TypeAliasTarget => "TypeAliasTarget",
-            Self::ImplSelf => "ImplSelf",
-            Self::ImplTrait => "ImplTrait",
-            Self::TraitSuper => "TraitSuper",
-            Self::AssociatedTypeBound => "AssociatedTypeBound",
-            Self::ConstType => "ConstType",
-            Self::StaticType => "StaticType",
-            Self::GenericBound => "GenericBound",
-            Self::GenericParamBound => "GenericParamBound",
-            Self::WherePredicateSubject => "WherePredicateSubject",
-            Self::WherePredicateBound => "WherePredicateBound",
-            Self::WhereGenericParamBound => "WhereGenericParamBound",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-enum TypeContainmentKind {
-    Argument,
-    Element,
-    Referenced,
-    Pointee,
-    TraitBound,
-    QualifiedSelf,
-    QualifiedTrait,
-    Inner,
-    FunctionParam,
-    FunctionReturn,
-}
-
-impl TypeContainmentKind {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Argument => "Argument",
-            Self::Element => "Element",
-            Self::Referenced => "Referenced",
-            Self::Pointee => "Pointee",
-            Self::TraitBound => "TraitBound",
-            Self::QualifiedSelf => "QualifiedSelf",
-            Self::QualifiedTrait => "QualifiedTrait",
-            Self::Inner => "Inner",
-            Self::FunctionParam => "FunctionParam",
-            Self::FunctionReturn => "FunctionReturn",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 enum ArgumentKind {
@@ -922,7 +846,7 @@ fn insert_type_use(db: &impl PutRow, record: TypeUseRecord) -> Result<(), Transf
         DataValue::Uuid(UuidWrapper(record.id)),
         DataValue::Uuid(UuidWrapper(record.owner_id)),
         DataValue::Uuid(UuidWrapper(record.root_type_id)),
-        record.role.as_str(),
+        record.role,
         record.polarity,
         &record.for_lifetimes,
     )?;
@@ -1249,7 +1173,7 @@ fn insert_type_contains(
         db,
         parent_type_id.into().to_cozo_uuid(),
         child_type_id.into().to_cozo_uuid(),
-        kind.as_str(),
+        kind,
         position,
         None,
         &[],
@@ -1266,7 +1190,7 @@ fn insert_bounds(
             db,
             type_id.to_cozo_uuid(),
             bound.trait_ref.to_cozo_uuid(),
-            TypeContainmentKind::TraitBound.as_str(),
+            TypeContainmentKind::TraitBound,
             Some(position),
             Some(bound.polarity),
             &bound.for_lifetimes,

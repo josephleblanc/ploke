@@ -211,9 +211,6 @@ type_contains: child_type_id=u8 kind="FunctionParam" parent_type_id=unsafe exter
 type_contains: child_type_id=u8 kind="FunctionReturn" parent_type_id=Fn(u8) -> u8 position=1
 type_contains: child_type_id=u8 kind="Inner" parent_type_id=(u8) position=-1
 type_contains: child_type_id=u8 kind="Pointee" parent_type_id=*const u8 position=-1
-type_impl: impl_id=impl@lib:18 target_id=Lamp@lib:9
-type_impl: impl_id=impl@lib:23 target_id=Lamp@lib:9
-type_impl: impl_id=impl@lib:47 target_id=Bits@lib:30
 type_relation: relation_kind="Ordinary" source_id=Bits source_kind="NamedTypeId" target_id=Bits@lib:30 target_kind="Union"
 type_relation: relation_kind="Ordinary" source_id=F source_kind="NamedTypeId" target_id=sell@lib:39.F target_kind="GenericParam"
 type_relation: relation_kind="Ordinary" source_id=L source_kind="NamedTypeId" target_id=over@lib:54.L target_kind="GenericParam"
@@ -289,6 +286,24 @@ type_use: id=TypeAliasTarget of Unit@lib:25 owner_id=Unit@lib:25 role="TypeAlias
 type_use: id=WhereGenericParamBound of sell@lib:39.F owner_id=sell@lib:39.F polarity="Positive" role="WhereGenericParamBound" root_type_id=Send
 type_use: id=WherePredicateBound of sell@lib:39 owner_id=sell@lib:39 polarity="Positive" role="WherePredicateBound" root_type_id=Send
 type_use: id=WherePredicateSubject of sell@lib:39 owner_id=sell@lib:39 role="WherePredicateSubject" root_type_id=F
+type_user: depth=0 owner_id=Pair@shapes:13.1 role="FieldType" target_id=Lamp@lib:9 through=false
+type_user: depth=0 owner_id=impl@lib:18 role="ImplSelf" target_id=Lamp@lib:9 through=false
+type_user: depth=0 owner_id=impl@lib:23 role="ImplSelf" target_id=Lamp@lib:9 through=false
+type_user: depth=0 owner_id=impl@lib:23 role="ImplTrait" target_id=Shape@shapes:1 through=false
+type_user: depth=0 owner_id=impl@lib:47 role="ImplSelf" target_id=Bits@lib:30 through=false
+type_user: depth=0 owner_id=over@lib:54 role="MethodParam" target_id=over@lib:54.L through=false
+type_user: depth=0 owner_id=sell@lib:39 role="FunctionParam" target_id=sell@lib:39.F through=false
+type_user: depth=0 owner_id=sell@lib:39 role="FunctionParam" target_id=sell@lib:39.S through=false
+type_user: depth=0 owner_id=sell@lib:39 role="GenericBound" target_id=Shape@shapes:1 through=false
+type_user: depth=0 owner_id=sell@lib:39 role="WherePredicateSubject" target_id=sell@lib:39.F through=false
+type_user: depth=0 owner_id=sell@lib:39.S role="GenericParamBound" target_id=Shape@shapes:1 through=false
+type_user: depth=1 owner_id=Lamp@lib:9.parts role="FieldType" target_id=Lamp@lib:9.T through=false
+type_user: depth=1 owner_id=Lamps@lib:31 role="TypeAliasTarget" target_id=Lamp@lib:9 through=false
+type_user: depth=1 owner_id=area@lib:26 role="MethodParam" target_id=Lamp@lib:9 through=true
+type_user: depth=1 owner_id=glow@lib:20 role="MethodParam" target_id=Lamp@lib:9 through=true
+type_user: depth=1 owner_id=over@lib:54 role="MethodReturn" target_id=over@lib:54.L through=false
+type_user: depth=1 owner_id=taken@lib:47 role="MethodParam" target_id=Bits@lib:30 through=false
+type_user: depth=2 owner_id=Lamp@lib:9.other role="FieldType" target_id=Lamp@lib:9 through=false
 type_use_associated_type_bound_slot: associated_type_index=0 associated_type_name="Unit" bound_index=0 type_use_id=AssociatedTypeBound of Shape@shapes:1
 type_use_field_slot: field_index=0 type_use_id=FieldType of Bits@lib:30.whole
 type_use_field_slot: field_index=0 type_use_id=FieldType of Bulb@lib:48.on

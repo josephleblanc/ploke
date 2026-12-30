@@ -10,6 +10,7 @@ use super::*;
 use crate::transform::PutRow;
 use cozo::{Db, MemStorage};
 use itertools::Itertools;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use syn_parser::parser::nodes::ToCozoUuid;
 use syn_parser::parser::relations::SyntacticRelation;
@@ -35,12 +36,108 @@ define_schema!(TypeRelationSchema {
     target_kind: "String"
 });
 
-// The impls of a type of the crate, the other direction of `impl.self_type` and `type_relation`.
-define_schema!(TypeImplSchema {
-    "type_impl" keyed_by [impl_id],
-    target_id: "Uuid",
-    impl_id: "Uuid",
-});
+/// Which items use an item of the crate in their types, and how near: the way back from `type_use`, `type_contains` and
+/// `type_relation`. Those are keyed from the user to what is used, and Cozo's own indexes fail on tables with time travel.
+///
+/// One row for each user and role, for the nearest use. `transform/type_users.rs` makes the rows from those of the three
+/// tables. The impls of a type are its users in the role `ImplSelf` with depth 0.
+pub struct TypeUserSchema;
+
+impl TypeUserSchema {
+    pub const RELATION: &'static str = "type_user";
+
+    pub fn create_and_insert_schema(db: &Db<MemStorage>) -> Result<(), TransformError> {
+        db.run_script(
+            r#":create type_user {
+                target_id: Uuid,
+                role: String,
+                owner_id: Uuid,
+                at: Validity =>
+                depth: Int,
+                through: Bool
+            }"#,
+            BTreeMap::new(),
+            cozo::ScriptMutability::Mutable,
+        )?;
+        Ok(())
+    }
+}
+
+/// How far a type is followed into the types inside it.
+pub const MAX_TYPE_DEPTH: u32 = 32;
+
+/// An enum that is stored by the names of its variants. The transform writes them and `ploke-db` reads them, both by
+/// this one list.
+macro_rules! stored_names {
+    ($(#[$meta:meta])* $Name:ident { $($Variant:ident),+ $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+        pub enum $Name {
+            $($Variant),+
+        }
+
+        impl $Name {
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$Variant => stringify!($Variant)),+
+                }
+            }
+
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $(stringify!($Variant) => Some(Self::$Variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+stored_names! {
+    /// The place in an item where a type is written: the `role` of a `type_use` row.
+    TypeUseRole {
+        FunctionParam,
+        FunctionReturn,
+        MethodParam,
+        MethodReturn,
+        FieldType,
+        TypeAliasTarget,
+        ImplSelf,
+        ImplTrait,
+        TraitSuper,
+        AssociatedTypeBound,
+        ConstType,
+        StaticType,
+        GenericBound,
+        GenericParamBound,
+        WherePredicateSubject,
+        WherePredicateBound,
+        WhereGenericParamBound,
+    }
+}
+
+stored_names! {
+    /// The place of a type inside another: the `kind` of a `type_contains` row.
+    TypeContainmentKind {
+        Argument,
+        Element,
+        Referenced,
+        Pointee,
+        TraitBound,
+        QualifiedSelf,
+        QualifiedTrait,
+        Inner,
+        FunctionParam,
+        FunctionReturn,
+    }
+}
+
+impl TypeContainmentKind {
+    /// Whether the outer type is only a way to the inner one: `&T`, `*const T`, `(T)`.
+    pub fn is_wrapper(self) -> bool {
+        matches!(self, Self::Referenced | Self::Pointee | Self::Inner)
+    }
+}
 
 /// What is written in front of a trait or type: `?`, and the names in `for<..>`. Only a bound has a polarity.
 fn insert_modifiers(
@@ -65,9 +162,9 @@ impl TypeUseSchema {
     pub fn create_and_insert_schema(db: &Db<MemStorage>) -> Result<(), TransformError> {
         db.run_script(
             r#":create type_use {
+                owner_id: Uuid,
                 id: Uuid,
                 at: Validity =>
-                owner_id: Uuid,
                 root_type_id: Uuid,
                 role: String,
                 polarity: String?,
@@ -85,7 +182,7 @@ impl TypeUseSchema {
         id: cozo::DataValue,
         owner_id: cozo::DataValue,
         root_type_id: cozo::DataValue,
-        role: &'static str,
+        role: TypeUseRole,
         polarity: Option<Polarity>,
         for_lifetimes: &[String],
     ) -> Result<(), TransformError> {
@@ -93,7 +190,7 @@ impl TypeUseSchema {
         params.insert("id".to_string(), id);
         params.insert("owner_id".to_string(), owner_id);
         params.insert("root_type_id".to_string(), root_type_id);
-        params.insert("role".to_string(), cozo::DataValue::from(role));
+        params.insert("role".to_string(), cozo::DataValue::from(role.as_str()));
         insert_modifiers(&mut params, polarity, for_lifetimes);
 
         db.put_row(Self::RELATION, params)
@@ -357,7 +454,7 @@ impl TypeContainsSchema {
         db: &impl PutRow,
         parent_type_id: cozo::DataValue,
         child_type_id: cozo::DataValue,
-        kind: &'static str,
+        kind: TypeContainmentKind,
         position: Option<usize>,
         polarity: Option<Polarity>,
         for_lifetimes: &[String],
@@ -365,7 +462,7 @@ impl TypeContainsSchema {
         let mut params = BTreeMap::new();
         params.insert("parent_type_id".to_string(), parent_type_id);
         params.insert("child_type_id".to_string(), child_type_id);
-        params.insert("kind".to_string(), cozo::DataValue::from(kind));
+        params.insert("kind".to_string(), cozo::DataValue::from(kind.as_str()));
         params.insert(
             "position".to_string(),
             cozo::DataValue::from(position.map_or(-1_i64, |idx| idx as i64)),
