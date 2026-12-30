@@ -490,7 +490,11 @@ async fn a_macro_that_stays_missing_does_not_make_a_package_stale() {
             .nth(3)
             .expect("root")
             .join("house");
-        let is_current = ploke_tui::parser::is_crate_current(&indexed.state.db, &house);
+        let is_current = ploke_tui::parser::is_crate_current(
+            &indexed.state.db,
+            indexed.state.system.known_packages(),
+            &house,
+        );
         assert!(is_current.expect("an answer"));
     }
 }

@@ -16,6 +16,7 @@ use syn_parser::parser::bodies::UseKind;
 
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
+use super::unread_features;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 
@@ -281,6 +282,7 @@ pub fn facts(db: &Database) -> Result<Facts, XtaskError> {
     });
     let mut facts = graph.pieces(&known, drafts);
     graph.unread(&Rows(db), &mut facts)?;
+    unread_features::mark(db, &mut facts)?;
     Ok(facts)
 }
 
@@ -472,9 +474,10 @@ impl Graph {
                 names.taken.insert(text(&row[0]));
             }
         }
-        // Features are those of a package. One that is off in any counts as not certain, which `condition` cannot say, so
-        // only names that no package has switched on are off.
-        for row in rows.of("?[name] := *crate_feature{owner_id, name, is_on: true @ 'NOW'}")? {
+        // On in the build, or not known, though the package was read without it.
+        let script = "?[name] := *crate_feature{owner_id, name, is_on: true @ 'NOW'}
+            ?[name] := *crate_feature{owner_id, name, in_build @ 'NOW'}, in_build != false";
+        for row in rows.of(script)? {
             names.features.insert(text(&row[0]));
         }
         let mut signatures = HashMap::new();
