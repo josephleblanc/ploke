@@ -12,8 +12,8 @@ use crate::helpers::assoc_owner;
 use crate::item_docs::{all_docs, docs_of};
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
-    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, FILE_CONTENTS_RULES, METHOD_NODE_ANCESTOR_RULE,
-    PendingItem,
+    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
+    MODULES_IN_FILES_RULES, PendingItem,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -2816,8 +2816,8 @@ desc[id] := parent_of[id, parent], desc[parent]
         let item_rules = NodeType::primary_and_assoc_nodes()
             .iter()
             .map(|ty| {
-                let rows = ty.embeddable_rows("id, name, tracking_hash: hash, span");
-                format!("item[id, name, hash, span] := {rows}")
+                let rows = ty.embeddable_in_module("id, name, tracking_hash: hash, span");
+                format!("item[id, name, hash, span, module] := {rows}")
             })
             .join("\n");
         // The row of a file lists all that is in it, so it is read once and not again for each item.
@@ -2825,13 +2825,12 @@ desc[id] := parent_of[id, parent], desc[parent]
             r#"
 {item_rules}
 wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
-{FILE_CONTENTS_RULES}
+{MODULES_IN_FILES_RULES}
 file_row[file, file_path, file_hash, namespace] :=
     *file_mod{{owner_id: file, file_path, file_hash, namespace @ 'NOW'}}
 ?[id, name, file_path, file_hash, hash, span, namespace] :=
-    item[id, name, hash, span],
-    in_file[id, file],
-    id != file,
+    item[id, name, hash, span, module],
+    module_in[module, file],
     file_row[file, file_path, file_hash, namespace]
 {COMPUTE_ONCE}
 "#
@@ -3343,6 +3342,44 @@ mod tests {
             .filter(|row| row[op].get_str().is_some_and(|op| op.ends_with("join")))
             .collect();
         assert!(joins.is_empty(), "{joins:?}");
+        // The links are not read: many of them lead to derived impls, which no search shows.
+        let mut tables = plan.rows.iter().map(|row| &row[table]);
+        assert!(tables.all(|name| name.get_str() != Some(":syntax_edge")));
+        Ok(())
+    }
+
+    /// The columns `module_id` and `owner_id` lead to the same files as the links do.
+    #[test]
+    fn all_items_are_what_the_links_lead_to() -> Result<(), PlokeError> {
+        let db = fresh_local_backup_fixture_db(&FIXTURE_NODES_CANONICAL)?;
+        let rules = NodeType::primary_and_assoc_nodes().map(|ty| {
+            let rows = ty.embeddable_rows("id");
+            format!("item[id] := {rows}")
+        });
+        let script = format!(
+            r#"
+{}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{FILE_CONTENTS_RULES}
+?[id, file_path] := item[id], in_file[id, file], id != file, *file_mod{{owner_id: file, file_path @ 'NOW'}}
+{COMPUTE_ONCE}
+"#,
+            rules.join("\n")
+        );
+        let by_links: BTreeSet<_> = db.raw_query(&script)?.rows.into_iter().collect();
+        let found = db.all_items()?.rows.into_iter();
+        let found: Vec<_> = found
+            .map(|row| vec![row[0].clone(), row[2].clone()])
+            .collect();
+        assert_eq!(found.len(), by_links.len(), "no item twice");
+        assert_eq!(found.into_iter().collect::<BTreeSet<_>>(), by_links);
+        // Nothing has a vector yet.
+        db.ensure_vector_embedding_relation(&EmbeddingSet::default())?;
+        let pending = db.list_pending()?;
+        let pending: BTreeSet<_> = pending.iter().map(|item| item.id).collect();
+        let ids = by_links.iter().map(|row| to_uuid(&row[0]));
+        assert_eq!(pending, ids.collect::<Result<_, _>>()?);
+        assert!(!pending.is_empty());
         Ok(())
     }
 
@@ -3350,7 +3387,7 @@ mod tests {
     use crate::Database;
     use crate::DbError;
     use crate::RestoredEmbeddingSet;
-    use crate::multi_embedding::db_ext::EmbeddingExt;
+    use crate::multi_embedding::db_ext::{EmbeddingExt, FILE_CONTENTS_RULES};
     use crate::multi_embedding::hnsw_ext::HnswExt;
     use crate::multi_embedding::schema::CozoEmbeddingSetExt;
     use cozo::{Db, MemStorage, ScriptMutability};
@@ -3386,7 +3423,9 @@ mod tests {
     use tracing_subscriber::util::SubscriberInitExt;
     use uuid::Uuid;
 
-    use ploke_test_utils::{WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root};
+    use ploke_test_utils::{
+        FIXTURE_NODES_CANONICAL, WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root,
+    };
 
     fn setup_db() -> Database {
         let db = Db::new(MemStorage::default()).unwrap();

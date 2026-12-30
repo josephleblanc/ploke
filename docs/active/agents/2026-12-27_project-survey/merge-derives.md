@@ -59,6 +59,61 @@ and 4,172 derives of packages are such calls. A version that records the built-i
 them: listing takes 1.8 s, the edges 1.9 s, and the first index is hardly faster (11.3 s). So a switch must not work that
 way.
 
+### Where the time goes
+
+`a6026de13`, median of 4 runs in turns, with timers put in for the measurement. In this run derives cost 2.5 s until
+ready (3.2 s in the one above: runs differ by up to 1 s) and 0.9 s of the scan.
+
+| | First index: without | with | Scan of the largest crate: without | with |
+|---|---|---|---|---|
+| Parsing | 2.33 s | 3.27 s | 0.76 s | 0.92 s |
+| of that, reading packages that a derive's name can lead to | - | 1.03 s | - | 0.00 s |
+| of that, making and visiting the impls | - | 0.15 s | - | 0.07 s |
+| Linking types | 0.17 s | 0.21 s | 0.06 s | 0.09 s |
+| Making rows | 1.24 s | 1.57 s | 0.47 s | 0.69 s |
+| Comparing with what is stored | 0.22 s | 0.29 s | 1.24 s | 1.75 s |
+| Import | 1.22 s | 1.68 s | 0.00 s | 0.00 s |
+| Listing what is not expanded | 0.01 s | 0.41 s | - | - |
+| Keyword index | 3.94 s | 4.21 s | 4.00 s | 4.17 s |
+
+The packages are read once. Without derives some of them are never read, so the time is not only that of the lookup.
+
+**Keyword index.** It has the same 29,764 items with and without derives, so nothing of a derived impl is in it, nor
+has any of them a vector. But the query for these items went through all links of a file, also to each derived impl and
+method, and a new keyword index asks it twice. It now takes the module from the row of each item and reads no links.
+Median of 4 runs in turns:
+
+| | Before | After |
+|---|---|---|
+| The query, with derives | 0.79 s | 0.49 s |
+| The query, without | 0.57 s | 0.41 s |
+| Keyword index, with derives | 4.59 s | 3.93 s |
+| Keyword index, without | 4.14 s | 3.75 s |
+| First index until ready, with derives | 13.0 s | 12.1 s |
+
+The list of items without a vector (`list_pending`) went the same way and has the same change; its time was not measured.
+
+## Derives that rustc refuses
+
+61 sources, each asked alone with rustc 1.101. ploke made an impl, or said nothing, for these; now each has a gap that
+names the cause:
+
+| Source | rustc | Gap |
+|---|---|---|
+| A macro call in the type of a field, and the item has type parameters | error | the call in the field |
+| A derive on a function, trait, alias, impl, module, constant, static, `use`, `macro_rules!`, method, `extern` block or macro call | E0774 | only a struct, an enum or a union can have a derive |
+| The same derive twice on an item | E0119 | the item has this derive a second time |
+
+Already right: `Default` on an enum with no, two or a wrong `#[default]`; derives on a union other than `Clone`, `Copy` and `Eq`;
+lists that are not well formed; names that do not exist.
+
+Not recognised, since all impls of the program are needed: `Eq` without `PartialEq`, `Copy` without `Clone`, a derive beside an
+impl by hand. Also not: `#[default]` without `derive(Default)`, where the error is about the attribute, and derives on a field,
+variant, parameter or statement, where ploke looks at no attribute macros.
+
+An attribute macro above a derive (`#[some_macro] #[derive(Clone)] fn f() {}`) may take the derive away, so rustc can
+accept it. `a6026de13` does not look at that and says that the derive is refused. Lane `attrs` has this case.
+
 ## What could no longer be asked
 
 | | (b) | (c) |
