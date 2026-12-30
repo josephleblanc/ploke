@@ -166,20 +166,22 @@ impl<'a> From<&'a Bound> for Modifiers<'a> {
     }
 }
 
-fn insert_modifiers(params: &mut BTreeMap<String, cozo::DataValue>, modifiers: Modifiers<'_>) {
-    let Modifiers {
-        is_tilde_const,
-        polarity,
-        for_lifetimes,
-    } = modifiers;
-    params.insert("is_tilde_const".to_string(), is_tilde_const.into());
-    let polarity = polarity.map_or(cozo::DataValue::Null, |of| of.as_str().into());
-    let names = for_lifetimes.iter().map(|name| name.as_str().into());
-    params.insert("polarity".to_string(), polarity);
-    params.insert(
-        "for_lifetimes".to_string(),
-        cozo::DataValue::List(names.collect()),
-    );
+impl Modifiers<'_> {
+    fn columns(self) -> [(&'static str, cozo::DataValue); 3] {
+        let Modifiers {
+            is_tilde_const,
+            polarity,
+            for_lifetimes,
+        } = self;
+        let polarity = polarity.map_or(cozo::DataValue::Null, |of| of.as_str().into());
+        let names = for_lifetimes.iter().map(|name| name.as_str().into());
+        let names = cozo::DataValue::List(names.collect());
+        [
+            ("is_tilde_const", is_tilde_const.into()),
+            ("polarity", polarity),
+            ("for_lifetimes", names),
+        ]
+    }
 }
 
 pub struct TypeUseSchema;
@@ -214,14 +216,13 @@ impl TypeUseSchema {
         role: TypeUseRole,
         modifiers: Modifiers<'_>,
     ) -> Result<(), TransformError> {
-        let mut params = BTreeMap::new();
-        params.insert("id".to_string(), id);
-        params.insert("owner_id".to_string(), owner_id);
-        params.insert("root_type_id".to_string(), root_type_id);
-        params.insert("role".to_string(), cozo::DataValue::from(role.as_str()));
-        insert_modifiers(&mut params, modifiers);
-
-        db.put_row(Self::RELATION, params)
+        let row = [
+            ("owner_id", owner_id),
+            ("id", id),
+            ("root_type_id", root_type_id),
+            ("role", role.as_str().into()),
+        ];
+        db.put_row(Self::RELATION, row.into_iter().chain(modifiers.columns()))
     }
 
     pub fn insert_param_slot(
@@ -445,11 +446,7 @@ fn insert_coordinate_relation(
     relation: &str,
     values: &[(&str, cozo::DataValue)],
 ) -> Result<(), TransformError> {
-    let row = values
-        .iter()
-        .map(|(name, value)| (name.to_string(), value.clone()))
-        .collect();
-    db.put_row(relation, row)
+    db.put_row(relation, values.iter().cloned())
 }
 
 fn int(value: usize) -> cozo::DataValue {
@@ -487,17 +484,14 @@ impl TypeContainsSchema {
         position: Option<usize>,
         modifiers: Modifiers<'_>,
     ) -> Result<(), TransformError> {
-        let mut params = BTreeMap::new();
-        params.insert("parent_type_id".to_string(), parent_type_id);
-        params.insert("child_type_id".to_string(), child_type_id);
-        params.insert("kind".to_string(), cozo::DataValue::from(kind.as_str()));
-        params.insert(
-            "position".to_string(),
-            cozo::DataValue::from(position.map_or(-1_i64, |idx| idx as i64)),
-        );
-        insert_modifiers(&mut params, modifiers);
-
-        db.put_row(Self::RELATION, params)
+        let position = position.map_or(-1_i64, |idx| idx as i64);
+        let row = [
+            ("parent_type_id", parent_type_id),
+            ("child_type_id", child_type_id),
+            ("kind", kind.as_str().into()),
+            ("position", position.into()),
+        ];
+        db.put_row(Self::RELATION, row.into_iter().chain(modifiers.columns()))
     }
 }
 
@@ -506,7 +500,7 @@ impl SyntacticRelationSchema {
     pub fn relation_to_params(
         &self,
         relation: &SyntacticRelation,
-    ) -> BTreeMap<String, cozo::DataValue> {
+    ) -> [(&'static str, cozo::DataValue); 5] {
         let source_id = relation.source().to_cozo_uuid();
         let target_id = relation.target().to_cozo_uuid();
         let relation_kind = relation.kind_str();
@@ -538,22 +532,13 @@ impl SyntacticRelationSchema {
         };
         // ANCHOR_END: impl_trait_associated_edges
 
-        BTreeMap::from([
-            (schema.source_id().to_string(), source_id),
-            (schema.target_id().to_string(), target_id),
-            (
-                schema.relation_kind().to_string(),
-                cozo::DataValue::from(relation_kind),
-            ),
-            (
-                schema.source_kind().to_string(),
-                cozo::DataValue::from(source_kind),
-            ),
-            (
-                schema.target_kind().to_string(),
-                cozo::DataValue::from(target_kind),
-            ),
-        ])
+        [
+            (schema.source_id(), source_id),
+            (schema.target_id(), target_id),
+            (schema.relation_kind(), relation_kind.into()),
+            (schema.source_kind(), source_kind.into()),
+            (schema.target_kind(), target_kind.into()),
+        ]
     }
 
     /// Inserts a syntactic relation into the database
@@ -574,48 +559,28 @@ impl TypeRelationSchema {
         relation: &TypeRelation,
     ) -> Result<(), TransformError> {
         let schema = &TypeRelationSchema::SCHEMA;
-        let params = match relation {
-            TypeRelation::Ordinary { source, target } => BTreeMap::from([
-                (schema.source_id().to_string(), source.to_cozo_uuid()),
-                (
-                    schema.target_id().to_string(),
-                    syn_parser::parser::nodes::AnyNodeId::from(*target).to_cozo_uuid(),
-                ),
-                (
-                    schema.relation_kind().to_string(),
-                    cozo::DataValue::from(relation.kind_str()),
-                ),
-                (
-                    schema.source_kind().to_string(),
-                    cozo::DataValue::from(source.kind_name()),
-                ),
-                (
-                    schema.target_kind().to_string(),
-                    cozo::DataValue::from(format!("{:?}", target.kind())),
-                ),
-            ]),
-            TypeRelation::Trait { source, target } => BTreeMap::from([
-                (schema.source_id().to_string(), source.to_cozo_uuid()),
-                (
-                    schema.target_id().to_string(),
-                    syn_parser::parser::nodes::AnyNodeId::from(*target).to_cozo_uuid(),
-                ),
-                (
-                    schema.relation_kind().to_string(),
-                    cozo::DataValue::from(relation.kind_str()),
-                ),
-                (
-                    schema.source_kind().to_string(),
-                    cozo::DataValue::from(source.kind_name()),
-                ),
-                (
-                    schema.target_kind().to_string(),
-                    cozo::DataValue::from(format!("{:?}", target.kind())),
-                ),
-            ]),
+        let (source, source_kind, target, target_kind) = match relation {
+            TypeRelation::Ordinary { source, target } => (
+                source.to_cozo_uuid(),
+                source.kind_name(),
+                syn_parser::parser::nodes::AnyNodeId::from(*target),
+                format!("{:?}", target.kind()),
+            ),
+            TypeRelation::Trait { source, target } => (
+                source.to_cozo_uuid(),
+                source.kind_name(),
+                syn_parser::parser::nodes::AnyNodeId::from(*target),
+                format!("{:?}", target.kind()),
+            ),
         };
-
-        db.put_row(schema.relation, params)
+        let row = [
+            (schema.source_id(), source),
+            (schema.target_id(), target.to_cozo_uuid()),
+            (schema.relation_kind(), relation.kind_str().into()),
+            (schema.source_kind(), source_kind.into()),
+            (schema.target_kind(), target_kind.into()),
+        ];
+        db.put_row(schema.relation, row)
     }
 }
 

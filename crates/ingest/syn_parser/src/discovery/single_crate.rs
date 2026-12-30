@@ -16,7 +16,7 @@
 use ploke_core::{CrateId, PROJECT_NAMESPACE_UUID, file_hash::InputsHash};
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -586,6 +586,8 @@ pub struct TargetSpec {
     pub kind: TargetKind,
     pub name: String,
     pub root: PathBuf,
+    /// Of its own table in the manifest, or else of the package.
+    pub edition: cargo_toml::Edition,
 }
 
 /// Optional selector to focus discovery output on one target.
@@ -613,7 +615,8 @@ pub struct CrateContext {
     pub namespace: Uuid,
     /// The absolute path to the crate's root directory (containing Cargo.toml).
     pub root_path: PathBuf,
-    /// List of all `.rs` files found within the crate's source directories.
+    /// List of all `.rs` files found within the crate's source directories. In a parsed graph also those that
+    /// `mod` lines name elsewhere. `MacroCall::included` has the files of `include!`.
     pub files: Vec<PathBuf>,
     /// Enumerated Cargo target roots discovered for this crate.
     pub targets: Vec<TargetSpec>,
@@ -646,6 +649,31 @@ pub struct CrateContext {
 }
 
 impl CrateContext {
+    /// Adds files that discovery does not list.
+    pub(crate) fn read_also(&mut self, files: impl IntoIterator<Item = PathBuf>) {
+        let mut files: Vec<_> = files.into_iter().collect();
+        files.retain(|file| self.files.binary_search(file).is_err());
+        self.inputs_hash = self.inputs_hash_with(files.iter().map(PathBuf::as_path));
+        self.files.extend(files);
+        self.files.sort();
+        self.files.dedup();
+    }
+
+    /// The hash of all that was read, if `parsed` are the files of an earlier parse, or a part of them. `None` if one of
+    /// them is gone.
+    pub fn inputs_hash_with<'a>(
+        &self,
+        parsed: impl IntoIterator<Item = &'a Path>,
+    ) -> Option<InputsHash> {
+        let listed: BTreeSet<&Path> = self.files.iter().map(PathBuf::as_path).collect();
+        let others = parsed.into_iter().filter(|file| !listed.contains(file));
+        let others: BTreeSet<&Path> = others.collect();
+        match others.is_empty() {
+            true => self.inputs_hash,
+            false => self.inputs_hash?.with_files(others).ok(),
+        }
+    }
+
     /// What `env!` gives in the package, as far as it is known. `None` if nothing says that there is such a
     /// variable.
     pub(crate) fn variable(&self, name: &str) -> Result<Option<String>, &ScriptGap> {
@@ -669,6 +697,13 @@ impl CrateContext {
             .iter()
             .filter(|target| target.kind.is_product());
         products.map(|target| target.root.as_path())
+    }
+
+    /// The edition of the target with this root file.
+    pub fn edition_of(&self, root: &Path) -> cargo_toml::Edition {
+        let mut targets = self.targets.iter();
+        let target = targets.find(|target| target.root == root);
+        target.map_or(self.edition, |target| target.edition)
     }
 
     /// Returns the features of the crate.

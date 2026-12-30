@@ -74,3 +74,34 @@ With `syn`, the tokens, the buffer and the tree alone take about 260 ms for `syn
 than rust-analyzer needs for everything (207 and 310 ms). So with one thread and the present allocator, ploke cannot be
 as fast as rust-analyzer while it uses `syn`, whatever happens to the rest. A faster allocator would lower this too, by
 how much is not measured. With four threads, `tokio` takes ploke as long as rust-analyzer with one.
+
+## Storing: rows in one piece (2026-12-30, second part)
+
+After the first part, storing took 6.7 of 10.6 s for ploke's workspace with four threads, since it uses one thread. Each
+row was a map with copies of the column names, then a key and values in a tree, then a copy for the import. Now it is one
+list from the parse to the import. Medians of five alternating rounds, in ms, and peak of the process in MB, both on
+`wren/merged` at `a9e5570dd`:
+
+| Package | Threads | Storing | All | Memory |
+|---|---|---|---|---|
+| ploke, all members | 1 | 6024 -> 5165 | 13558 -> 12870 | 752 -> 640 |
+| | 4 | 6707 -> 5086 | 10556 -> 8881 | 790 -> 673 |
+| `syn` 2.0.100 | 1 | 467 -> 405 | 1100 -> 1024 | 155 -> 135 |
+| | 4 | 437 -> 322 | 815 -> 707 | 178 -> 159 |
+| `tokio` 1.52.3 | 1 | 157 -> 131 | 944 -> 914 | 101 -> 92 |
+| | 4 | 156 -> 131 | 452 -> 439 | 111 -> 102 |
+
+Storing the same workspace once more, with nothing changed (three rounds, four threads, time with parsing it again left
+out): 9.2 -> 7.9 s, peak 1056 -> 952 MB. Most of that time is Cozo reading the old rows by their IDs.
+
+What remains while storing, by share of the whole run with one thread, from one profile before the last merge:
+
+- The import of Cozo: 14%.
+- `put_type_users`: 2.7%, and 15% of the memory at the peak. IDs as `Uuid` instead of `DataValue`, and dropping its maps
+  before the rows are made, would help. Lane `reach` has the file.
+- `dependencies_of`: 1.8%. It reads `Cargo.lock` again for each member. Lane `cache` has the file.
+- Making the other rows: about 10%, on one thread. The tables do not depend on each other.
+- With one arena of glibc (`MALLOC_ARENA_MAX=1`) the peak is about 150 MB lower with one thread, and parsing with four threads
+  takes five times as long. So a good part of the memory of the process is free memory that another thread cannot use.
+
+The programs are in `tools/pace`: copy `pace.rs` and `rows.rs` to `crates/ingest/ploke-transform/examples` to build them.
