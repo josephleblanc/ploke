@@ -1899,10 +1899,12 @@ impl Database {
     /// come along as they are.
     pub fn open_backup(backup: &Path) -> Result<Self, PlokeError> {
         // Cozo panics when it meets a torn page or value. All that it was filling is dropped then.
-        std::panic::catch_unwind(|| Self::read_backup(backup)).unwrap_or_else(|_| {
-            Err(DbError::BackupDamaged {
+        std::panic::catch_unwind(|| Self::read_backup(backup)).unwrap_or_else(|panic| {
+            let text = panic.downcast_ref::<String>().map(String::as_str);
+            let text = text.or_else(|| panic.downcast_ref::<&str>().copied());
+            Err(DbError::BackupPanicked {
                 path: backup.to_path_buf(),
-                reason: "its content cannot be read".to_string(),
+                panic: text.unwrap_or("a panic without a text").to_string(),
             }
             .into())
         })

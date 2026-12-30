@@ -48,6 +48,12 @@ pub enum DbError {
     BackupDamaged { path: PathBuf, reason: String },
 
     #[error(
+        "Reading the saved database '{}' ended in a panic: {panic}. \
+         It is not known whether the file or ploke is at fault. Index the code again to replace the file.", .path.display()
+    )]
+    BackupPanicked { path: PathBuf, panic: String },
+
+    #[error(
         "Saved database '{}' has {}, and this version of ploke needs data format {}. \
          Index the code again to replace it.",
         .path.display(),

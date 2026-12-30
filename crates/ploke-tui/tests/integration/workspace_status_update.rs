@@ -610,6 +610,37 @@ async fn a_member_added_to_a_workspace_of_one_is_shown() {
     assert!(refused.is_some_and(|error| error.contains("added: 1")));
 }
 
+/// A second checkout of the open workspace has crates of the same names, so it is refused. The first one stays as it was.
+#[tokio::test]
+async fn a_workspace_that_cannot_be_stored_leaves_the_open_one() {
+    let _config_lock = crate::workspace_registry_env_lock().lock().await;
+    let config = tempfile::tempdir().expect("temp config");
+    let _guard = XdgConfigHomeGuard::set_to(config.path());
+    let (_dir, root) = private_workspace();
+    let (state, bus) = indexed(&root).await;
+    let (_other_dir, other_root) = private_workspace();
+    // Stored before the member that is refused.
+    set_members(&other_root, &["a_lamp", KEPT, OTHER]);
+
+    let target = Some(IndexTargetDir::new(other_root.clone()));
+    index_workspace(&state, &bus, target, true).await;
+
+    let failure = state
+        .with_system_read(|sys| sys.last_parse_failure().cloned())
+        .await;
+    let failure = failure.expect("a refusal").message;
+    assert!(failure.contains("already loaded from"), "{failure}");
+    let workspaces = "?[root_path] := *workspace_metadata { root_path @ 'NOW' }";
+    let workspaces = state.db.raw_query(workspaces).expect("workspaces").rows;
+    assert_eq!(workspaces, [[DataValue::from(root.display().to_string())]]);
+    let crates = state.db.list_crate_context_rows().expect("crates");
+    assert_eq!(crates.len(), 2, "{crates:?}");
+    let other = root.join(OTHER).display().to_string();
+    workspace_remove_for_test(&state, &bus, other)
+        .await
+        .expect("the open workspace can be worked with");
+}
+
 /// `/workspace rm` leaves one member of two loaded, then a third is added.
 #[tokio::test]
 async fn a_member_added_beside_an_unloaded_one_is_shown() {

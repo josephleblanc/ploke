@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability};
@@ -9,10 +9,11 @@ use syn_parser::{
 };
 
 use crate::error::TransformError;
-use crate::schema::crate_node::WorkspaceMetadataSchema;
+use crate::schema::crate_node::{CrateContextSchema, WorkspaceMetadataSchema};
 use tracing::instrument;
+use uuid::Uuid;
 
-use super::{CrateChange, compare_parsed_graph, link_packages};
+use super::{CrateChange, compare_parsed_graph, link_packages, remove_crate};
 
 /// Transforms workspace metadata into a database row and then transforms each parsed crate graph.
 #[instrument(skip_all, fields(crate_count = parsed_workspace.crates.len()))]
@@ -25,14 +26,16 @@ pub fn transform_parsed_workspace(
     })
 }
 
-/// Writes the workspace metadata and stores each crate with `store_crate`, which leaves the links between them to this.
+/// Stores each crate with `store_crate`, which leaves the links between them to this, and then the row of the workspace.
+///
+/// If one of them fails, the crates that are new here are removed again and the row stays as it was. So the open workspace
+/// can still be worked with, also if this was another one. A crate that was stored before is up to date then, or as it was.
 pub fn store_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
     store_crate: impl Fn(ParsedCodeGraph, &[ModuleTree]) -> Result<CrateChange, TransformError>,
 ) -> Result<Vec<CrateChange>, TransformError> {
-    transform_workspace_metadata(db, &parsed_workspace.workspace)?;
-
+    let before = stored_crates(db)?;
     let mut changes = Vec::new();
     let store_all = || {
         for parsed_crate in parsed_workspace.crates {
@@ -50,8 +53,48 @@ pub fn store_parsed_workspace(
     };
     let stored = store_all();
     // Also if a crate is refused, since those before it are stored.
-    link_packages(db, &changes)?;
-    stored.map(|()| changes)
+    let linked = link_packages(db, &changes);
+    let stored = stored.and(linked);
+    let stored = stored.and_then(|_| transform_workspace_metadata(db, &parsed_workspace.workspace));
+    if let Err(error) = stored {
+        return Err(match remove_new_crates(db, &before) {
+            Ok(()) => error,
+            Err(left) => TransformError::Transformation(format!(
+                "{error}. What was stored of the workspace could not be removed: {left}"
+            )),
+        });
+    }
+    Ok(changes)
+}
+
+/// The root of each stored crate, by its namespace.
+fn stored_crates(db: &Db<MemStorage>) -> Result<BTreeMap<Uuid, String>, TransformError> {
+    let script = format!(
+        "?[id, root_path] := *{} {{ id, root_path @ 'NOW' }}",
+        CrateContextSchema::SCHEMA.relation
+    );
+    let found = db.run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)?;
+    let crates = found.rows.iter().map(|row| match &row[..] {
+        [DataValue::Uuid(id), DataValue::Str(root)] => Ok((id.0, root.to_string())),
+        other => Err(TransformError::Database(format!(
+            "expected the ID and the root of a crate, found {other:?}"
+        ))),
+    });
+    crates.collect()
+}
+
+/// Removes the crates that are not in `before`. A renamed package has a new ID in its old folder, and stays.
+fn remove_new_crates(
+    db: &Db<MemStorage>,
+    before: &BTreeMap<Uuid, String>,
+) -> Result<(), TransformError> {
+    let roots: BTreeSet<_> = before.values().collect();
+    for (namespace, root) in stored_crates(db)? {
+        if !before.contains_key(&namespace) && !roots.contains(&root) {
+            remove_crate(db, namespace)?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn transform_workspace_metadata(
