@@ -1,5 +1,7 @@
+mod assoc_types;
 mod error;
 pub mod id_resolver;
+pub mod impls;
 mod logging;
 pub(crate) mod module_files;
 pub mod module_tree;
@@ -11,7 +13,7 @@ pub mod unresolved;
 #[cfg(not(feature = "not_wip_marker"))]
 pub mod traversal;
 
-use std::{collections::HashSet, path::PathBuf};
+use std::path::PathBuf;
 
 pub use error::ModuleTreeError;
 pub use relation_indexer::RelationIndexer;
@@ -30,8 +32,9 @@ use crate::parser::{
     relations::SyntacticRelation,
 };
 pub use colored::Colorize;
+use fxhash::{FxHashMap, FxHashSet};
 use log::debug; // Import the debug macro
-use std::{collections::HashMap, path::Path};
+use std::path::Path;
 
 #[allow(unused_imports)]
 use std::collections::VecDeque;
@@ -74,10 +77,10 @@ impl From<SyntacticRelation> for TreeRelation {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct PruningResult {
     /// IDs of the top-level file ModuleNodes that were pruned because they were unlinked.
-    pub pruned_module_ids: HashSet<ModuleNodeId>,
+    pub pruned_module_ids: FxHashSet<ModuleNodeId>,
     /// IDs of all items (including the modules themselves and items they contained)
     /// that were associated with the pruned modules.
-    pub pruned_item_ids: HashSet<AnyNodeId>, // Changed: Use AnyNodeId
+    pub pruned_item_ids: FxHashSet<AnyNodeId>, // Changed: Use AnyNodeId
     /// The actual TreeRelation instances that were removed from the ModuleTree.
     pub pruned_relations: Vec<TreeRelation>,
 }

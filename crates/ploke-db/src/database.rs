@@ -2505,14 +2505,13 @@ desc[id] := parent_of[id, parent], desc[parent]
         let exports = exports.filter(|export| !written_above.contains(&export.relation.as_str()));
         self.write_rows(&exports.cloned().collect_vec())
             .map_err(NamespaceImportError::from)?;
-
-        // Names in the crates that use this one lead to its items again
-        let change = CrateChange {
+        // The imported links say where its names led in the other database, and crates that are here can name it.
+        let imported = CrateChange {
             crates: BTreeSet::from([artifact.namespace]),
             is_seen_by_others: true,
             ..CrateChange::default()
         };
-        link_packages(self, &[change])
+        link_packages(self, &[imported])
             .map_err(transform_failed)
             .map_err(NamespaceImportError::from)?;
 

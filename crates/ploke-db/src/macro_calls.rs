@@ -60,11 +60,22 @@ pub struct MadeBy {
     pub site: CallSite,
     /// The macro whose definition has the rest of the text of the item.
     pub from: UsedMacro,
+    /// The file with the call of that macro, or with the text itself if the macro is `include!`. `None` if that is the
+    /// file of `site`.
+    pub included: Option<IncludedFile>,
     pub text: TextOrigin,
     /// What else the call in the file made.
     pub others: MadeItems,
     /// Calls that it made and that are not expanded.
     pub gaps: Vec<Gap>,
+}
+
+/// A file that `include!` brings in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncludedFile {
+    pub path: PathBuf,
+    /// The build script writes it.
+    pub is_generated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +90,8 @@ pub enum TextOrigin {
 pub struct UsedMacro {
     /// As written in the call.
     pub path: String,
+    /// It is a name in `#[derive(..)]`.
+    pub is_derive: bool,
     /// Another package that has the definition: `bitflags 2.9.1`.
     pub package: Option<String>,
     /// `None` if that package is not loaded.
@@ -97,6 +110,15 @@ pub struct Gap {
     around: BTreeSet<Uuid>,
     /// The type with the `#[derive(..)]`, if it is one. That makes impls only.
     pub derives_on: Option<Uuid>,
+    /// It stands for a type, so no item is missing: the type of one is not known.
+    pub is_type: bool,
+}
+
+impl Gap {
+    /// Whether an item with a name, other than a method of a type, can be missing because of it.
+    pub fn hides_items(&self) -> bool {
+        self.derives_on.is_none() && !self.is_type
+    }
 }
 
 /// One place in a file where a macro is used.
@@ -135,9 +157,9 @@ tree[root, inner] := tree[root, call], *macro_call{ id: call, inner_ids @ 'NOW' 
 pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     let now = Moment::now(db);
     let script = r#"
-?[call, made_span, path, macro_id, package, written] := id = $id,
+?[call, made_span, path, macro_id, package, written, derives_on] := id = $id,
     *item_of_call{ item_id: id, call_id: call, made_span @ 'NOW' },
-    *macro_call{ id: call, path, macro_id, macro_package: package, written @ 'NOW' }
+    *macro_call{ id: call, path, macro_id, macro_package: package, written, derives_on @ 'NOW' }
 "#;
     let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(item)))]);
     let rows = now.rows(script, params)?;
@@ -159,11 +181,13 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     };
     let from = UsedMacro {
         path: to_string(&row[2])?,
+        is_derive: row[6] != DataValue::Null,
         package,
         definition,
     };
     let site = sites(now, &[call].into())?.remove(&call);
     let site = site.ok_or_else(|| no_site(call))?;
+    let included = included_in(now, call, site.namespace)?;
     let root = BTreeSet::from([site.id]);
     let made = made_items(now, &root)?.remove(&site.id).unwrap_or_default();
     let others = made.into_iter().filter(|other| *other != item).collect();
@@ -171,10 +195,41 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     Ok(Some(MadeBy {
         site,
         from,
+        included,
         text,
         others: show(&Named::find(now, &others)?, &others),
         gaps,
     }))
+}
+
+/// The file that this call brings in, or else the nearest call that made it.
+fn included_in(
+    moment: Moment,
+    call: Uuid,
+    namespace: Uuid,
+) -> Result<Option<IncludedFile>, DbError> {
+    let script =
+        "?[file, outer] := *macro_call{ id: $id, included_path: file, outer_id: outer @ 'NOW' }";
+    let mut next = Some(call);
+    while let Some(call) = next {
+        let params = BTreeMap::from([("id".to_string(), uuid_value(call))]);
+        let rows = moment.rows(script, params)?;
+        let row = rows.first().ok_or_else(|| no_site(call))?;
+        if row[0] != DataValue::Null {
+            let path = PathBuf::from(to_string(&row[0])?);
+            let script = "?[folder] := *build_script{ id: $id, out_dir: folder @ 'NOW' }";
+            let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
+            let folders = moment.rows(script, params)?;
+            let mut folders = folders.iter().filter_map(|row| row[0].get_str());
+            let is_generated = folders.any(|folder| path.starts_with(folder));
+            return Ok(Some(IncludedFile { path, is_generated }));
+        }
+        next = match &row[1] {
+            DataValue::Null => None,
+            outer => Some(to_uuid(outer)?),
+        };
+    }
+    Ok(None)
 }
 
 fn no_site(call: Uuid) -> DbError {
@@ -355,9 +410,10 @@ pub fn gaps_at(db: &Database, file: &Path, path: &[String]) -> Result<Vec<Gap>, 
         }
         last -= 1;
     }
-    // A derive makes no item of a module, and it can make a method of a type, which is on the path like a module
+    // A derive or a type makes no item of a module, and it can be why a type lacks a method. A type is on the path like
+    // a module
     let is_in_type = path.len() > last;
-    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.derives_on.is_none()));
+    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.hides_items()));
     Ok(gaps)
 }
 
@@ -392,7 +448,7 @@ is_module[id] := climbed[id], *module{{ id @ 'NOW' }}
 module_of[id, module] := owner_of[id, module], is_module[module]
 module_of[id, module] := owner_of[id, owner], not is_module[owner], outer_of[owner, module]
 all_around[id, collect(outer)] := around[id, outer]
-?[id, name, cause, package, detail, path, outer, derives_on] := gap[id], *macro_call{{ id, path: name, derives_on @ 'NOW' }},
+?[id, name, cause, package, detail, path, outer, derives_on, place] := gap[id], *macro_call{{ id, path: name, derives_on, place @ 'NOW' }},
     *macro_gap{{ call_id: id, cause, package, detail @ 'NOW' }},
     module_of[id, module], *module{{ id: module, path @ 'NOW' }}, all_around[id, outer]
 {COMPUTE_ONCE}
@@ -417,6 +473,7 @@ all_around[id, collect(outer)] := around[id, outer]
                 DataValue::Null => None,
                 id => Some(to_uuid(id)?),
             },
+            is_type: row[8].get_str() == Some("Type"),
         });
     }
     gaps.sort_by(|a, b| place_of(&a.site).cmp(&place_of(&b.site)));
@@ -574,22 +631,34 @@ pub fn outdated_users(db: &Database) -> Result<Vec<PathBuf>, DbError> {
     Ok(shared.roots(&users))
 }
 
-/// Whether a file with a macro that this crate used is different now, for packages that are not loaded. Reads the files.
+/// The hash of a file, or null if it is not there.
+fn hash_now(file: &DataValue) -> Result<DataValue, DbError> {
+    let bytes = std::fs::read(to_string(file)?).ok();
+    let hash = bytes.map(|bytes| DataValue::Bytes(FileHash::from_bytes(&bytes).0.to_vec()));
+    Ok(hash.unwrap_or(DataValue::Null))
+}
+
+/// Whether a file is different now that is no source file of this crate and that its items come from: one that it includes,
+/// or one with a macro that it used, for packages that are not loaded. Reads the files.
 pub(crate) fn uses_changed_file(db: &Database, namespace: Uuid) -> Result<bool, DbError> {
     let now = Moment::now(db);
+    let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
+    let script = "?[file, hash] := *included_file{ namespace: $id, file_path: file, file_hash: hash @ 'NOW' }";
+    for row in now.rows(script, params.clone())? {
+        if hash_now(&row[0])? != row[1] {
+            return Ok(true);
+        }
+    }
     let script = r#"
 ?[file, hash, root] := *used_macro{ namespace: $id, package_root: root, file_path: file, file_hash: hash @ 'NOW' }
 "#;
-    let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
     let crates = stored_crates(now)?;
     for row in now.rows(script, params)? {
         let root = Path::new(&to_string(&row[2])?).normalize();
         if crates.iter().any(|known| known.root == root) {
             continue;
         }
-        let bytes = std::fs::read(to_string(&row[0])?).ok();
-        let hash = bytes.map(|bytes| DataValue::Bytes(FileHash::from_bytes(&bytes).0.to_vec()));
-        if hash.as_ref() != Some(&row[1]) {
+        if hash_now(&row[0])? != row[1] {
             return Ok(true);
         }
     }

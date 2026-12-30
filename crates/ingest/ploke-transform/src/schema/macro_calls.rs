@@ -6,8 +6,12 @@ define_schema!(MacroCallSchema {
     id: "Uuid",
     // As written: `name` or `a::name`.
     path: "String",
-    // The module, impl, trait, const or static that the made items belong to.
+    // What the call stands for: "Items" or "Type".
+    place: "String",
+    // The module, impl, trait, const or static that the made items belong to. For a type, the item that has it.
     owner_id: "Uuid",
+    // The type that the call makes. Null for items, and if the call is not expanded.
+    type_id: "Uuid?",
     // Of a derive: the struct, enum or union that it is on.
     derives_on: "Uuid?",
     // The call that made this one.
@@ -16,10 +20,12 @@ define_schema!(MacroCallSchema {
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
     macro_package: "String?",
+    // The file that the call brings in, if it is an `include!`. `included_file` has its hash.
+    included_path: "String?",
     span: "[Int; 2]?",
     cfgs: "[String]",
     outcome: "String",
-    // What the call made, if some of it is not in the file.
+    // What the call made: always for a type, and for items if some of it is not in the file.
     made_text: "String?",
     // Which bytes of `made_text` stand in the call that is written in the file: `[made, made, file, file]`.
     written: "[[Int; 4]]",
@@ -28,7 +34,7 @@ define_schema!(MacroCallSchema {
     inner_ids: "[Uuid]",
 });
 
-// Why the items of a call are not in the graph. A call with `outcome` "Gap" has one row, the others none.
+// Why what a call makes is not in the graph. A call with `outcome` "Gap" has one row, the others none.
 define_schema!(MacroGapSchema {
     "macro_gap" keyed_by [call_id],
     call_id: "Uuid",
@@ -61,4 +67,14 @@ define_schema!(UsedMacroSchema {
     file_path: "String",
     file_hash: "Bytes",
     call_ids: "[Uuid]",
+});
+
+// The files that `include!` brought into a crate, and their hashes. The crate comes first, as in `used_macro`. Discovery
+// does not find them, as their paths are known only when the calls are expanded.
+define_schema!(IncludedFileSchema {
+    "included_file" keyed_by [namespace, file_path],
+    namespace: "Uuid",
+    file_path: "String",
+    // Null if there was no such file.
+    file_hash: "Bytes?",
 });

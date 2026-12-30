@@ -32,13 +32,13 @@ pub struct MacroNode {
     pub cfgs: Vec<String>,
 }
 
-/// A macro call where an item could stand, or an entry of a `#[derive(..)]` on one.
+/// A macro call where an item could stand or in the place of a type of an item, or an entry of a `#[derive(..)]` on one.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct MacroCall {
     pub id: MacroCallNodeId,
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
-    pub owner: MacroCallOwner,
+    pub place: CallPlace,
     /// Of a derive: the item that it is on. The impl that it makes follows from that item.
     pub derives_on: Option<DeriveInputId>,
     pub span: ItemSpan,
@@ -50,11 +50,53 @@ pub struct MacroCall {
     /// The package that has the definition, if it is another one, with the version that was read:
     /// `bitflags 2.9.1`.
     pub package: Option<String>,
-    /// What the call made, if some of it is not in the file.
+    /// The file that the call brings in, if it is an `include!`.
+    pub included: Option<IncludedFile>,
+    /// What the call made: always for a type, and for items if some of it is not in the file.
     pub made_text: Option<String>,
     /// Which pieces of `made_text` stand in the call that is written in the file.
     pub written: Vec<WrittenPiece>,
     pub outcome: CallOutcome,
+}
+
+/// What a macro call stands for.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum CallPlace {
+    /// Items that belong to this.
+    Items(MacroCallOwner),
+    /// A type.
+    Type {
+        owner: TypeOwner,
+        /// The type that the call makes. `None` if the call is not expanded: the type is then the call itself.
+        made: Option<OrdinaryTypeUseId>,
+    },
+}
+
+/// The narrowest item that has a type: not the field or the parameter.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TypeOwner {
+    Item(PrimaryNodeId),
+    /// A method, const or type of an impl or a trait.
+    AssocItem(AssociatedItemNodeId),
+}
+
+impl From<TypeOwner> for AnyNodeId {
+    fn from(owner: TypeOwner) -> Self {
+        match owner {
+            TypeOwner::Item(id) => id.into(),
+            TypeOwner::AssocItem(id) => id.into(),
+        }
+    }
+}
+
+impl MacroCall {
+    /// What the made items belong to, or the item that has the type.
+    pub fn owner(&self) -> AnyNodeId {
+        match self.place {
+            CallPlace::Items(owner) => owner.into(),
+            CallPlace::Type { owner, .. } => owner.into(),
+        }
+    }
 }
 
 /// The `macro_rules!` that a call uses.
@@ -76,6 +118,14 @@ pub struct ReadFile {
     pub hash: FileHash,
 }
 
+/// The file of an `include!`, as it was when the call was expanded.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct IncludedFile {
+    pub path: PathBuf,
+    /// `None` if there was no such file.
+    pub hash: Option<FileHash>,
+}
+
 /// Bytes of a made text, and those of the file that they come from.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct WrittenPiece {
@@ -86,7 +136,7 @@ pub struct WrittenPiece {
 /// What became of a macro call.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub enum CallOutcome {
-    /// The items that it makes are in the graph, but for those in `CodeGraph::unread_items`.
+    /// What it makes is in the graph, but for the items in `CodeGraph::unread_items`.
     Expanded,
     Gap(CallGap),
     /// The items are those for the first `mod` line that leads to the file. For another one, of another
@@ -97,7 +147,8 @@ pub enum CallOutcome {
     /// a macro of the same name, the items are not the right ones.
     ExpandedUnsure,
     /// No `Cargo.lock` names the version of the package that has the macro, or the one that it names is not on
-    /// disk. The items are those of the highest version on disk that the manifest takes.
+    /// disk. The items are those of the highest version on disk that the manifest takes. Or the version is right,
+    /// but a package that is not on disk can ask it for more features, and then the macro can be another one.
     ExpandedVersionGuess,
 }
 
@@ -140,6 +191,7 @@ impl CallGap {
             Self::Call(_) => "Call",
             Self::Derive(_) => "Derive",
             Self::Items(_) => "Items",
+            Self::Type(_) => "Type",
             Self::Include(_) => "Include",
             Self::BuildScript(_) => "BuildScript",
             Self::TooDeep(_) => "TooDeep",
@@ -174,6 +226,7 @@ impl CallGap {
             "Call" => Self::Call(detail?),
             "Derive" => Self::Derive(detail?),
             "Items" => Self::Items(detail?),
+            "Type" => Self::Type(detail?),
             "Include" => Self::Include(detail?),
             "BuildScript" => Self::BuildScript(detail?),
             "TooDeep" => Self::TooDeep(limit()?),
@@ -199,6 +252,7 @@ impl CallGap {
             | Self::Call(error)
             | Self::Derive(error)
             | Self::Items(error)
+            | Self::Type(error)
             | Self::Include(error)
             | Self::BuildScript(error) => (None, Some(error.into())),
             Self::TooDeep(limit) | Self::TooLarge(limit) => (None, Some(limit.to_string().into())),
@@ -207,7 +261,7 @@ impl CallGap {
     }
 }
 
-/// Why the items that a macro call makes are not in the graph.
+/// Why what a macro call makes is not in the graph.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CallGap {
     #[error("macro calls are not expanded in this build of ploke")]
@@ -241,6 +295,8 @@ pub enum CallGap {
     Derive(String),
     #[error("what the macro makes is not a list of items: {0}")]
     Items(String),
+    #[error("what the macro makes is not a type: {0}")]
+    Type(String),
     #[error("the file that is included cannot be read: {0}")]
     Include(String),
     #[error("the file that is included is one that the build script writes: {0}")]
@@ -293,6 +349,20 @@ impl MacroNode {
     /// Whether this is a `macro_rules!` with `#[macro_export]`, which makes it an item of the root of its crate.
     pub fn is_exported(&self) -> bool {
         self.kind == MacroKind::DeclarativeMacro && self.visibility == VisibilityKind::Public
+    }
+
+    /// The name by which other crates use the macro. For a derive that is `Name` in `#[proc_macro_derive(Name, ..)]`, and
+    /// not the name of its function. `None` if the attribute has no name, which rustc refuses.
+    pub fn name_for_users(&self) -> Option<&str> {
+        let MacroKind::ProcedureMacro {
+            kind: ProcMacroKind::Derive,
+        } = self.kind
+        else {
+            return Some(&self.name);
+        };
+        let mut attributes = self.attributes.iter();
+        let derive = attributes.find(|attribute| attribute.name == "proc_macro_derive")?;
+        derive.args.first().map(String::as_str)
     }
 }
 
@@ -369,6 +439,7 @@ mod tests {
             CallGap::Call(text()),
             CallGap::Derive(text()),
             CallGap::Items(text()),
+            CallGap::Type(text()),
             CallGap::Include(text()),
             CallGap::BuildScript(text()),
             CallGap::TooDeep(1),
@@ -392,6 +463,7 @@ mod tests {
                 | CallGap::Call(_)
                 | CallGap::Derive(_)
                 | CallGap::Items(_)
+                | CallGap::Type(_)
                 | CallGap::Include(_)
                 | CallGap::BuildScript(_)
                 | CallGap::TooDeep(_)
