@@ -75,6 +75,21 @@ impl Tree {
         }
     }
 
+    /// The names that imports in the code bring, each with its path.
+    pub fn add_imports(&self, found: &mut Vec<(String, Vec<String>)>) {
+        for (_, block) in self.code.blocks.iter() {
+            for one in &block.imports {
+                if let Brings::Name(name) = one.brings {
+                    let path = one
+                        .path
+                        .iter()
+                        .map(|name| self.code.text(*name).to_string());
+                    found.push((self.code.text(name).to_string(), path.collect()));
+                }
+            }
+        }
+    }
+
     fn is_of_std(&self, path: &[Name]) -> bool {
         let first = path.first().map(|name| self.code.text(*name));
         matches!(first, Some("std" | "core"))
@@ -245,10 +260,10 @@ impl Reader<'_> {
             TypeRef::Path(path) => {
                 let own = &self.code[*path];
                 let name = |at: usize| own.names.get(at).map(|name| self.code.text(*name));
-                let last = own.names.last().map(|name| self.code.text(*name));
+                let mut names = own.names.iter().map(|name| self.code.text(*name));
                 matches!(own.start, PathStart::Type(_) | PathStart::Trait { .. })
                     || own.names.len() > 1 && name(0) == Some("Self")
-                    || last.is_some_and(|last| self.names.aliases.contains(last))
+                    || names.any(|name| self.names.aliases.contains(name))
             }
             TypeRef::Array { .. }
             | TypeRef::Function { .. }

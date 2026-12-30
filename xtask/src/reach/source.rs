@@ -37,7 +37,8 @@ pub struct Value {
 pub struct Names {
     /// Built-in names that something else has too, anywhere: `struct u32;`.
     pub taken: HashSet<String>,
-    /// All aliases, as each can stand for a reference.
+    /// All aliases, as each can stand for a reference, also under the name of an import. A package that was not read can have
+    /// aliases, so its name and what is imported from it are here too.
     pub aliases: HashSet<String>,
     /// The features that some package can have. A package is not named here, so only the others are certain, as off.
     pub features: HashSet<String>,
@@ -47,14 +48,10 @@ pub struct Names {
 fn may_be_reference(ty: &syn::Type, names: &Names) -> bool {
     match ty {
         syn::Type::Path(ty) => {
-            let last = ty
-                .path
-                .segments
-                .last()
-                .map(|segment| segment.ident.to_string());
+            let mut parts = ty.path.segments.iter().map(|part| part.ident.to_string());
             ty.qself.is_some()
                 || ty.path.segments[0].ident == "Self" && ty.path.segments.len() > 1
-                || last.is_some_and(|last| names.aliases.contains(&last))
+                || parts.any(|part| names.aliases.contains(&part))
         }
         syn::Type::Paren(ty) => may_be_reference(&ty.elem, names),
         syn::Type::Group(ty) => may_be_reference(&ty.elem, names),

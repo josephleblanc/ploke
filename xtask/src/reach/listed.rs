@@ -187,14 +187,14 @@ fn parts<'i>(
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::reach::lists::Guard;
     use crate::reach::spread::{Verdict, spread};
 
     /// A workspace of `app` and these packages, each with its manifest after the first lines. The doors open nothing that is on the
     /// list by itself: only its line says what they are.
-    fn verdicts(
+    pub fn verdicts(
         list: &str,
         packages: &[(&str, &str, &str)],
         app: &str,

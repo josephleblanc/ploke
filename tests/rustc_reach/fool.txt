@@ -670,3 +670,98 @@ edition = "2021"
 full = []
 --- tokio/src/lib.rs
 pub mod signal { mod ctrl { pub fn ctrl_c() {} } pub use ctrl::*; }
+
+== number_from_a_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+use ext::*; fn add(a: u8, b: u8) { a + b; } fn start() { add(ext::get(), ext::get()) }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_camel_case_types)] pub struct u8; pub fn get() -> u8 { u8 }
+impl std::ops::Add for u8 { type Output = (); fn add(self, _: u8) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== number_from_a_far_module
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+use ext::inner; use crate::inner::*; struct Two { a: u8, b: u8 } fn start() { let two = Two { a: get(), b: get() }; two.a + two.b; }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+deep = { path = "../deep" }
+--- ext/src/lib.rs
+pub use deep::inner;
+--- deep/Cargo.toml
+[package]
+name = "deep"
+version = "0.1.0"
+edition = "2021"
+--- deep/src/lib.rs
+pub mod inner { #[allow(non_camel_case_types)] pub struct u8; pub fn get() -> u8 { u8 }
+impl std::ops::Add for u8 { type Output = (); fn add(self, _: u8) { crate::door() } } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== number_is_a_module
+--- src/main.rs
+struct L; mod u8 { pub const MAX: crate::L = crate::L; } impl std::ops::Add for L { type Output = (); fn add(self, _: L) { door() } } fn start() { u8::MAX + u8::MAX; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== number_is_a_parameter
+--- src/main.rs
+struct L; #[allow(non_camel_case_types)] struct W<u8>(u8, u8); #[allow(non_camel_case_types)] impl<u8: std::ops::Add> W<u8> { fn go(self) { self.0 + self.1; } }
+impl std::ops::Add for L { type Output = (); fn add(self, _: L) { door() } } #[allow(non_camel_case_types)] trait Sum { fn sum<u8: std::ops::Add>(a: u8, b: u8) { a + b; } } impl Sum for L {}
+fn start() { W(L, L).go(); L::sum(L, L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; } use a::Ref as Other;
+static OWN: D = D; fn take(_: Other) {} fn start() { take(&OWN) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed_let
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; } use a::Ref as Other;
+static OWN: D = D; fn start() { let _: Other = &OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed_result
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; pub use self::Ref as Near; } use a::Near as Other;
+static OWN: D = D; fn give() -> Other { &OWN } fn start() { give(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_renamed_in_code
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } mod a { pub type Ref = &'static crate::T; }
+static OWN: D = D; fn start() { use a::Ref as Other; let _: Other = &OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

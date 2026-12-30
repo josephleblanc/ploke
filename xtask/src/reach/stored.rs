@@ -519,8 +519,32 @@ impl Graph {
         for row in rows.of(script)? {
             names.features.insert(text(&row[0]));
         }
+        // A renamed alias is one too, and so is what a package that was not read may have as one.
+        let script = "stored[id] := *crate_context{namespace: id @ 'NOW'}
+            ?[name] := *dependency{name, package_id @ 'NOW'}, not stored[package_id]";
+        let unread = rows.of(script)?;
+        names.aliases.extend(unread.iter().map(|row| text(&row[0])));
+        let script =
+            "?[id, name, path] := *import{id, visible_name: name, source_path: path @ 'NOW'}";
+        let mut imports: Vec<_> = rows
+            .of(script)?
+            .iter()
+            .map(|row| (text(&row[1]), texts(&row[2])))
+            .collect();
         for tree in trees.values() {
             tree.add_names(&mut names);
+            tree.add_imports(&mut imports);
+        }
+        // Each round takes the imports of those that the last one has found.
+        let mut has_more = true;
+        while has_more {
+            let known = names.aliases.len();
+            for (name, path) in &imports {
+                if path.iter().any(|part| names.aliases.contains(part)) {
+                    names.aliases.insert(name.clone());
+                }
+            }
+            has_more = names.aliases.len() > known;
         }
         let mut signatures = HashMap::new();
         for owner in self.owners.iter().filter(|owner| self.is_read(owner)) {
@@ -1712,8 +1736,36 @@ fn is_name(one: &Missing) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use super::super::listed::tests::verdicts;
+    use super::super::spread::Verdict;
     use super::*;
 
+    /// What a package has that was not read is not known, so each type from there can be `&'static L`.
+    #[test]
+    fn a_type_of_a_package_that_is_not_read_can_be_a_reference() {
+        let app = "use deep::Ref; use deep::inner as near; pub use deep::Far as Near;
+            pub struct D; static OWN: D = D; impl std::ops::Deref for D { type Target = u8; fn deref(&self) -> &u8 { &1 } }
+            fn open_import() { let _: Ref = &OWN; } fn open_path() { let _: deep::Ref = &OWN; } fn open_rename() { let _: Near = &OWN; }
+            fn open_module() { let _: near::Ref = &OWN; } fn open_in_code() { use deep::Ref as Here; let _: Here = &OWN; }
+            fn open_result() -> crate::Near { &OWN } fn quiet() { let _: u8 = 1; }";
+        // `app` gets each package of the list as a dependency.
+        let far = ("far", "[dependencies]\ndeep = \"1\"\n", app);
+        let found = verdicts("[tasks]\nelsewhere::go", &[far], "").expect("the facts");
+        let own = found
+            .iter()
+            .filter_map(|(path, verdict)| Some((path.strip_prefix("far::")?, verdict)));
+        let mut count = 0;
+        for (path, verdict) in own.filter(|(path, _)| path.starts_with("open") || *path == "quiet")
+        {
+            count += 1;
+            assert_eq!(
+                *verdict == Verdict::Clear,
+                path == "quiet",
+                "{path}: {verdict:?}"
+            );
+        }
+        assert_eq!(count, 7);
+    }
     /// Each script of this file runs, also without a row, so this fails when a table or a column that it asks for is gone.
     #[test]
     fn all_tables_are_there() {
