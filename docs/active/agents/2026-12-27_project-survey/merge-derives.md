@@ -78,7 +78,7 @@ Two steps are possible and not built, since each needs care not to give a wrong 
 
 ## Saved databases
 
-Sharing the types changes what is stored, so this is data format 4. Databases of format 3 are refused, also the shared
+Sharing the types changes what is stored, so this is a data format of its own (5). Older databases are refused, also the shared
 test databases of the corpus. `cargo xtask fixtures regenerate --typed` stops at the first one that needs an OpenRouter
 key; `cargo xtask recreate-backup-db --fixture corpus_chrono_type_graph` and so on makes the others, under a name with
 the date of the day.

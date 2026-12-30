@@ -9,7 +9,8 @@ use crate::{
         PruningResult, TreeRelation,
         module_files::{ModuleFiles, ModuleIndex},
         module_tree::{ModuleTree, PathNormalize},
-        unresolved::{GraphIndex, ModuleNames},
+        type_resolution_v2::TypeRelationResolver,
+        unresolved::GraphIndex,
     },
 };
 use fxhash::{FxHashMap, FxHashSet};
@@ -434,9 +435,9 @@ impl ParsedCodeGraph {
             Some(place) => {
                 let mut library = trees.remove(place);
                 library.link_imports(&index, None)?;
-                let names = ModuleNames::new(&index, &library, None);
+                let resolver = TypeRelationResolver::new(&index, &library, None);
                 for tree in &mut trees {
-                    tree.link_imports(&index, Some(&names))?;
+                    tree.link_imports(&index, Some(&resolver))?;
                 }
                 trees.insert(place, library);
             }
@@ -883,9 +884,10 @@ impl ParsedCodeGraph {
             .chain(pruned_items.pruned_module_ids.iter().map(|id| id.as_any()))
             .collect();
 
-        self.graph
-            .macro_calls
-            .retain(|call| !pruned_item_ids.contains(&call.owner.into()));
+        self.graph.macro_calls.retain(|call| {
+            let is_pruned = |ids: &FxHashSet<AnyNodeId>| ids.contains(&call.owner());
+            !is_pruned(&pruned_item_ids) && !is_pruned(&pruned_items.pruned_item_ids)
+        });
         self.graph
             .foreign_types
             .retain(|node| !pruned_item_ids.contains(&node.owner.into()));
