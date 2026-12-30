@@ -30,9 +30,9 @@ field: id=Pair@shapes:13.0 index=0 owner_id=Pair@shapes:13 type_id=u8 vis_kind="
 field: id=Pair@shapes:13.1 index=1 owner_id=Pair@shapes:13 type_id=super::super::Lamp<'static, 'static> vis_kind="restricted" vis_path=["super"]
 file_mod: declared_by=[placed@lib:4] file_hash=some file_path="ROOT/src/odd/place.rs" items=[found@place:1, byte@place:3, Byte@place:4] namespace=fixture_lamps owner_id=placed@place:1
 file_mod: declared_by=[shapes@lib:2] file_hash=some file_path="ROOT/src/shapes.rs" items=[Shape@shapes:1, inner@shapes:10] namespace=fixture_lamps owner_id=shapes@shapes:1
-function: body="{ loop { } }" id=hidden@lib:42 module_id=crate@lib:1 name="hidden" return_type_id=! span="fn hidden() -> ! { loop {} }" tracking_hash=some vis_kind="inherited"
-function: body="{ std :: iter :: once (price (1)) }" docstring="Sells them." id=sell@lib:39 module_id=crate@lib:1 name="sell" return_type_id=impl Iterator<Item = u8> span="/// Sells them.\n" to "ce(1)) }" tracking_hash=some vis_kind="public"
-function: body="{ }" cfgs=["not (test)"] id=found@place:1 module_id=placed@place:1 name="found" span="#[cfg(not(test))" to "(u8)) {}" tracking_hash=some vis_kind="public"
+function: body="{ loop { } }" id=hidden@lib:42 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false module_id=crate@lib:1 name="hidden" return_type_id=! span="fn hidden() -> ! { loop {} }" tracking_hash=some vis_kind="inherited"
+function: body="{ std :: iter :: once (price (1)) }" docstring="Sells them." id=sell@lib:39 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false module_id=crate@lib:1 name="sell" return_type_id=impl Iterator<Item = u8> span="/// Sells them.\n" to "ce(1)) }" tracking_hash=some vis_kind="public"
+function: body="{ }" cfgs=["not (test)"] id=found@place:1 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false module_id=placed@place:1 name="found" span="#[cfg(not(test))" to "(u8)) {}" tracking_hash=some vis_kind="public"
 generic_const: default="2" id=Lamp@lib:9.N kind="Const" name="N" owner_id=Lamp@lib:9 param_index=3 type_id=usize
 generic_const: id=over@lib:54.W kind="Const" name="W" owner_id=over@lib:54 param_index=1 type_id=usize
 generic_lifetime: bounds=["a"] id=Lamp@lib:9.b kind="Lifetime" name="b" owner_id=Lamp@lib:9 param_index=1
@@ -45,9 +45,9 @@ generic_type: bounds=[Clone] id=over@lib:54.L kind="Type" name="L" owner_id=over
 generic_type: bounds=[Fn(u8) -> u8] id=sell@lib:39.F kind="Type" name="F" owner_id=sell@lib:39 param_index=0
 generic_type: bounds=[Form<Unit = u8>] id=sell@lib:39.S kind="Type" name="S" owner_id=sell@lib:39 param_index=1
 generic_type: id=Cover@lib:52.C kind="Type" name="C" owner_id=Cover@lib:52 param_index=0
-impl: id=impl@lib:18 is_negative=false methods=[glow@lib:20] module_id=crate@lib:1 self_type=Lamp<'a, 'b> span="impl<'a, 'b> Lam" to " > 0 }\n}"
-impl: id=impl@lib:23 is_negative=false methods=[area@lib:26] module_id=crate@lib:1 self_type=Lamp<'_, '_> span="impl Form for La" to ", 0) }\n}" trait_type=Form
-impl: id=impl@lib:47 is_negative=false methods=[taken@lib:47] module_id=crate@lib:1 self_type=Bits span="impl Bits { pub " to "f>) {} }"
+impl: id=impl@lib:18 is_negative=false is_unsafe=false methods=[glow@lib:20] module_id=crate@lib:1 self_type=Lamp<'a, 'b> span="impl<'a, 'b> Lam" to " > 0 }\n}"
+impl: id=impl@lib:23 is_negative=false is_unsafe=false methods=[area@lib:26] module_id=crate@lib:1 self_type=Lamp<'_, '_> span="impl Form for La" to ", 0) }\n}" trait_type=Form
+impl: id=impl@lib:47 is_negative=false is_unsafe=false methods=[taken@lib:47] module_id=crate@lib:1 self_type=Bits span="impl Bits { pub " to "f>) {} }"
 import: id=Form@lib:6 import_kind="UseStatement" is_glob=false is_self_import=false name="Form" original_name="Shape" source_path=["shapes", "Shape"] span="Shape as Form" vis_kind="crate" visible_name="Form"
 import: id=Nothing@lib:43 import_kind="UseStatement" is_glob=false is_self_import=false name="Nothing" original_name="Unit" source_path=["shapes", "inner", "Unit"] span="Unit as Nothing" vis_kind="inherited" visible_name="Nothing"
 import: id=base@lib:44 import_kind="ExternCrate" is_glob=false is_self_import=false name="base" original_name="std" source_path=["std"] span="extern crate std as base;" vis_kind="inherited" visible_name="base"
@@ -56,12 +56,12 @@ import: id=shapes::*@lib:7 import_kind="UseStatement" is_glob=true is_self_impor
 macro: body="() => { u8 } ;" id=byte@place:3 kind="Declarative" module_id=placed@place:1 name="byte" span="macro_rules! byt" to " u8 }; }" tracking_hash=some vis_kind="inherited"
 macro: body="() => { } ;" docstring="Makes one." id=lamp@lib:36 kind="Declarative" module_id=crate@lib:1 name="lamp" span="/// Makes one.\n#" to "=> {}; }" tracking_hash=some vis_kind="public"
 macro: body="() => { } ;" id=dim@shapes:14 kind="Declarative" module_id=inner@shapes:10 name="dim" span="macro_rules! dim" to "=> {}; }" tracking_hash=some vis_kind="inherited"
-method: body="{ (0 , 0) }" id=area@lib:26 name="area" owner_id=impl@lib:23 span="fn area(&self) -" to "(0, 0) }" tracking_hash=some vis_kind="inherited"
-method: body="{ Self :: SIDES * 2 }" cfgs=["not (feature = \"dim\")"] id=double@shapes:7 name="double" owner_id=Shape@shapes:1 span="#[cfg(not(featur" to "ES * 2 }" tracking_hash=some vis_kind="public"
-method: body="{ level += 1 ; level > 0 }" docstring="Lights up." id=glow@lib:20 name="glow" owner_id=impl@lib:18 span="/// Lights up.\n " to "el > 0 }" tracking_hash=some vis_kind="crate"
-method: body="{ }" id=taken@lib:47 name="taken" owner_id=impl@lib:47 span="pub fn taken(sel" to "elf>) {}" tracking_hash=some vis_kind="public"
-method: id=area@shapes:6 name="area" owner_id=Shape@shapes:1 span="fn area(&self) -> Self::Unit;" tracking_hash=some vis_kind="public"
-method: id=over@lib:54 name="over" owner_id=Shade@lib:49 span="#[must_use]\n    " to " [L; W];" tracking_hash=some vis_kind="public"
+method: body="{ (0 , 0) }" id=area@lib:26 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="area" owner_id=impl@lib:23 span="fn area(&self) -" to "(0, 0) }" tracking_hash=some vis_kind="inherited"
+method: body="{ Self :: SIDES * 2 }" cfgs=["not (feature = \"dim\")"] id=double@shapes:7 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="double" owner_id=Shape@shapes:1 span="#[cfg(not(featur" to "ES * 2 }" tracking_hash=some vis_kind="public"
+method: body="{ level += 1 ; level > 0 }" docstring="Lights up." id=glow@lib:20 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="glow" owner_id=impl@lib:18 span="/// Lights up.\n " to "el > 0 }" tracking_hash=some vis_kind="crate"
+method: body="{ }" id=taken@lib:47 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="taken" owner_id=impl@lib:47 span="pub fn taken(sel" to "elf>) {}" tracking_hash=some vis_kind="public"
+method: id=area@shapes:6 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="area" owner_id=Shape@shapes:1 span="fn area(&self) -> Self::Unit;" tracking_hash=some vis_kind="public"
+method: id=over@lib:54 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="over" owner_id=Shade@lib:49 span="#[must_use]\n    " to " [L; W];" tracking_hash=some vis_kind="public"
 module: docstring="Hidden." id=inner@shapes:10 module_id=shapes@shapes:1 module_kind="Inline" name="inner" path=["crate", "shapes", "inner"] span="/// Hidden.\npub(" to " {}; }\n}" tracking_hash=some vis_kind="crate"
 module: docstring="Outlines." id=shapes@lib:2 module_id=crate@lib:1 module_kind="Declaration" name="shapes" path=["crate", "shapes"] span="/// Outlines.\npub mod shapes;" tracking_hash=some vis_kind="public"
 module: id=crate@lib:1 module_kind="FileBased" name="crate" path=["crate"] span="//! Lamps for sa" to "; W];\n}\n" tracking_hash=some vis_kind="public"
@@ -162,8 +162,8 @@ syntax_edge: relation_kind="UnionField" source_id=Bits@lib:30 source_kind="Union
 syntax_edge: relation_kind="UnionField" source_id=Bits@lib:30 source_kind="Union" target_id=Bits@lib:30.whole target_kind="Field"
 syntax_edge: relation_kind="VariantField" source_id=Mode@lib:28.Bright source_kind="Variant" target_id=Mode@lib:28.Bright.level target_kind="Field"
 syntax_edge: relation_kind="VariantField" source_id=Mode@lib:28.Dim source_kind="Variant" target_id=Mode@lib:28.Dim.0 target_kind="Field"
-trait: docstring="Has sides." id=Shape@shapes:1 methods=[area@shapes:6, double@shapes:7] module_id=shapes@shapes:1 name="Shape" span="/// Has sides.\np" to " * 2 }\n}" tracking_hash=some vis_kind="public"
-trait: id=Shade@lib:49 methods=[over@lib:54] module_id=crate@lib:1 name="Shade" span="pub trait Shade " to "L; W];\n}" tracking_hash=some vis_kind="public"
+trait: docstring="Has sides." id=Shape@shapes:1 is_auto=false is_unsafe=false methods=[area@shapes:6, double@shapes:7] module_id=shapes@shapes:1 name="Shape" span="/// Has sides.\np" to " * 2 }\n}" tracking_hash=some vis_kind="public"
+trait: id=Shade@lib:49 is_auto=false is_unsafe=false methods=[over@lib:54] module_id=crate@lib:1 name="Shade" span="pub trait Shade " to "L; W];\n}" tracking_hash=some vis_kind="public"
 type_alias: docstring="Many lamps." id=Lamps@lib:31 module_id=crate@lib:1 name="Lamps" span="/// Many lamps.\n" to "a, 'a>>;" tracking_hash=some ty_id=Vec<Lamp<'a, 'a>> vis_kind="public"
 type_alias: id=Byte@place:4 module_id=placed@place:1 name="Byte" span="pub type Byte = byte!();" tracking_hash=some ty_id=byte!() vis_kind="public"
 type_argument: kind="AssocType" name="Item" position=0 segment=0 type_id=Iterator<Item = u8>
@@ -342,16 +342,16 @@ generic_lifetime: id=impl@lib:10.a kind="Lifetime" name="a" owner_id=impl@lib:10
 generic_lifetime: id=impl@lib:10.a kind="Lifetime" name="a" owner_id=impl@lib:10 param_index=0
 generic_type: bounds=[::core::cmp::PartialEq, Clone, Send] id=impl@lib:10.T kind="Type" name="T" owner_id=impl@lib:10 param_index=2
 generic_type: bounds=[::core::fmt::Debug, Clone, Send] id=impl@lib:10.T kind="Type" name="T" owner_id=impl@lib:10 param_index=2
-impl: cfgs=["not (feature = \"dim\")"] id=impl@lib:10 is_negative=false methods=[eq@lib:10] module_id=crate@lib:1 self_type=Lamp<'a, 'b, T, N> trait_type=::core::cmp::PartialEq
-impl: cfgs=["not (feature = \"dim\")"] id=impl@lib:10 is_negative=false methods=[fmt@lib:10] module_id=crate@lib:1 self_type=Lamp<'a, 'b, T, N> trait_type=::core::fmt::Debug
+impl: cfgs=["not (feature = \"dim\")"] id=impl@lib:10 is_negative=false is_unsafe=false methods=[eq@lib:10] module_id=crate@lib:1 self_type=Lamp<'a, 'b, T, N> trait_type=::core::cmp::PartialEq
+impl: cfgs=["not (feature = \"dim\")"] id=impl@lib:10 is_negative=false is_unsafe=false methods=[fmt@lib:10] module_id=crate@lib:1 self_type=Lamp<'a, 'b, T, N> trait_type=::core::fmt::Debug
 item_of_call: call_id=Debug@lib:10 item_id=fmt@lib:10 made_span=[140, 234]
 item_of_call: call_id=Debug@lib:10 item_id=impl@lib:10 made_span=[0, 236]
 item_of_call: call_id=PartialEq@lib:10 item_id=eq@lib:10 made_span=[148, 208]
 item_of_call: call_id=PartialEq@lib:10 item_id=impl@lib:10 made_span=[0, 210]
 macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=Debug@lib:10 made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::fmt::Debug + Clone + Send, const N: usize> ::core::fmt::Debug for Lamp<'a, 'b, T, N> { fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="Debug" span="Debug"
 macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=PartialEq@lib:10 made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::cmp::PartialEq + Clone + Send, const N: usize> ::core::cmp::PartialEq for Lamp<'a, 'b, T, N> { fn eq(&self, other: &Self) -> bool { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="PartialEq" span="PartialEq"
-method: id=eq@lib:10 name="eq" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
-method: id=fmt@lib:10 name="fmt" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
+method: id=eq@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="eq" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
+method: id=fmt@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="fmt" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
 param: function_id=eq@lib:10 is_mutable=false is_self=false name="other" param_index=1 type_id=&Self
 param: function_id=eq@lib:10 is_mutable=false is_self=true name="self" param_index=0 type_id=&Self
 param: function_id=fmt@lib:10 is_mutable=false is_self=false name="f" param_index=1 type_id=&mut ::core::fmt::Formatter

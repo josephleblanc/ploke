@@ -31,6 +31,7 @@ fn items(graph: &CodeGraph) -> Vec<&dyn GraphNode> {
         // Not nodes: what could not be read.
         macro_calls: _,
         foreign_types: _,
+        unread_items: _,
     } = graph;
     let mut items: Vec<&dyn GraphNode> = Vec::new();
     items.extend(functions.iter().map(|n| n as &dyn GraphNode));

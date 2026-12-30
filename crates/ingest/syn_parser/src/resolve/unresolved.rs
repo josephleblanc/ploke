@@ -596,7 +596,11 @@ impl<'a> ModuleNames<'a> {
                 items: vec![(self, id)],
             }));
         };
-        if namespace != Namespace::Type && self.import(import_id).is_some_and(is_self_import) {
+        if namespace != Namespace::Type
+            && self
+                .import(import_id)
+                .is_some_and(|import| import.is_self_import)
+        {
             return Ok(None);
         }
         let names = self.target_of(import_id);
@@ -627,7 +631,7 @@ impl<'a> ModuleNames<'a> {
         };
         self.target_of(id).tree.are_imports_settled()
             && !self.is_from_std(id.into())
-            && !self.import(id).is_some_and(is_self_import)
+            && !self.import(id).is_some_and(|import| import.is_self_import)
     }
 
     /// Whether `id` is an import from the standard library.
@@ -786,17 +790,6 @@ impl<'a> ModuleNames<'a> {
             || self.index.graph.is_dependency(name)
             || self.index.own_library.as_deref() == Some(name)
     }
-}
-
-/// Whether `import` is `use lamp::{self}` or `use lamp::{self as other}`. As in rustc, it brings in only what
-/// `lamp` is as a type or module, and no function or macro with that name.
-pub(super) fn is_self_import(import: &ImportNode) -> bool {
-    // The parser sets the flag only for the first form. In the second the path ends in `self`.
-    let ends_in_self = import
-        .source_path()
-        .last()
-        .is_some_and(|name| name == "self");
-    import.is_self_import || (ends_in_self && !import.is_glob)
 }
 
 /// Whether paths go on inside `id`. As in rustc, only then may `self` in braces stand for it.

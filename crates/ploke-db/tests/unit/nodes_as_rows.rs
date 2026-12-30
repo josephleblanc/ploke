@@ -22,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 26] = [
+const TABLES: [&str; 27] = [
     "function",
     "method",
     "assoc_const",
@@ -49,6 +49,7 @@ const TABLES: [&str; 26] = [
     "macro_call",
     "macro_gap",
     "item_of_call",
+    "unread_item",
 ];
 const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
 
@@ -93,6 +94,31 @@ fn visibility(kind: &VisibilityKind) -> Values {
         VisibilityKind::Restricted(path) => ("restricted", strings(path)),
     };
     vec![("vis_kind", string(kind)), ("vis_path", path)]
+}
+
+/// The words in front of `fn`, and the `...` behind the parameters.
+fn header_values(header: &FnHeader, variadic: &Option<Variadic>) -> Values {
+    let FnHeader {
+        is_const,
+        is_async,
+        is_unsafe,
+        abi,
+    } = header;
+    let (is_extern, abi) = match abi {
+        Abi::Rust => (false, None),
+        Abi::ExternDefault => (true, None),
+        Abi::Named(name) => (true, Some(name.clone())),
+    };
+    let name = variadic.as_ref().and_then(|Variadic { name }| name.clone());
+    vec![
+        ("is_const", DataValue::from(*is_const)),
+        ("is_async", DataValue::from(*is_async)),
+        ("is_unsafe", DataValue::from(*is_unsafe)),
+        ("is_extern", DataValue::from(is_extern)),
+        ("abi", maybe(&abi)),
+        ("is_variadic", DataValue::from(variadic.is_some())),
+        ("variadic_name", maybe(&name)),
+    ]
 }
 
 /// Some tables have `null` for an empty list and some have `[]`.
@@ -265,7 +291,9 @@ impl Expected {
                 name,
                 span: place,
                 visibility: kind,
+                header,
                 parameters,
+                variadic,
                 return_type: _, // `type_use`
                 generic_params,
                 where_predicates: _, // `type_use`
@@ -277,6 +305,7 @@ impl Expected {
             } = method;
             let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
             values.extend([("owner_id", node(owner)), ("body", maybe(body))]);
+            values.extend(header_values(header, variadic));
             self.row("method", values);
             self.parameters(*id, parameters);
             self.generics(*id, generic_params);
@@ -539,6 +568,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         use_statements,
         macro_calls,
         foreign_types: _, // not stored
+        unread_items,
     } = graph;
     let mut all = Expected::default();
     for module in modules {
@@ -553,7 +583,9 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             name,
             span: place,
             visibility: kind,
+            header,
             parameters,
+            variadic,
             return_type,
             generic_params,
             where_predicates: _,
@@ -570,6 +602,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("return_type_id", return_type),
             all.around(*id),
         ]);
+        values.extend(header_values(header, variadic));
         all.row("function", values);
         all.parameters(*id, parameters);
         all.generics(*id, generic_params);
@@ -585,6 +618,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             span: place,
             trait_type,
             is_negative,
+            is_unsafe,
             methods,
             assoc_consts,
             assoc_types,
@@ -603,6 +637,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                 trait_type.map_or(DataValue::Null, |id| id.to_cozo_uuid()),
             ),
             ("is_negative", DataValue::from(*is_negative)),
+            ("is_unsafe", DataValue::from(*is_unsafe)),
             ("docstring", maybe(docstring)),
             ("span", span(*place)),
             ("methods", methods),
@@ -620,6 +655,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             name,
             span: place,
             visibility: kind,
+            is_unsafe,
+            is_auto,
             methods,
             assoc_consts,
             assoc_types,
@@ -635,6 +672,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         } = item;
         let mut values = common!(id, name, place, kind, docstring, tracking_hash, cfgs);
         values.push(("methods", all.methods(*id, methods)));
+        values.push(("is_unsafe", DataValue::from(*is_unsafe)));
+        values.push(("is_auto", DataValue::from(*is_auto)));
         values.push(all.around(*id));
         all.row("trait", values);
         all.associated(*id, assoc_consts, assoc_types);
@@ -800,6 +839,36 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         ];
         all.row("macro_call", values);
     }
+    let mut counts = HashMap::<AnyNodeId, usize>::new();
+    for item in unread_items {
+        let UnreadItem {
+            text,
+            file: _, // the module around it has it
+            owner,
+            span: place,
+            cfgs,
+            cause,
+        } = item;
+        let cause = match cause {
+            UnreadCause::Syntax => "Syntax",
+            UnreadCause::NoFile => "NoFile",
+        };
+        let owner = AnyNodeId::from(*owner);
+        let index = counts.entry(owner).or_default();
+        let (call, made) = through_call(*place);
+        let values = vec![
+            ("owner_id", node(owner)),
+            ("index", int(*index)),
+            ("text", string(text)),
+            ("cause", string(cause)),
+            ("cfgs", strings(cfgs)),
+            ("span", span(*place)),
+            ("call_id", call.map_or(DataValue::Null, node)),
+            ("made_span", made),
+        ];
+        *index += 1;
+        all.row("unread_item", values);
+    }
     // Some links only the trees have, and some they share.
     let of_trees = trees.iter().flat_map(|tree| tree.tree_relations());
     let relations: BTreeSet<_> = of_trees
@@ -819,19 +888,23 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
     all.rows
 }
 
+/// The call that an item came through, and its bytes in what that made.
+fn through_call(span: ItemSpan) -> (Option<MacroCallNodeId>, DataValue) {
+    match span {
+        ItemSpan::Written { call, .. } => (call, DataValue::Null),
+        ItemSpan::Made { call, start, end } => {
+            let bytes = [start, end].map(|byte| int(byte as usize));
+            (Some(call), DataValue::List(bytes.to_vec()))
+        }
+    }
+}
+
 /// Each item that came through a call. The parser tests check which one that is.
 fn items_of_calls(graph: &mut CodeGraph) -> Vec<String> {
     let mut rows = BTreeSet::new();
     let mut add = |item: Option<AnyNodeId>, place: &mut ItemSpan| {
-        let (call, made) = match *place {
-            ItemSpan::Written { call: None, .. } => return Ok(()),
-            ItemSpan::Written {
-                call: Some(call), ..
-            } => (call, DataValue::Null),
-            ItemSpan::Made { call, start, end } => {
-                let bytes = [start, end].map(|byte| int(byte as usize));
-                (call, DataValue::List(bytes.to_vec()))
-            }
+        let (Some(call), made) = through_call(*place) else {
+            return Ok(());
         };
         let Some(item) = item.filter(|item| !matches!(item, AnyNodeId::MacroCall(_))) else {
             return Ok(());
@@ -1050,4 +1123,91 @@ fn a_file_of_two_targets_belongs_to_the_types_of_both() {
     }
     let tables = assert_stored(&root);
     assert_eq!(tables.of("type_impl").len(), 2);
+}
+
+/// Each word in front of an item, and what the parser cannot read, in the file and in what a macro makes.
+#[test]
+fn headers_and_unread_items_are_stored() {
+    let source = r#"
+pub const unsafe extern "C" fn all(first: u8, rest: ...) {}
+pub async fn later() {}
+extern fn plain() {}
+extern "system" { fn print(format: *const u8, ...); }
+pub struct Bus;
+pub unsafe trait Danger { unsafe fn risk(&self); }
+unsafe impl Danger for Bus { unsafe fn risk(&self) {} }
+impl Bus { async fn send(&self); const LIMIT: u8; const ALSO: u8; }
+auto trait Marker {}
+macro_rules! short { ($name:ident) => { trait $name = Send; } }
+#[cfg(unix)]
+short!(Quick);
+mod lost;
+"#;
+    let folder = tempfile::tempdir().expect("temporary folder");
+    let root = std::fs::canonicalize(folder.path()).expect("folder");
+    std::fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"words\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("write file");
+    std::fs::write(root.join("src/lib.rs"), source).expect("write file");
+    let tables = assert_stored(&root);
+
+    let of_fn = [
+        "is_const",
+        "is_async",
+        "is_unsafe",
+        "is_extern",
+        "is_variadic",
+    ];
+    let of_trait = ["is_unsafe", "is_auto"];
+    let words = |table: &str, name: &str, columns: &[&str]| {
+        let mut rows = tables.of(table).iter();
+        let row = rows.find(|row| row["name"] == string(name));
+        let row = row.expect("the item");
+        let is_true = |column: &&&str| row[**column] == DataValue::from(true);
+        columns.iter().filter(is_true).join(" ")
+    };
+    for (table, name, columns, expected) in [
+        (
+            "function",
+            "all",
+            &of_fn[..],
+            "is_const is_unsafe is_extern is_variadic",
+        ),
+        ("function", "later", &of_fn, "is_async"),
+        ("function", "plain", &of_fn, "is_extern"),
+        (
+            "function",
+            "print",
+            &of_fn,
+            "is_unsafe is_extern is_variadic",
+        ),
+        ("method", "risk", &of_fn, "is_unsafe"),
+        ("method", "send", &of_fn, "is_async"),
+        ("trait", "Danger", &of_trait, "is_unsafe"),
+        ("trait", "Marker", &of_trait, "is_auto"),
+    ] {
+        assert_eq!(words(table, name, columns), expected, "{name}");
+    }
+    let names = tables.of("function").iter();
+    let names = names.map(|row| ["name", "abi", "variadic_name"].map(|column| row[column].clone()));
+    let expected = [
+        [string("all"), string("C"), string("rest")],
+        [string("later"), DataValue::Null, DataValue::Null],
+        [string("plain"), DataValue::Null, DataValue::Null],
+        [string("print"), string("system"), DataValue::Null],
+    ];
+    assert_eq!(names.sorted().collect_vec(), expected);
+
+    let unread = tables.of("unread_item").iter();
+    let unread = unread.map(|row| {
+        let is_written = row["call_id"] == DataValue::Null;
+        (row["text"].clone(), row["index"].clone(), is_written)
+    });
+    let expected = [
+        (string("const ALSO : u8 ;"), int(1), true),
+        (string("const LIMIT : u8 ;"), int(0), true),
+        (string("mod lost ;"), int(1), true),
+        (string("trait Quick = Send ;"), int(0), false),
+    ];
+    assert_eq!(unread.sorted().collect_vec(), expected);
 }

@@ -55,7 +55,7 @@ pub struct MacroCall {
 /// What became of a macro call.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub enum CallOutcome {
-    /// The items that it makes are in the graph.
+    /// The items that it makes are in the graph, but for those in `CodeGraph::unread_items`.
     Expanded,
     Gap(CallGap),
     /// The items are those for the first `mod` line that leads to the file. For another one, of another
