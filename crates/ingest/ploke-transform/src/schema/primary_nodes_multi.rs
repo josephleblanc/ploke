@@ -112,6 +112,7 @@ define_schema!(ImportNodeSchema {
     is_self_import: "Bool",
     docstring: "String?",
     import_kind: "String",
+    module_id: "Uuid",
 });
 
 // TODO: Link to:

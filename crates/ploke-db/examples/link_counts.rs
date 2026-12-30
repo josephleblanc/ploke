@@ -124,8 +124,7 @@ fn main() {
         ("outside_name", "source_id, position"),
         ("outside_link", "source_id, target_id"),
         ("outside_gap", "source_id"),
-        ("outside_user", "source_id, role, owner_id"),
-        ("outside_source", "crate_id, target_id, source_id"),
+        ("outside_user", "crate_id, target_id, source_id"),
         ("type_user", "target_id, role, owner_id"),
     ];
     for (table, keys) in tables {
@@ -134,6 +133,10 @@ fn main() {
         let count = db.raw_query(&script).expect("count").rows;
         eprintln!("{table} {:?}", count[0][0]);
     }
+    let script = "outside[id] := *outside_name { source_id: id @ 'NOW' }
+        ?[count(user)] := outside[id], *type_user { target_id: id, role, owner_id: user @ 'NOW' }";
+    let count = db.raw_query(script).expect("count").rows;
+    eprintln!("type_user, of types that lead outside {:?}", count[0][0]);
 
     // The packages that are stored, by the name that each user gives them
     let script = "of_crate[id, crate, user] := *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name',

@@ -214,5 +214,13 @@ fn a_call_in_a_type_hides_no_item() {
     let alias = db.raw_query("?[id] := *type_alias{ id @ 'NOW' }");
     let alias = ploke_db::to_uuid(&alias.expect("a result").rows[0][0]).expect("an ID");
     let inside = ploke_db::macro_calls::gaps_in(&db, alias).expect("gaps");
-    assert_eq!(inside, found);
+    assert_eq!(inside.gaps, found);
+    let root = db.raw_query("?[id] := *module{ id @ 'NOW' }");
+    let root = ploke_db::to_uuid(&root.expect("a result").rows[0][0]).expect("an ID");
+    let inside = ploke_db::macro_calls::gaps_in(&db, root).expect("gaps");
+    // It hides no item of the module, so the module only counts it
+    assert_eq!(inside.gaps, []);
+    let counted = inside.on_items.expect("a count");
+    assert_eq!((counted.derives, counted.types), (0, 1));
+    assert_eq!(counted.cause, found[0].cause);
 }

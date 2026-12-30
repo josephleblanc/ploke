@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 
 use ploke_core::{IncludedPlace, ItemText, shown_call};
 use ploke_db::macro_calls::{
-    CallSite, ContainerName, Gap, GapCount, GapCounts, MacroUse, MadeBy, MadeChanges, MadeItems,
-    TextOrigin, UsedMacro, call_gaps, gaps_at, gaps_in, gaps_in_items, made_by, made_containers,
-    uses_of,
+    CallSite, ContainerName, Gap, GapCount, GapCounts, GapsInside, ItemGaps, MacroUse, MadeBy,
+    MadeChanges, MadeItems, TextOrigin, UsedMacro, call_gaps, gaps_at, gaps_in, gaps_in_items,
+    made_by, made_containers, uses_of,
 };
 use ploke_db::neighbors::ItemAddress;
 use ploke_error::{DomainError, Error, InternalError};
@@ -97,12 +97,15 @@ pub struct UsesInFile {
 }
 
 /// Macro calls that are not expanded, so that the graph lacks what they make.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MissingInfo {
     pub calls: usize,
     pub reasons: Vec<Missing>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reasons_not_shown: usize,
+    /// For a module: how many derives and calls in types are not expanded at the items in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_items: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,8 +241,26 @@ impl<'a> Texts<'a> {
             calls: gaps.len(),
             reasons: shown.collect(),
             reasons_not_shown,
+            on_items: None,
         })
     }
+}
+
+/// What a module says of the items in it: a list would have hundreds of lines, and no items of the module.
+fn on_items_line(gaps: &ItemGaps) -> String {
+    let counts = [
+        (gaps.derives, "derives"),
+        (gaps.types, "calls in the place of a type"),
+    ];
+    let counts = counts.iter().filter(|(count, _)| *count > 0);
+    let counts: Vec<_> = counts
+        .map(|(count, what)| format!("{count} {what}"))
+        .collect();
+    format!(
+        "Not expanded at the items in this module: {}. Most frequent reason: {}. `code_item_edges` of an item has the details.",
+        counts.join(" and "),
+        cut(&gaps.cause.to_string())
+    )
 }
 
 fn cut(text: &str) -> String {
@@ -277,7 +298,7 @@ impl MacroInfo {
             NodeKind::Macro => Some(uses_of(&state.db, item.id())?),
             _ => None,
         };
-        let gaps = gaps_in(&state.db, item.id())?;
+        let GapsInside { gaps, on_items } = gaps_in(&state.db, item.id())?;
         let mut all = sites(&gaps);
         for made in made.iter() {
             all.push(made.site.clone());
@@ -288,10 +309,14 @@ impl MacroInfo {
             all.extend(sites(&found.gaps));
         }
         let texts = Texts::read(&state.io_handle, root, all).await?;
+        let mut missing = texts.missing(&gaps);
+        if let Some(on_items) = on_items {
+            missing.get_or_insert_default().on_items = Some(on_items_line(&on_items));
+        }
         let info = Self {
             made_by: made.map(|made| made_by_info(made, &texts)),
             used_by: uses.map(|uses| used_by_info(&uses, &texts)),
-            missing: texts.missing(&gaps),
+            missing,
         };
         Ok((info != Self::default()).then_some(info))
     }

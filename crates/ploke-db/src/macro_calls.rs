@@ -16,7 +16,7 @@ use crate::database::{to_string, to_string_list, to_usize, to_uuid};
 use crate::helpers::{Moment, inside_rules, module_rules, owner_label, spellings};
 pub use crate::item_text::IncludedText;
 use crate::item_text::{bytes_of, included_texts, two_numbers};
-use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
+use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules};
 use crate::neighbors::{ItemAddress, addresses};
 use crate::{Database, DbError};
 
@@ -381,7 +381,7 @@ fn show(named: &Named, ids: &BTreeSet<Uuid>) -> MadeItems {
 pub fn gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
     gaps_where(
         Moment::now(db),
-        "?[id] := of_call[id, _, _, _]",
+        "?[id] := of_call[id, _, _, _, _]",
         BTreeMap::new(),
     )
 }
@@ -389,7 +389,7 @@ pub fn gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
 /// Those of [`gaps`] that hide items ([`Gap::hides_items`]). Derives make impls only, and most packages have many that
 /// are procedural macros.
 pub fn call_gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
-    let rules = "?[id] := of_call[id, _, _, 'Items']";
+    let rules = "?[id] := no_derive[id, _, kind], kind == 'Items'";
     gaps_where(Moment::now(db), rules, BTreeMap::new())
 }
 
@@ -446,60 +446,131 @@ fn cause_of(columns: &[DataValue]) -> Result<CallGap, DbError> {
     found.ok_or_else(|| DbError::Cozo(format!("no gap: {columns:?}")))
 }
 
-/// `picked[id, kind]`: the calls that are in an `asked[item]`, or in an impl of one that is a type. Goes up from the
-/// calls that are not expanded, which are fewer than the items of a package. The query must have
-/// [`ABOVE_WANTED_RULES`].
-const INSIDE_RULES: &str = r#"
-inside[id] := asked[id]
-inside[id] := asked[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
-# Derives are most of the gaps, and make nothing in an item
-no_derive[id, owner, kind] := of_call[id, owner, derives_on, kind], is_null(derives_on)
+/// `under[id]`: what is in an `asked[item]`, or in an impl of one that is a type, with itself. Of all items, only those above a
+/// `wanted[id]` are looked at: the calls that are not expanded are fewer than the items of a package.
+/// `picked[id, kind]`: the calls there, without derives. These are most of the gaps, and make nothing in an item.
+const INSIDE_RULES: &str = concat!(
+    r#"
 wanted[owner] := no_derive[_, owner, _]
+climbed[id] := wanted[id]
+climbed[outer] := outer_of[_, outer]
 # From a file to the `mod` lines that lead to it, and on
-line_of[file, line] := climbed[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
 climbed[line] := line_of[_, line]
-around[owner, owner] := wanted[owner]
-around[owner, outer] := around[owner, inner], outer_of[inner, outer]
-around[owner, line] := around[owner, file], line_of[file, line]
-picked[id, kind] := no_derive[id, owner, kind], around[owner, outer], inside[outer]
-"#;
+line_of[file, line] := climbed[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
+"#,
+    outer_rules!("outer_of", "climbed"),
+    r#"
+down[outer, id] := outer_of[id, outer]
+down[line, file] := line_of[file, line]
+under[id] := asked[id]
+under[id] := asked[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
+under[id] := under[outer], down[outer, id]
+picked[id, kind] := no_derive[id, owner, kind], under[owner]
+"#
+);
+
+/// The calls that are not expanded inside one item.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GapsInside {
+    pub gaps: Vec<Gap>,
+    /// For a module: what `gaps` leaves out. It hides no item of the module, and is in `gaps` of the item that has it.
+    pub on_items: Option<ItemGaps>,
+}
+
+/// Derives and calls in the place of a type that are not expanded, at the items in a module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ItemGaps {
+    pub derives: usize,
+    pub types: usize,
+    /// The most frequent one.
+    pub cause: CallGap,
+}
 
 /// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls and
-/// the derives on it. Derives on the types in a module are left out, since they make no item of it. A module can be
-/// given as its `mod` line or as the file that this leads to.
-pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
+/// the derives on it. A module can be given as its `mod` line or as the file that this leads to.
+pub fn gaps_in(db: &Database, item: Uuid) -> Result<GapsInside, DbError> {
+    // All modules are read once, since derives are in too many of them to go up from each
     let rules = format!(
-        "asked[id] <- $ids\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id, 'Items']\n\
-         is_module[id] := asked[id], *module{{ id @ 'NOW' }}\n\
-         ?[id] := picked[id, 'Type'], asked[item], not is_module[item]\n\
-         ?[id] := of_call[id, _, derives_on, _], asked[derives_on]"
+        r#"
+asked[id] <- $ids
+is_module[id] := asked[id], *module{{ id @ 'NOW' }}
+down[outer, id] := is_module[_], *module{{ id, module_id: outer @ 'NOW' }}, outer != null
+down[line, file] := is_module[_], *file_mod{{ owner_id: file, declared_by @ 'NOW' }}, line in declared_by
+on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, kind, cause], kind != 'Items'
+{INSIDE_RULES}
+?[id, kind, cause, count] := picked[id, kind], kind == 'Items', cause = null, count = 1
+?[id, kind, cause, count] := picked[id, kind], kind == 'Type', asked[item], not is_module[item], cause = null, count = 1
+?[id, kind, cause, count] := asked[item], of_call[id, _, item, kind, _], cause = null, count = 1
+?[id, kind, cause, count] := on_items[id, kind, cause, count], under[id]
+"#
     );
-    gaps_where(Moment::now(db), &rules, Database::ids_param(&[item].into()))
+    let now = Moment::now(db);
+    let mut calls = BTreeSet::new();
+    let (mut derives, mut types) = (0, 0);
+    let mut causes = BTreeMap::<String, (usize, CallGap)>::new();
+    for row in pick_gaps(now, &rules, Database::ids_param(&[item].into()))? {
+        let DataValue::List(cause) = &row[2] else {
+            calls.insert(to_uuid(&row[0])?);
+            continue;
+        };
+        let count = to_usize(&row[3])?;
+        match row[1].get_str() {
+            Some("Derive") => derives += count,
+            Some("Type") => types += count,
+            _ => {
+                return Err(DbError::Cozo(format!(
+                    "no kind of a call at an item: {row:?}"
+                )));
+            }
+        }
+        let cause = cause_of(cause)?;
+        causes.entry(cause.to_string()).or_insert((0, cause)).0 += count;
+    }
+    let most = causes.into_values().max_by_key(|(count, _)| *count);
+    let on_items = most.map(|(_, cause)| ItemGaps {
+        derives,
+        types,
+        cause,
+    });
+    let gaps = gaps_of(now, &calls)?;
+    Ok(GapsInside { gaps, on_items })
 }
 
 /// The calls that are not expanded in these items, but for the modules among them, which can have too much in them.
 pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<Vec<Gap>, DbError> {
     let rules = format!(
         "given[id] <- $ids\nis_module[id] := given[id], *module{{ id @ 'NOW' }}\n\
-         asked[id] := given[id], not is_module[id]\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id, 'Items']"
+         asked[id] := given[id], not is_module[id]\n{INSIDE_RULES}\n?[id] := picked[id, 'Items']"
     );
     gaps_where(Moment::now(db), &rules, Database::ids_param(items))
 }
 
-/// The gaps that `rules` pick. They have `of_call[id, owner, derives_on, kind]` for each one, with a [`KIND`]. A
-/// workspace can have thousands, so more is only read about those that are picked.
+/// The gaps that `rules` pick by their `id`, as for [`pick_gaps`].
 fn gaps_where(
     moment: Moment,
     rules: &str,
     params: BTreeMap<String, DataValue>,
 ) -> Result<Vec<Gap>, DbError> {
-    let script = format!(
-        "of_call[id, owner, derives_on, kind] := *macro_gap{{ call_id: id @ 'NOW' }},\n\
-         *macro_call{{ id, owner_id: owner, derives_on, place @ 'NOW' }}, kind = {KIND}\n{rules}\n{COMPUTE_ONCE}"
-    );
-    let rows = moment.rows(&script, params)?;
+    let rows = pick_gaps(moment, rules, params)?;
     let calls = rows.iter().map(|row| to_uuid(&row[0]));
     gaps_of(moment, &calls.collect::<Result<_, _>>()?)
+}
+
+/// What `rules` answer. They have `of_call[id, owner, derives_on, kind, cause]` for each gap, with a [`KIND`] and the
+/// columns of [`cause_of`], and `no_derive[id, owner, kind]` for the few that are not derives. A workspace can have
+/// thousands, so more is only read about those that are picked. A rule should compare the kind (`kind == 'Items'`):
+/// with the text in its place, Cozo sorts all gaps for each such rule.
+fn pick_gaps(
+    moment: Moment,
+    rules: &str,
+    params: BTreeMap<String, DataValue>,
+) -> Result<Vec<Vec<DataValue>>, DbError> {
+    let script = format!(
+        "of_call[id, owner, derives_on, kind, why] := *macro_gap{{ call_id: id, cause, package, detail @ 'NOW' }},\n\
+         *macro_call{{ id, owner_id: owner, derives_on, place @ 'NOW' }}, kind = {KIND}, why = [cause, package, detail]\n\
+         no_derive[id, owner, kind] := of_call[id, owner, derives_on, kind, _], is_null(derives_on)\n{rules}\n{COMPUTE_ONCE}"
+    );
+    moment.rows(&script, params)
 }
 
 /// A module, trait or impl that came through a macro call.
@@ -599,9 +670,9 @@ within[id] := inner[id], *trait{{ id @ 'NOW' }}
 named[id] := inner[id], *struct{{ id, name @ 'NOW' }}, type_name[name]
 named[id] := inner[id], *enum{{ id, name @ 'NOW' }}, type_name[name]
 named[id] := inner[id], *union{{ id, name @ 'NOW' }}, type_name[name]
-?[id] := of_call[id, owner, _, 'Items'], within[owner]
-?[id] := of_call[id, owner, _, 'Type'], within[owner], type_name[_]
-?[id] := of_call[id, _, derives_on, _], named[derives_on]
+?[id] := no_derive[id, owner, kind], kind == 'Items', within[owner]
+?[id] := type_name[_], no_derive[id, owner, kind], kind == 'Type', within[owner]
+?[id] := named[item], of_call[id, _, item, _, _]
 "#
     );
     gaps_where(now, &rules, params)

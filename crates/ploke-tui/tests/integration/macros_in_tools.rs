@@ -758,11 +758,14 @@ macro_rules! late { () => {}; }
     let file = "house/src/lib.rs";
     let missing = macros(&indexed, "module", file, "crate", "crate").await;
     let missing = missing.expect("macros").missing.expect("gaps");
-    // Not the derive: it makes no item of the module
+    // Not the derive and the type: they make no item of the module, which only counts them
     assert_eq!(missing.calls, 9);
+    let line = "Not expanded at the items in this module: 1 derives and 1 calls in the place of a type. Most frequent reason: \
+        no `macro_rules!` with this name is in scope. `code_item_edges` of an item has the details.";
+    assert_eq!(missing.on_items.as_deref(), Some(line));
     let missing = macros(&indexed, "struct", file, "crate", "Door").await;
     let missing = missing.expect("macros").missing.expect("a gap");
-    assert_eq!(missing.calls, 1);
+    assert_eq!((missing.calls, missing.on_items), (1, None));
     // The same for a call in the place of a type
     let missing = macros(&indexed, "function", file, "crate", "sized").await;
     let missing = missing.expect("macros").missing.expect("a gap");

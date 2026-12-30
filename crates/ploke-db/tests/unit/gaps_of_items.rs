@@ -53,20 +53,31 @@ inside[id] := inside[outer], *syntax_edge{{ source_id: outer, target_id: id, rel
     ids.collect::<Result<_, _>>().expect("IDs")
 }
 
-/// What `gaps_in` has to answer. `owners`: what each call belongs to.
+/// What `gaps_in` has to answer. `owners`: what each call belongs to. The numbers are those of the derives
+/// and of the calls in types inside a module.
 fn expected(
     db: &Database,
     all: &[Gap],
     owners: &BTreeMap<Uuid, Uuid>,
     asked: (Uuid, bool),
-) -> BTreeSet<Uuid> {
+) -> (BTreeSet<Uuid>, [usize; 2]) {
     let (item, is_module) = asked;
     let inside = inside(db, item);
     let found = all.iter().filter(|gap| match gap.derives_on {
         Some(on) => on == item,
         None => inside.contains(&owners[&gap.call]) && (!is_module || !gap.is_type),
     });
-    found.map(|gap| gap.call).collect()
+    let found = found.map(|gap| gap.call).collect();
+    let count = |is_derive: bool| {
+        let counted = all.iter().filter(|gap| {
+            is_module
+                && !gap.hides_items()
+                && gap.derives_on.is_some() == is_derive
+                && inside.contains(&owners[&gap.call])
+        });
+        counted.count()
+    };
+    (found, [count(true), count(false)])
 }
 
 /// How many items were compared, and how many of them have a gap.
@@ -98,11 +109,17 @@ fn compare(db: &Database) -> (usize, usize) {
     ] {
         for row in ids(&format!("?[id] := *{table}{{ id @ 'NOW' }}")) {
             let found = gaps_in(db, row[0]).expect("gaps");
-            let found: BTreeSet<_> = found.iter().map(|gap| gap.call).collect();
+            let calls: BTreeSet<_> = found.gaps.iter().map(|gap| gap.call).collect();
             let wanted = expected(db, &all, &owners, (row[0], table == "module"));
-            assert_eq!(found, wanted, "{table} {}", row[0]);
+            let counted = found.on_items.map_or([0, 0], |on| [on.derives, on.types]);
+            assert_eq!(
+                (&calls, counted),
+                (&wanted.0, wanted.1),
+                "{table} {}",
+                row[0]
+            );
             counts.0 += 1;
-            counts.1 += usize::from(!found.is_empty());
+            counts.1 += usize::from(!calls.is_empty());
         }
     }
     counts
