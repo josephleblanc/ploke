@@ -469,13 +469,19 @@ picked[id, kind] := of_call[id, owner, _, kind], around[owner, outer], inside[ou
 /// the derives on it. Derives on the types in a module are left out, since they make no item of it. A module can be
 /// given as its `mod` line or as the file that this leads to.
 pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
-    let rules = format!(
-        "asked[id] <- $ids\n{ABOVE_WANTED_RULES}{INSIDE_RULES}\n?[id] := picked[id, 'Items']\n\
-         is_module[id] := asked[id], *module{{ id @ 'NOW' }}\n\
-         ?[id] := picked[id, 'Type'], asked[item], not is_module[item]\n\
-         ?[id] := of_call[id, _, derives_on, _], asked[derives_on]"
-    );
-    gaps_where(Moment::now(db), &rules, Database::ids_param(&[item].into()))
+    // A workspace can have thousands of gaps, so those of the item are picked before more is read about them
+    let rules = r#"
+inside[id] := id = $id
+inside[id] := *type_user{ target_id: $id, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
+inside[id] := inside[outer], *syntax_edge{ source_id: outer, target_id: id, relation_kind @ 'NOW' },
+    relation_kind in ["Contains", "ResolvesToDefinition", "CustomPath", "ImplAssociatedItem", "TraitAssociatedItem"]
+is_module[id] := id = $id, *module{ id @ 'NOW' }
+?[id] := of_call[id, owner, _, 'Items'], inside[owner]
+?[id] := of_call[id, owner, _, 'Type'], inside[owner], item = $id, not is_module[item]
+?[id] := of_call[id, _, derives_on, _], derives_on == $id
+"#;
+    let params = BTreeMap::from([("id".to_string(), uuid_value(item))]);
+    gaps_where(Moment::now(db), rules, params)
 }
 
 /// The calls that are not expanded in these items, but for the modules among them, which can have too much in them.
