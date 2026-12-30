@@ -150,7 +150,7 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     assert!(users.note.starts_with("At least these: "), "{}", users.note);
     assert_eq!(
         users.missing[0],
-        "calls and paths in bodies are not recorded"
+        "what the code of functions and constants names is not part of this answer"
     );
     assert_eq!(users.possible, []);
     let house = users_in(&lamp, "house 0.1.0");

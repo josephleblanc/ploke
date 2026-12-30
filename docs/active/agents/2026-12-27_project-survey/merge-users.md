@@ -5,7 +5,7 @@ impl or a `use` line. Who uses an alias or an associated type that stands for it
 
 | Gap | From | What would resolve it |
 |---|---|---|
-| Code in bodies | always | the tables of lane `calls` |
+| What code names | always | `code_uses::users_of`, which has its own gaps: it would have to be asked here too |
 | Names like the item, with a cause (the possible users) | `outside_gap`, `open_name` | the package loaded, the macro expanded, the feature decided |
 | Other open names, which an unknown `use .. as ..` could give the item | the same | the same |
 | Macro calls that are not expanded, in packages that can have the item | `crate_ids` of `macro_gap` | the macro expanded |

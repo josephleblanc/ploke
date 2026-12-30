@@ -132,7 +132,7 @@ fn is_zero(count: &usize) -> bool {
 }
 
 const ALL_NOTE: &str = "These are all users.";
-const CALLS_NOTE: &str = "At least these: for a function, constant or static, only `use` lines are recorded. Search the text for its name to find calls and paths.";
+const CALLS_NOTE: &str = "At least these: for a function, constant or static, this has only the `use` lines. Search the text for its name to find calls and paths.";
 const AT_LEAST_NOTE: &str = "At least these: there can be more, see `possible` and `missing`. Search the text for its name to find those.";
 
 impl LinkInfo {

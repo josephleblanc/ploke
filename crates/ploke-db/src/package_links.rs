@@ -1,6 +1,6 @@
 //! What an item uses of other packages, who uses it in all loaded packages, and what a package depends on.
 //!
-//! Types in signatures, fields, impls and bounds are recorded, and `use` lines. Paths and calls in bodies are not.
+//! That is what types in signatures, fields, impls and bounds name, and `use` lines. For what code names see `code_uses`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -510,8 +510,10 @@ fn use_kind(role: &str) -> Result<(TypeUseRole, UseKind), DbError> {
     Ok((role, role.into()))
 }
 
-/// Who names an item, in all loaded packages. The item and its own methods do not count, those in all impls of a type. Who
-/// uses an alias of it, or an associated type that stands for it, is a question about that alias or type.
+/// Who names an item in a type, an impl or a `use` line, in all loaded packages. `code_uses::users_of` has those that
+/// name it in code, so an item is unused only if both say so. The item and its own methods do not count, those in all
+/// impls of a type. Who uses an alias of it, or an associated type that stands for it, is a question about that alias or
+/// type.
 pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbError> {
     let now = Moment::now(db);
     let script = [
