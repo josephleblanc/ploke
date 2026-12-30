@@ -191,6 +191,23 @@ mod self_type {
         assert_eq!(both(lib, |p| p.links(&["Self"])), [expected; 2]);
     }
 
+    /// The type of the header is no item, so there is nothing to link to.
+    #[test]
+    fn header_without_a_name() {
+        for header in ["&'static u8", "[u8; 3]", "(u8, u16)"] {
+            let lib = format!(
+                "pub trait Tr {{ fn f(self) -> Self; }}\n\
+                 impl Tr for {header} {{ fn f(self) -> Self {{ self }} }}\n"
+            );
+            let found = both(&lib, |p| {
+                let mut causes = p.causes(&["Self"]);
+                causes.sort();
+                causes.join(", ")
+            });
+            assert_eq!(found, ["`Self` of a header, trait `Self`"; 2], "{header}");
+        }
+    }
+
     #[test]
     fn in_struct() {
         let lib = "pub struct Node { pub next: Option<Box<Self>> }\n";

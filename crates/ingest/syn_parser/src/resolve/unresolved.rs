@@ -68,6 +68,8 @@ pub enum Cause {
     ConstParam(GenericParamNodeId),
     /// `Self` in this trait: a type parameter that every trait has, and that the graph has no node for.
     TraitSelf(TraitNodeId),
+    /// `Self` in this impl, which is for a type that is no item: `&T`, `[T; N]` or `(A, B)`. The header says which.
+    HeaderSelf(ImplNodeId),
     /// A macro call in place of a type. What it expands to is not known.
     Macro,
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
@@ -98,6 +100,7 @@ impl Cause {
             Cause::Ambiguous(_) => "several candidates",
             Cause::ConstParam(_) => "const parameter",
             Cause::TraitSelf(_) => "trait `Self`",
+            Cause::HeaderSelf(_) => "`Self` of a header",
             Cause::Macro => "macro",
             Cause::InsideItem(_) => "inside item",
             Cause::OtherKind(_) => "other kind",

@@ -367,33 +367,24 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(Cause::NeedsTypes);
         }
         if path.first().is_some_and(|name| name == "Self") {
-            let scope = self.self_scope(context.resolution_context_owner);
-            let named = match scope {
+            let id = match self.self_scope(context.resolution_context_owner) {
                 Some(SelfScopeOwnerId::Trait(id)) if is_self(path) => {
                     return Ok(Cause::TraitSelf(id));
                 }
-                // Fails only for a type that is itself without a target, or has no name.
-                Some(SelfScopeOwnerId::Impl(id)) if is_self(path) => {
-                    self.type_node(self.impl_node(id)?.self_type)?
-                }
+                Some(SelfScopeOwnerId::Impl(id)) if is_self(path) => id,
                 _ => return Ok(Cause::NeedsTypes),
             };
-            if let (Some(SelfScopeOwnerId::Impl(id)), TypeNode::Named(node)) = (scope, named)
-                && let Some(Err(cause)) = self.assoc_type(context.within(id.into()), node)?
-            {
-                return Ok(cause);
+            let TypeNode::Named(node) = self.type_node(self.impl_node(id)?.self_type)? else {
+                return Ok(Cause::HeaderSelf(id));
+            };
+            if node.path.first().is_some_and(|name| name == "Self") {
+                return Ok(Cause::NeedsTypes);
             }
-            return match named {
-                TypeNode::Named(node) if node.path.first().is_none_or(|name| name != "Self") => {
-                    self.explain(
-                        context,
-                        module,
-                        source,
-                        &node.path,
-                        node.qualifier.is_some(),
-                    )
-                }
-                _ => Ok(Cause::NeedsTypes),
+            // The header names a type that is itself without a target.
+            let header = context.within(id.into());
+            return match self.assoc_type(header, node)? {
+                Some(Err(cause)) => Ok(cause),
+                _ => self.explain(header, module, source, &node.path, node.qualifier.is_some()),
             };
         }
         if self.param_at_start(context, path).is_some() {
