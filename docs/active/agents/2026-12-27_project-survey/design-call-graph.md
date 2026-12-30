@@ -3,7 +3,7 @@
 Proposal for task 10 in [RUN-2026-12-28.md](RUN-2026-12-28.md), 2026-12-28. Nothing here is built. It starts from scratch, as the owner asked; the earlier work (PR 74, `9f09e8d32`, `6114c8bd1`) gives one decision that still holds and a good list
 of call shapes for tests.
 
-> **State on 2026-12-30 (branch `wren/m-calls`).** Steps 1 to 3 are built for everything that follows from names, behind the feature `body_uses`, which is off. Method calls and other names that need types are listed as such. Where the text
+> **State on 2026-12-30 (branch `wren/m-calls`).** Steps 1 to 3 are built for everything that follows from names, with the feature `body_uses`, which is on by default since the owner decided so on 2026-12-30. Method calls and other names that need types are listed as such. Where the text
 > below differs from this box, the box is right.
 >
 > - **Earlier attempts.** One is left as a branch, `feature/call-site-tracking-clean-20260802` (`9f09e8d32`; PR 74). Two decisions of it hold: a call is not a node, and one without a proven target gets a row with a status and no edge. It had its own
@@ -25,18 +25,18 @@ of call shapes for tests.
 > - **Queries** (`ploke-db/src/code_uses.rs`, no tool uses them): `users_of(item)` gives whose code names it, in all packages, each with its kind and places, and apart from that who may: the name fits, and what it leads to is not known. `uses_of(owner)` gives what its code names, and each
 >   name without a link with the cause. `users_of_path(["std", "process"])` gives whose code names something outside, or anything below that path. Asking about an item of another kind is an error. In ploke `users_of` takes about 0.21 s (up to 0.4 s with 685 possible users), since a target is found by reading the whole table (71 ms of it for `body_link`), and `uses_of` 7 ms. A table that starts with the target would make it fast,
 >   for about 5% more rows; worth it when a tool asks.
-> - **Saved databases:** one made with the feature is refused without it, and the other way round, since the number of its data format is negative. Before that, it opened, and then storing a crate failed each time. All other rows and IDs are the same with and
->   without the feature; the test `the_data_format_is_known` compares them.
+> - **Saved databases:** one made with the feature is refused without it, and the other way round, since the number of the data format is negative without it. Before that, it opened, and then storing a crate failed each time. All other rows and IDs are the same with and
+>   without the feature; the test `every_row_of_a_package` compares them in both builds.
 > - **The judge** is not MIR but two other outputs: `-Zunpretty=hir-tree` has what names decide, `-Zunpretty=thir-tree` what types decide (`Lamp::new`, and the method of every `x.glow()`, which the next step can use). Both have the place in the text, so each
->   name is compared by itself. Saved in `tests/rustc_bodies/`; run `cargo run -p xtask --features body_uses -- compare-rustc --bodies`.
+>   name is compared by itself. Saved in `tests/rustc_bodies/`; run `cargo run -p xtask -- compare-rustc --bodies`.
 > - **Against rustc**, 13 packages: 4,832 links are the same and none is wrong. 1,127 links in code that a macro made and 665 at places where rustc prints nothing (at the first count of 668: 585 in tests, 44 patterns such as `Self::Off`, 39 behind a `cfg` that is off) are **not checked**. Of the names
 >   that rustc leads to the package and that have no link, 3,736 are method calls and 104 others need types. Each place is also compared with the text there: 72,676 names, none misplaced. rustix has few links because its `backend` is chosen by a build script that has not run.
 > - **Links between packages against rustc**, once, with throwaway code, for 14 members of ploke with their tests (not `ploke-tui`, whose output does not fit in 8 GB, nor `ploke-eval` and the egui crates): 2,570 of the 6,770 linked places lie there, and all lead to the item that rustc has. For 2,499 the path or place is the same, 65 lead to
 >   items that a macro made, for which rustc gives the place in the macro, and 6 were compared by hand. The other 4,200 are not checked. Without a link are 1,811 names, all but 4 method calls (those 4 stand in macro calls), 29 behind a feature that ploke does not turn on, and 4 of traits. Of the links inside these members
 >   14,390 are the same, and the 2,748 that the comparison printed were sorted by kind: `Self`, two names for one test crate, items made by macros, and code that `#[tokio::test]` puts at the same place. None is wrong.
-> - **Cost** on ploke's own workspace, release build, 20 runs each in turn: 9.05 to 10.02 s (medians), 10.7% more; rows 1,276,241 to 1,388,209, 8.8% more (57,406 links, 20,200 rows of gaps, 13,278 of names that lead out, 8,073 links and 5,733 rows of gaps between packages, 7,278 exported members); 300.1 to 333.4 MB, 11.1% more. So time and size
->   are slightly above the limit of 10%. The feature is still off; whether to turn it on is for the owner.
-> - **What is known of the calls**, the measure for protection (`cargo run -p xtask --features body_uses -- count-calls .`, ploke with its tests, 2026-12-30). A call that is not known counts as one that may reach anything.
+> - **Cost** on ploke's own workspace, release build, 20 runs each in turn: 9.05 to 10.02 s (medians), 10.7% more; rows 1,276,241 to 1,388,209, 8.8% more (57,406 links, 20,200 rows of gaps, 13,278 of names that lead out, 8,073 links and 5,733 rows of gaps between packages, 7,278 exported members); 300.1 to 333.4 MB, 11.1% more. The owner decided that
+>   this is no reason to leave it out.
+> - **What is known of the calls**, the measure for protection (`cargo run -p xtask -- count-calls .`, ploke with its tests, 2026-12-30). A call that is not known counts as one that may reach anything.
 >
 >   | 221,626 written calls | | |
 >   |---|---|---|
@@ -56,6 +56,8 @@ of call shapes for tests.
 >   - A function that is named and not called (`Value`) has to count as reachable from there.
 > - **Forms that were measured** before `pace` (rows and MB more than without the feature): a row for each name, 26.6% and 24.4%; links by place and gaps by body, 7.8% and 8.1%; links by target and gaps by owner and cause, 8.6% and 9.4%; links by target and gaps by body, 6.6% and 7.5%, which was taken.
 
+>   Later, for names that lead out of the package: a row for each name and each gap in place of a row for each owner made 10.4% more rows and 10.8% more MB for the whole feature, against 8.8% and 10.2% then. A second table that starts with the target was estimated (about 5% more rows) and not built, since no tool asks yet.
+> - **Not compared before building:** how rust-analyzer finds callers and callees. rustc was the model for the scopes of names, and it is the judge of the results. The form of the tables was chosen by measuring only.
 ## Two questions that need different answers
 
 - **Navigation:** "what does this function call?" A wrong entry misleads. Leaving one out is a gap, and must be visible.

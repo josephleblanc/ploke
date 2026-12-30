@@ -91,6 +91,7 @@ default = [
     "reexport",
     "not_wip_marker",
     "cfg_eval",
+    "body_uses",
     # turn off for release
     # "validate",
 ]

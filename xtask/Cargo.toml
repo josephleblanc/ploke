@@ -4,11 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-default = ["typed_type_graph"]
+default = ["typed_type_graph", "body_uses"]
 # Unstable/paused commands and tests. Enable only when resuming PRIMARY_TASK_SPEC work
 # that is intentionally incomplete in the default build.
 xtask_unstable = []
-# For `compare-rustc --bodies`, and to measure what these tables cost.
+# For `compare-rustc --bodies` and `count-calls`.
 body_uses = ["ploke-db/body_uses"]
 typed_type_graph = [
     "ploke-db/typed_type_graph",

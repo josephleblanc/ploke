@@ -18,18 +18,19 @@ const FORMATS: &[&str] = &[
     "320152a7-9f71-5189-8a7e-9d07b0d51faf",
     "53cbf0f6-08be-535c-8fb5-6037fea60b0b",
     "d52cd31e-8f85-51f5-9df4-f3afeb68e115",
+    "24056b47-be78-54b5-aeb7-de6cf47c2473",
 ];
 
 /// What the stored rows mean, IDs and values. Tables and columns are compared by themselves.
 ///
-/// Negative with the feature `body_uses`. Without it, ploke would open such a database, and then fail each time it stores a
-/// crate, because it does not have the tables that `crate_ids` lists.
+/// Negative without the feature `body_uses`, which is on by default. Each build would open a database of the other kind,
+/// and then fail each time it stores a crate, because the tables that `crate_ids` lists are not those it has.
 pub const DATA_FORMAT: i64 = match cfg!(feature = "body_uses") {
-    true => -(FORMATS.len() as i64),
-    false => FORMATS.len() as i64,
+    true => FORMATS.len() as i64,
+    false => -(FORMATS.len() as i64),
 };
 
-/// The fingerprint of the current format.
+/// The fingerprint of the current format, with the default features.
 pub const FINGERPRINT: &str = FORMATS[FORMATS.len() - 1];
 
 /// The table with the number of the format, one row.

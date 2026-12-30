@@ -177,7 +177,7 @@ fn list_links(packages: &[&str]) -> Result<(), XtaskError> {
 fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
     if !cfg!(feature = "body_uses") {
         return Err(XtaskError::new(
-            "code is only read with: cargo run -p xtask --features body_uses -- compare-rustc --bodies",
+            "code is only read with the feature `body_uses`, which is on by default",
         ));
     }
     let mut counts = Vec::new();
