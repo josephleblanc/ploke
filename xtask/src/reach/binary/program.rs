@@ -112,14 +112,42 @@ impl Program {
         cut: &Cuts,
         ours: &HashSet<String>,
     ) -> Result<Self, XtaskError> {
-        let (functions, at) = functions(file)?;
-        let slots = slots(file)?;
-        let code = Code {
-            functions,
-            at,
-            slots,
-        };
-        Ok(code.program(doors, cut, ours))
+        Ok(Code::read(file)?.program(doors, cut, ours))
+    }
+
+    /// The same for the bottom of `std`: nothing but panics is left out, `Entry::Foreign` is only what `std` names, and the walk ends
+    /// before each function on the list.
+    pub fn bottom(
+        file: &Path,
+        doors: &Doors,
+        cut: &Cuts,
+        ours: &HashSet<String>,
+    ) -> Result<Self, XtaskError> {
+        Ok(Code::read(file)?.bottom(doors, cut, ours))
+    }
+
+    /// What our functions reach, and those of `std` where it is entered: they are called from outside, or nobody calls them.
+    pub fn first(&self) -> Vec<(Entry, &str, bool)> {
+        let mut inner = vec![false; self.functions.len()];
+        let mut outer = vec![false; self.functions.len()];
+        for (at, calls) in self.calls.iter().enumerate() {
+            let by = match is_std(self.functions[at].name.package()) {
+                true => &mut inner,
+                false => &mut outer,
+            };
+            calls.iter().for_each(|to| by[*to as usize] = true);
+        }
+        let own: HashSet<_> = self.by_key.values().flatten().collect();
+        let mut found = Vec::new();
+        for (at, function) in self.functions.iter().enumerate() {
+            let is_ours = own.contains(&(at as u32));
+            let is_entry = is_std(function.name.package()) && (outer[at] || !inner[at]);
+            if is_ours || is_entry {
+                let reached = self.reached(at).into_iter();
+                found.extend(reached.map(|entry| (entry, &function.name.path[..], is_ours)));
+            }
+        }
+        found
     }
 
     /// The functions that a piece has become.
@@ -228,6 +256,16 @@ enum Target {
 }
 
 impl Code {
+    fn read(file: &Path) -> Result<Self, XtaskError> {
+        let (functions, at) = functions(file)?;
+        let slots = slots(file)?;
+        Ok(Self {
+            functions,
+            at,
+            slots,
+        })
+    }
+
     fn targets(&self, function: &Function) -> Vec<Target> {
         let mut found = Vec::new();
         let called = |to: &u64| {
@@ -334,6 +372,43 @@ impl Code {
         (closed, hiding)
     }
 
+    fn bottom(self, doors: &Doors, cut: &Cuts, ours: &HashSet<String>) -> Program {
+        let is_panic = |name: &str| cut.of(name) == Some(Cut::Panic);
+        let mut entries = Entries::default();
+        let mut calls = vec![Vec::new(); self.functions.len()];
+        let mut direct = vec![Vec::new(); self.functions.len()];
+        for (at, function) in self.functions.iter().enumerate() {
+            let by_std = is_std(function.name.package());
+            if !function.is_rust() || is_panic(&function.name.path) {
+                continue;
+            }
+            for target in self.targets(function) {
+                let name = match target {
+                    Target::Function(to) => {
+                        let callee = &self.functions[to as usize];
+                        let path = &callee.name.path;
+                        let arch = path.strip_prefix("core::core_arch::");
+                        match (callee.is_rust(), arch) {
+                            (false, _) => callee.text.clone(),
+                            (true, Some(arch)) => format!("std::arch::{arch}"),
+                            _ if doors.of(&callee.name).is_some() || is_panic(path) => continue,
+                            _ => {
+                                calls[at].push(to);
+                                continue;
+                            }
+                        }
+                    }
+                    Target::Named(name) => name,
+                    Target::Open | Target::System => continue,
+                };
+                if by_std || name.starts_with("std::arch::") {
+                    direct[at].push(entries.number(Entry::Foreign(name)));
+                }
+            }
+        }
+        self.walked(calls, direct, entries, ours)
+    }
+
     fn program(self, doors: &Doors, cut: &Cuts, ours: &HashSet<String>) -> Program {
         let count = self.functions.len();
         let targets = self.functions.iter().map(|function| self.targets(function));
@@ -405,8 +480,19 @@ impl Code {
                 }
             }
         }
+        self.walked(calls, direct, entries, ours)
+    }
+
+    fn walked(
+        self,
+        mut calls: Vec<Vec<u32>>,
+        direct: Vec<Vec<usize>>,
+        entries: Entries,
+        ours: &HashSet<String>,
+    ) -> Program {
         self.add_closures(&mut calls);
-        for all in &mut calls {
+        for all in &mut calls
+ {
             all.sort_unstable();
             all.dedup();
         }
