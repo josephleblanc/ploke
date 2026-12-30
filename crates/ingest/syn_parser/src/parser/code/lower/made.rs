@@ -469,7 +469,7 @@ impl<'a> Lowering<'a> {
             (Syntax::Pat(own), Stands::Pat(from)) => Expanded::Pat(self.pat_from(from, &own)),
             (Syntax::Pat(own), _) => Expanded::Pat(self.pat(&own)),
             (Syntax::Statements(all), _) => {
-                self.put_statements(call, &all.iter().collect::<Vec<_>>());
+                self.put_statements(call, all);
                 Expanded::Statements
             }
         };
@@ -493,13 +493,23 @@ impl<'a> Lowering<'a> {
         Ok(self.here)
     }
 
-    fn put_statements(&mut self, call: &OpenCall, all: &[&syn::Stmt]) {
+    fn put_statements(&mut self, call: &OpenCall, mut all: Vec<syn::Stmt>) {
+        // As in rustc, `f!()` at the end of what a macro made is a statement, and so it can make some, too
+        if let Some(syn::Stmt::Expr(syn::Expr::Macro(last), None)) = all.last() {
+            let syn::ExprMacro { attrs, mac } = last.clone();
+            let semi_token = None;
+            *all.last_mut().expect("it was just there") = syn::Stmt::Macro(syn::StmtMacro {
+                attrs,
+                mac,
+                semi_token,
+            });
+        }
         let Parts {
             items,
             imports,
             mut statements,
             made_names,
-        } = self.statements(all, false);
+        } = self.statements(&all.iter().collect::<Vec<_>>(), false);
         let more = self.block_with(call).expect("it stands in a block");
         more.items.extend(items);
         more.imports.extend(imports);

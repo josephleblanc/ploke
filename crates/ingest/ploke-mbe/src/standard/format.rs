@@ -1,6 +1,8 @@
 //! `format_args!`: which `fmt` runs for which argument, as in `rustc_parse_format` and `rustc_ast_lowering/src/format.rs`.
 
 use super::*;
+use syn::ext::IdentExt as _;
+use syn::parse::Parser as _;
 
 /// Which argument is meant.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -22,7 +24,8 @@ struct Hole {
 fn asked(word: &str) -> Option<Asked> {
     match word.parse() {
         Ok(number) => Some(Asked::Number(number)),
-        Err(_) => syn::parse_str::<syn::Ident>(word.trim_start_matches("r#"))
+        Err(_) => syn::Ident::parse_any
+            .parse_str(word.trim_start_matches("r#"))
             .ok()
             .map(|_| Asked::Name(word.to_string())),
     }
@@ -206,7 +209,7 @@ pub(super) fn arguments(
     let write_value = |made: &mut Writer, value: &Value| match value {
         Value::Written(range) => copy_expression(made, argument, range.clone()),
         Value::Captured(name) => {
-            let is_plain = syn::parse_str::<syn::Ident>(name).is_ok();
+            let is_plain = name == "self" || syn::parse_str::<syn::Ident>(name).is_ok();
             let name = if is_plain {
                 name.clone()
             } else {

@@ -348,3 +348,32 @@ nested!(d, x());";
     }
     assert_eq!(codes, 4);
 }
+
+/// `f!()` before a `}` has to be a value, but at the end of what a macro made it can also make statements.
+#[test]
+fn a_call_at_the_end_of_made_statements_can_make_statements() {
+    let text = "\
+pub fn helper() {}
+macro_rules! outer { ($e:expr) => { inner!($e) }; }
+macro_rules! inner { ($e:expr) => { let a = $e; a; helper() }; }
+fn go() { outer!(helper()); }
+fn with_value() { outer!(helper()) }";
+    let output = parse(text);
+    assert_eq!(gaps(&output), [NotExpanded::Result]);
+    let mut found = uses(text);
+    found.sort();
+    let wanted = [
+        "helper Call Function@1",
+        "outer!(helper()) Call Function@1",
+        "outer!(helper()) MacroCall ? macro call",
+    ];
+    assert_eq!(found, wanted);
+}
+
+#[test]
+fn a_format_text_can_name_self() {
+    let text = "\
+struct Lamp;
+impl Lamp { fn show(&self) { print!(\"{self:?}\"); } }";
+    assert_eq!(gaps(&parse(text)), []);
+}
