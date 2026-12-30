@@ -735,8 +735,8 @@ pub(crate) fn collect_rebuild_sources(
     use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
 
     let item_rules = NodeType::primary_and_assoc_nodes().map(|kind| {
-        let table = kind.relation_str();
-        format!("item[id, name, tracking_hash] := *{table}{{ id, name, tracking_hash @ 'NOW' }}\n")
+        let rows = kind.embeddable_rows("id, name, tracking_hash");
+        format!("item[id, name, tracking_hash] := {rows}\n")
     });
     let script = format!(
         r#"

@@ -1,0 +1,67 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 rustc --edition 2024 --emit metadata -o /tmp/ploke-mbe-expansions -Ztrace-macros unstable.rs
+note: trace_macro
+  --> unstable.rs:18:1
+   = note: expanding `count_all! { x: a b; y: ; z: c d e; }`
+   = note: to `sink! { [3 5 5 3] [2 2] [0 0] [3 3] }`
+   = note: expanding `sink! { [3 5 5 3] [2 2] [0 0] [3 3] }`
+   = note: to ``
+
+note: trace_macro
+  --> unstable.rs:25:1
+   = note: expanding `numbers! { x: a b; y: ; z: c; }`
+   = note: to `sink! { [0 0 3 x] a 0 0 2 3 b 1 0 2 3 [1 1 3 y] [2 2 3 z] c 0 2 1 3 }`
+   = note: expanding `sink! { [0 0 3 x] a 0 0 2 3 b 1 0 2 3 [1 1 3 y] [2 2 3 z] c 0 2 1 3 }`
+   = note: to ``
+
+note: trace_macro
+  --> unstable.rs:28:1
+   = note: expanding `ignored! { a b c; d }`
+   = note: to `sink! { 1 + 1 + 1 + 0 }`
+   = note: expanding `sink! { 1 + 1 + 1 + 0 }`
+   = note: to ``
+
+note: trace_macro
+  --> unstable.rs:35:1
+   = note: expanding `joined_two! { one two three; 4 five }`
+   = note: to `sink! { one_xone get_two_mut get_three_mut a4 fiveone }`
+   = note: expanding `sink! { one_xone get_two_mut get_three_mut a4 fiveone }`
+   = note: to ``
+
+note: trace_macro
+  --> unstable.rs:36:1
+   = note: expanding `joined_two! { one; "text" six }`
+   = note: to `sink! { one_xone atext sixone }`
+   = note: expanding `sink! { one_xone atext sixone }`
+   = note: to ``
+
+note: trace_macro
+  --> unstable.rs:43:1
+   = note: expanding `define_two! { made }`
+   = note: to `macro_rules! made { ($ ($y : ident), *) => { trees! { $ ($y;)* } }; }`
+
+note: trace_macro
+  --> unstable.rs:44:1
+   = note: expanding `made! { a, b }`
+   = note: to `trees! { a; b; }`
+   = note: expanding `trees! { a; b; }`
+   = note: to `sink! { < a > < ; > < b > < ; > }`
+   = note: expanding `sink! { < a > < ; > < b > < ; > }`
+   = note: to ``
+
+note: trace_macro
+  --> unstable.rs:47:1
+   = note: expanding `guards! { Some(x) if x > 1 && let Some(y) = x => y }`
+   = note: to `trees! { Some(x) if x > 1 && let Some(y) = x y }`
+   = note: expanding `trees! { Some(x) if x > 1 && let Some(y) = x y }`
+   = note: to `sink! { < Some(x) > < if x > 1 && let Some(y) = x > < y > }`
+   = note: expanding `sink! { < Some(x) > < if x > 1 && let Some(y) = x > < y > }`
+   = note: to ``
+
+note: trace_macro
+  --> unstable.rs:54:1
+   = note: expanding `with_attributes! { a }`
+   = note: to `sink! { call }`
+   = note: expanding `sink! { call }`
+   = note: to ``
+

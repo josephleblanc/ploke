@@ -789,6 +789,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             id,
             path,
             owner,
+            derives_on,
             span: place,
             cfgs,
             outer,
@@ -812,6 +813,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
                     ("Procedural", Some(package.clone()), Some(name.clone()))
                 }
                 CallGap::Call(error) => ("Call", None, Some(error.clone())),
+                CallGap::Derive(error) => ("Derive", None, Some(error.clone())),
                 other => panic!("no test makes {other:?} yet"),
             };
             let values = vec![
@@ -826,6 +828,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("id", node(*id)),
             ("path", string(&path.join("::"))),
             ("owner_id", node(*owner)),
+            ("derives_on", derives_on.map_or(DataValue::Null, node)),
             ("outer_id", outer.map_or(DataValue::Null, node)),
             ("macro_id", definition.map_or(DataValue::Null, node)),
             ("span", span(*place)),
