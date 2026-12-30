@@ -330,7 +330,10 @@ of_call[id, owner, derives_on] := *macro_gap{{ call_id: id @ 'NOW' }},
     let now = Moment::now(db);
     let params = BTreeMap::from([("id".to_string(), uuid_value(item))]);
     let calls = now.rows(&script, params)?;
-    let calls: BTreeSet<_> = calls.iter().map(|row| to_uuid(&row[0])).collect::<Result<_, _>>()?;
+    let calls: BTreeSet<_> = calls
+        .iter()
+        .map(|row| to_uuid(&row[0]))
+        .collect::<Result<_, _>>()?;
     match calls.is_empty() {
         true => Ok(Vec::new()),
         false => gaps_of(now, Some(&calls)),
