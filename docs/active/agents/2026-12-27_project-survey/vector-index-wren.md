@@ -226,6 +226,203 @@ each of two models. Deleted and moved items were not shown, but their vectors st
 - Steps 2 and 3 are not one transaction. If the import fails after the deletion, an error is given and the history of these vectors
   is lost; current vectors are not touched.
 
+## Ways of searching by size of vector and workspace (`wren/m-vector-size`, 2026-12-30)
+
+Measured for a decision of the owner; nothing in ploke changed. `cargo run --release -p ploke-db --example vector_ways -- <command>`,
+4 cores, Cozo 0.7.6 unpatched, in memory. Vectors are made up, with clusters fitted to 187 real ones. Each figure is the middle of 40
+questions in ms, from one run. Two runs of the same case differed by up to 1.6 times where Cozo reads much.
+
+| | Way |
+|---|---|
+| **A** | Exact: Cozo compares with every current vector. What the app does since `e32f16877` |
+| **H** | HNSW index of Cozo, `m` 32, `ef_construction` 200, as the app makes it |
+| **S** | Split: an HNSW index that never changes after it is made, and a small table of the vectors written since, compared exactly |
+| **M** | Exact, over a copy in memory outside Cozo: as f32, or short (one byte for each number, the best 200 compared again in Cozo) |
+
+### What came out
+
+1. **The index was slow mainly because of our own query.** `e69c37889` (2026-12-30, lane `vectors`) added a lookup that reads the whole table of
+   embeddings. It makes the nearest 12 cost 7 to 29 times as much. The earlier query (`796c51eca`, nomon's) has no such lookup, and with it the
+   index beats A 13 to 60 times for 12 hits, and 2 to 7 times for 160.
+2. **With `ef` = 12 the index misses hits:** 0.91 to 0.99 of the nearest 12 on average, and for one question of 41 all of them (4,096 x 33,000, `m` 16).
+   `ef` 160 found all 12 each time, and then costs as much as 160 hits.
+3. **At equal recall a copy in memory was the fastest way at every size measured,** the short one even with one thread. It has no links that an edit could
+   break. With `ef` 12, S is ahead of the short copy with 4 threads from about 8,000 to 15,000 items on for 1,536 numbers and more, by up to 1.9 times.
+4. **S lost no item** in any test, but it gets slower with each changed item, and Cozo keeps every query waiting while it makes an index.
+   A second database avoids that.
+
+### Search time
+
+First the nearest 12, then the nearest 160. S has `m` 16, `ef_construction` 64 and `ef` = hits. M takes the same time for both, so there is one figure.
+
+| Numbers x items | A | H, query since `e69c37889` | H, nomon's query | S, nothing changed | S, 1,000 changed | M f32, 1 / 4 threads | M short, 1 / 4 threads |
+|---|---|---|---|---|---|---|---|
+| 384 x 3,000 | 9.1 / 8.9 | 4.8 / 9.6 | 0.7 / 4.4 | 0.8 / 4.3 | 2.2 / 15.3 | 0.1 / 0.05 | 0.7 / 0.7 |
+| 1,536 x 3,000 | 12.7 / 12.5 | 7.4 / 15.7 | 0.9 / 5.9 | 1.5 / 6.1 | 3.3 / 11.9 | 0.5 / 0.2 | 1.2 / 1.0 |
+| 4,096 x 3,000 | 26.5 / 27.0 | 14.6 / 27.6 | 1.7 / 11.0 | 2.5 / 12.7 | 6.8 / 24.2 | 2.4 / 0.7 | 2.3 / 1.9 |
+| 8,192 x 3,000 | 52 / 52 | 28 / 54 | 3.1 / 21.3 | 4.5 / 21.4 | 13.9 / 47 | 7.5 / 2.1 | 4.4 / 3.4 |
+| 384 x 15,000 | 46 / 44 | 38 / 54 | 1.3 / 11.4 | 1.1 / 8.1 | 2.4 / 10.7 | 0.9 / 0.3 | 1.2 / 1.0 |
+| 1,536 x 15,000 | 84 / 101 | 44 / 59 | not run | 1.6 / 11.0 | 3.5 / 14.4 | 7.1 / 1.9 | 2.5 / 1.6 |
+| 4,096 x 15,000 | 199 / 198 | 77 / 111 | 3.3 / 27.1 | 3.6 / 18.6 | 6.5 / 28.3 | 20.8 / 5.7 | 8.4 / 4.0 |
+| 8,192 x 15,000 | 409 / 406 | not run | not run | 5.9 / 30.5 | 12.8 / 46 | 41.7 / 11.6 | 17.5 / 7.4 |
+| 384 x 33,000 | 110 / 110 | not run | not run | 1.3 / 10.3 | 3.0 / 13.5 | 3.1 / 0.8 | 1.8 / 1.3 |
+| 1,536 x 33,000 | 161 / 182 | not run | not run | 2.0 / 15.4 | 3.8 / 18.1 | 17.9 / 4.8 | 7.0 / 3.2 |
+| 4,096 x 33,000 | 476 / 466 | not run | not run | 4.1 / 22.6 | 7.5 / 27.9 | 46 / 12.8 | 18.0 / 7.7 |
+| 8,192 x 33,000 | 825 / 857 | not run | not run | not run | not run | 92 / 25 | 37 / 12.7 |
+| 384 x 62,000 | not run | not run | not run | not run | not run | 8.2 / 2.3 | 2.8 / 1.7 |
+| 1,536 x 62,000 | | | | | | 34 / 8.9 | 13.4 / 4.7 |
+| 4,096 x 62,000 | | | | | | 85 / 23 | 32 / 10.5 |
+| 8,192 x 62,000 | | | | | | 172 / 47 | 64 / 20.5 |
+| 16,384 x 3,000 | | | | | | 16.4 / 4.6 | 10.3 / 6.9 |
+| 16,384 x 15,000 | | | | | | 83 / 22.6 | 33.6 / 13.4 |
+
+Not run, to save hours: S at 8,192 x 33,000, S with `m` 32 and `ef_construction` 200, H at 33,000 items, and all ways in Cozo at 62,000 items
+and at 16,384 numbers.
+In an earlier run H took 124 / 152 ms at 4,096 x 15,000 with the slow lookup, where this table has 77 / 111.
+
+- **Recall.** A and M: 1.0 for every question. H: 0.965 to 0.99 for 12 hits, 0.996 to 0.999 for 160. S: 0.91 to 0.99 and 0.97 to 0.99.
+- **S with `ef` 160 for 12 hits**, all found: 3.5, 6.2, 11.5, 26 ms (3,000 items), 7.8, 12.6, 18.6, 27 ms (15,000), 9.4, 14.8, 21.7 ms (33,000).
+- **The app needs no 160 vectors today** (read, not measured). It takes 8 times the hits it shows, as slack for a filter by crate that comes
+  later. Every search in `ploke-tui/src` asks for the whole workspace; only tests ask for one crate. The kinds searched are those with vectors.
+- **The whole search** adds the lookup of kinds and files, about 22 to 24 ms in a graph of 42,490 items. With A it takes 145, 245, 474 and 924 ms at 33,000 items (384,
+  1,536, 4,096, 8,192 numbers), with the f32 copy and one thread 24, 38, 69 and 114 ms.
+
+### From which size on the index is ahead
+
+Against A: at every size measured, once the slow lookup is gone. Against the copy in memory, items from which S is ahead with nothing changed. Read between the measured sizes, so rough:
+
+| Numbers | 12 hits, `ef` 12 (misses some): f32, 1 thread | f32, 4 threads | short, 4 threads | 12 hits, all found (`ef` 160): f32, 1 thread | f32 or short, 4 threads |
+|---|---|---|---|---|---|
+| 384 | 17,000 | 45,000 | 33,000 | not reached | not reached |
+| 1,536 | 5,000 | 13,000 | 15,000 | 27,000 | not reached |
+| 4,096 | 3,000 | 9,000 | 10,000 | 13,000 | not reached |
+| 8,192 | below 3,000 | 7,000 | 8,000 | 10,000 | not reached |
+
+"Not reached": the copy was ahead at 33,000 items, or at 15,000 for 8,192 numbers. S was measured up to 33,000 items, so 45,000 is a guess from its slow growth.
+
+### Where the time goes
+
+The index does compare with far fewer vectors. For 160 hits it is 1,435 to 1,560 at 3,000 items and 2,970 to 3,090 at 15,000; for 12 hits about 250 and 420.
+But one comparison through Cozo is dear:
+
+| 160 hits | 384 x 15,000 | 4,096 x 15,000 |
+|---|---|---|
+| f32 copy, all 15,000 compared, 1 thread | 0.9 ms, 0.06 us each | 21 ms, 1.4 us each |
+| Index in Cozo, about 3,000 compared | 11.4 ms, 3.8 us each | 27 ms, 8.8 us each |
+| **The same links, walked in plain memory** | **0.5 ms** | **4.8 ms** |
+
+The walk in plain memory found the same hits as Cozo in 41 of 41 questions (40 in one case). So HNSW does give the gain one expects of it, and Cozo's tables
+take most of it back: about 25 times at 384 numbers, 5 to 6 times at 4,096. An HNSW outside Cozo would be as fast as the third row; it was not a candidate here.
+
+- **Index in Cozo, 4,096 x 15,000, 27 ms.** Reading the same 3,086 vectors in a query of its own takes 12.8 ms and the 6,689 rows of links 5.4 ms. Both
+  figures include up to 5 ms for handing over the IDs. The rest was not taken apart. By reading: keys are copied and hashed for each link.
+- **The slow lookup.** `::explain` shows `stored_mat_join` for the query since `e69c37889`: Cozo copies the whole table, since the
+  given columns (`node_id`, `vector`) do not stand at the start of the table without a gap. If the vector is compared after the lookup, it is a `stored_prefix_join`, and 12 hits take 0.9 instead of 4.8 ms (384 x 3,000) and 3.8
+  instead of 77 ms (4,096 x 15,000).
+- **A, 4,096 x 15,000, 197 ms:** walking the rows 16, reading the vectors out of them 142, distances 28, collecting 11. Of A too, most is reading.
+
+### S: edits, and when to make a new index
+
+15,000 items, 12 / 160 hits, ms:
+
+| Numbers | Nothing changed | Near a file edited 200 times | 1,000 items changed | 3,000 | 5,000 |
+|---|---|---|---|---|---|
+| 384 | 1.1 / 8.1 | 2.8 / 15.9 | 2.4 / 10.7 | 5.4 / 18.4 | 7.3 / 19.6 |
+| 1,536 | 1.6 / 11.0 | 3.8 / 21.8 | 3.5 / 14.4 | 7.0 / 21.9 | 12.5 / 56 |
+| 4,096 | 3.6 / 18.6 | 8.5 / 38.8 | 6.5 / 28.3 | 15.0 / 73 | 26 / 53 |
+| 8,192 | 5.9 / 30.5 | 10.3 / 65 | 12.8 / 46 | 33 / 109 | 51 / 100 |
+
+At 33,000 items: 1,000 / 3,000 / 11,000 changed give 3.0, 5.1, 24 ms for 12 hits (384 numbers), 3.8, 9.5, 31 (1,536) and 7.5, 16.9, 55 (4,096).
+
+- **Items lost: 0** in every step: one file edited 20 and 200 times, up to 11,000 items changed, a third edited three times, a third deleted, ten items
+  edited 100 times (20 to 3,000 items, 384 numbers; 1,000 random ones of 1,536). H with removal lost up to 15 of 20, 4 of 40, 2 of 200 and 4 of 1,000 there.
+- **Why it slows down:** the small table is compared in full, and old vectors take places in the index, so the search asks for more and again if too few are left.
+  When all items had changed, a search took 47 to 141 ms at 3,000 items, longer than A.
+- **The limit.** A new index never pays by the total of time: at 4,096 x 33,000 it takes 282 s, and 1,000 changed items add 3.4 ms, so 83,000 searches would have to
+  follow. The limit is how long one search may take. **At about 1,000 changed items the nearest 12 take twice as long, at 15,000 and at 33,000 items;** at
+  3,000 it is 4 to 5.5 times.
+- **How often that is.** Ploke has 0.063 items for each line. An item that is edited again does not count again.
+
+| Lines | Items | 1,000 changed items | 3,000 changed items | A fifth of all items |
+|---|---|---|---|---|
+| 200,000 | 12,500 | 8% | 24% | 2,500 items, 40,000 lines |
+| 500,000 | 31,400 | 3.2% | 10% | 6,300 items, 100,000 lines |
+| 1,000,000 | 62,700 | 1.6% | 4.8% | 12,500 items, 200,000 lines |
+
+  1,000 items are about 16,000 lines. So a fixed share, such as a fifth, is too much for a large workspace; a fixed number fits.
+- **What counts as changed.** All items of an edited file lose their vectors, also those whose text is the same (`write_update` in `store_crate.rs`; measured: 9 items for one added
+  function). If the model gives exactly the same vector again, the index can keep it. If it varies a little, the whole file counts.
+
+### Making the index, and who waits
+
+| | Seconds |
+|---|---|
+| `m` 16, `ef_construction` 64, in batches, 3,000 items (384 / 1,536 / 4,096 / 8,192 numbers) | 4.2 / 5.9 / 11.7 / 19.9 |
+| the same, 15,000 items | 41 / 58 / 104 / 198 |
+| the same, 33,000 items | 138 / 172 / 282 / not run |
+| `m` 32, `ef_construction` 200, with the embeddings, 3,000 items | 14 / 18 / 34 / 54 |
+| the same, 15,000 items | 165 / 228 / 375 / not run |
+| the same links made in plain memory, `m` 32 and 200: 384 x 15,000, 4,096 x 15,000 | 5.8, 67 |
+
+- **Cheaper parameters** (16 and 64) take a quarter to a third of the time, and recall for 160 hits falls from 0.996 to 0.98 at 15,000 items. Making it at once instead of
+  in batches made no clear difference (15% slower to 25% faster).
+- **While `::hnsw create` runs, every other query of that database waits:** 11 s for 384 x 3,000 (32 and 200), 47 s for 384 x 15,000 (16 and 64), each time
+  the whole time. The place is `transact` in Cozo's `storage/mem.rs`: a write takes the one lock over the whole store
+  (`self.store.write()`) and holds it until the transaction ends. The locks for each table in `runtime/db.rs` come on top and are not the cause. Making the index in batches
+  lets others in between two batches.
+- **A second database avoids it, but not by copying.** `import_relations` and `import_from_backup` refuse tables of an index (`ImportIntoIndex`), and `restore_backup` needs an
+  empty database. But the second database can stay where it is and answer the vector searches, and a new one takes its place when it is ready.
+  Measured: while a second database made an index (4.2 s and 9.3 s; 3,000 items, 384 and 4,096 numbers), a query of the first never waited longer than 0.5 ms. Not built
+  or measured: the search across two databases, and two indexes in memory while the new one is made.
+
+### Memory, and time to fill
+
+MB beside the table of embeddings, which stays in Cozo and has about the size of the f32 copy:
+
+| Numbers x items | M f32 | M short | S (own copy of the vectors, and links) | M filled after loading, f32 / short, s |
+|---|---|---|---|---|
+| 384 x 33,000 | 53 | 14 | 317 | 0.1 / 0.1 |
+| 1,536 x 33,000 | 205 | 52 | 473 | 0.3 / 0.4 |
+| 4,096 x 33,000 | 543 | 137 | 814 | 0.6 / 0.7 |
+| 8,192 x 33,000 | 1,084 | 272 | not run | 1.5 / 1.4 |
+| 8,192 x 62,000 | 2,036 | 509 | not run | 3.1 / 2.9 |
+
+The links do not depend on the length: about 14 MB for 3,000 items and 115 for 15,000 with `m` 32, and 105 and 265 for 15,000 and 33,000 with `m` 16.
+
+### What each way costs and risks
+
+| Way | One item written | Costs | Risks |
+|---|---|---|---|
+| A | 0.8 to 2.3 ms | nothing beside the embeddings | too slow for large workspaces with long vectors |
+| H, removing old vectors | 9 to 33 ms; a file of 30 items 0.2 to 1 s | links, second copy | **loses items after edits**; waiting while it is made |
+| H, old vectors stay (B) | about as H; a file of 30 items 55 to 220 ms | grows with each edit | after 10 items of 3,000 were edited 100 times, a search near them took 49 instead of 5 ms |
+| S | 0.6 to 6.7 ms | links, second copy, a new index now and then | misses hits with a small `ef`; slower near edited files; needs a second database, or everything waits |
+| M f32 | not measured | memory as the embeddings | the copy has to follow every write; grows with every item |
+| M short | not measured | a quarter of that | as M f32; the first pick is by rounded numbers: no miss in 41 questions at each size, but no proof |
+
+### Other questions
+
+- **Lines on 139 of 160 places and 836 lost items, and "0 lost" for the same way.** Both hold. The first was measured before `e69c37889`: each edit
+  added equal vectors for the 29 unchanged items of a file, and groups of over 64 hide others. Since each different vector is stored once, an
+  unchanged vector stays one point. For a model that varies a little, B was not measured on the new tables; S was, with a variation of 0.001, and lost nothing.
+- **Space of history.** A file of 50 items edited 200 times leaves 34 MB in the table of embeddings with 384 numbers (current: 0.09 MB) and 660 MB with 8,192 (1.65 MB). The row that
+  retracts a vector holds it too, so each edit writes it twice. No way of searching changes that.
+- **Vectors of other lengths than 1.** Cozo's distance here is squared Euclidean, which orders like cosine only at length 1. Share of the nearest 160 by cosine that is found: 0.84 with
+  lengths from 0.9 to 1.1, 0.5 from 0.5 to 2, and with 20 to 30 practically no hit, because of the limit of 100. The local model gives length 1; the code for OpenRouter,
+  OpenAI and Hugging Face does not check it. Dividing by the length when a vector is stored, and doing the same with the question, would settle it for all ways.
+- **Two models for the same items.** Each search reads only the table of its own model. An edit takes the old vectors away for both, and only the active model gets new ones: the other
+  lacked 10 of 188 items until it was made active and embedded again. No wrong hits.
+- **Cozo's side.** Its maintainer says in issue 92 that HNSW and time travel cannot be combined; an index over a table without history, as `_distinct` is, is the way
+  around that. In issue 128, 50,000 vectors of 48 numbers take nearly 5 minutes, against under 10 s in Milvus. He says it "shouldn't be this slow"; no fix is given there.
+
+### Not verified
+
+- Real vectors at these sizes: only 187 are on the machine, and questions are drawn like the items. With those 187, S and the f32
+  copy lost nothing; the short copy was not run on them.
+- Random vectors only in the test of edits (1,000 of 1,536 numbers): 160 hits took H 8.2 ms, S 7.2 and A 3.1.
+- M beside a running app: how writes reach the copy, and its cost while others use the processor. The copy uses AVX2 where the processor has it.
+- The first runs of M at 3,000 and 15,000 items were up to twice as slow for some sizes. The cause is not known; they were repeated twice, and the table has the repeats.
+
 ## Options
 
 | | Build, 16,000 items | One search | Recall@20 / @160 | Price and risk |
