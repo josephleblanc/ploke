@@ -242,6 +242,14 @@ impl<'a> CodeVisitor<'a> {
 
         match tree {
             syn1::UseTree::Path(path) => {
+                let start = path.ident.span().byte_range().start;
+                if base_path.is_empty()
+                    && path.ident != "crate"
+                    && self.state.crate_at(start).is_some()
+                {
+                    // `$crate` of another crate, in braces, where the text has its name without `::`.
+                    base_path.push(String::new());
+                }
                 // Push the current segment onto the path and recurse.
                 base_path.push(path.ident.to_string());
                 // The result of the recursive call is the result for this path segment.

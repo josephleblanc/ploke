@@ -140,7 +140,6 @@ fn a_made_macro_with_the_attribute_is_in_the_root() {
 
 /// `$crate` in the macro of another package is that package, also if this one has the same path.
 #[test]
-#[ignore = "`$crate` in made items is kept as `crate`, without the crate that it means"]
 fn dollar_crate_of_a_dependency_is_not_this_crate() {
     let tools = "pub mod t { pub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
         /// made\npub struct Made(pub $crate::t::Thing);\npub mod inner { use $crate::t::Thing; pub fn f(_: Thing) {} } } }\n";
@@ -160,7 +159,6 @@ fn dollar_crate_of_a_dependency_is_not_this_crate() {
 
 /// The same in a test that calls a macro of the package's library.
 #[test]
-#[ignore = "`$crate` in made items is kept as `crate`, without the crate that it means"]
 fn dollar_crate_of_the_library_is_not_the_test() {
     let lib = "pub mod t {\n/// library\npub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
         pub fn f(_: $crate::t::Thing) {} } }\n";
@@ -173,4 +171,58 @@ fn dollar_crate_of_the_library_is_not_the_test() {
     let linked: Vec<_> = found.iter().filter(|line| line.contains("Thing")).collect();
     assert_eq!(linked.len(), 1, "{found:?}");
     assert!(linked[0].ends_with("-> library"), "{found:?}");
+}
+
+/// Inside the braces of an import only `tools::t` is left of `$crate::t`, and a module may have that name.
+#[test]
+fn dollar_crate_in_braces_is_not_a_module_of_its_name() {
+    let tools = "pub mod t { pub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
+        use {$crate::t::Thing}; pub fn f(_: Thing) {} } }\n";
+    let lib = "pub mod tools { pub mod t {\n/// own\npub struct Thing; } }\n::tools::make! {}\n";
+    let found = links(&[
+        (
+            "app/Cargo.toml",
+            &manifest("app", "[dependencies]\ntools = { path = \"../tools\" }\n"),
+        ),
+        ("app/src/lib.rs", lib),
+        ("tools/Cargo.toml", &manifest("tools", "")),
+        ("tools/src/lib.rs", tools),
+    ]);
+    let wrong: Vec<_> = found.iter().filter(|line| line.ends_with("own")).collect();
+    assert_eq!(wrong, Vec::<&String>::new(), "{found:?}");
+}
+
+/// The same for the library of the package, in a test with a module of the library's name.
+#[test]
+fn dollar_crate_in_braces_is_the_library() {
+    let lib = "pub mod t {\n/// library\npub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
+        use {$crate::t::Thing}; pub fn f(_: Thing) {} } }\n";
+    let test = "mod app { pub mod t {\n/// test\npub struct Thing; } }\n::app::make! {}\n";
+    let found = links(&[
+        ("app/Cargo.toml", &manifest("app", "")),
+        ("app/src/lib.rs", lib),
+        ("app/tests/it.rs", test),
+    ]);
+    let expected = ["Thing -> library", "use ::app::t::Thing -> library"];
+    assert_eq!(found, all(&expected));
+}
+
+/// In edition 2015 `::tools` can be a module in the root, but not if it was written as `$crate`.
+#[test]
+#[ignore = "in edition 2015 `::tools` is also a path to a module, and a made path looks the same"]
+fn dollar_crate_in_edition_2015_is_not_a_module_of_the_root() {
+    let tools = "pub mod t { pub struct Thing; }\n#[macro_export]\nmacro_rules! make { () => {\n\
+        pub struct Made(pub $crate::t::Thing);\npub mod inner { use $crate::t::Thing; pub fn f(_: Thing) {} } } }\n";
+    let lib = "#[macro_use] extern crate tools as other;\npub mod tools { pub mod t {\n/// own\npub struct Thing; } }\nmake! {}\n";
+    let old = manifest("app", "[dependencies]\ntools = { path = \"../tools\" }\n");
+    let old = old.replace("2021", "2015");
+    assert!(old.contains("2015"), "{old}");
+    let found = links(&[
+        ("app/Cargo.toml", &old),
+        ("app/src/lib.rs", lib),
+        ("tools/Cargo.toml", &manifest("tools", "")),
+        ("tools/src/lib.rs", tools),
+    ]);
+    let wrong: Vec<_> = found.iter().filter(|line| line.ends_with("own")).collect();
+    assert_eq!(wrong, Vec::<&String>::new(), "{found:?}");
 }
