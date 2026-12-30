@@ -234,9 +234,9 @@ fn plan(name: &str) -> Plan {
             large: ("CALayer", "struct", "crate::generated::CALayer", "src/generated/CALayer.rs"),
             terms: "layer animation context transform" },
         "toml_edit" => Plan {
-            edits: &[("src/encode.rs", "    if let Some(input) = input {\n        let repr = this\n            .as_repr()\n            .map(Cow::Borrowed)\n            .unwrap_or_else(|| Cow::Owned(this.default_repr()));\n        repr.encode(buf, input)?;\n    } else {", "encode_key")],
-            lookup: ("encode_key", "function", "crate::encode", "src/encode.rs"),
-            small: ("encode_key", "function", "crate::encode", "src/encode.rs"),
+            edits: &[("src/encode.rs", "    if !table.is_dotted() {", "visit_nested_tables")],
+            lookup: ("visit_nested_tables", "function", "crate::encode", "src/encode.rs"),
+            small: ("visit_nested_tables", "function", "crate::encode", "src/encode.rs"),
             large: ("Table", "struct", "crate::table", "src/table.rs"),
             terms: "table key value decor" },
         // Measured without edits and questions.
@@ -449,10 +449,20 @@ impl App {
         };
         let items = self.state.db.raw_query("?[item_id, call_id, made_span] := *item_of_call{item_id, call_id, made_span @ 'NOW'}, !is_null(made_span)").expect("items");
         let mut parts = Vec::new();
+        let mut spans: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
         for row in &items.rows {
             let span = row[2].get_slice().unwrap();
             let place = span[0].get_int().unwrap() as usize..span[1].get_int().unwrap() as usize;
+            spans.entry(format!("{:?}", row[1])).or_default().push((place.start, place.end));
             parts.push(&texts[&format!("{:?}", row[1])][place]);
+        }
+        // How much of the text belongs to an item. Nothing reads the rest.
+        let (mut without_items, mut in_items) = (0, 0);
+        for (call, text) in &texts {
+            let Some(places) = spans.get_mut(call) else { without_items += text.len(); continue };
+            places.sort();
+            let mut end = 0;
+            for (from, to) in places { in_items += (*to).max(end) - (*from).max(end); end = end.max(*to); }
         }
         // What the texts take now, and with each text once in a table of its own.
         let live = || LIVE.load(Relaxed);
@@ -474,7 +484,7 @@ impl App {
         fill(&once, "?[id, text_id] <- $rows :put made_once {id => text_id}", links);
         fill(&once, "?[text_id, made_text] <- $rows :put text_once {text_id => made_text}", numbers.iter().map(|(t, n)| vec![DataValue::from(*n), DataValue::from(*t)]).collect());
         let once_bytes = live().wrapping_sub(before) as i64;
-        json!({"stored_bytes": now_bytes, "stored_once_bytes": once_bytes, "calls": count(texts.values().map(String::as_str).collect()), "items": count(parts)})
+        json!({"bytes_of_calls_without_items": without_items, "bytes_in_items": in_items, "stored_bytes": now_bytes, "stored_once_bytes": once_bytes, "calls": count(texts.values().map(String::as_str).collect()), "items": count(parts)})
     }
     /// Items with equal vectors, which with the local hash are those with equal text.
     fn groups(&self) -> Value {
@@ -661,6 +671,12 @@ async fn main() {
                 let set = db.with_active_set(|set| set.clone()).expect("set");
                 db.ensure_vector_embedding_relation(&set).expect("vectors");
             }
+            // While a crate is stored, all its rows are held as values before the database has them.
+            let before = LIVE.load(Relaxed);
+            let tables: Vec<String> = db.iter_relations().expect("tables").into_iter().filter(|t| !t.contains(':')).collect();
+            let held = db.export_relations(tables.iter().map(String::as_str)).expect("rows");
+            out["rows_as_values_mb"] = json!(LIVE.load(Relaxed).wrapping_sub(before) as f64 / 1e6);
+            drop(held);
             let ms = |from: Instant| from.elapsed().as_secs_f64() * 1e3;
             let mut pages = json!({});
             for size in [32, 128, 1_000_000] {
