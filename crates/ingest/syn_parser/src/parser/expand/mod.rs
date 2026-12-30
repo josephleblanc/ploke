@@ -55,8 +55,8 @@ mod types;
 mod version;
 mod words;
 
-pub(crate) use attributes::AttributeCall;
 use attributes::Helpers;
+pub(crate) use attributes::{AttributeCall, NoMacros};
 use names::{Answer, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};
@@ -232,6 +232,8 @@ pub(crate) enum CallKind {
     Attribute {
         path_start: usize,
         on: Option<AttributeInputId>,
+        /// See [`CallPlace::Attribute`].
+        index: usize,
     },
     /// `#[derive(..)]` on an item that is not a type.
     WrongDerive(Option<AttributeInputId>),
@@ -1113,9 +1115,14 @@ impl<'a> Expansion<'a> {
                             kind: NameKind::Derive,
                         };
                         let derive = names.derive(rules.packages, &question);
-                        if let Err(Elsewhere::Procedural { helpers: names, .. }) = &derive {
-                            let on = file.state.code_graph.macro_calls[index].place.derives_on();
-                            helpers.add(on.expect("it is a derive"), names);
+                        let on = file.state.code_graph.macro_calls[index].place.derives_on();
+                        let on = on.expect("it is a derive");
+                        match &derive {
+                            Err(Elsewhere::Procedural { helpers: names, .. }) => {
+                                helpers.add(on, names);
+                            }
+                            Ok(BuiltinDerive::Default) => helpers.add(on, &["default".to_string()]),
+                            _ => {}
                         }
                         let made =
                             KnownDerive::new(derive, &derives).and_then(|derive| {
@@ -1137,7 +1144,7 @@ impl<'a> Expansion<'a> {
 
     /// Settles what can only be known once every file is read. Gives what others can call.
     pub(crate) fn finish(mut self, open: &mut [OpenFile]) -> Names {
-        let mut no_macros = vec![HashSet::new(); open.len()];
+        let mut no_macros = vec![HashMap::new(); open.len()];
         if self.rules.as_dependency.is_none() {
             let helpers = self.expand_derives(open);
             no_macros = self.resolve_attributes(open, &helpers);
@@ -1174,7 +1181,7 @@ impl<'a> Expansion<'a> {
             no_macros.extend(file.visit_rest(left, &gap));
             file.settle_places();
             // From here on nobody needs the place of a call in the list.
-            file.remove_calls(&no_macros);
+            file.settle_attributes(&no_macros);
         }
         let mut names = self.names;
         for walk in self.walks {

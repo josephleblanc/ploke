@@ -1077,6 +1077,7 @@ impl<'a> CodeVisitor<'a> {
         let range = item.span().byte_range();
         let kind = CallKind::Attribute {
             path_start: attribute.bytes.start,
+            index: attribute.index,
             on: None,
         };
         self.state
@@ -1128,9 +1129,16 @@ impl<'a> CodeVisitor<'a> {
         // An attribute macro gets the call, not what it makes.
         let (path, kind) = match unclear_attribute(attrs) {
             Some(attribute) => {
-                let path_start = attribute.bytes.start;
+                let (path_start, index) = (attribute.bytes.start, attribute.index);
                 let on = None;
-                (attribute.names, CallKind::Attribute { path_start, on })
+                (
+                    attribute.names,
+                    CallKind::Attribute {
+                        path_start,
+                        on,
+                        index,
+                    },
+                )
             }
             None => (path, kind),
         };
@@ -1468,6 +1476,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             let range = block.span().byte_range();
             let kind = CallKind::Attribute {
                 path_start: attribute.bytes.start,
+                index: attribute.index,
                 on: None,
             };
             return self

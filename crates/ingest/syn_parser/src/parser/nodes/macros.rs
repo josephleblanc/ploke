@@ -84,6 +84,8 @@ pub enum CallPlace {
         /// `None`: there is no node. That is so for an `extern` block, for another macro call, and for an item whose
         /// name occurs twice until the macro gives it another one.
         on: Option<AttributeInputId>,
+        /// Its place among the attributes of the node.
+        index: usize,
     },
 }
 

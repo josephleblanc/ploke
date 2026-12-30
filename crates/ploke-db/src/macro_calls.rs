@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::{file_hash::FileHash, shown_call};
 use ploke_transform::schema::impls::{IMPLS_OF_TYPES, SAME_PACKAGE};
-use syn_parser::parser::nodes::CallGap;
+use syn_parser::parser::nodes::{AttributeState, CallGap};
 use syn_parser::resolve::module_tree::PathNormalize as _;
 use uuid::Uuid;
 
@@ -519,16 +519,19 @@ picked[id, kind] := no_derive[id, owner, kind], under[owner]
 "#
 );
 
-/// `around[id]`: the calls for attributes on what is around each `asked[item]`. After `of_call` of [`pick_gaps`].
-const AROUND_RULES: &str = concat!(
+/// `reached[id]`: each `asked[id]` and all that is around it.
+const UP_RULES: &str = concat!(
     r#"
 reached[id] := asked[id]
 reached[outer] := out_of[_, outer]
 reached[line] := reached[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
 "#,
     outer_rules!("out_of", "reached"),
-    "around[id] := reached[item], not asked[item], of_call[id, _, item, kind, _], kind == 'Attribute'\n"
 );
+
+/// `around[id]`: the calls for attributes on what is around each `asked[item]`. After `of_call` of [`pick_gaps`] and
+/// [`UP_RULES`].
+const AROUND_RULES: &str = "around[id] := reached[item], not asked[item], of_call[id, _, item, kind, _], kind == 'Attribute'\n";
 
 /// The calls that are not expanded inside one item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -539,6 +542,18 @@ pub struct GapsInside {
     /// Attribute macros on the impl, trait or modules around the item. Each can have changed the item or taken it away.
     /// [`gaps_in_items`] counts them in `on_items` instead.
     pub around: Vec<Gap>,
+    /// Attributes that are no call of a macro, and still can change the item: `#[test]`. [`gaps_in_items`] leaves them out.
+    pub attributes: Vec<OpenAttribute>,
+}
+
+/// An attribute of an item, or of what is around it, with which the item may not be there as it is written.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OpenAttribute {
+    /// The item that has it.
+    pub on: Uuid,
+    pub name: String,
+    /// [`AttributeState::Unclear`] or [`AttributeState::Unknown`].
+    pub state: AttributeState,
 }
 
 /// Derives, attributes and calls in the place of a type that are not expanded, at some items.
@@ -603,7 +618,7 @@ down[line, file] := is_module[_], *file_mod{{ owner_id: file, declared_by @ 'NOW
 on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, kind, cause], kind != 'Items'
 {INSIDE_RULES}
 {IMPLS_OF_TYPES}{SAME_PACKAGE}
-{AROUND_RULES}
+{UP_RULES}{AROUND_RULES}
 ?[id, kind, cause, count] := around[id], kind = 'Around', cause = null, count = 1
 ?[id, kind, cause, count] := picked[id, kind], kind == 'Items', cause = null, count = 1
 ?[id, kind, cause, count] := picked[id, kind], kind != 'Items', asked[item], not is_module[item], cause = null, count = 1
@@ -637,6 +652,7 @@ on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, k
         gaps: gaps_of(now, &calls)?,
         on_items: ItemGaps::sum(on_items.into_iter()),
         around: gaps_of(now, &around)?,
+        attributes: open_attributes(now, item)?,
     })
 }
 
@@ -646,17 +662,47 @@ pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<GapsInside
     let rules = format!(
         "given[id] <- $ids\nis_module[id] := given[id], *module{{ id @ 'NOW' }}\n\
          asked[id] := given[id], not is_module[id]\n{INSIDE_RULES}\n{IMPLS_OF_TYPES}{SAME_PACKAGE}\n\
-         ?[id] := picked[id, _]\n?[id] := asked[item], of_call[id, _, item, _, _]\n?[id] := under[on], of_call[id, _, on, kind, _], kind == 'Attribute'\n{AROUND_RULES}\n?[id] := around[id]"
+         ?[id] := picked[id, _]\n?[id] := asked[item], of_call[id, _, item, _, _]\n?[id] := under[on], of_call[id, _, on, kind, _], kind == 'Attribute'\n{UP_RULES}{AROUND_RULES}\n?[id] := around[id]"
     );
     let gaps = gaps_where(Moment::now(db), &rules, Database::ids_param(items))?;
     let on_items = ItemGaps::of(&gaps);
     let gaps = gaps.into_iter().filter(Gap::hides_items).collect();
-    let around = Vec::new();
     Ok(GapsInside {
         gaps,
         on_items,
-        around,
+        ..GapsInside::default()
     })
+}
+
+/// Those of the item, of its impls if it is a type, and of what is around it.
+fn open_attributes(moment: Moment, item: Uuid) -> Result<Vec<OpenAttribute>, DbError> {
+    let script = format!(
+        r#"
+asked[id] <- $ids
+typed[id] := asked[id]
+{IMPLS_OF_TYPES}{SAME_PACKAGE}
+{UP_RULES}
+has_it[id] := reached[id]
+has_it[id] := impl_of[_, id]
+?[id, name, state] := has_it[id], *attribute{{ owner_id: id, name, state @ 'NOW' }}, state in ["Unclear", "Unknown"]
+{COMPUTE_ONCE}"#
+    );
+    let rows = moment.rows(&script, Database::ids_param(&[item].into()))?;
+    let found = rows.iter().map(|row| {
+        let state = to_string(&row[2])?;
+        let state = AttributeState::ALL
+            .into_iter()
+            .find(|known| known.as_str() == state);
+        Ok(OpenAttribute {
+            on: to_uuid(&row[0])?,
+            name: to_string(&row[1])?.replace(" :: ", "::"),
+            state: state
+                .ok_or_else(|| DbError::Cozo(format!("no state of an attribute: {row:?}")))?,
+        })
+    });
+    let mut found = found.collect::<Result<Vec<_>, DbError>>()?;
+    found.sort_unstable();
+    Ok(found)
 }
 
 /// The gaps that `rules` pick by their `id`, as for [`pick_gaps`].

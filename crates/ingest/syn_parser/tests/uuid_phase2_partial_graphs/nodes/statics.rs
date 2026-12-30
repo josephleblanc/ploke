@@ -99,8 +99,8 @@ use ploke_core::ItemKind;
 use std::collections::HashMap;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::Attribute;
 use syn_parser::parser::nodes::ExpectedStaticNode;
+use syn_parser::parser::nodes::{Attribute, AttributeState};
 use syn_parser::parser::types::VisibilityKind;
 
 const LOG_TEST_STATIC: &str = "log_statics_test";
@@ -139,7 +139,7 @@ lazy_static! {
             is_mutable: true,
             value: Some("false"),
             attributes: vec![
-                 Attribute {name:"allow".to_string(),args:vec!["dead_code".to_string()],value:None },
+                 Attribute {name:"allow".to_string(),args:vec!["dead_code".to_string()],value:None,state:AttributeState::Inert },
             ],
             docstring: None,
             text: whole("#[allow(dead_code)] // Allow unused for fixture simplicity\n    pub(super) static mut INNER_MUT_STATIC: bool = false;"),

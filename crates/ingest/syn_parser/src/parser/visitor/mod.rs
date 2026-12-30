@@ -37,6 +37,7 @@ mod type_round_trip;
 mod unnamed_params;
 mod written;
 
+pub(super) use attribute_processing::state_of_standard;
 pub use code_visitor::CodeVisitor;
 use new_words::NewWords;
 pub use state::VisitorState;
@@ -52,7 +53,10 @@ use crate::{
         diagnostics::TRACE_TARGET_INVARIANTS,
         expand,
         graph::UnparsedFile,
-        nodes::{CallGap, CallOutcome, MacroCallOwner, ModuleNodeInfo, PrimaryNodeId},
+        nodes::{
+            AnyNodeId, AttributeState, CallGap, CallOutcome, CallPlace, MacroCallOwner,
+            ModuleNodeInfo, PrimaryNodeId,
+        },
         relations::SyntacticRelation,
     },
     resolve::{module_files::declared_files, module_tree::PathNormalize},
@@ -951,17 +955,42 @@ impl OpenFile {
         call.place.attribute_on().is_some() && attribute_processing::is_standard_macro(&call.path)
     }
 
-    /// Takes these out of the list, by their place in it.
-    pub(in crate::parser) fn remove_calls(&mut self, calls: &std::collections::HashSet<usize>) {
+    /// Takes these out of the list, and marks each attribute that can be a macro with what it is.
+    pub(in crate::parser) fn settle_attributes(&mut self, no_macros: &expand::NoMacros) {
+        let graph = &mut self.state.code_graph;
+        let mut states: HashMap<AnyNodeId, Vec<(usize, AttributeState)>> = HashMap::new();
+        for (call, recorded) in graph.macro_calls.iter().enumerate() {
+            if let CallPlace::Attribute {
+                on: Some(on),
+                index,
+                ..
+            } = recorded.place
+            {
+                let state = no_macros.get(&call).copied();
+                let state = state.unwrap_or(AttributeState::Macro);
+                states.entry(on.into()).or_default().push((index, state));
+            }
+        }
+        if !states.is_empty() {
+            graph.for_each_attributes(|on, _, attributes| {
+                for (index, state) in states.get(&on).into_iter().flatten() {
+                    attributes[*index].state = *state;
+                }
+            });
+        }
         let mut index = 0..;
-        let calls_of_file = &mut self.state.code_graph.macro_calls;
-        calls_of_file.retain(|_| !index.next().is_some_and(|index| calls.contains(&index)));
+        let calls = &mut graph.macro_calls;
+        calls.retain(|_| {
+            !index
+                .next()
+                .is_some_and(|index| no_macros.contains_key(&index))
+        });
     }
 
     fn close(mut self) -> ParsedCodeGraph {
         let left = self.take_entries().into_iter().rev().collect();
         let no_macros = self.visit_rest(left, &CallGap::TurnedOff);
-        self.remove_calls(&no_macros);
+        self.settle_attributes(&no_macros);
         let graph = self.state.code_graph;
         let mut parsed = ParsedCodeGraph::new(self.path, self.state.crate_namespace, graph);
         parsed.undecided_cfgs = self.undecided_cfgs;

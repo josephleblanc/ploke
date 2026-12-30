@@ -286,11 +286,12 @@ pub fn const_param(name: &'static str) -> ExpectedGenericParam {
     }
 }
 
-/// `#[name(args)]`
+/// `#[name(args)]`, one of rustc that leaves the item as it is
 pub fn attribute(name: &str, args: &[&str]) -> Attribute {
     Attribute {
         name: name.to_string(),
         args: args.iter().map(|arg| arg.to_string()).collect(),
         value: None,
+        state: AttributeState::Inert,
     }
 }

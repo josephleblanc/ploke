@@ -14,10 +14,12 @@ use rayon::prelude::*;
 
 use super::names::Meant;
 use super::{Builds, Elsewhere, Expansion, Home, Module, NameKind, Question};
+use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
-    AnyNodeId, AttributeInputId, CallGap, CallOutcome, DeriveInputId, MacroCall, PrimaryNodeId,
+    AnyNodeId, AttributeInputId, AttributeState, CallGap, CallOutcome, DeriveInputId, MacroCall,
+    PrimaryNodeId,
 };
-use crate::parser::visitor::OpenFile;
+use crate::parser::visitor::{OpenFile, state_of_standard};
 
 /// An attribute that can be a macro.
 #[derive(Debug)]
@@ -31,6 +33,9 @@ pub(crate) struct AttributeCall {
     pub(crate) builds: Builds,
 }
 
+/// Attributes that are no macro of a package, by their place in `CodeGraph::macro_calls`, and what they are.
+pub(crate) type NoMacros = HashMap<usize, AttributeState>;
+
 /// The attributes that the derives on each item read.
 #[derive(Default)]
 pub(super) struct Helpers(HashMap<AnyNodeId, Vec<String>>);
@@ -39,6 +44,21 @@ impl Helpers {
     pub(super) fn add(&mut self, on: AttributeInputId, names: &[String]) {
         let known = self.0.entry(on.into()).or_default();
         known.extend_from_slice(names);
+    }
+
+    /// Marks what the derives of a type read on its fields and variants.
+    pub(super) fn mark_parts(&self, graph: &mut CodeGraph) {
+        if self.0.is_empty() {
+            return;
+        }
+        graph.for_each_attributes(|part, item, attributes| {
+            for attribute in attributes.iter_mut().filter(|_| part != item) {
+                let is_unknown = attribute.state == AttributeState::Unknown;
+                if is_unknown && self.has(item, std::slice::from_ref(&attribute.name)) {
+                    attribute.state = AttributeState::Helper;
+                }
+            }
+        });
     }
 
     fn has(&self, on: AnyNodeId, path: &[String]) -> bool {
@@ -53,8 +73,8 @@ impl Helpers {
 
 /// What the name of an attribute means.
 enum Verdict {
-    /// It is no macro, or one that is built into the compiler.
-    Known,
+    /// It is no macro of a package.
+    Known(AttributeState),
     Macro(CallGap),
     /// `Some`: a package that is not read may have it.
     Nothing(Option<CallGap>),
@@ -80,12 +100,12 @@ fn unread_derives(calls: &[MacroCall]) -> HashSet<AnyNodeId> {
 }
 
 impl Expansion<'_> {
-    /// Looks up what each attribute means, once all names are known. Gives those that are no macros, by file.
+    /// Looks up what each attribute means, once all names are known. Gives those that are no macros, by file, and what they are instead.
     pub(super) fn resolve_attributes(
         &mut self,
         open: &mut [OpenFile],
         helpers: &[Helpers],
-    ) -> Vec<HashSet<usize>> {
+    ) -> Vec<NoMacros> {
         let mut by_file: Vec<Vec<(Question, AttributeCall)>> =
             open.iter().map(|_| Vec::new()).collect();
         for walk in &mut self.walks {
@@ -111,13 +131,19 @@ impl Expansion<'_> {
             let verdicts = asked.into_iter().map(|(question, call)| {
                 let recorded = &calls[call.index];
                 let verdict = match (&found[&question], recorded.place.attribute_on()) {
-                    (_, Some(on)) if helpers.has(on.into(), &recorded.path) => Verdict::Known,
-                    (Some(Meant::Elsewhere(Elsewhere::Standard(_))), Some(_)) => Verdict::Known,
+                    (_, Some(on)) if helpers.has(on.into(), &recorded.path) => {
+                        Verdict::Known(AttributeState::Helper)
+                    }
+                    (Some(Meant::Elsewhere(Elsewhere::Standard(_))), Some(_)) => {
+                        Verdict::Known(state_of_standard(&recorded.path))
+                    }
                     (Some(Meant::Elsewhere(found)), _) => Verdict::Macro(found.clone().into()),
                     (Some(Meant::Macro { .. }), _) => {
                         unreachable!("no `macro_rules!` is an attribute")
                     }
-                    (None, Some(_)) if file.is_standard_attribute(call.index) => Verdict::Known,
+                    (None, Some(_)) if file.is_standard_attribute(call.index) => {
+                        Verdict::Known(state_of_standard(&recorded.path))
+                    }
                     (None, _) => {
                         let absent = self.names.fallback(self.rules.packages, &question);
                         Verdict::Nothing(absent.and_then(|absent| match absent {
@@ -129,7 +155,7 @@ impl Expansion<'_> {
                 (call, verdict)
             });
             let verdicts: Vec<_> = verdicts.collect();
-            let mut no_macros = HashSet::new();
+            let mut no_macros = NoMacros::new();
             let mut gaps = Vec::new();
             // The first macro on each item
             let mut macros: HashMap<AnyNodeId, usize> = HashMap::new();
@@ -152,18 +178,19 @@ impl Expansion<'_> {
                         || around.any(|around| macros.contains_key(&around))
                 };
                 match verdict {
-                    Verdict::Known => {
-                        no_macros.insert(call.index);
+                    Verdict::Known(state) => {
+                        no_macros.insert(call.index, state);
                     }
                     Verdict::Macro(gap) | Verdict::Nothing(Some(gap)) => {
                         gaps.push((call.index, gap));
                     }
                     Verdict::Nothing(None) if has_owner() => {
-                        no_macros.insert(call.index);
+                        no_macros.insert(call.index, AttributeState::Unknown);
                     }
                     Verdict::Nothing(None) => gaps.push((call.index, CallGap::NotFound)),
                 }
             }
+            helpers.mark_parts(&mut file.state.code_graph);
             for (index, gap) in gaps {
                 file.set_outcome(index, CallOutcome::Gap(gap));
             }

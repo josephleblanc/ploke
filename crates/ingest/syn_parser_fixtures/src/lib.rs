@@ -281,6 +281,7 @@ pub fn new_path_attribute(value: &str) -> Attribute {
         name: "path".to_string(),
         args: Vec::new(),
         value: Some(value.to_string()),
+        state: AttributeState::Inert,
     }
 }
 

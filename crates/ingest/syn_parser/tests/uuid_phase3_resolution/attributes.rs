@@ -3,7 +3,7 @@
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
 use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, MacroCallOwner,
+    AnyNodeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, MacroCallOwner, TypeDefNode,
 };
 
 use super::dependency_macros::parse;
@@ -387,5 +387,120 @@ fn a_name_is_not_taken_from_the_first_file_too_early() {
             panic!("{lib} {start}: {:?}", call.outcome);
         };
         assert_eq!(package.split(' ').next(), Some(expected), "{lib} {start}");
+    }
+}
+
+/// What each attribute can do to its item is stored with it, so that nobody has to look for it among all calls.
+#[test]
+fn an_attribute_says_what_it_can_do_to_its_item() {
+    let lib = "#[inline] #[rustfmt::skip] #[allow(dead_code)] fn plain() {}
+/// Text
+#[cfg(not(absent))] #[test] #[inline] fn normal() {}
+#[core::prelude::v1::test] fn long() {}
+#[global_allocator] static HEAP: u8 = 1;
+#[coverage(off)] #[lang = \"b\"] fn nightly() {}
+mod shadowed { use run::test; #[test] fn other() {} }
+#[serde(untagged)] #[derive(Clone, run::Read)] #[r#in] struct Both { #[serde(skip)] a: u8, #[odd] b: u8 }
+#[derive(absent::Thing)] #[thing(a)] struct Unread { #[thing] c: u8 }
+#[derive(Default)] enum Pick { #[default] One, #[serde] Two }
+/// Text
+#[inline] #[run::wrap] #[case(1)] fn cases() {}
+struct S;
+#[run::wrap] impl S { #[getter] fn get(&self) {} }
+#[case(1)] #[run::wrap] fn late() {}
+macro_rules! make { ($(#[$meta:meta])* $name:ident) => { $(#[$meta])* #[run::wrap] fn $name() {} } }
+make! { #[test] #[allow(unused)] made }
+#[cfg_attr(all(), run::wrap, inline)] #[cfg_attr(any(), run::wrap)] fn by_condition() {}
+";
+    let expected = [
+        "HEAP: global_allocator: Inert",
+        "a: serde: Helper",
+        "b: odd: Unknown",
+        "by_condition: cfg_attr: Inert",
+        "by_condition: cfg_attr: Inert",
+        "by_condition: inline: Inert",
+        "by_condition: run :: wrap: Macro",
+        "Both: derive: Inert",
+        "Both: r#in: Helper",
+        "Both: serde: Helper",
+        "One: default: Helper",
+        "Pick: derive: Inert",
+        "Two: serde: Unknown",
+        "Unread: derive: Inert",
+        "Unread: thing: Unknown",
+        "c: thing: Unknown",
+        "cases: case: Unknown",
+        "cases: inline: Inert",
+        "cases: run :: wrap: Macro",
+        "get: getter: Unknown",
+        "impl: run :: wrap: Macro",
+        "late: case: Macro",
+        "late: run :: wrap: Macro",
+        "long: core :: prelude :: v1 :: test: Unclear",
+        "made: allow: Inert",
+        "made: run :: wrap: Macro",
+        "made: test: Unclear",
+        "nightly: coverage: Unclear",
+        "nightly: lang: Unclear",
+        "normal: inline: Inert",
+        "normal: test: Unclear",
+        "other: test: Macro",
+        "plain: allow: Inert",
+        "plain: inline: Inert",
+        "plain: rustfmt :: skip: Tool",
+    ];
+    let mut expected = expected.map(str::to_string).to_vec();
+    expected.sort();
+    for edition in ["2015", "2018", "2021"] {
+        let mut graph = app(edition, lib);
+        let mut names = std::collections::HashMap::new();
+        for node in graph.functions() {
+            names.insert(node.id.as_any(), node.name.clone());
+        }
+        names.extend(
+            graph
+                .statics()
+                .iter()
+                .map(|node| (node.id.as_any(), node.name.clone())),
+        );
+        names.extend(
+            graph
+                .impls()
+                .iter()
+                .map(|node| (node.id.as_any(), "impl".to_string())),
+        );
+        for method in graph.impls().iter().flat_map(|node| &node.methods) {
+            names.insert(method.id.as_any(), method.name.clone());
+        }
+        for node in graph.defined_types() {
+            names.insert(node.any_id(), node.name().to_string());
+            let fields = match node {
+                TypeDefNode::Struct(node) => &node.fields[..],
+                TypeDefNode::Enum(node) => {
+                    let variants = node.variants.iter();
+                    names.extend(variants.map(|node| (node.id.into(), node.name.clone())));
+                    &[]
+                }
+                _ => &[],
+            };
+            names.extend(
+                fields
+                    .iter()
+                    .map(|field| (field.id.into(), field.name.clone().expect("a named field"))),
+            );
+        }
+        let mut found = Vec::new();
+        graph.graph.for_each_attributes(|on, _, attributes| {
+            for attribute in attributes.iter() {
+                let name = names.get(&on).expect("an item with a name");
+                found.push(format!(
+                    "{name}: {}: {}",
+                    attribute.name,
+                    attribute.state.as_str()
+                ));
+            }
+        });
+        found.sort();
+        assert_eq!(found, expected, "{edition}");
     }
 }

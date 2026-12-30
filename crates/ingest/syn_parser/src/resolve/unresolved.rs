@@ -326,7 +326,9 @@ impl<'a> GraphIndex<'a> {
                 CallPlace::Attribute { on: Some(_), .. } => None,
                 CallPlace::Items(owner)
                 | CallPlace::Derive { owner, .. }
-                | CallPlace::Attribute { owner, on: None } => match owner {
+                | CallPlace::Attribute {
+                    owner, on: None, ..
+                } => match owner {
                     MacroCallOwner::Module(module) => Some(module),
                     // Only the block sees what is defined there.
                     MacroCallOwner::Impl(_)

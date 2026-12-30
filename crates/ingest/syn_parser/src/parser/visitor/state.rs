@@ -243,8 +243,13 @@ impl VisitorState {
         };
         let (path_start, place, parent) = match &kind {
             CallKind::Rules { path_start, .. } => (*path_start, CallPlace::Items(owner), None),
-            CallKind::Attribute { path_start, on } => {
-                let place = CallPlace::Attribute { owner, on: *on };
+            CallKind::Attribute {
+                path_start,
+                on,
+                index,
+            } => {
+                let (on, index) = (*on, *index);
+                let place = CallPlace::Attribute { owner, on, index };
                 (*path_start, place, on.map(AnyNodeId::from))
             }
             CallKind::WrongDerive(on) => {
@@ -323,6 +328,7 @@ impl VisitorState {
             let kind = CallKind::Attribute {
                 path_start: path.bytes.start,
                 on: Some(on),
+                index: path.index,
             };
             self.record_macro_call(path.names, cfgs.clone(), path.bytes, kind);
         }
