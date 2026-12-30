@@ -8,6 +8,7 @@
 //! block of a const or static are.
 
 mod bodies;
+mod derived;
 mod impls;
 mod links;
 mod methods;
@@ -63,6 +64,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .iter()
                 .try_for_each(|package| record_bodies(package))
         }
+        ["--derived", ref packages @ ..] => derived::compare(packages),
         ["--record-reach"] => reach::record(),
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages),
