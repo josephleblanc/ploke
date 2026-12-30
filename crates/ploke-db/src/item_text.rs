@@ -195,6 +195,7 @@ fn doubt_of(outcomes: &DataValue) -> Result<Option<CallDoubt>, DbError> {
         Some("Expanded") => Ok(None),
         Some("ExpandedForFirstMount") => Ok(Some(CallDoubt::OtherTarget)),
         Some("ExpandedUnsure") => Ok(Some(CallDoubt::UnreadFile)),
+        Some("ExpandedVersionGuess") => Ok(Some(CallDoubt::OtherVersion)),
         _ => Err(DbError::Cozo(format!(
             "no call that made items has the outcome {outcome:?}"
         ))),
