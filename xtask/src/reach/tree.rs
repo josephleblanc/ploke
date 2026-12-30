@@ -90,6 +90,21 @@ impl Tree {
         }
     }
 
+    /// Whether a block has a glob import that is not from the standard library.
+    pub fn has_glob(&self) -> bool {
+        let mut imports = self
+            .code
+            .blocks
+            .iter()
+            .flat_map(|(_, block)| &block.imports);
+        imports.any(|one| matches!(one.brings, Brings::All) && !self.is_of_std(&one.path))
+    }
+
+    fn has_impl(&self) -> bool {
+        let mut items = self.code.blocks.iter().flat_map(|(_, block)| &block.items);
+        items.any(|item| matches!(item.kind, ItemKind::Impl { .. } | ItemKind::Trait { .. }))
+    }
+
     fn is_of_std(&self, path: &[Name]) -> bool {
         let first = path.first().map(|name| self.code.text(*name));
         matches!(first, Some("std" | "core"))
@@ -97,9 +112,12 @@ impl Tree {
 
     fn names_of(&self, item: &Item, names: &mut Names) {
         let params = item.generics.params.iter().copied();
-        for name in item.name.into_iter().chain(params) {
+        for name in item.name.into_iter().chain(params.clone()) {
             names.taken.insert(self.code.text(name).to_string());
         }
+        names
+            .aliases
+            .extend(params.map(|name| self.code.text(name).to_string()));
         match &item.kind {
             ItemKind::Type { .. } => {
                 let name = item.name.map(|name| self.code.text(name).to_string());
@@ -140,6 +158,8 @@ struct Reader<'a> {
     own_self: Option<LocalId>,
     /// Whether what is returned may be changed with `Deref`.
     returns_reference: bool,
+    /// Whether `Self` can be a reference.
+    of_self: bool,
 }
 
 fn bytes(place: BodyPlace) -> Range<usize> {
@@ -171,6 +191,8 @@ pub fn read(
         locals: HashMap::new(),
         own_self,
         returns_reference: false,
+        // An impl in the code has a `Self` of its own.
+        of_self: around.of_self() || tree.has_impl(),
     };
     reader.written.closures = tree
         .sites
@@ -262,7 +284,7 @@ impl Reader<'_> {
                 let name = |at: usize| own.names.get(at).map(|name| self.code.text(*name));
                 let mut names = own.names.iter().map(|name| self.code.text(*name));
                 matches!(own.start, PathStart::Type(_) | PathStart::Trait { .. })
-                    || own.names.len() > 1 && name(0) == Some("Self")
+                    || name(0) == Some("Self") && (own.names.len() > 1 || self.of_self)
                     || names.any(|name| self.names.aliases.contains(name))
             }
             TypeRef::Array { .. }
@@ -756,7 +778,10 @@ impl Reader<'_> {
                 _ => Reference,
             },
             Expr::Cast { of, to } => {
-                self.expr(*of, Moved);
+                let known = self.expr(*of, Moved);
+                if self.may_be_reference(*to) {
+                    self.adjusted(*of, known);
+                }
                 self.type_known(*to)
             }
             Expr::Closure(own) => {
@@ -795,20 +820,27 @@ impl Reader<'_> {
             }
             Expr::Repeat { value, len } => {
                 let known = self.expr(*value, Moved);
+                self.adjusted(*value, known);
                 self.expr(*len, Moved);
                 self.made(plain_if(known != Other), fate, id, "an array")
             }
             Expr::Range { start, end, .. } => {
                 let ends: Vec<_> = [start, end].into_iter().flatten().copied().collect();
-                let known = plain_if(!self.all(&ends, Moved).contains(&Other));
-                self.made(known, fate, id, "a range")
+                let known = self.all(&ends, Moved);
+                for (end, known) in ends.iter().zip(&known) {
+                    self.adjusted(*end, *known);
+                }
+                self.made(plain_if(!known.contains(&Other)), fate, id, "a range")
             }
             Expr::Return(value) => {
                 self.all(value.as_slice(), Returned);
                 Plain
             }
             Expr::Break { value, .. } => {
-                self.all(value.as_slice(), Moved);
+                for value in value {
+                    let known = self.expr(*value, Moved);
+                    self.adjusted(*value, known);
+                }
                 Plain
             }
             Expr::Yield(value) => {

@@ -765,3 +765,102 @@ struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target =
 static OWN: D = D; fn start() { use a::Ref as Other; let _: Other = &OWN; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== coercion_self
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; trait Give { fn go(); } impl Give for &'static T { fn go() { let _: Self = &OWN; } } fn start() { <&T as Give>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_cast
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _ = &OWN as &T; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_range
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _: std::ops::Range<&T> = &OWN..&OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_repeat
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _: [&T; 2] = [&OWN; 2]; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_break
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; fn start() { let _: &T = loop { break &OWN }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_parameter_of_a_type
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; struct F<X> { of: X } fn start() { let _: F<&T> = F { of: &OWN }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== coercion_alias_from_a_glob
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+struct D; struct T; static OF: T = T; impl std::ops::Deref for D { type Target = T; fn deref(&self) -> &T { door(); &OF } } static OWN: D = D; mod a { ext::make! {} } use a::*; fn start() { let _: Ref = &OWN; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro] pub fn make(_: TokenStream) -> TokenStream { "pub type Ref = &'static crate::T;".parse().unwrap() }
+
+== package_called_core
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+core = { path = "ext", package = "ext" }
+[workspace]
+--- src/main.rs
+fn start() { let _: u8 = core::Go(1); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_snake_case)] pub fn Go(_: u8) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 }
+
+== crate_called_alloc
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "ext" }
+[workspace]
+--- src/main.rs
+extern crate ext as alloc; fn start() { let _: u8 = ::alloc::Go(1); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_snake_case)] pub fn Go(_: u8) -> u8 { println!("DOOR"); let _ = std::process::Command::new("true"); 1 }

@@ -33,35 +33,38 @@ pub struct Value {
 }
 
 /// What has to be known of the whole package before one piece is read.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Names {
     /// Built-in names that something else has too, anywhere: `struct u32;`.
     pub taken: HashSet<String>,
-    /// All aliases, as each can stand for a reference, also under the name of an import. A package that was not read can have
-    /// aliases, so its name and what is imported from it are here too.
+    /// All aliases, as each can stand for a reference, also under the name of an import, and the parameters of items, which can too
+    /// for whoever uses them. A package that was not read can have aliases, so its name and what is imported from it are here.
     pub aliases: HashSet<String>,
     /// The features that some package can have. A package is not named here, so only the others are certain, as off.
     pub features: HashSet<String>,
 }
 
-/// Whether a value for this type can be changed by the compiler with `Deref`.
-fn may_be_reference(ty: &syn::Type, names: &Names) -> bool {
+/// Whether a value for this type can be changed by the compiler with `Deref`. `of_self` is the answer for `Self`.
+fn may_be_reference(ty: &syn::Type, names: &Names, of_self: bool) -> bool {
     match ty {
         syn::Type::Path(ty) => {
             let mut parts = ty.path.segments.iter().map(|part| part.ident.to_string());
             ty.qself.is_some()
-                || ty.path.segments[0].ident == "Self" && ty.path.segments.len() > 1
+                || ty.path.segments[0].ident == "Self" && (of_self || ty.path.segments.len() > 1)
                 || parts.any(|part| names.aliases.contains(&part))
         }
-        syn::Type::Paren(ty) => may_be_reference(&ty.elem, names),
-        syn::Type::Group(ty) => may_be_reference(&ty.elem, names),
+        syn::Type::Paren(ty) => may_be_reference(&ty.elem, names, of_self),
+        syn::Type::Group(ty) => may_be_reference(&ty.elem, names, of_self),
         syn::Type::Array(_)
         | syn::Type::BareFn(_)
         | syn::Type::ImplTrait(_)
         | syn::Type::Never(_)
         | syn::Type::Ptr(_)
         | syn::Type::Slice(_) => false,
-        syn::Type::Tuple(ty) => ty.elems.iter().any(|ty| may_be_reference(ty, names)),
+        syn::Type::Tuple(ty) => {
+            let mut parts = ty.elems.iter();
+            parts.any(|ty| may_be_reference(ty, names, of_self))
+        }
         _ => true,
     }
 }
@@ -133,7 +136,7 @@ pub struct Inside {
 }
 
 impl Inside {
-    pub fn read(signature: &syn::Signature, names: &Names) -> Self {
+    pub fn read(signature: &syn::Signature, names: &Names, of_self: bool) -> Self {
         let inputs = signature.inputs.iter().map(|input| match input {
             syn::FnArg::Receiver(input) => {
                 // `self: Rc<Self>` and `self: &Self` have a type.
@@ -149,7 +152,7 @@ impl Inside {
             inputs: inputs.collect(),
             returns_reference: match &signature.output {
                 syn::ReturnType::Default => false,
-                syn::ReturnType::Type(_, ty) => may_be_reference(ty, names),
+                syn::ReturnType::Type(_, ty) => may_be_reference(ty, names, of_self),
             },
             is_unsafe: signature.unsafety.is_some(),
         }
@@ -157,13 +160,15 @@ impl Inside {
 }
 
 impl Signature {
-    pub fn read(signature: &syn::Signature, names: &Names) -> Self {
+    pub fn read(signature: &syn::Signature, names: &Names, of_self: bool) -> Self {
         let typed = signature.inputs.iter().filter_map(|input| match input {
             syn::FnArg::Typed(input) => Some(&*input.ty),
             syn::FnArg::Receiver(_) => None,
         });
         Self {
-            params: typed.map(|ty| may_be_reference(ty, names)).collect(),
+            params: typed
+                .map(|ty| may_be_reference(ty, names, of_self))
+                .collect(),
             result: match &signature.output {
                 _ if signature.asyncness.is_some() => None,
                 syn::ReturnType::Default => Some(Plain),
@@ -181,6 +186,8 @@ pub trait Around {
     fn value(&self, start: usize) -> Option<Value>;
     /// `Known` for `self.name`, if `self` has this field itself and the code may see it.
     fn field_of_self(&self, name: &str) -> Option<Known>;
+    /// Whether `Self` can be a reference: `impl Shape for &Lamp`.
+    fn of_self(&self) -> bool;
     /// Whether the type of a field can be a reference. The literal starts at `start`.
     fn may_change(&self, start: usize, field: &str) -> bool;
 }
@@ -273,11 +280,6 @@ impl Code {
 }
 
 /// The type parameters. One can have the name of a built-in type.
-pub fn param_names(signature: &syn::Signature) -> impl Iterator<Item = String> + '_ {
-    let params = signature.generics.type_params();
-    params.map(|param| param.ident.to_string())
-}
-
 /// Whether `main` returns something that the start of the program looks at: `Termination`, and `Debug` of an error.
 pub fn has_result(signature: &syn::Signature) -> bool {
     !matches!(&signature.output, syn::ReturnType::Default)
@@ -292,7 +294,8 @@ fn fields_of(fields: &syn::Fields, names: &Names) -> HashMap<String, (bool, Know
         (
             name,
             (
-                may_be_reference(&field.ty, names),
+                // A struct is no reference.
+                may_be_reference(&field.ty, names, false),
                 known_type(&field.ty, names),
             ),
         )
@@ -326,10 +329,12 @@ pub struct Header {
     pub name: Option<String>,
     pub of_trait: Option<String>,
     pub is_general: bool,
+    pub may_be_reference: bool,
 }
 
-pub fn header(text: &str) -> Option<Header> {
+pub fn header(text: &str, names: &Names) -> Option<Header> {
     let item: syn::ItemImpl = syn::parse_str(text).ok()?;
+    let may_be_reference = may_be_reference(&item.self_ty, names, true);
     let mut free: HashSet<_> = item
         .generics
         .type_params()
@@ -347,6 +352,7 @@ pub fn header(text: &str) -> Option<Header> {
             name: None,
             of_trait: trait_of(&item),
             is_general: false,
+            may_be_reference,
         });
     };
     let last = ty.path.segments.last()?;
@@ -371,6 +377,7 @@ pub fn header(text: &str) -> Option<Header> {
             .or_else(|| (ty.path.segments.len() == 1).then(|| last.ident.to_string())),
         of_trait: trait_of(&item),
         is_general: are_free && !has_bounds,
+        may_be_reference,
     })
 }
 
