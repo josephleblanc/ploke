@@ -143,7 +143,10 @@ fn places(db: &Database) -> BTreeMap<Uuid, String> {
         *enum { id: owner_id, name: of, module_id @ 'NOW' }, *module { id: module_id, path @ 'NOW' }";
     for row in db.raw_query(script).expect("variants").rows {
         let names = [text(&row[1]), text(&row[2]), text(&row[3])];
-        places.insert(to_uuid(&row[0]).expect("an ID"), format!("variant {}", names.join("::")));
+        places.insert(
+            to_uuid(&row[0]).expect("an ID"),
+            format!("variant {}", names.join("::")),
+        );
     }
     for table in ["module", "macro"] {
         let column = if table == "module" { "path" } else { "name" };
@@ -198,7 +201,11 @@ fn expected() -> BTreeSet<(String, String, String)> {
         ("renamed::Hue", "Import", "enum crate::light::Color"),
         ("renamed::all::Cord", "Import", "struct crate::hidden::Cord"),
         ("core_lib::Off", "Import", "variant crate::Mode::Off"),
-        ("renamed::core_lib::modes::Dim", "Import", "variant crate::Mode::Dim"),
+        (
+            "renamed::core_lib::modes::Dim",
+            "Import",
+            "variant crate::Mode::Dim",
+        ),
         // A module and a macro have the same name.
         ("core_lib::light", "Import", "macro light"),
         (
