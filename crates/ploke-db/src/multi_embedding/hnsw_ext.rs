@@ -976,6 +976,41 @@ mod tests {
         Ok(())
     }
 
+    /// A saved file has the tables of the index too. They are not loaded, and the index is made from the embeddings.
+    #[test]
+    fn a_loaded_database_finds_every_item() -> Result<(), Error> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let set = db.with_active_set(|set| set.clone())?;
+        db.put_embedding_set(&set)?;
+        let vector = |place: usize| {
+            let mut vector = vec![0.1; set.dims() as usize];
+            vector[place] = 1.0;
+            vector
+        };
+        // Groups of 200, 1, 1 and 90 items with equal vectors
+        let groups = [200, 1, 1, 90].map(|size| (0..size).map(|_| Uuid::new_v4()).collect());
+        let groups: [BTreeSet<Uuid>; 4] = groups;
+        for (place, group) in groups.iter().enumerate() {
+            let items = group.iter().map(|id| (*id, vector(place))).collect();
+            EmbeddingExt::update_embeddings_batch(&db, items, &set)?;
+        }
+        db.create_embedding_index(&set)?;
+
+        let folder = tempfile::tempdir().expect("a folder");
+        let file = folder.path().join("saved.sqlite");
+        db.write_backup_to_path(&file)?;
+        let loaded = Database::init_with_schema()?;
+        loaded.import_backup_with_embeddings(&file)?;
+        assert!(!loaded.is_hnsw_index_registered(&set)?);
+        loaded.create_embedding_index(&set)?;
+        for (place, group) in groups.iter().enumerate() {
+            assert_eq!(equal_items(&loaded, &set, &vector(place)), *group);
+        }
+        assert_index_follows(&loaded, &set, "loaded");
+        Ok(())
+    }
+
     /// Every write is in the index afterwards, whenever it came while the index was made or removed.
     #[test]
     fn writes_while_the_index_is_made_are_in_it() -> Result<(), Error> {

@@ -107,11 +107,42 @@ nearest vectors, then all their items. A run asks the model once for each text.
 
 - **This also replaces the repair of old hits below** (`while_deleted`, steps 2 and 3). A vector leaves the index when no item has it any
   more, and no history is deleted for that.
-- **Turned down: embeddings that point to a table of texts** (option 3 below). It would store each vector once, but saved databases with
-  embeddings would have to be made again, which needs a model.
+- **Turned down: embeddings that point to a table of texts** (option 3 below). It needs the texts of saved databases, or a model.
 - **Turned down: one item of each group in the index, by a filter of the HNSW.** When that item goes, another has to take its place.
-- **Left:** vectors are stored twice. A model that answers differently for the same text in two runs still makes groups of nearly
-  equal vectors. Making the index is several statements, so an embedding written in between would be missing.
+- **Repaired since: embeddings written while the index is made.** They were missing from search without a message. Each step now asks
+  for the tables in its own transaction, and the tables are made before the earlier embeddings are read
+  (`writes_between_the_steps_are_in_the_index`, and with threads `writes_while_the_index_is_made_are_in_it`).
+- **Left:** vectors are stored twice, see below. A model that answers differently for the same text in two runs still makes groups of
+  nearly equal vectors.
+
+### Vectors are stored twice: sizes and ways out
+
+Ploke's own packages, parsed one by one on 2026-12-30: 32,929 items with 29,721 different texts. Made-up vectors, one vector for each
+text, no history. The code graph without vectors is a file of 269 MB. In MB (10^6 bytes):
+
+| | 384 numbers: memory | file | 1,536 numbers: memory | file |
+|---|---|---|---|---|
+| embeddings | 56 | 69 | 208 | 272 |
+| **second copy: each different vector once** | **50** | **62** | **187** | **245** |
+| links of the HNSW index, of any length | about 184 | about 217 | about 184 | about 217 |
+
+The links are calculated from 4,000 vectors of 16 numbers (24.8 MB in memory, 29.2 MB in the file). An index of all 29,721 vectors was not
+made: it took more than 12 minutes. The two tables of items and places hold only IDs and were not measured.
+
+A saved file has the second copy and the links too, since Cozo's `backup_db` writes the whole store. Neither is used: loading makes
+the index from the embeddings.
+
+1. **Leave the index out of the saved file.** About 280 MB less with 384 numbers and 460 MB with 1,536. Nothing is lost and no table changes.
+   Removing the tables from the written file would not make it smaller, since Cozo has no `VACUUM` for SQLite. So saving has to write
+   the other tables one by one from a single `export_relations`, which holds them twice in memory for that time.
+2. **Embeddings name a vector instead of holding one.** 50 or 187 MB less in memory, and the same copy less in the file. The current
+   vectors stay in `_distinct`. A vector that no item has now moves to a second table without an index, so that history stays; in
+   one table with the index, old vectors would take places in a search again. It changes the table of embeddings of each model, about ten
+   queries in `ploke-db`, and saved databases, which can be converted without a model.
+3. **Leave it.** In memory the links are the larger part for 384 numbers, so way 2 saves a sixth of all that vectors take there, and a
+   third for 1,536.
+
+Suggested: way 1 now, way 2 if models with long vectors are used. Neither is done.
 
 ## Repaired: hits by a vector that was replaced (`wren/1-old-hits`)
 
