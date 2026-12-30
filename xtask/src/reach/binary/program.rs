@@ -397,8 +397,7 @@ impl Code {
             "alloc::raw_vec::handle_error",
             "__rustc::__rust_alloc_error_handler",
         ];
-        let is_panic =
-            |name: &str| cut.of(name) == Some(Cut::Panic) || NO_MEMORY.contains(&name);
+        let is_panic = |name: &str| cut.of(name) == Some(Cut::Panic) || NO_MEMORY.contains(&name);
         let mut entries = Entries::default();
         let mut calls = vec![Vec::new(); self.functions.len()];
         let mut direct = vec![Vec::new(); self.functions.len()];
@@ -516,8 +515,7 @@ impl Code {
         ours: &HashSet<String>,
     ) -> Program {
         self.add_closures(&mut calls);
-        for all in &mut calls
- {
+        for all in &mut calls {
             all.sort_unstable();
             all.dedup();
         }

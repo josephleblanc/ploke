@@ -43,7 +43,9 @@ pub fn print(
             }
         }
     }
-    println!("Panics are not followed, and a call of a `dyn` or of a function in a value is not seen.");
+    println!(
+        "Panics are not followed, and a call of a `dyn` or of a function in a value is not seen."
+    );
     println!("name\tfunctions of ours\tfunctions of `std` above it\tsome of them");
     for (name, (own, of_std)) in &found {
         let some = of_std.iter().take(SHOWN).join(", ");
