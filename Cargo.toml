@@ -154,6 +154,11 @@ fixtures_dir = "tests/fixtures"
 [profile.dev]
 debug = "line-tables-only"
 
+# Packages of others without debug information: less to write and to link. A backtrace still names their functions, but not the
+# lines. To see them, set `debug = "line-tables-only"` here. `test` inherits this from `dev`.
+[profile.dev.package."*"]
+debug = false
+
 [profile.test]
 debug = "line-tables-only"
 
