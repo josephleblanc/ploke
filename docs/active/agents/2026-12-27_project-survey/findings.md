@@ -624,7 +624,7 @@ Names are now looked up for types, values and macros apart, as in rustc. On 936 
 
 **F101. A `cfg` whose name starts with `target_` but is not a known one is refused.** `not(target_abi_macabi)` is valid, but the `cfg` parser expects `= ".."` after such a name. `objc-sys` 0.3.5 and `objc2` 0.6.4 do not parse for this reason. *Proved.* Not fixed.
 
-**F102. `syn` 1 does not read a parameter without a name.** Edition 2015 allows `fn add(&mut self, Self);` in a trait. `fxhash` 0.2.1 is refused for it, with "expected `:`". *Proved.* Not fixed.
+**F102. `syn` 1 does not read a parameter without a name.** Edition 2015 allows `fn add(&mut self, Self);` in a trait. `fxhash` 0.2.1 is refused for it, with "expected `:`". *Proved.* *Fixed 2026-12-30:* a file that `syn` 1 cannot read is read again with `_:` in front of such types, as tokens at the place of the type, so no position changes (`visitor/unnamed_params.rs`).
 
 **F103. Modules in the block of a const or static keep the path of the module around it.** Two blocks that each have `mod imp { .. }`, or one beside a module `imp`, are refused with "Duplicate definition path". This is valid Rust and older than F98, whose repair does not cover it. None of the 1,240 packages has it. *Proved.* Not fixed.
 
@@ -757,3 +757,12 @@ Not covered: `A<{1 + 2}>` and `A<3>` stay two types, since nothing is computed; 
 **F139. `/save db`, `/load crates` and all `/workspace` commands do nothing, and `/load workspace` loses the code.** `exec.rs` sends `StateCommand::Workspace(..)`, but the dispatcher (`app_state/dispatcher.rs`) has no arm for it and ends with `_ => {}`; `handle_workspace_cmd` has no caller. Since `22df286bd` (2026-04-05). `load_db` clears every table and then imports the tables that are left. *Found and repaired on `wren/run` (`ed810841b`, with tests). Checked here by reading only. Not fixed on this branch: the owner decides first which branch goes on.*
 
 **F140. The app never shows related types.** It looks for the tables of types once, at the start, when nothing is indexed. *Found on `wren/run`, not checked here.*
+
+**F141. One odd file cost a whole package or workspace.** *Fixed 2026-12-30* (lane `onefile`), each case compared with rustc in `odd_files.rs`:
+- Every `.rs` file in `src` had to be a list of items, also one that `include!` reads as a value, a template, or a module that a `cfg` switches off (`erased-serde` 0.4.6). A file counts now if a `mod` line of the library or a program leads to it. Of the others in `src`, those that do not parse are told to the user.
+- A missing file of a `#[path]` in the source folder was an error, one elsewhere and any other `mod name;` a gap. All are gaps that name the files, where rustc has E0583.
+- `mod name;` in an included file starts at the folder of that file. A byte order mark or `#!` line in one is skipped.
+- One member of a workspace that does not parse kept the others from being indexed.
+- A rescan did not notice a change in a file that only the parse finds: outside `src` and the like, behind a link on disk, or included and not named `.rs`.
+
+Left: `strum_macros` 0.26.4 has two functions with one name under `#[rustversion::before(..)]` and `#[rustversion::since(..)]`. They share an ID, so the package is refused. The same in tests of `anyhow`, `bitflags` and `num_enum` costs that test only.
