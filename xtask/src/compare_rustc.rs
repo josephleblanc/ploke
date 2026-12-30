@@ -416,12 +416,8 @@ pub fn failed(what: impl std::fmt::Display, error: impl std::fmt::Display) -> Xt
 
 /// The source of a published package, where Cargo unpacked it.
 pub fn package_dir(package: &str) -> Result<PathBuf, XtaskError> {
-    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
-    let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
-    let sources = home.unwrap_or_default().join("registry/src");
-    let registries = std::fs::read_dir(&sources).map_err(|e| failed(sources.display(), e))?;
-    registries
-        .filter_map(|registry| Some(registry.ok()?.path().join(package)))
+    let dirs = registries()?.into_iter();
+    dirs.map(|registry| registry.join(package))
         .find(|dir| dir.is_dir())
         .ok_or_else(|| {
             failed(
@@ -429,6 +425,17 @@ pub fn package_dir(package: &str) -> Result<PathBuf, XtaskError> {
                 "no source found. `cargo fetch` in this repository downloads it",
             )
         })
+}
+
+/// The folders where Cargo unpacks packages, one for each registry.
+pub fn registries() -> Result<Vec<PathBuf>, XtaskError> {
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
+    let sources = home.unwrap_or_default().join("registry/src");
+    let registries = std::fs::read_dir(&sources).map_err(|e| failed(sources.display(), e))?;
+    let dirs = registries.map(|registry| registry.map(|registry| registry.path()));
+    dirs.collect::<Result<_, _>>()
+        .map_err(|e| failed(sources.display(), e))
 }
 
 // ---- rustc -------------------------------------------------------------------------------------
