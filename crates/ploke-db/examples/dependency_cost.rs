@@ -1,10 +1,11 @@
 //! What it costs to store a workspace, and then every package that its `Cargo.lock` names.
 //!
-//! Usage: `dependency_cost <workspace folder> [--members]`, in a release build. One line for each package, and the sums.
-//! With `--members`, the packages of the lock file are left out. A dependency is read as Cargo builds it: only its library.
+//! Usage: `dependency_cost <workspace folder> [--members | --direct]`, in a release build. One line for each package, and the
+//! sums. With `--members`, the packages of the lock file are left out. With `--direct`, only those are read that the manifest
+//! of a member names, and the names that lead to them are counted. A dependency is read as Cargo builds it: only its library.
 //! Two versions of a package have the same IDs today, so each further version goes into a database of its own.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -116,6 +117,47 @@ fn registries() -> Vec<PathBuf> {
     sources.flatten().map(|source| source.path()).collect()
 }
 
+fn direct_folders(db: &Database) -> BTreeSet<PathBuf> {
+    let script = "?[folder] := *dependency { source, folder @ 'NOW' }, source == 'Registry', !is_null(folder)";
+    let rows = db.raw_query(script).expect("dependencies").rows;
+    let folders = rows.iter().filter_map(|row| row[0].get_str());
+    folders.map(PathBuf::from).collect()
+}
+
+fn print_links(when: &str, db: &Database) {
+    let script = "how[id, how] := *outside_link { source_id: id @ 'NOW' }, how = 'linked'
+        how[id, how] := *outside_gap { source_id: id, cause: how @ 'NOW' }
+        of_member[id] := *workspace_metadata { members @ 'NOW' }, *crate_context { id: crate, root_path @ 'NOW' },
+            root_path in members, *crate_ids { namespace: crate, relation, ids }, relation == 'outside_name', id in ids
+        named[id, kind] := of_member[id], *outside_name { source_id: id, kind @ 'NOW' }
+        ?[kind, how, count(id)] := named[id, kind], how[id, how]";
+    for row in db.raw_query(script).expect("links").rows {
+        eprintln!("{when} {:?} {:?} {:?}", row[0], row[1], row[2]);
+    }
+}
+
+/// The rows of each table.
+fn print_tables(db: &Database) {
+    let mut counts = Vec::new();
+    for table in db.iter_relations().expect("tables") {
+        let columns = db.raw_query(&format!("::columns {table}"));
+        let columns = columns.expect("columns").rows;
+        let keys = columns.iter().filter(|row| row[1].get_bool() == Some(true));
+        let keys: Vec<_> = keys.filter_map(|row| row[0].get_str()).collect();
+        let script = format!(
+            "?[count({})] := *{table} {{ {} }}",
+            keys[0],
+            keys.join(", ")
+        );
+        let count = db.raw_query(&script).expect("count").rows[0][0].get_int();
+        counts.push((count.expect("a number"), table));
+    }
+    counts.sort_unstable_by(|a, b| b.cmp(a));
+    for (count, table) in counts.iter().take(25) {
+        eprintln!("rows {table} {count}");
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let workspace = PathBuf::from(args.first().expect("a workspace folder"));
@@ -149,6 +191,33 @@ fn main() {
         return;
     }
 
+    if args.iter().any(|arg| arg == "--direct") {
+        print_links("before", &db);
+        let folders = direct_folders(&db);
+        // Dependencies before members, so that each member is linked once.
+        let db = Database::init_with_schema().expect("a database");
+        let mut direct = Total::default();
+        for folder in folders {
+            let name = folder.file_name().expect("a name").to_string_lossy();
+            let stored = read_library(&folder);
+            match stored.and_then(|(parsed, time)| store(&db, parsed, time)) {
+                Ok(total) => direct.add(&name, total),
+                Err(error) => eprintln!("{name}: {error}"),
+            }
+        }
+        direct.print("direct dependencies");
+        let parsed = parse_workspace(&workspace, None).expect("members");
+        let start = Instant::now();
+        db.store_workspace(parsed).expect("stored");
+        eprintln!(
+            "members after them: store {} ms",
+            start.elapsed().as_millis()
+        );
+        print_links("after", &db);
+        print_tables(&db);
+        return;
+    }
+
     let mut further = Vec::new();
     let mut versions: BTreeMap<String, usize> = BTreeMap::new();
     let mut dependencies = Total::default();
@@ -178,4 +247,5 @@ fn main() {
         }
     }
     dependencies.print("dependencies");
+    print_tables(&db);
 }

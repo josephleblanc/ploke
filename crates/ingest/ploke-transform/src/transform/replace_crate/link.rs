@@ -45,31 +45,47 @@ pub fn link_packages(
     db: &Db<MemStorage>,
     changes: &[CrateChange],
 ) -> Result<usize, TransformError> {
-    let packages = Packages::read(db)?;
     let mut to_link: BTreeSet<Uuid> = BTreeSet::new();
-    let mut changed_offers: Vec<Uuid> = Vec::new();
+    let mut changed_offers: BTreeSet<Uuid> = BTreeSet::new();
     for change in changes {
         to_link.extend(&change.crates);
         if change.is_seen_by_others {
             changed_offers.extend(&change.crates);
         }
     }
-    let mut seen: BTreeSet<Uuid> = changed_offers.iter().copied().collect();
-    while let Some(changed) = changed_offers.pop() {
-        for (user, dependencies) in &packages.dependencies {
-            let mut dependencies = dependencies.iter();
-            if dependencies.any(|dependency| dependency.id == changed) && seen.insert(*user) {
-                to_link.insert(*user);
-                changed_offers.push(*user);
-            }
-        }
-    }
+    to_link.extend(users_of(db, &changed_offers)?);
+    let packages = Packages::read(db, &to_link)?;
     let mut offers = HashMap::new();
     let mut rows = 0;
     for user in to_link.iter().filter(|id| packages.roots.contains_key(id)) {
         rows += link_crate(db, &packages, &mut offers, *user)?;
     }
     Ok(rows)
+}
+
+/// The crates that depend on one of `crates`, also through others.
+fn users_of(
+    db: &Db<MemStorage>,
+    crates: &BTreeSet<Uuid>,
+) -> Result<BTreeSet<Uuid>, TransformError> {
+    if crates.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let schema = DependencySchema::SCHEMA;
+    let depends = format!(
+        "*{} {{ {}: user, {}: used @ 'NOW' }}",
+        schema.relation,
+        schema.owner_id(),
+        schema.package_id()
+    );
+    let script = format!(
+        "changed[used] <- $ids
+         user[user] := changed[used], {depends}
+         user[user] := user[used], {depends}
+         ?[user] := user[user]"
+    );
+    let rows = query(db, &script, ids_param(crates))?;
+    rows.iter().map(|row| first_id(row)).collect()
 }
 
 fn link_crate(
@@ -162,7 +178,8 @@ fn table_named(name: &str) -> Result<&'static Table, TransformError> {
         .ok_or_else(|| no_table(name))
 }
 
-/// Which crates are stored, and what they depend on.
+/// Some of the stored crates, with all that they depend on.
+#[derive(Default)]
 struct Packages {
     /// Folder and version by namespace.
     roots: BTreeMap<Uuid, (PathBuf, String)>,
@@ -180,18 +197,34 @@ struct Dependency {
 }
 
 impl Packages {
-    fn read(db: &Db<MemStorage>) -> Result<Self, TransformError> {
+    /// Reads nothing of other crates, so that storing a crate does not cost more beside many.
+    fn read(db: &Db<MemStorage>, crates: &BTreeSet<Uuid>) -> Result<Self, TransformError> {
+        let mut packages = Self::default();
+        let mut seen = crates.clone();
+        let mut next = crates.clone();
+        while !next.is_empty() {
+            let used = packages.add(db, &next)?;
+            next = used.into_iter().filter(|id| seen.insert(*id)).collect();
+        }
+        Ok(packages)
+    }
+
+    /// Returns what `crates` depend on.
+    fn add(
+        &mut self,
+        db: &Db<MemStorage>,
+        crates: &BTreeSet<Uuid>,
+    ) -> Result<BTreeSet<Uuid>, TransformError> {
         let table = table_named(CrateContextSchema::SCHEMA.relation)?;
-        let mut roots = BTreeMap::new();
-        for (key, vals) in table.all_rows(db)? {
+        for (key, vals) in table.rows_starting_with(db, crates)? {
             let root = table.text(&vals, CrateContextSchema::SCHEMA.root_path())?;
             let version = table.text(&vals, CrateContextSchema::SCHEMA.version())?;
-            roots.insert(first_id(&key)?, (root.into(), version));
+            self.roots.insert(first_id(&key)?, (root.into(), version));
         }
+        let mut used = BTreeSet::new();
         let schema = DependencySchema::SCHEMA;
         let table = table_named(schema.relation)?;
-        let mut dependencies: BTreeMap<_, Vec<_>> = BTreeMap::new();
-        for (key, vals) in table.all_rows(db)? {
+        for (key, vals) in table.rows_starting_with(db, crates)? {
             let optional = |column: &str| match &vals[table.val_index(column)?] {
                 DataValue::Null => Ok::<_, TransformError>(None),
                 _ => table.text(&vals, column).map(Some),
@@ -200,9 +233,11 @@ impl Packages {
             let name = name.and_then(|at| key[at].get_str());
             let name = name.ok_or_else(|| no_table(schema.relation))?;
             let id = &vals[table.val_index(schema.package_id())?];
-            let of_user = dependencies.entry(first_id(&key)?).or_default();
+            let id = first_id(std::slice::from_ref(id))?;
+            used.insert(id);
+            let of_user = self.dependencies.entry(first_id(&key)?).or_default();
             of_user.push(Dependency {
-                id: first_id(std::slice::from_ref(id))?,
+                id,
                 name: name.to_string(),
                 package: table.text(&vals, schema.package())?,
                 locked: optional(schema.locked())?,
@@ -211,17 +246,12 @@ impl Packages {
         }
         let table = table_named(CrateFeatureSchema::SCHEMA.relation)?;
         let is_on = table.val_index(CrateFeatureSchema::SCHEMA.is_on())?;
-        let mut with_less = BTreeSet::new();
-        for (key, vals) in table.all_rows(db)? {
+        for (key, vals) in table.rows_starting_with(db, crates)? {
             if vals[is_on] == DataValue::Bool(false) {
-                with_less.insert(first_id(&key)?);
+                self.with_less.insert(first_id(&key)?);
             }
         }
-        Ok(Self {
-            roots,
-            dependencies,
-            with_less,
-        })
+        Ok(used)
     }
 
     /// The crate that `name` means in `user`. The namespace of a crate comes from its name alone, so the folder or, if

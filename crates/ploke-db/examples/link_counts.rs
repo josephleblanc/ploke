@@ -97,6 +97,25 @@ fn main() {
     let rows = link_packages(&db, &[all]).expect("linked");
     let time = start.elapsed().as_millis();
     eprintln!("link again {time} ms, {rows} rows changed");
+    // What a rescan of one member adds.
+    for is_seen_by_others in [false, true] {
+        let mut times: Vec<_> = changes
+            .iter()
+            .map(|change| {
+                let one = CrateChange {
+                    crates: change.crates.clone(),
+                    is_seen_by_others,
+                    ..CrateChange::default()
+                };
+                let start = Instant::now();
+                link_packages(&db, &[one]).expect("linked");
+                start.elapsed().as_millis()
+            })
+            .collect();
+        times.sort_unstable();
+        let (middle, most) = (times[times.len() / 2], times[times.len() - 1]);
+        eprintln!("link one, others too {is_seen_by_others}: middle {middle} ms, most {most} ms");
+    }
 
     let tables = [
         ("dependency", "owner_id, name, kind"),
