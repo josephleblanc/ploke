@@ -80,7 +80,11 @@ fn what_another_member_asks_for_is_known() {
     assert_eq!(features(&db, "small"), expected(&[]));
 
     // Reading `lamps` alone, as after an edit, gives the same.
-    write(root, "lamps/src/lib.rs", "pub fn here() {}\npub fn there() {}\n");
+    write(
+        root,
+        "lamps/src/lib.rs",
+        "pub fn here() {}\npub fn there() {}\n",
+    );
     store(&db, &root.join("lamps"));
     assert_eq!(features(&db, "lamps"), asked);
     assert_like_new(&db, root);

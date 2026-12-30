@@ -1,8 +1,11 @@
 //! Links from code to the items of other packages: from the paths in `body` to `body_outside`.
 
 use super::*;
-use crate::schema::body_uses::{Meant, STANDARD_LIBRARY, TARGET_TABLES};
+use crate::schema::body_uses::{
+    GapCause, Limit, METHOD_CALL, Meant, STANDARD_LIBRARY, TARGET_TABLES,
+};
 use std::collections::HashSet;
+use syn_parser::parser::bodies::UseKind;
 use syn_parser::resolve::impls::{is_beside_type, is_in_std_trait, items_of_std_traits};
 
 impl Offers {
@@ -220,6 +223,85 @@ fn is_nowhere(gap: &Gap) -> bool {
     }
 }
 
+/// The rows of `open_code_at` and `open_code_total` for one crate, without the crate.
+#[derive(Default)]
+struct OpenCode {
+    names: BTreeSet<(String, Uuid)>,
+    /// By the package, the cause and more about it.
+    owners: BTreeMap<[String; 3], BTreeSet<Uuid>>,
+}
+
+impl OpenCode {
+    fn add<'n>(
+        &mut self,
+        owner: Uuid,
+        limit: Limit,
+        why: [&str; 3],
+        kind: &str,
+        path: impl IntoIterator<Item = &'n str>,
+    ) {
+        let is_named = matches!(limit, Limit::SameName | Limit::Renamed);
+        for name in path.into_iter().filter(|name| is_named && !name.is_empty()) {
+            let name = match kind == UseKind::MethodCall.as_str() {
+                true => format!("{METHOD_CALL}{name}"),
+                false => name.to_string(),
+            };
+            self.names.insert((name, owner));
+        }
+        if limit.has_any_name() {
+            let why = why.map(str::to_string);
+            self.owners.entry(why).or_default().insert(owner);
+        }
+    }
+
+    /// `gaps` as in `body`.
+    fn add_inside(&mut self, owner: Uuid, gaps: &DataValue) -> Result<(), TransformError> {
+        for gap in gaps.get_slice().ok_or_else(|| unreadable("no gaps"))? {
+            let Some([kind, cause, detail, path, _]) = gap.get_slice() else {
+                return Err(unreadable("a gap has not five parts"));
+            };
+            let texts = [kind, cause, path].map(DataValue::get_str);
+            let [Some(kind), Some(cause), Some(path)] = texts else {
+                return Err(unreadable("a gap"));
+            };
+            let limit = GapCause::from_name(cause)
+                .ok_or_else(|| unreadable(cause))?
+                .limit();
+            let detail = detail.get_str().unwrap_or_default();
+            self.add(owner, limit, ["", cause, detail], kind, path.split("::"));
+        }
+        Ok(())
+    }
+
+    /// `gaps` as in `body_outside`, about `uses`.
+    fn add_outside(
+        &mut self,
+        owner: Uuid,
+        gaps: &[DataValue],
+        uses: &[Use<'_>],
+    ) -> Result<(), TransformError> {
+        for gap in gaps {
+            let Some([position, cause, detail]) = gap.get_slice() else {
+                return Err(unreadable("a gap has not three parts"));
+            };
+            let position = position.get_int().and_then(|at| usize::try_from(at).ok());
+            let one = position.and_then(|at| uses.get(at));
+            let (Some(one), Some(cause)) = (one, cause.get_str()) else {
+                return Err(unreadable("a gap to another package"));
+            };
+            // The other causes have the path here, and that is another one for each name
+            let is_package = ["NotStored", "NoLibrary", "MaybeFromGlob"].contains(&cause);
+            let detail = detail.get_str().filter(|_| is_package).unwrap_or_default();
+            let path = one.to.get_slice().ok_or_else(|| unreadable("a path"))?;
+            let path = path.iter().filter_map(DataValue::get_str);
+            let package = path.clone().next().unwrap_or_default();
+            let why = [package, cause, detail];
+            self.add(owner, Limit::outside(cause), why, one.kind, path);
+        }
+        Ok(())
+    }
+}
+
 /// Looks up what the code of `user` names of other packages. `add` takes a table, a row, and how many columns are keys.
 pub(super) fn link_code(
     db: &Db<MemStorage>,
@@ -231,12 +313,15 @@ pub(super) fn link_code(
 ) -> Result<(), TransformError> {
     let schema = BodySchema::SCHEMA;
     let table = table_named(schema.relation)?;
-    let columns = [schema.links(), schema.outside(), schema.owner_kind()];
-    let [links_at, outside_at, kind_at] = columns.map(|column| table.val_index(column));
-    let (links_at, outside_at, kind_at) = (links_at?, outside_at?, kind_at?);
+    let column = |name: &str| table.val_index(name);
+    let (links_at, outside_at) = (column(schema.links())?, column(schema.outside())?);
+    let (gaps_at, kind_at) = (column(schema.gaps())?, column(schema.owner_kind())?);
+    let mut open = OpenCode::default();
     // Code names the same item again and again
     let mut known: HashMap<(String, Vec<String>), Result<Uuid, Gap>> = HashMap::new();
     for (key, vals) in stored.rows(db, table)? {
+        let owner = first_id(&key)?;
+        open.add_inside(owner, &vals[gaps_at])?;
         let outside = read_uses(&vals[outside_at])?;
         let (mut links, mut in_std, mut gaps) = (Vec::new(), Vec::new(), Vec::new());
 
@@ -348,12 +433,13 @@ pub(super) fn link_code(
                 false => gaps.push(gap),
             }
         }
+        open.add_outside(owner, &gaps, &outside)?;
         let lists = [links, in_std, gaps, unmeant];
         if lists.iter().all(Vec::is_empty) {
             continue;
         }
 
-        let owner = uuid_value(first_id(&key)?);
+        let owner = uuid_value(owner);
         for target in targets {
             let row = vec![
                 uuid_value(user),
@@ -366,6 +452,16 @@ pub(super) fn link_code(
         let row = [vec![owner], lists.map(DataValue::List).to_vec()].concat();
 
         add(BodyOutsideSchema::SCHEMA.relation, row, 1);
+    }
+    for (name, owner) in open.names {
+        let row = vec![uuid_value(user), name.into(), uuid_value(owner)];
+        add(OpenCodeAtSchema::SCHEMA.relation, row, 3);
+    }
+    for ([package, cause, detail], owners) in open.owners {
+        let row = [package, cause, detail].map(DataValue::from);
+        let count = [DataValue::from(owners.len() as i64)];
+        let row = [&[uuid_value(user)], &row[..], &count].concat();
+        add(OpenCodeTotalSchema::SCHEMA.relation, row, 4);
     }
     Ok(())
 }

@@ -1,6 +1,7 @@
 //! What an item uses of other packages, who uses it in all loaded packages, and what a package depends on.
 //!
-//! That is what types in signatures, fields, impls and bounds name, and `use` lines. For what code names see `code_uses`.
+//! That is what types in signatures, fields, impls and bounds name, and `use` lines. Who uses an item is told for code too. For
+//! what the code of an item names see `code_uses`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -13,11 +14,13 @@ use ploke_transform::schema::impls::{IMPLS_OF_TYPES, SAME_PACKAGE};
 use ploke_transform::schema::packages::OPEN_CAUSES;
 use uuid::Uuid;
 
+#[cfg(feature = "body_uses")]
+use crate::code_uses::{self, Asked, User, is_named_in_code, named_in_code};
 use crate::database::{to_string, to_string_list, to_usize, to_uuid};
 use crate::helpers::{Moment, spellings};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules};
 use crate::neighbors::{ItemAddress, addresses, item_rules};
-use crate::{Database, DbError};
+use crate::{Database, DbError, NodeType};
 
 /// A loaded package. In order of the name.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -147,11 +150,26 @@ pub struct ModulePlace {
 /// Those in one package that use an item.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PackageUsers {
+    /// Those that name it in a type or impl.
     pub items: BTreeMap<Uuid, BTreeSet<UseKind>>,
+    /// Those whose code names it, or for a type or trait one of its variants, methods and associated constants. An item can be
+    /// here and in `items`.
+    #[cfg(feature = "body_uses")]
+    pub code: BTreeMap<Uuid, Vec<User>>,
     /// The modules with a `use` of it.
     pub imports: BTreeSet<ModulePlace>,
     /// The modules with a `use` of everything in a module that has it.
     pub globs: BTreeSet<ModulePlace>,
+}
+
+impl PackageUsers {
+    /// Those in types, impls and code, each once.
+    pub fn all_items(&self) -> BTreeSet<Uuid> {
+        let items = self.items.keys().copied();
+        #[cfg(feature = "body_uses")]
+        let items = items.chain(self.code.keys().copied());
+        items.collect()
+    }
 }
 
 /// Who uses an item, by the package.
@@ -160,8 +178,10 @@ pub type Users = BTreeMap<Package, PackageUsers>;
 /// Why an item can have users that were not found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserGap {
-    /// What code names is not part of this answer. `code_uses::users_of` has that, with gaps of its own.
+    /// For an item of this kind it is not stored where code names it.
     Bodies,
+    #[cfg(feature = "body_uses")]
+    Code(code_uses::UserGap),
     /// These name something that is called like the item, and it is not known what that is. One that is known to use the
     /// item in another place is not here.
     Names { cause: LinkGap, users: Users },
@@ -190,8 +210,10 @@ impl fmt::Display for UserGap {
         };
         match self {
             Self::Bodies => f.write_str(
-                "what the code of functions and constants names is not part of this answer",
+                "for an item of this kind it is not known what the code of functions and constants names",
             ),
+            #[cfg(feature = "body_uses")]
+            Self::Code(gap) => write!(f, "{gap}"),
             Self::Names { cause, users } => {
                 let count = |users: &PackageUsers| users.items.len() + users.imports.len();
                 let count: usize = users.values().map(count).sum();
@@ -513,12 +535,15 @@ fn use_kind(role: &str) -> Result<(TypeUseRole, UseKind), DbError> {
     Ok((role, role.into()))
 }
 
-/// Who names an item in a type, an impl or a `use` line, in all loaded packages. `code_uses::users_of` has those that
-/// name it in code, so an item is unused only if both say so. The item and its own methods do not count, those in all
-/// impls of a type. Who uses an alias of it, or an associated type that stands for it, is a question about that alias or
-/// type.
+/// Who names an item, in all loaded packages: in a type, an impl, a `use` line or in code. The item and its own methods do
+/// not count, those in all impls of a type. Who uses an alias of it, or an associated type that stands for it,
+/// is a question about that alias or type. An error for a variant: its users are among those of the enum, each with the variant as its `target`.
 pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbError> {
     let now = Moment::now(db);
+    let kind = kind_of(now, item)?;
+    let is_assoc = [NodeType::Method, NodeType::AssocConst]
+        .iter()
+        .any(|assoc| assoc.relation_str() == kind);
     let script = [
         outer_rules!("outer_of", "asked"),
         IMPLS_OF_TYPES,
@@ -529,6 +554,7 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbE
     let mut owners = BTreeMap::<_, BTreeSet<UseKind>>::new();
     let mut found = Found::default();
     let mut own = BTreeSet::from([item]);
+    let mut of_trait = BTreeSet::new();
     let loaded = Loaded::read(now)?;
     let mut params = one_id(item);
     params.insert("crates".to_string(), loaded.ids());
@@ -542,6 +568,9 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbE
                 if role == TypeUseRole::ImplSelf && row[2] == DataValue::from(0) {
                     own.insert(id);
                 }
+                if role == TypeUseRole::ImplTrait && row[2] == DataValue::from(0) {
+                    of_trait.insert(id);
+                }
                 owners.entry(id).or_default().insert(kind);
             }
         }
@@ -550,7 +579,13 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbE
     let of = places(now, &loaded, &[item].into())?;
     let of = of.get(&item).ok_or(DbError::NotFound)?.package.id;
     let ways = Ways::to(of, &lines);
-    let (candidates, others) = open_names(now, item, &found.imports, &ways)?;
+    // No type and no `use` line can name a method
+    let (candidates, others) = match is_assoc {
+        true => Default::default(),
+        false => open_names(now, item, &found.imports, &ways)?,
+    };
+    let impls = &own | &of_trait;
+    let code = InCode::read(now, (item, kind), impls, loaded.ids(), &ways)?;
 
     let named = candidates.iter().map(|candidate| candidate.id);
     let parts = named.chain(owners.keys().copied()).collect::<BTreeSet<_>>();
@@ -565,6 +600,7 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbE
     let all = found.items.keys().chain(&found.imports).chain(&found.globs);
     let mut all: BTreeSet<_> = all.copied().collect();
     all.extend(candidates.iter().map(|candidate| item_of(candidate.id)));
+    all.extend(code.items());
     all.insert(item);
     let places = places(now, &loaded, &all)?;
     let is_own = |id: &Uuid| {
@@ -572,6 +608,8 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbE
         *id == item || owner.is_some_and(|owner| own.contains(&owner))
     };
     found.items.retain(|id, _| !is_own(id));
+
+    let (code, mut gaps) = code.without(is_own);
 
     let mut possible = BTreeMap::<LinkGap, Found>::new();
     for Candidate {
@@ -593,7 +631,6 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbE
             None => _ = of_cause.imports.insert(id),
         }
     }
-    let mut gaps = vec![UserGap::Bodies];
     for (cause, found) in possible {
         let users = found.by_package(&places)?;
         gaps.push(UserGap::Names { cause, users });
@@ -606,7 +643,119 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbE
     if !not_loaded.is_empty() {
         gaps.push(UserGap::NotLoaded(not_loaded));
     }
-    Ok(Answer::new(found.by_package(&places)?, gaps))
+    let mut users = found.by_package(&places)?;
+    code.add_to(&mut users, &places)?;
+    Ok(Answer::new(users, gaps))
+}
+
+/// The table of an item.
+fn kind_of(now: Moment, item: Uuid) -> Result<&'static str, DbError> {
+    let id = BTreeSet::from([item]);
+    if let Some(address) = addresses(now, &id)?.remove(&item) {
+        return Ok(address.kind);
+    }
+    let variant = "?[name] := *variant{ id, name @ 'NOW' }, id = $id";
+    match now.rows(variant, one_id(item))?.first() {
+        Some(row) => Err(DbError::QueryConstruction(format!(
+            "`{}` is a variant: its users are among those of its enum",
+            to_string(&row[0])?
+        ))),
+        None => Err(DbError::NotFound),
+    }
+}
+
+/// Who names an item in code.
+#[cfg(feature = "body_uses")]
+struct InCode {
+    users: Vec<User>,
+    gaps: Vec<UserGap>,
+}
+
+#[cfg(feature = "body_uses")]
+impl InCode {
+    fn read(
+        now: Moment,
+        (item, kind): (Uuid, &str),
+        impls: BTreeSet<Uuid>,
+        loaded: DataValue,
+        ways: &Ways,
+    ) -> Result<Self, DbError> {
+        if !is_named_in_code(kind) {
+            return Ok(Self {
+                users: Vec::new(),
+                gaps: vec![UserGap::Bodies],
+            });
+        }
+        let address = addresses(now, &[item].into())?.remove(&item);
+        let asked = Asked {
+            id: item,
+            address: &address.ok_or(DbError::NotFound)?,
+            impls,
+            loaded,
+            ways: &ways.names,
+        };
+        let (users, gaps) = named_in_code(now, asked)?;
+        let gaps = gaps.into_iter().map(UserGap::Code).collect();
+        Ok(Self { users, gaps })
+    }
+
+    fn user_of(gap: &UserGap) -> Option<Uuid> {
+        match gap {
+            UserGap::Code(code_uses::UserGap::SameName { id, .. }) => Some(*id),
+            UserGap::Code(code_uses::UserGap::ThroughTrait(user)) => Some(user.id),
+            _ => None,
+        }
+    }
+
+    fn items(&self) -> impl Iterator<Item = Uuid> {
+        let users = self.users.iter().map(|user| user.id);
+        users.chain(self.gaps.iter().filter_map(Self::user_of))
+    }
+
+    fn without(mut self, is_own: impl Fn(&Uuid) -> bool) -> (Self, Vec<UserGap>) {
+        self.users.retain(|user| !is_own(&user.id));
+        let mut gaps = std::mem::take(&mut self.gaps);
+        gaps.retain(|gap| Self::user_of(gap).is_none_or(|id| !is_own(&id)));
+        (self, gaps)
+    }
+
+    fn add_to(self, users: &mut Users, places: &BTreeMap<Uuid, Place>) -> Result<(), DbError> {
+        for user in self.users {
+            let place = places.get(&user.id).ok_or(DbError::NotFound)?;
+            let of_package = users.entry(place.package.clone()).or_default();
+            of_package.code.entry(user.id).or_default().push(user);
+        }
+        Ok(())
+    }
+}
+
+/// Without the feature, what code names is not stored.
+#[cfg(not(feature = "body_uses"))]
+struct InCode;
+
+#[cfg(not(feature = "body_uses"))]
+impl InCode {
+    fn read(
+        _: Moment,
+        _: (Uuid, &str),
+        _: BTreeSet<Uuid>,
+        _: DataValue,
+        _: &Ways,
+    ) -> Result<Self, DbError> {
+        Ok(Self)
+    }
+
+    fn items(&self) -> impl Iterator<Item = Uuid> {
+        std::iter::empty()
+    }
+
+    fn without(self, _: impl Fn(&Uuid) -> bool) -> (Self, Vec<UserGap>) {
+        (self, vec![UserGap::Bodies])
+    }
+
+    fn add_to(self, _: &mut Users, _: &BTreeMap<Uuid, Place>) -> Result<(), DbError> {
+        Ok(())
+    }
 }
 
 /// What is not in the graph of these packages: calls that are not expanded, and items that could not be read.
@@ -689,7 +838,7 @@ fn open_names(
     let mut is_enum = false;
     for row in &rows {
         names.extend(spellings(&to_string(&row[0])?));
-        is_enum |= row[1].get_str() == Some(crate::NodeType::Enum.relation_str());
+        is_enum |= row[1].get_str() == Some(NodeType::Enum.relation_str());
     }
     let enum_names = if is_enum { names.clone() } else { Vec::new() };
     let causes = OPEN_CAUSES.map(DataValue::from).to_vec();

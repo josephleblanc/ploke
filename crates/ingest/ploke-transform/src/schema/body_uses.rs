@@ -59,6 +59,30 @@ define_schema!(BodyOutsideUserSchema {
     owner_kind: "String",
 });
 
+// Where to find the gaps of code by a name: those of `body` and `body_outside` with which the name can still mean an item. Each
+// name of a path has a row, since `Mode::Off` can use `Mode` too. The name of a method that is called on a value starts with
+// `METHOD_CALL`. The crate that has the code comes first, as in `open_name_at`.
+define_schema!(OpenCodeAtSchema {
+    "open_code_at" keyed_by [crate_id, name, owner_id],
+    crate_id: "Uuid",
+    name: "String",
+    owner_id: "Uuid",
+});
+
+// The code of how many items has a gap that can lead to an item of any name. An item counts once for each package that its
+// paths start with.
+define_schema!(OpenCodeTotalSchema {
+    "open_code_total" keyed_by [crate_id, package, cause, detail],
+    crate_id: "Uuid",
+    // The name that the path starts with, or empty for a gap of `body`.
+    package: "String",
+    // As in `body.gaps` or `body_outside.gaps`.
+    cause: "String",
+    // More about the cause, or empty. Of a cause in `body_outside`, only the package that is not loaded.
+    detail: "String",
+    count: "Int",
+});
+
 // The `pub` items of the types and traits in `exported_name`: what `Lamp::name` can mean in other packages. There are
 // several of a name if impls for different arguments have it.
 define_schema!(ExportedMemberSchema {
@@ -71,6 +95,49 @@ define_schema!(ExportedMemberSchema {
     // The table that has the item.
     item_table: "String",
 });
+
+/// Before the name of a called method in `open_code_at`.
+pub const METHOD_CALL: char = '.';
+
+/// What a gap in some code can lead to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limit {
+    /// No item that is named there. What a value holds was named where the value was made, and code in another language
+    /// names nothing.
+    Nothing,
+    /// Only something with this name.
+    SameName,
+    /// Something with this name, or anything by a `use .. as ..` that is not known.
+    Renamed,
+    Anything,
+}
+
+impl Limit {
+    /// Of a gap with this cause in `body_outside`.
+    pub fn outside(cause: &str) -> Self {
+        match cause {
+            "OfTrait" | "InsideItem" => Self::SameName,
+            _ => Self::Renamed,
+        }
+    }
+
+    pub fn has_any_name(self) -> bool {
+        matches!(self, Self::Renamed | Self::Anything)
+    }
+}
+
+impl GapCause {
+    pub fn limit(self) -> Limit {
+        match self {
+            Self::OfValue | Self::Foreign => Limit::Nothing,
+            Self::NeedsTypes | Self::NoSuchItem | Self::Doubt => Limit::SameName,
+            Self::Name | Self::InBody | Self::MaybeMade => Limit::Renamed,
+            Self::MacroCall | Self::Derived | Self::Unread | Self::UnreadPart | Self::Attribute => {
+                Limit::Anything
+            }
+        }
+    }
+}
 
 /// The packages of the standard library.
 pub const STANDARD_LIBRARY: [&str; 3] = ["std", "core", "alloc"];
@@ -142,6 +209,7 @@ pub(super) fn create_body_tables(db: &Db<MemStorage>) -> Result<(), TransformErr
     BodyUserSchema::create_and_insert_schema(db)?;
     BodyOutsideSchema::create_and_insert_schema(db)?;
     BodyOutsideUserSchema::create_and_insert_schema(db)?;
-
+    OpenCodeAtSchema::create_and_insert_schema(db)?;
+    OpenCodeTotalSchema::create_and_insert_schema(db)?;
     ExportedMemberSchema::create_and_insert_schema(db)
 }

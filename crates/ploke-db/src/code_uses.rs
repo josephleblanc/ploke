@@ -1,21 +1,23 @@
-//! What the code of an item names, and whose code names an item, in all packages that are stored.
+//! What the code of an item names, and whose code names an item, in all packages that are stored. Who uses an item in any way
+//! is asked with `package_links::users_of`, which has the part of this module that is about code.
 //!
 //! An answer is [`Answer::All`] only if nothing is missing: no name without a link, no macro call that is not expanded,
 //! and no code that was not read.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::fmt;
 use std::ops::Range;
 
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::Answer;
 use ploke_transform::schema::body_uses::{
-    CODE_ITSELF, GapCause, Meant, STANDARD_LIBRARY, TARGET_TABLES,
+    CODE_ITSELF, GapCause, Limit, METHOD_CALL, Meant, STANDARD_LIBRARY, TARGET_TABLES,
 };
 use syn_parser::parser::bodies::UseKind;
 use uuid::Uuid;
 
 use crate::database::{to_string, to_string_list, to_usize, to_uuid};
-use crate::helpers::Moment;
+use crate::helpers::{Moment, spellings};
 use crate::item_text::two_numbers;
 use crate::neighbors::{ItemAddress, addresses};
 use crate::package_links::LinkGap;
@@ -66,6 +68,8 @@ pub struct CodeGap {
 /// An item whose code names the item that was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct User {
+    /// The item itself, or one of its variants, methods and associated constants.
+    pub target: Target,
     pub id: Uuid,
     pub kind: UseKind,
     pub how: Meant,
@@ -77,12 +81,75 @@ pub struct User {
 pub enum UserGap {
     /// This item names something that is called like the one that was asked for.
     SameName { id: Uuid, gap: CodeGap },
+    /// It is a type or trait. The code of so many items calls a method that is called like one of its own, and the type of
+    /// the value is not known.
+    OwnMethods { items: usize },
     /// The code of so many items has something that can name anything.
     Anything { cause: Cause, items: usize },
     /// It is an item of an impl. This code names the item of the trait and can run that of any impl.
     ThroughTrait(User),
     /// It is an item of an impl of a trait that is not stored. Whoever has the type can run it, also without a name.
     TraitOutside,
+}
+
+impl fmt::Display for Cause {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        use GapCause::*;
+        let (cause, detail) = match self {
+            Self::Inside(cause, detail) => (*cause, detail.as_deref().unwrap_or_default()),
+            Self::Outside(gap) => return write!(f, "{gap}"),
+            Self::OfTrait => {
+                return f.write_str(
+                    "the type or trait has no such item of its own; a trait can bring it",
+                );
+            }
+            Self::ThroughAlias => {
+                return f.write_str("it goes through an alias of a type in a third package");
+            }
+        };
+        f.write_str(match cause {
+            Doubt => detail,
+            Name => return write!(f, "the name was not found: {detail}"),
+            OfValue => "it is what a value holds",
+            NeedsTypes => "the type of the value is not known",
+            MacroCall => "a macro call is not expanded",
+            MaybeMade => "a macro call in the same block can make an item of this name",
+            InBody => "an item or generic parameter in the code itself is not understood",
+            NoSuchItem => "the type or trait has no such item",
+            Foreign => "it is not written in Rust",
+            Derived => "the code that a derive makes is not known",
+            Unread => "the code cannot be read",
+            UnreadPart => "a part of the code cannot be read",
+            Attribute => "an attribute in it can change the code",
+        })
+    }
+}
+
+impl fmt::Display for UserGap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SameName { gap, .. } => {
+                write!(
+                    f,
+                    "the code of one item names `{}`: {}",
+                    gap.path, gap.cause
+                )
+            }
+            Self::OwnMethods { items } => write!(
+                f,
+                "the code of {items} items calls a method that is called like one of its own, on a value of a type that is not known"
+            ),
+            Self::Anything { cause, items } => {
+                write!(f, "the code of {items} items can use it: {cause}")
+            }
+            Self::ThroughTrait(_) => f.write_str(
+                "the code of one item names the item of the trait, which can run this one",
+            ),
+            Self::TraitOutside => f.write_str(
+                "it belongs to a trait that is not loaded, so it can run without being named",
+            ),
+        }
+    }
 }
 
 /// The items that have code.
@@ -104,16 +171,54 @@ const FOUND_OUTSIDE: &str = "
 
 /// The rows of those that name the item, by the tables that start with it.
 const BODIES_OF_USERS: &str = "
-crate[id] := *crate_context{ id @ 'NOW' }
-user[owner] := *body_user{ target_id: $id, owner_id: owner @ 'NOW' }
-user[owner] := crate[id], *body_outside_user{ crate_id: id, target_id: $id, owner_id: owner @ 'NOW' }
+target[id] <- $ids
+crate[id] <- $loaded
+user[owner] := target[id], *body_user{ target_id: id, owner_id: owner @ 'NOW' }
+user[owner] := target[id], crate[crate_id], *body_outside_user{ crate_id, target_id: id, owner_id: owner @ 'NOW' }
 ?[owner, links, outside, gaps] := user[owner], *body{ owner_id: owner, links, outside, gaps @ 'NOW' }
 ";
 const FOUND_OF_USERS: &str = "
-crate[id] := *crate_context{ id @ 'NOW' }
-user[owner] := *body_user{ target_id: $id, owner_id: owner @ 'NOW' }
-user[owner] := crate[id], *body_outside_user{ crate_id: id, target_id: $id, owner_id: owner @ 'NOW' }
+target[id] <- $ids
+crate[id] <- $loaded
+user[owner] := target[id], *body_user{ target_id: id, owner_id: owner @ 'NOW' }
+user[owner] := target[id], crate[crate_id], *body_outside_user{ crate_id, target_id: id, owner_id: owner @ 'NOW' }
 ?[owner, links, in_std, gaps, unmeant] := user[owner], *body_outside{ owner_id: owner, links, in_std, gaps, unmeant @ 'NOW' }
+";
+
+/// The rows of those in `$crates` with a gap that has one of `$names`.
+const BODIES_WITH_NAME: &str = "
+wanted[name] := name in $names
+owner[owner] := crate_id in $crates, wanted[name], *open_code_at{ crate_id, name, owner_id: owner @ 'NOW' }
+?[owner, links, outside, gaps] := owner[owner], *body{ owner_id: owner, outside, gaps @ 'NOW' }, links = []
+";
+const FOUND_WITH_NAME: &str = "
+wanted[name] := name in $names
+owner[owner] := crate_id in $crates, wanted[name], *open_code_at{ crate_id, name, owner_id: owner @ 'NOW' }
+?[owner, links, in_std, gaps, unmeant] := owner[owner], *body_outside{ owner_id: owner, links, in_std, gaps, unmeant @ 'NOW' }
+";
+const OWNERS_WITH_NAME: &str = "
+wanted[name] := name in $names
+owner[owner] := crate_id in $crates, wanted[name], *open_code_at{ crate_id, name, owner_id: owner @ 'NOW' }
+?[count(owner)] := owner[owner]
+";
+const CRATES_WITH_NAME: &str = "
+wanted[name] := name in $names
+?[owner, crate_id] := crate_id in $crates, wanted[name], *open_code_at{ crate_id, name, owner_id: owner @ 'NOW' }
+";
+const TOTALS: &str = "
+way[crate_id, package] <- $ways
+?[cause, detail, count, crate_id, package] := way[crate_id, package],
+    *open_code_total{ crate_id, package, cause, detail, count @ 'NOW' }
+";
+
+/// The variants of an enum, and what is in a trait and in the impls of `$ids`, with the names of methods.
+const PARTS: &str = "
+around[id] <- $ids
+part[id] := around[outer], *syntax_edge{ source_id: outer, target_id: id, relation_kind @ 'NOW' },
+    relation_kind in ['EnumVariant', 'ImplAssociatedItem', 'TraitAssociatedItem']
+method[id, name] := part[id], *method{ id, name @ 'NOW' }
+?[id, name] := method[id, name]
+?[id, name] := part[id], not method[id, _], name = null
 ";
 
 const ALL_BODIES: &str = "
@@ -141,18 +246,6 @@ item[name, id] := trait[name, trait], *syntax_edge{ source_id: trait, target_id:
 ?[item] := item[name, item], *assoc_const{ id: item, name @ 'NOW' }
 ";
 
-/// What a gap in some code can lead to.
-enum Limit {
-    /// No item that is named there. What a value holds was named where the value was made, and code in another language
-    /// names nothing.
-    Nothing,
-    /// Only something with this name.
-    SameName,
-    /// Something with this name, or anything by a `use .. as ..` that is not known.
-    Renamed,
-    Anything,
-}
-
 impl Cause {
     fn read(cause: &str, detail: Option<&str>) -> Result<Self, DbError> {
         Ok(match cause {
@@ -162,16 +255,22 @@ impl Cause {
         })
     }
 
-    fn limit(&self) -> Limit {
-        use GapCause::*;
-        match self {
-            Self::Inside(OfValue | Foreign, _) => Limit::Nothing,
-            Self::Inside(NeedsTypes | NoSuchItem | Doubt, _) | Self::OfTrait => Limit::SameName,
-            Self::Inside(Name | InBody | MaybeMade, _) | Self::Outside(_) => Limit::Renamed,
-            Self::ThroughAlias => Limit::SameName,
-            Self::Inside(MacroCall | Derived | Unread | UnreadPart | Attribute, _) => {
-                Limit::Anything
+    /// `cause` and `detail` as in `open_code_total`.
+    fn of_total(cause: &str, detail: &str) -> Result<Self, DbError> {
+        match GapCause::from_name(cause) {
+            Some(known) => {
+                let detail = (!detail.is_empty()).then(|| detail.to_string());
+                Ok(Self::Inside(known, detail))
             }
+            None => Self::read(cause, Some(detail)),
+        }
+    }
+
+    fn limit(&self) -> Limit {
+        match self {
+            Self::Inside(cause, _) => cause.limit(),
+            Self::OfTrait | Self::ThroughAlias => Limit::SameName,
+            Self::Outside(_) => Limit::Renamed,
         }
     }
 }
@@ -208,19 +307,51 @@ pub fn uses_of_all(db: &Database) -> Result<Vec<(Uuid, Answer<Vec<CodeUse>, Code
         .collect())
 }
 
-/// Whose code names `item`: something that has code, or a type or trait. An error for other items, such as modules, which
-/// code names only on the way to one of these. For `Mode::Off`, that is `Off` and not `Mode`.
-pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Vec<User>, UserGap>, DbError> {
-    let now = Moment::now(db);
-    let address = address_of(db, item)?;
-    let mut targets = TARGET_TABLES.iter();
-    if !targets.any(|(table, _)| *table == address.kind) {
-        return Err(DbError::QueryConstruction(format!(
-            "`{}` is a {}, for which no uses in code are stored",
-            address.name, address.kind
-        )));
+/// Whether code names items of this kind, so that `named_in_code` has an answer.
+pub(crate) fn is_named_in_code(kind: &str) -> bool {
+    TARGET_TABLES.iter().any(|(table, _)| *table == kind)
+}
+
+/// An item whose users are wanted.
+pub(crate) struct Asked<'a> {
+    pub id: Uuid,
+    pub address: &'a ItemAddress,
+    /// The impls of a type, and those of a trait.
+    pub impls: BTreeSet<Uuid>,
+    /// All packages, as the rows of a rule.
+    pub loaded: DataValue,
+    /// The packages that can name it, each with an empty name and with the names of its dependencies that lead there.
+    pub ways: &'a BTreeSet<(Uuid, String)>,
+}
+
+/// Whose code names the item, or for a type or trait one of its variants, methods and associated constants. It must be of a
+/// kind that code names. The item can be among its own users.
+pub(crate) fn named_in_code(
+    now: Moment,
+    asked: Asked,
+) -> Result<(Vec<User>, Vec<UserGap>), DbError> {
+    let Asked {
+        id: item,
+        address,
+        mut impls,
+        loaded,
+        ways,
+    } = asked;
+    let named_users = |items: BTreeSet<Uuid>| {
+        let mut params = Database::ids_param(&items);
+        params.insert("loaded".to_string(), loaded.clone());
+        named_users(now, &items, params)
+    };
+    let mut targets = BTreeSet::from([item]);
+    impls.insert(item);
+    let mut methods = Vec::new();
+    for row in now.rows(PARTS, Database::ids_param(&impls))? {
+        targets.insert(to_uuid(&row[0])?);
+        if row[1] != DataValue::Null {
+            methods.push(to_string(&row[1])?);
+        }
     }
-    let known = named_users(now, item)?;
+    let known = named_users(targets)?;
     let mut gaps = Vec::new();
     let of_trait = now.rows(TRAIT_ITEMS, id_param(item))?;
     let is_of_trait = !of_trait.is_empty();
@@ -232,32 +363,102 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Vec<User>, UserGap>,
         gaps.push(UserGap::TraitOutside);
     }
     for row in of_trait {
-        let users = named_users(now, to_uuid(&row[0])?)?;
+        let users = named_users(BTreeSet::from([to_uuid(&row[0])?]))?;
         gaps.extend(users.into_iter().map(UserGap::ThroughTrait));
     }
 
-    let is_method = address.kind == NodeType::Method.relation_str();
-    let has_name = |gap: &CodeGap| {
-        (gap.kind != Some(UseKind::MethodCall) || is_method)
-            && gap.path.rsplit("::").next() == Some(&address.name[..])
+    let id_value = |id: &Uuid| DataValue::Uuid(UuidWrapper(*id));
+    let crates = ways.iter().filter(|(_, package)| package.is_empty());
+    let crates = crates.map(|(id, _)| id_value(id)).collect();
+    let crates = ("crates".to_string(), DataValue::List(crates));
+    let with_names = |names: Vec<DataValue>| {
+        let names = ("names".to_string(), DataValue::List(names));
+        BTreeMap::from([crates.clone(), names])
     };
-    let mut anything = Anything::default();
-    for body in Bodies::gaps_of_all(now)?.0 {
+    let mut anything = BTreeMap::new();
+    let rows = ways.iter();
+    let rows = rows.map(|(id, package)| DataValue::List(vec![id_value(id), package[..].into()]));
+    let rows = BTreeMap::from([("ways".to_string(), DataValue::List(rows.collect()))]);
+    for row in now.rows(TOTALS, rows)? {
+        let cause = Cause::of_total(&to_string(&row[0])?, &to_string(&row[1])?)?;
+        *anything.entry(cause).or_insert(0) += to_usize(&row[2])?;
+    }
+
+    let called = |name: &str| {
+        let names = spellings(name).into_iter();
+        names.map(|name| format!("{METHOD_CALL}{}", name.get_str().expect("a name")).into())
+    };
+    let is_method = address.kind == NodeType::Method.relation_str();
+    // `Mode::Off` uses `Mode` too. For other items, the names before the last one are only the way
+    let has_parts = [
+        NodeType::Struct,
+        NodeType::Enum,
+        NodeType::Union,
+        NodeType::Trait,
+        NodeType::TypeAlias,
+    ];
+    let has_parts = has_parts
+        .iter()
+        .any(|kind| kind.relation_str() == address.kind);
+    let own = spellings(&address.name);
+    let has_name = |gap: &CodeGap| {
+        let is_own = |name: &str| own.iter().any(|own| own.get_str() == Some(name));
+        let mut names = gap.path.rsplit("::");
+        if gap.kind == Some(UseKind::MethodCall) && !is_method {
+            return false;
+        }
+        names.next().is_some_and(is_own) || (has_parts && names.any(is_own))
+    };
+    let mut names = own.clone();
+    if is_method {
+        names.extend(called(&address.name));
+    }
+    let names = with_names(names);
+    let rows = now.rows(CRATES_WITH_NAME, names.clone())?;
+    let crate_of = rows
+        .iter()
+        .map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)));
+    let crate_of = crate_of.collect::<Result<HashMap<_, _>, DbError>>()?;
+    let bodies = Bodies::read(now, BODIES_WITH_NAME, FOUND_WITH_NAME, names)?;
+    for body in bodies.0 {
+        let (mut counted, mut others) = (BTreeSet::new(), BTreeSet::new());
         for gap in body.gaps {
-            match gap.cause.limit() {
-                Limit::SameName | Limit::Renamed if has_name(&gap) => {
-                    gaps.push(UserGap::SameName {
-                        id: body.owner,
-                        gap,
-                    });
-                }
-                Limit::Nothing | Limit::SameName => {}
-                Limit::Renamed | Limit::Anything => anything.add(body.owner, gap.cause),
+            let package = match gap.cause {
+                Cause::Inside(..) => "",
+                _ => gap.path.split("::").next().unwrap_or_default(),
+            };
+            let way = (crate_of[&body.owner], package.to_string());
+            if !ways.contains(&way) {
+                continue;
+            }
+            let limit = gap.cause.limit();
+            let why = (way.1, gap.cause.clone());
+            if limit.has_any_name() {
+                counted.insert(why.clone());
+            }
+            if matches!(limit, Limit::SameName | Limit::Renamed) && has_name(&gap) {
+                let id = body.owner;
+                gaps.push(UserGap::SameName { id, gap });
+            } else if limit.has_any_name() {
+                others.insert(why);
             }
         }
+        for (_, cause) in counted.difference(&others) {
+            let count = anything.get_mut(cause).filter(|count| **count > 0);
+            *count.ok_or_else(|| unreadable("`open_code_total` has too few"))? -= 1;
+        }
     }
-    gaps.extend(anything.gaps());
-    Ok(Answer::new(known, gaps))
+    if has_parts && !methods.is_empty() {
+        let names = methods.iter().flat_map(|name| called(name)).collect();
+        let rows = now.rows(OWNERS_WITH_NAME, with_names(names))?;
+        let items = rows.first().map_or(Ok(0), |row| to_usize(&row[0]))?;
+        if items > 0 {
+            gaps.push(UserGap::OwnMethods { items });
+        }
+    }
+    let anything = anything.into_iter().filter(|(_, items)| *items > 0);
+    gaps.extend(anything.map(|(cause, items)| UserGap::Anything { cause, items }));
+    Ok((known, gaps))
 }
 
 /// Whose code names `path` in the standard library, or something below it: `["std", "process"]` finds
@@ -305,13 +506,17 @@ impl Anything {
     }
 }
 
-/// The uses that lead to `item`.
-fn named_users(now: Moment, item: Uuid) -> Result<Vec<User>, DbError> {
+/// The uses that lead to one of `items`. `params` has them too, and all packages.
+fn named_users(
+    now: Moment,
+    items: &BTreeSet<Uuid>,
+    params: BTreeMap<String, DataValue>,
+) -> Result<Vec<User>, DbError> {
     let mut found = Vec::new();
-    let bodies = Bodies::read(now, BODIES_OF_USERS, FOUND_OF_USERS, id_param(item))?;
+    let bodies = Bodies::read(now, BODIES_OF_USERS, FOUND_OF_USERS, params)?;
     for body in bodies.0 {
         let uses = body.uses.into_iter();
-        let uses = uses.filter(|one| one.target == Target::Item(item));
+        let uses = uses.filter(|one| matches!(&one.target, Target::Item(id) if items.contains(id)));
         found.extend(uses.map(|one| one.of(body.owner)));
     }
     Ok(found)
@@ -320,9 +525,13 @@ fn named_users(now: Moment, item: Uuid) -> Result<Vec<User>, DbError> {
 impl CodeUse {
     fn of(self, id: Uuid) -> User {
         let Self {
-            kind, how, places, ..
+            target,
+            kind,
+            how,
+            places,
         } = self;
         User {
+            target,
             id,
             kind,
             how,
