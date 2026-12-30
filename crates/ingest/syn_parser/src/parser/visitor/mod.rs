@@ -22,12 +22,15 @@ pub(crate) use cfg_evaluator::AskedFeatures;
 pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
+mod new_words;
+mod signatures;
 mod state;
 mod supported_syntax;
 mod type_processing;
 mod type_processing_syn1;
 
 pub use code_visitor::CodeVisitor;
+use new_words::NewWords;
 pub use state::VisitorState;
 
 #[cfg(feature = "validate")]
@@ -560,6 +563,10 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
         call.span = remap_span_to_original(call.span, insertion_points);
     }
 
+    for item in &mut graph.unread_items {
+        item.span = remap_span_to_original(item.span, insertion_points);
+    }
+
     for node in &mut graph.foreign_types {
         node.span = remap_span_to_original(node.span, insertion_points);
         normalize_rewritten_name(&mut node.name);
@@ -719,8 +726,9 @@ fn open_file_syn1(
             )
         })
     };
-    let mut file = parse(&file_content)?;
-    if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
+    let (known_content, new_words) = NewWords::blank(&file_content, false);
+    let mut file = parse(&known_content)?;
+    if let Some(blanked) = blank_cut_prefix(&known_content, file.shebang.as_deref()) {
         file = parse(&blanked)?;
     }
     let active_cfg = Arc::clone(&crate_context.cfg);
@@ -735,6 +743,7 @@ fn open_file_syn1(
         active_cfg,
         file_content.as_str().into(),
     );
+    state.new_words = new_words;
     state.current_module_path = logical_module_path.clone();
 
     // Extract CFG strings using syn1
@@ -1001,11 +1010,13 @@ pub(crate) fn visit_made_items(
     let state = &mut file.state;
     let active_cfg = Arc::clone(&state.active_cfg);
     let conditions = if package.edition == cargo_toml::Edition::E2015 {
-        let made = made_file_syn1(text, place);
+        let (known_text, new_words) = NewWords::blank(text, place.in_extern_block);
+        let made = made_file_syn1(&known_text, place);
         let mut made =
             made.map_err(|error| syn::Error::new(proc_macro2::Span::call_site(), error))?;
         cfg_attr::syn1_file::add_active_attributes(&mut made, &active_cfg)?;
         let conditions = supported_syntax::check_file_syn1(&made)?;
+        state.new_words = new_words;
         let mut visitor = code_visitor_syn1::CodeVisitor::new(state);
         visitor.visit_made(&made, place.owner);
         conditions

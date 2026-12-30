@@ -752,6 +752,9 @@ impl ParsedCodeGraph {
         self.graph
             .foreign_types
             .retain(|node| !pruned_item_ids.contains(&node.owner.into()));
+        self.graph
+            .unread_items
+            .retain(|item| !pruned_item_ids.contains(&item.owner.into()));
 
         let mut removed = HashSet::new();
         let mut keep = |id: AnyNodeId| {
@@ -1018,6 +1021,10 @@ impl GraphAccess for ParsedCodeGraph {
 
     fn foreign_types(&self) -> &[ForeignType] {
         &self.graph.foreign_types
+    }
+
+    fn unread_items(&self) -> &[UnreadItem] {
+        &self.graph.unread_items
     }
 
     // Removed prune_items method to keep ParsedCodeGraph immutable for now.

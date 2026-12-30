@@ -1,0 +1,35 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+use super::{ItemSpan, MacroCallOwner};
+
+/// Code in the place of an item for which the graph has no node, or not all of what it stands for.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct UnreadItem {
+    /// The code without its docs.
+    pub text: String,
+    /// From the folder of the package: `src/lib.rs`.
+    pub file: PathBuf,
+    /// Where the item belongs.
+    pub owner: MacroCallOwner,
+    pub span: ItemSpan,
+    pub cfgs: Vec<String>,
+    pub cause: UnreadCause,
+}
+
+/// Why an item is not in the graph.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum UnreadCause {
+    /// Syntax of a newer Rust, or what only an attribute macro turns into Rust, such as `const LIMIT: u8;` in an `impl`.
+    #[error("its syntax is not known")]
+    Syntax,
+}
+
+impl UnreadCause {
+    pub fn kind_str(self) -> &'static str {
+        match self {
+            Self::Syntax => "Syntax",
+        }
+    }
+}

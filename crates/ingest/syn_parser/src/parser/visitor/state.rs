@@ -9,7 +9,7 @@ use crate::parser::nodes::{
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
     AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, ItemSpan, MacroCall, MacroCallOwner,
-    MacroNodeId, PrimaryNodeId,
+    MacroNodeId, PrimaryNodeId, UnreadCause, UnreadItem,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -18,10 +18,15 @@ use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::{ItemKind, PackagePath};
+use proc_macro2::TokenStream;
 use quote::ToTokens;
-use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
+use syn::parse::{ParseStream, Parser as _};
+use syn::spanned::Spanned as _;
+use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
+use super::attribute_processing::{extract_cfg_strings, should_include_item};
 use super::calculate_cfg_hash_bytes;
+use super::new_words::NewWords;
 use super::type_processing::{as_written, for_lifetimes, get_or_create_type, split_bounds};
 
 use {
@@ -78,6 +83,8 @@ pub struct VisitorState {
 
     /// The types in `code_graph`.
     pub(crate) type_ids: HashSet<AnyTypeId>,
+    /// What the parsed text is missing. Only `code_visitor_syn1.rs` has such words.
+    pub(super) new_words: NewWords,
 }
 
 impl VisitorState {
@@ -120,6 +127,7 @@ impl VisitorState {
                 use_statements: Vec::new(),
                 macro_calls: Vec::new(),
                 foreign_types: Vec::new(),
+                unread_items: Vec::new(),
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,
@@ -143,6 +151,7 @@ impl VisitorState {
             linked: Default::default(),
             repeats: HashMap::new(),
             type_ids: HashSet::new(),
+            new_words: NewWords::default(),
         }
     }
 
@@ -235,6 +244,39 @@ impl VisitorState {
         });
     }
 
+    /// Records code in the place of an item that the parser cannot name. In a function body it is no part of the graph.
+    pub(super) fn record_unread_item(&mut self, item: impl ToTokens) {
+        let item = item.to_token_stream();
+        let range = self.new_words.start_of(&item)..item.span().byte_range().end;
+        let item = self.new_words.restore(item);
+        let split = |input: ParseStream| {
+            let attributes = input.call(Attribute::parse_outer)?;
+            Ok((attributes, input.parse::<TokenStream>()?))
+        };
+        // If they cannot be read either, no condition is known, and the item is reported.
+        let (attributes, code) = split.parse2(item.clone()).unwrap_or((Vec::new(), item));
+        if !should_include_item(&attributes, &self.active_cfg) {
+            return;
+        }
+        let scope = self.current_primary_defn_scope.last().copied();
+        let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
+            return;
+        };
+        let is_doc = |attribute: &&Attribute| attribute.path().is_ident("doc");
+        let shown = attributes.iter().filter(|attribute| !is_doc(attribute));
+        let shown = shown.map(ToTokens::to_token_stream).chain([code]);
+        let own_cfgs = self.with_call_cfgs(extract_cfg_strings(&attributes));
+        let item = UnreadItem {
+            text: shown.collect::<TokenStream>().to_string(),
+            file: self.current_file_path.as_path().to_path_buf(),
+            owner,
+            span: self.item_span(range),
+            cfgs: [&self.current_scope_cfgs[..], &own_cfgs].concat(),
+            cause: UnreadCause::Syntax,
+        };
+        self.code_graph.unread_items.push(item);
+    }
+
     /// Whether a macro call makes a second item with this name. `macro_rules!` cannot put names together, so
     /// `#[rename_item::rename(..)] mod foo { .. }` stands in some macros. The attribute macro, which is not
     /// expanded, would give each its real name.
@@ -316,7 +358,13 @@ impl VisitorState {
         item_tokens: &proc_macro2::TokenStream,
     ) -> TrackingHash {
         // Directly call the core generation function using state context
-        TrackingHash::generate(self.crate_namespace, &self.current_file_path, item_tokens)
+        let item_tokens = self.new_words.restore(item_tokens.clone());
+        TrackingHash::generate(self.crate_namespace, &self.current_file_path, &item_tokens)
+    }
+
+    /// The code of a body or value.
+    pub(super) fn source_text(&self, code: impl ToTokens) -> String {
+        self.new_words.restore(code.to_token_stream()).to_string()
     }
 
     // --- End Conditional Methods ---

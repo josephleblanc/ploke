@@ -32,6 +32,7 @@ fn header(
 /// `impl Type { .. }` with only methods. `first` is the header as in the file.
 fn inherent(first: &'static str, methods: Vec<&'static str>) -> ExpectedImplNode {
     ExpectedImplNode {
+        is_unsafe: false,
         attributes: vec![],
         docstring: None,
         text: text(first, "\n}"),
@@ -48,6 +49,7 @@ fn inherent(first: &'static str, methods: Vec<&'static str>) -> ExpectedImplNode
 /// `impl Trait for Type { .. }` with only methods.
 fn of_trait(first: &'static str, methods: Vec<&'static str>) -> ExpectedImplNode {
     ExpectedImplNode {
+        is_unsafe: false,
         has_trait: true,
         ..inherent(first, methods)
     }

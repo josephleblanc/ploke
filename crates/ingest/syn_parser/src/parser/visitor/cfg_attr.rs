@@ -74,6 +74,23 @@ macro_rules! add_active_attributes {
                 Ok(())
             }
 
+            /// An item that `syn` gives back as plain tokens. Some of them ploke can read.
+            fn add_to_tokens(item: &mut TokenStream, active: &ActiveCfg) -> Result<(), syn::Error> {
+                let split = |input: $syn::parse::ParseStream| {
+                    let attributes = input.call(Attribute::parse_outer)?;
+                    Ok((attributes, input.parse::<TokenStream>()?))
+                };
+                let split = split.parse2(item.clone());
+                let (mut attributes, code) =
+                    split.map_err(|error| syn::Error::new_spanned(&*item, error.to_string()))?;
+                let count = attributes.len();
+                add_to(&mut attributes, active)?;
+                if attributes.len() > count {
+                    *item = quote::quote!(#(#attributes)* #code);
+                }
+                Ok(())
+            }
+
             /// The items of a const or static whose value is a block.
             fn add_to_block(value: &mut Expr, active: &ActiveCfg) -> Result<(), syn::Error> {
                 if let Expr::Block(block) = value {
@@ -112,6 +129,7 @@ macro_rules! add_active_attributes {
                                     ForeignItem::Static(item) => add_to(&mut item.attrs, active)?,
                                     ForeignItem::Type(item) => add_to(&mut item.attrs, active)?,
                                     ForeignItem::Macro(item) => add_to(&mut item.attrs, active)?,
+                                    ForeignItem::Verbatim(item) => add_to_tokens(item, active)?,
                                     _ => {}
                                 }
                             }
@@ -136,6 +154,7 @@ macro_rules! add_active_attributes {
                             }
                         }
                         Item::Use(item) => add_to(&mut item.attrs, active)?,
+                        Item::Verbatim(item) => add_to_tokens(item, active)?,
                         Item::Mod(item) => {
                             add_to(&mut item.attrs, active)?;
                             if let Some((_, items)) = &mut item.content {
@@ -149,6 +168,7 @@ macro_rules! add_active_attributes {
                                     ImplItem::Const(item) => add_to(&mut item.attrs, active)?,
                                     ImplItem::Type(item) => add_to(&mut item.attrs, active)?,
                                     ImplItem::Macro(item) => add_to(&mut item.attrs, active)?,
+                                    ImplItem::Verbatim(item) => add_to_tokens(item, active)?,
                                     ImplItem::$method(item) => {
                                         add_to(&mut item.attrs, active)?
                                     }
@@ -163,6 +183,7 @@ macro_rules! add_active_attributes {
                                     TraitItem::Const(item) => add_to(&mut item.attrs, active)?,
                                     TraitItem::Type(item) => add_to(&mut item.attrs, active)?,
                                     TraitItem::Macro(item) => add_to(&mut item.attrs, active)?,
+                                    TraitItem::Verbatim(item) => add_to_tokens(item, active)?,
                                     TraitItem::$method(item) => {
                                         add_to(&mut item.attrs, active)?
                                     }

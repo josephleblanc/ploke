@@ -7,6 +7,15 @@ use syn::{
     spanned::Spanned,
 };
 
+/// `rest: ...` after the parameters of a function. `syn` 1 leaves it among them if it has a name or a comma after it.
+pub(crate) fn variadic_param(signature: &syn1::Signature) -> Option<&syn1::PatType> {
+    let dots = signature.variadic.as_ref()?.dots.spans[0].byte_range();
+    match signature.inputs.last()? {
+        syn1::FnArg::Typed(last) if last.ty.span().byte_range().start == dots.start => Some(last),
+        _ => None,
+    }
+}
+
 // ============================================================================
 // Syn1 to Syn2 Type Conversion
 // ============================================================================
@@ -407,7 +416,7 @@ pub(crate) fn convert_generics_syn1_to_syn2(generics: &syn1::Generics) -> syn::G
 }
 
 /// Converts syn1::Abi to syn::Abi.
-fn convert_abi_syn1_to_syn2(abi: &syn1::Abi) -> syn::Abi {
+pub(crate) fn convert_abi_syn1_to_syn2(abi: &syn1::Abi) -> syn::Abi {
     syn::Abi {
         extern_token: syn::token::Extern::default(),
         name: abi
