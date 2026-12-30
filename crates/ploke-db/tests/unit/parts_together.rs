@@ -494,3 +494,35 @@ fn items_are_related_across_members() {
     assert_eq!(users(&db, "Bulb"), names(&["Lamp.bulb", "Night.bulb"]));
     assert_like_new(&db, root);
 }
+
+/// The type of `Cable::wire` is what a macro of `tools` makes, and that names a struct of `parts`.
+#[test]
+fn a_type_that_a_macro_of_another_member_makes_is_linked() {
+    let folder = workspace();
+    let root = folder.path();
+    let wire = "#[macro_export]\nmacro_rules! wire { () => { $crate::parts::deep::Wire }; }\n";
+    write(root, "tools/src/offer.rs", &format!("{OFFER}{wire}"));
+    let user = "pub struct Cable { pub wire: tools::wire!(), pub more: Vec<tools::wire![]> }\n\
+        impl From<tools::wire!()> for Cable { fn from(_: tools::wire!()) -> Self { loop {} } }\n";
+    write(root, "room/src/lib.rs", user);
+    let db = index(root);
+    let made = |to: &str| rows(&[("tools::parts::deep::Wire", "Ordinary", to)]);
+    assert_same(outcomes_of(&db, "room"), made(WIRE));
+
+    // Its text stays, and what it names moves.
+    let old = "pub mod deep { pub struct Wire; pub struct Rope; }";
+    let new = "pub mod deep { pub use super::Wire; pub struct Rope; }\npub struct Wire;";
+    edit(root, "parts", old, new);
+    store(&db, &root.join("parts"));
+    assert_same(outcomes_of(&db, "room"), made("struct crate::Wire"));
+    assert_like_new(&db, root);
+
+    // The macro names another one.
+    let changed = wire.replace("deep::Wire", "deep::Rope");
+    write(root, "tools/src/offer.rs", &format!("{OFFER}{changed}"));
+    assert_eq!(edited_macro(&db, root), ["room"]);
+    let rope = "struct crate::deep::Rope";
+    let made = rows(&[("tools::parts::deep::Rope", "Ordinary", rope)]);
+    assert_same(outcomes_of(&db, "room"), made);
+    assert_like_new(&db, root);
+}
