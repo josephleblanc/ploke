@@ -427,6 +427,16 @@ fn enabled_features(
     enabled
 }
 
+/// Those in the table, and the optional dependencies that are features.
+pub(crate) fn all_features<'a>(
+    table: &'a Features,
+    dependencies: &'a Dependencies,
+) -> impl Iterator<Item = String> + 'a {
+    let optional = dependencies.names();
+    let optional = optional.filter(|name| has_implicit_feature(table, dependencies, name));
+    table.keys().chain(optional).map(|name| name.to_string())
+}
+
 /// An optional dependency is also a feature, unless the feature table refers to it with `dep:`.
 fn has_implicit_feature(table: &Features, dependencies: &Dependencies, dependency: &str) -> bool {
     let optional = dependencies

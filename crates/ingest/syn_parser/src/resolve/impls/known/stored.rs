@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// Goes up with each change of what is written or of how it is read, so that no older file is used.
-pub(super) const VERSION: u32 = 2;
+pub(super) const VERSION: u32 = 3;
 
 /// Each number has four bytes, the lowest first.
 const WIDTH: usize = 4;

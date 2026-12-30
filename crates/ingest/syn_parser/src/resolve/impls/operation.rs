@@ -195,12 +195,12 @@ fn given_as(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
 }
 
 /// The method with nothing in it that only this question knows.
-fn without_vars(mut method: Method) -> Method {
+pub(super) fn without_vars(mut method: Method) -> Method {
     method.output = method.output.without_vars();
     method
 }
 
-fn opened<T>(answer: Answer<T, Doubt>) -> (T, Vec<Doubt>) {
+pub(super) fn opened<T>(answer: Answer<T, Doubt>) -> (T, Vec<Doubt>) {
     match answer {
         Answer::All(found) => (found, Vec::new()),
         Answer::AtLeast(more) => {
@@ -473,7 +473,7 @@ impl<'a> Impls<'a> {
             By::Bound => {
                 method.runs = Runs::Open(of_trait.key.clone());
                 // Where one of our impls does not have it, the default runs, as below.
-                let is_left_out = self.of_trait(&of_trait.key, of).any(|def| match def.key {
+                let is_left_out = self.own_of_trait(&of_trait.key).any(|def| match def.key {
                     ImplKey::Own(id) => {
                         let own = &self.links.impl_nodes[&id].methods;
                         !own.iter().any(|own| own.name == name)

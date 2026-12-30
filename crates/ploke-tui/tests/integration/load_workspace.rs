@@ -443,7 +443,16 @@ async fn a_load_that_fails_changes_nothing() {
 
     let other_format =
         "?[format, at] <- [[0, [0, true]]] :replace data_format { format: Int, at: Validity }";
+    // As ploke saved it before `crate_feature` had `in_build`.
+    let older = ploke_transform::schema::data_format::DATA_FORMAT - 1;
+    let without_column = format!(
+        "{{ ?[format, at] <- [[{older}, [0, true]]] :replace data_format {{ format: Int, at: Validity }} }}
+         {{ ?[owner_id, name, at, is_on] := *crate_feature{{ owner_id, name, at, is_on }}
+            :replace crate_feature {{ owner_id: Uuid, name: String, at: Validity => is_on: Bool }} }}"
+    );
+    let of_older = format!("has data format {older}, and this version of ploke needs");
     for (damage, reason) in [
+        (&without_column[..], &of_older[..]),
         ("::remove method", "has no table 'method'"),
         ("::remove data_format", "has no data format"),
         (other_format, "has data format 0"),

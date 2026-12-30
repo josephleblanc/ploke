@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use ploke_core::{ArcStr, RetrievalScope};
+use ploke_core::{ArcStr, ItemText, RetrievalScope};
 use ploke_db::NodeType;
-use ploke_rag::{RetrievalStrategy, TokenBudget};
+use ploke_rag::{RetrievalStrategy, RrfConfig, TokenBudget};
 use ploke_tui::rag::tools::resolve_code_edit_request;
 use ploke_tui::rag::utils::{ApplyCodeEditRequest, Edit};
 use ploke_tui::tools::code_item_lookup::CodeItemLookup;
@@ -133,4 +133,58 @@ async fn a_lookup_of_two_texts_with_one_name_is_refused() {
         .expect_err("two texts")
         .to_string();
     assert!(error.contains("`glow` has 2 different texts"), "{error}");
+}
+
+/// Two texts that are ten items each. Ten items of one must not keep the other out of the results.
+#[tokio::test]
+async fn a_search_finds_as_many_texts_as_were_asked_for() {
+    let uses = |file: &str| {
+        let uses = (0..10).map(|at| format!("#[path = \"{file}.rs\"]\npub mod {file}{at};\n"));
+        uses.collect::<String>()
+    };
+    let weak = "pub fn weak() { tungsten(); }";
+    let lib = [&uses("one"), &uses("two"), weak].concat();
+    let same = "pub fn tungsten() -> u8 { 1 }";
+    let files = [("lib.rs", &lib[..]), ("one.rs", same), ("two.rs", same)];
+    let indexed = Indexed::with_files(&files).await;
+    let rag = indexed.state.rag.as_ref().expect("search");
+    let scope = RetrievalScope::LoadedWorkspace;
+    let files_of = |hits: Vec<(Uuid, f32)>| {
+        let ids = hits.iter().map(|(id, _)| *id).collect();
+        let items = indexed.state.db.get_item_texts_ordered(ids).expect("items");
+        let files = items.iter().map(|item| match item {
+            ItemText::InFile(item) => item.file_path.file_stem().expect("a file").to_owned(),
+            other => panic!("{other:?}"),
+        });
+        let mut files: Vec<_> = files
+            .map(|name| name.into_string().expect("text"))
+            .collect();
+        files.sort();
+        files
+    };
+
+    let keyword = rag.search_bm25_strict(same, 2, scope).await;
+    assert_eq!(files_of(keyword.expect("keyword search")), ["one", "two"]);
+    let all = rag.search_bm25_strict("tungsten", 10, scope).await;
+    assert_eq!(
+        files_of(all.expect("keyword search")),
+        ["lib", "one", "two"]
+    );
+    let meaning = rag.search(same, 2, scope).await;
+    assert_eq!(
+        files_of(meaning.expect("search by meaning")),
+        ["one", "two"]
+    );
+    let both = rag.hybrid_search(same, 2, scope).await.expect("both");
+    // Each is found by both searches as the same item, so their ranks add up
+    let least = 1.5 * RrfConfig::default().weight_bm25 / RrfConfig::default().k;
+    assert!(both.iter().all(|(_, score)| *score > least), "{both:?}");
+    assert_eq!(files_of(both), ["one", "two"]);
+
+    let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+    let budget = TokenBudget::default();
+    let context = rag.get_context(same, 2, &budget, &strategy, scope).await;
+    let parts = context.expect("a context").parts;
+    let shown = parts.iter().filter(|part| part.text == same).count();
+    assert_eq!(shown, 2, "{parts:?}");
 }

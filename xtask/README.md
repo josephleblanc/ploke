@@ -117,6 +117,11 @@ The original multi-command `xtask` expansion spec is currently **paused** after 
     raw, parsed registry rows, ids, architecture, top-provider, and pricing
     slices. This command does not hit a live Google model-list endpoint; the
     current direct Google integration intentionally models a local catalog.
+- `cargo run --release -p xtask -- read-packages [--against <earlier folder>]`
+  - Reads and stores all packages that Cargo has downloaded, each in a process of
+    its own, and compares states, times, memory and rows with an earlier run. When
+    to run it and what counts as passed:
+    `docs/active/agents/2026-12-27_project-survey/merge-packages.md`.
 
 If a file is missing the command prints a remediation hint and exits non-zero,
 making it safe to gate test runs or CI hooks on this helper.

@@ -4,6 +4,7 @@ mod body_uses;
 mod code_uses;
 pub mod database_tests;
 pub mod debug_cozo;
+mod features_of_the_build;
 #[cfg(feature = "typed_type_graph")]
 mod gaps_of_items;
 mod impls_between_packages;

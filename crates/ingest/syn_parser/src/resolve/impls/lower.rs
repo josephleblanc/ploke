@@ -476,7 +476,10 @@ impl<'a> Links<'a> {
                     Some(true) | None => Some(of_trait),
                 }
             }
-            None => self.asked_with(place, &subject, name)?,
+            None => {
+                let is_self = node.path[0] == "Self";
+                self.asked_with(place, (&subject, is_self), name)?
+            }
         };
         Ok(match of_trait {
             Some(of_trait) => Ty::Assoc(Box::new(AssocOf {
@@ -489,10 +492,12 @@ impl<'a> Links<'a> {
     }
 
     /// The trait with the associated type `name` that the items around `place` ask of `subject`.
+    /// `is_self`: it is written `Self`. Only then the trait of the impl counts: in `impl<I: Iterator> IntoIterator for I`,
+    /// `I::Item` is that of `Iterator`.
     pub(super) fn asked_with(
         &self,
         place: &Place<'a>,
-        subject: &Ty,
+        (subject, is_self): (&Ty, bool),
         name: &str,
     ) -> Lowered<Option<TraitRef>> {
         let question = Question::Assoc(subject.clone(), name.to_string());
@@ -500,7 +505,8 @@ impl<'a> Links<'a> {
             return Ok(None);
         };
         let place = &place.clone().asked_for(&asked);
-        if place.self_type.as_ref() == Some(subject)
+        if is_self
+            && place.self_type.as_ref() == Some(subject)
             && let Some(own) = &place.of_trait
         {
             let found = self.declaring(own, subject, name, &asked)?;

@@ -513,8 +513,15 @@ impl Known {
                 _ => {}
             }
         }
+        let mut headers = std::collections::HashSet::new();
         for (_, item) in &items {
             if let syn::Item::Impl(node) = item {
+                let header = syn::ItemImpl {
+                    items: Vec::new(),
+                    ..node.clone()
+                };
+                let header = header.to_token_stream().to_string();
+                assert!(headers.insert(header.clone()), "twice: `{header}`");
                 known.add_impl(node);
             }
         }
