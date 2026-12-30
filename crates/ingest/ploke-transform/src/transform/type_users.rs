@@ -13,8 +13,7 @@ use cozo::DataValue;
 use super::replace_crate::{ParsedRows, PutRow};
 use crate::error::TransformError;
 use crate::schema::edges::{
-    MAX_TYPE_DEPTH, TypeContainmentKind, TypeContainsSchema, TypeRelationSchema, TypeUseSchema,
-    TypeUserSchema,
+    TypeContainmentKind, TypeContainsSchema, TypeRelationSchema, TypeUseSchema, TypeUserSchema,
 };
 use crate::schema::packages::OutsideNameSchema;
 
@@ -73,7 +72,8 @@ impl TypeLinks {
         let mut found = BTreeMap::new();
         let mut seen = HashSet::from([root]);
         let mut level = vec![root];
-        for depth in 0..=MAX_TYPE_DEPTH {
+        let mut depth = 0;
+        while !level.is_empty() {
             for item in level.iter().flat_map(|ty| self.items(ty)) {
                 let through = false;
                 found
@@ -85,6 +85,7 @@ impl TypeLinks {
                 .map(|(ty, _)| ty)
                 .filter(|ty| seen.insert(*ty))
                 .collect();
+            depth += 1;
         }
         let wrapped = self.children(root).filter(|(_, is_wrapper)| *is_wrapper);
         for item in wrapped.flat_map(|(ty, _)| self.items(ty)) {

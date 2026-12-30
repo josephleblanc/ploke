@@ -16,15 +16,13 @@ use crate::{
 };
 
 /// From the types that the wanted owners name down to the types inside them. `valid` are the links whose ends are of the
-/// kinds that a link can have. The depth is limited as in `type_user`, by [`MAX_TYPE_DEPTH`].
-///
-/// [`MAX_TYPE_DEPTH`]: ploke_transform::schema::edges::MAX_TYPE_DEPTH
+/// kinds that a link can have.
 const TARGETS: &str = r#"
 wanted[id] <- $ids
 root[owner, use, ty, role] := wanted[owner],
     *type_use{owner_id: owner, id: use, root_type_id: ty, role @ 'NOW'}
 inside[top, ty, min(depth)] := root[_, _, top, _], ty = top, depth = 0
-inside[top, ty, min(depth)] := inside[top, outer, above], above < $max_depth,
+inside[top, ty, min(depth)] := inside[top, outer, above],
     *type_contains{parent_type_id: outer, child_type_id: ty @ 'NOW'}, depth = above + 1
 linked[source, target, kind, outside] := inside[_, source, _],
     *type_relation{source_id: source, target_id: target, relation_kind: kind @ 'NOW'}, outside = false
@@ -113,9 +111,7 @@ impl<'db> TypeReach<'db> {
 
     pub fn load_targets(&mut self, owners: impl IntoIterator<Item = Uuid>) -> Result<(), DbError> {
         let ids = missing(&self.targets, owners);
-        let depth = i64::from(ploke_transform::schema::edges::MAX_TYPE_DEPTH);
-        let depth = BTreeMap::from([("max_depth".to_string(), DataValue::from(depth))]);
-        let rows = self.rows(TARGETS, &ids, depth)?;
+        let rows = self.rows(TARGETS, &ids)?;
         self.targets.extend(ids.iter().map(|id| (*id, Vec::new())));
         for row in rows {
             let path = TypeTargetPath {
@@ -140,7 +136,7 @@ impl<'db> TypeReach<'db> {
 
     pub fn load_users(&mut self, targets: impl IntoIterator<Item = Uuid>) -> Result<(), DbError> {
         let ids = missing(&self.users, targets);
-        let rows = self.rows(USERS, &ids, BTreeMap::new())?;
+        let rows = self.rows(USERS, &ids)?;
         self.users.extend(ids.iter().map(|id| (*id, Vec::new())));
         for row in rows {
             let user = TypeUser {
@@ -157,18 +153,13 @@ impl<'db> TypeReach<'db> {
         Ok(())
     }
 
-    fn rows(
-        &self,
-        query: &str,
-        ids: &[Uuid],
-        mut params: BTreeMap<String, DataValue>,
-    ) -> Result<Vec<Vec<DataValue>>, DbError> {
+    fn rows(&self, query: &str, ids: &[Uuid]) -> Result<Vec<Vec<DataValue>>, DbError> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
         let ids = ids.iter().map(|id| DataValue::Uuid(UuidWrapper(*id)));
         let ids = ids.map(|id| DataValue::List(vec![id])).collect();
-        params.insert("ids".to_string(), DataValue::List(ids));
+        let params = BTreeMap::from([("ids".to_string(), DataValue::List(ids))]);
         let script = [query, COMPUTE_ONCE].concat();
         let found = self
             .db
