@@ -20,6 +20,8 @@ define_schema!(MacroCallSchema {
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
     macro_package: "String?",
+    // The file that the call brings in, if it is an `include!`. `included_file` has its hash.
+    included_path: "String?",
     span: "[Int; 2]?",
     cfgs: "[String]",
     outcome: "String",
@@ -65,4 +67,14 @@ define_schema!(UsedMacroSchema {
     file_path: "String",
     file_hash: "Bytes",
     call_ids: "[Uuid]",
+});
+
+// The files that `include!` brought into a crate, and their hashes. The crate comes first, as in `used_macro`. Discovery
+// does not find them, as their paths are known only when the calls are expanded.
+define_schema!(IncludedFileSchema {
+    "included_file" keyed_by [namespace, file_path],
+    namespace: "Uuid",
+    file_path: "String",
+    // Null if there was no such file.
+    file_hash: "Bytes?",
 });
