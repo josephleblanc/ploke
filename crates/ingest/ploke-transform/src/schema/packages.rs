@@ -31,12 +31,18 @@ define_schema!(DependencySchema {
 });
 
 // The features that a crate has. What one that is off would bring is not in the graph. Cargo builds a package with all
-// features that others ask for, ploke reads it with its default ones.
+// features that others ask for, ploke reads it with its default ones. So a feature that is off here and on in the build
+// has code that runs and that no other table has.
 define_schema!(CrateFeatureSchema {
     "crate_feature" keyed_by [name],
     owner_id: "Uuid",
+    // An optional dependency is one too. It has a row only if `in_build` is not false.
     name: "String",
+    // Whether the crate was read with it.
     is_on: "Bool",
+    // Whether `cargo build --workspace` or `cargo test --workspace` turns it on. Null if that is not known, since a
+    // package is not on this machine.
+    in_build: "Bool?",
 });
 
 // The names of a library that other packages can use: those that are `pub` all the way from the root. One row is the

@@ -5,6 +5,7 @@
 
 mod against;
 mod facts;
+mod limits;
 mod lists;
 pub(crate) mod mir;
 mod programs;
@@ -12,6 +13,7 @@ mod report;
 mod source;
 mod spread;
 mod stored;
+mod unread_features;
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -30,6 +32,7 @@ const PROTECTED: &str = "xtask/reach/protected.txt";
 const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pieces <file>] [--against <file>] [--protected <file>] [--forbidden <file>]
        cargo xtask check-reach --programs [--ask-rustc]
        cargo xtask check-reach --mir <package>...
+       cargo xtask check-reach --limits <package>...
 
   dir           a package or workspace, `.` if it is left out. Runs with no protected code, then with the list
   --json        writes all numbers, to compare two runs
@@ -37,7 +40,8 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
   --against     compares each function with a file of an earlier run that --pieces wrote, and names those that changed
   --programs    runs the small programs with a known answer
   --ask-rustc   first lets rustc say again what the small programs run
-  --mir         compares packages of this workspace with the calls that rustc sees";
+  --mir         compares packages of this workspace with the calls that rustc sees
+  --limits      counts how many functions of these packages each kind of work could settle at most";
 
 struct Args {
     dir: PathBuf,
@@ -52,6 +56,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     match args.first().map(String::as_str) {
         Some("--programs") => {
             return programs::run(&args[1..], &Forbidden::read(Path::new(FORBIDDEN))?);
+        }
+        Some("--limits") => {
+            return limits::run(&args[1..], &Forbidden::read(Path::new(FORBIDDEN))?);
         }
         Some("--mir") => return mir::run(&args[1..], &Forbidden::read(Path::new(FORBIDDEN))?),
         _ => {}
@@ -115,6 +122,8 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
         guard.lines,
         after.text()
     );
+    let unread = unread_features::read(&db)?;
+    println!("\n{}", unread_features::text(&unread));
     println!("\n==== What the list changes, in written code without tests ====\n");
     let difference = report::difference(&before, &after);
     for (old, new, count) in &difference {
@@ -136,7 +145,7 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
             .iter()
             .map(|(old, new, count)| json!({ "before": old.label(), "after": new.label(), "count": count }))
             .collect();
-        let all = json!({ "unprotected": before.json(), "protected": after.json(), "difference": difference });
+        let all = json!({ "unprotected": before.json(), "protected": after.json(), "difference": difference, "unread_features": unread });
         let text = serde_json::to_string_pretty(&all).map_err(|e| failed(file.display(), e))?;
         std::fs::write(file, text + "\n").map_err(|e| failed(file.display(), e))?;
     }

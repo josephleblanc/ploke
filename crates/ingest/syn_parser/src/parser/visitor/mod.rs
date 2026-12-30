@@ -21,9 +21,10 @@ mod bodies;
 #[cfg(feature = "cfg_eval")]
 mod cfg_attr;
 pub(in crate::parser) mod cfg_evaluator;
-pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 #[cfg(feature = "cfg_eval")]
-pub(crate) use cfg_evaluator::{AskedFeatures, all_features};
+pub(crate) use cfg_evaluator::AskedFeatures;
+pub(crate) use cfg_evaluator::all_features;
+pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
 mod new_words;
@@ -1843,6 +1844,7 @@ fn parse_package(
     context.library_names.extend(downloaded);
     context.packages = Some(packages.dependencies_of(&context));
     context.unread_files = packages.unread_files();
+    context.features_in_build = Some(packages.features_in_build(&context));
     context.read_also(found);
     let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();
     parsed.extend(files.into_iter().zip(read_modules).map(|(file, modules)| {

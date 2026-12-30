@@ -666,10 +666,8 @@ pub(crate) mod tests {
         );
     }
 
-    /// `PLOKE_RUST_LIBRARY` is `library` of the source for the installed rustc, if that is not in the toolchain.
-    #[test]
-    #[ignore = "needs the component `rust-src` of the toolchain"]
-    fn the_whole_source_is_read_and_is_that_of_the_libraries() {
+    /// The source of the installed rustc. `PLOKE_RUST_LIBRARY` is its `library`, if that is not in the toolchain.
+    pub(crate) fn whole() -> StdSource {
         let print = |argument: &str| {
             let done = Command::new("rustc").arg(argument).output();
             String::from_utf8(done.expect("rustc runs").stdout).expect("text")
@@ -678,11 +676,17 @@ pub(crate) mod tests {
         let rustc = Path::new("rustc");
         let version = StdVersion::ask(rustc, None).expect("rustc answers");
         let folder = std::env::var_os("PLOKE_RUST_LIBRARY").map(PathBuf::from);
-        let source = StdSource {
+        StdSource {
             folder: folder.unwrap_or_else(|| root.join("lib/rustlib/src/rust/library")),
             libraries: root.join("lib/rustlib").join(&version.target).join("lib"),
             compiler: Compiler::ask(rustc, &version).expect("rustc answers"),
-        };
+        }
+    }
+
+    #[test]
+    #[ignore = "needs the component `rust-src` of the toolchain"]
+    fn the_whole_source_is_read_and_is_that_of_the_libraries() {
+        let source = whole();
         for (name, item) in [
             ("core", "Iterator"),
             ("alloc", "ToOwned"),

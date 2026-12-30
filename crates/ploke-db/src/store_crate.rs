@@ -12,11 +12,11 @@ use ploke_transform::transform::{
 };
 use syn_parser::discovery::CrateContext;
 use syn_parser::resolve::module_tree::PathNormalize as _;
-use syn_parser::{ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
+use syn_parser::{KnownPackages, ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
 use uuid::Uuid;
 
 use crate::Database;
-use crate::database::to_uuid;
+use crate::database::{to_string, to_uuid};
 use crate::error::DbError;
 use crate::macro_calls::{outdated_users, uses_changed_file};
 use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
@@ -52,9 +52,13 @@ impl Database {
         })
     }
 
-    /// Whether the stored rows of a crate were made from its files as they are now, by this code, and with the macros
-    /// that other packages have.
-    pub fn is_crate_current(&self, context: &CrateContext) -> Result<bool, DbError> {
+    /// Whether the stored rows of a crate were made from its files as they are now, by this code, with the macros that
+    /// other packages have, and with the features that they ask for.
+    pub fn is_crate_current(
+        &self,
+        context: &CrateContext,
+        known: &KnownPackages,
+    ) -> Result<bool, DbError> {
         let Some((stored, files)) = self.crate_inputs(context.namespace)? else {
             return Ok(false);
         };
@@ -63,7 +67,28 @@ impl Database {
             return Ok(false);
         }
         let root = context.root_path.normalize();
-        Ok(!outdated_users(self)?.contains(&root) && !uses_changed_file(self, context.namespace)?)
+        Ok(!outdated_users(self)?.contains(&root)
+            && !uses_changed_file(self, context.namespace)?
+            && self.features_in_build(context.namespace)? == known.features_in_build(context))
+    }
+
+    /// As stored, see `CrateContext::features_in_build`.
+    fn features_in_build(
+        &self,
+        namespace: Uuid,
+    ) -> Result<BTreeMap<String, Option<bool>>, DbError> {
+        let params = BTreeMap::from([(
+            "namespace".to_string(),
+            DataValue::Uuid(UuidWrapper(namespace)),
+        )]);
+        let script =
+            "?[name, in_build] := *crate_feature { owner_id: $namespace, name, in_build @ 'NOW' }";
+        let found = self.run_script(script, params, ScriptMutability::Immutable);
+        let rows = found.map_err(DbError::from)?.rows;
+        let features = rows
+            .iter()
+            .map(|row| Ok((to_string(&row[0])?, row[1].get_bool())));
+        features.collect()
     }
 
     /// The hash of what a stored crate was made from, and its files.
@@ -253,7 +278,7 @@ mod tests {
         let is_current = || {
             let found = syn_parser::discovery::run_discovery_phase(None, &[root.clone()]);
             let found = found.expect("discovery");
-            db.is_crate_current(&found.crate_contexts[&root])
+            db.is_crate_current(&found.crate_contexts[&root], &KnownPackages::default())
                 .expect("an answer")
         };
         assert!(!is_current());

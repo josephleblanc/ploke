@@ -213,6 +213,7 @@ mod string {
 }
 
 mod ops {
+    #[partial]
     trait Drop {
         fn drop(&mut self);
     }

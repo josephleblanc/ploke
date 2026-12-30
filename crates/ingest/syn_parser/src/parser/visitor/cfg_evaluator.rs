@@ -423,11 +423,11 @@ fn enabled_features(
     enabled
 }
 
-/// The features that a package has.
-pub(crate) fn all_features<'t>(
-    table: &'t Features,
-    dependencies: &'t Dependencies,
-) -> impl Iterator<Item = &'t String> {
+/// Those in the table, and the optional dependencies that are features.
+pub(crate) fn all_features<'a>(
+    table: &'a Features,
+    dependencies: &'a Dependencies,
+) -> impl Iterator<Item = &'a String> {
     let optional = dependencies.names();
     let optional = optional.filter(|name| has_implicit_feature(table, dependencies, name));
     table.keys().chain(optional)

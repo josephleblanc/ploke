@@ -9,7 +9,7 @@ Each package is parsed and stored alone, as before. IDs of items do not change. 
 | Table | One row for | Used for |
 |---|---|---|
 | `dependency` | a line of the manifest: name in code, kind, package, requirement, locked version, source, folder, optional, features | what depends on what |
-| `crate_feature` | a feature of a crate, on or off | the cause of a gap |
+| `crate_feature` | a feature of a crate: whether it was read with it, and whether the build of the workspace turns it on (null: not known) | the cause of a gap; what the build has and the graph does not |
 | `exported_name` | a public name of a module of a library, with its item, or the outside path of a `pub use other::X` | finding an item from outside |
 | `exported_more` | a glob of another package, or a macro call that is not expanded | names that may exist without a row |
 | `outside_name` | a `use`, or a type in a signature, that leaves the package, with its full path | the question |

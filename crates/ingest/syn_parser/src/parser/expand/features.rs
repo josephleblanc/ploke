@@ -17,8 +17,9 @@ use cargo_toml::{DepsSet, Edition, Manifest, Resolver};
 
 use super::packages::{Dependent, Mark, Packages, UnreadFile};
 use crate::discovery::single_crate::{dependencies_from_cargo_toml, features_from_cargo_toml};
-use crate::discovery::{DependencySpec, Features, locate_workspace_manifest};
-use crate::parser::visitor::ActiveCfg;
+use crate::discovery::{CrateContext, DependencySpec, Features, locate_workspace_manifest};
+use crate::parser::visitor::{ActiveCfg, all_features};
+use crate::resolve::module_tree::PathNormalize as _;
 
 /// What a package is built for.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -325,6 +326,38 @@ impl Build {
     /// The name of the library in the text of others. `None` if the package is not in the build.
     pub(super) fn library(&self, folder: &Path) -> Option<&str> {
         self.libraries.get(folder).map(String::as_str)
+    }
+
+    /// The features of a member in all parts of the build together: the code, its tests, and what runs while others
+    /// are compiled. Not sure if it is in no part.
+    fn of_member(&self, folder: &Path) -> Enabled {
+        let folder: Arc<Path> = folder.into();
+        let parts = PARTS.map(|part| self.enabled.get(&(folder.clone(), part)));
+        let mut all = Enabled {
+            is_sure: parts.iter().any(Option::is_some),
+            ..Enabled::default()
+        };
+        for one in parts.into_iter().flatten() {
+            all.names.extend(one.names.iter().cloned());
+            all.is_sure &= one.is_sure;
+        }
+        all
+    }
+
+    /// See [`CrateContext::features_in_build`].
+    pub(super) fn features_of(&self, package: &CrateContext) -> BTreeMap<String, Option<bool>> {
+        let enabled = self.of_member(&package.root_path.normalize());
+        let in_table = package.features().keys().cloned();
+        let all = all_features(package.features(), package.dependencies());
+        let all = in_table.chain(all.cloned());
+        let known = all.map(|name| {
+            let is_on = enabled.names.contains(&name);
+            (name, (is_on || enabled.is_sure).then_some(is_on))
+        });
+        let can_be_on = |(name, is_on): &(String, Option<bool>)| {
+            *is_on != Some(false) || package.features().contains_key(name)
+        };
+        known.filter(can_be_on).collect()
     }
 
     /// The features of a package that is asked for by one in the part `from`, and its part. `None` if it is not

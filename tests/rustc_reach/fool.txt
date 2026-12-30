@@ -245,3 +245,194 @@ fn main() { start() }
 struct G; impl Drop for G { fn drop(&mut self) { door() } } struct T; impl T { const GUARD: G = G; } fn start() { T::GUARD; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== feature_statement
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext", features = ["loud"] }
+--- app/src/main.rs
+fn start() { ext::run() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- ext/src/lib.rs
+pub fn run() { #[cfg(feature = "loud")] { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== feature_other_function
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext", features = ["loud"] }
+--- app/src/main.rs
+fn start() { ext::run() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- ext/src/lib.rs
+#[cfg(feature = "loud")] pub fn run() { door() }
+#[cfg(not(feature = "loud"))] pub fn run() {}
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== feature_drop
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext", features = ["loud"] }
+--- app/src/main.rs
+fn start() { let _lamp = ext::Lamp::new(); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- ext/src/lib.rs
+pub struct Lamp; impl Lamp { pub fn new() -> Lamp { Lamp } }
+#[cfg(feature = "loud")] impl Drop for Lamp { fn drop(&mut self) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== feature_hides_method
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext", features = ["loud"] }
+--- app/src/main.rs
+use ext::Glow; fn start() { ext::Lamp.glow() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- ext/src/lib.rs
+pub struct Lamp; pub trait Glow { fn glow(&self) {} } impl Glow for Lamp {}
+#[cfg(feature = "loud")] impl Lamp { pub fn glow(&self) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== feature_impl_by_dyn
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext", features = ["loud"] }
+--- app/src/main.rs
+fn start() { let lamp: &dyn ext::Glow = &ext::Lamp; lamp.glow() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- ext/src/lib.rs
+pub struct Lamp; pub trait Glow { fn glow(&self); }
+#[cfg(feature = "loud")] impl Glow for Lamp { fn glow(&self) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== feature_impl_by_parameter
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext", features = ["loud"] }
+--- app/src/main.rs
+fn light<T: ext::Glow>(lamp: T) { lamp.glow() } fn start() { light(ext::Lamp) }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- ext/src/lib.rs
+pub struct Lamp; pub trait Glow { fn glow(&self); }
+#[cfg(feature = "loud")] impl Glow for Lamp { fn glow(&self) { door() } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== feature_on_elsewhere
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[features]
+default = ["loud"]
+loud = []
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+fn start() { ext::run() }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[features]
+loud = []
+--- ext/src/lib.rs
+struct L; impl std::ops::Add for &L { type Output = u8; fn add(self, _: &L) -> u8 { door(); 1 } }
+pub fn run() { let l = &L; #[cfg(not(feature = "loud"))] { l + l; } }
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }

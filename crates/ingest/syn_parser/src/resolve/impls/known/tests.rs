@@ -7,16 +7,24 @@ use ploke_core::Answer;
 
 use super::super::{
     CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
+    methods::{Declared, Runs},
     solve::Solver,
+    ty::{Arg, Const},
 };
-use super::{Known, Unfit, file::FORM};
+use super::{Home, Known, KnownType, Unfit, file::FORM};
 use crate::{
     parser::{
         graph::GraphAccess,
-        std_source::{LINKED, StdSource, StdVersion, md5::md5, tests::small},
+        std_source::{
+            LINKED, StdSource, StdVersion,
+            md5::md5,
+            tests::{small, whole},
+        },
     },
     try_run_phases_and_merge,
 };
+
+mod given;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&[
@@ -30,6 +38,10 @@ fn small_source() -> (tempfile::TempDir, StdSource) {
 
 static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
     let (_folder, source) = small_source();
+    record_of(&source)
+});
+
+fn record_of(source: &StdSource) -> StdRecord {
     let names = source.packages().expect("the manifest of `std`");
     // One that the reader takes in, and that is not in `small`, would change files without giving them another name.
     let linked = names.iter().filter(|name| LINKED.contains(name));
@@ -45,10 +57,19 @@ static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
     });
     let sources: Vec<_> = sources.collect();
     StdRecord::of(&sources).unwrap_or_else(|error| panic!("{error}"))
-});
+}
 
 /// Reads `library` with `fn askN(x: Type) {}` for each of `types`, and hands over the impls with the type of each `x`.
 fn with_types(edition: &str, library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[Ty])) {
+    with_types_and((edition, &SMALL), library, types, ask);
+}
+
+fn with_types_and(
+    (edition, record): (&str, &StdRecord),
+    library: &str,
+    types: &[&str],
+    ask: impl FnOnce(&Impls<'_>, &[Ty]),
+) {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
     let manifest = format!(
@@ -63,7 +84,7 @@ fn with_types(edition: &str, library: &str, types: &[&str], ask: impl FnOnce(&Im
     let graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
-    let impls = member.impls_with(&[], &SMALL).expect("impls").remove(0);
+    let impls = member.impls_with(&[], record).expect("impls").remove(0);
     let types = (0..types.len()).map(|at| {
         let mut nodes = graph.functions().iter();
         let node = nodes.find(|node| node.name == format!("ask{at}"));
@@ -527,5 +548,200 @@ fn long_ways_through_std_with_an_open_type() {
             impls.hold(&[], &known[..1]).expect("an answer")
         };
         assert_eq!([holds("yes"), holds("no")], [Ok(true), Ok(false)]);
+    });
+}
+
+/// Each public type of the real `std`, with `Lamp` for its parameters: rustc says whether something is dropped, and ploke
+/// what of this package runs then. Nothing runs only for the types below, and somebody has looked at each.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn what_is_dropped_in_each_type_of_std() {
+    let record = record_of(&whole());
+    let library = "pub struct Lamp; impl Drop for Lamp { fn drop(&mut self) {} }
+        pub struct Pipe; impl std::io::Write for Pipe { fn write(&mut self, all: &[u8]) -> std::io::Result<usize> { Ok(1) } fn flush(&mut self) -> std::io::Result<()> { Ok(()) } }
+        pub struct Rank; impl PartialEq for Rank { fn eq(&self, _: &Rank) -> bool { true } } impl Eq for Rank {}
+        impl PartialOrd for Rank { fn partial_cmp(&self, _: &Rank) -> Option<std::cmp::Ordering> { None } }
+        impl Ord for Rank { fn cmp(&self, _: &Rank) -> std::cmp::Ordering { std::cmp::Ordering::Equal } }
+        pub struct Many; impl Iterator for Many { type Item = Lamp; fn next(&mut self) -> Option<Lamp> { None } }";
+    // Their own `Drop` calls what it asks of the type.
+    let by_bounds = [
+        ("std::io::BufWriter<Pipe>", "flush, write"),
+        (
+            "std::collections::binary_heap::PeekMut<'static, Rank>",
+            "cmp, eq, partial_cmp",
+        ),
+        ("std::vec::Splice<'static, Many>", "drop, next"),
+        ("std::io::LineWriter<Pipe>", "flush, write"),
+        // These ask for nothing, though other methods of the type do.
+        ("std::collections::BinaryHeap<Rank>", ""),
+        ("std::collections::BTreeMap<Rank, u8>", ""),
+    ];
+    let public = |of: &&KnownType| {
+        matches!(&of.home, Home::Public(library) if library == "std") && !of.is_alias()
+    };
+    let types: Vec<(String, Vec<bool>)> = record
+        .0
+        .types
+        .iter()
+        .filter(public)
+        .map(|of| {
+            // The allocator stays what it is by default.
+            let params = of.params.iter().take_while(|param| param.default.is_none());
+            (
+                of.path.clone(),
+                params.map(|param| param.is_const).collect(),
+            )
+        })
+        .collect();
+    let mut lines: Vec<String> = types
+        .iter()
+        .map(|(path, params)| {
+            let args = params
+                .iter()
+                .map(|is_const| if *is_const { "1" } else { "Lamp" });
+            let args = args.collect::<Vec<_>>().join(", ");
+            format!("std::{path}<{args}>").replace("<>", "")
+        })
+        .collect();
+    // rustc refuses some, such as `Splice<Lamp>`. Those get another line until none is left.
+    let folder = tempfile::tempdir().expect("a folder");
+    let file = folder.path().join("main.rs");
+    let answers = loop {
+        let asked = lines.iter().map(|ty| match ty.is_empty() {
+            true => "println!(\"refused\");\n".to_string(),
+            false => format!("println!(\"{{}}\", std::mem::needs_drop::<{ty}>());\n"),
+        });
+        let text = format!(
+            "#![allow(warnings)] fn main() {{\n{}}} {library}",
+            asked.collect::<String>()
+        );
+        std::fs::write(&file, text).expect("a file");
+        let done = Command::new("rustc")
+            .args(["--edition=2021", "--error-format=short", "-o"])
+            .args([&folder.path().join("judge"), &file])
+            .output()
+            .expect("rustc runs");
+        if done.status.success() {
+            let done = Command::new(folder.path().join("judge")).output();
+            break String::from_utf8(done.expect("it runs").stdout).expect("text");
+        }
+        let errors = String::from_utf8_lossy(&done.stderr).into_owned();
+        let mut is_known = false;
+        for error in errors.lines() {
+            let line = error
+                .split("main.rs:")
+                .nth(1)
+                .and_then(|rest| rest.split(':').next());
+            if let Some(line) = line.and_then(|line| line.parse::<usize>().ok()) {
+                lines[line - 2].clear();
+                is_known = true;
+            }
+        }
+        assert!(is_known, "{errors}");
+    };
+    let answers: Vec<_> = answers.lines().collect();
+    assert_eq!(answers.len(), types.len());
+    let asked: Vec<_> = types
+        .iter()
+        .zip(answers)
+        .filter(|(_, answer)| *answer != "refused")
+        .collect();
+    let asks: Vec<_> = std::iter::once("Lamp")
+        .chain(by_bounds.map(|(ty, _)| ty))
+        .collect();
+    with_types_and(("2021", &record), library, &asks, |impls, asked_types| {
+        let lamp = &asked_types[0];
+        let site = impls.functions.values().next().expect("the question").id;
+        let site = impls.site(CodeOwner::Function(site)).expect("a site");
+        for (ty, (text, expected)) in asked_types[1..].iter().zip(by_bounds) {
+            let (runs, end): (_, String) = match impls.drops(&site, ty).expect("an answer") {
+                Answer::All(runs) => (runs, String::new()),
+                Answer::AtLeast(more) => {
+                    let gaps = more.gaps().iter().map(|gap| format!(" ? {gap:?}"));
+                    let gaps = gaps.collect::<String>();
+                    (more.found, gaps)
+                }
+            };
+            let mut names: Vec<_> = runs
+                .iter()
+                .filter_map(|run| match (&run.declared, &run.runs) {
+                    (Declared::Outside(path), Runs::One(_)) => path.last().map(String::as_str),
+                    _ => None,
+                })
+                .collect();
+            names.sort();
+            names.dedup();
+            assert_eq!(format!("{}{end}", names.join(", ")), expected, "{text}");
+        }
+        let (mut silent, mut open, mut wrong, mut right) = (Vec::new(), Vec::new(), Vec::new(), 0);
+        for ((path, params), needs_drop) in &asked {
+            let args = params.iter().map(|is_const| match is_const {
+                true => Arg::Const(Const::Written("1".to_string())),
+                false => Arg::Type(lamp.clone()),
+            });
+            let of = record.0.types.iter().find(|of| {
+                of.path == *path && matches!(&of.home, Home::Public(library) if library == "std")
+            });
+            let ty = of.and_then(|of| of.with(args.collect())).expect("the type");
+            match impls.drops(&site, &ty).expect("an answer") {
+                Answer::All(runs) => match (runs.is_empty(), *needs_drop == "true") {
+                    (true, true) => silent.push(&path[..]),
+                    (false, false) => wrong.push(&path[..]),
+                    _ => right += 1,
+                },
+                Answer::AtLeast(_) => open.push(&path[..]),
+            }
+        }
+        let refused = types.len() - asked.len();
+        println!(
+            "{right} right, {refused} refused by rustc, silent: {silent:#?}\nopen: {open:#?}\nwrong: {wrong:#?}"
+        );
+        assert_eq!(wrong, [""; 0]);
+        // They free memory, close a file, or give back a lock or borrow.
+        assert_eq!(
+            silent,
+            [
+                "cell::Ref",
+                "cell::RefMut",
+                "char::ToUppercase",
+                "char::ToLowercase",
+                "ffi::VaList",
+                "string::String",
+                "string::FromUtf8Error",
+                "string::IntoChars",
+                "ffi::CString",
+                "ffi::NulError",
+                "ffi::FromVecWithNulError",
+                "ffi::IntoStringError",
+                "io::WriterPanicked",
+                "env::Vars",
+                "env::VarsOs",
+                "env::VarError",
+                "env::Args",
+                "env::ArgsOs",
+                "fs::File",
+                "path::PathBuf",
+                "process::ChildStdin",
+                "process::ChildStdout",
+                "process::ChildStderr",
+                "process::Stdio",
+                "ffi::OsString",
+                "io::PipeReader",
+                "io::PipeWriter",
+                "io::StdinLock",
+                "io::StdoutLock",
+                "io::StderrLock",
+                "net::TcpStream",
+                "net::TcpListener",
+                "net::UdpSocket",
+                "thread::Builder",
+                "thread::Scope",
+                "thread::Thread",
+                "os::fd::OwnedFd",
+                "os::unix::net::UnixDatagram",
+                "os::unix::net::UnixListener",
+                "os::unix::net::UnixStream",
+            ]
+        );
     });
 }

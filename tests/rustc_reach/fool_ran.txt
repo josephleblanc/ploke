@@ -29,3 +29,10 @@ result_of_main	door	<L as std::process::Termination>::report; door; main
 field_of_const	door	<G as std::ops::Drop>::drop; door; main; start
 const_behind_reference	door	<G as std::ops::Drop>::drop; door; look; main; start
 const_of_type	door	<G as std::ops::Drop>::drop; door; main; start
+feature_statement	door	main; start
+feature_other_function	door	main; start
+feature_drop	door	main; start
+feature_hides_method	door	main; start
+feature_impl_by_dyn	door	main; start
+feature_impl_by_parameter	door	light::<ext::Lamp>; main; start
+feature_on_elsewhere	door	main; start

@@ -368,6 +368,22 @@ pub trait Last {{}} impl<T: Late<B = u8>> Last for T {{}}"
     );
 }
 
+/// `I::Item` is that of a bound of `I`, also if the trait of the impl has an `Item`, and `Self::Item` is that of the trait.
+#[test]
+fn associated_types_with_the_same_name() {
+    compare(
+        "pub struct Lamp; pub trait Walk { type Item; type Own; } pub trait Turn { type Item; type Own; type Same; }
+impl Walk for Lamp { type Item = u8; type Own = u16; }
+impl<I: Walk> Turn for I { type Item = I::Item; type Own = u32; type Same = Self::Own; }",
+        &[
+            "Lamp: Turn<Item = u8>",
+            "Lamp: Turn<Item = u16>",
+            "Lamp: Turn<Same = u32>",
+            "Lamp: Turn<Same = u16>",
+        ],
+    );
+}
+
 /// An impl that asks for itself never applies, and `Send` in a circle holds.
 #[test]
 fn circles() {

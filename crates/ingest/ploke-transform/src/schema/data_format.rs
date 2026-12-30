@@ -4,7 +4,7 @@ use cozo::{DataValue, Db, MemStorage, ScriptMutability};
 
 use crate::error::TransformError;
 
-/// A fingerprint of what is stored for a small package, one for each format so far, the current one last.
+/// A fingerprint of what is stored for some small packages and of the columns of all tables, one for each format so far, the current one last.
 ///
 /// A saved database of another format is refused, and its user has to index again. The test
 /// `the_data_format_is_known` in `ploke-db` compares the last line and tells what to do when it differs. Never
@@ -20,9 +20,11 @@ const FORMATS: &[&str] = &[
     "d52cd31e-8f85-51f5-9df4-f3afeb68e115",
     "d7bedf96-1bb4-5eb5-8c59-16ee048d2e55",
     "c502aedf-9ee6-5e11-a079-851b4b882c7e",
+    // `crate_feature.in_build`. From here on also of the columns of all tables, and of two packages with links.
+    "f46e08a1-9444-51ad-a8aa-f15bf58b0c40",
 ];
 
-/// What the stored rows mean, IDs and values. Tables and columns are compared by themselves.
+/// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.
 ///
 /// Negative without the feature `body_uses`, which is on by default. Each build would open a database of the other kind,
 /// and then fail each time it stores a crate, because the tables that `crate_ids` lists are not those it has.
