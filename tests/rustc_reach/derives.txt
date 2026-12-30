@@ -1,0 +1,116 @@
+Programs that run the code of a derive of `std`, one for each condition in the table of `design-derived-code.md`. Those named
+`quiet_..` open no door, although one stands behind another way to write that code. The form is that of `cases.txt`.
+
+== field_clone
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Clone)] struct L { g: G } fn start() { let _ = L { g: G }.clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_eq
+--- src/main.rs
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } #[derive(PartialEq)] enum L { A(G), B } fn start() { let _ = L::A(G) == L::A(G); let _ = L::B; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_cmp
+--- src/main.rs
+#[derive(PartialEq, Eq)] struct G; impl Ord for G { fn cmp(&self, _: &G) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } impl PartialOrd for G { fn partial_cmp(&self, _: &G) -> Option<std::cmp::Ordering> { None } } #[derive(PartialEq, Eq, PartialOrd, Ord)] struct L(G); fn start() { let _ = L(G).cmp(&L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_partial_cmp
+--- src/main.rs
+#[derive(PartialEq)] struct G; impl PartialOrd for G { fn partial_cmp(&self, _: &G) -> Option<std::cmp::Ordering> { door(); None } } #[derive(PartialEq, PartialOrd)] struct L(G); fn start() { let _ = L(G) < L(G); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_hash
+--- src/main.rs
+struct G; impl std::hash::Hash for G { fn hash<H: std::hash::Hasher>(&self, _: &mut H) { door() } } #[derive(Hash)] struct L(G); fn start() { use std::hash::Hash; L(G).hash(&mut std::collections::hash_map::DefaultHasher::new()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== hasher_of_caller
+--- src/main.rs
+struct H; impl std::hash::Hasher for H { fn write(&mut self, _: &[u8]) { door() } fn finish(&self) -> u64 { 0 } } #[derive(Hash)] struct L(u8); fn start() { use std::hash::Hash; L(1).hash(&mut H) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_default
+--- src/main.rs
+struct G; impl Default for G { fn default() -> G { door(); G } } #[derive(Default)] struct L { _g: G } fn start() { let _ = L::default(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_debug
+--- src/main.rs
+struct G; impl std::fmt::Debug for G { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } #[derive(Debug)] struct L(#[allow(dead_code)] G); fn start() { let _ = format!("{:?}", L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== copy_in_a_later_attribute
+--- src/main.rs
+struct G; impl Copy for G {} impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Clone)] #[derive(Copy)] struct L(#[allow(dead_code)] G); fn start() { let _ = Clone::clone(&L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== copy_with_a_parameter
+--- src/main.rs
+struct G; impl Copy for G {} impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Clone, Copy)] struct L<T>(#[allow(dead_code)] T); fn start() { let _ = Clone::clone(&L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_copy_beside
+--- src/main.rs
+struct G; impl Copy for G {} impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Clone, Copy)] struct L(#[allow(dead_code)] G); fn start() { let _ = Clone::clone(&L(G)); let _ = Clone::clone(&1u8); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== quiet_copy_in_an_earlier_attribute
+--- src/main.rs
+struct G; impl Copy for G {} impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Copy)] #[derive(Clone)] struct L(#[allow(dead_code)] G); fn start() { let _ = Clone::clone(&L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== ord_beside
+--- src/main.rs
+#[derive(PartialEq, Eq)] struct G; impl Ord for G { fn cmp(&self, _: &G) -> std::cmp::Ordering { door(); std::cmp::Ordering::Equal } } impl PartialOrd for G { fn partial_cmp(&self, _: &G) -> Option<std::cmp::Ordering> { None } } #[derive(PartialEq, Eq, PartialOrd, Ord)] struct L(G); fn start() { let _ = L(G) < L(G); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_ord_beside
+--- src/main.rs
+#[derive(PartialEq, Eq)] struct G; impl Ord for G { fn cmp(&self, _: &G) -> std::cmp::Ordering { std::cmp::Ordering::Equal } } impl PartialOrd for G { fn partial_cmp(&self, _: &G) -> Option<std::cmp::Ordering> { door(); None } } #[derive(PartialEq, Eq, PartialOrd, Ord)] struct L(G); fn start() { let _ = L(G) < L(G); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== ord_in_a_later_attribute
+--- src/main.rs
+#[derive(PartialEq, Eq)] struct G; impl Ord for G { fn cmp(&self, _: &G) -> std::cmp::Ordering { std::cmp::Ordering::Equal } } impl PartialOrd for G { fn partial_cmp(&self, _: &G) -> Option<std::cmp::Ordering> { door(); None } } #[derive(PartialEq, Eq, PartialOrd)] #[derive(Ord)] struct L(G); fn start() { let _ = L(G) < L(G); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== quiet_default_of_an_enum
+--- src/main.rs
+struct G; impl Default for G { fn default() -> G { door(); G } } #[derive(Default)] #[allow(dead_code)] enum L { A(G), #[default] B } fn start() { let _ = L::default(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== local_type
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } fn start() { #[derive(Clone)] struct L(#[allow(dead_code)] G); let _ = L(G).clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== packed
+--- src/main.rs
+struct G; impl Copy for G {} impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Clone, Copy)] #[repr(C, packed)] struct L<T: Copy>(T, u8); fn start() { let _ = Clone::clone(&L(G, 1)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== trait_by_its_path
+--- src/main.rs
+struct L; impl TryFrom<u8> for L { type Error = (); fn try_from(_: u8) -> Result<L, ()> { door(); Ok(L) } } fn start() { let _: Result<L, ()> = core::convert::TryFrom::try_from(1u8); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

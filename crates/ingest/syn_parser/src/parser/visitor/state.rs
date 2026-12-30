@@ -411,7 +411,9 @@ impl VisitorState {
                     false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
                 };
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
-                let Some((calls, site)) = self.push_derives(on, own_cfgs, paths, outcome) else {
+                let attributes = paths.iter().map(|path| path.attribute).collect();
+                let calls = paths.into_iter().map(|path| (path.names, path.bytes));
+                let Some((calls, site)) = self.push_derives(on, own_cfgs, calls, outcome) else {
                     return;
                 };
                 let builds = &self.code_graph.macro_calls[calls.clone()];
@@ -424,6 +426,7 @@ impl VisitorState {
                     text,
                     builds: self.active_cfg.builds(builds),
                     calls,
+                    attributes,
                     level: match &self.source {
                         Source::File(_) => 0,
                         Source::Made(made) => made.level,
@@ -474,14 +477,14 @@ impl VisitorState {
     ) {
         let names = vec!["derive".to_string()];
         let outcome = CallOutcome::Gap(CallGap::Derive(error));
-        self.push_derives(on, own_cfgs, vec![DerivePath { names, bytes }], outcome);
+        self.push_derives(on, own_cfgs, [(names, bytes)], outcome);
     }
 
     fn push_derives(
         &mut self,
         on: DeriveInputId,
         own_cfgs: Vec<String>,
-        paths: Vec<DerivePath>,
+        paths: impl IntoIterator<Item = (Vec<String>, Range<usize>)>,
         outcome: CallOutcome,
     ) -> Option<(Range<usize>, Site)> {
         let scope = self.current_primary_defn_scope.last().copied();
@@ -493,12 +496,12 @@ impl VisitorState {
             Source::Made(made) => Some(made.call),
         };
         let first = self.code_graph.macro_calls.len();
-        for path in paths {
-            let id = self.macro_call_id(&path.names.join("::"), Some(on.into()), &cfgs);
-            let span = self.item_span(path.bytes);
+        for (path, bytes) in paths {
+            let id = self.macro_call_id(&path.join("::"), Some(on.into()), &cfgs);
+            let span = self.item_span(bytes);
             self.code_graph.macro_calls.push(MacroCall {
                 id,
-                path: path.names,
+                path,
                 place: CallPlace::Derive {
                     owner,
                     on: Some(on.into()),
