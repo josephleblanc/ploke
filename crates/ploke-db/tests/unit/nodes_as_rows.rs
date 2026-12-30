@@ -10,7 +10,7 @@ use cozo::{DataValue, UuidWrapper};
 use itertools::Itertools;
 use ploke_common::fixtures_crates_dir;
 use ploke_core::file_hash::FileHash;
-use ploke_db::Database;
+use ploke_db::{Database, to_uuid};
 use syn_parser::parser::graph::CodeGraph;
 use syn_parser::parser::nodes::*;
 use syn_parser::parser::relations::SyntacticRelation;
@@ -750,7 +750,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
     for call in macro_calls {
         if let Some(UsedMacro { id, hash, root }) = &call.definition {
             let calls = &mut used.entry((*id, root)).or_insert((*hash, vec![])).1;
-            calls.push(node(call.id));
+            calls.push(call.id);
         }
         let MacroCall {
             id,
@@ -821,7 +821,10 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("macro_id", node(id)),
             ("package_root", string(&root.display().to_string())),
             ("macro_hash", uuid(hash.0)),
-            ("call_ids", DataValue::List(calls)),
+            (
+                "call_ids",
+                DataValue::List(calls.into_iter().map(node).collect()),
+            ),
         ];
         all.row("used_macro", values);
     }
@@ -885,7 +888,8 @@ fn assert_ways_back(tables: &Tables, call: &mut BTreeMap<String, DataValue>) {
     ] {
         let rows = tables.of(table).iter();
         let rows = rows.filter(|row| row[link] == call["id"]);
-        let expected = rows.map(|row| row[id].clone()).sorted().collect();
+        let expected = rows.map(|row| to_uuid(&row[id]).expect("an ID"));
+        let expected = expected.sorted().map(uuid).collect();
         assert_eq!(call.remove(column), Some(DataValue::List(expected)));
     }
 }

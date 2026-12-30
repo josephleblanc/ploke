@@ -10,8 +10,9 @@ fn cozo_id(id: impl Into<AnyNodeId>) -> DataValue {
 }
 
 /// In the order of the IDs, so that equal lists are equal rows.
-fn cozo_ids<T: Into<AnyNodeId> + Ord>(mut ids: Vec<T>) -> DataValue {
-    ids.sort_unstable();
+fn cozo_ids<T: Into<AnyNodeId>>(ids: Vec<T>) -> DataValue {
+    let mut ids: Vec<AnyNodeId> = ids.into_iter().map(Into::into).collect();
+    ids.sort_unstable_by_key(|id| id.uuid());
     DataValue::List(ids.into_iter().map(cozo_id).collect())
 }
 

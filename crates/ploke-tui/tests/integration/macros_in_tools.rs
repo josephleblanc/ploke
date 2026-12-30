@@ -383,6 +383,38 @@ async fn an_edit_of_a_macro_says_which_items_are_gone() {
     assert_eq!(effects, None);
 }
 
+/// Some reasons for a gap stay after `house` is read again. Then it counts as current, and it is read for a change of
+/// `lamps_pkg` only.
+#[tokio::test]
+async fn a_macro_that_stays_missing_does_not_make_a_package_stale() {
+    // There is a public macro `lamp`, and not at this path
+    let house = "lamps_pkg::room::lamp!(porch \"veranda\");\npub fn door() {}\n";
+    let lamps = format!("{LAMP}pub mod room {{}}\n");
+    let indexed = Indexed::workspace(&lamps, house).await;
+    let door = arguments("function", "house/src/lib.rs", "crate", "door");
+    for lamps in [lamps.replace("tungsten", "neon"), lamps] {
+        lookup(&indexed, &door).await.expect("a current package");
+        std::fs::write(&indexed.source_file, lamps).expect("write");
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        scan_for_change_for_test(&indexed.state, &indexed.event_bus, tx)
+            .await
+            .expect("scan");
+        assert_eq!(
+            rx.await.expect("paths"),
+            Some(vec![indexed.source_file.clone()])
+        );
+        lookup(&indexed, &door).await.expect("a current package");
+        let house = indexed
+            .source_file
+            .ancestors()
+            .nth(3)
+            .expect("root")
+            .join("house");
+        let is_current = ploke_tui::parser::is_crate_current(&indexed.state.db, &house);
+        assert!(is_current.expect("an answer"));
+    }
+}
+
 /// The files of `house` do not change, but what its call makes does.
 #[tokio::test]
 async fn a_changed_macro_reaches_the_packages_that_use_it() {

@@ -11,7 +11,9 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use ploke_db::Database;
-use ploke_db::helpers::{assoc_owner, graph_resolve_edges, graph_resolve_exact, keep_modules_at};
+use ploke_db::helpers::{
+    assoc_owner, find_item_texts, graph_resolve_edges, graph_resolve_exact, keep_modules_at,
+};
 use ploke_db::macro_calls::{gaps_at, made_by, outdated_users, uses_of};
 use ploke_db::neighbors::neighbors;
 use syn_parser::try_run_phases_and_merge;
@@ -125,8 +127,8 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
         }
     }
     let id_of = |table: &str, name: &str| {
-        let found = graph_resolve_exact(&db, table, &file, &path, name).expect("lookup");
-        found[0].id
+        let found = find_item_texts(&db, table, Some(&file), &path, name).expect("lookup");
+        found[0].id()
     };
     let (desk, lamp) = (id_of("struct", "Desk"), id_of("macro", "lamp"));
     count("made by".to_string(), &mut || {
@@ -148,10 +150,15 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
 fn finding_an_item_costs_the_same_in_a_larger_crate() {
     let small = costs(20);
     let large = costs(80);
+    // `crate_context` is read twice for what packages share, and it lists the files.
     // The path of a file is two. Reading any table whole is more for each file, since each has a row in all of them.
-    let grown = small
-        .iter()
-        .filter(|(what, cost)| large[*what] > **cost + 60 * 3);
+    let grown = small.iter().filter(|(what, cost)| {
+        let reads = match what.as_str() {
+            "uses" | "outdated users" => 2,
+            _ => 1,
+        };
+        large[*what] > **cost + 60 * 3 * reads
+    });
     let grown = grown.map(|(what, cost)| format!("{what}: {cost} -> {}", large[what]));
     let grown = grown.collect::<Vec<_>>();
     assert!(grown.is_empty(), "allocations grow:\n{}", grown.join("\n"));
