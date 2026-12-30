@@ -1031,10 +1031,13 @@ impl<'s, 'a> Solver<'s, 'a> {
     fn asked_of_object(&self, ty: &Ty, of_trait: &TraitRef, own: &[Goal]) -> Solved<Vec<Goal>> {
         let mut goals = self.impls.links.supertraits(of_trait, ty)?;
         for goal in own {
-            if let Goal::Equal(of, _) = goal
+            if let Goal::Equal(of, value) = goal
                 && of.of_trait == *of_trait
             {
-                goals.extend(self.impls.links.assoc_bounds(of)?);
+                // About the value itself: of `<dyn Shape as Shape>::Unit`, the trait would say it.
+                let whole = Ty::Assoc(Box::new(of.clone()));
+                let bounds = self.impls.links.assoc_bounds(of)?.into_iter();
+                goals.extend(bounds.map(|bound| bound.with_types(&|ty| swap(ty, &whole, value))));
             }
         }
         Ok(goals)
@@ -1643,6 +1646,32 @@ fn is_const_var(arg: &Arg) -> bool {
 }
 
 impl Goal {
+    fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
+        let in_trait = |of: &TraitRef| TraitRef {
+            key: of.key.clone(),
+            args: of
+                .args
+                .iter()
+                .map(|arg| match arg {
+                    Arg::Type(ty) => Arg::Type(change(ty)),
+                    Arg::Const(_) => arg.clone(),
+                })
+                .collect(),
+        };
+        match self {
+            Goal::Has(ty, of) => change(ty).has(in_trait(of)),
+            Goal::Equal(of, ty) => Goal::Equal(
+                AssocOf {
+                    subject: change(&of.subject),
+                    of_trait: in_trait(&of.of_trait),
+                    name: of.name.clone(),
+                },
+                change(ty),
+            ),
+            Goal::Unknown(_) => self.clone(),
+        }
+    }
+
     fn has_vars(&self) -> bool {
         let of_trait = match self {
             Goal::Has(_, of_trait) => of_trait,

@@ -5,7 +5,7 @@ use std::process::Command;
 
 use syn_parser::GraphAccess;
 use syn_parser::parser::nodes::{StructNode, TypeDefNode};
-use syn_parser::resolve::impls::{Goal, Impls, Ty};
+use syn_parser::resolve::impls::{Goal, Impls, Limits, Ty};
 
 use super::impls_of_type::{impls, parse};
 
@@ -111,6 +111,31 @@ fn compare(lib: &str, params: &str, predicates: &str, asked: &[&str]) {
     let mut after: Vec<_> = nodes.iter().rev().map(one).collect();
     after.reverse();
     assert_eq!(alone, after, "the last one first");
+    let all = impls(&graph, &trees);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                for (node, is_value) in &nodes {
+                    answer(&all, node, *is_value);
+                }
+            });
+        }
+    });
+    let one = |(node, is_value): &(&StructNode, bool)| answer(&all, node, *is_value);
+    let after: Vec<_> = nodes.iter().map(one).collect();
+    assert_eq!(alone, after, "after several threads");
+    // A question that ends too early is open. It is never decided by that.
+    for (depth, work) in [(2, 20_000), (4, 20_000), (8, 20_000), (48, 5), (48, 40)] {
+        let few = impls(&graph, &trees).with_limits(Limits { depth, work });
+        for ((node, is_value), alone) in nodes.iter().zip(&alone) {
+            let answer = answer(&few, node, *is_value);
+            assert!(
+                answer == *alone || answer.starts_with("open"),
+                "{}: {answer} with {depth} and {work}, else {alone}",
+                node.name
+            );
+        }
+    }
 
     let dir = tempfile::tempdir().expect("temporary folder");
     let file = dir.path().join("lib.rs");
