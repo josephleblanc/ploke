@@ -65,3 +65,13 @@ coercion_alias_renamed	door	<D as std::ops::Deref>::deref; door; main; start; ta
 coercion_alias_renamed_let	door	<D as std::ops::Deref>::deref; door; main; start
 coercion_alias_renamed_result	door	<D as std::ops::Deref>::deref; door; give; main; start
 coercion_alias_renamed_in_code	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_self	door	<&'static T as Give>::go; <D as std::ops::Deref>::deref; door; main; start
+coercion_cast	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_range	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_repeat	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_break	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_parameter_of_a_type	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_alias_from_a_glob	door	<D as std::ops::Deref>::deref; door; main; start
+package_called_core	door	main; start
+crate_called_alloc	door	main; start
+signature_with_u16	door	go; main; start

@@ -209,10 +209,12 @@ fn link_crate(
             names: Names::OF_ITEMS,
             open: Vec::new(),
         };
-        match lookup
-            .first_of(user, &paths)?
-            .and_then(|found| wanted.keep(found))
-        {
+        let is_built_in = |path: &Vec<String>| in_built_in(path).is_some();
+        let found = match paths.iter().any(is_built_in) {
+            true => lookup.in_place_of_built_in(user, &paths)?,
+            false => lookup.first_of(user, &paths)?,
+        };
+        match found.and_then(|found| wanted.keep(found)) {
             Ok(found) => {
                 for item in found {
                     add(OutsideUserSchema::SCHEMA.relation, way_back(item.id), 3);
@@ -615,6 +617,14 @@ impl Gap {
 
 type Found = Result<BTreeSet<Item>, Gap>;
 
+/// `["str", "len"]` in `std::primitive::str::len`, which is meant if no glob import brings in a `str` that has a `len`.
+fn in_built_in(path: &[String]) -> Option<&[String]> {
+    match path {
+        [std, primitive, names @ ..] if std == "std" && primitive == "primitive" => Some(names),
+        _ => None,
+    }
+}
+
 /// Which names a path can end with.
 #[derive(Clone, Copy)]
 struct Names {
@@ -642,6 +652,35 @@ struct Lookup<'a> {
 }
 
 impl Lookup<'_> {
+    /// The type that takes the place of a built-in one: `u16` below `use other::*`. `paths` has both. The built-in type is
+    /// meant, which is one of the standard library, if it is certain that no other package has a type there. A module
+    /// with the name is none, as in rustc.
+    fn in_place_of_built_in(
+        &mut self,
+        user: Uuid,
+        paths: &[Vec<String>],
+    ) -> Result<Found, TransformError> {
+        let spaces = std::mem::replace(&mut self.names.spaces, &[Space::Type]);
+        let mut possible = Vec::new();
+        for path in paths.iter().filter(|path| in_built_in(path).is_none()) {
+            let is_there = match self.follow(user, path)? {
+                Ok(items) => items.iter().any(|item| item.table != "module"),
+                // `std` has only modules with these names.
+                Err(Gap::NotExported(_) | Gap::StandardLibrary(_)) => false,
+                Err(_) => true,
+            };
+            if is_there {
+                possible.push(path.clone());
+            }
+        }
+        let found = match possible.is_empty() {
+            true => Err(Gap::StandardLibrary(BTreeSet::new())),
+            false => self.first_of(user, &possible)?,
+        };
+        self.names.spaces = spaces;
+        Ok(found)
+    }
+
     /// What the first of `paths` that leads somewhere gives. If several do, they have to agree.
     fn first_of(&mut self, user: Uuid, paths: &[Vec<String>]) -> Result<Found, TransformError> {
         let mut found: Option<BTreeSet<Item>> = None;

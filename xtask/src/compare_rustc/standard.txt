@@ -1,0 +1,184 @@
+# Items in the block of a constant or static. The record has them, rustdoc leaves them out.
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra alias T
+extra fn c
+extra fn init_wrapper
+extra fn va_arg_safe_check
+extra type Type
+
+# Items in the body of a function. The record has none of them, as nothing outside can name them. An impl there for a type that others can name would be a fault; std has none.
+missing impl Clone for Span { clone }
+missing impl Copy for Span
+missing impl Debug for CodeUnit { fmt }
+missing impl Debug for Pattern { fmt }
+missing impl Default for Span { default }
+missing impl Display for Member { fmt }
+missing impl Drop for DropOnPanic { drop }
+missing impl Drop for Guard { drop }
+missing impl Drop for PoisonOnPanic { drop }
+missing impl LocalWake for LocalWakeFn { wake, wake_by_ref }
+missing impl Swizzle for CombineHalves { INDEX }
+missing impl Swizzle for Even { INDEX }
+missing impl Swizzle for Extract { INDEX }
+missing impl Swizzle for Hi { INDEX }
+missing impl Swizzle for Lo { INDEX }
+missing impl Swizzle for Odd { INDEX }
+missing impl Swizzle for Resize { INDEX }
+missing impl Swizzle for Reverse { INDEX }
+missing impl Swizzle for Rotate { INDEX }
+missing impl Swizzle for Rotate { INDEX }
+missing impl Swizzle for Shift { INDEX }
+missing impl Swizzle for Shift { INDEX }
+missing impl Wake for WakeFn { wake, wake_by_ref }
+missing impl Write for Adapter { write_str }
+
+# The same item by its other name: the record takes the name that others can use, rustdoc the one where it is declared.
+missing impl AsRawFd for c_int { as_raw_fd }
+missing impl AsciiChar { MAX, MIN, as_str, digit, digit_unchecked, eq_ignore_case, escape_ascii, from_u8, from_u8_unchecked, is_alphabetic, is_alphanumeric, is_control, is_digit, is_graphic, is_hexdigit, is_lowercase, is_octdigit, is_punctuation, is_uppercase, is_whitespace, make_lowercase, make_uppercase, to_char, to_lowercase, to_u8, to_uppercase }
+missing impl Clone for AsciiChar { clone }
+missing impl Copy for AsciiChar
+missing impl Debug for AsciiChar { fmt }
+missing impl Display for AsciiChar { fmt }
+missing impl Eq for AsciiChar
+missing impl FromRawFd for c_int { from_raw_fd }
+missing impl Hash for AsciiChar { hash }
+missing impl IntoRawFd for c_int { into_raw_fd }
+missing impl Ord for AsciiChar { cmp }
+missing impl PartialEq for AsciiChar { eq }
+missing impl PartialOrd for AsciiChar { partial_cmp }
+missing impl Storage { get, get_or_init_slow, new }
+missing impl Storage { get_or_init, get_or_init_slow, new }
+missing type AsciiChar
+missing type Storage
+missing type Storage
+extra impl AsRawFd for i32 { as_raw_fd }
+extra impl Char { MAX, MIN, as_str, digit, digit_unchecked, eq_ignore_case, escape_ascii, from_u8, from_u8_unchecked, is_alphabetic, is_alphanumeric, is_control, is_digit, is_graphic, is_hexdigit, is_lowercase, is_octdigit, is_punctuation, is_uppercase, is_whitespace, make_lowercase, make_uppercase, to_char, to_lowercase, to_u8, to_uppercase }
+extra impl Clone for Char { clone }
+extra impl Copy for Char
+extra impl Debug for Char { fmt }
+extra impl Display for Char { fmt }
+extra impl EagerStorage { get, get_or_init_slow, new }
+extra impl Eq for Char
+extra impl FromRawFd for i32 { from_raw_fd }
+extra impl Hash for Char { hash }
+extra impl IntoRawFd for i32 { into_raw_fd }
+extra impl LazyStorage { get_or_init, get_or_init_slow, new }
+extra impl Ord for Char { cmp }
+extra impl PartialEq for Char { eq }
+extra impl PartialOrd for Char { partial_cmp }
+extra type Char
+extra type EagerStorage
+extra type LazyStorage
+
+# Only there because rustdoc sets `cfg(doc)`. The compiled library does not have them.
+missing alias AtomicI128
+missing alias AtomicU128
+missing fn amdgpu_dispatch_ptr
+missing fn gpu_launch_sized_workgroup_mem
+missing impl Atomic { as_ptr, compare_and_swap, compare_exchange, compare_exchange_weak, fetch_add, fetch_and, fetch_max, fetch_min, fetch_nand, fetch_or, fetch_sub, fetch_update, fetch_xor, from_mut, from_mut_slice, from_ptr, from_ptr_raw, get_mut, get_mut_slice, into_inner, load, load_volatile, new, store, store_volatile, swap, try_update, update }
+missing impl Atomic { as_ptr, compare_and_swap, compare_exchange, compare_exchange_weak, fetch_add, fetch_and, fetch_max, fetch_min, fetch_nand, fetch_or, fetch_sub, fetch_update, fetch_xor, from_mut, from_mut_slice, from_ptr, from_ptr_raw, get_mut, get_mut_slice, into_inner, load, load_volatile, new, store, store_volatile, swap, try_update, update }
+missing impl AtomicPrimitive for i128 { Storage }
+missing impl AtomicPrimitive for u128 { Storage }
+missing impl Debug for Atomic { fmt }
+missing impl Debug for Atomic { fmt }
+missing impl Default for Atomic { default }
+missing impl Default for Atomic { default }
+missing impl From for Atomic { from }
+missing impl From for Atomic { from }
+missing impl OsStrExt for OsStr { as_bytes, from_bytes }
+missing impl OsStringExt for OsString { from_vec, into_vec }
+missing trait OsStrExt { as_bytes, from_bytes }
+missing trait OsStringExt { from_vec, into_vec }
+missing type Align16
+missing type InnerPidFd
+
+# Impls of a crate for a type of another one or of the language. rustdoc leaves them out of its JSON.
+extra impl ByteStr { to_string }
+extra impl CStr { into_c_string, to_string_lossy }
+extra impl Error { downcast, into_inner, new, other }
+extra impl Error { from_raw_os_error, last_os_error }
+extra impl Wtf8 { clone_into, empty_box, into_arc, into_box, into_rc, to_ascii_lowercase, to_ascii_uppercase, to_owned, to_string_lossy }
+extra impl dyn { downcast }
+extra impl dyn { downcast }
+extra impl dyn { downcast }
+extra impl dyn { downcast_mut, downcast_ref, downcast_unchecked_mut, downcast_unchecked_ref, is }
+extra impl dyn { downcast_mut, downcast_ref, downcast_unchecked_mut, downcast_unchecked_ref, is }
+extra impl dyn { downcast_mut, downcast_ref, downcast_unchecked_mut, downcast_unchecked_ref, is }
+extra impl dyn { downcast_mut, downcast_ref, is }
+extra impl dyn { downcast_mut, downcast_ref, is }
+extra impl dyn { downcast_mut, downcast_ref, is }
+extra impl dyn { sources }
+extra impl slice { concat, connect, into_vec, join, repeat, sort, sort_by, sort_by_cached_key, sort_by_key, to_vec, to_vec_in }
+extra impl slice { to_ascii_lowercase, to_ascii_uppercase }
+extra impl str { into_boxed_bytes, into_string, repeat, replace, replacen, to_ascii_lowercase, to_ascii_uppercase, to_casefold_unnormalized, to_lowercase, to_uppercase, word_to_titlecase }
+
+# `#[test]` without `#[cfg(test)]`: rustc drops them, ploke keeps them as tests.
+extra fn check_maps_entry_parsing_32bit
+extra fn check_maps_entry_parsing_64bit
+
+# Known gap: `ConstParamTy` is not modelled for these two. A question about it stays open.
+missing impl ConstParamTy_ for AtomicOrdering
+missing impl ConstParamTy_ for SimdAlign
+

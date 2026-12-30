@@ -477,9 +477,13 @@ impl Packages {
         package.source.is_guess || !package.is_sure
     }
 
-    /// The compiler of the last build, if it has the release of Rust whose macros and derives `ploke_mbe` knows.
+    /// The compiler of the last build, if it has the release of Rust whose macros and derives `ploke_mbe` knows. The standard
+    /// library itself is of one release, however it was built.
     pub(super) fn known_rustc(&self) -> Option<ComparedRustc> {
-        let read = || known_rustc(&self.root.folder);
+        let read = || match &self.std {
+            Some(std) => ComparedRustc::find(std.release()),
+            None => known_rustc(&self.root.folder),
+        };
         *self.known_rustc.get_or_init(read)
     }
 

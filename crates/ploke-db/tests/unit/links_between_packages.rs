@@ -1206,3 +1206,91 @@ trait Quick = Send;
     let same = "other names: 1 MaybeFromGlob(\"\")";
     assert!(found.contains(same), "{found:?}");
 }
+
+/// `u16` below `use other::*` is a type of the other package if that has one, as in rustc. If it is not known whether it
+/// has one, neither of the two is told.
+#[test]
+fn a_type_from_a_glob_import_comes_before_a_built_in_one() {
+    let folder = workspace();
+    let root = folder.path();
+    let more = "\
+#[allow(non_camel_case_types)] pub struct u16;
+pub mod u32 {}
+pub fn u8() {}
+pub mod of_std { pub use std::*; pub use std::primitive::*; }
+pub mod kinds { #[allow(non_camel_case_types)] pub type bool = crate::light::Lamp; }
+";
+    let core = format!("{CORE}{more}");
+    write(root, "core/src/lib.rs", &core);
+    // What each built-in name in a signature of `app` means. A name that only the language can have is not here.
+    let meanings = |db: &Database| -> BTreeSet<String> {
+        let all = outcomes(db).into_iter();
+        let all = all.filter_map(|(path, _, end)| {
+            let name = path.strip_prefix("std::primitive::")?;
+            Some(format!("{name}: {end}"))
+        });
+        all.collect()
+    };
+    let ask = |app: &str| {
+        write(root, "app/src/lib.rs", app);
+        meanings(&index(root))
+    };
+
+    let app = "use core_lib::*; use core_lib::kinds::*;
+        pub fn go(_: &u16, _: u32, _: Vec<u8>, _: [u64; 1], _: bool) {}";
+    let wanted = [
+        "bool: type_alias crate::kinds::bool",
+        "u16: struct crate::u16",
+        "u32: StandardLibrary",
+        "u64: StandardLibrary",
+        "u8: StandardLibrary",
+    ];
+    assert_eq!(ask(app), lines(&wanted));
+    // Also in the places that are no function, and in an impl of the type.
+    let app = "use core_lib::*; pub struct Pot { a: u16 } impl From<Pot> for u16 { fn from(_: Pot) -> u16 { todo!() } }";
+    assert_eq!(ask(app), lines(&["u16: struct crate::u16"]));
+
+    let app = "use core_lib::of_std::*; pub fn go(_: u16, _: &str) {}";
+    let wanted = ["str: StandardLibrary", "u16: StandardLibrary"];
+    assert_eq!(ask(app), lines(&wanted));
+
+    // Nothing of this is asked if the name is declared here, or if the import is in another module.
+    for app in [
+        "use core_lib::*; use std::u16; pub fn go(_: u16) {}",
+        "use core_lib::*; mod u16 {} pub fn go(_: u16) {}",
+        "use core_lib::*; mod inner { pub fn go(_: u16) {} }",
+        "use std::fmt::*; pub fn go(_: u16) {}",
+    ] {
+        assert_eq!(ask(app), lines(&[]), "{app}");
+    }
+
+    // `serde` is not stored. If it had a `u16` too, rustc would refuse the program.
+    let app = "use serde::*; use core_lib::*; pub fn go(_: u16, _: u32, _: u64) {}";
+    let wanted = [
+        "u16: struct crate::u16",
+        "u32: NotStored serde",
+        "u64: NotStored serde",
+    ];
+    assert_eq!(ask(app), lines(&wanted));
+    write(
+        root,
+        "middle/src/lib.rs",
+        &format!("{MIDDLE}pub use serde::*;"),
+    );
+    let app = "use renamed::*; pub fn go(_: u64) {}";
+    assert_eq!(ask(app), lines(&["u64: MaybeFromGlob serde"]));
+
+    // The other package gets such a type later, and loses it again.
+    let app = "use core_lib::*; pub fn go(_: u64) {}";
+    write(root, "app/src/lib.rs", app);
+    let db = index(root);
+    assert_eq!(meanings(&db), lines(&["u64: StandardLibrary"]));
+    write(root, "core/src/lib.rs", &format!("{core}pub struct u64;"));
+    store(&db, &root.join("core"));
+    assert_eq!(meanings(&db), lines(&["u64: struct crate::u64"]));
+    assert_like_new(&db, root);
+    write(root, "core/src/lib.rs", &core);
+    store(&db, &root.join("core"));
+    assert_eq!(meanings(&db), lines(&["u64: StandardLibrary"]));
+    assert_like_new(&db, root);
+}

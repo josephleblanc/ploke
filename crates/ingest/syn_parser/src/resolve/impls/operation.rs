@@ -228,12 +228,12 @@ impl<'a> Impls<'a> {
         let Outcome { runs, ty } = self.operation_in(&mut solver, of, operation)?;
         let (methods, gaps) = opened(runs);
         let methods = methods.into_iter().map(without_vars).collect();
-        let runs = Answer::new(methods, gaps);
+        let runs = self.as_far_as_known(Answer::new(methods, gaps));
         let (ty, mut gaps) = opened(ty);
         if let (Ty::Var(_), []) = (&ty, &gaps[..]) {
             gaps.push(Doubt::Type(None));
         }
-        let ty = Answer::new(ty.without_vars(), gaps);
+        let ty = self.as_far_as_known(Answer::new(ty.without_vars(), gaps));
         Ok(Outcome { runs, ty })
     }
 
@@ -306,7 +306,7 @@ impl<'a> Impls<'a> {
         let runs = self.converted_in(&mut solver, from, to)?;
         let (methods, gaps) = opened(runs);
         let methods = methods.into_iter().map(without_vars).collect();
-        Ok(Answer::new(methods, gaps))
+        Ok(self.as_far_as_known(Answer::new(methods, gaps)))
     }
 
     /// The same among the unknowns of `solver`.

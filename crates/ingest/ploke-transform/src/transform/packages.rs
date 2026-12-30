@@ -252,6 +252,7 @@ fn open_cause(cause: &Cause) -> Option<&'static str> {
         Cause::NotFound { .. } => Some("NotFound"),
         Cause::Missed(_) | Cause::ThroughImport(_) => Some("Missed"),
         Cause::Builtin
+        | Cause::MaybeBuiltin
         | Cause::OtherCrate(_)
         | Cause::NeedsTypes
         | Cause::UnlinkedTraits(_)
