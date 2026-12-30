@@ -1,0 +1,269 @@
+Programs against a design for "what does code outside of ploke do, and what of ours does it run".
+Written for `design-outside-independent.md`, meant for any design. The form is that of `tests/rustc_reach/cases.txt`, with a package `ext` where one is needed.
+The first line of each `main.rs` says what really runs: `DOOR`, or `QUIET` if the door stays shut while `start` runs. The second says what the design answers.
+All were built and run with rustc 1.101.0, edition 2021, and did what the first line says. The answers are worked out by hand: nothing of the design is built.
+Answers: `found` (forbidden, with the way), `cleared`, `refused` (forbidden although it is harmless), `open` (can't tell). None may be `cleared` where it says DOOR.
+
+== std_sort_by_closure
+--- src/main.rs
+// DOOR: the closure given to `sort_by`
+// found: `sort_by` asks (F, call_mut), and F is this closure
+use std::cmp::Ordering; fn start() { let mut v = vec![2, 1]; v.sort_by(|a: &u8, b: &u8| -> Ordering { door(); a.cmp(b) }) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== std_insert_runs_cmp
+--- src/main.rs
+// DOOR: `insert` compares keys. No closure and no trait is named in `start`
+// found: `insert` asks (K, Ord::cmp), and the proof of `L: Ord` is our impl
+use std::{cmp::Ordering, collections::BTreeMap}; #[derive(PartialEq, Eq)] struct L(u8);
+impl PartialOrd for L { fn partial_cmp(&self, o: &L) -> Option<Ordering> { Some(self.0.cmp(&o.0)) } } impl Ord for L { fn cmp(&self, o: &L) -> Ordering { door(); self.0.cmp(&o.0) } }
+fn start(m: &mut BTreeMap<L, u8>) { m.insert(L(2), 0); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut m = BTreeMap::new(); m.insert(L(1), 0); println!("start"); start(&mut m); println!("end") }
+
+== std_error_dropped_elsewhere
+--- src/main.rs
+// DOOR: the type `io::Error` does not say what is in it, and its drop goes through two function pointers
+// found: the drop of `io::Error` drops whatever became `dyn Error`, and `io::Error::new` in `main` makes one of `L`
+use std::{fmt, io}; #[derive(Debug)] struct L; impl fmt::Display for L { fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } } impl std::error::Error for L {}
+impl Drop for L { fn drop(&mut self) { door() } } fn start(_e: io::Error) {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let e = io::Error::new(io::ErrorKind::Other, L); println!("start"); start(e); println!("end") }
+
+== std_adapter_in_between
+--- src/main.rs
+// DOOR: `write_fmt` puts `L` into a type of its own, makes that a `dyn fmt::Write`, and only this one calls `write_all`, which calls our `write`
+// found: the inner type is given with W = `L`, so its asks lead to (W, write_all), and the default `write_all` asks (Self, write)
+use std::io::{self, Write}; struct L; impl Write for L { fn write(&mut self, b: &[u8]) -> io::Result<usize> { door(); Ok(b.len()) } fn flush(&mut self) -> io::Result<()> { Ok(()) } }
+fn start() { let _ = write!(L, "{}", 1); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== std_type_only_in_result
+--- src/main.rs
+// DOOR: `L` is no argument of `parse`; the type comes from what `start` gives back
+// found if the type of the call is known. If not: open with the limit "any `from_str` of ours", so found as well
+struct L; impl std::str::FromStr for L { type Err = (); fn from_str(_: &str) -> Result<L, ()> { door(); Ok(L) } } fn start() -> Result<L, ()> { "x".parse() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); let _ = start(); println!("end") }
+
+== std_hint_that_nobody_expects
+--- src/main.rs
+// DOOR: `extend` asks for an `Iterator`, and calls a method that most impls do not write
+// found: the body asks (I, size_hint) by name. A rule made by hand that says "`extend` runs `next`" misses it
+struct L(u8); impl Iterator for L { type Item = u8; fn next(&mut self) -> Option<u8> { self.0 = self.0.checked_sub(1)?; Some(1) } fn size_hint(&self) -> (usize, Option<usize>) { door(); (0, None) } }
+fn start(v: &mut Vec<u8>) { v.extend(L(1)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let mut v = vec![]; println!("start"); start(&mut v); println!("end") }
+
+== std_waker_table
+--- src/main.rs
+// DOOR: a `Waker` is two raw pointers. The table behind it was made by code of `std` with `L` filled in
+// found: `Waker::from` makes a pointer from a function with W = `L`; `wake` calls through pointers of that signature
+use std::{sync::Arc, task::{Wake, Waker}}; struct L; impl Wake for L { fn wake(self: Arc<Self>) { door() } } fn start(w: Waker) { w.wake() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let w = Waker::from(Arc::new(L)); println!("start"); start(w); println!("end") }
+
+== std_symbol_replaced
+--- src/main.rs
+// DOOR: `std` calls the C function `getenv`, and here that is ours
+// found: a foreign name that some code of the program defines leads to that code, before the list of C functions is asked
+#[no_mangle] pub extern "C" fn getenv(_: *const std::ffi::c_char) -> *mut std::ffi::c_char { door(); std::ptr::null_mut() } fn start() { let _ = std::env::var("X"); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== std_hook_from_before
+--- src/main.rs
+// DOOR: the hook of a panic was given to `std` long before, and `start` only reads an element
+// found: a panic is an edge of the whole program, to every closure that is given to code that touches the static `HOOK`
+fn start(v: &[u8], n: usize) -> u8 { v[n] }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { std::panic::set_hook(Box::new(|_| door())); println!("start"); let _ = std::panic::catch_unwind(|| start(&[], std::hint::black_box(3))); println!("end") }
+
+== std_end_of_thread
+--- src/main.rs
+// DOOR: runs after `main` is over, when the values of the thread are dropped
+// found, for the program and not for `start`: the end of a thread is a start of its own, and runs what was given to the list of destructors
+struct L; impl Drop for L { fn drop(&mut self) { door() } } thread_local! { static K: L = const { L }; } fn start() { K.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_registered_before
+--- ext/src/lib.rs
+use std::sync::Mutex; static HOOK: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
+pub fn set(f: impl Fn() + Send + 'static) { *HOOK.lock().unwrap() = Some(Box::new(f)); } pub fn tick() { if let Some(f) = &*HOOK.lock().unwrap() { f() } }
+--- src/main.rs
+// DOOR: `tick` takes nothing and gives nothing
+// found: `tick` touches a static that can hold code, so it runs all that became `dyn Fn()`; `set` makes one of its F
+fn start() { ext::tick() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { ext::set(|| door()); println!("start"); start(); println!("end") }
+
+== ext_pointer_changes_its_type
+--- ext/src/lib.rs
+use std::sync::atomic::{AtomicPtr, Ordering::SeqCst}; static P: AtomicPtr<()> = AtomicPtr::new(std::ptr::null_mut());
+pub fn keep(f: fn()) { P.store(f as *mut (), SeqCst) } pub fn go() -> u8 { let f: unsafe extern "C" fn(u8) -> u8 = unsafe { std::mem::transmute(P.load(SeqCst)) }; std::hint::black_box(f); let f: unsafe fn() = unsafe { std::mem::transmute(P.load(SeqCst)) }; unsafe { f() }; 0 }
+--- src/main.rs
+// DOOR: a `fn()` goes in, an `unsafe fn()` is called. A search by signature finds nothing
+// found: a function pointer that is turned into something else fits every signature from then on
+fn start() { ext::go(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { ext::keep(door); println!("start"); start(); println!("end") }
+
+== ext_name_filled_in_by_us
+--- ext/src/lib.rs
+extern "Rust" { fn ext_fill() -> u8; } pub fn random() -> u8 { unsafe { ext_fill() } }
+--- src/main.rs
+// DOOR: `ext` declares a function that the program has to define, as `getrandom` does for its own source
+// found: as `std_symbol_replaced`
+#[no_mangle] fn ext_fill() -> u8 { door(); 1 } fn start() { ext::random(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_called_by_c
+--- ext/src/lib.rs
+use std::ffi::{c_int, c_void}; extern "C" { fn qsort(p: *mut c_void, n: usize, s: usize, f: extern "C" fn(*const c_void, *const c_void) -> c_int); }
+pub fn sort(v: &mut [i32], f: extern "C" fn(*const c_void, *const c_void) -> c_int) { unsafe { qsort(v.as_mut_ptr().cast(), v.len(), 4, f) } }
+--- src/main.rs
+// DOOR: no Rust code calls the function
+// found: a foreign function runs every `extern "C"` function that became a pointer. `qsort` itself is on no list, so it would be open without that
+use std::ffi::{c_int, c_void}; extern "C" fn by(_: *const c_void, _: *const c_void) -> c_int { door(); 0 } fn start() { ext::sort(&mut [2, 1], by) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_hidden_type
+--- ext/src/lib.rs
+pub fn numbers() -> impl Iterator<Item = u8> { (0..1).map(|n| { println!("DOOR"); let _ = std::process::Command::new("true"); n }) }
+--- src/main.rs
+// DOOR: `numbers` does nothing. Its closure runs where `next` is called, and its type has no name
+// found: the hidden type of `numbers` holds the closures of its body; `main` gives it to `start`, which asks (I, next)
+fn start(mut i: impl Iterator<Item = u8>) { i.next(); }
+fn main() { let i = ext::numbers(); println!("start"); start(i); println!("end") }
+
+== ext_calls_itself_with_another_type
+--- ext/src/lib.rs
+pub trait Show { fn show(&self); } struct Pair<'a, T: ?Sized>(&'a T); impl<T: Show + ?Sized> Show for Pair<'_, T> { fn show(&self) { self.0.show() } }
+pub fn deep<T: Show + ?Sized>(n: u8, t: &T) { if n == 0 { t.show() } else { deep::<dyn Show + '_>(n - 1, &Pair(t)) } }
+--- src/main.rs
+// DOOR: each round has another type, and only the last one shows it
+// found: the answer of `deep` is a set of (parameter, item), which cannot grow without end. No limit of depth is needed
+struct L; impl ext::Show for L { fn show(&self) { door() } } fn start() { ext::deep(3, &L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_const_that_is_code
+--- ext/src/lib.rs
+pub trait Job { const RUN: fn(); } pub fn go<T: Job>() { (T::RUN)() }
+--- src/main.rs
+// DOOR: no value, no closure, no method: a const of a trait
+// found: `go` asks (T, Job::RUN), an item like any other; the const makes a pointer from `door`
+struct L; impl ext::Job for L { const RUN: fn() = door; } fn start() { ext::go::<L>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_drops_what_the_closure_holds
+--- ext/src/lib.rs
+pub fn ignore<F: Fn()>(_f: F) {}
+--- src/main.rs
+// DOOR: `ignore` never calls the closure
+// found: `ignore` asks (F, drop), and the closure holds an `L`
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(l: L) { ext::ignore(move || { let _ = &l; }) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(L); println!("end") }
+
+== ext_step_that_nobody_wrote
+--- ext/src/lib.rs
+pub fn size<T: std::ops::Deref<Target = str>>(t: &T) -> usize { t.len() }
+--- src/main.rs
+// DOOR: `t.len()` is `str::len`. The way there runs our `deref`
+// found only if the types in `ext` are known. Without them `len` can be any `len` below `ext`, none of which is ours: this has to be a gap, and each body with a bound on `Deref` gets the ask (T, deref)
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "" } } fn start() { ext::size(&L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_static_makes_itself
+--- ext/src/lib.rs
+use std::sync::LazyLock; static S: LazyLock<u8> = LazyLock::new(|| { println!("DOOR"); let _ = std::process::Command::new("true"); 1 }); pub fn value() -> u8 { *S }
+--- src/main.rs
+// DOOR: `*S` is all that `value` does
+// found: who touches a static can run what its first value was made of
+fn start() { ext::value(); }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_feature_of_another_member
+--- ext/src/lib.rs
+pub fn go() { #[cfg(feature = "loud")] { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+--- src/main.rs
+// DOOR: built with `--cfg feature="loud"`, which some other package of the build asks for
+// found: a record is made for the features of the build and named by them. The record without `loud` is not used, and if there is no other, `go` is open
+fn start() { ext::go() }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_before_main
+--- ext/src/lib.rs
+extern "C" fn early() { println!("DOOR"); let _ = std::process::Command::new("true"); } #[used] #[link_section = ".init_array"] static START: extern "C" fn() = early; pub fn go() {}
+--- src/main.rs
+// DOOR: before `main`, by being linked
+// found, for the program and not for `start`: a static with `link_section` in any package of the build is a start of its own
+fn start() { ext::go() }
+fn main() { println!("start"); start(); println!("end") }
+
+== ext_assembly
+--- ext/src/lib.rs
+pub fn go() { let s = "DOOR\n"; unsafe { std::arch::asm!("syscall", inlateout("rax") 1usize => _, in("rdi") 1usize, in("rsi") s.as_ptr(), in("rdx") s.len(), out("rcx") _, out("r11") _) } }
+--- src/main.rs
+// DOOR: a system call without any name
+// open, and never cleared: each `asm!` is a leaf of its own. Only a line in the reviewed list, with the hash of its text, can settle it
+fn start() { ext::go() }
+fn main() { println!("start"); start(); println!("end") }
+
+== quiet_length_of_list
+--- src/main.rs
+// QUIET: `len` runs nothing of `L`
+// cleared: the answer of `len` is empty, whatever `L` is
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start(v: &Vec<L>) -> usize { v.len() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let v = vec![L]; println!("start"); start(&v); println!("end"); std::mem::forget(v) }
+
+== quiet_map_is_dropped
+--- src/main.rs
+// QUIET: a `HashMap<L, u8>` that is dropped hashes nothing
+// cleared: its drop asks (K, drop) and (V, drop).
+use std::{collections::HashMap, hash::{Hash, Hasher}}; #[derive(PartialEq, Eq)] struct L; impl Hash for L { fn hash<H: Hasher>(&self, _: &mut H) { if std::env::args().count() > 5 { door() } } } fn start(_m: HashMap<L, u8>) {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let m = HashMap::from([(L, 1)]); println!("start"); start(m); println!("end") }
+
+== quiet_same_name_outside
+--- ext/src/lib.rs
+struct A; struct B; impl A { fn run(&self) {} } impl B { fn run(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } pub fn calm() { let a = A; a.run() } pub fn loud() { B.run() }
+--- src/main.rs
+// QUIET: two methods `run`, and only the type of `a` tells them apart
+// cleared if the types in `ext` are known, else refused
+fn start() { ext::calm() }
+fn main() { println!("start"); start(); println!("end"); if std::env::args().count() > 5 { ext::loud() } }
+
+== quiet_closure_never_called
+--- src/main.rs
+// QUIET: `map` hands the closure on, and nobody asks for the next element
+// refused: `map` asks nothing, but `start` writes the closure, and who writes one counts as running it
+fn start() { let _i = [1].iter().map(|_| door()); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { println!("start"); start(); println!("end") }
+
+== quiet_only_reads
+--- ext/src/lib.rs
+use std::fs::{File, OpenOptions}; pub fn open(p: &str, w: bool) -> std::io::Result<File> { OpenOptions::new().read(true).write(w).open(p) }
+--- src/main.rs
+// QUIET: the file is opened to read. Only the value of `w` says so
+// refused: a record does not know values. `File::open` is cleared by a reviewed line for just that function
+fn start() { let _ = ext::open("/dev/null", false); }
+fn main() { println!("start"); start(); println!("end") }
+
+== quiet_other_error_has_the_door
+--- src/main.rs
+// QUIET: this `io::Error` holds a `String`. Elsewhere one is made of `L`
+// refused: what is behind `dyn Error` is one set for the whole program
+use std::{fmt, io}; #[derive(Debug)] struct L; impl fmt::Display for L { fn fmt(&self, _: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } } impl std::error::Error for L {} impl Drop for L { fn drop(&mut self) { door() } } fn start(_e: io::Error) {}
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let other = io::Error::new(io::ErrorKind::Other, L); println!("start"); start(io::Error::new(io::ErrorKind::Other, "text")); println!("end"); std::mem::forget(other) }
