@@ -60,11 +60,22 @@ pub struct MadeBy {
     pub site: CallSite,
     /// The macro whose definition has the rest of the text of the item.
     pub from: UsedMacro,
+    /// The file with the call of that macro, or with the text itself if the macro is `include!`. `None` if that is the
+    /// file of `site`.
+    pub included: Option<IncludedFile>,
     pub text: TextOrigin,
     /// What else the call in the file made.
     pub others: MadeItems,
     /// Calls that it made and that are not expanded.
     pub gaps: Vec<Gap>,
+}
+
+/// A file that `include!` brings in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncludedFile {
+    pub path: PathBuf,
+    /// The build script writes it.
+    pub is_generated: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,6 +90,8 @@ pub enum TextOrigin {
 pub struct UsedMacro {
     /// As written in the call.
     pub path: String,
+    /// It is a name in `#[derive(..)]`.
+    pub is_derive: bool,
     /// Another package that has the definition: `bitflags 2.9.1`.
     pub package: Option<String>,
     /// `None` if that package is not loaded.
@@ -135,9 +148,9 @@ tree[root, inner] := tree[root, call], *macro_call{ id: call, inner_ids @ 'NOW' 
 pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     let now = Moment::now(db);
     let script = r#"
-?[call, made_span, path, macro_id, package, written] := id = $id,
+?[call, made_span, path, macro_id, package, written, derives_on] := id = $id,
     *item_of_call{ item_id: id, call_id: call, made_span @ 'NOW' },
-    *macro_call{ id: call, path, macro_id, macro_package: package, written @ 'NOW' }
+    *macro_call{ id: call, path, macro_id, macro_package: package, written, derives_on @ 'NOW' }
 "#;
     let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(item)))]);
     let rows = now.rows(script, params)?;
@@ -159,11 +172,13 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     };
     let from = UsedMacro {
         path: to_string(&row[2])?,
+        is_derive: row[6] != DataValue::Null,
         package,
         definition,
     };
     let site = sites(now, &[call].into())?.remove(&call);
     let site = site.ok_or_else(|| no_site(call))?;
+    let included = included_in(now, call, site.namespace)?;
     let root = BTreeSet::from([site.id]);
     let made = made_items(now, &root)?.remove(&site.id).unwrap_or_default();
     let others = made.into_iter().filter(|other| *other != item).collect();
@@ -171,10 +186,41 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     Ok(Some(MadeBy {
         site,
         from,
+        included,
         text,
         others: show(&Named::find(now, &others)?, &others),
         gaps,
     }))
+}
+
+/// The file that this call brings in, or else the nearest call that made it.
+fn included_in(
+    moment: Moment,
+    call: Uuid,
+    namespace: Uuid,
+) -> Result<Option<IncludedFile>, DbError> {
+    let script =
+        "?[file, outer] := *macro_call{ id: $id, included_path: file, outer_id: outer @ 'NOW' }";
+    let mut next = Some(call);
+    while let Some(call) = next {
+        let params = BTreeMap::from([("id".to_string(), uuid_value(call))]);
+        let rows = moment.rows(script, params)?;
+        let row = rows.first().ok_or_else(|| no_site(call))?;
+        if row[0] != DataValue::Null {
+            let path = PathBuf::from(to_string(&row[0])?);
+            let script = "?[folder] := *build_script{ id: $id, out_dir: folder @ 'NOW' }";
+            let params = BTreeMap::from([("id".to_string(), uuid_value(namespace))]);
+            let folders = moment.rows(script, params)?;
+            let mut folders = folders.iter().filter_map(|row| row[0].get_str());
+            let is_generated = folders.any(|folder| path.starts_with(folder));
+            return Ok(Some(IncludedFile { path, is_generated }));
+        }
+        next = match &row[1] {
+            DataValue::Null => None,
+            outer => Some(to_uuid(outer)?),
+        };
+    }
+    Ok(None)
 }
 
 fn no_site(call: Uuid) -> DbError {

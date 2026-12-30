@@ -814,6 +814,9 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             written,
             outcome,
         } = call;
+        let included_path = included
+            .as_ref()
+            .map(|file| file.path.display().to_string());
         if let Some(IncludedFile { path, hash }) = included {
             let hash = hash.map(|hash| DataValue::Bytes(hash.0.to_vec()));
             let row = [uuid(namespace), hash.unwrap_or(DataValue::Null)];
@@ -866,6 +869,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("cfgs", strings(cfgs)),
             ("outcome", string(outcome)),
             ("macro_package", maybe(package)),
+            ("included_path", maybe(&included_path)),
             ("made_text", maybe(made_text)),
             ("written", DataValue::List(written.collect())),
         ];

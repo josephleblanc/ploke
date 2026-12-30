@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use ploke_core::ItemText;
 use ploke_db::macro_calls::{
-    CallSite, Gap, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin, gaps, gaps_at, gaps_in,
-    made_by, uses_of,
+    CallSite, Gap, IncludedFile, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin, UsedMacro,
+    gaps, gaps_at, gaps_in, made_by, uses_of,
 };
 use ploke_db::neighbors::ItemAddress;
 use ploke_error::{DomainError, Error, InternalError};
@@ -26,6 +26,8 @@ const GROUPS: usize = 10;
 const CALLS: usize = 5;
 /// How much is shown of a piece of text, in characters.
 const LENGTH: usize = 120;
+/// The same for a reason. At its end it can say what to do.
+const REASON: usize = 600;
 
 /// What there is to say about the macros around one item.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,7 +188,7 @@ impl<'a> Texts<'a> {
         }
         let mut by_reason = BTreeMap::<String, Vec<&Gap>>::new();
         for gap in gaps {
-            let reason = cut(&gap.cause.to_string());
+            let reason = cut_at(REASON, &gap.cause.to_string());
             by_reason.entry(reason).or_default().push(gap);
         }
         let reasons_not_shown = by_reason.len().saturating_sub(GROUPS);
@@ -218,8 +220,12 @@ fn shown_call(path: &str, is_derive: bool) -> String {
 }
 
 fn cut(text: &str) -> String {
+    cut_at(LENGTH, text)
+}
+
+fn cut_at(length: usize, text: &str) -> String {
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    match text.char_indices().nth(LENGTH) {
+    match text.char_indices().nth(length) {
         Some((end, _)) => format!("{}...", &text[..end]),
         None => text,
     }
@@ -276,6 +282,7 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
     let MadeBy {
         site,
         from,
+        included,
         text,
         others: MadeItems { items, unnamed, .. },
         gaps,
@@ -289,14 +296,18 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
         (None, None) => format!("the definition of `{name}!`"),
     };
     let mut from_call = Vec::new();
-    let edit = match text {
-        _ if site.is_derive && from.path == site.path => format!(
+    let edit = match (text, &included) {
+        _ if from.is_derive && site.is_derive => format!(
             "A derive made it from the type. Change the type, or write the impl instead of `derive({name})`."
         ),
-        TextOrigin::InCall => {
+        _ if from.is_derive => format!(
+            "`derive({name})` made it from a type that another call brings in. Look up the type to see what to edit."
+        ),
+        (_, Some(file)) => included_edit(&from, file, &definition, texts),
+        (TextOrigin::InCall, None) => {
             "The item stands word for word in the call. Edit it like any other.".to_string()
         }
-        TextOrigin::Pieces(pieces) => {
+        (TextOrigin::Pieces(pieces), None) => {
             let file = texts.files.get(&site.file_path);
             let words = pieces.iter().filter_map(|piece| file?.get(piece.clone()));
             for word in words.map(cut) {
@@ -324,6 +335,22 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
             .and_then(|found| group(vec![found], texts.root).pop()),
         also_made: list(items, unnamed, texts.root),
         missing: texts.missing(&gaps),
+    }
+}
+
+/// What to edit for an item that stands in an included file, or that a call in one made.
+fn included_edit(from: &UsedMacro, file: &IncludedFile, definition: &str, texts: &Texts) -> String {
+    let path = texts.relative(&file.path);
+    let edit = match file.is_generated {
+        true => "The build script writes that file, so edit the script and build again.",
+        false => "Edit that file.",
+    };
+    match from.path.rsplit("::").next() {
+        Some("include") => format!("Its text is in {path}, which the call brings in. {edit}"),
+        _ => format!(
+            "The call of `{}!` is in {path}. {edit} The rest is in {definition}.",
+            from.path
+        ),
     }
 }
 
