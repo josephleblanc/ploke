@@ -38,20 +38,48 @@ use super::{
     },
 };
 
+/// Whether the compiler has no impl of `AsyncFn` or `Coroutine` for the type. It has them for functions, closures and what
+/// `async` makes.
+fn has_no_call(ty: &Ty) -> bool {
+    match ty {
+        Ty::Item(..)
+        | Ty::Builtin(_)
+        | Ty::Reference(..)
+        | Ty::Pointer(..)
+        | Ty::Slice(_)
+        | Ty::Array(..)
+        | Ty::Tuple(_)
+        | Ty::Never
+        | Ty::Object(_) => true,
+        Ty::Function { .. }
+        | Ty::Param(_)
+        | Ty::Var(_)
+        | Ty::Outside { .. }
+        | Ty::Opaque(..)
+        | Ty::Assoc(_)
+        | Ty::Open(_) => false,
+    }
+}
+
 /// Macros of `std` that make items, but no impl of a trait that the package can name.
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
 mod drops;
+mod given;
 mod handed;
 mod known;
 mod lower;
 mod methods;
 mod operation;
 mod scopes;
+mod signature;
 mod solve;
+mod text;
 mod ty;
 mod written;
 
+pub use known::{StdItem, StdRecord, Unfit};
+pub use given::StdCall;
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
@@ -68,7 +96,7 @@ pub use written::Missing;
 pub enum ImplKey {
     Own(ImplNodeId),
     /// One of the impls of `std` that ploke knows.
-    Std(u16),
+    Std(u32),
 }
 
 /// The header of an impl with what it asks and gives.
@@ -186,7 +214,7 @@ fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
 }
 
 impl<'a> Links<'a> {
-    fn new() -> Self {
+    fn new(known: &'a known::Known) -> Self {
         Self {
             types: HashMap::new(),
             targets: HashMap::new(),
@@ -197,7 +225,7 @@ impl<'a> Links<'a> {
             impl_nodes: HashMap::new(),
             assoc_homes: HashMap::new(),
             types_outside: HashSet::new(),
-            known: known::known(),
+            known,
         }
     }
 
@@ -428,6 +456,23 @@ impl<'a> Member<'a> {
     /// The impls that each target can use, in the order of the trees. `others` are the members that this one depends on, also
     /// through others.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
+        self.impls_among(others, known::known())
+    }
+
+    /// The same, where `std` says what the standard library has. Without it, ploke knows a part of that.
+    pub fn impls_with(
+        &self,
+        others: &[&Member<'a>],
+        std: &'a StdRecord,
+    ) -> Result<Vec<Impls<'a>>, SynParserError> {
+        self.impls_among(others, &std.0)
+    }
+
+    fn impls_among(
+        &self,
+        others: &[&Member<'a>],
+        known: &'a known::Known,
+    ) -> Result<Vec<Impls<'a>>, SynParserError> {
         let items = others.iter().flat_map(|member| member.items()).collect();
         let members = others;
         let library = self.library.map(|at| (self, &self.targets[at]));
@@ -439,7 +484,7 @@ impl<'a> Member<'a> {
             let library = library.filter(|_| self.library != Some(at));
             let own = [(self, own)].into_iter().chain(library);
             let parts: Vec<_> = own.chain(others.iter().copied()).collect();
-            let mut impls = Impls::new(&parts, &items, members)?;
+            let mut impls = Impls::new(&parts, &items, members, known)?;
             impls.has_users = self.library == Some(at);
             Ok(impls)
         });
@@ -472,9 +517,10 @@ impl<'a> Impls<'a> {
         parts: &[(&Member<'a>, &Target<'a>)],
         items: &HashMap<Uuid, AnyNodeId>,
         members: &[&Member<'a>],
+        known: &'a known::Known,
     ) -> Result<Self, SynParserError> {
         let mut scopes = scopes::Scopes::default();
-        let mut links = Links::new();
+        let mut links = Links::new(known);
         // The library of a package is in the same graph as its other targets.
         let mut graphs: Vec<&'a ParsedCodeGraph> = Vec::new();
         for (member, target) in parts {
@@ -555,9 +601,7 @@ impl<'a> Impls<'a> {
             impls.index(&def);
             impls.own.push(def);
         }
-        for def in &impls.links.known.impls {
-            impls.index(def);
-        }
+
         for call in graphs.iter().flat_map(|graph| graph.macro_calls()) {
             if !matches!(call.outcome, CallOutcome::Gap(_)) {
                 continue;
@@ -621,14 +665,26 @@ impl<'a> Impls<'a> {
     fn def(&self, key: ImplKey) -> &ImplDef {
         match key {
             ImplKey::Own(id) => &self.own[self.places[&id]],
-            ImplKey::Std(at) => &self.links.known.impls[usize::from(at)],
+            ImplKey::Std(at) => &self.links.known.impls[at as usize],
         }
     }
 
-    /// The impls whose trait can be this one.
-    fn of_trait(&self, key: &TraitKey) -> impl Iterator<Item = &ImplDef> {
+    /// The impls of this package whose trait can be this one.
+    fn own_of_trait(&self, key: &TraitKey) -> impl Iterator<Item = &ImplDef> {
         let own = self.by_trait.get(key).into_iter().flatten();
         own.chain(&self.outside).map(|key| self.def(*key))
+    }
+
+    /// The impls that can be the one of `key` for `ty`.
+    fn of_trait(&self, key: &TraitKey, ty: &Ty) -> impl Iterator<Item = &ImplDef> {
+        let of_std = match key {
+            TraitKey::Std(id) => Some(self.links.known.impls_of(*id, Some(ty))),
+            _ => None,
+        };
+        let own = self.by_trait.get(key).into_iter().flatten();
+        let own = own.map(|key| self.def(*key));
+        let unread = self.outside.iter().map(|key| self.def(*key));
+        own.chain(of_std.into_iter().flatten()).chain(unread)
     }
 
     /// The types in the fields of a struct, enum or union.
@@ -667,8 +723,13 @@ impl<'a> Impls<'a> {
         subject: &Ty,
         of_trait: &TraitRef,
     ) -> Result<Option<Ty>, SynParserError> {
-        let TraitKey::Own(id) = of_trait.key else {
-            return Ok(None);
+        let id = match of_trait.key {
+            TraitKey::Own(id) => id,
+            TraitKey::Std(id) => {
+                let known = self.links.known;
+                return Ok(known.default_of(id, &of_trait.args, subject, name));
+            }
+            TraitKey::Outside { .. } => return Ok(None),
         };
         let node = self.links.trait_node(id)?;
         let given = node.assoc_types.iter().find(|own| own.name == name);
@@ -740,6 +801,13 @@ impl<'a> Impls<'a> {
         }
         if let Ty::Open(id) = ty {
             add(Doubt::Type(*id));
+        }
+        if let TraitKey::Std(id) = of_trait.key
+            && let of = self.links.known.trait_of(id)
+            && of.is_open
+            && !(of.path.starts_with("ops::") && has_no_call(ty))
+        {
+            add(Doubt::Partial(of.path.clone()));
         }
         if let TraitKey::Std(id) = of_trait.key
             && can_be_std(ty)
@@ -829,6 +897,9 @@ impl<'a> Impls<'a> {
             Doubt::Circle => "a circle of open types".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
             Doubt::Dropped(_) => "what is dropped is not in the type".to_string(),
+            Doubt::Signature(item) => {
+                format!("what `{}` of std takes", self.links.known.name_of(*item))
+            }
         }
     }
 
@@ -938,6 +1009,11 @@ impl<'a> Impls<'a> {
             Choice::No => Answer::No,
             Choice::Maybe(doubts) => Answer::Undecided(doubts),
         })
+    }
+
+    /// `ty` with the value of each `<Lamp as Shape>::Unit` in it that has one, if `known` holds.
+    pub fn normal(&self, known: &[Goal], ty: &Ty) -> Result<Ty, SynParserError> {
+        Solver::new(self, known).normal(ty)
     }
 
     /// Whether all of `goals` hold, if `known` does. `None` if that is not decided, with the reasons.

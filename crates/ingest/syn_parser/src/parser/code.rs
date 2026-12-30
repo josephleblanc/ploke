@@ -16,7 +16,7 @@ pub(crate) mod lower;
 
 use std::ops::Index;
 
-use ploke_mbe::Piece;
+use ploke_mbe::{BuiltValue, Piece};
 
 use super::bodies::{BodyOwnerId, BodyPlace};
 pub use ids::{
@@ -34,7 +34,7 @@ pub enum CallSiteId {
     Macro(MacroCallId),
 }
 
-/// All parts of one kind in the code of one owner, in the order of the text.
+/// All parts of one kind in the code of one owner, in the order of the text. What macro calls have made comes last.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct List<I, T, P = ()> {
     ids: Vec<I>,
@@ -288,7 +288,34 @@ pub enum Expanded {
     /// They stand in the block, right after the call. Its items and imports are among those of the block.
     Statements,
     /// It is not expanded, so it can do anything.
-    Not,
+    Not(NotExpanded),
+}
+
+/// Why a macro call in code is not expanded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum NotExpanded {
+    /// No target of the package leads to the code, or it is not known which macros hold there.
+    NotReached,
+    /// No macro of this name is known.
+    NotFound,
+    /// Something here can give the name another meaning, or targets differ in it.
+    Unsure,
+    /// The package of the macro is not on disk or cannot be read.
+    Package,
+    /// The build can have another version of the package.
+    VersionGuess,
+    /// Only running it would tell, which ploke never does.
+    Procedural,
+    /// A macro of the standard library whose rules are not known, or not for this toolchain.
+    Standard,
+    /// The definition cannot be read.
+    Definition,
+    /// The call does not fit the macro.
+    Call,
+    /// What it makes cannot be read as what stands here.
+    Result,
+    /// It makes too much, or calls itself too often.
+    TooLarge,
 }
 
 /// A `macro_rules!` in the code. It holds from its statement on.
@@ -491,6 +518,8 @@ pub enum Literal {
         suffix: Option<Name>,
     },
     Bool(bool),
+    /// `line!()` or `env!(..)`. What it is, depends on the place or the build.
+    Built(BuiltValue),
     Unread,
 }
 
@@ -723,18 +752,34 @@ impl Code {
             assert!(word.made.start <= byte && byte <= word.made.end);
             (word.file.start + (byte - word.made.start) - file) as u32
         };
-        let move_one = |place: &mut BodyPlace| {
+        self.move_places(&Counts::default(), |place| {
             let (start, end) = (place.start as usize + made, place.end as usize + made);
             if start == end {
-                return;
+                return place;
             }
             let first = words.partition_point(|word| word.made.end <= start);
             let last = words.partition_point(|word| word.made.end < end);
-            *place = BodyPlace {
+            BodyPlace {
                 start: moved(start, &words[first]),
                 end: moved(end, &words[last]),
-            };
-        };
+            }
+        });
+    }
+
+    fn counts(&self) -> Counts {
+        Counts {
+            unread: self.unread.len(),
+            attributes: self.attributes.len(),
+            exprs: self.exprs.len(),
+            pats: self.pats.len(),
+            blocks: self.blocks.len(),
+            paths: self.paths.len(),
+            macro_calls: self.macro_calls.len(),
+        }
+    }
+
+    /// Moves the places of all parts after the first ones.
+    fn move_places(&mut self, first: &Counts, moved: impl Fn(BodyPlace) -> BodyPlace) {
         let Self {
             owner: _,
             params: _,
@@ -757,18 +802,33 @@ impl Code {
             hidden: _,
         } = self;
         let places = [
-            unread,
-            attributes,
-            &mut pats.places,
-            &mut blocks.places,
-            &mut paths.places,
-            &mut macro_calls.places,
+            &mut unread[first.unread..],
+            &mut attributes[first.attributes..],
+            &mut pats.places[first.pats..],
+            &mut blocks.places[first.blocks..],
+            &mut paths.places[first.paths..],
+            &mut macro_calls.places[first.macro_calls..],
         ];
-        places.into_iter().flatten().for_each(move_one);
-        exprs.places.iter_mut().for_each(|place| {
-            [&mut place.sign, &mut place.whole]
-                .into_iter()
-                .for_each(move_one)
-        });
+        for place in places.into_iter().flatten() {
+            *place = moved(*place);
+        }
+        for place in &mut exprs.places[first.exprs..] {
+            *place = ExprPlace {
+                sign: moved(place.sign),
+                whole: moved(place.whole),
+            };
+        }
     }
+}
+
+/// How many parts with a place some code has.
+#[derive(Default)]
+struct Counts {
+    unread: usize,
+    attributes: usize,
+    exprs: usize,
+    pats: usize,
+    blocks: usize,
+    paths: usize,
+    macro_calls: usize,
 }

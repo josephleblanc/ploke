@@ -7,7 +7,7 @@ mod against;
 mod facts;
 mod limits;
 mod lists;
-mod mir;
+pub(crate) mod mir;
 mod programs;
 mod report;
 mod source;

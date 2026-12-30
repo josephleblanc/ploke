@@ -7,6 +7,7 @@ pub(crate) mod expand;
 pub mod graph; // Make these public
 pub mod nodes;
 pub mod relations;
+pub mod std_source;
 pub mod type_nodes;
 pub mod type_slots;
 pub mod types;

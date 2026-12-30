@@ -14,9 +14,9 @@ use ploke_core::Answer;
 
 use super::{
     By, Choice, ImplKey, Impls,
-    known::Known,
+    known::{Known, StdItem},
     lower::{Asks, Place, internal, own_args},
-    solve::{Eval, Solver},
+    solve::{AssocValue, Eval, Solver},
     ty::{
         self, Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
         TypeKey,
@@ -143,6 +143,8 @@ pub enum Declared {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Method {
     pub declared: Declared,
+    /// The same in the record of the standard library, if that declares it.
+    pub of_std: Option<StdItem>,
     pub runs: Runs,
     pub by: Vec<Adjust>,
     /// What the call gives. Parts that only the arguments of the call decide are open.
@@ -171,6 +173,8 @@ pub struct OutsideMethod {
     pub traits: Vec<Vec<String>>,
     /// The impl of the trait can be of any package, as for `T: Clone` and `dyn Write`.
     pub is_any_impl: bool,
+    /// The method itself, if ploke knows which one it is.
+    pub one: Option<Box<Method>>,
 }
 
 /// Why a call can run more than `Impls::reach` lists.
@@ -356,6 +360,8 @@ enum Candidate<'a> {
     Foreign(ImplNodeId, AssocNode<'a>, TraitKey),
     /// `T: Serialize`: such a trait as a bound of this type.
     ForeignBound(Ty, ImplNodeId, AssocNode<'a>, TraitKey),
+    /// Of an impl of `std` without a trait.
+    OfStd(StdItem),
 }
 
 #[derive(Clone, Copy)]
@@ -385,6 +391,8 @@ struct Search<'q> {
     /// A macro call that can make a method.
     unread: Option<Doubt>,
     has_std_types: bool,
+    /// Whether methods of `std` count whose feature the crate does not name. rustc looks at them last.
+    has_unstable: bool,
     maybe: Vec<Method>,
     because: Vec<Doubt>,
 }
@@ -399,6 +407,7 @@ impl<'q> Search<'q> {
             can_be_foreign: false,
             unread: None,
             has_std_types: false,
+            has_unstable: false,
             maybe: Vec::new(),
             because: Vec::new(),
         }
@@ -416,6 +425,20 @@ impl<'q> Search<'q> {
         if !self.because.contains(&doubt) {
             self.because.push(doubt);
         }
+    }
+}
+
+/// What ploke calls the type of an impl of `std`: `std::vec::Vec`, or one name for one that is built in.
+fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
+    let built_in = |name: &str| Some(vec![name.to_string()]);
+    match ty {
+        Ty::Item(TypeKey::Std(id), _) => Some(path_in_std(&known.type_of(*id).path)),
+        Ty::Outside { path, .. } => Some(path.clone()),
+        Ty::Builtin(name) => built_in(name),
+        Ty::Slice(_) => built_in("slice"),
+        Ty::Array(..) => built_in("array"),
+        Ty::Pointer(..) => built_in("pointer"),
+        _ => None,
     }
 }
 
@@ -533,7 +556,7 @@ impl<'a> Impls<'a> {
             place,
             module,
             known: self.with_supertraits(known)?,
-            traits: self.links.known.prelude_traits().collect(),
+            traits: self.links.known.prelude_traits(self.scopes.edition()),
             unread: Vec::new(),
         };
         let own = scope.own.iter().map(|id| TraitKey::Own(*id));
@@ -666,10 +689,10 @@ impl<'a> Impls<'a> {
                         name: "Target".to_string(),
                     };
                     match solver.value_of(&of)? {
-                        super::solve::AssocValue::Known(ty) => Some(ty),
-                        super::solve::AssocValue::Fixed => Some(Ty::Assoc(Box::new(of))),
-                        super::solve::AssocValue::None => None,
-                        super::solve::AssocValue::Unknown(doubts) => {
+                        AssocValue::Known(ty) => Some(ty),
+                        AssocValue::Fixed => Some(Ty::Assoc(Box::new(of))),
+                        AssocValue::None => None,
+                        AssocValue::Unknown(doubts) => {
                             end = doubts;
                             None
                         }
@@ -692,7 +715,33 @@ impl<'a> Impls<'a> {
         name: &str,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
-        let mut search = Search::new(name, args, false);
+        self.or_unstable(|has_unstable| {
+            let search = Search::new(name, args, false);
+            self.method_among(
+                site,
+                ty,
+                Search {
+                    has_unstable,
+                    ..search
+                },
+            )
+        })
+    }
+
+    /// As in rustc, methods whose feature the crate does not name are taken only if there is nothing else.
+    fn or_unstable(&self, ask: impl Fn(bool) -> Found<Meant>) -> Found<Meant> {
+        let found = ask(false)?;
+        let is_nothing = |found: &Meant| match found {
+            Answer::AtLeast(some) => some.gaps() == [Doubt::NothingFits],
+            Answer::All(_) => false,
+        };
+        match self.links.known.is_whole() && is_nothing(&found) {
+            true => ask(true),
+            false => Ok(found),
+        }
+    }
+
+    fn method_among(&self, site: &CodeSite<'a>, ty: &Ty, mut search: Search<'_>) -> Found<Meant> {
         let by_name = self.by_name(site, &mut search);
         if let Some(found @ Answer::AtLeast(_)) = by_name {
             return Ok(found);
@@ -747,7 +796,8 @@ impl<'a> Impls<'a> {
             return found;
         };
         // The one trait may be known already.
-        let Some(of) = found.outside.as_mut().filter(|of| of.traits.is_empty()) else {
+        let is_open = |of: &&mut OutsideMethod| of.traits.is_empty() && of.one.is_none();
+        let Some(of) = found.outside.as_mut().filter(is_open) else {
             return Answer::All(found);
         };
         let mut gaps = Vec::new();
@@ -762,15 +812,10 @@ impl<'a> Impls<'a> {
             }
         };
         for step in &steps.types {
+            if let Some(path) = name_in_std(step, self.links.known) {
+                add(true, path);
+            }
             match step {
-                Ty::Item(TypeKey::Std(id), _) => {
-                    add(true, path_in_std(&self.links.known.type_of(*id).path));
-                }
-                Ty::Outside { path, .. } => add(true, path.clone()),
-                Ty::Builtin(name) => add(true, vec![name.to_string()]),
-                Ty::Slice(_) => add(true, vec!["slice".to_string()]),
-                Ty::Array(..) => add(true, vec!["array".to_string()]),
-                Ty::Pointer(..) => add(true, vec!["pointer".to_string()]),
                 // `dyn Any` has methods without a trait.
                 Ty::Object(goals) => {
                     for goal in goals {
@@ -788,7 +833,7 @@ impl<'a> Impls<'a> {
             let key = match candidate {
                 Candidate::Bound(_, of, _) | Candidate::Trait(of, _) => &of.key,
                 Candidate::Foreign(_, _, key) | Candidate::ForeignBound(_, _, _, key) => key,
-                Candidate::Inherent(..) => continue,
+                Candidate::Inherent(..) | Candidate::OfStd(_) => continue,
             };
             if !matches!(key, TraitKey::Own(_)) {
                 add(false, self.path_of(key));
@@ -828,8 +873,28 @@ impl<'a> Impls<'a> {
         name: &str,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
-        let mut search = Search::new(name, args, true);
+        self.or_unstable(|has_unstable| {
+            let search = Search::new(name, args, true);
+            self.item_among(
+                site,
+                ty,
+                of_trait,
+                Search {
+                    has_unstable,
+                    ..search
+                },
+            )
+        })
+    }
 
+    fn item_among(
+        &self,
+        site: &CodeSite<'a>,
+        ty: &Ty,
+        of_trait: Option<&TraitRef>,
+        mut search: Search<'_>,
+    ) -> Found<Meant> {
+        let name = search.name;
         let by_name = self.by_name(site, &mut search);
         let mut solver = Solver::new(self, &site.known);
         let ty = solver.open_as_vars(ty);
@@ -845,10 +910,11 @@ impl<'a> Impls<'a> {
         // Of a named trait, the method outside is known.
         let in_trait = |found: Meant, of: &TraitRef| match found {
             Answer::All(mut found) if found.outside.is_some() => {
-                found.outside = Some(OutsideMethod {
+                found.outside = found.outside.map(|outside| OutsideMethod {
                     traits: vec![self.path_of(&of.key)],
                     is_any_impl: !is_concrete(&ty),
-                    ..OutsideMethod::default()
+                    types: Vec::new(),
+                    one: outside.one,
                 });
                 Answer::All(found)
             }
@@ -905,7 +971,8 @@ impl<'a> Impls<'a> {
 
         search.unread = self.unread.calls.first().map(|call| Doubt::Macro(*call));
         search.can_be_foreign = self.methods.foreign.contains_key(name);
-        if self.methods.has(name) || search.can_be_foreign {
+        // Which one of `std` it is, only the type says.
+        if self.methods.has(name) || search.can_be_foreign || self.links.known.is_whole() {
             return None;
         }
         // The impl of a trait of `std` can be ours: `lamp.clone()`.
@@ -941,6 +1008,7 @@ impl<'a> Impls<'a> {
         };
         search.has_std_types |= of_std.is_some();
         for is_first in [true, false] {
+            let has_earlier = !search.because.is_empty() || !search.maybe.is_empty();
             let mut sure: Vec<Method> = Vec::new();
             let mut has_maybe = false;
             for candidate in candidates.iter().filter(|of| of.is_first() == is_first) {
@@ -990,11 +1058,28 @@ impl<'a> Impls<'a> {
                 continue;
             }
             let is_one = sure.len() == 1 && !has_maybe && search.maybe.is_empty();
-            if search.because.is_empty() && is_one {
+            // The code compiles, so no trait that ploke has not read gives the same place a second method.
+            let is_only = known.is_whole() && !has_earlier && search.unread.is_none();
+            if is_one && (search.because.is_empty() || is_only) {
                 let method = sure.remove(0);
                 return Ok(Some(Answer::All(match method.declared {
                     Declared::Outside(ref path) if self.is_outside(&method, own) => {
-                        Candidates::by_trait(vec![path[..path.len() - 1].to_vec()])
+                        let path = vec![path[..path.len() - 1].to_vec()];
+                        let (types, traits) = match method.of_std {
+                            Some(StdItem::OfImpl(..) | StdItem::ConstOfImpl(..)) => {
+                                (path, Vec::new())
+                            }
+                            _ => (Vec::new(), path),
+                        };
+                        Candidates {
+                            outside: Some(OutsideMethod {
+                                types,
+                                traits,
+                                is_any_impl: false,
+                                one: Some(Box::new(method)),
+                            }),
+                            ..Candidates::default()
+                        }
                     }
                     _ => Candidates::of(vec![method]),
                 })));
@@ -1008,7 +1093,8 @@ impl<'a> Impls<'a> {
                 )
             };
             let mut found = sure.iter().chain(&search.maybe);
-            if !search.can_be_foreign
+            if !known.is_whole()
+                && !search.can_be_foreign
                 && found.all(|method| self.is_outside(method, own))
                 && search.because.iter().all(is_guess)
             {
@@ -1078,11 +1164,10 @@ impl<'a> Impls<'a> {
     /// The answer if no place has a method for sure.
     fn at_end(&self, mut search: Search<'_>, end: Vec<Doubt>) -> Meant {
         end.into_iter().for_each(|doubt| search.add(doubt));
-        let is_outside = |doubt: &Doubt| {
-            matches!(
-                doubt,
-                Doubt::Names(_) | Doubt::Partial(_) | Doubt::ForeignType(_)
-            )
+        let is_outside = |doubt: &Doubt| match doubt {
+            Doubt::Names(_) | Doubt::ForeignType(_) => true,
+            Doubt::Partial(_) => !self.links.known.is_whole(),
+            _ => false,
         };
         let Search { maybe, because, .. } = search;
         let is_ours = search.can_be_foreign || !because.iter().all(is_outside);
@@ -1110,6 +1195,16 @@ impl<'a> Impls<'a> {
             }
         }
         for step in steps {
+            for item in self.links.known.items_of(step, name) {
+                let candidate = Candidate::OfStd(item);
+                let is_new = !found.iter().any(|own| match own {
+                    Candidate::OfStd(own) => *own == item,
+                    _ => false,
+                });
+                if is_new {
+                    found.push(candidate);
+                }
+            }
             let mut bounds = solver.bounds_about(step)?;
             bounds.extend(
                 site.known
@@ -1188,6 +1283,12 @@ impl<'a> Impls<'a> {
         }
     }
 
+    /// Whether the crate can use it without a feature that it does not name.
+    fn is_offered(&self, item: StdItem, search: &Search<'_>) -> bool {
+        let feature = self.links.known.feature_of(item);
+        search.has_unstable || feature.is_none_or(|name| self.scopes.has_feature(name))
+    }
+
     /// Whether the code may name this item of the impl.
     fn can_use(&self, site: &CodeSite<'a>, id: ImplNodeId, node: AssocNode<'_>) -> Found<bool> {
         let (home, _) = self.scopes.of(id.into())?;
@@ -1203,6 +1304,17 @@ impl<'a> Impls<'a> {
         by: &[Adjust],
         search: &Search<'_>,
     ) -> Found<Option<Fit>> {
+        let of_std = match candidate {
+            Candidate::OfStd(item) => Some(*item),
+            Candidate::Bound(_, _, TraitMethod::Std(id, at))
+            | Candidate::Trait(_, TraitMethod::Std(id, at)) => {
+                Some(StdItem::OfTrait(*id, *at as u32))
+            }
+            _ => None,
+        };
+        if of_std.is_some_and(|item| !self.is_offered(item, search)) {
+            return Ok(None);
+        }
         let mark = solver.mark();
         let mut found = self.fits_in(solver, candidate, own, by, search)?;
         solver.undo(mark);
@@ -1255,9 +1367,40 @@ impl<'a> Impls<'a> {
                         }
                         _ => Declared::Here(node.id()),
                     },
+                    of_std: None,
                     runs: Runs::One(node.id()),
                     by: by.to_vec(),
                     output: self.closed(solver, &output.replace(&put))?,
+                };
+                Ok(Some(Fit { method, doubts }))
+            }
+            Candidate::OfStd(item) => {
+                let of = self.signature_of_std(solver, *item, search.args, None);
+                let own_type = of.self_type.expect("it is in an impl");
+                let receiver = match (search.is_path, of.receiver) {
+                    (true, _) => &own_type,
+                    (false, Some(ref receiver)) => &receiver.clone(),
+                    (false, None) => return Ok(None),
+                };
+                let Some(mut doubts) = solver.equate(receiver, own)? else {
+                    return Ok(None);
+                };
+                match solver.prove(of.around)? {
+                    Eval::Yes => {}
+                    Eval::No => return Ok(None),
+                    Eval::Maybe(more) => doubts.extend(more),
+                }
+                if self.has_no_output(solver, &of.output)? {
+                    return Ok(None);
+                }
+                let known = self.links.known;
+                let path = name_in_std(&own_type, known).unwrap_or_default();
+                let method = Method {
+                    declared: Declared::Outside(with_name(path, search.name)),
+                    of_std: Some(*item),
+                    runs: Runs::Outside,
+                    by: by.to_vec(),
+                    output: self.closed(solver, &of.output)?,
                 };
                 Ok(Some(Fit { method, doubts }))
             }
@@ -1284,6 +1427,7 @@ impl<'a> Impls<'a> {
                 doubts.extend(more);
                 let method = Method {
                     declared: Declared::Outside(with_name(self.path_of(key), node.name())),
+                    of_std: None,
                     runs: Runs::Open(key.clone()),
                     by: by.to_vec(),
                     output: Ty::Open(None),
@@ -1315,6 +1459,24 @@ impl<'a> Impls<'a> {
         }
     }
 
+    /// Whether the output has a `T::Target` for a `T` that has none, as `as_deref` of an `Option<u8>`. For methods that are
+    /// in no trait, rustc looks at that before it takes one (`consider_probe` in `rustc_hir_typeck/src/method/probe.rs`).
+    fn has_no_output(&self, solver: &mut Solver<'_, 'a>, output: &Ty) -> Found<bool> {
+        let mut parts = Vec::new();
+        output.any(&mut |part| {
+            if let Ty::Assoc(of) = part {
+                parts.push(of.clone());
+            }
+            false
+        });
+        for of in parts {
+            if let AssocValue::None = solver.value_of(&of)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     fn fits_trait(
         &self,
         solver: &mut Solver<'_, 'a>,
@@ -1324,6 +1486,10 @@ impl<'a> Impls<'a> {
         search: &Search<'_>,
         is_bound: bool,
     ) -> Found<Option<Fit>> {
+        let of_std = match method {
+            TraitMethod::Std(id, at) => Some(StdItem::OfTrait(id, at as u32)),
+            TraitMethod::Own(..) => None,
+        };
         let (receiver, output, declared) = match method {
             TraitMethod::Own(id, node) => {
                 let home = Home::Trait(id);
@@ -1337,8 +1503,15 @@ impl<'a> Impls<'a> {
             }
             TraitMethod::Std(id, at) => {
                 let known = self.links.known;
-                let (path, receiver, output) = known.method_with(id, at, &of_trait.args, &subject);
-                (receiver, output, Declared::Outside(path_in_std(&path)))
+                if !search.is_path && known.is_hidden(id, own, self.scopes.edition()) {
+                    return Ok(None);
+                }
+                let item = StdItem::OfTrait(id, at as u32);
+                let around = Some((&subject, &of_trait));
+                let of = self.signature_of_std(solver, item, search.args, around);
+                let path = path_in_std(&known.trait_of(id).path);
+                let path = with_name(path, search.name);
+                (of.receiver, of.output, Declared::Outside(path))
             }
         };
         let receiver = match (search.is_path, receiver) {
@@ -1381,6 +1554,7 @@ impl<'a> Impls<'a> {
         }
         let method = Method {
             declared,
+            of_std,
             runs,
             by: by.to_vec(),
             output: self.closed(solver, &output)?,
@@ -1418,7 +1592,7 @@ impl<'a> Impls<'a> {
             }
         };
 
-        for def in self.of_trait(key) {
+        for def in self.own_of_trait(key) {
             let (ImplKey::Own(id), Some(of_trait), false) =
                 (def.key, &def.of_trait, def.is_negative)
             else {
@@ -1589,7 +1763,7 @@ impl<'a> Impls<'a> {
         (names, values)
     }
 
-    fn output_of(
+    pub(super) fn output_of(
         &self,
         owner: AnyNodeId,
         place: &Place<'a>,
@@ -1714,11 +1888,12 @@ impl<'a> Impls<'a> {
                         None => None,
                     }
                 }
-                // The fields of a type of `std` or another package are not known.
                 Ty::Item(TypeKey::Std(id), _) if self.links.known.has_fields(*id) => {
                     let path = self.links.known.type_of(*id).path.clone();
                     return Ok(FieldLookup::Unknown(vec![Doubt::Partial(path)]));
                 }
+                Ty::Item(TypeKey::Std(id), args) => self.links.known.field_of(*id, args, name),
+                // The fields of a type of another package are not known.
                 _ => None,
             };
             if let Some(ty) = found {

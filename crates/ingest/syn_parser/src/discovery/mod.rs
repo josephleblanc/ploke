@@ -293,7 +293,8 @@ pub(crate) fn discover(
         // Who changes one of these does not change a file of this crate.
         let library_names = local_library_names(&crate_root_path, &dependencies, &dev_dependencies);
         let texts = library_names.iter().flat_map(|(key, name)| [key, name]);
-        let texts = texts.chain(&compiler).cloned();
+        let is_known = build_script::has_known_standard(builds_in).to_string();
+        let texts = texts.chain(&compiler).chain([&is_known]).cloned();
         let in_build = in_build.iter().flat_map(|features| {
             let normal = features.normal.iter().map(|name| format!("feature {name}"));
             let tests = features

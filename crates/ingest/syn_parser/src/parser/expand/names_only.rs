@@ -25,7 +25,10 @@ macro_rules! names_only {
                         }
                         true
                     }
-                    Item::Macro(_) | Item::Use(_) | Item::ExternCrate(_) => true,
+                    // `macro name { .. }` of the standard library is only tokens for `syn`.
+                    Item::Macro(_) | Item::Use(_) | Item::ExternCrate(_) | Item::Verbatim(_) => {
+                        true
+                    }
                     item => is_defining && text.get(item.span().byte_range()).is_none_or(defines),
                 });
             }

@@ -5,7 +5,8 @@ use quote::ToTokens;
 use super::state::VisitorState;
 use crate::parser::bodies::BodyOwnerId;
 use crate::parser::code::Code;
-use crate::parser::code::lower::Lowering;
+use crate::parser::code::lower::{Lowering, MadeItem, OpenCode};
+use crate::parser::expand::{Entry, OpenBody, Source, Step};
 use crate::parser::nodes::ItemSpan;
 
 type Inputs = syn::punctuated::Punctuated<syn::FnArg, syn::Token![,]>;
@@ -22,9 +23,33 @@ impl VisitorState {
         if self.keeps_bodies() {
             let owner = owner.into();
             let start = self.start_in_text(item);
-            let code = Lowering::function(owner, start, &self.active_cfg, inputs, block);
-            self.code_graph.codes.push(code.into());
+            let item = self.made_item();
+            let code = Lowering::function(owner, start, &self.active_cfg, inputs, block, item);
+            self.keep_code(code, start);
         }
+    }
+
+    /// `None` for an item that stands in a file.
+    fn made_item(&self) -> Option<MadeItem> {
+        match &self.source {
+            Source::File(_) => None,
+            Source::Made(made) => Some(MadeItem::new(made.clone(), self.text_start)),
+        }
+    }
+
+    fn keep_code(&mut self, (code, open): (Code, OpenCode), start: usize) {
+        if !open.calls.is_empty() {
+            let body = OpenBody {
+                index: self.code_graph.codes.len(),
+                source: self.source.clone(),
+                text_start: self.text_start,
+                start,
+                open,
+                cfgs: self.current_scope_cfgs.clone(),
+            };
+            self.entries.push(Entry::Step(Step::Body(body.into())));
+        }
+        self.code_graph.codes.push(code.into());
     }
 
     /// The value of a const or static.
@@ -37,8 +62,9 @@ impl VisitorState {
         if self.keeps_bodies() {
             let owner = owner.into();
             let start = self.start_in_text(item);
-            let code = Lowering::value(owner, start, &self.active_cfg, value);
-            self.code_graph.codes.push(code.into());
+            let item = self.made_item();
+            let code = Lowering::value(owner, start, &self.active_cfg, value, item);
+            self.keep_code(code, start);
         }
     }
 
