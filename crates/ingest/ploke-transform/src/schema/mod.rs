@@ -42,6 +42,7 @@ pub mod crate_node;
 pub mod edges;
 pub mod macro_calls;
 pub mod meta;
+pub mod packages;
 pub mod secondary_nodes;
 pub mod subnode_variants;
 pub mod types;
@@ -136,6 +137,9 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     TypeUseSchema::create_and_insert_schema(db)?;
     TypeUserSchema::create_and_insert_schema(db)?;
     TypeContainsSchema::create_and_insert_schema(db)?;
+
+    // -- between packages --
+    packages::create_package_tables(db)?;
 
     // -- crate_context --
     CrateContextSchema::create_and_insert_schema(db)?;
