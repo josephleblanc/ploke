@@ -1,10 +1,10 @@
 //! Who uses an item in its types: the rows of `type_user`.
 //!
-//! They are made from the rows of `type_use`, `type_contains`, `type_relation` and `outside_name` of the same crate and
-//! from nothing else, so the two directions cannot say different things.
+//! They are made from the rows of `type_use`, `type_contains`, `type_relation`, `outside_name` and `open_name` of the same
+//! crate and from nothing else, so the two directions cannot say different things.
 //!
 //! A type that leads to another package has its users under its own ID, since its item is only known after all crates are
-//! stored. `outside_user` leads from the item to the type.
+//! stored. `outside_user` leads from the item to the type. So has a type in `open_name`, whose item is not known.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -13,10 +13,9 @@ use cozo::DataValue;
 use super::replace_crate::{ParsedRows, PutRow};
 use crate::error::TransformError;
 use crate::schema::edges::{
-    MAX_TYPE_DEPTH, TypeContainmentKind, TypeContainsSchema, TypeRelationSchema, TypeUseSchema,
-    TypeUserSchema,
+    TypeContainmentKind, TypeContainsSchema, TypeRelationSchema, TypeUseSchema, TypeUserSchema,
 };
-use crate::schema::packages::OutsideNameSchema;
+use crate::schema::packages::{OpenNameSchema, OutsideNameSchema};
 
 /// How near a use of an item is.
 #[derive(Debug, Clone, Copy)]
@@ -57,6 +56,10 @@ impl TypeLinks {
         for [source] in parsed.values(schema.relation, [schema.source_id()])? {
             named.insert(source.clone(), vec![source]);
         }
+        let schema = OpenNameSchema::SCHEMA;
+        for [source] in parsed.values(schema.relation, [schema.source_id()])? {
+            named.entry(source.clone()).or_default().push(source);
+        }
         Ok(Self { inside, named })
     }
 
@@ -73,7 +76,8 @@ impl TypeLinks {
         let mut found = BTreeMap::new();
         let mut seen = HashSet::from([root]);
         let mut level = vec![root];
-        for depth in 0..=MAX_TYPE_DEPTH {
+        let mut depth = 0;
+        while !level.is_empty() {
             for item in level.iter().flat_map(|ty| self.items(ty)) {
                 let through = false;
                 found
@@ -85,6 +89,7 @@ impl TypeLinks {
                 .map(|(ty, _)| ty)
                 .filter(|ty| seen.insert(*ty))
                 .collect();
+            depth += 1;
         }
         let wrapped = self.children(root).filter(|(_, is_wrapper)| *is_wrapper);
         for item in wrapped.flat_map(|(ty, _)| self.items(ty)) {

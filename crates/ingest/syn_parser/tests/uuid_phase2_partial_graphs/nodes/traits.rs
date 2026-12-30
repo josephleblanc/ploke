@@ -84,7 +84,7 @@ use crate::common::rows::*;
 use lazy_static::lazy_static;
 use ploke_core::ItemKind;
 use std::collections::HashMap;
-use syn_parser::parser::nodes::{Attribute, ExpectedTraitNode};
+use syn_parser::parser::nodes::{Attribute, AttributeState, ExpectedTraitNode};
 use syn_parser::parser::types::VisibilityKind;
 
 pub const LOG_TEST_TRAIT: &str = "log_test_trait";
@@ -612,6 +612,7 @@ lazy_static! {
                     name: "must_use".to_string(),
                     args: vec![],
                     value: Some("Trait results should be used".to_string()),
+                    state: AttributeState::Inert,
                 }],
                 docstring: None,
                 text: text("#[must_use = \"Trait results should be used\"]\npub trait AttributedTrait {", "\n}"),

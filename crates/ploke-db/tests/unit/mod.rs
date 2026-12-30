@@ -7,6 +7,7 @@ pub mod debug_cozo;
 #[cfg(feature = "typed_type_graph")]
 mod gaps_of_items;
 mod impls_between_packages;
+mod impls_of_types;
 pub mod index_test;
 mod item_docs;
 mod links_between_packages;

@@ -154,6 +154,51 @@ fn the_compiler_of_the_last_build_decides_conditions_of_rustversion() {
     }
 }
 
+/// Such an attribute leaves the item as it is written. One that nobody can decide is a macro.
+#[test]
+fn a_decided_condition_of_rustversion_is_no_unknown_attribute() {
+    let library = r#"
+/// Text
+#[inline] #[rustversion::since(1.34)] #[odd] fn free() {}
+pub struct Host;
+#[rustversion::attr(nightly, inline)] impl Host { #[rustversion::since(1.34)] fn method(&self) {} }
+macro_rules! make { ($name:ident) => { #[allow(unused)] #[rustversion::since(1.34)] fn $name() {} } }
+make! { made }
+"#;
+    let known = [
+        "allow Inert",
+        "inline Inert",
+        "odd Macro",
+        "rustversion::attr Inert",
+        "rustversion::since Inert",
+        "rustversion::since Inert",
+        "rustversion::since Inert",
+    ];
+    // A macro before `#[odd]` can take it away.
+    let open = known.map(|line| match line {
+        "odd Macro" => "odd Unknown".to_string(),
+        _ if line.starts_with("rustversion") => line.replace("Inert", "Macro"),
+        _ => line.to_string(),
+    });
+    let known = known.map(str::to_string);
+    for edition in ["2015", "2021"] {
+        for (version, expected) in [(Some("1.101.0"), &known), (None, &open)] {
+            let mut output = built_with(version, edition, VERSIONS, library);
+            let mut found = Vec::new();
+            let graph = &mut output.merged_graph.as_mut().unwrap().graph;
+            graph.for_each_attributes(|_, _, attributes| {
+                let lines = attributes.iter().map(|attribute| {
+                    let name = attribute.name.replace(' ', "");
+                    format!("{name} {}", attribute.state.as_str())
+                });
+                found.extend(lines);
+            });
+            found.sort();
+            assert_eq!(found, expected, "{edition} {version:?}");
+        }
+    }
+}
+
 /// `new` is there from 1.200 on, `old` before it.
 #[test]
 fn conditions_of_rustversion_are_found_by_their_import() {

@@ -562,25 +562,27 @@ impl<'a> Impls<'a> {
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,
                 CallPlace::Type { .. } => continue,
-                CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on } => match on {
-                    Some(AttributeInputId::Impl(id)) => {
-                        impls.unread.in_impls.insert(id, call.id);
-                        continue;
+                CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on, .. } => {
+                    match on {
+                        Some(AttributeInputId::Impl(id)) => {
+                            impls.unread.in_impls.insert(id, call.id);
+                            continue;
+                        }
+                        Some(
+                            AttributeInputId::Struct(_)
+                            | AttributeInputId::Enum(_)
+                            | AttributeInputId::Union(_)
+                            | AttributeInputId::Trait(_),
+                        ) => {
+                            let item = on.expect("just matched").as_any();
+                            impls.unread.on_items.entry(item).or_default().push(call.id);
+                            continue;
+                        }
+                        None | Some(AttributeInputId::Module(_)) => owner,
+                        // An attribute on a function or a method, such as `#[instrument]`
+                        Some(_) => continue,
                     }
-                    Some(
-                        AttributeInputId::Struct(_)
-                        | AttributeInputId::Enum(_)
-                        | AttributeInputId::Union(_)
-                        | AttributeInputId::Trait(_),
-                    ) => {
-                        let item = on.expect("just matched").as_any();
-                        impls.unread.on_items.entry(item).or_default().push(call.id);
-                        continue;
-                    }
-                    None | Some(AttributeInputId::Module(_)) => owner,
-                    // An attribute on a function or a method, such as `#[instrument]`
-                    Some(_) => continue,
-                },
+                }
             };
             if let CallOutcome::Gap(CallGap::OtherPackage(_)) = call.outcome
                 && call

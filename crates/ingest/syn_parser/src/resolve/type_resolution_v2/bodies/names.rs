@@ -478,11 +478,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
             return match found[..] {
                 [one] if !is_outside => Ok(End::Own(one)),
-                _ => self.outside(path, namespace, self.explain(path)),
+                _ => self.outside(path, namespace, self.explain(path)?),
             };
         }
         Ok(match self.in_modules(of, Namespace::Type)? {
-            End::Outside(_) => self.outside(path, namespace, self.explain(of))?,
+            End::Outside(_) => self.outside(path, namespace, self.explain(of)?)?,
             End::Gap(BodyCause::Name(cause)) => self.outside(path, namespace, cause)?,
             End::Own(Importable::Item(PrimaryNodeId::Enum(id)))
                 if let Some(id) = self.variant_of(id, name) =>
@@ -507,19 +507,19 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         is_all.then(|| impls::Arg::Const(impls::Const::Param(key(id))))
     }
 
-    fn explain(&self, path: &[String]) -> Cause {
+    fn explain(&self, path: &[String]) -> Known<Cause> {
         let names = &self.names.names.names;
-        let cause = names.explain(self.site.module, path, None, |_| false);
+        let cause = names.explain(self.site.module, path, None, |_| false)?;
         let is_nowhere = matches!(
             cause,
             Cause::NotFound { .. } | Cause::MaybeFromMacro { .. } | Cause::MaybeFromGlob { .. }
         );
-        match path {
+        Ok(match path {
             [name] if is_nowhere && PRELUDE_VALUES.contains(&&name[..]) => {
                 Cause::OtherCrate("std".to_string())
             }
             _ => cause,
-        }
+        })
     }
 
     /// Where `path`, which has no link in the package because of `cause`, leads in others.

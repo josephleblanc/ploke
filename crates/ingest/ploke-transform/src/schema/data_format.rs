@@ -19,6 +19,7 @@ const FORMATS: &[&str] = &[
     "53cbf0f6-08be-535c-8fb5-6037fea60b0b",
     "d52cd31e-8f85-51f5-9df4-f3afeb68e115",
     "d7bedf96-1bb4-5eb5-8c59-16ee048d2e55",
+    "c502aedf-9ee6-5e11-a079-851b4b882c7e",
 ];
 
 /// What the stored rows mean, IDs and values. Tables and columns are compared by themselves.

@@ -9,9 +9,9 @@ use crate::parser::{
 
     // Updated node types
     nodes::{
-        AnyNodeId, ConstNode, ForeignType, FunctionNode, GraphNode as _, ImplNode, ImportNode,
-        ItemSpan, MacroCall, MacroNode, ModuleKind, ModuleNode, StaticNode, TraitNode, TypeDefNode,
-        UnreadItem,
+        AnyNodeId, Attribute, ConstNode, FieldNode, ForeignType, FunctionNode, GraphNode as _,
+        ImplNode, ImportNode, ItemSpan, MacroCall, MacroNode, ModuleKind, ModuleNode, StaticNode,
+        TraitNode, TypeDefNode, UnreadItem,
     },
     relations::SyntacticRelation, // Use new relation enum
     types::TypeNode,
@@ -105,6 +105,61 @@ impl CodeGraph {
             visit(None, &mut item.span)?;
         }
         Ok(())
+    }
+
+    /// Visits the attributes of each item and part of an item, without those of files. The second ID is that of the item,
+    /// which can have derives. An import is in two lists.
+    pub fn for_each_attributes(
+        &mut self,
+        mut visit: impl FnMut(AnyNodeId, AnyNodeId, &mut [Attribute]),
+    ) {
+        macro_rules! visit {
+            ($($nodes:expr),+) => {
+                $(for node in $nodes.iter_mut() {
+                    visit(node.id.into(), node.id.into(), &mut node.attributes);
+                })+
+            };
+        }
+        visit!(self.functions, self.consts, self.statics, self.macros);
+        visit!(self.use_statements, self.impls, self.traits, self.modules);
+        for node in &mut self.defined_types {
+            let item = node.any_id();
+            let mut fields = |fields: &mut [FieldNode]| {
+                for field in fields {
+                    visit(field.id.into(), item, &mut field.attributes);
+                }
+            };
+            let attributes = match node {
+                TypeDefNode::Struct(node) => {
+                    fields(&mut node.fields);
+                    &mut node.attributes
+                }
+                TypeDefNode::Union(node) => {
+                    fields(&mut node.fields);
+                    &mut node.attributes
+                }
+                TypeDefNode::Enum(node) => {
+                    for variant in &mut node.variants {
+                        fields(&mut variant.fields);
+                    }
+                    for variant in &mut node.variants {
+                        visit(variant.id.into(), item, &mut variant.attributes);
+                    }
+                    &mut node.attributes
+                }
+                TypeDefNode::TypeAlias(node) => &mut node.attributes,
+            };
+            visit(item, item, attributes);
+        }
+        for node in &mut self.impls {
+            visit!(node.methods, node.assoc_consts, node.assoc_types);
+        }
+        for node in &mut self.traits {
+            visit!(node.methods, node.assoc_consts, node.assoc_types);
+        }
+        for node in &mut self.modules {
+            visit!(node.imports);
+        }
     }
 }
 

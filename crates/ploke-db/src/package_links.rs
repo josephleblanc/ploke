@@ -1,16 +1,19 @@
 //! What an item uses of other packages, who uses it in all loaded packages, and what a package depends on.
 //!
-//! Types in signatures, fields, impls and bounds are recorded, and `use` lines. Paths and calls in bodies are not.
+//! That is what types in signatures, fields, impls and bounds name, and `use` lines. For what code names see `code_uses`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::PathBuf;
 
 use cozo::{DataValue, UuidWrapper};
+use ploke_core::Answer;
 use ploke_transform::schema::edges::TypeUseRole;
+use ploke_transform::schema::impls::{IMPLS_OF_TYPES, SAME_PACKAGE};
+use ploke_transform::schema::packages::OPEN_CAUSES;
 use uuid::Uuid;
 
-use crate::database::{to_string, to_string_list, to_uuid};
+use crate::database::{to_string, to_string_list, to_usize, to_uuid};
 use crate::helpers::{Moment, spellings};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules};
 use crate::neighbors::{ItemAddress, addresses, item_rules};
@@ -52,18 +55,13 @@ pub enum LinkGap {
     OtherKind,
     Ambiguous,
     Circle,
+    /// In its own package there is nothing with this name.
+    NotFound,
+    /// The definition is there, and ploke did not link it.
+    Missed,
 }
 
 impl LinkGap {
-    /// The causes in `outside_gap` with which a name can still lead to an item that is stored.
-    const OPEN: [&str; 5] = [
-        "NotStored",
-        "MaybeFromGlob",
-        "MaybeFromFeature",
-        "MaybeFromMacro",
-        "Ambiguous",
-    ];
-
     pub(crate) fn read(cause: &str, detail: Option<&str>) -> Result<Self, DbError> {
         let package = || detail.unwrap_or_default().to_string();
         Ok(match cause {
@@ -76,9 +74,11 @@ impl LinkGap {
             "OtherKind" => Self::OtherKind,
             "Ambiguous" => Self::Ambiguous,
             "Circle" => Self::Circle,
+            "NotFound" => Self::NotFound,
+            "Missed" => Self::Missed,
             other => {
                 return Err(DbError::Cozo(format!(
-                    "`outside_gap` has the unknown cause `{other}`"
+                    "a name without a link has the unknown cause `{other}`"
                 )));
             }
         })
@@ -91,6 +91,9 @@ impl fmt::Display for LinkGap {
             Self::NotLoaded(package) => write!(f, "the package {package} is not loaded"),
             Self::NoLibrary(package) => write!(f, "the package {package} has no library"),
             Self::NotPublic => f.write_str("the package has no public item at this path"),
+            Self::MaybeFromGlob(package) if package.is_empty() => {
+                f.write_str("not found; a `use` of everything in another module may bring it")
+            }
             Self::MaybeFromGlob(package) => write!(
                 f,
                 "it may come from a `pub use` of all of {package}, which is not loaded"
@@ -104,6 +107,10 @@ impl fmt::Display for LinkGap {
             Self::OtherKind => f.write_str("it leads to an item that is no type or trait"),
             Self::Ambiguous => f.write_str("several items fit"),
             Self::Circle => f.write_str("the `pub use` lines lead in a circle"),
+            Self::NotFound => f.write_str("its own package has nothing with this name"),
+            Self::Missed => {
+                f.write_str("ploke did not find what it leads to, though that is there")
+            }
         }
     }
 }
@@ -145,13 +152,78 @@ pub struct PackageUsers {
     pub globs: BTreeSet<ModulePlace>,
 }
 
-/// Who uses an item. Code in bodies is not recorded, so nobody is here for that.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Users {
-    pub known: BTreeMap<Package, PackageUsers>,
-    /// Those that name something that is called like the item, where it is not known what that is. By the reason. An item
-    /// that is in `known` is not here again. A name that only an unknown `use .. as ..` gives the item is not found.
-    pub possible: BTreeMap<LinkGap, BTreeMap<Package, PackageUsers>>,
+/// Who uses an item, by the package.
+pub type Users = BTreeMap<Package, PackageUsers>;
+
+/// Why an item can have users that were not found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UserGap {
+    /// What code names is not part of this answer. `code_uses::users_of` has that, with gaps of its own.
+    Bodies,
+    /// These name something that is called like the item, and it is not known what that is. One that is known to use the
+    /// item in another place is not here.
+    Names { cause: LinkGap, users: Users },
+    /// So many other names are open too. An unknown `use .. as ..` can give the item such a name.
+    OtherNames { cause: LinkGap, count: usize },
+    /// Macro calls that are not expanded, in packages that can have the item. What they make can use it.
+    Macros(BTreeMap<Package, usize>),
+    /// Places in such packages with items that could not be read.
+    Unread(BTreeMap<Package, usize>),
+    /// Packages that can have the item and are not loaded.
+    NotLoaded(BTreeSet<String>),
+}
+
+impl UserGap {
+    const MACROS: &str = "macro_gap";
+    const UNREAD: &str = "unread_item";
+}
+
+impl fmt::Display for UserGap {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let in_packages = |packages: &BTreeMap<Package, usize>| {
+            let packages = packages
+                .iter()
+                .map(|(package, count)| format!("{count} in {}", package.name));
+            packages.collect::<Vec<_>>().join(", ")
+        };
+        match self {
+            Self::Bodies => f.write_str(
+                "what the code of functions and constants names is not part of this answer",
+            ),
+            Self::Names { cause, users } => {
+                let count = |users: &PackageUsers| users.items.len() + users.imports.len();
+                let count: usize = users.values().map(count).sum();
+                write!(f, "{count} name something that is called like it: {cause}")
+            }
+            Self::OtherNames { cause, count } => write!(
+                f,
+                "{count} names of something else can be another name for it: {cause}"
+            ),
+            Self::Macros(packages) => write!(
+                f,
+                "macro calls that are not expanded can use it: {}",
+                in_packages(packages)
+            ),
+            Self::Unread(packages) => write!(
+                f,
+                "items that could not be read can use it: places with them are {}",
+                in_packages(packages)
+            ),
+            Self::NotLoaded(packages) => {
+                let first: Vec<_> = packages.iter().take(5).map(String::as_str).collect();
+                write!(
+                    f,
+                    "{} packages that can use it are not loaded: {}",
+                    packages.len(),
+                    first.join(", ")
+                )?;
+                match packages.len() > first.len() {
+                    true => f.write_str(", .."),
+                    false => Ok(()),
+                }
+            }
+        }
+    }
 }
 
 /// A line of a manifest.
@@ -173,6 +245,10 @@ pub struct PackageLinks {
     pub depends_on: Vec<Dependency>,
     /// The loaded packages that depend on it directly, and whether each does so only for tests.
     pub used_by: BTreeMap<Package, bool>,
+}
+
+fn uuid_value(id: Uuid) -> DataValue {
+    DataValue::Uuid(UuidWrapper(id))
 }
 
 fn one_id(id: Uuid) -> BTreeMap<String, DataValue> {
@@ -271,7 +347,8 @@ asked[file] := *syntax_edge{ source_id: $id, target_id: file, relation_kind @ 'N
 part[id] := asked[id]
 part[id] := part[outer], *syntax_edge{ source_id: outer, target_id: id, relation_kind @ 'NOW' },
     relation_kind in ["StructField", "UnionField", "EnumVariant", "VariantField", "TraitAssociatedItem"]
-part[id] := *type_user{ target_id: $id, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
+typed[id] := id = $id
+part[id] := impl_of[_, id]
 source[type] := part[owner], *type_use{ owner_id: owner, root_type_id: type @ 'NOW' }
 source[type] := source[outer], *type_contains{ parent_type_id: outer, child_type_id: type @ 'NOW' }
 contained[id] := asked[module], *syntax_edge{ source_id: module, target_id: id, relation_kind @ 'NOW' },
@@ -284,6 +361,7 @@ pub fn uses_of(db: &Database, item: Uuid) -> Result<Uses, DbError> {
     let now = Moment::now(db);
     let script = format!(
         r#"{SOURCE_RULES}
+{IMPLS_OF_TYPES}{SAME_PACKAGE}
 ?[target, path, cause, detail] := source[id], *outside_link{{ source_id: id, target_id: target @ 'NOW' }},
     path = null, cause = null, detail = null
 ?[target, path, cause, detail] := source[id],
@@ -330,6 +408,9 @@ name[id] := asked[id]
 crate[id] <- $crates
 name[type] := asked[id], crate[crate_id], *outside_user{ crate_id, target_id: id, source_id: type @ 'NOW' }
 owner[owner, role, depth] := name[id], *type_user{ target_id: id, role, owner_id: owner, depth @ 'NOW' }
+typed[id] := id = $id
+from_crate[id] := crate[id]
+owner[owner, role, depth] := impl_of[_, owner], role = 'ImplSelf', depth = 0
 
 import[id] := asked[item], *syntax_edge{ source_id: item, target_id: id, relation_kind @ 'NOW' },
     relation_kind == "ImportedBy"
@@ -359,16 +440,31 @@ glob[id] := of_module[id], *import{ id, is_glob @ 'NOW' }, is_glob == true
 "#;
 
 /// `fit[source, cause, detail, first]`: the types and `use` lines that name something called `$names`, without a link.
-/// `first` is the package that the path starts with.
+/// `first` is the package that the path starts with, or empty for a name that stays in its package. `counted[..]`: how many of
+/// those in `open_total` are among them.
 const POSSIBLE: &str = r#"
-open[source, cause, detail] := *outside_gap{ source_id: source, cause, detail @ 'NOW' }, is_in(cause, $causes)
-named[source, cause, detail, kind, path] := open[source, cause, detail], *outside_name{ source_id: source, kind, path @ 'NOW' }
-fit[source, cause, detail, first] := named[source, cause, detail, _, path], is_in(last(path), $names), first = first(path)
-fit[source, cause, detail, first] := named[source, cause, detail, kind, path], kind == 'Import', length(path) > 2,
-    is_in(get(path, length(path) - 2), $enum_names), first = first(path)
-?[id, how, cause, detail, first] := fit[source, cause, detail, first],
-    *type_user{ target_id: source, role: how, owner_id: id @ 'NOW' }
-?[id, how, cause, detail, first] := fit[id, cause, detail, first], *import{ id @ 'NOW' }, how = 'import'
+wanted_name[name] := name in $names
+at[source, owner] := crate_id in $crates, wanted_name[name], *open_name_at{ crate_id, name, source_id: source @ 'NOW' },
+    owner = crate_id
+named[source, owner, cause, detail, kind, path, first] := at[source, owner],
+    *outside_gap{ source_id: source, cause, detail @ 'NOW' }, is_in(cause, $causes),
+    *outside_name{ source_id: source, kind, path @ 'NOW' }, first = first(path)
+named[source, owner, cause, detail, kind, path, first] := at[source, owner],
+    *open_name{ namespace: owner, source_id: source, kind, cause, path @ 'NOW' }, detail = null, first = ''
+fit[source, cause, detail, first] := named[source, _, cause, detail, _, path, first], is_in(last(path), $names)
+fit[source, cause, detail, first] := named[source, _, cause, detail, kind, path, first], kind == 'Import',
+    length(path) > 2, is_in(get(path, length(path) - 2), $enum_names)
+fits[source] := fit[source, _, _, _]
+counted[owner, first, cause, detail, source] := fits[source], named[source, owner, cause, detail, _, _, first]
+way[owner, first] <- $ways
+?[id, how, cause, detail, first, count] := fit[source, cause, detail, first],
+    *type_user{ target_id: source, role: how, owner_id: id @ 'NOW' }, count = 1
+?[id, how, cause, detail, first, count] := fit[id, cause, detail, first], *import{ id @ 'NOW' }, how = 'import', count = 1
+total[cause, detail, sum(count)] := way[owner, first],
+    *open_total{ crate_id: owner, package: first, cause, detail, count @ 'NOW' }
+?[id, how, cause, detail, first, count] := total[cause, detail, count], id = null, how = null, first = null
+minus[cause, detail, count(source)] := way[owner, first], counted[owner, first, cause, detail, source]
+?[id, how, cause, detail, first, count] := minus[cause, detail, less], id = null, how = null, first = null, count = -less
 "#;
 
 /// Items and `use` lines, by how they use an item.
@@ -414,10 +510,19 @@ fn use_kind(role: &str) -> Result<(TypeUseRole, UseKind), DbError> {
     Ok((role, role.into()))
 }
 
-/// Who uses an item, in all loaded packages. The item and its own methods do not count, those in all impls of a type.
-pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
+/// Who names an item in a type, an impl or a `use` line, in all loaded packages. `code_uses::users_of` has those that
+/// name it in code, so an item is unused only if both say so. The item and its own methods do not count, those in all
+/// impls of a type. Who uses an alias of it, or an associated type that stands for it, is a question about that alias or
+/// type.
+pub fn users_of(db: &Database, item: Uuid) -> Result<Answer<Users, UserGap>, DbError> {
     let now = Moment::now(db);
-    let script = [outer_rules!("outer_of", "asked"), USERS, COMPUTE_ONCE].concat();
+    let script = [
+        outer_rules!("outer_of", "asked"),
+        IMPLS_OF_TYPES,
+        USERS,
+        COMPUTE_ONCE,
+    ]
+    .concat();
     let mut owners = BTreeMap::<_, BTreeSet<UseKind>>::new();
     let mut found = Found::default();
     let mut own = BTreeSet::from([item]);
@@ -439,7 +544,10 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
         }
     }
     let lines = Lines::read(now, &loaded)?;
-    let candidates = candidates(now, item, &found.imports, lines.can_miss_users())?;
+    let of = places(now, &loaded, &[item].into())?;
+    let of = of.get(&item).ok_or(DbError::NotFound)?.package.id;
+    let ways = Ways::to(of, &lines);
+    let (candidates, others) = open_names(now, item, &found.imports, &ways)?;
 
     let named = candidates.iter().map(|candidate| candidate.id);
     let parts = named.chain(owners.keys().copied()).collect::<BTreeSet<_>>();
@@ -463,36 +571,85 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
     found.items.retain(|id, _| !is_own(id));
 
     let mut possible = BTreeMap::<LinkGap, Found>::new();
-    if !candidates.is_empty() {
-        let of = &places.get(&item).ok_or(DbError::NotFound)?.package;
-        let ways = lines.ways_to(of.id);
-        for Candidate {
-            id,
-            kind,
-            cause,
-            first,
-        } in candidates
-        {
-            let id = item_of(id);
-            let user = &places.get(&id).ok_or(DbError::NotFound)?.package;
-            let is_known = found.items.contains_key(&id) || found.imports.contains(&id);
-            if is_known || is_own(&id) || !ways.contains(&(user.id, &first)) {
-                continue;
-            }
-            let of_cause = possible.entry(cause).or_default();
-            match kind {
-                Some(kind) => _ = of_cause.items.entry(id).or_default().insert(kind),
-                None => _ = of_cause.imports.insert(id),
-            }
+    for Candidate {
+        id,
+        kind,
+        cause,
+        first,
+    } in candidates
+    {
+        let id = item_of(id);
+        let user = &places.get(&id).ok_or(DbError::NotFound)?.package;
+        let is_known = found.items.contains_key(&id) || found.imports.contains(&id);
+        if is_known || is_own(&id) || !ways.has(user.id, &first) {
+            continue;
+        }
+        let of_cause = possible.entry(cause).or_default();
+        match kind {
+            Some(kind) => _ = of_cause.items.entry(id).or_default().insert(kind),
+            None => _ = of_cause.imports.insert(id),
         }
     }
-    let possible = possible
-        .into_iter()
-        .map(|(cause, found)| Ok((cause, found.by_package(&places)?)));
-    Ok(Users {
-        possible: possible.collect::<Result<_, DbError>>()?,
-        known: found.by_package(&places)?,
-    })
+    let mut gaps = vec![UserGap::Bodies];
+    for (cause, found) in possible {
+        let users = found.by_package(&places)?;
+        gaps.push(UserGap::Names { cause, users });
+    }
+    let others = others.into_iter();
+    gaps.extend(others.map(|(cause, count)| UserGap::OtherNames { cause, count }));
+    gaps.extend(not_read(now, &loaded, &ways.packages)?);
+    let mut not_loaded = left_out(now)?;
+    not_loaded.extend(ways.not_loaded);
+    if !not_loaded.is_empty() {
+        gaps.push(UserGap::NotLoaded(not_loaded));
+    }
+    Ok(Answer::new(found.by_package(&places)?, gaps))
+}
+
+/// What is not in the graph of these packages: calls that are not expanded, and items that could not be read.
+fn not_read(
+    now: Moment,
+    loaded: &Loaded,
+    packages: &BTreeSet<Uuid>,
+) -> Result<Vec<UserGap>, DbError> {
+    let script = "id[id] <- $ids
+        table[relation] <- $tables
+        ?[id, relation, count] := id[id], table[relation], *crate_ids{ namespace: id, relation, ids }, count = length(ids)";
+    let mut params = Database::ids_param(packages);
+    let tables = [UserGap::MACROS, UserGap::UNREAD];
+    let tables = tables.map(|table| DataValue::List(vec![table.into()]));
+    params.insert("tables".to_string(), DataValue::List(tables.into()));
+    let mut macros = BTreeMap::new();
+    let mut unread = BTreeMap::new();
+    for row in now.rows(script, params)? {
+        let (package, _) = loaded.0.get(&to_uuid(&row[0])?).ok_or(DbError::NotFound)?;
+        let of_table = match to_string(&row[1])?.as_str() {
+            UserGap::MACROS => &mut macros,
+            _ => &mut unread,
+        };
+        let count = to_usize(&row[2])?;
+        if count > 0 {
+            of_table.insert(package.clone(), count);
+        }
+    }
+    let gaps = [
+        (!macros.is_empty()).then_some(UserGap::Macros(macros)),
+        (!unread.is_empty()).then_some(UserGap::Unread(unread)),
+    ];
+    Ok(gaps.into_iter().flatten().collect())
+}
+
+/// The folders of members of a workspace that were unloaded.
+fn left_out(now: Moment) -> Result<BTreeSet<String>, DbError> {
+    let script = "?[left_out] := *workspace_metadata{ id, left_out @ 'NOW' }";
+    let mut folders = BTreeSet::new();
+    for row in now.rows(script, BTreeMap::new())? {
+        for folder in to_string_list(&row[0])? {
+            let name = std::path::Path::new(&folder).file_name();
+            folders.insert(name.map_or(folder.clone(), |name| name.to_string_lossy().into()));
+        }
+    }
+    Ok(folders)
 }
 
 /// Someone that names an item without a link.
@@ -501,18 +658,18 @@ struct Candidate {
     /// `None` for a `use` line.
     kind: Option<UseKind>,
     cause: LinkGap,
-    /// The package that the path starts with.
+    /// The package that the path starts with, or empty if the name stays in its own package.
     first: String,
 }
 
 /// Those that name something called like `item`. `imports`: the `use` lines that lead to it, which can give it other names.
-/// Most names without a link lead to packages that are not loaded, so these are only read if they can matter.
-fn candidates(
+/// With them come the numbers of all other open names that can lead to its package, by the cause.
+fn open_names(
     now: Moment,
     item: Uuid,
     imports: &BTreeSet<Uuid>,
-    with_not_loaded: bool,
-) -> Result<Vec<Candidate>, DbError> {
+    ways: &Ways,
+) -> Result<(Vec<Candidate>, BTreeMap<LinkGap, usize>), DbError> {
     let script = [
         "wanted[id] := id = $item\n",
         &item_rules(),
@@ -532,30 +689,50 @@ fn candidates(
         is_enum |= row[1].get_str() == Some(crate::NodeType::Enum.relation_str());
     }
     let enum_names = if is_enum { names.clone() } else { Vec::new() };
-    let causes = LinkGap::OPEN.iter();
-    let causes = causes.filter(|cause| with_not_loaded || **cause != "NotStored");
-    let causes = causes.map(|cause| DataValue::from(*cause)).collect();
+    let causes = OPEN_CAUSES.map(DataValue::from).to_vec();
+    let crates = ways.packages.iter().map(|id| uuid_value(*id)).collect();
+    let pairs = ways.names.iter();
+    let pairs =
+        pairs.map(|(id, name)| DataValue::List(vec![uuid_value(*id), name.as_str().into()]));
     let params = [
         ("names", names),
         ("enum_names", enum_names),
         ("causes", causes),
+        ("crates", crates),
+        ("ways", pairs.collect()),
     ];
     let params = params.map(|(name, list)| (name.to_string(), DataValue::List(list)));
     let script = [POSSIBLE, COMPUTE_ONCE].concat();
-    let rows = now.rows(&script, params.into())?;
-    let rows = rows.iter().map(|row| {
-        let kind = match to_string(&row[1])?.as_str() {
-            "import" => None,
-            role => Some(use_kind(role)?.1),
+    let mut found = Vec::new();
+    let mut counts = BTreeMap::<LinkGap, i64>::new();
+    for row in now.rows(&script, params.into())? {
+        let [id, how, cause, detail, first, count] = &row[..] else {
+            unreachable!("the query has six columns")
         };
-        Ok(Candidate {
-            id: to_uuid(&row[0])?,
-            kind,
-            cause: LinkGap::read(&to_string(&row[2])?, row[3].get_str())?,
-            first: to_string(&row[4])?,
-        })
+        let cause = LinkGap::read(&to_string(cause)?, detail.get_str())?;
+        if *id == DataValue::Null {
+            let count = count.get_int();
+            let count = count.ok_or_else(|| DbError::Cozo(format!("no count: {row:?}")))?;
+            *counts.entry(cause).or_default() += count;
+            continue;
+        }
+        found.push(Candidate {
+            id: to_uuid(id)?,
+            kind: match to_string(how)?.as_str() {
+                "import" => None,
+                role => Some(use_kind(role)?.1),
+            },
+            cause,
+            first: to_string(first)?,
+        });
+    }
+    let counts = counts.into_iter().filter(|(_, count)| *count != 0);
+    let counts = counts.map(|(cause, count)| {
+        let count = usize::try_from(count);
+        let count = count.map_err(|_| DbError::Cozo("`open_total` has too few names".to_string()));
+        Ok((cause, count?))
     });
-    rows.collect()
+    Ok((found, counts.collect::<Result<_, DbError>>()?))
 }
 
 /// The lines of the manifests of all loaded packages.
@@ -563,6 +740,7 @@ struct Lines(Vec<Line>);
 
 struct Line {
     owner: Uuid,
+    package: String,
     name: String,
     is_dev: bool,
     loaded: Option<Uuid>,
@@ -572,13 +750,14 @@ struct Line {
 impl Lines {
     /// The table is small, so reading all of it is cheap.
     fn read(now: Moment, loaded: &Loaded) -> Result<Self, DbError> {
-        let script = "?[owner_id, name, kind, package_id, folder, locked, source] :=
-            *dependency{ owner_id, name, kind, package_id, folder, locked, source @ 'NOW' }";
+        let script = "?[owner_id, name, kind, package_id, folder, locked, source, package] :=
+            *dependency{ owner_id, name, kind, package_id, folder, locked, source, package @ 'NOW' }";
         let rows = now.rows(script, BTreeMap::new())?;
         let lines = rows.iter().map(|row| {
             let found = loaded.package(&to_uuid(&row[3])?, &row[4], &row[5]);
             Ok(Line {
                 owner: to_uuid(&row[0])?,
+                package: to_string(&row[7])?,
                 name: to_string(&row[1])?,
                 is_dev: row[2].get_str() == Some("Dev"),
                 loaded: found.map(|package| package.id),
@@ -588,17 +767,9 @@ impl Lines {
         Ok(Self(lines.collect::<Result<_, DbError>>()?))
     }
 
-    /// Whether a package that is not loaded can have items of loaded ones. A registry takes no package that depends on a
-    /// folder, so one that comes from there can only have items of others that do.
-    fn can_miss_users(&self) -> bool {
-        self.0.iter().any(|line| match line.loaded {
-            Some(_) => line.is_registry,
-            None => !line.is_registry,
-        })
-    }
-
-    /// The dependencies through which the items of `target` can be reached, each with the package that has the line.
-    fn ways_to(&self, target: Uuid) -> BTreeSet<(Uuid, &str)> {
+    /// The dependencies through which the items of `target` can be reached. A registry takes no package that depends on a
+    /// folder, so one that is not loaded and comes from there can only have items of others that do.
+    fn ways_to(&self, target: Uuid) -> Vec<&Line> {
         let mut own = self.0.iter().filter(|line| line.loaded == Some(target));
         let from_registry = own.any(|line| line.is_registry);
         let leads = |line: &Line, with_it: &BTreeSet<Uuid>| match line.loaded {
@@ -618,7 +789,37 @@ impl Lines {
             }
         }
         let ways = self.0.iter().filter(|line| leads(line, &with_it));
-        ways.map(|line| (line.owner, line.name.as_str())).collect()
+        ways.collect()
+    }
+}
+
+/// How the items of one package can be reached.
+struct Ways {
+    /// The packages that can name them, with their own.
+    packages: BTreeSet<Uuid>,
+    /// The dependencies that can lead there: the package that has one, and its name there. A path that starts with an empty
+    /// name stays in its package.
+    names: BTreeSet<(Uuid, String)>,
+    not_loaded: BTreeSet<String>,
+}
+
+impl Ways {
+    fn to(target: Uuid, lines: &Lines) -> Self {
+        let ways = lines.ways_to(target);
+        let packages = ways.iter().map(|line| line.owner).chain([target]);
+        let packages: BTreeSet<_> = packages.collect();
+        let names = ways.iter().map(|line| (line.owner, line.name.clone()));
+        let own = packages.iter().map(|id| (*id, String::new()));
+        let not_loaded = ways.iter().filter(|line| line.loaded.is_none());
+        Self {
+            names: names.chain(own).collect(),
+            not_loaded: not_loaded.map(|line| line.package.clone()).collect(),
+            packages,
+        }
+    }
+
+    fn has(&self, user: Uuid, first: &str) -> bool {
+        self.names.contains(&(user, first.to_string()))
     }
 }
 
