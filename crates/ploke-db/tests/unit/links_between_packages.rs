@@ -397,6 +397,14 @@ fn lines_of(db: &Database, package: &Package, users: PackageUsers) -> BTreeSet<S
         );
         lines.insert(line);
     }
+    #[cfg(feature = "body_uses")]
+    for address in addresses_of(db, &users.code.into_keys().collect()).expect("addresses") {
+        let path = address.module_path.join("::");
+        lines.insert(format!(
+            "{package} code {} {path}::{}",
+            address.kind, address.name
+        ));
+    }
     for (how, modules) in [("use", users.imports), ("glob", users.globs)] {
         let modules = modules.iter().map(|module| module.module_path.join("::"));
         lines.extend(modules.map(|module| format!("{package} {how} {module}")));
@@ -1133,6 +1141,8 @@ fn gaps_as_lines(gaps: &[UserGap]) -> BTreeSet<String> {
     };
     let lines = gaps.iter().flat_map(|gap| match gap {
         UserGap::Bodies => vec!["bodies".to_string()],
+        #[cfg(feature = "body_uses")]
+        UserGap::Code(gap) => vec![format!("in code: {gap}")],
         UserGap::Names { .. } => Vec::new(),
         UserGap::OtherNames { cause, count } => vec![format!("other names: {count} {cause:?}")],
         UserGap::Macros(packages) => of_packages("macros", packages),
@@ -1150,9 +1160,14 @@ fn what_can_hide_a_user_is_told() {
     let db = index(root);
     let missing = |db: &Database, place: &str| gaps_as_lines(&missing_users(db, place));
     // Only `alone` is without anything open
-    assert_eq!(missing(&db, "struct crate::Sign"), lines(&["bodies"]));
+    #[cfg(feature = "body_uses")]
+    assert!(matches!(
+        users_of(&db, id_of(&db, "struct crate::Sign")),
+        Ok(Answer::All(_))
+    ));
     let neon = missing(&db, "struct crate::signs::Neon");
     let expected = [
+        #[cfg(not(feature = "body_uses"))]
         "bodies",
         "macros: 1 in middle",
         // `base::Neo`, `base::Tube` and `base::Mode::Off`

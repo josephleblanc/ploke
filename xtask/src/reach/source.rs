@@ -1635,8 +1635,8 @@ mod tests {
             ..Names::default()
         };
         let is_off = |condition: &str| {
-            let item: syn::ItemFn = syn::parse_str(&format!("#[cfg({condition})] fn f() {{}}"))
-                .expect("a function");
+            let item: syn::ItemFn =
+                syn::parse_str(&format!("#[cfg({condition})] fn f() {{}}")).expect("a function");
             is_off(&item.attrs, &names)
         };
         assert!(is_off("feature = \"nobody\""));

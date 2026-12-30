@@ -164,6 +164,7 @@ reads it in Rust.
   in the link: this one, one of several, or any impl of the item of a trait. Where there is no Rust code to read, the row says why: foreign, made by a derive, not readable.
 - **`body_outside`**: where the paths outside end. Apart from `body`, since it changes when the other package does. A path that was not looked up is an error when read.
 - **`body_user`, `body_outside_user`**: the way back, IDs only.
+- **`open_code_at`, `open_code_total`**: the way back for the gaps, by name, so that the question who uses an item does not read all code.
 - **From the item of a trait to those of its impls** there is no table: `type_user` (role `ImplTrait`) and `syntax_edge` have it, and are joined when asked.
 - **Reading** gives `Answer`: complete, or at least this much with the gaps. `users_of` counts everything that can hide a user, so it is complete only in a small package.
 - **Older databases:** the app and `import_from_backup` refuse them by their format. `create_new_backup_default` does not look at the format, and `ploke-eval` opens its
