@@ -215,7 +215,7 @@ item_rows! {
     file_const_static: module("src/const_static.rs", ROOT, "const_static")
         => file("const_static", "src/const_static.rs", vec![], (22, allowed(&["dead_code", "unused_mut"]), true)),
     // Without `CfgEnum`, whose feature is off.
-    file_enums: module("src/enums.rs", ROOT, "enums") => file("enums", "src/enums.rs", vec![], (16, vec![], false)),
+    file_enums: module("src/enums.rs", ROOT, "enums") => file("enums", "src/enums.rs", vec![], (18, vec![], false)),
     file_impls: module("src/impls.rs", ROOT, "impls") => file("impls", "src/impls.rs", vec!["Debug"], (21, vec![], false)),
     file_imports: module("src/imports.rs", ROOT, "imports") => file(
         "imports",
@@ -232,7 +232,7 @@ item_rows! {
     ),
     file_macros: module("src/macros.rs", ROOT, "macros")
         => file("macros", "src/macros.rs", vec!["documented_macro"], (5, allowed(&["unused_macros"]), true)),
-    file_structs: module("src/structs.rs", ROOT, "structs") => file("structs", "src/structs.rs", vec![], (7, vec![], false)),
+    file_structs: module("src/structs.rs", ROOT, "structs") => file("structs", "src/structs.rs", vec![], (8, vec![], false)),
     file_traits: module("src/traits.rs", ROOT, "traits") => file("traits", "src/traits.rs", vec!["Debug"], (20, vec![], false)),
     file_type_alias: module("src/type_alias.rs", ROOT, "type_alias")
         => file("type_alias", "src/type_alias.rs", vec![], (20, vec![], false)),
@@ -369,6 +369,8 @@ pub fn function_row(
     text: ItemText,
 ) -> ExpectedFunctionNode {
     ExpectedFunctionNode {
+        header: plain_header(),
+        variadic: None,
         name,
         visibility: Public,
         parameters,
@@ -386,6 +388,10 @@ pub fn function_row(
 item_rows! {
     FUNCTIONS: FunctionNode, as_function;
     function_const: function("src/const_static.rs", CONSTS, "five") => ExpectedFunctionNode {
+        header: ExpectedFnHeader {
+            is_const: true,
+            ..plain_header()
+        },
         visibility: Inherited,
         return_type_is_some: true,
         ..function_row("five", vec![], text("const fn five() -> i32 {", "\n}"))
@@ -450,6 +456,8 @@ pub fn trait_row(
     first: &'static str,
 ) -> ExpectedTraitNode {
     ExpectedTraitNode {
+        is_unsafe: false,
+        is_auto: false,
         super_lifetimes: vec![],
         name,
         visibility,

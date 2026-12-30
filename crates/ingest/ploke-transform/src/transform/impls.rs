@@ -75,6 +75,7 @@ fn process_impl(imple: &ImplNode) -> BTreeMap<String, DataValue> {
             schema.is_negative().to_string(),
             DataValue::Bool(imple.is_negative),
         ),
+        (schema.is_unsafe().to_string(), imple.is_unsafe.into()),
         (schema.self_type().to_string(), cozo_self_ty),
         (schema.span().to_string(), cozo_span),
         (schema.trait_type().to_string(), cozo_trait_id_ty),
@@ -113,6 +114,7 @@ fn process_methods(imple_any_id: AnyNodeId, method: MethodNode) -> BTreeMap<Stri
         .map(|s| DataValue::from(s.as_str()))
         .unwrap_or(DataValue::Null);
     params.insert(schema.body().to_string(), cozo_body);
+    params.extend(functions::header_columns(&method.header, &method.variadic));
     params.insert(schema.owner_id().to_string(), imple_any_id.to_cozo_uuid());
     params
 }

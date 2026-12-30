@@ -21,7 +21,11 @@ pub trait Get<T> { type Out; const N: u8; fn get(a: T) -> T; }
 ";
 
 /// `@` stands for the type.
-const PLACES: [&str; 23] = [
+const PLACES: [&str; 27] = [
+    "#[derive(Clone)] pub struct S<T: Into<@>>(Box<@>, T);",
+    "wrap! { #[derive(Clone, Default)] pub enum E<T: Get<@>> { #[default] A, B(T, @), C(T::Out) } }",
+    "unsafe extern \"C\" { pub safe fn e(a: @) -> @; }",
+    "impl Lamp { fn bare(a: @) -> @; }",
     "pub struct S { a: @, pub b: Box<@> }",
     "pub struct S(@, #[cfg(unix)] @, #[cfg(windows)] absent!());",
     "pub struct S<T: Into<@> = @>(T) where Box<@>: Clone;",

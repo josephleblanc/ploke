@@ -1,16 +1,16 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
 use crate::parser::expand::{
-    Call, CallKind, Definition, Entered, Entry, Home, Marks, Reserved, RestatedItems, Site, Source,
-    Step, TypesOfCalls, Use,
+    Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, Reserved, RestatedItems,
+    Site, Source, Step, TypesOfCalls, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, CallPlace, ItemSpan, MacroCall,
-    MacroCallOwner, MacroNodeId, PrimaryNodeId,
+    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, CallPlace, DeriveInputId, ItemSpan,
+    MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, UnreadCause, UnreadItem,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -19,10 +19,16 @@ use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::{ItemKind, PackagePath};
+use ploke_mbe::{DeriveInput, DeriveItem, DerivePath};
+use proc_macro2::TokenStream;
 use quote::ToTokens;
-use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
+use syn::parse::{ParseStream, Parser as _};
+use syn::spanned::Spanned as _;
+use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
+use super::attribute_processing::{extract_cfg_strings, should_include_item};
 use super::calculate_cfg_hash_bytes;
+use super::new_words::NewWords;
 use super::type_processing::{as_written, for_lifetimes, get_or_create_type, split_bounds};
 
 use {
@@ -84,6 +90,8 @@ pub struct VisitorState {
 
     /// The types in `code_graph`.
     pub(crate) type_ids: HashSet<AnyTypeId>,
+    /// What the parsed text is missing. Only `code_visitor_syn1.rs` has such words.
+    pub(super) new_words: NewWords,
 }
 
 impl VisitorState {
@@ -143,6 +151,7 @@ impl VisitorState {
                 use_statements: Vec::new(),
                 macro_calls: Vec::new(),
                 foreign_types: Vec::new(),
+                unread_items: Vec::new(),
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,
@@ -169,6 +178,7 @@ impl VisitorState {
             linked: Default::default(),
             repeats: HashMap::new(),
             type_ids: HashSet::new(),
+            new_words: NewWords::default(),
         }
     }
 
@@ -221,7 +231,7 @@ impl VisitorState {
             CallKind::Rules { path_start, .. } => self.macro_path(path, path_start),
             CallKind::Attribute => (path, None),
         };
-        let id = self.macro_call_id(&path.join("::"), outer, &cfgs);
+        let id = self.macro_call_id(&path.join("::"), outer.map(AnyNodeId::from), &cfgs);
         let gap = match kind {
             CallKind::Rules { .. } => CallGap::TurnedOff,
             CallKind::Attribute => CallGap::Attribute,
@@ -254,6 +264,7 @@ impl VisitorState {
             id,
             path,
             place: CallPlace::Items(owner),
+            derives_on: None,
             span,
             cfgs,
             outer,
@@ -277,6 +288,155 @@ impl VisitorState {
             path[0] = "$crate".to_string();
         }
         (path, home)
+    }
+
+    /// Records each entry of the `#[derive(..)]` on an item. The scope has to be the one around the item.
+    pub(crate) fn record_derives(&mut self, on: DeriveInputId, item: DeriveInput) {
+        let attributes = item.attributes();
+        if !DerivePath::has_some(attributes) {
+            return;
+        }
+        let own_cfgs = extract_cfg_strings(attributes);
+        match DerivePath::all(attributes) {
+            Ok(paths) => {
+                let active_cfg = &self.active_cfg;
+                let is_active = |attributes: &[_]| should_include_item(attributes, active_cfg);
+                let item = match self.types.has_some() {
+                    true => self.read_with_types(item),
+                    false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
+                };
+                let outcome = CallOutcome::Gap(CallGap::TurnedOff);
+                let Some((calls, site)) = self.push_derives(on, own_cfgs, paths, outcome) else {
+                    return;
+                };
+                let builds = &self.code_graph.macro_calls[calls.clone()];
+                let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
+                self.entries.push(Entry::Derives(Derives {
+                    item,
+                    builds: self.active_cfg.builds(builds),
+                    calls,
+                    level: match &self.source {
+                        Source::File(_) => 0,
+                        Source::Made(made) => made.level,
+                    },
+                    site,
+                }));
+            }
+            Err(error) => {
+                let is_derive =
+                    |it: &&syn::Attribute| DerivePath::has_some(std::slice::from_ref(*it));
+                let attribute = attributes.iter().find(is_derive).expect("there is one");
+                let bytes = attribute.span().byte_range();
+                self.record_unread_derive(on, own_cfgs, bytes, error.to_string());
+            }
+        }
+    }
+
+    /// Reads what derives need of an item with the types that the calls in it made.
+    fn read_with_types(&self, item: DeriveInput) -> Result<DeriveItem, String> {
+        let is_active = |attributes: &[_]| should_include_item(attributes, &self.active_cfg);
+        let tokens = match item {
+            DeriveInput::Struct(item) => self.with_types(item),
+            DeriveInput::Enum(item) => self.with_types(item),
+            DeriveInput::Union(item) => self.with_types(item),
+        };
+        let item = syn::parse2(tokens).map_err(|error| error.to_string())?;
+        let item = match &item {
+            syn::Item::Struct(item) => DeriveInput::Struct(item),
+            syn::Item::Enum(item) => DeriveInput::Enum(item),
+            syn::Item::Union(item) => DeriveInput::Union(item),
+            _ => unreachable!("only types change"),
+        };
+        DeriveItem::read(item, &is_active).map_err(|error| error.to_string())
+    }
+
+    /// Records a `#[derive(..)]` whose entries or whose item cannot be read.
+    pub(crate) fn record_unread_derive(
+        &mut self,
+        on: DeriveInputId,
+        own_cfgs: Vec<String>,
+        bytes: Range<usize>,
+        error: String,
+    ) {
+        let names = vec!["derive".to_string()];
+        let outcome = CallOutcome::Gap(CallGap::Derive(error));
+        self.push_derives(on, own_cfgs, vec![DerivePath { names, bytes }], outcome);
+    }
+
+    fn push_derives(
+        &mut self,
+        on: DeriveInputId,
+        own_cfgs: Vec<String>,
+        paths: Vec<DerivePath>,
+        outcome: CallOutcome,
+    ) -> Option<(Range<usize>, Site)> {
+        let scope = self.current_primary_defn_scope.last().copied();
+        let owner = scope.and_then(MacroCallOwner::in_scope)?;
+        let own_cfgs = self.with_call_cfgs(own_cfgs);
+        let cfgs = [&self.current_scope_cfgs[..], &own_cfgs].concat();
+        let outer = match &self.source {
+            Source::File(_) => None,
+            Source::Made(made) => Some(made.call),
+        };
+        let first = self.code_graph.macro_calls.len();
+        for path in paths {
+            let id = self.macro_call_id(&path.names.join("::"), Some(on.into()), &cfgs);
+            let span = self.item_span(path.bytes);
+            self.code_graph.macro_calls.push(MacroCall {
+                id,
+                path: path.names,
+                place: CallPlace::Items(owner),
+                derives_on: Some(on),
+                span,
+                cfgs: cfgs.clone(),
+                outer,
+                definition: None,
+                package: None,
+                made_text: None,
+                outcome: outcome.clone(),
+            });
+        }
+        let site = Site {
+            owner,
+            module_path: self.current_module_path.clone(),
+            scopes: self.current_primary_defn_scope.clone(),
+            scope_cfgs: self.current_scope_cfgs.clone(),
+            own_cfgs,
+        };
+        Some((first..self.code_graph.macro_calls.len(), site))
+    }
+
+    /// Records code in the place of an item that the parser cannot name. In a function body it is no part of the graph.
+    pub(super) fn record_unread_item(&mut self, item: impl ToTokens) {
+        let item = item.to_token_stream();
+        let range = self.new_words.start_of(&item)..item.span().byte_range().end;
+        let item = self.new_words.restore(item);
+        let split = |input: ParseStream| {
+            let attributes = input.call(Attribute::parse_outer)?;
+            Ok((attributes, input.parse::<TokenStream>()?))
+        };
+        // If they cannot be read either, no condition is known, and the item is reported.
+        let (attributes, code) = split.parse2(item.clone()).unwrap_or((Vec::new(), item));
+        if !should_include_item(&attributes, &self.active_cfg) {
+            return;
+        }
+        let scope = self.current_primary_defn_scope.last().copied();
+        let Some(owner) = scope.and_then(MacroCallOwner::in_scope) else {
+            return;
+        };
+        let is_doc = |attribute: &&Attribute| attribute.path().is_ident("doc");
+        let shown = attributes.iter().filter(|attribute| !is_doc(attribute));
+        let shown = shown.map(ToTokens::to_token_stream).chain([code]);
+        let own_cfgs = self.with_call_cfgs(extract_cfg_strings(&attributes));
+        let item = UnreadItem {
+            text: shown.collect::<TokenStream>().to_string(),
+            file: self.current_file_path.as_path().to_path_buf(),
+            owner,
+            span: self.item_span(range),
+            cfgs: [&self.current_scope_cfgs[..], &own_cfgs].concat(),
+            cause: UnreadCause::Syntax,
+        };
+        self.code_graph.unread_items.push(item);
     }
 
     /// Whether a macro call makes a second item with this name. `macro_rules!` cannot put names together, so
@@ -360,7 +520,13 @@ impl VisitorState {
         item_tokens: &proc_macro2::TokenStream,
     ) -> TrackingHash {
         // Directly call the core generation function using state context
-        TrackingHash::generate(self.crate_namespace, &self.current_file_path, item_tokens)
+        let item_tokens = self.new_words.restore(item_tokens.clone());
+        TrackingHash::generate(self.crate_namespace, &self.current_file_path, &item_tokens)
+    }
+
+    /// The code of a body or value.
+    pub(super) fn source_text(&self, code: impl ToTokens) -> String {
+        self.new_words.restore(code.to_token_stream()).to_string()
     }
 
     // --- End Conditional Methods ---

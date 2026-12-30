@@ -17,6 +17,7 @@ pub(super) fn transform_macro_calls(
         let owner = cozo_id(call.owner());
         let cfgs = call.cfgs.into_iter().map(DataValue::from).collect();
         let outer = call.outer.map(cozo_id);
+        let derives_on = call.derives_on.map(cozo_id);
         let definition = call.definition.map(cozo_id);
         let (place, made_type) = match call.place {
             CallPlace::Items(_) => ("Items", None),
@@ -31,6 +32,10 @@ pub(super) fn transform_macro_calls(
             (
                 schema.type_id().to_string(),
                 made_type.unwrap_or(DataValue::Null),
+            ),
+            (
+                schema.derives_on().to_string(),
+                derives_on.unwrap_or(DataValue::Null),
             ),
             (
                 schema.outer_id().to_string(),
@@ -87,17 +92,21 @@ pub(super) fn transform_item_of_call(
     let Some(call) = span.call() else {
         return Ok(());
     };
-    let made_span = match span {
-        ItemSpan::Written { .. } => DataValue::Null,
-        ItemSpan::Made { start, end, .. } => {
-            DataValue::List(vec![i64::from(start).into(), i64::from(end).into()])
-        }
-    };
     let schema = &ItemOfCallSchema::SCHEMA;
     let row = BTreeMap::from([
         (schema.item_id().to_string(), cozo_id(item)),
         (schema.call_id().to_string(), cozo_id(call)),
-        (schema.made_span().to_string(), made_span),
+        (schema.made_span().to_string(), cozo_made_span(span)),
     ]);
     db.put_row(schema.relation, row)
+}
+
+/// Its bytes in what the call made. Null if its text is in the file.
+pub(super) fn cozo_made_span(span: ItemSpan) -> DataValue {
+    match span {
+        ItemSpan::Written { .. } => DataValue::Null,
+        ItemSpan::Made { start, end, .. } => {
+            DataValue::List(vec![i64::from(start).into(), i64::from(end).into()])
+        }
+    }
 }

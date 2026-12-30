@@ -96,6 +96,13 @@ pub(crate) struct TypesOfCalls {
     made: HashMap<usize, Arc<MadeType>>,
 }
 
+impl TypesOfCalls {
+    /// Whether the item that is visited has some.
+    pub(crate) fn has_some(&self) -> bool {
+        !self.here.is_empty()
+    }
+}
+
 impl VisitorState {
     /// Lets a piece of the text wait until the calls in its types are expanded. `range`: the whole text if it is a
     /// list of items in an impl, a trait or an `extern` block.
@@ -167,7 +174,11 @@ impl VisitorState {
         let span = self.item_span(range.clone());
         let (path, home) = self.macro_path(path, range.start);
         // A name of its own, so that calls in types do not change the numbers of the others.
-        let id = self.macro_call_id(&format!("type {}", path.join("::")), outer, &cfgs);
+        let id = self.macro_call_id(
+            &format!("type {}", path.join("::")),
+            outer.map(AnyNodeId::from),
+            &cfgs,
+        );
         let range = self.in_source(range);
         self.entries.push(Entry::Call(Call {
             index,
@@ -184,6 +195,7 @@ impl VisitorState {
             id,
             path,
             place: CallPlace::Type { owner, made: None },
+            derives_on: None,
             span,
             cfgs,
             outer,
@@ -249,9 +261,9 @@ impl VisitorState {
     /// Puts what the calls in types made in their place, for the name of an impl.
     pub(crate) fn with_types(&self, tokens: impl quote::ToTokens) -> TokenStream {
         let tokens = tokens.to_token_stream();
-        match self.types.here.is_empty() {
-            true => tokens,
-            false => self.replace_calls(tokens, &self.types.here, self.text_start),
+        match self.types.has_some() {
+            true => self.replace_calls(tokens, &self.types.here, self.text_start),
+            false => tokens,
         }
     }
 
@@ -315,6 +327,11 @@ impl OpenFile {
             match entry {
                 Entry::Step(_) => {}
                 Entry::Call(call) => self.set_outcome(call.index, CallOutcome::Gap(gap.clone())),
+                Entry::Derives(derives) => {
+                    for call in derives.calls {
+                        self.set_outcome(call, CallOutcome::Gap(gap.clone()));
+                    }
+                }
                 Entry::Visit(waiting) => {
                     crate::parser::visitor::with_texts(|| self.visit_waiting(waiting, package));
                     left.extend(self.take_entries().into_iter().rev());

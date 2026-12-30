@@ -29,6 +29,21 @@ pub enum TransformError {
     #[error("no module contains `{0}`")]
     ItemOutsideModules(String),
 
+    #[error(
+        "package `{package}`: two items have one key in the table `{table}`, {key}: one with {}, the other with {}. \
+         This is a fault in ploke; storing the package would lose one of them",
+        contents[0],
+        contents[1]
+    )]
+    TwoContents {
+        package: String,
+        table: String,
+        /// The columns of the key, with the name of an item beside its ID where it is known.
+        key: String,
+        /// Of both rows, the name and what differs.
+        contents: [String; 2],
+    },
+
     #[error("Data transformation failed: {0}")]
     Transformation(String),
 

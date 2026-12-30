@@ -11,7 +11,7 @@ use quote::ToTokens;
 use super::ActiveCfg;
 use super::attribute_processing as attributes;
 use super::attribute_processing_syn1 as attributes_syn1;
-use super::supported_syntax::{known_foreign_item, tilde_const_bound};
+use super::supported_syntax::{BareMethod, known_foreign_item, tilde_const_bound};
 use crate::parser::utils::unread;
 
 /// A macro call in place of a type. All positions are bytes of the text that was parsed.
@@ -104,15 +104,6 @@ macro_rules! find_calls {
             });
         }
 
-        fn visit_impl_item(&mut self, item: &'ast $syn::ImplItem) {
-            let own = $attributes::impl_item_attributes(item);
-            let is_active = $attributes::should_include_item(own, self.active);
-            let cfgs = $attributes::extract_cfg_strings(own);
-            self.part(is_active, cfgs, |this| {
-                $syn::visit::visit_impl_item(this, item)
-            });
-        }
-
         fn visit_trait_item(&mut self, item: &'ast $syn::TraitItem) {
             let own = $attributes::trait_item_attributes(item);
             let is_active = $attributes::should_include_item(own, self.active);
@@ -149,8 +140,25 @@ impl<'ast> syn::visit::Visit<'ast> for Finder<'_> {
         super::code_visitor::inside
     );
 
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let bare = match item {
+            syn::ImplItem::Verbatim(tokens) => BareMethod::read(tokens),
+            _ => None,
+        };
+        let own = match &bare {
+            Some(method) => &method.attrs,
+            None => attributes::impl_item_attributes(item),
+        };
+        let is_active = attributes::should_include_item(own, self.active);
+        let cfgs = attributes::extract_cfg_strings(own);
+        self.part(is_active, cfgs, |this| match &bare {
+            Some(method) => syn::visit::visit_signature(this, &method.sig),
+            None => syn::visit::visit_impl_item(this, item),
+        });
+    }
+
     fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
-        if let Some(known) = known_foreign_item(item) {
+        if let Some((known, _)) = known_foreign_item(item) {
             syn::visit::visit_foreign_item(self, &known);
         }
     }
@@ -174,6 +182,15 @@ impl<'ast> syn1::visit::Visit<'ast> for Finder<'_> {
         attributes::generic_param_attributes_syn1,
         super::code_visitor_syn1::inside
     );
+
+    fn visit_impl_item(&mut self, item: &'ast syn1::ImplItem) {
+        let own = attributes_syn1::impl_item_attributes(item);
+        let is_active = attributes_syn1::should_include_item(own, self.active);
+        let cfgs = attributes_syn1::extract_cfg_strings(own);
+        self.part(is_active, cfgs, |this| {
+            syn1::visit::visit_impl_item(this, item)
+        });
+    }
 
     fn visit_type_param(&mut self, param: &'ast syn1::TypeParam) {
         if unread::in_param(param) {

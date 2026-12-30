@@ -12,6 +12,8 @@ define_schema!(MacroCallSchema {
     owner_id: "Uuid",
     // The type that the call makes. Null for items, and if the call is not expanded.
     type_id: "Uuid?",
+    // Of a derive: the struct, enum or union that it is on.
+    derives_on: "Uuid?",
     // The call that made this one.
     outer_id: "Uuid?",
     // The definition that the name means here.

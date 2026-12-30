@@ -1,554 +1,570 @@
 # Library of rustix-1.1.2, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc const crate::backend::io::errno::<Errno>::ACCESS
-1 assoc const crate::backend::io::errno::<Errno>::ADDRINUSE
-1 assoc const crate::backend::io::errno::<Errno>::ADDRNOTAVAIL
-1 assoc const crate::backend::io::errno::<Errno>::ADV
-1 assoc const crate::backend::io::errno::<Errno>::AFNOSUPPORT
-1 assoc const crate::backend::io::errno::<Errno>::AGAIN
-1 assoc const crate::backend::io::errno::<Errno>::ALREADY
-1 assoc const crate::backend::io::errno::<Errno>::BADE
-1 assoc const crate::backend::io::errno::<Errno>::BADF
-1 assoc const crate::backend::io::errno::<Errno>::BADFD
-1 assoc const crate::backend::io::errno::<Errno>::BADMSG
-1 assoc const crate::backend::io::errno::<Errno>::BADR
-1 assoc const crate::backend::io::errno::<Errno>::BADRQC
-1 assoc const crate::backend::io::errno::<Errno>::BADSLT
-1 assoc const crate::backend::io::errno::<Errno>::BFONT
-1 assoc const crate::backend::io::errno::<Errno>::BUSY
-1 assoc const crate::backend::io::errno::<Errno>::CANCELED
-1 assoc const crate::backend::io::errno::<Errno>::CHILD
-1 assoc const crate::backend::io::errno::<Errno>::CHRNG
-1 assoc const crate::backend::io::errno::<Errno>::COMM
-1 assoc const crate::backend::io::errno::<Errno>::CONNABORTED
-1 assoc const crate::backend::io::errno::<Errno>::CONNREFUSED
-1 assoc const crate::backend::io::errno::<Errno>::CONNRESET
-1 assoc const crate::backend::io::errno::<Errno>::DEADLK
-1 assoc const crate::backend::io::errno::<Errno>::DEADLOCK
-1 assoc const crate::backend::io::errno::<Errno>::DESTADDRREQ
-1 assoc const crate::backend::io::errno::<Errno>::DOM
-1 assoc const crate::backend::io::errno::<Errno>::DOTDOT
-1 assoc const crate::backend::io::errno::<Errno>::DQUOT
-1 assoc const crate::backend::io::errno::<Errno>::EXIST
-1 assoc const crate::backend::io::errno::<Errno>::FAULT
-1 assoc const crate::backend::io::errno::<Errno>::FBIG
-1 assoc const crate::backend::io::errno::<Errno>::HOSTDOWN
-1 assoc const crate::backend::io::errno::<Errno>::HOSTUNREACH
-1 assoc const crate::backend::io::errno::<Errno>::HWPOISON
-1 assoc const crate::backend::io::errno::<Errno>::IDRM
-1 assoc const crate::backend::io::errno::<Errno>::ILSEQ
-1 assoc const crate::backend::io::errno::<Errno>::INPROGRESS
-1 assoc const crate::backend::io::errno::<Errno>::INTR
-1 assoc const crate::backend::io::errno::<Errno>::INVAL
-1 assoc const crate::backend::io::errno::<Errno>::IO
-1 assoc const crate::backend::io::errno::<Errno>::ISCONN
-1 assoc const crate::backend::io::errno::<Errno>::ISDIR
-1 assoc const crate::backend::io::errno::<Errno>::ISNAM
-1 assoc const crate::backend::io::errno::<Errno>::KEYEXPIRED
-1 assoc const crate::backend::io::errno::<Errno>::KEYREJECTED
-1 assoc const crate::backend::io::errno::<Errno>::KEYREVOKED
-1 assoc const crate::backend::io::errno::<Errno>::L2HLT
-1 assoc const crate::backend::io::errno::<Errno>::L2NSYNC
-1 assoc const crate::backend::io::errno::<Errno>::L3HLT
-1 assoc const crate::backend::io::errno::<Errno>::L3RST
-1 assoc const crate::backend::io::errno::<Errno>::LIBACC
-1 assoc const crate::backend::io::errno::<Errno>::LIBBAD
-1 assoc const crate::backend::io::errno::<Errno>::LIBEXEC
-1 assoc const crate::backend::io::errno::<Errno>::LIBMAX
-1 assoc const crate::backend::io::errno::<Errno>::LIBSCN
-1 assoc const crate::backend::io::errno::<Errno>::LNRNG
-1 assoc const crate::backend::io::errno::<Errno>::LOOP
-1 assoc const crate::backend::io::errno::<Errno>::MEDIUMTYPE
-1 assoc const crate::backend::io::errno::<Errno>::MFILE
-1 assoc const crate::backend::io::errno::<Errno>::MLINK
-1 assoc const crate::backend::io::errno::<Errno>::MSGSIZE
-1 assoc const crate::backend::io::errno::<Errno>::MULTIHOP
-1 assoc const crate::backend::io::errno::<Errno>::NAMETOOLONG
-1 assoc const crate::backend::io::errno::<Errno>::NAVAIL
-1 assoc const crate::backend::io::errno::<Errno>::NETDOWN
-1 assoc const crate::backend::io::errno::<Errno>::NETRESET
-1 assoc const crate::backend::io::errno::<Errno>::NETUNREACH
-1 assoc const crate::backend::io::errno::<Errno>::NFILE
-1 assoc const crate::backend::io::errno::<Errno>::NOANO
-1 assoc const crate::backend::io::errno::<Errno>::NOBUFS
-1 assoc const crate::backend::io::errno::<Errno>::NOCSI
-1 assoc const crate::backend::io::errno::<Errno>::NODATA
-1 assoc const crate::backend::io::errno::<Errno>::NODEV
-1 assoc const crate::backend::io::errno::<Errno>::NOENT
-1 assoc const crate::backend::io::errno::<Errno>::NOEXEC
-1 assoc const crate::backend::io::errno::<Errno>::NOKEY
-1 assoc const crate::backend::io::errno::<Errno>::NOLCK
-1 assoc const crate::backend::io::errno::<Errno>::NOLINK
-1 assoc const crate::backend::io::errno::<Errno>::NOMEDIUM
-1 assoc const crate::backend::io::errno::<Errno>::NOMEM
-1 assoc const crate::backend::io::errno::<Errno>::NOMSG
-1 assoc const crate::backend::io::errno::<Errno>::NONET
-1 assoc const crate::backend::io::errno::<Errno>::NOPKG
-1 assoc const crate::backend::io::errno::<Errno>::NOPROTOOPT
-1 assoc const crate::backend::io::errno::<Errno>::NOSPC
-1 assoc const crate::backend::io::errno::<Errno>::NOSR
-1 assoc const crate::backend::io::errno::<Errno>::NOSTR
-1 assoc const crate::backend::io::errno::<Errno>::NOSYS
-1 assoc const crate::backend::io::errno::<Errno>::NOTBLK
-1 assoc const crate::backend::io::errno::<Errno>::NOTCONN
-1 assoc const crate::backend::io::errno::<Errno>::NOTDIR
-1 assoc const crate::backend::io::errno::<Errno>::NOTEMPTY
-1 assoc const crate::backend::io::errno::<Errno>::NOTNAM
-1 assoc const crate::backend::io::errno::<Errno>::NOTRECOVERABLE
-1 assoc const crate::backend::io::errno::<Errno>::NOTSOCK
-1 assoc const crate::backend::io::errno::<Errno>::NOTSUP
-1 assoc const crate::backend::io::errno::<Errno>::NOTTY
-1 assoc const crate::backend::io::errno::<Errno>::NOTUNIQ
-1 assoc const crate::backend::io::errno::<Errno>::NXIO
-1 assoc const crate::backend::io::errno::<Errno>::OPNOTSUPP
-1 assoc const crate::backend::io::errno::<Errno>::OVERFLOW
-1 assoc const crate::backend::io::errno::<Errno>::OWNERDEAD
-1 assoc const crate::backend::io::errno::<Errno>::PERM
-1 assoc const crate::backend::io::errno::<Errno>::PFNOSUPPORT
-1 assoc const crate::backend::io::errno::<Errno>::PIPE
-1 assoc const crate::backend::io::errno::<Errno>::PROTO
-1 assoc const crate::backend::io::errno::<Errno>::PROTONOSUPPORT
-1 assoc const crate::backend::io::errno::<Errno>::PROTOTYPE
-1 assoc const crate::backend::io::errno::<Errno>::RANGE
-1 assoc const crate::backend::io::errno::<Errno>::REMCHG
-1 assoc const crate::backend::io::errno::<Errno>::REMOTE
-1 assoc const crate::backend::io::errno::<Errno>::REMOTEIO
-1 assoc const crate::backend::io::errno::<Errno>::RESTART
-1 assoc const crate::backend::io::errno::<Errno>::RFKILL
-1 assoc const crate::backend::io::errno::<Errno>::ROFS
-1 assoc const crate::backend::io::errno::<Errno>::SHUTDOWN
-1 assoc const crate::backend::io::errno::<Errno>::SOCKTNOSUPPORT
-1 assoc const crate::backend::io::errno::<Errno>::SPIPE
-1 assoc const crate::backend::io::errno::<Errno>::SRCH
-1 assoc const crate::backend::io::errno::<Errno>::SRMNT
-1 assoc const crate::backend::io::errno::<Errno>::STALE
-1 assoc const crate::backend::io::errno::<Errno>::STRPIPE
-1 assoc const crate::backend::io::errno::<Errno>::TIME
-1 assoc const crate::backend::io::errno::<Errno>::TIMEDOUT
-1 assoc const crate::backend::io::errno::<Errno>::TOOBIG
-1 assoc const crate::backend::io::errno::<Errno>::TOOMANYREFS
-1 assoc const crate::backend::io::errno::<Errno>::TXTBSY
-1 assoc const crate::backend::io::errno::<Errno>::UCLEAN
-1 assoc const crate::backend::io::errno::<Errno>::UNATCH
-1 assoc const crate::backend::io::errno::<Errno>::USERS
-1 assoc const crate::backend::io::errno::<Errno>::WOULDBLOCK
-1 assoc const crate::backend::io::errno::<Errno>::XDEV
-1 assoc const crate::backend::io::errno::<Errno>::XFULL
-1 assoc const crate::backend::io::types::<DupFlags>::CLOEXEC
-1 assoc const crate::backend::io::types::<FdFlags>::CLOEXEC
-1 assoc const crate::backend::io::types::<Flags for DupFlags>::FLAGS
-1 assoc const crate::backend::io::types::<Flags for FdFlags>::FLAGS
-1 assoc const crate::backend::io::types::<Flags for ReadWriteFlags>::FLAGS
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::APPEND
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::DSYNC
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::HIPRI
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::NOWAIT
-1 assoc const crate::backend::io::types::<ReadWriteFlags>::SYNC
-1 assoc const crate::ioctl::Ioctl::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for Getter>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for IntegerSetter>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for NoArg>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for Setter>::IS_MUTATING
-1 assoc const crate::ioctl::patterns::<Ioctl for Updater>::IS_MUTATING
-1 assoc type crate::backend::io::types::<BitAnd for DupFlags>::Output
-1 assoc type crate::backend::io::types::<BitAnd for FdFlags>::Output
-3 assoc type crate::backend::io::types::<BitAnd for InternalBitFlags>::Output
-1 assoc type crate::backend::io::types::<BitAnd for ReadWriteFlags>::Output
-1 assoc type crate::backend::io::types::<BitOr for DupFlags>::Output
-1 assoc type crate::backend::io::types::<BitOr for FdFlags>::Output
-3 assoc type crate::backend::io::types::<BitOr for InternalBitFlags>::Output
-1 assoc type crate::backend::io::types::<BitOr for ReadWriteFlags>::Output
-1 assoc type crate::backend::io::types::<BitXor for DupFlags>::Output
-1 assoc type crate::backend::io::types::<BitXor for FdFlags>::Output
-3 assoc type crate::backend::io::types::<BitXor for InternalBitFlags>::Output
-1 assoc type crate::backend::io::types::<BitXor for ReadWriteFlags>::Output
-1 assoc type crate::backend::io::types::<Flags for DupFlags>::Bits
-1 assoc type crate::backend::io::types::<Flags for FdFlags>::Bits
-1 assoc type crate::backend::io::types::<Flags for ReadWriteFlags>::Bits
-3 assoc type crate::backend::io::types::<FromStr for InternalBitFlags>::Err
-1 assoc type crate::backend::io::types::<IntoIterator for DupFlags>::IntoIter
-1 assoc type crate::backend::io::types::<IntoIterator for DupFlags>::Item
-1 assoc type crate::backend::io::types::<IntoIterator for FdFlags>::IntoIter
-1 assoc type crate::backend::io::types::<IntoIterator for FdFlags>::Item
-3 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::IntoIter
-3 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::Item
-1 assoc type crate::backend::io::types::<IntoIterator for ReadWriteFlags>::IntoIter
-1 assoc type crate::backend::io::types::<IntoIterator for ReadWriteFlags>::Item
-1 assoc type crate::backend::io::types::<Not for DupFlags>::Output
-1 assoc type crate::backend::io::types::<Not for FdFlags>::Output
-3 assoc type crate::backend::io::types::<Not for InternalBitFlags>::Output
-1 assoc type crate::backend::io::types::<Not for ReadWriteFlags>::Output
-1 assoc type crate::backend::io::types::<PublicFlags for DupFlags>::Internal
-1 assoc type crate::backend::io::types::<PublicFlags for DupFlags>::Primitive
-1 assoc type crate::backend::io::types::<PublicFlags for FdFlags>::Internal
-1 assoc type crate::backend::io::types::<PublicFlags for FdFlags>::Primitive
-1 assoc type crate::backend::io::types::<PublicFlags for ReadWriteFlags>::Internal
-1 assoc type crate::backend::io::types::<PublicFlags for ReadWriteFlags>::Primitive
-1 assoc type crate::backend::io::types::<Sub for DupFlags>::Output
-1 assoc type crate::backend::io::types::<Sub for FdFlags>::Output
-3 assoc type crate::backend::io::types::<Sub for InternalBitFlags>::Output
-1 assoc type crate::backend::io::types::<Sub for ReadWriteFlags>::Output
-2 assoc type crate::buffer::<Sealed for &Vec>::Output
-1 assoc type crate::buffer::<Sealed for &[MaybeUninit; _]>::Output
-1 assoc type crate::buffer::<Sealed for &[MaybeUninit]>::Output
-1 assoc type crate::buffer::<Sealed for &[T; _]>::Output
-1 assoc type crate::buffer::<Sealed for &[T]>::Output
-1 assoc type crate::buffer::<Sealed for SpareCapacity>::Output
-1 assoc type crate::buffer::private::Sealed::Output
-1 assoc type crate::ioctl::Ioctl::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for Getter>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for IntegerSetter>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for NoArg>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for Setter>::Output
-1 assoc type crate::ioctl::patterns::<Ioctl for Updater>::Output
-1 const crate::backend::MAX_IOV
-1 const crate::backend::c::CLOCK_MONOTONIC
-1 const crate::backend::c::CLOCK_MONOTONIC_COARSE
-1 const crate::backend::c::CLOCK_MONOTONIC_RAW
-1 const crate::backend::c::CLOCK_PROCESS_CPUTIME_ID
-1 const crate::backend::c::CLOCK_REALTIME
-1 const crate::backend::c::CLOCK_REALTIME_COARSE
-1 const crate::backend::c::CLOCK_THREAD_CPUTIME_ID
-1 const crate::backend::c::PIPE_BUF
-1 const crate::backend::c::SIGABRT
-1 const crate::backend::c::SIGALRM
-1 const crate::backend::c::SIGBUS
-1 const crate::backend::c::SIGCHLD
-1 const crate::backend::c::SIGCONT
-1 const crate::backend::c::SIGFPE
-1 const crate::backend::c::SIGHUP
-1 const crate::backend::c::SIGILL
-1 const crate::backend::c::SIGINT
-1 const crate::backend::c::SIGIO
-1 const crate::backend::c::SIGKILL
-1 const crate::backend::c::SIGPIPE
-1 const crate::backend::c::SIGPROF
-1 const crate::backend::c::SIGPWR
-1 const crate::backend::c::SIGQUIT
-1 const crate::backend::c::SIGSEGV
-1 const crate::backend::c::SIGSTKFLT
-1 const crate::backend::c::SIGSTOP
-1 const crate::backend::c::SIGSYS
-1 const crate::backend::c::SIGTERM
-1 const crate::backend::c::SIGTRAP
-1 const crate::backend::c::SIGTSTP
-1 const crate::backend::c::SIGTTIN
-1 const crate::backend::c::SIGTTOU
-1 const crate::backend::c::SIGURG
-1 const crate::backend::c::SIGUSR1
-1 const crate::backend::c::SIGUSR2
-1 const crate::backend::c::SIGVTALRM
-1 const crate::backend::c::SIGWINCH
-1 const crate::backend::c::SIGXCPU
-1 const crate::backend::c::SIGXFSZ
-3 const crate::backend::io::types::_
-1 const crate::ioctl::linux::DIR_MASK
-1 const crate::ioctl::linux::DIR_SHIFT
-1 const crate::ioctl::linux::GROUP_BITS
-1 const crate::ioctl::linux::GROUP_MASK
-1 const crate::ioctl::linux::GROUP_SHIFT
-1 const crate::ioctl::linux::NUM_BITS
-1 const crate::ioctl::linux::NUM_MASK
-1 const crate::ioctl::linux::NUM_SHIFT
-1 const crate::ioctl::linux::SIZE_MASK
-1 const crate::ioctl::linux::SIZE_SHIFT
-1 const crate::ioctl::linux::consts::DIR_BITS
-1 const crate::ioctl::linux::consts::NONE
-1 const crate::ioctl::linux::consts::READ
-1 const crate::ioctl::linux::consts::SIZE_BITS
-1 const crate::ioctl::linux::consts::WRITE
-1 enum crate::ioctl::Direction
-1 fn crate::backend::arch::asm::syscall0_readonly
-1 fn crate::backend::arch::asm::syscall1
-1 fn crate::backend::arch::asm::syscall1_noreturn
-1 fn crate::backend::arch::asm::syscall1_readonly
-1 fn crate::backend::arch::asm::syscall2
-1 fn crate::backend::arch::asm::syscall2_readonly
-1 fn crate::backend::arch::asm::syscall3
-1 fn crate::backend::arch::asm::syscall3_readonly
-1 fn crate::backend::arch::asm::syscall4
-1 fn crate::backend::arch::asm::syscall4_readonly
-1 fn crate::backend::arch::asm::syscall5
-1 fn crate::backend::arch::asm::syscall5_readonly
-1 fn crate::backend::arch::asm::syscall6
-1 fn crate::backend::arch::asm::syscall6_readonly
-1 fn crate::backend::conv::by_mut
-1 fn crate::backend::conv::by_ref
-1 fn crate::backend::conv::c_int
-1 fn crate::backend::conv::c_uint
-1 fn crate::backend::conv::dev_t
-1 fn crate::backend::conv::loff_t
-1 fn crate::backend::conv::loff_t_from_u64
-1 fn crate::backend::conv::no_fd
-1 fn crate::backend::conv::opt_mut
-1 fn crate::backend::conv::opt_ref
-1 fn crate::backend::conv::pass_usize
-1 fn crate::backend::conv::raw_fd
-1 fn crate::backend::conv::ret
-1 fn crate::backend::conv::ret_c_int
-1 fn crate::backend::conv::ret_c_int_infallible
-1 fn crate::backend::conv::ret_c_uint
-1 fn crate::backend::conv::ret_c_uint_infallible
-1 fn crate::backend::conv::ret_discarded_fd
-1 fn crate::backend::conv::ret_infallible
-1 fn crate::backend::conv::ret_owned_fd
-1 fn crate::backend::conv::ret_u64
-1 fn crate::backend::conv::ret_usize
-1 fn crate::backend::conv::ret_usize_infallible
-1 fn crate::backend::conv::ret_void_star
-1 fn crate::backend::conv::size_of
-1 fn crate::backend::conv::slice
-1 fn crate::backend::conv::slice_just_addr
-1 fn crate::backend::conv::slice_just_addr_mut
-1 fn crate::backend::conv::slice_mut
-1 fn crate::backend::conv::zero
-1 fn crate::backend::io::errno::try_decode_c_int
-1 fn crate::backend::io::errno::try_decode_c_uint
-1 fn crate::backend::io::errno::try_decode_raw_fd
-1 fn crate::backend::io::errno::try_decode_u64
-1 fn crate::backend::io::errno::try_decode_usize
-1 fn crate::backend::io::errno::try_decode_void
-1 fn crate::backend::io::errno::try_decode_void_star
-1 fn crate::backend::io::syscalls::close
-1 fn crate::backend::io::syscalls::dup
-1 fn crate::backend::io::syscalls::dup2
-1 fn crate::backend::io::syscalls::dup3
-1 fn crate::backend::io::syscalls::fcntl_dupfd_cloexec
-1 fn crate::backend::io::syscalls::fcntl_getfd
-1 fn crate::backend::io::syscalls::fcntl_setfd
-1 fn crate::backend::io::syscalls::ioctl
-1 fn crate::backend::io::syscalls::ioctl_readonly
-1 fn crate::backend::io::syscalls::pread
-1 fn crate::backend::io::syscalls::preadv
-1 fn crate::backend::io::syscalls::preadv2
-1 fn crate::backend::io::syscalls::pwrite
-1 fn crate::backend::io::syscalls::pwritev
-1 fn crate::backend::io::syscalls::pwritev2
-1 fn crate::backend::io::syscalls::read
-1 fn crate::backend::io::syscalls::readv
-1 fn crate::backend::io::syscalls::write
-1 fn crate::backend::io::syscalls::writev
-1 fn crate::backend::reg::nr
-1 fn crate::backend::reg::raw_arg
-1 fn crate::buffer::spare_capacity
-1 fn crate::io::close::close
-1 fn crate::io::dup::dup
-1 fn crate::io::dup::dup2
-1 fn crate::io::dup::dup3
-1 fn crate::io::errno::retry_on_intr
-1 fn crate::io::fcntl::fcntl_dupfd_cloexec
-1 fn crate::io::fcntl::fcntl_getfd
-1 fn crate::io::fcntl::fcntl_setfd
-1 fn crate::io::ioctl::ioctl_fioclex
-1 fn crate::io::ioctl::ioctl_fionbio
-1 fn crate::io::ioctl::ioctl_fionclex
-1 fn crate::io::ioctl::ioctl_fionread
-1 fn crate::io::read_write::pread
-1 fn crate::io::read_write::preadv
-1 fn crate::io::read_write::preadv2
-1 fn crate::io::read_write::pwrite
-1 fn crate::io::read_write::pwritev
-1 fn crate::io::read_write::pwritev2
-1 fn crate::io::read_write::read
-1 fn crate::io::read_write::readv
-1 fn crate::io::read_write::write
-1 fn crate::io::read_write::writev
-1 fn crate::ioctl::_ioctl
-1 fn crate::ioctl::_ioctl_readonly
-1 fn crate::ioctl::ioctl
-1 fn crate::ioctl::linux::compose_opcode
-1 fn crate::ioctl::opcode::from_components
-1 fn crate::ioctl::opcode::none
-1 fn crate::ioctl::opcode::read
-1 fn crate::ioctl::opcode::read_write
-1 fn crate::ioctl::opcode::write
-1 fn crate::utils::as_mut_ptr
-1 fn crate::utils::as_ptr
-1 fn crate::utils::check_raw_pointer
-1 fn crate::utils::option_as_mut_ptr
-1 fn crate::utils::option_as_ptr
-10 impl crate::backend::conv::<From for ArgReg>
-1 impl crate::backend::io::errno::<Clone for Errno> (derived)
-1 impl crate::backend::io::errno::<Copy for Errno> (derived)
-1 impl crate::backend::io::errno::<Eq for Errno> (derived)
-2 impl crate::backend::io::errno::<Errno>
-1 impl crate::backend::io::errno::<Hash for Errno> (derived)
-1 impl crate::backend::io::errno::<PartialEq for Errno> (derived)
-1 impl crate::backend::io::errno::<StructuralPartialEq for Errno> (derived)
-1 impl crate::backend::io::errno::<TrivialClone for Errno> (derived)
-3 impl crate::backend::io::types::<AsRef for InternalBitFlags>
-1 impl crate::backend::io::types::<Binary for DupFlags>
-1 impl crate::backend::io::types::<Binary for FdFlags>
-3 impl crate::backend::io::types::<Binary for InternalBitFlags>
-1 impl crate::backend::io::types::<Binary for ReadWriteFlags>
-1 impl crate::backend::io::types::<BitAnd for DupFlags>
-1 impl crate::backend::io::types::<BitAnd for FdFlags>
-3 impl crate::backend::io::types::<BitAnd for InternalBitFlags>
-1 impl crate::backend::io::types::<BitAnd for ReadWriteFlags>
-1 impl crate::backend::io::types::<BitAndAssign for DupFlags>
-1 impl crate::backend::io::types::<BitAndAssign for FdFlags>
-3 impl crate::backend::io::types::<BitAndAssign for InternalBitFlags>
-1 impl crate::backend::io::types::<BitAndAssign for ReadWriteFlags>
-1 impl crate::backend::io::types::<BitOr for DupFlags>
-1 impl crate::backend::io::types::<BitOr for FdFlags>
-3 impl crate::backend::io::types::<BitOr for InternalBitFlags>
-1 impl crate::backend::io::types::<BitOr for ReadWriteFlags>
-1 impl crate::backend::io::types::<BitOrAssign for DupFlags>
-1 impl crate::backend::io::types::<BitOrAssign for FdFlags>
-3 impl crate::backend::io::types::<BitOrAssign for InternalBitFlags>
-1 impl crate::backend::io::types::<BitOrAssign for ReadWriteFlags>
-1 impl crate::backend::io::types::<BitXor for DupFlags>
-1 impl crate::backend::io::types::<BitXor for FdFlags>
-3 impl crate::backend::io::types::<BitXor for InternalBitFlags>
-1 impl crate::backend::io::types::<BitXor for ReadWriteFlags>
-1 impl crate::backend::io::types::<BitXorAssign for DupFlags>
-1 impl crate::backend::io::types::<BitXorAssign for FdFlags>
-3 impl crate::backend::io::types::<BitXorAssign for InternalBitFlags>
-1 impl crate::backend::io::types::<BitXorAssign for ReadWriteFlags>
-1 impl crate::backend::io::types::<Clone for DupFlags> (derived)
-1 impl crate::backend::io::types::<Clone for FdFlags> (derived)
-3 impl crate::backend::io::types::<Clone for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<Clone for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<Copy for DupFlags> (derived)
-1 impl crate::backend::io::types::<Copy for FdFlags> (derived)
-3 impl crate::backend::io::types::<Copy for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<Copy for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<Debug for DupFlags> (derived)
-1 impl crate::backend::io::types::<Debug for FdFlags> (derived)
-3 impl crate::backend::io::types::<Debug for InternalBitFlags>
-1 impl crate::backend::io::types::<Debug for ReadWriteFlags> (derived)
-3 impl crate::backend::io::types::<Default for InternalBitFlags>
-3 impl crate::backend::io::types::<Display for InternalBitFlags>
-3 impl crate::backend::io::types::<DupFlags>
-1 impl crate::backend::io::types::<Eq for DupFlags> (derived)
-1 impl crate::backend::io::types::<Eq for FdFlags> (derived)
-3 impl crate::backend::io::types::<Eq for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<Eq for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<Extend for DupFlags>
-1 impl crate::backend::io::types::<Extend for FdFlags>
-3 impl crate::backend::io::types::<Extend for InternalBitFlags>
-1 impl crate::backend::io::types::<Extend for ReadWriteFlags>
-3 impl crate::backend::io::types::<FdFlags>
-1 impl crate::backend::io::types::<Flags for DupFlags>
-1 impl crate::backend::io::types::<Flags for FdFlags>
-1 impl crate::backend::io::types::<Flags for ReadWriteFlags>
-3 impl crate::backend::io::types::<From for InternalBitFlags>
-1 impl crate::backend::io::types::<FromIterator for DupFlags>
-1 impl crate::backend::io::types::<FromIterator for FdFlags>
-3 impl crate::backend::io::types::<FromIterator for InternalBitFlags>
-1 impl crate::backend::io::types::<FromIterator for ReadWriteFlags>
-3 impl crate::backend::io::types::<FromStr for InternalBitFlags>
-1 impl crate::backend::io::types::<Hash for DupFlags> (derived)
-1 impl crate::backend::io::types::<Hash for FdFlags> (derived)
-3 impl crate::backend::io::types::<Hash for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<Hash for ReadWriteFlags> (derived)
-9 impl crate::backend::io::types::<InternalBitFlags>
-1 impl crate::backend::io::types::<IntoIterator for DupFlags>
-1 impl crate::backend::io::types::<IntoIterator for FdFlags>
-3 impl crate::backend::io::types::<IntoIterator for InternalBitFlags>
-1 impl crate::backend::io::types::<IntoIterator for ReadWriteFlags>
-1 impl crate::backend::io::types::<LowerHex for DupFlags>
-1 impl crate::backend::io::types::<LowerHex for FdFlags>
-3 impl crate::backend::io::types::<LowerHex for InternalBitFlags>
-1 impl crate::backend::io::types::<LowerHex for ReadWriteFlags>
-1 impl crate::backend::io::types::<Not for DupFlags>
-1 impl crate::backend::io::types::<Not for FdFlags>
-3 impl crate::backend::io::types::<Not for InternalBitFlags>
-1 impl crate::backend::io::types::<Not for ReadWriteFlags>
-1 impl crate::backend::io::types::<Octal for DupFlags>
-1 impl crate::backend::io::types::<Octal for FdFlags>
-3 impl crate::backend::io::types::<Octal for InternalBitFlags>
-1 impl crate::backend::io::types::<Octal for ReadWriteFlags>
-3 impl crate::backend::io::types::<Ord for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<PartialEq for DupFlags> (derived)
-1 impl crate::backend::io::types::<PartialEq for FdFlags> (derived)
-3 impl crate::backend::io::types::<PartialEq for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<PartialEq for ReadWriteFlags> (derived)
-3 impl crate::backend::io::types::<PartialOrd for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<PublicFlags for DupFlags>
-1 impl crate::backend::io::types::<PublicFlags for FdFlags>
-1 impl crate::backend::io::types::<PublicFlags for ReadWriteFlags>
-3 impl crate::backend::io::types::<ReadWriteFlags>
-1 impl crate::backend::io::types::<StructuralPartialEq for DupFlags> (derived)
-1 impl crate::backend::io::types::<StructuralPartialEq for FdFlags> (derived)
-3 impl crate::backend::io::types::<StructuralPartialEq for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<StructuralPartialEq for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<Sub for DupFlags>
-1 impl crate::backend::io::types::<Sub for FdFlags>
-3 impl crate::backend::io::types::<Sub for InternalBitFlags>
-1 impl crate::backend::io::types::<Sub for ReadWriteFlags>
-1 impl crate::backend::io::types::<SubAssign for DupFlags>
-1 impl crate::backend::io::types::<SubAssign for FdFlags>
-3 impl crate::backend::io::types::<SubAssign for InternalBitFlags>
-1 impl crate::backend::io::types::<SubAssign for ReadWriteFlags>
-1 impl crate::backend::io::types::<TrivialClone for DupFlags> (derived)
-1 impl crate::backend::io::types::<TrivialClone for FdFlags> (derived)
-3 impl crate::backend::io::types::<TrivialClone for InternalBitFlags> (derived)
-1 impl crate::backend::io::types::<TrivialClone for ReadWriteFlags> (derived)
-1 impl crate::backend::io::types::<UpperHex for DupFlags>
-1 impl crate::backend::io::types::<UpperHex for FdFlags>
-3 impl crate::backend::io::types::<UpperHex for InternalBitFlags>
-1 impl crate::backend::io::types::<UpperHex for ReadWriteFlags>
-1 impl crate::backend::reg::<ArgNumber for A0>
-1 impl crate::backend::reg::<ArgNumber for A1>
-1 impl crate::backend::reg::<ArgNumber for A2>
-1 impl crate::backend::reg::<ArgNumber for A3>
-1 impl crate::backend::reg::<ArgNumber for A4>
-1 impl crate::backend::reg::<ArgNumber for A5>
-1 impl crate::backend::reg::<FromAsm for RetReg>
-1 impl crate::backend::reg::<RetNumber for R0>
-1 impl crate::backend::reg::<RetReg>
-1 impl crate::backend::reg::<ToAsm for ArgReg>
-1 impl crate::backend::reg::<ToAsm for SyscallNumber>
-1 impl crate::backend::reg::private::<Sealed for A0>
-1 impl crate::backend::reg::private::<Sealed for A1>
-1 impl crate::backend::reg::private::<Sealed for A2>
-1 impl crate::backend::reg::private::<Sealed for A3>
-1 impl crate::backend::reg::private::<Sealed for A4>
-1 impl crate::backend::reg::private::<Sealed for A5>
-1 impl crate::backend::reg::private::<Sealed for ArgReg>
-1 impl crate::backend::reg::private::<Sealed for R0>
-1 impl crate::backend::reg::private::<Sealed for RetReg>
-1 impl crate::backend::reg::private::<Sealed for SyscallNumber>
-2 impl crate::buffer::<Buffer for &Vec>
-1 impl crate::buffer::<Buffer for &[MaybeUninit; _]>
-1 impl crate::buffer::<Buffer for &[MaybeUninit]>
-1 impl crate::buffer::<Buffer for &[T; _]>
-1 impl crate::buffer::<Buffer for &[T]>
-1 impl crate::buffer::<Buffer for SpareCapacity>
-2 impl crate::buffer::<Sealed for &Vec>
-1 impl crate::buffer::<Sealed for &[MaybeUninit; _]>
-1 impl crate::buffer::<Sealed for &[MaybeUninit]>
-1 impl crate::buffer::<Sealed for &[T; _]>
-1 impl crate::buffer::<Sealed for &[T]>
-1 impl crate::buffer::<Sealed for SpareCapacity>
-1 impl crate::io::errno::<Debug for Errno>
-1 impl crate::io::errno::<Display for Errno>
-1 impl crate::io::errno::<Errno>
-1 impl crate::io::errno::<Error for Errno>
-1 impl crate::io::errno::<From for Error>
-1 impl crate::ioctl::<Clone for Direction> (derived)
-1 impl crate::ioctl::<Copy for Direction> (derived)
-1 impl crate::ioctl::<Debug for Direction> (derived)
-1 impl crate::ioctl::<Eq for Direction> (derived)
-1 impl crate::ioctl::<Hash for Direction> (derived)
-1 impl crate::ioctl::<Ord for Direction> (derived)
-1 impl crate::ioctl::<PartialEq for Direction> (derived)
-1 impl crate::ioctl::<PartialOrd for Direction> (derived)
-1 impl crate::ioctl::<StructuralPartialEq for Direction> (derived)
-1 impl crate::ioctl::<TrivialClone for Direction> (derived)
-1 impl crate::ioctl::patterns::<Debug for Getter>
-1 impl crate::ioctl::patterns::<Debug for NoArg>
-1 impl crate::ioctl::patterns::<Debug for Setter>
-1 impl crate::ioctl::patterns::<Getter>
-1 impl crate::ioctl::patterns::<IntegerSetter>
-1 impl crate::ioctl::patterns::<Ioctl for Getter>
-1 impl crate::ioctl::patterns::<Ioctl for IntegerSetter>
-1 impl crate::ioctl::patterns::<Ioctl for NoArg>
-1 impl crate::ioctl::patterns::<Ioctl for Setter>
-1 impl crate::ioctl::patterns::<Ioctl for Updater>
-1 impl crate::ioctl::patterns::<NoArg>
-1 impl crate::ioctl::patterns::<Setter>
-1 impl crate::ioctl::patterns::<Updater>
+1 assoc const crate::backend::io::errno::<Errno>::ACCESS	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ADDRINUSE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ADDRNOTAVAIL	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ADV	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::AFNOSUPPORT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::AGAIN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ALREADY	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BADE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BADF	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BADFD	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BADMSG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BADR	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BADRQC	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BADSLT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BFONT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::BUSY	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::CANCELED	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::CHILD	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::CHRNG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::COMM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::CONNABORTED	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::CONNREFUSED	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::CONNRESET	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::DEADLK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::DEADLOCK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::DESTADDRREQ	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::DOM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::DOTDOT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::DQUOT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::EXIST	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::FAULT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::FBIG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::HOSTDOWN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::HOSTUNREACH	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::HWPOISON	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::IDRM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ILSEQ	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::INPROGRESS	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::INTR	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::INVAL	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::IO	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ISCONN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ISDIR	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ISNAM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::KEYEXPIRED	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::KEYREJECTED	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::KEYREVOKED	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::L2HLT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::L2NSYNC	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::L3HLT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::L3RST	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::LIBACC	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::LIBBAD	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::LIBEXEC	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::LIBMAX	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::LIBSCN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::LNRNG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::LOOP	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::MEDIUMTYPE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::MFILE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::MLINK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::MSGSIZE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::MULTIHOP	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NAMETOOLONG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NAVAIL	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NETDOWN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NETRESET	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NETUNREACH	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NFILE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOANO	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOBUFS	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOCSI	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NODATA	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NODEV	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOENT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOEXEC	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOKEY	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOLCK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOLINK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOMEDIUM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOMEM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOMSG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NONET	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOPKG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOPROTOOPT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOSPC	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOSR	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOSTR	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOSYS	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTBLK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTCONN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTDIR	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTEMPTY	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTNAM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTRECOVERABLE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTSOCK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTSUP	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTTY	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NOTUNIQ	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::NXIO	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::OPNOTSUPP	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::OVERFLOW	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::OWNERDEAD	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::PERM	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::PFNOSUPPORT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::PIPE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::PROTO	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::PROTONOSUPPORT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::PROTOTYPE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::RANGE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::REMCHG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::REMOTE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::REMOTEIO	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::RESTART	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::RFKILL	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::ROFS	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::SHUTDOWN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::SOCKTNOSUPPORT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::SPIPE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::SRCH	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::SRMNT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::STALE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::STRPIPE	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::TIME	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::TIMEDOUT	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::TOOBIG	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::TOOMANYREFS	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::TXTBSY	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::UCLEAN	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::UNATCH	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::USERS	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::WOULDBLOCK	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::XDEV	type=Self	vis=pub
+1 assoc const crate::backend::io::errno::<Errno>::XFULL	type=Self	vis=pub
+1 assoc const crate::backend::io::types::<DupFlags>::CLOEXEC	type=Self	vis=pub
+1 assoc const crate::backend::io::types::<FdFlags>::CLOEXEC	type=Self	vis=pub
+1 assoc const crate::backend::io::types::<Flags for DupFlags>::FLAGS	type=&'static[bitflags::Flag<DupFlags>]
+1 assoc const crate::backend::io::types::<Flags for FdFlags>::FLAGS	type=&'static[bitflags::Flag<FdFlags>]
+1 assoc const crate::backend::io::types::<Flags for ReadWriteFlags>::FLAGS	type=&'static[bitflags::Flag<ReadWriteFlags>]
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::APPEND	type=Self	vis=pub
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::DSYNC	type=Self	vis=pub
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::HIPRI	type=Self	vis=pub
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::NOWAIT	type=Self	vis=pub
+1 assoc const crate::backend::io::types::<ReadWriteFlags>::SYNC	type=Self	vis=pub
+1 assoc const crate::ioctl::Ioctl::IS_MUTATING	type=bool	vis=pub
+1 assoc const crate::ioctl::patterns::<Ioctl for Getter>::IS_MUTATING	type=bool
+1 assoc const crate::ioctl::patterns::<Ioctl for IntegerSetter>::IS_MUTATING	type=bool
+1 assoc const crate::ioctl::patterns::<Ioctl for NoArg>::IS_MUTATING	type=bool
+1 assoc const crate::ioctl::patterns::<Ioctl for Setter>::IS_MUTATING	type=bool
+1 assoc const crate::ioctl::patterns::<Ioctl for Updater>::IS_MUTATING	type=bool
+1 assoc type crate::backend::io::types::<BitAnd for DupFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitAnd for FdFlags>::Output	type=Self
+3 assoc type crate::backend::io::types::<BitAnd for InternalBitFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitAnd for ReadWriteFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitOr for DupFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitOr for FdFlags>::Output	type=Self
+3 assoc type crate::backend::io::types::<BitOr for InternalBitFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitOr for ReadWriteFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitXor for DupFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitXor for FdFlags>::Output	type=Self
+3 assoc type crate::backend::io::types::<BitXor for InternalBitFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<BitXor for ReadWriteFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<Flags for DupFlags>::Bits	type=ffi::c_uint
+1 assoc type crate::backend::io::types::<Flags for FdFlags>::Bits	type=ffi::c_uint
+1 assoc type crate::backend::io::types::<Flags for ReadWriteFlags>::Bits	type=ffi::c_uint
+3 assoc type crate::backend::io::types::<FromStr for InternalBitFlags>::Err	type=bitflags::parser::ParseError
+1 assoc type crate::backend::io::types::<IntoIterator for DupFlags>::IntoIter	type=bitflags::iter::Iter<DupFlags>
+1 assoc type crate::backend::io::types::<IntoIterator for DupFlags>::Item	type=DupFlags
+1 assoc type crate::backend::io::types::<IntoIterator for FdFlags>::IntoIter	type=bitflags::iter::Iter<FdFlags>
+1 assoc type crate::backend::io::types::<IntoIterator for FdFlags>::Item	type=FdFlags
+1 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::IntoIter	type=bitflags::iter::Iter<DupFlags>
+1 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::IntoIter	type=bitflags::iter::Iter<FdFlags>
+1 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::IntoIter	type=bitflags::iter::Iter<ReadWriteFlags>
+1 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::Item	type=DupFlags
+1 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::Item	type=FdFlags
+1 assoc type crate::backend::io::types::<IntoIterator for InternalBitFlags>::Item	type=ReadWriteFlags
+1 assoc type crate::backend::io::types::<IntoIterator for ReadWriteFlags>::IntoIter	type=bitflags::iter::Iter<ReadWriteFlags>
+1 assoc type crate::backend::io::types::<IntoIterator for ReadWriteFlags>::Item	type=ReadWriteFlags
+1 assoc type crate::backend::io::types::<Not for DupFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<Not for FdFlags>::Output	type=Self
+3 assoc type crate::backend::io::types::<Not for InternalBitFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<Not for ReadWriteFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<PublicFlags for DupFlags>::Internal	type=InternalBitFlags
+1 assoc type crate::backend::io::types::<PublicFlags for DupFlags>::Primitive	type=ffi::c_uint
+1 assoc type crate::backend::io::types::<PublicFlags for FdFlags>::Internal	type=InternalBitFlags
+1 assoc type crate::backend::io::types::<PublicFlags for FdFlags>::Primitive	type=ffi::c_uint
+1 assoc type crate::backend::io::types::<PublicFlags for ReadWriteFlags>::Internal	type=InternalBitFlags
+1 assoc type crate::backend::io::types::<PublicFlags for ReadWriteFlags>::Primitive	type=ffi::c_uint
+1 assoc type crate::backend::io::types::<Sub for DupFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<Sub for FdFlags>::Output	type=Self
+3 assoc type crate::backend::io::types::<Sub for InternalBitFlags>::Output	type=Self
+1 assoc type crate::backend::io::types::<Sub for ReadWriteFlags>::Output	type=Self
+1 assoc type crate::buffer::<Sealed for &Vec>::Output	type=(&'a mut[T],&'a mut[MaybeUninit<T>])
+1 assoc type crate::buffer::<Sealed for &Vec>::Output	type=usize
+1 assoc type crate::buffer::<Sealed for &[MaybeUninit; _]>::Output	type=(&'a mut[T],&'a mut[MaybeUninit<T>])
+1 assoc type crate::buffer::<Sealed for &[MaybeUninit]>::Output	type=(&'a mut[T],&'a mut[MaybeUninit<T>])
+1 assoc type crate::buffer::<Sealed for &[T; _]>::Output	type=usize
+1 assoc type crate::buffer::<Sealed for &[T]>::Output	type=usize
+1 assoc type crate::buffer::<Sealed for SpareCapacity>::Output	type=usize
+1 assoc type crate::buffer::private::Sealed::Output	vis=pub
+1 assoc type crate::ioctl::Ioctl::Output	vis=pub
+1 assoc type crate::ioctl::patterns::<Ioctl for Getter>::Output	type=Output
+1 assoc type crate::ioctl::patterns::<Ioctl for IntegerSetter>::Output	type=()
+1 assoc type crate::ioctl::patterns::<Ioctl for NoArg>::Output	type=()
+1 assoc type crate::ioctl::patterns::<Ioctl for Setter>::Output	type=()
+1 assoc type crate::ioctl::patterns::<Ioctl for Updater>::Output	type=()
+1 const crate::backend::MAX_IOV	type=usize
+1 const crate::backend::c::CLOCK_MONOTONIC	type=c_int	vis=pub(crate)
+1 const crate::backend::c::CLOCK_MONOTONIC_COARSE	type=c_int	vis=pub(crate)
+1 const crate::backend::c::CLOCK_MONOTONIC_RAW	type=c_int	vis=pub(crate)
+1 const crate::backend::c::CLOCK_PROCESS_CPUTIME_ID	type=c_int	vis=pub(crate)
+1 const crate::backend::c::CLOCK_REALTIME	type=c_int	vis=pub(crate)
+1 const crate::backend::c::CLOCK_REALTIME_COARSE	type=c_int	vis=pub(crate)
+1 const crate::backend::c::CLOCK_THREAD_CPUTIME_ID	type=c_int	vis=pub(crate)
+1 const crate::backend::c::PIPE_BUF	type=usize	vis=pub(crate)
+1 const crate::backend::c::SIGABRT	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGALRM	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGBUS	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGCHLD	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGCONT	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGFPE	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGHUP	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGILL	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGINT	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGIO	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGKILL	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGPIPE	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGPROF	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGPWR	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGQUIT	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGSEGV	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGSTKFLT	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGSTOP	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGSYS	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGTERM	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGTRAP	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGTSTP	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGTTIN	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGTTOU	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGURG	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGUSR1	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGUSR2	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGVTALRM	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGWINCH	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGXCPU	type=c_int	vis=pub(crate)
+1 const crate::backend::c::SIGXFSZ	type=c_int	vis=pub(crate)
+3 const crate::backend::io::types::_	type=()
+1 const crate::ioctl::linux::DIR_MASK	type=Opcode
+1 const crate::ioctl::linux::DIR_SHIFT	type=Opcode
+1 const crate::ioctl::linux::GROUP_BITS	type=Opcode
+1 const crate::ioctl::linux::GROUP_MASK	type=Opcode
+1 const crate::ioctl::linux::GROUP_SHIFT	type=Opcode
+1 const crate::ioctl::linux::NUM_BITS	type=Opcode
+1 const crate::ioctl::linux::NUM_MASK	type=Opcode
+1 const crate::ioctl::linux::NUM_SHIFT	type=Opcode
+1 const crate::ioctl::linux::SIZE_MASK	type=Opcode
+1 const crate::ioctl::linux::SIZE_SHIFT	type=Opcode
+1 const crate::ioctl::linux::consts::DIR_BITS	type=Opcode	vis=pub(super)
+1 const crate::ioctl::linux::consts::NONE	type=Opcode	vis=pub(super)
+1 const crate::ioctl::linux::consts::READ	type=Opcode	vis=pub(super)
+1 const crate::ioctl::linux::consts::SIZE_BITS	type=Opcode	vis=pub(super)
+1 const crate::ioctl::linux::consts::WRITE	type=Opcode	vis=pub(super)
+1 enum crate::ioctl::Direction	variants=None,Read,Write,ReadWrite	vis=pub
+1 fn crate::backend::arch::asm::syscall0_readonly	words=unsafe	params=nr:SyscallNumber<'_>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall1	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall1_noreturn	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>	return=!	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall1_readonly	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall2	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall2_readonly	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall3	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall3_readonly	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall4	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>,a3:ArgReg<'_,A3>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall4_readonly	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>,a3:ArgReg<'_,A3>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall5	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>,a3:ArgReg<'_,A3>,a4:ArgReg<'_,A4>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall5_readonly	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>,a3:ArgReg<'_,A3>,a4:ArgReg<'_,A4>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall6	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>,a3:ArgReg<'_,A3>,a4:ArgReg<'_,A4>,a5:ArgReg<'_,A5>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::arch::asm::syscall6_readonly	words=unsafe	params=nr:SyscallNumber<'_>,a0:ArgReg<'_,A0>,a1:ArgReg<'_,A1>,a2:ArgReg<'_,A2>,a3:ArgReg<'_,A3>,a4:ArgReg<'_,A4>,a5:ArgReg<'_,A5>	return=RetReg<R0>	vis=pub(crate::backend)
+1 fn crate::backend::conv::by_mut	params=t:&mut T	return=ArgReg<'_,Num>	vis=pub(super)	generics=T:Sized,Num:ArgNumber
+1 fn crate::backend::conv::by_ref	params=t:&T	return=ArgReg<'_,Num>	vis=pub(super)	generics=T:Sized,Num:ArgNumber
+1 fn crate::backend::conv::c_int	params=i:c::c_int	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::c_uint	params=i:c::c_uint	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::dev_t	params=dev:u64	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::loff_t	params=i:__kernel_loff_t	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::loff_t_from_u64	params=i:u64	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::no_fd	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::opt_mut	params=t:Option<&mut T>	return=ArgReg<'_,Num>	vis=pub(super)	generics=T:Sized,Num:ArgNumber
+1 fn crate::backend::conv::opt_ref	params=t:Option<&T>	return=ArgReg<'_,Num>	vis=pub(super)	generics=T:Sized,Num:ArgNumber
+1 fn crate::backend::conv::pass_usize	params=t:usize	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::raw_fd	words=unsafe	params=fd:RawFd	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::conv::ret	words=unsafe	params=raw:RetReg<R0>	return=io::Result<()>	vis=pub(super)
+1 fn crate::backend::conv::ret_c_int	params=raw:RetReg<R0>	return=io::Result<c::c_int>	vis=pub(super)
+1 fn crate::backend::conv::ret_c_int_infallible	words=unsafe	params=raw:RetReg<R0>	return=c::c_int	vis=pub(super)
+1 fn crate::backend::conv::ret_c_uint	params=raw:RetReg<R0>	return=io::Result<c::c_uint>	vis=pub(super)
+1 fn crate::backend::conv::ret_c_uint_infallible	words=unsafe	params=raw:RetReg<R0>	return=c::c_uint	vis=pub(super)
+1 fn crate::backend::conv::ret_discarded_fd	words=unsafe	params=raw:RetReg<R0>	return=io::Result<()>	vis=pub(super)
+1 fn crate::backend::conv::ret_infallible	words=unsafe	params=raw:RetReg<R0>	vis=pub(super)
+1 fn crate::backend::conv::ret_owned_fd	words=unsafe	params=raw:RetReg<R0>	return=io::Result<OwnedFd>	vis=pub(super)
+1 fn crate::backend::conv::ret_u64	params=raw:RetReg<R0>	return=io::Result<u64>	vis=pub(super)
+1 fn crate::backend::conv::ret_usize	params=raw:RetReg<R0>	return=io::Result<usize>	vis=pub(super)
+1 fn crate::backend::conv::ret_usize_infallible	words=unsafe	params=raw:RetReg<R0>	return=usize	vis=pub(super)
+1 fn crate::backend::conv::ret_void_star	params=raw:RetReg<R0>	return=io::Result<*mut c::c_void>	vis=pub(super)
+1 fn crate::backend::conv::size_of	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,T:Sized,Num:ArgNumber
+1 fn crate::backend::conv::slice	params=v:&[T]	return=(ArgReg<'_,Num0>,ArgReg<'_,Num1>)	vis=pub(super)	generics=T:Sized,Num0:ArgNumber,Num1:ArgNumber
+1 fn crate::backend::conv::slice_just_addr	params=v:&[T]	return=ArgReg<'_,Num>	vis=pub(super)	generics=T:Sized,Num:ArgNumber
+1 fn crate::backend::conv::slice_just_addr_mut	params=v:&mut[T]	return=ArgReg<'_,Num>	vis=pub(super)	generics=T:Sized,Num:ArgNumber
+1 fn crate::backend::conv::slice_mut	params=v:&mut[T]	return=(ArgReg<'_,Num0>,ArgReg<'_,Num1>)	vis=pub(super)	generics=T:Sized,Num0:ArgNumber,Num1:ArgNumber
+1 fn crate::backend::conv::zero	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::backend::io::errno::try_decode_c_int	params=raw:RetReg<Num>	return=io::Result<c::c_int>	vis=pub(crate::backend)	generics=Num:RetNumber
+1 fn crate::backend::io::errno::try_decode_c_uint	params=raw:RetReg<Num>	return=io::Result<c::c_uint>	vis=pub(crate::backend)	generics=Num:RetNumber
+1 fn crate::backend::io::errno::try_decode_raw_fd	words=unsafe	params=raw:RetReg<Num>	return=io::Result<RawFd>	vis=pub(crate::backend)	generics=Num:RetNumber
+1 fn crate::backend::io::errno::try_decode_u64	params=raw:RetReg<Num>	return=io::Result<u64>	vis=pub(crate::backend)	generics=Num:RetNumber
+1 fn crate::backend::io::errno::try_decode_usize	params=raw:RetReg<Num>	return=io::Result<usize>	vis=pub(crate::backend)	generics=Num:RetNumber
+1 fn crate::backend::io::errno::try_decode_void	words=unsafe	params=raw:RetReg<Num>	return=io::Result<()>	vis=pub(crate::backend)	generics=Num:RetNumber
+1 fn crate::backend::io::errno::try_decode_void_star	params=raw:RetReg<Num>	return=io::Result<*mut c::c_void>	vis=pub(crate::backend)	generics=Num:RetNumber
+1 fn crate::backend::io::syscalls::close	words=unsafe	params=fd:RawFd	vis=pub(crate)
+1 fn crate::backend::io::syscalls::dup	params=fd:BorrowedFd<'_>	return=io::Result<OwnedFd>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::dup2	params=fd:BorrowedFd<'_>,new:&mut OwnedFd	return=io::Result<()>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::dup3	params=fd:BorrowedFd<'_>,new:&mut OwnedFd,flags:DupFlags	return=io::Result<()>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::fcntl_dupfd_cloexec	params=fd:BorrowedFd<'_>,min:RawFd	return=io::Result<OwnedFd>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::fcntl_getfd	params=fd:BorrowedFd<'_>	return=io::Result<FdFlags>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::fcntl_setfd	params=fd:BorrowedFd<'_>,flags:FdFlags	return=io::Result<()>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::ioctl	words=unsafe	params=fd:BorrowedFd<'_>,request:Opcode,arg:*mut c::c_void	return=io::Result<IoctlOutput>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::ioctl_readonly	words=unsafe	params=fd:BorrowedFd<'_>,request:Opcode,arg:*mut c::c_void	return=io::Result<IoctlOutput>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::pread	words=unsafe	params=fd:BorrowedFd<'_>,buf:(*mut u8,usize),pos:u64	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::preadv	params=fd:BorrowedFd<'_>,bufs:&mut[IoSliceMut<'_>],pos:u64	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::preadv2	params=fd:BorrowedFd<'_>,bufs:&mut[IoSliceMut<'_>],pos:u64,flags:ReadWriteFlags	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::pwrite	params=fd:BorrowedFd<'_>,buf:&[u8],pos:u64	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::pwritev	params=fd:BorrowedFd<'_>,bufs:&[IoSlice<'_>],pos:u64	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::pwritev2	params=fd:BorrowedFd<'_>,bufs:&[IoSlice<'_>],pos:u64,flags:ReadWriteFlags	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::read	words=unsafe	params=fd:BorrowedFd<'_>,buf:(*mut u8,usize)	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::readv	params=fd:BorrowedFd<'_>,bufs:&mut[IoSliceMut<'_>]	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::write	params=fd:BorrowedFd<'_>,buf:&[u8]	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::io::syscalls::writev	params=fd:BorrowedFd<'_>,bufs:&[IoSlice<'_>]	return=io::Result<usize>	vis=pub(crate)
+1 fn crate::backend::reg::nr	words=const	params=nr:u32	return=SyscallNumber<'a>	vis=pub(super)	generics='a:
+1 fn crate::backend::reg::raw_arg	params=raw:*mut Opaque	return=ArgReg<'a,Num>	vis=pub(super)	generics='a:,Num:ArgNumber
+1 fn crate::buffer::spare_capacity	params=v:&'a mut Vec<T>	return=SpareCapacity<'a,T>	vis=pub	generics='a:,T:
+1 fn crate::io::close::close	words=unsafe	params=raw_fd:RawFd	vis=pub
+1 fn crate::io::dup::dup	params=fd:Fd	return=io::Result<OwnedFd>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::dup::dup2	params=fd:Fd,new:&mut OwnedFd	return=io::Result<()>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::dup::dup3	params=fd:Fd,new:&mut OwnedFd,flags:DupFlags	return=io::Result<()>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::errno::retry_on_intr	params=mut f:F	return=Result<T>	vis=pub	generics=T:,F:FnMut()->Result<T>
+1 fn crate::io::fcntl::fcntl_dupfd_cloexec	params=fd:Fd,min:RawFd	return=io::Result<OwnedFd>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::fcntl::fcntl_getfd	params=fd:Fd	return=io::Result<FdFlags>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::fcntl::fcntl_setfd	params=fd:Fd,flags:FdFlags	return=io::Result<()>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::ioctl::ioctl_fioclex	params=fd:Fd	return=io::Result<()>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::ioctl::ioctl_fionbio	params=fd:Fd,value:bool	return=io::Result<()>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::ioctl::ioctl_fionclex	params=fd:Fd	return=io::Result<()>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::ioctl::ioctl_fionread	params=fd:Fd	return=io::Result<u64>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::pread	params=fd:Fd,mut buf:Buf,offset:u64	return=io::Result<Buf::Output>	vis=pub	generics=Fd:AsFd,Buf:Buffer<u8>
+1 fn crate::io::read_write::preadv	params=fd:Fd,bufs:&mut[IoSliceMut<'_>],offset:u64	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::preadv2	params=fd:Fd,bufs:&mut[IoSliceMut<'_>],offset:u64,flags:ReadWriteFlags	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::pwrite	params=fd:Fd,buf:&[u8],offset:u64	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::pwritev	params=fd:Fd,bufs:&[IoSlice<'_>],offset:u64	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::pwritev2	params=fd:Fd,bufs:&[IoSlice<'_>],offset:u64,flags:ReadWriteFlags	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::read	params=fd:Fd,mut buf:Buf	return=io::Result<Buf::Output>	vis=pub	generics=Fd:AsFd,Buf:Buffer<u8>
+1 fn crate::io::read_write::readv	params=fd:Fd,bufs:&mut[IoSliceMut<'_>]	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::write	params=fd:Fd,buf:&[u8]	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::io::read_write::writev	params=fd:Fd,bufs:&[IoSlice<'_>]	return=io::Result<usize>	vis=pub	generics=Fd:AsFd
+1 fn crate::ioctl::_ioctl	words=unsafe	params=fd:BorrowedFd<'_>,request:Opcode,arg:*mut c::c_void	return=Result<IoctlOutput>
+1 fn crate::ioctl::_ioctl_readonly	words=unsafe	params=fd:BorrowedFd<'_>,request:Opcode,arg:*mut c::c_void	return=Result<IoctlOutput>
+1 fn crate::ioctl::ioctl	words=unsafe	params=fd:F,mut ioctl:I	return=Result<I::Output>	vis=pub	generics=F:AsFd,I:Ioctl
+1 fn crate::ioctl::linux::compose_opcode	words=const	params=dir:Direction,group:Opcode,num:Opcode,size:Opcode	return=Opcode	vis=pub(super)
+1 fn crate::ioctl::opcode::from_components	words=const	params=direction:Direction,group:u8,number:u8,data_size:usize	return=Opcode	vis=pub
+1 fn crate::ioctl::opcode::none	words=const	params=group:u8,number:u8	return=Opcode	vis=pub
+1 fn crate::ioctl::opcode::read	words=const	params=group:u8,number:u8	return=Opcode	vis=pub	generics=T:
+1 fn crate::ioctl::opcode::read_write	words=const	params=group:u8,number:u8	return=Opcode	vis=pub	generics=T:
+1 fn crate::ioctl::opcode::write	words=const	params=group:u8,number:u8	return=Opcode	vis=pub	generics=T:
+1 fn crate::utils::as_mut_ptr	params=t:&mut T	return=*mut T	vis=pub(crate)	generics=T:
+1 fn crate::utils::as_ptr	words=const	params=t:&T	return=*const T	vis=pub(crate)	generics=T:
+1 fn crate::utils::check_raw_pointer	params=value:*mut c_void	return=Option<NonNull<T>>	vis=pub(crate)	generics=T:
+1 fn crate::utils::option_as_mut_ptr	params=t:Option<&mut T>	return=*mut T	vis=pub(crate)	generics=T:
+1 fn crate::utils::option_as_ptr	words=const	params=t:Option<&T>	return=*const T	vis=pub(crate)	generics=T:
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<&'a CStr>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<&'a mut MaybeUninit<T>>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber,T:
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<&'a mut[MaybeUninit<T>]>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber,T:
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<*const T>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber,T:
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<*mut T>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber,T:
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<BorrowedFd<'a>>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<Option<&'a CStr>>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<crate::io::DupFlags>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<crate::io::FdFlags>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber
+1 impl crate::backend::conv::<From for ArgReg>	trait=From<crate::io::ReadWriteFlags>	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber
+1 impl crate::backend::io::errno::<Clone for Errno> (derived)	trait=core::clone::Clone	type=Errno
+1 impl crate::backend::io::errno::<Copy for Errno> (derived)	trait=core::marker::Copy	type=Errno
+1 impl crate::backend::io::errno::<Eq for Errno> (derived)	trait=core::cmp::Eq	type=Errno
+2 impl crate::backend::io::errno::<Errno>	type=Errno
+1 impl crate::backend::io::errno::<Hash for Errno> (derived)	trait=core::hash::Hash	type=Errno
+1 impl crate::backend::io::errno::<PartialEq for Errno> (derived)	trait=core::cmp::PartialEq	type=Errno
+1 impl crate::backend::io::errno::<StructuralPartialEq for Errno> (derived)	trait=core::marker::StructuralPartialEq	type=Errno
+1 impl crate::backend::io::errno::<TrivialClone for Errno> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Errno
+3 impl crate::backend::io::types::<AsRef for InternalBitFlags>	trait=bitflags::__private::core::convert::AsRef<ffi::c_uint>	type=InternalBitFlags
+1 impl crate::backend::io::types::<Binary for DupFlags>	trait=bitflags::__private::core::fmt::Binary	type=DupFlags
+1 impl crate::backend::io::types::<Binary for FdFlags>	trait=bitflags::__private::core::fmt::Binary	type=FdFlags
+3 impl crate::backend::io::types::<Binary for InternalBitFlags>	trait=bitflags::__private::core::fmt::Binary	type=InternalBitFlags
+1 impl crate::backend::io::types::<Binary for ReadWriteFlags>	trait=bitflags::__private::core::fmt::Binary	type=ReadWriteFlags
+1 impl crate::backend::io::types::<BitAnd for DupFlags>	trait=bitflags::__private::core::ops::BitAnd	type=DupFlags
+1 impl crate::backend::io::types::<BitAnd for FdFlags>	trait=bitflags::__private::core::ops::BitAnd	type=FdFlags
+3 impl crate::backend::io::types::<BitAnd for InternalBitFlags>	trait=bitflags::__private::core::ops::BitAnd	type=InternalBitFlags
+1 impl crate::backend::io::types::<BitAnd for ReadWriteFlags>	trait=bitflags::__private::core::ops::BitAnd	type=ReadWriteFlags
+1 impl crate::backend::io::types::<BitAndAssign for DupFlags>	trait=bitflags::__private::core::ops::BitAndAssign	type=DupFlags
+1 impl crate::backend::io::types::<BitAndAssign for FdFlags>	trait=bitflags::__private::core::ops::BitAndAssign	type=FdFlags
+3 impl crate::backend::io::types::<BitAndAssign for InternalBitFlags>	trait=bitflags::__private::core::ops::BitAndAssign	type=InternalBitFlags
+1 impl crate::backend::io::types::<BitAndAssign for ReadWriteFlags>	trait=bitflags::__private::core::ops::BitAndAssign	type=ReadWriteFlags
+1 impl crate::backend::io::types::<BitOr for DupFlags>	trait=bitflags::__private::core::ops::BitOr	type=DupFlags
+1 impl crate::backend::io::types::<BitOr for FdFlags>	trait=bitflags::__private::core::ops::BitOr	type=FdFlags
+3 impl crate::backend::io::types::<BitOr for InternalBitFlags>	trait=bitflags::__private::core::ops::BitOr	type=InternalBitFlags
+1 impl crate::backend::io::types::<BitOr for ReadWriteFlags>	trait=bitflags::__private::core::ops::BitOr	type=ReadWriteFlags
+1 impl crate::backend::io::types::<BitOrAssign for DupFlags>	trait=bitflags::__private::core::ops::BitOrAssign	type=DupFlags
+1 impl crate::backend::io::types::<BitOrAssign for FdFlags>	trait=bitflags::__private::core::ops::BitOrAssign	type=FdFlags
+3 impl crate::backend::io::types::<BitOrAssign for InternalBitFlags>	trait=bitflags::__private::core::ops::BitOrAssign	type=InternalBitFlags
+1 impl crate::backend::io::types::<BitOrAssign for ReadWriteFlags>	trait=bitflags::__private::core::ops::BitOrAssign	type=ReadWriteFlags
+1 impl crate::backend::io::types::<BitXor for DupFlags>	trait=bitflags::__private::core::ops::BitXor	type=DupFlags
+1 impl crate::backend::io::types::<BitXor for FdFlags>	trait=bitflags::__private::core::ops::BitXor	type=FdFlags
+3 impl crate::backend::io::types::<BitXor for InternalBitFlags>	trait=bitflags::__private::core::ops::BitXor	type=InternalBitFlags
+1 impl crate::backend::io::types::<BitXor for ReadWriteFlags>	trait=bitflags::__private::core::ops::BitXor	type=ReadWriteFlags
+1 impl crate::backend::io::types::<BitXorAssign for DupFlags>	trait=bitflags::__private::core::ops::BitXorAssign	type=DupFlags
+1 impl crate::backend::io::types::<BitXorAssign for FdFlags>	trait=bitflags::__private::core::ops::BitXorAssign	type=FdFlags
+3 impl crate::backend::io::types::<BitXorAssign for InternalBitFlags>	trait=bitflags::__private::core::ops::BitXorAssign	type=InternalBitFlags
+1 impl crate::backend::io::types::<BitXorAssign for ReadWriteFlags>	trait=bitflags::__private::core::ops::BitXorAssign	type=ReadWriteFlags
+1 impl crate::backend::io::types::<Clone for DupFlags> (derived)	trait=core::clone::Clone	type=DupFlags
+1 impl crate::backend::io::types::<Clone for FdFlags> (derived)	trait=core::clone::Clone	type=FdFlags
+3 impl crate::backend::io::types::<Clone for InternalBitFlags> (derived)	trait=core::clone::Clone	type=InternalBitFlags
+1 impl crate::backend::io::types::<Clone for ReadWriteFlags> (derived)	trait=core::clone::Clone	type=ReadWriteFlags
+1 impl crate::backend::io::types::<Copy for DupFlags> (derived)	trait=core::marker::Copy	type=DupFlags
+1 impl crate::backend::io::types::<Copy for FdFlags> (derived)	trait=core::marker::Copy	type=FdFlags
+3 impl crate::backend::io::types::<Copy for InternalBitFlags> (derived)	trait=core::marker::Copy	type=InternalBitFlags
+1 impl crate::backend::io::types::<Copy for ReadWriteFlags> (derived)	trait=core::marker::Copy	type=ReadWriteFlags
+1 impl crate::backend::io::types::<Debug for DupFlags> (derived)	trait=core::fmt::Debug	type=DupFlags
+1 impl crate::backend::io::types::<Debug for FdFlags> (derived)	trait=core::fmt::Debug	type=FdFlags
+3 impl crate::backend::io::types::<Debug for InternalBitFlags>	trait=bitflags::__private::core::fmt::Debug	type=InternalBitFlags
+1 impl crate::backend::io::types::<Debug for ReadWriteFlags> (derived)	trait=core::fmt::Debug	type=ReadWriteFlags
+3 impl crate::backend::io::types::<Default for InternalBitFlags>	trait=bitflags::__private::core::default::Default	type=InternalBitFlags
+3 impl crate::backend::io::types::<Display for InternalBitFlags>	trait=bitflags::__private::core::fmt::Display	type=InternalBitFlags
+3 impl crate::backend::io::types::<DupFlags>	type=DupFlags
+1 impl crate::backend::io::types::<Eq for DupFlags> (derived)	trait=core::cmp::Eq	type=DupFlags
+1 impl crate::backend::io::types::<Eq for FdFlags> (derived)	trait=core::cmp::Eq	type=FdFlags
+3 impl crate::backend::io::types::<Eq for InternalBitFlags> (derived)	trait=core::cmp::Eq	type=InternalBitFlags
+1 impl crate::backend::io::types::<Eq for ReadWriteFlags> (derived)	trait=core::cmp::Eq	type=ReadWriteFlags
+1 impl crate::backend::io::types::<Extend for DupFlags>	trait=bitflags::__private::core::iter::Extend<DupFlags>	type=DupFlags
+1 impl crate::backend::io::types::<Extend for FdFlags>	trait=bitflags::__private::core::iter::Extend<FdFlags>	type=FdFlags
+3 impl crate::backend::io::types::<Extend for InternalBitFlags>	trait=bitflags::__private::core::iter::Extend<InternalBitFlags>	type=InternalBitFlags
+1 impl crate::backend::io::types::<Extend for ReadWriteFlags>	trait=bitflags::__private::core::iter::Extend<ReadWriteFlags>	type=ReadWriteFlags
+3 impl crate::backend::io::types::<FdFlags>	type=FdFlags
+1 impl crate::backend::io::types::<Flags for DupFlags>	trait=bitflags::Flags	type=DupFlags
+1 impl crate::backend::io::types::<Flags for FdFlags>	trait=bitflags::Flags	type=FdFlags
+1 impl crate::backend::io::types::<Flags for ReadWriteFlags>	trait=bitflags::Flags	type=ReadWriteFlags
+3 impl crate::backend::io::types::<From for InternalBitFlags>	trait=bitflags::__private::core::convert::From<ffi::c_uint>	type=InternalBitFlags
+1 impl crate::backend::io::types::<FromIterator for DupFlags>	trait=bitflags::__private::core::iter::FromIterator<DupFlags>	type=DupFlags
+1 impl crate::backend::io::types::<FromIterator for FdFlags>	trait=bitflags::__private::core::iter::FromIterator<FdFlags>	type=FdFlags
+3 impl crate::backend::io::types::<FromIterator for InternalBitFlags>	trait=bitflags::__private::core::iter::FromIterator<InternalBitFlags>	type=InternalBitFlags
+1 impl crate::backend::io::types::<FromIterator for ReadWriteFlags>	trait=bitflags::__private::core::iter::FromIterator<ReadWriteFlags>	type=ReadWriteFlags
+3 impl crate::backend::io::types::<FromStr for InternalBitFlags>	trait=bitflags::__private::core::str::FromStr	type=InternalBitFlags
+1 impl crate::backend::io::types::<Hash for DupFlags> (derived)	trait=core::hash::Hash	type=DupFlags
+1 impl crate::backend::io::types::<Hash for FdFlags> (derived)	trait=core::hash::Hash	type=FdFlags
+3 impl crate::backend::io::types::<Hash for InternalBitFlags> (derived)	trait=core::hash::Hash	type=InternalBitFlags
+1 impl crate::backend::io::types::<Hash for ReadWriteFlags> (derived)	trait=core::hash::Hash	type=ReadWriteFlags
+9 impl crate::backend::io::types::<InternalBitFlags>	type=InternalBitFlags
+1 impl crate::backend::io::types::<IntoIterator for DupFlags>	trait=bitflags::__private::core::iter::IntoIterator	type=DupFlags
+1 impl crate::backend::io::types::<IntoIterator for FdFlags>	trait=bitflags::__private::core::iter::IntoIterator	type=FdFlags
+3 impl crate::backend::io::types::<IntoIterator for InternalBitFlags>	trait=bitflags::__private::core::iter::IntoIterator	type=InternalBitFlags
+1 impl crate::backend::io::types::<IntoIterator for ReadWriteFlags>	trait=bitflags::__private::core::iter::IntoIterator	type=ReadWriteFlags
+1 impl crate::backend::io::types::<LowerHex for DupFlags>	trait=bitflags::__private::core::fmt::LowerHex	type=DupFlags
+1 impl crate::backend::io::types::<LowerHex for FdFlags>	trait=bitflags::__private::core::fmt::LowerHex	type=FdFlags
+3 impl crate::backend::io::types::<LowerHex for InternalBitFlags>	trait=bitflags::__private::core::fmt::LowerHex	type=InternalBitFlags
+1 impl crate::backend::io::types::<LowerHex for ReadWriteFlags>	trait=bitflags::__private::core::fmt::LowerHex	type=ReadWriteFlags
+1 impl crate::backend::io::types::<Not for DupFlags>	trait=bitflags::__private::core::ops::Not	type=DupFlags
+1 impl crate::backend::io::types::<Not for FdFlags>	trait=bitflags::__private::core::ops::Not	type=FdFlags
+3 impl crate::backend::io::types::<Not for InternalBitFlags>	trait=bitflags::__private::core::ops::Not	type=InternalBitFlags
+1 impl crate::backend::io::types::<Not for ReadWriteFlags>	trait=bitflags::__private::core::ops::Not	type=ReadWriteFlags
+1 impl crate::backend::io::types::<Octal for DupFlags>	trait=bitflags::__private::core::fmt::Octal	type=DupFlags
+1 impl crate::backend::io::types::<Octal for FdFlags>	trait=bitflags::__private::core::fmt::Octal	type=FdFlags
+3 impl crate::backend::io::types::<Octal for InternalBitFlags>	trait=bitflags::__private::core::fmt::Octal	type=InternalBitFlags
+1 impl crate::backend::io::types::<Octal for ReadWriteFlags>	trait=bitflags::__private::core::fmt::Octal	type=ReadWriteFlags
+3 impl crate::backend::io::types::<Ord for InternalBitFlags> (derived)	trait=core::cmp::Ord	type=InternalBitFlags
+1 impl crate::backend::io::types::<PartialEq for DupFlags> (derived)	trait=core::cmp::PartialEq	type=DupFlags
+1 impl crate::backend::io::types::<PartialEq for FdFlags> (derived)	trait=core::cmp::PartialEq	type=FdFlags
+3 impl crate::backend::io::types::<PartialEq for InternalBitFlags> (derived)	trait=core::cmp::PartialEq	type=InternalBitFlags
+1 impl crate::backend::io::types::<PartialEq for ReadWriteFlags> (derived)	trait=core::cmp::PartialEq	type=ReadWriteFlags
+3 impl crate::backend::io::types::<PartialOrd for InternalBitFlags> (derived)	trait=core::cmp::PartialOrd	type=InternalBitFlags
+1 impl crate::backend::io::types::<PublicFlags for DupFlags>	trait=bitflags::__private::PublicFlags	type=DupFlags
+1 impl crate::backend::io::types::<PublicFlags for FdFlags>	trait=bitflags::__private::PublicFlags	type=FdFlags
+1 impl crate::backend::io::types::<PublicFlags for ReadWriteFlags>	trait=bitflags::__private::PublicFlags	type=ReadWriteFlags
+3 impl crate::backend::io::types::<ReadWriteFlags>	type=ReadWriteFlags
+1 impl crate::backend::io::types::<StructuralPartialEq for DupFlags> (derived)	trait=core::marker::StructuralPartialEq	type=DupFlags
+1 impl crate::backend::io::types::<StructuralPartialEq for FdFlags> (derived)	trait=core::marker::StructuralPartialEq	type=FdFlags
+3 impl crate::backend::io::types::<StructuralPartialEq for InternalBitFlags> (derived)	trait=core::marker::StructuralPartialEq	type=InternalBitFlags
+1 impl crate::backend::io::types::<StructuralPartialEq for ReadWriteFlags> (derived)	trait=core::marker::StructuralPartialEq	type=ReadWriteFlags
+1 impl crate::backend::io::types::<Sub for DupFlags>	trait=bitflags::__private::core::ops::Sub	type=DupFlags
+1 impl crate::backend::io::types::<Sub for FdFlags>	trait=bitflags::__private::core::ops::Sub	type=FdFlags
+3 impl crate::backend::io::types::<Sub for InternalBitFlags>	trait=bitflags::__private::core::ops::Sub	type=InternalBitFlags
+1 impl crate::backend::io::types::<Sub for ReadWriteFlags>	trait=bitflags::__private::core::ops::Sub	type=ReadWriteFlags
+1 impl crate::backend::io::types::<SubAssign for DupFlags>	trait=bitflags::__private::core::ops::SubAssign	type=DupFlags
+1 impl crate::backend::io::types::<SubAssign for FdFlags>	trait=bitflags::__private::core::ops::SubAssign	type=FdFlags
+3 impl crate::backend::io::types::<SubAssign for InternalBitFlags>	trait=bitflags::__private::core::ops::SubAssign	type=InternalBitFlags
+1 impl crate::backend::io::types::<SubAssign for ReadWriteFlags>	trait=bitflags::__private::core::ops::SubAssign	type=ReadWriteFlags
+1 impl crate::backend::io::types::<TrivialClone for DupFlags> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=DupFlags
+1 impl crate::backend::io::types::<TrivialClone for FdFlags> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=FdFlags
+3 impl crate::backend::io::types::<TrivialClone for InternalBitFlags> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=InternalBitFlags
+1 impl crate::backend::io::types::<TrivialClone for ReadWriteFlags> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=ReadWriteFlags
+1 impl crate::backend::io::types::<UpperHex for DupFlags>	trait=bitflags::__private::core::fmt::UpperHex	type=DupFlags
+1 impl crate::backend::io::types::<UpperHex for FdFlags>	trait=bitflags::__private::core::fmt::UpperHex	type=FdFlags
+3 impl crate::backend::io::types::<UpperHex for InternalBitFlags>	trait=bitflags::__private::core::fmt::UpperHex	type=InternalBitFlags
+1 impl crate::backend::io::types::<UpperHex for ReadWriteFlags>	trait=bitflags::__private::core::fmt::UpperHex	type=ReadWriteFlags
+1 impl crate::backend::reg::<ArgNumber for A0>	trait=ArgNumber	type=A0
+1 impl crate::backend::reg::<ArgNumber for A1>	trait=ArgNumber	type=A1
+1 impl crate::backend::reg::<ArgNumber for A2>	trait=ArgNumber	type=A2
+1 impl crate::backend::reg::<ArgNumber for A3>	trait=ArgNumber	type=A3
+1 impl crate::backend::reg::<ArgNumber for A4>	trait=ArgNumber	type=A4
+1 impl crate::backend::reg::<ArgNumber for A5>	trait=ArgNumber	type=A5
+1 impl crate::backend::reg::<FromAsm for RetReg>	trait=FromAsm	type=RetReg<Num>	generics=Num:RetNumber
+1 impl crate::backend::reg::<RetNumber for R0>	trait=RetNumber	type=R0
+1 impl crate::backend::reg::<RetReg>	type=RetReg<Num>	generics=Num:RetNumber
+1 impl crate::backend::reg::<ToAsm for ArgReg>	trait=ToAsm	type=ArgReg<'a,Num>	generics='a:,Num:ArgNumber
+1 impl crate::backend::reg::<ToAsm for SyscallNumber>	trait=ToAsm	type=SyscallNumber<'a>	generics='a:
+1 impl crate::backend::reg::private::<Sealed for A0>	trait=Sealed	type=super::A0
+1 impl crate::backend::reg::private::<Sealed for A1>	trait=Sealed	type=super::A1
+1 impl crate::backend::reg::private::<Sealed for A2>	trait=Sealed	type=super::A2
+1 impl crate::backend::reg::private::<Sealed for A3>	trait=Sealed	type=super::A3
+1 impl crate::backend::reg::private::<Sealed for A4>	trait=Sealed	type=super::A4
+1 impl crate::backend::reg::private::<Sealed for A5>	trait=Sealed	type=super::A5
+1 impl crate::backend::reg::private::<Sealed for ArgReg>	trait=Sealed	type=super::ArgReg<'a,Num>	generics='a:,Num:super::ArgNumber
+1 impl crate::backend::reg::private::<Sealed for R0>	trait=Sealed	type=super::R0
+1 impl crate::backend::reg::private::<Sealed for RetReg>	trait=Sealed	type=super::RetReg<Num>	generics=Num:super::RetNumber
+1 impl crate::backend::reg::private::<Sealed for SyscallNumber>	trait=Sealed	type=super::SyscallNumber<'a>	generics='a:
+1 impl crate::buffer::<Buffer for &Vec>	trait=Buffer<T>	type=&mut Vec<MaybeUninit<T>>	generics=T:
+1 impl crate::buffer::<Buffer for &Vec>	trait=Buffer<T>	type=&mut Vec<T>	generics=T:
+1 impl crate::buffer::<Buffer for &[MaybeUninit; _]>	trait=Buffer<T>	type=&mut[MaybeUninit<T>;N]	generics=T:,const N:usize
+1 impl crate::buffer::<Buffer for &[MaybeUninit]>	trait=Buffer<T>	type=&mut[MaybeUninit<T>]	generics=T:
+1 impl crate::buffer::<Buffer for &[T; _]>	trait=Buffer<T>	type=&mut[T;N]	generics=T:,const N:usize
+1 impl crate::buffer::<Buffer for &[T]>	trait=Buffer<T>	type=&mut[T]	generics=T:
+1 impl crate::buffer::<Buffer for SpareCapacity>	trait=Buffer<T>	type=SpareCapacity<'a,T>	generics='a:,T:
+1 impl crate::buffer::<Sealed for &Vec>	trait=private::Sealed<T>	type=&'a mut Vec<MaybeUninit<T>>	generics='a:,T:
+1 impl crate::buffer::<Sealed for &Vec>	trait=private::Sealed<T>	type=&mut Vec<T>	generics=T:
+1 impl crate::buffer::<Sealed for &[MaybeUninit; _]>	trait=private::Sealed<T>	type=&'a mut[MaybeUninit<T>;N]	generics='a:,T:,const N:usize
+1 impl crate::buffer::<Sealed for &[MaybeUninit]>	trait=private::Sealed<T>	type=&'a mut[MaybeUninit<T>]	generics='a:,T:
+1 impl crate::buffer::<Sealed for &[T; _]>	trait=private::Sealed<T>	type=&mut[T;N]	generics=T:,const N:usize
+1 impl crate::buffer::<Sealed for &[T]>	trait=private::Sealed<T>	type=&mut[T]	generics=T:
+1 impl crate::buffer::<Sealed for SpareCapacity>	trait=private::Sealed<T>	type=SpareCapacity<'a,T>	generics='a:,T:
+1 impl crate::io::errno::<Debug for Errno>	trait=fmt::Debug	type=Errno
+1 impl crate::io::errno::<Display for Errno>	trait=fmt::Display	type=Errno
+1 impl crate::io::errno::<Errno>	type=Errno
+1 impl crate::io::errno::<Error for Errno>	trait=error::Error	type=Errno
+1 impl crate::io::errno::<From for Error>	trait=From<Errno>	type=std::io::Error
+1 impl crate::ioctl::<Clone for Direction> (derived)	trait=core::clone::Clone	type=Direction
+1 impl crate::ioctl::<Copy for Direction> (derived)	trait=core::marker::Copy	type=Direction
+1 impl crate::ioctl::<Debug for Direction> (derived)	trait=core::fmt::Debug	type=Direction
+1 impl crate::ioctl::<Eq for Direction> (derived)	trait=core::cmp::Eq	type=Direction
+1 impl crate::ioctl::<Hash for Direction> (derived)	trait=core::hash::Hash	type=Direction
+1 impl crate::ioctl::<Ord for Direction> (derived)	trait=core::cmp::Ord	type=Direction
+1 impl crate::ioctl::<PartialEq for Direction> (derived)	trait=core::cmp::PartialEq	type=Direction
+1 impl crate::ioctl::<PartialOrd for Direction> (derived)	trait=core::cmp::PartialOrd	type=Direction
+1 impl crate::ioctl::<StructuralPartialEq for Direction> (derived)	trait=core::marker::StructuralPartialEq	type=Direction
+1 impl crate::ioctl::<TrivialClone for Direction> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Direction
+1 impl crate::ioctl::patterns::<Debug for Getter>	trait=fmt::Debug	type=Getter<OPCODE,Output>	generics=const OPCODE:Opcode,Output:
+1 impl crate::ioctl::patterns::<Debug for NoArg>	trait=fmt::Debug	type=NoArg<OPCODE>	generics=const OPCODE:Opcode
+1 impl crate::ioctl::patterns::<Debug for Setter>	trait=fmt::Debug	type=Setter<OPCODE,Input>	generics=const OPCODE:Opcode,Input:fmt::Debug
+1 impl crate::ioctl::patterns::<Getter>	type=Getter<OPCODE,Output>	generics=const OPCODE:Opcode,Output:
+1 impl crate::ioctl::patterns::<IntegerSetter>	type=IntegerSetter<OPCODE>	generics=const OPCODE:Opcode
+1 impl crate::ioctl::patterns::<Ioctl for Getter>	words=unsafe	trait=Ioctl	type=Getter<OPCODE,Output>	generics=const OPCODE:Opcode,Output:
+1 impl crate::ioctl::patterns::<Ioctl for IntegerSetter>	words=unsafe	trait=Ioctl	type=IntegerSetter<OPCODE>	generics=const OPCODE:Opcode
+1 impl crate::ioctl::patterns::<Ioctl for NoArg>	words=unsafe	trait=Ioctl	type=NoArg<OPCODE>	generics=const OPCODE:Opcode
+1 impl crate::ioctl::patterns::<Ioctl for Setter>	words=unsafe	trait=Ioctl	type=Setter<OPCODE,Input>	generics=const OPCODE:Opcode,Input:
+1 impl crate::ioctl::patterns::<Ioctl for Updater>	words=unsafe	trait=Ioctl	type=Updater<'a,OPCODE,T>	generics='a:,const OPCODE:Opcode,T:
+1 impl crate::ioctl::patterns::<NoArg>	type=NoArg<OPCODE>	generics=const OPCODE:Opcode
+1 impl crate::ioctl::patterns::<Setter>	type=Setter<OPCODE,Input>	generics=const OPCODE:Opcode,Input:
+1 impl crate::ioctl::patterns::<Updater>	type=Updater<'a,OPCODE,Value>	generics='a:,const OPCODE:Opcode,Value:
 1 macro crate::backend::arch::syscall
 1 macro crate::backend::arch::syscall_always_asm
 1 macro crate::backend::arch::syscall_readonly
@@ -556,334 +572,347 @@
 1 macro crate::bitcast::bitflags_bits
 1 macro crate::cstr::cstr
 1 macro crate::utils::default_union
-10 method crate::backend::conv::<From for ArgReg>::from
-1 method crate::backend::io::errno::<Clone for Errno>::clone (derived)
-1 method crate::backend::io::errno::<Eq for Errno>::assert_fields_are_eq (derived)
-1 method crate::backend::io::errno::<Errno>::from_errno
-1 method crate::backend::io::errno::<Errno>::from_io_error
-1 method crate::backend::io::errno::<Errno>::from_raw_os_error
-1 method crate::backend::io::errno::<Errno>::raw_os_error
-1 method crate::backend::io::errno::<Hash for Errno>::hash (derived)
-1 method crate::backend::io::errno::<PartialEq for Errno>::eq (derived)
-3 method crate::backend::io::types::<AsRef for InternalBitFlags>::as_ref
-1 method crate::backend::io::types::<Binary for DupFlags>::fmt
-1 method crate::backend::io::types::<Binary for FdFlags>::fmt
-3 method crate::backend::io::types::<Binary for InternalBitFlags>::fmt
-1 method crate::backend::io::types::<Binary for ReadWriteFlags>::fmt
-1 method crate::backend::io::types::<BitAnd for DupFlags>::bitand
-1 method crate::backend::io::types::<BitAnd for FdFlags>::bitand
-3 method crate::backend::io::types::<BitAnd for InternalBitFlags>::bitand
-1 method crate::backend::io::types::<BitAnd for ReadWriteFlags>::bitand
-1 method crate::backend::io::types::<BitAndAssign for DupFlags>::bitand_assign
-1 method crate::backend::io::types::<BitAndAssign for FdFlags>::bitand_assign
-3 method crate::backend::io::types::<BitAndAssign for InternalBitFlags>::bitand_assign
-1 method crate::backend::io::types::<BitAndAssign for ReadWriteFlags>::bitand_assign
-1 method crate::backend::io::types::<BitOr for DupFlags>::bitor
-1 method crate::backend::io::types::<BitOr for FdFlags>::bitor
-3 method crate::backend::io::types::<BitOr for InternalBitFlags>::bitor
-1 method crate::backend::io::types::<BitOr for ReadWriteFlags>::bitor
-1 method crate::backend::io::types::<BitOrAssign for DupFlags>::bitor_assign
-1 method crate::backend::io::types::<BitOrAssign for FdFlags>::bitor_assign
-3 method crate::backend::io::types::<BitOrAssign for InternalBitFlags>::bitor_assign
-1 method crate::backend::io::types::<BitOrAssign for ReadWriteFlags>::bitor_assign
-1 method crate::backend::io::types::<BitXor for DupFlags>::bitxor
-1 method crate::backend::io::types::<BitXor for FdFlags>::bitxor
-3 method crate::backend::io::types::<BitXor for InternalBitFlags>::bitxor
-1 method crate::backend::io::types::<BitXor for ReadWriteFlags>::bitxor
-1 method crate::backend::io::types::<BitXorAssign for DupFlags>::bitxor_assign
-1 method crate::backend::io::types::<BitXorAssign for FdFlags>::bitxor_assign
-3 method crate::backend::io::types::<BitXorAssign for InternalBitFlags>::bitxor_assign
-1 method crate::backend::io::types::<BitXorAssign for ReadWriteFlags>::bitxor_assign
-1 method crate::backend::io::types::<Clone for DupFlags>::clone (derived)
-1 method crate::backend::io::types::<Clone for FdFlags>::clone (derived)
-3 method crate::backend::io::types::<Clone for InternalBitFlags>::clone (derived)
-1 method crate::backend::io::types::<Clone for ReadWriteFlags>::clone (derived)
-1 method crate::backend::io::types::<Debug for DupFlags>::fmt (derived)
-1 method crate::backend::io::types::<Debug for FdFlags>::fmt (derived)
-3 method crate::backend::io::types::<Debug for InternalBitFlags>::fmt
-1 method crate::backend::io::types::<Debug for ReadWriteFlags>::fmt (derived)
-3 method crate::backend::io::types::<Default for InternalBitFlags>::default
-3 method crate::backend::io::types::<Display for InternalBitFlags>::fmt
-1 method crate::backend::io::types::<DupFlags>::all
-1 method crate::backend::io::types::<DupFlags>::bits
-1 method crate::backend::io::types::<DupFlags>::complement
-1 method crate::backend::io::types::<DupFlags>::contains
-1 method crate::backend::io::types::<DupFlags>::difference
-1 method crate::backend::io::types::<DupFlags>::empty
-1 method crate::backend::io::types::<DupFlags>::from_bits
-1 method crate::backend::io::types::<DupFlags>::from_bits_retain
-1 method crate::backend::io::types::<DupFlags>::from_bits_truncate
-1 method crate::backend::io::types::<DupFlags>::from_name
-1 method crate::backend::io::types::<DupFlags>::insert
-1 method crate::backend::io::types::<DupFlags>::intersection
-1 method crate::backend::io::types::<DupFlags>::intersects
-1 method crate::backend::io::types::<DupFlags>::is_all
-1 method crate::backend::io::types::<DupFlags>::is_empty
-1 method crate::backend::io::types::<DupFlags>::iter
-1 method crate::backend::io::types::<DupFlags>::iter_names
-1 method crate::backend::io::types::<DupFlags>::remove
-1 method crate::backend::io::types::<DupFlags>::set
-1 method crate::backend::io::types::<DupFlags>::symmetric_difference
-1 method crate::backend::io::types::<DupFlags>::toggle
-1 method crate::backend::io::types::<DupFlags>::union
-1 method crate::backend::io::types::<Eq for DupFlags>::assert_fields_are_eq (derived)
-1 method crate::backend::io::types::<Eq for FdFlags>::assert_fields_are_eq (derived)
-3 method crate::backend::io::types::<Eq for InternalBitFlags>::assert_fields_are_eq (derived)
-1 method crate::backend::io::types::<Eq for ReadWriteFlags>::assert_fields_are_eq (derived)
-1 method crate::backend::io::types::<Extend for DupFlags>::extend
-1 method crate::backend::io::types::<Extend for FdFlags>::extend
-3 method crate::backend::io::types::<Extend for InternalBitFlags>::extend
-1 method crate::backend::io::types::<Extend for ReadWriteFlags>::extend
-1 method crate::backend::io::types::<FdFlags>::all
-1 method crate::backend::io::types::<FdFlags>::bits
-1 method crate::backend::io::types::<FdFlags>::complement
-1 method crate::backend::io::types::<FdFlags>::contains
-1 method crate::backend::io::types::<FdFlags>::difference
-1 method crate::backend::io::types::<FdFlags>::empty
-1 method crate::backend::io::types::<FdFlags>::from_bits
-1 method crate::backend::io::types::<FdFlags>::from_bits_retain
-1 method crate::backend::io::types::<FdFlags>::from_bits_truncate
-1 method crate::backend::io::types::<FdFlags>::from_name
-1 method crate::backend::io::types::<FdFlags>::insert
-1 method crate::backend::io::types::<FdFlags>::intersection
-1 method crate::backend::io::types::<FdFlags>::intersects
-1 method crate::backend::io::types::<FdFlags>::is_all
-1 method crate::backend::io::types::<FdFlags>::is_empty
-1 method crate::backend::io::types::<FdFlags>::iter
-1 method crate::backend::io::types::<FdFlags>::iter_names
-1 method crate::backend::io::types::<FdFlags>::remove
-1 method crate::backend::io::types::<FdFlags>::set
-1 method crate::backend::io::types::<FdFlags>::symmetric_difference
-1 method crate::backend::io::types::<FdFlags>::toggle
-1 method crate::backend::io::types::<FdFlags>::union
-1 method crate::backend::io::types::<Flags for DupFlags>::bits
-1 method crate::backend::io::types::<Flags for DupFlags>::from_bits_retain
-1 method crate::backend::io::types::<Flags for FdFlags>::bits
-1 method crate::backend::io::types::<Flags for FdFlags>::from_bits_retain
-1 method crate::backend::io::types::<Flags for ReadWriteFlags>::bits
-1 method crate::backend::io::types::<Flags for ReadWriteFlags>::from_bits_retain
-3 method crate::backend::io::types::<From for InternalBitFlags>::from
-1 method crate::backend::io::types::<FromIterator for DupFlags>::from_iter
-1 method crate::backend::io::types::<FromIterator for FdFlags>::from_iter
-3 method crate::backend::io::types::<FromIterator for InternalBitFlags>::from_iter
-1 method crate::backend::io::types::<FromIterator for ReadWriteFlags>::from_iter
-3 method crate::backend::io::types::<FromStr for InternalBitFlags>::from_str
-1 method crate::backend::io::types::<Hash for DupFlags>::hash (derived)
-1 method crate::backend::io::types::<Hash for FdFlags>::hash (derived)
-3 method crate::backend::io::types::<Hash for InternalBitFlags>::hash (derived)
-1 method crate::backend::io::types::<Hash for ReadWriteFlags>::hash (derived)
-3 method crate::backend::io::types::<InternalBitFlags>::all
-3 method crate::backend::io::types::<InternalBitFlags>::bits
-3 method crate::backend::io::types::<InternalBitFlags>::bits_mut
-3 method crate::backend::io::types::<InternalBitFlags>::complement
-3 method crate::backend::io::types::<InternalBitFlags>::contains
-3 method crate::backend::io::types::<InternalBitFlags>::difference
-3 method crate::backend::io::types::<InternalBitFlags>::empty
-3 method crate::backend::io::types::<InternalBitFlags>::from_bits
-3 method crate::backend::io::types::<InternalBitFlags>::from_bits_retain
-3 method crate::backend::io::types::<InternalBitFlags>::from_bits_truncate
-3 method crate::backend::io::types::<InternalBitFlags>::from_name
-3 method crate::backend::io::types::<InternalBitFlags>::insert
-3 method crate::backend::io::types::<InternalBitFlags>::intersection
-3 method crate::backend::io::types::<InternalBitFlags>::intersects
-3 method crate::backend::io::types::<InternalBitFlags>::is_all
-3 method crate::backend::io::types::<InternalBitFlags>::is_empty
-3 method crate::backend::io::types::<InternalBitFlags>::iter
-3 method crate::backend::io::types::<InternalBitFlags>::iter_names
-3 method crate::backend::io::types::<InternalBitFlags>::remove
-3 method crate::backend::io::types::<InternalBitFlags>::set
-3 method crate::backend::io::types::<InternalBitFlags>::symmetric_difference
-3 method crate::backend::io::types::<InternalBitFlags>::toggle
-3 method crate::backend::io::types::<InternalBitFlags>::union
-1 method crate::backend::io::types::<IntoIterator for DupFlags>::into_iter
-1 method crate::backend::io::types::<IntoIterator for FdFlags>::into_iter
-3 method crate::backend::io::types::<IntoIterator for InternalBitFlags>::into_iter
-1 method crate::backend::io::types::<IntoIterator for ReadWriteFlags>::into_iter
-1 method crate::backend::io::types::<LowerHex for DupFlags>::fmt
-1 method crate::backend::io::types::<LowerHex for FdFlags>::fmt
-3 method crate::backend::io::types::<LowerHex for InternalBitFlags>::fmt
-1 method crate::backend::io::types::<LowerHex for ReadWriteFlags>::fmt
-1 method crate::backend::io::types::<Not for DupFlags>::not
-1 method crate::backend::io::types::<Not for FdFlags>::not
-3 method crate::backend::io::types::<Not for InternalBitFlags>::not
-1 method crate::backend::io::types::<Not for ReadWriteFlags>::not
-1 method crate::backend::io::types::<Octal for DupFlags>::fmt
-1 method crate::backend::io::types::<Octal for FdFlags>::fmt
-3 method crate::backend::io::types::<Octal for InternalBitFlags>::fmt
-1 method crate::backend::io::types::<Octal for ReadWriteFlags>::fmt
-3 method crate::backend::io::types::<Ord for InternalBitFlags>::cmp (derived)
-1 method crate::backend::io::types::<PartialEq for DupFlags>::eq (derived)
-1 method crate::backend::io::types::<PartialEq for FdFlags>::eq (derived)
-3 method crate::backend::io::types::<PartialEq for InternalBitFlags>::eq (derived)
-1 method crate::backend::io::types::<PartialEq for ReadWriteFlags>::eq (derived)
-3 method crate::backend::io::types::<PartialOrd for InternalBitFlags>::partial_cmp (derived)
-1 method crate::backend::io::types::<ReadWriteFlags>::all
-1 method crate::backend::io::types::<ReadWriteFlags>::bits
-1 method crate::backend::io::types::<ReadWriteFlags>::complement
-1 method crate::backend::io::types::<ReadWriteFlags>::contains
-1 method crate::backend::io::types::<ReadWriteFlags>::difference
-1 method crate::backend::io::types::<ReadWriteFlags>::empty
-1 method crate::backend::io::types::<ReadWriteFlags>::from_bits
-1 method crate::backend::io::types::<ReadWriteFlags>::from_bits_retain
-1 method crate::backend::io::types::<ReadWriteFlags>::from_bits_truncate
-1 method crate::backend::io::types::<ReadWriteFlags>::from_name
-1 method crate::backend::io::types::<ReadWriteFlags>::insert
-1 method crate::backend::io::types::<ReadWriteFlags>::intersection
-1 method crate::backend::io::types::<ReadWriteFlags>::intersects
-1 method crate::backend::io::types::<ReadWriteFlags>::is_all
-1 method crate::backend::io::types::<ReadWriteFlags>::is_empty
-1 method crate::backend::io::types::<ReadWriteFlags>::iter
-1 method crate::backend::io::types::<ReadWriteFlags>::iter_names
-1 method crate::backend::io::types::<ReadWriteFlags>::remove
-1 method crate::backend::io::types::<ReadWriteFlags>::set
-1 method crate::backend::io::types::<ReadWriteFlags>::symmetric_difference
-1 method crate::backend::io::types::<ReadWriteFlags>::toggle
-1 method crate::backend::io::types::<ReadWriteFlags>::union
-1 method crate::backend::io::types::<Sub for DupFlags>::sub
-1 method crate::backend::io::types::<Sub for FdFlags>::sub
-3 method crate::backend::io::types::<Sub for InternalBitFlags>::sub
-1 method crate::backend::io::types::<Sub for ReadWriteFlags>::sub
-1 method crate::backend::io::types::<SubAssign for DupFlags>::sub_assign
-1 method crate::backend::io::types::<SubAssign for FdFlags>::sub_assign
-3 method crate::backend::io::types::<SubAssign for InternalBitFlags>::sub_assign
-1 method crate::backend::io::types::<SubAssign for ReadWriteFlags>::sub_assign
-1 method crate::backend::io::types::<UpperHex for DupFlags>::fmt
-1 method crate::backend::io::types::<UpperHex for FdFlags>::fmt
-3 method crate::backend::io::types::<UpperHex for InternalBitFlags>::fmt
-1 method crate::backend::io::types::<UpperHex for ReadWriteFlags>::fmt
-1 method crate::backend::reg::<FromAsm for RetReg>::from_asm
-1 method crate::backend::reg::<RetReg>::decode_c_int
-1 method crate::backend::reg::<RetReg>::decode_c_uint
-1 method crate::backend::reg::<RetReg>::decode_error_code
-1 method crate::backend::reg::<RetReg>::decode_raw_fd
-1 method crate::backend::reg::<RetReg>::decode_u64
-1 method crate::backend::reg::<RetReg>::decode_usize
-1 method crate::backend::reg::<RetReg>::decode_void
-1 method crate::backend::reg::<RetReg>::decode_void_star
-1 method crate::backend::reg::<RetReg>::is_in_range
-1 method crate::backend::reg::<RetReg>::is_negative
-1 method crate::backend::reg::<RetReg>::is_nonzero
-1 method crate::backend::reg::<ToAsm for ArgReg>::to_asm
-1 method crate::backend::reg::<ToAsm for SyscallNumber>::to_asm
-1 method crate::backend::reg::FromAsm::from_asm
-1 method crate::backend::reg::ToAsm::to_asm
-2 method crate::buffer::<Sealed for &Vec>::assume_init
-2 method crate::buffer::<Sealed for &Vec>::parts_mut
-1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::assume_init
-1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::parts_mut
-1 method crate::buffer::<Sealed for &[MaybeUninit]>::assume_init
-1 method crate::buffer::<Sealed for &[MaybeUninit]>::parts_mut
-1 method crate::buffer::<Sealed for &[T; _]>::assume_init
-1 method crate::buffer::<Sealed for &[T; _]>::parts_mut
-1 method crate::buffer::<Sealed for &[T]>::assume_init
-1 method crate::buffer::<Sealed for &[T]>::parts_mut
-1 method crate::buffer::<Sealed for SpareCapacity>::assume_init
-1 method crate::buffer::<Sealed for SpareCapacity>::parts_mut
-1 method crate::buffer::private::Sealed::assume_init
-1 method crate::buffer::private::Sealed::parts_mut
-1 method crate::io::errno::<Debug for Errno>::fmt
-1 method crate::io::errno::<Display for Errno>::fmt
-1 method crate::io::errno::<Errno>::kind
-1 method crate::io::errno::<From for Error>::from
-1 method crate::ioctl::<Clone for Direction>::clone (derived)
-1 method crate::ioctl::<Debug for Direction>::fmt (derived)
-1 method crate::ioctl::<Hash for Direction>::hash (derived)
-1 method crate::ioctl::<Ord for Direction>::cmp (derived)
-1 method crate::ioctl::<PartialEq for Direction>::eq (derived)
-1 method crate::ioctl::<PartialOrd for Direction>::partial_cmp (derived)
-1 method crate::ioctl::Ioctl::as_ptr
-1 method crate::ioctl::Ioctl::opcode
-1 method crate::ioctl::Ioctl::output_from_ptr
-1 method crate::ioctl::patterns::<Debug for Getter>::fmt
-1 method crate::ioctl::patterns::<Debug for NoArg>::fmt
-1 method crate::ioctl::patterns::<Debug for Setter>::fmt
-1 method crate::ioctl::patterns::<Getter>::new
-1 method crate::ioctl::patterns::<IntegerSetter>::new_pointer
-1 method crate::ioctl::patterns::<IntegerSetter>::new_usize
-1 method crate::ioctl::patterns::<Ioctl for Getter>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for Getter>::opcode
-1 method crate::ioctl::patterns::<Ioctl for Getter>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::opcode
-1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for NoArg>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for NoArg>::opcode
-1 method crate::ioctl::patterns::<Ioctl for NoArg>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for Setter>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for Setter>::opcode
-1 method crate::ioctl::patterns::<Ioctl for Setter>::output_from_ptr
-1 method crate::ioctl::patterns::<Ioctl for Updater>::as_ptr
-1 method crate::ioctl::patterns::<Ioctl for Updater>::opcode
-1 method crate::ioctl::patterns::<Ioctl for Updater>::output_from_ptr
-1 method crate::ioctl::patterns::<NoArg>::new
-1 method crate::ioctl::patterns::<Setter>::new
-1 method crate::ioctl::patterns::<Updater>::new
+1 method crate::backend::conv::<From for ArgReg>::from	params=c:&'a CStr	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=c:*const T	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=c:*mut T	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=fd:BorrowedFd<'a>	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=flags:crate::io::DupFlags	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=flags:crate::io::FdFlags	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=flags:crate::io::ReadWriteFlags	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=t:&'a mut MaybeUninit<T>	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=t:&'a mut[MaybeUninit<T>]	return=Self
+1 method crate::backend::conv::<From for ArgReg>::from	params=t:Option<&'a CStr>	return=Self
+1 method crate::backend::io::errno::<Clone for Errno>::clone (derived)	params=self:&Self	return=Self
+1 method crate::backend::io::errno::<Eq for Errno>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::backend::io::errno::<Errno>::from_errno	words=const	params=raw:u32	return=Self
+1 method crate::backend::io::errno::<Errno>::from_io_error	params=io_err:&std::io::Error	return=Option<Self>	vis=pub
+1 method crate::backend::io::errno::<Errno>::from_raw_os_error	words=const	params=raw:i32	return=Self	vis=pub
+1 method crate::backend::io::errno::<Errno>::raw_os_error	words=const	params=self:Self	return=i32	vis=pub
+1 method crate::backend::io::errno::<Hash for Errno>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::backend::io::errno::<PartialEq for Errno>::eq (derived)	params=self:&Self,other:&Self	return=bool
+3 method crate::backend::io::types::<AsRef for InternalBitFlags>::as_ref	params=self:&Self	return=&ffi::c_uint
+1 method crate::backend::io::types::<Binary for DupFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<Binary for FdFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+3 method crate::backend::io::types::<Binary for InternalBitFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<Binary for ReadWriteFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<BitAnd for DupFlags>::bitand	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<BitAnd for FdFlags>::bitand	params=self:Self,other:Self	return=Self
+3 method crate::backend::io::types::<BitAnd for InternalBitFlags>::bitand	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<BitAnd for ReadWriteFlags>::bitand	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<BitAndAssign for DupFlags>::bitand_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitAndAssign for FdFlags>::bitand_assign	params=mut self:&mut Self,other:Self
+3 method crate::backend::io::types::<BitAndAssign for InternalBitFlags>::bitand_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitAndAssign for ReadWriteFlags>::bitand_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitOr for DupFlags>::bitor	params=self:Self,other:DupFlags	return=Self
+1 method crate::backend::io::types::<BitOr for FdFlags>::bitor	params=self:Self,other:FdFlags	return=Self
+3 method crate::backend::io::types::<BitOr for InternalBitFlags>::bitor	params=self:Self,other:InternalBitFlags	return=Self
+1 method crate::backend::io::types::<BitOr for ReadWriteFlags>::bitor	params=self:Self,other:ReadWriteFlags	return=Self
+1 method crate::backend::io::types::<BitOrAssign for DupFlags>::bitor_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitOrAssign for FdFlags>::bitor_assign	params=mut self:&mut Self,other:Self
+3 method crate::backend::io::types::<BitOrAssign for InternalBitFlags>::bitor_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitOrAssign for ReadWriteFlags>::bitor_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitXor for DupFlags>::bitxor	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<BitXor for FdFlags>::bitxor	params=self:Self,other:Self	return=Self
+3 method crate::backend::io::types::<BitXor for InternalBitFlags>::bitxor	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<BitXor for ReadWriteFlags>::bitxor	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<BitXorAssign for DupFlags>::bitxor_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitXorAssign for FdFlags>::bitxor_assign	params=mut self:&mut Self,other:Self
+3 method crate::backend::io::types::<BitXorAssign for InternalBitFlags>::bitxor_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<BitXorAssign for ReadWriteFlags>::bitxor_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<Clone for DupFlags>::clone (derived)	params=self:&Self	return=Self
+1 method crate::backend::io::types::<Clone for FdFlags>::clone (derived)	params=self:&Self	return=Self
+3 method crate::backend::io::types::<Clone for InternalBitFlags>::clone (derived)	params=self:&Self	return=Self
+1 method crate::backend::io::types::<Clone for ReadWriteFlags>::clone (derived)	params=self:&Self	return=Self
+1 method crate::backend::io::types::<Debug for DupFlags>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::backend::io::types::<Debug for FdFlags>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+3 method crate::backend::io::types::<Debug for InternalBitFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter<'_>	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<Debug for ReadWriteFlags>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+3 method crate::backend::io::types::<Default for InternalBitFlags>::default	return=Self
+3 method crate::backend::io::types::<Display for InternalBitFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter<'_>	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<DupFlags>::all	words=const	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::bits	words=const	params=self:&Self	return=ffi::c_uint	vis=pub
+1 method crate::backend::io::types::<DupFlags>::complement	words=const	params=self:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::contains	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+1 method crate::backend::io::types::<DupFlags>::difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::empty	words=const	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::from_bits	words=const	params=bits:ffi::c_uint	return=bitflags::__private::core::option::Option<Self>	vis=pub
+1 method crate::backend::io::types::<DupFlags>::from_bits_retain	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::from_bits_truncate	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::from_name	params=name:&str	return=bitflags::__private::core::option::Option<Self>	vis=pub
+1 method crate::backend::io::types::<DupFlags>::insert	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::intersection	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::intersects	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+1 method crate::backend::io::types::<DupFlags>::is_all	words=const	params=self:&Self	return=bool	vis=pub
+1 method crate::backend::io::types::<DupFlags>::is_empty	words=const	params=self:&Self	return=bool	vis=pub
+1 method crate::backend::io::types::<DupFlags>::iter	words=const	params=self:&Self	return=bitflags::iter::Iter<DupFlags>	vis=pub
+1 method crate::backend::io::types::<DupFlags>::iter_names	words=const	params=self:&Self	return=bitflags::iter::IterNames<DupFlags>	vis=pub
+1 method crate::backend::io::types::<DupFlags>::remove	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::set	params=mut self:&mut Self,other:Self,value:bool	vis=pub
+1 method crate::backend::io::types::<DupFlags>::symmetric_difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::toggle	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<DupFlags>::union	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<Eq for DupFlags>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::backend::io::types::<Eq for FdFlags>::assert_fields_are_eq (derived)	params=self:&Self
+3 method crate::backend::io::types::<Eq for InternalBitFlags>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::backend::io::types::<Eq for ReadWriteFlags>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::backend::io::types::<Extend for DupFlags>::extend	params=mut self:&mut Self,iterator:T	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+1 method crate::backend::io::types::<Extend for FdFlags>::extend	params=mut self:&mut Self,iterator:T	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+3 method crate::backend::io::types::<Extend for InternalBitFlags>::extend	params=mut self:&mut Self,iterator:T	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+1 method crate::backend::io::types::<Extend for ReadWriteFlags>::extend	params=mut self:&mut Self,iterator:T	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+1 method crate::backend::io::types::<FdFlags>::all	words=const	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::bits	words=const	params=self:&Self	return=ffi::c_uint	vis=pub
+1 method crate::backend::io::types::<FdFlags>::complement	words=const	params=self:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::contains	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+1 method crate::backend::io::types::<FdFlags>::difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::empty	words=const	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::from_bits	words=const	params=bits:ffi::c_uint	return=bitflags::__private::core::option::Option<Self>	vis=pub
+1 method crate::backend::io::types::<FdFlags>::from_bits_retain	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::from_bits_truncate	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::from_name	params=name:&str	return=bitflags::__private::core::option::Option<Self>	vis=pub
+1 method crate::backend::io::types::<FdFlags>::insert	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::intersection	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::intersects	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+1 method crate::backend::io::types::<FdFlags>::is_all	words=const	params=self:&Self	return=bool	vis=pub
+1 method crate::backend::io::types::<FdFlags>::is_empty	words=const	params=self:&Self	return=bool	vis=pub
+1 method crate::backend::io::types::<FdFlags>::iter	words=const	params=self:&Self	return=bitflags::iter::Iter<FdFlags>	vis=pub
+1 method crate::backend::io::types::<FdFlags>::iter_names	words=const	params=self:&Self	return=bitflags::iter::IterNames<FdFlags>	vis=pub
+1 method crate::backend::io::types::<FdFlags>::remove	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::set	params=mut self:&mut Self,other:Self,value:bool	vis=pub
+1 method crate::backend::io::types::<FdFlags>::symmetric_difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::toggle	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<FdFlags>::union	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<Flags for DupFlags>::bits	params=self:&Self	return=ffi::c_uint
+1 method crate::backend::io::types::<Flags for DupFlags>::from_bits_retain	params=bits:ffi::c_uint	return=DupFlags
+1 method crate::backend::io::types::<Flags for FdFlags>::bits	params=self:&Self	return=ffi::c_uint
+1 method crate::backend::io::types::<Flags for FdFlags>::from_bits_retain	params=bits:ffi::c_uint	return=FdFlags
+1 method crate::backend::io::types::<Flags for ReadWriteFlags>::bits	params=self:&Self	return=ffi::c_uint
+1 method crate::backend::io::types::<Flags for ReadWriteFlags>::from_bits_retain	params=bits:ffi::c_uint	return=ReadWriteFlags
+3 method crate::backend::io::types::<From for InternalBitFlags>::from	params=bits:ffi::c_uint	return=Self
+1 method crate::backend::io::types::<FromIterator for DupFlags>::from_iter	params=iterator:T	return=Self	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+1 method crate::backend::io::types::<FromIterator for FdFlags>::from_iter	params=iterator:T	return=Self	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+3 method crate::backend::io::types::<FromIterator for InternalBitFlags>::from_iter	params=iterator:T	return=Self	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+1 method crate::backend::io::types::<FromIterator for ReadWriteFlags>::from_iter	params=iterator:T	return=Self	generics=T:bitflags::__private::core::iter::IntoIterator<Item=Self>
+3 method crate::backend::io::types::<FromStr for InternalBitFlags>::from_str	params=s:&str	return=bitflags::__private::core::result::Result<Self,Self::Err>
+1 method crate::backend::io::types::<Hash for DupFlags>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::backend::io::types::<Hash for FdFlags>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+3 method crate::backend::io::types::<Hash for InternalBitFlags>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::backend::io::types::<Hash for ReadWriteFlags>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+3 method crate::backend::io::types::<InternalBitFlags>::all	words=const	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::bits	words=const	params=self:&Self	return=ffi::c_uint	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::bits_mut	params=mut self:&mut Self	return=&mut ffi::c_uint	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::complement	words=const	params=self:Self	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::contains	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::empty	words=const	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::from_bits	words=const	params=bits:ffi::c_uint	return=bitflags::__private::core::option::Option<Self>	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::from_bits_retain	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::from_bits_truncate	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::from_name	params=name:&str	return=bitflags::__private::core::option::Option<Self>	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::insert	params=mut self:&mut Self,other:Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::intersection	words=const	params=self:Self,other:Self	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::intersects	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::is_all	words=const	params=self:&Self	return=bool	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::is_empty	words=const	params=self:&Self	return=bool	vis=pub
+1 method crate::backend::io::types::<InternalBitFlags>::iter	words=const	params=self:&Self	return=bitflags::iter::Iter<DupFlags>	vis=pub
+1 method crate::backend::io::types::<InternalBitFlags>::iter	words=const	params=self:&Self	return=bitflags::iter::Iter<FdFlags>	vis=pub
+1 method crate::backend::io::types::<InternalBitFlags>::iter	words=const	params=self:&Self	return=bitflags::iter::Iter<ReadWriteFlags>	vis=pub
+1 method crate::backend::io::types::<InternalBitFlags>::iter_names	words=const	params=self:&Self	return=bitflags::iter::IterNames<DupFlags>	vis=pub
+1 method crate::backend::io::types::<InternalBitFlags>::iter_names	words=const	params=self:&Self	return=bitflags::iter::IterNames<FdFlags>	vis=pub
+1 method crate::backend::io::types::<InternalBitFlags>::iter_names	words=const	params=self:&Self	return=bitflags::iter::IterNames<ReadWriteFlags>	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::remove	params=mut self:&mut Self,other:Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::set	params=mut self:&mut Self,other:Self,value:bool	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::symmetric_difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::toggle	params=mut self:&mut Self,other:Self	vis=pub
+3 method crate::backend::io::types::<InternalBitFlags>::union	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<IntoIterator for DupFlags>::into_iter	params=self:Self	return=Self::IntoIter
+1 method crate::backend::io::types::<IntoIterator for FdFlags>::into_iter	params=self:Self	return=Self::IntoIter
+3 method crate::backend::io::types::<IntoIterator for InternalBitFlags>::into_iter	params=self:Self	return=Self::IntoIter
+1 method crate::backend::io::types::<IntoIterator for ReadWriteFlags>::into_iter	params=self:Self	return=Self::IntoIter
+1 method crate::backend::io::types::<LowerHex for DupFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<LowerHex for FdFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+3 method crate::backend::io::types::<LowerHex for InternalBitFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<LowerHex for ReadWriteFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<Not for DupFlags>::not	params=self:Self	return=Self
+1 method crate::backend::io::types::<Not for FdFlags>::not	params=self:Self	return=Self
+3 method crate::backend::io::types::<Not for InternalBitFlags>::not	params=self:Self	return=Self
+1 method crate::backend::io::types::<Not for ReadWriteFlags>::not	params=self:Self	return=Self
+1 method crate::backend::io::types::<Octal for DupFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<Octal for FdFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+3 method crate::backend::io::types::<Octal for InternalBitFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<Octal for ReadWriteFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+3 method crate::backend::io::types::<Ord for InternalBitFlags>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::backend::io::types::<PartialEq for DupFlags>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::backend::io::types::<PartialEq for FdFlags>::eq (derived)	params=self:&Self,other:&Self	return=bool
+3 method crate::backend::io::types::<PartialEq for InternalBitFlags>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::backend::io::types::<PartialEq for ReadWriteFlags>::eq (derived)	params=self:&Self,other:&Self	return=bool
+3 method crate::backend::io::types::<PartialOrd for InternalBitFlags>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::backend::io::types::<ReadWriteFlags>::all	words=const	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::bits	words=const	params=self:&Self	return=ffi::c_uint	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::complement	words=const	params=self:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::contains	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::empty	words=const	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::from_bits	words=const	params=bits:ffi::c_uint	return=bitflags::__private::core::option::Option<Self>	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::from_bits_retain	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::from_bits_truncate	words=const	params=bits:ffi::c_uint	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::from_name	params=name:&str	return=bitflags::__private::core::option::Option<Self>	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::insert	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::intersection	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::intersects	words=const	params=self:&Self,other:Self	return=bool	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::is_all	words=const	params=self:&Self	return=bool	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::is_empty	words=const	params=self:&Self	return=bool	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::iter	words=const	params=self:&Self	return=bitflags::iter::Iter<ReadWriteFlags>	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::iter_names	words=const	params=self:&Self	return=bitflags::iter::IterNames<ReadWriteFlags>	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::remove	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::set	params=mut self:&mut Self,other:Self,value:bool	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::symmetric_difference	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::toggle	params=mut self:&mut Self,other:Self	vis=pub
+1 method crate::backend::io::types::<ReadWriteFlags>::union	words=const	params=self:Self,other:Self	return=Self	vis=pub
+1 method crate::backend::io::types::<Sub for DupFlags>::sub	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<Sub for FdFlags>::sub	params=self:Self,other:Self	return=Self
+3 method crate::backend::io::types::<Sub for InternalBitFlags>::sub	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<Sub for ReadWriteFlags>::sub	params=self:Self,other:Self	return=Self
+1 method crate::backend::io::types::<SubAssign for DupFlags>::sub_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<SubAssign for FdFlags>::sub_assign	params=mut self:&mut Self,other:Self
+3 method crate::backend::io::types::<SubAssign for InternalBitFlags>::sub_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<SubAssign for ReadWriteFlags>::sub_assign	params=mut self:&mut Self,other:Self
+1 method crate::backend::io::types::<UpperHex for DupFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<UpperHex for FdFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+3 method crate::backend::io::types::<UpperHex for InternalBitFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::io::types::<UpperHex for ReadWriteFlags>::fmt	params=self:&Self,f:&mut bitflags::__private::core::fmt::Formatter	return=bitflags::__private::core::fmt::Result
+1 method crate::backend::reg::<FromAsm for RetReg>::from_asm	words=unsafe	params=raw:*mut Opaque	return=Self
+1 method crate::backend::reg::<RetReg>::decode_c_int	params=self:Self	return=c::c_int	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::decode_c_uint	params=self:Self	return=c::c_uint	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::decode_error_code	params=self:Self	return=u16	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::decode_raw_fd	params=self:Self	return=RawFd	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::decode_u64	params=self:Self	return=u64	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::decode_usize	params=self:Self	return=usize	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::decode_void	params=self:Self	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::decode_void_star	params=self:Self	return=*mut c::c_void	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::is_in_range	params=self:&Self,range:Range<isize>	return=bool	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::is_negative	params=self:&Self	return=bool	vis=pub(super)
+1 method crate::backend::reg::<RetReg>::is_nonzero	params=self:&Self	return=bool	vis=pub(super)
+1 method crate::backend::reg::<ToAsm for ArgReg>::to_asm	words=unsafe	params=self:Self	return=*mut Opaque
+1 method crate::backend::reg::<ToAsm for SyscallNumber>::to_asm	words=unsafe	params=self:Self	return=*mut Opaque
+1 method crate::backend::reg::FromAsm::from_asm	words=unsafe	params=raw:*mut Opaque	return=Self	vis=pub(super)
+1 method crate::backend::reg::ToAsm::to_asm	words=unsafe	params=self:Self	return=*mut Opaque	vis=pub(super)
+2 method crate::buffer::<Sealed for &Vec>::assume_init	words=unsafe	params=self:Self,len:usize	return=Self::Output
+2 method crate::buffer::<Sealed for &Vec>::parts_mut	params=mut self:&mut Self	return=(*mut T,usize)
+1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::assume_init	words=unsafe	params=self:Self,len:usize	return=Self::Output
+1 method crate::buffer::<Sealed for &[MaybeUninit; _]>::parts_mut	params=mut self:&mut Self	return=(*mut T,usize)
+1 method crate::buffer::<Sealed for &[MaybeUninit]>::assume_init	words=unsafe	params=self:Self,len:usize	return=Self::Output
+1 method crate::buffer::<Sealed for &[MaybeUninit]>::parts_mut	params=mut self:&mut Self	return=(*mut T,usize)
+1 method crate::buffer::<Sealed for &[T; _]>::assume_init	words=unsafe	params=self:Self,len:usize	return=Self::Output
+1 method crate::buffer::<Sealed for &[T; _]>::parts_mut	params=mut self:&mut Self	return=(*mut T,usize)
+1 method crate::buffer::<Sealed for &[T]>::assume_init	words=unsafe	params=self:Self,len:usize	return=Self::Output
+1 method crate::buffer::<Sealed for &[T]>::parts_mut	params=mut self:&mut Self	return=(*mut T,usize)
+1 method crate::buffer::<Sealed for SpareCapacity>::assume_init	words=unsafe	params=self:Self,len:usize	return=Self::Output
+1 method crate::buffer::<Sealed for SpareCapacity>::parts_mut	params=mut self:&mut Self	return=(*mut T,usize)
+1 method crate::buffer::private::Sealed::assume_init	words=unsafe	params=self:Self,len:usize	return=Self::Output	vis=pub
+1 method crate::buffer::private::Sealed::parts_mut	params=mut self:&mut Self	return=(*mut T,usize)	vis=pub
+1 method crate::io::errno::<Debug for Errno>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::io::errno::<Display for Errno>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::io::errno::<Errno>::kind	params=self:Self	return=std::io::ErrorKind	vis=pub
+1 method crate::io::errno::<From for Error>::from	params=err:Errno	return=Self
+1 method crate::ioctl::<Clone for Direction>::clone (derived)	params=self:&Self	return=Self
+1 method crate::ioctl::<Debug for Direction>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::ioctl::<Hash for Direction>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::ioctl::<Ord for Direction>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::ioctl::<PartialEq for Direction>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::ioctl::<PartialOrd for Direction>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::ioctl::Ioctl::as_ptr	params=mut self:&mut Self	return=*mut c::c_void	vis=pub
+1 method crate::ioctl::Ioctl::opcode	params=self:&Self	return=Opcode	vis=pub
+1 method crate::ioctl::Ioctl::output_from_ptr	words=unsafe	params=out:IoctlOutput,extract_output:*mut c::c_void	return=Result<Self::Output>	vis=pub
+1 method crate::ioctl::patterns::<Debug for Getter>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::ioctl::patterns::<Debug for NoArg>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::ioctl::patterns::<Debug for Setter>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::ioctl::patterns::<Getter>::new	words=const unsafe	return=Self	vis=pub
+1 method crate::ioctl::patterns::<IntegerSetter>::new_pointer	words=const unsafe	params=value:*mut c::c_void	return=Self	vis=pub
+1 method crate::ioctl::patterns::<IntegerSetter>::new_usize	words=const unsafe	params=value:usize	return=Self	vis=pub
+1 method crate::ioctl::patterns::<Ioctl for Getter>::as_ptr	params=mut self:&mut Self	return=*mut c::c_void
+1 method crate::ioctl::patterns::<Ioctl for Getter>::opcode	params=self:&Self	return=self::Opcode
+1 method crate::ioctl::patterns::<Ioctl for Getter>::output_from_ptr	words=unsafe	params=_:IoctlOutput,ptr:*mut c::c_void	return=Result<Self::Output>
+1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::as_ptr	params=mut self:&mut Self	return=*mut c::c_void
+1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::opcode	params=self:&Self	return=self::Opcode
+1 method crate::ioctl::patterns::<Ioctl for IntegerSetter>::output_from_ptr	words=unsafe	params=_out:IoctlOutput,_extract_output:*mut c::c_void	return=Result<Self::Output>
+1 method crate::ioctl::patterns::<Ioctl for NoArg>::as_ptr	params=mut self:&mut Self	return=*mut c::c_void
+1 method crate::ioctl::patterns::<Ioctl for NoArg>::opcode	params=self:&Self	return=self::Opcode
+1 method crate::ioctl::patterns::<Ioctl for NoArg>::output_from_ptr	words=unsafe	params=_:IoctlOutput,_:*mut c::c_void	return=Result<Self::Output>
+1 method crate::ioctl::patterns::<Ioctl for Setter>::as_ptr	params=mut self:&mut Self	return=*mut c::c_void
+1 method crate::ioctl::patterns::<Ioctl for Setter>::opcode	params=self:&Self	return=self::Opcode
+1 method crate::ioctl::patterns::<Ioctl for Setter>::output_from_ptr	words=unsafe	params=_:IoctlOutput,_:*mut c::c_void	return=Result<Self::Output>
+1 method crate::ioctl::patterns::<Ioctl for Updater>::as_ptr	params=mut self:&mut Self	return=*mut c::c_void
+1 method crate::ioctl::patterns::<Ioctl for Updater>::opcode	params=self:&Self	return=self::Opcode
+1 method crate::ioctl::patterns::<Ioctl for Updater>::output_from_ptr	words=unsafe	params=_output:IoctlOutput,_ptr:*mut c::c_void	return=Result<()>
+1 method crate::ioctl::patterns::<NoArg>::new	words=const unsafe	return=Self	vis=pub
+1 method crate::ioctl::patterns::<Setter>::new	words=const unsafe	params=input:Input	return=Self	vis=pub
+1 method crate::ioctl::patterns::<Updater>::new	words=unsafe	params=value:&'a mut Value	return=Self	vis=pub
 1 mod crate::backend
 1 mod crate::backend::arch
-1 mod crate::backend::arch::asm
-1 mod crate::backend::c
+1 mod crate::backend::arch::asm	vis=pub(crate::backend)
+1 mod crate::backend::c	vis=pub(crate)
 1 mod crate::backend::conv
-1 mod crate::backend::io
-1 mod crate::backend::io::errno
-1 mod crate::backend::io::syscalls
-1 mod crate::backend::io::types
+1 mod crate::backend::io	vis=pub(crate)
+1 mod crate::backend::io::errno	vis=pub(crate)
+1 mod crate::backend::io::syscalls	vis=pub(crate)
+1 mod crate::backend::io::types	vis=pub(crate)
 1 mod crate::backend::reg
 1 mod crate::backend::reg::private
-1 mod crate::bitcast
-1 mod crate::buffer
+1 mod crate::bitcast	vis=pub(crate)
+1 mod crate::buffer	vis=pub
 1 mod crate::buffer::private
-1 mod crate::cstr
-1 mod crate::fd
-1 mod crate::ffi
-1 mod crate::io
+1 mod crate::cstr	vis=pub(crate)
+1 mod crate::fd	vis=pub
+1 mod crate::ffi	vis=pub
+1 mod crate::io	vis=pub
 1 mod crate::io::close
 1 mod crate::io::dup
 1 mod crate::io::errno
 1 mod crate::io::fcntl
 1 mod crate::io::ioctl
 1 mod crate::io::read_write
-1 mod crate::ioctl
+1 mod crate::ioctl	vis=pub
 1 mod crate::ioctl::linux
 1 mod crate::ioctl::linux::consts
-1 mod crate::ioctl::opcode
+1 mod crate::ioctl::opcode	vis=pub
 1 mod crate::ioctl::patterns
-1 mod crate::maybe_polyfill
-1 mod crate::maybe_polyfill::io
-1 mod crate::maybe_polyfill::os
-1 mod crate::maybe_polyfill::os::fd
-1 mod crate::utils
-1 struct crate::backend::io::errno::Errno
-1 struct crate::backend::io::types::DupFlags
-1 struct crate::backend::io::types::FdFlags
-3 struct crate::backend::io::types::InternalBitFlags
-1 struct crate::backend::io::types::ReadWriteFlags
-1 struct crate::backend::reg::A0
-1 struct crate::backend::reg::A1
-1 struct crate::backend::reg::A2
-1 struct crate::backend::reg::A3
-1 struct crate::backend::reg::A4
-1 struct crate::backend::reg::A5
-1 struct crate::backend::reg::ArgReg
-1 struct crate::backend::reg::Opaque
-1 struct crate::backend::reg::R0
-1 struct crate::backend::reg::RetReg
-1 struct crate::backend::reg::SyscallNumber
-1 struct crate::buffer::SpareCapacity
-1 struct crate::ioctl::patterns::Getter
-1 struct crate::ioctl::patterns::IntegerSetter
-1 struct crate::ioctl::patterns::NoArg
-1 struct crate::ioctl::patterns::Setter
-1 struct crate::ioctl::patterns::Updater
-1 trait crate::backend::reg::ArgNumber
-1 trait crate::backend::reg::FromAsm
-1 trait crate::backend::reg::RetNumber
-1 trait crate::backend::reg::ToAsm
-1 trait crate::backend::reg::private::Sealed
-1 trait crate::buffer::Buffer
-1 trait crate::buffer::private::Sealed
-1 trait crate::ioctl::Ioctl
-1 type crate::backend::c::size_t
-1 type crate::io::errno::Result
-1 type crate::ioctl::IoctlOutput
-1 type crate::ioctl::Opcode
-1 type crate::ioctl::_Opcode
+1 mod crate::maybe_polyfill	vis=pub(crate)
+1 mod crate::maybe_polyfill::io	vis=pub
+1 mod crate::maybe_polyfill::os	vis=pub
+1 mod crate::maybe_polyfill::os::fd	vis=pub
+1 mod crate::utils	vis=pub(crate)
+1 struct crate::backend::io::errno::Errno	fields=(u16)	vis=pub
+1 struct crate::backend::io::types::DupFlags	fields=(<DupFlags as bitflags::__private::PublicFlags>::Internal)	vis=pub
+1 struct crate::backend::io::types::FdFlags	fields=(<FdFlags as bitflags::__private::PublicFlags>::Internal)	vis=pub
+3 struct crate::backend::io::types::InternalBitFlags	fields=(ffi::c_uint)	vis=pub
+1 struct crate::backend::io::types::ReadWriteFlags	fields=(<ReadWriteFlags as bitflags::__private::PublicFlags>::Internal)	vis=pub
+1 struct crate::backend::reg::A0	fields=(())	vis=pub(super)
+1 struct crate::backend::reg::A1	fields=(())	vis=pub(super)
+1 struct crate::backend::reg::A2	fields=(())	vis=pub(super)
+1 struct crate::backend::reg::A3	fields=(())	vis=pub(super)
+1 struct crate::backend::reg::A4	fields=(())	vis=pub(super)
+1 struct crate::backend::reg::A5	fields=(())	vis=pub(super)
+1 struct crate::backend::reg::ArgReg	fields={raw:*mut Opaque,_phantom:PhantomData<(&'a(),Num)>}	vis=pub(super)	generics='a:,Num:ArgNumber
+1 struct crate::backend::reg::Opaque	fields=(c::c_void)	vis=pub(super)
+1 struct crate::backend::reg::R0	fields=(())	vis=pub(super)
+1 struct crate::backend::reg::RetReg	fields={raw:*mut Opaque,_phantom:PhantomData<Num>}	vis=pub(super)	generics=Num:RetNumber
+1 struct crate::backend::reg::SyscallNumber	fields={pub(super)nr:usize,_phantom:PhantomData<&'a()>}	vis=pub(super)	generics='a:
+1 struct crate::buffer::SpareCapacity	fields=(&'a mut Vec<T>)	vis=pub	generics='a:,T:
+1 struct crate::ioctl::patterns::Getter	fields={output:mem::MaybeUninit<Output>}	vis=pub	generics=const OPCODE:Opcode,Output:
+1 struct crate::ioctl::patterns::IntegerSetter	fields={value:*mut c::c_void}	vis=pub	generics=const OPCODE:Opcode
+1 struct crate::ioctl::patterns::NoArg	vis=pub	generics=const OPCODE:Opcode
+1 struct crate::ioctl::patterns::Setter	fields={input:Input}	vis=pub	generics=const OPCODE:Opcode,Input:
+1 struct crate::ioctl::patterns::Updater	fields={value:&'a mut Value}	vis=pub	generics='a:,const OPCODE:Opcode,Value:
+1 trait crate::backend::reg::ArgNumber	supers=private::Sealed	vis=pub(super)
+1 trait crate::backend::reg::FromAsm	supers=private::Sealed	vis=pub(super)
+1 trait crate::backend::reg::RetNumber	supers=private::Sealed	vis=pub(super)
+1 trait crate::backend::reg::ToAsm	supers=private::Sealed	vis=pub(super)
+1 trait crate::backend::reg::private::Sealed	vis=pub
+1 trait crate::buffer::Buffer	supers=private::Sealed<T>	vis=pub	generics=T:
+1 trait crate::buffer::private::Sealed	vis=pub	generics=T:
+1 trait crate::ioctl::Ioctl	words=unsafe	vis=pub
+1 type crate::backend::c::size_t	type=usize	vis=pub(crate)
+1 type crate::io::errno::Result	type=result::Result<T,Errno>	vis=pub	generics=T:
+1 type crate::ioctl::IoctlOutput	type=c::c_int	vis=pub
+1 type crate::ioctl::Opcode	type=_Opcode	vis=pub
+1 type crate::ioctl::_Opcode	type=c::c_uint

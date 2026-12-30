@@ -1,9 +1,9 @@
 //! Each variant of the enums that the parser fills in occurs in `fixture_lamps`, where every item has a row
 //! (`uuid_phase2_partial_graphs/nodes/lamps.rs`) and every stored row is checked (`ploke-db`, `source_to_rows`).
 
+use super::macro_calls::parse;
 use crate::common::variants;
 use crate::common::variants::assert_seen;
-use super::macro_calls::parse;
 use ploke_common::fixtures_crates_dir;
 use syn_parser::parser::nodes::{
     GraphNode, ImportKind, MacroKind, ModuleKind, ProcMacroKind, TypeDefNode,

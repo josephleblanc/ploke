@@ -166,6 +166,25 @@ fn an_import_that_is_not_linked_yet_is_not_a_target() {
     assert_eq!(parameter_of_go(text).as_deref(), Some("inner"));
 }
 
+/// `use a::{self as b}` brings the module `a`, as `use a::{self}` does, and its path is `a`.
+#[test]
+fn self_with_another_name_is_an_import_of_the_module() {
+    let text = "pub mod outer { pub mod inner {} pub fn inner() {} }\n\
+                use outer::inner::{self as other};\n";
+    for edition in ["2015", "2021"] {
+        let output = parse_in(edition, text);
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let [import] = graph.use_statements() else {
+            panic!("one import");
+        };
+        assert_eq!(import.source_path().join("::"), "outer::inner");
+        assert_eq!(import.visible_name, "other");
+        assert_eq!(import.original_name.as_deref(), Some("inner"));
+        assert!(import.is_self_import);
+        assert!(kinds_through(&output, "outer::inner").contains(&"module"));
+    }
+}
+
 /// The kinds of the items that the import with the visible name `name` is linked to, or why there are none.
 fn import_named(output: &ParserOutput, name: &str) -> Vec<String> {
     let graph = output.merged_graph.as_ref().expect("a graph");

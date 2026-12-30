@@ -1,176 +1,179 @@
 # Library of tokio-1.52.3, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc type crate::loom::std::atomic_u16::<Deref for AtomicU16>::Target
-1 assoc type crate::loom::std::atomic_u32::<Deref for AtomicU32>::Target
-1 assoc type crate::loom::std::atomic_usize::<Deref for AtomicUsize>::Target
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for &T>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for &T>::Iter
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>::Iter
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>::Iter
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>::Iter
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>::Iter
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddr>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddr>::Iter
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>::Iter
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>::Future
-1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>::Iter
-1 assoc type crate::net::addr::sealed::ToSocketAddrsPriv::Future
-1 assoc type crate::net::addr::sealed::ToSocketAddrsPriv::Iter
-1 assoc type crate::util::cacheline::<Deref for CachePadded>::Target
-1 const crate::runtime::context::CONTEXT
-1 const crate::runtime::context::__RUST_STD_INTERNAL_INIT
-1 const crate::runtime::park::CURRENT_PARKER
-1 const crate::runtime::park::EMPTY
-1 const crate::runtime::park::NOTIFIED
-1 const crate::runtime::park::PARKED
-1 const crate::util::error::CONTEXT_MISSING_ERROR
-1 const crate::util::error::RUNTIME_SHUTTING_DOWN_ERROR
-1 const crate::util::error::THREAD_LOCAL_DESTROYED_ERROR
-1 enum crate::runtime::TimerFlavor
-1 enum crate::runtime::scheduler::Handle
-1 fn crate::io::read_buf::slice_assume_init
-1 fn crate::io::read_buf::slice_assume_init_mut
-1 fn crate::io::read_buf::slice_to_uninit_mut
-1 fn crate::loom::std::rand::seed
-1 fn crate::loom::std::sys::num_cpus
-1 fn crate::loom::std::thread::yield_now
-1 fn crate::runtime::context::budget
-1 fn crate::runtime::driver::create_clock
-1 fn crate::runtime::driver::create_io_stack
-1 fn crate::runtime::driver::create_time_driver
-1 fn crate::runtime::park::__rust_std_internal_init_fn
-1 fn crate::runtime::park::clone
-1 fn crate::runtime::park::drop_waker
-1 fn crate::runtime::park::unparker_to_raw_waker
-1 fn crate::runtime::park::wake
-1 fn crate::runtime::park::wake_by_ref
-1 fn crate::task::coop::budget
-1 fn crate::task::coop::has_budget_remaining
-1 fn crate::task::coop::with_budget
-1 fn crate::task::coop::with_unconstrained
-1 fn crate::trace::async_trace_leaf
-1 fn crate::trace::trace_leaf
-1 fn crate::util::pin_as_deref_mut
-1 impl crate::io::async_buf_read::<AsyncBufRead for &T>
-1 impl crate::io::async_buf_read::<AsyncBufRead for &[u8]>
-1 impl crate::io::async_buf_read::<AsyncBufRead for Box>
-1 impl crate::io::async_buf_read::<AsyncBufRead for Cursor>
-1 impl crate::io::async_buf_read::<AsyncBufRead for Pin>
-1 impl crate::io::async_read::<AsyncRead for &T>
-1 impl crate::io::async_read::<AsyncRead for &[u8]>
-1 impl crate::io::async_read::<AsyncRead for Box>
-1 impl crate::io::async_read::<AsyncRead for Cursor>
-1 impl crate::io::async_read::<AsyncRead for Pin>
-1 impl crate::io::async_seek::<AsyncSeek for &T>
-1 impl crate::io::async_seek::<AsyncSeek for Box>
-1 impl crate::io::async_seek::<AsyncSeek for Cursor>
-1 impl crate::io::async_seek::<AsyncSeek for Pin>
-1 impl crate::io::async_write::<AsyncWrite for &T>
-1 impl crate::io::async_write::<AsyncWrite for Box>
-4 impl crate::io::async_write::<AsyncWrite for Cursor>
-1 impl crate::io::async_write::<AsyncWrite for Pin>
-1 impl crate::io::async_write::<AsyncWrite for Vec>
-1 impl crate::io::read_buf::<Debug for ReadBuf>
-1 impl crate::io::read_buf::<ReadBuf>
-1 impl crate::loom::std::atomic_u16::<AtomicU16>
-1 impl crate::loom::std::atomic_u16::<Debug for AtomicU16>
-1 impl crate::loom::std::atomic_u16::<Deref for AtomicU16>
-1 impl crate::loom::std::atomic_u16::<RefUnwindSafe for AtomicU16>
-1 impl crate::loom::std::atomic_u16::<Send for AtomicU16>
-1 impl crate::loom::std::atomic_u16::<Sync for AtomicU16>
-1 impl crate::loom::std::atomic_u16::<UnwindSafe for AtomicU16>
-1 impl crate::loom::std::atomic_u32::<AtomicU32>
-1 impl crate::loom::std::atomic_u32::<Debug for AtomicU32>
-1 impl crate::loom::std::atomic_u32::<Deref for AtomicU32>
-1 impl crate::loom::std::atomic_u32::<RefUnwindSafe for AtomicU32>
-1 impl crate::loom::std::atomic_u32::<Send for AtomicU32>
-1 impl crate::loom::std::atomic_u32::<Sync for AtomicU32>
-1 impl crate::loom::std::atomic_u32::<UnwindSafe for AtomicU32>
-1 impl crate::loom::std::atomic_usize::<AtomicUsize>
-1 impl crate::loom::std::atomic_usize::<Debug for AtomicUsize>
-1 impl crate::loom::std::atomic_usize::<Deref for AtomicUsize>
-1 impl crate::loom::std::atomic_usize::<DerefMut for AtomicUsize>
-1 impl crate::loom::std::atomic_usize::<RefUnwindSafe for AtomicUsize>
-1 impl crate::loom::std::atomic_usize::<Send for AtomicUsize>
-1 impl crate::loom::std::atomic_usize::<Sync for AtomicUsize>
-1 impl crate::loom::std::atomic_usize::<UnwindSafe for AtomicUsize>
-1 impl crate::loom::std::barrier::<Barrier>
-1 impl crate::loom::std::barrier::<BarrierWaitResult>
-1 impl crate::loom::std::barrier::<Debug for Barrier>
-1 impl crate::loom::std::barrier::<Debug for BarrierWaitResult>
-1 impl crate::loom::std::mutex::<Debug for Mutex> (derived)
-1 impl crate::loom::std::mutex::<Mutex>
-1 impl crate::loom::std::rwlock::<Debug for RwLock> (derived)
-1 impl crate::loom::std::rwlock::<RwLock>
-1 impl crate::loom::std::unsafe_cell::<Debug for UnsafeCell> (derived)
-1 impl crate::loom::std::unsafe_cell::<UnsafeCell>
-1 impl crate::net::addr::<ToSocketAddrs for &T>
-1 impl crate::net::addr::<ToSocketAddrs for &[SocketAddr]>
-1 impl crate::net::addr::<ToSocketAddrs for (IpAddr, u16)>
-1 impl crate::net::addr::<ToSocketAddrs for (Ipv4Addr, u16)>
-1 impl crate::net::addr::<ToSocketAddrs for (Ipv6Addr, u16)>
-1 impl crate::net::addr::<ToSocketAddrs for SocketAddr>
-1 impl crate::net::addr::<ToSocketAddrs for SocketAddrV4>
-1 impl crate::net::addr::<ToSocketAddrs for SocketAddrV6>
-1 impl crate::net::addr::<ToSocketAddrsPriv for &T>
-1 impl crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>
-1 impl crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>
-1 impl crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>
-1 impl crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>
-1 impl crate::net::addr::<ToSocketAddrsPriv for SocketAddr>
-1 impl crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>
-1 impl crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>
-1 impl crate::runtime::<Clone for TimerFlavor> (derived)
-1 impl crate::runtime::<Copy for TimerFlavor> (derived)
-1 impl crate::runtime::<Debug for TimerFlavor> (derived)
-1 impl crate::runtime::<PartialEq for TimerFlavor> (derived)
-1 impl crate::runtime::<StructuralPartialEq for TimerFlavor> (derived)
-1 impl crate::runtime::<TrivialClone for TimerFlavor> (derived)
-1 impl crate::runtime::driver::<Debug for Driver> (derived)
-1 impl crate::runtime::driver::<Debug for Handle> (derived)
-1 impl crate::runtime::driver::<Debug for IoStack> (derived)
-1 impl crate::runtime::driver::<Driver>
-1 impl crate::runtime::driver::<Handle>
-1 impl crate::runtime::driver::<IoStack>
-1 impl crate::runtime::park::<CachedParkThread>
-1 impl crate::runtime::park::<Clone for UnparkThread> (derived)
-1 impl crate::runtime::park::<Debug for CachedParkThread> (derived)
-1 impl crate::runtime::park::<Debug for Inner> (derived)
-1 impl crate::runtime::park::<Debug for ParkThread> (derived)
-1 impl crate::runtime::park::<Debug for UnparkThread> (derived)
-1 impl crate::runtime::park::<Default for ParkThread>
-2 impl crate::runtime::park::<Inner>
-1 impl crate::runtime::park::<ParkThread>
-2 impl crate::runtime::park::<UnparkThread>
-1 impl crate::runtime::scheduler::<Clone for Handle> (derived)
-1 impl crate::runtime::scheduler::<Debug for Handle> (derived)
-1 impl crate::runtime::scheduler::<Handle>
-1 impl crate::task::coop::<Budget>
-1 impl crate::task::coop::<Clone for Budget> (derived)
-1 impl crate::task::coop::<Copy for Budget> (derived)
-1 impl crate::task::coop::<Debug for Budget> (derived)
-1 impl crate::task::coop::<TrivialClone for Budget> (derived)
-1 impl crate::util::cacheline::<CachePadded>
-1 impl crate::util::cacheline::<Clone for CachePadded> (derived)
-1 impl crate::util::cacheline::<Copy for CachePadded> (derived)
-1 impl crate::util::cacheline::<Default for CachePadded> (derived)
-1 impl crate::util::cacheline::<Deref for CachePadded>
-1 impl crate::util::cacheline::<DerefMut for CachePadded>
-1 impl crate::util::cacheline::<Eq for CachePadded> (derived)
-1 impl crate::util::cacheline::<Hash for CachePadded> (derived)
-1 impl crate::util::cacheline::<PartialEq for CachePadded> (derived)
-1 impl crate::util::cacheline::<StructuralPartialEq for CachePadded> (derived)
-1 impl crate::util::markers::<Sync for SyncNotSend>
-1 impl crate::util::metric_atomics::<Debug for MetricAtomicU64> (derived)
-1 impl crate::util::metric_atomics::<Debug for MetricAtomicUsize> (derived)
-1 impl crate::util::metric_atomics::<Default for MetricAtomicU64> (derived)
-1 impl crate::util::metric_atomics::<Default for MetricAtomicUsize> (derived)
-1 impl crate::util::metric_atomics::<MetricAtomicU64>
-1 impl crate::util::metric_atomics::<MetricAtomicUsize>
+1 assoc type crate::loom::std::atomic_u16::<Deref for AtomicU16>::Target	type=std::sync::atomic::AtomicU16
+1 assoc type crate::loom::std::atomic_u32::<Deref for AtomicU32>::Target	type=std::sync::atomic::AtomicU32
+1 assoc type crate::loom::std::atomic_usize::<Deref for AtomicUsize>::Target	type=std::sync::atomic::AtomicUsize
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for &T>::Future	type=T::Future
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for &T>::Iter	type=T::Iter
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>::Future	type=ReadyFuture<Self::Iter>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>::Iter	type=std::vec::IntoIter<SocketAddr>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>::Future	type=ReadyFuture<Self::Iter>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>::Iter	type=std::option::IntoIter<SocketAddr>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>::Future	type=ReadyFuture<Self::Iter>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>::Iter	type=std::option::IntoIter<SocketAddr>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>::Future	type=ReadyFuture<Self::Iter>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>::Iter	type=std::option::IntoIter<SocketAddr>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddr>::Future	type=ReadyFuture<Self::Iter>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddr>::Iter	type=std::option::IntoIter<SocketAddr>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>::Future	type=ReadyFuture<Self::Iter>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>::Iter	type=std::option::IntoIter<SocketAddr>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>::Future	type=ReadyFuture<Self::Iter>
+1 assoc type crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>::Iter	type=std::option::IntoIter<SocketAddr>
+1 assoc type crate::net::addr::sealed::ToSocketAddrsPriv::Future	bounds=Future<Output=io::Result<Self::Iter>>+Send+'static	vis=pub
+1 assoc type crate::net::addr::sealed::ToSocketAddrsPriv::Iter	bounds=Iterator<Item=SocketAddr>+Send+'static	vis=pub
+1 assoc type crate::util::cacheline::<Deref for CachePadded>::Target	type=T
+1 const crate::runtime::context::CONTEXT	type=std::thread::LocalKey<Context>
+1 const crate::runtime::context::__RUST_STD_INTERNAL_INIT	type=Context
+1 const crate::runtime::park::CURRENT_PARKER	type=std::thread::LocalKey<ParkThread>
+1 const crate::runtime::park::EMPTY	type=usize
+1 const crate::runtime::park::NOTIFIED	type=usize
+1 const crate::runtime::park::PARKED	type=usize
+1 const crate::util::error::CONTEXT_MISSING_ERROR	type=&str	vis=pub(crate)
+1 const crate::util::error::RUNTIME_SHUTTING_DOWN_ERROR	type=&str	vis=pub(crate)
+1 const crate::util::error::THREAD_LOCAL_DESTROYED_ERROR	type=&str	vis=pub(crate)
+1 enum crate::runtime::TimerFlavor	variants=Traditional	vis=pub(crate)
+1 enum crate::runtime::scheduler::Handle	variants=Disabled	vis=pub(crate)
+1 fn crate::io::read_buf::slice_assume_init	words=unsafe	params=slice:&[MaybeUninit<u8>]	return=&[u8]
+1 fn crate::io::read_buf::slice_assume_init_mut	words=unsafe	params=slice:&mut[MaybeUninit<u8>]	return=&mut[u8]
+1 fn crate::io::read_buf::slice_to_uninit_mut	words=unsafe	params=slice:&mut[u8]	return=&mut[MaybeUninit<u8>]
+1 fn crate::loom::std::rand::seed	return=u64	vis=pub(crate)
+1 fn crate::loom::std::sys::num_cpus	return=usize	vis=pub(crate)
+1 fn crate::loom::std::thread::yield_now	vis=pub(crate)
+1 fn crate::runtime::context::budget	params=f:impl FnOnce(&Cell<coop::Budget>)->R	return=Result<R,AccessError>	vis=pub(crate)	generics=R:
+1 fn crate::runtime::driver::create_clock	params=_enable_pausing:bool,_start_paused:bool	return=Clock
+1 fn crate::runtime::driver::create_io_stack	params=_enabled:bool,_nevents:usize	return=io::Result<(IoStack,IoHandle,SignalHandle)>
+1 fn crate::runtime::driver::create_time_driver	params=_enable:bool,_timer_flavor:crate::runtime::TimerFlavor,io_stack:IoStack,_clock:&Clock	return=(TimeDriver,TimeHandle)
+1 fn crate::runtime::park::__rust_std_internal_init_fn	params=_lifetime_elision:std::marker::PhantomData<&'static()>	return=ParkThread
+1 fn crate::runtime::park::clone	words=unsafe	params=raw:*const()	return=RawWaker
+1 fn crate::runtime::park::drop_waker	words=unsafe	params=raw:*const()
+1 fn crate::runtime::park::unparker_to_raw_waker	words=unsafe	params=unparker:Arc<Inner>	return=RawWaker
+1 fn crate::runtime::park::wake	words=unsafe	params=raw:*const()
+1 fn crate::runtime::park::wake_by_ref	words=unsafe	params=raw:*const()
+1 fn crate::task::coop::budget	params=f:impl FnOnce()->R	return=R	vis=pub(crate)	generics=R:
+1 fn crate::task::coop::has_budget_remaining	return=bool	vis=pub
+1 fn crate::task::coop::with_budget	params=budget:Budget,f:impl FnOnce()->R	return=R	generics=R:
+1 fn crate::task::coop::with_unconstrained	params=f:impl FnOnce()->R	return=R	vis=pub(crate)	generics=R:
+1 fn crate::trace::async_trace_leaf	words=async	vis=pub(crate)
+1 fn crate::trace::trace_leaf	params=_:&mut std::task::Context<'_>	return=std::task::Poll<()>	vis=pub(crate)
+1 fn crate::util::pin_as_deref_mut	params=ptr:Pin<&mut Pin<P>>	return=Pin<&mut P::Target>	vis=pub(crate)	generics=P:DerefMut
+1 impl crate::io::async_buf_read::<AsyncBufRead for &T>	trait=AsyncBufRead	type=&mut T	generics=T:?Sized+AsyncBufRead+Unpin
+1 impl crate::io::async_buf_read::<AsyncBufRead for &[u8]>	trait=AsyncBufRead	type=&[u8]
+1 impl crate::io::async_buf_read::<AsyncBufRead for Box>	trait=AsyncBufRead	type=Box<T>	generics=T:?Sized+AsyncBufRead+Unpin
+1 impl crate::io::async_buf_read::<AsyncBufRead for Cursor>	trait=AsyncBufRead	type=io::Cursor<T>	generics=T:AsRef<[u8]>+Unpin
+1 impl crate::io::async_buf_read::<AsyncBufRead for Pin>	trait=AsyncBufRead	type=Pin<P>	generics=P:	where=P:DerefMut,P::Target:AsyncBufRead
+1 impl crate::io::async_read::<AsyncRead for &T>	trait=AsyncRead	type=&mut T	generics=T:?Sized+AsyncRead+Unpin
+1 impl crate::io::async_read::<AsyncRead for &[u8]>	trait=AsyncRead	type=&[u8]
+1 impl crate::io::async_read::<AsyncRead for Box>	trait=AsyncRead	type=Box<T>	generics=T:?Sized+AsyncRead+Unpin
+1 impl crate::io::async_read::<AsyncRead for Cursor>	trait=AsyncRead	type=io::Cursor<T>	generics=T:AsRef<[u8]>+Unpin
+1 impl crate::io::async_read::<AsyncRead for Pin>	trait=AsyncRead	type=Pin<P>	generics=P:	where=P:DerefMut,P::Target:AsyncRead
+1 impl crate::io::async_seek::<AsyncSeek for &T>	trait=AsyncSeek	type=&mut T	generics=T:?Sized+AsyncSeek+Unpin
+1 impl crate::io::async_seek::<AsyncSeek for Box>	trait=AsyncSeek	type=Box<T>	generics=T:?Sized+AsyncSeek+Unpin
+1 impl crate::io::async_seek::<AsyncSeek for Cursor>	trait=AsyncSeek	type=io::Cursor<T>	generics=T:AsRef<[u8]>+Unpin
+1 impl crate::io::async_seek::<AsyncSeek for Pin>	trait=AsyncSeek	type=Pin<P>	generics=P:	where=P:DerefMut,P::Target:AsyncSeek
+1 impl crate::io::async_write::<AsyncWrite for &T>	trait=AsyncWrite	type=&mut T	generics=T:?Sized+AsyncWrite+Unpin
+1 impl crate::io::async_write::<AsyncWrite for Box>	trait=AsyncWrite	type=Box<T>	generics=T:?Sized+AsyncWrite+Unpin
+1 impl crate::io::async_write::<AsyncWrite for Cursor>	trait=AsyncWrite	type=io::Cursor<&mut Vec<u8>>
+1 impl crate::io::async_write::<AsyncWrite for Cursor>	trait=AsyncWrite	type=io::Cursor<&mut[u8]>
+1 impl crate::io::async_write::<AsyncWrite for Cursor>	trait=AsyncWrite	type=io::Cursor<Box<[u8]>>
+1 impl crate::io::async_write::<AsyncWrite for Cursor>	trait=AsyncWrite	type=io::Cursor<Vec<u8>>
+1 impl crate::io::async_write::<AsyncWrite for Pin>	trait=AsyncWrite	type=Pin<P>	generics=P:	where=P:DerefMut,P::Target:AsyncWrite
+1 impl crate::io::async_write::<AsyncWrite for Vec>	trait=AsyncWrite	type=Vec<u8>
+1 impl crate::io::read_buf::<Debug for ReadBuf>	trait=fmt::Debug	type=ReadBuf<'_>
+1 impl crate::io::read_buf::<ReadBuf>	type=ReadBuf<'a>	generics='a:
+1 impl crate::loom::std::atomic_u16::<AtomicU16>	type=AtomicU16
+1 impl crate::loom::std::atomic_u16::<Debug for AtomicU16>	trait=fmt::Debug	type=AtomicU16
+1 impl crate::loom::std::atomic_u16::<Deref for AtomicU16>	trait=Deref	type=AtomicU16
+1 impl crate::loom::std::atomic_u16::<RefUnwindSafe for AtomicU16>	trait=panic::RefUnwindSafe	type=AtomicU16
+1 impl crate::loom::std::atomic_u16::<Send for AtomicU16>	words=unsafe	trait=Send	type=AtomicU16
+1 impl crate::loom::std::atomic_u16::<Sync for AtomicU16>	words=unsafe	trait=Sync	type=AtomicU16
+1 impl crate::loom::std::atomic_u16::<UnwindSafe for AtomicU16>	trait=panic::UnwindSafe	type=AtomicU16
+1 impl crate::loom::std::atomic_u32::<AtomicU32>	type=AtomicU32
+1 impl crate::loom::std::atomic_u32::<Debug for AtomicU32>	trait=fmt::Debug	type=AtomicU32
+1 impl crate::loom::std::atomic_u32::<Deref for AtomicU32>	trait=Deref	type=AtomicU32
+1 impl crate::loom::std::atomic_u32::<RefUnwindSafe for AtomicU32>	trait=panic::RefUnwindSafe	type=AtomicU32
+1 impl crate::loom::std::atomic_u32::<Send for AtomicU32>	words=unsafe	trait=Send	type=AtomicU32
+1 impl crate::loom::std::atomic_u32::<Sync for AtomicU32>	words=unsafe	trait=Sync	type=AtomicU32
+1 impl crate::loom::std::atomic_u32::<UnwindSafe for AtomicU32>	trait=panic::UnwindSafe	type=AtomicU32
+1 impl crate::loom::std::atomic_usize::<AtomicUsize>	type=AtomicUsize
+1 impl crate::loom::std::atomic_usize::<Debug for AtomicUsize>	trait=fmt::Debug	type=AtomicUsize
+1 impl crate::loom::std::atomic_usize::<Deref for AtomicUsize>	trait=ops::Deref	type=AtomicUsize
+1 impl crate::loom::std::atomic_usize::<DerefMut for AtomicUsize>	trait=ops::DerefMut	type=AtomicUsize
+1 impl crate::loom::std::atomic_usize::<RefUnwindSafe for AtomicUsize>	trait=panic::RefUnwindSafe	type=AtomicUsize
+1 impl crate::loom::std::atomic_usize::<Send for AtomicUsize>	words=unsafe	trait=Send	type=AtomicUsize
+1 impl crate::loom::std::atomic_usize::<Sync for AtomicUsize>	words=unsafe	trait=Sync	type=AtomicUsize
+1 impl crate::loom::std::atomic_usize::<UnwindSafe for AtomicUsize>	trait=panic::UnwindSafe	type=AtomicUsize
+1 impl crate::loom::std::barrier::<Barrier>	type=Barrier
+1 impl crate::loom::std::barrier::<BarrierWaitResult>	type=BarrierWaitResult
+1 impl crate::loom::std::barrier::<Debug for Barrier>	trait=fmt::Debug	type=Barrier
+1 impl crate::loom::std::barrier::<Debug for BarrierWaitResult>	trait=fmt::Debug	type=BarrierWaitResult
+1 impl crate::loom::std::mutex::<Debug for Mutex> (derived)	trait=core::fmt::Debug	type=Mutex<T>	generics=T:core::fmt::Debug+?Sized
+1 impl crate::loom::std::mutex::<Mutex>	type=Mutex<T>	generics=T:
+1 impl crate::loom::std::rwlock::<Debug for RwLock> (derived)	trait=core::fmt::Debug	type=RwLock<T>	generics=T:core::fmt::Debug+?Sized
+1 impl crate::loom::std::rwlock::<RwLock>	type=RwLock<T>	generics=T:
+1 impl crate::loom::std::unsafe_cell::<Debug for UnsafeCell> (derived)	trait=core::fmt::Debug	type=UnsafeCell<T>	generics=T:core::fmt::Debug
+1 impl crate::loom::std::unsafe_cell::<UnsafeCell>	type=UnsafeCell<T>	generics=T:
+1 impl crate::net::addr::<ToSocketAddrs for &T>	trait=ToSocketAddrs	type=&T	generics=T:ToSocketAddrs+?Sized
+1 impl crate::net::addr::<ToSocketAddrs for &[SocketAddr]>	trait=ToSocketAddrs	type=&[SocketAddr]
+1 impl crate::net::addr::<ToSocketAddrs for (IpAddr, u16)>	trait=ToSocketAddrs	type=(IpAddr,u16)
+1 impl crate::net::addr::<ToSocketAddrs for (Ipv4Addr, u16)>	trait=ToSocketAddrs	type=(Ipv4Addr,u16)
+1 impl crate::net::addr::<ToSocketAddrs for (Ipv6Addr, u16)>	trait=ToSocketAddrs	type=(Ipv6Addr,u16)
+1 impl crate::net::addr::<ToSocketAddrs for SocketAddr>	trait=ToSocketAddrs	type=SocketAddr
+1 impl crate::net::addr::<ToSocketAddrs for SocketAddrV4>	trait=ToSocketAddrs	type=SocketAddrV4
+1 impl crate::net::addr::<ToSocketAddrs for SocketAddrV6>	trait=ToSocketAddrs	type=SocketAddrV6
+1 impl crate::net::addr::<ToSocketAddrsPriv for &T>	trait=sealed::ToSocketAddrsPriv	type=&T	generics=T:	where=T:sealed::ToSocketAddrsPriv+?Sized
+1 impl crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>	trait=sealed::ToSocketAddrsPriv	type=&[SocketAddr]
+1 impl crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>	trait=sealed::ToSocketAddrsPriv	type=(IpAddr,u16)
+1 impl crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>	trait=sealed::ToSocketAddrsPriv	type=(Ipv4Addr,u16)
+1 impl crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>	trait=sealed::ToSocketAddrsPriv	type=(Ipv6Addr,u16)
+1 impl crate::net::addr::<ToSocketAddrsPriv for SocketAddr>	trait=sealed::ToSocketAddrsPriv	type=SocketAddr
+1 impl crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>	trait=sealed::ToSocketAddrsPriv	type=SocketAddrV4
+1 impl crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>	trait=sealed::ToSocketAddrsPriv	type=SocketAddrV6
+1 impl crate::runtime::<Clone for TimerFlavor> (derived)	trait=core::clone::Clone	type=TimerFlavor
+1 impl crate::runtime::<Copy for TimerFlavor> (derived)	trait=core::marker::Copy	type=TimerFlavor
+1 impl crate::runtime::<Debug for TimerFlavor> (derived)	trait=core::fmt::Debug	type=TimerFlavor
+1 impl crate::runtime::<PartialEq for TimerFlavor> (derived)	trait=core::cmp::PartialEq	type=TimerFlavor
+1 impl crate::runtime::<StructuralPartialEq for TimerFlavor> (derived)	trait=core::marker::StructuralPartialEq	type=TimerFlavor
+1 impl crate::runtime::<TrivialClone for TimerFlavor> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=TimerFlavor
+1 impl crate::runtime::driver::<Debug for Driver> (derived)	trait=core::fmt::Debug	type=Driver
+1 impl crate::runtime::driver::<Debug for Handle> (derived)	trait=core::fmt::Debug	type=Handle
+1 impl crate::runtime::driver::<Debug for IoStack> (derived)	trait=core::fmt::Debug	type=IoStack
+1 impl crate::runtime::driver::<Driver>	type=Driver
+1 impl crate::runtime::driver::<Handle>	type=Handle
+1 impl crate::runtime::driver::<IoStack>	type=IoStack
+1 impl crate::runtime::park::<CachedParkThread>	type=CachedParkThread
+1 impl crate::runtime::park::<Clone for UnparkThread> (derived)	trait=core::clone::Clone	type=UnparkThread
+1 impl crate::runtime::park::<Debug for CachedParkThread> (derived)	trait=core::fmt::Debug	type=CachedParkThread
+1 impl crate::runtime::park::<Debug for Inner> (derived)	trait=core::fmt::Debug	type=Inner
+1 impl crate::runtime::park::<Debug for ParkThread> (derived)	trait=core::fmt::Debug	type=ParkThread
+1 impl crate::runtime::park::<Debug for UnparkThread> (derived)	trait=core::fmt::Debug	type=UnparkThread
+1 impl crate::runtime::park::<Default for ParkThread>	trait=Default	type=ParkThread
+2 impl crate::runtime::park::<Inner>	type=Inner
+1 impl crate::runtime::park::<ParkThread>	type=ParkThread
+2 impl crate::runtime::park::<UnparkThread>	type=UnparkThread
+1 impl crate::runtime::scheduler::<Clone for Handle> (derived)	trait=core::clone::Clone	type=Handle
+1 impl crate::runtime::scheduler::<Debug for Handle> (derived)	trait=core::fmt::Debug	type=Handle
+1 impl crate::runtime::scheduler::<Handle>	type=Handle
+1 impl crate::task::coop::<Budget>	type=Budget
+1 impl crate::task::coop::<Clone for Budget> (derived)	trait=core::clone::Clone	type=Budget
+1 impl crate::task::coop::<Copy for Budget> (derived)	trait=core::marker::Copy	type=Budget
+1 impl crate::task::coop::<Debug for Budget> (derived)	trait=core::fmt::Debug	type=Budget
+1 impl crate::task::coop::<TrivialClone for Budget> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Budget
+1 impl crate::util::cacheline::<CachePadded>	type=CachePadded<T>	generics=T:
+1 impl crate::util::cacheline::<Clone for CachePadded> (derived)	trait=core::clone::Clone	type=CachePadded<T>	generics=T:core::clone::Clone
+1 impl crate::util::cacheline::<Copy for CachePadded> (derived)	trait=core::marker::Copy	type=CachePadded<T>	generics=T:core::marker::Copy
+1 impl crate::util::cacheline::<Default for CachePadded> (derived)	trait=core::default::Default	type=CachePadded<T>	generics=T:core::default::Default
+1 impl crate::util::cacheline::<Deref for CachePadded>	trait=Deref	type=CachePadded<T>	generics=T:
+1 impl crate::util::cacheline::<DerefMut for CachePadded>	trait=DerefMut	type=CachePadded<T>	generics=T:
+1 impl crate::util::cacheline::<Eq for CachePadded> (derived)	trait=core::cmp::Eq	type=CachePadded<T>	generics=T:core::cmp::Eq
+1 impl crate::util::cacheline::<Hash for CachePadded> (derived)	trait=core::hash::Hash	type=CachePadded<T>	generics=T:core::hash::Hash
+1 impl crate::util::cacheline::<PartialEq for CachePadded> (derived)	trait=core::cmp::PartialEq	type=CachePadded<T>	generics=T:core::cmp::PartialEq
+1 impl crate::util::cacheline::<StructuralPartialEq for CachePadded> (derived)	trait=core::marker::StructuralPartialEq	type=CachePadded<T>	generics=T:core::cmp::PartialEq
+1 impl crate::util::markers::<Sync for SyncNotSend>	words=unsafe	trait=Sync	type=SyncNotSend
+1 impl crate::util::metric_atomics::<Debug for MetricAtomicU64> (derived)	trait=core::fmt::Debug	type=MetricAtomicU64
+1 impl crate::util::metric_atomics::<Debug for MetricAtomicUsize> (derived)	trait=core::fmt::Debug	type=MetricAtomicUsize
+1 impl crate::util::metric_atomics::<Default for MetricAtomicU64> (derived)	trait=core::default::Default	type=MetricAtomicU64
+1 impl crate::util::metric_atomics::<Default for MetricAtomicUsize> (derived)	trait=core::default::Default	type=MetricAtomicUsize
+1 impl crate::util::metric_atomics::<MetricAtomicU64>	type=MetricAtomicU64
+1 impl crate::util::metric_atomics::<MetricAtomicUsize>	type=MetricAtomicUsize
 1 macro crate::io::async_buf_read::deref_async_buf_read
 1 macro crate::io::async_read::deref_async_read
 1 macro crate::io::async_seek::deref_async_seek
@@ -242,199 +245,199 @@
 1 macro crate::macros::loom::if_loom
 1 macro crate::macros::pin::pin
 1 macro crate::macros::thread_local::tokio_thread_local
-1 method crate::io::async_buf_read::<AsyncBufRead for &T>::consume
-1 method crate::io::async_buf_read::<AsyncBufRead for &T>::poll_fill_buf
-1 method crate::io::async_buf_read::<AsyncBufRead for &[u8]>::consume
-1 method crate::io::async_buf_read::<AsyncBufRead for &[u8]>::poll_fill_buf
-1 method crate::io::async_buf_read::<AsyncBufRead for Box>::consume
-1 method crate::io::async_buf_read::<AsyncBufRead for Box>::poll_fill_buf
-1 method crate::io::async_buf_read::<AsyncBufRead for Cursor>::consume
-1 method crate::io::async_buf_read::<AsyncBufRead for Cursor>::poll_fill_buf
-1 method crate::io::async_buf_read::<AsyncBufRead for Pin>::consume
-1 method crate::io::async_buf_read::<AsyncBufRead for Pin>::poll_fill_buf
-1 method crate::io::async_buf_read::AsyncBufRead::consume
-1 method crate::io::async_buf_read::AsyncBufRead::poll_fill_buf
-1 method crate::io::async_read::<AsyncRead for &T>::poll_read
-1 method crate::io::async_read::<AsyncRead for &[u8]>::poll_read
-1 method crate::io::async_read::<AsyncRead for Box>::poll_read
-1 method crate::io::async_read::<AsyncRead for Cursor>::poll_read
-1 method crate::io::async_read::<AsyncRead for Pin>::poll_read
-1 method crate::io::async_read::AsyncRead::poll_read
-1 method crate::io::async_seek::<AsyncSeek for &T>::poll_complete
-1 method crate::io::async_seek::<AsyncSeek for &T>::start_seek
-1 method crate::io::async_seek::<AsyncSeek for Box>::poll_complete
-1 method crate::io::async_seek::<AsyncSeek for Box>::start_seek
-1 method crate::io::async_seek::<AsyncSeek for Cursor>::poll_complete
-1 method crate::io::async_seek::<AsyncSeek for Cursor>::start_seek
-1 method crate::io::async_seek::<AsyncSeek for Pin>::poll_complete
-1 method crate::io::async_seek::<AsyncSeek for Pin>::start_seek
-1 method crate::io::async_seek::AsyncSeek::poll_complete
-1 method crate::io::async_seek::AsyncSeek::start_seek
-1 method crate::io::async_write::<AsyncWrite for &T>::is_write_vectored
-1 method crate::io::async_write::<AsyncWrite for &T>::poll_flush
-1 method crate::io::async_write::<AsyncWrite for &T>::poll_shutdown
-1 method crate::io::async_write::<AsyncWrite for &T>::poll_write
-1 method crate::io::async_write::<AsyncWrite for &T>::poll_write_vectored
-1 method crate::io::async_write::<AsyncWrite for Box>::is_write_vectored
-1 method crate::io::async_write::<AsyncWrite for Box>::poll_flush
-1 method crate::io::async_write::<AsyncWrite for Box>::poll_shutdown
-1 method crate::io::async_write::<AsyncWrite for Box>::poll_write
-1 method crate::io::async_write::<AsyncWrite for Box>::poll_write_vectored
-4 method crate::io::async_write::<AsyncWrite for Cursor>::is_write_vectored
-4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_flush
-4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_shutdown
-4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_write
-4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_write_vectored
-1 method crate::io::async_write::<AsyncWrite for Pin>::is_write_vectored
-1 method crate::io::async_write::<AsyncWrite for Pin>::poll_flush
-1 method crate::io::async_write::<AsyncWrite for Pin>::poll_shutdown
-1 method crate::io::async_write::<AsyncWrite for Pin>::poll_write
-1 method crate::io::async_write::<AsyncWrite for Pin>::poll_write_vectored
-1 method crate::io::async_write::<AsyncWrite for Vec>::is_write_vectored
-1 method crate::io::async_write::<AsyncWrite for Vec>::poll_flush
-1 method crate::io::async_write::<AsyncWrite for Vec>::poll_shutdown
-1 method crate::io::async_write::<AsyncWrite for Vec>::poll_write
-1 method crate::io::async_write::<AsyncWrite for Vec>::poll_write_vectored
-1 method crate::io::async_write::AsyncWrite::is_write_vectored
-1 method crate::io::async_write::AsyncWrite::poll_flush
-1 method crate::io::async_write::AsyncWrite::poll_shutdown
-1 method crate::io::async_write::AsyncWrite::poll_write
-1 method crate::io::async_write::AsyncWrite::poll_write_vectored
-1 method crate::io::read_buf::<Debug for ReadBuf>::fmt
-1 method crate::io::read_buf::<ReadBuf>::advance
-1 method crate::io::read_buf::<ReadBuf>::assume_init
-1 method crate::io::read_buf::<ReadBuf>::capacity
-1 method crate::io::read_buf::<ReadBuf>::clear
-1 method crate::io::read_buf::<ReadBuf>::filled
-1 method crate::io::read_buf::<ReadBuf>::filled_mut
-1 method crate::io::read_buf::<ReadBuf>::initialize_unfilled
-1 method crate::io::read_buf::<ReadBuf>::initialize_unfilled_to
-1 method crate::io::read_buf::<ReadBuf>::initialized
-1 method crate::io::read_buf::<ReadBuf>::initialized_mut
-1 method crate::io::read_buf::<ReadBuf>::inner_mut
-1 method crate::io::read_buf::<ReadBuf>::new
-1 method crate::io::read_buf::<ReadBuf>::put_slice
-1 method crate::io::read_buf::<ReadBuf>::remaining
-1 method crate::io::read_buf::<ReadBuf>::set_filled
-1 method crate::io::read_buf::<ReadBuf>::take
-1 method crate::io::read_buf::<ReadBuf>::unfilled_mut
-1 method crate::io::read_buf::<ReadBuf>::uninit
-1 method crate::loom::std::atomic_u16::<AtomicU16>::new
-1 method crate::loom::std::atomic_u16::<AtomicU16>::unsync_load
-1 method crate::loom::std::atomic_u16::<Debug for AtomicU16>::fmt
-1 method crate::loom::std::atomic_u16::<Deref for AtomicU16>::deref
-1 method crate::loom::std::atomic_u32::<AtomicU32>::new
-1 method crate::loom::std::atomic_u32::<AtomicU32>::unsync_load
-1 method crate::loom::std::atomic_u32::<Debug for AtomicU32>::fmt
-1 method crate::loom::std::atomic_u32::<Deref for AtomicU32>::deref
-1 method crate::loom::std::atomic_usize::<AtomicUsize>::new
-1 method crate::loom::std::atomic_usize::<AtomicUsize>::unsync_load
-1 method crate::loom::std::atomic_usize::<AtomicUsize>::with_mut
-1 method crate::loom::std::atomic_usize::<Debug for AtomicUsize>::fmt
-1 method crate::loom::std::atomic_usize::<Deref for AtomicUsize>::deref
-1 method crate::loom::std::atomic_usize::<DerefMut for AtomicUsize>::deref_mut
-1 method crate::loom::std::barrier::<Barrier>::new
-1 method crate::loom::std::barrier::<Barrier>::wait
-1 method crate::loom::std::barrier::<Barrier>::wait_timeout
-1 method crate::loom::std::barrier::<BarrierWaitResult>::is_leader
-1 method crate::loom::std::barrier::<Debug for Barrier>::fmt
-1 method crate::loom::std::barrier::<Debug for BarrierWaitResult>::fmt
-1 method crate::loom::std::mutex::<Debug for Mutex>::fmt (derived)
-1 method crate::loom::std::mutex::<Mutex>::const_new
-1 method crate::loom::std::mutex::<Mutex>::lock
-1 method crate::loom::std::mutex::<Mutex>::new
-1 method crate::loom::std::mutex::<Mutex>::try_lock
-1 method crate::loom::std::rwlock::<Debug for RwLock>::fmt (derived)
-1 method crate::loom::std::rwlock::<RwLock>::new
-1 method crate::loom::std::rwlock::<RwLock>::read
-1 method crate::loom::std::rwlock::<RwLock>::try_read
-1 method crate::loom::std::rwlock::<RwLock>::try_write
-1 method crate::loom::std::rwlock::<RwLock>::write
-1 method crate::loom::std::unsafe_cell::<Debug for UnsafeCell>::fmt (derived)
-1 method crate::loom::std::unsafe_cell::<UnsafeCell>::new
-1 method crate::loom::std::unsafe_cell::<UnsafeCell>::with
-1 method crate::loom::std::unsafe_cell::<UnsafeCell>::with_mut
-1 method crate::net::addr::<ToSocketAddrsPriv for &T>::to_socket_addrs
-1 method crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>::to_socket_addrs
-1 method crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>::to_socket_addrs
-1 method crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>::to_socket_addrs
-1 method crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>::to_socket_addrs
-1 method crate::net::addr::<ToSocketAddrsPriv for SocketAddr>::to_socket_addrs
-1 method crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>::to_socket_addrs
-1 method crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>::to_socket_addrs
-1 method crate::net::addr::sealed::ToSocketAddrsPriv::to_socket_addrs
-1 method crate::runtime::<Clone for TimerFlavor>::clone (derived)
-1 method crate::runtime::<Debug for TimerFlavor>::fmt (derived)
-1 method crate::runtime::<PartialEq for TimerFlavor>::eq (derived)
-1 method crate::runtime::driver::<Debug for Driver>::fmt (derived)
-1 method crate::runtime::driver::<Debug for Handle>::fmt (derived)
-1 method crate::runtime::driver::<Debug for IoStack>::fmt (derived)
-1 method crate::runtime::driver::<Driver>::new
-1 method crate::runtime::driver::<Driver>::park
-1 method crate::runtime::driver::<Driver>::park_timeout
-1 method crate::runtime::driver::<Driver>::shutdown
-1 method crate::runtime::driver::<Handle>::unpark
-1 method crate::runtime::driver::<IoStack>::is_enabled
-1 method crate::runtime::driver::<IoStack>::park
-1 method crate::runtime::driver::<IoStack>::park_timeout
-1 method crate::runtime::driver::<IoStack>::shutdown
-1 method crate::runtime::park::<CachedParkThread>::block_on
-1 method crate::runtime::park::<CachedParkThread>::new
-1 method crate::runtime::park::<CachedParkThread>::park
-1 method crate::runtime::park::<CachedParkThread>::park_timeout
-1 method crate::runtime::park::<CachedParkThread>::unpark
-1 method crate::runtime::park::<CachedParkThread>::waker
-1 method crate::runtime::park::<CachedParkThread>::with_current
-1 method crate::runtime::park::<Clone for UnparkThread>::clone (derived)
-1 method crate::runtime::park::<Debug for CachedParkThread>::fmt (derived)
-1 method crate::runtime::park::<Debug for Inner>::fmt (derived)
-1 method crate::runtime::park::<Debug for ParkThread>::fmt (derived)
-1 method crate::runtime::park::<Debug for UnparkThread>::fmt (derived)
-1 method crate::runtime::park::<Default for ParkThread>::default
-1 method crate::runtime::park::<Inner>::from_raw
-1 method crate::runtime::park::<Inner>::into_raw
-1 method crate::runtime::park::<Inner>::park
-1 method crate::runtime::park::<Inner>::park_timeout
-1 method crate::runtime::park::<Inner>::shutdown
-1 method crate::runtime::park::<Inner>::unpark
-1 method crate::runtime::park::<ParkThread>::new
-1 method crate::runtime::park::<ParkThread>::park
-1 method crate::runtime::park::<ParkThread>::park_timeout
-1 method crate::runtime::park::<ParkThread>::shutdown
-1 method crate::runtime::park::<ParkThread>::unpark
-1 method crate::runtime::park::<UnparkThread>::into_waker
-1 method crate::runtime::park::<UnparkThread>::unpark
-1 method crate::runtime::scheduler::<Clone for Handle>::clone (derived)
-1 method crate::runtime::scheduler::<Debug for Handle>::fmt (derived)
-1 method crate::runtime::scheduler::<Handle>::driver
-1 method crate::task::coop::<Budget>::has_remaining
-1 method crate::task::coop::<Budget>::initial
-1 method crate::task::coop::<Budget>::unconstrained
-1 method crate::task::coop::<Clone for Budget>::clone (derived)
-1 method crate::task::coop::<Debug for Budget>::fmt (derived)
-1 method crate::util::cacheline::<CachePadded>::new
-1 method crate::util::cacheline::<Clone for CachePadded>::clone (derived)
-1 method crate::util::cacheline::<Default for CachePadded>::default (derived)
-1 method crate::util::cacheline::<Deref for CachePadded>::deref
-1 method crate::util::cacheline::<DerefMut for CachePadded>::deref_mut
-1 method crate::util::cacheline::<Eq for CachePadded>::assert_fields_are_eq (derived)
-1 method crate::util::cacheline::<Hash for CachePadded>::hash (derived)
-1 method crate::util::cacheline::<PartialEq for CachePadded>::eq (derived)
-1 method crate::util::metric_atomics::<Debug for MetricAtomicU64>::fmt (derived)
-1 method crate::util::metric_atomics::<Debug for MetricAtomicUsize>::fmt (derived)
-1 method crate::util::metric_atomics::<Default for MetricAtomicU64>::default (derived)
-1 method crate::util::metric_atomics::<Default for MetricAtomicUsize>::default (derived)
-1 method crate::util::metric_atomics::<MetricAtomicU64>::add
-1 method crate::util::metric_atomics::<MetricAtomicU64>::load
-1 method crate::util::metric_atomics::<MetricAtomicU64>::new
-1 method crate::util::metric_atomics::<MetricAtomicU64>::store
-1 method crate::util::metric_atomics::<MetricAtomicUsize>::decrement
-1 method crate::util::metric_atomics::<MetricAtomicUsize>::increment
-1 method crate::util::metric_atomics::<MetricAtomicUsize>::load
-1 method crate::util::metric_atomics::<MetricAtomicUsize>::new
-1 method crate::util::metric_atomics::<MetricAtomicUsize>::store
+1 method crate::io::async_buf_read::<AsyncBufRead for &T>::consume	params=mut self:Pin<&mut Self>,amt:usize
+1 method crate::io::async_buf_read::<AsyncBufRead for &T>::poll_fill_buf	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<&[u8]>>
+1 method crate::io::async_buf_read::<AsyncBufRead for &[u8]>::consume	params=mut self:Pin<&mut Self>,amt:usize
+1 method crate::io::async_buf_read::<AsyncBufRead for &[u8]>::poll_fill_buf	params=self:Pin<&mut Self>,_cx:&mut Context<'_>	return=Poll<io::Result<&[u8]>>
+1 method crate::io::async_buf_read::<AsyncBufRead for Box>::consume	params=mut self:Pin<&mut Self>,amt:usize
+1 method crate::io::async_buf_read::<AsyncBufRead for Box>::poll_fill_buf	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<&[u8]>>
+1 method crate::io::async_buf_read::<AsyncBufRead for Cursor>::consume	params=self:Pin<&mut Self>,amt:usize
+1 method crate::io::async_buf_read::<AsyncBufRead for Cursor>::poll_fill_buf	params=self:Pin<&mut Self>,_cx:&mut Context<'_>	return=Poll<io::Result<&[u8]>>
+1 method crate::io::async_buf_read::<AsyncBufRead for Pin>::consume	params=self:Pin<&mut Self>,amt:usize
+1 method crate::io::async_buf_read::<AsyncBufRead for Pin>::poll_fill_buf	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<&[u8]>>
+1 method crate::io::async_buf_read::AsyncBufRead::consume	params=self:Pin<&mut Self>,amt:usize	vis=pub
+1 method crate::io::async_buf_read::AsyncBufRead::poll_fill_buf	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<&[u8]>>	vis=pub
+1 method crate::io::async_read::<AsyncRead for &T>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&mut ReadBuf<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_read::<AsyncRead for &[u8]>::poll_read	params=mut self:Pin<&mut Self>,_cx:&mut Context<'_>,buf:&mut ReadBuf<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_read::<AsyncRead for Box>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&mut ReadBuf<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_read::<AsyncRead for Cursor>::poll_read	params=mut self:Pin<&mut Self>,_cx:&mut Context<'_>,buf:&mut ReadBuf<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_read::<AsyncRead for Pin>::poll_read	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&mut ReadBuf<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_read::AsyncRead::poll_read	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&mut ReadBuf<'_>	return=Poll<io::Result<()>>	vis=pub
+1 method crate::io::async_seek::<AsyncSeek for &T>::poll_complete	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<u64>>
+1 method crate::io::async_seek::<AsyncSeek for &T>::start_seek	params=mut self:Pin<&mut Self>,pos:SeekFrom	return=io::Result<()>
+1 method crate::io::async_seek::<AsyncSeek for Box>::poll_complete	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<u64>>
+1 method crate::io::async_seek::<AsyncSeek for Box>::start_seek	params=mut self:Pin<&mut Self>,pos:SeekFrom	return=io::Result<()>
+1 method crate::io::async_seek::<AsyncSeek for Cursor>::poll_complete	params=self:Pin<&mut Self>,_:&mut Context<'_>	return=Poll<io::Result<u64>>
+1 method crate::io::async_seek::<AsyncSeek for Cursor>::start_seek	params=mut self:Pin<&mut Self>,pos:SeekFrom	return=io::Result<()>
+1 method crate::io::async_seek::<AsyncSeek for Pin>::poll_complete	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<u64>>
+1 method crate::io::async_seek::<AsyncSeek for Pin>::start_seek	params=self:Pin<&mut Self>,pos:SeekFrom	return=io::Result<()>
+1 method crate::io::async_seek::AsyncSeek::poll_complete	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<u64>>	vis=pub
+1 method crate::io::async_seek::AsyncSeek::start_seek	params=self:Pin<&mut Self>,position:SeekFrom	return=io::Result<()>	vis=pub
+1 method crate::io::async_write::<AsyncWrite for &T>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::io::async_write::<AsyncWrite for &T>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for &T>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for &T>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::<AsyncWrite for &T>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::<AsyncWrite for Box>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::io::async_write::<AsyncWrite for Box>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for Box>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for Box>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::<AsyncWrite for Box>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<io::Result<usize>>
+4 method crate::io::async_write::<AsyncWrite for Cursor>::is_write_vectored	params=self:&Self	return=bool
+4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_flush	params=mut self:Pin<&mut Self>,_:&mut Context<'_>	return=Poll<io::Result<()>>
+4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_shutdown	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_write	params=mut self:Pin<&mut Self>,_:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+4 method crate::io::async_write::<AsyncWrite for Cursor>::poll_write_vectored	params=mut self:Pin<&mut Self>,_:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::<AsyncWrite for Pin>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::io::async_write::<AsyncWrite for Pin>::poll_flush	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for Pin>::poll_shutdown	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for Pin>::poll_write	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::<AsyncWrite for Pin>::poll_write_vectored	params=self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::<AsyncWrite for Vec>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::io::async_write::<AsyncWrite for Vec>::poll_flush	params=self:Pin<&mut Self>,_cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for Vec>::poll_shutdown	params=self:Pin<&mut Self>,_cx:&mut Context<'_>	return=Poll<io::Result<()>>
+1 method crate::io::async_write::<AsyncWrite for Vec>::poll_write	params=self:Pin<&mut Self>,_cx:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::<AsyncWrite for Vec>::poll_write_vectored	params=mut self:Pin<&mut Self>,_:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<io::Result<usize>>
+1 method crate::io::async_write::AsyncWrite::is_write_vectored	params=self:&Self	return=bool	vis=pub
+1 method crate::io::async_write::AsyncWrite::poll_flush	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>	vis=pub
+1 method crate::io::async_write::AsyncWrite::poll_shutdown	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<io::Result<()>>	vis=pub
+1 method crate::io::async_write::AsyncWrite::poll_write	params=self:Pin<&mut Self>,cx:&mut Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>	vis=pub
+1 method crate::io::async_write::AsyncWrite::poll_write_vectored	params=self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<io::Result<usize>>	vis=pub
+1 method crate::io::read_buf::<Debug for ReadBuf>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::io::read_buf::<ReadBuf>::advance	params=mut self:&mut Self,n:usize	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::assume_init	words=unsafe	params=mut self:&mut Self,n:usize	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::capacity	params=self:&Self	return=usize	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::clear	params=mut self:&mut Self	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::filled	params=self:&Self	return=&[u8]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::filled_mut	params=mut self:&mut Self	return=&mut[u8]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::initialize_unfilled	params=mut self:&mut Self	return=&mut[u8]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::initialize_unfilled_to	params=mut self:&mut Self,n:usize	return=&mut[u8]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::initialized	params=self:&Self	return=&[u8]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::initialized_mut	params=mut self:&mut Self	return=&mut[u8]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::inner_mut	words=unsafe	params=mut self:&mut Self	return=&mut[MaybeUninit<u8>]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::new	params=buf:&'a mut[u8]	return=ReadBuf<'a>	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::put_slice	params=mut self:&mut Self,buf:&[u8]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::remaining	params=self:&Self	return=usize	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::set_filled	params=mut self:&mut Self,n:usize	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::take	params=mut self:&mut Self,n:usize	return=ReadBuf<'_>	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::unfilled_mut	words=unsafe	params=mut self:&mut Self	return=&mut[MaybeUninit<u8>]	vis=pub
+1 method crate::io::read_buf::<ReadBuf>::uninit	params=buf:&'a mut[MaybeUninit<u8>]	return=ReadBuf<'a>	vis=pub
+1 method crate::loom::std::atomic_u16::<AtomicU16>::new	words=const	params=val:u16	return=AtomicU16	vis=pub(crate)
+1 method crate::loom::std::atomic_u16::<AtomicU16>::unsync_load	words=unsafe	params=self:&Self	return=u16	vis=pub(crate)
+1 method crate::loom::std::atomic_u16::<Debug for AtomicU16>::fmt	params=self:&Self,fmt:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::loom::std::atomic_u16::<Deref for AtomicU16>::deref	params=self:&Self	return=&Self::Target
+1 method crate::loom::std::atomic_u32::<AtomicU32>::new	words=const	params=val:u32	return=AtomicU32	vis=pub(crate)
+1 method crate::loom::std::atomic_u32::<AtomicU32>::unsync_load	words=unsafe	params=self:&Self	return=u32	vis=pub(crate)
+1 method crate::loom::std::atomic_u32::<Debug for AtomicU32>::fmt	params=self:&Self,fmt:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::loom::std::atomic_u32::<Deref for AtomicU32>::deref	params=self:&Self	return=&Self::Target
+1 method crate::loom::std::atomic_usize::<AtomicUsize>::new	words=const	params=val:usize	return=AtomicUsize	vis=pub(crate)
+1 method crate::loom::std::atomic_usize::<AtomicUsize>::unsync_load	words=unsafe	params=self:&Self	return=usize	vis=pub(crate)
+1 method crate::loom::std::atomic_usize::<AtomicUsize>::with_mut	params=mut self:&mut Self,f:impl FnOnce(&mut usize)->R	return=R	vis=pub(crate)	generics=R:
+1 method crate::loom::std::atomic_usize::<Debug for AtomicUsize>::fmt	params=self:&Self,fmt:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::loom::std::atomic_usize::<Deref for AtomicUsize>::deref	params=self:&Self	return=&Self::Target
+1 method crate::loom::std::atomic_usize::<DerefMut for AtomicUsize>::deref_mut	params=mut self:&mut Self	return=&mut Self::Target
+1 method crate::loom::std::barrier::<Barrier>::new	params=n:usize	return=Barrier	vis=pub(crate)
+1 method crate::loom::std::barrier::<Barrier>::wait	params=self:&Self	return=BarrierWaitResult	vis=pub(crate)
+1 method crate::loom::std::barrier::<Barrier>::wait_timeout	params=self:&Self,timeout:Duration	return=Option<BarrierWaitResult>	vis=pub(crate)
+1 method crate::loom::std::barrier::<BarrierWaitResult>::is_leader	params=self:&Self	return=bool	vis=pub(crate)
+1 method crate::loom::std::barrier::<Debug for Barrier>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::loom::std::barrier::<Debug for BarrierWaitResult>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::loom::std::mutex::<Debug for Mutex>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::loom::std::mutex::<Mutex>::const_new	words=const	params=t:T	return=Mutex<T>	vis=pub(crate)
+1 method crate::loom::std::mutex::<Mutex>::lock	params=self:&Self	return=MutexGuard<'_,T>	vis=pub(crate)
+1 method crate::loom::std::mutex::<Mutex>::new	params=t:T	return=Mutex<T>	vis=pub(crate)
+1 method crate::loom::std::mutex::<Mutex>::try_lock	params=self:&Self	return=Option<MutexGuard<'_,T>>	vis=pub(crate)
+1 method crate::loom::std::rwlock::<Debug for RwLock>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::loom::std::rwlock::<RwLock>::new	params=t:T	return=Self	vis=pub(crate)
+1 method crate::loom::std::rwlock::<RwLock>::read	params=self:&Self	return=RwLockReadGuard<'_,T>	vis=pub(crate)
+1 method crate::loom::std::rwlock::<RwLock>::try_read	params=self:&Self	return=Option<RwLockReadGuard<'_,T>>	vis=pub(crate)
+1 method crate::loom::std::rwlock::<RwLock>::try_write	params=self:&Self	return=Option<RwLockWriteGuard<'_,T>>	vis=pub(crate)
+1 method crate::loom::std::rwlock::<RwLock>::write	params=self:&Self	return=RwLockWriteGuard<'_,T>	vis=pub(crate)
+1 method crate::loom::std::unsafe_cell::<Debug for UnsafeCell>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::loom::std::unsafe_cell::<UnsafeCell>::new	words=const	params=data:T	return=UnsafeCell<T>	vis=pub(crate)
+1 method crate::loom::std::unsafe_cell::<UnsafeCell>::with	params=self:&Self,f:impl FnOnce(*const T)->R	return=R	vis=pub(crate)	generics=R:
+1 method crate::loom::std::unsafe_cell::<UnsafeCell>::with_mut	params=self:&Self,f:impl FnOnce(*mut T)->R	return=R	vis=pub(crate)	generics=R:
+1 method crate::net::addr::<ToSocketAddrsPriv for &T>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::<ToSocketAddrsPriv for &[SocketAddr]>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::<ToSocketAddrsPriv for (IpAddr, u16)>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::<ToSocketAddrsPriv for (Ipv4Addr, u16)>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::<ToSocketAddrsPriv for (Ipv6Addr, u16)>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::<ToSocketAddrsPriv for SocketAddr>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::<ToSocketAddrsPriv for SocketAddrV4>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::<ToSocketAddrsPriv for SocketAddrV6>::to_socket_addrs	params=self:&Self,_:sealed::Internal	return=Self::Future
+1 method crate::net::addr::sealed::ToSocketAddrsPriv::to_socket_addrs	params=self:&Self,internal:Internal	return=Self::Future	vis=pub
+1 method crate::runtime::<Clone for TimerFlavor>::clone (derived)	params=self:&Self	return=Self
+1 method crate::runtime::<Debug for TimerFlavor>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::<PartialEq for TimerFlavor>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::runtime::driver::<Debug for Driver>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::driver::<Debug for Handle>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::driver::<Debug for IoStack>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::driver::<Driver>::new	params=cfg:Cfg	return=io::Result<(Self,Handle)>	vis=pub(crate)
+1 method crate::runtime::driver::<Driver>::park	params=mut self:&mut Self,handle:&Handle	vis=pub(crate)
+1 method crate::runtime::driver::<Driver>::park_timeout	params=mut self:&mut Self,handle:&Handle,duration:Duration	vis=pub(crate)
+1 method crate::runtime::driver::<Driver>::shutdown	params=mut self:&mut Self,handle:&Handle	vis=pub(crate)
+1 method crate::runtime::driver::<Handle>::unpark	params=self:&Self	vis=pub(crate)
+1 method crate::runtime::driver::<IoStack>::is_enabled	params=self:&Self	return=bool	vis=pub(crate)
+1 method crate::runtime::driver::<IoStack>::park	params=mut self:&mut Self,_handle:&Handle	vis=pub(crate)
+1 method crate::runtime::driver::<IoStack>::park_timeout	params=mut self:&mut Self,_handle:&Handle,duration:Duration	vis=pub(crate)
+1 method crate::runtime::driver::<IoStack>::shutdown	params=mut self:&mut Self,_handle:&Handle	vis=pub(crate)
+1 method crate::runtime::park::<CachedParkThread>::block_on	params=mut self:&mut Self,f:F	return=Result<F::Output,AccessError>	vis=pub(crate)	generics=F:Future
+1 method crate::runtime::park::<CachedParkThread>::new	return=CachedParkThread	vis=pub(crate)
+1 method crate::runtime::park::<CachedParkThread>::park	params=mut self:&mut Self	vis=pub(crate)
+1 method crate::runtime::park::<CachedParkThread>::park_timeout	params=mut self:&mut Self,duration:Duration	vis=pub(crate)
+1 method crate::runtime::park::<CachedParkThread>::unpark	params=self:&Self	return=Result<UnparkThread,AccessError>
+1 method crate::runtime::park::<CachedParkThread>::waker	params=self:&Self	return=Result<Waker,AccessError>	vis=pub(crate)
+1 method crate::runtime::park::<CachedParkThread>::with_current	params=self:&Self,f:F	return=Result<R,AccessError>	generics=F:,R:	where=F:FnOnce(&ParkThread)->R
+1 method crate::runtime::park::<Clone for UnparkThread>::clone (derived)	params=self:&Self	return=Self
+1 method crate::runtime::park::<Debug for CachedParkThread>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::park::<Debug for Inner>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::park::<Debug for ParkThread>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::park::<Debug for UnparkThread>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::park::<Default for ParkThread>::default	return=Self
+1 method crate::runtime::park::<Inner>::from_raw	words=unsafe	params=ptr:*const()	return=Arc<Inner>
+1 method crate::runtime::park::<Inner>::into_raw	params=this:Arc<Inner>	return=*const()
+1 method crate::runtime::park::<Inner>::park	params=self:&Self
+1 method crate::runtime::park::<Inner>::park_timeout	params=self:&Self,dur:Duration
+1 method crate::runtime::park::<Inner>::shutdown	params=self:&Self
+1 method crate::runtime::park::<Inner>::unpark	params=self:&Self
+1 method crate::runtime::park::<ParkThread>::new	return=Self	vis=pub(crate)
+1 method crate::runtime::park::<ParkThread>::park	params=mut self:&mut Self	vis=pub(crate)
+1 method crate::runtime::park::<ParkThread>::park_timeout	params=mut self:&mut Self,duration:Duration	vis=pub(crate)
+1 method crate::runtime::park::<ParkThread>::shutdown	params=mut self:&mut Self	vis=pub(crate)
+1 method crate::runtime::park::<ParkThread>::unpark	params=self:&Self	return=UnparkThread	vis=pub(crate)
+1 method crate::runtime::park::<UnparkThread>::into_waker	params=self:Self	return=Waker	vis=pub(crate)
+1 method crate::runtime::park::<UnparkThread>::unpark	params=self:&Self	vis=pub(crate)
+1 method crate::runtime::scheduler::<Clone for Handle>::clone (derived)	params=self:&Self	return=Self
+1 method crate::runtime::scheduler::<Debug for Handle>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::runtime::scheduler::<Handle>::driver	params=self:&Self	return=&driver::Handle	vis=pub(crate)
+1 method crate::task::coop::<Budget>::has_remaining	params=self:Self	return=bool
+1 method crate::task::coop::<Budget>::initial	words=const	return=Budget
+1 method crate::task::coop::<Budget>::unconstrained	words=const	return=Budget	vis=pub(crate)
+1 method crate::task::coop::<Clone for Budget>::clone (derived)	params=self:&Self	return=Self
+1 method crate::task::coop::<Debug for Budget>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::util::cacheline::<CachePadded>::new	params=value:T	return=CachePadded<T>	vis=pub(crate)
+1 method crate::util::cacheline::<Clone for CachePadded>::clone (derived)	params=self:&Self	return=Self
+1 method crate::util::cacheline::<Default for CachePadded>::default (derived)	return=Self
+1 method crate::util::cacheline::<Deref for CachePadded>::deref	params=self:&Self	return=&T
+1 method crate::util::cacheline::<DerefMut for CachePadded>::deref_mut	params=mut self:&mut Self	return=&mut T
+1 method crate::util::cacheline::<Eq for CachePadded>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::util::cacheline::<Hash for CachePadded>::hash (derived)	params=self:&Self,state:&mut __H	generics=__H:core::hash::Hasher
+1 method crate::util::cacheline::<PartialEq for CachePadded>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::util::metric_atomics::<Debug for MetricAtomicU64>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::util::metric_atomics::<Debug for MetricAtomicUsize>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::util::metric_atomics::<Default for MetricAtomicU64>::default (derived)	return=Self
+1 method crate::util::metric_atomics::<Default for MetricAtomicUsize>::default (derived)	return=Self
+1 method crate::util::metric_atomics::<MetricAtomicU64>::add	params=self:&Self,value:u64,ordering:Ordering	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicU64>::load	params=self:&Self,ordering:Ordering	return=u64	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicU64>::new	params=value:u64	return=Self	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicU64>::store	params=self:&Self,val:u64,ordering:Ordering	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicUsize>::decrement	params=self:&Self	return=usize	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicUsize>::increment	params=self:&Self	return=usize	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicUsize>::load	params=self:&Self,ordering:Ordering	return=usize	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicUsize>::new	params=value:usize	return=Self	vis=pub(crate)
+1 method crate::util::metric_atomics::<MetricAtomicUsize>::store	params=self:&Self,val:usize,ordering:Ordering	vis=pub(crate)
 1 mod crate::future
-1 mod crate::io
+1 mod crate::io	vis=pub
 1 mod crate::io::async_buf_read
 1 mod crate::io::async_read
 1 mod crate::io::async_seek
@@ -448,80 +451,80 @@
 1 mod crate::loom::std::atomic_u64::imp
 1 mod crate::loom::std::atomic_usize
 1 mod crate::loom::std::barrier
-1 mod crate::loom::std::cell
-1 mod crate::loom::std::hint
+1 mod crate::loom::std::cell	vis=pub(crate)
+1 mod crate::loom::std::hint	vis=pub(crate)
 1 mod crate::loom::std::mutex
-1 mod crate::loom::std::rand
+1 mod crate::loom::std::rand	vis=pub(crate)
 1 mod crate::loom::std::rwlock
-1 mod crate::loom::std::sync
-1 mod crate::loom::std::sync::atomic
-1 mod crate::loom::std::sys
-1 mod crate::loom::std::thread
+1 mod crate::loom::std::sync	vis=pub(crate)
+1 mod crate::loom::std::sync::atomic	vis=pub(crate)
+1 mod crate::loom::std::sys	vis=pub(crate)
+1 mod crate::loom::std::thread	vis=pub(crate)
 1 mod crate::loom::std::unsafe_cell
-1 mod crate::macros
+1 mod crate::macros	vis=pub
 1 mod crate::macros::addr_of
 1 mod crate::macros::cfg
 1 mod crate::macros::loom
 1 mod crate::macros::pin
-1 mod crate::macros::support
+1 mod crate::macros::support	vis=pub
 1 mod crate::macros::thread_local
-1 mod crate::net
+1 mod crate::net	vis=pub
 1 mod crate::net::addr
-1 mod crate::net::addr::sealed
-1 mod crate::runtime
-1 mod crate::runtime::context
-1 mod crate::runtime::driver
-1 mod crate::runtime::park
-1 mod crate::runtime::scheduler
-1 mod crate::runtime::scheduler::util
-1 mod crate::stream
+1 mod crate::net::addr::sealed	vis=pub(crate)
+1 mod crate::runtime	vis=pub(crate)
+1 mod crate::runtime::context	vis=pub(crate)
+1 mod crate::runtime::driver	vis=pub(crate)
+1 mod crate::runtime::park	vis=pub(crate)
+1 mod crate::runtime::scheduler	vis=pub(crate)
+1 mod crate::runtime::scheduler::util	vis=pub(super)
+1 mod crate::stream	vis=pub
 1 mod crate::sync
-1 mod crate::task
-1 mod crate::task::coop
+1 mod crate::task	vis=pub
+1 mod crate::task::coop	vis=pub(crate)
 1 mod crate::trace
 1 mod crate::util
-1 mod crate::util::cacheline
-1 mod crate::util::error
-1 mod crate::util::markers
-1 mod crate::util::metric_atomics
-1 mod crate::util::trace
-1 static crate::loom::std::rand::COUNTER
-1 struct crate::io::read_buf::ReadBuf
-1 struct crate::loom::std::atomic_u16::AtomicU16
-1 struct crate::loom::std::atomic_u32::AtomicU32
-1 struct crate::loom::std::atomic_usize::AtomicUsize
-1 struct crate::loom::std::barrier::Barrier
-1 struct crate::loom::std::barrier::BarrierState
-1 struct crate::loom::std::barrier::BarrierWaitResult
-1 struct crate::loom::std::mutex::Mutex
-1 struct crate::loom::std::rwlock::RwLock
-1 struct crate::loom::std::unsafe_cell::UnsafeCell
-1 struct crate::net::addr::sealed::Internal
-1 struct crate::runtime::context::Context
-1 struct crate::runtime::driver::Cfg
-1 struct crate::runtime::driver::Driver
-1 struct crate::runtime::driver::Handle
-1 struct crate::runtime::driver::IoStack
-1 struct crate::runtime::park::CachedParkThread
-1 struct crate::runtime::park::Inner
-1 struct crate::runtime::park::ParkThread
-1 struct crate::runtime::park::UnparkThread
-1 struct crate::task::coop::Budget
-1 struct crate::task::coop::BudgetDecrement
-1 struct crate::util::cacheline::CachePadded
-1 struct crate::util::markers::SyncNotSend
-1 struct crate::util::metric_atomics::MetricAtomicU64
-1 struct crate::util::metric_atomics::MetricAtomicUsize
-1 trait crate::io::async_buf_read::AsyncBufRead
-1 trait crate::io::async_read::AsyncRead
-1 trait crate::io::async_seek::AsyncSeek
-1 trait crate::io::async_write::AsyncWrite
-1 trait crate::net::addr::ToSocketAddrs
-1 trait crate::net::addr::sealed::ToSocketAddrsPriv
-1 type crate::loom::std::atomic_u64::imp::StaticAtomicU64
-1 type crate::net::addr::ReadyFuture
-1 type crate::runtime::driver::Clock
-1 type crate::runtime::driver::IoHandle
-1 type crate::runtime::driver::SignalHandle
-1 type crate::runtime::driver::TimeDriver
-1 type crate::runtime::driver::TimeHandle
+1 mod crate::util::cacheline	vis=pub(crate)
+1 mod crate::util::error	vis=pub(crate)
+1 mod crate::util::markers	vis=pub(crate)
+1 mod crate::util::metric_atomics	vis=pub(crate)
+1 mod crate::util::trace	vis=pub(crate)
+1 static crate::loom::std::rand::COUNTER	type=AtomicU32
+1 struct crate::io::read_buf::ReadBuf	fields={buf:&'a mut[MaybeUninit<u8>],filled:usize,initialized:usize}	vis=pub	generics='a:
+1 struct crate::loom::std::atomic_u16::AtomicU16	fields={inner:UnsafeCell<std::sync::atomic::AtomicU16>}	vis=pub(crate)
+1 struct crate::loom::std::atomic_u32::AtomicU32	fields={inner:UnsafeCell<std::sync::atomic::AtomicU32>}	vis=pub(crate)
+1 struct crate::loom::std::atomic_usize::AtomicUsize	fields={inner:UnsafeCell<std::sync::atomic::AtomicUsize>}	vis=pub(crate)
+1 struct crate::loom::std::barrier::Barrier	fields={lock:Mutex<BarrierState>,cvar:Condvar,num_threads:usize}	vis=pub(crate)
+1 struct crate::loom::std::barrier::BarrierState	fields={count:usize,generation_id:usize}
+1 struct crate::loom::std::barrier::BarrierWaitResult	fields=(bool)	vis=pub(crate)
+1 struct crate::loom::std::mutex::Mutex	fields=(sync::Mutex<T>)	vis=pub(crate)	generics=T:?Sized
+1 struct crate::loom::std::rwlock::RwLock	fields=(sync::RwLock<T>)	vis=pub(crate)	generics=T:?Sized
+1 struct crate::loom::std::unsafe_cell::UnsafeCell	fields=(std::cell::UnsafeCell<T>)	vis=pub(crate)	generics=T:
+1 struct crate::net::addr::sealed::Internal	vis=pub
+1 struct crate::runtime::context::Context	fields={budget:Cell<coop::Budget>}
+1 struct crate::runtime::driver::Cfg	fields={pub(crate)enable_io:bool,pub(crate)enable_time:bool,pub(crate)enable_pause_time:bool,pub(crate)start_paused:bool,pub(crate)nevents:usize,pub(crate)timer_flavor:crate::runtime::TimerFlavor}	vis=pub(crate)
+1 struct crate::runtime::driver::Driver	fields={inner:TimeDriver}	vis=pub(crate)
+1 struct crate::runtime::driver::Handle	fields={pub(crate)io:IoHandle,pub(crate)signal:SignalHandle,pub(crate)time:TimeHandle,pub(crate)clock:Clock}	vis=pub(crate)
+1 struct crate::runtime::driver::IoStack	fields=(ParkThread)	vis=pub(crate)
+1 struct crate::runtime::park::CachedParkThread	fields={_anchor:PhantomData<Rc<()>>}	vis=pub(crate)
+1 struct crate::runtime::park::Inner	fields={state:AtomicUsize,mutex:Mutex<()>,condvar:Condvar}
+1 struct crate::runtime::park::ParkThread	fields={inner:Arc<Inner>}	vis=pub(crate)
+1 struct crate::runtime::park::UnparkThread	fields={inner:Arc<Inner>}	vis=pub(crate)
+1 struct crate::task::coop::Budget	fields=(Option<u8>)	vis=pub(crate)
+1 struct crate::task::coop::BudgetDecrement	fields={success:bool,hit_zero:bool}	vis=pub(crate)
+1 struct crate::util::cacheline::CachePadded	fields={value:T}	vis=pub(crate)	generics=T:
+1 struct crate::util::markers::SyncNotSend	fields=(*mut())	vis=pub(crate)
+1 struct crate::util::metric_atomics::MetricAtomicU64	fields={value:AtomicU64}	vis=pub(crate)
+1 struct crate::util::metric_atomics::MetricAtomicUsize	fields={value:AtomicUsize}	vis=pub(crate)
+1 trait crate::io::async_buf_read::AsyncBufRead	supers=AsyncRead	vis=pub
+1 trait crate::io::async_read::AsyncRead	vis=pub
+1 trait crate::io::async_seek::AsyncSeek	vis=pub
+1 trait crate::io::async_write::AsyncWrite	vis=pub
+1 trait crate::net::addr::ToSocketAddrs	supers=sealed::ToSocketAddrsPriv	vis=pub
+1 trait crate::net::addr::sealed::ToSocketAddrsPriv	vis=pub
+1 type crate::loom::std::atomic_u64::imp::StaticAtomicU64	type=AtomicU64	vis=pub(crate)
+1 type crate::net::addr::ReadyFuture	type=future::Ready<io::Result<T>>	generics=T:
+1 type crate::runtime::driver::Clock	type=()	vis=pub(crate)
+1 type crate::runtime::driver::IoHandle	type=UnparkThread	vis=pub(crate)
+1 type crate::runtime::driver::SignalHandle	type=()	vis=pub(crate)
+1 type crate::runtime::driver::TimeDriver	type=IoStack
+1 type crate::runtime::driver::TimeHandle	type=()	vis=pub(crate)

@@ -52,7 +52,7 @@ use super::{
     module_tree::ModuleTree,
     unresolved::{
         BUILTIN_TYPES, Binding, Cause, GraphIndex, ModuleNames, Namespace, Place, UnresolvedType,
-        UnresolvedTypeSource, has_own_names, is_self_import,
+        UnresolvedTypeSource, has_own_names,
     },
 };
 
@@ -556,14 +556,10 @@ impl<'a> TypeRelationResolver<'a> {
 
     /// Why `import`, whose path starts in `base`, leads nowhere.
     pub(super) fn explain_unlinked(&self, base: ModuleNodeId, import: &ImportNode) -> Cause {
-        // `use lamp::{self as other}` has the path `lamp::self`.
-        let path = match import.source_path() {
-            [path @ .., last] if last == "self" && !path.is_empty() => path,
-            path => path,
-        };
-        self.names.explain(base, path, Some(import.id), |id| {
-            !is_self_import(import) || has_own_names(id)
-        })
+        self.names
+            .explain(base, import.source_path(), Some(import.id), |id| {
+                !import.is_self_import || has_own_names(id)
+            })
     }
 
     /// The module that the glob import `import`, written in `module`, reads.
@@ -656,7 +652,7 @@ impl<'a> TypeRelationResolver<'a> {
         let Some(name) = last else {
             return Ok(vec![place.module.into()]);
         };
-        let is_self = is_self_import(import);
+        let is_self = import.is_self_import;
         // In edition 2015 a single name is a path from the root.
         let by_text = match path.len() == 1 && !is_self && !self.tree.paths_from_root() {
             true => self.names.macro_before(import, name),

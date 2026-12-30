@@ -13,11 +13,11 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyTypeId, AsAnyNodeId, CallOutcome, CallPlace, GenericParamNodeId, GenericParamOwnerId,
-        ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
-        MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
-        ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNodeId,
-        TraitRefId, TypeDefNode,
+        AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, GenericParamNodeId,
+        GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId,
+        InitializerId, ItemSpan, MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode,
+        MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId,
+        StructNode, TraitNodeId, TraitRefId, TypeDefNode,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind},
@@ -224,7 +224,11 @@ impl<'a> GraphIndex<'a> {
         let with_macros = graph
             .macro_calls()
             .iter()
-            .filter(|call| matches!(call.outcome, CallOutcome::Gap(_)))
+            // A built-in derive makes nothing with a name, also when it fails.
+            .filter(|call| match &call.outcome {
+                CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
+                _ => false,
+            })
             .filter_map(|call| match call.place {
                 CallPlace::Items(MacroCallOwner::Module(module)) => Some(module),
                 // Only the block sees what is defined there, and a type defines nothing.
@@ -595,7 +599,11 @@ impl<'a> ModuleNames<'a> {
                 items: vec![(self, id)],
             }));
         };
-        if namespace != Namespace::Type && self.import(import_id).is_some_and(is_self_import) {
+        if namespace != Namespace::Type
+            && self
+                .import(import_id)
+                .is_some_and(|import| import.is_self_import)
+        {
             return Ok(None);
         }
         let names = self.target_of(import_id);
@@ -626,7 +634,7 @@ impl<'a> ModuleNames<'a> {
         };
         self.target_of(id).tree.are_imports_settled()
             && !self.is_from_std(id.into())
-            && !self.import(id).is_some_and(is_self_import)
+            && !self.import(id).is_some_and(|import| import.is_self_import)
     }
 
     /// Whether `id` is an import from the standard library.
@@ -785,17 +793,6 @@ impl<'a> ModuleNames<'a> {
             || self.index.graph.is_dependency(name)
             || self.index.own_library.as_deref() == Some(name)
     }
-}
-
-/// Whether `import` is `use lamp::{self}` or `use lamp::{self as other}`. As in rustc, it brings in only what
-/// `lamp` is as a type or module, and no function or macro with that name.
-pub(super) fn is_self_import(import: &ImportNode) -> bool {
-    // The parser sets the flag only for the first form. In the second the path ends in `self`.
-    let ends_in_self = import
-        .source_path()
-        .last()
-        .is_some_and(|name| name == "self");
-    import.is_self_import || (ends_in_self && !import.is_glob)
 }
 
 /// Whether paths go on inside `id`. As in rustc, only then may `self` in braces stand for it.
