@@ -22,8 +22,9 @@ use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use crate::parser::code::{Code, LocalId, PathId};
 use crate::parser::nodes::{
-    DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
-    OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
+    DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind,
+    MethodNodeId, OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId,
+    VariantNodeId,
 };
 use crate::parser::visitor::parse_threads;
 pub use dropped::{Captured, CodeValue, CodeValues};
