@@ -1,0 +1,26 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+calls_only	-	door; main; one; start; two
+numbers	-	area; door; main; start
+text_constant	-	door; main; name; start
+number_loop	-	door; main; start
+own_struct	-	P::new; P::x; door; main; start
+own_enum	-	door; main; size; start
+closure	-	door; main; quiet; start; start::{closure#0}
+fn_pointer	-	door; main; quiet; start
+trait_call	-	<L as T>::go; door; main; start
+method_call	-	L::go; door; main; start
+dyn_value	-	<L as T>::go; call; door; main; start
+drop_ours	-	<G as std::ops::Drop>::drop; door; main; start
+operator_ours	-	<L as std::ops::Add>::add; door; main; start
+question_mark	-	a; b; door; main; start
+range_loop	-	<usize as std::iter::Step>::forward_unchecked; door; main; quiet; start
+std_text	-	door; main; start
+std_vec	-	<&i32 as std::cmp::Ord>::max; door; main; start
+own_macro	-	door; main; nothing; start
+derived	-	<L as std::clone::Clone>::clone; <L as std::cmp::PartialEq>::eq; door; main; start
+same_name_elsewhere	-	a::door; door; main; start
+reads_only	-	door; main; start
+switched_off	-	door; main; start
+const_table	-	door; main; start
+imported_name_is_no_trait	-	Cli::parse; door; main; start

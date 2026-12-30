@@ -1,6 +1,7 @@
 //! From types as written to [`Ty`].
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::{
     known::Known,
@@ -25,8 +26,39 @@ use crate::{
     resolve::unresolved::{BUILTIN_TYPES, UnresolvedType},
 };
 
-/// An alias of an alias, or a trait that is asked for in its own bounds. rustc refuses what leads to itself.
-const MAX_STEPS: usize = 32;
+/// Something that has to be worked out for something else. rustc refuses an item that needs itself for that (E0391), so in
+/// code that compiles no question is asked again before it is answered.
+#[derive(PartialEq)]
+enum Question {
+    /// What the alias stands for.
+    Alias(OrdinaryTypeDefId),
+    /// What the impl gives as this associated type.
+    Given(ImplNodeId, String),
+    /// The default of a parameter.
+    Default(GenericParamNodeId),
+    /// Which trait of the type has an associated type of this name.
+    Assoc(Ty, String),
+    /// Which trait above this one has it.
+    Above(TraitNodeId, String),
+}
+
+/// The questions that are not answered yet, the last one first.
+#[derive(Clone, Default)]
+pub(super) struct Asked(Option<Arc<(Question, Asked)>>);
+
+impl Asked {
+    /// `None` if it is asked already.
+    fn with(&self, question: Question) -> Option<Self> {
+        let mut next = &self.0;
+        while let Some(one) = next {
+            if one.0 == question {
+                return None;
+            }
+            next = &one.1.0;
+        }
+        Some(Self(Some(Arc::new((question, self.clone())))))
+    }
+}
 
 /// The parameters of an item with what it asks of them.
 #[derive(Clone, Copy)]
@@ -43,7 +75,8 @@ pub(super) struct Place<'a> {
     pub(super) of_trait: Option<TraitRef>,
     /// From the inside out: the method, then the impl.
     pub(super) asks: Vec<Asks<'a>>,
-    steps: usize,
+    /// For which questions the types here are read.
+    asked: Asked,
 }
 
 impl<'a> Place<'a> {
@@ -52,7 +85,7 @@ impl<'a> Place<'a> {
             self_type: None,
             of_trait: None,
             asks: vec![Asks { params, predicates }],
-            steps: 0,
+            asked: Asked::default(),
         }
     }
 
@@ -60,8 +93,8 @@ impl<'a> Place<'a> {
         self.asks.iter().flat_map(|asks| asks.params)
     }
 
-    pub(super) fn deeper(mut self, steps: usize) -> Self {
-        self.steps = steps + 1;
+    fn asked_for(mut self, asked: &Asked) -> Self {
+        self.asked = asked.clone();
         self
     }
 }
@@ -199,11 +232,12 @@ impl<'a> Links<'a> {
     }
 
     pub(super) fn in_impl(&self, node: &'a ImplNode) -> Lowered<Place<'a>> {
-        self.in_impl_after(node, 0)
+        self.in_impl_for(node, &Asked::default())
     }
 
-    fn in_impl_after(&self, node: &'a ImplNode, steps: usize) -> Lowered<Place<'a>> {
-        let mut place = Place::of(&node.generic_params, &node.where_predicates).deeper(steps);
+    fn in_impl_for(&self, node: &'a ImplNode, asked: &Asked) -> Lowered<Place<'a>> {
+        let place = Place::of(&node.generic_params, &node.where_predicates);
+        let mut place = place.asked_for(asked);
         let self_type = self.lower(node.self_type, &place)?;
         if let Some(of_trait) = node.trait_type {
             let (of_trait, _) = self.lower_trait(of_trait, &self_type, &place)?;
@@ -283,7 +317,7 @@ impl<'a> Links<'a> {
         let source = OrdinaryTypeSourceId::from(node.id());
         let item = |id: OrdinaryTypeDefId| -> Lowered<Ty> {
             let params = params_of(self.def(id)?);
-            let own = self.in_def(id)?;
+            let own = self.in_def(id)?.asked_for(&place.asked);
             let args = self.args(any, params, angle(&node.args), place, &own, None)?;
             Ok(Ty::Item(TypeKey::Own(id), args))
         };
@@ -299,12 +333,14 @@ impl<'a> Links<'a> {
                 let TypeDefNode::TypeAlias(def) = self.def(id)? else {
                     return Err(internal(format!("{id} is not a type alias")));
                 };
-                if place.steps >= MAX_STEPS {
-                    return Err(internal(format!("{id} leads through too many aliases")));
-                }
-                let own = self.in_def(id)?.deeper(place.steps);
+                let Some(asked) = place.asked.with(Question::Alias(id)) else {
+                    return Ok(Ty::Open(Some(any)));
+                };
+                let own = self.in_def(id)?;
                 let params = &def.generic_params;
-                let args = self.args(any, params, angle(&node.args), place, &own, None)?;
+                let inside = own.clone().asked_for(&place.asked);
+                let args = self.args(any, params, angle(&node.args), place, &inside, None)?;
+                let own = own.asked_for(&asked);
                 let args = by_param(params, &args);
                 let of_alias = self.lower(def.type_id, &own)?;
                 Ok(of_alias.replace(&|leaf| known_in(&args, leaf)))
@@ -339,10 +375,9 @@ impl<'a> Links<'a> {
     ) -> Lowered<Ty> {
         let node = self.impl_nodes[&id];
         let given = node.assoc_types.iter().find(|given| given.name == name);
-        match given.and_then(|given| given.type_id) {
-            Some(id) if place.steps < MAX_STEPS => {
-                self.lower(id, &self.in_impl_after(node, place.steps)?)
-            }
+        let asked = place.asked.with(Question::Given(id, name.to_string()));
+        match (given.and_then(|given| given.type_id), asked) {
+            (Some(id), Some(asked)) => self.lower(id, &self.in_impl_for(node, &asked)?),
             _ => Ok(Ty::Open(Some(any))),
         }
     }
@@ -388,7 +423,7 @@ impl<'a> Links<'a> {
     /// `T::Out` or `<T as Shape>::Out`.
     fn lower_assoc(&self, any: AnyTypeId, node: &NamedTypeNode, place: &Place<'a>) -> Lowered<Ty> {
         let open = Ok(Ty::Open(Some(any)));
-        if place.steps >= MAX_STEPS || !node.args.is_empty() {
+        if !node.args.is_empty() {
             return open;
         }
         let (subject, of_trait, name) = match (&node.qualifier, &node.path[..]) {
@@ -441,9 +476,81 @@ impl<'a> Links<'a> {
         subject: &Ty,
         name: &str,
     ) -> Lowered<Option<TraitRef>> {
-        let deeper = place.clone().deeper(place.steps);
-        for bound in self.traits_of(subject, &deeper)? {
-            let found = self.declaring(&bound, subject, name, place.steps)?;
+        let question = Question::Assoc(subject.clone(), name.to_string());
+        let Some(asked) = place.asked.with(question) else {
+            return Ok(None);
+        };
+        let place = &place.clone().asked_for(&asked);
+        if place.self_type.as_ref() == Some(subject)
+            && let Some(own) = &place.of_trait
+        {
+            let found = self.declaring(own, subject, name, &asked)?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        for asks in &place.asks {
+            for param in asks.params {
+                if let GenericParamKind::Type { bounds, .. } = &param.kind
+                    && *subject == Ty::Param(ParamKey::Own(param.id))
+                {
+                    let found = self.declaring_among(bounds, subject, name, place)?;
+                    if found.is_some() {
+                        return Ok(found);
+                    }
+                }
+            }
+            for predicate in asks.predicates {
+                if let WherePredicate::Type(predicate) = predicate
+                    && self.is_about(predicate.subject, subject, place)?
+                {
+                    let found = self.declaring_among(&predicate.bounds, subject, name, place)?;
+                    if found.is_some() {
+                        return Ok(found);
+                    }
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Whether `T` or `Self` at the start of a `where` line is just `subject`, as `is_param_bound` of rustc. `T::Out: Shape`
+    /// and `Lamp<T::Out>: Shape` say nothing of `T`, and would lead back to the question.
+    fn is_about(&self, id: OrdinaryTypeUseId, subject: &Ty, place: &Place<'a>) -> Lowered<bool> {
+        let TypeNode::Named(node) = self.node(id)? else {
+            return Ok(false);
+        };
+        if node.qualifier.is_some() || node.path.len() != 1 {
+            return Ok(false);
+        }
+        if node.path[0] == "Self" {
+            return Ok(place.self_type.as_ref() == Some(subject));
+        }
+        let source = OrdinaryTypeSourceId::from(node.id());
+        Ok(match self.targets.get(&source) {
+            Some(OrdinaryTypeTargetId::GenericParam(id)) => {
+                *subject == Ty::Param(ParamKey::Own(GenericParamNodeId::from(*id)))
+            }
+            _ => false,
+        })
+    }
+
+    /// The one of `bounds` or above them that has the associated type `name`. Only a bound that can have it is read, as rustc
+    /// does it (`trait_may_define_assoc_item`): `T: Iterator + Shape<T::Item>` is no circle.
+    fn declaring_among(
+        &self,
+        bounds: &[Bound],
+        subject: &Ty,
+        name: &str,
+        place: &Place<'a>,
+    ) -> Lowered<Option<TraitRef>> {
+        for bound in bounds.iter().filter(|of| of.polarity != Polarity::Maybe) {
+            let key = self.key_of(bound.trait_ref.into());
+            if !self.can_declare(&key, name, &mut HashSet::new())? {
+                continue;
+            }
+            let (of_trait, _) = self.lower_trait(bound.trait_ref, subject, place)?;
+            let found = self.declaring(&of_trait, subject, name, &place.asked)?;
             if found.is_some() {
                 return Ok(found);
             }
@@ -451,39 +558,47 @@ impl<'a> Links<'a> {
         Ok(None)
     }
 
-    /// The traits that the items around `place` ask of `subject`, without what they ask of the types in these.
-    fn traits_of(&self, subject: &Ty, place: &Place<'a>) -> Lowered<Vec<TraitRef>> {
-        let mut found = Vec::new();
-        if place.self_type.as_ref() == Some(subject) {
-            found.extend(place.of_trait.clone());
-        }
-        let mut add = |bounds: &[Bound]| -> Lowered<()> {
-            for bound in bounds.iter().filter(|of| of.polarity != Polarity::Maybe) {
-                found.push(self.lower_trait(bound.trait_ref, subject, place)?.0);
-            }
-            Ok(())
+    /// Whether the trait or one above it has an associated type `name`.
+    fn can_declare(
+        &self,
+        key: &TraitKey,
+        name: &str,
+        seen: &mut HashSet<TraitNodeId>,
+    ) -> Lowered<bool> {
+        let id = match key {
+            TraitKey::Own(id) => *id,
+            TraitKey::Std(id) => return Ok(self.known.can_declare(*id, name)),
+            TraitKey::Outside { .. } => return Ok(false),
         };
-        for asks in &place.asks {
-            for param in asks.params {
-                if let GenericParamKind::Type { bounds, .. } = &param.kind
-                    && *subject == Ty::Param(ParamKey::Own(param.id))
-                {
-                    add(bounds)?;
-                }
-            }
-            for predicate in asks.predicates {
-                // `T::Out: Shape` says nothing of `T`, and could lead back to this question.
-                if let WherePredicate::Type(predicate) = predicate
-                    && let TypeNode::Named(node) = self.node(predicate.subject)?
-                    && node.qualifier.is_none()
-                    && node.path.len() == 1
-                    && self.lower(predicate.subject, place)? == *subject
-                {
-                    add(&predicate.bounds)?;
-                }
+        if !seen.insert(id) {
+            return Ok(false);
+        }
+        if self.declares(key, name)? == Some(true) {
+            return Ok(true);
+        }
+        for bound in self.bounds_above(id)? {
+            if self.can_declare(&self.key_of(bound.trait_ref.into()), name, seen)? {
+                return Ok(true);
             }
         }
-        Ok(found)
+        Ok(false)
+    }
+
+    /// The supertraits of a trait as they are written, also those after `where Self:`.
+    fn bounds_above(&self, id: TraitNodeId) -> Lowered<Vec<&'a Bound>> {
+        let node = self.trait_node(id)?;
+        let mut bounds: Vec<_> = node.super_traits.iter().collect();
+        for predicate in &node.where_predicates {
+            if let WherePredicate::Type(predicate) = predicate
+                && let TypeNode::Named(own) = self.node(predicate.subject)?
+                && own.qualifier.is_none()
+                && own.path == ["Self"]
+            {
+                bounds.extend(&predicate.bounds);
+            }
+        }
+        bounds.retain(|of| of.polarity != Polarity::Maybe);
+        Ok(bounds)
     }
 
     /// Whether the trait itself has an associated type `name`. `None` if that is not known.
@@ -504,48 +619,39 @@ impl<'a> Links<'a> {
         of_trait: &TraitRef,
         subject: &Ty,
         name: &str,
-        steps: usize,
+        asked: &Asked,
     ) -> Lowered<Option<TraitRef>> {
         if self.declares(&of_trait.key, name)? == Some(true) {
             return Ok(Some(of_trait.clone()));
         }
-        if steps >= MAX_STEPS {
+        let id = match &of_trait.key {
+            TraitKey::Own(id) => *id,
+            TraitKey::Std(_) => return Ok(self.known.declaring(of_trait, subject, name)),
+            TraitKey::Outside { .. } => return Ok(None),
+        };
+        let Some(asked) = asked.with(Question::Above(id, name.to_string())) else {
             return Ok(None);
-        }
-        for goal in self.supertraits(of_trait, subject, steps + 1)? {
-            if let Goal::Has(_, above) = goal
-                && let Some(found) = self.declaring(&above, subject, name, steps + 1)?
-            {
-                return Ok(Some(found));
-            }
-        }
-        Ok(None)
+        };
+        let place = self.in_trait(id)?.asked_for(&asked);
+        let own = place.self_type.clone().expect("a trait has a `Self`");
+        let bounds: Vec<_> = self.bounds_above(id)?.into_iter().cloned().collect();
+        let found = self.declaring_among(&bounds, &own, name, &place)?;
+        let put = self.trait_values(id, &of_trait.args, subject)?;
+        Ok(found.map(|found| found.replace(&put)))
     }
 
     /// What `subject: of_trait` says besides: `Self` in the bounds of the trait is `subject`.
-    pub(super) fn supertraits(
-        &self,
-        of_trait: &TraitRef,
-        subject: &Ty,
-        steps: usize,
-    ) -> Lowered<Vec<Goal>> {
+    pub(super) fn supertraits(&self, of_trait: &TraitRef, subject: &Ty) -> Lowered<Vec<Goal>> {
         let id = match &of_trait.key {
             TraitKey::Own(id) => *id,
             TraitKey::Std(id) => return Ok(self.known.supertraits(*id, &of_trait.args, subject)),
             TraitKey::Outside { .. } => return Ok(Vec::new()),
         };
-        let node = self.trait_node(id)?;
-        let place = self.in_trait(id)?.deeper(steps);
+        let place = self.in_trait(id)?;
         let own = place.self_type.clone().expect("a trait has a `Self`");
         let mut goals = Vec::new();
-        self.add_bounds(&own, &node.super_traits, &place, &mut goals)?;
-        for predicate in &node.where_predicates {
-            if let WherePredicate::Type(predicate) = predicate
-                && self.lower(predicate.subject, &place)? == own
-            {
-                self.add_bounds(&own, &predicate.bounds, &place, &mut goals)?;
-            }
-        }
+        let bounds: Vec<_> = self.bounds_above(id)?.into_iter().cloned().collect();
+        self.add_bounds(&own, &bounds, &place, &mut goals)?;
         let put = self.trait_values(id, &of_trait.args, subject)?;
         Ok(goals.iter().map(|goal| goal.replace(&put)).collect())
     }
@@ -606,29 +712,40 @@ impl<'a> Links<'a> {
         self.trait_args(any, &node.args, subject, place)
     }
 
+    /// The trait that is written as `any`.
+    fn key_of(&self, any: AnyTypeId) -> TraitKey {
+        if let Some(id) = self.traits.get(&any) {
+            return TraitKey::Own(*id);
+        }
+        let path = match self.unlinked.get(&any).map(|missed| &missed.outside[..]) {
+            Some([path]) => path.clone(),
+            _ => Vec::new(),
+        };
+        match self.known.trait_at(&path) {
+            Some(id) => TraitKey::Std(id),
+            None => TraitKey::Outside {
+                id: Some(any),
+                path,
+            },
+        }
+    }
+
     fn trait_args(
         &self,
         any: AnyTypeId,
+
         written: &[SegmentArgs],
         subject: &Ty,
         place: &Place<'a>,
     ) -> Lowered<(TraitRef, Vec<Goal>)> {
-        let outside = || {
-            let missed = self.unlinked.get(&any);
-            missed.and_then(|missed| match &missed.outside[..] {
-                [path] => Some(path),
-                _ => None,
-            })
-        };
-        let own = self.traits.get(&any).copied();
-        let std = outside().and_then(|path| self.known.trait_at(path));
-        let mut args = match (own, std) {
-            (Some(id), _) => {
-                let params = &self.trait_node(id)?.generic_params;
-                let inside = self.in_trait(id)?.deeper(place.steps);
+        let key = self.key_of(any);
+        let mut args = match &key {
+            TraitKey::Own(id) => {
+                let params = &self.trait_node(*id)?.generic_params;
+                let inside = self.in_trait(*id)?.asked_for(&place.asked);
                 self.args(any, params, angle(written), place, &inside, Some(subject))?
             }
-            (None, _) => {
+            TraitKey::Std(_) | TraitKey::Outside { .. } => {
                 let args = angle(written).filter_map(|arg| self.lower_arg(arg, place).transpose());
                 args.collect::<Lowered<Vec<_>>>()?
             }
@@ -644,21 +761,14 @@ impl<'a> Links<'a> {
                 });
             }
         }
-        let key = match (own, std) {
-            (Some(id), _) => TraitKey::Own(id),
-            (None, Some(id)) => {
-                args = self.known.trait_args(id, args, subject);
-                TraitKey::Std(id)
-            }
-            (None, None) => TraitKey::Outside {
-                id: Some(any),
-                path: outside().cloned().unwrap_or_default(),
-            },
-        };
+        if let TraitKey::Std(id) = key {
+            args = self.known.trait_args(id, args, subject);
+        }
+
         let of_trait = TraitRef { key, args };
         let mut more = Vec::new();
         let equal = |name: &str, ty: Ty, more: &mut Vec<Goal>| -> Lowered<()> {
-            let found = self.declaring(&of_trait, subject, name, place.steps)?;
+            let found = self.declaring(&of_trait, subject, name, &place.asked)?;
             more.push(match found {
                 Some(of_trait) => Goal::Equal(
                     AssocOf {
@@ -692,7 +802,7 @@ impl<'a> Links<'a> {
                     equal(name, self.lower(*id, place)?, &mut more)?;
                 }
                 AssocValue::Bounds(id) if is_plain => {
-                    let found = self.declaring(&of_trait, subject, name, place.steps)?;
+                    let found = self.declaring(&of_trait, subject, name, &place.asked)?;
                     let TypeNode::ImplTrait(node) = self.node(OrdinaryTypeUseId::from(*id))? else {
                         return Err(internal(format!("the bounds of {any} are not bounds")));
                     };
@@ -824,14 +934,18 @@ impl<'a> Links<'a> {
                 None => match &param.kind {
                     GenericParamKind::Type {
                         default: Some(id), ..
-                    } if inside.steps < MAX_STEPS => {
+                    } => match inside.asked.with(Question::Default(param.id)) {
                         // `struct Lamp<T, U = Vec<T>>`, `trait Add<Rhs = Self>`
-                        let default = self.lower(*id, &inside.clone().deeper(inside.steps))?;
-                        Some(Arg::Type(default.replace(&|leaf| match leaf {
-                            Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
-                            leaf => known_in(&known, leaf),
-                        })))
-                    }
+                        Some(asked) => {
+                            let default = self.lower(*id, &inside.clone().asked_for(&asked))?;
+                            Some(Arg::Type(default.replace(&|leaf| match leaf {
+                                Leaf::Param(ParamKey::SelfOf(_)) => subject.cloned().map(Arg::Type),
+                                leaf => known_in(&known, leaf),
+                            })))
+                        }
+                        None => None,
+                    },
+
                     GenericParamKind::Const {
                         default: Some(text),
                         ..

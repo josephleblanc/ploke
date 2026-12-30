@@ -584,7 +584,13 @@ impl Known {
         (of_trait, equal)
     }
 
-    fn declaring(&self, of_trait: &TraitRef, subject: &Ty, name: &str) -> Option<TraitRef> {
+    /// `of_trait` or the supertrait of it that has the associated type `name`.
+    pub(super) fn declaring(
+        &self,
+        of_trait: &TraitRef,
+        subject: &Ty,
+        name: &str,
+    ) -> Option<TraitRef> {
         let TraitKey::Std(id) = of_trait.key else {
             return None;
         };
@@ -775,6 +781,10 @@ impl Known {
         self.trait_paths[path]
     }
 
+    pub(super) fn type_named(&self, path: &str) -> StdId {
+        self.type_paths[path]
+    }
+
     /// The traits whose methods code can use without a `use`.
     pub(super) fn prelude_traits(&self) -> impl Iterator<Item = TraitKey> {
         let paths = PRELUDE.split_whitespace();
@@ -953,6 +963,22 @@ impl Known {
         self.traits[id.0 as usize].assoc.contains_key(name)
     }
 
+    /// Whether the trait or one above it does.
+    pub(super) fn can_declare(&self, id: StdId, name: &str) -> bool {
+        let mut above = self.traits[id.0 as usize].above.iter();
+        self.declares(id, name)
+            || above.any(|goal| match goal {
+                Goal::Has(
+                    _,
+                    TraitRef {
+                        key: TraitKey::Std(id),
+                        ..
+                    },
+                ) => self.can_declare(*id, name),
+                _ => false,
+            })
+    }
+
     pub(super) fn trait_args(&self, id: StdId, args: Vec<Arg>, subject: &Ty) -> Vec<Arg> {
         let params = &self.traits[id.0 as usize].params;
         filled(params, args.clone(), Some(subject)).unwrap_or(args)
@@ -986,6 +1012,14 @@ impl KnownTrait {
             }
             leaf => put_in(&self.params, args, leaf),
         }
+    }
+
+    pub(super) fn method_names(&self) -> impl Iterator<Item = &str> {
+        self.methods.iter().map(|method| method.name.as_str())
+    }
+
+    pub(super) fn assoc_names(&self) -> impl Iterator<Item = &str> {
+        self.assoc.keys().map(String::as_str)
     }
 
     pub(super) fn params_len(&self) -> usize {

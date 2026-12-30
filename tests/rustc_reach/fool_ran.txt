@@ -1,0 +1,31 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+coercion_let	door	<L as std::ops::Deref>::deref; door; main; start
+coercion_argument	door	<L as std::ops::Deref>::deref; door; main; start; take
+coercion_return	door	<L as std::ops::Deref>::deref; door; get; main; start
+coercion_alias	door	<L as std::ops::Deref>::deref; door; main; start; take
+coercion_field	door	<L as std::ops::Deref>::deref; door; keep; main; start
+coercion_some	door	<L as std::ops::Deref>::deref; door; get; main; start
+private_field	door	<a::A as T>::get; <a::A as std::ops::Deref>::deref; a::A::new; door; main; start
+own_number_type	door	<n::u32 as std::ops::Add>::add; door; main; start; sum
+own_number_param	door	<L as std::ops::Neg>::neg; door; flip::<L>; main; start
+const_with_drop	door	<G as std::ops::Drop>::drop; door; main; start
+assigned_over	door	<G as std::ops::Drop>::drop; door; main; put; start
+test_attribute_renamed	door	door; main; start
+attribute_on_module	door	L::go; door; main; start
+own_test_attribute	door	door; main; start
+library_item_is_private	door	<app::L as T>::go; door; main; start
+std_type_with_our_impl	door	<impl std::convert::From<L> for std::string::String>::from; door; main; start
+item_in_body_blanket	door	<start::L as T>::go; door; main; start
+pointer_from_const_fn	door	door; main; start
+closure_in_static_struct	door	S0::{closure#0}; call; door; main; start
+forbidden_in_macro_argument	door	door; main; start
+cfg_with_own_name	door	door; main; start
+loop_with_drop	door	<G as std::ops::Drop>::drop; <I as std::iter::IntoIterator>::into_iter; <I as std::iter::Iterator>::next; door; main; start
+match_guard_eq	door	<L as std::cmp::PartialEq>::eq; ask; door; main; start
+unsafe_pointer	door	door; main; start
+parameter_dropped_unnamed	door	<G as std::ops::Drop>::drop; door; eat; main; start
+result_of_main	door	<L as std::process::Termination>::report; door; main
+field_of_const	door	<G as std::ops::Drop>::drop; door; main; start
+const_behind_reference	door	<G as std::ops::Drop>::drop; door; look; main; start
+const_of_type	door	<G as std::ops::Drop>::drop; door; main; start

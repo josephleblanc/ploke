@@ -1,0 +1,81 @@
+# PROVISIONAL. The code that may reach what `forbidden.txt` names, and the functions in it that others may call. For measuring
+# only: nothing is protected by this list. It follows the places where ploke does these things today, and does not say that each
+# of them should. Several entry points are not safe yet: `spawn_told` starts any task it is given.
+#
+# `protect a::b` is `a::b` and everything below it. `enter a::b::f` is one function there that others may call; its `protect`
+# line stands above it. A line that fits nothing is an error.
+
+# --- The check itself and the tools for developers.
+protect xtask
+
+# --- Starts `cargo` and `git`.
+protect ploke_tui::tools::cargo
+enter <ploke_tui::tools::cargo::CargoTool as Tool>::execute
+
+# --- Writes edits and new files, and has threads for it. `ploke_io::watcher` belongs here, but its feature is off, so it was not read.
+protect ploke_io::actor
+protect ploke_io::builder
+protect ploke_io::create
+protect ploke_io::handle
+protect ploke_io::write
+enter ploke_io::handle::IoManagerHandle::new
+enter ploke_io::builder::IoManagerBuilder::build
+
+# --- Saves the database.
+protect ploke_db::database::Database::write_backup_to_path
+enter ploke_db::database::Database::write_backup_to_path
+protect ploke_db::bm25_index::bm25_service
+enter ploke_db::bm25_index::bm25_service::start
+enter ploke_db::bm25_index::bm25_service::start_default
+enter ploke_db::bm25_index::bm25_service::start_rebuilt
+protect ploke_tui::app_state::database::write_snapshot
+enter ploke_tui::app_state::database::write_snapshot
+protect ploke_tui::app_state::database::persist_current_workspace_snapshot
+enter ploke_tui::app_state::database::persist_current_workspace_snapshot
+
+# --- Writes chats, proposals, settings and logs.
+protect ploke_tui::chat_history::atomic_write
+enter ploke_tui::chat_history::atomic_write
+protect ploke_tui::file_man
+enter ploke_tui::file_man::FileManager::run
+protect ploke_tui::app_state::handlers::proposals
+enter ploke_tui::app_state::handlers::proposals::save_proposals
+enter ploke_tui::app_state::handlers::proposals::load_proposals
+enter ploke_tui::app_state::handlers::proposals::save_create_proposals
+enter ploke_tui::app_state::handlers::proposals::load_create_proposals
+protect ploke_tui::user_config::UserConfig::save_to_path
+enter ploke_tui::user_config::UserConfig::save_to_path
+protect ploke_tui::user_config::WorkspaceRegistry::save_to_path
+enter ploke_tui::user_config::WorkspaceRegistry::save_to_path
+protect ploke_tui::tracing_setup
+enter ploke_tui::tracing_setup::init_tracing
+protect ploke_llm::manager::diag_dir
+enter ploke_llm::manager::diag_dir
+protect ploke_tui::llm::manager::diag_dir
+enter ploke_tui::llm::manager::diag_dir
+
+# --- Starts threads and tasks.
+protect ploke_tui::panics
+enter ploke_tui::panics::spawn_told
+protect ploke_tui::app_state::handlers::indexing::index_workspace
+enter ploke_tui::app_state::handlers::indexing::index_workspace
+protect ploke_embed::indexer::IndexerTask::index_workspace
+enter ploke_embed::indexer::IndexerTask::index_workspace
+protect syn_parser::parser::visitor::PARSE_THREADS
+enter syn_parser::parser::visitor::PARSE_THREADS
+protect syn_parser::parser::expand::features::Resolution::read
+enter syn_parser::parser::expand::features::Resolution::read
+
+# --- The loop: starts, ends and records children. Named so that its size is seen; its own code is not judged here.
+protect ploke_eval::cli::prototype1_process
+protect ploke_eval::cli::prototype1_state::backend
+protect ploke_eval::cli::prototype1_state::c1
+protect ploke_eval::cli::prototype1_state::c2
+protect ploke_eval::cli::prototype1_state::c3
+protect ploke_eval::cli::prototype1_state::invocation
+protect ploke_eval::cli::prototype1_state::journal
+protect ploke_eval::cli::prototype1_state::session
+protect ploke_eval::cli::prototype1_state::walk
+protect ploke_eval::durable_io
+enter ploke_eval::durable_io::create_atomic
+enter ploke_eval::durable_io::write_atomic

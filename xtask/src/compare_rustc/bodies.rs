@@ -475,9 +475,12 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         let last = point(&file, start + place.end as usize)?;
         Some((name_of(&file)?, format!("{first}-{last}")))
     };
-    let found = resolve_types_and_bodies(&graph, std::slice::from_ref(tree));
+    let found = resolve_types_and_bodies(&graph, &trees);
     let (_, code) = found.map_err(|e| failed(&package, e))?;
-    let reports = code.bodies;
+    // rustc was asked about the library only
+    let reports = code.bodies.into_iter();
+    let reports = reports.filter(|report| file_of(report.owner.into()).is_some());
+
     // Also the files of tests and examples
     let modules: HashMap<_, _> = graph.modules().iter().map(|node| (node.id, node)).collect();
     let links = trees.iter().flat_map(|tree| tree.tree_relations());

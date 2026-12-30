@@ -1,0 +1,139 @@
+# PROVISIONAL. Functions that only protected code may reach. For measuring only: nothing is blocked by this list.
+#
+# The test for a line: could this stop the loop? (crash the computer, take all compute, fill the disk, overwrite protected files)
+#
+# A line `[kind]` starts a kind. Every other line is a full path: that item and everything below it. `core` and `alloc` count as
+# `std`. Reading files is not here. What is missing is not harmless: it counts as "not read", so as `can't tell`.
+#
+# Checked for Rust 1.101.0 against the compiled `std`, by the relocations of its libraries: every public function that reaches a start of
+# a process or thread, an open or an unlink (72 of 1,804 with private ones, without panics and allocation errors) is below a path here, or has
+# one of these reasons not to be:
+#   opens a file to read it:  fs::File::open, fs::read, fs::read_to_string, fs::read_dir, Backtrace, os::unix::fs::MediaDirsExt
+#   asks the system:          HashMap::new and RandomState (/dev/urandom), thread::available_parallelism (cgroup files)
+#   opens /dev/null:          os::unix::io::StdioExt::take_fd
+# These are not `clear`: they were not read, so they are `can't tell`.
+# A second count by another worker found 78 in 3,352: these 72, five functions of the allocation error, and `__gcov_fork`.
+#
+# Paths of outside packages are as the code writes them. A package can offer the same function under another path; add both.
+
+[starts a program]
+std::process::Command
+std::process::Child::kill
+std::os::unix::process::ChildExt
+std::os::linux::process::PidFd
+std::os::unix::process::CommandExt
+tokio::process
+async_process
+duct
+portable_pty
+cargo_metadata::MetadataCommand
+
+[writes or deletes files]
+std::fs::write
+std::fs::copy
+std::fs::rename
+std::fs::rename_noreplace
+std::fs::hard_link
+std::fs::soft_link
+std::fs::create_dir
+std::fs::create_dir_all
+std::fs::remove_file
+std::fs::remove_dir
+std::fs::remove_dir_all
+std::fs::set_permissions
+std::fs::set_permissions_nofollow
+std::fs::File::set_len
+std::fs::File::set_modified
+std::fs::File::set_permissions
+std::fs::File::set_times
+std::fs::Dir
+std::fs::set_times
+std::fs::File::create
+std::fs::File::create_new
+std::fs::File::create_buffered
+std::fs::File::options
+std::fs::OpenOptions
+std::fs::DirBuilder
+std::os::unix::fs::symlink
+std::os::unix::fs::mkfifo
+std::os::unix::fs::chown
+std::os::unix::fs::lchown
+std::os::unix::fs::fchown
+std::os::unix::fs::chroot
+tokio::fs::write
+tokio::fs::copy
+tokio::fs::rename
+tokio::fs::hard_link
+tokio::fs::symlink
+tokio::fs::create_dir
+tokio::fs::create_dir_all
+tokio::fs::remove_file
+tokio::fs::remove_dir
+tokio::fs::remove_dir_all
+tokio::fs::set_permissions
+tokio::fs::File::create
+tokio::fs::File::create_new
+tokio::fs::File::options
+tokio::fs::OpenOptions
+tokio::fs::DirBuilder
+fs_extra
+tempfile
+memmap2::MmapMut
+memmap2::MmapOptions
+
+[starts threads or tasks]
+std::thread::spawn
+std::thread::scope
+std::thread::Builder
+std::thread::Scope
+tokio::spawn
+tokio::task::spawn
+tokio::task::spawn_local
+tokio::task::spawn_blocking
+tokio::task::block_in_place
+tokio::task::JoinSet
+tokio::task::LocalSet
+tokio::runtime
+tokio_util::task
+rayon::spawn
+rayon::spawn_fifo
+rayon::scope
+rayon::join
+rayon::broadcast
+rayon::ThreadPoolBuilder
+crossbeam::thread
+crossbeam::scope
+notify::recommended_watcher
+notify::RecommendedWatcher::new
+futures::executor::ThreadPool
+
+[ends the process]
+std::process::exit
+std::process::ExitCode::exit_process
+std::process::abort
+std::intrinsics::abort
+
+[network]
+std::net::TcpStream
+std::net::TcpListener
+std::net::UdpSocket
+std::os::unix::net
+tokio::net
+reqwest::get
+reqwest::Client
+reqwest::ClientBuilder
+reqwest::blocking
+hyper
+ureq
+hf_hub
+google_cloud_auth
+axum::serve
+
+[foreign code]
+libc
+nix
+rustix
+std::arch
+libloading
+std::mem::transmute
+std::mem::transmute_copy
