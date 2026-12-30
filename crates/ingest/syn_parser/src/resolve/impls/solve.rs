@@ -1482,6 +1482,8 @@ impl<'s, 'a> Solver<'s, 'a> {
         let (subject, of_trait) = self.settled(&of.subject, &of.of_trait)?;
         let bounds = self.bounds_about(&subject)?;
         let mut doubts = Vec::new();
+        let is_closed = !subject.clone().has(of_trait.clone()).has_vars();
+        let mut first: Option<&Ty> = None;
         for goal in bounds.iter().chain(self.known) {
             let Goal::Equal(known, value) = goal else {
                 continue;
@@ -1494,12 +1496,28 @@ impl<'s, 'a> Solver<'s, 'a> {
                 && self.unify_traits(&known.of_trait, &of_trait)?;
             let more = self.doubts.split_off(mark.doubts);
             if is_same && more.is_empty() {
-                return Ok(AssocValue::Known(value.clone()));
+                if !is_closed {
+                    return Ok(AssocValue::Known(value.clone()));
+                }
+                // `T: Shape<Unit = u8> + Shape<Unit = u16>`: no type is like that, and rustc takes both as given.
+                let Some(first) = first else {
+                    first = Some(value);
+                    continue;
+                };
+                let can_be_same = self.unify(first, value)?;
+                self.undo(mark);
+                if !can_be_same {
+                    return Ok(AssocValue::Unknown(vec![Doubt::Several]));
+                }
+                continue;
             }
             self.undo(mark);
             if is_same {
                 add_doubts(&mut doubts, more);
             }
+        }
+        if let Some(value) = first {
+            return Ok(AssocValue::Known(value.clone()));
         }
         if !doubts.is_empty() {
             return Ok(AssocValue::Unknown(doubts));
@@ -1556,7 +1574,6 @@ impl<'s, 'a> Solver<'s, 'a> {
         let is_open =
             value.any(&mut |ty| matches!(ty, Ty::Var(_)) && made.contains(&Arg::Type(ty.clone())));
         // With an unknown in the question, the doubts are about that, and it is asked again when more is known.
-        let is_closed = !subject.has(of_trait).has_vars();
         Ok(match (is_open || is_closed) && !doubts.is_empty() {
             true => AssocValue::Unknown(doubts),
             false => AssocValue::Known(value),

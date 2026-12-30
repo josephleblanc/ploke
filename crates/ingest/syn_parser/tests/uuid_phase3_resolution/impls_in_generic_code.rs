@@ -711,3 +711,28 @@ impl<T: Add> Tr for T {} pub trait Low: Add {} pub trait Deep<A = u8, B = Lamp<A
         ],
     );
 }
+
+/// rustc takes both bounds as given. No type is like that, so nothing can call such code.
+#[test]
+fn bounds_that_no_type_keeps() {
+    compare(
+        "pub trait Shape { type Unit; } pub trait Dim {} impl Dim for u8 {}",
+        "T",
+        "T: Shape<Unit = u8> + Shape<Unit = u16>",
+        &[
+            "?T: Shape<Unit = u16>",
+            "?<T as Shape>::Unit: Dim",
+            "T: Shape",
+        ],
+    );
+    compare(
+        "pub trait Shape { type Unit; } pub trait Dim {} impl Dim for u8 {} pub trait Lamp: Shape<Unit = u8> {}",
+        "T",
+        "T: Shape<Unit = u8> + Lamp",
+        &[
+            "T: Shape<Unit = u8>",
+            "T: Shape<Unit = u16>",
+            "<T as Shape>::Unit = u8",
+        ],
+    );
+}
