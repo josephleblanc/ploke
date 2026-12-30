@@ -315,29 +315,58 @@ async fn the_package_was_renamed() {
     .await;
 }
 
-/// Only the manifest of `house` changes, and with it what the build turns on in `lamps_pkg`.
+/// Only the manifest of `house` changes, and with it which items `lamps_pkg` has: `middle` passes the feature on.
 #[tokio::test]
 async fn another_member_asks_for_other_features() {
-    let bright = "[features]\nbright = []\n";
-    let house = "[dependencies]\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
+    let lamps = "pub fn glow() {}\n\
+        #[cfg(feature = \"bright\")] pub fn flash() {}\n\
+        #[cfg(not(feature = \"bright\"))] pub fn dim() {}\n";
+    let middle = "[features]\nup = [\"lamps_pkg/bright\"]\n[dependencies]\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
+    let house = "[dependencies]\nmiddle = { path = \"../middle\" }\n";
     let members = [
-        ("lamps_pkg", bright, "pub fn glow() {}\n"),
+        ("lamps_pkg", "[features]\nbright = []\n", lamps),
+        ("middle", middle, "pub use lamps_pkg::glow;\n"),
         ("house", house, "pub fn door() {}\n"),
     ];
-    let indexed = Indexed::members(&members).await;
-    let root = indexed.source_file.ancestors().nth(3);
-    let manifest = root.expect("the workspace").join("house/Cargo.toml");
-    let before = std::fs::read_to_string(&manifest).expect("the manifest");
-    let after = before.replace(" }", ", features = [\"bright\"] }");
-    assert_ne!(before, after);
-    for (label, text) in [("switched on", &after), ("switched off", &before)] {
-        std::fs::write(&manifest, text).expect("write");
-        let (tx, _rx) = tokio::sync::oneshot::channel();
-        let scan = scan_for_change_for_test(&indexed.state, &indexed.event_bus, tx);
-        scan.await.expect("scan");
-        let fresh = indexed.with_new_state();
-        fresh.index(true).await;
-        assert_same_rows(label, &indexed.state.db, &fresh.state.db);
+    let asks =
+        |features: &str| format!("[dependencies]\nmiddle = {{ path = \"../middle\"{features} }}\n");
+    let up = ", features = [\"up\"]";
+    let for_tests = asks("") + &*asks(up).replace("[dep", "[dev-dep");
+    let steps = [
+        ("switched on", asks(up), "flash glow"),
+        // `cargo build` has one of them, `cargo test` the other
+        ("on for tests only", for_tests, "dim flash glow"),
+        ("on again", asks(up), "flash glow"),
+        ("switched off", asks(""), "dim glow"),
+    ];
+    // The app scans everything, or only the package of a file that it has changed itself.
+    for changed in [None, Some("house/Cargo.toml"), Some("house/src/lib.rs")] {
+        let indexed = Indexed::members(&members).await;
+        let root = indexed.root();
+        let manifest = root.join("house/Cargo.toml");
+        let text = std::fs::read_to_string(&manifest).expect("the manifest");
+        for (step, asked, expected) in &steps {
+            let label = format!("{step}, scan of {changed:?}");
+            std::fs::write(&manifest, text.replace(house, asked)).expect("write");
+            let (tx, _rx) = tokio::sync::oneshot::channel();
+            let (state, bus) = (&indexed.state, &indexed.event_bus);
+            match changed {
+                None => scan_for_change_for_test(state, bus, tx).await,
+                Some(file) => {
+                    scan_paths_for_change_for_test(state, bus, vec![root.join(file)], tx).await
+                }
+            }
+            .expect("scan");
+            let fresh = indexed.with_new_state();
+            fresh.index(true).await;
+            for db in [&fresh.state.db, &indexed.state.db] {
+                let script = "?[name] := *function { name @ 'NOW' }, name != 'door'";
+                let names = db.raw_query(script).expect("names").rows;
+                let names: Vec<_> = names.iter().filter_map(|row| row[0].get_str()).collect();
+                assert_eq!(names.join(" "), *expected, "{label}");
+            }
+            assert_same_rows(&label, &indexed.state.db, &fresh.state.db);
+        }
     }
 }
 

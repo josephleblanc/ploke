@@ -56,6 +56,15 @@ pub(super) struct Enabled {
     pub(super) is_sure: bool,
 }
 
+/// The features with which the build compiles a package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BuildFeatures {
+    /// With `cargo build --workspace`.
+    pub normal: BTreeSet<String>,
+    /// With `cargo test --workspace`.
+    pub tests: BTreeSet<String>,
+}
+
 pub(super) struct Build {
     enabled: HashMap<Place, Enabled>,
     /// The first part in which a package, and all that it needs, is the same.
@@ -342,6 +351,27 @@ impl Build {
             all.is_sure &= one.is_sure;
         }
         all
+    }
+
+    /// The features with which a package is compiled, as far as they are known. A library that also runs while others are
+    /// compiled can have other ones there, which are not in this. `None` if the package is not in the build.
+    pub(super) fn compiled_with(&self, folder: &Path) -> Option<BuildFeatures> {
+        // Of one whose manifest cannot be read, only what others ask for is known
+        self.library(folder)?;
+        let folder: Arc<Path> = folder.into();
+        let runs_first = self.has_parts && self.is_macro(&folder);
+        let names = |for_tests: bool| {
+            let parts = [runs_first, !runs_first].map(|for_host| part(for_tests, for_host));
+            let mut parts = parts.into_iter();
+            let enabled = parts.find_map(|part| self.enabled.get(&(folder.clone(), part)));
+            enabled.map(|enabled| enabled.names.clone())
+        };
+        let tests = names(self.has_parts);
+        let normal = names(false).or_else(|| tests.clone())?;
+        Some(BuildFeatures {
+            tests: tests.unwrap_or_else(|| normal.clone()),
+            normal,
+        })
     }
 
     /// See [`CrateContext::features_in_build`].
@@ -676,13 +706,28 @@ mod tests {
     }
 
     fn check(root: &Path) {
+        let mut checked = 0;
         for for_tests in [false, true] {
             let cargo = features_of_cargo(root, for_tests);
             let here = features_here(root, for_tests);
             for (place, features) in &cargo {
                 assert_eq!(here.get(place), Some(features), "{place:?} {for_tests}");
             }
+            // With these the members are read
+            let packages = packages(root);
+            for member in &packages.build().selection.members {
+                let is_macro = packages.build().is_macro(member);
+                let place = (member.clone(), is_macro);
+                let Some(features) = cargo.get(&place) else {
+                    continue;
+                };
+                let known = packages.compiled_with(member).expect("a member");
+                let known = if for_tests { known.tests } else { known.normal };
+                assert_eq!(known, *features, "{place:?} {for_tests}");
+                checked += 1;
+            }
         }
+        assert_ne!(checked, 0);
     }
 
     /// `tools` is asked for something else by each kind of table, and by a procedural macro.

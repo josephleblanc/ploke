@@ -4,6 +4,8 @@
 //! package's default features. `--record` makes the saved lists. Comparing compiles nothing, but a package with a
 //! build script is checked once by Cargo, in `target/compare-rustc`: ploke reads what the script told Cargo.
 //!
+//! `--members` compares the packages of this workspace instead, each with the features of its build.
+//!
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
@@ -12,6 +14,7 @@ mod derived;
 mod impls;
 mod links;
 mod made;
+mod members;
 mod methods;
 pub mod reach;
 mod signatures;
@@ -70,12 +73,13 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .iter()
                 .try_for_each(|package| record_bodies(package))
         }
+        ["--members"] => members::compare(),
         ["--record-reach"] => reach::record(),
         ["--std", library] => standard::run(library),
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --members | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -196,7 +200,11 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
     }
     let mut counts = Vec::new();
     for package in chosen(packages)? {
-        let ploke = bodies::of_ploke(&package_dir(&package)?)?;
+        // Without packages that only tests use: they can turn on features, and rustc was not asked with those.
+        let work = tempfile::tempdir().map_err(|e| failed(&package, e))?;
+        let copy = copy_package(&package, work.path())?;
+        name_compiler(&copy)?;
+        let ploke = bodies::of_ploke(&copy)?;
         let found = bodies::compare(&bodies::saved(&package)?, &ploke.said, &ploke.calls);
         for name in &ploke.misplaced {
             println!("{package}\tmisplaced\t{name}");
@@ -612,14 +620,32 @@ fn record_bodies(package: &str) -> Result<(), XtaskError> {
     bodies::save(package, &all, &hir.1)
 }
 
-/// A copy of a package in this folder that Cargo can build by itself.
-fn copy_package(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
+fn copy_source(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
     let copy = folder.join(package);
     let source = package_dir(package)?;
     let copied = Command::new("cp").arg("-r").args([&source, &copy]).status();
     if !copied.map_err(|e| failed("cp", e))?.success() {
         return Err(failed(source.display(), "could not be copied"));
     }
+    Ok(copy)
+}
+
+/// Writes what Cargo keeps of the compiler after a build. Without it, ploke does not know which release of Rust a package is
+/// for, and no answer is whole.
+fn name_compiler(copy: &Path) -> Result<(), XtaskError> {
+    let asked = Command::new("rustc").arg("-vV").output();
+    let asked = asked.map_err(|e| failed("rustc", e))?;
+    let said = String::from_utf8_lossy(&asked.stdout);
+    let info = serde_json::json!({ "outputs": { "1": { "stdout": said } } });
+    let target = copy.join("target");
+    let written = std::fs::create_dir_all(&target)
+        .and_then(|()| std::fs::write(target.join(".rustc_info.json"), info.to_string()));
+    written.map_err(|e| failed(target.display(), e))
+}
+
+/// A copy of a package in this folder that Cargo can build by itself.
+fn copy_package(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
+    let copy = copy_source(package, folder)?;
     let manifest = copy.join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest).map_err(|e| failed(manifest.display(), e))?;
     let text = without_test_packages(&text).map_err(|e| failed(manifest.display(), e))?;
@@ -628,12 +654,31 @@ fn copy_package(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
     Ok(copy)
 }
 
-/// The source of a package. If it has a build script, a copy that Cargo has checked, so that the result of the
-/// script is saved. It is made once.
+/// A copy like the one that rustc read for the saved lists. Packages that only tests use can turn on features, and rustc
+/// was not asked with those. It is made once.
+fn copied_package(package: &str) -> Result<PathBuf, XtaskError> {
+    let folder = std::path::absolute("target/compare-rustc/copies");
+    let folder = folder.map_err(|e| failed("target/compare-rustc", e))?;
+    let copy = folder.join(package);
+    if copy.is_dir() {
+        return Ok(copy);
+    }
+    std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
+    // Made elsewhere and then moved, so that no half of a copy is taken for one
+    let work = tempfile::tempdir_in(&folder).map_err(|e| failed(folder.display(), e))?;
+    let made = copy_package(package, work.path())?;
+    match std::fs::rename(&made, &copy) {
+        Err(error) if !copy.is_dir() => Err(failed(copy.display(), error)),
+        _ => Ok(copy),
+    }
+}
+
+/// The copy of a package. If it has a build script, one that Cargo has checked, so that the result of the script is
+/// saved. It is made once.
 fn built_package(package: &str) -> Result<PathBuf, XtaskError> {
     let source = package_dir(package)?;
     if !source.join("build.rs").is_file() {
-        return Ok(source);
+        return copied_package(package);
     }
     let folder = Path::new("target/compare-rustc");
     let folder = std::path::absolute(folder).map_err(|e| failed(folder.display(), e))?;

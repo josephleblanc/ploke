@@ -17,6 +17,7 @@ use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
 use serde::{Serialize, Serializer};
 
 use crate::discovery::{BuildScript, Dependencies, DependencyMap as _, Features, Setting};
+use crate::parser::BuildFeatures;
 use crate::parser::expand::Builds;
 use crate::parser::std_source::StdCfg;
 
@@ -66,7 +67,11 @@ fn unset_bare_atomic(tokens: TokenStream) -> TokenStream {
 /// The configuration that items are checked against.
 #[derive(Debug, Clone, Serialize)]
 pub struct ActiveCfg {
+    /// Those of a normal build.
     features: HashSet<String>,
+    /// Those of a test build. Others can ask for more there.
+    #[serde(skip)]
+    test_features: HashSet<String>,
     #[serde(serialize_with = "write_triple")]
     target: &'static TargetInfo,
     debug_assertions: bool,
@@ -109,8 +114,13 @@ impl ActiveCfg {
         cfg.as_ref().serialize(out)
     }
 
-    pub fn has_feature(&self, name: &str) -> bool {
-        self.features.contains(name)
+    /// Whether the feature is on, in a normal or in a test build.
+    pub fn has_feature(&self, name: &str, test: bool) -> bool {
+        let features = match test {
+            true => &self.test_features,
+            false => &self.features,
+        };
+        features.contains(name)
     }
 
     /// The default features of a package, on the platform named by `$TARGET` or x86-64 Linux.
@@ -119,8 +129,10 @@ impl ActiveCfg {
         dependencies: &Dependencies,
     ) -> Result<Self, UnknownTriple> {
         let triple = std::env::var("TARGET").unwrap_or_else(|_| DEFAULT_TRIPLE.to_string());
+        let features = enabled_features(features, dependencies, &AskedFeatures::default());
         Ok(Self {
-            features: enabled_features(features, dependencies, &AskedFeatures::default()),
+            test_features: features.clone(),
+            features,
             target: target_info(&triple)?,
             debug_assertions: true,
             has_tests: true,
@@ -171,10 +183,20 @@ impl ActiveCfg {
         let own = Self::of_package(features, dependencies)?;
         let features = enabled_features(features, dependencies, asked);
         Ok(Self {
+            test_features: features.clone(),
             features,
             has_tests: false,
             ..own
         })
+    }
+
+    /// With the features that the build around the package turns on.
+    pub(crate) fn in_build(self, features: BuildFeatures) -> Self {
+        Self {
+            features: features.normal.into_iter().collect(),
+            test_features: features.tests.into_iter().collect(),
+            ..self
+        }
     }
 
     /// With what the build script of the package sets.
@@ -218,7 +240,7 @@ impl ActiveCfg {
     ) -> impl Iterator<Item = &'a str> {
         let enabled = table
             .iter()
-            .filter(|(name, _)| self.features.contains(*name));
+            .filter(|(name, _)| self.has_feature(name, false) || self.has_feature(name, true));
         let entries = enabled.flat_map(|(_, entries)| entries);
         entries.filter_map(move |entry| {
             let (name, feature) = entry.split_once('/')?;
@@ -231,8 +253,10 @@ impl ActiveCfg {
     pub fn from_compilation_unit_key(
         key: &crate::compilation_unit::CompilationUnitKey,
     ) -> Result<Self, UnknownTriple> {
+        let features: HashSet<_> = key.normalized_features().into_iter().collect();
         Ok(Self {
-            features: key.normalized_features().into_iter().collect(),
+            test_features: features.clone(),
+            features,
             target: target_info(&key.target_triple)?,
             debug_assertions: key.profile != "release",
             has_tests: true,
@@ -334,7 +358,7 @@ impl ActiveCfg {
             Predicate::DebugAssertions => Some(self.debug_assertions),
             // A script can turn on a feature too.
             Predicate::Feature(name) => {
-                let is_on = self.features.contains(*name);
+                let is_on = self.has_feature(name, test);
                 Some(is_on || self.script.has("feature", Some(*name)) == Some(true))
             }
             Predicate::TargetFeature(name) => Some(self.baseline_features().contains(name)),

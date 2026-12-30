@@ -42,6 +42,15 @@ pub mod night { pub use lamps_pkg::light::*; }
 pub fn walk(rooms: &[Room]) {}
 ";
 
+/// A member that depends on a package that is not on this machine. That one could ask for any feature, so which are on is
+/// not known.
+const ASIDE: (&str, &str, &str) = (
+    "aside",
+    "[dependencies]\nploke-is-not-on-disk = \"1\"\n",
+    "",
+);
+const LOCK: (&str, &str) = ("Cargo.lock", "version = 4\n");
+
 async fn street() -> Indexed {
     let house = "[dependencies]\nserde = \"1\"\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
     let street = "[dependencies]\nold_house = { package = \"house\", path = \"../house\" }\n\
@@ -50,8 +59,9 @@ async fn street() -> Indexed {
         ("lamps_pkg", "[features]\nnever = []\n", LAMPS),
         ("house", house, HOUSE),
         ("street", street, STREET),
+        ASIDE,
     ];
-    Indexed::members(&members).await
+    Indexed::members_with(&members, &[LOCK]).await
 }
 
 async fn links(indexed: &Indexed, kind: &str, file: &str, module: &str, name: &str) -> LinkInfo {
@@ -186,7 +196,7 @@ async fn an_item_says_who_uses_it_in_all_packages() {
     assert_eq!((room.signatures, room.imported_in.len()), (1, 1));
 }
 
-/// `lamps_pkg::Bulb` is behind a feature that is off, so nobody knows that it is this one.
+/// `lamps_pkg::Bulb` is behind a feature that may be off, so nobody knows that it is this one.
 #[tokio::test]
 async fn an_item_says_who_may_use_it() {
     let lamps =
@@ -196,8 +206,9 @@ async fn an_item_says_who_may_use_it() {
     let members = [
         ("lamps_pkg", "[features]\nnever = []\n", lamps),
         ("house", needs, house),
+        ASIDE,
     ];
-    let indexed = Indexed::members(&members).await;
+    let indexed = Indexed::members_with(&members, &[LOCK]).await;
     let file = "lamps_pkg/src/lib.rs";
     let bulb = links(&indexed, "struct", file, "crate::light", "Bulb").await;
     let users = bulb.used_by.expect("users");
@@ -216,6 +227,24 @@ async fn an_item_says_who_may_use_it() {
     assert_eq!(names(&possible.first), expected);
     assert_eq!((possible.users, possible.imports), (2, 1));
     assert_eq!(possible.imported_in, ["house/src/lib.rs crate"]);
+
+    // Without `aside` it is known that nobody turns the feature on
+    let indexed = Indexed::members(&members[..2]).await;
+    let bulb = links(&indexed, "struct", file, "crate::light", "Bulb").await;
+    let users = bulb.used_by.expect("users");
+    assert_eq!((users.users, users.imports), (0, 0));
+    assert_eq!(users.possible, []);
+    let room = links(&indexed, "struct", "house/src/lib.rs", "crate", "Room").await;
+    let [gone] = &room.without_link[..] else {
+        panic!("{:?}", room.without_link)
+    };
+    assert_eq!(
+        (&gone.paths[..], &*gone.cause),
+        (
+            &["lamps_pkg::Bulb".to_string()][..],
+            "the package has no public item at this path"
+        )
+    );
 }
 
 #[tokio::test]

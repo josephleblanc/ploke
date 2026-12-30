@@ -83,7 +83,7 @@ Not on the machine, so not counted: 207 packages of ploke's lock file and 101 of
 
 ## Known limits
 
-- A package is read with its own default features. Cargo adds the features that others ask for. This is the likely cause of most of ploke's missing links; seen in the source of `ploke-records` and `ploke-core`, which have 555 of the 633.
+- Without the other members, only the default features of a package are known. Those of a member are the ones of `cargo build --workspace`, see `merge-users.md`.
 - A changed `Cargo.lock` alone does not count as a change of a member, so `locked` can be old until a file of the member changes.
 - A library whose name differs from its package (`md-5` is `md5`) is not found.
 - Without a lock file, a dependency from a registry has no link, since the version is not known.
@@ -93,5 +93,5 @@ Not on the machine, so not counted: 207 packages of ploke's lock file and 101 of
 ## Decisions for the owner
 
 1. **Two versions of one package.** The namespace comes from the name alone, so both versions would have the same IDs. Proposal: for packages that are not members, put the version in the namespace. IDs of members stay. Without this only one version of a package can be stored. Of the packages of ploke's lock file that are on the machine, 118 are there in several versions.
-2. **Features of members.** Proposal: read a member with the features that the other members ask for, as `cargo build --workspace` does. More items appear, and `cfg(not(feature))` items disappear. This touches the parked question of build targets, so nothing was changed.
+2. **Features of members.** Proposal: read a member with the features that the other members ask for, as `cargo build --workspace` does. More items appear, and `cfg(not(feature))` items disappear. This touches the parked question of build targets, so nothing was changed. Built on `wren/m-build-features`, the owner said yes on 2026-12-30.
 3. **Outside packages:** direct ones on demand, as proposed, or not at all for now?

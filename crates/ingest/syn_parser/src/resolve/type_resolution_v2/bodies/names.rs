@@ -1446,11 +1446,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let Some((mut found, name, ty)) = own else {
             return Ok(leads);
         };
-        let (is_other, is_one) = match &found {
+        let is_release = |gap| matches!(gap, &Doubt::OtherRelease | &Doubt::UnknownRelease);
+        let (is_unsure, is_one) = match &found {
             Answer::All(all) => (false, all.one().is_some()),
-            Answer::AtLeast(some) => (some.gaps().contains(&Doubt::OtherRelease), false),
+            Answer::AtLeast(some) => (some.gaps().iter().any(is_release), false),
         };
-        let is_elsewhere = !is_other && self.names.impls.is_elsewhere(&found, &ty, &name);
+        let is_elsewhere = !is_unsure && self.names.impls.is_elsewhere(&found, &ty, &name);
         Ok(match (is_elsewhere, is_one, ty) {
             (true, ..) => leads,
             // Of a type of `std` it is known what it has itself.

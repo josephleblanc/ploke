@@ -664,7 +664,7 @@ pub struct CrateContext {
     /// feature is among them only if it can be on. `None` before the files are parsed.
     #[serde(skip)]
     pub features_in_build: Option<BTreeMap<String, Option<bool>>>,
-    /// The release of Rust of the last build in the workspace, such as `1.101.0`. `None` if there was no build.
+    /// The release of Rust that the workspace is for, such as `1.101.0`. `None` if there was no build and no file pins one.
     #[serde(skip)]
     pub release: Option<String>,
     /// The standard library of that build, with its target. `None` if Cargo has not kept enough to name it.
