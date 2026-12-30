@@ -1439,7 +1439,7 @@ impl Walk {
 
     fn expand(
         &mut self,
-        mut call: Call,
+        call: Call,
         definition: &Definition,
         home: Home,
         file: &mut OpenFile,
