@@ -1746,6 +1746,7 @@ fn parse_package(
     let mut context = crate_context.clone();
     let downloaded = packages.library_names(crate_context);
     context.library_names.extend(downloaded);
+    context.packages = Some(packages.dependencies_of(&context));
     context.unread_files = packages.unread_files();
     context.read_also(found);
     let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();

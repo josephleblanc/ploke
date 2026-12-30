@@ -11,7 +11,6 @@ use ploke_db::Database;
 use ploke_transform::transform::{CrateChange, link_packages};
 use syn_parser::parse_workspace;
 use syn_parser::resolve::type_resolution_v2::{exports_of_library, resolve_types_of_trees};
-use syn_parser::resolve::unresolved::outside::dependencies_of;
 
 fn text(value: &DataValue) -> String {
     match value {
@@ -64,11 +63,7 @@ fn main() {
     let start = Instant::now();
     let parsed = parse_workspace(&workspace, None).expect("the workspace parses");
     eprintln!("parse {} ms", start.elapsed().as_millis());
-    let start = Instant::now();
-    for found in &parsed.crates {
-        dependencies_of(&found.crate_context);
-    }
-    eprintln!("dependencies {} ms", start.elapsed().as_millis());
+
     let start = Instant::now();
     for found in &parsed.crates {
         let output = &found.parser_output;
