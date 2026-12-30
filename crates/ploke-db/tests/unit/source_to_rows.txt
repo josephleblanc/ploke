@@ -404,8 +404,14 @@ type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_
 type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
 type_contains: child_type_id=T is_tilde_const=false kind="Argument" parent_type_id=Lamp<'a, 'b, T, N> position=2
 type_contains: child_type_id=T is_tilde_const=false kind="Argument" parent_type_id=Lamp<'a, 'b, T, N> position=2
-type_impl: impl_id=impl@lib:10 target_id=Lamp@lib:9
-type_impl: impl_id=impl@lib:10 target_id=Lamp@lib:9
+type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
+type_use: id=ConstParamType of impl@lib:10.N is_tilde_const=false owner_id=impl@lib:10.N role="ConstParamType" root_type_id=usize
+type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
+type_user: depth=0 owner_id=impl@lib:10 role="ImplSelf" target_id=Lamp@lib:9 through=false
+type_user: depth=1 owner_id=eq@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
+type_user: depth=1 owner_id=fmt@lib:10 role="MethodParam" target_id=Lamp@lib:9 through=true
+type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
+type_user: depth=1 owner_id=impl@lib:10 role="ImplSelf" target_id=impl@lib:10.T through=false
 type_relation: relation_kind="Ordinary" source_id=Lamp<'a, 'b, T, N> source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=Lamp<'a, 'b, T, N> source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
