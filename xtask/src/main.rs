@@ -4,7 +4,7 @@ use ploke_db::Database;
 use ploke_embed::{
     cancel_token::CancellationToken,
     config::OpenRouterConfig,
-    indexer::{EmbeddingProcessor, EmbeddingSource, IndexerTask},
+    indexer::{EmbeddingProcessor, EmbeddingSource, IndexerCommand, IndexerTask},
     local::{DevicePreference, EmbeddingConfig, LocalEmbedder},
     providers::openrouter::OpenRouterBackend,
     runtime::EmbeddingRuntime,
@@ -36,7 +36,7 @@ use std::{
 use tempfile::tempdir;
 use tokio::{
     runtime::Builder as RuntimeBuilder,
-    sync::{broadcast, mpsc},
+    sync::{broadcast, watch},
 };
 use walkdir::WalkDir;
 
@@ -1959,7 +1959,7 @@ fn recreate_embedding_db_with_processor(
             None,
         );
         let (progress_tx, _progress_rx) = broadcast::channel(32);
-        let (_control_tx, control_rx) = mpsc::channel(1);
+        let (_control_tx, control_rx) = watch::channel(IndexerCommand::Resume);
         indexer
             .run(Arc::new(progress_tx), control_rx)
             .await

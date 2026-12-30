@@ -56,8 +56,8 @@ D4 path dependency under a target	WRONG	ok	WRONG	ok
 D4 workspace.dependencies with a path	WRONG	ok	WRONG	ok
 D5.1 1 of 2: status sees the edit after rm	ok	ok	ok	ok
 D5.1 2 of 3: status sees the edit after rm	ok	ok	ok	ok
-D5.2 1 of 2: update after rm and an edit	WRONG	ok	WRONG	ok
-D5.2 2 of 3: update after rm and an edit	WRONG	WRONG	WRONG	ok
+D5.2 1 of 2: a message after rm and an edit	-	-	-	ok
+D5.2 2 of 3: a message after rm and an edit	-	-	-	ok
 D5.3 1 of 2: lookup after that	ok	ok	ok	ok
 D5.3 2 of 3: lookup after that	WRONG	WRONG	WRONG	ok
 D5.4 1 of 2: status shows an added member	WRONG	WRONG	WRONG	ok
@@ -103,8 +103,8 @@ D9.2 first request refused once: the next /index takes the rest	WRONG	WRONG	ok	o
 D9.2 third request refused once: the next /index takes the rest	WRONG	WRONG	ok	ok
 D9.3 failed after an edit: the next edit takes the rest	WRONG	WRONG	ok	ok
 D9.4 later runs without a failure take everything	ok	ok	ok	ok
-D10.1 /index again, a package	WRONG	WRONG	WRONG	WRONG
-D10.1 /index again, a workspace	WRONG	WRONG	WRONG	WRONG
+D10.1 /index again, a package	WRONG	WRONG	WRONG	ok
+D10.1 /index again, a workspace	WRONG	WRONG	WRONG	ok
 D10.2 a rescan without a change, a package	ok	ok	ok	ok
 D10.2 a rescan without a change, a workspace	ok	ok	ok	ok
 D11 binary that does not parse beside a library	ok	ok	ok	ok
@@ -125,11 +125,11 @@ D12 assoctypedocword	ok	ok	ok	ok
 D12 attributedocword	ok	ok	ok	ok
 D12 blockdocword	ok	ok	ok	ok
 D12 constdocword	ok	ok	ok	ok
-D12 cratedocword	WRONG	WRONG	WRONG	WRONG
+D12 cratedocword	WRONG	WRONG	WRONG	ok
 D12 enumdocword	ok	ok	ok	ok
 D12 fielddocword	ok	ok	ok	ok
 D12 functiondocword	ok	ok	ok	ok
-D12 impldocword	WRONG	WRONG	WRONG	WRONG
+D12 impldocword	WRONG	WRONG	WRONG	ok
 D12 innermoduledocword	ok	ok	ok	ok
 D12 macrodocword	ok	ok	ok	ok
 D12 methoddocword	ok	ok	ok	ok
@@ -180,7 +180,7 @@ D17.4 macro edited back: all as at first	WRONG	WRONG	WRONG	ok
 D17.5 the written item beside them is still found	ok	ok	ok	ok
 D17.6 call moved by a line above it	WRONG	ok	WRONG	ok
 D18.1 macros of one name in two packages, another package in use	WRONG	ok	WRONG	ok
-D18.2 macro of a loaded package edited: the item in the other package is current	WRONG	WRONG	WRONG	WRONG
+D18.2 macro of a loaded package edited: the item in the other package is current	WRONG	WRONG	WRONG	ok
 D18.3 the same after /index	WRONG	WRONG	WRONG	ok
 D18.4 the package with the macro is taken out	WRONG	WRONG	WRONG	ok
 D18.5 macro edited in a package that is not loaded: current, or the user is told	WRONG	WRONG	WRONG	ok
@@ -260,3 +260,66 @@ D24.3 one call changed: each is found by its own text	WRONG	WRONG	WRONG	ok
 D25.1 a made method of a written type	WRONG	ok	WRONG	ok
 D25.2 a written method of a made type	WRONG	ok	WRONG	ok
 D25.3 that method can be edited	ok	ok	ok	ok
+D26.1 file renamed with its mod line	-	-	-	ok
+D26.2 renamed: lookup by the new place only	-	-	-	ok
+D26.3 file renamed without its mod line: its items are gone	-	-	-	ok
+D26.4 the same: the user is told	-	-	-	ok
+D26.5 then the mod line	-	-	-	ok
+D26.6 file moved to mod.rs	-	-	-	ok
+D26.7 file deleted, mod line left: told	-	-	-	ok
+D26.8 the same: its items are gone	-	-	-	ok
+D27.1 another branch with 40 other files	-	-	-	ok
+D27.2 and back	-	-	-	ok
+D28.1 edited while /index runs, then a message	-	-	-	ok
+D28.2 edited and scanned while /index runs	-	-	-	ok
+D28.3 the same: no failure is told	-	-	-	ok
+D28.4 /index typed again while it runs	-	-	-	ok
+D28.5 the same: nothing is embedded twice	-	-	-	ok
+D29.1 three edits, each scanned at once	-	-	-	ok
+D29.2 the same: no failure is told	-	-	-	ok
+D30.1 /index cancel stops it	-	-	-	ok
+D30.2 the user is told that it was cancelled	-	-	-	ok
+D30.3 word search works after that	-	-	-	ok
+D30.4 the search tool works after that	-	-	-	ok
+D30.5 the next /index takes the rest	-	-	-	ok
+D30.6 a later run cancelled: not told as a success	-	-	-	ok
+D30.7 the same: word search has the edit	-	-	-	ok
+D30.8 /index pause stops the requests	-	-	-	ok
+D30.9 /index resume takes the rest	-	-	-	ok
+D30.10 /index cancel with nothing running says so	-	-	-	ok
+D31.1 member added, then a message: found, or told	-	-	-	ok
+D31.2 /workspace update after that: found, or told	-	-	-	ok
+D31.3 /index after that	-	-	-	ok
+D31.4 member deleted, then a message: gone, or told	-	-	-	ok
+D31.5 an edit in another member after that is found	-	-	-	ok
+D31.6 /index after that	-	-	-	ok
+D31.7 the same is told once	-	-	-	ok
+D32.1 saved with a syntax error: the file is named	-	-	-	ok
+D32.2 while broken: tools find what is in other files, or name the broken one	-	-	-	ok
+D32.3 repaired with another edit	-	-	-	ok
+D32.4 repaired: tools work again	-	-	-	ok
+D32.5 /index of a package with a syntax error: the file is named	-	-	-	ok
+D32.6 repaired, then /index	-	-	-	ok
+D33.1 a file with 600 functions and one with a table of 0.4 MB	-	-	-	ok
+D33.2 the table is shown cut	-	-	-	ok
+D33.4 an edit in the large file	-	-	-	ok
+D34.1 moved while open, then a message: told	-	-	-	ok
+D34.2 the app goes on	-	-	-	ok
+D34.3 /workspace status after that is not `fresh`	-	-	-	ok
+D34.4 /index start in the new place	-	-	-	ok
+D34.5 the save of the old place loaded: told that it is gone	-	-	-	ok
+D35.1 /index: told what is missing	-	-	-	ok
+D35.2 /workspace status: an answer	-	-	-	ok
+D35.3 /workspace update: an answer	-	-	-	ok
+D35.4 /save db: an answer	-	-	-	ok
+D35.5 /index pause: an answer	-	-	-	ok
+D35.6 /workspace rm lamps: an answer	-	-	-	ok
+D35.7 /index crate lamps: an answer	-	-	-	ok
+D35.8 the search tool: an answer that says why	-	-	-	ok
+D35.9 a package made there, then /index	-	-	-	ok
+D35.10 the search tool after that	-	-	-	ok
+D36.1 the service refuses all: told why	-	-	-	ok
+D36.2 word search works without vectors	-	-	-	ok
+D36.3 lookup works without vectors	-	-	-	ok
+D5.8 1 of 2: update after rm is refused and names the unloaded member	-	-	-	ok
+D5.8 2 of 3: update after rm is refused and names the unloaded member	-	-	-	ok
