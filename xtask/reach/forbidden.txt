@@ -14,6 +14,15 @@
 # These are not `clear`: they were not read, so they are `can't tell`.
 # A second count by another worker found 78 in 3,352: these 72, five functions of the allocation error, and `__gcov_fork`.
 #
+# Looked at and left out, safe functions that change something for others (2026-12-30):
+#   std::panic::resume_unwind, panic_any: end a thread, as `panic!` does, which is not here either
+#   std::fs::File::lock, Box::leak:       others wait, or memory stays taken. An endless loop does both, so they need the limits
+#                                         for time and memory (Q1, Q2 of the gaps) and no line here
+#   tracing::subscriber::set_global_default, log::set_logger, tracing_subscriber's `init`: change where messages go. That ploke has
+#                                         0 calls is not proven: `.try_init()` is a method, and stays open
+#   crossterm's raw mode:                 changes the terminal
+# umask, limits and handlers of signals have no safe function in `std`: that goes through `libc`, `nix` or `rustix` below.
+#
 # Paths of outside packages are as the code writes them. A package can offer the same function under another path; add both.
 
 [starts a program]
@@ -118,6 +127,32 @@ std::intrinsics::abort
 [changes the folder of the process]
 std::env::set_current_dir
 
+# `PATH`, `HOME`, `CARGO_*` and `RUSTFLAGS` hold for each program that protected code starts later. Safe up to edition 2021.
+[changes the environment]
+std::env::set_var
+std::env::remove_var
+
+# What is given here runs in every later panic, also in one of protected code.
+[changes what a panic does]
+std::panic::set_hook
+std::panic::take_hook
+# Unstable, as all below that are called so: rustc 1.101 refuses them, unless `RUSTC_BOOTSTRAP` is set or it is a nightly.
+std::panic::update_hook
+# Every later panic ends the process. Unstable.
+std::panic::always_abort
+
+# What is given here runs when memory runs out, in protected code too. Unstable.
+[changes what happens without memory]
+std::alloc::set_alloc_error_hook
+std::alloc::take_alloc_error_hook
+
+# With a handler, Ctrl-C and the like no longer end the process, also when nobody waits for the signal any more.
+[takes signals]
+tokio::signal
+
+# Another file takes the place of the input or output of the whole process. Unstable.
+[replaces input or output]
+std::os::unix::io::StdioExt
 [network]
 std::net::TcpStream
 std::net::TcpListener

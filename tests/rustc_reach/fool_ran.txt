@@ -54,3 +54,6 @@ module_named_str	door	main; start
 struct_named_u16	door	main; start
 trait_of_glob_import	door	<u32 as ext::inner::Wide>::wide; main; start
 changes_the_folder	door	door; main; start
+changes_the_environment	door	door; main; start
+changes_the_panic_hook	door	door; door::{closure#0}; main; start
+takes_the_signal	door	door; main; start

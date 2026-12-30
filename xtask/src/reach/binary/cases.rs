@@ -20,13 +20,21 @@ use crate::reach::programs::{FILES, truth};
 /// Each builds a program.
 const WORKERS: usize = 4;
 /// The doors of these programs.
-const DOORS: [&str; 2] = ["std::process::Command", "std::process::exit"];
+const DOORS: [&str; 5] = [
+    "std::process::Command",
+    "std::process::exit",
+    "std::env::set_current_dir",
+    "std::env::set_var",
+    "std::panic::set_hook",
+];
 const FOREIGN: &str = "abs";
-/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`.
-const NOT_SEEN: [&str; 3] = [
+/// Doors that this walk cannot see: it does not follow a panic, and `result_of_main` runs behind `main`. The `tokio` of
+/// `takes_the_signal` is not the one that rustc was asked about.
+const NOT_SEEN: [&str; 4] = [
     "outside_panic_hook_from_before",
     "outside_unwrap_prints_error",
     "result_of_main",
+    "takes_the_signal",
 ];
 
 struct Case {

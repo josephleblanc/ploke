@@ -635,3 +635,38 @@ pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 use std::env; fn start() { door() }
 fn door() { println!("DOOR"); let _ = env::set_current_dir("/"); }
 fn main() { start() }
+
+== changes_the_environment
+--- src/main.rs
+use std::env as e; fn start() { let set = door; set() }
+fn door() { println!("DOOR"); e::set_var("PATH", "/other"); }
+fn main() { start() }
+
+== changes_the_panic_hook
+--- src/main.rs
+fn start() { door() }
+fn door() { println!("DOOR"); std::panic::set_hook(Box::new(|_| {})); }
+fn main() { start() }
+
+== takes_the_signal
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+tokio = { path = "tokio" }
+[workspace]
+--- src/main.rs
+use tokio::signal; fn start() { door() }
+fn door() { println!("DOOR"); signal::ctrl_c() }
+fn main() { start() }
+--- tokio/Cargo.toml
+[package]
+name = "tokio"
+version = "1.0.0"
+edition = "2021"
+[features]
+full = []
+--- tokio/src/lib.rs
+pub mod signal { mod ctrl { pub fn ctrl_c() {} } pub use ctrl::*; }

@@ -212,8 +212,14 @@ mod tests {
         "quiet_future_not_polled",
     ];
 
-    /// Its door is only on the list, and names no program: without its line the answer would be `can't tell`, which counts as not missed.
-    const ONLY_ON_THE_LIST: [&str; 1] = ["changes_the_folder"];
+    /// Their doors are only on the list, and name no program: without their lines the answer would be
+    /// `can't tell`, which counts as not missed.
+    const ONLY_ON_THE_LIST: [&str; 4] = [
+        "changes_the_folder",
+        "changes_the_environment",
+        "changes_the_panic_hook",
+        "takes_the_signal",
+    ];
 
     /// The one thing that this check must not do is to clear a program that opens the door.
     #[test]
