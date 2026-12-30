@@ -847,23 +847,6 @@ static NO_TARGET_TYPE_SHAPE_CASES: &[TypeShapeNoTargetCase] = &[
         nested_relation: None,
     },
     TypeShapeNoTargetCase {
-        name: "macro_argument_axum_punctuated_token",
-        kind: TypeShapeKind::Macro,
-        fixture: CorpusFixture::Axum,
-        source: "tokio-rs/axum axum-macros/src/from_request/mod.rs: impl_enum_by_extracting_all_at_once(..., variants: Punctuated<syn::Variant, Token![,]>, ...)",
-        owner: OwnerSelector::FunctionInFile {
-            file_suffix: "axum-macros/src/from_request/mod.rs",
-            name: "impl_enum_by_extracting_all_at_once",
-        },
-        role: TypeUseRole::FunctionParam,
-        coordinate: CoordinateSpec::ParamSlot(1),
-        root_relation: "named_type",
-        nested_relation: Some(TypeShapeNestedNoTarget {
-            relation: "macro_type",
-            containment_path: &["Argument"],
-        }),
-    },
-    TypeShapeNoTargetCase {
         name: "paren_nested_axum_core_error_source",
         kind: TypeShapeKind::Paren,
         fixture: CorpusFixture::Axum,
@@ -882,5 +865,8 @@ static NO_TARGET_TYPE_SHAPE_CASES: &[TypeShapeNoTargetCase] = &[
     },
 ];
 
-static ABSENT_TYPE_SHAPE_CASES: &[(TypeShapeKind, &str)] =
-    &[(TypeShapeKind::Inferred, "inferred_type")];
+static ABSENT_TYPE_SHAPE_CASES: &[(TypeShapeKind, &str)] = &[
+    (TypeShapeKind::Inferred, "inferred_type"),
+    // Every call in a type is expanded, such as `Token![,]` in axum-macros. `calls_in_types` in `syn_parser` has those that cannot be.
+    (TypeShapeKind::Macro, "macro_type"),
+];

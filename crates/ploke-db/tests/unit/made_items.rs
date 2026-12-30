@@ -202,3 +202,20 @@ fn the_method_of_a_derive_is_stored_and_not_searched() {
     names.sort();
     assert_eq!(names, ["Lamp", "Shine", "dim", "glow", "shine"]);
 }
+
+#[test]
+fn a_call_in_a_type_hides_no_item() {
+    let source = "macro_rules! two { () => { 1 + 1 }; }\npub type Lost = two!();\n";
+    let (_folder, db, file) = stored_from(source);
+    let found = ploke_db::macro_calls::gaps(&db).expect("gaps");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].is_type);
+    let module = ["crate".to_string()];
+    let at = ploke_db::macro_calls::gaps_at(&db, &file, &module).expect("gaps");
+    assert_eq!(at, []);
+
+    let alias = db.raw_query("?[id] := *type_alias{ id @ 'NOW' }");
+    let alias = ploke_db::to_uuid(&alias.expect("a result").rows[0][0]).expect("an ID");
+    let inside = ploke_db::macro_calls::gaps_in(&db, alias).expect("gaps");
+    assert_eq!(inside, found);
+}

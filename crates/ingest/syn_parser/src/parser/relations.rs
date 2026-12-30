@@ -200,6 +200,13 @@ pub enum SyntacticRelation {
         source: PrimaryNodeId,
         target: ImportNodeId,
     },
+    /// The same for a variant: `use Mode::Off;` or `use Mode::*;`.
+    /// Source: VariantNodeId
+    /// Target: ImportNodeId (the import/re-export site)
+    VariantImportedBy {
+        source: VariantNodeId,
+        target: ImportNodeId,
+    },
 
     //-----------------------------------------------------------------------
     // Item Composition Relations (Primarily from Visitor)
@@ -346,6 +353,7 @@ impl SyntacticRelation {
             SyntacticRelation::ModuleImports { source, .. } => source.into(),
             SyntacticRelation::ReExports { source, .. } => source.into(),
             SyntacticRelation::ImportedBy { source, .. } => source.into(),
+            SyntacticRelation::VariantImportedBy { source, .. } => source.into(),
             SyntacticRelation::StructField { source, .. } => source.into(),
             SyntacticRelation::UnionField { source, .. } => source.into(),
             SyntacticRelation::VariantField { source, .. } => source.into(),
@@ -366,6 +374,7 @@ impl SyntacticRelation {
             SyntacticRelation::ModuleImports { target, .. } => target.into(),
             SyntacticRelation::ReExports { target, .. } => target.into(),
             SyntacticRelation::ImportedBy { target, .. } => target.into(),
+            SyntacticRelation::VariantImportedBy { target, .. } => target.into(),
             SyntacticRelation::StructField { target, .. } => target.into(),
             SyntacticRelation::UnionField { target, .. } => target.into(),
             SyntacticRelation::VariantField { target, .. } => target.into(),
@@ -402,6 +411,7 @@ impl SyntacticRelation {
             SyntacticRelation::ModuleImports { .. } => "ModuleImports",
             SyntacticRelation::ReExports { .. } => "ReExports",
             SyntacticRelation::ImportedBy { .. } => "ImportedBy",
+            SyntacticRelation::VariantImportedBy { .. } => "VariantImportedBy",
             SyntacticRelation::StructField { .. } => "StructField",
             SyntacticRelation::UnionField { .. } => "UnionField",
             SyntacticRelation::VariantField { .. } => "VariantField",
@@ -460,6 +470,9 @@ impl std::fmt::Display for SyntacticRelation {
             SyntacticRelation::ImportedBy { source, target } => {
                 write!(f, "ImportedBy({} → {})", source, target)
             }
+            SyntacticRelation::VariantImportedBy { source, target } => {
+                write!(f, "VariantImportedBy({} → {})", source, target)
+            }
             SyntacticRelation::StructField { source, target } => {
                 write!(f, "StructField({} → {})", source, target)
             }
@@ -506,6 +519,7 @@ impl TryInto<ScopeKind> for SyntacticRelation {
             Self::ModuleImports { .. } => Ok(ScopeKind::CanUse),
             Self::ReExports { .. } => Ok(ScopeKind::CanUse),
             Self::ImportedBy { .. } => Ok(ScopeKind::CanUse),
+            Self::VariantImportedBy { .. } => Ok(ScopeKind::CanUse),
             Self::CustomPath { .. } => Ok(ScopeKind::CanUse), // Module linked via path is usable
 
             // Relations where the target requires the source as a parent/qualifier
