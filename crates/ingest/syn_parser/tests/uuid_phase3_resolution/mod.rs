@@ -49,6 +49,7 @@ pub mod path_attribute;
 
 #[cfg(feature = "typed_type_graph")]
 pub mod name_lookup;
+mod operations;
 pub mod prune_unlinked_imports;
 #[cfg(feature = "typed_type_graph")]
 pub mod stable_ids;

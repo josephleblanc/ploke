@@ -152,6 +152,8 @@ pub enum Doubt {
     Names(Vec<String>),
     /// An impl inside of a function has a method of this name.
     Local(String),
+    /// Code that compiles needs this, and it does not hold: something was read wrong, or the code does not compile.
+    NoImpl(Box<Goal>),
     /// The question leads to longer and longer ones.
     TooDeep,
 }

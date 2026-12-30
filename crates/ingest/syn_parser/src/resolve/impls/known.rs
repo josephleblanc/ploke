@@ -775,6 +775,10 @@ impl Known {
         self.trait_paths[path]
     }
 
+    pub(super) fn type_named(&self, path: &str) -> StdId {
+        self.type_paths[path]
+    }
+
     /// The traits whose methods code can use without a `use`.
     pub(super) fn prelude_traits(&self) -> impl Iterator<Item = TraitKey> {
         let paths = PRELUDE.split_whitespace();
@@ -986,6 +990,10 @@ impl KnownTrait {
             }
             leaf => put_in(&self.params, args, leaf),
         }
+    }
+
+    pub(super) fn assoc_names(&self) -> impl Iterator<Item = &str> {
+        self.assoc.keys().map(String::as_str)
     }
 
     pub(super) fn params_len(&self) -> usize {
