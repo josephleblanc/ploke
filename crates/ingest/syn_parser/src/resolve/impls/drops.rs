@@ -42,7 +42,7 @@ impl<'a> Impls<'a> {
         let mut solver = Solver::new(self, site.known());
         let (methods, gaps) = opened(self.drops_in(&mut solver, ty)?);
         let methods = methods.into_iter().map(without_vars).collect();
-        Ok(Answer::new(methods, gaps))
+        Ok(self.as_far_as_known(Answer::new(methods, gaps)))
     }
 
     /// The same among the unknowns of `solver`, which stay as they are.

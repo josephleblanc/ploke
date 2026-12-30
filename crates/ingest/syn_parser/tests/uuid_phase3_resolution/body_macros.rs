@@ -7,6 +7,8 @@ use syn_parser::ParserOutput;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::code::{Code, Expanded, Expr, NotExpanded, Root, Statement};
 
+use syn_parser::parser::graph::GraphAccess;
+use syn_parser::resolve::impls::{self, CodeOwner, FieldLookup, impls_of_trees};
 use syn_parser::resolve::type_resolution_v2::bodies::{How, Lead};
 
 use super::body_names::{parse_with, reports, uses_of_parsed};
@@ -376,4 +378,56 @@ fn a_format_text_can_name_self() {
 struct Lamp;
 impl Lamp { fn show(&self) { print!(\"{self:?}\"); } }";
     assert_eq!(gaps(&parse(text)), []);
+}
+
+/// What ploke knows of `std` is a list for one release. For a project of another one, an answer that can rest on it is not
+/// whole.
+#[test]
+fn no_answer_is_whole_with_the_list_of_another_release() {
+    let text = "\
+fn helper() {}
+struct Lamp { on: bool }
+impl Lamp { fn new() -> Self { Lamp { on: true } } }
+fn ask(x: Lamp) { helper(); Lamp::new(); }";
+    let answers = |release: &str| {
+        let output = parse_with("2021", text, build_with(release));
+        let is_call = |kind| matches!(kind, UseKind::Call);
+        let calls = uses_of_parsed(&output, text, is_call);
+
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
+        let impls = &impls[0];
+        let ask = graph.functions().iter().find(|node| node.name == "ask");
+        let ask = ask.expect("the question");
+        let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+        let lamp = impls.type_at(&site, ask.parameters[0].type_id);
+        let lamp = lamp.expect("a type");
+        let is_all = |found: &dyn std::fmt::Debug| format!("{found:?}").starts_with("All");
+        let copy = impls.std_trait("marker::Copy", Vec::new(), &lamp);
+        let copy = copy.expect("a trait");
+
+        let whole = [
+            is_all(&impls.steps(&site, &lamp).expect("steps")),
+            is_all(&impls.drops(&site, &lamp).expect("drops")),
+            matches!(
+                impls.field(&site, &lamp, "on").expect("a field"),
+                FieldLookup::One { .. }
+            ),
+            matches!(
+                impls.holds(&[], &lamp, &copy).expect("an answer"),
+                impls::Answer::No
+            ),
+        ];
+        (calls, whole)
+    };
+    let known = ["helper Call Function@1", "Lamp::new Call Method@3"];
+    assert_eq!(
+        answers("1.101.0"),
+        (known.map(str::to_string).to_vec(), [true; 4])
+    );
+    let other = ["helper Call Function@1", "Lamp::new Call Method@3, ? doubt"];
+    assert_eq!(
+        answers("1.100.0"),
+        (other.map(str::to_string).to_vec(), [false; 4])
+    );
 }

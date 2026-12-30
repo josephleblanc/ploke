@@ -780,6 +780,13 @@ impl<'s, 'a> Solver<'s, 'a> {
     /// Nobody outside can say more of an unknown that is neither in the goal nor in what its unknowns turned out to be. Without
     /// a name for each, the same reason is there once and not once for each way that led to it.
     fn without_inner(&self, eval: Eval, vars: &[Arg]) -> Eval {
+        match eval {
+            Eval::Maybe(doubts) => Eval::Maybe(self.doubts_without_inner(&doubts, vars)),
+            _ => eval,
+        }
+    }
+
+    fn doubts_without_inner(&self, doubts: &[Doubt], vars: &[Arg]) -> Vec<Doubt> {
         let mut outer = Vec::new();
         for var in vars {
             numbered(&self.resolve_arg(var), &mut outer);
@@ -798,14 +805,9 @@ impl<'s, 'a> Solver<'s, 'a> {
                 (!outer.contains(&var)).then_some(closed)
             })
         };
-        match eval {
-            Eval::Maybe(doubts) => {
-                let mut closed = Vec::new();
-                add_doubts(&mut closed, doubts.iter().map(close));
-                Eval::Maybe(closed)
-            }
-            _ => eval,
-        }
+        let mut closed = Vec::new();
+        add_doubts(&mut closed, doubts.iter().map(close));
+        closed
     }
 
     /// `eval` and what is known by now of the unknowns `vars` of the goal.
@@ -1335,6 +1337,13 @@ impl<'s, 'a> Solver<'s, 'a> {
         let found = found?;
         let is_whole = self.circles.to == 0;
         self.circles.add(outer);
+        // As for a goal: the next question that gets this reason has other unknowns.
+        let found = match found {
+            AssocValue::Unknown(doubts) if is_closed => {
+                AssocValue::Unknown(self.doubts_without_inner(&doubts, &[]))
+            }
+            found => found,
+        };
         let has_vars = matches!(&found, AssocValue::Known(ty) if ty.any(&mut is_var));
         let is_final = !matches!(&found, AssocValue::Unknown(doubts) if !has_end(doubts));
         if is_closed && !has_vars && is_whole && is_final {

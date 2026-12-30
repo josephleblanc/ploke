@@ -747,12 +747,16 @@ short_ints! {
 shorter_ints! {
     impl iter::ExactSizeIterator for ops::RangeInclusive<N> {}
 }
-floats! {
+shown_floats! {
     impl str::FromStr for N {
         type Err = num::ParseFloatError;
     }
-    impl fmt::Debug for N {}
     impl fmt::Display for N {}
+    impl fmt::LowerExp for N {}
+    impl fmt::UpperExp for N {}
+}
+floats! {
+    impl fmt::Debug for N {}
     impl default::Default for N {}
     impl cmp::PartialEq for N {}
     impl cmp::PartialOrd for N {}
@@ -832,8 +836,6 @@ numbers! {
     impl iter::Sum<&N> for N {}
     impl iter::Product<N> for N {}
     impl iter::Product<&N> for N {}
-    impl fmt::LowerExp for N {}
-    impl fmt::UpperExp for N {}
 }
 bits! {
     impl ops::BitAnd<N> for N {
@@ -1259,7 +1261,7 @@ impl<R: io::Read + ?Sized> io::Read for boxed::Box<R> {}
 impl<W: io::Write + ?Sized> io::Write for boxed::Box<W> {}
 impl<S: io::Seek + ?Sized> io::Seek for boxed::Box<S> {}
 impl<B: io::BufRead + ?Sized> io::BufRead for boxed::Box<B> {}
-impl<W: fmt::Write + ?Sized> fmt::Write for boxed::Box<W> {}
+
 
 shared! {
     impl<T: ?Sized> marker::Unpin for N<T> {}

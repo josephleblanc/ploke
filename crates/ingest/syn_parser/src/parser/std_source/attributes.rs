@@ -2,6 +2,8 @@
 //!
 //! The list is closed. One that is not in it is an error, since it could change what an item is.
 
+use ploke_mbe::DerivePath;
+
 /// What an attribute does to an answer about types, traits, methods and what a function runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Effect {
@@ -22,6 +24,9 @@ const NOTHING: &[&str] = &[
     "cfi_encoding",
     "cold",
     "coverage",
+    // The next two are of packages from crates.io, and Cargo says the same of them.
+    "crate_name",
+    "crate_type",
     "default_lib_allocator",
     // On the variant that `#[derive(Default)]` takes, which reads it.
     "default",
@@ -155,6 +160,8 @@ pub(crate) fn effect_of(path: &[String]) -> Option<Effect> {
         [name] if NOTHING.contains(&name.as_str()) => Some(Effect::Nothing),
         [name] if MATTERS.contains(&name.as_str()) => Some(Effect::Matters),
         [tool, _] if TOOLS.contains(&tool.as_str()) => Some(Effect::Nothing),
+        // `core::prelude::v1::derive`
+        [.., name] if name == "derive" && DerivePath::is_list(path) => Some(Effect::Nothing),
         _ => None,
     }
 }
@@ -173,6 +180,9 @@ mod tests {
         assert_eq!(effect(&["inline"]), Some(Effect::Nothing));
         assert_eq!(effect(&["lang"]), Some(Effect::Matters));
         assert_eq!(effect(&["lint", "as_ptr"]), Some(Effect::Nothing));
+        let derive = ["core", "prelude", "v1", "derive"];
+        assert_eq!(effect(&derive), Some(Effect::Nothing));
+        assert_eq!(effect(&["other", "derive"]), None);
         for unknown in [&["rustc_new"][..], &["frozen"], &["tokio", "main"], &[]] {
             assert_eq!(effect(unknown), None, "{unknown:?}");
         }
