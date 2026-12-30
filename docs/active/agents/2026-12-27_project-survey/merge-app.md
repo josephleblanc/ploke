@@ -2,18 +2,19 @@
 
 Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, with its services wired as at start-up and a stand-in for the embedding service, and ask what a user or a model would ask. No provider is called.
 
-- Checks: [`tools/app-checks`](tools/app-checks). `D1` to `D15` are the 170 of the comparison of 2026-12-29 (151, and 19 for made items). `D16` to `D25` (89) are new.
+- Checks: [`tools/app-checks`](tools/app-checks). `D1` to `D15` are the 170 of the comparison of 2026-12-29 (151, and 19 for made items). `D16` to `D25` (91) are new.
 - Results, one line for each check: [`results.tsv`](tools/app-checks/results.tsv).
 - Those that need no save or second package are also ordinary tests: `crates/ploke-tui/tests/integration/made_items.rs` (11 tests, 6 ignored with the reason).
 
 ## Results
 
-| | start `69c448be0` | nomon `796c51eca` | wren `789265879` | merged `3557f0cfe` |
+| | start `69c448be0` | nomon `796c51eca` | wren `789265879` | merged `49b44c4f9` |
 |---|---|---|---|---|
 | ok | 95 | 151 | 139 | 151 |
-| wrong | 164 | 108 | 120 | 108 |
+| wrong | 166 | 110 | 122 | 110 |
 
-Merged has no code yet that nomon's version does not have. Two runs of that code gave the same 259 results. The target for merged: the 44 checks that only Wren's version passes and the 56 that only nomon's passes, both. That is 195 ok; the other 64 are wrong in both.
+Merged is at this commit nomon's version with the repairs of lane `review`, and gives the same result for each check. Between repeated runs of one version no result changed.
+The target for merged: the 44 checks that only Wren's version passes, the 56 that only nomon's passes, and the 95 that both pass. That is 195 ok; the other 66 are wrong in both.
 
 A check of Wren's version or the start that needs a made item is `WRONG` there, since those versions do not store them.
 
@@ -28,7 +29,7 @@ bash docs/active/agents/2026-12-27_project-survey/tools/app-checks/put.sh .
 cargo test --locked -p ploke-tui --no-run --test app_checks > /tmp/m-app-build-merged.log 2>&1; bash crates/ploke-tui/tests/run.sh merged; cp target/app-checks/merged.tsv /tmp/m-app-merged.tsv; cp target/app-checks/merged.log /tmp/m-app-merged.log
 ```
 ```bash
-bash docs/active/agents/2026-12-27_project-survey/tools/app-checks/table.sh /tmp/m-app-start.tsv /tmp/m-app-nomon3.tsv /tmp/m-app-wren.tsv /tmp/m-app-merged.tsv > /tmp/m-app-results.tsv
+bash docs/active/agents/2026-12-27_project-survey/tools/app-checks/table.sh /tmp/m-app-start.tsv /tmp/m-app-nomon.tsv /tmp/m-app-wren.tsv /tmp/m-app-merged.tsv > /tmp/m-app-results.tsv
 ```
 
 About a minute for the checks, and 5 to 35 s to build. `run.sh merged D17` runs only the tests with `D17`'s name in small letters (`d17`). What was seen for a check, right or wrong: `grep -a "RESULT | D17.2" /tmp/m-app-merged.log`.
@@ -63,4 +64,6 @@ Faults with a lane, in the order of what they cost a user:
    By reading, not tested: `Cargo.lock` is not among them either, so a new version of a dependency is not seen.
 2. **Nothing tells the user or the model that a call made nothing** (D21.1, D21.2, all of D23). The graph stores the cause for each of the ten kinds of gap that were tried, and no code of the app reads `macro_gap`. An edit that makes a macro no longer fit its calls removes every item it made; the app says `Indexing Succeeded`, and a lookup says `No code item named desk found`.
    Smallest case: `the_user_is_told_of_a_call_that_makes_nothing`. Places: `index_workspace` in `ploke-tui/src/app_state/handlers/indexing.rs` and `scan_for_change_target` in `app_state/database.rs`, which pass on `skipped_targets` and nothing of macros; the error of `code_item_lookup`. Lane `tools` answers questions about gaps, which helps only someone who asks.
-3. **After `/index start` of a second package, word search still finds items of the first** (D22.6), which is no longer open and whose files the app then refuses to read. Only nomon's version and the start. Wren's passes, so this should go when lane `save` carries over its commits.
+3. **After `/index start` of a second package, search still finds items of the first** (D22.7, D22.8), which is no longer open and whose files the app refuses to read. Vector search finds its written items in all three versions. Word search finds its made items in nomon's and merged: their text comes from the database, not from the file, so nothing refuses it.
+   Smallest case: `d22_two_packages_in_one_session`: index one package, `/index start <folder of another>`, search for the code of a function of the first. The rows of the first package stay in the database (seen: its functions are still in the table `function`). Places: `index_workspace` in `ploke-tui/src/app_state/handlers/indexing.rs`, which leaves them there, and `read_all_snippets` in `ploke-embed/src/indexer/mod.rs`, which feeds all of them to the keyword index.
+   Wren's version only refuses to save such a database (D22.2). Whether the rows should go, or search should be limited to what is open, is a choice for whoever takes it.

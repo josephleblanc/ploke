@@ -211,7 +211,9 @@ D22.2 saved and loaded	WRONG	WRONG	ok	WRONG
 D22.3 the saved file of the second has nothing of the first	WRONG	WRONG	ok	WRONG
 D22.4 then a macro edited and /workspace update	WRONG	WRONG	WRONG	WRONG
 D22.5 the first package, saved before, loads whole	WRONG	WRONG	WRONG	WRONG
-D22.6 after the second is indexed, search has nothing of the first, which is no longer open	ok	ok	ok	ok
+D22.6 the first package is no longer open: its written items are not found by word	ok	ok	ok	ok
+D22.7 the first package is no longer open: its made items are not found by word	WRONG	WRONG	WRONG	WRONG
+D22.8 the first package is no longer open: its written items are not found by vector	WRONG	WRONG	WRONG	WRONG
 D23 gap Attribute: stored	WRONG	ok	WRONG	ok
 D23 gap Attribute: the rest is found	ok	ok	ok	ok
 D23 gap Attribute: told by a lookup of a lost item	WRONG	WRONG	WRONG	WRONG
