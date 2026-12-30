@@ -95,7 +95,17 @@ impl<'a> Impls<'a> {
         let of_trait = match of_trait {
             Some(of_trait) if self.links.declares(&of_trait.key, name)? == Some(false) => None,
             Some(of_trait) => Some(of_trait),
-            None => self.links.asked_with(site.place(), &subject, name)?,
+            None => {
+                let asked = |is_self| {
+                    self.links
+                        .asked_with(site.place(), (&subject, is_self), name)
+                };
+                match (asked(true)?, asked(false)?) {
+                    // `Self::Item` and `I::Item` in `impl<I: Iterator> IntoIterator for I`, and `subject` does not say which.
+                    (Some(own), Some(of_bound)) if own != of_bound => None,
+                    (own, _) => own,
+                }
+            }
         };
         Ok(of_trait.map_or(Ty::Open(None), |of_trait| {
             Ty::Assoc(Box::new(AssocOf {

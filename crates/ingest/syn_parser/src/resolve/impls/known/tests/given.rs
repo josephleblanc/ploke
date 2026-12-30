@@ -4,7 +4,7 @@ use super::super::super::StdCall;
 use super::*;
 
 const LIBRARY: &str = r#"
-use std::{cell::RefCell, cmp::Ordering, collections::{BTreeMap, HashMap}, fmt::{self, Debug, Display, Formatter}, hash::{Hash, Hasher}, io::{self, Write}, mem::{forget, ManuallyDrop}, path::Path, rc::Rc, str::FromStr, sync::mpsc::{channel, Receiver, RecvError}, task::Waker, thread::{spawn, JoinHandle}};
+use std::{any::Any, cell::RefCell, cmp::Ordering, collections::{BTreeMap, HashMap}, fmt::{self, Debug, Display, Formatter}, hash::{Hash, Hasher}, io::{self, Write}, mem::{forget, ManuallyDrop}, path::Path, rc::Rc, str::FromStr, sync::{Arc, mpsc::{channel, Receiver, RecvError}}, task::Waker, thread::{spawn, JoinHandle}};
 fn ran(name: &str) { println!("{name}"); }
 pub struct Lamp; pub struct Bad; pub struct Lights(u8); pub struct Shelf; pub struct Pipe; #[derive(Debug)] pub struct Fault;
 impl Drop for Lamp { fn drop(&mut self) { ran("Drop::drop") } }
@@ -30,20 +30,27 @@ const VALUES: &str = r#"
 trait New { fn new() -> Self; }
 macro_rules! new { ($($ty:ty = $value:expr;)*) => { $(impl New for $ty { fn new() -> Self { $value } })* } }
 new! {
-    Lamp = Lamp; Lights = Lights(0); Pipe = Pipe; Fault = Fault; u8 = 1; &str = "a"; &[u8] = b"a"; String = String::new();
+    Lamp = Lamp; Lights = Lights(0); Pipe = Pipe; Fault = Fault; u8 = 1; usize = 1; *mut Lamp = Box::leak(Box::new(Lamp)); std::fs::File = std::fs::File::open("/").unwrap(); &str = "a"; &[u8] = b"a"; String = String::new();
     fn() = || ran("FnOnce::call_once"); fn(Lamp) -> u8 = |lamp| { forget(lamp); ran("FnOnce::call_once"); 1 };
     fn(&Lamp) -> bool = |_| { ran("FnOnce::call_once"); false };
     Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync> = Box::new(|_| {});
 }
 impl<T: New> New for &mut T { fn new() -> Self { Box::leak(Box::new(T::new())) } }
 impl New for &Lamp { fn new() -> Self { Box::leak(Box::new(Lamp)) } }
+impl New for &[Lamp] { fn new() -> Self { Vec::leak(vec![Lamp, Lamp]) } }
+impl New for &std::fs::File { fn new() -> Self { Box::leak(Box::new(New::new())) } }
+impl New for std::hash::DefaultHasher { fn new() -> Self { Default::default() } }
+impl New for std::iter::Skip<Lights> { fn new() -> Self { Lights(0).skip(1) } }
 impl<T: New> New for &mut [T] { fn new() -> Self { Vec::leak(vec![T::new(), T::new(), T::new()]) } }
 macro_rules! shared { ($($name:ident)*) => { $(impl<T: New> New for &$name<T> { fn new() -> Self { &*Box::leak(Box::new(<$name<T> as New>::new())) } })* } }
-shared! { Vec RefCell Rc Receiver Option }
+shared! { Vec RefCell Rc Arc Receiver Option }
 impl<T: New> New for Vec<T> { fn new() -> Self { vec![T::new(), T::new()] } }
 impl<T: New> New for std::vec::IntoIter<T> { fn new() -> Self { vec![T::new()].into_iter() } }
 impl<T: New> New for RefCell<T> { fn new() -> Self { RefCell::new(T::new()) } }
 impl<T: New> New for Rc<T> { fn new() -> Self { Rc::new(T::new()) } }
+impl<T: New> New for Arc<T> { fn new() -> Self { Arc::new(T::new()) } }
+impl<T, F: New> New for std::result::Result<T, F> { fn new() -> Self { Err(F::new()) } }
+impl New for Box<dyn Any> { fn new() -> Self { Box::new(Lamp) } }
 impl<T: New> New for ManuallyDrop<T> { fn new() -> Self { ManuallyDrop::new(T::new()) } }
 impl<T: New> New for Option<T> { fn new() -> Self { Some(T::new()) } }
 impl<K: New + Eq + Hash, V: New> New for HashMap<K, V> { fn new() -> Self { HashMap::from([(K::new(), V::new())]) } }
@@ -60,7 +67,7 @@ const CALLS: &[(&str, &str, &str)] = &[
     ),
     (
         "std::iter::Iterator::nth",
-        "(a: &mut Lights) -> Option<Lamp> { a.nth(1) }",
+        "(a: &mut Lights, b: usize) -> Option<Lamp> { a.nth(b) }",
         "Drop::drop, Iterator::next",
     ),
     (
@@ -166,7 +173,7 @@ const CALLS: &[(&str, &str, &str)] = &[
     (
         "std::io::Error::other",
         "(a: Fault) -> io::Error { io::Error::other(a) }",
-        "Debug::fmt, Display::fmt",
+        "Debug::fmt, Display::fmt ? what is dropped is not in the type",
     ),
     (
         "std::fs::read_to_string",
@@ -176,33 +183,158 @@ const CALLS: &[(&str, &str, &str)] = &[
     (
         "std::panic::set_hook",
         "(a: Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync>) { std::panic::set_hook(a) }",
-        "?",
+        "any Fn::call, any FnMut::call_mut, any FnOnce::call_once ? what is dropped is not in the type",
     ),
     (
         "std::thread::spawn",
-        "(a: fn()) -> JoinHandle<()> { spawn(a) }",
+        "(a: fn()) -> JoinHandle<()> { let own = spawn(a); while !own.is_finished() {} own }",
         "any FnOnce::call_once",
     ),
     (
         "std::collections::HashMap::insert",
         "(a: &mut HashMap<Lamp, u8>, b: Lamp, c: u8) -> Option<u8> { a.insert(b, c) }",
-        "?",
+        "Drop::drop, Hash::hash, PartialEq::eq ? type hashbrown::hash_map::HashMap ? what is dropped is not in the type",
     ),
     (
         "std::collections::BTreeMap::insert",
         "(a: &mut BTreeMap<Lamp, u8>, b: Lamp, c: u8) -> Option<u8> { a.insert(b, c) }",
         "Drop::drop, Ord::cmp, PartialEq::eq, PartialOrd::partial_cmp",
     ),
+    (
+        "std::ptr::drop_in_place",
+        "(a: *mut Lamp) { unsafe { std::ptr::drop_in_place(a) } }",
+        "Drop::drop",
+    ),
+    (
+        "std::mem::replace",
+        "(a: &mut Lamp, b: Lamp) -> Lamp { std::mem::replace(a, b) }",
+        "Drop::drop",
+    ),
+    (
+        "std::sync::Arc::make_mut",
+        "(a: &mut Arc<Lamp>) -> &mut Lamp { let _other = ManuallyDrop::new(a.clone()); Arc::make_mut(a) }",
+        "Clone::clone, Drop::drop",
+    ),
+    (
+        "std::io::copy",
+        "(a: &mut &[u8], b: &mut Pipe) -> io::Result<u64> { io::copy(a, b) }",
+        "Write::flush, Write::write",
+    ),
+    (
+        "std::vec::Vec::dedup",
+        "(a: &mut Vec<Lamp>) { a.dedup() }",
+        "Drop::drop, PartialEq::eq",
+    ),
+    (
+        "std::vec::Vec::truncate",
+        "(a: &mut Vec<Lamp>, b: usize) { a.truncate(b) }",
+        "Drop::drop",
+    ),
+    (
+        "std::vec::Vec::resize",
+        "(a: &mut Vec<Lamp>, b: usize, c: Lamp) { a.resize(b, c) }",
+        "Clone::clone, Drop::drop",
+    ),
+    (
+        "std::iter::Iterator::max",
+        "(a: Lights) -> Option<Lamp> { a.max() }",
+        "Drop::drop, Iterator::next, Ord::cmp, PartialEq::eq, PartialOrd::partial_cmp",
+    ),
+    (
+        "std::iter::Iterator::count",
+        "(a: Lights) -> usize { a.count() }",
+        "Drop::drop, Iterator::next",
+    ),
+    (
+        "std::iter::Iterator::eq",
+        "(a: Lights, b: Lights) -> bool { a.eq(b) }",
+        "Drop::drop, Iterator::next, PartialEq::eq",
+    ),
+    (
+        "std::option::Option::cloned",
+        "(a: Option<&Lamp>) -> Option<Lamp> { a.cloned() }",
+        "Clone::clone, Drop::drop",
+    ),
+    (
+        "std::option::Option::is_some",
+        "(a: &Option<Lamp>) -> bool { a.is_some() }",
+        "",
+    ),
+    (
+        "std::option::Option::insert",
+        "(a: &mut Option<Lamp>, b: Lamp) -> &mut Lamp { a.insert(b) }",
+        "Drop::drop",
+    ),
+    (
+        "std::result::Result::unwrap_or",
+        "(a: std::result::Result<u8, Lamp>, b: u8) -> u8 { a.unwrap_or(b) }",
+        "Drop::drop",
+    ),
+    (
+        "std::result::Result::unwrap",
+        "(a: std::result::Result<u8, Fault>) -> u8 { std::panic::catch_unwind(|| a.unwrap()).unwrap_or(1) }",
+        "Debug::fmt",
+    ),
+    (
+        "slice::contains",
+        "(a: &[Lamp], b: &Lamp) -> bool { a.contains(b) }",
+        "PartialEq::eq",
+    ),
+    (
+        "slice::to_vec",
+        "(a: &[Lamp]) -> Vec<Lamp> { a.to_vec() }",
+        "Clone::clone, Drop::drop",
+    ),
+    (
+        "slice::fill",
+        "(a: &mut [Lamp], b: Lamp) { a.fill(b) }",
+        "Clone::clone, Drop::drop",
+    ),
+    (
+        "std::hash::Hash::hash",
+        "(a: &Option<Lamp>, b: &mut std::hash::DefaultHasher) { a.hash(b) }",
+        "Hash::hash",
+    ),
+    (
+        "std::boxed::Box::downcast",
+        "(a: Box<dyn Any>) -> std::result::Result<Box<Lamp>, Box<dyn Any>> { a.downcast() }",
+        "any Any::type_id ? what is dropped is not in the type",
+    ),
+    (
+        "std::fs::File::metadata",
+        "(a: &std::fs::File) -> io::Result<std::fs::Metadata> { a.metadata() }",
+        "",
+    ),
+    (
+        "std::convert::From::from",
+        "(a: Vec<Lamp>) -> Rc<[Lamp]> { a.into() }",
+        "Drop::drop",
+    ),
+    (
+        "std::iter::Iterator::next",
+        "(a: &mut std::iter::Skip<Lights>) -> Option<Lamp> { a.next() }",
+        "Drop::drop, Iterator::next",
+    ),
+    (
+        "std::cell::RefCell::borrow_mut",
+        "(a: &RefCell<Lamp>) -> std::cell::RefMut<'_, Lamp> { a.borrow_mut() }",
+        "Drop::drop",
+    ),
+    (
+        "std::rc::Rc::downgrade",
+        "(a: &Rc<Lamp>) -> std::rc::Weak<Lamp> { Rc::downgrade(a) }",
+        "Drop::drop",
+    ),
     // rustc only compiles these.
     (
         "std::fmt::Formatter::write_str",
         "(a: &mut Formatter<'_>, b: &str) -> fmt::Result { a.write_str(b) }",
-        "any Write::write_str",
+        "any Write::write_char, any Write::write_fmt, any Write::write_str",
     ),
     (
         "std::task::Waker::wake_by_ref",
         "(a: &Waker) { a.wake_by_ref() }",
-        "?",
+        "any FnOnce::call_once ? what is dropped is not in the type",
     ),
 ];
 
@@ -212,6 +344,7 @@ fn what_std_runs_of_what_it_is_given() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut text = format!("#![allow(warnings)]\n{LIBRARY}{VALUES}");
     let mut main = String::new();
+    let end = CALLS.len();
     for (at, (_, code, _)) in CALLS.iter().enumerate() {
         let (params, _) = code.split_once(") ").expect("parameters");
         text += &format!("fn ask{at}{code}\n");
@@ -227,7 +360,7 @@ fn what_std_runs_of_what_it_is_given() {
                 .iter()
                 .map(|name| format!("let {name} = New::new(); "));
             main += &format!(
-                "{{ {} println!(\"= {at}\"); forget(ask{at}({})); }}\n",
+                "{{ {} println!(\"= {at}\"); forget(ask{at}({})); println!(\"= {end}\"); }}\n",
                 args.collect::<String>(),
                 names.join(", ")
             );
@@ -255,11 +388,11 @@ fn what_std_runs_of_what_it_is_given() {
         String::from_utf8_lossy(&done.stderr)
     );
     let output = String::from_utf8(done.stdout).expect("text");
-    let mut ran = vec![Vec::new(); CALLS.len()];
+    let mut ran = vec![Vec::new(); end + 1];
     for part in output.split("= ").skip(1) {
         let mut lines = part.lines();
         let at: usize = lines.next().expect("a number").parse().expect("a number");
-        ran[at] = lines.collect();
+        ran[at].extend(lines);
     }
 
     let record = record_of(&whole());
@@ -277,29 +410,31 @@ fn what_std_runs_of_what_it_is_given() {
             let node = node.expect("the question");
             let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
             let type_at = |id| impls.type_at(&site, id).expect("a type");
-            let mut inputs: Vec<_> = node
+            let inputs: Vec<_> = node
                 .parameters
                 .iter()
                 .map(|own| type_at(own.type_id))
                 .collect();
-            eprintln!("ASK {path}");
             let path: Vec<_> = path.split("::").collect();
-            let [item] = record.0.items_at(&path)[..] else {
-                panic!("{path:?}: {:?}", record.0.items_at(&path));
-            };
-            let has_self = record.0.signature_of(item).receiver.is_some();
-            let call = StdCall {
-                item,
-                of_trait: None,
-                args: Vec::new(),
-                receiver: has_self.then(|| inputs.remove(0)),
-                inputs,
-                output: node.return_type.map_or(Ty::Tuple(Vec::new()), type_at),
-            };
-            let (runs, gaps) = match impls.run_by_std(&site, &call).expect("an answer") {
-                Answer::All(runs) => (runs, Vec::new()),
-                Answer::AtLeast(more) => (more.found.clone(), more.gaps().to_vec()),
-            };
+            // `Option<&T>` and `Option<&mut T>` each have a `cloned`.
+            let mut answers = record.0.items_at(&path).into_iter().map(|item| {
+                let mut inputs = inputs.clone();
+                let has_self = record.0.signature_of(item).receiver.is_some();
+                let call = StdCall {
+                    item,
+                    of_trait: None,
+                    args: Vec::new(),
+                    receiver: has_self.then(|| inputs.remove(0)),
+                    inputs,
+                    output: node.return_type.map_or(Ty::Tuple(Vec::new()), type_at),
+                };
+                match impls.run_by_std(&site, &call).expect("an answer") {
+                    Answer::All(runs) => (runs, Vec::new()),
+                    Answer::AtLeast(more) => (more.found.clone(), more.gaps().to_vec()),
+                }
+            });
+            let fitting = answers.find(|(_, gaps)| !gaps.contains(&Doubt::NothingFits));
+            let (runs, gaps) = fitting.unwrap_or_else(|| panic!("{path:?}: nothing fits"));
             let names = runs.iter().filter_map(|run| {
                 let Declared::Outside(path) = &run.declared else {
                     return None;

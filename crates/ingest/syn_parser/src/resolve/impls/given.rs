@@ -2,8 +2,11 @@
 //!
 //! Such a function was compiled without knowing our types. It can run our code in three ways only: by an impl that one of its
 //! bounds asks for, through a pointer to code that it is given (`dyn Shape`, `fn()`), and by dropping a value. All three
-//! follow from its signature. What it does by itself, such as writing a file, is no part of the answer. Nor is code that was
-//! registered before, such as the hook of `panic::set_hook`.
+//! follow from its signature. `std` also looks whether a type has more traits than a bound says, but these have no methods
+//! that we could write.
+//!
+//! What the function does by itself, such as writing a file, is no part of the answer. Nor is code that was registered before,
+//! such as the hook of `panic::set_hook`.
 
 use std::collections::HashSet;
 
@@ -40,6 +43,13 @@ pub struct StdCall {
     pub receiver: Option<Ty>,
     pub inputs: Vec<Ty>,
     pub output: Ty,
+}
+
+fn types_in(args: Vec<Arg>) -> impl Iterator<Item = Ty> {
+    args.into_iter().filter_map(|arg| match arg {
+        Arg::Type(ty) => Some(ty),
+        Arg::Const(_) => None,
+    })
 }
 
 impl<'a> Impls<'a> {
@@ -181,6 +191,8 @@ impl<'a> Impls<'a> {
             }
             match ty {
                 _ if seen.len() > MOST => return true,
+                // `LocalKey` has only a function that finds the value.
+                Ty::Function { .. } => return true,
                 Ty::Outside { .. } | Ty::Open(_) | Ty::Var(_) => return true,
                 Ty::Item(TypeKey::Std(id), args) => {
                     let of = known.type_of(id);
@@ -188,6 +200,8 @@ impl<'a> Impls<'a> {
                         return true;
                     }
                     next.extend(of.parts_with(&args));
+                    // `Vec` has its values behind a `*mut u8`.
+                    next.extend(types_in(args));
                 }
                 Ty::Reference(_, inner)
                 | Ty::Pointer(_, inner)
@@ -201,8 +215,7 @@ impl<'a> Impls<'a> {
                 | Ty::Object(_)
                 | Ty::Opaque(..)
                 | Ty::Builtin(_)
-                | Ty::Never
-                | Ty::Function { .. } => {}
+                | Ty::Never => {}
             }
         }
         false
@@ -231,11 +244,7 @@ impl<'a> Impls<'a> {
             match ty {
                 Ty::Item(TypeKey::Std(id), args) => {
                     next.extend(known.type_of(id).parts_with(&args));
-                    // `Vec` has its values behind a `*mut u8`.
-                    next.extend(args.into_iter().filter_map(|arg| match arg {
-                        Arg::Type(ty) => Some(ty),
-                        Arg::Const(_) => None,
-                    }));
+                    next.extend(types_in(args));
                 }
                 Ty::Reference(_, inner)
                 | Ty::Pointer(_, inner)
