@@ -43,7 +43,7 @@ The report of the lane has the last lines of the output. It does not say that wh
 | stored | with the number of rows |
 | refused | with the error |
 | crashed | with the panic or the signal |
-| not finished | ended after `--limit` seconds (120). The slowest package takes 51 |
+| not finished | ended after `--limit` seconds (120). The slowest package took 51 on 2026-12-30 |
 | too much memory | ended above `--memory` MB (3000) |
 
 `inputs_hash` of `crate_context` is not compared: it covers the code of ploke too, so it differs after each change.
@@ -69,5 +69,6 @@ rustc's `crater` works like the chosen way: each package apart, two toolchains, 
 |---|---|
 | `8c7cb5c86` | `digest-0.10.7` not finished. Refused: `ndarray-0.15.6`, `serde_core-1.0.228`, `serde_core-1.0.230` (an alias "leads through too many aliases"), `strum_macros-0.26.4` |
 | with `0e672471d` | `strum_macros-0.26.4` only. No row of the 934 others differs |
+| with `57b0f8d15` | `strum_macros-0.26.4`, and `ndarray-0.15.6` crashes: the stack of a worker thread is full. 115 rows of `body` in 13 packages have other gaps |
 
 `strum_macros` has a function twice, for compilers before and since 1.34 (`rustversion`). ploke asks the compiler of the last build, and a downloaded package has none, so both stay and have one ID.
