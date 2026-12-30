@@ -204,6 +204,9 @@ hold the made texts during the run. Or `list_pending` puts the made items togeth
 
 **Keyword index of `ploke`, repaired in `e9e872e54`:** 3.8 to 2.2 s with the list of items, wren's version 2.4. The dependencies' `Cargo.lock` (above) is read once for a workspace since the same commit.
 
+**Memory outside the tables.** The memory of the graph is measured as what a first index adds to the process. In nomon's version the tables explain it (within 0.1 MB, `ploke` apart). In merged 5.0 MB of 30.0 in `objc2-quartz-core`, 3.9 of 8.7 in `toml_edit`
+and 3.2 of 4.4 in `anstream` are not in any table. That fits what lane `cache` keeps of dependencies between scans; not looked at by itself. It is the price for the scan after an edit: `anstream` 532 to 57 ms, `toml_edit` 530 to 127 ms.
+
 **`type_user`** (14 MB at `c4226c064`, 21.5 at `1f03a4cec` in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).
 
 ### e. What the vector index costs

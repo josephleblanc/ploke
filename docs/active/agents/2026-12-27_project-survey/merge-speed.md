@@ -3,7 +3,8 @@
 Lane `speed` of [MERGE.md](MERGE.md). The tables below the text are made by [`tools/speed`](tools/speed/table.pl); do not edit them here,
 edit `tools/speed/text.md` and run step 4.
 
-**State:** start `69c448be0`, nomon `796c51eca` and wren `789265879` are filled. Merged is `dc8c8cab8`, and only `ploke` and `ash` without vectors so far. The full table comes with the version that has the lanes `attrs` and `tools`.
+**State:** start `69c448be0`, nomon `796c51eca`, wren `789265879`, merged `e9e872e54` for all packages. `ploke` and `ash` were measured without the vector index, since the way of searching is still being decided;
+the other packages with it. The last column compares merged with the better of nomon and wren in that line. Merged holds more code items than both, so read it together with "code items".
 
 
 ## Run it again for a new commit of merged
@@ -36,8 +37,7 @@ with 4 cores. Embeddings are a local hash, so no network. "Ready" and "current" 
 "Live memory" is what the allocator has given out; "peak memory" and "at rest" are the resident size of the process. For `ploke` and `ash` "without vectors", an edit is the scan and a
 rebuild of the keyword index. "unseen": the version does not have the edited file in its graph.
 
-- 1 to 6 runs for each time; other agents used the same host, and single runs differed by up to 2 times (`tokio`, first round, left out and measured again). Differences below about 15% say nothing.
-- `ash` with vectors was measured once in the morning's comparison: start 978 s, nomon at `eb1cc37e7` 532 s, at `233496a5d` 763 s, wren 446 s. Not repeated for `796c51eca`.
+- 3 to 5 runs for each time, except where the text says one; other agents used the same host, and single runs differed by up to 2 times (`tokio`, first round, left out and measured again). Differences below about 15% say nothing.
 - Equal hash vectors mean equal texts. Real embeddings of nearly equal items lie closer together, which was not measured.
 
 ## Causes of what is slow or large in nomon's version
@@ -184,11 +184,32 @@ In `dc8c8cab8` making the rows takes 2,058 ms in the first index and 887 ms in t
 So `written`, `item_ids`, `inner_ids` and `derives_on` are 2.9 MB of 14.8 in `ploke`, and 3.8 of 14.1 in `objc2-quartz-core`, nearly all of it `written`: each piece is a list of four numbers, and the lists have a size of their own.
 `item_ids` says again what `item_of_call` says, and `inner_ids` what `outer_id` says. The rest of the table, about a fifth, is the row itself.
 
-**Keyword index of `ash`, open: 1.5 to 3.5 s.** Since `6648d8cde` the docs of files and impls are in the keyword index. `item_docs::all_docs` makes the name of each impl by itself: two small queries (132 ms for the 734 impls with docs), then `type_label`,
+**Keyword index of `ash`, repaired in `92a71a51e` (3.3 to 1.3 s).** Since `6648d8cde` the docs of files and impls are in the keyword index. `item_docs::all_docs` makes the name of each impl by itself: two small queries (132 ms for the 734 impls with docs), then `type_label`,
 a query of 14 rules, for each type (1,468 times, 819 ms). `get_all_snippet_nodes` and `collect_rebuild_sources` both call it, so 1.9 of the 2.0 s more. The row of the file is not the cause: with and without it 65 and 30 ms. `ploke` has 10 such impls.
-Proposal: ask for the types of all impls in one query, or make the list once. Measured with the mode `docs` of the driver.
+Measured with the mode `docs` of the driver.
 
-**`type_user`** (14 MB in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).
+**Collecting the texts for vectors, open: 5.5 s in `ploke`, 0.8 in wren's version.** At `e9e872e54`, one run of a copy with timers. Of 909 queries for batches 776 have a made item, about 4,700 items in all, and each of those runs
+all of `made_texts` in `item_text.rs`:
+
+| Step | runs | s | brought by |
+|---|---|---|---|
+| Read the items of a batch | 909 | 1.0 | as in wren's version |
+| Find the calls that made them | 776 | 1.1 | `7ac601484` (nomon) |
+| Read the text of the calls | 776 | 0.2 | `7ac601484` |
+| `included_texts`: go up from call to call, to see whether the item is from an `include!` file | 5,423 | 0.9 | `e57235e76` |
+| `included_files`: read the lines and the package of that file | 468 | 1.4 | `e57235e76` |
+
+The two steps for `include!` are the growth from 3.2 s in `c4226c064` to 5.6 s in `1f03a4cec`. Proposal: look the made items up once for the whole run. The keyword index asks for all 5,071 made items in one call, and that takes 0.28 s. The price is to
+hold the made texts during the run. Or `list_pending` puts the made items together at the end: about 150 lookups instead of 776. An item that was deleted or changed between the lookup and its batch must not get a vector of the old text.
+
+**A lookup that finds nothing:** 1.2 ms in nomon's version, 9 in merged for `ploke`. Merged then asks which macro calls there are not expanded (`missing_note`, `gaps_at`), and says in the answer that the item may come from one of them. Read in the code, not timed by itself.
+
+**Keyword index of `ploke`, repaired in `e9e872e54`:** 3.8 to 2.2 s with the list of items, wren's version 2.4. The dependencies' `Cargo.lock` (above) is read once for a workspace since the same commit.
+
+**Memory outside the tables.** The memory of the graph is measured as what a first index adds to the process. In nomon's version the tables explain it (within 0.1 MB, `ploke` apart). In merged 5.0 MB of 30.0 in `objc2-quartz-core`, 3.9 of 8.7 in `toml_edit`
+and 3.2 of 4.4 in `anstream` are not in any table. That fits what lane `cache` keeps of dependencies between scans; not looked at by itself. It is the price for the scan after an edit: `anstream` 532 to 57 ms, `toml_edit` 530 to 127 ms.
+
+**`type_user`** (14 MB at `c4226c064`, 21.5 at `1f03a4cec` in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).
 
 ### e. What the vector index costs
 
@@ -218,106 +239,114 @@ A first index until search is ready, one run each, made-up vectors of length 1, 
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| `semver` | 253 | 257 | 181 | - | - |
-| `petgraph` | 23,649 | 26,263 | 17,101 | - | - |
-| `syn` | 13,015 | 31,170 | 9,001 | - | - |
-| `tokio` | 13,010 | 22,510 | 10,104 | - | - |
-| `serde` | 119 | 3,477 | 81.9 | - | - |
-| `anstream` | 360 | 994 | 245 | - | - |
-| `toml_edit` | 4,489 | 4,109 | 2,883 | - | - |
-| `objc2-quartz-core` | 633 | 16,510 | 439 | - | - |
-| `ash` without vectors | 2,928 | 2,367 | 2,367 | 2,833 | +20% |
-| `ploke` without vectors | 56,300 | 4,838 | 8,860 | 7,129 | +47% |
+| `semver` | 228 | 224 | 168 | 168 | -0% |
+| `petgraph` | 22,197 | 22,063 | 14,147 | 14,308 | +1% |
+| `syn` | 11,845 | 27,801 | 7,686 | 18,062 | +135% |
+| `tokio` | 12,015 | 21,585 | 9,872 | 16,745 | +70% |
+| `serde` | 98.3 | 2,875 | 64.8 | 1,288 | +1890% |
+| `anstream` | 335 | 895 | 244 | 490 | +101% |
+| `toml_edit` | 3,424 | 3,587 | 2,557 | 2,431 | -5% |
+| `objc2-quartz-core` | 606 | 14,016 | 379 | 6,513 | +1617% |
+| `ash` without vectors | 3,107 | 2,376 | 2,193 | 2,792 | +27% |
+| `ash, no vector index` | - | 155,003 | 4,876 | 7,431 | +52% |
+| `ploke` without vectors | 49,585 | 5,078 | 9,003 | 8,319 | +64% |
+| `ploke, no vector index` | - | 262,597 | 13,876 | 19,345 | +39% |
 
 **edit until search is current, ms**
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| `semver` | 105 | 79.5 | 65.4 | - | - |
-| `petgraph` | 2,700 | 4,258 | 1,697 | - | - |
-| `syn` | 1,206 | 1,544 | 742 | - | - |
-| `tokio` | 1,791 | 1,455 | 1,066 | - | - |
-| `serde` | unseen | 4,967 | unseen | - | - |
-| `anstream` | 173 | 643 | 102 | - | - |
-| `toml_edit` | 619 | 942 | 303 | - | - |
-| `objc2-quartz-core` | 160 | 4,126 | 86.0 | - | - |
-| `ash` | 15,953 | 15,242 | 3,937 | 7,853 | +99% |
-| `ploke` | 9,137 | 4,846 | 2,974 | 4,273 | +44% |
+| `semver` | 96.9 | 70.0 | 60.0 | 73.8 | +23% |
+| `petgraph` | 2,270 | 3,353 | 1,495 | 2,233 | +49% |
+| `syn` | 1,025 | 1,477 | 643 | 1,122 | +74% |
+| `tokio` | 1,784 | 1,450 | 1,005 | 985 | -2% |
+| `serde` | unseen | 4,193 | unseen | 1,027 | -76% |
+| `anstream` | 167 | 640 | 100 | 125 | +25% |
+| `toml_edit` | 450 | 785 | 256 | 259 | +1% |
+| `objc2-quartz-core` | 141 | 3,502 | 68.8 | 1,544 | +2145% |
+| `ash` | 14,659 | 15,012 | 3,657 | 4,851 | +33% |
+| `ash, no vector index` | - | 18,670 | 4,005 | 5,040 | +26% |
+| `ploke` | 8,107 | 5,219 | 2,893 | 1,987 | -31% |
+| `ploke, no vector index` | - | 5,647 | 3,404 | 2,661 | -22% |
 
 **index: peak memory, MB**
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| `semver` | 44.8 | 47.7 | 44.9 | - | - |
-| `petgraph` | 168 | 198 | 171 | - | - |
-| `syn` | 171 | 251 | 166 | - | - |
-| `tokio` | 155 | 210 | 148 | - | - |
-| `serde` | 62.0 | 113 | 61.7 | - | - |
-| `anstream` | 45.7 | 99.8 | 46.1 | - | - |
-| `toml_edit` | 77.2 | 109 | 76.1 | - | - |
-| `objc2-quartz-core` | 49.9 | 275 | 49.0 | - | - |
-| `ash` | 413 | 492 | 462 | 589 | +28% |
-| `ploke` | 694 | 460 | 454 | 651 | +43% |
+| `semver` | 44.9 | 47.5 | 45.4 | 54.7 | +20% |
+| `petgraph` | 165 | 200 | 165 | 199 | +20% |
+| `syn` | 171 | 253 | 165 | 250 | +51% |
+| `tokio` | 168 | 214 | 149 | 193 | +29% |
+| `serde` | 62.2 | 112 | 62.2 | 113 | +82% |
+| `anstream` | 45.5 | 97.7 | 45.9 | 71.0 | +55% |
+| `toml_edit` | 77.5 | 110 | 76.2 | 106 | +39% |
+| `objc2-quartz-core` | 49.8 | 273 | 49.7 | 255 | +413% |
+| `ash` | 415 | 495 | 462 | 618 | +34% |
+| `ash, no vector index` | - | 844 | 586 | 761 | +30% |
+| `ploke` | 721 | 456 | 451 | 769 | +71% |
+| `ploke, no vector index` | - | 1,021 | 705 | 968 | +37% |
 
 **index: memory at rest, MB**
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| `semver` | 40.1 | 42.4 | 40.2 | - | - |
-| `petgraph` | 125 | 139 | 129 | - | - |
-| `syn` | 105 | 150 | 96.3 | - | - |
-| `tokio` | 121 | 132 | 89.1 | - | - |
-| `serde` | 44.5 | 68.3 | 39.8 | - | - |
-| `anstream` | 40.8 | 52.8 | 41.4 | - | - |
-| `toml_edit` | 63.3 | 67.5 | 62.9 | - | - |
-| `objc2-quartz-core` | 43.0 | 117 | 42.6 | - | - |
-| `ash` | 170 | 177 | 198 | 288 | +63% |
-| `ploke` | 270 | 239 | 250 | 393 | +65% |
+| `semver` | 40.1 | 42.1 | 40.5 | 47.7 | +18% |
+| `petgraph` | 124 | 138 | 125 | 141 | +12% |
+| `syn` | 104 | 148 | 97.8 | 145 | +48% |
+| `tokio` | 134 | 132 | 89.0 | 128 | +44% |
+| `serde` | 44.6 | 67.6 | 40.0 | 71.8 | +80% |
+| `anstream` | 40.4 | 48.7 | 41.4 | 58.5 | +41% |
+| `toml_edit` | 64.4 | 69.7 | 63.0 | 80.1 | +27% |
+| `objc2-quartz-core` | 43.1 | 118 | 43.1 | 129 | +200% |
+| `ash` | 172 | 179 | 201 | 287 | +60% |
+| `ash, no vector index` | - | 337 | 290 | 379 | +30% |
+| `ploke` | 275 | 244 | 243 | 467 | +92% |
+| `ploke, no vector index` | - | 461 | 395 | 604 | +53% |
 
 **space: graph in memory, MB**
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| `semver` | 1.0 | 0.743 | 0.955 | - | - |
-| `petgraph` | 18.0 | 16.5 | 19.3 | - | - |
-| `syn` | 15.0 | 17.0 | 11.0 | - | - |
-| `tokio` | 20.3 | 8.1 | 6.3 | - | - |
-| `serde` | 3.7 | 5.4 | 0.108 | - | - |
-| `anstream` | 1.2 | 0.928 | 1.2 | - | - |
-| `toml_edit` | 5.8 | 4.1 | 5.4 | - | - |
-| `objc2-quartz-core` | 1.6 | 17.0 | 1.3 | - | - |
+| `semver` | 1.0 | 0.743 | 0.955 | 1.3 | +79% |
+| `petgraph` | 18.0 | 16.5 | 19.3 | 22.6 | +37% |
+| `syn` | 15.0 | 17.0 | 11.0 | 22.3 | +104% |
+| `tokio` | 20.3 | 8.1 | 6.3 | 10.8 | +69% |
+| `serde` | 3.7 | 5.4 | 0.108 | 8.0 | +7293% |
+| `anstream` | 1.2 | 0.928 | 1.2 | 4.4 | +376% |
+| `toml_edit` | 5.8 | 4.1 | 5.4 | 8.7 | +113% |
+| `objc2-quartz-core` | 1.6 | 17.0 | 1.3 | 30.0 | +2205% |
 | `ash` | 84.9 | 81.3 | 89.2 | 117 | +44% |
-| `ploke` | 168 | 141 | 155 | 236 | +67% |
+| `ploke` | 168 | 141 | 155 | 281 | +100% |
 
 **space: graph in a file, MB**
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| `semver` | 0.762 | 0.696 | 0.868 | - | - |
-| `petgraph` | 14.3 | 15.6 | 17.8 | - | - |
-| `syn` | 10.4 | 16.3 | 10.1 | - | - |
-| `tokio` | 11.9 | 8.0 | 6.0 | - | - |
-| `serde` | 2.4 | 5.0 | 0.082 | - | - |
-| `anstream` | 0.913 | 0.868 | 1.1 | - | - |
-| `toml_edit` | 4.6 | 3.9 | 5.0 | - | - |
-| `objc2-quartz-core` | 1.1 | 17.3 | 1.2 | - | - |
-| `ash` | 68.8 | 76.8 | 82.1 | 113 | +47% |
-| `ploke` | 139 | 148 | 160 | 238 | +61% |
+| `semver` | 0.762 | 0.696 | 0.868 | 0.930 | +34% |
+| `petgraph` | 14.3 | 15.6 | 17.8 | 21.6 | +39% |
+| `syn` | 10.4 | 16.3 | 10.1 | 21.7 | +114% |
+| `tokio` | 11.9 | 8.0 | 6.0 | 9.6 | +61% |
+| `serde` | 2.4 | 5.0 | 0.082 | 6.6 | +7930% |
+| `anstream` | 0.913 | 0.868 | 1.1 | 1.3 | +47% |
+| `toml_edit` | 4.6 | 3.9 | 5.0 | 4.7 | +23% |
+| `objc2-quartz-core` | 1.1 | 17.3 | 1.2 | 27.0 | +2158% |
+| `ash` | 68.8 | 76.8 | 82.1 | 113 | +48% |
+| `ploke` | 139 | 148 | 160 | 272 | +84% |
 
 **space: code items**
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| `semver` | 182 | 182 | 182 | - | - |
-| `petgraph` | 2,451 | 2,888 | 2,451 | - | - |
-| `syn` | 1,734 | 3,076 | 1,734 | - | - |
-| `tokio` | 2,019 | 2,944 | 2,019 | - | - |
-| `serde` | 6.0 | 795 | 6.0 | - | - |
-| `anstream` | 204 | 213 | 204 | - | - |
-| `toml_edit` | 921 | 933 | 921 | - | - |
-| `objc2-quartz-core` | 295 | 1,781 | 295 | - | - |
+| `semver` | 182 | 182 | 182 | 213 | +17% |
+| `petgraph` | 2,451 | 2,888 | 2,451 | 3,173 | +29% |
+| `syn` | 1,734 | 3,076 | 1,734 | 3,077 | +77% |
+| `tokio` | 2,019 | 2,944 | 2,019 | 3,008 | +49% |
+| `serde` | 6.0 | 795 | 6.0 | 795 | +13150% |
+| `anstream` | 204 | 213 | 204 | 263 | +29% |
+| `toml_edit` | 921 | 933 | 921 | 996 | +8% |
+| `objc2-quartz-core` | 295 | 1,781 | 295 | 1,811 | +514% |
 | `ash` | 16,056 | 19,795 | 16,056 | 24,446 | +52% |
-| `ploke` | 25,700 | 29,810 | 25,700 | 41,722 | +62% |
+| `ploke` | 25,700 | 29,810 | 25,700 | 45,704 | +78% |
 
 ## Why nomon needs more or less memory than wren
 
@@ -400,23 +429,74 @@ A first index until search is ready, one run each, made-up vectors of length 1, 
 
 | | items | graph, MB | from more items | from more for each item | bytes for each item |
 |---|---|---|---|---|---|
-| `ash` | 39405 to 50568 | 81.31 to 117.06 | +23.03 | +12.71 | 2063 to 2315 |
-| `ploke` | 76489 to 103716 | 140.86 to 235.50 | +50.14 | +44.50 | 1842 to 2271 |
+| `semver` | 367 to 439 | 0.74 to 1.33 | +0.15 | +0.44 | 2025 to 3026 |
+| `petgraph` | 5324 to 5939 | 16.46 to 22.59 | +1.90 | +4.23 | 3092 to 3804 |
+| `syn` | 7315 to 7317 | 17.01 to 22.33 | +0.00 | +5.32 | 2325 to 3052 |
+| `tokio` | 4638 to 4780 | 8.15 to 10.75 | +0.25 | +2.36 | 1756 to 2249 |
+| `serde` | 1204 to 1204 | 5.41 to 7.97 | +0.00 | +2.56 | 4496 to 6620 |
+| `anstream` | 372 to 488 | 0.93 to 4.42 | +0.29 | +3.20 | 2494 to 9055 |
+| `toml_edit` | 1597 to 1734 | 4.09 to 8.73 | +0.35 | +4.29 | 2563 to 5034 |
+| `objc2-quartz-core` | 2995 to 3065 | 17.05 to 30.04 | +0.40 | +12.59 | 5692 to 9801 |
+| `ash` | 39405 to 50568 | 81.31 to 117.09 | +23.03 | +12.75 | 2063 to 2316 |
+| `ploke` | 76489 to 111727 | 140.86 to 281.08 | +64.89 | +75.32 | 1842 to 2516 |
 
 | | table | rows | MB | from more rows | from larger rows |
 |---|---|---|---|---|---|
+| `semver` | `type_user` | 0 to 281 | +0.05 | only in one | - |
+| `semver` | `type_use` | 360 to 529 | +0.04 | +0.04 | -0.00 |
+| `petgraph` | `type_user` | 0 to 12691 | +2.46 | only in one | - |
+| `petgraph` | `type_use` | 10586 to 13414 | +0.62 | +0.62 | -0.00 |
+| `petgraph` | `macro_call` | 990 to 1320 | +0.47 | +0.21 | +0.26 |
+| `petgraph` | `type_relation` | 7021 to 8825 | +0.36 | +0.36 | +0.00 |
+| `petgraph` | `type_contains` | 6070 to 6681 | +0.17 | +0.12 | +0.05 |
+| `petgraph` | `crate_ids` | 51 to 57 | +0.15 | +0.16 | -0.01 |
+| `syn` | `macro_call` | 2057 to 2204 | +2.63 | +0.13 | +2.50 |
+| `syn` | `type_user` | 0 to 7962 | +1.52 | only in one | - |
+| `syn` | `type_impl` | 1649 to 0 | -0.25 | only in one | - |
+| `syn` | `outside_name` | 0 to 1194 | +0.24 | only in one | - |
+| `syn` | `outside_gap` | 0 to 1194 | +0.22 | only in one | - |
+| `syn` | `exported_name` | 0 to 445 | +0.09 | only in one | - |
+| `tokio` | `macro_call` | 640 to 1382 | +0.55 | +0.63 | -0.09 |
+| `tokio` | `type_user` | 0 to 1064 | +0.20 | only in one | - |
+| `tokio` | `macro_gap` | 3 to 652 | +0.10 | +0.18 | -0.08 |
+| `tokio` | `type_use` | 2401 to 2748 | +0.07 | +0.07 | -0.00 |
+| `tokio` | `function` | 1532 to 1532 | +0.07 | +0.00 | +0.07 |
+| `tokio` | `crate_ids` | 54 to 59 | +0.07 | +0.05 | +0.02 |
+| `serde` | `type_user` | 0 to 4253 | +0.83 | only in one | - |
+| `serde` | `outside_name` | 0 to 1115 | +0.23 | only in one | - |
+| `serde` | `outside_gap` | 0 to 1115 | +0.20 | only in one | - |
+| `serde` | `macro_call` | 475 to 475 | +0.07 | +0.00 | +0.07 |
+| `serde` | `type_relation` | 1508 to 1837 | +0.07 | +0.07 | +0.00 |
+| `serde` | `crate_ids` | 43 to 51 | +0.04 | +0.09 | -0.05 |
+| `anstream` | `type_user` | 0 to 462 | +0.09 | only in one | - |
+| `anstream` | `type_use` | 549 to 813 | +0.06 | +0.06 | +0.00 |
+| `anstream` | `macro_call` | 6 to 72 | +0.04 | +0.14 | -0.10 |
+| `anstream` | `syntax_edge` | 463 to 579 | +0.03 | +0.02 | +0.00 |
+| `anstream` | `item_of_call` | 9 to 125 | +0.02 | +0.03 | -0.00 |
+| `toml_edit` | `type_user` | 0 to 1972 | +0.38 | only in one | - |
+| `toml_edit` | `type_use` | 2337 to 2664 | +0.07 | +0.07 | +0.00 |
+| `toml_edit` | `outside_name` | 0 to 227 | +0.05 | only in one | - |
+| `toml_edit` | `method` | 550 to 613 | +0.04 | +0.03 | +0.02 |
+| `toml_edit` | `outside_gap` | 0 to 227 | +0.04 | only in one | - |
+| `toml_edit` | `macro_call` | 14 to 88 | +0.04 | +0.04 | +0.00 |
+| `objc2-quartz-core` | `macro_call` | 8433 to 8566 | +4.53 | +0.15 | +4.38 |
+| `objc2-quartz-core` | `outside_name` | 0 to 7098 | +1.47 | only in one | - |
+| `objc2-quartz-core` | `type_user` | 0 to 5314 | +1.02 | only in one | - |
+| `objc2-quartz-core` | `outside_gap` | 0 to 2413 | +0.43 | only in one | - |
+| `objc2-quartz-core` | `used_macro` | 0 to 34 | +0.22 | only in one | - |
+| `objc2-quartz-core` | `crate_ids` | 43 to 48 | +0.14 | +0.10 | +0.05 |
 | `ash` | `type_user` | 0 to 56061 | +10.71 | only in one | - |
 | `ash` | `type_use` | 58037 to 83024 | +5.33 | +5.33 | +0.00 |
-| `ash` | `macro_call` | 238 to 6750 | +3.30 | +16.14 | -12.84 |
+| `ash` | `macro_call` | 238 to 6750 | +3.34 | +16.14 | -12.80 |
 | `ash` | `syntax_edge` | 64383 to 75546 | +2.27 | +2.24 | +0.03 |
 | `ash` | `item_of_call` | 5646 to 16809 | +2.13 | +2.16 | -0.04 |
 | `ash` | `impl` | 9740 to 16252 | +1.79 | +1.87 | -0.09 |
-| `ploke` | `type_user` | 0 to 84756 | +16.20 | only in one | - |
-| `ploke` | `type_use` | 73808 to 135566 | +13.18 | +13.24 | -0.06 |
-| `ploke` | `macro_call` | 1004 to 19661 | +10.75 | +69.40 | -58.65 |
-| `ploke` | `syntax_edge` | 126272 to 155042 | +5.85 | +5.72 | +0.14 |
-| `ploke` | `crate_ids` | 983 to 1224 | +5.14 | +2.83 | +2.31 |
-| `ploke` | `item_of_call` | 5130 to 31559 | +5.04 | +5.11 | -0.07 |
+| `ploke` | `type_user` | 0 to 112179 | +21.54 | only in one | - |
+| `ploke` | `type_use` | 73808 to 165333 | +19.72 | +19.63 | +0.09 |
+| `ploke` | `macro_call` | 1004 to 20399 | +12.28 | +72.15 | -59.87 |
+| `ploke` | `crate_ids` | 983 to 1230 | +7.72 | +2.90 | +4.82 |
+| `ploke` | `syntax_edge` | 126272 to 163053 | +7.50 | +7.31 | +0.19 |
+| `ploke` | `item_of_call` | 5130 to 39570 | +6.57 | +6.66 | -0.09 |
 
 ## All lines
 
@@ -424,48 +504,53 @@ A first index until search is ready, one run each, made-up vectors of length 1, 
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index until search ready, ms | 253 | 257 | 181 | - | - |
-| - collect items, ms | 61.7 | 74.1 | 9.4 | - | - |
-| - vectors, ms | 125 | 130 | 128 | - | - |
-| - keyword index, ms | 31.5 | 25.5 | 13.6 | - | - |
-| index, CPU ms | 314 | 312 | 206 | - | - |
-| index: peak memory, MB | 44.8 | 47.7 | 44.9 | - | - |
-| index: memory at rest, MB | 40.1 | 42.4 | 40.2 | - | - |
-| edit until search is current, ms | 105 | 79.5 | 65.4 | - | - |
-| - edit: scan, ms | 51.9 | 29.7 | 29.9 | - | - |
-| question: lookup, ms | 0.882 | 0.779 | 0.873 | - | - |
-| question: edges, ms | 9.8 | 9.1 | 8.7 | - | - |
-| question: neighbours, small file, ms | 5.6 | 5.1 | 4.3 | - | - |
-| question: neighbours, large file, ms | 10.2 | 9.2 | 8.1 | - | - |
-| question: related types of 12 hits, ms | 204 | 216 | 7.8 | - | - |
-| question: keyword search, ms | 0.056 | 0.054 | 0.049 | - | - |
-| saved file, MB | 2.0 | 2.0 | 2.1 | - | - |
-| step: parse, ms | 9.3 | 9.4 | 9.1 | - | - |
-| step: link, ms | 3.2 | 2.9 | 3.3 | - | - |
-| step: store, ms | 20.3 | 12.1 | 13.8 | - | - |
-| space: code items | 182 | 182 | 182 | - | - |
-| space: rows | 3,846 | 2,718 | 4,266 | - | - |
-| space: graph in memory, MB | 1.0 | 0.743 | 0.955 | - | - |
-| space: keyword index, MB | 0.483 | 0.489 | 0.487 | - | - |
-| space: graph in a file, MB | 0.762 | 0.696 | 0.868 | - | - |
-| space: peak live memory, parse to store, MB | 2.2 | 2.6 | 2.5 | - | - |
-| space: all with vectors in memory, MB | 2.5 | 2.3 | 2.5 | - | - |
-| space: all with vectors in a file, MB | 2.0 | 2.0 | 2.1 | - | - |
-| space: items with a vector | 168 | 168 | 168 | - | - |
-| peak live memory in parse, MB | 2.4 | 2.2 | 2.6 | - | - |
-| live memory after parse, MB | 0.747 | 0.660 | 0.755 | - | - |
-| peak live memory in link, MB | 1.6 | 1.6 | 1.7 | - | - |
-| live memory after link, MB | 0.723 | 0.616 | 0.638 | - | - |
-| peak live memory in store, MB | 2.2 | 2.3 | 2.4 | - | - |
-| live memory after store, MB | 1.4 | 1.1 | 1.3 | - | - |
-| after 0 edits: memory at rest, MB | 39.9 | 42.2 | 40.4 | - | - |
-| after 0 edits: saved file, MB | 2.0 | 2.0 | 2.1 | - | - |
-| after 20 edits: memory at rest, MB | 52.2 | 50.2 | 45.2 | - | - |
-| after 20 edits: the edit until search is current, ms | 131 | 89.3 | 65.5 | - | - |
-| after 20 edits: saved file, MB | 5.0 | 4.9 | 2.9 | - | - |
-| after 200 edits: memory at rest, MB | 144 | 114 | 54.5 | - | - |
-| after 200 edits: the edit until search is current, ms | 1,018 | 427 | 66.5 | - | - |
-| after 200 edits: saved file, MB | 66.5 | 68.6 | 10.2 | - | - |
+| space: code items | 182 | 182 | 182 | 213 | +17% |
+| space: rows | 3,846 | 2,718 | 4,266 | 3,634 | +34% |
+| space: graph in memory, MB | 1.0 | 0.743 | 0.955 | 1.3 | +79% |
+| space: keyword index, MB | 0.483 | 0.489 | 0.487 | 0.419 | -14% |
+| space: graph in a file, MB | 0.762 | 0.696 | 0.868 | 0.930 | +34% |
+| space: peak live memory, parse to store, MB | 2.2 | 2.6 | 2.5 | 3.0 | +18% |
+| space: all with vectors in memory, MB | 2.5 | 2.2 | 2.5 | 2.9 | +31% |
+| space: all with vectors in a file, MB | 2.0 | 2.0 | 2.1 | 1.3 | -34% |
+| space: items with a vector | 168 | 168 | 168 | 168 | +0% |
+| peak live memory in parse, MB | 2.4 | 2.3 | 2.6 | 2.9 | +28% |
+| live memory after parse, MB | 0.747 | 0.660 | 0.755 | 0.853 | +29% |
+| peak live memory in link, MB | 1.6 | 1.6 | 1.7 | 1.2 | -21% |
+| live memory after link, MB | 0.723 | 0.616 | 0.638 | 1.0 | +65% |
+| peak live memory in store, MB | 2.2 | 2.3 | 2.4 | 2.8 | +24% |
+| live memory after store, MB | 1.4 | 1.1 | 1.3 | 1.4 | +23% |
+| after 0 edits: memory at rest, MB | 40.0 | 42.3 | 40.8 | 48.3 | +18% |
+| after 0 edits: saved file, MB | 2.0 | 2.0 | 2.1 | 1.3 | -34% |
+| after 20 edits: memory at rest, MB | 51.9 | 49.6 | 46.9 | 53.3 | +14% |
+| after 20 edits: the edit until search is current, ms | 113 | 86.3 | 56.0 | 69.7 | +25% |
+| after 20 edits: saved file, MB | 5.0 | 4.9 | 2.9 | 2.1 | -27% |
+| after 200 edits: memory at rest, MB | 144 | 117 | 55.2 | 61.9 | +12% |
+| after 200 edits: the edit until search is current, ms | 379 | 358 | 58.5 | 70.0 | +20% |
+| after 200 edits: saved file, MB | 66.6 | 68.7 | 10.2 | 9.4 | -8% |
+| index until search ready, ms | 228 | 224 | 168 | 168 | -0% |
+| - collect items, ms | 56.9 | 65.5 | 8.9 | 8.0 | -11% |
+| - vectors, ms | 112 | 113 | 118 | 107 | -5% |
+| - keyword index, ms | 27.0 | 21.5 | 12.1 | 20.0 | +66% |
+| index, CPU ms | 287 | 275 | 188 | 192 | +2% |
+| index: peak memory, MB | 44.9 | 47.5 | 45.4 | 54.7 | +20% |
+| index: memory at rest, MB | 40.1 | 42.1 | 40.5 | 47.7 | +18% |
+| edit until search is current, ms | 96.9 | 70.0 | 60.0 | 73.8 | +23% |
+| - edit: scan, ms | 49.2 | 26.3 | 28.0 | 35.0 | +33% |
+| question: lookup, ms | 0.779 | 0.682 | 0.781 | 0.909 | +33% |
+| question: lookup that finds nothing, ms | 0.656 | 0.599 | 0.688 | 2.4 | +305% |
+| question: edges, ms | 8.9 | 8.2 | 7.9 | 13.8 | +75% |
+| question: neighbours, small file, ms | 5.1 | 4.6 | 4.0 | 5.1 | +27% |
+| question: neighbours, large file, ms | 9.1 | 8.3 | 7.3 | 7.5 | +3% |
+| question: related types of 12 hits, ms | 185 | 204 | 7.1 | 5.7 | -21% |
+| question: keyword search, ms | 0.040 | 0.048 | 0.048 | 0.040 | -17% |
+| question: search by meaning, ms | 3.9 | 5.5 | 4.4 | 5.2 | +17% |
+| holds: code items | 182 | 182 | 182 | 213 | +17% |
+| holds: rows of all tables | 4,015 | 2,887 | 4,435 | 4,295 | +49% |
+| saved file, MB | 2.0 | 2.0 | 2.1 | 1.3 | -35% |
+| question: (part) all gaps, ms | - | - | - | 0.197 | - |
+| step: parse, ms | 8.3 | 9.3 | 8.0 | 10.9 | +36% |
+| step: link, ms | 2.6 | 2.4 | 2.8 | 1.3 | -44% |
+| step: store, ms | 17.6 | 10.3 | 11.7 | 14.0 | +36% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
@@ -473,72 +558,81 @@ Tables that differ most: rows, kB in memory, bytes for each row
 |---|---|---|---|---|
 | `id_crate` | 1301, 210, 161 | - | 1061, 172, 162 | - |
 | `type_use_by_root` | - | - | 360, 70, 195 | - |
-| `crate_ids` | - | 39, 58, 1476 | - | - |
+| `crate_ids` | - | 39, 58, 1476 | - | 44, 67, 1523 |
+| `type_user` | - | - | - | 281, 54, 192 |
+| `type_use` | 360, 72, 201 | 360, 77, 214 | 360, 70, 195 | 529, 113, 214 |
 | `type_contains_by_child` | - | - | 197, 34, 173 | - |
 | `type_relation_by_target` | - | - | 178, 31, 173 | - |
-| `param` | 63, 12, 194 | 139, 27, 193 | 63, 12, 194 | - |
-| `named_type` | 416, 67, 162 | 342, 54, 157 | 365, 59, 163 | - |
-| `type_argument` | - | 50, 10, 194 | - | - |
+| `param` | 63, 12, 194 | 139, 27, 193 | 63, 12, 194 | 188, 36, 191 |
 
 Items with a vector, start: 168, 156 distinct texts, largest group 5, in groups over 64: 0
 
-Made text, nomon: 0 calls, 0 bytes, 0 distinct with 0 bytes (saves 0%), largest group 0; 0 items, 0 bytes, 0 distinct with 0 bytes (saves 0%), largest group 0;  bytes belong to items,  to calls that made none; rows of texts in memory 0 bytes, with each text once 0
+Made text, nomon: 0 calls, 0 bytes, 0 distinct with 0 bytes (saves 0%), largest group 0; 0 items, 0 bytes, 0 distinct with 0 bytes (saves 0%), largest group 0; 0 bytes belong to items, 0 to calls that made none; rows of texts in memory 0 bytes, with each text once 0
 
 Items with a vector, nomon: 168, 156 distinct texts, largest group 5, in groups over 64: 0
 
 Items with a vector, wren: 168, 156 distinct texts, largest group 5, in groups over 64: 0
 
+Made text, merged: 41 calls, 3864 bytes, 37 distinct with 3453 bytes (saves 11%), largest group 2; 72 items, 5977 bytes, 44 distinct with 3974 bytes (saves 34%), largest group 8; 3864 bytes belong to items, 0 to calls that made none; rows of texts in memory 10089 bytes, with each text once 14460
+
+Items with a vector, merged: 168, 156 distinct texts, largest group 5, in groups over 64: 0
+
 ### `petgraph`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index until search ready, ms | 23,649 | 26,263 | 17,101 | - | - |
-| - collect items, ms | 6,995 | 3,372 | 134 | - | - |
-| - vectors, ms | 15,804 | 21,974 | 16,258 | - | - |
-| - keyword index, ms | 411 | 425 | 214 | - | - |
-| index, CPU ms | 24,770 | 26,927 | 17,507 | - | - |
-| index: peak memory, MB | 168 | 198 | 171 | - | - |
-| index: memory at rest, MB | 125 | 139 | 129 | - | - |
-| edit until search is current, ms | 2,700 | 4,258 | 1,697 | - | - |
-| - edit: scan, ms | 828 | 627 | 590 | - | - |
-| question: lookup, ms | 2.3 | 1.8 | 2.4 | - | - |
-| question: edges, ms | 84.6 | 39.4 | 47.4 | - | - |
-| question: neighbours, small file, ms | 29.5 | 4.9 | 18.7 | - | - |
-| question: neighbours, large file, ms | 201 | 48.3 | 63.7 | - | - |
-| question: related types of 12 hits, ms | 4,887 | 6,182 | 33.5 | - | - |
-| question: keyword search, ms | 0.872 | 0.976 | 0.833 | - | - |
-| saved file, MB | 54.9 | 66.3 | 58.5 | - | - |
-| step: parse, ms | 102 | 137 | 92.9 | - | - |
-| step: link, ms | 80.1 | 77.7 | 89.3 | - | - |
-| step: store, ms | 227 | 241 | 271 | - | - |
-| space: code items | 2,451 | 2,888 | 2,451 | - | - |
-| space: rows | 82,469 | 70,367 | 99,909 | - | - |
-| space: graph in memory, MB | 18.0 | 16.5 | 19.3 | - | - |
-| space: keyword index, MB | 5.8 | 6.2 | 5.8 | - | - |
-| space: graph in a file, MB | 14.3 | 15.6 | 17.8 | - | - |
-| space: peak live memory, parse to store, MB | 37.0 | 45.7 | 42.2 | - | - |
-| space: all with vectors in memory, MB | 48.8 | 48.1 | 39.9 | - | - |
-| space: all with vectors in a file, MB | 55.0 | 66.4 | 58.5 | - | - |
-| space: items with a vector | 2,338 | 2,775 | 2,338 | - | - |
-| peak live memory in parse, MB | 19.0 | 19.9 | 18.4 | - | - |
-| live memory after parse, MB | 11.7 | 13.7 | 13.5 | - | - |
-| peak live memory in link, MB | 25.9 | 32.5 | 31.3 | - | - |
-| live memory after link, MB | 11.0 | 11.5 | 10.7 | - | - |
-| peak live memory in store, MB | 37.2 | 45.9 | 42.4 | - | - |
-| live memory after store, MB | 21.0 | 19.8 | 22.3 | - | - |
+| space: code items | 2,451 | 2,888 | 2,451 | 3,173 | +29% |
+| space: rows | 82,469 | 70,367 | 99,909 | 95,490 | +36% |
+| space: graph in memory, MB | 18.0 | 16.5 | 19.3 | 22.6 | +37% |
+| space: keyword index, MB | 5.8 | 6.2 | 5.8 | 4.3 | -25% |
+| space: graph in a file, MB | 14.3 | 15.6 | 17.8 | 21.6 | +39% |
+| space: peak live memory, parse to store, MB | 37.0 | 45.7 | 42.2 | 62.7 | +48% |
+| space: all with vectors in memory, MB | 48.8 | 48.2 | 39.9 | 43.4 | +9% |
+| space: all with vectors in a file, MB | 55.0 | 66.3 | 58.5 | 27.5 | -53% |
+| space: items with a vector | 2,338 | 2,775 | 2,338 | 2,775 | +19% |
+| peak live memory in parse, MB | 19.0 | 19.8 | 18.4 | 21.7 | +18% |
+| live memory after parse, MB | 11.7 | 13.7 | 13.5 | 17.6 | +30% |
+| peak live memory in link, MB | 25.9 | 32.5 | 31.3 | 21.4 | -32% |
+| live memory after link, MB | 11.0 | 11.5 | 10.7 | 17.3 | +61% |
+| peak live memory in store, MB | 37.2 | 45.9 | 42.4 | 62.4 | +47% |
+| live memory after store, MB | 21.0 | 19.8 | 22.3 | 25.5 | +29% |
+| index until search ready, ms | 22,197 | 22,063 | 14,147 | 14,308 | +1% |
+| - collect items, ms | 6,436 | 2,895 | 111 | 226 | +103% |
+| - vectors, ms | 14,963 | 18,428 | 13,455 | 13,494 | +0% |
+| - keyword index, ms | 362 | 348 | 165 | 151 | -8% |
+| index, CPU ms | 23,221 | 22,622 | 14,486 | 14,707 | +2% |
+| index: peak memory, MB | 165 | 200 | 165 | 199 | +20% |
+| index: memory at rest, MB | 124 | 138 | 125 | 141 | +12% |
+| edit until search is current, ms | 2,270 | 3,353 | 1,495 | 2,233 | +49% |
+| - edit: scan, ms | 739 | 511 | 513 | 635 | +24% |
+| question: lookup, ms | 2.0 | 1.6 | 2.0 | 1.8 | +17% |
+| question: lookup that finds nothing, ms | 1.7 | 1.4 | 1.8 | 4.1 | +189% |
+| question: edges, ms | 69.5 | 34.5 | 41.0 | 29.1 | -16% |
+| question: neighbours, small file, ms | 25.1 | 4.3 | 15.8 | 4.8 | +12% |
+| question: neighbours, large file, ms | 186 | 41.5 | 54.5 | 17.3 | -58% |
+| question: related types of 12 hits, ms | 4,125 | 5,131 | 26.7 | 11.0 | -59% |
+| question: keyword search, ms | 0.835 | 0.863 | 0.777 | 0.640 | -18% |
+| question: search by meaning, ms | 10.9 | 12.6 | 13.7 | 14.7 | +17% |
+| holds: code items | 2,451 | 2,888 | 2,451 | 3,173 | +29% |
+| holds: rows of all tables | 84,808 | 73,143 | 102,248 | 106,165 | +45% |
+| saved file, MB | 55.0 | 66.4 | 58.5 | 27.5 | -53% |
+| question: (part) all gaps, ms | - | - | - | 3.1 | - |
+| step: parse, ms | 86.0 | 116 | 77.3 | 124 | +61% |
+| step: link, ms | 72.5 | 69.5 | 77.9 | 27.8 | -60% |
+| step: store, ms | 198 | 208 | 236 | 266 | +27% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
 |  | start | nomon | wren | merged |
 |---|---|---|---|---|
 | `id_crate` | 27603, 4441, 161 | - | 24811, 3993, 161 | - |
+| `type_user` | - | - | - | 12691, 2463, 194 |
 | `type_use_by_root` | - | - | 9317, 1855, 199 | - |
-| `crate_ids` | - | 51, 1398, 27416 | - | - |
+| `crate_ids` | - | 51, 1398, 27416 | - | 57, 1553, 27240 |
+| `type_use` | 9206, 1897, 206 | 10586, 2339, 221 | 9317, 1855, 199 | 13414, 2961, 221 |
+| `macro_call` | - | 990, 631, 637 | - | 1320, 1103, 836 |
 | `type_relation_by_target` | - | - | 5669, 950, 168 | - |
 | `type_contains_by_child` | - | - | 5282, 910, 172 | - |
-| `type_argument` | - | 4098, 755, 184 | - | - |
-| `macro_call` | - | 990, 631, 637 | - | - |
-| `type_use` | 9206, 1897, 206 | 10586, 2339, 221 | 9317, 1855, 199 | - |
 
 Items with a vector, start: 2338, 2052 distinct texts, largest group 15, in groups over 64: 0
 
@@ -548,57 +642,66 @@ Items with a vector, nomon: 2775, 2349 distinct texts, largest group 15, in grou
 
 Items with a vector, wren: 2338, 2052 distinct texts, largest group 15, in groups over 64: 0
 
+Made text, merged: 1255 calls, 420738 bytes, 1242 distinct with 417994 bytes (saves 1%), largest group 3; 1154 items, 170098 bytes, 727 distinct with 136310 bytes (saves 20%), largest group 120; 118568 bytes belong to items, 289464 to calls that made none; rows of texts in memory 590519 bytes, with each text once 751348
+
+Items with a vector, merged: 2775, 2349 distinct texts, largest group 15, in groups over 64: 0
+
 ### `syn`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index until search ready, ms | 13,015 | 31,170 | 9,001 | - | - |
-| - collect items, ms | 4,152 | 3,970 | 91.8 | - | - |
-| - vectors, ms | 8,088 | 25,774 | 8,273 | - | - |
-| - keyword index, ms | 310 | 600 | 158 | - | - |
-| index, CPU ms | 13,940 | 32,052 | 9,446 | - | - |
-| index: peak memory, MB | 171 | 251 | 166 | - | - |
-| index: memory at rest, MB | 105 | 150 | 96.3 | - | - |
-| edit until search is current, ms | 1,206 | 1,544 | 742 | - | - |
-| - edit: scan, ms | 813 | 921 | 522 | - | - |
-| question: lookup, ms | 1.1 | 0.760 | 1.0 | - | - |
-| question: edges, ms | 43.7 | 8.6 | 35.4 | - | - |
-| question: neighbours, small file, ms | 24.8 | 4.6 | 16.0 | - | - |
-| question: neighbours, large file, ms | 133 | 18.5 | 30.7 | - | - |
-| question: related types of 12 hits, ms | 1,720 | 4,653 | 15.6 | - | - |
-| question: keyword search, ms | 0.578 | 0.769 | 0.604 | - | - |
-| saved file, MB | 35.5 | 72.5 | 35.3 | - | - |
-| step: parse, ms | 183 | 401 | 180 | - | - |
-| step: link, ms | 91.2 | 109 | 96.8 | - | - |
-| step: store, ms | 191 | 262 | 182 | - | - |
-| space: code items | 1,734 | 3,076 | 1,734 | - | - |
-| space: rows | 59,823 | 67,175 | 54,208 | - | - |
-| space: graph in memory, MB | 15.0 | 17.0 | 11.0 | - | - |
-| space: keyword index, MB | 4.4 | 6.4 | 4.4 | - | - |
-| space: graph in a file, MB | 10.4 | 16.3 | 10.1 | - | - |
-| space: peak live memory, parse to store, MB | 35.0 | 52.6 | 30.9 | - | - |
-| space: all with vectors in memory, MB | 28.2 | 52.1 | 28.7 | - | - |
-| space: all with vectors in a file, MB | 35.5 | 72.4 | 35.3 | - | - |
-| space: items with a vector | 1,653 | 2,995 | 1,653 | - | - |
-| peak live memory in parse, MB | 32.0 | 37.8 | 36.5 | - | - |
-| live memory after parse, MB | 14.0 | 19.1 | 14.6 | - | - |
-| peak live memory in link, MB | 28.1 | 43.0 | 30.6 | - | - |
-| live memory after link, MB | 16.2 | 20.7 | 13.8 | - | - |
-| peak live memory in store, MB | 35.2 | 52.8 | 31.1 | - | - |
-| live memory after store, MB | 22.5 | 25.8 | 18.4 | - | - |
+| space: code items | 1,734 | 3,076 | 1,734 | 3,077 | +77% |
+| space: rows | 59,823 | 67,175 | 54,208 | 76,787 | +42% |
+| space: graph in memory, MB | 15.0 | 17.0 | 11.0 | 22.3 | +104% |
+| space: keyword index, MB | 4.4 | 6.4 | 4.4 | 4.2 | -6% |
+| space: graph in a file, MB | 10.4 | 16.3 | 10.1 | 21.7 | +114% |
+| space: peak live memory, parse to store, MB | 35.0 | 52.6 | 30.9 | 72.9 | +136% |
+| space: all with vectors in memory, MB | 28.2 | 52.6 | 28.7 | 52.1 | +81% |
+| space: all with vectors in a file, MB | 35.5 | 72.4 | 35.3 | 28.0 | -21% |
+| space: items with a vector | 1,653 | 2,995 | 1,653 | 2,995 | +81% |
+| peak live memory in parse, MB | 32.0 | 38.0 | 36.5 | 42.1 | +15% |
+| live memory after parse, MB | 14.0 | 19.1 | 14.6 | 23.6 | +62% |
+| peak live memory in link, MB | 28.1 | 43.0 | 30.6 | 30.9 | +1% |
+| live memory after link, MB | 16.2 | 20.7 | 13.8 | 27.4 | +98% |
+| peak live memory in store, MB | 35.2 | 52.8 | 31.1 | 72.5 | +133% |
+| live memory after store, MB | 22.5 | 25.8 | 18.4 | 30.3 | +64% |
+| index until search ready, ms | 11,845 | 27,801 | 7,686 | 18,062 | +135% |
+| - collect items, ms | 3,825 | 3,628 | 70.6 | 721 | +922% |
+| - vectors, ms | 7,326 | 22,852 | 7,062 | 16,381 | +132% |
+| - keyword index, ms | 287 | 550 | 134 | 248 | +85% |
+| index, CPU ms | 12,691 | 28,597 | 8,069 | 18,716 | +132% |
+| index: peak memory, MB | 171 | 253 | 165 | 250 | +51% |
+| index: memory at rest, MB | 104 | 148 | 97.8 | 145 | +48% |
+| edit until search is current, ms | 1,025 | 1,477 | 643 | 1,122 | +74% |
+| - edit: scan, ms | 688 | 883 | 454 | 800 | +76% |
+| question: lookup, ms | 0.925 | 0.732 | 0.958 | 0.935 | +28% |
+| question: lookup that finds nothing, ms | 0.776 | 0.609 | 0.831 | 2.6 | +320% |
+| question: edges, ms | 36.3 | 7.9 | 29.5 | 14.3 | +81% |
+| question: neighbours, small file, ms | 20.8 | 4.6 | 13.6 | 4.8 | +6% |
+| question: neighbours, large file, ms | 118 | 17.7 | 25.3 | 9.0 | -49% |
+| question: related types of 12 hits, ms | 1,598 | 4,425 | 13.6 | 9.6 | -29% |
+| question: keyword search, ms | 0.537 | 0.737 | 0.539 | 0.464 | -14% |
+| question: search by meaning, ms | 9.5 | 14.6 | 11.0 | 14.9 | +36% |
+| holds: code items | 1,734 | 3,076 | 1,734 | 3,077 | +77% |
+| holds: rows of all tables | 61,477 | 70,171 | 55,862 | 88,435 | +58% |
+| saved file, MB | 35.5 | 72.5 | 35.3 | 28.0 | -21% |
+| question: (part) all gaps, ms | - | - | - | 2.6 | - |
+| step: parse, ms | 180 | 403 | 200 | 372 | +86% |
+| step: link, ms | 97.4 | 110 | 96.7 | 47.8 | -51% |
+| step: store, ms | 186 | 272 | 177 | 329 | +86% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
 |  | start | nomon | wren | merged |
 |---|---|---|---|---|
+| `macro_call` | - | 2057, 1818, 884 | - | 2204, 4447, 2018 |
 | `id_crate` | 22136, 3561, 161 | - | 13852, 2229, 161 | - |
-| `macro_call` | - | 2057, 1818, 884 | - | - |
-| `crate_ids` | - | 54, 1370, 25374 | - | - |
-| `type_use` | 4902, 990, 202 | 9969, 2133, 214 | 4918, 959, 195 | - |
+| `type_user` | - | - | - | 7962, 1525, 191 |
+| `crate_ids` | - | 54, 1370, 25374 | - | 59, 1353, 22938 |
+| `type_use` | 4902, 990, 202 | 9969, 2133, 214 | 4918, 959, 195 | 9988, 2138, 214 |
 | `type_use_by_root` | - | - | 4918, 959, 195 | - |
-| `type_relation` | 2076, 411, 198 | 6125, 1206, 197 | 2083, 412, 198 | - |
-| `syntax_edge` | 6240, 1248, 200 | 9767, 1960, 201 | 6252, 1250, 200 | - |
-| `named_type` | 8628, 1432, 166 | 8306, 1309, 158 | 5260, 869, 165 | - |
+| `type_relation` | 2076, 411, 198 | 6125, 1206, 197 | 2083, 412, 198 | 6330, 1246, 197 |
+| `syntax_edge` | 6240, 1248, 200 | 9767, 1960, 201 | 6252, 1250, 200 | 9801, 1966, 201 |
 
 Items with a vector, start: 1653, 1531 distinct texts, largest group 22, in groups over 64: 0
 
@@ -608,56 +711,65 @@ Items with a vector, nomon: 2995, 2662 distinct texts, largest group 103, in gro
 
 Items with a vector, wren: 1653, 1531 distinct texts, largest group 22, in groups over 64: 0
 
+Made text, merged: 1918 calls, 1272798 bytes, 1843 distinct with 1271346 bytes (saves 0%), largest group 16; 2333 items, 614752 bytes, 2122 distinct with 597645 bytes (saves 3%), largest group 103; 404710 bytes belong to items, 728674 to calls that made none; rows of texts in memory 1530037 bytes, with each text once 1774139
+
+Items with a vector, merged: 2995, 2662 distinct texts, largest group 103, in groups over 64: 103
+
 ### `tokio`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| step: parse, ms | 281 | 305 | 298 | - | - |
-| step: link, ms | 292 | 239 | 298 | - | - |
-| step: store, ms | 212 | 136 | 102 | - | - |
-| space: code items | 2,019 | 2,944 | 2,019 | - | - |
-| space: rows | 71,809 | 29,904 | 28,447 | - | - |
-| space: graph in memory, MB | 20.3 | 8.1 | 6.3 | - | - |
-| space: keyword index, MB | 4.9 | 7.3 | 4.9 | - | - |
-| space: graph in a file, MB | 11.9 | 8.0 | 6.0 | - | - |
-| space: peak live memory, parse to store, MB | 63.2 | 65.9 | 66.3 | - | - |
-| space: all with vectors in memory, MB | 37.4 | 47.6 | 30.9 | - | - |
-| space: all with vectors in a file, MB | 40.7 | 55.8 | 34.7 | - | - |
-| space: items with a vector | 1,811 | 2,719 | 1,811 | - | - |
-| peak live memory in parse, MB | 39.8 | 40.0 | 40.0 | - | - |
-| live memory after parse, MB | 39.2 | 38.6 | 39.4 | - | - |
-| peak live memory in link, MB | 63.2 | 65.9 | 66.3 | - | - |
-| live memory after link, MB | 17.1 | 14.1 | 11.4 | - | - |
-| peak live memory in store, MB | 37.3 | 26.1 | 19.0 | - | - |
-| live memory after store, MB | 22.8 | 11.5 | 8.8 | - | - |
-| index until search ready, ms | 13,010 | 22,510 | 10,104 | - | - |
-| - collect items, ms | 2,032 | 1,758 | 90.8 | - | - |
-| - vectors, ms | 9,906 | 19,723 | 9,247 | - | - |
-| - keyword index, ms | 321 | 435 | 148 | - | - |
-| index, CPU ms | 14,300 | 23,396 | 10,880 | - | - |
-| index: peak memory, MB | 155 | 210 | 148 | - | - |
-| index: memory at rest, MB | 121 | 132 | 89.1 | - | - |
-| edit until search is current, ms | 1,791 | 1,455 | 1,066 | - | - |
-| - edit: scan, ms | 1,145 | 653 | 664 | - | - |
-| question: lookup, ms | 1.3 | 0.892 | 1.3 | - | - |
-| question: edges, ms | 29.1 | 8.7 | 26.1 | - | - |
-| question: neighbours, small file, ms | 14.7 | 4.6 | 12.0 | - | - |
-| question: neighbours, large file, ms | 38.4 | 7.3 | 14.8 | - | - |
-| question: related types of 12 hits, ms | 2,062 | 887 | 7.1 | - | - |
-| question: keyword search, ms | 0.676 | 1.2 | 0.724 | - | - |
-| saved file, MB | 40.7 | 55.8 | 34.7 | - | - |
+| space: code items | 2,019 | 2,944 | 2,019 | 3,008 | +49% |
+| space: rows | 71,809 | 29,904 | 28,447 | 34,542 | +21% |
+| space: graph in memory, MB | 20.3 | 8.1 | 6.3 | 10.8 | +69% |
+| space: keyword index, MB | 4.9 | 7.3 | 4.9 | 5.1 | +4% |
+| space: graph in a file, MB | 11.9 | 8.0 | 6.0 | 9.6 | +61% |
+| space: peak live memory, parse to store, MB | 63.2 | 65.9 | 66.3 | 47.2 | -28% |
+| space: all with vectors in memory, MB | 37.4 | 47.9 | 30.9 | 45.0 | +46% |
+| space: all with vectors in a file, MB | 40.7 | 55.8 | 34.7 | 15.3 | -56% |
+| space: items with a vector | 1,811 | 2,719 | 1,811 | 2,719 | +50% |
+| peak live memory in parse, MB | 39.8 | 39.9 | 40.0 | 45.7 | +15% |
+| live memory after parse, MB | 39.2 | 38.6 | 39.4 | 44.0 | +14% |
+| peak live memory in link, MB | 63.2 | 65.9 | 66.3 | 46.2 | -30% |
+| live memory after link, MB | 17.1 | 14.1 | 11.4 | 19.9 | +75% |
+| peak live memory in store, MB | 37.3 | 26.1 | 19.0 | 27.5 | +45% |
+| live memory after store, MB | 22.8 | 11.5 | 8.8 | 13.1 | +49% |
+| index until search ready, ms | 12,015 | 21,585 | 9,872 | 16,745 | +70% |
+| - collect items, ms | 1,834 | 1,729 | 87.1 | 270 | +210% |
+| - vectors, ms | 9,218 | 18,851 | 9,074 | 15,821 | +74% |
+| - keyword index, ms | 288 | 423 | 143 | 157 | +10% |
+| index, CPU ms | 13,234 | 22,436 | 10,607 | 17,541 | +65% |
+| index: peak memory, MB | 168 | 214 | 149 | 193 | +29% |
+| index: memory at rest, MB | 134 | 132 | 89.0 | 128 | +44% |
+| edit until search is current, ms | 1,784 | 1,450 | 1,005 | 985 | -2% |
+| - edit: scan, ms | 1,199 | 657 | 629 | 539 | -14% |
+| question: lookup, ms | 1.3 | 0.853 | 1.3 | 1.3 | +52% |
+| question: lookup that finds nothing, ms | 1.2 | 0.722 | 1.1 | 6.4 | +785% |
+| question: edges, ms | 27.4 | 8.3 | 26.0 | 21.8 | +162% |
+| question: neighbours, small file, ms | 14.3 | 4.5 | 12.2 | 5.5 | +22% |
+| question: neighbours, large file, ms | 36.1 | 7.0 | 14.5 | 8.2 | +17% |
+| question: related types of 12 hits, ms | 1,805 | 878 | 6.8 | 7.1 | +5% |
+| question: keyword search, ms | 0.753 | 1.1 | 0.678 | 0.704 | +4% |
+| question: search by meaning, ms | 9.9 | 12.3 | 12.1 | 14.3 | +19% |
+| holds: code items | 2,019 | 2,944 | 2,019 | 3,008 | +49% |
+| holds: rows of all tables | 73,621 | 32,624 | 30,259 | 45,148 | +49% |
+| saved file, MB | 40.7 | 55.9 | 34.7 | 15.3 | -56% |
+| question: (part) all gaps, ms | - | - | - | 21.1 | - |
+| step: parse, ms | 238 | 247 | 240 | 259 | +8% |
+| step: link, ms | 246 | 193 | 251 | 45.4 | -76% |
+| step: store, ms | 173 | 103 | 83.3 | 116 | +39% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
 |  | start | nomon | wren | merged |
 |---|---|---|---|---|
 | `id_crate` | 27036, 4350, 161 | - | 7240, 1166, 161 | - |
-| `named_type` | 15505, 2544, 164 | 2094, 329, 157 | 1868, 308, 165 | - |
-| `type_contains` | 9718, 1772, 182 | 1689, 329, 195 | 1442, 268, 186 | - |
-| `syntax_edge` | 4928, 978, 198 | 8946, 1774, 198 | 4900, 973, 199 | - |
-| `reference_type` | 3912, 676, 173 | 523, 90, 172 | 430, 75, 174 | - |
-| `macro_call` | - | 640, 545, 852 | - | - |
-| `crate_ids` | - | 54, 497, 9202 | - | - |
+| `named_type` | 15505, 2544, 164 | 2094, 329, 157 | 1868, 308, 165 | 2259, 356, 158 |
+| `type_contains` | 9718, 1772, 182 | 1689, 329, 195 | 1442, 268, 186 | 1803, 364, 202 |
+| `macro_call` | - | 640, 545, 852 | - | 1382, 1091, 790 |
+| `syntax_edge` | 4928, 978, 198 | 8946, 1774, 198 | 4900, 973, 199 | 9029, 1791, 198 |
+| `reference_type` | 3912, 676, 173 | 523, 90, 172 | 430, 75, 174 | 583, 102, 175 |
+| `crate_ids` | - | 54, 497, 9202 | - | 59, 563, 9550 |
 | `type_use_by_root` | - | - | 1563, 306, 196 | - |
 
 Items with a vector, start: 1811, 1695 distinct texts, largest group 10, in groups over 64: 0
@@ -668,54 +780,66 @@ Items with a vector, nomon: 2719, 2448 distinct texts, largest group 10, in grou
 
 Items with a vector, wren: 1811, 1695 distinct texts, largest group 10, in groups over 64: 0
 
+Made text, merged: 626 calls, 356875 bytes, 618 distinct with 354939 bytes (saves 1%), largest group 2; 968 items, 485864 bytes, 708 distinct with 391192 bytes (saves 19%), largest group 30; 344551 bytes belong to items, 12096 to calls that made none; rows of texts in memory 442244 bytes, with each text once 522157
+
+Items with a vector, merged: 2719, 2448 distinct texts, largest group 10, in groups over 64: 0
+
 ### `serde`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index until search ready, ms | 119 | 3,477 | 81.9 | - | - |
-| - collect items, ms | 3.2 | 639 | 1.1 | - | - |
-| - vectors, ms | 2.3 | 2,335 | 3.9 | - | - |
-| - keyword index, ms | 7.3 | 110 | 2.8 | - | - |
-| index, CPU ms | 218 | 3,751 | 166 | - | - |
-| index: peak memory, MB | 62.0 | 113 | 61.7 | - | - |
-| index: memory at rest, MB | 44.5 | 68.3 | 39.8 | - | - |
-| edit until search is current, ms | unseen | 4,967 | unseen | - | - |
-| question: lookup, ms | 0.555 | 3.0 | 0.582 | - | - |
-| question: edges, ms | 0.545 | 20.5 | 0.579 | - | - |
-| question: related types of 12 hits, ms | 25.0 | 1,644 | 3.1 | - | - |
-| question: keyword search, ms | 0.009 | 0.210 | 0.017 | - | - |
-| saved file, MB | 2.4 | 14.4 | 0.098 | - | - |
-| - edit: scan, ms | - | 442 | - | - | - |
-| question: neighbours, small file, ms | - | 11.9 | - | - | - |
-| question: neighbours, large file, ms | - | 12.0 | - | - | - |
-| space: code items | 6.0 | 795 | 6.0 | - | - |
-| space: rows | 16,223 | 24,115 | 33.0 | - | - |
-| space: graph in memory, MB | 3.7 | 5.4 | 0.108 | - | - |
-| space: keyword index, MB | 0.042 | 1.5 | 0.041 | - | - |
-| space: graph in a file, MB | 2.4 | 5.0 | 0.082 | - | - |
-| space: peak live memory, parse to store, MB | 16.6 | 34.1 | 17.1 | - | - |
-| space: all with vectors in memory, MB | 3.8 | 13.4 | 0.220 | - | - |
-| space: all with vectors in a file, MB | 2.4 | 14.4 | 0.098 | - | - |
-| space: items with a vector | 4.0 | 790 | 4.0 | - | - |
-| peak live memory in parse, MB | 16.2 | 34.1 | 16.8 | - | - |
-| live memory after parse, MB | 5.1 | 7.3 | 6.6 | - | - |
-| peak live memory in link, MB | 8.2 | 15.4 | 11.2 | - | - |
-| live memory after link, MB | 2.9 | 3.9 | 2.6 | - | - |
-| peak live memory in store, MB | 6.9 | 14.8 | 2.9 | - | - |
-| live memory after store, MB | 3.8 | 6.0 | 0.279 | - | - |
+| space: code items | 6.0 | 795 | 6.0 | 795 | +13150% |
+| space: rows | 16,223 | 24,115 | 33.0 | 30,867 | +93436% |
+| space: graph in memory, MB | 3.7 | 5.4 | 0.108 | 8.0 | +7293% |
+| space: keyword index, MB | 0.042 | 1.5 | 0.041 | 1.0 | +2424% |
+| space: graph in a file, MB | 2.4 | 5.0 | 0.082 | 6.6 | +7930% |
+| space: peak live memory, parse to store, MB | 16.6 | 34.1 | 17.1 | 29.0 | +70% |
+| space: all with vectors in memory, MB | 3.8 | 14.0 | 0.220 | 14.2 | +6368% |
+| space: all with vectors in a file, MB | 2.4 | 14.4 | 0.098 | 8.2 | +8283% |
+| space: items with a vector | 4.0 | 790 | 4.0 | 790 | +19650% |
+| peak live memory in parse, MB | 16.2 | 34.1 | 16.8 | 29.0 | +73% |
+| live memory after parse, MB | 5.1 | 7.3 | 6.6 | 8.3 | +25% |
+| peak live memory in link, MB | 8.2 | 15.4 | 11.2 | 9.4 | -16% |
+| live memory after link, MB | 2.9 | 3.9 | 2.6 | 6.4 | +148% |
+| peak live memory in store, MB | 6.9 | 14.8 | 2.9 | 18.4 | +532% |
+| live memory after store, MB | 3.8 | 6.0 | 0.279 | 7.5 | +2577% |
+| index until search ready, ms | 98.3 | 2,875 | 64.8 | 1,288 | +1890% |
+| - collect items, ms | 2.7 | 523 | 0.812 | 65.8 | +8004% |
+| - vectors, ms | 1.9 | 1,939 | 3.0 | 889 | +29575% |
+| - keyword index, ms | 6.1 | 87.9 | 2.3 | 60.4 | +2541% |
+| index, CPU ms | 176 | 3,084 | 131 | 1,417 | +978% |
+| index: peak memory, MB | 62.2 | 112 | 62.2 | 113 | +82% |
+| index: memory at rest, MB | 44.6 | 67.6 | 40.0 | 71.8 | +80% |
+| edit until search is current, ms | unseen | 4,193 | unseen | 1,027 | -76% |
+| question: lookup, ms | 0.447 | 2.6 | 0.487 | 2.7 | +447% |
+| question: lookup that finds nothing, ms | 0.437 | 2.4 | 0.488 | 4.4 | +800% |
+| question: edges, ms | 0.436 | 16.9 | 0.487 | 20.7 | +4143% |
+| question: related types of 12 hits, ms | 20.3 | 1,308 | 2.5 | 5.3 | +110% |
+| question: keyword search, ms | 0.015 | 0.167 | 0.015 | 0.138 | +817% |
+| question: search by meaning, ms | 1.3 | 7.8 | 1.4 | 8.7 | +527% |
+| holds: code items | 6.0 | 795 | 6.0 | 795 | +13150% |
+| holds: rows of all tables | 16,228 | 24,906 | 38.0 | 33,735 | +88676% |
+| saved file, MB | 2.4 | 14.4 | 0.098 | 8.2 | +8283% |
+| - edit: scan, ms | - | 375 | - | 220 | -41% |
+| question: neighbours, small file, ms | - | 10.4 | - | 8.0 | -23% |
+| question: neighbours, large file, ms | - | 9.7 | - | 8.1 | -17% |
+| question: (part) all gaps, ms | - | - | - | 2.2 | - |
+| step: parse, ms | 56.1 | 312 | 44.3 | 230 | +421% |
+| step: link, ms | 6.6 | 17.2 | 7.6 | 6.9 | -8% |
+| step: store, ms | 40.6 | 77.9 | 4.5 | 98.8 | +2088% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
 |  | start | nomon | wren | merged |
 |---|---|---|---|---|
 | `id_crate` | 6774, 1090, 161 | - | 7, 1, 155 | - |
-| `type_use` | - | 4090, 902, 220 | - | - |
-| `named_type` | 5139, 845, 164 | 3565, 564, 158 | - | - |
-| `crate_ids` | - | 43, 500, 11622 | - | - |
-| `type_contains` | 2657, 484, 182 | 2236, 435, 194 | - | - |
-| `type_argument` | - | 2186, 405, 185 | - | - |
-| `type_relation` | - | 1508, 302, 200 | - | - |
-| `syntax_edge` | 5, 1, 119 | 1419, 291, 205 | 5, 1, 228 | - |
+| `type_use` | - | 4090, 902, 220 | - | 4090, 902, 221 |
+| `named_type` | 5139, 845, 164 | 3565, 564, 158 | - | 3565, 566, 159 |
+| `type_user` | - | - | - | 4253, 826, 194 |
+| `crate_ids` | - | 43, 500, 11622 | - | 51, 544, 10664 |
+| `type_contains` | 2657, 484, 182 | 2236, 435, 194 | - | 2236, 451, 202 |
+| `type_argument` | - | 2186, 405, 185 | - | 2186, 406, 186 |
+| `type_relation` | - | 1508, 302, 200 | - | 1837, 367, 200 |
 
 Items with a vector, start: 4, 4 distinct texts, largest group 1, in groups over 64: 0
 
@@ -725,44 +849,53 @@ Items with a vector, nomon: 790, 497 distinct texts, largest group 33, in groups
 
 Items with a vector, wren: 4, 4 distinct texts, largest group 1, in groups over 64: 0
 
+Made text, merged: 474 calls, 100087 bytes, 64 distinct with 20196 bytes (saves 80%), largest group 8; 286 items, 71337 bytes, 83 distinct with 14739 bytes (saves 79%), largest group 8; 71036 bytes belong to items, 28400 to calls that made none; rows of texts in memory 163795 bytes, with each text once 93304
+
+Items with a vector, merged: 790, 497 distinct texts, largest group 33, in groups over 64: 0
+
 ### `anstream`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index until search ready, ms | 360 | 994 | 245 | - | - |
-| - collect items, ms | 79.2 | 122 | 11.6 | - | - |
-| - vectors, ms | 204 | 208 | 183 | - | - |
-| - keyword index, ms | 35.3 | 29.9 | 14.2 | - | - |
-| index, CPU ms | 430 | 1,751 | 270 | - | - |
-| index: peak memory, MB | 45.7 | 99.8 | 46.1 | - | - |
-| index: memory at rest, MB | 40.8 | 52.8 | 41.4 | - | - |
-| edit until search is current, ms | 173 | 643 | 102 | - | - |
-| - edit: scan, ms | 68.9 | 542 | 38.3 | - | - |
-| question: lookup, ms | 1.0 | 0.820 | 1.0 | - | - |
-| question: edges, ms | 10.7 | 9.3 | 9.4 | - | - |
-| question: neighbours, small file, ms | 5.8 | 5.1 | 4.6 | - | - |
-| question: neighbours, large file, ms | 11.2 | 9.1 | 8.8 | - | - |
-| question: related types of 12 hits, ms | 314 | 307 | 8.9 | - | - |
-| question: keyword search, ms | 0.040 | 0.043 | 0.043 | - | - |
-| saved file, MB | 2.4 | 2.4 | 2.5 | - | - |
-| space: code items | 204 | 213 | 204 | - | - |
-| space: rows | 5,100 | 3,601 | 5,788 | - | - |
-| space: graph in memory, MB | 1.2 | 0.928 | 1.2 | - | - |
-| space: keyword index, MB | 0.455 | 0.485 | 0.449 | - | - |
-| space: graph in a file, MB | 0.913 | 0.868 | 1.1 | - | - |
-| space: peak live memory, parse to store, MB | 2.5 | 42.0 | 2.6 | - | - |
-| space: all with vectors in memory, MB | 2.8 | 2.6 | 2.8 | - | - |
-| space: all with vectors in a file, MB | 2.4 | 2.4 | 2.5 | - | - |
-| space: items with a vector | 192 | 201 | 192 | - | - |
-| peak live memory in parse, MB | 2.5 | 38.2 | 2.5 | - | - |
-| live memory after parse, MB | 0.837 | 0.868 | 0.978 | - | - |
-| peak live memory in link, MB | 2.0 | 2.1 | 2.4 | - | - |
-| live memory after link, MB | 0.731 | 0.685 | 0.743 | - | - |
-| peak live memory in store, MB | 2.5 | 2.6 | 2.7 | - | - |
-| live memory after store, MB | 1.5 | 1.2 | 1.5 | - | - |
-| step: parse, ms | 7.4 | 481 | 8.1 | - | - |
-| step: link, ms | 3.2 | 3.3 | 3.8 | - | - |
-| step: store, ms | 20.6 | 15.5 | 18.7 | - | - |
+| space: code items | 204 | 213 | 204 | 263 | +29% |
+| space: rows | 5,100 | 3,601 | 5,788 | 5,259 | +46% |
+| space: graph in memory, MB | 1.2 | 0.928 | 1.2 | 4.4 | +376% |
+| space: keyword index, MB | 0.455 | 0.488 | 0.449 | 0.383 | -15% |
+| space: graph in a file, MB | 0.913 | 0.868 | 1.1 | 1.3 | +47% |
+| space: peak live memory, parse to store, MB | 2.5 | 46.9 | 2.6 | 14.0 | +428% |
+| space: all with vectors in memory, MB | 2.8 | 2.6 | 2.8 | 6.1 | +131% |
+| space: all with vectors in a file, MB | 2.4 | 2.4 | 2.5 | 1.7 | -29% |
+| space: items with a vector | 192 | 201 | 192 | 201 | +5% |
+| peak live memory in parse, MB | 2.5 | 38.1 | 2.5 | 14.0 | +459% |
+| live memory after parse, MB | 0.837 | 0.868 | 0.978 | 1.2 | +36% |
+| peak live memory in link, MB | 2.0 | 2.1 | 2.4 | 1.4 | -32% |
+| live memory after link, MB | 0.731 | 0.685 | 0.743 | 1.1 | +68% |
+| peak live memory in store, MB | 2.5 | 2.6 | 2.7 | 3.8 | +43% |
+| live memory after store, MB | 1.5 | 1.2 | 1.5 | 1.7 | +37% |
+| index until search ready, ms | 335 | 895 | 244 | 490 | +101% |
+| - collect items, ms | 78.4 | 118 | 11.1 | 15.2 | +36% |
+| - vectors, ms | 183 | 200 | 182 | 160 | -13% |
+| - keyword index, ms | 33.4 | 29.2 | 14.0 | 24.9 | +79% |
+| index, CPU ms | 405 | 1,619 | 268 | 710 | +165% |
+| index: peak memory, MB | 45.5 | 97.7 | 45.9 | 71.0 | +55% |
+| index: memory at rest, MB | 40.4 | 48.7 | 41.4 | 58.5 | +41% |
+| edit until search is current, ms | 167 | 640 | 100 | 125 | +25% |
+| - edit: scan, ms | 65.2 | 532 | 36.2 | 57.4 | +58% |
+| question: lookup, ms | 1.0 | 0.838 | 1.0 | 1.2 | +44% |
+| question: lookup that finds nothing, ms | 0.909 | 0.726 | 0.931 | 3.0 | +319% |
+| question: edges, ms | 10.3 | 9.5 | 9.2 | 16.3 | +77% |
+| question: neighbours, small file, ms | 5.8 | 5.3 | 4.5 | 5.7 | +26% |
+| question: neighbours, large file, ms | 11.3 | 9.5 | 8.5 | 8.1 | -5% |
+| question: related types of 12 hits, ms | 321 | 309 | 8.7 | 6.9 | -21% |
+| question: keyword search, ms | 0.047 | 0.050 | 0.047 | 0.040 | -14% |
+| question: search by meaning, ms | 4.7 | 6.5 | 5.3 | 6.7 | +26% |
+| holds: code items | 204 | 213 | 204 | 263 | +29% |
+| holds: rows of all tables | 5,293 | 3,803 | 5,981 | 6,032 | +59% |
+| saved file, MB | 2.4 | 2.4 | 2.5 | 1.7 | -29% |
+| question: (part) all gaps, ms | - | - | - | 0.242 | - |
+| step: parse, ms | 9.2 | 518 | 9.5 | 229 | +2323% |
+| step: link, ms | 3.1 | 2.8 | 3.2 | 1.6 | -41% |
+| step: store, ms | 20.8 | 13.0 | 14.8 | 20.3 | +56% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
@@ -770,59 +903,68 @@ Tables that differ most: rows, kB in memory, bytes for each row
 |---|---|---|---|---|
 | `id_crate` | 1839, 295, 161 | - | 1491, 240, 161 | - |
 | `type_use_by_root` | - | - | 549, 107, 195 | - |
-| `crate_ids` | - | 46, 82, 1787 | - | - |
+| `crate_ids` | - | 46, 82, 1787 | - | 52, 101, 1948 |
+| `type_user` | - | - | - | 462, 89, 192 |
+| `type_use` | 546, 110, 202 | 549, 118, 215 | 549, 107, 195 | 813, 175, 216 |
 | `type_contains_by_child` | - | - | 303, 52, 173 | - |
+| `macro_call` | - | 6, 12, 2061 | - | 72, 51, 709 |
 | `type_relation_by_target` | - | - | 241, 41, 169 | - |
-| `type_argument` | - | 126, 24, 187 | - | - |
-| `named_type` | 550, 90, 164 | 433, 69, 158 | 495, 82, 165 | - |
-| `param` | 41, 9, 209 | 153, 29, 191 | 41, 9, 209 | - |
 
 Items with a vector, start: 192, 160 distinct texts, largest group 8, in groups over 64: 0
 
-Made text, nomon: 6 calls, 10697 bytes, 6 distinct with 10697 bytes (saves 0%), largest group 1; 9 items, 6840 bytes, 9 distinct with 6840 bytes (saves 0%), largest group 1;  bytes belong to items,  to calls that made none; rows of texts in memory 11493 bytes, with each text once 12265
+Made text, nomon: 6 calls, 10697 bytes, 6 distinct with 10697 bytes (saves 0%), largest group 1; 9 items, 6840 bytes, 9 distinct with 6840 bytes (saves 0%), largest group 1; 6840 bytes belong to items, 3851 to calls that made none; rows of texts in memory 11493 bytes, with each text once 12265
 
 Items with a vector, nomon: 201, 169 distinct texts, largest group 8, in groups over 64: 0
 
 Items with a vector, wren: 192, 160 distinct texts, largest group 8, in groups over 64: 0
 
+Made text, merged: 72 calls, 17386 bytes, 72 distinct with 17386 bytes (saves 0%), largest group 1; 125 items, 16782 bytes, 79 distinct with 13748 bytes (saves 18%), largest group 16; 13499 bytes belong to items, 3881 to calls that made none; rows of texts in memory 28248 bytes, with each text once 37064
+
+Items with a vector, merged: 201, 169 distinct texts, largest group 8, in groups over 64: 0
+
 ### `toml_edit`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index until search ready, ms | 4,489 | 4,109 | 2,883 | - | - |
-| - collect items, ms | 1,209 | 608 | 42.7 | - | - |
-| - vectors, ms | 3,013 | 2,802 | 2,669 | - | - |
-| - keyword index, ms | 133 | 108 | 54.7 | - | - |
-| index, CPU ms | 4,822 | 4,902 | 2,993 | - | - |
-| index: peak memory, MB | 77.2 | 109 | 76.1 | - | - |
-| index: memory at rest, MB | 63.3 | 67.5 | 62.9 | - | - |
-| edit until search is current, ms | 619 | 942 | 303 | - | - |
-| - edit: scan, ms | 281 | 636 | 146 | - | - |
-| question: lookup, ms | 1.3 | 1.1 | 1.5 | - | - |
-| question: edges, ms | 46.3 | 16.1 | 23.6 | - | - |
-| question: neighbours, small file, ms | 34.4 | 11.4 | 12.9 | - | - |
-| question: neighbours, large file, ms | 59.5 | 20.8 | 21.1 | - | - |
-| question: related types of 12 hits, ms | 1,217 | 1,225 | 19.0 | - | - |
-| question: keyword search, ms | 0.208 | 0.209 | 0.200 | - | - |
-| saved file, MB | 15.9 | 15.4 | 16.3 | - | - |
-| space: code items | 921 | 933 | 921 | - | - |
-| space: rows | 27,410 | 17,830 | 28,269 | - | - |
-| space: graph in memory, MB | 5.8 | 4.1 | 5.4 | - | - |
-| space: keyword index, MB | 1.6 | 1.7 | 1.6 | - | - |
-| space: graph in a file, MB | 4.6 | 3.9 | 5.0 | - | - |
-| space: peak live memory, parse to store, MB | 12.1 | 48.3 | 11.9 | - | - |
-| space: all with vectors in memory, MB | 14.7 | 14.5 | 14.7 | - | - |
-| space: all with vectors in a file, MB | 15.9 | 15.4 | 16.3 | - | - |
-| space: items with a vector | 890 | 902 | 890 | - | - |
-| peak live memory in parse, MB | 7.0 | 44.2 | 7.9 | - | - |
-| live memory after parse, MB | 4.0 | 4.3 | 5.1 | - | - |
-| peak live memory in link, MB | 9.3 | 10.7 | 11.9 | - | - |
-| live memory after link, MB | 3.5 | 3.3 | 3.6 | - | - |
-| peak live memory in store, MB | 12.3 | 11.7 | 12.0 | - | - |
-| live memory after store, MB | 6.7 | 5.1 | 6.4 | - | - |
-| step: parse, ms | 31.9 | 587 | 32.0 | - | - |
-| step: link, ms | 15.1 | 16.5 | 15.9 | - | - |
-| step: store, ms | 72.4 | 56.1 | 64.4 | - | - |
+| space: code items | 921 | 933 | 921 | 996 | +8% |
+| space: rows | 27,410 | 17,830 | 28,269 | 21,601 | +21% |
+| space: graph in memory, MB | 5.8 | 4.1 | 5.4 | 8.7 | +113% |
+| space: keyword index, MB | 1.6 | 1.7 | 1.6 | 1.4 | -13% |
+| space: graph in a file, MB | 4.6 | 3.9 | 5.0 | 4.7 | +23% |
+| space: peak live memory, parse to store, MB | 12.1 | 49.3 | 11.9 | 20.5 | +73% |
+| space: all with vectors in memory, MB | 14.7 | 14.5 | 14.7 | 19.1 | +32% |
+| space: all with vectors in a file, MB | 15.9 | 15.4 | 16.3 | 6.6 | -57% |
+| space: items with a vector | 890 | 902 | 890 | 902 | +1% |
+| peak live memory in parse, MB | 7.0 | 49.6 | 7.9 | 20.9 | +164% |
+| live memory after parse, MB | 4.0 | 4.3 | 5.1 | 5.0 | +18% |
+| peak live memory in link, MB | 9.3 | 10.7 | 11.9 | 6.0 | -44% |
+| live memory after link, MB | 3.5 | 3.3 | 3.6 | 5.1 | +55% |
+| peak live memory in store, MB | 12.3 | 11.7 | 12.0 | 14.5 | +24% |
+| live memory after store, MB | 6.7 | 5.1 | 6.4 | 6.0 | +18% |
+| index until search ready, ms | 3,424 | 3,587 | 2,557 | 2,431 | -5% |
+| - collect items, ms | 890 | 530 | 35.5 | 37.3 | +5% |
+| - vectors, ms | 2,326 | 2,462 | 2,370 | 1,986 | -16% |
+| - keyword index, ms | 104 | 90.2 | 44.4 | 49.7 | +12% |
+| index, CPU ms | 3,676 | 4,293 | 2,653 | 2,814 | +6% |
+| index: peak memory, MB | 77.5 | 110 | 76.2 | 106 | +39% |
+| index: memory at rest, MB | 64.4 | 69.7 | 63.0 | 80.1 | +27% |
+| edit until search is current, ms | 450 | 785 | 256 | 259 | +1% |
+| - edit: scan, ms | 213 | 530 | 117 | 127 | +8% |
+| question: lookup, ms | 1.0 | 0.813 | 1.1 | 1.0 | +29% |
+| question: lookup that finds nothing, ms | 0.961 | 0.758 | 0.995 | 2.6 | +243% |
+| question: edges, ms | 35.3 | 12.6 | 19.8 | 17.4 | +38% |
+| question: neighbours, small file, ms | 27.4 | 8.6 | 11.3 | 6.4 | -25% |
+| question: neighbours, large file, ms | 47.7 | 16.0 | 18.2 | 10.4 | -35% |
+| question: related types of 12 hits, ms | 957 | 1,044 | 15.7 | 6.9 | -56% |
+| question: keyword search, ms | 0.161 | 0.167 | 0.169 | 0.137 | -18% |
+| question: search by meaning, ms | 5.8 | 7.4 | 7.2 | 7.1 | -1% |
+| holds: code items | 921 | 933 | 921 | 996 | +8% |
+| holds: rows of all tables | 28,301 | 18,733 | 29,160 | 25,133 | +34% |
+| saved file, MB | 15.9 | 15.4 | 16.3 | 6.6 | -57% |
+| question: (part) all gaps, ms | - | - | - | 0.197 | - |
+| step: parse, ms | 28.6 | 484 | 31.0 | 319 | +929% |
+| step: link, ms | 13.5 | 15.9 | 15.1 | 8.0 | -47% |
+| step: store, ms | 67.3 | 52.1 | 63.9 | 65.5 | +26% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
@@ -830,113 +972,129 @@ Tables that differ most: rows, kB in memory, bytes for each row
 |---|---|---|---|---|
 | `id_crate` | 9588, 1543, 161 | - | 6977, 1123, 161 | - |
 | `type_use_by_root` | - | - | 2270, 444, 196 | - |
-| `crate_ids` | - | 46, 366, 7965 | - | - |
+| `crate_ids` | - | 46, 366, 7965 | - | 53, 383, 7219 |
+| `type_user` | - | - | - | 1972, 379, 192 |
 | `type_contains_by_child` | - | - | 1867, 322, 172 | - |
-| `named_type` | 3902, 640, 164 | 2366, 369, 156 | 2469, 403, 163 | - |
+| `named_type` | 3902, 640, 164 | 2366, 369, 156 | 2469, 403, 163 | 2468, 386, 156 |
 | `type_relation_by_target` | - | - | 1430, 240, 168 | - |
-| `param` | 175, 33, 189 | 1022, 193, 188 | 175, 33, 189 | - |
-| `type_argument` | - | 830, 154, 186 | - | - |
+| `param` | 175, 33, 189 | 1022, 193, 188 | 175, 33, 189 | 1115, 210, 189 |
 
 Items with a vector, start: 890, 813 distinct texts, largest group 5, in groups over 64: 0
 
-Made text, nomon: 14 calls, 3641 bytes, 14 distinct with 3641 bytes (saves 0%), largest group 1; 12 items, 2771 bytes, 12 distinct with 2771 bytes (saves 0%), largest group 1;  bytes belong to items,  to calls that made none; rows of texts in memory 5307 bytes, with each text once 6927
+Made text, nomon: 14 calls, 3641 bytes, 14 distinct with 3641 bytes (saves 0%), largest group 1; 12 items, 2771 bytes, 12 distinct with 2771 bytes (saves 0%), largest group 1; 2771 bytes belong to items, 870 to calls that made none; rows of texts in memory 5307 bytes, with each text once 6927
 
 Items with a vector, nomon: 902, 825 distinct texts, largest group 5, in groups over 64: 0
 
 Items with a vector, wren: 890, 813 distinct texts, largest group 5, in groups over 64: 0
 
+Made text, merged: 88 calls, 11515 bytes, 88 distinct with 11515 bytes (saves 0%), largest group 1; 149 items, 14978 bytes, 93 distinct with 11146 bytes (saves 26%), largest group 17; 10625 bytes belong to items, 890 to calls that made none; rows of texts in memory 24119 bytes, with each text once 35271
+
+Items with a vector, merged: 902, 825 distinct texts, largest group 5, in groups over 64: 0
+
 ### `objc2-quartz-core`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index until search ready, ms | 633 | 16,510 | 439 | - | - |
-| - collect items, ms | 185 | 2,349 | 13.3 | - | - |
-| - vectors, ms | 342 | 10,288 | 361 | - | - |
-| - keyword index, ms | 51.5 | 590 | 17.3 | - | - |
-| index, CPU ms | 732 | 20,371 | 478 | - | - |
-| index: peak memory, MB | 49.9 | 275 | 49.0 | - | - |
-| index: memory at rest, MB | 43.0 | 117 | 42.6 | - | - |
-| edit until search is current, ms | 160 | 4,126 | 86.0 | - | - |
-| - edit: scan, ms | 76.4 | 3,396 | 49.2 | - | - |
-| question: lookup, ms | 1.0 | 0.881 | 1.1 | - | - |
-| question: edges, ms | 14.8 | 10.2 | 14.4 | - | - |
-| question: neighbours, small file, ms | 7.6 | 5.1 | 6.5 | - | - |
-| question: related types of 12 hits, ms | 195 | 2,066 | 5.3 | - | - |
-| question: keyword search, ms | 0.039 | 0.148 | 0.045 | - | - |
-| saved file, MB | 3.6 | 46.7 | 3.7 | - | - |
-| space: code items | 295 | 1,781 | 295 | - | - |
-| space: rows | 5,559 | 39,672 | 5,771 | - | - |
-| space: graph in memory, MB | 1.6 | 17.0 | 1.3 | - | - |
-| space: keyword index, MB | 0.417 | 3.0 | 0.413 | - | - |
-| space: graph in a file, MB | 1.1 | 17.3 | 1.2 | - | - |
-| space: peak live memory, parse to store, MB | 4.0 | 70.0 | 3.9 | - | - |
-| space: all with vectors in memory, MB | 4.0 | 35.8 | 3.6 | - | - |
-| space: all with vectors in a file, MB | 3.6 | 46.7 | 3.7 | - | - |
-| space: items with a vector | 264 | 1,750 | 264 | - | - |
-| peak live memory in parse, MB | 2.6 | 70.0 | 3.0 | - | - |
-| live memory after parse, MB | 1.3 | 17.2 | 1.0 | - | - |
-| peak live memory in link, MB | 3.3 | 47.6 | 3.1 | - | - |
-| live memory after link, MB | 1.6 | 15.4 | 1.3 | - | - |
-| peak live memory in store, MB | 4.2 | 49.4 | 4.1 | - | - |
-| live memory after store, MB | 2.4 | 18.3 | 2.1 | - | - |
-| step: parse, ms | 9.9 | 2,918 | 11.2 | - | - |
-| step: link, ms | 10.2 | 46.6 | 10.5 | - | - |
-| step: store, ms | 24.1 | 154 | 17.9 | - | - |
+| space: code items | 295 | 1,781 | 295 | 1,811 | +514% |
+| space: rows | 5,559 | 39,672 | 5,771 | 55,122 | +855% |
+| space: graph in memory, MB | 1.6 | 17.0 | 1.3 | 30.0 | +2205% |
+| space: keyword index, MB | 0.417 | 3.0 | 0.413 | 2.6 | +538% |
+| space: graph in a file, MB | 1.1 | 17.3 | 1.2 | 27.0 | +2158% |
+| space: peak live memory, parse to store, MB | 4.0 | 70.0 | 3.9 | 69.2 | +1675% |
+| space: all with vectors in memory, MB | 4.0 | 35.9 | 3.6 | 32.9 | +803% |
+| space: all with vectors in a file, MB | 3.6 | 46.7 | 3.7 | 30.7 | +740% |
+| space: items with a vector | 264 | 1,750 | 264 | 1,750 | +563% |
+| peak live memory in parse, MB | 2.6 | 70.0 | 3.0 | 65.7 | +2088% |
+| live memory after parse, MB | 1.3 | 17.2 | 1.0 | 25.7 | +2371% |
+| peak live memory in link, MB | 3.3 | 47.6 | 3.1 | 28.5 | +809% |
+| live memory after link, MB | 1.6 | 15.4 | 1.3 | 25.6 | +1846% |
+| peak live memory in store, MB | 4.2 | 49.4 | 4.1 | 64.4 | +1485% |
+| live memory after store, MB | 2.4 | 18.3 | 2.1 | 26.5 | +1183% |
+| index until search ready, ms | 606 | 14,016 | 379 | 6,513 | +1617% |
+| - collect items, ms | 175 | 2,075 | 11.6 | 1,353 | +11510% |
+| - vectors, ms | 332 | 8,568 | 313 | 2,921 | +833% |
+| - keyword index, ms | 49.2 | 495 | 13.8 | 594 | +4218% |
+| index, CPU ms | 694 | 17,482 | 410 | 8,444 | +1960% |
+| index: peak memory, MB | 49.8 | 273 | 49.7 | 255 | +413% |
+| index: memory at rest, MB | 43.1 | 118 | 43.1 | 129 | +200% |
+| edit until search is current, ms | 141 | 3,502 | 68.8 | 1,544 | +2145% |
+| - edit: scan, ms | 68.7 | 2,897 | 39.0 | 917 | +2251% |
+| question: lookup, ms | 0.926 | 0.744 | 0.924 | 0.947 | +27% |
+| question: lookup that finds nothing, ms | 0.941 | 0.625 | 0.850 | 2.0 | +222% |
+| question: edges, ms | 12.9 | 9.7 | 12.3 | 17.9 | +85% |
+| question: neighbours, small file, ms | 6.5 | 4.5 | 5.4 | 4.8 | +8% |
+| question: related types of 12 hits, ms | 169 | 1,719 | 4.5 | 5.6 | +26% |
+| question: keyword search, ms | 0.041 | 0.141 | 0.037 | 0.119 | +220% |
+| question: search by meaning, ms | 4.6 | 10.1 | 5.2 | 12.4 | +138% |
+| holds: code items | 295 | 1,781 | 295 | 1,811 | +514% |
+| holds: rows of all tables | 5,824 | 41,423 | 6,036 | 61,373 | +917% |
+| saved file, MB | 3.6 | 46.7 | 3.7 | 30.7 | +737% |
+| question: (part) all gaps, ms | - | - | - | 0.200 | - |
+| step: parse, ms | 12.4 | 3,113 | 10.4 | 1,684 | +16039% |
+| step: link, ms | 11.0 | 49.6 | 11.4 | 14.4 | +27% |
+| step: store, ms | 27.3 | 158 | 19.9 | 343 | +1625% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
 |  | start | nomon | wren | merged |
 |---|---|---|---|---|
-| `macro_call` | - | 8433, 9633, 1142 | - | - |
-| `type_use` | 513, 102, 199 | 4797, 1028, 214 | 513, 99, 193 | - |
-| `crate_ids` | - | 43, 856, 19900 | - | - |
-| `named_type` | 398, 67, 168 | 4025, 648, 161 | 389, 66, 169 | - |
-| `method` | 44, 16, 360 | 1209, 542, 448 | 44, 18, 418 | - |
-| `syntax_edge` | 1655, 328, 198 | 3932, 799, 203 | 1655, 329, 199 | - |
-| `type_relation` | 88, 17, 194 | 2421, 477, 197 | 81, 17, 210 | - |
-| `type_contains` | 55, 11, 194 | 2285, 445, 195 | 55, 11, 196 | - |
+| `macro_call` | - | 8433, 9633, 1142 | - | 8566, 14168, 1654 |
+| `outside_name` | - | - | - | 7098, 1474, 208 |
+| `type_user` | - | - | - | 5314, 1017, 191 |
+| `crate_ids` | - | 43, 856, 19900 | - | 48, 1000, 20838 |
+| `type_use` | 513, 102, 199 | 4797, 1028, 214 | 513, 99, 193 | 4965, 1064, 214 |
+| `named_type` | 398, 67, 168 | 4025, 648, 161 | 389, 66, 169 | 4208, 679, 161 |
+| `method` | 44, 16, 360 | 1209, 542, 448 | 44, 18, 418 | 1239, 613, 495 |
+| `type_relation` | 88, 17, 194 | 2421, 477, 197 | 81, 17, 210 | 2594, 511, 197 |
 
 Items with a vector, start: 264, 223 distinct texts, largest group 29, in groups over 64: 0
 
-Made text, nomon: 6693 calls, 7266069 bytes, 5675 distinct with 6744854 bytes (saves 7%), largest group 18; 2041 items, 801298 bytes, 1332 distinct with 656087 bytes (saves 18%), largest group 45; 628217 bytes belong to items, 6567348 to calls that made none; rows of texts in memory 8168308 bytes, with each text once 8406538
+Made text, nomon: 6693 calls, 7266069 bytes, 5675 distinct with 6744854 bytes (saves 7%), largest group 18; 2041 items, 801298 bytes, 1332 distinct with 656087 bytes (saves 18%), largest group 45; 628217 bytes belong to items, 6567348 to calls that made none; rows of texts in memory 8168308 bytes, with each text once 8406505
 
 Items with a vector, nomon: 1750, 1000 distinct texts, largest group 45, in groups over 64: 0
 
 Items with a vector, wren: 264, 223 distinct texts, largest group 29, in groups over 64: 0
 
+Made text, merged: 6826 calls, 7324061 bytes, 5721 distinct with 6791811 bytes (saves 7%), largest group 31; 2111 items, 820612 bytes, 1378 distinct with 671640 bytes (saves 18%), largest group 45; 641887 bytes belong to items, 6610636 to calls that made none; rows of texts in memory 8245227 bytes, with each text once 8477857
+
+Items with a vector, merged: 1750, 1000 distinct texts, largest group 45, in groups over 64: 0
+
 ### `ash`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| step: parse, ms | 1,478 | 616 | 535 | - | - |
-| step: link, ms | 257 | 313 | 286 | - | - |
-| step: store, ms | 1,151 | 1,389 | 1,495 | - | - |
-| peak live memory in parse, MB | 156 | 136 | 136 | - | - |
-| live memory after parse, MB | 46.1 | 53.0 | 52.6 | - | - |
-| peak live memory in link, MB | 127 | 157 | 151 | - | - |
-| live memory after link, MB | 46.9 | 50.2 | 47.3 | - | - |
-| peak live memory in store, MB | 177 | 226 | 197 | - | - |
-| live memory after store, MB | 95.6 | 92.9 | 99.8 | - | - |
+| peak live memory in parse, MB | 156 | 136 | 136 | 148 | +9% |
+| live memory after parse, MB | 46.1 | 53.0 | 52.6 | 83.8 | +59% |
+| peak live memory in link, MB | 127 | 157 | 151 | 115 | -24% |
+| live memory after link, MB | 46.9 | 50.2 | 47.3 | 101 | +114% |
+| peak live memory in store, MB | 177 | 226 | 197 | 324 | +65% |
+| live memory after store, MB | 95.6 | 92.9 | 99.8 | 131 | +41% |
 | space: code items | 16,056 | 19,795 | 16,056 | 24,446 | +52% |
 | space: rows | 402,264 | 361,582 | 465,965 | 515,118 | +42% |
 | space: graph in memory, MB | 84.9 | 81.3 | 89.2 | 117 | +44% |
-| space: keyword index, MB | 28.3 | 31.3 | 28.3 | 31.5 | +11% |
-| space: graph in a file, MB | 68.8 | 76.8 | 82.1 | 113 | +47% |
-| space: peak live memory, parse to store, MB | 177 | 226 | 197 | 305 | +55% |
-| index without vectors, ms | 2,928 | 2,367 | 2,367 | 2,833 | +20% |
-| - keyword index, ms | 9,862 | 12,002 | 1,027 | 3,504 | +241% |
-| index: peak memory, MB | 413 | 492 | 462 | 589 | +28% |
-| index: memory at rest, MB | 170 | 177 | 198 | 288 | +63% |
-| edit until search is current, ms | 15,953 | 15,242 | 3,937 | 7,853 | +99% |
-| - edit: scan, ms | 5,262 | 3,311 | 2,895 | 4,199 | +45% |
-| question: lookup, ms | 1.5 | 0.858 | 1.5 | 1.2 | +42% |
-| question: edges, ms | 408 | 9.2 | 276 | 16.6 | +80% |
-| question: neighbours, small file, ms | 255 | 5.1 | 122 | 6.6 | +31% |
-| question: neighbours, large file, ms | 1,666 | 274 | 354 | 392 | +43% |
-| question: related types of 12 hits, ms | 26,170 | 38,153 | 64.4 | 36.0 | -44% |
-| question: keyword search, ms | 2.9 | 2.7 | 2.9 | 3.1 | +16% |
-| saved file without vectors, MB | 68.8 | 76.8 | 82.1 | 113 | +47% |
-| question: (part) all gaps, ms | - | - | - | 1.9 | - |
+| space: keyword index, MB | 28.3 | 31.3 | 28.3 | 23.8 | -16% |
+| space: graph in a file, MB | 68.8 | 76.8 | 82.1 | 113 | +48% |
+| space: peak live memory, parse to store, MB | 177 | 226 | 197 | 324 | +65% |
+| index without vectors, ms | 3,107 | 2,376 | 2,193 | 2,792 | +27% |
+| - keyword index, ms | 10,076 | 11,917 | 943 | 994 | +5% |
+| index: peak memory, MB | 415 | 495 | 462 | 618 | +34% |
+| index: memory at rest, MB | 172 | 179 | 201 | 287 | +60% |
+| edit until search is current, ms | 14,659 | 15,012 | 3,657 | 4,851 | +33% |
+| - edit: scan, ms | 4,887 | 3,247 | 2,689 | 3,864 | +44% |
+| question: lookup, ms | 1.4 | 0.810 | 1.4 | 1.2 | +47% |
+| question: lookup that finds nothing, ms | 1.3 | 0.685 | 1.3 | 2.9 | +320% |
+| question: edges, ms | 408 | 8.9 | 260 | 15.2 | +72% |
+| question: neighbours, small file, ms | 250 | 4.9 | 105 | 5.3 | +9% |
+| question: neighbours, large file, ms | 1,736 | 264 | 309 | 212 | -20% |
+| question: related types of 12 hits, ms | 25,379 | 35,423 | 57.3 | 31.3 | -45% |
+| question: keyword search, ms | 2.7 | 2.5 | 2.7 | 1.9 | -26% |
+| holds: code items | 16,056 | 19,795 | 16,056 | 24,446 | +52% |
+| holds: rows of all tables | 402,264 | 361,582 | 465,965 | 515,118 | +42% |
+| saved file without vectors, MB | 68.8 | 76.8 | 82.1 | 113 | +48% |
+| question: (part) all gaps, ms | - | - | - | 0.268 | - |
+| step: parse, ms | - | 637 | - | 910 | +43% |
+| step: link, ms | - | 329 | - | 152 | -54% |
+| step: store, ms | - | 1,459 | - | 1,800 | +23% |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
@@ -949,52 +1107,109 @@ Tables that differ most: rows, kB in memory, bytes for each row
 | `crate_ids` | - | 51, 6852, 134345 | - | 58, 8264, 142484 |
 | `type_relation_by_target` | - | - | 26542, 4452, 168 | - |
 | `param` | 26, 4, 161 | 16227, 3117, 192 | 26, 5, 182 | 23144, 4416, 191 |
-| `macro_call` | - | 238, 590, 2479 | - | 6750, 3889, 576 |
+| `macro_call` | - | 238, 590, 2479 | - | 6750, 3930, 582 |
 
-Made text, nomon: 238 calls, 523950 bytes, 238 distinct with 523950 bytes (saves 0%), largest group 1; 5646 items, 838755 bytes, 2034 distinct with 513792 bytes (saves 39%), largest group 752;  bytes belong to items,  to calls that made none; rows of texts in memory 556282 bytes, with each text once 586492
+Made text, nomon: 238 calls, 523950 bytes, 238 distinct with 523950 bytes (saves 0%), largest group 1; 5646 items, 838755 bytes, 2034 distinct with 513792 bytes (saves 39%), largest group 752; 508479 bytes belong to items, 0 to calls that made none; rows of texts in memory 556282 bytes, with each text once 586492
 
-Made text, merged: 6750 calls, 1268576 bytes, 6428 distinct with 1239094 bytes (saves 2%), largest group 117; 16809 items, 1908568 bytes, 8231 distinct with 1229457 bytes (saves 36%), largest group 1829; 1253105 bytes belong to items, 0 to calls that made none; rows of texts in memory 2174204 bytes, with each text once 2998892
+Made text, merged: 6750 calls, 1268576 bytes, 6428 distinct with 1239094 bytes (saves 2%), largest group 117; 16809 items, 1908568 bytes, 8231 distinct with 1229457 bytes (saves 36%), largest group 1829; 1253105 bytes belong to items, 0 to calls that made none; rows of texts in memory 2174204 bytes, with each text once 2998778
+
+### `ash, no vector index`
+
+|  | start | nomon | wren | merged | merged to the better |
+|---|---|---|---|---|---|
+| index until search ready, ms | - | 155,003 | 4,876 | 7,431 | +52% |
+| - collect items, ms | - | 136,924 | 529 | 1,349 | +155% |
+| - vectors, ms | - | 1,843 | 1,167 | 2,139 | +83% |
+| - keyword index, ms | - | 13,577 | 926 | 1,160 | +25% |
+| index, CPU ms | - | 158,211 | 6,310 | 9,351 | +48% |
+| index: peak memory, MB | - | 844 | 586 | 761 | +30% |
+| index: memory at rest, MB | - | 337 | 290 | 379 | +30% |
+| edit until search is current, ms | - | 18,670 | 4,005 | 5,040 | +26% |
+| - edit: scan, ms | - | 3,839 | 2,711 | 3,725 | +37% |
+| question: lookup, ms | - | 0.894 | 1.4 | 1.1 | +23% |
+| question: lookup that finds nothing, ms | - | - | 1.3 | 2.8 | +121% |
+| question: edges, ms | - | 9.9 | 250 | 15.1 | +52% |
+| question: neighbours, small file, ms | - | 5.4 | 108 | 5.2 | -5% |
+| question: neighbours, large file, ms | - | 288 | 307 | 205 | -29% |
+| question: related types of 12 hits, ms | - | 41,008 | 57.3 | 29.0 | -49% |
+| question: keyword search, ms | - | 2.9 | 2.4 | 1.8 | -25% |
+| question: search by meaning, ms | - | 0.553 | 0.427 | 97.3 | +22669% |
+| holds: code items | - | 19,795 | 16,056 | 24,446 | +52% |
+| holds: rows of all tables | - | 381,257 | 481,901 | 534,793 | +40% |
+| saved file, MB | - | 118 | 116 | 155 | +34% |
+| question: (part) all gaps, ms | - | - | - | 0.269 | - |
 
 ### `ploke`
 
 |  | start | nomon | wren | merged | merged to the better |
 |---|---|---|---|---|---|
-| index without vectors, ms | 56,300 | 4,838 | 8,860 | 7,129 | +47% |
-| - keyword index, ms | 5,957 | 4,634 | 2,447 | 4,109 | +68% |
-| index: peak memory, MB | 694 | 460 | 454 | 651 | +43% |
-| index: memory at rest, MB | 270 | 239 | 250 | 393 | +65% |
-| edit until search is current, ms | 9,137 | 4,846 | 2,974 | 4,273 | +44% |
-| - edit: scan, ms | 3,263 | 13.9 | 300 | 77.5 | +457% |
-| edit in the largest crate until search is current, ms | 11,990 | 7,382 | 5,794 | 7,735 | +34% |
-| - edit in the largest crate: scan, ms | 5,854 | 2,692 | 3,241 | 3,483 | +29% |
-| question: lookup, ms | 4.0 | 1.4 | 3.7 | 1.7 | +27% |
-| question: edges, ms | 709 | 11.6 | 595 | 45.2 | +290% |
-| question: neighbours, small file, ms | 342 | 5.0 | 253 | 5.3 | +7% |
-| question: neighbours, large file, ms | 379 | 27.5 | 267 | 32.0 | +16% |
-| question: related types of 12 hits, ms | 34,004 | 39,626 | 19.8 | 14.2 | -28% |
-| question: keyword search, ms | 3.7 | 3.8 | 3.6 | 3.9 | +9% |
-| saved file without vectors, MB | 139 | 148 | 160 | 238 | +61% |
-| space: code items | 25,700 | 29,810 | 25,700 | 41,722 | +62% |
-| space: rows | 733,637 | 608,053 | 835,354 | 989,873 | +63% |
-| space: graph in memory, MB | 168 | 141 | 155 | 236 | +67% |
-| space: keyword index, MB | 80.1 | 92.7 | 80.1 | 96.1 | +20% |
-| space: graph in a file, MB | 139 | 148 | 160 | 238 | +61% |
-| space: peak live memory, parse to store, MB | 349 | 268 | 276 | 418 | +56% |
-| question: (part) all gaps, ms | - | - | - | 407 | - |
+| space: code items | 25,700 | 29,810 | 25,700 | 45,704 | +78% |
+| space: rows | 733,637 | 608,053 | 835,354 | 1,148,279 | +89% |
+| space: graph in memory, MB | 168 | 141 | 155 | 281 | +100% |
+| space: keyword index, MB | 80.1 | 92.7 | 80.1 | 57.3 | -28% |
+| space: graph in a file, MB | 139 | 148 | 160 | 272 | +84% |
+| space: peak live memory, parse to store, MB | 349 | 268 | 276 | 506 | +88% |
+| index without vectors, ms | 49,585 | 5,078 | 9,003 | 8,319 | +64% |
+| - keyword index, ms | 5,154 | 4,936 | 2,540 | 1,896 | -25% |
+| index: peak memory, MB | 721 | 456 | 451 | 769 | +71% |
+| index: memory at rest, MB | 275 | 244 | 243 | 467 | +92% |
+| edit until search is current, ms | 8,107 | 5,219 | 2,893 | 1,987 | -31% |
+| - edit: scan, ms | 2,822 | 16.0 | 304 | 87.5 | +446% |
+| edit in the largest crate until search is current, ms | 10,510 | 8,063 | 6,008 | 5,895 | -2% |
+| - edit in the largest crate: scan, ms | 5,156 | 2,940 | 3,417 | 4,029 | +37% |
+| question: lookup, ms | 3.6 | 1.6 | 4.0 | 1.9 | +19% |
+| question: lookup that finds nothing, ms | 3.3 | 1.3 | 3.7 | 9.6 | +616% |
+| question: edges, ms | 614 | 12.6 | 592 | 40.6 | +222% |
+| question: neighbours, small file, ms | 298 | 5.4 | 272 | 5.4 | +0% |
+| question: neighbours, large file, ms | 325 | 30.7 | 277 | 27.8 | -10% |
+| question: related types of 12 hits, ms | 27,617 | 39,910 | 21.6 | 15.3 | -29% |
+| question: keyword search, ms | 3.2 | 3.7 | 4.1 | 1.5 | -60% |
+| holds: code items | 25,700 | 29,810 | 25,700 | 45,704 | +78% |
+| holds: rows of all tables | 733,637 | 608,053 | 835,354 | 1,148,279 | +89% |
+| saved file without vectors, MB | 139 | 148 | 160 | 272 | +84% |
+| question: (part) all gaps, ms | - | - | - | 37.2 | - |
 
 Tables that differ most: rows, kB in memory, bytes for each row
 
 |  | start | nomon | wren | merged |
 |---|---|---|---|---|
 | `id_crate` | 235551, 37913, 161 | - | 210266, 33841, 161 | - |
-| `crate_ids` | - | 983, 11543, 11743 | - | 1224, 16685, 13631 |
-| `type_use` | 63772, 12900, 202 | 73808, 15827, 214 | 63805, 12461, 195 | 135566, 29011, 214 |
-| `type_user` | - | - | - | 84756, 16204, 191 |
-| `macro_call` | - | 1004, 3735, 3720 | - | 19661, 14487, 737 |
+| `type_use` | 63772, 12900, 202 | 73808, 15827, 214 | 63805, 12461, 195 | 165333, 35546, 215 |
+| `type_user` | - | - | - | 112179, 21545, 192 |
+| `crate_ids` | - | 983, 11543, 11743 | - | 1230, 19264, 15662 |
+| `macro_call` | - | 1004, 3735, 3720 | - | 20399, 16012, 785 |
 | `type_use_by_root` | - | - | 63805, 12461, 195 | - |
-| `syntax_edge` | 118891, 23592, 198 | 126272, 25098, 199 | 118896, 23593, 198 | 155042, 30951, 200 |
-| `type_contains_by_child` | - | - | 41919, 7228, 172 | - |
+| `syntax_edge` | 118891, 23592, 198 | 126272, 25098, 199 | 118896, 23593, 198 | 163053, 32593, 200 |
+| `item_of_call` | - | 5130, 992, 193 | - | 39570, 7557, 191 |
 
-Made text, nomon: 939 calls, 3457705 bytes, 934 distinct with 3457035 bytes (saves 0%), largest group 6; 5109 items, 4040820 bytes, 3251 distinct with 3704198 bytes (saves 8%), largest group 76; 3094188 bytes belong to items, 297468 to calls that made none; rows of texts in memory 3584660 bytes, with each text once 3707332
+Made text, nomon: 939 calls, 3457705 bytes, 934 distinct with 3457035 bytes (saves 0%), largest group 6; 5109 items, 4040820 bytes, 3251 distinct with 3704198 bytes (saves 8%), largest group 76; 3094188 bytes belong to items, 297468 to calls that made none; rows of texts in memory 3584660 bytes, with each text once 3707322
 
-Made text, merged: 15430 calls, 6113808 bytes, 14138 distinct with 5982936 bytes (saves 2%), largest group 15; 31538 items, 7515281 bytes, 17345 distinct with 6274951 bytes (saves 17%), largest group 3901; 5267321 bytes belong to items, 778297 to calls that made none; rows of texts in memory 8181914 bytes, with each text once 9937187
+Made text, merged: 19319 calls, 6915557 bytes, 17732 distinct with 6726393 bytes (saves 3%), largest group 15; 39549 items, 8893799 bytes, 21119 distinct with 7021013 bytes (saves 21%), largest group 3901; 6068841 bytes belong to items, 778297 to calls that made none; rows of texts in memory 9503979 bytes, with each text once 11681775
+
+### `ploke, no vector index`
+
+|  | start | nomon | wren | merged | merged to the better |
+|---|---|---|---|---|---|
+| index until search ready, ms | - | 262,597 | 13,876 | 19,345 | +39% |
+| - collect items, ms | - | 248,674 | 826 | 5,482 | +564% |
+| - vectors, ms | - | 2,879 | 2,146 | 3,466 | +62% |
+| - keyword index, ms | - | 5,232 | 2,398 | 2,177 | -9% |
+| index, CPU ms | - | 271,267 | 18,149 | 27,959 | +54% |
+| index: peak memory, MB | - | 1,021 | 705 | 968 | +37% |
+| index: memory at rest, MB | - | 461 | 395 | 604 | +53% |
+| edit until search is current, ms | - | 5,647 | 3,404 | 2,661 | -22% |
+| - edit: scan, ms | - | 20.7 | 273 | 79.1 | +282% |
+| edit in the largest crate until search is current, ms | - | 10,397 | 6,194 | 6,451 | +4% |
+| - edit in the largest crate: scan, ms | - | 2,740 | 2,994 | 3,866 | +41% |
+| question: lookup, ms | - | 1.5 | 3.5 | 1.7 | +11% |
+| question: lookup that finds nothing, ms | - | - | 3.3 | 9.1 | +174% |
+| question: edges, ms | - | 11.4 | 577 | 38.7 | +241% |
+| question: neighbours, small file, ms | - | 5.4 | 241 | 5.0 | -6% |
+| question: neighbours, large file, ms | - | 27.6 | 255 | 26.1 | -5% |
+| question: related types of 12 hits, ms | - | 40,956 | 19.1 | 13.8 | -28% |
+| question: keyword search, ms | - | 3.3 | 3.5 | 1.4 | -59% |
+| question: search by meaning, ms | - | 0.534 | 0.391 | 112 | +28634% |
+| holds: code items | - | 29,810 | 25,700 | 45,704 | +78% |
+| holds: rows of all tables | - | 636,836 | 860,027 | 1,178,044 | +85% |
+| saved file, MB | - | 208 | 212 | 335 | +60% |
+| question: (part) all gaps, ms | - | - | - | 34.8 | - |
