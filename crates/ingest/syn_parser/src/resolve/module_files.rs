@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use fxhash::{FxHashMap, FxHashSet};
 
-use super::{ModuleTreeError, module_tree::PathNormalize};
+use super::{ModuleTreeError, module_tree::PathNormalize, readings::Reading};
 use crate::parser::{
     ParsedCodeGraph,
     graph::{CodeGraph, GraphAccess},
@@ -169,7 +169,10 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
 /// The modules of some files by file and by the module around them. One serves all targets of a package.
 pub(crate) struct ModuleIndex<'a> {
     files: Vec<&'a ParsedCodeGraph>,
+    /// Without the further readings of a file, see [`super::readings`].
     by_file: FxHashMap<PathBuf, &'a ModuleNode>,
+    by_line: FxHashMap<ModuleNodeId, &'a Reading>,
+    by_id: FxHashMap<ModuleNodeId, &'a ModuleNode>,
     children: Children<'a>,
     /// Made when the first module that a macro made is met: few packages have one.
     calls: OnceCell<FxHashMap<MacroCallNodeId, &'a MacroCall>>,
@@ -183,15 +186,41 @@ impl<'a> ModuleIndex<'a> {
     /// `files`: a merged graph, or files that are not merged yet.
     fn of_files(files: impl IntoIterator<Item = &'a ParsedCodeGraph>) -> Self {
         let files: Vec<_> = files.into_iter().collect();
-        let modules = files.iter().flat_map(|file| file.modules());
+        let (mut by_file, mut by_id) = (FxHashMap::default(), FxHashMap::default());
+        for file in &files {
+            for module in file.modules() {
+                if let Some(path) = module.file_path() {
+                    by_id.insert(module.id, module);
+                    if !file.read_modules.is_copy(module.id) {
+                        by_file.insert(path.normalize(), module);
+                    }
+                }
+            }
+        }
+        let lines = files.iter().flat_map(|file| file.read_modules.lines());
         Self {
-            by_file: modules
-                .filter_map(|module| Some((module.file_path()?.normalize(), module)))
-                .collect(),
+            by_line: lines.collect(),
+            by_file,
+            by_id,
             // A link between a module and one in it does not leave the file.
             children: files.iter().flat_map(|file| children_of(*file)).collect(),
             calls: OnceCell::new(),
             files,
+        }
+    }
+
+    /// The module of a file that is the root of a target.
+    pub(crate) fn root(&self, path: &Path) -> Option<&'a ModuleNode> {
+        self.by_file.get(&path.normalize()).copied()
+    }
+
+    /// The module of the file that a `mod` line leads to. Files that were not parsed together do not say to which line
+    /// they belong.
+    fn module_of(&self, line: ModuleNodeId, path: &Path) -> Option<&'a ModuleNode> {
+        let first = self.by_file.get(path).copied()?;
+        match self.by_line.get(&line) {
+            Some(Reading::Module(module)) => self.by_id.get(module).copied(),
+            _ => Some(first),
         }
     }
 
@@ -243,10 +272,7 @@ impl ModuleFiles {
         index: &ModuleIndex<'_>,
         is_unparsed: impl Fn(&Path) -> bool,
     ) -> Result<Self, ModuleTreeError> {
-        let ModuleIndex {
-            by_file, children, ..
-        } = index;
-
+        let children = &index.children;
         let root_file = &root
             .file_path()
             .ok_or(ModuleTreeError::RootModuleNotFileBased(root.id))?
@@ -267,6 +293,14 @@ impl ModuleFiles {
                     continue;
                 }
 
+                match index.by_line.get(&child.id) {
+                    Some(Reading::Unparsed(error)) => {
+                        return Err(ModuleTreeError::SynParserError(error.clone()));
+                    }
+                    // `ParsedCodeGraph::merge_targets` lists it.
+                    Some(Reading::Circle) => continue,
+                    Some(Reading::Module(_)) | None => {}
+                }
                 let attr = extract_path_attr_from_node(*child);
                 let mut file = None;
                 for (candidate, place) in place.files_of(child)? {
@@ -274,7 +308,7 @@ impl ModuleFiles {
                         found.unparsed.insert(candidate);
                         continue;
                     }
-                    match (by_file.get(&candidate), file.take()) {
+                    match (index.module_of(child.id, &candidate), file.take()) {
                         (Some(second), Some((first, _))) => {
                             let first: &ModuleNode = first;
                             return Err(ModuleTreeError::DuplicatePath {
@@ -283,7 +317,7 @@ impl ModuleFiles {
                                 conflicting_id: second.id.as_any(),
                             });
                         }
-                        (Some(found), None) => file = Some((*found, place)),
+                        (Some(found), None) => file = Some((found, place)),
                         (None, _) if attr.is_some() => {
                             missing_path_attr(child, &candidate, root_file)?;
                         }
@@ -304,7 +338,7 @@ impl ModuleFiles {
                         target: file.id,
                     },
                 });
-                // A file can be mounted twice. rustc then has two modules; here the first path counts.
+                // Files that were parsed together have a module for each line.
                 if !found.paths.contains_key(&file.id) {
                     found.paths.insert(file.id, path);
                     queue.push_back((file.id, place));

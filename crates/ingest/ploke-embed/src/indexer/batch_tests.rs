@@ -187,14 +187,15 @@ async fn an_item_whose_file_changed_since_its_batch_was_read_gets_no_vector() {
     assert!(others.iter().all(|item| !left.contains(&item.id)));
 }
 
-/// Asks for each text once in a run, over all its batches.
-#[tokio::test]
-async fn items_with_the_same_text_get_the_same_vector() {
+/// Embeds a fixture with a model that gives another vector each time it is asked, and checks that it was asked for each
+/// text once. Returns the items of each text, and the number of the batch of each.
+async fn each_text_is_asked_once(fixture: &'static str) -> BTreeMap<String, Vec<(Uuid, usize)>> {
     let uneven = EmbeddingProcessor::new(EmbeddingSource::Cozo(CozoBackend {
         endpoint: "mock://uneven".to_string(),
         dimensions: 384,
     }));
-    let task = task(fixture(), uneven);
+    let db = setup_db_full_multi_embedding(fixture).expect("the fixture is stored");
+    let task = task(db, uneven);
     let mut texts = read_all_snippets(&task.db, &task.io).await.expect("texts");
     let listed = task.db.list_pending().expect("listed").into_iter();
     let places: Vec<Uuid> = listed.map(|item| item.id).collect();
@@ -206,8 +207,6 @@ async fn items_with_the_same_text_get_the_same_vector() {
     for (id, text) in &texts {
         groups.entry(text).or_default().push(*id);
     }
-    let far = |ids: &Vec<Uuid>| ids.iter().any(|id| batch_of(id) != batch_of(&ids[0]));
-    assert!(groups.values().any(far), "equal texts in one batch only");
 
     let (result, _) = run(&task).await;
     result.expect("a run");
@@ -221,6 +220,28 @@ async fn items_with_the_same_text_get_the_same_vector() {
         different.insert(first.iter().map(|part| part.to_bits()).collect::<Vec<_>>());
     }
     assert_eq!(different.len(), groups.len(), "other texts, other vectors");
+    let groups = groups.into_iter().map(|(text, ids)| {
+        let ids = ids.into_iter().map(|id| (id, batch_of(&id)));
+        (text.clone(), ids.collect())
+    });
+    groups.collect()
+}
+
+/// Asks for each text once in a run, over all its batches.
+#[tokio::test]
+async fn items_with_the_same_text_get_the_same_vector() {
+    let groups = each_text_is_asked_once("fixture_nodes").await;
+    let far = |items: &Vec<(Uuid, usize)>| items.iter().any(|(_, batch)| *batch != items[0].1);
+    assert!(groups.values().any(far), "equal texts in one batch only");
+}
+
+/// `logical_mod_1` and `logical_mod_2` are both `shared_target.rs`.
+#[tokio::test]
+async fn the_text_of_a_file_with_two_modules_goes_to_the_model_once() {
+    let groups = each_text_is_asked_once("fixture_spp_edge_cases").await;
+    let mut shared = groups.iter();
+    let shared = shared.find(|(text, _)| text.contains("fn item_in_shared_target"));
+    assert_eq!(shared.expect("the function").1.len(), 2);
 }
 
 fn left(db: &Database) -> BTreeSet<Uuid> {

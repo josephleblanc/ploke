@@ -246,7 +246,10 @@ for a more fuzzy search."#
                     ),
                 }));
             }
-            Ok(_) => {
+            Ok(found) => {
+                if let Some(message) = lookup_support::made_differently(&found.nodes) {
+                    return Err(ploke_error::Error::Domain(DomainError::Ui { message }));
+                }
                 let err = ploke_error::Error::Internal(InternalError::InvalidState(
                     "Multiple items matched search query. This violates an invariant that all items are unique when searched for using file path, module path, and item name. Please consider filing an issue at the ploke github.",
                 ));
@@ -269,10 +272,11 @@ for a more fuzzy search."#
                 )));
             }
         };
-        let resolved_item_id = found.nodes[0].id();
         let item = found.nodes.into_iter().next().ok_or_else(|| {
             ploke_error::Error::Internal(InternalError::CompilerError("no item".to_string()))
         })?;
+        let item = item.into_text();
+        let resolved_item_id = item.id();
         let snippet = lookup_support::show_item(&ctx.state.io_handle, item).await?;
         let concise_context = ConciseContext {
             id: resolved_item_id,

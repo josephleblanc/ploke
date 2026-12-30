@@ -50,6 +50,7 @@ pub mod path_attribute;
 #[cfg(feature = "typed_type_graph")]
 pub mod name_lookup;
 pub mod prune_unlinked_imports;
+mod shared_files;
 #[cfg(feature = "typed_type_graph")]
 pub mod stable_ids;
 #[cfg(feature = "typed_type_graph")]

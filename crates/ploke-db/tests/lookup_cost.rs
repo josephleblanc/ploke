@@ -148,7 +148,7 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
     }
     let id_of = |table: &str, name: &str| {
         let found = find_item_texts(&db, table, Some(&file), &path, name).expect("lookup");
-        found[0].id()
+        found[0].text().id()
     };
     let (desk, lamp) = (id_of("struct", "Desk"), id_of("macro", "lamp"));
     count("made by".to_string(), &mut || {

@@ -140,6 +140,8 @@ impl From<TypeUseRole> for UseKind {
 pub struct ModulePlace {
     pub file_path: PathBuf,
     pub module_path: Vec<String>,
+    /// Two programs can both have a file at the same path, each as a module of its own.
+    pub id: Uuid,
 }
 
 /// Those in one package that use an item.
@@ -314,7 +316,7 @@ is_module[id] := climbed[id], *module{{ id @ 'NOW' }}
 in_module[id, module, owner] := wanted[id], is_module[id], module = id, owner = null
 in_module[id, module, owner] := wanted[id], not is_module[id], outer_of[id, module], is_module[module], owner = null
 in_module[id, module, owner] := wanted[id], outer_of[id, owner], not is_module[owner], outer_of[owner, module]
-?[id, namespace, file_path, path, owner] := near[id, file], *file_mod{{ owner_id: file, namespace, file_path @ 'NOW' }},
+?[id, namespace, file_path, path, owner, module] := near[id, file], *file_mod{{ owner_id: file, namespace, file_path @ 'NOW' }},
     in_module[id, module, owner], *module{{ id: module, path @ 'NOW' }}
 {COMPUTE_ONCE}
 "#
@@ -327,6 +329,7 @@ in_module[id, module, owner] := wanted[id], outer_of[id, owner], not is_module[o
             module: ModulePlace {
                 file_path: to_string(&row[2])?.into(),
                 module_path: to_string_list(&row[3])?,
+                id: to_uuid(&row[5])?,
             },
             owner: match &row[4] {
                 DataValue::Null => None,
