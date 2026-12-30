@@ -226,17 +226,19 @@ pub fn init_tracing() -> LoggingGuards {
         !matches!(metadata.target(), "api_json" | FULL_RESPONSE_TARGET)
     }));
 
-    // Install both layers on the global registry
-    let _ = tracing_subscriber::registry()
-        .with(main_layer.with_filter(main_filter)) // normal app logs -> ploke.log
-        .with(embed_pipeline_layer.with_filter(only_embed_pipeline))
-        .with(api_layer.with_filter(only_api_json)) // api_json events -> api_responses.log
-        .with(chat_layer.with_filter(only_chat)) // chat events -> chat_*.log
-        .with(message_update_layer.with_filter(only_message_updates)) // message update events -> message_update_*.log
-        .with(finish_reason_layer.with_filter(only_finish_reason)) // finish reason events -> finish_reason_*.log
-        .with(tool_calls_layer.with_filter(only_tool_calls)) // tool call events -> tool_calls_*.log
-        .with(tokens_layer.with_filter(only_tokens)) // token diag events -> tokens_*.log
-        .try_init();
+    // A list of boxed layers, and not one `with` for each: that puts the type of all layers before it into each layer, several
+    // times. With eight of them, names of functions were longer than 1 MB, and debug information made each program 700 MB larger.
+    let layers = vec![
+        main_layer.with_filter(main_filter).boxed(), // normal app logs -> ploke.log
+        embed_pipeline_layer.with_filter(only_embed_pipeline).boxed(),
+        api_layer.with_filter(only_api_json).boxed(), // api_json events -> api_responses.log
+        chat_layer.with_filter(only_chat).boxed(), // chat events -> chat_*.log
+        message_update_layer.with_filter(only_message_updates).boxed(), // message update events -> message_update_*.log
+        finish_reason_layer.with_filter(only_finish_reason).boxed(), // finish reason events -> finish_reason_*.log
+        tool_calls_layer.with_filter(only_tool_calls).boxed(), // tool call events -> tool_calls_*.log
+        tokens_layer.with_filter(only_tokens).boxed(), // token diag events -> tokens_*.log
+    ];
+    let _ = tracing_subscriber::registry().with(layers).try_init();
 
     LoggingGuards {
         main: main_guard,
