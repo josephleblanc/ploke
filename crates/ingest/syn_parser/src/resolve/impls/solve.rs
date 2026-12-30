@@ -391,7 +391,13 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             (Ty::Assoc(own), Ty::Assoc(other)) if self.is_same_assoc(own, other)? => true,
             (Ty::Assoc(of), other) | (other, Ty::Assoc(of)) => match self.value_of(of)? {
-                AssocValue::Known(ty) => self.unify(&ty, other)?,
+                // The value can have the same associated type in it: `type Out = <T as Shape>::Out`.
+                AssocValue::Known(ty) => {
+                    self.depth += 1;
+                    let is_same = self.unify(&ty, other);
+                    self.depth -= 1;
+                    is_same?
+                }
                 AssocValue::None => false,
                 AssocValue::Fixed => match other {
                     Ty::Assoc(of) => match self.value_of(of)? {

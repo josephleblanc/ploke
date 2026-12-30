@@ -200,6 +200,29 @@ impl<T: Foo> Tr for T { type Out = u8; }";
     assert_eq!(answer(&impls, node, true), "open");
 }
 
+/// Such code has no answer in rustc: "overflow evaluating the requirement". ploke must come to an end too.
+#[test]
+fn a_value_that_has_itself_inside() {
+    let lib = "pub trait Out { type Out; } pub trait Of<X> { type Out; } pub struct Lamp;
+pub trait Tr {} impl Tr for Lamp {} impl<X> Of<X> for Lamp { type Out = X; }
+impl<T: Out> Out for T where <T as Out>::Out: Tr { type Out = <T as Out>::Out; }
+pub struct Ask0(<Lamp as Out>::Out, dyn Tr);
+pub struct Ask1(<<Lamp as Out>::Out as Of<u8>>::Out, dyn Tr);
+pub struct Ask2<T>(<T as Out>::Out, dyn Tr) where T: Out<Out = Vec<<T as Out>::Out>>;
+pub struct Ask3<T>(<<T as Out>::Out as Of<u8>>::Out, dyn Tr) where T: Out<Out = Vec<<T as Out>::Out>>;
+pub struct Ask4<T, U>(<T as Out>::Out, dyn Tr) where T: Out<Out = <U as Out>::Out>, U: Out<Out = <T as Out>::Out>;";
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    for name in ["Ask0", "Ask1", "Ask2", "Ask3", "Ask4", "Ask0", "Ask1"] {
+        let mut nodes = graph.defined_types().iter().filter_map(|node| match node {
+            TypeDefNode::Struct(node) if node.name == name => Some(node),
+            _ => None,
+        });
+        let node = nodes.next().expect("the question");
+        assert_ne!(answer(&impls, node, false), "yes", "{name}");
+    }
+}
+
 /// A bound counts before an impl, also where it says less. `alias-bound-preference.rs`, `param-candidate-shadows-project.rs`.
 #[test]
 fn bounds_hide_impls() {
