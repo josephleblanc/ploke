@@ -13,6 +13,8 @@ mod source_to_rows;
 #[cfg(feature = "type_bearing_ids")]
 pub mod test_queries;
 #[cfg(feature = "typed_type_graph")]
+mod truth;
+#[cfg(feature = "typed_type_graph")]
 pub mod type_graph_queries;
 #[cfg(feature = "typed_type_graph")]
 mod types_as_rows;
