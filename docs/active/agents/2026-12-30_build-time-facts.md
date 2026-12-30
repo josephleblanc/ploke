@@ -39,7 +39,7 @@ Base machine, edit in `crates/ingest/syn_parser/src/resolve/impls/solve.rs`, the
 | | Without incremental | With incremental | From nothing |
 |---|---|---|---|
 | debug | 43 to 44 s | 11 to 12 s (+1.8 GB) | not measured |
-| `--release` | 172 to 173 s | see the log of the owner's session | 450 s, 508 crates |
+| `--release` | 172 to 173 s | **not known**: the disk was full (it needs more than the 1.5 GB that were free), and both builds failed | 450 s, 508 crates |
 
 - `CARGO_INCREMENTAL=0` stands in about 2% of the build commands of 29 Dec, in a third from 00:00 to 09:00 on 30 Dec, and in over 90% since noon. Reason in the notes: disk space. Nobody measured what it costs.
 - Cargo never builds `--release` incrementally unless told to. The comparisons with rustc (`xtask compare-rustc`, `check-reach`, `read-packages`) are mostly run as `--release`.
