@@ -427,7 +427,6 @@ impl<'a> Links<'a> {
             return Ok(known.with(args).unwrap_or(Ty::Open(Some(any))));
         }
         Ok(Ty::Outside {
-            id: Some(any),
             path: path.clone(),
             args,
         })
@@ -751,7 +750,7 @@ impl<'a> Links<'a> {
         match self.known.trait_at(&path) {
             Some(id) => TraitKey::Std(id),
             None => TraitKey::Outside {
-                id: Some(any),
+                id: path.is_empty().then_some(any),
                 path,
             },
         }

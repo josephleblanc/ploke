@@ -200,7 +200,10 @@ impl Definition {
     pub(super) fn rules(&self, edition: Edition) -> Result<&Rules, &String> {
         let read = || {
             let tokens = self.0.source.tokens(self.0.rules.clone());
-            let tokens = tokens.map_err(|error| error.to_string())?;
+            // Their numbers count in the text that has the definition, and not in the one that uses it
+            let tokens = tokens
+                .map_err(|error| error.to_string())?
+                .without_contexts();
             let rules = match &self.0.marks.std {
                 None => Rules::for_toolchain(tokens, edition, TOOLCHAIN),
                 Some(StdMacro { item: None, .. }) => {

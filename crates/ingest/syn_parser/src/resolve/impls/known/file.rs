@@ -3,11 +3,15 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{Known, StdRecord, make::Source, stored::VERSION};
+use super::{Known, StdRecord, make::Source};
 use crate::{
     error::SynParserError,
     parser::std_source::{StdError, StdSource, StdVersion, md5::md5},
 };
+
+/// Which form the files have: the MD5 of the text of `stored.rs` and of the record of the source in `small/`. A test
+/// compares it, so no file of another form is used, and two branches cannot give one name to two forms.
+pub(super) const FORM: &str = "6e1a1d4c750ae0766410c52d8790f5a8";
 
 /// Why there is no record in a file.
 #[derive(Debug)]
@@ -25,7 +29,7 @@ impl StdVersion {
             commit,
             target,
         } = self;
-        format!("ploke std {VERSION}\n{release}\n{commit}\n{target}\n")
+        format!("ploke std {FORM}\n{release}\n{commit}\n{target}\n")
     }
 
     fn file_in(&self, folder: &Path) -> PathBuf {
@@ -34,7 +38,7 @@ impl StdVersion {
             commit,
             target,
         } = self;
-        folder.join(format!("{release}-{commit}-{target}-{VERSION}"))
+        folder.join(format!("{release}-{commit}-{target}-{FORM}"))
     }
 }
 

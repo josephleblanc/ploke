@@ -418,7 +418,6 @@ impl<'i, 'a> Maker<'i, 'a> {
             Ty::Outside { path, args, .. } => {
                 self.note(format!("type {}", path.join("::")));
                 Ty::Outside {
-                    id: None,
                     path: path.clone(),
                     args: self.args(args)?,
                 }

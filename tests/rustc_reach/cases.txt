@@ -152,6 +152,12 @@ fn run() {} fn start() { macro_rules! d { () => { fn run() { door() } } } d!(); 
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
 
+== macro_not_expanded
+--- src/main.rs
+fn start() { std::thread_local! { static A: () = door() } A.with(|_| ()) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
 == path_attr
 --- src/elsewhere.rs
 pub fn go() { crate::door() }

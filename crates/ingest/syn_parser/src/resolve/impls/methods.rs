@@ -1340,7 +1340,7 @@ impl<'a> Impls<'a> {
                 let values = solver.with_vars(def);
                 let put = |leaf: Leaf<'_>| match leaf {
                     Leaf::Param(key) => values.get(key).cloned(),
-                    Leaf::Var(_) => None,
+                    Leaf::Var(_) | Leaf::ConstVar(_) => None,
                 };
                 let (receiver, output) =
                     self.signature(solver, Home::Impl(*id), *node, search.args)?;
@@ -1819,7 +1819,7 @@ impl<'a> Impls<'a> {
                 let values = solver.with_vars(def);
                 let put = |leaf: Leaf<'_>| match leaf {
                     Leaf::Param(key) => values.get(key).cloned(),
-                    Leaf::Var(_) => None,
+                    Leaf::Var(_) | Leaf::ConstVar(_) => None,
                 };
                 if let Some(subject) = subject {
                     // A doubt leaves the parameters open.

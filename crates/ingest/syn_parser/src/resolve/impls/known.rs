@@ -77,6 +77,24 @@ const MORE_PATHS: &str = "collections::hash_map::HashMap=collections::HashMap \
     collections::btree_set::BTreeSet=collections::BTreeSet collections::vec_deque::VecDeque=collections::VecDeque \
     collections::binary_heap::BinaryHeap=collections::BinaryHeap";
 
+/// What the modules `std::f32` and `std::f64` have besides `consts` and `math`.
+const FLOAT_CONSTS: [&str; 14] = [
+    "RADIX",
+    "MANTISSA_DIGITS",
+    "DIGITS",
+    "EPSILON",
+    "MIN",
+    "MIN_POSITIVE",
+    "MAX",
+    "MIN_EXP",
+    "MAX_EXP",
+    "MIN_10_EXP",
+    "MAX_10_EXP",
+    "NAN",
+    "INFINITY",
+    "NEG_INFINITY",
+];
+
 static KNOWN: LazyLock<Known> = LazyLock::new(|| Known::read(include_str!("std_items.rs")));
 
 /// The library in front of the path of an item.
@@ -1005,6 +1023,46 @@ impl Known {
             .iter()
             .map(|path| TraitKey::Std(self.trait_named(path)));
         Some(traits.collect())
+    }
+
+    /// Whether the module with the name of a built-in type has the next name of `path`: `["str", "from_utf8"]`.
+    pub(super) fn is_beside_type(&self, path: &[String]) -> bool {
+        let [module, name, ..] = path else {
+            return false;
+        };
+        if self.is_whole {
+            let path = ["std", module, name].map(str::to_string);
+            return !self.tree.at(&path).is_empty();
+        }
+        // A built-in type has no types in it.
+        let is_type = name.starts_with(char::is_uppercase) && name.contains(char::is_lowercase);
+        is_type
+            || match &module[..] {
+                "str" => {
+                    name == "pattern"
+                        || (name.starts_with("from_") && name.contains("utf8"))
+                        || name.starts_with("from_raw_parts")
+                        || name == "convert_while_ascii"
+                }
+                "char" => {
+                    let names = [
+                        "decode_utf16",
+                        "encode_utf16_raw",
+                        "encode_utf8_raw",
+                        "encode_utf8_raw_unchecked",
+                        "from_digit",
+                        "from_u32",
+                        "from_u32_unchecked",
+                    ];
+                    let consts = ["MAX", "REPLACEMENT_CHARACTER", "UNICODE_VERSION"];
+                    names.contains(&&name[..]) || consts.contains(&&name[..])
+                }
+                "f16" | "f128" => name == "consts" || name == "math",
+                "f32" | "f64" => {
+                    name == "consts" || name == "math" || FLOAT_CONSTS.contains(&&name[..])
+                }
+                _ => name == "MIN" || name == "MAX",
+            }
     }
 
     /// Whether `path`, at which there is no trait that ploke knows, names something else of `std`.

@@ -414,8 +414,12 @@ impl std::future::IntoFuture for Soon { type Output = Dark; type IntoFuture = La
     );
 }
 
-/// The answer in `fn ask(a: A, b: B, given: C)`, which can have bounds, as `runs | type`.
-fn answer(lib: &str, code: &str) -> String {
+/// Reads the outcome of `code` in `fn ask(a: A, b: B, given: C)`, which can have bounds.
+fn outcome<R>(
+    lib: &str,
+    code: &str,
+    read: impl FnOnce(&ParsedCodeGraph, &Impls<'_>, Outcome) -> R,
+) -> R {
     let (graph, trees) = parse(&format!("pub fn ran(_: &'static str) {{}}\n{lib}"));
     let impls: Impls<'_> = impls_of_trees(&graph, &trees).expect("impls").remove(0);
     let ask = graph.functions().iter().find(|node| node.name == "ask");
@@ -426,9 +430,19 @@ fn answer(lib: &str, code: &str) -> String {
     let mut types: Vec<Ty> = types.collect();
     types.resize(3, Ty::Tuple(Vec::new()));
     let operation = operation(code, &types[1], &types[2]);
-    let Outcome { runs, ty } = impls
+    let found = impls
         .operation(&site, &types[0], operation)
         .expect("an answer");
+    read(&graph, &impls, found)
+}
+
+/// The answer as `runs | type`.
+fn answer(lib: &str, code: &str) -> String {
+    outcome(lib, code, shown)
+}
+
+fn shown(graph: &ParsedCodeGraph, impls: &Impls<'_>, found: Outcome) -> String {
+    let Outcome { runs, ty } = found;
     let causes = |gaps: &[syn_parser::resolve::impls::Doubt]| {
         let gaps = gaps.iter().map(|gap| format!("? {}", impls.reason(gap)));
         gaps.collect::<Vec<_>>()
@@ -442,7 +456,7 @@ fn answer(lib: &str, code: &str) -> String {
     };
     let mut names: Vec<_> = methods
         .iter()
-        .filter_map(|own| name_of(&graph, own))
+        .filter_map(|own| name_of(graph, own))
         .collect();
     names.sort();
     names.dedup();
@@ -607,5 +621,64 @@ fn what_is_not_read_is_a_gap() {
         "a + b",
         "? nothing fits",
         "? nothing fits",
+    );
+}
+
+/// An impl that is open can be each of ours, so `Impls::reach` has to list them for what `operation` gives.
+#[test]
+fn what_is_open_leads_to_our_impls() {
+    let own = "
+        pub struct Lamp; pub struct Dark;
+        impl std::ops::Add for Lamp { type Output = u8; fn add(self, _: Lamp) -> u8 { 1 } }
+        impl PartialEq for Lamp { fn eq(&self, _: &Lamp) -> bool { true } }
+        impl PartialEq for Dark { fn eq(&self, _: &Dark) -> bool { true } fn ne(&self, _: &Dark) -> bool { true } }
+        impl PartialOrd for Lamp { fn partial_cmp(&self, _: &Lamp) -> Option<std::cmp::Ordering> { None } }
+        impl Iterator for Lamp { type Item = u8; fn next(&mut self) -> Option<u8> { None } }
+        impl std::ops::Deref for Lamp { type Target = u8; fn deref(&self) -> &u8 { &1 } }
+        impl std::future::Future for Lamp { type Output = u8; fn poll(self: std::pin::Pin<&mut Self>, _: &mut std::task::Context<'_>) -> std::task::Poll<u8> { std::task::Poll::Ready(1) } }
+        impl From<Lamp> for Dark { fn from(_: Lamp) -> Dark { Dark } }
+    ";
+    let same = |ask: &str, code: &str, expected: &[&str]| {
+        let lib = format!("{own}pub fn ask{ask} {{}}");
+        let found = outcome(&lib, code, |graph, impls, found| {
+            let methods = match found.runs {
+                ploke_core::Answer::All(methods) => methods,
+                ploke_core::Answer::AtLeast(more) => more.found,
+            };
+            let reached = methods.iter().flat_map(|method| match impls.reach(method) {
+                ploke_core::Answer::All(own) => own,
+                ploke_core::Answer::AtLeast(more) => more.found,
+            });
+            let reached: Vec<_> = reached.collect();
+            let methods = graph.impls().iter().flat_map(|node| &node.methods);
+            let methods = methods.filter(|own| reached.contains(&AssocId::Method(own.id)));
+            let mut names: Vec<_> = methods.map(|own| own.name.clone()).collect();
+            names.sort();
+            names
+        });
+        assert_eq!(found, expected, "{ask} {code}");
+    };
+    same("<T: std::ops::Add>(a: T, b: T)", "a + b", &["add"]);
+    // The operator runs `eq` alone, and the code of `Option` can also ask for `ne`.
+    same("<T: PartialEq>(a: T, b: T)", "a == b", &["eq", "eq"]);
+    same(
+        "<T: PartialEq>(a: Option<T>, b: Option<T>)",
+        "a == b",
+        &["eq", "eq", "ne"],
+    );
+    // `Lamp` has no `lt`. The default can run what the trait and those above it have.
+    same(
+        "<T: PartialOrd>(a: T, b: T)",
+        "a < b",
+        &["eq", "eq", "ne", "partial_cmp"],
+    );
+    same("<T: Iterator>(a: T)", "for a", &["next"]);
+    same("(a: Box<dyn Iterator<Item = u8>>)", "for a", &["next"]);
+    same("<T: std::ops::Deref>(a: T)", "&*a", &["deref"]);
+    same("<T: std::future::Future>(a: T)", "a.await", &["poll"]);
+    same(
+        "<E, F: From<E>>(a: Result<u8, E>, b: (), given: Result<(), F>)",
+        "a?",
+        &["from"],
     );
 }

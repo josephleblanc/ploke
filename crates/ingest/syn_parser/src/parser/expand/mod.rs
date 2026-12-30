@@ -30,7 +30,9 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece, Tokens};
+use ploke_mbe::{
+    BuiltinDerive, Context, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece, Tokens,
+};
 use rayon::prelude::*;
 
 use super::nodes::{
@@ -48,6 +50,7 @@ use crate::resolve::module_tree::PathNormalize as _;
 use crate::resolve::readings::Readings;
 
 mod attributes;
+mod bodies;
 mod features;
 mod include;
 mod names;
@@ -61,6 +64,8 @@ mod words;
 
 use attributes::Helpers;
 pub(crate) use attributes::{AttributeCall, NoMacros};
+use bodies::Here;
+pub(crate) use bodies::OpenBody;
 use names::{Answer, BuiltIn, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};
@@ -71,6 +76,7 @@ pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope, StdMacro};
 pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
+pub(crate) use words::words;
 
 /// As in rustc, if no target of the package asks for more.
 const DEEPEST: usize = 128;
@@ -106,6 +112,13 @@ impl Source {
         }
     }
 
+    fn marks(&self) -> &[ItemMark] {
+        match self {
+            Self::File(_) => &[],
+            Self::Made(made) => &made.marks,
+        }
+    }
+
     fn text(&self, bytes: Range<usize>) -> &str {
         match self {
             Self::File(text) => &text[bytes],
@@ -135,7 +148,9 @@ pub(crate) struct MadeText {
     pub(crate) call: MacroCallNodeId,
     /// Its place in `CodeGraph::macro_calls`.
     index: usize,
-    tokens: Tokens,
+    pub(crate) tokens: Tokens,
+    /// What the contexts of the tokens stand for, from 1 on.
+    pub(crate) marks: Vec<ItemMark>,
     /// The text that has the call, and where in it, if another call made that.
     outer: Option<(Arc<MadeText>, Range<usize>)>,
     /// What stands in the brackets of the call in the file, if this call stands in one that another made.
@@ -164,9 +179,19 @@ pub(crate) struct Derived {
     failed: Arc<[FailedCall]>,
 }
 
+/// A call of a macro that has made items.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ItemMark {
+    pub(crate) call: MacroCallNodeId,
+    /// That of the definition.
+    pub(crate) edition: Edition,
+}
+
 /// What a call gives before it is visited.
 struct Made {
     tokens: Tokens,
+    /// See [`MadeText::marks`].
+    marks: Vec<ItemMark>,
     /// What stands in the brackets of the call.
     argument: Tokens,
     /// The file, if it is an `include!`.
@@ -194,6 +219,8 @@ pub(crate) enum Step {
     Called(Lookup),
     /// The end of what the last call makes that has not ended.
     Made,
+    /// Code with macro calls. They are expanded at the end, see [`bodies`].
+    Body(Arc<OpenBody>),
 }
 
 /// `mod name { .. }` by its place in `CodeGraph::modules`, or a block with a number of its own in the file.
@@ -356,10 +383,10 @@ impl RestatedItems {
     }
 
     /// Gives each item its place in the file, if an edit there changes this item and no other: it has to be
-    /// whole, and no second item may have the same bytes.
-    pub(crate) fn settle(mut self, graph: &mut CodeGraph) {
+    /// whole, and no second item may have the same bytes. The code of these items still has to be moved.
+    pub(crate) fn settle(mut self, graph: &mut CodeGraph) -> Vec<MovedCode> {
         if self.items.is_empty() {
-            return;
+            return Vec::new();
         }
         let items = &mut self.items;
         items.sort_by_key(|item| (item.place.start, Reverse(item.place.end)));
@@ -410,16 +437,37 @@ impl RestatedItems {
             }
             Ok::<_, Infallible>(())
         });
-        // Their code was read from what the call made, which has other spaces and no comments
-        for code in &mut graph.codes {
-            if let Some(item) = moved.get(&code.owner.into()) {
-                let text = &item.text;
-                let words = text
-                    .tokens
-                    .restated_words(item.range.clone(), &text.outermost);
-                Arc::make_mut(code).move_to_file(item.range.start, item.place.start, &words);
-            }
-        }
+        let codes = graph.codes.iter().enumerate();
+        let codes = codes.filter_map(|(index, code)| {
+            let item = moved.get(&code.owner.into())?;
+            Some(MovedCode {
+                index,
+                text: item.text.clone(),
+                range: item.range.clone(),
+                file: item.place.start,
+            })
+        });
+        codes.collect()
+    }
+}
+
+/// The code of an item whose place is one in the file. It was read from what a call made, which has other spaces and
+/// no comments. Macro calls in it are expanded with that text, so it is moved after that.
+pub(crate) struct MovedCode {
+    /// Its place in `CodeGraph::codes`.
+    index: usize,
+    text: Arc<MadeText>,
+    range: Range<usize>,
+    /// Where the item starts in the file.
+    file: usize,
+}
+
+impl MovedCode {
+    pub(crate) fn apply(&self, graph: &mut CodeGraph) {
+        let tokens = &self.text.tokens;
+        let words = tokens.restated_words(self.range.clone(), &self.text.outermost);
+        let code = Arc::make_mut(&mut graph.codes[self.index]);
+        code.move_to_file(self.range.start, self.file, &words);
     }
 }
 
@@ -488,6 +536,7 @@ struct Walk {
     /// With the module that each stands in.
     derives: Vec<(Module, Derives)>,
     attributes: Vec<(Module, AttributeCall)>,
+    bodies: Vec<(Arc<OpenBody>, Here)>,
 }
 
 /// What a call means for a further walk.
@@ -1009,6 +1058,7 @@ impl<'a> Expansion<'a> {
             outside: Vec::new(),
             derives: Vec::new(),
             attributes: Vec::new(),
+            bodies: Vec::new(),
         });
         steps.has_walk = true;
         None
@@ -1195,6 +1245,7 @@ impl<'a> Expansion<'a> {
         if self.rules.as_dependency.is_none() {
             let helpers = self.expand_derives(open);
             no_macros = self.resolve_attributes(open, &helpers);
+            self.expand_bodies(open);
         }
         for walk in &self.walks {
             for (call, question, answer) in &walk.asked {
@@ -1228,6 +1279,7 @@ impl<'a> Expansion<'a> {
             left.extend(steps.left);
             no_macros.extend(file.visit_rest(left, &gap));
             file.settle_places();
+            file.move_code();
             // From here on nobody needs the place of a call in the list.
             file.settle_attributes(&no_macros);
         }
@@ -1501,6 +1553,16 @@ impl Walk {
                 }
                 gained.mounts.push(mount);
             }
+            Step::Body(body) => {
+                if rules.as_dependency.is_none() {
+                    let here = Here {
+                        module: self.module.clone(),
+                        scope: self.scope.clone(),
+                        builds: self.builds,
+                    };
+                    self.bodies.push((body.clone(), here));
+                }
+            }
             Step::Called(_) => {}
             Step::Made => {
                 self.calls.pop();
@@ -1667,6 +1729,7 @@ impl Walk {
         };
         Ok(Some(Made {
             tokens: tokens.without_origins(),
+            marks: Vec::new(),
             argument: argument_of(call)?,
             included: Some(Arc::new(included)),
         }))
@@ -1692,6 +1755,7 @@ impl Walk {
         }
         Ok(Some(Made {
             tokens: selected.tokens,
+            marks: call.source.marks().to_vec(),
             argument,
             included: None,
         }))
@@ -1736,7 +1800,13 @@ impl Walk {
         let read = definition.rules(edition);
         let read = read.map_err(|error| CallGap::Definition(error.clone()))?;
         let argument = argument_of(call)?;
-        let made = read.expand(&argument, home.into());
+        let mut marks = call.source.marks().to_vec();
+        marks.push(ItemMark {
+            call: recorded.id,
+            edition,
+        });
+        let own = u32::try_from(marks.len()).expect("the depth of calls is limited");
+        let made = read.expand_in(&argument, home.into(), &mut |_| Context(own));
         let made = made.map_err(|error| CallGap::Call(error.to_string()))?;
         // An item says which crate `$crate` is. Else it would mean one of the crate that has the call.
         let here = names.home(self.module.target);
@@ -1746,6 +1816,7 @@ impl Walk {
         });
         Ok(Made {
             tokens: made,
+            marks,
             argument,
             included: None,
         })
@@ -1783,6 +1854,7 @@ impl Walk {
             call: id,
             index: call.index,
             tokens: made.tokens,
+            marks: made.marks,
             outer,
             outermost,
             cfgs: call.site.own_cfgs.clone(),
@@ -1955,6 +2027,7 @@ fn expand_derive(
         call: call.id,
         index,
         tokens: Tokens::unread(made),
+        marks: Vec::new(),
         outer: None,
         outermost: Arc::default(),
         cfgs: derives.site.own_cfgs.clone(),
@@ -1987,7 +2060,9 @@ fn expand_derive(
 impl From<Elsewhere> for CallGap {
     fn from(elsewhere: Elsewhere) -> Self {
         match elsewhere {
-            Elsewhere::Standard(package) => Self::OtherPackage(package),
+            Elsewhere::Standard(package) | Elsewhere::StandardMacro { package, .. } => {
+                Self::OtherPackage(package)
+            }
             Elsewhere::NotOnDisk(package) => Self::NotOnDisk(package),
             Elsewhere::Procedural { package, name, .. } => Self::Procedural { package, name },
             Elsewhere::Missing(package) => Self::NotInPackage(package),

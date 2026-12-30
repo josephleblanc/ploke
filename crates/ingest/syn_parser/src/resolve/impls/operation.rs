@@ -472,7 +472,16 @@ impl<'a> Impls<'a> {
         let further = match by {
             By::Bound => {
                 method.runs = Runs::Open(of_trait.key.clone());
-                Vec::new()
+                // Where one of our impls does not have it, the default runs, as below.
+                let is_left_out = self.of_trait(&of_trait.key, of).any(|def| match def.key {
+                    ImplKey::Own(id) => {
+                        let own = &self.links.impl_nodes[&id].methods;
+                        !own.iter().any(|own| own.name == name)
+                    }
+                    ImplKey::Std(_) => false,
+                });
+                let asked = || of.clone().has(of_trait.clone());
+                is_left_out.then(asked).into_iter().collect()
             }
             By::Impl(ImplKey::Std(_)) | By::Language => more,
             By::Impl(ImplKey::Own(id)) => {

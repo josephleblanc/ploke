@@ -3547,7 +3547,7 @@ fn named_trait_item(item: &syn::TraitItem) -> Option<(ItemKind, &syn::Ident)> {
 }
 
 /// The bytes between the brackets of a macro call or definition.
-pub(super) fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
+pub(in crate::parser) fn inside(brackets: &syn::MacroDelimiter) -> Range<usize> {
     let whole = brackets.span().join().byte_range();
     whole.start + 1..whole.end - 1
 }

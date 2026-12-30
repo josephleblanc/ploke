@@ -23,3 +23,4 @@ same_name_elsewhere	-	a::door; door; main; start
 reads_only	-	door; main; start
 switched_off	-	door; main; start
 const_table	-	door; main; start
+imported_name_is_no_trait	-	Cli::parse; door; main; start

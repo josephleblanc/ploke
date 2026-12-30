@@ -9,7 +9,7 @@ use super::super::{
     CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
     solve::Solver,
 };
-use super::{Known, Unfit, stored::VERSION};
+use super::{Known, Unfit, file::FORM};
 use crate::{
     parser::{
         graph::GraphAccess,
@@ -375,17 +375,15 @@ fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
     });
 }
 
-/// If this fails, the record of the same source has another content or form than before. Then files that were made before
-/// must not be used any more: increase `VERSION` in `stored.rs`, and put the new sum here. If only the small source in
-/// `small/` has changed, the version stays.
+/// If this fails, the record has another content or form than before. Then files that were made before must not be used any
+/// more: put the new sum into `FORM` in `file.rs`. The text of `stored.rs` is in it because the small source does not have
+/// each kind of type.
 #[test]
-fn a_record_of_another_form_has_another_version() {
-    let bytes = SMALL.0.to_bytes().expect("only items of `std`");
-    let sum: String = md5(&bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    assert_eq!((VERSION, &sum[..]), (2, "ac0ee2eb144a8575593fb63c8e715fda"));
+fn a_record_of_another_form_has_another_name() {
+    let mut all = include_bytes!("stored.rs").to_vec();
+    all.extend(SMALL.0.to_bytes().expect("only items of `std`"));
+    let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
+    assert_eq!(FORM, sum);
 }
 
 #[test]
@@ -413,12 +411,13 @@ fn a_file_that_does_not_fit_is_not_used() {
     assert!(again.is_ok());
 
     // One bit, a part that is missing, and the file of another version under this name
-    let path = cache.join(format!("1.2.3-abc-x86-{VERSION}"));
+    let path = cache.join(format!("1.2.3-abc-x86-{FORM}"));
     let good = std::fs::read(&path).expect("the file");
     let mut changed = good.clone();
     *changed.last_mut().expect("a byte") ^= 1;
-    let other = String::from_utf8_lossy(&good[..20]).replace("1.2.3", "1.2.4");
-    let other = [other.as_bytes(), &good[20..]].concat();
+    let other = String::from_utf8_lossy(&good[..60]).replace("1.2.3", "1.2.4");
+    let other = [other.as_bytes(), &good[60..]].concat();
+    assert!(other != good);
     for bad in [
         &changed[..],
         &good[..good.len() - 1],
@@ -484,4 +483,25 @@ fn signatures_are_complete() {
     }
     assert_eq!(found, all);
     assert!(SMALL.open().is_empty(), "{:?}", SMALL.open());
+}
+
+/// `U` is unknown for all of the way. An impl that is chosen is not asked again, and answers are kept. Each of the two is
+/// enough here; without both, this ends at the limit.
+#[test]
+fn long_ways_through_std_with_an_open_type() {
+    let long = format!("{}U{}", "std::iter::Enumerate<".repeat(30), ">".repeat(30));
+    let library = format!(
+        "pub struct Gen<T>(T); pub trait Walk {{ type Item; }} impl<T> Walk for Gen<T> {{ type Item = T; }}\n\
+        pub trait Of {{}} impl<T, U> Of for T where {long}: Iterator, T: Walk<Item = U> {{}}\n\
+        pub fn yes() where Gen<std::ops::Range<usize>>: Of {{}}\npub fn no() where Gen<u8>: Of {{}}"
+    );
+    with_types("2021", &library, &[], |impls, _| {
+        let holds = |name: &str| {
+            let own = impls.functions.values().find(|node| node.name == name);
+            let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+            let known = site.expect("a site").known().to_vec();
+            impls.hold(&[], &known[..1]).expect("an answer")
+        };
+        assert_eq!([holds("yes"), holds("no")], [Ok(true), Ok(false)]);
+    });
 }

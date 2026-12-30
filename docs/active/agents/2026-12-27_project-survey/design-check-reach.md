@@ -27,6 +27,8 @@ Two properties of the graph of pieces, which only grow along calls: the set of f
 4. **How many functions a place blocks.** The groups again, callers after callees turned around, with one bit for each of 64 places at a time: is this caller above this place?
 5. **"Only this reason".** From the sets of reasons: how many functions have exactly this one, and which reason to solve next, after those before it, settles the most.
 
+`--pieces` writes the answer of each piece, and `--against` compares with such a file of an earlier run, piece by piece. Sums do not show a wrong answer: a fault that called 88 tests forbidden was seen only so.
+
 **Protected code** changes the graph before this, not the rules: for pieces outside, a step from outside to an entry point is taken out, so the way ends there. A step to any other protected piece stays. For pieces inside nothing is taken out. So it is computed twice, and
 each piece takes the answer of its side.
 

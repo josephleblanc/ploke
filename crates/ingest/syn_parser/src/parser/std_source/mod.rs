@@ -109,6 +109,8 @@ impl StdVersion {
 /// The rustc that the source belongs to, as it answers for one target.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Compiler {
+    /// As in [`StdVersion`].
+    pub release: String,
     /// `rustc --print cfg`, with `RUSTC_BOOTSTRAP=1` so that the unstable names are there too.
     pub set: String,
     /// `rustc --print check-cfg`: all names that it knows.
@@ -116,12 +118,12 @@ pub struct Compiler {
 }
 
 impl Compiler {
-    /// Runs `rustc`, which builds nothing for this.
-    pub fn ask(rustc: &Path, target: &str) -> Result<Self, StdError> {
+    /// Runs `rustc`, which is that of `version` and builds nothing for this.
+    pub fn ask(rustc: &Path, version: &StdVersion) -> Result<Self, StdError> {
         let print = |arguments: &[&str]| {
             let error = |error: String| StdError::Compiler(error);
             let mut command = Command::new(rustc);
-            command.args(["--target", target]).args(arguments);
+            command.args(["--target", &version.target]).args(arguments);
             // Else it leaves out the names that a program cannot ask for, and `std` does.
             command.env("RUSTC_BOOTSTRAP", "1").stdin(Stdio::null());
             let done = command.output().map_err(|e| error(e.to_string()))?;
@@ -131,6 +133,7 @@ impl Compiler {
             }
         };
         Ok(Self {
+            release: version.release.clone(),
             set: print(&["--print=cfg"])?,
             // It only prints them if it is told of one and has something to compile.
             declared: print(&[
@@ -159,6 +162,11 @@ impl StdCfg {
         has_feature: &dyn Fn(&str) -> bool,
     ) -> Result<bool, String> {
         self.names.holds(condition, has_feature)
+    }
+
+    /// The release of Rust that the package is part of.
+    pub(crate) fn release(&self) -> &str {
+        &self.compiler.release
     }
 
     /// `core` takes in files of the packages beside it with `#[path]`.
@@ -426,6 +434,7 @@ fn declared_in(manifest: &toml::Table) -> impl Iterator<Item = &str> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::parser::code::Expanded;
 
     /// A standard library of one file for each package, and those that rustc has built from it. `hashbrown` is one from
     /// crates.io, which `std` asks for the feature `small`.
@@ -466,12 +475,36 @@ pub(crate) mod tests {
             folder: folder.path().join("library"),
             libraries: folder.path().to_path_buf(),
             compiler: Compiler {
+                release: ploke_mbe::STANDARD_RELEASE.to_string(),
                 set: "unix\ntarget_os=\"linux\"\n".to_string(),
                 declared: "cfg(unix, windows, values(none()))\ncfg(target_os, values(\"linux\"))"
                     .to_string(),
             },
         };
         (folder, source)
+    }
+
+    /// What `assert!` becomes is known for one release. A macro of the package itself has its rules in the source.
+    #[test]
+    fn macros_of_the_compiler_are_those_of_the_release() {
+        let core = "#[rustc_builtin_macro]\n#[macro_export]\nmacro_rules! assert { ($cond:expr $(,)?) => {{}}; }\n\
+            macro_rules! twice { ($e:expr) => { $e + $e }; }\n\
+            pub fn sum(x: u8) -> u8 { assert!(x > 1); twice!(x) }";
+        let (_folder, mut source) = small(&[("core", core)]);
+        let mut expanded = |release: &str| {
+            source.compiler.release = release.to_string();
+            let package = source
+                .read("core")
+                .unwrap_or_else(|error| panic!("{error}"));
+            let graph = package.output.merged_graph.expect("a graph");
+            let codes = graph.graph.codes.iter();
+            let calls = codes.flat_map(|code| code.macro_calls.iter());
+            let calls = calls.map(|(_, call)| !matches!(call.made, Expanded::Not(_)));
+            calls.collect::<Vec<_>>()
+        };
+        // `assert!`, `twice!`, and the `panic!` that `assert!` makes
+        assert_eq!(expanded(ploke_mbe::STANDARD_RELEASE), [true, true, true]);
+        assert_eq!(expanded("1.100.0"), [false, true]);
     }
 
     fn read(text: &str) -> Result<StdPackage, StdError> {
@@ -557,6 +590,7 @@ pub(crate) mod tests {
             folder: folder.path().join("library"),
             libraries: folder.path().to_path_buf(),
             compiler: Compiler {
+                release: String::new(),
                 set: String::new(),
                 declared: String::new(),
             },
@@ -599,15 +633,13 @@ pub(crate) mod tests {
             String::from_utf8(done.expect("rustc runs").stdout).expect("text")
         };
         let root = PathBuf::from(print("--print=sysroot").trim());
-        let version = print("-vV");
-        let mut lines = version.lines();
-        let target = lines.find_map(|line| line.strip_prefix("host: "));
-        let target = target.expect("rustc has a host");
+        let rustc = Path::new("rustc");
+        let version = StdVersion::ask(rustc, None).expect("rustc answers");
         let folder = std::env::var_os("PLOKE_RUST_LIBRARY").map(PathBuf::from);
         let source = StdSource {
             folder: folder.unwrap_or_else(|| root.join("lib/rustlib/src/rust/library")),
-            libraries: root.join("lib/rustlib").join(target).join("lib"),
-            compiler: Compiler::ask(Path::new("rustc"), target).expect("rustc answers"),
+            libraries: root.join("lib/rustlib").join(&version.target).join("lib"),
+            compiler: Compiler::ask(rustc, &version).expect("rustc answers"),
         };
         for (name, item) in [
             ("core", "Iterator"),

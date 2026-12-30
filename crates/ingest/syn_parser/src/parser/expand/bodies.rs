@@ -1,0 +1,877 @@
+//! Expands the macro calls in the code of functions, consts and statics.
+//!
+//! They define nothing for code outside, so nothing waits for them, and they are expanded once all names of the
+//! package are known. What a call makes goes into the tree of the code: see [`Lowering::put`].
+//!
+//! A name is looked up as in rustc: the `macro_rules!` above it, first in the code and then around it, the imports of
+//! the blocks around it, the module, and the standard library. If a file belongs to several targets, all of them have
+//! to give the same macro. Everything else is told as [`NotExpanded`].
+//!
+//! The design is `docs/active/agents/2026-12-27_project-survey/design-body-macros.md`.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
+use std::sync::Arc;
+
+use ploke_mbe::{
+    Built, Context, Edition, ExpandError, PackageIndex, Rules, StandardCrate, StandardMacro,
+    StandardRules, Tokens, Toolchain,
+};
+use rayon::prelude::*;
+
+use super::names::{
+    Answer, BuiltIn, Elsewhere, Home, Meant, Module, NameKind, Names, Question, is_standard, plain,
+};
+use super::packages::{Needed, Packages};
+use super::scope::{Builds, Definition, Scope};
+use super::words::words;
+use super::{Expansion, LARGEST, OpenFile, Source, edition_of, select};
+use crate::discovery::CrateContext;
+use crate::parser::bodies::BodyOwnerId;
+use crate::parser::code::lower::{BlockImport, Link, LinkKind, Lowering, Mark, OpenCall, OpenCode};
+use crate::parser::code::{Code, MacroRulesId, NotExpanded};
+use crate::parser::graph::CodeGraph;
+use crate::parser::nodes::Attribute;
+use crate::parser::visitor::cfg_evaluator::ActiveCfg;
+use crate::parser::visitor::with_texts;
+
+/// Code with macro calls in it.
+#[derive(Debug)]
+pub(crate) struct OpenBody {
+    /// Its place in `CodeGraph::codes`.
+    pub(crate) index: usize,
+    pub(crate) source: Source,
+    /// Where the piece that was parsed starts in it. All places in `open` count from there.
+    pub(crate) text_start: usize,
+    /// Where the owner starts in that piece.
+    pub(crate) start: usize,
+    pub(in crate::parser) open: OpenCode,
+    /// The conditions around the owner.
+    pub(crate) cfgs: Vec<String>,
+}
+
+/// Where a walk has found some code.
+pub(super) struct Here {
+    pub(super) module: Module,
+    pub(super) scope: Scope,
+    /// Those that have the file.
+    pub(super) builds: Builds,
+}
+
+/// Why a call is not expanded now.
+enum Stop {
+    Not(NotExpanded),
+    /// These have to be read first.
+    Needs(Vec<Needed>),
+}
+
+impl From<NotExpanded> for Stop {
+    fn from(why: NotExpanded) -> Self {
+        Self::Not(why)
+    }
+}
+
+/// What a name means in all targets.
+#[derive(PartialEq)]
+enum Meaning {
+    Macro {
+        definition: Definition,
+        is_sure: bool,
+        home: PackageIndex,
+    },
+    Standard(StandardCrate, String),
+    Select,
+    Not(NotExpanded),
+}
+
+/// A macro that can be expanded.
+enum Found {
+    Own(MacroRulesId),
+    Rules {
+        definition: Definition,
+        home: PackageIndex,
+        edition: Edition,
+    },
+    Standard(&'static StandardRules),
+    Builtin(ploke_mbe::Builtin),
+    Select,
+}
+
+/// A text with calls.
+enum Text<'a> {
+    /// That of the code.
+    Read(&'a OpenBody),
+    Made(Arc<Tokens>),
+}
+
+impl Text<'_> {
+    /// What stands in brackets, as a macro takes it.
+    fn tokens(&self, bytes: Range<usize>) -> Option<Tokens> {
+        match self {
+            Self::Made(tokens) => Some(tokens.part(bytes).with_crate_names(|_| None)),
+            Self::Read(body) => {
+                let bytes = bytes.start + body.text_start..bytes.end + body.text_start;
+                match &body.source {
+                    Source::File(text) => Tokens::lex(text, bytes).ok(),
+                    Source::Made(made) => {
+                        let part = made.tokens.part_from_here(bytes);
+                        Some(part.with_crate_names(|_| None))
+                    }
+                }
+            }
+        }
+    }
+
+    fn has_word(&self, bytes: &Range<usize>, name: &str) -> bool {
+        let text = match self {
+            Self::Made(tokens) => &tokens.text()[bytes.clone()],
+            Self::Read(body) => body
+                .source
+                .text(bytes.start + body.text_start..bytes.end + body.text_start),
+        };
+        words(text).any(|word| word.text == name)
+    }
+
+    /// The crate that `$crate` means, if it starts here.
+    fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
+        match self {
+            Self::Made(tokens) => tokens.crate_at(byte),
+            Self::Read(body) => match &body.source {
+                Source::File(_) => None,
+                Source::Made(made) => made.tokens.crate_at(byte + body.text_start),
+            },
+        }
+    }
+
+    fn context_at(&self, byte: usize) -> Context {
+        match self {
+            Self::Made(tokens) => tokens.context_at(byte),
+            Self::Read(body) => match &body.source {
+                Source::File(_) => Context::ROOT,
+                Source::Made(made) => made.tokens.context_at(byte + body.text_start),
+            },
+        }
+    }
+}
+
+/// A `macro_rules!` in the code.
+struct OwnRules {
+    /// Its place in [`State::texts`], and the bytes in it.
+    text: usize,
+    rules: Range<usize>,
+    edition: Edition,
+}
+
+/// What is known so far of the code.
+struct State<'a> {
+    texts: Vec<Text<'a>>,
+    rules: HashMap<MacroRulesId, OwnRules>,
+    read: HashMap<MacroRulesId, Option<Arc<Rules>>>,
+    /// The place after what each call has made, by its number.
+    ends: HashMap<usize, Link>,
+    /// The arguments of the calls that are not expanded.
+    failed: HashMap<usize, (usize, Range<usize>)>,
+    undecided: Vec<String>,
+}
+
+struct Next {
+    call: OpenCall,
+    /// Its place in [`State::texts`].
+    text: usize,
+    /// How many calls this one is inside of, and itself.
+    level: usize,
+}
+
+/// The expansion of the calls in one piece of code.
+struct Body<'a> {
+    names: &'a Names,
+    packages: &'a Packages,
+    package: &'a CrateContext,
+    body: &'a OpenBody,
+    /// At least one.
+    here: Vec<(&'a Here, Builds)>,
+    edition: Edition,
+    active_cfg: &'a ActiveCfg,
+    deepest: usize,
+}
+
+type Expanded = (Code, Vec<String>);
+
+impl Expansion<'_> {
+    /// Expands the calls in the code of all files.
+    pub(super) fn expand_bodies(&mut self, open: &mut [OpenFile]) {
+        let mut work: BTreeMap<(usize, usize), (Arc<OpenBody>, Vec<Here>)> = BTreeMap::new();
+        for walk in &mut self.walks {
+            for (body, here) in std::mem::take(&mut walk.bodies) {
+                let key = (walk.file, body.index);
+                let (_, all) = work.entry(key).or_insert_with(|| (body, Vec::new()));
+                all.push(here);
+            }
+        }
+        let cfgs: Vec<_> = open
+            .par_iter()
+            .map(|file| conditions(&file.state.code_graph))
+            .collect();
+        while !work.is_empty() {
+            let expanded = work.par_iter().filter_map(|(key, (body, here))| {
+                let file = &open[key.0];
+                let code = &file.state.code_graph.codes[body.index];
+                // Code of edition 2015 is dropped if a word in it is one of a later edition
+                if code.macro_calls.iter().next().is_none() {
+                    return None;
+                }
+                let known = cfgs[key.0].get(&code.owner);
+                let (own, is_test) = known.map_or((&[][..], false), |(own, is)| (own, *is));
+                let conditions = [&body.cfgs[..], own].concat();
+                let mut builds = file.state.active_cfg.builds(&conditions);
+                builds.normal &= !is_test;
+                let expansion = Body {
+                    names: &self.names,
+                    packages: self.rules.packages,
+                    package: self.rules.package,
+                    body,
+                    here: here_in(here, builds),
+                    edition: edition_of(file.edition),
+                    active_cfg: &file.state.active_cfg,
+                    deepest: self.rules.deepest,
+                };
+                Some((*key, with_texts(|| expansion.expand(code))))
+            });
+            let expanded: Vec<_> = expanded.collect();
+            let mut needed = Vec::new();
+            let mut left = Vec::new();
+            for (key, result) in expanded {
+                match result {
+                    Ok((code, undecided)) => {
+                        let file = &mut open[key.0];
+                        file.state.code_graph.codes[key.1] = code.into();
+                        file.add_undecided(undecided);
+                    }
+                    Err(more) => {
+                        needed.extend(more);
+                        left.push(key);
+                    }
+                }
+            }
+            work.retain(|key, _| left.contains(key));
+            self.read(needed);
+        }
+    }
+}
+
+/// The places whose targets have the code. If none has it, it sees everything.
+fn here_in(all: &[Here], own: Builds) -> Vec<(&Here, Builds)> {
+    let all = all.iter().map(|here| (here, own.and(here.builds)));
+    let all: Vec<_> = all.collect();
+    let some: Vec<_> = all
+        .iter()
+        .filter(|(_, own)| own.has_any())
+        .copied()
+        .collect();
+    match some.is_empty() {
+        true => all,
+        false => some,
+    }
+}
+
+/// The conditions on each item that can have code, and whether only tests have it. Those without any are left out.
+fn conditions(graph: &CodeGraph) -> HashMap<BodyOwnerId, (Vec<String>, bool)> {
+    let is_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
+    let methods = graph.impls.iter().flat_map(|one| &one.methods);
+    let methods = methods.chain(graph.traits.iter().flat_map(|one| &one.methods));
+    let consts = graph.impls.iter().flat_map(|one| &one.assoc_consts);
+    let consts = consts.chain(graph.traits.iter().flat_map(|one| &one.assoc_consts));
+
+    let functions = graph.functions.iter();
+    let all = functions.map(|one| (one.id.into(), &one.cfgs, is_test(&one.attributes)));
+    let all = all
+        .chain(methods.map(|one| (one.id.into(), &one.cfgs, false)))
+        .chain(consts.map(|one| (one.id.into(), &one.cfgs, false)))
+        .chain(
+            graph
+                .consts
+                .iter()
+                .map(|one| (one.id.into(), &one.cfgs, false)),
+        )
+        .chain(
+            graph
+                .statics
+                .iter()
+                .map(|one| (one.id.into(), &one.cfgs, false)),
+        )
+        .chain(
+            graph
+                .macros
+                .iter()
+                .map(|one| (one.macro_id().into(), &one.cfgs, false)),
+        );
+    let all = all.filter(|(_, cfgs, is_test)| *is_test || !cfgs.is_empty());
+    all.map(|(id, cfgs, is_test)| (id, (cfgs.clone(), is_test)))
+        .collect()
+}
+
+impl<'a> Body<'a> {
+    fn expand(&self, code: &Code) -> Result<Expanded, Vec<Needed>> {
+        let mut lowering = Lowering::resume(code.clone(), &self.body.open, self.active_cfg);
+        let mut state = State {
+            texts: Vec::new(),
+            rules: HashMap::new(),
+            read: HashMap::new(),
+            ends: HashMap::new(),
+            failed: HashMap::new(),
+            undecided: Vec::new(),
+        };
+        let mut left = Vec::new();
+        let open = self.body.open.clone();
+        self.add(
+            Text::Read(self.body),
+            open,
+            0,
+            &lowering,
+            (&mut state, &mut left),
+        );
+
+        let (mut needed, mut made) = (Vec::new(), 0);
+        while let Some(next) = left.pop() {
+            if next.level == 1 {
+                made = 0;
+            }
+            match self.call(&next, &mut lowering, &mut state, &mut made) {
+                Ok(None) => {}
+                Ok(Some(tokens)) => {
+                    let open = lowering.take_open();
+                    let text = Text::Made(tokens);
+                    self.add(text, open, next.level, &lowering, (&mut state, &mut left));
+                }
+                Err(stop) => {
+                    let why = match stop {
+                        Stop::Not(why) => why,
+                        // All is done again then
+                        Stop::Needs(more) => {
+                            needed.extend(more);
+                            NotExpanded::Package
+                        }
+                    };
+                    lowering.put_nothing(&next.call, why);
+                    let argument = (next.text, next.call.argument.clone());
+                    state.failed.insert(next.call.number, argument);
+                }
+            }
+        }
+        match needed.is_empty() {
+            true => Ok((lowering.close(), state.undecided)),
+            false => Err(needed),
+        }
+    }
+
+    /// Adds a text whose calls come next.
+    fn add(
+        &self,
+        text: Text<'a>,
+        open: OpenCode,
+        level: usize,
+        lowering: &Lowering,
+        (state, left): (&mut State<'a>, &mut Vec<Next>),
+    ) {
+        let number = state.texts.len();
+        for (id, rules) in open.rules {
+            let edition = self.edition_at(&text, rules.start, lowering);
+            let own = OwnRules {
+                text: number,
+                rules,
+                edition,
+            };
+            state.rules.insert(id, own);
+        }
+        let calls = open.calls.into_iter().rev();
+        left.extend(calls.map(|call| Next {
+            call,
+            text: number,
+            level: level + 1,
+        }));
+        state.texts.push(text);
+    }
+
+    /// That of who has written the word.
+    fn edition_at(&self, text: &Text, byte: usize, lowering: &Lowering) -> Edition {
+        let mark = lowering.mark(text.context_at(byte));
+        mark.map_or(self.edition, |mark| mark.edition)
+    }
+
+    /// The crate of the code, for all targets.
+    fn home(&self) -> PackageIndex {
+        self.names.home(self.here[0].0.module.target).into()
+    }
+
+    /// Expands one call. Gives what it makes, if that is more than a value.
+    fn call(
+        &self,
+        next: &Next,
+        lowering: &mut Lowering,
+        state: &mut State<'a>,
+        made: &mut usize,
+    ) -> Result<Option<Arc<Tokens>>, Stop> {
+        if next.level > self.deepest {
+            return Err(NotExpanded::TooLarge.into());
+        }
+        let (call, text) = (&next.call, &state.texts[next.text]);
+        let edition = self.edition_at(text, call.path_start, lowering);
+        let name = Name {
+            path: &call.path,
+            home: text.crate_at(call.path_start),
+            edition,
+            here: call.here,
+        };
+        let found = self.look_up(&name, lowering.links(), state)?;
+        let argument = text
+            .tokens(call.argument.clone())
+            .ok_or(NotExpanded::Call)?;
+        let id = lowering.id_of(call);
+        let mark = |definition, edition| {
+            move |inside| Mark {
+                call: id,
+                definition,
+                inside,
+                edition,
+            }
+        };
+        let tokens = match found {
+            Found::Own(definition) => {
+                let edition = state.rules[&definition].edition;
+                let rules = self
+                    .own_rules(definition, state)
+                    .ok_or(NotExpanded::Definition)?;
+                let mark = mark(Some(definition), edition);
+                let mut fresh = |inside| lowering.context(mark(inside));
+                rules.expand_in(&argument, self.home(), &mut fresh)
+            }
+            Found::Rules {
+                definition,
+                home,
+                edition,
+            } => {
+                let mark = mark(None, edition);
+                let rules = definition.rules(edition);
+                let rules = rules.map_err(|_| NotExpanded::Definition)?;
+                rules.expand_in(&argument, home, &mut |inside| {
+                    lowering.context(mark(inside))
+                })
+            }
+            Found::Standard(standard) => {
+                let edition = match standard.keeps_edition {
+                    true => edition,
+                    false => Edition::E2024,
+                };
+                let mark = mark(None, edition);
+                let mut fresh = |inside| lowering.context(mark(inside));
+                let home = standard.package.index();
+                standard.rules.expand_in(&argument, home, &mut fresh)
+            }
+            Found::Builtin(builtin) => {
+                let mark = mark(None, Edition::E2024);
+                let lowering_now = RefCell::new(&mut *lowering);
+                let mut fresh = |inside| lowering_now.borrow_mut().context(mark(inside));
+                let mut eager = |tokens: &Tokens| {
+                    let lowering = lowering_now.borrow();
+                    Ok(self.text_of(tokens, call.here, &**lowering, state, next.level))
+                };
+                match builtin.expand(&argument, &mut eager, &mut fresh) {
+                    Ok(Built::Tokens(tokens)) => Ok(tokens),
+                    Ok(Built::Value(value)) => {
+                        lowering.put_value(call, value)?;
+                        state.ends.insert(call.number, call.here);
+                        return Ok(None);
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            Found::Select => {
+                let builds = self.here[0].1.shown();
+                if self.here.iter().any(|(_, own)| own.shown() != builds) {
+                    return Err(NotExpanded::Unsure.into());
+                }
+                let path = call.path.join("::");
+                let selected = select::select(&argument, builds, self.active_cfg, &path);
+                let selected = selected.map_err(|_| NotExpanded::Call)?;
+                state.undecided.extend(selected.undecided);
+                Ok(selected.tokens)
+            }
+        };
+        let tokens = tokens.map_err(|_: ExpandError| NotExpanded::Call)?;
+        *made += tokens.len();
+        if *made > LARGEST {
+            return Err(NotExpanded::TooLarge.into());
+        }
+        let here = self.home();
+        let tokens = tokens.with_crate_names(|package| {
+            let other = (package != here).then_some(package)?;
+            Some(match StandardCrate::from_index(other) {
+                Some(standard) => standard.name().to_string(),
+                None => self.names.crate_name(Home::from(other), self.packages),
+            })
+        });
+        let tokens = Arc::new(tokens);
+        let start = self.body.text_start + self.body.start;
+        let end = lowering.put(call, tokens.clone(), start)?;
+        state.ends.insert(call.number, end);
+        Ok(Some(tokens))
+    }
+
+    /// The text that a call makes, for a macro that needs it. `None` if it is not known.
+    fn text_of(
+        &self,
+        tokens: &Tokens,
+        here: Link,
+        lowering: &Lowering,
+        state: &State<'a>,
+        level: usize,
+    ) -> Option<String> {
+        if level > self.deepest {
+            return None;
+        }
+        if let Ok(text) = syn::parse_str::<syn::LitStr>(tokens.text()) {
+            return Some(text.value());
+        }
+        let own: syn::Macro = syn::parse_str(tokens.text()).ok()?;
+        let start = own.path.leading_colon.map(|_| String::new());
+        let names = own.path.segments.iter().map(|one| one.ident.to_string());
+        let path: Vec<String> = start.into_iter().chain(names).collect();
+        let context = tokens.context_at(0);
+        let name = Name {
+            path: &path,
+            home: tokens.crate_at(0),
+            edition: lowering
+                .mark(context)
+                .map_or(self.edition, |mark| mark.edition),
+            here,
+        };
+        let argument = tokens.part(crate::parser::visitor::inside(&own.delimiter));
+        let made = match self.look_up(&name, lowering.links(), state).ok()? {
+            Found::Standard(standard) => standard
+                .rules
+                .expand(&argument, standard.package.index())
+                .ok()?,
+            Found::Rules {
+                definition,
+                home,
+                edition,
+            } => {
+                let rules = definition.rules(edition).ok()?;
+                rules.expand(&argument, home).ok()?
+            }
+            Found::Builtin(builtin) => {
+                let mut eager =
+                    |tokens: &Tokens| Ok(self.text_of(tokens, here, lowering, state, level + 1));
+                match builtin
+                    .expand(&argument, &mut eager, &mut |context| context)
+                    .ok()?
+                {
+                    Built::Tokens(tokens) => tokens,
+                    Built::Value(_) => return None,
+                }
+            }
+            Found::Own(_) | Found::Select => return None,
+        };
+        self.text_of(&made, here, lowering, state, level + 1)
+    }
+
+    fn own_rules(&self, id: MacroRulesId, state: &mut State<'a>) -> Option<Arc<Rules>> {
+        if let Some(known) = state.read.get(&id) {
+            return known.clone();
+        }
+        let own = &state.rules[&id];
+        let tokens = state.texts[own.text].tokens(own.rules.clone());
+        let rules = tokens.and_then(|tokens| {
+            let rules = Rules::for_toolchain(tokens, own.edition, Toolchain::Stable);
+            Some(Arc::new(rules.ok()?))
+        });
+        state.read.insert(id, rules.clone());
+        rules
+    }
+
+    // ---- What a name means ----
+
+    fn look_up(
+        &self,
+        name: &Name,
+        links: &[(LinkKind, Link)],
+        state: &State<'a>,
+    ) -> Result<Found, Stop> {
+        let last = plain(name.path.last().expect("a path has a name"));
+        if let Some(standard) = name.home.and_then(StandardCrate::from_index) {
+            return self.standard(standard, last, name.edition);
+        }
+        let is_alone = name.path.len() == 1 && name.home.is_none();
+        if is_alone {
+            if let Some(id) = above(last, name.here, links, state)? {
+                return Ok(Found::Own(id));
+            }
+            let around = self.agreed(|here, builds| {
+                let found = here.scope.find(last, builds);
+                Ok(found.map(|found| match found.definition.is_built_in() {
+                    // Its rules in the source of the standard library are not what it makes.
+                    true => Meaning::Standard(StandardCrate::Core, last.to_string()),
+                    false => Meaning::Macro {
+                        definition: found.definition.clone(),
+                        is_sure: found.is_sure,
+                        home: self.home(),
+                    },
+                }))
+            })?;
+            if let Some(found) = around {
+                return self.found(found, name.edition);
+            }
+        }
+        let found = match name.home {
+            Some(_) => self.at_path(name.path, name.home)?,
+            None => match self.in_blocks(name.path, name.here, links, &mut Vec::new())? {
+                Some(found) => Some(found),
+                None => self.at_path(name.path, None)?,
+            },
+        };
+        match found {
+            Some(found) => self.found(found, name.edition),
+            None if is_alone && StandardMacro::is_in_prelude(last) => {
+                self.standard(StandardCrate::Std, last, name.edition)
+            }
+            None => Err(NotExpanded::NotFound.into()),
+        }
+    }
+
+    fn found(&self, meaning: Meaning, edition: Edition) -> Result<Found, Stop> {
+        match meaning {
+            Meaning::Not(why) => Err(why.into()),
+            Meaning::Select => Ok(Found::Select),
+            Meaning::Standard(package, name) => self.standard(package, &name, edition),
+            Meaning::Macro { is_sure: false, .. } => Err(NotExpanded::Unsure.into()),
+            Meaning::Macro {
+                definition, home, ..
+            } => {
+                let edition = match Home::from(home) {
+                    Home::Own(target) => edition_of(self.package.targets[target].edition),
+                    Home::Package(number) if self.packages.is_guess(number) => {
+                        return Err(NotExpanded::VersionGuess.into());
+                    }
+                    Home::Package(number) => edition_of(self.packages.edition(number)),
+                };
+                Ok(Found::Rules {
+                    definition,
+                    home,
+                    edition,
+                })
+            }
+        }
+    }
+
+    fn standard(
+        &self,
+        package: StandardCrate,
+        name: &str,
+        edition: Edition,
+    ) -> Result<Found, Stop> {
+        match StandardMacro::find(package, name, edition) {
+            _ if BuiltIn::from_name(name) == Some(BuiltIn::CfgSelect) => Ok(Found::Select),
+            None if is_standard(name) => Err(NotExpanded::Standard.into()),
+            None => Err(NotExpanded::NotFound.into()),
+            Some(_) if !self.packages.has_known_standard() => Err(NotExpanded::Standard.into()),
+            Some(StandardMacro::Rules(rules)) => Ok(Found::Standard(rules)),
+            Some(StandardMacro::Builtin(builtin)) => Ok(Found::Builtin(builtin)),
+        }
+    }
+
+    /// What the name means, if it is the same in all targets.
+    fn agreed(
+        &self,
+        find: impl Fn(&Here, Builds) -> Result<Option<Meaning>, Stop>,
+    ) -> Result<Option<Meaning>, Stop> {
+        let mut all = self.here.iter().map(|(here, builds)| find(here, *builds));
+        let first = all.next().expect("some target has the code")?;
+        for other in all {
+            if other? != first {
+                return Err(NotExpanded::Unsure.into());
+            }
+        }
+        Ok(first)
+    }
+
+    /// The macro of a path in the module around the code.
+    fn at_path(
+        &self,
+        path: &[String],
+        home: Option<PackageIndex>,
+    ) -> Result<Option<Meaning>, Stop> {
+        let mut path = path.to_vec();
+        if home.is_some() {
+            // The text has `crate` or the name of the crate. A name alone comes from `local_inner_macros`
+            path.retain(|name| !name.is_empty());
+            match path.len() {
+                1 => path.insert(0, "$crate".to_string()),
+                _ => path[0] = "$crate".to_string(),
+            }
+        }
+        self.agreed(|here, builds| {
+            let own = self.names.home(here.module.target);
+            let question = Question {
+                module: here.module.clone(),
+                path: path.clone(),
+                home: home.map(|home| match home == self.home() {
+                    true => own,
+                    false => Home::from(home),
+                }),
+                builds,
+                kind: NameKind::Bang,
+            };
+            let found = match self.names.find(self.packages, &question) {
+                Answer::Found(found) => Some(found),
+                Answer::Needs(needed) => return Err(Stop::Needs(needed)),
+                Answer::Unknown => self.names.fallback(self.packages, &question),
+            };
+            Ok(match found {
+                None | Some(Meant::Elsewhere(Elsewhere::Missing(_))) => None,
+                Some(Meant::Macro {
+                    definition,
+                    is_sure,
+                    home,
+                }) => Some(Meaning::Macro {
+                    definition,
+                    is_sure,
+                    home: match home == own {
+                        true => self.home(),
+                        false => home.into(),
+                    },
+                }),
+                Some(Meant::BuiltIn(BuiltIn::CfgSelect)) => Some(Meaning::Select),
+                Some(Meant::BuiltIn(BuiltIn::Include)) => Some(Meaning::Not(NotExpanded::Standard)),
+                Some(Meant::Elsewhere(elsewhere)) => Some(match elsewhere {
+                    Elsewhere::StandardMacro { package, name } => {
+                        match StandardCrate::named(&package) {
+                            Some(package) => Meaning::Standard(package, name),
+                            None => Meaning::Not(NotExpanded::Standard),
+                        }
+                    }
+                    Elsewhere::Standard(_) => Meaning::Not(NotExpanded::Standard),
+                    Elsewhere::NotOnDisk(_) | Elsewhere::Unreadable { .. } => {
+                        Meaning::Not(NotExpanded::Package)
+                    }
+                    Elsewhere::Procedural { .. } => Meaning::Not(NotExpanded::Procedural),
+                    Elsewhere::Missing(_) | Elsewhere::NotAsked | Elsewhere::Derive(_) => {
+                        Meaning::Not(NotExpanded::NotFound)
+                    }
+                }),
+            })
+        })
+    }
+
+    /// The macro that an import in a block around the call gives. `used`: the imports that lead here, by their link and
+    /// their number in it.
+    fn in_blocks(
+        &self,
+        path: &[String],
+        here: Link,
+        links: &[(LinkKind, Link)],
+        used: &mut Vec<(usize, usize)>,
+    ) -> Result<Option<Meaning>, Stop> {
+        let first = plain(&path[0]);
+        if matches!(first, "" | "crate" | "$crate") {
+            return Ok(None);
+        }
+        let is_name = !matches!(first, "self" | "super");
+        let mut at = here;
+        while let Some(number) = at {
+            let (kind, above) = &links[number];
+            at = *above;
+            let (imports, modules) = match kind {
+                LinkKind::Block { imports, modules } => (imports, modules),
+                LinkKind::Module | LinkKind::Unknown => return Err(NotExpanded::Unsure.into()),
+                LinkKind::Rules { .. } | LinkKind::Call(_) => continue,
+            };
+            if !is_name {
+                continue;
+            }
+            if path.len() > 1 && modules.iter().any(|name| plain(name) == first) {
+                return Err(NotExpanded::Unsure.into());
+            }
+            let named = |import: &BlockImport| match &import.name {
+                Some(name) => plain(name) == first,
+                None => false,
+            };
+            let is_glob = |import: &BlockImport| import.name.is_none();
+            let all = || imports.iter().enumerate();
+            let named = all().filter(|(_, import)| named(import));
+            for (index, import) in named.chain(all().filter(|(_, import)| is_glob(import))) {
+                if used.contains(&(number, index)) {
+                    continue;
+                }
+                let rest = match &import.name {
+                    Some(_) => &path[1..],
+                    None => path,
+                };
+                let full = [&self.path_of(import)[..], rest].concat();
+                used.push((number, index));
+                let found = match self.in_blocks(&full, Some(number), links, used)? {
+                    Some(found) => Some(found),
+                    None => self.at_path(&full, None)?,
+                };
+                used.pop();
+                match found {
+                    Some(found) => return Ok(Some(found)),
+                    // `use name as other;` of a macro above it
+                    None if full.len() == 1 => return Err(NotExpanded::Unsure.into()),
+                    None => {}
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// In edition 2015 the path of a `use` starts at the root.
+    fn path_of(&self, import: &BlockImport) -> Vec<String> {
+        let starts_there = matches!(&*import.path[0], "" | "crate" | "self" | "super");
+        let start = (self.edition == Edition::E2015 && !starts_there).then(String::new);
+        start
+            .into_iter()
+            .chain(import.path.iter().cloned())
+            .collect()
+    }
+}
+
+/// The path of a call.
+struct Name<'n> {
+    path: &'n [String],
+    /// The crate that `$crate` means, if it starts with it.
+    home: Option<PackageIndex>,
+    /// That of who has written it.
+    edition: Edition,
+    here: Link,
+}
+
+/// The `macro_rules!` of this name in the code above the call.
+fn above(
+    name: &str,
+    here: Link,
+    links: &[(LinkKind, Link)],
+    state: &State,
+) -> Result<Option<MacroRulesId>, Stop> {
+    let mut at = here;
+    while let Some(number) = at {
+        let (kind, above) = &links[number];
+        at = *above;
+        match kind {
+            LinkKind::Rules { id, name: own } if plain(own) == name => return Ok(Some(*id)),
+            LinkKind::Unknown => return Err(NotExpanded::Unsure.into()),
+            LinkKind::Call(call) => match state.ends.get(call) {
+                Some(end) => at = *end,
+                // It can define a macro that it has the name of
+                None => {
+                    let (text, argument) = &state.failed[call];
+                    if state.texts[*text].has_word(argument, name) {
+                        return Err(NotExpanded::Unsure.into());
+                    }
+                }
+            },
+            LinkKind::Rules { .. } | LinkKind::Block { .. } | LinkKind::Module => {}
+        }
+    }
+    Ok(None)
+}

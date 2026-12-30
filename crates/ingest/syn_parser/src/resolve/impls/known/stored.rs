@@ -31,9 +31,6 @@ use crate::{
     resolve::unresolved::BUILTIN_TYPES,
 };
 
-/// Goes up with each change of what is written or of how it is read, so that no older file is used.
-pub(super) const VERSION: u32 = 2;
-
 /// Each number has four bytes, the lowest first.
 const WIDTH: usize = 4;
 
@@ -640,7 +637,7 @@ stored!(enum Ty {
     1 = Param(key),
     2 = Var(number),
     3 = Builtin(name),
-    4 = Outside { id, path, args },
+    4 = Outside { path, args },
     5 = Reference(is_mutable, inner),
     6 = Pointer(is_mutable, inner),
     7 = Slice(inner),
