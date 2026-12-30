@@ -26,6 +26,7 @@ pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
 mod code_visitor;
 mod code_visitor_syn1;
 mod new_words;
+pub(crate) mod rustversion;
 mod signatures;
 mod state;
 mod supported_syntax;
@@ -39,6 +40,7 @@ mod written;
 
 pub use code_visitor::CodeVisitor;
 use new_words::NewWords;
+use rustversion::{Active, Decided};
 pub use state::VisitorState;
 pub(super) use supported_syntax::check_type;
 pub(super) use type_processing::get_or_create_type;
@@ -725,9 +727,11 @@ use {
 fn undecided_names(
     active_cfg: &ActiveCfg,
     conditions: &[cfg_expr::Expression],
+    decided: &Decided,
 ) -> BTreeSet<String> {
     let names = |condition| active_cfg.undecided(condition);
-    conditions.iter().flat_map(names).collect()
+    let names = conditions.iter().flat_map(names);
+    names.chain(decided.open.iter().cloned()).collect()
 }
 
 /// Also returns the words that `syn` 1 does not know, which are not in the file.
@@ -771,9 +775,11 @@ fn open_file_syn1(
         expand::keep_names_syn1(&mut file, &file_content);
     }
     let active_cfg = Arc::clone(&crate_context.cfg);
-    cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
+    let mut active = Active::new(&active_cfg, logical_module_path.clone(), None);
+    cfg_attr::syn1_file::add_active_attributes(&mut file, &mut active)?;
+    let decided = active.decided;
     let checked = supported_syntax::check_file_syn1(&file)?;
-    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions);
+    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions, &decided);
 
     // Create VisitorState
     let mut state = state::VisitorState::new(
@@ -783,6 +789,7 @@ fn open_file_syn1(
         file_content.as_str().into(),
     );
     state.new_words = new_words;
+    state.decided = decided;
     state.current_module_path = logical_module_path.clone();
     state.types.are_here = checked.has_type_calls;
 
@@ -1116,8 +1123,14 @@ pub(crate) fn visit_made_items(
         }
         _ => None,
     };
+    let mut active = Active::new(
+        &active_cfg,
+        state.current_module_path.clone(),
+        Some(&state.decided),
+    );
     let checked = if let Some((mut made, new_words)) = made_syn1 {
-        cfg_attr::syn1_file::add_active_attributes(&mut made, &active_cfg)?;
+        cfg_attr::syn1_file::add_active_attributes(&mut made, &mut active)?;
+        state.decided.replace(active.decided);
         let checked = supported_syntax::check_file_syn1(&made)?;
         state.types.are_here = checked.has_type_calls;
         state.new_words = new_words;
@@ -1126,13 +1139,14 @@ pub(crate) fn visit_made_items(
         checked
     } else {
         let mut made = made_file(text, place)?;
-        cfg_attr::syn2_file::add_active_attributes(&mut made, &active_cfg)?;
+        cfg_attr::syn2_file::add_active_attributes(&mut made, &mut active)?;
+        state.decided.replace(active.decided);
         let checked = supported_syntax::check_file(&made)?;
         state.types.are_here = checked.has_type_calls;
         code_visitor::CodeVisitor::new(state).visit_made(&made, place);
         checked
     };
-    let undecided = undecided_names(&active_cfg, &checked.conditions);
+    let undecided = undecided_names(&active_cfg, &checked.conditions, &file.state.decided);
     file.undecided_cfgs.extend(undecided);
     Ok(())
 }
@@ -1202,9 +1216,11 @@ fn open_file(
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
     let active_cfg = Arc::clone(&crate_context.cfg);
-    cfg_attr::syn2_file::add_active_attributes(&mut file, &active_cfg)?;
+    let mut active = Active::new(&active_cfg, logical_module_path.clone(), None);
+    cfg_attr::syn2_file::add_active_attributes(&mut file, &mut active)?;
+    let decided = active.decided;
     let checked = supported_syntax::check_file(&file)?;
-    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions);
+    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions, &decided);
 
     // 1. Create VisitorState with the provided context
     let mut state = state::VisitorState::new(
@@ -1213,6 +1229,7 @@ fn open_file(
         active_cfg,
         file_content.as_str().into(),
     );
+    state.decided = decided;
     // Set the correct initial module path for the visitor
     state.current_module_path = logical_module_path.clone();
     // Not in a text that was rewritten: the places of the calls are not those in the file.

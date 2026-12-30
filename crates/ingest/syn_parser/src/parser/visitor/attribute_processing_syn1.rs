@@ -1,5 +1,6 @@
 use crate::parser::nodes::Attribute;
 use crate::parser::utils::convert_attribute_syn1_to_syn2;
+use crate::parser::visitor::rustversion::Decided;
 
 pub(super) fn convert(attrs: &[syn1::Attribute]) -> Vec<syn::Attribute> {
     attrs
@@ -53,13 +54,14 @@ pub(crate) fn trait_item_attributes(item: &syn1::TraitItem) -> &[syn1::Attribute
 /// See [`super::attribute_processing::unclear_attribute`].
 pub(crate) fn unclear_attribute(
     attrs: &[syn1::Attribute],
+    decided: &Decided,
 ) -> Option<super::attribute_processing::AttributePath> {
-    super::attribute_processing::unclear_attribute(&convert(attrs))
+    super::attribute_processing::unclear_attribute(&convert(attrs), decided)
 }
 
 /// See [`super::attribute_processing::refused_derive`].
-pub(crate) fn refused_derive(attrs: &[syn1::Attribute]) -> Option<usize> {
-    super::attribute_processing::refused_derive(&convert(attrs))
+pub(crate) fn refused_derive(attrs: &[syn1::Attribute], decided: &Decided) -> Option<usize> {
+    super::attribute_processing::refused_derive(&convert(attrs), decided)
 }
 
 /// Extracts cfg strings from attributes.

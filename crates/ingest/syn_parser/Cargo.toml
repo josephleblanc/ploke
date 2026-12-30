@@ -41,6 +41,8 @@ syn_parser_macros = { path = "../../../proc_macros/syn_parser/syn_parser_macros"
 toml = { workspace = true }
 cargo_toml = { workspace = true }
 walkdir = { version = "2.4" }
+# Members of a workspace, found as Cargo finds them.
+glob = "0.3.3"
 
 # cfg handling
 parse_cfg = "4.1.1"

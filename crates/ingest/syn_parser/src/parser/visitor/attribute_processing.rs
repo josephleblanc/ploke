@@ -1,5 +1,6 @@
 #[cfg(feature = "cfg_eval")]
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
+use crate::parser::visitor::rustversion::Decided;
 use quote::ToTokens;
 use syn::parse::Parser;
 
@@ -280,34 +281,38 @@ impl AttributePath {
 }
 
 /// The attributes that can be macros, or that a macro reads, such as `#[serde(..)]`.
-pub(crate) fn possible_macros(
-    attributes: &[syn::Attribute],
-) -> impl Iterator<Item = AttributePath> + '_ {
+pub(crate) fn possible_macros<'a>(
+    attributes: &'a [syn::Attribute],
+    decided: &'a Decided,
+) -> impl Iterator<Item = AttributePath> + 'a {
     let paths = attributes.iter().map(AttributePath::of);
-    paths.filter(|path| !is_reserved(&path.names))
+    paths.filter(|path| !is_reserved(&path.names) && !decided.is_done(path.bytes.start))
 }
 
 /// The first attribute that is a macro. It gets the item, and what it makes is not known.
-fn attribute_macro(attributes: &[syn::Attribute]) -> Option<AttributePath> {
-    possible_macros(attributes).find(|path| !is_standard_macro(&path.names))
+fn attribute_macro(attributes: &[syn::Attribute], decided: &Decided) -> Option<AttributePath> {
+    possible_macros(attributes, decided).find(|path| !is_standard_macro(&path.names))
 }
 
 /// The attribute that leaves open whether something without a node is there as it is written: a macro, or an attribute
 /// of rustc that [`is_unclear`].
-pub(crate) fn unclear_attribute(attributes: &[syn::Attribute]) -> Option<AttributePath> {
+pub(crate) fn unclear_attribute(
+    attributes: &[syn::Attribute],
+    decided: &Decided,
+) -> Option<AttributePath> {
     let mut paths = attributes.iter().map(AttributePath::of);
-    attribute_macro(attributes).or_else(|| paths.find(|path| is_unclear(&path.names)))
+    attribute_macro(attributes, decided).or_else(|| paths.find(|path| is_unclear(&path.names)))
 }
 
 /// The first `#[derive(..)]`, by its place, on something that is not a type. rustc refuses it, unless a macro stands
 /// before it: that one gets the derive with the item, and can take it away.
-pub(crate) fn refused_derive(attributes: &[syn::Attribute]) -> Option<usize> {
+pub(crate) fn refused_derive(attributes: &[syn::Attribute], decided: &Decided) -> Option<usize> {
     let is_derive = |attribute: &syn::Attribute| {
         let path = attribute.path();
         path.is_ident("derive") || path.is_ident("derive_const")
     };
     let place = attributes.iter().position(is_derive)?;
-    attribute_macro(&attributes[..place])
+    attribute_macro(&attributes[..place], decided)
         .is_none()
         .then_some(place)
 }
