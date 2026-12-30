@@ -288,7 +288,7 @@ async fn a_cancelled_run_is_reported_as_cancelled_also_after_another() {
 }
 
 #[tokio::test]
-async fn a_run_during_which_items_are_deleted_fails_and_says_why() {
+async fn a_run_completes_and_says_that_items_were_deleted() {
     let task = Arc::new(task(fixture(), EmbeddingProcessor::new_mock()));
     let (control, run, reports) = paused(&task).await;
     let before = left(&task.db).len();
@@ -300,13 +300,15 @@ async fn a_run_during_which_items_are_deleted_fails_and_says_why() {
     control
         .send(IndexerCommand::Resume)
         .expect("the run hears it");
-    run.await.expect("no panic").expect_err("the run fails");
-    let detail = format!("{deleted} items were deleted while indexing ran; run `/index` again");
-    assert_eq!(last(reports).await, IndexStatus::Failed(detail));
-
-    // The rest was embedded, so that nothing is missing in the next one.
-    let (result, status) = self::run(&task).await;
-    result.expect("the next run ends");
-    assert_eq!(status, IndexStatus::Completed);
+    run.await.expect("no panic").expect("the run ends");
+    let mut reports = reports;
+    let mut last = None;
+    while let Ok(report) = reports.recv().await {
+        last = Some(report);
+    }
+    let last = last.expect("a report");
+    assert_eq!(last.status, IndexStatus::Completed);
+    let note = format!("{deleted} items were deleted or replaced while indexing ran");
+    assert_eq!(last.errors, [note]);
     assert_eq!(left(&task.db), BTreeSet::new());
 }

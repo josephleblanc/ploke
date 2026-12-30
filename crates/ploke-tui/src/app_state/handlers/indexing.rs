@@ -54,13 +54,13 @@ fn emit_indexing_failed_status(
 }
 
 /// The message for a run that goes on though nobody watches it any more. The others report their end themselves.
-fn no_end(error: &ploke_error::Error) -> Option<String> {
+fn no_progress(error: &ploke_error::Error) -> Option<String> {
     let ploke_error::Error::Internal(ploke_error::InternalError::EmbedderError(error)) = error
     else {
         return None;
     };
     let error = error.downcast_ref::<EmbedError>()?;
-    matches!(error, EmbedError::NoEnd { .. }).then(|| error.to_string())
+    matches!(error, EmbedError::NoProgress { .. }).then(|| error.to_string())
 }
 
 /// What a new run is to do: the same as those that go on or wait, unless they were cancelled.
@@ -302,7 +302,7 @@ pub async fn index_workspace(
                 }
                 Err(e) => {
                     tracing::warn!("Indexer finished with error: {}", e);
-                    if let Some(message) = no_end(&e) {
+                    if let Some(message) = no_progress(&e) {
                         watcher_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
                             message,
                             severity: crate::error::ErrorSeverity::Error,

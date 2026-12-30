@@ -80,6 +80,12 @@ pub async fn run_event_bus(event_bus: Arc<EventBus>) -> Result<()> {
                             continue;
                         }
                         IndexStatus::Completed => {
+                            for message in status.errors {
+                                event_bus.send(AppEvent::Error(ErrorEvent {
+                                    message,
+                                    severity: ErrorSeverity::Warning,
+                                }));
+                            }
                             let result = event_bus.realtime_tx.send(AppEvent::IndexingCompleted);
                             tracing::info!(
                                 "event bus sending {:?} with result {:?}",

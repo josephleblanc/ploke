@@ -53,10 +53,10 @@ pub enum EmbedError {
 
     /// The run is not ended by this.
     #[error(
-        "Indexing has no end after {} minutes. The run itself goes on: `/index cancel` ends it before its next batch",
+        "Indexing has made no progress for {} minutes. The run itself goes on: `/index cancel` ends it before its next batch",
         limit.as_secs() / 60
     )]
-    NoEnd { limit: std::time::Duration },
+    NoProgress { limit: std::time::Duration },
 }
 
 impl From<tokio::sync::broadcast::error::SendError<crate::indexer::IndexingStatus>> for EmbedError {

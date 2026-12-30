@@ -276,7 +276,7 @@ pub struct IndexerTask {
     /// Held during a run. Two at once would embed the same items, and each would take the reports of the other for its
     /// own. A run keeps it to its end, also if nobody watches it any more.
     pub turn: Arc<Mutex<()>>,
-    /// How long a run is watched, see [`EmbedError::NoEnd`].
+    /// How long a run may report nothing while it is not paused, see [`EmbedError::NoProgress`].
     pub watch_limit: Duration,
 }
 
@@ -367,7 +367,7 @@ impl IndexerTask {
             bm25_tx: None,
             total_processed: AtomicUsize::new(0),
             turn: Arc::default(),
-            watch_limit: Duration::from_secs(20 * 60),
+            watch_limit: Duration::from_secs(5 * 60),
         }
     }
 
@@ -430,6 +430,8 @@ impl IndexerTask {
 
         let received_completed = AtomicBool::new(false);
         let start = Instant::now();
+        let mut last_report = start;
+        let mut is_paused = false;
 
         let callback_closed = AtomicBool::new(false);
 
@@ -458,6 +460,8 @@ impl IndexerTask {
                 status = progress_rx.recv() => {
                     match status {
                         Ok(status) => {
+                            last_report = Instant::now();
+                            is_paused = status.status == IndexStatus::Paused;
                             match status.status {
                                 IndexStatus::Failed(s)=>{
                                     tracing::debug!("Indexing failed with message: {}\nErrors: {:?}",
@@ -529,9 +533,9 @@ impl IndexerTask {
                 }
 
                 _ = tokio::time::sleep(Duration::from_millis(100)) => {
-                    if start.elapsed() > limit {
+                    if !is_paused && last_report.elapsed() > limit {
                         shutdown_callback_manager(&shutdown);
-                        return Err(EmbedError::NoEnd { limit }.into());
+                        return Err(EmbedError::NoProgress { limit }.into());
                     }
                 }
             }
@@ -685,13 +689,9 @@ impl IndexerTask {
 
         let missing = num_not_proc.saturating_sub(state.recent_processed);
         if missing > 0 {
-            let detail =
-                format!("{missing} items were deleted while indexing ran; run `/index` again");
-            tracing::warn!("{detail}");
-            state.status = IndexStatus::Failed(detail.clone());
-            state.errors.push(detail.clone());
-            progress_tx.send(state)?;
-            return Err(EmbedError::State(detail));
+            let note = format!("{missing} items were deleted or replaced while indexing ran");
+            tracing::warn!("{note}");
+            state.errors.push(note);
         }
         state.status = IndexStatus::Completed;
         progress_tx.send(state)?;

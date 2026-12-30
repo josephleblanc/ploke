@@ -90,39 +90,67 @@ async fn a_paused_run_waits_until_it_is_resumed() {
     assert_eq!(left(&indexed), 0);
 }
 
-/// The run keeps its turn, so that the next one does not embed the same items beside it.
-#[tokio::test]
-async fn a_run_without_end_is_told_and_goes_on() {
-    let mut indexed = Indexed::new().await.with_new_state();
-    let state = Arc::get_mut(&mut indexed.state).expect("nobody else has the state");
-    let task = state.indexer_task.as_mut().expect("an indexer");
-    let task = Arc::get_mut(task).expect("nobody else has the indexer");
-    task.watch_limit = Duration::from_millis(200);
-    let task = Arc::clone(state.indexer_task.as_ref().expect("an indexer"));
-    // As the app does: a run that nobody listens to ends with an error.
-    let _reports = indexed.event_bus.index_subscriber();
-    let mut events = indexed.event_bus.subscribe(EventPriority::Background);
-    let turn = task.turn.lock().await;
-    let run = start(&indexed).await;
-    pause(&indexed.state, &indexed.event_bus).await;
-    drop(turn);
-    let ended = tokio::time::timeout(Duration::from_secs(20), run).await;
-    ended.expect("it is watched no longer").expect("no panic");
-
+fn told(events: &mut tokio::sync::broadcast::Receiver<AppEvent>) -> Vec<String> {
     let mut told = Vec::new();
     while let Ok(event) = events.try_recv() {
         if let AppEvent::Error(error) = event {
             told.push(error.message);
         }
     }
+    told
+}
+
+/// Not indexed yet, with a limit of 200 ms.
+async fn watched() -> Indexed {
+    let mut indexed = Indexed::new().await.with_new_state();
+    let state = Arc::get_mut(&mut indexed.state).expect("nobody else has the state");
+    let task = state.indexer_task.as_mut().expect("an indexer");
+    let task = Arc::get_mut(task).expect("nobody else has the indexer");
+    task.watch_limit = Duration::from_millis(200);
+    indexed
+}
+
+/// The run keeps its turn, so that the next one does not embed the same items beside it.
+#[tokio::test]
+async fn a_run_that_hangs_is_told_and_keeps_its_turn() {
+    let mut indexed = watched().await;
+    let state = Arc::get_mut(&mut indexed.state).expect("nobody else has the state");
+    let task = state.indexer_task.as_mut().expect("an indexer");
+    // A keyword service that never answers
+    let (keywords, unread) = tokio::sync::mpsc::channel(8);
+    Arc::get_mut(task).expect("nobody else").bm25_tx = Some(keywords);
+    let task = Arc::clone(task);
+    // As the app does: a run that nobody listens to ends with an error.
+    let _reports = indexed.event_bus.index_subscriber();
+    let mut events = indexed.event_bus.subscribe(EventPriority::Background);
+    let run = start(&indexed).await;
+    let ended = tokio::time::timeout(Duration::from_secs(20), run).await;
+    ended.expect("it is watched no longer").expect("no panic");
+    let told = told(&mut events);
     assert_eq!(told.len(), 1, "{told:?}");
     assert!(told[0].contains("The run itself goes on"), "{told:?}");
     assert!(task.turn.try_lock().is_err());
-    assert!(left(&indexed) > 0);
 
-    resume(&indexed.state, &indexed.event_bus).await;
+    drop(unread);
     let next = tokio::time::timeout(Duration::from_secs(20), task.turn.lock()).await;
     next.expect("the run ends");
+}
+
+#[tokio::test]
+async fn a_paused_run_may_wait_longer_than_the_limit() {
+    let indexed = watched().await;
+    let mut reports = indexed.event_bus.index_subscriber();
+    let mut events = indexed.event_bus.subscribe(EventPriority::Background);
+    let task = Arc::clone(indexed.state.indexer_task.as_ref().expect("an indexer"));
+    let turn = task.turn.lock().await;
+    let run = start(&indexed).await;
+    pause(&indexed.state, &indexed.event_bus).await;
+    drop(turn);
+    while reports.recv().await.expect("a report").status != IndexStatus::Paused {}
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    resume(&indexed.state, &indexed.event_bus).await;
+    run.await.expect("no panic");
+    assert_eq!(told(&mut events), Vec::<String>::new());
     assert_eq!(left(&indexed), 0);
 }
 
