@@ -645,6 +645,46 @@ async fn members_come_and_go_after_another_package() {
     assert_same_rows("loaded", &loaded.state.db, &alone.state.db);
 }
 
+/// Such a member is not loaded, so the saved database must not say that it is.
+#[tokio::test]
+async fn a_workspace_with_a_member_that_does_not_parse_is_saved_and_loaded() {
+    let registry = Registry::new().await;
+    let workspace = Indexed::with_files(&[]).await;
+    let root = workspace.root();
+    let manifest = "[workspace]\nmembers = [\"bad\", \"good\"]\nresolver = \"2\"\n";
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("the manifest");
+    for (name, source) in [
+        ("bad", "pub fn broken( {\n"),
+        ("good", "pub fn found() {}\n"),
+    ] {
+        std::fs::create_dir_all(root.join(name).join("src")).expect("a folder");
+        let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+        std::fs::write(root.join(name).join("Cargo.toml"), manifest).expect("a manifest");
+        std::fs::write(root.join(name).join("src/lib.rs"), source).expect("a source");
+    }
+    let session = workspace.with_new_state();
+    session.index(true).await;
+    let entry = registry.save(&session).await;
+    let loaded = workspace.with_new_state();
+    let seen = load(&loaded, &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    let good = vec![root.join("good")];
+    let system = &loaded.state.system;
+    assert_eq!(system.loaded_workspace_member_roots_for_test().await, good);
+
+    // Now it parses.
+    std::fs::write(root.join("bad/src/lib.rs"), "pub fn mended() {}\n").expect("a source");
+    loaded.index(true).await;
+    let members = system.loaded_workspace_member_roots_for_test().await;
+    assert_eq!(
+        BTreeSet::from_iter(members),
+        BTreeSet::from([root.join("bad"), good[0].clone()])
+    );
+    let entry = registry.save(&loaded).await;
+    let seen = load(&workspace.with_new_state(), &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+}
+
 /// Cozo panics when it opens such a file, which stopped every later command.
 #[tokio::test]
 async fn a_damaged_file_is_told_and_changes_nothing() {

@@ -11,7 +11,7 @@ use crate::EventBus;
 use crate::INDEXING_FAILURE_CONTAINMENT_NOTE;
 use crate::app_state::{AppState, IndexTarget, IndexTargetDir, handlers};
 use crate::chat_history::MessageKind;
-use crate::parser::{resolve_index_target, run_parse_members};
+use crate::parser::{IndexedMembers, resolve_index_target, run_parse_members};
 use crate::tools::macro_info::gaps_note;
 use crate::utils::parse_errors::{
     extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
@@ -108,10 +108,16 @@ pub async fn index_workspace(
     };
 
     let mut failed = Vec::new();
+    let mut member_roots = resolved.member_roots.clone();
     if needs_parse {
         match run_parse_members(Arc::clone(&state.db), &resolved) {
-            Ok((changes, members)) => {
-                failed = members;
+            Ok(IndexedMembers {
+                changes,
+                stored,
+                failed: not_read,
+            }) => {
+                failed = not_read;
+                member_roots = stored;
                 tracing::info!(
                     "Parse of target {} successful",
                     resolved.workspace_root.display()
@@ -180,11 +186,12 @@ pub async fn index_workspace(
                 // To index the workspace again names no other crate.
                 let is_workspace = resolved.requested_path == resolved.workspace_root;
                 let kept = txn.focused_crate_root().filter(|_| is_workspace);
-                let kept = kept.filter(|root| resolved.member_roots.contains(root));
+                let kept = kept.or_else(|| Some(resolved.focused_root.clone()));
+                let kept = kept.filter(|root| member_roots.contains(root));
                 txn.set_loaded_workspace(
                     resolved.workspace_root.clone(),
-                    resolved.member_roots.clone(),
-                    kept.or_else(|| Some(resolved.focused_root.clone())),
+                    member_roots.clone(),
+                    kept.or_else(|| member_roots.first().cloned()),
                 );
             }
             if needs_parse {

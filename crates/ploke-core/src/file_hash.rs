@@ -192,9 +192,7 @@ impl InputsHash {
     /// The hash with further files, which were found only while the first ones were parsed.
     pub fn with_files<'a>(self, paths: impl IntoIterator<Item = &'a Path>) -> io::Result<Self> {
         let mut hasher = blake3::Hasher::new();
-        hasher
-            .update(&self.0)
-            .update(&Self::of_files(paths)?.0);
+        hasher.update(&self.0).update(&Self::of_files(paths)?.0);
         Ok(Self(*hasher.finalize().as_bytes()))
     }
 

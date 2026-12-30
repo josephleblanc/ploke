@@ -199,24 +199,47 @@ pub fn run_parse_resolved(
     }
 }
 
+/// What came of indexing the members of a target.
+pub struct IndexedMembers {
+    pub changes: Vec<CrateChange>,
+    /// The folders of the members that the database has.
+    pub stored: Vec<PathBuf>,
+    pub failed: Vec<FailedMember>,
+}
+
 /// Like [`run_parse_resolved`], but stores the members of a workspace that can be read, and gives back the others. What
 /// the database had of those stays. Fails if no member can be read.
 #[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_members(
     db: Arc<Database>,
     resolved: &ResolvedIndexTarget,
-) -> Result<(Vec<CrateChange>, Vec<FailedMember>), SynParserError> {
+) -> Result<IndexedMembers, SynParserError> {
     match resolved.kind {
-        IndexTargetKind::Crate => Ok((store_focused_crate(&db, resolved)?, Vec::new())),
+        IndexTargetKind::Crate => Ok(IndexedMembers {
+            changes: store_focused_crate(&db, resolved)?,
+            stored: resolved.member_roots.clone(),
+            failed: Vec::new(),
+        }),
         IndexTargetKind::Workspace => {
             let config = ParseWorkspaceConfig::default();
-            let ParsedMembers { parsed, failed } =
+            let ParsedMembers { mut parsed, failed } =
                 parse_members(&resolved.workspace_root, &config)?;
             if parsed.crates.is_empty() && !failed.is_empty() {
                 let errors = failed.into_iter().map(|member| member.error);
                 return Err(SynParserError::MultipleErrors(errors.collect()));
             }
-            Ok((store_workspace(&db, parsed)?, failed))
+            // One that was never stored is not a member that is loaded, and a saved database that says so is refused.
+            let rows = db.list_crate_context_rows();
+            let rows = rows.map_err(|err| SynParserError::InternalState(err.to_string()))?;
+            parsed.workspace.members.retain(|member| {
+                let has_failed = failed.iter().any(|other| other.root == *member);
+                !has_failed || rows.iter().any(|row| *member == *row.root_path)
+            });
+            Ok(IndexedMembers {
+                stored: parsed.workspace.members.clone(),
+                changes: store_workspace(&db, parsed)?,
+                failed,
+            })
         }
     }
 }
