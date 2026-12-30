@@ -1,0 +1,579 @@
+//! Links between packages.
+//!
+//! A stage of its own, after the rows of crates are written. What a crate names of others (`outside_name`) is looked up
+//! in what those offer (`exported_name`), and either the item or the cause is stored. The links of a crate follow from the
+//! rows of that crate and of those it depends on. So they are made again for the crates that were stored, and, if what one
+//! of these offers has changed, for all that depend on it, also through others.
+
+use std::collections::HashMap;
+
+use super::*;
+use crate::schema::packages::{
+    CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
+    OutsideLinkSchema, OutsideNameSchema,
+};
+
+/// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
+pub(super) const LINK_TABLES: [&str; 2] = [
+    OutsideLinkSchema::SCHEMA.relation,
+    OutsideGapSchema::SCHEMA.relation,
+];
+
+/// The tables that say what a crate offers.
+const OFFER_TABLES: [&str; 2] = [
+    ExportedNameSchema::SCHEMA.relation,
+    ExportedMoreSchema::SCHEMA.relation,
+];
+
+/// The tables that the links of other crates depend on. A `pub use` leads on through the dependencies.
+const SEEN_BY_OTHERS: [&str; 4] = [
+    ExportedNameSchema::SCHEMA.relation,
+    ExportedMoreSchema::SCHEMA.relation,
+    DependencySchema::SCHEMA.relation,
+    CrateFeatureSchema::SCHEMA.relation,
+];
+
+/// Whether `writes` can change where the names of other crates lead.
+pub(super) fn is_seen_by_others(writes: &BTreeMap<String, NamedRows>) -> bool {
+    SEEN_BY_OTHERS
+        .iter()
+        .any(|table| writes.contains_key(*table))
+}
+
+/// Brings the links between packages up to date after `changes`. Returns how many rows were written.
+pub fn link_packages(
+    db: &Db<MemStorage>,
+    changes: &[CrateChange],
+) -> Result<usize, TransformError> {
+    let mut to_link: BTreeSet<Uuid> = BTreeSet::new();
+    let mut changed_offers: BTreeSet<Uuid> = BTreeSet::new();
+    for change in changes {
+        to_link.extend(&change.crates);
+        if change.is_seen_by_others {
+            changed_offers.extend(&change.crates);
+        }
+    }
+    to_link.extend(users_of(db, &changed_offers)?);
+    let packages = Packages::read(db, &to_link)?;
+    let mut offers = HashMap::new();
+    let mut rows = 0;
+    for user in to_link.iter().filter(|id| packages.roots.contains_key(id)) {
+        rows += link_crate(db, &packages, &mut offers, *user)?;
+    }
+    Ok(rows)
+}
+
+/// The crates that depend on one of `crates`, also through others.
+fn users_of(
+    db: &Db<MemStorage>,
+    crates: &BTreeSet<Uuid>,
+) -> Result<BTreeSet<Uuid>, TransformError> {
+    if crates.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    let schema = DependencySchema::SCHEMA;
+    let depends = format!(
+        "*{} {{ {}: user, {}: used @ 'NOW' }}",
+        schema.relation,
+        schema.owner_id(),
+        schema.package_id()
+    );
+    let script = format!(
+        "changed[used] <- $ids
+         user[user] := changed[used], {depends}
+         user[user] := user[used], {depends}
+         ?[user] := user[user]"
+    );
+    let rows = query(db, &script, ids_param(crates))?;
+    rows.iter().map(|row| first_id(row)).collect()
+}
+
+fn link_crate(
+    db: &Db<MemStorage>,
+    packages: &Packages,
+    offers: &mut HashMap<Uuid, Offers>,
+    user: Uuid,
+) -> Result<usize, TransformError> {
+    let [links, gaps] = LINK_TABLES;
+    let names = OutsideNameSchema::SCHEMA.relation;
+    let stored = StoredCrates::read_tables(db, user, &[names, links, gaps])?;
+    let mut new: BTreeMap<&str, Rows> = LINK_TABLES.map(|table| (table, Rows::new())).into();
+    let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
+        let (key, vals) = row.split_at(keys);
+        let rows = new.get_mut(table).expect("a link table");
+        rows.insert(key.to_vec(), vals.to_vec());
+    };
+
+    let mut sources: BTreeMap<Uuid, (String, Vec<Vec<String>>)> = BTreeMap::new();
+    let names = table_named(OutsideNameSchema::SCHEMA.relation)?;
+    for (key, vals) in stored.rows(db, names)? {
+        let kind = names.text(&vals, OutsideNameSchema::SCHEMA.kind())?;
+        let path = names.names(&vals, OutsideNameSchema::SCHEMA.path())?;
+        let path = path.ok_or_else(|| {
+            TransformError::Database("a row of `outside_name` without a path".to_string())
+        })?;
+        let known = sources.entry(first_id(&key)?).or_insert((kind, Vec::new()));
+        known.1.push(path);
+    }
+    for (source, (kind, paths)) in sources {
+        let wanted = Wanted::of(&kind)?;
+        let mut lookup = Lookup {
+            db,
+            packages,
+            offers,
+            open: Vec::new(),
+        };
+        match lookup
+            .first_of(user, &paths)?
+            .and_then(|found| wanted.keep(found))
+        {
+            Ok(found) => {
+                for item in found {
+                    let row = vec![
+                        uuid_value(source),
+                        uuid_value(item.id),
+                        kind.as_str().into(),
+                        item.table.as_str().into(),
+                    ];
+                    add(OutsideLinkSchema::SCHEMA.relation, row, 2);
+                }
+            }
+            Err(gap) => {
+                let (cause, detail, reached) = gap.columns();
+                let row = vec![
+                    uuid_value(source),
+                    cause.into(),
+                    detail.map_or(DataValue::Null, DataValue::from),
+                    reached.map_or(DataValue::Null, uuid_value),
+                ];
+                add(OutsideGapSchema::SCHEMA.relation, row, 1);
+            }
+        }
+    }
+
+    let mut writes = BTreeMap::new();
+    let mut lists = stored.lists.clone();
+    let mut count = 0;
+    for (name, new) in new {
+        let table = table_named(name)?;
+        let key = vec![uuid_value(user), name.into()];
+        let ids: BTreeSet<_> = new.keys().map(|key| first_id(key)).try_collect()?;
+        if ids.is_empty() {
+            lists.remove(&key);
+        } else {
+            let ids = ids.into_iter().map(uuid_value).collect();
+            lists.insert(key, vec![DataValue::List(ids)]);
+        }
+        count += table.push_changes(stored.rows(db, table)?, new, &mut writes);
+    }
+    count += stored.push_changes(lists, &mut writes);
+    db.import_relations(writes)?;
+    Ok(count)
+}
+
+fn table_named(name: &str) -> Result<&'static Table, TransformError> {
+    let mut tables = crate_tables()?.iter();
+    tables
+        .find(|table| table.name == name)
+        .ok_or_else(|| no_table(name))
+}
+
+/// Some of the stored crates, with all that they depend on.
+#[derive(Default)]
+struct Packages {
+    /// Folder and version by namespace.
+    roots: BTreeMap<Uuid, (PathBuf, String)>,
+    dependencies: BTreeMap<Uuid, Vec<Dependency>>,
+    /// Those with a feature that was off when they were read.
+    with_less: BTreeSet<Uuid>,
+}
+
+struct Dependency {
+    id: Uuid,
+    name: String,
+    package: String,
+    locked: Option<String>,
+    folder: Option<PathBuf>,
+}
+
+impl Packages {
+    /// Reads nothing of other crates, so that storing a crate does not cost more beside many.
+    fn read(db: &Db<MemStorage>, crates: &BTreeSet<Uuid>) -> Result<Self, TransformError> {
+        let mut packages = Self::default();
+        let mut seen = crates.clone();
+        let mut next = crates.clone();
+        while !next.is_empty() {
+            let used = packages.add(db, &next)?;
+            next = used.into_iter().filter(|id| seen.insert(*id)).collect();
+        }
+        Ok(packages)
+    }
+
+    /// Returns what `crates` depend on.
+    fn add(
+        &mut self,
+        db: &Db<MemStorage>,
+        crates: &BTreeSet<Uuid>,
+    ) -> Result<BTreeSet<Uuid>, TransformError> {
+        let table = table_named(CrateContextSchema::SCHEMA.relation)?;
+        for (key, vals) in table.rows_starting_with(db, crates)? {
+            let root = table.text(&vals, CrateContextSchema::SCHEMA.root_path())?;
+            let version = table.text(&vals, CrateContextSchema::SCHEMA.version())?;
+            self.roots.insert(first_id(&key)?, (root.into(), version));
+        }
+        let mut used = BTreeSet::new();
+        let schema = DependencySchema::SCHEMA;
+        let table = table_named(schema.relation)?;
+        for (key, vals) in table.rows_starting_with(db, crates)? {
+            let optional = |column: &str| match &vals[table.val_index(column)?] {
+                DataValue::Null => Ok::<_, TransformError>(None),
+                _ => table.text(&vals, column).map(Some),
+            };
+            let name = table.keys.iter().position(|column| column == schema.name());
+            let name = name.and_then(|at| key[at].get_str());
+            let name = name.ok_or_else(|| no_table(schema.relation))?;
+            let id = &vals[table.val_index(schema.package_id())?];
+            let id = first_id(std::slice::from_ref(id))?;
+            used.insert(id);
+            let of_user = self.dependencies.entry(first_id(&key)?).or_default();
+            of_user.push(Dependency {
+                id,
+                name: name.to_string(),
+                package: table.text(&vals, schema.package())?,
+                locked: optional(schema.locked())?,
+                folder: optional(schema.folder())?.map(PathBuf::from),
+            });
+        }
+        let table = table_named(CrateFeatureSchema::SCHEMA.relation)?;
+        let is_on = table.val_index(CrateFeatureSchema::SCHEMA.is_on())?;
+        for (key, vals) in table.rows_starting_with(db, crates)? {
+            if vals[is_on] == DataValue::Bool(false) {
+                self.with_less.insert(first_id(&key)?);
+            }
+        }
+        Ok(used)
+    }
+
+    /// The crate that `name` means in `user`. The namespace of a crate comes from its name alone, so the folder or, if
+    /// the source is not on this machine, the version has to be the same too.
+    fn named(&self, user: Uuid, name: &str) -> Result<Uuid, Gap> {
+        let mut dependencies = self.dependencies.get(&user).into_iter().flatten();
+        let mut missing = name.to_string();
+        let mut is_named = false;
+        let stored = dependencies.find(|dependency| {
+            if dependency.name != name {
+                return false;
+            }
+            is_named = true;
+            missing = dependency.package.clone();
+            if let Some(version) = &dependency.locked {
+                missing = format!("{missing} {version}");
+            }
+            let stored = self.roots.get(&dependency.id);
+            stored.is_some_and(|(root, version)| match &dependency.folder {
+                Some(folder) => folder == root,
+                None => dependency.locked.as_ref() == Some(version),
+            })
+        });
+        stored
+            .map(|dependency| dependency.id)
+            .ok_or(match is_named {
+                false if ["std", "core", "alloc"].contains(&name) => Gap::StandardLibrary,
+                _ => Gap::NotStored(missing),
+            })
+    }
+}
+
+/// What a crate offers, by module and name.
+#[derive(Default)]
+struct Offers {
+    root: Option<Uuid>,
+    names: HashMap<Uuid, HashMap<String, Vec<Offer>>>,
+    /// The paths of `pub use other::*`, and `None` for a macro call that is not expanded.
+    more: HashMap<Uuid, Vec<Option<Vec<String>>>>,
+}
+
+enum Offer {
+    Item { item: Item, is_type: bool },
+    Outside(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct Item {
+    id: Uuid,
+    table: String,
+}
+
+impl Offers {
+    fn read(db: &Db<MemStorage>, namespace: Uuid) -> Result<Self, TransformError> {
+        let stored = StoredCrates::read_tables(db, namespace, &OFFER_TABLES)?;
+        let mut offers = Self::default();
+        let schema = ExportedNameSchema::SCHEMA;
+        let table = table_named(schema.relation)?;
+        let name_at = table.keys.iter().position(|column| column == schema.name());
+        for (key, vals) in stored.rows(db, table)? {
+            let owner = first_id(&key)?;
+            let name = name_at.and_then(|at| key[at].get_str());
+            let name = name.ok_or_else(|| no_table(schema.relation))?;
+            let offer = match table.names(&vals, schema.outside())? {
+                Some(path) => Offer::Outside(path),
+                None => {
+                    let id = &vals[table.val_index(schema.item_id())?];
+                    Offer::Item {
+                        item: Item {
+                            id: first_id(std::slice::from_ref(id))?,
+                            table: table.text(&vals, schema.item_table())?,
+                        },
+                        is_type: table.text(&vals, schema.space())? == "Type",
+                    }
+                }
+            };
+            if owner == namespace {
+                if let Offer::Item { item, .. } = offer {
+                    offers.root = Some(item.id);
+                }
+                continue;
+            }
+            let names = offers.names.entry(owner).or_default();
+            names.entry(name.to_string()).or_default().push(offer);
+        }
+        let schema = ExportedMoreSchema::SCHEMA;
+        let table = table_named(schema.relation)?;
+        for (key, vals) in stored.rows(db, table)? {
+            let more = offers.more.entry(first_id(&key)?).or_default();
+            more.push(table.names(&vals, schema.outside())?);
+        }
+        Ok(offers)
+    }
+}
+
+/// What a source can lead to.
+#[derive(Clone, Copy)]
+enum Wanted {
+    Anything,
+    Type,
+    Trait,
+}
+
+impl Wanted {
+    fn of(kind: &str) -> Result<Self, TransformError> {
+        match kind {
+            "Import" => Ok(Self::Anything),
+            "Ordinary" => Ok(Self::Type),
+            "Trait" => Ok(Self::Trait),
+            _ => Err(TransformError::Database(format!(
+                "`outside_name` has the unknown kind `{kind}`"
+            ))),
+        }
+    }
+
+    fn keep(self, found: BTreeSet<Item>) -> Result<BTreeSet<Item>, Gap> {
+        let fits = |item: &&Item| match self {
+            Self::Anything => true,
+            Self::Type => ["struct", "enum", "union", "type_alias"].contains(&&*item.table),
+            Self::Trait => item.table == "trait",
+        };
+        let fitting: BTreeSet<_> = found.iter().filter(fits).cloned().collect();
+        match (self, fitting.len(), found.first()) {
+            (Self::Anything, 1.., _) | (_, 1, _) => Ok(fitting),
+            (_, 0, Some(other)) => Err(Gap::OtherKind(other.id)),
+            _ => Err(Gap::Ambiguous),
+        }
+    }
+}
+
+/// Why a path leads to no item of another package.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Gap {
+    /// `std`, `core` or `alloc`, which are not read.
+    StandardLibrary,
+    /// The package is not in the database, or in another version.
+    NotStored(String),
+    NoLibrary(String),
+    /// No name that others can see.
+    NotExported(String),
+    /// The module has no such name. It has a glob import from this package, which is not stored.
+    MaybeFromGlob(String),
+    /// There is no such name. The package has features that were off when it was read, and one may bring it.
+    MaybeFromFeature(String),
+    /// The module has no such name. It has a macro call that is not expanded.
+    MaybeFromMacro(String),
+    /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
+    InsideItem(Uuid),
+    OtherKind(Uuid),
+    /// Several items fit.
+    Ambiguous,
+    /// `pub use` lines that lead back to each other.
+    Circle(String),
+}
+
+impl Gap {
+    fn columns(self) -> (&'static str, Option<String>, Option<Uuid>) {
+        match self {
+            Self::StandardLibrary => ("StandardLibrary", None, None),
+            Self::NotStored(package) => ("NotStored", Some(package), None),
+            Self::NoLibrary(package) => ("NoLibrary", Some(package), None),
+            Self::NotExported(path) => ("NotExported", Some(path), None),
+            Self::MaybeFromGlob(package) => ("MaybeFromGlob", Some(package), None),
+            Self::MaybeFromFeature(path) => ("MaybeFromFeature", Some(path), None),
+            Self::MaybeFromMacro(path) => ("MaybeFromMacro", Some(path), None),
+            Self::InsideItem(id) => ("InsideItem", None, Some(id)),
+            Self::OtherKind(id) => ("OtherKind", None, Some(id)),
+            Self::Ambiguous => ("Ambiguous", None, None),
+            Self::Circle(path) => ("Circle", Some(path), None),
+        }
+    }
+}
+
+type Found = Result<BTreeSet<Item>, Gap>;
+
+struct Lookup<'a> {
+    db: &'a Db<MemStorage>,
+    packages: &'a Packages,
+    offers: &'a mut HashMap<Uuid, Offers>,
+    /// The paths that are being followed, each with the crate that has it.
+    open: Vec<(Uuid, Vec<String>)>,
+}
+
+impl Lookup<'_> {
+    /// What the first of `paths` that leads somewhere gives. If several do, they have to agree.
+    fn first_of(&mut self, user: Uuid, paths: &[Vec<String>]) -> Result<Found, TransformError> {
+        let mut found: Option<BTreeSet<Item>> = None;
+        let mut gaps = Vec::new();
+        for path in paths {
+            match self.follow(user, path)? {
+                Ok(items) if found.as_ref().is_some_and(|known| *known != items) => {
+                    return Ok(Err(Gap::Ambiguous));
+                }
+                Ok(items) => found = Some(items),
+                Err(gap) => gaps.push(gap),
+            }
+        }
+        if let Some(found) = found {
+            return Ok(Ok(found));
+        }
+        if let [gap] = &gaps[..] {
+            return Ok(Err(gap.clone()));
+        }
+        // Several glob imports: a package that is not stored may have the name.
+        let missing = gaps.iter().find_map(|gap| match gap {
+            Gap::NotStored(package) | Gap::MaybeFromGlob(package) => Some(package.clone()),
+            _ => None,
+        });
+        if let Some(missing) = missing {
+            return Ok(Err(Gap::MaybeFromGlob(missing)));
+        }
+        // No glob import has the name, so it is that of the prelude.
+        let of_std = gaps.contains(&Gap::StandardLibrary);
+        let first = gaps.into_iter().next().unwrap_or(Gap::Ambiguous);
+        Ok(Err(if of_std { Gap::StandardLibrary } else { first }))
+    }
+
+    /// The items at `path`, which is written in the crate `user`.
+    fn follow(&mut self, user: Uuid, path: &[String]) -> Result<Found, TransformError> {
+        let step = (user, path.to_vec());
+        if self.open.contains(&step) {
+            return Ok(Err(Gap::Circle(path.join("::"))));
+        }
+        self.open.push(step);
+        let found = self.follow_open(user, path);
+        self.open.pop();
+        found
+    }
+
+    fn follow_open(&mut self, user: Uuid, path: &[String]) -> Result<Found, TransformError> {
+        let [name, names @ ..] = path else {
+            return Ok(Err(Gap::NotExported(String::new())));
+        };
+        let package = match self.packages.named(user, name) {
+            Ok(package) => package,
+            Err(gap) => return Ok(Err(gap)),
+        };
+        if let std::collections::hash_map::Entry::Vacant(free) = self.offers.entry(package) {
+            free.insert(Offers::read(self.db, package)?);
+        }
+        let Some(mut module) = self.offers[&package].root else {
+            return Ok(Err(Gap::NoLibrary(name.clone())));
+        };
+        for (at, name) in names.iter().enumerate() {
+            let rest = &names[at + 1..];
+            let offers = &self.offers[&package];
+            let offered = offers.names.get(&module).and_then(|all| all.get(name));
+            let (mut items, mut outside) = (BTreeSet::new(), Vec::new());
+            for offer in offered.into_iter().flatten() {
+                match offer {
+                    Offer::Item { item, is_type } if rest.is_empty() || *is_type => {
+                        items.insert(item.clone());
+                    }
+                    Offer::Item { .. } => {}
+                    Offer::Outside(path) => outside.push([path, rest].concat()),
+                }
+            }
+            if !rest.is_empty()
+                && let Some(item) = items.first()
+            {
+                if item.table != "module" {
+                    return Ok(Err(Gap::InsideItem(item.id)));
+                }
+                module = item.id;
+                continue;
+            }
+            if !outside.is_empty() {
+                // `pub use other::name` beside an item of the same name: each has its own namespace.
+                let mut gap = None;
+                for path in outside {
+                    match self.follow(package, &path)? {
+                        Ok(found) => items.extend(found),
+                        Err(cause) => gap = Some(cause),
+                    }
+                }
+                return Ok(match gap {
+                    Some(gap) if items.is_empty() => Err(gap),
+                    _ => Ok(items),
+                });
+            }
+            if !items.is_empty() {
+                return Ok(Ok(items));
+            }
+            return self.through_globs(package, module, name, rest, path);
+        }
+        Ok(Ok(BTreeSet::from([Item {
+            id: module,
+            table: "module".to_string(),
+        }])))
+    }
+
+    /// A name that `module` of `package` does not list.
+    fn through_globs(
+        &mut self,
+        package: Uuid,
+        module: Uuid,
+        name: &String,
+        rest: &[String],
+        path: &[String],
+    ) -> Result<Found, TransformError> {
+        let more = self.offers[&package].more.get(&module);
+        let more = more.cloned().unwrap_or_default();
+        let has_macros = more.contains(&None);
+        let globs = more.into_iter().flatten();
+        let globs = globs.map(|glob| [&glob, std::slice::from_ref(name), rest].concat());
+        let globs = globs.collect_vec();
+        if !globs.is_empty() {
+            match self.first_of(package, &globs)? {
+                Err(Gap::NotStored(missing) | Gap::MaybeFromGlob(missing)) => {
+                    return Ok(Err(Gap::MaybeFromGlob(missing)));
+                }
+                Err(Gap::NotExported(_)) => {}
+                found => return Ok(found),
+            }
+        }
+        let path = path.join("::");
+        Ok(Err(if self.packages.with_less.contains(&package) {
+            Gap::MaybeFromFeature(path)
+        } else if has_macros {
+            Gap::MaybeFromMacro(path)
+        } else {
+            Gap::NotExported(path)
+        }))
+    }
+}
