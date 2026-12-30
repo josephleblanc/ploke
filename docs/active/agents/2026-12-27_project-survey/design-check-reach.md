@@ -50,6 +50,7 @@ rustc does it as the first way does, from the roots only (`rustc_monomorphize/sr
 - The two lists are written by hand and provisional.
 - A gap says *that* something is missing. How dangerous it is, it does not say.
 - A piece that was made in a build with other features or for another system is not looked at. The report counts what stands under a `cfg` that is off.
+- **Features that the build turns on and with which ploke did not read the package** (`unread-feature`): nothing in such a package is clear, and nothing that calls into it. In two small programs the check said clear and rustc ran the forbidden function: for a statement under such a feature, and for a function that exists once with it and once without. The report lists the packages with the features. It goes when each member is read with the features of the build.
 - A panic is an edge of its own: `a + b` on numbers can panic without any call that is written, and then the panic hook runs, which a program has once. The report says how many `clear` functions can panic, and what sets the hook. The drops up the stack that run then are in the answers of the callers. Endless loops, deep recursion and memory are not looked at either.
 - `clear` is about forbidden functions only. Changing what protected code reads (a setting, a static, a trait impl that it calls) can do harm without reaching any of them.
 

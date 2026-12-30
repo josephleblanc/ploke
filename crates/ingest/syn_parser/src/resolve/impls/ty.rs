@@ -153,6 +153,9 @@ pub enum Doubt {
     Local(String),
     /// The question leads to longer and longer ones.
     TooDeep,
+    /// What runs if a value of this type is dropped. The type does not say it: only the caller, the value or another package
+    /// does.
+    Dropped(Ty),
     /// The question leads to the same one about another type that is still looked for.
     Circle,
     /// Everything is known, and there is no such method or field. The code compiles, so ploke has a fault here, or was asked

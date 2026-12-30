@@ -71,6 +71,41 @@ which they differ in one name.
 The most frequent with `MaybeFromFeature` are `None` 686, `Ok` 282, `Some` 231, `to_string` 63, `Vec` 47 (gaps; a place can have
 several). In signatures and `use` lines the same cause has 1,255 names.
 
-**What would resolve them:** the names of the items that a feature that is off leaves out, stored for each module. A name that is
-not among them is then not there with any feature, and the reading in `std` is the only one. That decides `None`, `Ok` and `Some`
-for good, unless a macro behind such a feature makes items.
+## Why a name behind a feature that is off is "maybe"
+
+For one build it is not: the name is there or it is not. It is "maybe" because the graph is that of no build of a workspace.
+`discovery/mod.rs` reads each member with `ActiveCfg::of_package`: the default features of that member alone. Cargo builds it once
+with all that the others ask for. `link.rs` (`with_less`) therefore calls every name open that a package with any feature off does
+not have. No rows are shared by several builds, and inside one package a name that a `cfg` leaves out is simply not there.
+
+What Cargo says (`cargo build --workspace --unit-graph`, the same with `cargo test`) that ploke does not read:
+
+| Member | Features that the build turns on |
+|---|---|
+| `syn_parser` | `convert_keyword_2015`, `test_tables` |
+| `ploke-core` | `cozo`, `json`, `parallel-hash`, `read-tokio`, `tokio` |
+| `ploke-error` | `serde` |
+| `ploke-io` | `notify`, `watcher` |
+| `ploke-llm` | `live_api_tests` |
+| `ploke-protocol` | `record-types` |
+| `ploke-records` | `llm-response`, `protocol`, `tool-contracts` |
+| `ploke-tui` | `convert_keyword_2015` |
+
+The other members have no feature that another one turns on. `syn_parser_fixtures`, with the most open names, is one of them.
+
+Two repairs, tried on ploke with a switch that is not in the code. In B, a feature that is off counts as "not there":
+
+| | Now | A: "maybe" only for the features in the table | B: each member read with the features of the build |
+|---|---:|---:|---:|
+| Places in code, open because of a feature | 3,040 | 1,460 | 0 |
+| of these beside a reading in `std` | 1,221 | 409 | 0 |
+| Names in signatures and `use` lines, open because of a feature | 1,255 | 834 | 0 |
+| Links between packages | 9,300 | 9,300 | 10,080 |
+
+B adds what the build compiles and the graph does not have today, without a word about it: 185 functions, 723 methods, 811 impls,
+108 structs, 29 enums, 36 modules and 26 others. One function goes. A list of the names that a `cfg` leaves out, the first idea, would
+mark such a name and still not have the item.
+
+`parser/expand/features.rs` (`Build`) works these features out already, for the macros of dependencies, and its tests compare them
+with Cargo. Where it is not sure (`Enabled::is_sure`), the name has to stay "maybe". A narrower command has fewer features:
+`cargo build -p ploke-tui` builds `syn_parser` without `test_tables` and `convert_keyword_2015`.

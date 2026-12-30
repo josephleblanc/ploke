@@ -25,7 +25,7 @@ const MAX_DEPTH: usize = 48;
 const MAX_WORK: usize = 20_000;
 
 /// How many types can be in a type. What an associated type stands for can have that type in it again.
-const MAX_SIZE: usize = 400;
+pub(super) const MAX_SIZE: usize = 400;
 
 /// The longest tuple for which `std` has impls such as that of `Debug`.
 const MAX_TUPLE: usize = 12;
