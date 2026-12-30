@@ -7,7 +7,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::{Arg, Doubt, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey, lower::internal};
+use super::{
+    Arg, Doubt, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey, lower::internal,
+    methods::can_be_same,
+};
 use crate::{
     error::SynParserError,
     parser::{
@@ -23,7 +26,10 @@ use crate::{
         types::{GenericParamKind, GenericParamNode},
     },
     resolve::{
-        type_resolution_v2::{TypeRelationResolver, bodies::headers_in},
+        type_resolution_v2::{
+            TypeRelationResolver,
+            bodies::{HeaderTrait, Tables, headers_in},
+        },
         unresolved::GraphIndex,
     },
 };
@@ -50,6 +56,8 @@ enum Of {
     Type(Ty),
     /// `None`: it can be any trait.
     Trait(Option<TraitRef>, Ty),
+    /// Nothing outside of the code can ask about it. The names in the trait are in [`InCode::names`].
+    TraitInCode,
 }
 
 impl Hidden {
@@ -61,12 +69,22 @@ impl Hidden {
         Doubt::Within(Within::Code(self.code.owner))
     }
 
-    fn has(&self, name: &str) -> bool {
-        let ItemKind::Impl { items, .. } = &self.item().kind else {
-            return false;
-        };
-        let mut names = items.iter().filter_map(|item| item.name);
-        names.any(|own| self.code.text(own) == name)
+    fn items(&self) -> &[Item] {
+        match &self.item().kind {
+            ItemKind::Impl { items, .. } => items,
+            _ => &[],
+        }
+    }
+
+    fn names(&self) -> Vec<&str> {
+        let names = self.items().iter().filter_map(|item| item.name);
+        names.map(|name| self.code.text(name)).collect()
+    }
+
+    /// Whether it can have more items than those that are read.
+    fn has_unread(&self) -> bool {
+        let mut items = self.items().iter();
+        items.any(|item| item.name.is_none() || matches!(item.kind, ItemKind::Unread))
     }
 }
 
@@ -312,6 +330,7 @@ impl<'a> Impls<'a> {
                 continue;
             }
             let index = GraphIndex::new(member.graph);
+            let tables = Tables::read(member.graph);
             let library = member.library.map(|at| &member.targets[at]);
             let is_library = library.is_some_and(|own| std::ptr::eq(own, *target));
             let library = library.map(|own| own.scopes.trees[0]);
@@ -326,10 +345,14 @@ impl<'a> Impls<'a> {
                 }
             };
             for code in codes {
-                for header in headers_in(names, self, code)? {
-                    let of = match header.has_trait {
-                        true => Of::Trait(header.of_trait, header.self_type),
-                        false => Of::Type(header.self_type),
+                for header in headers_in(&tables, names, self, code)? {
+                    let of = match header.of_trait {
+                        Some(HeaderTrait::Known(of_trait)) => {
+                            Of::Trait(Some(of_trait), header.self_type)
+                        }
+                        Some(HeaderTrait::Open) => Of::Trait(None, header.self_type),
+                        Some(HeaderTrait::InCode) => Of::TraitInCode,
+                        None => Of::Type(header.self_type),
                     };
                     found.insert(header.item, of);
                 }
@@ -341,22 +364,27 @@ impl<'a> Impls<'a> {
                 hidden.of = of;
             }
         }
+        // Looking them up can have asked for something, and then each impl still fitted all.
+        self.forget();
         Ok(())
     }
 
-    fn can_be_trait(&self, header: &Option<TraitRef>, asked: &TraitKey) -> bool {
-        let Some(header) = header else {
-            return true;
-        };
-        match (&header.key, asked) {
-            (TraitKey::Outside { .. }, TraitKey::Outside { .. }) => true,
-            (TraitKey::Outside { .. }, TraitKey::Own(_))
-            | (TraitKey::Own(_), TraitKey::Outside { .. })
-                if self.in_code.has_members =>
+    /// Whether the header can name the trait `asked`, and if that is one of `std`, whether the impl has its items.
+    fn can_be_trait(&self, hidden: &Hidden, header: &Option<TraitRef>, asked: &TraitKey) -> bool {
+        let has_members = self.in_code.has_members;
+        match (header.as_ref().map(|header| &header.key), asked) {
+            (None | Some(TraitKey::Outside { .. }), TraitKey::Std(id)) => {
+                let of = self.links.known.trait_of(*id);
+                of.can_be_of(&hidden.names(), hidden.has_unread())
+            }
+            (None, _) => true,
+            (Some(TraitKey::Outside { .. }), TraitKey::Own(_))
+            | (Some(TraitKey::Own(_)), TraitKey::Outside { .. })
+                if has_members =>
             {
                 true
             }
-            (own, asked) => self.can_be_same(own, asked),
+            (Some(own), asked) => can_be_same(own, asked),
         }
     }
 
@@ -374,7 +402,7 @@ impl<'a> Impls<'a> {
                 })
             };
             !hidden.is_of_block
-                && self.can_be_trait(header, &of_trait.key)
+                && self.can_be_trait(hidden, header, &of_trait.key)
                 && self.in_code.can_be(own, ty)
                 && header.as_ref().is_none_or(args)
         });
@@ -384,8 +412,8 @@ impl<'a> Impls<'a> {
     /// Why a trait can have an impl that is not listed, for any type.
     pub(super) fn listed_in_code(&self, of_trait: &TraitKey) -> Option<Doubt> {
         let is_of_trait = |hidden: &&Hidden| match &hidden.of {
-            Of::Trait(header, _) => self.can_be_trait(header, of_trait),
-            Of::Type(_) => false,
+            Of::Trait(header, _) => self.can_be_trait(hidden, header, of_trait),
+            Of::Type(_) | Of::TraitInCode => false,
         };
         let hidden = self.in_code.hidden.iter().find(is_of_trait);
         self.in_code.unread().or_else(|| hidden.map(Hidden::within))
@@ -405,11 +433,11 @@ impl<'a> Impls<'a> {
                         ty
                     }
                     Of::Trait(None, ty) => ty,
-                    Of::Trait(..) => return false,
+                    Of::Trait(..) | Of::TraitInCode => return false,
                 };
                 let mut types = types.iter();
                 !hidden.is_of_block
-                    && hidden.has(name)
+                    && hidden.names().contains(&name)
                     && types.any(|asked| self.in_code.can_be_called(ty, asked))
             });
         is_there.then(|| Doubt::Local(name.to_string()))

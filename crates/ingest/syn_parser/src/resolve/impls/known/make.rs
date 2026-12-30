@@ -14,8 +14,8 @@ use super::{
         lower::{Asks, Place, internal, params_of, predicates_of},
         solve::swap,
         ty::{
-            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-            TypeKey,
+            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
+            TraitRef, Ty, TypeKey,
         },
     },
     AssocType, Code, Field, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType,
@@ -29,8 +29,8 @@ use crate::{
         ParsedCodeGraph,
         graph::GraphAccess,
         nodes::{
-            AnyNodeId, AnyTypeId, AssocConstNode, Attribute, ConstNodeId, FieldNode, FnHeader,
-            FunctionNode, FunctionNodeId, GenericParamNodeId, GraphNode, MethodNode, ModuleNodeId,
+            AnyNodeId, AssocConstNode, Attribute, ConstNodeId, FieldNode, FnHeader, FunctionNode,
+            FunctionNodeId, GenericParamNodeId, GraphNode, MethodNode, ModuleNodeId,
             OrdinaryTypeDefId, OrdinaryTypeUseId, ParamData, PrimaryNodeId, StaticNodeId,
             TraitNode, TraitNodeId, TypeDefNode, VariantNodeId,
         },
@@ -403,7 +403,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         *self.open.borrow_mut().entry(what).or_default() += 1;
     }
 
-    fn open(&self, id: Option<AnyTypeId>) -> Ty {
+    fn open(&self, id: Option<OpenId>) -> Ty {
         self.note(self.impls.reason(&Doubt::Type(id)));
         Ty::Open(None)
     }

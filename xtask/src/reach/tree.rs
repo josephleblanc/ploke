@@ -11,7 +11,7 @@ use syn_parser::parser::bodies::BodyPlace;
 use syn_parser::parser::code::{
     BlockId, BlockKind, Brings, BuiltValue, Code, Expanded, Expr, ExprId, Function, Item, ItemKind,
     Literal, LocalId, MathOp, Name, Operator, OperatorId, OperatorKind, OrderOp, Param, Pat, PatId,
-    PathId, PathStart, Root, Statement, TypeRef, TypeRefId,
+    PathId, PathStart, Root, Statement, StatementEnd, TypeRef, TypeRefId,
 };
 use syn_parser::resolve::type_resolution_v2::bodies::BodyReport;
 use syn_parser::resolve::type_resolution_v2::bodies::sites::{Around as Inside, SiteKind, Sites};
@@ -476,8 +476,7 @@ impl Reader<'_> {
         let block = &self.code[id];
         block.items.iter().for_each(|item| self.item(item));
         let mut result = Plain;
-        for (number, statement) in block.statements.iter().enumerate() {
-            let is_last = number + 1 == block.statements.len();
+        for statement in &block.statements {
             match statement {
                 Statement::Let {
                     pat,
@@ -485,13 +484,16 @@ impl Reader<'_> {
                     value,
                     other,
                 } => self.binding(*pat, *ty, *value, *other),
-                Statement::Expr { code, is_value } if *is_value && is_last => {
-                    result = self.expr(*code, fate);
-                }
-                // Without a `;` it is `()`
-                Statement::Expr { code, is_value } => {
-                    self.expr(*code, if *is_value { Moved } else { Ends });
-                }
+                Statement::Expr { code, end } => match end {
+                    StatementEnd::Value => result = self.expr(*code, fate),
+                    // It is `()`
+                    StatementEnd::Block => {
+                        self.expr(*code, Moved);
+                    }
+                    StatementEnd::Semicolon => {
+                        self.expr(*code, Ends);
+                    }
+                },
                 Statement::Macro(_) => {}
             }
         }

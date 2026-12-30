@@ -3,11 +3,12 @@
 //! Each `match` names every kind of part, so that a new one cannot be forgotten.
 
 use super::names::{Leads, Meaning, Names, Rib, Scope, Site};
+use super::types::{self, CodeStart, CodeTypes, Meant};
 use super::*;
 use crate::parser::code::{
     Arg, Args, Block, BlockId, Code, Expanded, Expr, ExprId, Function, Item, ItemKind, LocalId,
-    MacroCallId, OperatorKind, OrderOp, Param, Pat, PatId, PathId, PathStart, Root, Statement,
-    TypeRef, TypeRefId,
+    MacroCallId, MethodCallId, OperatorKind, OrderOp, Param, Pat, PatId, PathId, PathStart, Root,
+    Statement, TypeRef, TypeRefId,
 };
 
 use ploke_mbe::BuiltinDerive;
@@ -19,6 +20,9 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
     code: &'g Code,
     found: Named<'g>,
     headers: Vec<Header<'g>>,
+    meant: Meant<'a>,
+    /// The number of the use of each `x.name()`, whose lead comes with the types.
+    methods: HashMap<MethodCallId, usize>,
 }
 
 /// See [`BodyReport`].
@@ -26,6 +30,7 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
 pub(super) struct Named<'g> {
     pub(super) uses: Vec<CodeUse<'g>>,
     pub(super) locals: Vec<(PathId, LocalId)>,
+    pub(super) types: CodeTypes,
 }
 
 /// The uses in the order of the text.
@@ -33,13 +38,49 @@ pub(super) fn uses_in<'g, 'a>(
     names: &Names<'_, 'a>,
     site: Site<'_>,
     code: &'g Code,
-) -> Result<(Named<'g>, Vec<Header<'g>>), SynParserError> {
+) -> Result<Named<'g>, SynParserError> {
+    let mut walk = walk_of(names, site, code)?;
+    walk.meant.locals = walk.found.locals.iter().copied().collect();
+    let typed = types::types_in(names.impls, code, &walk.meant)?;
+    let mut found = walk.found;
+    for (id, meant) in typed.methods {
+        let own = &mut found.uses[walk.methods[&id]];
+        let name = code.text(code[id].name);
+        let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
+        own.leads = Answer::new(found, gaps);
+    }
+    found.types = typed.types;
+    found.uses.sort_by_key(|one| (one.place, one.kind));
+    found.locals.sort_unstable();
+    Ok(found)
+}
+
+/// The headers of the impls. No type of an expression is asked for: that needs the impls.
+pub(super) fn headers_in<'g>(
+    names: &Names<'_, '_>,
+    site: Site<'_>,
+    code: &'g Code,
+) -> Result<Vec<Header<'g>>, SynParserError> {
+    walk_of(names, site, code).map(|walk| walk.headers)
+}
+
+fn walk_of<'w, 'r, 'a, 'g>(
+    names: &'w Names<'r, 'a>,
+    site: Site<'r>,
+    code: &'g Code,
+) -> Result<Walk<'w, 'r, 'a, 'g>, SynParserError> {
     let mut walk = Walk {
         scope: Scope::new(names, site, code),
         code,
         found: Named::default(),
         headers: Vec::new(),
+        meant: Meant::default(),
+        methods: HashMap::new(),
     };
+    if let Root::Code(id) | Root::ItemsInGraph(id) = code.root {
+        let start = walk.scope.owner(id)?;
+        walk.meant.roots.push(start);
+    }
     for param in &code.params {
         walk.pat(param.pat)?;
     }
@@ -47,13 +88,10 @@ pub(super) fn uses_in<'g, 'a>(
         Root::Code(id) | Root::ItemsInGraph(id) => walk.expr(id)?,
         Root::Unread => {}
     }
-    let mut found = walk.found;
-    found.uses.sort_by_key(|one| (one.place, one.kind));
-    found.locals.sort_unstable();
-    Ok((found, walk.headers))
+    Ok(walk)
 }
 
-impl<'g> Walk<'_, '_, '_, 'g> {
+impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
     fn within(&mut self, read: impl FnOnce(&mut Self) -> Done) -> Done {
         let known = self.scope.ribs.len();
         read(self)?;
@@ -66,7 +104,9 @@ impl<'g> Walk<'_, '_, '_, 'g> {
     }
 
     fn add(&mut self, place: BodyPlace, kind: UseKind, path: Vec<&'g str>, leads: Leads) {
-        let Leads { found, mut gaps } = leads;
+        let Leads {
+            found, mut gaps, ..
+        } = leads;
         // What the constant holds runs.
         let is_value = |lead: &Lead| match lead.to {
             LeadTo::Item(id) => matches!(
@@ -98,8 +138,28 @@ impl<'g> Walk<'_, '_, '_, 'g> {
             Meaning::Local(_) | Meaning::NoItem if kind == UseKind::Call => {
                 Leads::gap(BodyCause::OfValue)
             }
+            // `N` for a `const N: usize`
+            Meaning::NoItem if kind == UseKind::Value => {
+                self.meant.values.insert(id, Err(TypeGap::Written));
+                return self.parts_of_path(id);
+            }
             Meaning::Local(_) | Meaning::NoItem => return self.parts_of_path(id),
         };
+        match kind {
+            UseKind::Value | UseKind::Call => {
+                let value = self.scope.value(id, &leads, kind == UseKind::Call)?;
+                self.meant.values.insert(id, value);
+            }
+            UseKind::Literal | UseKind::Pattern => {
+                let own = self.scope.constructor(id, &leads, namespace)?;
+                self.meant.constructors.insert(id, own);
+            }
+            UseKind::Type
+            | UseKind::Impl
+            | UseKind::MethodCall
+            | UseKind::MacroCall
+            | UseKind::Operator => {}
+        }
         let written = self.scope.written(path);
         self.add(self.code.place_of(id), kind, written, leads);
         self.parts_of_path(id)
@@ -128,7 +188,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
         for arg in args {
             match arg {
                 Arg::Type(id) | Arg::IsType(_, id) => self.ty(*id)?,
-                Arg::Const(id) | Arg::IsConst(_, id) => self.expr(*id)?,
+                Arg::Const(id) | Arg::IsConst(_, id) => self.constant(*id, Ty::Open(None))?,
                 Arg::Has(_, traits) => self.traits(traits)?,
                 // In `Code::unread`
                 Arg::Unread => {}
@@ -152,7 +212,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
             TypeRef::Tuple(parts) => self.all(parts, Self::ty),
             TypeRef::Array { of, len } => {
                 self.ty(*of)?;
-                self.expr(*len)
+                self.constant(*len, Ty::Builtin("usize"))
             }
             TypeRef::Function { params, output } => {
                 self.all(params, Self::ty)?;
@@ -162,6 +222,29 @@ impl<'g> Walk<'_, '_, '_, 'g> {
             TypeRef::Macro(call) => self.macro_call(*call),
             TypeRef::Never | TypeRef::Infer | TypeRef::Unread => Ok(()),
         }
+    }
+
+    /// Code that has a value of its own, apart from what is around it.
+    fn constant(&mut self, id: ExprId, output: Ty) -> Done {
+        self.start(id, Vec::new(), output)?;
+        self.expr(id)
+    }
+
+    fn start(&mut self, body: ExprId, params: Vec<(PatId, Ty)>, output: Ty) -> Done {
+        let site = self.scope.site()?;
+        self.meant.roots.push(CodeStart {
+            site,
+            params,
+            body,
+            output,
+        });
+        Ok(())
+    }
+
+    /// A type that says what a value is.
+    fn ty_of_value(&mut self, id: TypeRefId) -> Done {
+        self.meant.types.insert(id, self.scope.type_of(id)?);
+        self.ty(id)
     }
 
     /// The type that an impl is for.
@@ -240,6 +323,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                     let place = self.code.place_of(id);
                     let path = vec![self.code.text(name)];
                     self.add(place, UseKind::Pattern, path, leads);
+                    self.meant.constants.push(id);
                     return Ok(());
                 }
                 self.all(inner.as_slice(), Self::pat)?;
@@ -263,7 +347,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                 self.all(end.as_slice(), Self::end_of_range)
             }
             Pat::Typed(inner, ty) => {
-                self.ty(*ty)?;
+                self.ty_of_value(*ty)?;
                 self.pat(*inner)
             }
             Pat::Macro(call) => self.macro_call(*call),
@@ -353,13 +437,16 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                 }
                 self.all(&call.args, Self::expr)
             }
-            Expr::MethodCall(call) => {
-                let call = &code[*call];
+            Expr::MethodCall(method) => {
+                let call = &code[*method];
                 self.expr(call.of)?;
                 let path = vec![code.text(call.name)];
                 let leads = Leads::gap(BodyCause::NeedsTypes);
+                self.methods.insert(*method, self.found.uses.len());
                 self.add(code.sign(id), UseKind::MethodCall, path, leads);
                 if let Some(types) = &call.types {
+                    let args = self.scope.arguments(types)?;
+                    self.meant.args.insert(*method, args);
                     self.args(types)?;
                 }
                 self.all(&call.args, Self::expr)
@@ -386,11 +473,11 @@ impl<'g> Walk<'_, '_, '_, 'g> {
             }
             Expr::Cast { of, to } => {
                 self.expr(*of)?;
-                self.ty(*to)
+                self.ty_of_value(*to)
             }
             Expr::Closure(own) => self.within(|walk| {
                 walk.params(&own.params)?;
-                walk.all(own.output.as_slice(), Self::ty)?;
+                walk.all(own.output.as_slice(), Self::ty_of_value)?;
                 walk.expr(own.body)
             }),
             Expr::Tuple(parts) | Expr::Array(parts) => self.all(parts, Self::expr),
@@ -419,14 +506,14 @@ impl<'g> Walk<'_, '_, '_, 'g> {
         });
         let leads = Leads {
             found: found.collect(),
-            gaps: Vec::new(),
+            ..Leads::default()
         };
         self.add(place, UseKind::Operator, Vec::new(), leads);
     }
 
     fn params(&mut self, params: &[Param]) -> Done {
         self.all(params, |walk, param| {
-            walk.all(param.ty.as_slice(), Self::ty)?;
+            walk.all(param.ty.as_slice(), Self::ty_of_value)?;
             walk.pat(param.pat)
         })
     }
@@ -443,6 +530,8 @@ impl<'g> Walk<'_, '_, '_, 'g> {
         } = &self.code[id];
         self.within(|walk| {
             walk.scope.ribs.push(Rib::Block(id));
+            let site = walk.scope.site()?;
+            walk.meant.sites.insert(id, site);
             for item in items {
                 walk.item(item)?;
             }
@@ -454,7 +543,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                         value,
                         other,
                     } => {
-                        walk.all(ty.as_slice(), Self::ty)?;
+                        walk.all(ty.as_slice(), Self::ty_of_value)?;
                         walk.all(value.as_slice(), Self::expr)?;
                         walk.all(other.as_slice(), Self::expr)?;
                         walk.pat(*pat)?;
@@ -504,11 +593,21 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                 }) => {
                     walk.params(params)?;
                     walk.all(output.as_slice(), Self::ty)?;
+                    if let Some(body) = body {
+                        let mut types = Vec::new();
+                        for Param { pat, ty } in params {
+                            let ty = ty.map_or(Ok(Ty::Open(None)), |ty| walk.scope.type_of(ty))?;
+                            types.push((*pat, ty));
+                        }
+                        let output = output.map(|ty| walk.scope.type_of(ty)).transpose()?;
+                        walk.start(*body, types, output.unwrap_or(Ty::unit()))?;
+                    }
                     walk.all(body.as_slice(), Self::expr)
                 }
                 ItemKind::Value { ty, value } => {
                     walk.ty(*ty)?;
-                    walk.all(value.as_slice(), Self::expr)
+                    let ty = walk.scope.type_of(*ty)?;
+                    walk.all(value.as_slice(), |walk, id| walk.constant(id, ty.clone()))
                 }
                 ItemKind::Struct { fields, .. } | ItemKind::Union(fields) => {
                     walk.all(fields, |walk, field| walk.ty(field.ty))
@@ -516,7 +615,9 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                 ItemKind::Enum(variants) => {
                     for variant in variants {
                         walk.all(&variant.fields, |walk, field| walk.ty(field.ty))?;
-                        walk.all(variant.value.as_slice(), Self::expr)?;
+                        walk.all(variant.value.as_slice(), |walk, id| {
+                            walk.constant(id, Ty::Open(None))
+                        })?;
                     }
                     Ok(())
                 }
@@ -534,11 +635,10 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                         walk.path(id, UseKind::Impl, Namespace::Type)
                     })?;
                     walk.subject(*of)?;
-                    let (named, self_type) = walk.scope.header(*of_trait, *of)?;
+                    let (of_trait, self_type) = walk.scope.header(*of_trait, *of)?;
                     walk.headers.push(Header {
                         item,
-                        has_trait: of_trait.is_some(),
-                        of_trait: named,
+                        of_trait,
                         self_type,
                     });
 

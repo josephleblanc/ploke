@@ -74,7 +74,22 @@ pub enum Ty {
     Assoc(Box<AssocOf>),
     /// The source does not say what it is: a macro call, or a name without a link. Without an ID, whoever asks does not
     /// know it.
-    Open(Option<AnyTypeId>),
+    Open(Option<OpenId>),
+}
+
+/// What stands where a type is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OpenId {
+    /// These words in a signature.
+    Written(AnyTypeId),
+    /// The hole with this number in the types of one body. The body has its cause.
+    Code(u32),
+}
+
+impl From<AnyTypeId> for OpenId {
+    fn from(id: AnyTypeId) -> Self {
+        Self::Written(id)
+    }
 }
 
 /// The one place that makes this type.
@@ -131,7 +146,7 @@ pub enum Goal {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Doubt {
     /// What this type is, or which trait it names.
-    Type(Option<AnyTypeId>),
+    Type(Option<OpenId>),
     /// Whether two constants are the same.
     Consts(Const, Const),
     /// Whether two types of other packages are the same: `std::io::Error` can also be called `IoError` elsewhere.
@@ -233,10 +248,6 @@ impl Ty {
         Goal::Has(self, of_trait)
     }
 
-    pub(super) fn unit() -> Self {
-        Self::Tuple(Vec::new())
-    }
-
     /// The type with `put` in place of its parameters and unknowns. What is put in is not looked at again.
     pub(super) fn replace(&self, put: PutIn<'_>) -> Ty {
         let known = match self {
@@ -305,6 +316,45 @@ impl Ty {
             Ty::Assoc(of) => Ty::Assoc(Box::new(of.rebuild(parts))),
             Ty::Param(_) | Ty::Var(_) | Ty::Builtin(_) | Ty::Never | Ty::Open(_) => self.clone(),
         }
+    }
+
+    /// Says for each hole in the type which one it is. `None` for one without a cause.
+    pub fn each_hole(&self, say: &mut dyn FnMut(Option<OpenId>)) {
+        let is_unknown = |value: &Const| matches!(value, Const::Written(text) if text == "_");
+        self.any(&mut |ty| {
+            match ty {
+                Ty::Open(id) => say(*id),
+                Ty::Array(_, length) if is_unknown(length) => say(None),
+                Ty::Item(_, args) | Ty::Outside { args, .. } => {
+                    let mut args = args.iter();
+                    if args.any(|arg| matches!(arg, Arg::Const(value) if is_unknown(value))) {
+                        say(None);
+                    }
+                }
+                _ => {}
+            }
+            false
+        });
+    }
+
+    /// The type with `hole` in place of each hole without a cause.
+    pub fn with_holes(&self, hole: Ty) -> Ty {
+        match self {
+            Ty::Open(None) => hole,
+            ty => ty.each(&|part| part.with_holes(hole.clone())),
+        }
+    }
+
+    /// The same, where the real type behind each `impl Shape` is still looked for.
+    pub fn without_hidden(&self) -> Ty {
+        match self {
+            Ty::Opaque(..) => Ty::Open(None),
+            ty => ty.each(&|part| part.without_hidden()),
+        }
+    }
+
+    pub fn unit() -> Self {
+        Self::Tuple(Vec::new())
     }
 
     /// Whether `is` holds for a type in this one, or for this one.

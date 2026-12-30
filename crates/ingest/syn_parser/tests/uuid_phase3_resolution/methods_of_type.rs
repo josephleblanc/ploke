@@ -1077,10 +1077,13 @@ fn a_trait_outside_can_lead_to_another_type() {
         let found = impls.method(&site, &ty.expect("a type"), name, &[]);
         // Which type outside it is stays open: `Shine` says it.
         let found = found.expect("an answer");
-        let is_outside = match &found {
-            Answer::All(all) => all.outside.is_some(),
-            Answer::AtLeast(some) => some.found.outside.is_some(),
+        let (is_outside, has_gap) = match &found {
+            Answer::All(all) => (all.outside.is_some(), !all.undecided.is_empty()),
+            Answer::AtLeast(some) => (some.found.outside.is_some(), true),
         };
-        assert_eq!(is_outside, !is_open, "{bound} {name}: {found:?}");
+        match is_open {
+            true => assert!(has_gap, "{bound} {name}: {found:?}"),
+            false => assert!(is_outside, "{bound} {name}: {found:?}"),
+        }
     }
 }

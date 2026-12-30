@@ -5,7 +5,7 @@ use std::path::Path;
 use ploke_core::Answer;
 use syn_parser::ParserOutput;
 use syn_parser::parser::bodies::UseKind;
-use syn_parser::parser::code::{Code, Expanded, Expr, NotExpanded, Root, Statement};
+use syn_parser::parser::code::{Code, Expanded, Expr, NotExpanded, Root, Statement, StatementEnd};
 
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::resolve::impls::{self, CodeOwner, FieldLookup, impls_of_trees};
@@ -158,9 +158,9 @@ fn go() { make!(1); let after = 2; }";
     let codes = codes(&output);
     let kinds = statements(codes[0]).iter().cloned().map(|one| match one {
         Statement::Let { .. } => "let",
-        Statement::Expr { code, is_value } => match (&codes[0][code], is_value) {
-            (Expr::Macro(_), false) => "call",
-            (Expr::Block(..), false) => "block",
+        Statement::Expr { code, end } => match (&codes[0][code], end) {
+            (Expr::Macro(_), StatementEnd::Semicolon) => "call",
+            (Expr::Block(..), StatementEnd::Semicolon) => "block",
             _ => "other",
         },
         Statement::Macro(_) => "macro",
@@ -176,7 +176,10 @@ fn with_end() { two! {}; }
 fn go() -> u8 { two! {} }";
     let output = parse(text);
     let values = codes(&output).into_iter().map(|code| {
-        let is_value = |one: &Statement| matches!(one, Statement::Expr { is_value: true, .. });
+        let is_value = |one: &Statement| {
+            let value = StatementEnd::Value;
+            matches!(one, Statement::Expr { end, .. } if *end == value)
+        };
         statements(code).iter().map(is_value).collect::<Vec<_>>()
     });
     let wanted = [vec![false, false, false], vec![false, false, true]];

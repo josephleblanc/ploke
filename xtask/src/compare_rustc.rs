@@ -19,9 +19,12 @@ mod made;
 mod members;
 mod methods;
 pub mod reach;
+mod shape;
 mod shapes;
 mod signatures;
 mod standard;
+mod typed;
+mod types;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -79,6 +82,13 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .iter()
                 .try_for_each(|package| record_bodies(package))
         }
+        ["--types", ref packages @ ..] => list_types(packages),
+        ["--record-types", ref packages @ ..] => {
+            let packages = chosen(packages)?;
+            packages
+                .iter()
+                .try_for_each(|package| record_types(package))
+        }
         ["--members"] => members::compare(),
         ["--record-reach"] => reach::record(),
         ["--std", library] => standard::run(library),
@@ -95,7 +105,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --members | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --members | --std <library> | --types [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -247,8 +257,9 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
                 .join(", ")
         };
         counts.push(format!(
-            "{package:<20} same {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}, made by macros {}, misplaced {} of {}\n    no link: {}\n    outside: {}",
+            "{package:<20} same {}, in a list {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}, made by macros {}, misplaced {} of {}\n    no link: {}\n    outside: {}",
             found.same,
+            found.listed,
             found.wrong.len(),
             found.unseen.len(),
             found.unknown.len(),
@@ -263,6 +274,139 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
     }
     counts.iter().for_each(|line| eprintln!("{line}"));
     Ok(())
+}
+
+/// Prints each expression whose type is another one for rustc, and at the end the counts. Then what the holes start with.
+fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut counts = Vec::new();
+    let mut wrong = 0;
+    let mut holes: BTreeMap<(&str, &str), [usize; 3]> = BTreeMap::new();
+    let mut kinds: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    let mut steps: BTreeMap<types::Step, (usize, usize)> = BTreeMap::new();
+    for package in chosen(packages)? {
+        let work = tempfile::tempdir().map_err(|e| failed(&package, e))?;
+        let copy = copy_source(&package, work.path())?;
+        name_compiler(&copy)?;
+        let ploke = bodies::of_ploke(&copy)?.types;
+        let rustc = types::saved(&package)?;
+        let mut of_package: HashMap<typed::HoleId, typed::Hole> = HashMap::new();
+        for (what, own, said) in [
+            ("expression", &rustc.exprs, &ploke.exprs),
+            ("name", &rustc.names, &ploke.names),
+        ] {
+            let found = typed::compare(own, &rustc, said);
+            for (sign, all) in [("wrong", &found.wrong), ("other name", &found.other_name)] {
+                for ((file, place), rustc, ploke) in all {
+                    println!("{package}\t{sign}\t{what}\t{file}:{place}\t{rustc}\t{ploke}");
+                }
+            }
+            for ((file, place), rustc) in &found.missed {
+                println!("{package}\tmissed\t{what}\t{file}:{place}\t{rustc}\t-");
+            }
+            for ((file, place), kind) in &found.unseen {
+                println!("{package}\tunseen\t{what}\t{file}:{place}\t-\t{kind}");
+            }
+            wrong += found.wrong.len();
+            counts.push(format!(
+                "{package:<20} {what:<10} {:>6} {:>6} {:>7} {:>7} {:>10} {:>5} {:>6} {:>6}",
+                found.same,
+                found.partly,
+                found.unknown,
+                found.callees,
+                found.other_name.len(),
+                found.wrong.len(),
+                found.missed.len(),
+                found.unseen.len(),
+            ));
+            for (number, hole) in found.holes {
+                match of_package.get_mut(&number) {
+                    Some(own) => own.join(hole),
+                    None => {
+                        of_package.insert(number, hole);
+                    }
+                }
+            }
+            for (kind, count) in found.known {
+                kinds.entry(kind).or_default().0 += count;
+            }
+            for (kind, count) in found.open {
+                kinds.entry(kind).or_default().1 += count;
+            }
+            for (step, (count, known)) in found.steps {
+                let own = steps.entry(step).or_default();
+                (own.0, own.1) = (own.0 + count, own.1 + known);
+            }
+        }
+        for hole in of_package.into_values() {
+            let own = holes.entry((hole.cause, hole.kind)).or_default();
+            own[0] += 1;
+            own[1] += usize::from(hole.is_first);
+            own[2] += hole.count;
+            let (_, file, numbers) = &hole.order;
+            let sign = match hole.is_first {
+                _ if hole.cause == typed::FAULT => "fault",
+                true => "first hole",
+                false => "hole",
+            };
+            let doubt = hole.doubt.as_deref().unwrap_or("-");
+            let line = numbers.first().copied().unwrap_or_default();
+            println!(
+                "{package}\t{sign}\t{}\t{file}:{line}\t{}\t{doubt}\t{}",
+                hole.kind, hole.cause, hole.count
+            );
+        }
+    }
+    eprintln!(
+        "{:<20} {:<10} {:>6} {:>6} {:>7} {:>7} {:>10} {:>5} {:>6} {:>6}",
+        "crate",
+        "",
+        "same",
+        "partly",
+        "unknown",
+        "callee",
+        "other name",
+        "wrong",
+        "missed",
+        "unseen"
+    );
+    counts.iter().for_each(|line| eprintln!("{line}"));
+    eprintln!("\n{:<20} {:>7} {:>7}", "what is written", "known", "open");
+    for (kind, (known, open)) in kinds
+        .iter()
+        .sorted_by_key(|(_, count)| std::cmp::Reverse(count.1))
+    {
+        eprintln!("{kind:<20} {known:>7} {open:>7}");
+    }
+    eprintln!(
+        "\n{:<26} {:<20} {:>6} {:>6} {:>7}",
+        "cause", "starts at", "holes", "first", "have it"
+    );
+    for ((cause, kind), [count, first, all]) in holes
+        .iter()
+        .sorted_by_key(|(_, count)| std::cmp::Reverse(count[1]))
+    {
+        eprintln!("{cause:<26} {kind:<20} {count:>6} {first:>6} {all:>7}");
+    }
+    eprintln!(
+        "\nWhat the compiler does with values, which ploke does not say yet, and how often it knows the type before:"
+    );
+    for (step, _, name) in types::Step::ALL {
+        let (count, known) = steps.get(&step).copied().unwrap_or_default();
+        eprintln!("{name:<26} {count:>7} {known:>7}");
+    }
+    let faults = holes
+        .iter()
+        .filter(|((cause, _), _)| *cause == typed::FAULT);
+    let faults: usize = faults.map(|(_, [count, ..])| count).sum();
+    eprintln!(
+        "\n{faults} faults: rustc takes the code, and for ploke nothing fits. Each has a line with `fault`"
+    );
+    match wrong {
+        0 => Ok(()),
+        _ => Err(XtaskError::new(format!(
+            "{wrong} types are not those of rustc"
+        ))),
+    }
 }
 
 /// Prints each call in a macro call that rustc does not have, each call of rustc that ploke has no name for, and at the end
@@ -735,6 +879,11 @@ fn record_bodies(package: &str) -> Result<(), XtaskError> {
         bodies::read_thir(printed, hir.0)
     })?;
     bodies::save(package, &all, &hir.1)
+}
+
+fn record_types(package: &str) -> Result<(), XtaskError> {
+    let place = workplace(package)?;
+    types::save(package, &place.read("-Zunpretty=thir-tree", types::read)?)
 }
 
 fn copy_source(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {

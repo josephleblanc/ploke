@@ -17,12 +17,14 @@ use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::resolve::impls::impls_of_trees;
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
 };
 
 use super::failed;
 use super::links::{definition, end_of};
+use super::typed::{self, AllSaid};
 use crate::error::XtaskError;
 
 const SAVED: &str = "tests/rustc_bodies";
@@ -193,12 +195,27 @@ pub enum Said {
         /// The name of the item, if an impl of a trait has it. rustc names the trait instead.
         in_impl: Option<String>,
     },
+    /// Something in another package.
+    Outside,
+    /// One of these, and nothing else.
+    OneOf(Vec<Said>),
     Gap(&'static str),
+}
+
+/// Whether what ploke says is what rustc says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Judged {
+    Wrong,
+    /// The two have different names for it.
+    NotCompared,
+    Same,
 }
 
 #[derive(Debug, Default)]
 pub struct Difference {
     pub same: usize,
+    /// The one of rustc is in the list of ploke.
+    pub listed: usize,
     /// Both say that it leads out of the package, by the cause that ploke gives.
     pub outside: BTreeMap<&'static str, usize>,
     /// ploke has no link, by cause.
@@ -213,6 +230,44 @@ pub struct Difference {
     pub wrong: Vec<(Place, String, String)>,
 }
 
+impl Said {
+    fn judge(&self, wanted: &str) -> Judged {
+        match self {
+            Said::Link { .. } if wanted == "Self" => Judged::Same,
+            Said::Link { .. } if wanted.ends_with(ALIAS) => Judged::NotCompared,
+            Said::Link {
+                target: None,
+                in_impl: None,
+            } => Judged::NotCompared,
+            Said::Link { target, in_impl } => {
+                let is_of_trait = in_impl
+                    .as_ref()
+                    .is_some_and(|name| is_trait_item(wanted, name));
+                match target.as_deref() == Some(wanted) || is_of_trait {
+                    true => Judged::Same,
+                    false => Judged::Wrong,
+                }
+            }
+            Said::Outside if is_here(wanted) => Judged::Wrong,
+            Said::Outside => Judged::Same,
+            Said::OneOf(all) => {
+                let best = all.iter().map(|one| one.judge(wanted)).max();
+                best.unwrap_or(Judged::Wrong)
+            }
+            Said::Gap(_) => Judged::NotCompared,
+        }
+    }
+
+    fn text(&self) -> String {
+        match self {
+            Said::Link { target, .. } => target.clone().unwrap_or_default(),
+            Said::Outside => "outside".to_string(),
+            Said::OneOf(all) => all.iter().map(Said::text).join(" | "),
+            Said::Gap(cause) => cause.to_string(),
+        }
+    }
+}
+
 pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -> Difference {
     let mut found = Difference::default();
     for (place, said) in ploke {
@@ -222,27 +277,19 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
                 let target = target.clone().unwrap_or_default();
                 found.unknown.push((place.clone(), target));
             }
-            (None, Said::Gap(_)) => {}
-            (Some("Self"), Said::Link { .. }) => found.same += 1,
-            (Some(wanted), Said::Link { .. }) if wanted.ends_with(ALIAS) => found.not_compared += 1,
-            (
-                Some(_),
-                Said::Link {
-                    target: None,
-                    in_impl: None,
-                },
-            ) => found.not_compared += 1,
-            (Some(wanted), Said::Link { target, in_impl }) => {
-                let is_of_trait = in_impl
-                    .as_ref()
-                    .is_some_and(|name| is_trait_item(wanted, name));
-                match target.as_deref() == Some(wanted) || is_of_trait {
-                    true => found.same += 1,
-                    false => found.wrong.push((
-                        place.clone(),
-                        wanted.to_string(),
-                        target.clone().unwrap_or_default(),
-                    )),
+            (None, _) => {}
+            (Some(wanted), Said::Outside) if !is_here(wanted) => {
+                *found.outside.entry("outside").or_default() += 1;
+            }
+            (Some(wanted), Said::Link { .. } | Said::Outside | Said::OneOf(_)) => {
+                match (said.judge(wanted), said) {
+                    (Judged::Same, Said::OneOf(_)) => found.listed += 1,
+                    (Judged::Same, _) => found.same += 1,
+                    (Judged::NotCompared, _) => found.not_compared += 1,
+                    (Judged::Wrong, _) => {
+                        let wrong = (place.clone(), wanted.to_string(), said.text());
+                        found.wrong.push(wrong);
+                    }
                 }
             }
             (Some(wanted), Said::Gap(cause)) => {
@@ -344,6 +391,8 @@ impl Lines {
 
 #[derive(Default)]
 pub struct Code {
+    /// The types of the expressions in the library.
+    pub types: AllSaid,
     /// What ploke says about each path in the code of the library.
     pub said: BTreeMap<Place, Said>,
     pub calls: Vec<Place>,
@@ -545,8 +594,18 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
             }
         }
     }
+    let own = trees.iter().position(|other| other.root() == tree.root());
+    let impls = impls_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
+    let types = typed::Names::new(
+        &graph,
+        &impls[own.expect("the library is one of them")],
+        path_of,
+    );
     for report in reports {
         let made = places_of_calls(report.code);
+        typed::add(&mut code.types, &report, &types, &made, |place| {
+            place_of(report.owner, place)
+        });
         let calls = made.iter().filter_map(|call| place_of(report.owner, *call));
         code.calls.extend(calls);
         let whole = spans.get(&report.owner.into());
@@ -576,32 +635,38 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
                 code.made += usize::from(is_link);
                 continue;
             }
-            let label = match (one.kind, &one.leads) {
-                // The types of other code are not compared, and rustc has no path for an operator.
-                (UseKind::Type | UseKind::Impl | UseKind::Operator, _) => continue,
-                (UseKind::MethodCall, _) => Err("method call"),
-                (_, Answer::All(found)) => only_item(found),
-                // The constant is known, and what it holds is not.
-                (_, Answer::AtLeast(more)) => match more.gaps() {
-                    [BodyCause::OfValue] if !more.found.is_empty() => only_item(&more.found),
-                    gaps => Err(gaps[0].label()),
-                },
-            };
-            let place = place_of(report.owner, one.place);
-            if one.kind == UseKind::MacroCall {
+            // The types of other code are not compared, and rustc has no path for an operator.
+            if matches!(
+                one.kind,
+                UseKind::Type | UseKind::Impl | UseKind::Operator | UseKind::MacroCall
+            ) {
                 continue;
             }
-            let said = match label {
-                Ok(target) => {
-                    let id = AnyNodeId::from(target);
-                    code.made += usize::from(place.is_none());
+            let said_of = |lead: &Lead| match &lead.to {
+                LeadTo::Item(target) => {
+                    let id = AnyNodeId::from(*target);
                     Said::Link {
                         target: names.get(&id).cloned(),
                         in_impl: of_trait.get(&id).cloned(),
                     }
                 }
-                Err(label) => Said::Gap(label),
+                LeadTo::Outside(_) | LeadTo::Std(_) => Said::Outside,
+                LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
             };
+            let said_of_all = |found: &[Lead]| match found {
+                [lead] => said_of(lead),
+                all => Said::OneOf(all.iter().map(said_of).collect()),
+            };
+            let said = match &one.leads {
+                Answer::All(found) => said_of_all(found),
+                // The constant is known, and what it holds is not.
+                Answer::AtLeast(more) => match more.gaps() {
+                    [BodyCause::OfValue] if !more.found.is_empty() => said_of_all(&more.found),
+                    gaps => Said::Gap(gaps[0].label()),
+                },
+            };
+            let place = place_of(report.owner, one.place);
+            code.made += usize::from(place.is_none() && matches!(said, Said::Link { .. }));
             code.said.extend(place.map(|place| (place, said)));
         }
     }

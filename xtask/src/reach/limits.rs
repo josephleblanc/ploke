@@ -451,7 +451,11 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
         let one = &mut facts.pieces[piece];
         let (steps, gaps) = parts(&one.runs);
         let mut steps = steps.to_vec();
-        steps.extend(more.into_iter().map(|to| Step { to, line: one.line }));
+        steps.extend(more.into_iter().map(|to| Step {
+            to,
+            line: one.line,
+            is_sure: true,
+        }));
         let mut gaps: Vec<_> = gaps
             .iter()
             .filter(|gap| gap.reason.bit() & types_bits == 0)

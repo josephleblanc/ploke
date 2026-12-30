@@ -133,6 +133,8 @@ fn a_hidden_impl_counts_for_its_header() {
         "fn a() { impl std::fmt::Display for Lamp { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } }",
         // What `bitflags!` makes.
         "fn a() { impl http::__private::core::fmt::Binary for Lamp { fn fmt(&self) {} } }",
+        // `Near` has no such method, but a trait outside with another name can be one of `std`.
+        "fn a() { impl http::Near for Lamp { fn show(&self) {} } }",
         "pub struct Desk; fn a() { impl Near for Desk {} }",
         "pub struct Desk; fn a() { impl Desk { pub fn go(&self) {} } }",
         "pub struct Desk; fn a() { impl http::Shine for Desk { fn go(&self) {} } }",
@@ -141,6 +143,9 @@ fn a_hidden_impl_counts_for_its_header() {
         "pub struct Of<T>(T); fn a() { impl Near for Of<Lamp> {} }",
         "pub trait Other {} fn a() { impl<T> Other for T {} }",
         "fn a() { impl Lamp { pub fn stay(&self) {} } }",
+        // What `pin_project!` makes.
+        "fn a() { trait Own {} impl<T> Own for T {} impl Own for Lamp {} }",
+        "macro_rules! make { () => { trait Own {} impl<T> Own for T {} } } fn a() { make!(); }",
     ] {
         assert_eq!(
             are_of_trait(&format!("{NEAR} {hidden}")),

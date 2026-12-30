@@ -7,6 +7,7 @@
 mod dropped;
 mod names;
 pub mod sites;
+mod types;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -28,7 +29,8 @@ use crate::parser::nodes::{
 };
 use crate::parser::visitor::parse_threads;
 pub use dropped::{Captured, CodeValue, CodeValues};
-use names::{Names, Site};
+use names::{Names, Site, Values};
+pub use types::{CodeTypes, TypeGap};
 
 /// What the code of one owner names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +40,8 @@ pub struct BodyReport<'g> {
     pub uses: Vec<CodeUse<'g>>,
     /// The local name that a path means, by path. In `A(x) | B(x)` each `x` has an ID, and it is the last one.
     pub locals: Vec<(PathId, LocalId)>,
+    /// What each expression and local name is.
+    pub types: CodeTypes,
     /// The code itself. What `syn` does not read in it, and attributes that can change it, are in no use.
     pub code: &'g Code,
 }
@@ -88,8 +92,10 @@ pub enum BodyCause {
     Name(Cause),
     /// A call of what a value holds, such as `run()` for a parameter `run`.
     OfValue,
-    /// `x.glow()`, or `<fn()>::new`.
+    /// `<fn()>::new`
     NeedsTypes,
+    /// `x.glow()`, where the type of `x` is not known because of this.
+    NoType(Box<TypeGap>),
     /// The type or trait has no such item, which rustc would refuse.
     NoSuchItem,
     /// Something about an item or generic parameter in the code itself that is not looked up.
@@ -111,6 +117,7 @@ impl BodyCause {
             Self::Name(cause) => cause.label(),
             Self::OfValue => "a value",
             Self::NeedsTypes => "needs types",
+            Self::NoType(gap) => gap.label(),
             Self::NoSuchItem => "no such item",
             Self::InBody => "in the body",
             Self::MaybeMade => "macro in the body?",
@@ -317,42 +324,101 @@ fn uses_in_target<'g>(
     let codes = codes.par_iter();
     let uses = codes.map(|code| {
         let site = Site::of(names.names, code);
-        site.map(|site| walk::uses_in(names, site, code).map(|(uses, _)| uses))
+        site.map(|site| walk::uses_in(names, site, code))
             .transpose()
     });
     // Code can be nested deeply, above all what macros make
     parse_threads()?.install(|| uses.collect())
 }
 
+/// What the names in the code of a package need besides the modules.
+pub(in crate::resolve) struct Tables<'a> {
+    enums: HashMap<EnumNodeId, &'a EnumNode>,
+    small: HashSet<&'a str>,
+    values: Values,
+}
+
+impl<'a> Tables<'a> {
+    pub(in crate::resolve) fn read(graph: &'a ParsedCodeGraph) -> Self {
+        let mut enums = HashMap::new();
+        let mut small = HashSet::new();
+        for node in graph.defined_types() {
+            match node {
+                TypeDefNode::Enum(node) => {
+                    enums.insert(node.id, node);
+                }
+                TypeDefNode::Struct(node) => {
+                    small.insert(&node.name[..]);
+                }
+                TypeDefNode::Union(_) | TypeDefNode::TypeAlias(_) => {}
+            }
+        }
+        let mut values = Values::default();
+        for (id, node) in &enums {
+            let variants = node.variants.iter();
+            values.enums.extend(variants.map(|own| (own.id, *id)));
+        }
+        let consts = graph.consts().iter();
+        values
+            .types
+            .extend(consts.map(|node| (node.id.into(), node.type_id)));
+        let statics = graph.statics().iter();
+        values
+            .types
+            .extend(statics.map(|node| (node.id.into(), node.type_id)));
+        small.extend(graph.consts().iter().map(|node| &node.name[..]));
+        small.extend(graph.statics().iter().map(|node| &node.name[..]));
+        small.retain(|name| !name.starts_with(char::is_uppercase));
+        Self {
+            enums,
+            small,
+            values,
+        }
+    }
+
+    fn names<'r>(
+        &'r self,
+        names: &'r TypeRelationResolver<'a>,
+        impls: &'r Impls<'a>,
+    ) -> Names<'r, 'a> {
+        Names {
+            names,
+            impls,
+            enums: &self.enums,
+            small: &self.small,
+            values: &self.values,
+        }
+    }
+}
+
 /// The header of an impl in the code.
 pub(in crate::resolve) struct Header<'g> {
     pub item: &'g Item,
-    pub has_trait: bool,
-    /// `None` if it is not known which one it is.
-    pub of_trait: Option<TraitRef>,
+    pub of_trait: Option<HeaderTrait>,
     /// Open where a name is not known for certain, and for a parameter.
     pub self_type: Ty,
 }
 
+pub(in crate::resolve) enum HeaderTrait {
+    Known(TraitRef),
+    /// One that stands in the code too, so that nothing outside can name it.
+    InCode,
+    /// The name does not say for certain which one it is.
+    Open,
+}
+
 /// Those in `code`, or none if it is not in the target of `names`.
-pub(in crate::resolve) fn headers_in<'g>(
-    names: &TypeRelationResolver<'_>,
-    impls: &Impls<'_>,
+pub(in crate::resolve) fn headers_in<'g, 'a>(
+    tables: &Tables<'a>,
+    names: &TypeRelationResolver<'a>,
+    impls: &Impls<'a>,
     code: &'g Code,
 ) -> Result<Vec<Header<'g>>, SynParserError> {
     let Some(site) = Site::of(names, code) else {
         return Ok(Vec::new());
     };
-    // No name of a trait or type depends on them.
-    let (enums, small) = (HashMap::new(), HashSet::new());
-    let names = Names {
-        names,
-        impls,
-        enums: &enums,
-        small: &small,
-    };
-    let headers = || walk::uses_in(&names, site, code).map(|(_, headers)| headers);
-    parse_threads()?.install(headers)
+    let names = tables.names(names, impls);
+    parse_threads()?.install(|| walk::headers_in(&names, site, code))
 }
 
 /// What other packages can name of the types and traits of the library. As in rustc, an item that they cannot see is as if it
@@ -429,22 +495,7 @@ pub fn resolve_types_and_bodies<'g>(
     let library = graph.library_tree(trees);
     let library = library.and_then(|own| trees.iter().position(|tree| tree.root() == own.root()));
     let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));
-    let mut enums = HashMap::new();
-    let mut small = HashSet::new();
-    for node in graph.defined_types() {
-        match node {
-            TypeDefNode::Enum(node) => {
-                enums.insert(node.id, node);
-            }
-            TypeDefNode::Struct(node) => {
-                small.insert(&node.name[..]);
-            }
-            TypeDefNode::Union(_) | TypeDefNode::TypeAlias(_) => {}
-        }
-    }
-    small.extend(graph.consts().iter().map(|node| &node.name[..]));
-    small.extend(graph.statics().iter().map(|node| &node.name[..]));
-    small.retain(|name| !name.starts_with(char::is_uppercase));
+    let tables = Tables::read(graph);
 
     let codes = &graph.graph.codes;
     let mut all: Vec<Option<BodyReport>> = vec![None; codes.len()];
@@ -457,12 +508,7 @@ pub fn resolve_types_and_bodies<'g>(
                 &other
             }
         };
-        let names = Names {
-            names,
-            impls: &impls[at],
-            enums: &enums,
-            small: &small,
-        };
+        let names = tables.names(names, &impls[at]);
         let found = uses_in_target(&names, codes)?;
         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
             match (known, found) {
@@ -472,11 +518,19 @@ pub fn resolve_types_and_bodies<'g>(
                         code.owner
                     )));
                 }
-                (known, Some(walk::Named { uses, locals })) => {
+                (
+                    known,
+                    Some(walk::Named {
+                        uses,
+                        locals,
+                        types,
+                    }),
+                ) => {
                     *known = Some(BodyReport {
                         owner: code.owner,
                         uses,
                         locals,
+                        types,
                         code,
                     })
                 }
