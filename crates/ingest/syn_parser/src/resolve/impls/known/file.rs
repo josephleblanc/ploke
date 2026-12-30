@@ -15,7 +15,7 @@ use crate::{
 
 /// Which form the files have: the MD5 of the text of `stored.rs` and of the record of the source in `small/`. A test
 /// compares it, so no file of another form is used, and two branches cannot give one name to two forms.
-pub(super) const FORM: &str = "76d0f0b3ecd8e98a9df3d0fa1e0e633e";
+pub(super) const FORM: &str = "3c50c71de96b2e97de546b352bd63e5c";
 
 /// Why there is no record in a file.
 #[derive(Debug)]
@@ -49,7 +49,7 @@ impl StdVersion {
 impl StdRecord {
     /// `sources`: `core`, `alloc` and `std`, or others in their place. Each can use those before it.
     pub fn of(sources: &[Source<'_>]) -> Result<Self, SynParserError> {
-        let bytes = record_of(sources)?.to_bytes(PackageId::STD)?;
+        let bytes = bytes_of_std(&record_of(sources)?)?;
         let record = of_std(bytes);
         Ok(Self(record))
     }
@@ -95,7 +95,7 @@ impl StdRecord {
             })
             .collect();
         let known = record_of(&sources).map_err(Box::new)?;
-        let bytes = known.to_bytes(PackageId::STD).map_err(Box::new)?;
+        let bytes = bytes_of_std(&known).map_err(Box::new)?;
         drop(known);
         drop(packages);
 
@@ -125,7 +125,17 @@ impl StdRecord {
 }
 
 fn of_std(bytes: Vec<u8>) -> Known {
-    Known::of_std(Record::from_bytes(PackageId::STD, bytes))
+    Known::of_std(Record::from_bytes(bytes, vec![PackageId::STD]))
+}
+
+fn bytes_of_std(record: &Record) -> Result<Vec<u8>, SynParserError> {
+    let (bytes, packages) = record.to_bytes(PackageId::STD)?;
+    match packages[..] {
+        [PackageId::STD] => Ok(bytes),
+        _ => Err(SynParserError::InternalState(
+            "the standard library uses another package".to_string(),
+        )),
+    }
 }
 
 /// The bytes of the record, if the file is that of `version` and nothing in it has changed.

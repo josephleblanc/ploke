@@ -1,6 +1,9 @@
-//! Where an impl or a method of the standard library can be. There are thousands of them, and almost none fits.
+//! Where an impl or a method in a record can be. There are thousands of them, and almost none fits.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::Arc,
+};
 
 use super::{
     super::{
@@ -24,7 +27,7 @@ enum Head {
     Function,
     Never,
     Object,
-    /// A type of the package or a parameter in it. `std` has no impl for only that.
+    /// A type of the code that asks, or a parameter in it. No other package has an impl for only that.
     Other,
 }
 
@@ -70,6 +73,7 @@ stored!(enum Head {
     10 = Other,
 });
 
+#[derive(Clone)]
 pub(super) struct ByHead<T> {
     of_any: Vec<T>,
     by_head: BTreeMap<Head, Vec<T>>,
@@ -107,8 +111,15 @@ impl<T: Copy + Ord> ByHead<T> {
         }
     }
 
+    pub(super) fn extend(&mut self, other: &Self) {
+        self.of_any.extend(&other.of_any);
+        for (head, all) in &other.by_head {
+            self.by_head.entry(*head).or_default().extend(all);
+        }
+    }
+
     /// Those that can be about `ty`, in the order of the source.
-    fn about(&self, ty: Option<&Ty>) -> Vec<T> {
+    pub(super) fn about(&self, ty: Option<&Ty>) -> Vec<T> {
         let mut found = self.of_any.clone();
         match ty.and_then(Head::of) {
             Some(head) => found.extend(self.by_head.get(&head).into_iter().flatten()),
@@ -121,8 +132,9 @@ impl<T: Copy + Ord> ByHead<T> {
 
 #[derive(Default)]
 pub(super) struct Index {
-    /// The impls of each trait, by its number.
-    pub(super) impls: List<ByHead<u32>>,
+    /// The traits, also of other packages, that have an impl here, with the place of each in `impls`.
+    pub(super) traits: HashMap<StdId, usize>,
+    pub(super) impls: List<ByHead<StdId>>,
     /// What impls without a trait have, by the number of its name in the bytes.
     pub(super) items: List<ByHead<StdItem>>,
     /// Those of a stored record. The hand-written table has no such items.
@@ -131,17 +143,22 @@ pub(super) struct Index {
 
 impl Index {
     /// Without the items, which have a place only by the numbers of their names.
-    pub(super) fn of(impls: &List<ImplDef>, traits: usize) -> Self {
-        let mut by_trait: Vec<ByHead<u32>> = (0..traits).map(|_| ByHead::default()).collect();
-        for (def, at) in impls.iter().zip(0..) {
+    pub(super) fn of(impls: &List<ImplDef>) -> Self {
+        let mut by_trait: BTreeMap<StdId, ByHead<StdId>> = BTreeMap::new();
+        for def in impls.iter() {
             if let Some(TraitRef { key, .. }) = &def.of_trait
-                && let TraitKey::Std(id) = key
+                && let (TraitKey::Std(of_trait), ImplKey::Std(id)) = (key, def.key)
             {
-                by_trait[id.at()].add(&def.self_type, at);
+                by_trait
+                    .entry(*of_trait)
+                    .or_default()
+                    .add(&def.self_type, id);
             }
         }
+        let (traits, impls): (Vec<_>, Vec<_>) = by_trait.into_iter().unzip();
         Self {
-            impls: by_trait.into(),
+            traits: traits.into_iter().zip(0..).collect(),
+            impls: impls.into(),
             ..Self::default()
         }
     }
@@ -177,8 +194,9 @@ impl Index {
     }
 
     /// The impls of the trait that can be about `ty`, or all of them.
-    pub(super) fn impls(&self, id: StdId, ty: Option<&Ty>) -> Vec<u32> {
-        self.impls[id.at()].about(ty)
+    pub(super) fn impls(&self, id: StdId, ty: Option<&Ty>) -> Vec<StdId> {
+        let at = self.traits.get(&id);
+        at.map_or(Vec::new(), |at| self.impls[*at].about(ty))
     }
 
     /// What impls without a trait can give `ty` as `name`.

@@ -554,8 +554,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             (TraitKey::Outside { path, .. }, TraitKey::Std(id))
             | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
                 let known = self.impls.links.known.trait_of(*id);
-                let known: Vec<_> = known.path.split("::").map(str::to_string).collect();
-                self.doubt(Doubt::Paths(path.clone(), known))
+                self.doubt(Doubt::Paths(path.clone(), known.shown_path()))
             }
             (TraitKey::Outside { path, .. }, TraitKey::Own(_))
             | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => {
@@ -1125,7 +1124,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         if of.is_auto {
             return self.by_parts(ty, of_trait).map(Some);
         }
-        Ok(match (of.path.as_str(), ty) {
+        Ok(match (of.std_path(), ty) {
             ("marker::Sized", _) => Some(self.sized(ty, of_trait)?),
             // All types have these but one that is declared in `extern`, which has no node.
             ("marker::Destruct" | "marker::PointeeSized" | "marker::MetaSized", _) => all_have(&[]),
@@ -1273,7 +1272,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             Ty::Item(TypeKey::Std(id), args) => match impls.links.known.type_of(*id) {
                 // It has no field, but counts as one of its parameter.
-                of if of.path == "marker::PhantomData" => {
+                of if of.std_path() == "marker::PhantomData" => {
                     let types = args.iter().filter_map(|arg| match arg {
                         Arg::Type(ty) => Some(ty.clone()),
                         Arg::Const(_) => None,

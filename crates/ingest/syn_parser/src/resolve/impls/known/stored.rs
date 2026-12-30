@@ -21,7 +21,7 @@ use super::{
     },
     AssocType, Code, Field, Gap, Home, Index, Items, KnownConst, KnownFn, KnownTrait, KnownType,
     Param, Record, StdItem,
-    tree::{NamedItem, Tree},
+    tree::{Module, NamedItem, Tree},
 };
 use crate::{
     error::SynParserError,
@@ -47,7 +47,8 @@ pub(in super::super) trait Stored: Sized {
 pub(super) struct Bytes {
     all: Vec<u8>,
     names: Place,
-    package: PackageId,
+    /// The number of each package that something here is of, in this run. The first is the package of the record.
+    packages: Vec<PackageId>,
 }
 
 /// Where a list is: the start of each entry and the end of the last one, then the entries.
@@ -130,7 +131,8 @@ impl<'b> In<'b> {
 pub(in super::super) struct Out {
     pub(super) bytes: Vec<u8>,
     names: Names,
-    package: PackageId,
+    /// As in [`Bytes`]. In the bytes a package is its place here, so that they hold in another run too.
+    packages: Vec<PackageId>,
     /// What has no place in a record.
     wrong: Option<String>,
 }
@@ -279,12 +281,15 @@ impl<T: Stored> IndexMut<usize> for List<T> {
 // ---- The whole ----
 
 impl Record {
-    /// The record of `package` in bytes. An error if something in it is not of that.
-    pub(super) fn to_bytes(&self, package: PackageId) -> Result<Vec<u8>, SynParserError> {
+    /// The record of `package` in bytes, and the packages that something in it is of, with `package` as the first.
+    pub(super) fn to_bytes(
+        &self,
+        package: PackageId,
+    ) -> Result<(Vec<u8>, Vec<PackageId>), SynParserError> {
         let mut out = Out {
             bytes: Vec::new(),
             names: Names::Found(BTreeSet::new()),
-            package,
+            packages: vec![package],
             wrong: None,
         };
         self.put(&mut out, &[]);
@@ -298,7 +303,7 @@ impl Record {
         self.put(&mut out, &names);
         match out.wrong {
             Some(wrong) => Err(internal(format!("`{wrong}` in a record"))),
-            None => Ok(out.bytes),
+            None => Ok((out.bytes, out.packages)),
         }
     }
 
@@ -306,7 +311,12 @@ impl Record {
     fn put(&self, out: &mut Out, names: &[String]) {
         let Self {
             is_whole,
-            index: Index { impls: index, .. },
+            index:
+                Index {
+                    traits: of_traits,
+                    impls: index,
+                    ..
+                },
             types,
             traits,
             impls,
@@ -317,6 +327,8 @@ impl Record {
             trait_paths,
             tree: Tree { roots, modules },
             open,
+            found,
+            unread,
             gaps,
             params,
         } = self;
@@ -336,6 +348,11 @@ impl Record {
         type_paths.put(out);
         trait_paths.put(out);
         open.put(out);
+        found.put(out);
+        unread.put(out);
+        let mut sorted: Vec<_> = of_traits.iter().map(|(id, at)| (*at, *id)).collect();
+        sorted.sort_unstable();
+        sorted.put(out);
         start(out);
         types.put(out);
         start(out);
@@ -362,10 +379,10 @@ impl Record {
     }
 
     /// The record that [`Self::to_bytes`] wrote. The bytes are known to be the same.
-    pub(super) fn from_bytes(package: PackageId, all: Vec<u8>) -> Self {
+    pub(super) fn from_bytes(all: Vec<u8>, packages: Vec<PackageId>) -> Self {
         let mut bytes = Bytes {
             all,
-            package,
+            packages,
             names: Place { start: 0, len: 0 },
         };
         let starts: Vec<_> = (0..SECTIONS).map(|at| bytes.number(at * WIDTH)).collect();
@@ -384,6 +401,8 @@ impl Record {
             type_paths: Stored::take(&mut from),
             trait_paths: Stored::take(&mut from),
             open: Stored::take(&mut from),
+            found: Stored::take(&mut from),
+            unread: Stored::take(&mut from),
             types: List::at(&bytes, starts[2]),
             traits: List::at(&bytes, starts[3]),
             impls: List::at(&bytes, starts[4]),
@@ -393,6 +412,10 @@ impl Record {
             params: List::at(&bytes, starts[8]),
             gaps: List::at(&bytes, starts[9]),
             index: Index {
+                traits: Vec::<(usize, StdId)>::take(&mut from)
+                    .into_iter()
+                    .map(|(at, id)| (id, at))
+                    .collect(),
                 impls: List::at(&bytes, starts[11]),
                 items: List::at(&bytes, starts[12]),
                 names: Some(bytes.clone()),
@@ -615,14 +638,26 @@ never_stored!(
 /// Only the place in the package, whose number is another one in each run.
 impl Stored for StdId {
     fn put(&self, to: &mut Out) {
-        if self.package != to.package {
-            to.wrong.get_or_insert_with(|| format!("{self:?}"));
+        let known = to.packages.iter().position(|own| *own == self.package);
+        let package = known.unwrap_or_else(|| {
+            to.packages.push(self.package);
+            to.packages.len() - 1
+        });
+        // Most are of the package itself, and need no more room.
+        let is_other = package > 0;
+        to.number(self.at() << 1 | usize::from(is_other));
+        if is_other {
+            to.number(package);
         }
-        self.at().put(to);
     }
 
     fn take(from: &mut In<'_>) -> Self {
-        StdId::new(from.of.package, Stored::take(from))
+        let number = from.number();
+        let package = match number & 1 {
+            0 => 0,
+            _ => from.number(),
+        };
+        StdId::new(from.of.packages[package], number >> 1)
     }
 }
 
@@ -687,7 +722,7 @@ stored!(struct KnownType {
     key, path, home, params, asks, alias, fields, variants, is_union, is_partial,
 });
 stored!(struct KnownTrait {
-    path, home, params, above, methods, consts, assoc, hidden_for, is_auto, is_partial, is_open,
+    key, path, home, params, above, methods, consts, assoc, hidden_for, is_auto, is_partial, is_open,
 });
 stored!(enum StdItem {
     0 = Function(at),
@@ -697,6 +732,7 @@ stored!(enum StdItem {
     4 = OfImpl(id, at),
     5 = ConstOfImpl(id, at),
 });
+stored!(struct Module { names, is_open, more_macros });
 stored!(enum NamedItem {
     0 = Module(at),
     1 = Type(id),

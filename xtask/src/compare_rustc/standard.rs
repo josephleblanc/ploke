@@ -27,12 +27,9 @@ const EXPLAINED: &str = include_str!("standard.txt");
 /// How often each line is there.
 type Lines = BTreeMap<String, usize>;
 
-pub fn run(library: &str) -> Result<(), XtaskError> {
-    let library = Path::new(library);
-    let work = Path::new("target/compare-rustc/std");
-    std::fs::create_dir_all(work).map_err(|e| failed(work.display(), e))?;
+/// The source of `std` in `library`, for the installed `rustc`.
+pub fn source_in(library: &Path) -> Result<(StdVersion, StdSource), XtaskError> {
     let error = |e: &dyn std::fmt::Display| XtaskError::new(e.to_string());
-
     let rustc = Path::new("rustc");
     let version = StdVersion::ask(rustc, None).map_err(|e| error(&e))?;
     let root = Command::new("rustc").arg("--print=sysroot").output();
@@ -44,6 +41,16 @@ pub fn run(library: &str) -> Result<(), XtaskError> {
         libraries: libraries.join(&version.target).join("lib"),
         compiler: Compiler::ask(rustc, &version).map_err(|e| error(&e))?,
     };
+    Ok((version, source))
+}
+
+pub fn run(library: &str) -> Result<(), XtaskError> {
+    let library = Path::new(library);
+    let work = Path::new("target/compare-rustc/std");
+    std::fs::create_dir_all(work).map_err(|e| failed(work.display(), e))?;
+    let error = |e: &dyn std::fmt::Display| XtaskError::new(e.to_string());
+
+    let (version, source) = source_in(library)?;
     let mut seen = Lines::new();
     for name in source.packages().map_err(|e| error(&e))? {
         let files = source.read(name).map_err(|e| error(&e))?.files;

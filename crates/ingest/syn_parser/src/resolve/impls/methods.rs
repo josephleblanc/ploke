@@ -440,20 +440,21 @@ impl<'q> Search<'q> {
 fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
     let built_in = |name: &str| Some(vec![name.to_string()]);
     match ty {
-        Ty::Item(TypeKey::Std(id), _) => Some(path_in_std(&known.type_of(*id).path)),
+        Ty::Item(TypeKey::Std(id), _) => Some(known.type_of(*id).full_path()),
         Ty::Outside { path, .. } => Some(path.clone()),
         Ty::Builtin(name) => built_in(name),
         Ty::Slice(_) => built_in("slice"),
         Ty::Array(..) => built_in("array"),
         Ty::Pointer(..) => built_in("pointer"),
+        // `dyn Any` has methods of its own.
+        Ty::Object(goals) => goals.iter().find_map(|goal| match goal {
+            Goal::Has(_, TraitRef { key: TraitKey::Std(id), .. }) => {
+                Some(known.trait_of(*id).full_path())
+            }
+            _ => None,
+        }),
         _ => None,
     }
-}
-
-/// `path` as in `std_items.rs`.
-pub(super) fn path_in_std(path: &str) -> Vec<String> {
-    let names = std::iter::once("std").chain(path.split("::"));
-    names.map(str::to_string).collect()
 }
 
 fn with_name(mut path: Vec<String>, name: &str) -> Vec<String> {
@@ -464,9 +465,13 @@ fn with_name(mut path: Vec<String>, name: &str) -> Vec<String> {
 /// A type of which nothing is known, or a reference to one. Each method with the name can be meant, whatever its impl asks. To
 /// ask that would go through all impls of each trait, for an answer that says no more.
 fn is_anything(own: &Ty) -> bool {
+    matches!(without_references(own), Ty::Open(_))
+}
+
+fn without_references(own: &Ty) -> &Ty {
     match own {
-        Ty::Reference(_, inner) => is_anything(inner),
-        own => matches!(own, Ty::Open(_)),
+        Ty::Reference(_, inner) => without_references(inner),
+        own => own,
     }
 }
 
@@ -606,7 +611,13 @@ impl<'a> Impls<'a> {
             traits: self.links.known.prelude_traits(self.scopes.edition()),
             unread: Vec::new(),
         };
+        // As in rustc, the trait of an impl counts as imported in it.
+        let of_impl = site.place.of_trait.as_ref().map(|of| of.key.clone());
+        if let Some(TraitKey::Outside { path, .. }) = &of_impl {
+            site.unread.push(Doubt::Names(path.clone()));
+        }
         let own = scope.own.iter().map(|id| TraitKey::Own(*id));
+        let own = own.chain(of_impl.filter(|key| !matches!(key, TraitKey::Outside { .. })));
         self.add_to_site(
             &mut site,
             own,
@@ -651,16 +662,9 @@ impl<'a> Impls<'a> {
             }
         }
         for path in globs {
-            match known.traits_in(path) {
-                Some(traits) => site.traits.extend(traits),
-                // Any trait in there: `other::*::name`.
-                None => {
-                    let is_std = matches!(&path[0][..], "std" | "core" | "alloc");
-                    let any = (!is_std).then(|| "*".to_string());
-                    let path = path.iter().cloned().chain(any).collect();
-                    site.unread.push(Doubt::Names(path));
-                }
-            }
+            let (traits, unread) = known.traits_in(path);
+            site.traits.extend(traits);
+            site.unread.extend(unread.into_iter().map(Doubt::Names));
         }
         let mut seen = std::collections::HashSet::new();
         site.traits.retain(|key| seen.insert(key.clone()));
@@ -679,7 +683,7 @@ impl<'a> Impls<'a> {
     fn path_of(&self, key: &TraitKey) -> Vec<String> {
         match key {
             TraitKey::Outside { path, .. } => path.clone(),
-            TraitKey::Std(id) => path_in_std(&self.links.known.trait_of(*id).path),
+            TraitKey::Std(id) => self.links.known.trait_of(*id).full_path(),
             TraitKey::Own(id) => vec![id.to_string()],
         }
     }
@@ -1080,6 +1084,13 @@ impl<'a> Impls<'a> {
             false => known.with_own_self(own, search.name),
         };
         search.has_std_types |= of_std.is_some();
+        let of_std = of_std.map(|path| Doubt::Partial(path.to_string()));
+        let more_own = of_std.or_else(|| known.unread_of(own).map(Doubt::Unread));
+        let more_own = more_own.or_else(|| match without_references(own) {
+            // Such a method comes before that of a trait.
+            Ty::Outside { path, .. } if known.is_whole() => Some(Doubt::ForeignType(path.clone())),
+            _ => None,
+        });
         for is_first in [true, false] {
             let has_earlier = !search.because.is_empty() || !search.maybe.is_empty();
             let mut sure: Vec<Method> = Vec::new();
@@ -1111,9 +1122,7 @@ impl<'a> Impls<'a> {
             if sure.is_empty() {
                 // An impl from a macro call, or one of `std`, comes before the traits.
                 if is_first && !search.has_trait {
-                    if let Some(path) = of_std {
-                        search.add(Doubt::Partial(path.to_string()));
-                    }
+                    more_own.iter().for_each(|doubt| search.add(doubt.clone()));
                     if can_be_ours(own) {
                         search
                             .unread
@@ -1174,8 +1183,17 @@ impl<'a> Impls<'a> {
                 return Ok(Some(Answer::All(Candidates::outside())));
             }
             let are_listed = !search.because.iter().any(|doubt| {
-                matches!(doubt, Doubt::Names(_) | Doubt::Partial(_) | Doubt::Macro(_))
+                matches!(
+                    doubt,
+                    Doubt::Names(_)
+                        | Doubt::Partial(_)
+                        | Doubt::Macro(_)
+                        | Doubt::Unread(_)
+                        | Doubt::ForeignType(_)
+                )
             });
+            let is_any = matches!(without_references(own), Ty::Open(_) | Ty::Var(_));
+            let are_listed = are_listed && !(is_any && known.is_whole() && !known.has_each_type());
             sure.append(&mut search.maybe);
             let mut found = Candidates::of(sure);
             let because = std::mem::take(&mut search.because);
@@ -1596,8 +1614,7 @@ impl<'a> Impls<'a> {
                 let item = StdItem::OfTrait(id, at as u32);
                 let around = Some((&subject, &of_trait));
                 let of = self.signature_of_std(solver, item, search.args, around);
-                let path = path_in_std(&known.trait_of(id).path);
-                let path = with_name(path, search.name);
+                let path = with_name(known.trait_of(id).full_path(), search.name);
                 (of.receiver, of.output, Declared::Outside(path))
             }
         };
@@ -1731,10 +1748,7 @@ impl<'a> Impls<'a> {
                 let node = self.links.trait_nodes[id];
                 (node.visibility == VisibilityKind::Public, None)
             }
-            TraitKey::Std(id) => {
-                let path = &self.links.known.trait_of(*id).path;
-                (true, path.rsplit("::").next())
-            }
+            TraitKey::Std(id) => (true, Some(self.links.known.trait_of(*id).name())),
             // Without a path it can be any trait.
             TraitKey::Outside { path, .. } => {
                 (true, Some(path.last().map_or("Fn", |name| name.as_str())))
@@ -2023,7 +2037,7 @@ impl<'a> Impls<'a> {
                     }
                 }
                 Ty::Item(TypeKey::Std(id), _) if self.links.known.has_fields(*id) => {
-                    let path = self.links.known.type_of(*id).path.clone();
+                    let path = self.links.known.type_of(*id).shown();
                     return Ok(FieldLookup::Unknown(vec![Doubt::Partial(path)]));
                 }
                 Ty::Item(TypeKey::Std(id), args) => self.links.known.field_of(*id, args, name),

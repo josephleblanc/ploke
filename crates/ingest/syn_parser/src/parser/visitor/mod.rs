@@ -1822,6 +1822,16 @@ pub(crate) fn analyze_files(
 }
 
 /// Parses the files of a package.
+/// Reads one package by itself, with macros from `packages`.
+pub(crate) fn read_package(
+    context: &CrateContext,
+    packages: &expand::Packages,
+) -> Result<crate::ParserOutput, SynParserError> {
+    let parsed = parse_threads()?.install(|| parse_package(context, packages));
+    let files = crate::ParsedFiles::collect(parsed)?.all_parsed()?;
+    crate::merge_parsed_files(files)
+}
+
 fn parse_package(
     crate_context: &CrateContext,
     packages: &expand::Packages,

@@ -103,11 +103,7 @@ impl<'a> Impls<'a> {
     }
 
     /// What `f::<args>` takes and gives.
-    pub fn function_types(
-        &self,
-        id: FunctionNodeId,
-        args: &[Arg],
-    ) -> Found<Answer<Called, Doubt>> {
+    pub fn function_types(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Called, Doubt>> {
         let node = self.function_node(id)?;
         let place = Place::of(&node.generic_params, &node.where_predicates);
         let mut solver = Solver::new(self, &[]);
@@ -134,9 +130,7 @@ impl<'a> Impls<'a> {
         args: &[Arg],
     ) -> Found<Option<Answer<ValueType, Doubt>>> {
         let known = self.links.known;
-        let library = path.first().map(|name| &name[..]);
-        let is_std = matches!(library, Some("std" | "core" | "alloc"));
-        let Some(item) = is_std.then(|| known.value_at(path)).flatten() else {
+        let Some(item) = known.value_at(path) else {
             return Ok(None);
         };
         let mut solver = Solver::new(self, &[]);
@@ -164,9 +158,9 @@ impl<'a> Impls<'a> {
         let Ty::Item(TypeKey::Std(id), _) = &of else {
             return None;
         };
-        let home = &known.type_of(*id).path[..];
+        let home = known.type_of(*id).std_path();
         let is_own =
-            known.is_whole() || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant));
+            known.has_all_of(&of) || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant));
         is_own.then(|| (of, variant.to_string()))
     }
 
@@ -189,7 +183,7 @@ impl<'a> Impls<'a> {
             Ty::Item(TypeKey::Std(id), args) => {
                 let known = self.links.known;
                 let found = known.fields_with(*id, args, variant).or_else(|| {
-                    let path = &known.type_of(*id).path[..];
+                    let path = known.type_of(*id).std_path();
                     let mut variants = VARIANTS.iter();
                     let is_own = |of: &&(&str, &str, _)| of.0 == path && Some(of.1) == variant;
                     match variants.find(is_own)?.2 {

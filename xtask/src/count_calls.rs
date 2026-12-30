@@ -25,6 +25,8 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 
+mod packages;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Outcome {
     One,
@@ -43,13 +45,18 @@ const MOST_CAUSES: usize = 60;
 const VALUES: &str = "functions that are named and not called";
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
+    if let [dir, option, library] = &args[..]
+        && option == "--packages"
+    {
+        return packages::run(dir, library);
+    }
     let (dir, uses) = match &args[..] {
         [] => (".", None),
         [dir] => (&dir[..], None),
         [dir, option, file] if option == "--uses" => (&dir[..], Some(file)),
         _ => {
             return Err(XtaskError::new(
-                "Usage: cargo xtask count-calls [dir] [--uses <file>]",
+                "Usage: cargo xtask count-calls [dir] [--uses <file> | --packages <library>]",
             ));
         }
     };

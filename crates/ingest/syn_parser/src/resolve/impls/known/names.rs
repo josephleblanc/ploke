@@ -1,13 +1,15 @@
-//! Names between the packages of the standard library, which are followed in memory. For other packages the database does it.
+//! Where the names of the packages lead that a record is made of: to each other, and into the records of the packages below
+//! them.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use ploke_core::IdTrait;
 use uuid::Uuid;
 
 use super::{
     super::{Member, OutsideLinks},
-    tree::LAST_PRELUDE,
+    Known,
+    tree::{LAST_PRELUDE, NamedItem, There},
 };
 use crate::{
     parser::nodes::{
@@ -29,6 +31,8 @@ const OTHER_NAMES: [(&str, &str); 2] = [
 
 /// What some libraries offer to each other.
 pub(super) struct Shelf<'e> {
+    /// The packages below, if there are any.
+    below: Option<&'e Known>,
     roots: HashMap<&'e str, ModuleNodeId>,
     names: HashMap<ModuleNodeId, Offers<'e>>,
     more: HashMap<ModuleNodeId, Vec<&'e MoreNames>>,
@@ -43,14 +47,17 @@ pub(super) enum Named {
     Macro(PrimaryNodeId),
     /// A variant is in both, and here only as a value.
     Variant(VariantNodeId),
+    /// An item of a package below.
+    Below(NamedItem),
 }
 
 impl Named {
-    /// The ID of the item.
-    pub(super) fn id(self) -> AnyNodeId {
+    /// The ID of the item. One of a package below has none.
+    pub(super) fn id(self) -> Option<AnyNodeId> {
         match self {
-            Self::Type(id) | Self::Value(id) | Self::Macro(id) => id.as_any(),
-            Self::Variant(id) => id.into(),
+            Self::Type(id) | Self::Value(id) | Self::Macro(id) => Some(id.as_any()),
+            Self::Variant(id) => Some(id.into()),
+            Self::Below(_) => None,
         }
     }
 
@@ -69,7 +76,20 @@ impl Named {
             Self::Type(_) => 0,
             Self::Value(_) | Self::Variant(_) => 1,
             Self::Macro(_) => 2,
+            Self::Below(item) => match item {
+                NamedItem::Module(_) | NamedItem::Type(_) | NamedItem::Trait(_) => 0,
+                NamedItem::Constructor(..) | NamedItem::Function(_) | NamedItem::Value(_) => 1,
+                NamedItem::Macro => 2,
+            },
         }
+    }
+
+    /// Whether other names can be in it. A trait has some too, but no path ends in one of these.
+    fn is_place(self) -> bool {
+        matches!(
+            self,
+            Self::Type(_) | Self::Below(NamedItem::Module(_) | NamedItem::Type(_))
+        )
     }
 }
 
@@ -80,8 +100,10 @@ impl<'e> Shelf<'e> {
     pub(super) fn new(
         exports: impl IntoIterator<Item = &'e Exports>,
         enums: impl IntoIterator<Item = &'e EnumNode>,
+        below: Option<&'e Known>,
     ) -> Self {
         let mut shelf = Self {
+            below,
             roots: HashMap::new(),
             names: HashMap::new(),
             more: HashMap::new(),
@@ -130,24 +152,29 @@ impl<'e> Shelf<'e> {
             return Vec::new();
         };
         let Some(root) = self.roots.get(&library[..]) else {
-            return Vec::new();
+            let below = self.below.map(|below| below.at(path)).into_iter();
+            return below.flatten().map(Named::Below).collect();
         };
         let mut found = vec![Named::Type((*root).into())];
         for name in names {
-            let mut types = found.iter().filter_map(|named| match named {
-                Named::Type(id) => Some(*id),
-                _ => None,
-            });
-            found = match types.next() {
-                Some(id) => self.inside(id, name, open),
-                None => Vec::new(),
-            };
+            let place = found.iter().copied().find(|named| named.is_place());
+            found = place.map_or(Vec::new(), |place| self.inside(place, name, open));
         }
         found
     }
 
     /// What `name` is in a module or an enum.
-    fn inside(&self, id: PrimaryNodeId, name: &str, open: &mut Open) -> Vec<Named> {
+    fn inside(&self, place: Named, name: &str, open: &mut Open) -> Vec<Named> {
+        let id = match (place, self.below) {
+            (Named::Type(id), _) => id,
+            (Named::Below(item), Some(below)) => {
+                return match below.inside_of(&[item], name) {
+                    There::Items(items) => items.into_iter().map(Named::Below).collect(),
+                    There::Nothing | There::Unknown => Vec::new(),
+                };
+            }
+            _ => return Vec::new(),
+        };
         if let Some(node) = self.enums.get(&id) {
             let mut variants = node.variants.iter();
             let found = variants.find(|own| own.name == name);
@@ -185,18 +212,69 @@ impl<'e> Shelf<'e> {
     }
 
     /// The modules and enums that `pub use path::*` in `module` opens.
-    fn globs_of(&self, module: ModuleNodeId, open: &mut Open) -> Vec<PrimaryNodeId> {
+    fn globs_of(&self, module: ModuleNodeId, open: &mut Open) -> Vec<Named> {
         let mut targets = Vec::new();
         for more in self.more.get(&module).into_iter().flatten() {
             if let MoreNames::Glob(path) = more {
                 let found = self.follow(path, open).into_iter();
-                targets.extend(found.filter_map(|named| match named {
-                    Named::Type(id) => Some(id),
-                    _ => None,
-                }));
+                targets.extend(found.filter(|named| named.is_place()));
             }
         }
         targets
+    }
+
+    /// Whether the module can have names that nobody has read, and whether it has macros that are not listed. See
+    /// [`Module`](super::tree::Module).
+    pub(super) fn unlisted(&self, module: ModuleNodeId) -> (bool, bool) {
+        let (mut is_open, mut more_macros) = (false, false);
+        let mut seen = HashSet::from([module]);
+        let mut next = vec![module];
+        while let Some(module) = next.pop() {
+            for more in self.more.get(&module).into_iter().flatten() {
+                let MoreNames::Glob(path) = more else {
+                    is_open = true;
+                    continue;
+                };
+                let found = self.follow(path, &mut Open::new());
+                match (found.iter().find(|named| named.is_place()), self.below) {
+                    (Some(Named::Type(PrimaryNodeId::Module(id))), _) => {
+                        if seen.insert(*id) {
+                            next.push(*id);
+                        }
+                    }
+                    (Some(Named::Below(NamedItem::Module(id))), Some(below)) => {
+                        let module = below.module(*id);
+                        is_open |= module.is_open;
+                        more_macros |= module.more_macros;
+                    }
+                    (Some(_), _) => {}
+                    (None, _) => is_open = true,
+                }
+            }
+        }
+        (is_open, more_macros)
+    }
+
+    /// Whether no type is at `path`, which starts with a library that is read.
+    fn has_no_type(&self, path: &[String]) -> bool {
+        let Some((_, around)) = path.split_last() else {
+            return false;
+        };
+        let around = self.at(around);
+        let is_known = around.iter().any(|named| match named {
+            Named::Type(PrimaryNodeId::Module(id)) => !self.unlisted(*id).0,
+            _ => false,
+        });
+        // `use core::*` also brings the module `u8`, and the type `u8` is meant all the same.
+        let is_module = |named: &Named| matches!(named, Named::Type(PrimaryNodeId::Module(_)));
+        let mut found = self.at(path).into_iter().filter(|named| named.space() == 0);
+        is_known && found.all(|named| is_module(&named))
+    }
+
+    pub(super) fn libraries(&self) -> Vec<&'e str> {
+        let others = OTHER_NAMES.map(|(other, _)| other);
+        let own = self.roots.keys().copied();
+        own.filter(|name| !others.contains(name)).collect()
     }
 
     pub(super) fn root(&self, library: &str) -> Option<ModuleNodeId> {
@@ -206,9 +284,10 @@ impl<'e> Shelf<'e> {
     /// Every name in `module` that others can use.
     pub(super) fn names_in(&self, module: ModuleNodeId) -> BTreeMap<String, Vec<Named>> {
         let mut names = BTreeSet::new();
-        self.add_names(module.into(), &mut names, &mut BTreeSet::new());
+        let place = Named::Type(module.into());
+        self.add_names(place, &mut names, &mut BTreeSet::new());
         let named = names.into_iter().map(|name| {
-            let found = self.inside(module.into(), name, &mut Open::new());
+            let found = self.inside(Named::Type(module.into()), name, &mut Open::new());
             (name.to_string(), found)
         });
         named.collect()
@@ -216,13 +295,21 @@ impl<'e> Shelf<'e> {
 
     fn add_names<'s>(
         &'s self,
-        id: PrimaryNodeId,
+        place: Named,
         names: &mut BTreeSet<&'s str>,
-        seen: &mut BTreeSet<PrimaryNodeId>,
+        seen: &mut BTreeSet<Named>,
     ) {
-        if !seen.insert(id) {
+        if !seen.insert(place) {
             return;
         }
+        let id = match (place, self.below) {
+            (Named::Type(id), _) => id,
+            (Named::Below(item), Some(below)) => {
+                names.extend(below.names_of(item));
+                return;
+            }
+            _ => return,
+        };
         if let Some(node) = self.enums.get(&id) {
             names.extend(node.variants.iter().map(|own| &own.name[..]));
         }
@@ -261,12 +348,18 @@ impl<'e> Shelf<'e> {
         }
         let mut links = OutsideLinks::default();
         for (source, paths) in paths {
+            let is_std = |path: &&&Vec<String>| matches!(&path[0][..], "std" | "core" | "alloc");
+            let mut others = paths.iter().filter(|path| !is_std(path)).peekable();
+            if others.peek().is_some() && others.all(|path| self.has_no_type(path)) {
+                links.of_std.insert(source);
+            }
             // Several paths of one name come from glob imports, and only one of these has it.
             let found = paths.into_iter().map(|path| self.at(path));
             let mut found: Vec<_> = found.filter(|found| !found.is_empty()).collect();
             found.dedup();
             if let [found] = &found[..] {
-                let ids = found.iter().map(|named| named.id().uuid());
+                let ids = found.iter().filter_map(|named| named.id());
+                let ids = ids.map(|id| id.uuid());
                 links.items.insert(source, ids.collect());
             }
         }

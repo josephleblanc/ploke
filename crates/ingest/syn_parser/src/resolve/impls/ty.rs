@@ -191,6 +191,8 @@ pub enum Doubt {
     UnknownRelease,
     /// This macro call is not expanded, and can make an impl.
     Macro(MacroCallNodeId),
+    /// Another package can have an impl for a reason like this one: `macro call absent! in library`.
+    Unread(String),
     /// This decides it, and is about a type that is still looked for.
     If(Box<Goal>),
     /// Several impls fit, as the question leaves open what decides between them.

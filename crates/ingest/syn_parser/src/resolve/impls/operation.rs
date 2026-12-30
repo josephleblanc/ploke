@@ -697,7 +697,7 @@ impl<'a> Impls<'a> {
     fn of_std<'t>(&self, ty: &'t Ty) -> Option<(&'a str, &'t [Arg])> {
         let known = self.links.known;
         match ty {
-            Ty::Item(TypeKey::Std(id), args) => Some((&known.type_of(*id).path, args)),
+            Ty::Item(TypeKey::Std(id), args) => Some((known.type_of(*id).std_path(), args)),
             _ => None,
         }
     }

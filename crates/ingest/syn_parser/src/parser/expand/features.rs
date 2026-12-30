@@ -60,6 +60,8 @@ pub(super) struct Build {
     enabled: HashMap<Place, Enabled>,
     /// The first part in which a package, and all that it needs, is the same.
     same: HashMap<Place, Part>,
+    /// Whether each package that it needs is on disk.
+    pub(super) has_all: bool,
     /// With features of their own for each part, see [`Resolver`].
     has_parts: bool,
     macros: HashSet<Arc<Path>>,
@@ -297,6 +299,7 @@ struct Resolution<'a> {
     /// Something is needed that neither the disk nor the lock file tells about. Not set without a lock file: then
     /// all versions of downloads are guesses already, and Cargo has built nothing to compare with.
     is_blind: bool,
+    has_all: bool,
 }
 
 impl Build {
@@ -310,6 +313,7 @@ impl Build {
             needs: HashMap::new(),
             absent: Vec::new(),
             is_blind: false,
+            has_all: false,
         };
         resolution.run(false);
         if resolution.selection.has_parts {
@@ -527,6 +531,7 @@ impl Resolution<'_> {
 
     /// The lock file says what a package that is not on disk needs, but not with which features.
     fn doubt_what_absent_ones_need(&mut self) {
+        self.has_all = self.packages.has_lock() && self.absent.is_empty() && !self.is_blind;
         let doubtful = self.packages.reached(std::mem::take(&mut self.absent));
         for ((folder, _), enabled) in &mut self.enabled {
             enabled.is_sure &= !self.is_blind;
@@ -589,6 +594,7 @@ impl Resolution<'_> {
             .collect();
         unread.sort_unstable();
         Build {
+            has_all: self.has_all,
             unread,
             macros: macros.map(|(folder, _)| folder.clone()).collect(),
             libraries: libraries.collect(),

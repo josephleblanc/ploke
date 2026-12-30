@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod given;
+mod packages;
 mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {
@@ -432,7 +433,8 @@ fn a_record_of_another_form_has_another_name() {
             .0
             .std()
             .to_bytes(PackageId::STD)
-            .expect("only items of `std`"),
+            .expect("only items of `std`")
+            .0,
     );
     let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
     assert_eq!(FORM, sum);
@@ -440,13 +442,15 @@ fn a_record_of_another_form_has_another_name() {
 
 #[test]
 fn a_record_is_the_same_after_it_was_a_file() {
-    let bytes = SMALL
+    let (bytes, packages) = SMALL
         .0
         .std()
         .to_bytes(PackageId::STD)
-        .expect("only items of `std`");
-    let again = Record::from_bytes(PackageId::STD, bytes.clone());
-    assert!(again.to_bytes(PackageId::STD).expect("only items of `std`") == bytes);
+        .expect("a record that can be written");
+    assert_eq!(packages, [PackageId::STD]);
+    let again = Record::from_bytes(bytes.clone(), packages);
+    let again = again.to_bytes(PackageId::STD);
+    assert!(again.expect("a record that can be written").0 == bytes);
 }
 
 #[test]

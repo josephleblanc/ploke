@@ -611,6 +611,16 @@ pub(crate) struct Names {
     pub(super) version: usize,
 }
 
+/// The features that `package` asks for of the dependency that it calls `name`.
+pub(super) fn asked_of(package: &CrateContext, name: &str, spec: &DependencySpec) -> AskedFeatures {
+    let passed_on = package.cfg.passed_on(&package.features, name);
+    let features = spec.features().unwrap_or_default().iter().cloned();
+    AskedFeatures::These {
+        names: features.chain(passed_on.map(str::to_string)).collect(),
+        default: spec.has_default_features() != Some(false),
+    }
+}
+
 impl Names {
     pub(super) fn new(package: &CrateContext, as_dependency: Option<AsDependency>) -> Self {
         let mut targets = package.targets.iter();
@@ -623,15 +633,17 @@ impl Names {
         let dev = dev.filter(|_| as_dependency.is_none());
         let mut dependencies: BTreeMap<String, Dependency> = BTreeMap::new();
         for (name, spec) in normal.chain(dev) {
-            let passed_on = package.cfg.passed_on(&package.features, name);
-            let features = spec.features().unwrap_or_default().iter().cloned();
-            let features = features.chain(passed_on.map(str::to_string));
-            let has_default = spec.has_default_features() != Some(false);
+            let more = asked_of(package, name, spec);
             match dependencies.entry(name.replace('-', "_")) {
                 // The same package for tests, too
                 Place::Occupied(mut known) => {
-                    if let AskedFeatures::These { names, default } = &mut known.get_mut().asked {
-                        names.extend(features);
+                    if let AskedFeatures::These { names, default } = &mut known.get_mut().asked
+                        && let AskedFeatures::These {
+                            names: more,
+                            default: has_default,
+                        } = more
+                    {
+                        names.extend(more);
                         *default |= has_default;
                     }
                 }
@@ -639,10 +651,7 @@ impl Names {
                     place.insert(Dependency {
                         package: spec.package().unwrap_or(name).to_string(),
                         spec: spec.clone(),
-                        asked: AskedFeatures::These {
-                            names: features.collect(),
-                            default: has_default,
-                        },
+                        asked: more,
                         is_renamed: spec.package().is_some(),
                         found: Default::default(),
                     });

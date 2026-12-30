@@ -13,12 +13,14 @@ use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
 use ploke_core::Answer;
+use syn_parser::parser::KnownPackages;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::resolve::impls::{PackageRecords, StdRecord};
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
+    BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_with,
 };
 
 use super::failed;
@@ -193,8 +195,8 @@ pub enum Said {
         /// The name of the item, if an impl of a trait has it. rustc names the trait instead.
         in_impl: Option<String>,
     },
-    /// Something in another package.
-    Outside,
+    /// Something in another package, which has this name if the types were asked.
+    Outside(Option<String>),
     /// One of these, and nothing else.
     OneOf(Vec<Said>),
     Gap(&'static str),
@@ -246,8 +248,9 @@ impl Said {
                     false => Judged::Wrong,
                 }
             }
-            Said::Outside if is_here(wanted) => Judged::Wrong,
-            Said::Outside => Judged::Same,
+            Said::Outside(_) if is_here(wanted) => Judged::Wrong,
+            Said::Outside(package) if !is_in(wanted, package.as_deref()) => Judged::Wrong,
+            Said::Outside(_) => Judged::Same,
             Said::OneOf(all) => {
                 let best = all.iter().map(|one| one.judge(wanted)).max();
                 best.unwrap_or(Judged::Wrong)
@@ -259,7 +262,8 @@ impl Said {
     fn text(&self) -> String {
         match self {
             Said::Link { target, .. } => target.clone().unwrap_or_default(),
-            Said::Outside => "outside".to_string(),
+            Said::Outside(None) => "outside".to_string(),
+            Said::Outside(Some(package)) => format!("outside, in {package}"),
             Said::OneOf(all) => all.iter().map(Said::text).join(" | "),
             Said::Gap(cause) => cause.to_string(),
         }
@@ -276,10 +280,12 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
                 found.unknown.push((place.clone(), target));
             }
             (None, _) => {}
-            (Some(wanted), Said::Outside) if !is_here(wanted) => {
+            (Some(wanted), Said::Outside(package))
+                if !is_here(wanted) && is_in(wanted, package.as_deref()) =>
+            {
                 *found.outside.entry("outside").or_default() += 1;
             }
-            (Some(wanted), Said::Link { .. } | Said::Outside | Said::OneOf(_)) => {
+            (Some(wanted), Said::Link { .. } | Said::Outside(_) | Said::OneOf(_)) => {
                 match (said.judge(wanted), said) {
                     (Judged::Same, Said::OneOf(_)) => found.listed += 1,
                     (Judged::Same, _) => found.same += 1,
@@ -332,6 +338,12 @@ fn is_trait_item(wanted: &str, name: &str) -> bool {
         // The item of another impl, which is known by its place, would be a wrong link
         false => !is_here(wanted),
     }
+}
+
+/// Whether the item that rustc has in the package `wanted` can be in the one that ploke names. All of `std` has one name.
+fn is_in(wanted: &str, package: Option<&str>) -> bool {
+    const STD: [&str; 3] = ["core", "alloc", "std"];
+    package.is_none_or(|own| own == wanted || own == "std" && STD.contains(&wanted))
 }
 
 fn is_here(target: &str) -> bool {
@@ -400,7 +412,8 @@ pub struct Code {
     pub functions: Vec<Function>,
 }
 
-pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
+/// `std`: also asks the records of the packages that this one uses.
+pub fn of_ploke(dir: &Path, std: Option<StdRecord>) -> Result<Code, XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
@@ -529,7 +542,15 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
     let methods = methods.chain(graph.traits().iter().flat_map(|node| &node.methods));
     let methods = methods.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
     let function_names: HashMap<_, _> = functions.chain(methods).collect();
-    let found = resolve_types_and_bodies(&graph, &trees);
+    let has_records = std.is_some();
+    let known = std.map(|std| {
+        let context = graph.crate_context.as_ref();
+        let context = context.ok_or_else(|| failed(&package, "no manifest"))?;
+        let mut records = PackageRecords::new(&KnownPackages::default(), context, Some(std));
+        records.known_to(context).map_err(|e| failed(&package, e))
+    });
+    let known = known.transpose()?;
+    let found = resolve_with(&graph, &trees, known.as_ref());
     let (_, code) = found.map_err(|e| failed(&package, e))?;
     // rustc was asked about the library only
     let reports = code.bodies.into_iter();
@@ -636,7 +657,11 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
                         in_impl: of_trait.get(&id).cloned(),
                     }
                 }
-                LeadTo::Outside(_) | LeadTo::Std(_) => Said::Outside,
+                // A path that is written can go through another package than the one that has the item.
+                LeadTo::Outside(path) if has_records && one.kind == UseKind::MethodCall => {
+                    Said::Outside(path.first().cloned())
+                }
+                LeadTo::Outside(_) | LeadTo::Std(_) => Said::Outside(None),
                 LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
             };
             let said_of_all = |found: &[Lead]| match found {
@@ -746,6 +771,16 @@ mod tests {
         assert_eq!(result("core", own.0, own.1), (1, 0));
         assert_eq!(result("crate::Shape::size", own.0, own.1), (0, 1));
         assert_eq!(result("src/a.rs:20:6", own.0, own.1), (0, 1));
+        let outside = |rustc: &str, package: &str| {
+            let rustc = Bodies::from([(place.clone(), rustc.to_string())]);
+            let said = Said::Outside(Some(package.to_string()));
+            let found = compare(&rustc, &BTreeMap::from([(place.clone(), said)]), &[]);
+            found.wrong.len()
+        };
+        assert_eq!(outside("alloc", "std"), 0);
+        assert_eq!(outside("bytes", "bytes"), 0);
+        assert_eq!(outside("bytes", "std"), 1);
+        assert_eq!(outside("crate::go", "std"), 1);
     }
 
     #[test]

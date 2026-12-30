@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
+use itertools::Itertools as _;
 use ploke_core::IdTrait;
 use uuid::Uuid;
 
@@ -61,8 +62,19 @@ fn has_no_call(ty: &Ty) -> bool {
     }
 }
 
-/// Macros of `std` that make items, but no impl of a trait that the package can name.
-const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
+/// Macros of `std` that can stand among items, and make no impl of a trait that the package can name. Those after the first
+/// three do so in the block of a `const _`.
+const WITHOUT_IMPLS: [&str; 9] = [
+    "thread_local",
+    "compile_error",
+    "global_asm",
+    "assert",
+    "assert_eq",
+    "assert_ne",
+    "debug_assert",
+    "panic",
+    "unreachable",
+];
 
 mod drops;
 mod given;
@@ -81,7 +93,8 @@ mod written;
 
 pub use given::StdCall;
 pub use known::{
-    Gap, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits,
+    Gap, NoRecord, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait,
+    items_of_std_traits,
 };
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
@@ -230,7 +243,7 @@ impl ByType {
 pub fn known_traits() -> Vec<(String, usize)> {
     let traits = known::known().std().traits.iter();
     traits
-        .map(|of| (of.path.clone(), of.params_len()))
+        .map(|of| (of.std_path().to_string(), of.params_len()))
         .collect()
 }
 
@@ -257,7 +270,7 @@ pub fn known_types() -> Vec<(String, Vec<bool>)> {
         .iter()
         .filter(|of| !of.is_alias());
     types
-        .map(|of| (of.path.clone(), of.params_are_const()))
+        .map(|of| (of.std_path().to_string(), of.params_are_const()))
         .collect()
 }
 
@@ -381,6 +394,14 @@ impl<'a> Links<'a> {
                 missed
                     .outside
                     .retain(|path| others.can_be(source.uuid(), path));
+                // `use other::*` brings no type that `other` does not have.
+                let known = self.known;
+                if !missed.outside.iter().all(|path| known.has_no_type(path)) {
+                    missed.outside.retain(|path| !known.has_no_type(path));
+                }
+                if missed.outside.iter().map(|path| known.named_by(path)).all_equal_value().is_ok_and(|item| item.is_some()) {
+                    missed.outside.truncate(1);
+                }
                 missed
             });
         }
@@ -905,24 +926,50 @@ impl<'a> Impls<'a> {
         if let TraitKey::Std(id) = of_trait.key
             && let of = self.links.known.trait_of(id)
             && of.is_open
-            && !(of.path.starts_with("ops::") && has_no_call(ty))
+            && !(of.std_path().starts_with("ops::") && has_no_call(ty))
         {
-            add(Doubt::Partial(of.path.clone()));
+            add(Doubt::Partial(of.shown()));
+        }
+        // An impl is in the package of its trait or in that of a type in the header, which can only name what is below it.
+        if let TraitKey::Std(id) = of_trait.key {
+            let known = self.links.known;
+            known.unread_beside(id).map(Doubt::Unread).map(&mut add);
+            for part in std::iter::once(ty).chain(args.clone()) {
+                part.any(&mut |part| {
+                    if let Ty::Item(TypeKey::Std(of), _) = part
+                        && of.package > id.package
+                    {
+                        known.unread_on(*of).map(Doubt::Unread).map(&mut add);
+                    }
+                    false
+                });
+            }
+        }
+        if is_own_trait {
+            for part in std::iter::once(ty).chain(args.clone()) {
+                part.any(&mut |part| {
+                    if let Ty::Item(TypeKey::Std(of), _) = part {
+                        let unread = self.links.known.unread_itself(*of);
+                        unread.map(Doubt::Unread).map(&mut add);
+                    }
+                    false
+                });
+            }
         }
         if let TraitKey::Std(id) = of_trait.key
             && can_be_std(ty)
         {
             let of = self.links.known.trait_of(id);
-            if of.is_partial {
-                add(Doubt::Partial(of.path.clone()));
+            if of.is_partial() {
+                add(Doubt::Partial(of.shown()));
             }
             for part in std::iter::once(ty).chain(args) {
                 part.any(&mut |part| {
                     match part {
                         Ty::Item(TypeKey::Std(id), _) => {
                             let of = self.links.known.type_of(*id);
-                            if of.is_partial && !is_deref {
-                                add(Doubt::Partial(of.path.clone()));
+                            if of.is_partial() && !is_deref {
+                                add(Doubt::Partial(of.shown()));
                             }
                         }
                         // `impl Read for Arc<File>`
@@ -950,7 +997,7 @@ impl<'a> Impls<'a> {
             Ty::Reference(_, inner) => self.without_wrappers(inner),
             Ty::Item(TypeKey::Std(id), args)
                 if matches!(
-                    &self.links.known.type_of(*id).path[..],
+                    self.links.known.type_of(*id).std_path(),
                     "boxed::Box" | "pin::Pin"
                 ) =>
             {
@@ -1003,6 +1050,7 @@ impl<'a> Impls<'a> {
             Doubt::OtherRelease => "std of another release of Rust".to_string(),
             Doubt::UnknownRelease => "the release of Rust is not known".to_string(),
             Doubt::Macro(_) => "macro call".to_string(),
+            Doubt::Unread(what) => what.clone(),
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
@@ -1066,7 +1114,7 @@ impl<'a> Impls<'a> {
     /// `core::prelude::v1::Clone`.
     pub fn std_trait_at(&self, path: &[String]) -> Option<Vec<String>> {
         let id = self.links.known.trait_at(path)?;
-        Some(methods::path_in_std(&self.links.known.trait_of(id).path))
+        Some(self.links.known.trait_of(id).full_path())
     }
 
     /// What the parameters of an item can be relied on to have, with all supertraits. `None` if the item is unknown.

@@ -61,7 +61,7 @@ use super::{
 pub mod bodies;
 
 /// The module of `std` that has the types of the language: `std::primitive::u8`.
-const BUILT_IN: [&str; 2] = ["std", "primitive"];
+pub(super) const BUILT_IN: [&str; 2] = ["std", "primitive"];
 
 const MAX_TYPE_TREE_STACK: usize = 128;
 const MAX_TYPE_TREE_STEPS: usize = 4096;

@@ -1,0 +1,239 @@
+//! What code sees of the packages that it depends on.
+
+use std::path::Path;
+
+use super::{super::PackageRecords, *};
+use crate::parser::{KnownPackages, Unrecorded};
+
+const BASE: &str = "
+    pub struct Lamp;
+    pub struct Wire;
+    pub trait Glow { fn glow(&self) -> u8 { 1 } }
+    impl Glow for Lamp {}
+    impl Glow for u16 {}
+    impl Lamp { pub fn wire(&self) -> Wire { Wire } }
+    pub mod parts {
+        pub struct Bulb;
+        pub enum Colour { Red, Blue(u8) }
+    }
+    mod inner { pub struct Hidden; }
+    pub fn hidden() -> inner::Hidden { loop {} }";
+const MIDDLE: &str = "
+    pub use lights::Lamp as Light;
+    pub use lights::parts::*;
+    pub use lights::Glow;
+    pub use maker::*;
+    pub trait Shine { fn shine(&self) -> u32; }
+    impl Shine for Light { fn shine(&self) -> u32 { 1 } }
+    pub struct Own;
+    impl lights::Glow for Own {}
+    pub fn bulb() -> Option<Bulb> { None }
+    pub fn count(x: u8) -> gone::Count { loop {} }";
+const NOISY: &str = "
+    pub use gone::*;
+    #[macro_export]
+    macro_rules! quiet { () => {} }
+    absent::make!();
+    pub struct Loud;";
+
+/// Writes a package that depends on others in the same folder: `name`, or `name = other` for another name in the code.
+fn write(folder: &Path, name: &str, uses: &[&str], text: &str) {
+    let uses = uses.iter().map(|line| match line.split_once(" = ") {
+        Some((name, package)) => {
+            format!("{name} = {{ package = \"{package}\", path = \"../{package}\" }}\n")
+        }
+        None => format!("{line} = {{ path = \"../{line}\" }}\n"),
+    });
+    let uses: String = uses.collect();
+    let manifest = format!(
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{uses}gone = \"1\"\n"
+    );
+    let root = folder.join(name);
+    std::fs::create_dir_all(root.join("src")).expect("a folder");
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("a file");
+    std::fs::write(root.join("src/lib.rs"), text).expect("a file");
+}
+
+/// As [`with_types`], in a package that depends on `base`, `middle` and `noisy`.
+fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[Ty])) {
+    let folder = tempfile::tempdir().expect("a folder");
+    let folder = folder.path();
+    write(folder, "base", &[], BASE);
+    write(folder, "maker", &[], "#[proc_macro_derive(Make)] pub fn make() {}");
+    let manifest = folder.join("maker/Cargo.toml");
+    let text = std::fs::read_to_string(&manifest).expect("a file");
+    std::fs::write(manifest, text + "[lib]\nproc-macro = true\n").expect("a file");
+    write(folder, "middle", &["lights = base", "maker"], MIDDLE);
+    write(folder, "noisy", &[], NOISY);
+    let asks = types.iter().enumerate();
+    let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
+    let text = format!("{library}\n{}", asks.collect::<String>());
+    write(folder, "top", &["base", "middle", "noisy"], &text);
+    // Its tests use a package that depends on it.
+    write(folder, "helper", &["top"], "pub use top::*;");
+    let manifest = folder.join("top/Cargo.toml");
+    let text = std::fs::read_to_string(&manifest).expect("a file");
+    let more = "[dev-dependencies]\nhelper = { path = \"../helper\" }\n";
+    std::fs::write(manifest, text + more).expect("a file");
+
+    let mut output = try_run_phases_and_merge(&folder.join("top")).expect("a package");
+    let graph = output.extract_merged_graph().expect("a graph");
+    let trees = output.extract_module_trees();
+    let context = graph.crate_context.as_ref().expect("a context");
+    let packages = KnownPackages::in_home(folder.join("cargo"));
+    let std = StdRecord(SMALL.0.clone());
+    let mut records = PackageRecords::new(&packages, context, Some(std));
+    let known = records.known_to(context).expect("records");
+    for missing in records.missing() {
+        assert_eq!(&missing.name, "gone");
+        assert_eq!(missing.why, Unrecorded::NotOnDisk);
+    }
+    let made: Vec<_> = records.counts().map(|(name, ..)| name).collect();
+    assert_eq!(made.len(), 6, "{made:?}");
+
+    let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+    let impls = member.impls_with(&[], &known).expect("impls").remove(0);
+    let types = (0..types.len()).map(|at| {
+        let mut nodes = graph.functions().iter();
+        let node = nodes.find(|node| node.name == format!("ask{at}"));
+        let node = node.expect("the question");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = node.parameters[0].type_id;
+        impls.type_at(&site, ty).expect("a type")
+    });
+    let types: Vec<_> = types.collect();
+    ask(&impls, &types);
+}
+
+#[test]
+fn a_type_is_the_same_by_each_name() {
+    let types = [
+        "base::Lamp",
+        "middle::Light",
+        "middle::Bulb",
+        "middle::Colour",
+        "Bulb",
+        "noisy::Loud",
+        "gone::Thing",
+        "noisy::Thing",
+        "u8",
+    ];
+    with_packages("use middle::*;", &types, |impls, types| {
+        let found: Vec<_> = types.iter().map(|ty| impls.text(ty)).collect();
+        let expected = [
+            "base::Lamp",
+            "base::Lamp",
+            "base::parts::Bulb",
+            "base::parts::Colour",
+            "base::parts::Bulb",
+            "noisy::Loud",
+            "gone::Thing",
+            "noisy::Thing",
+            // `middle` has no `u8` of its own.
+            "u8",
+        ];
+        assert_eq!(found, expected);
+        assert_eq!(types[0], types[1]);
+        // It can come from `gone`, so nobody knows it.
+        assert!(matches!(types[7], Ty::Outside { .. }));
+    });
+}
+
+#[test]
+fn an_impl_counts_wherever_it_is() {
+    let library = "
+        pub struct Mine;
+        impl middle::Glow for Mine {}
+        fn both() where base::Lamp: middle::Shine {}
+        fn other() where middle::Own: base::Glow {}
+        fn mine() where Mine: base::Glow {}
+        fn number() where u16: middle::Glow {}
+        fn none() where middle::Own: middle::Shine {}
+        fn no_number() where u8: middle::Glow {}
+        fn noisy() where noisy::Loud: base::Glow {}
+        fn unread() where base::Lamp: gone::Blink {}";
+    with_packages(library, &[], |impls, _| {
+        let holds = |name: &str| {
+            let own = impls.functions.values().find(|node| node.name == name);
+            let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+            let site = site.expect("a site");
+            let goals = site.known();
+            impls.hold(&[], goals).expect("an answer")
+        };
+        for name in ["both", "other", "mine", "number"] {
+            assert_eq!(holds(name), Ok(true), "{name}");
+        }
+        for name in ["none", "no_number"] {
+            assert_eq!(holds(name), Ok(false), "{name}");
+        }
+        let because = |name: &str| {
+            let doubts = holds(name).expect_err(name);
+            let doubts = doubts.iter().map(|doubt| impls.reason(doubt));
+            doubts.collect::<Vec<_>>()
+        };
+        assert_eq!(because("noisy"), ["macro call absent::make! in noisy"]);
+        assert_eq!(because("unread"), ["trait gone::Blink"]);
+    });
+}
+
+#[test]
+fn a_method_of_another_package_is_found() {
+    let types = [
+        "middle::Light",
+        "&base::Lamp",
+        "Box<middle::Own>",
+        "middle::Own",
+        "noisy::Loud",
+    ];
+    let names = ["glow", "wire", "glow", "shine", "loud"];
+    // `Make` is only a macro.
+    with_packages("use middle::{Glow, Make, Shine};", &types, |impls, types| {
+        let expected = [
+            "u8",
+            "base::Wire",
+            "u8",
+            "nothing",
+            "? macro call absent::make! in noisy",
+        ];
+        assert_eq!(given(impls, types, &names), expected);
+    });
+}
+
+/// rustc takes this, and only inside of the impl.
+#[test]
+fn the_trait_of_an_impl_is_imported_in_it() {
+    let library = "
+        mod far { pub trait Far { fn far(&self) -> u8; } }
+        impl far::Far for base::Lamp { fn far(&self) -> u8 { 1 } }
+        impl far::Far for u8 { fn far(&self) -> u8 { base::Lamp.far() } }";
+    with_packages(library, &["base::Lamp"], |impls, types| {
+        assert_eq!(given(impls, types, &["far"]), ["nothing"]);
+        let nodes = impls.links.impl_nodes.values();
+        let mut sites = nodes.flat_map(|node| &node.methods).map(|node| {
+            let site = impls.site(CodeOwner::Method(node.id));
+            site.expect("a site")
+        });
+        let site = sites.find(|site| impls.self_type(site) == Some(&Ty::Builtin("u8")));
+        let found = impls.method(&site.expect("an impl"), &types[0], "far", &[]);
+        let Answer::All(found) = found.expect("an answer") else {
+            panic!("the method is not found");
+        };
+        assert!(found.meant().is_some());
+    });
+}
+
+/// In the tests of `top`, `helper::Mine` is `Mine`. As long as nobody says so, the answer is open.
+#[test]
+fn a_package_below_its_own_tests_is_open() {
+    let library = "
+        pub struct Mine;
+        pub trait Far { fn far(&self) -> u8; }
+        impl Far for Mine { fn far(&self) -> u8 { 1 } }";
+    with_packages(library, &["Mine", "helper::Mine"], |impls, types| {
+        let expected = [
+            "u8",
+            "? package top, which is also a dependency of its tests",
+        ];
+        assert_eq!(given(impls, types, &["far", "far"]), expected);
+    });
+}

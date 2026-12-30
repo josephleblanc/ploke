@@ -1,7 +1,8 @@
-//! From the source of the standard library, as the parser read it, to a [`Record`].
+//! From the source of a package, as the parser read it, to a [`Record`].
 //!
-//! The packages are taken like members of a workspace, so that names, types and bounds are read by the same code as for any
-//! package. Then each ID of a node is replaced by the place of the item in the record.
+//! The packages of the standard library have one together. They are taken like members of a workspace, so that names, types and
+//! bounds are read by the same code as for any package. Then each ID of a node is replaced by the place of the item in the
+//! record.
 
 use std::{
     cell::{Cell, RefCell},
@@ -10,18 +11,18 @@ use std::{
 
 use super::{
     super::{
-        ImplDef, ImplKey, Impls, Member, OutsideLinks, def_id,
+        ImplDef, ImplKey, Impls, Member, OutsideLinks, WITHOUT_IMPLS, def_id,
         lower::{Asks, Place, internal, params_of, predicates_of},
         solve::swap,
         ty::{
-            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
-            TraitRef, Ty, TypeKey,
+            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, PackageId, ParamKey, StdId,
+            TraitKey, TraitRef, Ty, TypeKey,
         },
     },
-    AssocType, Code, Field, Gap, Home, Index, Items, KnownConst, KnownFn, KnownTrait, KnownType,
-    Param, Record,
+    AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
+    KnownType, Param, Record,
     names::{Named, Shelf},
-    tree::{NamedItem, Tree},
+    tree::{Module, NamedItem, Tree},
 };
 use crate::{
     error::SynParserError,
@@ -45,8 +46,21 @@ type Made<T> = Result<T, SynParserError>;
 /// A package that is read, with its module trees.
 pub type Source<'a> = (&'a ParsedCodeGraph, &'a [ModuleTree]);
 
-/// Makes the record of `sources`, each of which can use those before it. The last one is `std`.
+/// Makes the record of the standard library from `sources`, each of which can use those before it. The last one is `std`.
 pub(super) fn record_of(sources: &[Source<'_>]) -> Made<Record> {
+    make(sources, super::known(), PackageId::STD)
+}
+
+/// Makes the record of the library of a package, which gets the number `package`. `known` has the packages that it uses.
+pub(super) fn record_of_package(
+    source: Source<'_>,
+    known: &Known,
+    package: PackageId,
+) -> Made<Record> {
+    make(&[source], known, package)
+}
+
+fn make(sources: &[Source<'_>], known: &Known, package: PackageId) -> Made<Record> {
     let mut members = Vec::new();
     for (graph, trees) in sources {
         members.push(Member::read(graph, trees, OutsideLinks::default())?);
@@ -59,25 +73,28 @@ pub(super) fn record_of(sources: &[Source<'_>]) -> Made<Record> {
         TypeDefNode::Enum(node) => Some(node),
         _ => None,
     });
-    let shelf = Shelf::new(&exports, enums);
-    for member in &mut members {
-        member.links = shelf.links_of(member);
+    let below = (package != PackageId::STD).then_some(known);
+    let shelf = Shelf::new(&exports, enums, below);
+    if below.is_none() {
+        for member in &mut members {
+            member.links = shelf.links_of(member);
+        }
     }
     let (last, others) = members.split_last().ok_or_else(|| internal("no package"))?;
     let library = last.library.ok_or_else(|| internal("no library"))?;
     let others: Vec<_> = others.iter().collect();
     // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
-    let impls = last.impls_among(&others, super::known())?;
+    let impls = last.impls_among(&others, known)?;
     let impls = impls
         .into_iter()
         .nth(library)
         .ok_or_else(|| internal("no library"))?;
-    Maker::new(&impls, sources, &shelf)?.make()
+    Maker::new(&impls, sources, &shelf, package)?.make()
 }
 
 /// The place of each item in the record.
-#[derive(Default)]
 struct Numbers {
+    package: PackageId,
     types: HashMap<OrdinaryTypeDefId, StdId>,
     traits: HashMap<TraitNodeId, StdId>,
     variants: HashMap<VariantNodeId, (StdId, u32)>,
@@ -87,12 +104,24 @@ struct Numbers {
 }
 
 impl Numbers {
-    fn of_sources(sources: &[Source<'_>]) -> Self {
-        let mut numbers = Self::default();
+    fn at(&self, number: usize) -> StdId {
+        StdId::new(self.package, number)
+    }
+
+    fn of_sources(sources: &[Source<'_>], package: PackageId) -> Self {
+        let mut numbers = Self {
+            package,
+            types: HashMap::new(),
+            traits: HashMap::new(),
+            variants: HashMap::new(),
+            functions: HashMap::new(),
+            consts: HashMap::new(),
+            statics: HashMap::new(),
+        };
         let mut values = 0;
         for (graph, _) in sources {
             for node in graph.defined_types() {
-                let id = StdId::std(numbers.types.len());
+                let id = numbers.at(numbers.types.len());
                 numbers.types.insert(def_id(node), id);
                 if let TypeDefNode::Enum(node) = node {
                     let variants = node.variants.iter().zip(0..);
@@ -101,19 +130,19 @@ impl Numbers {
                 }
             }
             for node in graph.traits() {
-                let id = StdId::std(numbers.traits.len());
+                let id = numbers.at(numbers.traits.len());
                 numbers.traits.insert(node.id, id);
             }
             for node in graph.functions() {
-                let at = StdId::std(numbers.functions.len());
+                let at = numbers.at(numbers.functions.len());
                 numbers.functions.insert(node.id, at);
             }
             for node in graph.consts() {
-                numbers.consts.insert(node.id, StdId::std(values));
+                numbers.consts.insert(node.id, numbers.at(values));
                 values += 1;
             }
             for node in graph.statics() {
-                numbers.statics.insert(node.id, StdId::std(values));
+                numbers.statics.insert(node.id, numbers.at(values));
                 values += 1;
             }
         }
@@ -123,6 +152,7 @@ impl Numbers {
     /// `None` for an item that the record does not have.
     fn of(&self, named: Named) -> Option<NamedItem> {
         Some(match named {
+            Named::Below(item) => item,
             Named::Macro(_) => NamedItem::Macro,
             Named::Variant(id) => {
                 let (of, at) = *self.variants.get(&id)?;
@@ -181,6 +211,7 @@ macro_rules! written {
 }
 
 struct Maker<'i, 'a> {
+    package: PackageId,
     impls: &'i Impls<'a>,
     sources: &'i [Source<'a>],
     shelf: &'i Shelf<'i>,
@@ -192,23 +223,35 @@ struct Maker<'i, 'a> {
     params_len: Cell<usize>,
     opaque: RefCell<HashMap<OpaqueId, StdId>>,
     open: RefCell<BTreeMap<String, usize>>,
+    /// How often something of a package below was found.
+    found: Cell<usize>,
     gaps: RefCell<Vec<Gap>>,
 }
 
 impl<'i, 'a> Maker<'i, 'a> {
-    fn new(impls: &'i Impls<'a>, sources: &'i [Source<'a>], shelf: &'i Shelf<'i>) -> Made<Self> {
+    fn new(
+        impls: &'i Impls<'a>,
+        sources: &'i [Source<'a>],
+        shelf: &'i Shelf<'i>,
+        package: PackageId,
+    ) -> Made<Self> {
         let mut maker = Self {
+            package,
             impls,
             sources,
             shelf,
-            numbers: Numbers::of_sources(sources),
+            numbers: Numbers::of_sources(sources, package),
             of_language: HashMap::new(),
             params: RefCell::default(),
             params_len: Cell::default(),
             opaque: RefCell::default(),
             open: RefCell::default(),
+            found: Cell::default(),
             gaps: RefCell::default(),
         };
+        if !maker.is_std() {
+            return Ok(maker);
+        }
         let known = impls.links.known;
         for path in ["marker::Sized", "future::Future"] {
             let full: Vec<_> = format!("std::{path}")
@@ -231,15 +274,32 @@ impl<'i, 'a> Maker<'i, 'a> {
             tree,
             ..Record::default()
         };
+        let unread = &self.impls.unread;
         for (graph, _) in self.sources {
             for node in graph.defined_types() {
                 let named = paths.of(node.any_id())?;
-                known.types.push(self.type_def(node, named)?);
+                known.types.push(KnownType {
+                    is_partial: unread.on_items.contains_key(&node.any_id()),
+                    ..self.type_def(node, named)?
+                });
             }
             for node in graph.traits() {
                 let named = paths.of(node.id.into())?;
-                known.traits.push(self.trait_def(node, named)?);
+                known.traits.push(KnownTrait {
+                    is_partial: unread.on_items.contains_key(&node.id.into()),
+                    ..self.trait_def(node, named)?
+                });
             }
+            // An attribute on an impl can change all of it.
+            let calls = graph.macro_calls().iter().filter(|call| {
+                let mut in_impls = unread.in_impls.values();
+                // Nothing in `alloc` says where `assert` comes from: the compiler adds it.
+                let is_harmless = |name: &String| WITHOUT_IMPLS.contains(&&name[..]);
+                let is_harmless = self.is_std() && call.path.last().is_some_and(is_harmless);
+                !is_harmless
+                    && (unread.calls.contains(&call.id) || in_impls.any(|id| *id == call.id))
+            });
+            known.unread.extend(calls.map(|call| call.path.join("::")));
             for node in graph.functions() {
                 let (home, path) = paths.of(node.id.into())?;
                 let function = self.free_function(node)?;
@@ -275,41 +335,59 @@ impl<'i, 'a> Maker<'i, 'a> {
             known.items.push(items);
             known
                 .impls
-                .push(self.impl_def(def, StdId::std(known.impls.len()))?);
+                .push(self.impl_def(def, self.numbers.at(known.impls.len()))?);
         }
-        for (of, at) in known.types.iter().zip(0..) {
+        for of in known.types.iter() {
             if let Home::Public(_) = of.home {
-                known.type_paths.insert(of.path.clone(), StdId::std(at));
+                known.type_paths.insert(of.path.clone(), of.key);
             }
         }
-        for (of, at) in known.traits.iter().zip(0..) {
+        for of in known.traits.iter() {
             if let Home::Public(_) = of.home {
-                known.trait_paths.insert(of.path.clone(), StdId::std(at));
+                known.trait_paths.insert(of.path.clone(), of.key);
             }
         }
         for edition in ["2015", "2018", "2021", "2024"] {
-            let path = ["std", "prelude", &format!("rust_{edition}")].map(str::to_string);
-            if known.tree.inside(&path).is_none() {
-                return Err(internal(format!("no `{}` in the source", path.join("::"))));
+            let path = ["std", "prelude", &format!("rust_{edition}")];
+            let names = known.tree.unread_in(&path);
+            if self.is_std() && names.as_ref().is_none_or(|names| !names.is_empty()) {
+                let path = path.join("::");
+                return Err(internal(format!("`{path}` in the source: {names:?}")));
             }
         }
         known.is_whole = true;
-        known.index = Index::of(&known.impls, known.traits.len());
+        known.index = Index::of(&known.impls);
         known.params = self.param_names()?.into();
         known.open = self.open.into_inner();
+        known.found = self.found.get();
         known.gaps = self.gaps.into_inner().into();
         Ok(known)
     }
 
     // ---- Keys ----
 
+    fn is_std(&self) -> bool {
+        self.package == PackageId::STD
+    }
+
+    /// Something of a package below is named.
+    fn count(&self, id: StdId) {
+        if id.package != PackageId::STD {
+            self.found.set(self.found.get() + 1);
+        }
+    }
+
     fn trait_key(&self, key: &TraitKey) -> Made<TraitKey> {
         Ok(match key {
             TraitKey::Own(id) => TraitKey::Std(self.numbers.traits[id]),
+            TraitKey::Std(id) if !self.is_std() => {
+                self.count(*id);
+                key.clone()
+            }
             TraitKey::Std(id) => match self.of_language.get(id) {
                 Some(id) => TraitKey::Std(*id),
                 None => {
-                    let path = &self.impls.links.known.trait_of(*id).path;
+                    let path = self.impls.links.known.trait_of(*id).shown();
                     return Err(internal(&format!("the source has no trait `{path}`")));
                 }
             },
@@ -336,7 +414,8 @@ impl<'i, 'a> Maker<'i, 'a> {
     }
 
     fn new_param(&self) -> StdId {
-        StdId::std(self.params_len.replace(self.params_len.get() + 1))
+        self.numbers
+            .at(self.params_len.replace(self.params_len.get() + 1))
     }
 
     /// Those without a name of their own are called `impl`.
@@ -412,7 +491,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         self.note(gap.to_string());
         let mut gaps = self.gaps.borrow_mut();
         gaps.push(gap);
-        OpenId::Std(StdId::std(gaps.len() - 1))
+        OpenId::Std(self.numbers.at(gaps.len() - 1))
     }
 
     fn ty(&self, ty: &Ty) -> Made<Ty> {
@@ -422,8 +501,12 @@ impl<'i, 'a> Maker<'i, 'a> {
             Ty::Item(TypeKey::Own(id), args) => {
                 Ty::Item(TypeKey::Std(self.numbers.types[id]), self.args(args)?)
             }
+            Ty::Item(TypeKey::Std(id), args) if !self.is_std() => {
+                self.count(*id);
+                Ty::Item(TypeKey::Std(*id), self.args(args)?)
+            }
             Ty::Item(TypeKey::Std(id), _) => {
-                let path = &self.impls.links.known.type_of(*id).path;
+                let path = self.impls.links.known.type_of(*id).shown();
                 return Err(internal(&format!("the source has no type `{path}`")));
             }
             Ty::Param(key) => Ty::Param(self.param_key(key)?),
@@ -463,7 +546,7 @@ impl<'i, 'a> Maker<'i, 'a> {
 
     fn opaque(&self, id: OpaqueId) -> OpaqueId {
         let mut opaque = self.opaque.borrow_mut();
-        let next = StdId::std(opaque.len());
+        let next = self.numbers.at(opaque.len());
         OpaqueId::Std(*opaque.entry(id).or_insert(next))
     }
 
@@ -662,6 +745,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             .iter()
             .map(|own| self.constant(own, &place));
         Ok(KnownTrait {
+            key: self.numbers.traits[&node.id],
             path,
             home,
             params: self.params(&node.generic_params, &place)?,
@@ -672,7 +756,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             hidden_for: hidden_for(&node.attributes)?,
             is_auto: node.is_auto,
             is_partial: false,
-            is_open: is_open(node),
+            is_open: self.is_std() && is_open(node),
         })
     }
 
@@ -821,15 +905,19 @@ impl<'i, 'a> Maker<'i, 'a> {
         let mut paths = HashMap::new();
         let mut places: HashMap<ModuleNodeId, StdId> = HashMap::new();
         // `std` first, as an item is called by its path there.
-        for library in ["std", "alloc", "core"] {
+        let libraries = match self.is_std() {
+            true => vec!["std", "alloc", "core"],
+            false => self.shelf.libraries(),
+        };
+        for library in libraries {
             let Some(root) = self.shelf.root(library) else {
                 continue;
             };
             let mut next = VecDeque::from([(root, String::new())]);
             let mut place_of = |id: ModuleNodeId, tree: &mut Tree| {
                 *places.entry(id).or_insert_with(|| {
-                    tree.modules.push(BTreeMap::new());
-                    StdId::std(tree.modules.len() - 1)
+                    tree.modules.push(Module::default());
+                    self.numbers.at(tree.modules.len() - 1)
                 })
             };
             let at = place_of(root, &mut tree);
@@ -857,17 +945,30 @@ impl<'i, 'a> Maker<'i, 'a> {
                             return Err(internal(format!("what is `{library}::{path}`?")));
                         };
                         items.push(item);
+                        let Some(id) = named.id() else {
+                            continue;
+                        };
                         // Nobody calls `Vec` `prelude::v1::Vec`.
-                        if path.starts_with("prelude::") {
+                        if self.is_std() && path.starts_with("prelude::") {
                             continue;
                         }
                         paths
-                            .entry(named.id())
+                            .entry(id)
                             .or_insert_with(|| (Home::Public(library.to_string()), path.clone()));
+                    }
+                    // All of `std` is read, and what has no node there are macros of the form `pub macro name`. rustdoc
+                    // would have the type or trait that is taken for one.
+                    if items.is_empty() && self.is_std() {
+                        items.push(NamedItem::Macro);
                     }
                     names.insert(name, items);
                 }
-                tree.modules[at] = names;
+                let (is_open, more_macros) = self.shelf.unlisted(module);
+                tree.modules[at] = Module {
+                    names,
+                    is_open,
+                    more_macros,
+                };
             }
         }
         self.add_private(&mut paths)?;
@@ -913,7 +1014,7 @@ impl<'i, 'a> Maker<'i, 'a> {
                 let module = module.ok_or_else(|| internal(format!("no module of {id}")))?;
                 let names = module.path.iter().skip(1).map(String::as_str);
                 let names: Vec<_> = names.chain([name]).collect();
-                let home = Home::Private(context.name.clone());
+                let home = Home::Private(context.name.replace('-', "_"));
                 paths.insert(id, (home, names.join("::")));
             }
         }

@@ -36,11 +36,13 @@ use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::type_nodes::Bound;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::module_tree::ModuleTree;
+use syn_parser::resolve::impls::StdRecord;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 use crate::error::XtaskError;
 use links::{Links, Name};
 use signatures::{Printer, signature};
+pub use standard::source_in;
 
 const SAVED: &str = "tests/rustc_items";
 /// Ends the line of an item that a built-in derive wrote. ploke leaves out the traits `StructuralPartialEq` and
@@ -59,7 +61,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--list", package] => list_differences(package),
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
-        ["--bodies", ref packages @ ..] => list_bodies(packages),
+        ["--bodies", "--records", library, ref packages @ ..] => {
+            list_bodies(packages, Some(Path::new(library)))
+        }
+        ["--bodies", ref packages @ ..] => list_bodies(packages, None),
         ["--made", ref packages @ ..] => list_made(packages),
         ["--derived", ref packages @ ..] => derived::compare(&chosen(packages)?),
         ["--record-bodies", ref packages @ ..] => {
@@ -73,7 +78,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -186,18 +191,37 @@ fn list_links(packages: &[&str]) -> Result<(), XtaskError> {
 }
 
 /// Prints each path in code that ploke links wrongly or not at all, and at the end the counts.
-fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
+/// `library`: the source of `std`. Then the types of the packages that these use are asked too.
+fn list_bodies(packages: &[&str], library: Option<&Path>) -> Result<(), XtaskError> {
     if !cfg!(feature = "body_uses") {
         return Err(XtaskError::new(
             "code is only read with the feature `body_uses`, which is on by default",
         ));
+    }
+    let folder = Path::new("target/compare-rustc/std");
+    let std = library.map(source_in).transpose()?;
+    if let Some((version, source)) = &std {
+        StdRecord::make(folder, version, source).map_err(|e| failed(folder.display(), e))?;
     }
     let mut counts = Vec::new();
     for package in chosen(packages)? {
         let work = tempfile::tempdir().map_err(|e| failed(&package, e))?;
         let copy = copy_source(&package, work.path())?;
         name_compiler(&copy)?;
-        let ploke = bodies::of_ploke(&copy)?;
+        let mut record = None;
+        if let Some((version, _)) = &std {
+            // The lock file of ploke says which versions of other packages are on disk, and this package is in it too.
+            let manifest = copy.join("Cargo.toml");
+            let text = std::fs::read_to_string(&manifest);
+            let text = text.map_err(|e| failed(manifest.display(), e))?;
+            let text = without_test_packages(&text).map_err(|e| failed(manifest.display(), e))?;
+            std::fs::write(&manifest, text).map_err(|e| failed(manifest.display(), e))?;
+            std::fs::copy("Cargo.lock", copy.join("Cargo.lock"))
+                .map_err(|e| failed(copy.display(), e))?;
+            let read = StdRecord::load(folder, version).map_err(|e| failed(folder.display(), e))?;
+            record = Some(read.map_err(|_| failed(folder.display(), "it was just made"))?);
+        }
+        let ploke = bodies::of_ploke(&copy, record)?;
         let found = bodies::compare(&bodies::saved(&package)?, &ploke.said, &ploke.calls);
         for name in &ploke.misplaced {
             println!("{package}\tmisplaced\t{name}");
@@ -261,7 +285,7 @@ fn list_made(packages: &[&str]) -> Result<(), XtaskError> {
         let built = place.work.path().join("target");
         std::os::unix::fs::symlink(&built, place.copy.join("target"))
             .map_err(|e| failed(built.display(), e))?;
-        let ploke = bodies::of_ploke(&place.copy)?;
+        let ploke = bodies::of_ploke(&place.copy, None)?;
         let found = made::compare(&ploke.functions, &rustc);
         for (sign, all) in [("extra", &found.extra), ("missing", &found.missing)] {
             for (name, places) in all {
