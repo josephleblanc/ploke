@@ -5,6 +5,7 @@
 mod derive;
 mod error;
 mod expression;
+mod follow;
 mod fragment;
 mod matching;
 mod rules;

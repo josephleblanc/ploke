@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use crate::error::{DefinitionError, ExpandError};
 use crate::expression::Expression;
+use crate::follow::Follow;
 use crate::fragment::{Edition, Fragment};
 use crate::matching::first_match;
 use crate::tokens::{Bracket, PackageIndex, TokenKind, Tokens};
@@ -92,6 +93,10 @@ impl Rules {
     pub fn new(tokens: Tokens, edition: Edition) -> Result<Self, DefinitionError> {
         let mut rules = Vec::new();
         let mut at = 0;
+        if tokens.is_empty() {
+            let (expected, found) = ("a rule", "the end".to_string());
+            return Err(DefinitionError::Expected { expected, found });
+        }
         while at < tokens.len() {
             let reader = Reader {
                 tokens: &tokens,
@@ -127,6 +132,12 @@ impl Rules {
                 template: Vec::new(),
             };
             reader.read_matcher(matcher, 0, &mut rule)?;
+            let follow = Follow {
+                tokens: &tokens,
+                edition,
+                rule: &rule,
+            };
+            follow.check()?;
             rule.template = reader.read_template(template, &rule.names)?;
             if !is_other {
                 rules.push(rule);

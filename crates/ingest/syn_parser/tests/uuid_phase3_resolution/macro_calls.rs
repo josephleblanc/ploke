@@ -553,6 +553,22 @@ one! { a }
     assert_eq!(gaps, expected);
 }
 
+/// rustc refuses the definition too: an expression could take the `+`.
+#[test]
+fn a_macro_with_a_wrong_matcher_is_not_expanded() {
+    let lib = "macro_rules! sum { ($a:expr + $b:expr) => { fn wrong() {} } }\nsum! { 1 + 2 }\n";
+    let graph = parse("2021", &[("lib.rs", lib)]).expect("parses");
+    let reason = "`$a` has the kind Expr2021, which `+` must not follow";
+    let gap = CallOutcome::Gap(CallGap::Definition(reason.to_string()));
+    let outcomes: Vec<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| &call.outcome)
+        .collect();
+    assert_eq!(outcomes, [&gap]);
+    assert!(functions(&graph).is_empty());
+}
+
 /// The names of the functions, and the calls that have an outcome of this kind.
 pub(super) fn made_with(
     files: &[(&str, &str)],

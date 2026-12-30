@@ -3,7 +3,7 @@
 //! Macros are looked up by name in the order of the file, as rustc does for these. An output is compared token by
 //! token with the one that rustc shows. Where invisible groups are, the macro `trees!` shows in the files.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ploke_mbe::{Bracket, Edition, ExpandError, PackageIndex, Rules, TokenKind, Tokens};
 
@@ -299,3 +299,56 @@ const DIFFERENT: &[&str] = &[
     "give_lifetime! { 'a } block: second, rustc error",
     "give_lifetime! { 'a } ty: error, rustc first",
 ];
+
+/// The lines of `{name}.rs` that are refused here but not by rustc, and the other way round. An error in what a rule
+/// makes is in the line of the rule for rustc.
+fn differences_in_errors(name: &str) -> Vec<String> {
+    let text = read(&format!("{name}.rs"));
+    let saved = read(&format!("{name}.txt"));
+    let start = format!("{name}.rs:");
+    let errors = saved.lines().filter(|line| line.contains(": error: "));
+    let theirs = errors.filter_map(|line| {
+        let number = line.strip_prefix(&start)?.split(':').next()?;
+        Some(number.parse::<usize>().expect("a line"))
+    });
+    let theirs: BTreeSet<_> = theirs.collect();
+
+    let tokens = lex(&text);
+    let edition = Edition::E2024;
+    let known = HashMap::new();
+    let mut macros = Macros { edition, known };
+    let mut defined = HashMap::new();
+    let mut ours = BTreeSet::new();
+    for call in calls(&tokens) {
+        let line = line_of(&tokens, &text, call.name);
+        if let Some(name) = call.defines {
+            defined.insert(tokens.text_of(name).to_owned(), line);
+            if macros.define(&tokens, name, &call.inside).is_err() {
+                ours.insert(line);
+            }
+            continue;
+        }
+        let name = tokens.text_of(call.name);
+        if macros.expand(name, &call.inside, &mut Vec::new()).is_err() {
+            let is_in_call = theirs.contains(&line);
+            ours.insert(if is_in_call { line } else { defined[name] });
+        }
+    }
+    assert!(theirs.len() > 10, "{saved}");
+    let lines: Vec<_> = text.lines().collect();
+    let different = ours.symmetric_difference(&theirs);
+    different.map(|line| lines[line - 1].to_owned()).collect()
+}
+
+#[test]
+fn what_rustc_refuses_is_refused() {
+    // The inside of a block is not read, since bodies are not in the graph.
+    let known = ["commits! { block { a b } }"];
+    assert_eq!(differences_in_errors("rejected"), known);
+}
+
+#[test]
+fn expressions_that_rustc_refuses_are_refused() {
+    let none: [&str; 0] = [];
+    assert_eq!(differences_in_errors("rejected_unstable"), none);
+}
