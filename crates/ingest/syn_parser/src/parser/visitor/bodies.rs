@@ -90,6 +90,6 @@ impl VisitorState {
 
     /// Nothing uses the code of a built-in derive.
     fn keeps_bodies(&self) -> bool {
-        cfg!(feature = "body_uses") && !self.source.is_derived()
+        cfg!(feature = "body_uses")
     }
 }

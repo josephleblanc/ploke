@@ -157,6 +157,7 @@ mod compare_rustc;
 mod context;
 #[cfg(feature = "body_uses")]
 mod count_calls;
+mod derived_cost;
 mod error;
 mod executor;
 mod measure;
@@ -225,6 +226,7 @@ fn dispatch() -> Result<(), DispatchError> {
         "extract-tokens-log" => extract_tokens_log(tail).map_err(DispatchError::Xtask),
         "compare-rustc" => compare_rustc::run(tail).map_err(DispatchError::Xtask),
         #[cfg(feature = "body_uses")]
+        "derived-cost" => derived_cost::run(tail).map_err(DispatchError::Xtask),
         "count-calls" => count_calls::run(tail).map_err(DispatchError::Xtask),
         "read-packages" => read_packages::run(tail).map_err(DispatchError::Xtask),
         #[cfg(feature = "body_uses")]

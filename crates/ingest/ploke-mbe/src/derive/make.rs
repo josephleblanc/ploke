@@ -140,6 +140,7 @@ impl DeriveItem {
         };
         let params = angles(self.params.iter().map(|param| param.declared(&bounds)));
         let names = angles(self.params.iter().map(|param| param.name().to_string()));
+        let methods = methods.replace("/* by the compiler */", &self.body(derive));
         let name = &self.name;
         Ok(format!(
             "impl{params} {path} for {name}{names}{predicates} {{ {methods} }}"

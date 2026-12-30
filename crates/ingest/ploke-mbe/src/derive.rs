@@ -4,6 +4,7 @@
 //! which only running them can expand. Left out, since only the compiler has a use for them: the impls of
 //! `StructuralPartialEq` and `TrivialClone`, the hidden method of `Eq`, and `#[inline]` and the like.
 
+mod body;
 mod make;
 pub(crate) mod read;
 mod search;
@@ -102,6 +103,9 @@ pub struct DeriveItem {
     packed: Option<usize>,
     /// Whether a variant is marked with `#[default]`, or why `derive(Default)` refuses the item.
     default: Result<bool, DeriveError>,
+    variants: Vec<body::Variant>,
+    has_copy: bool,
+    has_ord: bool,
 }
 
 /// Why a derive makes no impl. rustc refuses it too, except where [`DeriveFault`] says otherwise. It checks more

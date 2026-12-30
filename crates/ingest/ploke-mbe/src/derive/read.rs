@@ -9,7 +9,8 @@ use syn::visit::Visit;
 use syn::{Attribute, GenericParam, Generics, Meta, Token as T};
 
 use super::search::Search;
-use super::{DeriveError, DeriveInput, DeriveItem, DerivePath, ItemKind, Param};
+use super::body::{Field, Shape, Variant};
+use super::{BuiltinDerive, DeriveError, DeriveInput, DeriveItem, DerivePath, ItemKind, Param};
 use crate::error::DeriveFault;
 
 /// Whether an item with these attributes is there.
@@ -139,6 +140,42 @@ impl DeriveItem {
             None if kind == ItemKind::Enum => default_variant(&variants).map(|()| true),
             None => Ok(false),
         };
+        let of = |name: &syn::Ident, all: &syn::Fields, is_default: bool| Variant {
+            name: name.to_string(),
+            shape: match all {
+                syn::Fields::Named(_) => Shape::Braces,
+                syn::Fields::Unnamed(_) => Shape::Tuple,
+                syn::Fields::Unit => Shape::Unit,
+            },
+            fields: (all.iter().filter(|field| is_active(&field.attrs)))
+                .map(|field| Field {
+                    name: field.ident.as_ref().map(|name| name.to_string()),
+                    ty: text(&field.ty),
+                    is_number: super::body::is_number(&field.ty),
+                })
+                .collect(),
+            is_default,
+        };
+        let made = match input {
+            DeriveInput::Struct(it) => vec![of(&it.ident, &it.fields, false)],
+            DeriveInput::Union(_) => Vec::new(),
+            DeriveInput::Enum(_) => {
+                let all = variants.iter();
+                all.map(|it| of(&it.ident, &it.fields, default_in(&it.attrs).is_some()))
+                    .collect()
+            }
+        };
+        // rustc knows those of the same attribute and of earlier ones.
+        let place = |derive| {
+            attributes.iter().position(|it| {
+                let paths = DerivePath::all(std::slice::from_ref(it)).unwrap_or_default();
+                let mut names = paths.iter().filter_map(|it| it.names.last());
+                names.any(|name| BuiltinDerive::from_name(name) == Some(derive))
+            })
+        };
+        let knows = |derive, other| {
+            place(other).is_some_and(|other| place(derive).is_some_and(|own| other <= own))
+        };
         let predicates = generics.where_clause.iter().flat_map(|it| &it.predicates);
         Ok(Self {
             kind,
@@ -148,6 +185,9 @@ impl DeriveItem {
             projections: search.fault.map_or(Ok(search.found), Err),
             packed: packed(attributes)?,
             default,
+            variants: made,
+            has_copy: knows(BuiltinDerive::Clone, BuiltinDerive::Copy),
+            has_ord: knows(BuiltinDerive::PartialOrd, BuiltinDerive::Ord),
         })
     }
 }
