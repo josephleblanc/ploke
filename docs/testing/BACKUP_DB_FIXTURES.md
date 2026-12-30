@@ -56,6 +56,8 @@ and validated before it is copied or staged.
   The same nine fixtures were made again. A backup made before does not import.
 - 2026-12-29, later: calls of macros and the items that they make are stored (tables `macro_call` and `item_of_call`), and `span` may be empty.
   The same nine fixtures were made again. A backup made before does not import.
+- 2026-12-30: the table `type_user` takes the place of `type_impl`, and `type_use` has its owner first in the key. A backup made before does
+  not import. All nine have to be made again; so far that was done only in a private folder for the tests of this change.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

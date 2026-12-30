@@ -783,17 +783,22 @@ impl RagService {
             }
         });
 
-        // Parameters and fields have no code to show, so they are left out before the limit is applied.
-        let expanded_ids = expanded.iter().map(|(id, _)| *id).collect();
-        let materialized_ids: HashSet<Uuid> = self
-            .db
-            .get_item_texts_ordered(expanded_ids)
-            .map_err(|e| RagError::Embed(e.to_string()))?
-            .into_iter()
-            .map(|item| item.id())
-            .collect();
-        expanded.retain(|(id, _)| materialized_ids.contains(id));
-        expanded.truncate(cfg.max_expanded_hits);
+        // Parameters and fields have no code to show, so they do not count for the limit.
+        let mut shown_hits: Vec<(Uuid, f32)> = Vec::new();
+        for best in expanded.chunks(cfg.max_expanded_hits) {
+            let ids = best.iter().map(|(id, _)| *id).collect();
+            let items = self
+                .db
+                .get_item_texts_ordered(ids)
+                .map_err(|e| RagError::Embed(e.to_string()))?;
+            let items: HashSet<Uuid> = items.iter().map(|item| item.id()).collect();
+            shown_hits.extend(best.iter().filter(|(id, _)| items.contains(id)));
+            if shown_hits.len() >= cfg.max_expanded_hits {
+                shown_hits.truncate(cfg.max_expanded_hits);
+                break;
+            }
+        }
+        let expanded = shown_hits;
 
         let shown: HashSet<Uuid> = expanded.iter().map(|(id, _)| *id).collect();
         expanded_context.retain(|id, _| shown.contains(id));
