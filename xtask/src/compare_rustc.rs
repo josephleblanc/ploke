@@ -549,7 +549,7 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     let types = graph.type_graph().iter();
     let types: HashMap<AnyTypeId, &TypeNode> = types.map(|node| (node.id(), node)).collect();
     let derives = graph.macro_calls().iter();
-    let derives = derives.filter(|call| call.derives_on.is_some());
+    let derives = derives.filter(|call| call.form.derives_on().is_some());
     let derives: HashSet<_> = derives.map(|call| call.id).collect();
     for node in graph.impls() {
         let Some(path) = place(node.id.as_any(), &node.cfgs) else {

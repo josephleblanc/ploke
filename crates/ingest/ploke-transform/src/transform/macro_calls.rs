@@ -16,15 +16,21 @@ pub(super) fn transform_macro_calls(
         }
         let cfgs = call.cfgs.into_iter().map(DataValue::from).collect();
         let outer = call.outer.map(cozo_id);
-        let derives_on = call.derives_on.map(cozo_id);
+        let derives_on = call.form.derives_on().map(cozo_id);
+        let attribute_on = call.form.attribute_on().map(cozo_id);
         let definition = call.definition.map(cozo_id);
         let row = BTreeMap::from([
             (schema.id().to_string(), cozo_id(call.id)),
             (schema.path().to_string(), call.path.join("::").into()),
+            (schema.form().to_string(), call.form.kind_str().into()),
             (schema.owner_id().to_string(), cozo_id(call.owner)),
             (
                 schema.derives_on().to_string(),
                 derives_on.unwrap_or(DataValue::Null),
+            ),
+            (
+                schema.attribute_on().to_string(),
+                attribute_on.unwrap_or(DataValue::Null),
             ),
             (
                 schema.outer_id().to_string(),

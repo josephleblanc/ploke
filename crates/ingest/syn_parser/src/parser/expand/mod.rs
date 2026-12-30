@@ -19,6 +19,8 @@
 //! - A `#[derive(..)]` on an item is a call too. It defines no macro, so nothing waits for it, and all of them are
 //!   expanded at the end ([`Expansion::expand_derives`]).
 //!
+//! - So is an attribute that is a macro. It is never expanded, see [`attributes`].
+//!
 //! The design is `docs/active/agents/2026-12-27_project-survey/design-macros.md`.
 
 use std::cmp::Reverse;
@@ -32,8 +34,8 @@ use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
-    CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
-    ModuleNode, PrimaryNodeId,
+    AttributeInputId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId,
+    MacroCallOwner, ModuleNode, PrimaryNodeId,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -42,14 +44,17 @@ use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
 
+mod attributes;
 mod names;
 mod packages;
 mod scope;
 mod version;
 mod words;
 
+pub(crate) use attributes::AttributeCall;
+use attributes::Helpers;
 use names::{Answer, Elsewhere, Meant, Module, Named, Question};
-pub(crate) use names::{Home, Names};
+pub(crate) use names::{Home, NameKind, Names, Procedural};
 use packages::Needed;
 pub(crate) use packages::{AsDependency, Packages};
 use scope::Found;
@@ -162,6 +167,7 @@ pub(crate) enum Entry {
     Step(Step),
     Call(Call),
     Derives(Derives),
+    Attribute(AttributeCall),
 }
 
 /// How a macro is called.
@@ -173,7 +179,10 @@ pub(crate) enum CallKind {
         in_extern_block: bool,
     },
     /// `#[name]` on an item.
-    Attribute,
+    Attribute {
+        path_start: usize,
+        on: Option<AttributeInputId>,
+    },
 }
 
 #[derive(Debug)]
@@ -393,6 +402,7 @@ struct Walk {
     outside: Vec<(Question, String)>,
     /// With the module that each stands in.
     derives: Vec<(Module, Derives)>,
+    attributes: Vec<(Module, AttributeCall)>,
 }
 
 /// What a call means for a further walk.
@@ -593,8 +603,8 @@ impl<'a> Expansion<'a> {
             let path = file.path().normalize();
             let keeps_macros = file.has_attribute("macro_use");
             self.files.insert(path, (index, keeps_macros));
-            for (name, is_derive) in file.procedural_macros() {
-                self.names.add_procedural(name, is_derive);
+            for procedural in file.procedural_macros() {
+                self.names.add_procedural(procedural);
             }
             let mut left = file.take_entries();
             left.reverse();
@@ -783,7 +793,7 @@ impl<'a> Expansion<'a> {
         let steps = &mut self.steps[file];
         let left = steps.left.iter().rev().filter_map(|entry| match entry {
             Entry::Step(step) => Some(step),
-            Entry::Call(_) | Entry::Derives(_) => None,
+            Entry::Call(_) | Entry::Derives(_) | Entry::Attribute(_) => None,
         });
         let mut module = mount.module.clone();
         self.names.add(Named::root(module.clone()));
@@ -849,6 +859,7 @@ impl<'a> Expansion<'a> {
             made: 0,
             outside: Vec::new(),
             derives: Vec::new(),
+            attributes: Vec::new(),
         });
         steps.has_walk = true;
         None
@@ -959,8 +970,24 @@ impl<'a> Expansion<'a> {
         }
     }
 
-    /// Expands the derives of all files. What each name means is looked up once all names are known.
-    fn expand_derives(&mut self, open: &mut [OpenFile]) {
+    /// Reads the packages that these names lead to, all together, so that it is done in parallel.
+    fn read_for(&self, questions: &[Question]) {
+        loop {
+            let find = |question| self.names.find(self.rules.packages, question);
+            let answers = questions.par_iter().map(find);
+            let needed = answers.filter_map(|answer| match answer {
+                Answer::Needs(needed) => Some(needed),
+                _ => None,
+            });
+            if !self.read(needed.flatten().collect()) {
+                break;
+            }
+        }
+    }
+
+    /// Expands the derives of all files. What each name means is looked up once all names are known. Gives the
+    /// attributes that they read, by file.
+    fn expand_derives(&mut self, open: &mut [OpenFile]) -> Vec<Helpers> {
         let mut by_file: Vec<Vec<(Module, Derives)>> = open.iter().map(|_| Vec::new()).collect();
         for walk in &mut self.walks {
             by_file[walk.file].append(&mut walk.derives);
@@ -977,29 +1004,18 @@ impl<'a> Expansion<'a> {
                             path: call.path.clone(),
                             home: None,
                             builds: derives.builds,
-                            is_derive: true,
+                            kind: NameKind::Derive,
                         });
                     }
                 }
             }
         }
         let questions: Vec<_> = questions.into_values().flatten().collect();
-        // First all together, so that packages are read in parallel.
-        loop {
-            let find = |question| self.names.find(self.rules.packages, question);
-            let answers = questions.par_iter().map(find);
-            let needed = answers.filter_map(|answer| match answer {
-                Answer::Needs(needed) => Some(needed),
-                _ => None,
-            });
-            let needed: Vec<_> = needed.flatten().collect();
-            if !self.read(needed) {
-                break;
-            }
-        }
+        self.read_for(&questions);
         let (names, rules) = (&self.names, &self.rules);
         let work: Vec<_> = open.iter_mut().zip(by_file).collect();
-        work.into_par_iter().for_each(|(file, all)| {
+        let helpers = work.into_par_iter().map(|(file, all)| {
+            let mut helpers = Helpers::default();
             for (module, derives) in all {
                 with_texts(|| {
                     for index in derives.calls.clone() {
@@ -1008,9 +1024,13 @@ impl<'a> Expansion<'a> {
                             path: file.state.code_graph.macro_calls[index].path.clone(),
                             home: None,
                             builds: derives.builds,
-                            is_derive: true,
+                            kind: NameKind::Derive,
                         };
                         let derive = names.derive(rules.packages, &question);
+                        if let Err(Elsewhere::Procedural { helpers: names, .. }) = &derive {
+                            let on = file.state.code_graph.macro_calls[index].form.derives_on();
+                            helpers.add(on.expect("it is a derive"), names);
+                        }
                         let made = derive
                             .map_err(CallGap::from)
                             .and_then(|derive| expand_derive(index, derive, &derives, file, rules));
@@ -1024,13 +1044,17 @@ impl<'a> Expansion<'a> {
                     }
                 });
             }
+            helpers
         });
+        helpers.collect()
     }
 
     /// Settles what can only be known once every file is read. Gives what others can call.
     pub(crate) fn finish(mut self, open: &mut [OpenFile]) -> Names {
+        let mut no_macros = vec![HashSet::new(); open.len()];
         if self.rules.as_dependency.is_none() {
-            self.expand_derives(open);
+            let helpers = self.expand_derives(open);
+            no_macros = self.resolve_attributes(open, &helpers);
         }
         for walk in &self.walks {
             for (call, question, answer) in &walk.asked {
@@ -1054,7 +1078,7 @@ impl<'a> Expansion<'a> {
                 file.set_outcome(*call, outcome);
             }
         }
-        for (file, steps) in open.iter_mut().zip(self.steps) {
+        for ((file, steps), mut no_macros) in open.iter_mut().zip(self.steps).zip(no_macros) {
             file.settle_places();
             let gap = match steps.has_walk {
                 true => CallGap::Circular,
@@ -1065,11 +1089,19 @@ impl<'a> Expansion<'a> {
                     Entry::Step(_) => continue,
                     Entry::Call(call) => call.index..call.index + 1,
                     Entry::Derives(derives) => derives.calls,
+                    Entry::Attribute(call) => {
+                        if file.is_standard_attribute(call.index) {
+                            no_macros.insert(call.index);
+                        }
+                        call.index..call.index + 1
+                    }
                 };
                 for call in calls {
                     file.set_outcome(call, CallOutcome::Gap(gap.clone()));
                 }
             }
+            // From here on nobody needs the place of a call in the list.
+            file.remove_calls(&no_macros);
         }
         let mut names = self.names;
         for walk in self.walks {
@@ -1077,8 +1109,8 @@ impl<'a> Expansion<'a> {
         }
         names.open();
         for file in open {
-            for (name, is_derive) in file.procedural_macros() {
-                names.add_procedural(name, is_derive);
+            for procedural in file.procedural_macros() {
+                names.add_procedural(procedural);
             }
         }
         names
@@ -1138,7 +1170,7 @@ impl Walk {
             path: lookup.path.clone(),
             home: lookup.home,
             builds,
-            is_derive: false,
+            kind: NameKind::Bang,
         };
         match self.look_up(&question, names, rules) {
             Answer::Found(Meant::Macro {
@@ -1201,6 +1233,10 @@ impl Walk {
                 Entry::Step(step) => Some(step),
                 Entry::Derives(derives) => {
                     self.derives.push((self.module.clone(), derives));
+                    None
+                }
+                Entry::Attribute(call) => {
+                    self.attributes.push((self.module.clone(), call));
                     None
                 }
                 Entry::Call(call) => {
@@ -1324,7 +1360,7 @@ impl Walk {
             path: file.state.code_graph.macro_calls[call.index].path.clone(),
             home: call.home,
             builds: self.builds.and(call.builds),
-            is_derive: false,
+            kind: NameKind::Bang,
         };
         // `name!` that `#[macro_export(local_inner_macros)]` makes a call of its own crate.
         if question.home.is_some() && question.path.len() == 1 {
@@ -1546,7 +1582,7 @@ impl From<Elsewhere> for CallGap {
         match elsewhere {
             Elsewhere::Standard(package) => Self::OtherPackage(package),
             Elsewhere::NotOnDisk(package) => Self::NotOnDisk(package),
-            Elsewhere::Procedural { package, name } => Self::Procedural { package, name },
+            Elsewhere::Procedural { package, name, .. } => Self::Procedural { package, name },
             Elsewhere::Missing(package) => Self::NotInPackage(package),
             Elsewhere::Unreadable { package, error } => Self::Unreadable { package, error },
             Elsewhere::NotAsked => Self::NotFound,

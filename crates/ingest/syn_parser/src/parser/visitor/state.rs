@@ -1,16 +1,16 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
 use crate::parser::expand::{
-    Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, RestatedItems, Site, Source,
-    Step, Use,
+    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, RestatedItems,
+    Site, Source, Step, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, CallGap, CallOutcome, DeriveInputId, ItemSpan, MacroCall,
-    MacroCallOwner, MacroNodeId, PrimaryNodeId,
+    AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallForm, CallGap, CallOutcome,
+    DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -24,7 +24,7 @@ use quote::ToTokens;
 use syn::spanned::Spanned as _;
 use syn::{FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
-use super::attribute_processing::{extract_cfg_strings, should_include_item};
+use super::attribute_processing::{extract_cfg_strings, possible_macros, should_include_item};
 use super::calculate_cfg_hash_bytes;
 use super::type_processing::{as_written, for_lifetimes, get_or_create_type, split_bounds};
 
@@ -189,28 +189,31 @@ impl VisitorState {
             Source::File(_) => None,
             Source::Made(made) => Some(made.call),
         };
-        let home = match kind {
-            CallKind::Rules { path_start, .. } => self.crate_at(path_start),
-            CallKind::Attribute => None,
+        let (path_start, form, parent) = match &kind {
+            CallKind::Rules { path_start, .. } => (*path_start, CallForm::Bang, None),
+            CallKind::Attribute { path_start, on } => (
+                *path_start,
+                CallForm::Attribute(*on),
+                on.map(AnyNodeId::from),
+            ),
         };
+        let home = self.crate_at(path_start);
         // The text has `crate` or the name of the crate for it.
         if home.is_some() && path.len() > 1 {
             path.retain(|name| !name.is_empty());
             path[0] = "$crate".to_string();
         }
-        let id = self.macro_call_id(&path.join("::"), outer.map(AnyNodeId::from), &cfgs);
-        let gap = match kind {
-            CallKind::Rules { .. } => CallGap::TurnedOff,
-            CallKind::Attribute => CallGap::Attribute,
-        };
-        if let CallKind::Rules {
-            argument,
-            in_extern_block,
-            ..
-        } = kind
-        {
-            self.entries.push(Entry::Call(Call {
-                index: self.code_graph.macro_calls.len(),
+        let parent = parent.or(outer.map(AnyNodeId::from));
+        let id = self.macro_call_id(&path.join("::"), parent, &cfgs);
+        let index = self.code_graph.macro_calls.len();
+        let builds = self.active_cfg.builds(&cfgs);
+        self.entries.push(match kind {
+            CallKind::Rules {
+                argument,
+                in_extern_block,
+                ..
+            } => Entry::Call(Call {
+                index,
                 source: self.source.clone(),
                 range,
                 argument,
@@ -223,22 +226,46 @@ impl VisitorState {
                     scope_cfgs: self.current_scope_cfgs.clone(),
                     own_cfgs,
                 },
-                builds: self.active_cfg.builds(&cfgs),
-            }));
-        }
+                builds,
+            }),
+            CallKind::Attribute { .. } => Entry::Attribute(AttributeCall {
+                index,
+                home,
+                scopes: self.current_primary_defn_scope.clone(),
+                builds,
+            }),
+        });
         self.code_graph.macro_calls.push(MacroCall {
             id,
             path,
             owner,
-            derives_on: None,
+            form,
             span,
             cfgs,
             outer,
             definition: None,
             package: None,
             made_text: None,
-            outcome: CallOutcome::Gap(gap),
+            outcome: CallOutcome::Gap(CallGap::TurnedOff),
         });
+    }
+
+    /// Records each attribute of an item that can be a macro. The scope has to be the one around the item. `block`: the
+    /// conditions on the `extern` block around it.
+    pub(crate) fn record_attributes(
+        &mut self,
+        on: AttributeInputId,
+        attributes: &[syn::Attribute],
+        block: &[String],
+    ) {
+        for path in possible_macros(attributes) {
+            let cfgs = [block, &extract_cfg_strings(attributes)].concat();
+            let kind = CallKind::Attribute {
+                path_start: path.bytes.start,
+                on: Some(on),
+            };
+            self.record_macro_call(path.names, cfgs, path.bytes, kind);
+        }
     }
 
     /// Records each entry of the `#[derive(..)]` on an item. The scope has to be the one around the item.
@@ -317,7 +344,7 @@ impl VisitorState {
                 id,
                 path: path.names,
                 owner,
-                derives_on: Some(on),
+                form: CallForm::Derive(on),
                 span,
                 cfgs: cfgs.clone(),
                 outer,

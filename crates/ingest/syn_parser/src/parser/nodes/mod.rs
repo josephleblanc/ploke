@@ -44,7 +44,8 @@ pub use impls::ImplNode;
 pub use import::{ImportKind, ImportNode};
 pub use item_span::{FileSpan, ItemSpan};
 pub use macros::{
-    CallGap, CallOutcome, GapDetail, MacroCall, MacroCallOwner, MacroKind, MacroNode, ProcMacroKind,
+    CallForm, CallGap, CallOutcome, GapDetail, MacroCall, MacroCallOwner, MacroKind, MacroNode,
+    ProcMacroKind,
 };
 pub use method::MethodNode;
 pub use module::{ModDisc, ModuleKind, ModuleNode};

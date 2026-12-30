@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock, RwLock};
 use serde::Deserialize;
 use walkdir::WalkDir;
 
-use super::names::{Answer, Elsewhere, Line, Names, Question, Way};
+use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
@@ -90,14 +90,13 @@ pub(super) struct Trail {
     pub(super) lines: Vec<Line>,
     /// Whether only what [`Reading::Alone`] gives is wanted.
     pub(super) is_shallow: bool,
-    /// See [`Question::is_derive`].
-    pub(super) is_derive: bool,
+    pub(super) kind: NameKind,
 }
 
 impl Trail {
     pub(super) fn of(question: &Question) -> Self {
         Self {
-            is_derive: question.is_derive,
+            kind: question.kind,
             ..Self::default()
         }
     }

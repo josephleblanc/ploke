@@ -862,23 +862,39 @@ impl OpenFile {
         std::mem::take(&mut self.state.entries)
     }
 
-    /// Those that are called as `name!`, and the names of derives, with `true`. An attribute macro of the same name
-    /// is never meant by either.
-    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = (&str, bool)> {
+    pub(in crate::parser) fn procedural_macros(&self) -> impl Iterator<Item = expand::Procedural> {
+        use super::expand::{NameKind, Procedural};
         use super::nodes::{MacroKind, ProcMacroKind};
         self.state.code_graph.macros.iter().filter_map(|node| {
             let MacroKind::ProcedureMacro { kind } = &node.kind else {
                 return None;
             };
+            let named = |kind| Procedural {
+                name: node.name.clone(),
+                kind,
+                helpers: Vec::new(),
+            };
             match kind {
-                ProcMacroKind::Function => Some((node.name.as_str(), false)),
+                ProcMacroKind::Function => Some(named(NameKind::Bang)),
+                ProcMacroKind::Attribute => Some(named(NameKind::Attribute)),
                 // `#[proc_macro_derive(Name, attributes(..))]`: others do not see the name of the function.
                 ProcMacroKind::Derive => {
                     let mut attributes = node.attributes.iter();
                     let attribute = attributes.find(|it| it.name == "proc_macro_derive")?;
-                    Some((attribute.args.first()?.as_str(), true))
+                    let (name, others) = attribute.args.split_first()?;
+                    let helpers = others.iter().filter_map(|other| {
+                        let names = other.strip_prefix("attributes")?.trim();
+                        names.strip_prefix('(')?.strip_suffix(')')
+                    });
+                    let helpers = helpers.flat_map(|names| names.split(','));
+                    let helpers =
+                        helpers.map(|name| name.trim().trim_start_matches("r#").to_string());
+                    Some(Procedural {
+                        name: name.clone(),
+                        kind: NameKind::Derive,
+                        helpers: helpers.filter(|name| !name.is_empty()).collect(),
+                    })
                 }
-                ProcMacroKind::Attribute => None,
             }
         })
     }
@@ -889,6 +905,19 @@ impl OpenFile {
 
     pub(in crate::parser) fn set_outcome(&mut self, call: usize, outcome: CallOutcome) {
         self.state.code_graph.macro_calls[call].outcome = outcome;
+    }
+
+    /// See [`attribute_processing::is_standard_macro`].
+    pub(in crate::parser) fn is_standard_attribute(&self, call: usize) -> bool {
+        let call = &self.state.code_graph.macro_calls[call];
+        call.form.attribute_on().is_some() && attribute_processing::is_standard_macro(&call.path)
+    }
+
+    /// Takes these out of the list, by their place in it.
+    pub(in crate::parser) fn remove_calls(&mut self, calls: &std::collections::HashSet<usize>) {
+        let mut index = 0..;
+        let calls_of_file = &mut self.state.code_graph.macro_calls;
+        calls_of_file.retain(|_| !index.next().is_some_and(|index| calls.contains(&index)));
     }
 
     fn close(self) -> ParsedCodeGraph {

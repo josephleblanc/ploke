@@ -1,0 +1,195 @@
+//! An attribute macro is recorded on its item with what its name means. What belongs to rustc, to a derive or to
+//! another macro is not one.
+
+use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
+use syn_parser::parser::nodes::{
+    AnyNodeId, AsAnyNodeId, CallForm, CallGap, CallOutcome, MacroCallOwner,
+};
+
+use super::dependency_macros::parse;
+
+const MACROS: &str = "use proc_macro::TokenStream as T;
+#[proc_macro_attribute] pub fn main(_: T, item: T) -> T { item }
+#[proc_macro_attribute] pub fn test(_: T, item: T) -> T { item }
+#[proc_macro_attribute] pub fn wrap(_: T, item: T) -> T { item }
+#[proc_macro] pub fn called(item: T) -> T { item }
+#[proc_macro_derive(Read, attributes(serde, r#in))] pub fn read(item: T) -> T { item }
+";
+
+/// The app with this file and edition, `run` that gives the macros of `run-macros`, and `absent`, which is not on disk.
+fn app(edition: &str, lib: &str) -> ParsedCodeGraph {
+    let manifest = format!(
+        "app {edition}\n[dependencies]\nrun = {{ path = \"../run\" }}\nabsent = \"1\"\n\
+         other_name = {{ path = \"../run\", package = \"run\" }}\n"
+    );
+    parse(&[
+        ("app/Cargo.toml", &manifest),
+        ("app/src/lib.rs", lib),
+        (
+            "run/Cargo.toml",
+            "run 2021\n[dependencies]\nrun-macros = { path = \"../macros\" }\n",
+        ),
+        ("run/src/lib.rs", "pub use run_macros::*;\n"),
+        (
+            "macros/Cargo.toml",
+            "run-macros 2021\n[lib]\nproc-macro = true\n",
+        ),
+        ("macros/src/lib.rs", MACROS),
+    ])
+}
+
+fn name_of(graph: &ParsedCodeGraph, id: AnyNodeId) -> String {
+    if let Some(node) = graph.impls().iter().find(|node| node.id.as_any() == id) {
+        return format!("impl of {}", node.methods.len());
+    }
+    let methods = graph.impls().iter().flat_map(|node| &node.methods);
+    let methods = methods.chain(graph.traits().iter().flat_map(|node| &node.methods));
+    let nodes = methods.map(|node| node as &dyn GraphNode);
+    let nodes = nodes.chain(graph.functions().iter().map(|node| node as &dyn GraphNode));
+    let nodes = nodes.chain(
+        graph
+            .defined_types()
+            .iter()
+            .map(|node| node as &dyn GraphNode),
+    );
+    let nodes = nodes.chain(graph.traits().iter().map(|node| node as &dyn GraphNode));
+    let nodes = nodes.chain(graph.modules().iter().map(|node| node as &dyn GraphNode));
+    let nodes = nodes.chain(graph.consts().iter().map(|node| node as &dyn GraphNode));
+    let mut nodes = nodes.chain(
+        graph
+            .use_statements()
+            .iter()
+            .map(|node| node as &dyn GraphNode),
+    );
+    let node = nodes
+        .find(|node| node.any_id() == id)
+        .expect("the item is in the graph");
+    node.name().to_string()
+}
+
+/// Each attribute macro: the item, the text and why its output is not known.
+fn attributes(graph: &ParsedCodeGraph, lib: &str) -> Vec<String> {
+    let calls = graph.macro_calls().iter().filter_map(|call| {
+        let CallForm::Attribute(on) = call.form else {
+            return None;
+        };
+        let on = on.map_or("nothing".to_string(), |on| name_of(graph, on.into()));
+        let text = call.span.written().map_or("made", |range| &lib[range]);
+        let CallOutcome::Gap(gap) = &call.outcome else {
+            panic!("{call:?}");
+        };
+        let gap = match gap {
+            CallGap::Procedural { package, name } => format!("{package} {name}"),
+            CallGap::NotOnDisk(package) => format!("{package} is not on disk"),
+            CallGap::NotFound => "not found".to_string(),
+            other => panic!("{other:?}"),
+        };
+        Some(format!("{on}: {text}: {gap}"))
+    });
+    let mut calls: Vec<_> = calls.collect();
+    calls.sort();
+    calls
+}
+
+#[test]
+fn an_attribute_macro_is_recorded_with_its_package() {
+    let lib = "use run::wrap;
+#[run::main(flavor = \"one\")] pub fn start() {}
+#[::other_name::wrap] #[inline] trait Shine { #[wrap] fn on(&self); }
+#[wrap] struct Lamp;
+#[wrap] impl Lamp { #[wrap] #[must_use] fn glow(&self) {} }
+#[wrap] mod inner { pub fn dim() {} }
+#[absent::thing] enum Way { In }
+#[wrap] pub use inner::dim;
+#[wrap] const _: () = {};
+#[wrap] extern \"C\" { fn cos(x: f64) -> f64; }
+#[cfg_attr(not(foo), wrap(1))] #[cfg_attr(foo, main)] fn added() {}
+macro_rules! make { () => { #[wrap] fn made() {} } }
+make! {}
+";
+    for edition in ["2015", "2018", "2021"] {
+        let graph = app(edition, lib);
+        let expected = [
+            "Lamp: wrap: run-macros 0.1.0 wrap",
+            "Shine: ::other_name::wrap: run-macros 0.1.0 wrap",
+            "Way: absent::thing: absent is not on disk",
+            "_: wrap: run-macros 0.1.0 wrap",
+            "added: wrap(1): run-macros 0.1.0 wrap",
+            "dim: wrap: run-macros 0.1.0 wrap",
+            "glow: wrap: run-macros 0.1.0 wrap",
+            "impl of 1: wrap: run-macros 0.1.0 wrap",
+            "inner: wrap: run-macros 0.1.0 wrap",
+            "made: made: run-macros 0.1.0 wrap",
+            "nothing: #[wrap] extern \"C\" { fn cos(x: f64) -> f64; }: run-macros 0.1.0 wrap",
+            "on: wrap: run-macros 0.1.0 wrap",
+            "start: run::main(flavor = \"one\"): run-macros 0.1.0 main",
+        ];
+        assert_eq!(attributes(&graph, lib), expected, "{edition}");
+        let mut calls = graph.macro_calls().iter();
+        let glow = calls
+            .find(|call| call.path == ["wrap"] && matches!(call.owner, MacroCallOwner::Impl(_)));
+        assert!(
+            glow.is_some(),
+            "an attribute on a method belongs to the impl"
+        );
+    }
+}
+
+#[test]
+fn what_belongs_to_rustc_or_to_another_macro_is_no_call() {
+    let lib = "#[inline] #[rustfmt::skip] #[allow(dead_code)] #[rustc_dummy] fn plain() {}
+#[test] fn normal() {}
+#[core::prelude::v1::test] fn long() {}
+mod shadowed { use run::test; #[test] fn other() {} }
+#[serde(untagged)] #[derive(Clone, run::Read)] #[r#in] struct Both { #[serde(skip)] a: u8 }
+#[derive(absent::Thing)] #[thing(a)] struct Unread;
+#[run::wrap] #[case(1)] fn cases() {}
+struct S;
+#[run::wrap] impl S { #[getter] fn get(&self) {} }
+#[run::wrap] mod deep { impl super::S { #[new] fn new() {} } }
+#[derive(Clone)] #[lost] struct Lost;
+#[case(1)] #[run::wrap] fn late() {}
+#[called] fn wrong_kind() {}
+";
+    for edition in ["2018", "2021"] {
+        let graph = app(edition, lib);
+        let expected = [
+            "Lost: lost: not found",
+            "cases: run::wrap: run-macros 0.1.0 wrap",
+            "deep: run::wrap: run-macros 0.1.0 wrap",
+            "impl of 1: run::wrap: run-macros 0.1.0 wrap",
+            "late: case(1): not found",
+            "late: run::wrap: run-macros 0.1.0 wrap",
+            "other: test: run-macros 0.1.0 test",
+            "wrong_kind: called: not found",
+        ];
+        assert_eq!(attributes(&graph, lib), expected, "{edition}");
+    }
+}
+
+/// The nodes and all other calls are the same with and without the macro.
+#[test]
+fn an_attribute_macro_changes_no_id() {
+    let ids = |attribute: &str| {
+        let lib = format!(
+            "{attribute} fn a() {{}}\nstruct S;\n{attribute} impl S {{ {attribute} fn b() {{}} }}\n\
+             {attribute} trait T {{}}\nabsent::m! {{}}\n"
+        );
+        let graph = app("2021", &lib);
+        let functions = graph.functions().iter().map(|node| node.id.as_any());
+        let impls = graph.impls().iter();
+        let impls = impls.flat_map(|node| [node.id.as_any(), node.methods[0].id.as_any()]);
+        let traits = graph.traits().iter().map(|node| node.id.as_any());
+        let calls = graph
+            .macro_calls()
+            .iter()
+            .filter(|call| call.form == CallForm::Bang);
+        let calls = calls.map(|call| AnyNodeId::from(call.id));
+        functions
+            .chain(impls)
+            .chain(traits)
+            .chain(calls)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(""), ids("#[run::wrap] #[run::wrap]"));
+}

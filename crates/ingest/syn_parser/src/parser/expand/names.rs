@@ -376,7 +376,7 @@ fn plain(name: &str) -> &str {
 }
 
 /// A crate that a macro can come from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Home {
     /// A target of the package that is parsed.
     Own(Target),
@@ -405,6 +405,27 @@ impl From<PackageIndex> for Home {
     }
 }
 
+/// How a name is used, which says what kind of macro it can mean.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub(crate) enum NameKind {
+    /// `name!`
+    #[default]
+    Bang,
+    /// In a `#[derive(..)]`. No `macro_rules!` is meant there.
+    Derive,
+    /// `#[name]`. As above.
+    Attribute,
+}
+
+/// A function of a library of procedural macros, as others know it.
+#[derive(Debug, Clone)]
+pub(crate) struct Procedural {
+    pub(crate) name: String,
+    pub(crate) kind: NameKind,
+    /// Of a derive: the attributes that it reads. They are no macros.
+    pub(crate) helpers: Vec<String>,
+}
+
 /// What a path means.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Meant {
@@ -426,6 +447,8 @@ pub(super) enum Elsewhere {
     Procedural {
         package: String,
         name: String,
+        /// See [`Procedural::helpers`].
+        helpers: Vec<String>,
     },
     /// It is built into the compiler.
     Derive(BuiltinDerive),
@@ -451,15 +474,14 @@ pub(super) enum Answer<T> {
 }
 
 /// A macro path at one place.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Question {
     pub(super) module: Module,
     pub(super) path: Vec<String>,
     /// The crate that `$crate` means, if the path starts with it.
     pub(super) home: Option<Home>,
     pub(super) builds: Builds,
-    /// Whether it stands in a `#[derive(..)]`. No `macro_rules!` is meant there.
-    pub(super) is_derive: bool,
+    pub(super) kind: NameKind,
 }
 
 /// A package by the name that it has in the text.
@@ -489,8 +511,8 @@ pub(crate) struct Names {
     made_outside: OnceLock<HashSet<String>>,
     /// Of a dependency: all definitions, by name.
     definitions: HashMap<String, Vec<Definition>>,
-    /// The functions of a library of procedural macros, by the name that others use, and whether it is a derive.
-    procedural: HashSet<(String, bool)>,
+    /// The functions of a library of procedural macros, with [`Procedural::helpers`].
+    procedural: HashMap<(String, NameKind), Vec<String>>,
     /// Why a file of a dependency was not read, for the first of them.
     error: Option<String>,
     dependencies: BTreeMap<String, Dependency>,
@@ -557,7 +579,7 @@ impl Names {
             outside: Vec::new(),
             made_outside: OnceLock::new(),
             definitions: HashMap::new(),
-            procedural: HashSet::new(),
+            procedural: HashMap::new(),
             error: None,
             dependencies,
             macro_names: HashSet::new(),
@@ -609,9 +631,11 @@ impl Names {
         self.version += 1;
     }
 
-    pub(super) fn add_procedural(&mut self, name: &str, is_derive: bool) {
-        self.procedural.insert((plain(name).to_string(), is_derive));
-        self.macro_names.insert(plain(name).to_string());
+    pub(super) fn add_procedural(&mut self, procedural: Procedural) {
+        let name = plain(&procedural.name).to_string();
+        self.macro_names.insert(name.clone());
+        let helpers = procedural.helpers;
+        self.procedural.insert((name, procedural.kind), helpers);
     }
 
     pub(crate) fn note_error(&mut self, error: String) {
@@ -708,7 +732,7 @@ impl Names {
         let trail = Trail {
             lines: Vec::new(),
             is_shallow: true,
-            is_derive: false,
+            kind: NameKind::Bang,
         };
         let (mut made, mut needs) = (HashSet::new(), Vec::new());
         let mut read: Vec<(Definition, bool)> = Vec::new();
@@ -794,6 +818,7 @@ impl Names {
     /// a package that is not on disk.
     pub(super) fn fallback(&self, packages: &Packages, question: &Question) -> Option<Meant> {
         if let [name] = &question.path[..]
+            && question.kind == NameKind::Bang
             && STANDARD.contains(&plain(name))
         {
             return Some(Meant::Elsewhere(Elsewhere::Standard("std".to_string())));
@@ -963,7 +988,7 @@ impl<'a> Search<'a> {
             trail: Trail {
                 lines: trail.lines.clone(),
                 is_shallow: trail.is_shallow,
-                is_derive: trail.is_derive,
+                kind: trail.kind,
             },
             needs: Vec::new(),
             missing: None,
@@ -1030,7 +1055,7 @@ impl<'a> Search<'a> {
                     }
                     found
                 }
-                Way::Closed(Elsewhere::Standard(_)) if self.trail.is_derive => {
+                Way::Closed(Elsewhere::Standard(_)) if self.trail.kind == NameKind::Derive => {
                     let derive = BuiltinDerive::from_name(name)?;
                     Some(Meant::Elsewhere(Elsewhere::Derive(derive)))
                 }
@@ -1101,7 +1126,7 @@ impl<'a> Search<'a> {
         }
         let contents = self.contents(home)?;
         for entry in contents.macros.get(name).into_iter().flatten() {
-            if !self.trail.is_derive && self.is_there(entry, viewer, home) {
+            if self.trail.kind == NameKind::Bang && self.is_there(entry, viewer, home) {
                 return Some(Meant::Macro {
                     definition: entry.value.definition.clone(),
                     is_sure: entry.value.is_sure,
@@ -1128,15 +1153,19 @@ impl<'a> Search<'a> {
         let is_library =
             matches!(&self.names.library, Some((_, library)) if *library == home.target);
         let is_outside = viewer.is_none_or(|viewer| viewer.target != home.target);
-        let asked = (name.to_string(), self.trail.is_derive);
-        let is_procedural = is_library
-            && is_outside
-            && home.path.is_empty()
-            && self.names.procedural.contains(&asked);
-        is_procedural.then(|| {
+        if !is_library || !is_outside || !home.path.is_empty() {
+            return None;
+        }
+        let asked = (name.to_string(), self.trail.kind);
+        self.names.procedural.get(&asked).map(|helpers| {
+            let helpers = helpers.clone();
             let package = format!("{} {}", self.names.package, self.names.version_of_package);
             let name = name.to_string();
-            Meant::Elsewhere(Elsewhere::Procedural { package, name })
+            Meant::Elsewhere(Elsewhere::Procedural {
+                package,
+                name,
+                helpers,
+            })
         })
     }
 

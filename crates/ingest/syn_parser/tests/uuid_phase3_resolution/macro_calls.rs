@@ -444,7 +444,10 @@ fn an_item_that_an_attribute_macro_renames_can_be_made_twice() {
             .collect();
         assert_eq!(
             gaps,
-            [("rename::with".to_string(), Some(CallGap::Attribute))],
+            [
+                ("rename::with".to_string(), Some(CallGap::NotFound)),
+                ("rename::with".to_string(), Some(CallGap::NotFound)),
+            ],
             "{edition}"
         );
     }
@@ -526,7 +529,7 @@ one! { a }
                 CallOutcome::Gap(CallGap::Definition(_)) => "definition",
                 CallOutcome::Gap(CallGap::Call(_)) => "call",
                 CallOutcome::Gap(CallGap::Items(_)) => "items",
-                CallOutcome::Gap(CallGap::Attribute) => "attribute",
+                CallOutcome::Gap(CallGap::NotFound) => "not found",
                 CallOutcome::Gap(CallGap::TooDeep(128)) => "too deep",
                 CallOutcome::Gap(CallGap::TooLarge(_)) => "too large",
                 other => panic!("{name}: {other:?}"),
@@ -544,7 +547,7 @@ one! { a }
         "no_items: items",
         "one: call",
         "one: not sure",
-        "wasm_bindgen: attribute",
+        "wasm_bindgen: not found",
     ];
     assert_eq!(gaps, expected);
 }
@@ -782,7 +785,11 @@ fn a_definition_under_an_attribute_macro_is_not_sure() {
         let graph = parse(edition, &[("lib.rs", &lib)]).expect("parses");
         let calls = graph.macro_calls().iter();
         let outcomes: Vec<_> = calls.map(|call| (&*call.path[0], &call.outcome)).collect();
+        // The package `rustversion` is not in the manifest.
+        let attribute = ("rustversion", &CallOutcome::Gap(CallGap::NotFound));
         let expected = [
+            attribute,
+            attribute,
             ("make", &CallOutcome::ExpandedUnsure),
             ("own", &CallOutcome::Expanded),
         ];
@@ -852,7 +859,7 @@ fn a_renamed_item_can_stand_next_to_the_other_one_in_a_call() {
         let lib = format!("struct S;\nmacro_rules! m {{ () => {{ {rule} }} }}\n{call}\n");
         for edition in ["2015", "2021"] {
             let graph = parse(edition, &[("lib.rs", &lib)]).expect(&lib);
-            let renamed = ("rename::with".to_string(), Some(CallGap::Attribute));
+            let renamed = ("rename::with".to_string(), Some(CallGap::NotFound));
             let expected = [("m".to_string(), None), renamed];
             assert_eq!(outcomes(&graph), expected, "{edition} {lib}");
         }
@@ -947,7 +954,7 @@ fn a_call_under_an_attribute_macro_is_a_gap() {
             names(&["lib.rs crate::own"]),
             "{edition}"
         );
-        let gap = |name: &str| (format!("rustversion::{name}"), Some(CallGap::Attribute));
+        let gap = |name: &str| (format!("rustversion::{name}"), Some(CallGap::NotFound));
         let expected = [("own".to_string(), None), gap("before"), gap("since")];
         assert_eq!(outcomes(&graph), expected, "{edition}");
     }
@@ -972,7 +979,7 @@ fn a_renamed_item_can_be_made_after_a_written_one() {
         );
         for edition in ["2015", "2021"] {
             let graph = parse(edition, &[("lib.rs", &lib)]).expect(&lib);
-            let renamed = ("rename::with".to_string(), Some(CallGap::Attribute));
+            let renamed = ("rename::with".to_string(), Some(CallGap::NotFound));
             let expected = [
                 ("m".to_string(), None),
                 ("m".to_string(), None),

@@ -23,7 +23,7 @@ fn impls(graph: &ParsedCodeGraph) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     for node in graph.impls() {
         let (call, text) = call_of(graph, node.span);
-        let on = call.derives_on.expect("a derive").as_any();
+        let on = call.form.derives_on().expect("a derive").as_any();
         let has_type = |it: &syn_parser::parser::nodes::TypeDefNode| it.any_id() == on;
         let ty = graph.defined_types().iter().find(|it| has_type(it));
         let ty = ty.expect("the type").name();
@@ -88,7 +88,7 @@ pass! { #[derive(Ord)] struct Passed; }
         for call in graph
             .macro_calls()
             .iter()
-            .filter(|it| it.derives_on.is_some())
+            .filter(|it| it.form.derives_on().is_some())
         {
             let path = call.span.written().map(|range| lib[range].to_string());
             assert!(path.is_none_or(|path| path == call.path.join("::")));

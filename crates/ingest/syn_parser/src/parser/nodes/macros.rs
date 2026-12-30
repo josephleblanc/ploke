@@ -29,15 +29,16 @@ pub struct MacroNode {
     pub cfgs: Vec<String>,
 }
 
-/// A macro call where an item could stand, or an entry of a `#[derive(..)]` on one.
+/// A macro call where an item could stand, or an entry of a `#[derive(..)]` or an attribute macro on one.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct MacroCall {
     pub id: MacroCallNodeId,
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
     pub owner: MacroCallOwner,
-    /// Of a derive: the item that it is on. The impl that it makes follows from that item.
-    pub derives_on: Option<DeriveInputId>,
+    pub form: CallForm,
+    /// The whole call. Of a derive its name, and of an attribute what is in its brackets. An attribute without a node
+    /// has the item with it.
     pub span: ItemSpan,
     pub cfgs: Vec<String>,
     /// The call that made this one.
@@ -50,6 +51,45 @@ pub struct MacroCall {
     /// What the call made, if some of it is not in the file.
     pub made_text: Option<String>,
     pub outcome: CallOutcome,
+}
+
+/// How a macro is called.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CallForm {
+    /// `name! { .. }`
+    Bang,
+    /// An entry of the `#[derive(..)]` on this item. The impl that it makes follows from the item.
+    Derive(DeriveInputId),
+    /// `#[name(..)]` on this item. The macro replaces the item, and nobody but the macro knows with what. The node is
+    /// the item as it is written. `None`: there is no node. That is so for an `extern` block, for another
+    /// macro call, and for an item whose name occurs twice until the macro gives it another one.
+    Attribute(Option<AttributeInputId>),
+}
+
+impl CallForm {
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::Bang => "Bang",
+            Self::Derive(_) => "Derive",
+            Self::Attribute(_) => "Attribute",
+        }
+    }
+
+    /// The item that has the derive.
+    pub fn derives_on(self) -> Option<DeriveInputId> {
+        match self {
+            Self::Derive(on) => Some(on),
+            Self::Bang | Self::Attribute(_) => None,
+        }
+    }
+
+    /// The item that has the attribute.
+    pub fn attribute_on(self) -> Option<AttributeInputId> {
+        match self {
+            Self::Attribute(on) => on,
+            Self::Bang | Self::Derive(_) => None,
+        }
+    }
 }
 
 /// What became of a macro call.
@@ -97,7 +137,6 @@ impl CallGap {
             Self::TurnedOff => "TurnedOff",
             Self::NotReached => "NotReached",
             Self::Circular => "Circular",
-            Self::Attribute => "Attribute",
             Self::NotFound => "NotFound",
             Self::OtherPackage(_) => "OtherPackage",
             Self::NotOnDisk(_) => "NotOnDisk",
@@ -116,12 +155,9 @@ impl CallGap {
 
     pub fn detail(&self) -> GapDetail<'_> {
         let (package, detail) = match self {
-            Self::TurnedOff
-            | Self::NotReached
-            | Self::Circular
-            | Self::Attribute
-            | Self::NotFound
-            | Self::Late => (None, None),
+            Self::TurnedOff | Self::NotReached | Self::Circular | Self::NotFound | Self::Late => {
+                (None, None)
+            }
             Self::OtherPackage(package)
             | Self::NotOnDisk(package)
             | Self::NotInPackage(package) => (Some(package.as_str()), None),
@@ -146,9 +182,7 @@ pub enum CallGap {
     NotReached,
     #[error("files of the package wait for the macros of each other")]
     Circular,
-    #[error("the output of attribute macros is not known")]
-    Attribute,
-    #[error("no `macro_rules!` with this name is in scope")]
+    #[error("no macro with this name is in scope")]
     NotFound,
     #[error("the macro is from the package `{0}`, which is not read")]
     OtherPackage(String),
@@ -159,7 +193,8 @@ pub enum CallGap {
     /// The manifest, or a file that can have the macro.
     #[error("the package `{package}`, which can have the macro, cannot be read: {error}")]
     Unreadable { package: String, error: String },
-    #[error("`{name}` is a procedural macro of the package `{package}`")]
+    /// Only running it would tell what it makes, and ploke never does that.
+    #[error("the output of `{name}`, a procedural macro of the package `{package}`, is not known")]
     Procedural { package: String, name: String },
     #[error("the macro is made by a call that waits for this one")]
     Late,

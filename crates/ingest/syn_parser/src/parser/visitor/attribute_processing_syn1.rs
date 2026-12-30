@@ -1,7 +1,7 @@
 use crate::parser::nodes::Attribute;
 use crate::parser::utils::convert_attribute_syn1_to_syn2;
 
-fn convert(attrs: &[syn1::Attribute]) -> Vec<syn::Attribute> {
+pub(super) fn convert(attrs: &[syn1::Attribute]) -> Vec<syn::Attribute> {
     attrs
         .iter()
         .map(|attr| convert_attribute_syn1_to_syn2(attr).expect("checked by `supported_syntax`"))
@@ -48,6 +48,13 @@ pub(crate) fn trait_item_attributes(item: &syn1::TraitItem) -> &[syn1::Attribute
         syn1::TraitItem::Macro(item) => &item.attrs,
         _ => &[],
     }
+}
+
+/// The first attribute that is a macro.
+pub(crate) fn attribute_macro(
+    attrs: &[syn1::Attribute],
+) -> Option<super::attribute_processing::AttributePath> {
+    super::attribute_processing::attribute_macro(&convert(attrs))
 }
 
 /// Extracts cfg strings from attributes.

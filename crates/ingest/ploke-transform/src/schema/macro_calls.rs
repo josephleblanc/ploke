@@ -6,10 +6,15 @@ define_schema!(MacroCallSchema {
     id: "Uuid",
     // As written: `name` or `a::name`.
     path: "String",
+    // How the macro is called: "Bang" for `name!`, "Derive" or "Attribute".
+    form: "String",
     // The module, impl, trait, const or static that the made items belong to.
     owner_id: "Uuid",
     // Of a derive: the struct, enum or union that it is on.
     derives_on: "Uuid?",
+    // Of an attribute: the item that it is on. That is stored as it is written, and the macro may change it or add others.
+    // Null if the item is not stored, as an `extern` block.
+    attribute_on: "Uuid?",
     // The call that made this one.
     outer_id: "Uuid?",
     // The definition that the name means here.
