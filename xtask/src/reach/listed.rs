@@ -2,7 +2,8 @@
 //! has to know the line, whatever the path was that somebody wrote.
 //!
 //! A line that leads to nothing is an error: it would protect nothing, and nobody would see it. It is only told, and no error, if
-//! something that was not read can have it. `reach/binary/doors.rs` asks rustc about each line, also of packages that are not read.
+//! something that was not read can have it, or a feature that is off in the build. `reach/binary/doors.rs` asks rustc about each
+//! line, also of packages that are not read.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -68,6 +69,14 @@ impl Listed {
         // Each line that leads to a module, by the path of that, and each other one by its own.
         let mut above = Vec::new();
         let mut missing = BTreeMap::new();
+        // An item under a feature that is off in the build is not in the graph. Its line protects as soon as someone turns it on.
+        let script = "?[package, name] := *crate_feature{ owner_id: id, name, is_on: false, in_tests: false @ 'NOW' },
+            *crate_context{ id, name: package @ 'NOW' }";
+        let off = Rows(db).of(script)?;
+        let off = off
+            .iter()
+            .map(|row| (text(&row[0]).replace('-', "_"), text(&row[1])));
+        let off = off.into_group_map();
         let (mut unread, mut unused) = (0, BTreeSet::new());
         for (_, line) in forbidden.entries() {
             let path: Vec<_> = line.split("::").map(str::to_string).collect();
@@ -107,7 +116,12 @@ impl Listed {
                     NamedItems::Maybe(why) => {
                         missing.entry(line).or_insert(Some(why));
                     }
-                    NamedItems::Nowhere(_) => {}
+                    NamedItems::Nowhere(_) => {
+                        if let Some(features) = off.get(&path[0]) {
+                            let why = format!("features are off: {}", features.iter().join(", "));
+                            missing.entry(line).or_insert(Some(why));
+                        }
+                    }
                 }
             }
         }
