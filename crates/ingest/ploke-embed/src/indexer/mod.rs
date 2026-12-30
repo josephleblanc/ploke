@@ -12,7 +12,7 @@ use cozo::{CallbackOp, DataValue, NamedRows};
 use ploke_core::ItemText;
 use ploke_core::embeddings::EmbeddingSet;
 use ploke_core::panics::panic_text;
-use ploke_db::multi_embedding::db_ext::PendingItem;
+use ploke_db::multi_embedding::db_ext::{PendingItem, VectorOfText};
 use ploke_db::{CallbackManager, Database, NodeType, TypedEmbedData, bm25_index};
 use ploke_io::IoManagerHandle;
 use std::collections::HashMap;
@@ -971,11 +971,21 @@ impl IndexerTask {
         }
         vectors.extend(new_texts.into_iter().zip(embeddings));
 
-        let items = valid_data.iter().map(|item| item.id()).zip(&texts);
-        let updates = items.clone().map(|(id, text)| (id, vectors[text].clone()));
+        let items = valid_nodes.iter().zip(&valid_data).zip(&texts);
+        let updates =
+            items.map(|((ty, item), text)| VectorOfText::new(*ty, item, vectors[text].clone()));
 
         tracing::info!("Updating database... ");
-        self.db.update_embeddings_batch(updates.collect())?;
+        // The model took a while. A rescan can have changed or deleted some of these items since they were read.
+        let written = self.db.embed_unchanged(updates.collect())?;
+        let changed = valid_data.len() - written.len();
+        if changed > 0 {
+            tracing::info!(
+                "{changed} items changed while the model worked and wait for the next run"
+            );
+        }
+        let items = valid_data.iter().map(ItemText::id).zip(&texts);
+        let items = items.filter(|(id, _)| written.contains(id));
         embedded.extend(items.map(|(id, text)| (*text, id)));
         tracing::info!("Finished processing batch");
         Ok(())

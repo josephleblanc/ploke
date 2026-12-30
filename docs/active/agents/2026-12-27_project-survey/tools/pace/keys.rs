@@ -348,6 +348,53 @@ fn main() {
     drop(db.store_workspace(ws).unwrap());
     step(&mut line, "store", t);
     println!("{line} {}", resident());
+    // Writes a vector for each item, with the check whether it changed or (`plain`) without
+    if mode == "put" {
+        use ploke_db::multi_embedding::hnsw_ext::HnswExt;
+        let plain = std::env::var("PLAIN").is_ok();
+        let set = db.with_active_set(|set| set.clone()).unwrap();
+        db.ensure_embedding_relation(&set).unwrap();
+        if std::env::var("INDEX").is_ok() {
+            db.create_embedding_index(&set).unwrap();
+        }
+        let pending = db.list_pending().unwrap();
+        let (mut took, mut n, mut last) = (0.0, 0, 0);
+        for batch in pending.chunks(32) {
+            let read = db.read_pending(batch).unwrap();
+            let vectors: Vec<_> = read
+                .into_iter()
+                .flat_map(|part| {
+                    let ty = part.ty;
+                    part.into_items().map(move |item| (ty, item))
+                })
+                .map(|(ty, item)| {
+                    n += 1;
+                    let vector =
+                        (0..set.dims()).map(|i| ((n * 7 + i as usize * 13) % 1009) as f32 / 1009.0);
+                    ploke_db::multi_embedding::db_ext::VectorOfText::new(
+                        ty,
+                        &item,
+                        vector.collect(),
+                    )
+                })
+                .collect();
+            let start = std::time::Instant::now();
+            if plain {
+                let vectors = vectors.into_iter().map(|one| (one.id, one.vector));
+                db.update_embeddings_batch(vectors.collect()).unwrap();
+            } else {
+                last += db.embed_unchanged(vectors).unwrap().len();
+            }
+            took += start.elapsed().as_secs_f64() * 1e3;
+        }
+        println!(
+            "plain {plain} dims {} {n} items, written {last}, left {}: {took:.0} ms {}",
+            set.dims(),
+            db.list_pending().unwrap().len(),
+            resident()
+        );
+        return;
+    }
     if mode.starts_with("pend") {
         ploke_db::create_index_primary(&db).unwrap();
         println!("before {}", resident());
@@ -388,7 +435,10 @@ fn main() {
             }
             println!(
                 "{line} | {} items, made batches {} {with:.0} ms, others {} {without:.0} ms, made texts {size} B {}",
-                pending.len(), n[1], n[0], resident()
+                pending.len(),
+                n[1],
+                n[0],
+                resident()
             );
         }
         return save(&args[3]);
