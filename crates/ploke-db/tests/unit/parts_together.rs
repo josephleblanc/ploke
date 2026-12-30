@@ -337,7 +337,6 @@ fn a_library_with_a_name_of_its_own_is_linked() {
 
 /// `room` calls `lamp!`, which stays as it was in a file that changes. Its items are right, so nothing reads it again.
 #[test]
-#[ignore = "`used_macro.file_hash` of `room` stays old: if `tools` is unloaded later, `room` is read again for nothing"]
 fn an_edit_beside_a_macro_leaves_the_rows_of_a_new_database() {
     let folder = workspace();
     let root = folder.path();
