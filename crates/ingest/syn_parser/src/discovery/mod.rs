@@ -273,6 +273,7 @@ pub fn run_discovery_phase_with_target(
             targets: target_specs,
             features, // Add the parsed features
             library_names,
+            unread_files: Vec::new(),
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
@@ -484,6 +485,7 @@ pub(crate) fn library_context(
         files: vec![library.root.clone()],
         targets,
         library_names: Default::default(),
+        unread_files: Vec::new(),
         features,
         dependencies,
         dev_dependencies,

@@ -9,6 +9,7 @@ use std::path::Path;
 use ploke_core::RetrievalScope;
 use ploke_tui::app_state::commands::WorkspaceCmd;
 use ploke_tui::app_state::{StateCommand, scan_for_change_for_test};
+use ploke_tui::{AppEvent, EventPriority};
 
 use super::load_workspace::{Registry, load, load_crate, run};
 use super::rescan_equals_index::{assert_same_rows, assert_same_vectors};
@@ -345,4 +346,37 @@ async fn a_library_gets_another_name() {
     session.edit("lamps/Cargo.toml", "name = \"light\"\n", "");
     session.edit("room/src/lib.rs", "light::", "lamps::");
     session.check("undone").await;
+}
+
+/// The four members have one lock file, and the user reads one message about it.
+#[tokio::test]
+async fn an_unreadable_lock_file_is_told_once() {
+    fn told(events: &mut tokio::sync::broadcast::Receiver<AppEvent>) -> Vec<String> {
+        let events = std::iter::from_fn(|| events.try_recv().ok());
+        let errors = events.filter_map(|event| match event {
+            AppEvent::Error(error) => Some(error.message),
+            _ => None,
+        });
+        errors.filter(|text| text.contains("Cargo.lock")).collect()
+    }
+    let session = Session::new().await;
+    let file = session.app.root().join("Cargo.lock");
+    let good = std::fs::read_to_string(&file).expect("the lock file");
+    std::fs::write(&file, format!("<<<<<<< HEAD\n{good}")).expect("written");
+    let start = format!("Cannot read {}: ", file.display());
+
+    let mut events = session.app.event_bus.subscribe(EventPriority::Background);
+    session.scan().await;
+    let messages = told(&mut events);
+    assert_eq!(messages.len(), 1, "{messages:#?}");
+    assert!(messages[0].starts_with(&start), "{messages:#?}");
+
+    let fresh = session.app.with_new_state();
+    let mut of_fresh = fresh.event_bus.subscribe(EventPriority::Background);
+    fresh.index(true).await;
+    assert_eq!(told(&mut of_fresh), messages);
+
+    std::fs::write(&file, good).expect("written");
+    session.check("the lock file is whole again").await;
+    assert_eq!(told(&mut events), [] as [String; 0]);
 }

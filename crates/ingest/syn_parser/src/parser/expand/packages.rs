@@ -54,6 +54,13 @@ const READINGS: [Reading; 3] = [Reading::Alone, Reading::WithOthers, Reading::Al
 /// A package to be read, and how.
 pub(super) type Needed = (Number, Reading);
 
+/// A `Cargo.lock` or `Cargo.toml` that is there and cannot be read.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnreadFile {
+    pub path: PathBuf,
+    pub error: String,
+}
+
 /// What was read of the packages that others depend on, kept from one scan to the next for as long as the caller
 /// holds this. It has the packages of the last scan only, so another workspace replaces them.
 ///
@@ -182,7 +189,7 @@ impl Root {
 pub(crate) struct Packages {
     cargo_home: Option<PathBuf>,
     root: Root,
-    lock: OnceLock<Lock>,
+    lock: OnceLock<Result<Lock, UnreadFile>>,
     build: OnceLock<Build>,
     /// By name, those of the registries.
     on_disk: OnceLock<HashMap<String, Vec<(Version, PathBuf)>>>,
@@ -637,7 +644,7 @@ impl Packages {
     ) -> Option<&Locked> {
         let requirement = Requirement::parse(spec.requirement().unwrap_or("*"));
         let takes = |version: &Version| requirement.as_ref().is_some_and(|r| r.takes(version));
-        self.lock().find(name, dependent, takes)
+        self.lock().as_ref().ok()?.find(name, dependent, takes)
     }
 
     pub(super) fn has_lock(&self) -> bool {
@@ -660,7 +667,8 @@ impl Packages {
         let mut reached = HashSet::new();
         while let Some(package) = open.pop() {
             if !reached.contains(&package) {
-                open.extend(self.lock().needs_of(&package.0, &package.1));
+                let lock = self.lock().iter();
+                open.extend(lock.flat_map(|lock| lock.needs_of(&package.0, &package.1)));
                 reached.insert(package);
             }
         }
@@ -755,12 +763,25 @@ impl Packages {
         all
     }
 
-    fn lock(&self) -> &Lock {
+    fn lock(&self) -> &Result<Lock, UnreadFile> {
         self.lock.get_or_init(|| {
-            let text = self.root.lock_file.as_ref().map(std::fs::read_to_string);
-            let lock = text.and_then(|text| toml::from_str(&text.ok()?).ok());
-            Lock::with_index(lock.unwrap_or_default())
+            let Some(path) = &self.root.lock_file else {
+                return Ok(Lock::default());
+            };
+            let unread = |error: String| UnreadFile {
+                path: path.clone(),
+                error,
+            };
+            let text = std::fs::read_to_string(path).map_err(|error| unread(error.to_string()))?;
+            let lock: Lock = toml::from_str(&text).map_err(|error| unread(error.to_string()))?;
+            Ok(lock.with_index())
         })
+    }
+
+    /// The files that say which packages there are and could not be read. Without them, versions and features are guesses.
+    pub(crate) fn unread_files(&self) -> Vec<UnreadFile> {
+        let lock = self.lock().as_ref().err().into_iter();
+        lock.chain(&self.build().unread).cloned().collect()
     }
 
     fn on_disk(&self) -> &HashMap<String, Vec<(Version, PathBuf)>> {

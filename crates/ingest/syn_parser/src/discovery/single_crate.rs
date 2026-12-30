@@ -22,6 +22,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::build_script::{BuildScript, ScriptGap, absolute};
+use crate::parser::UnreadFile;
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -632,6 +633,9 @@ pub struct CrateContext {
     /// The names in the source for the dependencies whose library is not called like the package: `md5` for `md-5`.
     /// Discovery has those with a `path`, parsing adds the others.
     pub library_names: BTreeMap<String, String>,
+    /// Files that say which packages the build has and could not be read. Parsing finds them.
+    #[serde(skip)]
+    pub unread_files: Vec<UnreadFile>,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
