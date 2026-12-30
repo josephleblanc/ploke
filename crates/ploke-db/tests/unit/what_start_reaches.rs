@@ -174,7 +174,7 @@ cases! {
     index InList
     macro_in_body Door
     macro_makes_fn_in_body Door
-    macro_not_expanded Open["a macro call that is not expanded: std::thread_local"]
+    macro_not_expanded Open["a macro call that is not expanded: std::thread_local", "a name that a macro may make: A"]
 
     path_attr Door
     cfg_pair Door
