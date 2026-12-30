@@ -834,3 +834,40 @@ fn a_module_with_the_name_of_a_built_in_type() {
     ];
     assert_eq!(found, of_types);
 }
+
+/// `super` in a module that stands in a function is the module of the function: blocks do not count.
+#[test]
+fn super_in_a_module_in_code() {
+    let code = "\
+fn go() {
+    mod one {
+        use super::*;
+        pub fn f() { helper(); super::helper(); self::g(); super::inner::deep() }
+        pub fn g() {}
+        pub mod two { pub fn f() { super::g(); super::super::helper(); super::super::missing() } }
+    }
+    one::two::f();
+    one::helper()
+}
+";
+    let calls = |found: Vec<String>| -> Vec<String> {
+        let calls = found.into_iter().filter(|one| one.contains(" Call "));
+        calls.collect()
+    };
+    let wanted = [
+        "helper Call Function@1",
+        "super::helper Call Function@1",
+        "self::g Call in the code",
+        "super::inner::deep Call Function@18",
+        "super::g Call in the code",
+        "super::super::helper Call Function@1",
+        "super::super::missing Call ? not found",
+        "one::two::f Call in the code",
+        "one::helper Call Function@1",
+    ];
+    assert_eq!(calls(below_items(code)), wanted);
+    // In a module of the file, `super` is not the one around that
+    let text = format!("fn helper() {{}}\nmod below {{\n{ITEMS}{code}}}\n");
+    let below = wanted.map(|one| one.replace("@18", "@20").replace("@1", "@3"));
+    assert_eq!(calls(uses(&text)), below);
+}

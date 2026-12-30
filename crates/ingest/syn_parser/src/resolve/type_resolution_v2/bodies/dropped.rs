@@ -450,7 +450,8 @@ impl Walk<'_> {
             }
             Pat::Macro(call) => match self.code[*call].made {
                 Expanded::Pat(made) => self.pat(made),
-                Expanded::Expr(_) | Expanded::Type(_) | Expanded::Statements | Expanded::Not(_) => {}
+                Expanded::Expr(_) | Expanded::Type(_) | Expanded::Statements | Expanded::Not(_) => {
+                }
             },
             Pat::Wild | Pat::Rest | Pat::Unread => {}
         }

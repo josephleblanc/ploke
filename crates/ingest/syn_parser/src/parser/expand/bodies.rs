@@ -173,6 +173,8 @@ struct State<'a> {
     /// The arguments of the calls that are not expanded.
     failed: HashMap<usize, (usize, Range<usize>)>,
     undecided: Vec<String>,
+    /// What has to be read before this code can be expanded.
+    needed: Vec<Needed>,
 }
 
 struct Next {
@@ -321,6 +323,7 @@ impl<'a> Body<'a> {
             ends: HashMap::new(),
             failed: HashMap::new(),
             undecided: Vec::new(),
+            needed: Vec::new(),
         };
         let mut left = Vec::new();
         let open = self.body.open.clone();
@@ -332,7 +335,7 @@ impl<'a> Body<'a> {
             (&mut state, &mut left),
         );
 
-        let (mut needed, mut made) = (Vec::new(), 0);
+        let mut made = 0;
         while let Some(next) = left.pop() {
             if next.level == 1 {
                 made = 0;
@@ -349,7 +352,7 @@ impl<'a> Body<'a> {
                         Stop::Not(why) => why,
                         // All is done again then
                         Stop::Needs(more) => {
-                            needed.extend(more);
+                            state.needed.extend(more);
                             NotExpanded::Package
                         }
                     };
@@ -359,9 +362,9 @@ impl<'a> Body<'a> {
                 }
             }
         }
-        match needed.is_empty() {
+        match state.needed.is_empty() {
             true => Ok((lowering.close(), state.undecided)),
-            false => Err(needed),
+            false => Err(state.needed),
         }
     }
 
@@ -424,6 +427,10 @@ impl<'a> Body<'a> {
             here: call.here,
         };
         let found = self.look_up(&name, lowering.links(), state)?;
+        if !state.needed.is_empty() {
+            // All is done again: from here on only what else has to be read counts
+            return Err(NotExpanded::Package.into());
+        }
         let argument = text
             .tokens(call.argument.clone())
             .ok_or(NotExpanded::Call)?;
