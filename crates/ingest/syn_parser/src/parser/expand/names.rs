@@ -310,6 +310,11 @@ impl Named {
         builds: Builds,
     ) -> Self {
         let mut path = node.source_path.clone();
+        if home.is_some() {
+            // The text has the name of the crate.
+            path.retain(|name| !name.is_empty());
+            path[0] = "crate".to_string();
+        }
         let is_self_as = path.len() > 1 && path.last().is_some_and(|last| last == "self");
         if is_self_as {
             path.pop();
@@ -424,6 +429,11 @@ pub(super) enum Elsewhere {
     },
     /// The package has no macro of this name.
     Missing(String),
+    /// It can be in this package, whose manifest or some file has an error.
+    Unreadable {
+        package: String,
+        error: String,
+    },
     /// This reading of a dependency leaves out what is in others.
     NotAsked,
 }
@@ -455,7 +465,7 @@ struct Dependency {
     spec: DependencySpec,
     asked: AskedFeatures,
     is_renamed: bool,
-    found: OnceLock<Option<Number>>,
+    found: OnceLock<Result<Number, Elsewhere>>,
 }
 
 /// The names in all modules of the package, by target.
@@ -477,6 +487,8 @@ pub(crate) struct Names {
     definitions: HashMap<String, Vec<Definition>>,
     /// The functions of a library of procedural macros, by the name that others use.
     procedural: HashSet<String>,
+    /// Why a file of a dependency was not read, for the first of them.
+    error: Option<String>,
     dependencies: BTreeMap<String, Dependency>,
     /// The names that a definition or a `use` gives to something that can be a macro, in any module. Another
     /// one can only come from another package.
@@ -542,6 +554,7 @@ impl Names {
             made_outside: OnceLock::new(),
             definitions: HashMap::new(),
             procedural: HashSet::new(),
+            error: None,
             dependencies,
             macro_names: HashSet::new(),
             leads_outside: false,
@@ -594,6 +607,15 @@ impl Names {
 
     pub(super) fn add_procedural(&mut self, name: &str) {
         self.procedural.insert(plain(name).to_string());
+        self.macro_names.insert(plain(name).to_string());
+    }
+
+    pub(crate) fn note_error(&mut self, error: String) {
+        self.error = Some(error);
+    }
+
+    pub(super) fn error(&self) -> Option<&String> {
+        self.error.as_ref()
     }
 
     pub(super) fn add_all(&mut self, names: Vec<Named>, definitions: &[Definition]) {
@@ -738,6 +760,15 @@ impl Names {
         }
     }
 
+    /// The name of another crate than the one that asks. A target sees no other one of its package than the library.
+    pub(super) fn crate_name(&self, home: Home, packages: &Packages) -> String {
+        let name = match home {
+            Home::Own(_) => self.library.as_ref().map(|(name, _)| name.clone()),
+            Home::Package(number) => packages.library(number),
+        };
+        name.expect("only a library gives macros to others")
+    }
+
     /// What is meant, as far as the names are known.
     pub(super) fn find(&self, packages: &Packages, question: &Question) -> Answer<Meant> {
         let who = (question.module.target, question.builds.shown());
@@ -749,9 +780,7 @@ impl Names {
         };
         let found = search.called(start, &question.path);
         match search.missing.take() {
-            Some(package) if found.is_none() => {
-                search.answer(Some(Meant::Elsewhere(Elsewhere::Missing(package))))
-            }
+            Some(why) if found.is_none() => search.answer(Some(Meant::Elsewhere(why))),
             _ => search.answer(found),
         }
     }
@@ -772,8 +801,7 @@ impl Names {
             is_use: false,
         };
         search.called(start, &question.path);
-        let absent = search.not_on_disk.take()?;
-        Some(Meant::Elsewhere(Elsewhere::NotOnDisk(absent)))
+        search.not_read.take().map(Meant::Elsewhere)
     }
 
     /// The macro that others find at `path::name`.
@@ -784,11 +812,6 @@ impl Names {
         name: &str,
         trail: &Trail,
     ) -> Answer<Meant> {
-        if path.is_empty() && self.procedural.contains(name) {
-            let package = format!("{} {}", self.package, self.version_of_package);
-            let name = name.to_string();
-            return Answer::Found(Meant::Elsewhere(Elsewhere::Procedural { package, name }));
-        }
         let mut search = Search::new(self, packages, (0, AS_LIBRARY), trail);
         let found = match search.from_outside(path) {
             Some(Way::Module(module)) => search.macro_in(&module, name, None),
@@ -831,8 +854,8 @@ impl Names {
             packages.find(package, spec, dependency.asked.clone(), &dependent)
         });
         match found {
-            Some(number) => Way::Package(*number, Vec::new()),
-            None => Way::Closed(Elsewhere::NotOnDisk(dependency.package.clone())),
+            Ok(number) => Way::Package(*number, Vec::new()),
+            Err(why) => Way::Closed(why.clone()),
         }
     }
 }
@@ -881,10 +904,10 @@ struct Search<'a> {
     known: HashMap<Line, Option<Meaning>>,
     trail: Trail,
     needs: Vec<Needed>,
-    /// A package that a path names, and that does not have the macro.
-    missing: Option<String>,
-    /// A package that can have the name, but cannot be read.
-    not_on_disk: Option<String>,
+    /// Why a package that a path names does not give the macro.
+    missing: Option<Elsewhere>,
+    /// Why a package that can have the name was not read.
+    not_read: Option<Elsewhere>,
 }
 
 #[derive(Clone)]
@@ -912,7 +935,7 @@ impl<'a> Search<'a> {
             },
             needs: Vec::new(),
             missing: None,
-            not_on_disk: None,
+            not_read: None,
         }
     }
 
@@ -971,7 +994,7 @@ impl<'a> Search<'a> {
                 Way::Package(number, path) => {
                     let found = self.macro_of(number, &path, name);
                     if found.is_none() {
-                        self.missing = Some(self.packages.label(number));
+                        self.missing = Some(self.packages.why_missing(number));
                     }
                     found
                 }
@@ -1031,8 +1054,8 @@ impl<'a> Search<'a> {
     }
 
     fn note_absent(&mut self, elsewhere: Elsewhere) {
-        if let Elsewhere::NotOnDisk(package) = elsewhere {
-            self.not_on_disk.get_or_insert(package);
+        if let Elsewhere::NotOnDisk(_) | Elsewhere::Unreadable { .. } = elsewhere {
+            self.not_read.get_or_insert(elsewhere);
         }
     }
 
@@ -1065,7 +1088,19 @@ impl<'a> Search<'a> {
                 return Some(found);
             }
         }
-        None
+        // Rust has these only for other crates.
+        let is_library =
+            matches!(&self.names.library, Some((_, library)) if *library == home.target);
+        let is_outside = viewer.is_none_or(|viewer| viewer.target != home.target);
+        let is_procedural = is_library
+            && is_outside
+            && home.path.is_empty()
+            && self.names.procedural.contains(name);
+        is_procedural.then(|| {
+            let package = format!("{} {}", self.names.package, self.names.version_of_package);
+            let name = name.to_string();
+            Meant::Elsewhere(Elsewhere::Procedural { package, name })
+        })
     }
 
     /// What a `use` line in the module `home` gives for a name. What a glob gives, both its own module and the
@@ -1093,7 +1128,10 @@ impl<'a> Search<'a> {
         if let Some(known) = self.known.get(&key) {
             return known.clone();
         }
-        if self.trail.lines.contains(&key) {
+        // As in rustc, a line does not help to find what itself means, also not as a module on the way to a macro:
+        // the first `a` of `use a::a` is never this `a`.
+        let mut lines = self.trail.lines.iter();
+        if lines.any(|line| line.import == key.import && line.name == key.name) {
             return None;
         }
         self.trail.lines.push(key.clone());
@@ -1127,12 +1165,9 @@ impl<'a> Search<'a> {
                 None => None,
             },
             (_, true) => self.called(start, &import.path).map(Meaning::Macro),
-            (_, false) => self.way(start, &import.path).map(Meaning::Way),
+            (_, false) => self.existing(start, &import.path).map(Meaning::Way),
         };
-        // What another package gives at the end of the path is only asked after this.
-        if !matches!(found, Some(Meaning::Way(Way::Package(..)))) {
-            self.trail.lines.retain(|line| *line != key);
-        }
+        self.trail.lines.retain(|line| *line != key);
         self.known.insert(key, found.clone());
         found
     }
@@ -1188,6 +1223,18 @@ impl<'a> Search<'a> {
                 _ => None,
             }
         })
+    }
+
+    /// As [`Self::way`], but a path into another package has to lead to a module there. `use bitflags::bitflags`
+    /// brings a macro and no module, so `bitflags` in a path is still the package.
+    fn existing(&mut self, start: Start, path: &[String]) -> Option<Way> {
+        match self.way(start, path)? {
+            Way::Package(number, path) => {
+                let answer = self.packages.module_in(number, &path, &self.trail);
+                self.take(answer)
+            }
+            way => Some(way),
+        }
     }
 
     /// The module that a path means.
