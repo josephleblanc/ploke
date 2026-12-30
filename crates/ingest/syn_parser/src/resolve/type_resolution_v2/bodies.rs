@@ -7,6 +7,7 @@
 mod dropped;
 mod names;
 pub mod sites;
+mod types;
 mod walk;
 
 use std::collections::{HashMap, HashSet};
@@ -22,12 +23,14 @@ use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use crate::parser::code::{Code, LocalId, PathId};
 use crate::parser::nodes::{
-    DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
-    OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
+    DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind,
+    MethodNodeId, OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId,
+    VariantNodeId,
 };
 use crate::parser::visitor::parse_threads;
 pub use dropped::{Captured, CodeValue, CodeValues};
-use names::{Names, Site};
+use names::{Names, Site, Values};
+pub use types::{CodeTypes, TypeGap};
 
 /// What the code of one owner names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +40,8 @@ pub struct BodyReport<'g> {
     pub uses: Vec<CodeUse<'g>>,
     /// The local name that a path means, by path. In `A(x) | B(x)` each `x` has an ID, and it is the last one.
     pub locals: Vec<(PathId, LocalId)>,
+    /// What each expression and local name is.
+    pub types: CodeTypes,
     /// The code itself. What `syn` does not read in it, and attributes that can change it, are in no use.
     pub code: &'g Code,
 }
@@ -87,8 +92,10 @@ pub enum BodyCause {
     Name(Cause),
     /// A call of what a value holds, such as `run()` for a parameter `run`.
     OfValue,
-    /// `x.glow()`, or `<fn()>::new`.
+    /// `<fn()>::new`
     NeedsTypes,
+    /// `x.glow()`, where the type of `x` is not known because of this.
+    NoType(Box<TypeGap>),
     /// The type or trait has no such item, which rustc would refuse.
     NoSuchItem,
     /// Something about an item or generic parameter in the code itself that is not looked up.
@@ -110,6 +117,7 @@ impl BodyCause {
             Self::Name(cause) => cause.label(),
             Self::OfValue => "a value",
             Self::NeedsTypes => "needs types",
+            Self::NoType(gap) => gap.label(),
             Self::NoSuchItem => "no such item",
             Self::InBody => "in the body",
             Self::MaybeMade => "macro in the body?",
@@ -410,6 +418,19 @@ pub fn resolve_types_and_bodies<'g>(
             TypeDefNode::Union(_) | TypeDefNode::TypeAlias(_) => {}
         }
     }
+    let mut values = Values::default();
+    for (id, node) in &enums {
+        let variants = node.variants.iter();
+        values.enums.extend(variants.map(|own| (own.id, *id)));
+    }
+    let consts = graph.consts().iter();
+    values
+        .types
+        .extend(consts.map(|node| (node.id.into(), node.type_id)));
+    let statics = graph.statics().iter();
+    values
+        .types
+        .extend(statics.map(|node| (node.id.into(), node.type_id)));
     small.extend(graph.consts().iter().map(|node| &node.name[..]));
     small.extend(graph.statics().iter().map(|node| &node.name[..]));
     small.retain(|name| !name.starts_with(char::is_uppercase));
@@ -430,6 +451,7 @@ pub fn resolve_types_and_bodies<'g>(
             impls: &impls[at],
             enums: &enums,
             small: &small,
+            values: &values,
         };
         let found = uses_in_target(&names, codes)?;
         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
@@ -440,11 +462,19 @@ pub fn resolve_types_and_bodies<'g>(
                         code.owner
                     )));
                 }
-                (known, Some(walk::Named { uses, locals })) => {
+                (
+                    known,
+                    Some(walk::Named {
+                        uses,
+                        locals,
+                        types,
+                    }),
+                ) => {
                     *known = Some(BodyReport {
                         owner: code.owner,
                         uses,
                         locals,
+                        types,
                         code,
                     })
                 }

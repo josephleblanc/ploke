@@ -12,6 +12,8 @@ pub mod marker {
     #[rustc_deny_explicit_impl]
     pub trait PointeeSized {}
     pub trait Copy: Clone {}
+    #[rustc_builtin_macro]
+    pub macro Copy($item:item) {}
     pub unsafe auto trait Send {}
     pub unsafe auto trait Sync {}
     #[rustc_deny_explicit_impl]
@@ -23,6 +25,8 @@ pub mod marker {
 }
 
 pub mod clone {
+    #[rustc_builtin_macro]
+    pub macro Clone($item:item) {}
     pub trait Clone: Sized {
         fn clone(&self) -> Self;
     }
@@ -249,6 +253,10 @@ pub mod num {
         pub const MAX: Self = 255;
         pub const fn leading_zeros(self) -> u32 { 0 }
     }
+}
+
+pub mod ffi {
+    pub type c_int = i32;
 }
 
 pub mod mem {

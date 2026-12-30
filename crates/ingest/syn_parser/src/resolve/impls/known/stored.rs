@@ -15,8 +15,8 @@ use super::{
         ImplDef, ImplKey,
         lower::internal,
         ty::{
-            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-            TypeKey,
+            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
+            TraitRef, Ty, TypeKey,
         },
     },
     AssocType, Code, Field, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType,
@@ -30,9 +30,6 @@ use crate::{
     },
     resolve::unresolved::BUILTIN_TYPES,
 };
-
-/// Goes up with each change of what is written or of how it is read, so that no older file is used.
-pub(super) const VERSION: u32 = 3;
 
 /// Each number has four bytes, the lowest first.
 const WIDTH: usize = 4;
@@ -603,6 +600,7 @@ never_stored!(
     AnyTypeId,
     GenericParamNodeId,
     ImplNodeId,
+    OpenId,
     OrdinaryTypeDefId,
     TraitNodeId
 );

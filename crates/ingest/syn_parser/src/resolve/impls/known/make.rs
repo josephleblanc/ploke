@@ -14,8 +14,8 @@ use super::{
         lower::{Asks, Place, internal, params_of, predicates_of},
         solve::swap,
         ty::{
-            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-            TypeKey,
+            Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
+            TraitRef, Ty, TypeKey,
         },
     },
     AssocType, Code, Field, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait, KnownType,
@@ -29,8 +29,8 @@ use crate::{
         ParsedCodeGraph,
         graph::GraphAccess,
         nodes::{
-            AnyNodeId, AnyTypeId, AssocConstNode, Attribute, ConstNodeId, FieldNode, FnHeader,
-            FunctionNode, FunctionNodeId, GenericParamNodeId, GraphNode, MethodNode, ModuleNodeId,
+            AnyNodeId, AssocConstNode, Attribute, ConstNodeId, FieldNode, FnHeader, FunctionNode,
+            FunctionNodeId, GenericParamNodeId, GraphNode, MethodNode, ModuleNodeId,
             OrdinaryTypeDefId, OrdinaryTypeUseId, ParamData, PrimaryNodeId, StaticNodeId,
             TraitNode, TraitNodeId, TypeDefNode, VariantNodeId,
         },
@@ -66,7 +66,12 @@ pub(super) fn record_of(sources: &[Source<'_>]) -> Made<Known> {
     let (last, others) = members.split_last().ok_or_else(|| internal("no package"))?;
     let library = last.library.ok_or_else(|| internal("no library"))?;
     let others: Vec<_> = others.iter().collect();
-    let impls = last.impls(&others)?.swap_remove(library);
+    // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
+    let impls = last.impls_among(&others, super::known())?;
+    let impls = impls
+        .into_iter()
+        .nth(library)
+        .ok_or_else(|| internal("no library"))?;
     Maker::new(&impls, sources, &shelf)?.make()
 }
 
@@ -398,7 +403,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         *self.open.borrow_mut().entry(what).or_default() += 1;
     }
 
-    fn open(&self, id: Option<AnyTypeId>) -> Ty {
+    fn open(&self, id: Option<OpenId>) -> Ty {
         self.note(self.impls.reason(&Doubt::Type(id)));
         Ty::Open(None)
     }

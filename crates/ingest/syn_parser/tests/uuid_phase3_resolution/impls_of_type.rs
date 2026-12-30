@@ -15,6 +15,8 @@ pub(super) fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nhttp = \"1\"\n";
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), lib).expect("source");
+    // Without a known release, no answer is whole.
+    std::fs::write(dir.path().join("rust-toolchain"), "1.101.0\n").expect("toolchain");
     let mut output = syn_parser::try_run_phases_and_merge(dir.path()).expect("the package parses");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
@@ -520,6 +522,34 @@ pub struct A3 where fn(Request<u8>) -> u8: Fn(Request<u8>) -> u8; pub struct A4 
     }
 }
 
+/// `lazy_static` has `pub use core::ops::Deref as __Deref`, and writes `impl lazy_static::__Deref for Lamp`. A trait of
+/// another package can also have one of `std` above it. The items of an impl show which traits it cannot be of.
+#[test]
+fn traits_of_std_by_the_name_of_another_package() {
+    let lib = "pub struct Lamp; pub struct Desk; pub struct Bare;
+impl other::Follow for Lamp { type Target = u8; fn deref(&self) -> &u8 { &1 } }
+impl other::Shape for Desk { fn area(&self) {} }
+impl other::Mark for Bare {}
+
+pub struct A0 where Lamp: std::ops::Deref; pub struct A1 where Lamp: Clone; pub struct A2 where Desk: std::ops::Deref;
+pub struct A3 where Bare: std::ops::Deref; pub struct A4 where Bare: Eq; pub struct A5 where Desk: Clone;
+pub struct A6<T: other::Shape>(T) where T: Clone; pub struct A7 where dyn other::Shape: std::fmt::Debug;";
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    let no = Some(false);
+    let expected = [None, no, no, no, None, no, None, None];
+    for (at, expected) in expected.into_iter().enumerate() {
+        let OrdinaryTypeDefId::Struct(id) = item(&graph, &format!("A{at}")) else {
+            panic!("a struct");
+        };
+        let goals = impls.asked_by(id.into()).expect("a question");
+        let (asked, known) = goals.split_last().expect("a goal");
+        let asked = std::slice::from_ref(asked);
+        let answer = impls.hold(known, asked).expect("an answer");
+        assert_eq!(answer.ok(), expected, "A{at}");
+    }
+}
+
 /// A thread of a test has 2 MB of stack, and so has one of tokio.
 #[test]
 fn long_ways_end_in_a_doubt() {
@@ -766,4 +796,21 @@ pub struct Ask0 where Gen<Lamp>: Shine; pub struct Ask1 where Both<Lamp>: Shine;
             "{at}"
         );
     }
+}
+
+/// Why `Unit` is not known is kept for all questions. The unknowns of the question that found it mean nothing in the next one.
+#[test]
+fn a_kept_reason_has_no_unknowns_of_another_question() {
+    let lib = "pub trait Shine {} pub trait Shape { type Unit; }
+impl<I, T> Shape for I where I: http::Give<Item = T>, T: Shine { type Unit = T; }
+pub struct Ask where <http::Uri as Shape>::Unit: Shine;";
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    let OrdinaryTypeDefId::Struct(id) = item(&graph, "Ask") else {
+        panic!("not a struct");
+    };
+    let goals = impls.asked_by(id.into()).expect("bounds");
+    let first = impls.hold(&[], &goals).expect("an answer");
+    assert!(first.is_err(), "{first:?}");
+    assert_eq!(impls.hold(&[], &goals).expect("an answer"), first);
 }

@@ -132,7 +132,7 @@ pub(super) fn read_members(
 /// In which namespaces the name of a use can be. A pattern says no more: `Lamp { .. }` is a type, `TOP` a value.
 fn spaces_of(kind: &str) -> Result<&'static [Space], TransformError> {
     match kind {
-        "Call" | "Value" | "Operator" => Ok(&[Space::Value]),
+        "Call" | "MethodCall" | "Value" | "Operator" => Ok(&[Space::Value]),
         "Literal" | "Type" | "Impl" => Ok(&[Space::Type]),
         "Pattern" => Ok(&[Space::Type, Space::Value]),
         _ => Err(unreadable(&format!("the kind of use `{kind}`"))),
@@ -149,6 +149,8 @@ fn target_of(kind: &str, found: BTreeSet<Item>) -> Result<Uuid, Gap> {
             // Such a name is a new variable
             "Pattern" => is_type || ["Function", "Method"].contains(target_kind),
             "Type" | "Impl" => false,
+            // A path that leads to a function starts in a module, and that is no trait or type with methods.
+            "MethodCall" => *target_kind != "Method",
             _ => is_type,
         };
         (!is_free).then_some(item.id)
@@ -188,14 +190,6 @@ fn read_uses(list: &DataValue) -> Result<Vec<Use<'_>>, TransformError> {
         })
     });
     uses.collect()
-}
-
-/// `["str", "len"]` in `std::primitive::str::len`, which is meant if no glob import brings in a `str` that has a `len`.
-fn in_built_in(path: &[String]) -> Option<&[String]> {
-    match path {
-        [std, primitive, names @ ..] if std == "std" && primitive == "primitive" => Some(names),
-        _ => None,
-    }
 }
 
 fn names_of(one: &Use) -> Result<Vec<String>, TransformError> {

@@ -1,0 +1,315 @@
+//! What has to hold for the record of the real `std` of the installed rustc.
+
+use quote::ToTokens;
+
+use super::super::super::ty::{Goal, TraitKey};
+use super::super::{flat, known};
+use super::*;
+
+static WHOLE: LazyLock<StdRecord> = LazyLock::new(|| record_of(&whole()));
+
+/// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
+///
+/// - `Code`, `VTable`: `extern { type Code; }`, a type that has no node.
+/// - `pattern_type!`: a type that only the compiler can write.
+/// - `Thin`: `trait Thin = Pointee<Metadata = ()>`, another name for a bound.
+/// - "cannot be read": `Self::Cast<U>`, an associated type with parameters of its own.
+/// - `object`, `addr2line`, `rustc_demangle`, `unwind`: packages that print a backtrace or unwind. They are not read, and no
+///   public signature names them.
+const MAY_STAY_OPEN: [(&str, usize); 28] = [
+    ("name Code (not found)", 2),
+    ("name VTable (not found)", 2),
+    ("name pattern_type! (macro)", 9),
+    ("trait object::read::elf::FileHeader", 1),
+    ("trait without one path: Some((\"Thin\", \"glob?\", []))", 2),
+    (
+        "trait without one path: Some((\"Thin\", \"not found\", []))",
+        4,
+    ),
+    (
+        "trait without one path: Some((\"ptr::Thin\", \"through import\", []))",
+        1,
+    ),
+    (
+        "trait without one path: Some((\"super::Thin\", \"not found\", []))",
+        1,
+    ),
+    ("type addr2line::Context", 1),
+    ("type addr2line::FrameIter", 1),
+    ("type addr2line::Location", 1),
+    ("type addr2line::SplitDwarfLoad", 1),
+    ("type addr2line::gimli::Dwarf", 1),
+    ("type addr2line::gimli::DwarfPackage", 2),
+    ("type addr2line::gimli::NativeEndian", 6),
+    ("type addr2line::gimli::Result", 1),
+    ("type addr2line::gimli::read::EndianSlice", 6),
+    ("type object::NativeEndian", 4),
+    ("type object::elf::FileHeader64", 3),
+    ("type object::read::StringTable", 1),
+    ("type object::read::elf::SectionTable", 1),
+    ("type rustc_demangle::Demangle", 1),
+    ("type that cannot be read", 10),
+    ("type unwind::_Unwind_Action", 2),
+    ("type unwind::_Unwind_Context", 4),
+    ("type unwind::_Unwind_Exception", 2),
+    ("type unwind::_Unwind_Exception_Class", 2),
+    ("type unwind::_Unwind_Reason_Code", 2),
+];
+
+/// Something new here is a new gap, and something less makes the list shorter. Somebody has to look at both.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn only_what_is_listed_stays_open() {
+    let open = WHOLE.open().iter().map(|(what, n)| (what.as_str(), *n));
+    assert_eq!(open.collect::<Vec<_>>(), MAY_STAY_OPEN);
+}
+
+fn path_in_std(path: &str) -> Vec<String> {
+    let names = ["std"].into_iter().chain(path.split("::"));
+    names.map(str::to_string).collect()
+}
+
+/// The rules compare paths of `std` with texts. One that is not in the record is a rule that never applies.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn each_path_in_the_rules_is_in_the_record() {
+    fn add(tokens: proc_macro2::TokenStream, found: &mut Vec<String>) {
+        for token in tokens {
+            match token {
+                proc_macro2::TokenTree::Group(group) => add(group.stream(), found),
+                proc_macro2::TokenTree::Literal(text) => {
+                    let text = text.to_string();
+                    let text = text.trim_matches('"');
+                    let is_name = |name: &str| {
+                        !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_')
+                    };
+                    let starts_low = text.starts_with(|c: char| c.is_ascii_lowercase());
+                    if starts_low && text.contains("::") && text.split("::").all(is_name) {
+                        found.push(text.to_string());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut paths = Vec::new();
+    for text in [
+        include_str!("../../solve.rs"),
+        include_str!("../../operation.rs"),
+        include_str!("../../drops.rs"),
+        include_str!("../../handed.rs"),
+        include_str!("../../given.rs"),
+        include_str!("../../methods.rs"),
+        include_str!("../../lower.rs"),
+    ] {
+        add(text.parse().expect("Rust"), &mut paths);
+    }
+    paths.sort();
+    paths.dedup();
+    assert!(paths.len() > 50, "{paths:?}");
+    let known = &WHOLE.0;
+    paths.retain(|path| {
+        let full = path_in_std(path);
+        let of_type = known.type_at(&full).map(|of| &of.path);
+        let of_trait = known.trait_at(&full).map(|id| &known.trait_of(id).path);
+        of_type.or(of_trait) != Some(path)
+    });
+    assert_eq!(paths, Vec::<String>::new());
+}
+
+/// The text of `item` with `std::` before the paths of `std_items.rs`.
+fn with_std(item: &impl ToTokens) -> String {
+    fn add(tokens: proc_macro2::TokenStream, text: &mut String) {
+        let tokens: Vec<_> = tokens.into_iter().collect();
+        for (at, token) in tokens.iter().enumerate() {
+            let is_colon = |token: Option<&proc_macro2::TokenTree>| {
+                token.is_some_and(|token| token.to_string() == ":")
+            };
+            match token {
+                proc_macro2::TokenTree::Group(group) => {
+                    let (open, close) = match group.delimiter() {
+                        proc_macro2::Delimiter::Parenthesis => ("(", ")"),
+                        proc_macro2::Delimiter::Brace => ("{", "}"),
+                        proc_macro2::Delimiter::Bracket => ("[", "]"),
+                        proc_macro2::Delimiter::None => ("", ""),
+                    };
+                    text.push_str(open);
+                    add(group.stream(), text);
+                    text.push_str(close);
+                    text.push(' ');
+                }
+                proc_macro2::TokenTree::Punct(sign) => {
+                    text.push(sign.as_char());
+                    if sign.spacing() == proc_macro2::Spacing::Alone {
+                        text.push(' ');
+                    }
+                }
+                token => {
+                    let word = token.to_string();
+                    let is_first = !(at >= 2 && is_colon(tokens.get(at - 1)) && {
+                        is_colon(tokens.get(at - 2))
+                    });
+                    let leads = is_colon(tokens.get(at + 1)) && is_colon(tokens.get(at + 2));
+                    if is_first && leads && word.starts_with(|c: char| c.is_ascii_lowercase()) {
+                        text.push_str("std::");
+                    }
+                    text.push_str(&word);
+                    // `'a` is two tokens.
+                    if word != "'" {
+                        text.push(' ');
+                    }
+                }
+            }
+        }
+    }
+    let mut text = String::new();
+    add(item.to_token_stream(), &mut text);
+    text
+}
+
+/// `std_items.rs` was written by hand. Each trait, type, method, impl and associated type in it has to be in the source, too.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn each_line_of_the_list_follows_from_the_source() {
+    let record = &WHOLE.0;
+    let mut faults = Vec::new();
+    for of in known().traits.iter() {
+        let Some(id) = record.trait_at(&path_in_std(&of.path)) else {
+            faults.push(format!("no trait `{}`", of.path));
+            continue;
+        };
+        let names = of.methods.iter().map(|own| &own.name);
+        for name in names.filter(|name| record.method(id, name).is_none()) {
+            faults.push(format!("no method `{}::{name}`", of.path));
+        }
+        for name in of.assoc_names().filter(|name| !record.declares(id, name)) {
+            faults.push(format!("no type `{}::{name}`", of.path));
+        }
+    }
+    for of in known().types.iter() {
+        if record.type_at(&path_in_std(&of.path)).is_none() {
+            faults.push(format!("no type `{}`", of.path));
+        }
+    }
+
+    let mut items = Vec::new();
+    let file = syn::parse_file(include_str!("../../std_items.rs")).expect("Rust");
+    flat(file.items, "", &mut items);
+    let impls = items.into_iter().filter_map(|(_, item)| match item {
+        syn::Item::Impl(node) => Some(node),
+        _ => None,
+    });
+    let impls: Vec<_> = impls.collect();
+    assert!(impls.len() > 1000);
+    let mut open = 0;
+    let mut library = String::new();
+    for (at, node) in impls.iter().enumerate() {
+        let params = node.generics.params.iter().map(with_std);
+        let params = params.collect::<Vec<_>>().join(", ");
+        let own = match with_std(&node.self_ty) {
+            several if several.contains('+') => format!("({several})"),
+            own => own,
+        };
+        let of_trait = with_std(&node.trait_.as_ref().expect("an impl of a trait").1);
+        let mut asks = vec![format!("{own}: {of_trait}")];
+        let written = node.generics.where_clause.iter();
+        asks.extend(written.flat_map(|all| all.predicates.iter().map(with_std)));
+        // The list leaves out what always holds.
+        if of_trait.starts_with("std::ops :: Fn") && node.generics.params.len() == 2 {
+            asks.push("A: std::marker::Tuple".to_string());
+        }
+        let types = node.items.iter().filter_map(|item| match item {
+            syn::ImplItem::Type(item) => Some(item),
+            _ => None,
+        });
+        let values = types.enumerate().map(|(n, item)| {
+            let (name, ty) = (&item.ident, with_std(&item.ty));
+            format!(", a{n}: *const <{own} as {of_trait}>::{name}, b{n}: *const {ty}")
+        });
+        library += &format!(
+            "fn row{at}<{params}>(x: *const {own}{}) where {} {{}}\n",
+            values.collect::<String>().replace("Self ", &own),
+            asks.join(", ")
+        );
+    }
+
+    with_types_and(("2021", &WHOLE), &library, &[], |of_std, _| {
+        let rows = of_std.functions.values();
+        let mut rows: Vec<_> = rows
+            .filter_map(|node| {
+                let at: usize = node.name.strip_prefix("row")?.parse().ok()?;
+                Some((at, *node))
+            })
+            .collect();
+        rows.sort_by_key(|(at, _)| *at);
+        assert_eq!(rows.len(), impls.len());
+        for (at, node) in rows {
+            let imple: &syn::ItemImpl = &impls[at];
+            let header = with_std(&syn::ItemImpl {
+                items: Vec::new(),
+                ..imple.clone()
+            });
+            let site = of_std.site(CodeOwner::Function(node.id)).expect("a site");
+            let ty = |at: usize| {
+                let ty = of_std.type_at(&site, node.parameters[at].type_id);
+                match ty.expect("a type") {
+                    Ty::Pointer(_, inner) => *inner,
+                    other => panic!("{other:?}"),
+                }
+            };
+            let own = ty(0);
+            let (negative, path, _) = imple.trait_.as_ref().expect("an impl of a trait");
+            let path = path.segments.iter().map(|part| part.ident.to_string());
+            let path = path.collect::<Vec<_>>().join("::");
+            let Some(id) = record.trait_at(&path_in_std(&path)) else {
+                continue;
+            };
+            let is_asked = |goal: &&Goal| match goal {
+                Goal::Has(ty, of) => *ty == own && of.key == TraitKey::Std(id),
+                _ => false,
+            };
+            // It is asked, so it must not be known.
+            let mut given = site.known().to_vec();
+            let Some(place) = given.iter().position(|goal| is_asked(&goal)) else {
+                faults.push(format!("cannot ask: {header}"));
+                continue;
+            };
+            let goal = given.remove(place);
+            // Nor what follows from it: `Pin<P>: DerefMut` also says `Pin<P>: Deref`.
+            if !matches!(own, Ty::Param(_)) {
+                given.retain(|goal| !matches!(goal, Goal::Has(ty, _) if *ty == own));
+            }
+            let found = of_std.hold(&given, &[goal]).expect("an answer");
+            // `impl_default!` counts the lengths down in a macro, and the impls for pointers ask for `Thin`.
+            let can_be_open = path == "default::Default"
+                && matches!(own, Ty::Array(..) | Ty::Pointer(..))
+                && found.is_err();
+            open += usize::from(can_be_open);
+            if !can_be_open && found != Ok(negative.is_none()) {
+                let found = found.map_err(|gaps| of_std.reason(&gaps[0]));
+                faults.push(format!("{found:?}: {header}"));
+                continue;
+            }
+            for at in (1..node.parameters.len()).step_by(2) {
+                let is = of_std.normal(&given, &ty(at)).expect("a type");
+                let ploke_core::Answer::All(is) = is else {
+                    panic!("{is:?} has a gap");
+                };
+                let (is, listed) = (of_std.text(&is), of_std.text(&ty(at + 1)));
+                if is != listed {
+                    faults.push(format!("{is}, not {listed}: {header}"));
+                }
+            }
+        }
+    });
+    assert!(
+        faults.is_empty(),
+        "{}:\n{}",
+        faults.len(),
+        faults.join("\n")
+    );
+    assert_eq!(
+        open, 34,
+        "lines about which the source leaves something open"
+    );
+}

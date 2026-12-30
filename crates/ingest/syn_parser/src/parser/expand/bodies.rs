@@ -617,10 +617,14 @@ impl<'a> Body<'a> {
             }
             let around = self.agreed(|here, builds| {
                 let found = here.scope.find(last, builds);
-                Ok(found.map(|found| Meaning::Macro {
-                    definition: found.definition.clone(),
-                    is_sure: found.is_sure,
-                    home: self.home(),
+                Ok(found.map(|found| match found.definition.is_built_in() {
+                    // Its rules in the source of the standard library are not what it makes.
+                    true => Meaning::Standard(StandardCrate::Core, last.to_string()),
+                    false => Meaning::Macro {
+                        definition: found.definition.clone(),
+                        is_sure: found.is_sure,
+                        home: self.home(),
+                    },
                 }))
             })?;
             if let Some(found) = around {

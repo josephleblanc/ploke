@@ -442,80 +442,60 @@ pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 struct L; impl std::fmt::Display for L { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("") } } fn get() -> L { door(); L } fn start() { let _ = format!("{}", get()); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_format_shows
 --- src/main.rs
 struct L; impl std::fmt::Display for L { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { door(); f.write_str("") } } fn start() { let _ = format!("{}", L); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_format_captures
 --- src/main.rs
 struct L; impl std::fmt::Debug for L { fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { door(); f.write_str("") } } fn start() { let l = L; let _ = format!("{l:?}"); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_by_own_rule
 --- src/main.rs
 macro_rules! open { ($name:ident) => { $name() } } fn start() { open!(door) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_operator
 --- src/main.rs
 struct L; impl std::ops::Add for L { type Output = u8; fn add(self, _: L) -> u8 { door(); 1 } } macro_rules! sum { ($a:expr, $b:expr) => { $a + $b } } fn start() { sum!(L, L); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_closure
 --- src/main.rs
 macro_rules! later { ($e:expr) => { move || $e } } fn start() { let run = later!(door()); run() }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_two_closures
 --- src/main.rs
 macro_rules! two { ($e:expr) => { (|| 1, || { $e; 2 }) } } fn start() { let (_, run) = two!(door()); run(); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_value_with_drop
 --- src/main.rs
 struct G; impl Drop for G { fn drop(&mut self) { door() } } macro_rules! guard { () => { let _g = G; } } fn start() { guard!(); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_item_shadows
 --- src/main.rs
 fn go() {} macro_rules! own { () => { fn go() { door() } } } fn start() { own!(); go() }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == made_equal_operands
 --- src/main.rs
 struct L; impl PartialEq for L { fn eq(&self, _: &L) -> bool { door(); true } } impl std::fmt::Debug for L { fn fmt(&self, _: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { Ok(()) } } fn start() { assert_eq!(L, L); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == left_out_no_assertions
 --- Cargo.toml
@@ -530,8 +510,6 @@ debug-assertions = false
 fn start() { #[cfg(not(debug_assertions))] door(); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == left_out_arm
 --- Cargo.toml
@@ -546,8 +524,6 @@ debug-assertions = false
 fn start() { cfg_select! { debug_assertions => {} _ => { door() } } }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == left_out_other_side
 --- Cargo.toml
@@ -562,8 +538,6 @@ debug-assertions = false
 fn start() { if !cfg!(debug_assertions) { door() } }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == left_out_field_value
 --- Cargo.toml
@@ -578,8 +552,6 @@ debug-assertions = false
 struct S { a: u8 } fn get() -> u8 { door(); 1 } fn start() { let _ = S { #[cfg(debug_assertions)] a: 1, #[cfg(not(debug_assertions))] a: get() }; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
---- target/.rustc_info.json
-{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\n"}}}
 
 == module_named_str
 --- Cargo.toml
@@ -656,4 +628,32 @@ edition = "2021"
 --- ext/src/lib.rs
 pub mod inner { pub trait Wide { fn wide() { crate::door() } } impl Wide for u32 {} }
 pub use inner::Wide as _;
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== signature_with_u16
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+use ext::*;
+fn start() { go(&made()) }
+fn go(x: &u16) { x.count_ones(); }
+fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- ext/src/lib.rs
+#[allow(non_camel_case_types)] pub struct u16;
+impl u16 { pub fn count_ones(&self) { door() } }
+pub fn made() -> u16 { u16 }
 pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }

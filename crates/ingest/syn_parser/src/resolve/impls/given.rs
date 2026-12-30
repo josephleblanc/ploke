@@ -63,7 +63,7 @@ impl<'a> Impls<'a> {
         let mut running = Running::default();
         self.run_in(&mut solver, call, &mut running)?;
         let methods = running.methods.into_iter().map(without_vars).collect();
-        Ok(Answer::new(methods, running.gaps))
+        Ok(self.as_far_as_known(Answer::new(methods, running.gaps)))
     }
 
     fn run_in(

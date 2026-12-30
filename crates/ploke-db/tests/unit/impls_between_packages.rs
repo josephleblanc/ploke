@@ -9,7 +9,7 @@ use ploke_db::Database;
 use ploke_transform::transform::outside_links;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Member, Runs};
+use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Member, OutsideLinks, Runs};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::{ParsedCodeGraph, parse_workspace, try_run_phases_and_merge};
 
@@ -24,7 +24,12 @@ pub mod light {
     impl Lamp { pub fn dim(&self) {} fn hidden(&self) {} }
     impl Clone for Lamp { fn clone(&self) -> Self { Lamp } }
 }
-pub mod prelude { pub use crate::light::*; }
+pub mod prelude { pub use crate::light::*; pub use crate::small::*; }
+pub mod small {
+    #[allow(non_camel_case_types)] pub struct u16;
+    impl crate::light::Shine for u16 {}
+    pub mod u32 {}
+}
 "#;
 
 const APP: &str = r#"
@@ -42,6 +47,12 @@ pub struct Yes4 where Vec<Lamp>: Clone;
 pub struct No1 where Dark: Glow;
 pub struct No2 where Pair<Dark>: Shine;
 pub struct No3 where Vec<Desk>: Clone;
+// `u16` is the struct of the other member. `u32` is that of the language, as the other member has only a module.
+pub struct Yes5 where u16: Glow;
+pub struct Yes6 where u32: Clone;
+pub struct Yes7 where u64: Copy;
+pub struct No4 where u16: Clone;
+pub struct No5 where u32: Glow;
 pub struct Lamps(Lamp);
 pub struct Pairs(Pair<Lamp>);
 "#;
@@ -85,6 +96,8 @@ fn impls_of_other_members_count() {
     let package = |name: &str| {
         format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
     };
+    // Without a known release, no answer is whole.
+    write("rust-toolchain", "1.101.0\n");
     write("core/Cargo.toml", &package("core-lib"));
     write("core/src/lib.rs", CORE);
     let depends = "[dependencies]\ncore-lib = { path = \"../core\" }\n";
@@ -109,8 +122,11 @@ fn impls_of_other_members_count() {
     let impls = app_member.impls(&[&core_member]).expect("impls").remove(0);
 
     for (names, expected) in [
-        (&["Yes1", "Yes2", "Yes3", "Yes4"][..], true),
-        (&["No1", "No2", "No3"][..], false),
+        (
+            &["Yes1", "Yes2", "Yes3", "Yes4", "Yes5", "Yes6", "Yes7"][..],
+            true,
+        ),
+        (&["No1", "No2", "No3", "No4", "No5"][..], false),
     ] {
         for name in names {
             let goals = impls
@@ -119,6 +135,17 @@ fn impls_of_other_members_count() {
             let answer = impls.hold(&[], &goals).expect("an answer");
             assert_eq!(answer, Ok(expected), "{name}");
         }
+    }
+
+    // Without the links, nothing is said about such a type.
+    let app_alone = Member::read(&app.graph, &app.trees, OutsideLinks::default());
+    let app_alone = app_alone.expect("a member");
+    let alone = app_alone.impls(&[&core_member]).expect("impls").remove(0);
+    for name in ["Yes5", "Yes6", "No4", "No5"] {
+        let item = struct_named(&app.graph, name).id.into();
+        let goals = alone.asked_by(item).expect("a question");
+        let answer = alone.hold(&[], &goals).expect("an answer");
+        assert!(answer.is_err(), "{name}: {answer:?}");
     }
 
     // `x.name()` in the root of `app` for an `x` of the type in `of`, and the method that it means

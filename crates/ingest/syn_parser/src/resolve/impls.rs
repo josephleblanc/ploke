@@ -7,7 +7,7 @@
 //! Where the source does not say something, the answer names that place as a doubt. A type of another package is never taken
 //! for one of this package. Lifetimes are not compared.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use ploke_core::IdTrait;
 use uuid::Uuid;
@@ -76,6 +76,7 @@ mod signature;
 mod solve;
 mod text;
 mod ty;
+mod values;
 mod written;
 
 pub use given::StdCall;
@@ -88,8 +89,10 @@ pub use methods::{
 pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
-    Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
+    Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey, TraitRef, Ty,
+    TypeKey,
 };
+pub use values::{Called, FieldTypes, ValueType};
 pub use written::Missing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -158,9 +161,9 @@ pub struct Impls<'a> {
     links: Links<'a>,
     own: Vec<ImplDef>,
     /// The impls of each trait.
-    by_trait: HashMap<TraitKey, Vec<ImplKey>>,
+    by_trait: HashMap<TraitKey, ByType>,
     /// Those of traits of other packages.
-    outside: Vec<ImplKey>,
+    outside: ByType,
     places: HashMap<ImplNodeId, usize>,
     unread: Unread,
     functions: HashMap<FunctionNodeId, &'a FunctionNode>,
@@ -169,8 +172,56 @@ pub struct Impls<'a> {
     local_methods: HashSet<String>,
     /// Whether other packages can use this target.
     has_users: bool,
+    /// Why what is known of `std` may not be what the project has: it is for one release of Rust.
+    release_doubt: Option<Doubt>,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
+}
+
+/// Impls by the type in their header, since a question is nearly always about one type.
+#[derive(Default)]
+struct ByType {
+    of_item: BTreeMap<OrdinaryTypeDefId, Vec<ImplKey>>,
+    /// `impl<T> Shape for T`, `impl Shape for Vec<Lamp>`, or a type that is not known.
+    more: Vec<ImplKey>,
+}
+
+impl ByType {
+    fn add(&mut self, def: &ImplDef) {
+        match &def.self_type {
+            Ty::Item(TypeKey::Own(id), _) if !matches!(id, OrdinaryTypeDefId::TypeAlias(_)) => {
+                self.of_item.entry(*id).or_default().push(def.key);
+            }
+            _ => self.more.push(def.key),
+        }
+    }
+
+    /// Those that can be about `ty`.
+    fn about(&self, ty: &Ty) -> impl Iterator<Item = ImplKey> {
+        let (one, all) = match ty {
+            Ty::Item(TypeKey::Own(id), _) if !matches!(id, OrdinaryTypeDefId::TypeAlias(_)) => {
+                (self.of_item.get(id), None)
+            }
+            Ty::Item(TypeKey::Std(_), _)
+            | Ty::Builtin(_)
+            | Ty::Reference(..)
+            | Ty::Pointer(..)
+            | Ty::Slice(_)
+            | Ty::Array(..)
+            | Ty::Tuple(_)
+            | Ty::Function { .. }
+            | Ty::Never
+            | Ty::Object(_)
+            | Ty::Param(_) => (None, None),
+            _ => (None, Some(self.of_item.values().flatten())),
+        };
+        let of_item = one.into_iter().flatten().chain(all.into_iter().flatten());
+        of_item.chain(&self.more).copied()
+    }
+
+    fn all(&self) -> impl Iterator<Item = ImplKey> {
+        self.of_item.values().flatten().chain(&self.more).copied()
+    }
 }
 
 /// The path of each trait of `std` that ploke knows, without `std::`, and how many parameters it has.
@@ -456,7 +507,18 @@ impl<'a> Member<'a> {
     /// The impls that each target can use, in the order of the trees. `others` are the members that this one depends on, also
     /// through others.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
-        self.impls_among(others, known::known())
+        let context = self.graph.crate_context.as_ref();
+        let release = context.and_then(|context| context.release.as_deref());
+        let doubt = match release {
+            Some(known::RELEASE) => None,
+            Some(_) => Some(Doubt::OtherRelease),
+            None => Some(Doubt::UnknownRelease),
+        };
+        let mut impls = self.impls_among(others, known::known())?;
+        for impls in &mut impls {
+            impls.release_doubt = doubt.clone();
+        }
+        Ok(impls)
     }
 
     /// The same, where `std` says what the standard library has. Without it, ploke knows a part of that.
@@ -553,13 +615,14 @@ impl<'a> Impls<'a> {
             links,
             own: Vec::new(),
             by_trait: HashMap::new(),
-            outside: Vec::new(),
+            outside: ByType::default(),
             places: HashMap::new(),
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
             local_methods: HashSet::new(),
             has_users: true,
+            release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
         };
@@ -653,10 +716,10 @@ impl<'a> Impls<'a> {
             Some(TraitRef {
                 key: TraitKey::Outside { .. },
                 ..
-            }) => self.outside.push(def.key),
+            }) => self.outside.add(def),
             Some(of_trait) => {
                 let of_trait = self.by_trait.entry(of_trait.key.clone()).or_default();
-                of_trait.push(def.key);
+                of_trait.add(def);
             }
             None => {}
         }
@@ -671,8 +734,8 @@ impl<'a> Impls<'a> {
 
     /// The impls of this package whose trait can be this one.
     fn own_of_trait(&self, key: &TraitKey) -> impl Iterator<Item = &ImplDef> {
-        let own = self.by_trait.get(key).into_iter().flatten();
-        own.chain(&self.outside).map(|key| self.def(*key))
+        let own = self.by_trait.get(key).into_iter().flat_map(ByType::all);
+        self.of_one_trait(own, self.outside.all(), key)
     }
 
     /// The impls that can be the one of `key` for `ty`.
@@ -681,10 +744,41 @@ impl<'a> Impls<'a> {
             TraitKey::Std(id) => Some(self.links.known.impls_of(*id, Some(ty))),
             _ => None,
         };
-        let own = self.by_trait.get(key).into_iter().flatten();
-        let own = own.map(|key| self.def(*key));
-        let unread = self.outside.iter().map(|key| self.def(*key));
-        own.chain(of_std.into_iter().flatten()).chain(unread)
+        let own = self.by_trait.get(key).into_iter();
+        let own = own.flat_map(|own| own.about(ty));
+        let own = self.of_one_trait(own, self.outside.about(ty), key);
+        own.chain(of_std.into_iter().flatten())
+    }
+
+    /// `own`, and those of `outside`, which have traits of other packages, that can be of `key`.
+    fn of_one_trait(
+        &self,
+        own: impl Iterator<Item = ImplKey>,
+        outside: impl Iterator<Item = ImplKey>,
+        key: &TraitKey,
+    ) -> impl Iterator<Item = &ImplDef> {
+        let of_std = match key {
+            TraitKey::Std(id) => Some(self.links.known.trait_of(*id)),
+            _ => None,
+        };
+        let outside = outside.map(|key| self.def(key));
+        let outside = outside.filter(move |def| of_std.is_none_or(|of| self.has_items_of(def, of)));
+        own.map(|key| self.def(key)).chain(outside)
+    }
+
+    /// Whether the impl can be of the trait `of` of `std`, which another package can pass on with a new name, as
+    /// `lazy_static` does: `pub use core::ops::Deref as __Deref`. An impl has each item that its trait asks for, and no
+    /// other.
+    fn has_items_of(&self, def: &ImplDef, of: &known::KnownTrait) -> bool {
+        let ImplKey::Own(id) = def.key else {
+            return true;
+        };
+        let node = self.links.impl_nodes[&id];
+        let items = methods::AssocNode::of_impl(node).map(methods::AssocNode::name);
+        let names: Vec<_> = items.chain(def.assoc.keys().map(String::as_str)).collect();
+        names.iter().all(|name| of.can_have(name))
+            && (self.unread.in_impls.contains_key(&id)
+                || of.asked_items().all(|name| names.contains(&name)))
     }
 
     /// The types in the fields of a struct, enum or union.
@@ -865,16 +959,25 @@ impl<'a> Impls<'a> {
 
     // ---- Questions ----
 
+    fn missed(&self, id: Option<OpenId>) -> Option<&super::unresolved::UnresolvedType> {
+        match id? {
+            OpenId::Written(id) => self.links.unlinked.get(&id),
+            OpenId::Code(_) => None,
+        }
+    }
+
     /// The kind of a doubt, with the name that it is about.
     pub fn reason(&self, doubt: &Doubt) -> String {
         match doubt {
-            Doubt::Type(id) => match id.and_then(|id| self.links.unlinked.get(&id)) {
+            Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
+            Doubt::Type(id) => match self.missed(*id) {
                 Some(missed) => {
                     format!("name {} ({})", missed.path.join("::"), missed.cause.label())
                 }
                 None => "type that cannot be read".to_string(),
             },
             Doubt::Consts(..) => "constants".to_string(),
+            Doubt::Paths(a, b) if b.is_empty() => format!("which type? {}", a.join("::")),
             Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
             Doubt::ForeignTrait(TraitKey::Outside { path, id }) if path.is_empty() => {
                 let missed = id.and_then(|id| self.links.unlinked.get(&id));
@@ -887,6 +990,8 @@ impl<'a> Impls<'a> {
             Doubt::ForeignTrait(_) => "default in a trait of std".to_string(),
             Doubt::ForeignType(path) => format!("type {}", path.join("::")),
             Doubt::Partial(path) => format!("std has more: {path}"),
+            Doubt::OtherRelease => "std of another release of Rust".to_string(),
+            Doubt::UnknownRelease => "the release of Rust is not known".to_string(),
             Doubt::Macro(_) => "macro call".to_string(),
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
@@ -998,7 +1103,11 @@ impl<'a> Impls<'a> {
         of_trait: &TraitRef,
     ) -> Result<Answer, SynParserError> {
         let mut solver = Solver::new(self, known);
-        Ok(match solver.choose(ty, of_trait)? {
+        let choice = solver.choose(ty, of_trait)?;
+        if let (Some(doubt), Choice::Found { .. } | Choice::No) = (&self.release_doubt, &choice) {
+            return Ok(Answer::Undecided(vec![doubt.clone()]));
+        }
+        Ok(match choice {
             Choice::Found { by, more, .. } => {
                 // The question itself is asked again, so that a circle through it is seen.
                 drop(more);
@@ -1019,8 +1128,13 @@ impl<'a> Impls<'a> {
     }
 
     /// `ty` with the value of each `<Lamp as Shape>::Unit` in it that has one, if `known` holds.
-    pub fn normal(&self, known: &[Goal], ty: &Ty) -> Result<Ty, SynParserError> {
-        Solver::new(self, known).normal(ty)
+    pub fn normal(
+        &self,
+        known: &[Goal],
+        ty: &Ty,
+    ) -> Result<ploke_core::Answer<Ty, Doubt>, SynParserError> {
+        let ty = Solver::new(self, known).normal(ty)?;
+        Ok(self.as_far_as_known(ploke_core::Answer::All(ty)))
     }
 
     /// Whether all of `goals` hold, if `known` does. `None` if that is not decided, with the reasons.
@@ -1029,10 +1143,12 @@ impl<'a> Impls<'a> {
         known: &[Goal],
         goals: &[Goal],
     ) -> Result<Result<bool, Vec<Doubt>>, SynParserError> {
-        Ok(match Solver::new(self, known).prove(goals.to_vec())? {
-            Eval::Yes => Ok(true),
-            Eval::No => Ok(false),
-            Eval::Maybe(doubts) => Err(doubts),
+        let eval = Solver::new(self, known).prove(goals.to_vec())?;
+        Ok(match (eval, &self.release_doubt) {
+            (Eval::Maybe(doubts), _) => Err(doubts),
+            (_, Some(doubt)) => Err(vec![doubt.clone()]),
+            (Eval::Yes, None) => Ok(true),
+            (Eval::No, None) => Ok(false),
         })
     }
 
@@ -1042,6 +1158,8 @@ impl<'a> Impls<'a> {
         for def in &self.own {
             found.extend(self.applying(def, asked)?);
         }
+        let doubts = found.iter_mut().map(|of: &mut Applying| &mut of.doubts);
+        doubts.for_each(|doubts| doubts.extend(self.release_doubt.clone()));
         Ok(found)
     }
 

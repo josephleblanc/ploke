@@ -14,6 +14,7 @@ mod attributes;
 mod body_macros;
 mod body_names;
 mod body_sites;
+mod body_types;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod calls_in_types;
