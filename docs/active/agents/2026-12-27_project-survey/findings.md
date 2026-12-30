@@ -766,7 +766,7 @@ Not covered: `A<{1 + 2}>` and `A<3>` stay two types, since nothing is computed; 
 - Every `.rs` file in `src` had to be a list of items, also one that `include!` reads as a value, a template, or a module that a `cfg` switches off (`erased-serde` 0.4.6). A file counts now if a `mod` line of the library or a program leads to it. Of the others in `src`, those that do not parse are told to the user.
 - A missing file of a `#[path]` in the source folder was an error, one elsewhere and any other `mod name;` a gap. All are gaps that name the files, where rustc has E0583.
 - `mod name;` in an included file starts at the folder of that file. A byte order mark or `#!` line in one is skipped.
-- One member of a workspace that does not parse kept the others from being indexed.
+- One member of a workspace that does not parse kept the others from being indexed. Now they are, and the user is told which one failed and where. One that was never stored does not count as loaded.
 - A rescan did not notice a change in a file that only the parse finds: outside `src` and the like, behind a link on disk, or included and not named `.rs`.
 
-Left: `strum_macros` 0.26.4 has two functions with one name under `#[rustversion::before(..)]` and `#[rustversion::since(..)]`. They share an ID, so the package is refused. The same in tests of `anyhow`, `bitflags` and `num_enum` costs that test only.
+Left: `strum_macros` 0.26.4 has two functions with one name under `#[rustversion::before(..)]` and `#[rustversion::since(..)]`. They share an ID, so the package is refused. The same in tests of `anyhow`, `bitflags` and `num_enum` costs that test only. A file that a `mod` line or `include!` names outside `src` and that is made only later is noticed when something else changes.
