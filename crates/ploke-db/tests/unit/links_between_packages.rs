@@ -109,6 +109,19 @@ fn workspace() -> TempDir {
     folder
 }
 
+/// Another member needs a package that is not on this machine, and the lock file does not have it. So nobody knows what that one
+/// asks the members for.
+fn hide_features(root: &Path) {
+    let shared = fs::read_to_string(root.join("Cargo.toml")).expect("a manifest");
+    let members = shared.replace("members = [", "members = [\"aside\", ");
+    write(root, "Cargo.toml", &members);
+    write(root, "Cargo.lock", "version = 4\n");
+    let manifest = "[package]\nname = \"aside\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+                    [dependencies]\nploke-is-not-on-disk = \"1\"\n";
+    write(root, "aside/Cargo.toml", manifest);
+    write(root, "aside/src/lib.rs", "");
+}
+
 pub(super) fn index(root: &Path) -> Database {
     let db = Database::init_with_schema().expect("database");
     let parsed = parse_workspace(root, None).expect("the workspace parses");
@@ -562,6 +575,7 @@ pub fn other(_: alone::Neon, _: serde::Neon, _: base::Neo) {}
     let needs = "[dependencies]\nalone = { path = \"../alone\" }\nbase = { path = \"../base\" }\n\
                  middle = { path = \"../middle\" }\nserde = \"1\"\n";
     member("app", needs, app);
+    hide_features(root);
     folder
 }
 
@@ -732,6 +746,7 @@ fn a_type_in_a_signature_leads_to_its_definition() {
 fn links_follow_when_a_member_is_stored_again() {
     let folder = workspace();
     let root = folder.path();
+    hide_features(root);
     let db = index(root);
 
     // Nothing changed: no row is written.
@@ -782,7 +797,7 @@ fn links_follow_when_a_member_is_stored_again() {
     assert_same(outcomes(&db), now);
     assert_like_new(&db, root);
 
-    // `core` gets a feature that is off, and `app` sees that through the one in the middle.
+    // `core` gets a feature that can be on, and `app` sees that through the one in the middle.
     let manifest = fs::read_to_string(root.join("core/Cargo.toml")).expect("the manifest");
     write(
         root,
@@ -1058,17 +1073,29 @@ fn a_name_behind_a_feature_that_is_off_has_its_own_cause() {
         "[dependencies]\n",
         "[features]\nextra = []\n[dependencies]\n",
     );
+    // Off in the build, so the item is not there
+    assert!(outcomes(&index(root)).contains(&extra("NotExported")));
+
+    let linked = (
+        "core_lib::Extra".into(),
+        "Import".into(),
+        "struct crate::Extra".into(),
+    );
+    let (path, asks) = (
+        "path = \"../core\"",
+        "path = \"../core\", features = [\"extra\"]",
+    );
+    edit("middle/Cargo.toml", path, asks);
+    assert!(outcomes(&index(root)).contains(&linked));
+    edit("middle/Cargo.toml", asks, path);
+
+    hide_features(root);
     assert!(outcomes(&index(root)).contains(&extra("MaybeFromFeature")));
 
     edit(
         "core/Cargo.toml",
         "extra = []",
         "default = [\"extra\"]\nextra = []",
-    );
-    let linked = (
-        "core_lib::Extra".into(),
-        "Import".into(),
-        "struct crate::Extra".into(),
     );
     assert!(outcomes(&index(root)).contains(&linked));
 }
@@ -1109,15 +1136,21 @@ fn a_name_is_of_std_only_if_nothing_else_can_have_it() {
     let uses = "[dependencies]\nbase = { path = \"../base\" }\noption = { path = \"../option\" }\n";
     member("app", uses, app);
 
-    let found = outcomes(&index(root));
-    let causes = |name: &str| {
+    let causes_in = |found: &BTreeSet<(String, String, String)>, name: &str| {
         let of_name = found
             .iter()
             .filter(|(path, kind, _)| kind == "Ordinary" && path.rsplit("::").next() == Some(name));
         of_name
-            .map(|(_, _, end)| end.as_str())
+            .map(|(_, _, end)| end.clone())
             .collect::<BTreeSet<_>>()
     };
+    // The feature of `option` is off, so the name cannot be there
+    let of_std = BTreeSet::from(["StandardLibrary".to_string()]);
+    assert_eq!(causes_in(&outcomes(&index(root)), "Option"), of_std);
+
+    hide_features(root);
+    let found = outcomes(&index(root));
+    let causes = |name: &str| causes_in(&found, name);
     let expected = [
         ("Vec", "StandardLibrary"),
         ("String", "MaybeFromMacro base::noisy::String"),
@@ -1126,10 +1159,10 @@ fn a_name_is_of_std_only_if_nothing_else_can_have_it() {
         ("Box", "MaybeFromMacro base::noisy::Box"),
     ];
     for (name, cause) in expected {
-        assert_eq!(causes(name), BTreeSet::from([cause]), "{name}");
+        assert_eq!(causes(name), BTreeSet::from([cause.to_string()]), "{name}");
     }
-    let of_maps = BTreeSet::from(["MaybeFromMacro base::both::HashMap", "StandardLibrary"]);
-    assert_eq!(causes("HashMap"), of_maps);
+    let of_maps = ["MaybeFromMacro base::both::HashMap", "StandardLibrary"];
+    assert_eq!(causes("HashMap"), of_maps.map(str::to_string).into());
 }
 
 /// What each gap of an item is, but for the possible users: `(gap, package or cause, count)`.

@@ -1234,6 +1234,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             End::OwnSelf | End::Header(_) => {
                 match self.type_at_end(&end, None, Missing::Open)? {
                     Ty::Item(TypeKey::Own(id), _) => Leads::one(LeadTo::Item(id.into())),
+                    Ty::Open(_) => Leads::gap(BodyCause::NeedsTypes),
                     // Whatever it is, the header of the impl names it.
                     _ if is_type => return Ok(None),
                     _ if matches!(end, End::Header(_)) => Leads::one(LeadTo::InCode),
@@ -1548,7 +1549,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             LeadTo::InCode | LeadTo::Foreign(_) => return Ok(Err(TypeGap::InCode)),
             LeadTo::Item(_) | LeadTo::Std(_) => return Ok(Err(TypeGap::Missed)),
         };
-        Ok(Ok(Constructor { of, variant }))
+        Ok(match of {
+            Ty::Open(_) => Err(TypeGap::Written),
+            of => Ok(Constructor { of, variant }),
+        })
     }
 
     /// What `path` is as a value, or why nobody knows it.
@@ -1563,11 +1567,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             Ok(to) => to,
             Err(gap) => return Ok(Err(gap)),
         };
-        if let Ok(of) = self.constructor(id, leads, Namespace::Value)?
-            && impls.fields_of(&of.of, of.variant.as_deref())?.is_some()
-        {
-            return Ok(Ok(Named::Made { of, is_called }));
-        }
+        let constructor = match self.constructor(id, leads, Namespace::Value)? {
+            Ok(of) if impls.fields_of(&of.of, of.variant.as_deref())?.is_some() => {
+                return Ok(Ok(Named::Made { of, is_called }));
+            }
+            other => other,
+        };
         let path = &self.code[id];
         let args = self.args_of(path);
         let item = |scheme, on| {
@@ -1626,7 +1631,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => Err(TypeGap::InCode),
-            LeadTo::Item(_) | LeadTo::Std(_) => Err(TypeGap::Missed),
+            LeadTo::Item(_) | LeadTo::Std(_) => Err(constructor.err().unwrap_or(TypeGap::Missed)),
         })
     }
 

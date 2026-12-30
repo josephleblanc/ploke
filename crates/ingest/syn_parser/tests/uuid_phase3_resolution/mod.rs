@@ -35,6 +35,9 @@ mod derives;
 pub mod every_variant;
 pub mod extern_blocks;
 #[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "body_uses")]
+mod impls_in_code;
+#[cfg(feature = "typed_type_graph")]
 pub mod impls_of_type;
 mod macro_calls;
 #[cfg(feature = "typed_type_graph")]

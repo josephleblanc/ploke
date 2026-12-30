@@ -157,11 +157,7 @@ impl<'a> Impls<'a> {
         // An attribute can also change the fields.
         running.doubt(self.macros_on(id).map(Doubt::Macro));
         if !has_one {
-            let call = self.unread.calls.first();
-            running.doubt(call.copied().map(Doubt::Macro));
-            if self.local_methods.contains("drop") {
-                running.doubt([Doubt::Local("drop".to_string())]);
-            }
+            running.doubt(self.without_node());
         }
     }
 

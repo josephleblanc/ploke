@@ -9,9 +9,10 @@ use std::process::{Command, Stdio};
 use super::cut::{Cut, Cuts};
 use super::doors::{Door, Doors};
 use super::drops::Below;
-use super::names::{Name, around, is_std};
+use super::names::{Name, around, is_std, numbers};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
+use crate::reach::closures::Number;
 
 /// Something that a function can reach.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -155,6 +156,16 @@ impl Program {
         let exact = self.by_key.get(&name.key());
         let found = exact.or_else(|| self.by_loose.get(&name.loose_key()?));
         found.into_iter().flatten().map(|at| *at as usize).collect()
+    }
+
+    /// Those of them that can be this closure.
+    pub fn numbered(&self, name: &Name, number: &Number) -> Vec<usize> {
+        let mut found = self.named(name);
+        found.retain(|at| {
+            let numbers = numbers(&self.functions[*at].name.path);
+            numbers.is_none_or(|numbers| number.can_be(&numbers))
+        });
+        found
     }
 
     /// How many different closures a function has here. All have one name in the pieces.
@@ -548,13 +559,19 @@ impl Code {
     }
 
     /// A closure counts for the function that it is written in, also if that only makes it. The code of an `async fn` is one,
-    /// too. Not for `std`, which is not judged.
+    /// too. In the same way it counts for the closures around it. Not for `std`, which is not judged.
     fn add_closures(&self, calls: &mut [Vec<u32>]) {
         let mut closures: HashMap<&str, Vec<u32>> = HashMap::new();
         for (at, function) in self.functions.iter().enumerate() {
-            let around = around(&function.text);
-            if around != function.text && !is_std(function.name.package()) {
-                closures.entry(around).or_default().push(at as u32);
+            let (mut text, outer) = (&function.text[..], around(&function.text));
+            if is_std(function.name.package()) {
+                continue;
+            }
+            while text != outer
+                && let Some((before, _)) = text.rsplit_once("::")
+            {
+                closures.entry(before).or_default().push(at as u32);
+                text = before;
             }
         }
         for (at, function) in self.functions.iter().enumerate() {

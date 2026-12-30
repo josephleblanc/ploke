@@ -30,9 +30,10 @@ define_schema!(DependencySchema {
     features: "[String]",
 });
 
-// The features that a crate has. What one that is off would bring is not in the graph. Cargo builds a package with all
-// features that others ask for, ploke reads it with its default ones. So a feature that is off here and on in the build
-// has code that runs and that no other table has.
+// The features that a crate has. A member is read with those that `cargo build --workspace` gives it, its tests with those of
+// `cargo test --workspace`. What a feature brings that is off in both is not in the graph. The build can still have it if
+// `in_build` is not false: the library also runs while others are compiled, with other features, or a package is not on
+// this machine.
 define_schema!(CrateFeatureSchema {
     "crate_feature" keyed_by [name],
     owner_id: "Uuid",
@@ -40,6 +41,8 @@ define_schema!(CrateFeatureSchema {
     name: "String",
     // Whether the crate was read with it.
     is_on: "Bool",
+    // Whether its tests were read with it.
+    in_tests: "Bool",
     // Whether `cargo build --workspace` or `cargo test --workspace` turns it on. Null if that is not known, since a
     // package is not on this machine.
     in_build: "Bool?",

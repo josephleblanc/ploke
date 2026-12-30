@@ -20,6 +20,8 @@ use super::bodies::Place;
 use super::shape::{Fit, Hidden, Shape};
 use super::types::{Step, Typed, Types};
 
+/// The label of a type that ploke must know and does not.
+pub const FAULT: &str = "fault in types";
 const NAME: &str = "name";
 const PARAM: &str = "parameter";
 const LOCAL: &str = "local name";

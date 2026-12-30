@@ -2,6 +2,8 @@
 
 use ploke_core::Answer;
 
+use super::closures::Number;
+
 /// All code that can run, also code that nobody could read. Whatever is missing here cannot be reported as open, so each source
 /// of facts has to add a piece with a gap for it.
 #[derive(Debug, Default)]
@@ -9,6 +11,8 @@ pub struct Facts {
     pub pieces: Vec<Piece>,
     /// Functions under a `cfg` that is off. Nothing is known about them.
     pub switched_off: usize,
+    /// What to say about lines of the list that lead to no item here.
+    pub list_notes: Vec<String>,
 }
 
 /// The number of a piece in [`Facts::pieces`].
@@ -30,6 +34,8 @@ pub struct Piece {
     pub file: String,
     pub line: usize,
     pub is_test: bool,
+    /// For a closure: which one of its function.
+    pub closure: Option<Number>,
     /// Whether its own code has something like `a + b` on numbers, which can panic. Macros, methods and `x[i]` have a gap anyway.
     pub can_panic: bool,
     pub runs: Answer<Vec<Step>, Gap>,

@@ -12,7 +12,7 @@ use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
     KnownPackages, ManifestKind, ParseWorkspaceConfig,
     compilation_unit::CompilationUnitDimensionRequest,
-    discovery::run_discovery_phase,
+    discovery::discover_with_packages,
     discovery::workspace::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
@@ -339,7 +339,7 @@ pub fn is_crate_current(
     root: &Path,
 ) -> Result<bool, ploke_error::Error> {
     let root = root.to_path_buf();
-    let found = match run_discovery_phase(None, std::slice::from_ref(&root)) {
+    let found = match discover_with_packages(&root, known) {
         Ok(found) => found,
         Err(error) => {
             // Whoever parses the crate next gets this error.

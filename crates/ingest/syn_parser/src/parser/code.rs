@@ -302,6 +302,8 @@ pub struct Closure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MacroCall {
     pub path: PathId,
+    /// Whether `impl` or another call stands in the brackets. If not, a macro that makes no impl itself passes none on.
+    pub has_impl: bool,
     pub made: Expanded,
 }
 
@@ -666,10 +668,22 @@ pub enum Statement {
         /// `else { .. }`
         other: Option<ExprId>,
     },
-    /// `is_value`: the value of the block, as the last one without `;`.
-    Expr { code: ExprId, is_value: bool },
+    Expr {
+        code: ExprId,
+        end: StatementEnd,
+    },
     /// `macro_rules! name { .. }`
     Macro(MacroRulesId),
+}
+
+/// How an expression ends that is a statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatementEnd {
+    /// The last one, without a `;`: the value of the block.
+    Value,
+    /// Something comes after it without a `;`: `if a { b(); }`. rustc takes only `()` there.
+    Block,
+    Semicolon,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -768,6 +782,8 @@ pub struct Generics {
     pub params: Box<[Name]>,
     /// What stands before each `:`, and one of the traits after it.
     pub bounds: Box<[(TypeRefId, PathId)]>,
+    /// The same with no trait after it: `T: 'static`.
+    pub without_traits: Box<[TypeRefId]>,
 }
 
 impl Code {

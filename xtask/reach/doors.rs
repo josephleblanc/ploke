@@ -3,7 +3,7 @@
 //!
 //! Everything here is only named, nothing is called. An entry of the list that is missing here is an error of the tool.
 #![feature(dirfd, exitcode_exit_method, file_buffered, linux_pidfd, rename_noreplace, set_permissions_nofollow)]
-#![feature(unix_mkfifo, unix_send_signal)]
+#![feature(unix_mkfifo, unix_send_signal, alloc_error_hook, panic_always_abort, panic_update_hook, stdio_swap)]
 #![allow(deprecated, unused_imports)]
 
 use std::any::{type_name, type_name_of_val as of};
@@ -96,6 +96,25 @@ fn of_std() {
     door("std::process::abort", of(&process::abort));
     unseen("std::intrinsics::abort");
 
+    door("std::env::set_current_dir", of(&std::env::set_current_dir::<Text>));
+    door("std::env::set_var", of(&std::env::set_var::<Text, Text>));
+    door("std::env::remove_var", of(&std::env::remove_var::<Text>));
+
+    door("std::panic::set_hook", of(&std::panic::set_hook));
+    door("std::panic::take_hook", of(&std::panic::take_hook));
+    type Hook = fn(&(dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static), &std::panic::PanicHookInfo<'_>);
+    door("std::panic::update_hook", of(&std::panic::update_hook::<Hook>));
+    door("std::panic::always_abort", of(&std::panic::always_abort));
+    door("std::alloc::set_alloc_error_hook", of(&std::alloc::set_alloc_error_hook));
+    door("std::alloc::take_alloc_error_hook", of(&std::alloc::take_alloc_error_hook));
+    of_trait("std::os::unix::io::StdioExt", of(&<std::io::Stdin as unix::io::StdioExt>::set_fd::<File>));
+
+    // For a `SocketAddr` or an `IpAddr` it only passes the value on.
+    use std::net::ToSocketAddrs as Lookup;
+    door("std::net::ToSocketAddrs", of(&<str as Lookup>::to_socket_addrs));
+    door("std::net::ToSocketAddrs", of(&<String as Lookup>::to_socket_addrs));
+    door("std::net::ToSocketAddrs", of(&<(Text, u16) as Lookup>::to_socket_addrs));
+    door("std::net::ToSocketAddrs", of(&<(String, u16) as Lookup>::to_socket_addrs));
     door("std::net::TcpStream", type_name::<std::net::TcpStream>());
     door("std::net::TcpListener", type_name::<std::net::TcpListener>());
     door("std::net::UdpSocket", type_name::<std::net::UdpSocket>());
@@ -196,6 +215,7 @@ mod outside {
         );
 
         module("tokio::net", "tokio::net", type_name::<tokio::net::TcpStream>());
+        module("tokio::signal", "tokio::signal", of(&tokio::signal::ctrl_c));
         door("reqwest::get", of(&reqwest::get::<Text>));
         door("reqwest::Client", type_name::<reqwest::Client>());
         door("reqwest::ClientBuilder", type_name::<reqwest::ClientBuilder>());

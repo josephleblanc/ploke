@@ -140,12 +140,10 @@ pub(super) enum Stands {
     /// With the place that the value comes from.
     Pat(Origin),
     Type,
-    /// Any number of statements and items. `has_end`: it has a `;` or something after it, so nothing in it is the value
-    /// of the block.
+    /// Any number of statements and items.
     Statements {
         /// Its number among the blocks.
         block: Option<usize>,
-        has_end: bool,
     },
 }
 
@@ -316,10 +314,9 @@ impl<'a> Lowering<'a> {
     }
 
     /// A call that is a statement.
-    pub(super) fn statement_call(&mut self, call: &syn::Macro, has_end: bool) -> ExprId {
+    pub(super) fn statement_call(&mut self, call: &syn::Macro) -> ExprId {
         let number = self.code.macro_calls.len();
-        let block = None;
-        let id = self.macro_call(call, Stands::Statements { block, has_end });
+        let id = self.macro_call(call, Stands::Statements { block: None });
         self.link(LinkKind::Call(number));
         id
     }
@@ -507,37 +504,27 @@ impl<'a> Lowering<'a> {
         let Parts {
             items,
             imports,
-            mut statements,
+            statements,
             made_names,
         } = self.statements(&all.iter().collect::<Vec<_>>(), false);
         let more = self.block_with(call).expect("it stands in a block");
         more.items.extend(items);
         more.imports.extend(imports);
         more.made_names.extend(made_names);
-        self.keep_statements(call, &mut statements);
-        if let Stands::Statements {
-            block: Some(block), ..
-        } = call.stands
-        {
+        self.keep_statements(call, statements);
+        if let Stands::Statements { block: Some(block) } = call.stands {
             self.stand_in_block(0, block);
         }
     }
 
-    fn keep_statements(&mut self, call: &OpenCall, statements: &mut Vec<Statement>) {
-        if let Stands::Statements { has_end: true, .. } = call.stands
-            && let Some(Statement::Expr { is_value, .. }) = statements.last_mut()
-        {
-            *is_value = false;
-        }
-        self.made
-            .statements
-            .insert(call.number, std::mem::take(statements));
+    fn keep_statements(&mut self, call: &OpenCall, statements: Vec<Statement>) {
+        self.made.statements.insert(call.number, statements);
     }
 
     /// What is added to the block in which the call is a statement.
     fn block_with(&mut self, call: &OpenCall) -> Option<&mut More> {
         match call.stands {
-            Stands::Statements { block, .. } => {
+            Stands::Statements { block } => {
                 let block = block.expect("the block has been read");
                 Some(self.made.blocks.entry(block).or_default())
             }
@@ -561,8 +548,8 @@ impl<'a> Lowering<'a> {
         let made = match self.block_with(call) {
             None => Expanded::Expr(code),
             Some(_) => {
-                let is_value = true;
-                self.keep_statements(call, &mut vec![Statement::Expr { code, is_value }]);
+                let end = StatementEnd::Value;
+                self.keep_statements(call, vec![Statement::Expr { code, end }]);
                 Expanded::Statements
             }
         };
@@ -597,6 +584,7 @@ impl<'a> Lowering<'a> {
             for statement in std::mem::take(&mut block.statements) {
                 self.with_made(statement, &mut statements);
             }
+            only_last_is_value(&mut statements, false);
             block.statements = statements.into();
             let add = |old: &mut Box<[Item]>| {
                 let mut all = std::mem::take(old).into_vec();
@@ -623,18 +611,19 @@ impl<'a> Lowering<'a> {
     /// The statement, and after it those that it has made.
     fn with_made(&mut self, mut statement: Statement, all: &mut Vec<Statement>) {
         let mut made = Vec::new();
-        if let Statement::Expr { code, is_value } = &mut statement
+        if let Statement::Expr { code, end } = &mut statement
             && let Expr::Macro(call) = self.code[*code]
             && let Some(number) = self.code.macro_calls.find(call)
             && let Some(own) = self.made.statements.remove(&number)
         {
             made = own;
-            // `f!();` can end in another call, whose statements were made without the `;`
-            if !std::mem::replace(is_value, false)
-                && let Some(Statement::Expr { is_value, .. }) = made.last_mut()
+            // The `;` after the call ends the last one
+            if let (StatementEnd::Semicolon, Some(Statement::Expr { end, .. })) =
+                (*end, made.last_mut())
             {
-                *is_value = false;
+                *end = StatementEnd::Semicolon;
             }
+            *end = StatementEnd::Semicolon;
         }
         all.push(statement);
         for statement in made {

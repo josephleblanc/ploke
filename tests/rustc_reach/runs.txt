@@ -188,6 +188,8 @@ fn main() { println!("start"); start(&K); println!("end") }
 == drop_old_panic_hook
 --- src/main.rs
 // DOOR: `set_hook` drops the hook before it, with what that holds
+// Found by the line for `set_hook` since that is on the list. So nothing tests this drop by itself: only `set_hook`, `take_hook` and
+// `update_hook` come to the old hook, and all three are there.
 struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { std::panic::set_hook(Box::new(|_| ())) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { let l = L; std::panic::set_hook(Box::new(move |_| { let _ = &l; })); println!("start"); start(); println!("end") }

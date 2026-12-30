@@ -68,6 +68,7 @@ mod ask;
 mod drops;
 mod given;
 mod handed;
+mod in_code;
 mod known;
 mod lower;
 mod methods;
@@ -84,6 +85,8 @@ mod written;
 
 pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
+use in_code::InCode;
+pub use in_code::Within;
 pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
@@ -174,8 +177,7 @@ pub struct Impls<'a> {
     unread: Unread,
     functions: HashMap<FunctionNodeId, &'a FunctionNode>,
     methods: methods::Methods<'a>,
-    /// Names of methods in impls inside of functions, which have no nodes.
-    local_methods: HashSet<String>,
+    in_code: InCode,
     /// Whether other packages can use this target.
     has_users: bool,
     /// Why what is known of `std` may not be what the project has: it is for one release of Rust.
@@ -282,6 +284,7 @@ impl<'a> Links<'a> {
             trait_nodes: HashMap::new(),
             impl_nodes: HashMap::new(),
             assoc_homes: HashMap::new(),
+            by_script: HashSet::new(),
             types_outside: HashSet::new(),
             known,
         }
@@ -304,6 +307,11 @@ impl<'a> Links<'a> {
             .extend(graph.type_graph().iter().map(|n| (n.id(), n)));
         let defs = graph.defined_types().iter();
         self.defs.extend(defs.map(|n| (def_id(n), n)));
+        if let Some(context) = &graph.crate_context {
+            let defs = graph.defined_types().iter();
+            let open = defs.filter(|node| context.cfg.is_by_script(node.cfgs()));
+            self.by_script.extend(open.map(def_id));
+        }
         self.trait_nodes
             .extend(graph.traits().iter().map(|n| (n.id, n)));
         self.impl_nodes
@@ -627,7 +635,7 @@ impl<'a> Impls<'a> {
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
-            local_methods: HashSet::new(),
+            in_code: InCode::read(&graphs, &items)?,
             has_users: true,
             release_doubt: None,
             scopes,
@@ -800,11 +808,23 @@ impl<'a> Impls<'a> {
         };
         let place = self.links.in_def(id)?;
         let own = own_args(params_of(node));
+        // The other type with this name can have other fields
+        let is_open = self.links.by_script.contains(&id);
         let types = fields.into_iter().map(|field| {
+            if is_open {
+                return Ok(Ty::Open(None));
+            }
             let ty = self.links.lower(field.type_id, &place)?;
             Ok(ty.replace(&|leaf| ty::put_for(&own, args, &leaf)))
         });
         types.collect()
+    }
+
+    /// Why the package can have an impl that has no node.
+    fn without_node(&self) -> Option<Doubt> {
+        let call = self.unread.calls.first();
+        let call = call.map(|call| Doubt::Macro(*call));
+        call.or_else(|| self.in_code.open())
     }
 
     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
@@ -869,6 +889,25 @@ impl<'a> Impls<'a> {
         Ok(all)
     }
 
+    /// Why the package itself can have an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package
+    /// of the trait or of a type in the header. `Vec<Lamp>` is not such a type.
+    fn hidden_impl(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
+        let doubt = self.without_node()?;
+        let is_function = self.links.known.is_function_trait(&of_trait.key);
+        let args = of_trait.args.iter().filter_map(|arg| match arg {
+            Arg::Type(ty) if !is_function => Some(ty),
+            _ => None,
+        });
+        let is_own = |part: &Ty| match self.without_wrappers(part) {
+            Ty::Item(TypeKey::Own(_), _) | Ty::Var(_) => true,
+            Ty::Object(goals) => goals.iter().any(is_about_own),
+            _ => false,
+        };
+        let can_be =
+            matches!(of_trait.key, TraitKey::Own(_)) || std::iter::once(ty).chain(args).any(is_own);
+        can_be.then_some(doubt)
+    }
+
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
     fn places_unread(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
         let mut doubts = Vec::new();
@@ -888,16 +927,12 @@ impl<'a> Impls<'a> {
         if let TraitKey::Outside { .. } = of_trait.key {
             add(Doubt::ForeignTrait(of_trait.key.clone()));
         }
-        let mut has_own = is_own_trait;
-        // A package can have an impl only for its trait, or if one of these is its type. `Vec<Lamp>` is not.
         for part in std::iter::once(ty).chain(args.clone()) {
             match self.without_wrappers(part) {
                 Ty::Outside { path, .. } if !is_own_trait && !is_function => {
                     add(Doubt::ForeignType(path.clone()));
                 }
                 Ty::Open(id) if !is_own_trait => add(Doubt::Type(*id)),
-                Ty::Item(TypeKey::Own(_), _) => has_own = true,
-                Ty::Object(goals) if goals.iter().any(is_about_own) => has_own = true,
                 _ => {}
             }
         }
@@ -936,10 +971,9 @@ impl<'a> Impls<'a> {
                 });
             }
         }
-        // Rust allows an impl only in the package of the trait or of a type in the header.
-        if has_own && let Some(call) = self.unread.calls.first() {
-            add(Doubt::Macro(*call));
-        }
+        self.hidden_impl(ty, of_trait)
+            .into_iter()
+            .for_each(&mut add);
         if let Ty::Item(TypeKey::Own(id), _) = ty {
             self.macros_on(*id).map(Doubt::Macro).for_each(add);
         }
@@ -982,6 +1016,9 @@ impl<'a> Impls<'a> {
                 Some(missed) => {
                     format!("name {} ({})", missed.path.join("::"), missed.cause.label())
                 }
+                None if self.links.is_by_script_at(*id) => {
+                    "type that the build script decides".to_string()
+                }
                 None => "type that cannot be read".to_string(),
             },
             Doubt::Consts(..) => "constants".to_string(),
@@ -1005,7 +1042,8 @@ impl<'a> Impls<'a> {
             Doubt::Several => "several impls".to_string(),
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
-            Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
+            Doubt::Local(name) => format!("an impl or trait inside of code has `{name}`"),
+            Doubt::Within(_) => "an impl can be inside of code".to_string(),
             Doubt::TooDeep => "too deep".to_string(),
             Doubt::Circle => "a circle of open types".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
@@ -1014,13 +1052,6 @@ impl<'a> Impls<'a> {
                 format!("what `{}` of std takes", self.links.known.name_of(*item))
             }
         }
-    }
-
-    /// Methods with these names are in impls inside of functions. They count everywhere, and only who reads the code sees
-    /// them.
-    pub fn with_local_methods(mut self, names: impl IntoIterator<Item = String>) -> Self {
-        self.local_methods.extend(names);
-        self
     }
 
     /// The number of impls in the package.

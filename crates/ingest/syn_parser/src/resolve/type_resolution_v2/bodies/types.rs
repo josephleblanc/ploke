@@ -24,7 +24,7 @@ use super::*;
 use crate::parser::code::{
     Block, BlockId, BlockKind, CallId, Closure, Code, Expanded, Expr, ExprId, Literal, LocalId,
     MacroCallId, MathOp, MethodCallId, Name, NotExpanded, OperatorId, OperatorKind, Param, Pat,
-    PatId, PathId, Statement, TypeRefId,
+    PatId, PathId, Statement, StatementEnd, TypeRefId,
 };
 use infer::{Closing, Joined, Unknowns};
 pub use infer::{Rule, Rules};
@@ -38,6 +38,8 @@ pub enum TypeGap {
     Name(Box<BodyCause>),
     /// The name can lead to more than one thing.
     Several,
+    /// The value never comes, so it is of any type that is needed there, and no other code says which.
+    Never,
     /// The macro call is not expanded.
     Macro(NotExpanded),
     /// Only other expressions say it: `Vec::new()`, `None`, `let x;`.
@@ -92,6 +94,7 @@ impl TypeGap {
             Self::Value => "call of a value",
             Self::Join => "arms of different types",
             Self::End => "end of a block",
+            Self::Never => "value that never comes",
             Self::InCode => "item in the body",
             Self::Package => "type of another package",
             Self::Std => "type from std",
@@ -1540,8 +1543,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         };
         let Block { statements, .. } = &self.code[id];
         let mut tail = None;
-        for (at, statement) in statements.iter().enumerate() {
-            let is_last = at + 1 == statements.len();
+        for statement in statements {
             match statement {
                 Statement::Let {
                     pat,
@@ -1562,8 +1564,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     }
                     let ty = match (written, found) {
                         (Some(ty), _) => ty,
-                        // The edition says what a value is that never comes.
-                        (None, Some(ty)) if self.kind(ty) == Kind::Never => self.hole(TypeGap::End),
+                        (None, Some(ty)) if self.kind(ty) == Kind::Never => self.never_comes(),
                         (None, Some(ty)) => ty,
                         (None, None) => self.open(),
                     };
@@ -1571,15 +1572,21 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 }
                 Statement::Expr {
                     code,
-                    is_value: false,
+                    end: StatementEnd::Semicolon,
                 } => {
                     self.free(*code)?;
                 }
                 // `if x {}` among other statements
-                Statement::Expr { code, .. } if !is_last => {
+                Statement::Expr {
+                    code,
+                    end: StatementEnd::Block,
+                } => {
                     self.expr_as(*code, self.basic.unit)?;
                 }
-                Statement::Expr { code, .. } => {
+                Statement::Expr {
+                    code,
+                    end: StatementEnd::Value,
+                } => {
                     tail = Some(match expected.is() {
                         Some(ty) => {
                             self.expr_as(*code, ty)?;

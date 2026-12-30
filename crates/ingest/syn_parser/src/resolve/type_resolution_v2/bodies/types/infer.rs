@@ -848,7 +848,11 @@ impl<'a> Typing<'_, 'a, '_> {
         if let Some(ty) = all.wanted.or(all.found) {
             return ty;
         }
-        // None of them comes. Later code or the edition says it (R7).
+        self.never_comes()
+    }
+
+    /// The type of a value that never comes: later code or the edition says it (R7).
+    pub(super) fn never_comes(&mut self) -> TyAt {
         let ty = self.open();
         if let Kind::Unknown(number) = self.table.kind(ty) {
             self.unknowns.never.push(number);
@@ -1262,7 +1266,7 @@ impl<'a> Typing<'_, 'a, '_> {
         self.settle()?;
         for number in std::mem::take(&mut self.unknowns.never) {
             let ty = self.table.unknown(number);
-            self.withhold(ty, &TypeGap::End);
+            self.withhold(ty, &TypeGap::Never);
         }
         self.withhold_numbers();
         let mut next = self.unknowns.first;

@@ -3,7 +3,7 @@
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
 use ploke_mbe::DerivePath;
-use proc_macro2::{Span, TokenStream, TokenTree};
+use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
 use syn::spanned::Spanned as _;
@@ -38,6 +38,22 @@ pub(in crate::parser) struct Lowering<'a> {
     known: HashMap<Box<str>, Name>,
     /// Where the value of the pattern comes from that is being read.
     from: Origin,
+}
+
+/// Whether `impl` or a macro call stands in the tokens.
+fn can_have_impl(tokens: TokenStream) -> bool {
+    let mut is_name = false;
+    tokens.into_iter().any(|token| {
+        let was_name = std::mem::replace(&mut is_name, matches!(token, TokenTree::Ident(_)));
+        match token {
+            TokenTree::Ident(name) => name == "impl",
+            TokenTree::Group(group) => can_have_impl(group.stream()),
+            TokenTree::Punct(sign) => {
+                was_name && sign.as_char() == '!' && sign.spacing() == Spacing::Alone
+            }
+            TokenTree::Literal(_) => false,
+        }
+    })
 }
 
 impl<'a> Lowering<'a> {
@@ -876,6 +892,7 @@ impl<'a> Lowering<'a> {
             self.place_of_macro(call),
             MacroCall {
                 path,
+                has_impl: can_have_impl(call.tokens.clone()),
                 made: Expanded::Not(NotExpanded::NotReached),
             },
         )
@@ -1155,14 +1172,19 @@ impl<'a> Lowering<'a> {
                         other: self.maybe(other.map(|(_, other)| other)),
                     });
                 }
-                syn::Stmt::Item(syn::Item::Use(_)) => {}
+                syn::Stmt::Item(syn::Item::Use(own)) => {
+                    let conditions = extract_cfg_strings(&own.attrs);
+                    if self.active_cfg.includes(&conditions) {
+                        only_last_is_value(&mut statements, true);
+                    }
+                }
                 syn::Stmt::Item(syn::Item::Macro(own)) => {
                     if self.is_active(&own.attrs) {
                         self.words(own.mac.tokens.clone(), &mut made_names);
                         statements.push(match &own.ident {
                             None => Statement::Expr {
-                                code: self.statement_call(&own.mac, !is_last),
-                                is_value: false,
+                                code: self.statement_call(&own.mac),
+                                end: end_of(own.semi_token),
                             },
                             Some(macro_name) => {
                                 let id = self.ids.apart(self.at(own.span()));
@@ -1175,20 +1197,16 @@ impl<'a> Lowering<'a> {
                     }
                 }
                 syn::Stmt::Item(item) => {
-                    let found = self.item(item);
-                    // `loop {} fn glow() {}`
-                    if found.is_some()
-                        && let Some(Statement::Expr { is_value, .. }) = statements.last_mut()
-                    {
-                        *is_value = false;
+                    if let Some(item) = self.item(item) {
+                        items.push(item);
+                        only_last_is_value(&mut statements, true);
                     }
-                    items.extend(found);
                 }
                 syn::Stmt::Expr(code, end) => {
                     if self.is_active(attributes_of(code)) {
                         statements.push(Statement::Expr {
                             code: self.expr(code),
-                            is_value: end.is_none(),
+                            end: end_of(*end),
                         });
                     }
                 }
@@ -1201,13 +1219,15 @@ impl<'a> Lowering<'a> {
                         let is_expr = is_value && is_last && has_end && !is_brace;
                         let code = match is_expr {
                             true => self.macro_call(&own.mac, Stands::Expr),
-                            false => self.statement_call(&own.mac, !is_value || !is_last),
+                            false => self.statement_call(&own.mac),
                         };
-                        statements.push(Statement::Expr { code, is_value });
+                        let end = end_of(own.semi_token);
+                        statements.push(Statement::Expr { code, end });
                     }
                 }
             }
         }
+        only_last_is_value(&mut statements, false);
         let mut seen = HashSet::new();
         made_names.retain(|name| seen.insert(*name));
         Parts {
@@ -1278,6 +1298,7 @@ impl<'a> Lowering<'a> {
 
     fn generics(&mut self, generics: &syn::Generics) -> Generics {
         let (mut params, mut bounds) = (Vec::new(), Vec::new());
+        let mut without_traits = Vec::new();
         for param in &generics.params {
             match param {
                 syn::GenericParam::Type(own) => {
@@ -1304,6 +1325,9 @@ impl<'a> Lowering<'a> {
                 syn::WherePredicate::Type(own) => {
                     let ty = self.ty(&own.bounded_ty);
                     let traits = self.traits(&own.bounds);
+                    if traits.is_empty() {
+                        without_traits.push(ty);
+                    }
                     bounds.extend(traits.into_iter().map(|of_trait| (ty, of_trait)));
                 }
                 syn::WherePredicate::Lifetime(_) => {}
@@ -1315,6 +1339,7 @@ impl<'a> Lowering<'a> {
         Generics {
             params: params.into(),
             bounds: bounds.into(),
+            without_traits: without_traits.into(),
         }
     }
 
@@ -1587,6 +1612,25 @@ struct Parts {
 
 /// Finds the attributes, wherever they are: place, path, and whether [`Attribute::is_open`].
 struct Attributes(Vec<(Option<Span>, Box<str>, bool)>);
+
+fn end_of(semicolon: Option<syn::Token![;]>) -> StatementEnd {
+    match semicolon {
+        Some(_) => StatementEnd::Semicolon,
+        None => StatementEnd::Value,
+    }
+}
+
+/// Of `statements`, only the last can be the value of the block. `has_more`: an item comes after them.
+fn only_last_is_value(statements: &mut [Statement], has_more: bool) {
+    let count = statements.len() - usize::from(!has_more && !statements.is_empty());
+    for statement in &mut statements[..count] {
+        if let Statement::Expr { end, .. } = statement
+            && *end == StatementEnd::Value
+        {
+            *end = StatementEnd::Block;
+        }
+    }
+}
 
 /// One that a `cfg_attr` adds stands inside of it, without a `#[ ]` of its own.
 fn span_of(attribute: &syn::Attribute) -> Option<Span> {
