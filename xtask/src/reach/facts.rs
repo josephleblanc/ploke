@@ -142,6 +142,9 @@ reasons! {
         ForLoop "for" "`for` runs an iterator that is not known"
         Await "await" "`.await` runs a future that is not known"
         Drop "drop" "a value of a type that is not known is dropped"
+        HeldValue "held-value" "a value is dropped whose type does not say what it holds, such as a `dyn`"
+        PackageDrop "package-drop" "a value of a type of an outside package is dropped, which was not read"
+        Parameter "parameter" "what runs depends on the type that the caller gives"
     }
     Values {
         Dyn "dyn" "`x.name()` for an `x` declared as `dyn`"

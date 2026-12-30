@@ -18,11 +18,11 @@ use crate::compare_rustc::failed;
 const FOLDER: &str = "target/reach-mir";
 
 /// A function as rustc sees it.
-struct Body {
-    name: String,
-    file: String,
-    line: usize,
-    calls: Vec<String>,
+pub(super) struct Body {
+    pub(super) name: String,
+    pub(super) file: String,
+    pub(super) line: usize,
+    pub(super) calls: Vec<String>,
     /// An overflow, an index or a division that is checked while it runs.
     can_panic: bool,
 }
@@ -148,7 +148,7 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
     Ok(())
 }
 
-fn bodies(package: &str) -> Result<Vec<Body>, XtaskError> {
+pub(super) fn bodies(package: &str) -> Result<Vec<Body>, XtaskError> {
     let folder = std::path::absolute(FOLDER).map_err(|e| failed(FOLDER, e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(FOLDER, e))?;
     let file = folder.join(format!("{package}.mir"));
@@ -193,8 +193,7 @@ fn read(text: &str) -> Vec<Body> {
                 .or_else(|| header.find("() -> "))
                 .unwrap_or(header.len());
             types.clear();
-            let arguments = header[end..].split(['(', ' ']).tuple_windows();
-            types.extend(arguments.filter_map(|(name, of)| Some((name.strip_suffix(':')?, of))));
+            types.extend(parts(&header[end..]).filter_map(|part| part.split_once(": ")));
             now = Some(Body {
                 name: header[..end].to_string(),
                 file: String::new(),
@@ -230,7 +229,7 @@ fn read(text: &str) -> Vec<Body> {
                 .split_once(") -> ")
                 .map_or(dropped, |(what, _)| what);
             body.calls
-                .push(format!("drop of {}", types.get(what).unwrap_or(&what)));
+                .push(format!("drop of {}", type_of(what, &types)));
         } else if let Some((_, value)) = code.split_once(" = ")
             && (code.contains(") -> [") || code.contains(") -> unwind") || code.contains(") -> bb"))
         {
@@ -238,6 +237,61 @@ fn read(text: &str) -> Vec<Body> {
         }
     }
     bodies
+}
+
+/// `(_1: u8, _2: Map<A, B>) -> ..` is `_1: u8` and `_2: Map<A, B>`.
+fn parts(header: &str) -> impl Iterator<Item = &str> {
+    let mut parts = Vec::new();
+    let (mut depth, mut start, mut before) = (0, 1, ' ');
+    for (at, letter) in header.char_indices() {
+        match letter {
+            '(' | '<' | '[' | '{' => depth += 1,
+            '>' if before == '-' => {}
+            ')' | '>' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    parts.push(&header[start..at]);
+                    break;
+                }
+            }
+            ',' if depth == 1 => {
+                parts.push(&header[start..at]);
+                start = at + 1;
+            }
+            _ => {}
+        }
+        before = letter;
+    }
+    parts.into_iter().map(str::trim)
+}
+
+/// The type of `_3`, `(_3.1: Vec<u8>)`, or `(*_3)`.
+fn type_of<'t>(place: &'t str, types: &HashMap<&str, &'t str>) -> &'t str {
+    if let Some(known) = types.get(place) {
+        return known;
+    }
+    let inner = place
+        .strip_prefix('(')
+        .and_then(|place| place.strip_suffix(')'));
+    let Some(inner) = inner else { return place };
+    if let Some(of) = inner.strip_prefix('*') {
+        let of = type_of(of, types).trim_start_matches(['&', '*']);
+        return of.trim_start_matches("mut ").trim_start_matches("const ");
+    }
+    let mut depth = 0;
+    let mut found = place;
+    for (at, letter) in inner.char_indices() {
+        match letter {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            ':' if depth == 0 && inner[at..].starts_with(": ") => {
+                found = &inner[at + 2..];
+                break;
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 /// `std::mem::swap::<T>(move _1, move _2) -> [..]` is `std::mem::swap::<T>`.
@@ -277,7 +331,7 @@ fn without_generics(path: &str) -> String {
     out.replace("::::", "::").trim_end_matches("::").to_string()
 }
 
-fn last(path: &str) -> &str {
+pub(super) fn last(path: &str) -> &str {
     path.rsplit("::")
         .find(|part| !part.starts_with("{closure"))
         .unwrap_or(path)
@@ -285,7 +339,11 @@ fn last(path: &str) -> &str {
 
 /// The function that was written there: the last one with this name that starts before the first line of the body. A closure
 /// counts as part of the function around it.
-fn piece_of(facts: &Facts, by_name: &HashMap<&str, Vec<usize>>, body: &Body) -> Option<usize> {
+pub(super) fn piece_of(
+    facts: &Facts,
+    by_name: &HashMap<&str, Vec<usize>>,
+    body: &Body,
+) -> Option<usize> {
     // `m::<impl at src/lib.rs:3:1: 3:7>::go`. A derive has its impl after the methods before it in the file.
     let header = body
         .name
@@ -304,7 +362,7 @@ fn piece_of(facts: &Facts, by_name: &HashMap<&str, Vec<usize>>, body: &Body) -> 
 }
 
 /// `<a::B as c::D>::e` is `(a::B, Some(c::D))`, and `a::B::e` is `(a::B, None)`.
-fn type_and_trait(path: &str) -> (&str, Option<&str>) {
+pub(super) fn type_and_trait(path: &str) -> (&str, Option<&str>) {
     let before = |path| path_before(path).unwrap_or_default();
     match path
         .strip_prefix('<')
@@ -315,11 +373,11 @@ fn type_and_trait(path: &str) -> (&str, Option<&str>) {
     }
 }
 
-fn path_before(path: &str) -> Option<&str> {
+pub(super) fn path_before(path: &str) -> Option<&str> {
     path.rsplit_once("::").map(|(before, _)| before)
 }
 
-fn first(path: &str) -> &str {
+pub(super) fn first(path: &str) -> &str {
     path.trim_start_matches(['&', '<', ' '])
         .split("::")
         .next()
@@ -328,7 +386,7 @@ fn first(path: &str) -> &str {
 
 /// Whether a call can mean the piece `path`. `ours` are the first names of paths that lead to code that was read: rustc leaves out
 /// the package if it is its own. For a trait every impl of it counts, whatever the type.
-fn is_named(path: &str, call: &str, ours: &HashSet<&str>) -> bool {
+pub(super) fn is_named(path: &str, call: &str, ours: &HashSet<&str>) -> bool {
     let (of, by) = type_and_trait(call);
     if !ours.contains(first(of))
         && !by.is_some_and(|by| ours.contains(first(by)))
@@ -341,7 +399,7 @@ fn is_named(path: &str, call: &str, ours: &HashSet<&str>) -> bool {
 }
 
 /// Operators between numbers and references to them, which are functions for rustc.
-fn is_builtin(call: &str) -> bool {
+pub(super) fn is_builtin(call: &str) -> bool {
     let of = call
         .strip_prefix('<')
         .and_then(|call| call.split_once(" as std::"));
@@ -360,7 +418,7 @@ mod tests {
     #[test]
     fn calls_and_drops_are_read() {
         let text = "\
-fn m::<impl at src/lib.rs:3:1: 3:7>::go(_1: Vec<u8>) -> () {
+fn m::<impl at src/lib.rs:3:1: 3:7>::go(_1: Map<u8, u8>, _3: (Lamp, u8)) -> () {
     let mut _0: ();              // return place in scope 0 at src/lib.rs:4:5: 4:9
     let mut _2: std::string::String; // in scope 0 at src/lib.rs:5:9: 5:10
     bb0: {
@@ -369,6 +427,8 @@ fn m::<impl at src/lib.rs:3:1: 3:7>::go(_1: Vec<u8>) -> () {
         assert(!move (_4.1: bool), \"attempt to add\") -> [success: bb1, unwind continue]; // scope 0 at src/lib.rs:5:9: 5:20
         _4 = Add(copy _5, const 1_u8); // scope 0 at src/lib.rs:5:9: 5:20
         drop(_2) -> [return: bb2, unwind continue]; // scope 0 at src/lib.rs:6:5: 6:6
+        drop(_1) -> [return: bb2, unwind continue]; // scope 0 at src/lib.rs:6:5: 6:6
+        drop((_3.0: Lamp)) -> [return: bb2, unwind continue]; // scope 0 at src/lib.rs:6:5: 6:6
     }
 }
 ";
@@ -382,7 +442,9 @@ fn m::<impl at src/lib.rs:3:1: 3:7>::go(_1: Vec<u8>) -> () {
             [
                 "std::iter::once",
                 "<T as std::convert::From>::from",
-                "drop of std::string::String"
+                "drop of std::string::String",
+                "drop of Map<u8, u8>",
+                "drop of Lamp"
             ]
         );
     }
