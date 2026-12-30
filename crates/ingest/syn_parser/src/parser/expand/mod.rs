@@ -81,11 +81,11 @@ impl Source {
         }
     }
 
-    /// What stands between the brackets of a call or a definition.
+    /// What stands between the brackets of a call or a definition, as another macro takes it.
     fn tokens(&self, bytes: Range<usize>) -> Result<Tokens, proc_macro2::LexError> {
         match self {
             Self::File(text) => Tokens::lex(text, bytes),
-            Self::Made(made) => Ok(made.tokens.part(bytes)),
+            Self::Made(made) => Ok(made.tokens.part(bytes).with_crate_names(|_| None)),
         }
     }
 }
@@ -1272,7 +1272,7 @@ impl Walk {
             else {
                 unreachable!("`meaning_of` gives only macros");
             };
-            self.expand(call, &definition, home, file, rules)?;
+            self.expand(call, &definition, home, file, rules, names)?;
             Ok((definition, is_sure))
         });
         let (found, is_sure) = match expanded {
@@ -1304,6 +1304,7 @@ impl Walk {
         home: Home,
         file: &mut OpenFile,
         rules: &Rules,
+        names: &Names,
     ) -> Result<(), CallGap> {
         let recorded = &mut file.state.code_graph.macro_calls[call.index];
         let id = recorded.id;
@@ -1323,6 +1324,12 @@ impl Walk {
         let argument = argument.map_err(|error| CallGap::Call(error.to_string()))?;
         let made = read.expand(&argument, home.into());
         let made = made.map_err(|error| CallGap::Call(error.to_string()))?;
+        // An item says which crate `$crate` is. Else it would mean one of the crate that has the call.
+        let here = names.home(self.module.target);
+        let made = made.with_crate_names(|package| {
+            let home = Home::from(package);
+            (home != here).then(|| names.crate_name(home, rules.packages))
+        });
         let (outer, outermost, level) = match call.source {
             Source::File(_) => {
                 self.made = 0;

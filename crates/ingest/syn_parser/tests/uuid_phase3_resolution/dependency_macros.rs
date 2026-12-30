@@ -1,13 +1,19 @@
 //! Macros of other packages. Each test writes `app` and the packages it depends on.
 
+use std::collections::BTreeSet;
+
+use ploke_core::IdTrait;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
-use syn_parser::parser::nodes::CallGap;
-use syn_parser::try_run_phases_and_merge;
+use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, TypeDefNode};
+use syn_parser::parser::relations::TypeRelation;
+use syn_parser::parser::types::TypeNode;
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::{ParserOutput, try_run_phases_and_merge};
 
 use super::macro_calls::{functions, makes, names, outcomes};
 
 /// `files`: by their path. A manifest is written as `name edition` and the lines after the package.
-fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+fn output(files: &[(&str, &str)]) -> ParserOutput {
     let dir = tempfile::tempdir().expect("a folder");
     for (path, text) in files {
         let place = dir.path().join(path);
@@ -23,8 +29,11 @@ fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
         };
         std::fs::write(place, text).expect("a file");
     }
-    let mut output = try_run_phases_and_merge(&dir.path().join("app")).expect("parses");
-    output.extract_merged_graph().expect("a graph")
+    try_run_phases_and_merge(&dir.path().join("app")).expect("parses")
+}
+
+fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
+    output(files).extract_merged_graph().expect("a graph")
 }
 
 fn exported(name: &str, function: &str) -> String {
@@ -432,4 +441,106 @@ fn a_macro_can_have_the_name_of_its_package() {
         ];
         assert_eq!(functions(&graph), names(&expected), "{edition}");
     }
+}
+
+/// The types of the fields of each struct: `Desk: ::tools::Bulb -> dep`. The last part is the first line of the
+/// docs of the item that the type is linked to.
+fn fields(output: &ParserOutput) -> Vec<String> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let reports = resolve_types_of_trees(graph, &output.module_trees).expect("types");
+    let mut fields = Vec::new();
+    for node in graph.defined_types() {
+        let TypeDefNode::Struct(node) = node else {
+            continue;
+        };
+        for field in &node.fields {
+            let id = field.type_id.uuid();
+            let mut types = graph.type_graph().iter();
+            let path = types.find_map(|node| match node {
+                TypeNode::Named(named) if named.id().uuid() == id => Some(named.path.join("::")),
+                _ => None,
+            });
+            let mut links = reports.iter().flat_map(|report| &report.relations);
+            let target = links.find_map(|link| match link {
+                TypeRelation::Ordinary { source, target } if source.uuid() == id => {
+                    Some(target.as_any())
+                }
+                _ => None,
+            });
+            let docs = graph.defined_types().iter().find_map(|node| match node {
+                TypeDefNode::Struct(node) if Some(node.id.as_any()) == target => {
+                    node.docstring.clone()
+                }
+                _ => None,
+            });
+            let docs = docs.map(|docs| format!(" -> {}", docs.trim()));
+            let path = path.expect("a path");
+            fields.push(format!("{}: {path}{}", node.name, docs.unwrap_or_default()));
+        }
+    }
+    fields.sort();
+    fields
+}
+
+/// `app` has a `Bulb` too, and so has the test. What a macro makes says whose it means, in the words of rustc:
+/// `::tools::Bulb` for that of another crate, `crate::Bulb` for that of the crate where the call stands.
+#[test]
+fn an_item_says_which_crate_a_macro_means() {
+    let lamp = "#[macro_export]\nmacro_rules! lamp { ($name:ident) => { pub struct $name(pub $crate::Bulb); } }\n";
+    let own = "#[macro_export]\nmacro_rules! own { ($name:ident) => {\n\
+        mod $name { use {$crate::Bulb as One, $crate::Other}; pub struct Used(One, Other); }\n\
+        ::light::with! { $crate::Bulb, $name }\nmacro_rules! later { ($n:ident) => { pub struct $n($crate::Bulb); } }\n\
+        later! { Late } } }\n";
+    let with = "#[macro_export]\nmacro_rules! with { ($p:path, $name:ident) => { pub struct Both($p, $crate::Bulb); } }\n";
+    let bulb = "pub struct Bulb;\n";
+    let output = output(&[
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nlight = { path = \"../tools\", package = \"tools\" }\n",
+        ),
+        (
+            "app/src/lib.rs",
+            &format!(
+                "/// app\n{bulb}/// other\npub struct Other;\n{own}light::lamp! {{ Desk }}\nown! {{ a }}\n"
+            ),
+        ),
+        (
+            "app/tests/t.rs",
+            &format!(
+                "/// test\n{bulb}/// wrong\npub struct Other;\nmod t {{ app::own! {{ b }} }}\n"
+            ),
+        ),
+        ("tools/Cargo.toml", "tools 2021"),
+        ("tools/src/lib.rs", &format!("{bulb}{lamp}{with}")),
+    ]);
+    let expected = [
+        // In the test
+        "Both: ::app::Bulb -> app",
+        "Both: ::tools::Bulb",
+        // In the library
+        "Both: ::tools::Bulb",
+        "Both: crate::Bulb -> app",
+        "Desk: ::tools::Bulb",
+        "Late: ::app::Bulb -> app",
+        "Late: crate::Bulb -> app",
+        "Used: One -> app",
+        "Used: One -> app",
+        "Used: Other -> other",
+        "Used: Other -> other",
+    ];
+    assert_eq!(fields(&output), expected);
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let mut calls = graph.macro_calls().iter();
+    let desk = calls.find(|call| call.path.join("::") == "light::lamp");
+    let made = desk.and_then(|call| call.made_text.as_deref());
+    let made = made.expect("a text").replace(' ', "");
+    assert_eq!(made, "pubstructDesk(pub::tools::Bulb);");
+    // The way to a macro is written as before.
+    let paths: BTreeSet<_> = graph
+        .macro_calls()
+        .iter()
+        .map(|call| call.path.join("::"))
+        .collect();
+    let expected = ["::light::with", "app::own", "later", "light::lamp", "own"];
+    assert_eq!(paths, names(&expected));
 }

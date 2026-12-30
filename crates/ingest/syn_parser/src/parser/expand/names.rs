@@ -310,6 +310,11 @@ impl Named {
         builds: Builds,
     ) -> Self {
         let mut path = node.source_path.clone();
+        if home.is_some() {
+            // The text has the name of the crate.
+            path.retain(|name| !name.is_empty());
+            path[0] = "crate".to_string();
+        }
         let is_self_as = path.len() > 1 && path.last().is_some_and(|last| last == "self");
         if is_self_as {
             path.pop();
@@ -736,6 +741,15 @@ impl Names {
             Some(dependency) => Home::Package(dependency.number),
             None => Home::Own(target),
         }
+    }
+
+    /// The name of another crate than the one that asks. A target sees no other one of its package than the library.
+    pub(super) fn crate_name(&self, home: Home, packages: &Packages) -> String {
+        let name = match home {
+            Home::Own(_) => self.library.as_ref().map(|(name, _)| name.clone()),
+            Home::Package(number) => packages.library(number),
+        };
+        name.expect("only a library gives macros to others")
     }
 
     /// What is meant, as far as the names are known.
