@@ -588,12 +588,13 @@ fn calls_written_after(moment: Moment, time: i64) -> Result<BTreeSet<Uuid>, DbEr
 
 /// The `tracking_hash` of each of these items that was there. An impl has none; its items have.
 fn hashes(moment: Moment, items: &BTreeSet<Uuid>) -> Result<BTreeMap<Uuid, DataValue>, DbError> {
-    let mut script = "wanted[id] <- $ids\n?[id, hash] := wanted[id], *impl{ id @ 'NOW' }, hash = null\n".to_string();
+    let mut script =
+        "wanted[id] <- $ids\n?[id, hash] := wanted[id], *impl{ id @ 'NOW' }, hash = null\n"
+            .to_string();
     for kind in crate::NodeType::primary_and_assoc_nodes() {
         let table = kind.relation_str();
-        script += &format!(
-            "?[id, hash] := wanted[id], *{table}{{ id, tracking_hash: hash @ 'NOW' }}\n"
-        );
+        script +=
+            &format!("?[id, hash] := wanted[id], *{table}{{ id, tracking_hash: hash @ 'NOW' }}\n");
     }
     let rows = moment.rows(&script, Database::ids_param(items))?;
     rows.iter()

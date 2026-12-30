@@ -81,7 +81,9 @@ async fn macros(
     let arguments = arguments(kind, file, module, name);
     let params = CodeItemEdges::deserialize_params(&arguments).expect("valid arguments");
     let result = CodeItemEdges::execute(params, ctx(indexed)).await;
-    let content = result.unwrap_or_else(|e| panic!("{arguments}: {e}")).content;
+    let content = result
+        .unwrap_or_else(|e| panic!("{arguments}: {e}"))
+        .content;
     let found: NodeEdgeInfo = serde_json::from_str(&content).expect("a result");
     if let Some(macros) = &found.macros {
         let text = serde_json::to_string(macros).expect("text");
@@ -124,8 +126,8 @@ fn reasons(missing: &MissingInfo) -> BTreeSet<String> {
     all.collect()
 }
 
-const ABSENT: &str = "absent! src/lib.rs:26: no `macro_rules!` with this name is in scope";
-const LEGS: &str = "gone::legs! src/lib.rs:27: ";
+const ABSENT: &str = "absent! src/lib.rs:25: no `macro_rules!` with this name is in scope";
+const LEGS: &str = "gone::legs! src/lib.rs:26: ";
 
 #[tokio::test]
 async fn a_made_item_says_who_made_it_and_what_to_edit() {
@@ -184,7 +186,10 @@ async fn an_item_says_what_is_missing_in_it() {
         assert!(found.iter().any(|line| line.starts_with(LEGS)), "{found:?}");
         assert_eq!(found.contains(ABSENT), calls == 2, "{found:?}");
     }
-    assert_eq!(macros(&indexed, "module", file, "crate::full", "full").await, None);
+    assert_eq!(
+        macros(&indexed, "module", file, "crate::full", "full").await,
+        None
+    );
 }
 
 #[tokio::test]
@@ -197,13 +202,19 @@ async fn a_lookup_that_finds_nothing_says_what_is_missing_there() {
     let proof = "This does not prove that it does not exist";
     let error = ask("struct", "crate::room", "Hidden").await;
     assert!(error.contains(proof), "{error}");
-    let named = "`Hidden` stands in the call absent! src/lib.rs:26: no `macro_rules!`";
+    let named = "`Hidden` stands in the call absent! src/lib.rs:25: no `macro_rules!`";
     assert!(error.contains(named), "{error}");
     // Such a module is not there, and it could come from the calls in the one around it
     let error = ask("struct", "crate::room::inner", "Deep").await;
-    assert!(error.contains(proof) && error.contains("absent!"), "{error}");
+    assert!(
+        error.contains(proof) && error.contains("absent!"),
+        "{error}"
+    );
     let error = ask("method", "crate::room::Chair", "sit").await;
-    assert!(error.contains(proof) && error.contains("gone::legs!"), "{error}");
+    assert!(
+        error.contains(proof) && error.contains("gone::legs!"),
+        "{error}"
+    );
     // All of these two is known
     for module in ["crate", "crate::full"] {
         let error = ask("struct", module, "Hidden").await;
@@ -213,7 +224,8 @@ async fn a_lookup_that_finds_nothing_says_what_is_missing_there() {
 
 #[tokio::test]
 async fn a_search_that_finds_nothing_names_the_calls_with_its_words() {
-    let indexed = Indexed::with_files(&[("lib.rs", LAMPS)]).await;
+    let source = "pub mod room { gone::legs!(four); }\npub fn door() {}\n\nabsent! { Hidden }\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
     let ask = async |term: &str| {
         let arguments = serde_json::json!({ "search_term": term }).to_string();
         let params = RequestCodeContextGat::deserialize_params(&arguments).expect("arguments");
@@ -224,7 +236,10 @@ async fn a_search_that_finds_nothing_names_the_calls_with_its_words() {
     let note = ask("Hidden").await;
     assert!(note.context.is_empty(), "{:?}", note.context);
     let note = note.note.expect("a note");
-    assert!(note.contains("2 macro calls") && note.contains("absent! src/lib.rs:26"), "{note}");
+    assert!(
+        note.contains("2 macro calls") && note.contains("absent! src/lib.rs:4"),
+        "{note}"
+    );
 }
 
 const LAMP: &str = r#"
@@ -276,12 +291,19 @@ async fn edit(indexed: &Indexed, canon: &str, code: &str) -> Option<MacroEffects
                 code: code.to_string(),
             }],
         },
-        call_id: ArcStr::from("edit"),
+        call_id: ArcStr::from(request_id.to_string()),
     })
     .await;
     let proposals = indexed.state.proposals.read().await;
-    let proposal = proposals.values().find(|found| found.request_id == request_id);
-    let proposal = proposal.expect("a proposal").proposal_id;
+    let proposal = proposals
+        .values()
+        .find(|found| found.request_id == request_id);
+    let Some(proposal) = proposal.map(|found| found.proposal_id) else {
+        while let Ok(event) = events.try_recv() {
+            println!("{event:?}");
+        }
+        panic!("no proposal");
+    };
     drop(proposals);
     approve_edits(&indexed.state, &indexed.event_bus, proposal).await;
     loop {
@@ -314,7 +336,10 @@ async fn an_edit_of_a_macro_says_which_items_are_gone() {
     .expect("effects");
     let changed = effects.changed.as_ref().expect("a changed item");
     assert_eq!(listed(changed), set(&["method crate::Desk::glow"]));
-    assert_eq!((effects.gone, effects.new, effects.broken_calls), (None, None, None));
+    assert_eq!(
+        (effects.gone, effects.new, effects.broken_calls),
+        (None, None, None)
+    );
     // One item less, one more
     let effects = edit(
         &indexed,
@@ -335,12 +360,19 @@ async fn an_edit_of_a_macro_says_which_items_are_gone() {
     .await
     .expect("effects");
     let gone = effects.gone.expect("gone");
-    let expected = ["impl crate::Desk", "method crate::Desk::dim", "struct crate::Desk"];
+    let expected = [
+        "impl crate::Desk",
+        "method crate::Desk::dim",
+        "struct crate::Desk",
+    ];
     assert_eq!(listed(&gone), set(&expected));
     let broken = effects.broken_calls.expect("the call");
     assert_eq!(broken.calls, 1);
     let reason = "lamp! src/lib.rs:2: the call does not fit the macro: ";
-    assert!(reasons(&broken).iter().all(|line| line.starts_with(reason)), "{broken:?}");
+    assert!(
+        reasons(&broken).iter().all(|line| line.starts_with(reason)),
+        "{broken:?}"
+    );
     // It changes nothing that a macro makes
     let effects = edit(
         &indexed,
@@ -357,7 +389,12 @@ async fn a_changed_macro_reaches_the_packages_that_use_it() {
     let porch = arguments("function", "house/src/lib.rs", "crate", "porch");
     for is_targeted in [true, false] {
         let indexed = Indexed::workspace(LAMP, HOUSE).await;
-        assert!(lookup(&indexed, &porch).await.expect("porch").contains("tungsten"));
+        assert!(
+            lookup(&indexed, &porch)
+                .await
+                .expect("porch")
+                .contains("tungsten")
+        );
         let steps = [
             ("halogen", LAMP.replace("tungsten", "halogen")),
             // It is gone, and `house` has a gap

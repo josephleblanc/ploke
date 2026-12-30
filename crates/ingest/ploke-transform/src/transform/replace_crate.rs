@@ -555,9 +555,10 @@ fn has_type(value: &DataValue, column_type: &str) -> bool {
         .strip_prefix('[')
         .and_then(|list| list.strip_suffix(']'));
     if let Some(list) = list {
-        let (item, len) = match list.split_once(';') {
-            Some((item, len)) => (item, Some(len)),
-            None => (list, None),
+        // In `[Int;4]` as the item of a list, the `;` belongs to the item
+        let (item, len) = match list.rsplit_once(';') {
+            Some((item, len)) if !len.ends_with(']') => (item, Some(len)),
+            _ => (list, None),
         };
         return matches!(value, DataValue::List(values)
             if len.is_none_or(|len| len == values.len().to_string())
