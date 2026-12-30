@@ -4,6 +4,7 @@
 //! (ADR-005). The real path depends on the declarations that lead to the file. This follows
 //! `mod_file_path` in rustc's `rustc_expand::module`.
 
+use std::cell::OnceCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 
@@ -13,7 +14,10 @@ use super::{ModuleTreeError, module_tree::PathNormalize};
 use crate::parser::{
     ParsedCodeGraph,
     graph::{CodeGraph, GraphAccess},
-    nodes::{AsAnyNodeId, ModuleNode, ModuleNodeId, NodePath, extract_path_attr_from_node},
+    nodes::{
+        AsAnyNodeId, MacroCall, MacroCallNodeId, ModuleNode, ModuleNodeId, NodePath,
+        extract_path_attr_from_node,
+    },
     relations::SyntacticRelation,
 };
 
@@ -32,6 +36,8 @@ pub(crate) struct Place {
     dir: PathBuf,
     /// `a` for the file `a.rs`: `mod b;` in it is `a/b.rs`, but a `#[path]` starts at `dir`.
     folder: Option<String>,
+    /// The `include!` whose file this is, or is in.
+    include: Option<MacroCallNodeId>,
 }
 
 impl Place {
@@ -42,7 +48,26 @@ impl Place {
         Ok(Self {
             dir: dir.to_path_buf(),
             folder,
+            include: None,
         })
+    }
+
+    /// The place that counts for `module`, which is declared here. In a file that `include!` brings, rustc looks
+    /// beside that file, as if it were a `mod.rs`.
+    pub(crate) fn for_module<'a>(
+        &self,
+        module: &ModuleNode,
+        call_of: impl Fn(MacroCallNodeId) -> Option<&'a MacroCall>,
+    ) -> Result<Self, ModuleTreeError> {
+        let call = module.span.call().and_then(&call_of);
+        let mut around = std::iter::successors(call, |call| call.outer.and_then(&call_of));
+        match around.find_map(|call| Some((call.id, &call.included.as_ref()?.path))) {
+            Some((id, file)) if self.include != Some(id) => Ok(Self {
+                include: Some(id),
+                ..Self::of_file(file, None)?
+            }),
+            _ => Ok(self.clone()),
+        }
     }
 
     fn inside(&self) -> PathBuf {
@@ -58,7 +83,11 @@ impl Place {
             Some(attr) => self.dir.join(attr),
             None => self.inside().join(file_stem(module)),
         };
-        Self { dir, folder: None }
+        Self {
+            dir,
+            folder: None,
+            include: self.include,
+        }
     }
 
     /// The files that `mod name;` can stand for, each with the place of the modules declared in it: the
@@ -85,7 +114,9 @@ fn file_stem(module: &ModuleNode) -> &str {
     module.name.trim_start_matches("r#")
 }
 
-fn children_of(graph: &impl GraphAccess) -> FxHashMap<ModuleNodeId, Vec<&ModuleNode>> {
+type Children<'a> = FxHashMap<ModuleNodeId, Vec<&'a ModuleNode>>;
+
+fn children_of(graph: &impl GraphAccess) -> Children<'_> {
     let modules = graph.modules().iter();
     let by_id: FxHashMap<_, _> = modules.map(|module| (module.id, module)).collect();
     let mut children: FxHashMap<_, Vec<_>> = FxHashMap::default();
@@ -118,9 +149,11 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
         (root.id, Place::of_file(path, None)?),
         (root.id, Place::of_file(path, stem)?),
     ];
+    let call_of = |id| file.macro_calls().iter().find(|call| call.id == id);
     let mut files = Vec::new();
     while let Some((parent, place)) = open.pop() {
         for child in children.get(&parent).into_iter().flatten() {
+            let place = place.for_module(child, call_of)?;
             if child.is_inline() {
                 open.push((child.id, place.of_inline(child)));
             } else {
@@ -135,7 +168,9 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
 pub(crate) struct ModuleIndex<'a> {
     graph: &'a ParsedCodeGraph,
     by_file: FxHashMap<PathBuf, &'a ModuleNode>,
-    children: FxHashMap<ModuleNodeId, Vec<&'a ModuleNode>>,
+    children: Children<'a>,
+    /// Made when the first module that a macro made is met: few packages have one.
+    calls: OnceCell<FxHashMap<MacroCallNodeId, &'a MacroCall>>,
 }
 
 impl<'a> ModuleIndex<'a> {
@@ -147,7 +182,16 @@ impl<'a> ModuleIndex<'a> {
                 .filter_map(|module| Some((module.file_path()?.normalize(), module)))
                 .collect(),
             children: children_of(graph),
+            calls: OnceCell::new(),
         }
+    }
+
+    fn call(&self, id: MacroCallNodeId) -> Option<&'a MacroCall> {
+        let calls = self.calls.get_or_init(|| {
+            let calls = self.graph.macro_calls().iter();
+            calls.map(|call| (call.id, call)).collect()
+        });
+        calls.get(&id).copied()
     }
 }
 
@@ -160,6 +204,7 @@ impl ModuleFiles {
             graph,
             by_file,
             children,
+            ..
         } = index;
 
         let root_file = &root
@@ -172,6 +217,7 @@ impl ModuleFiles {
         let mut queue = VecDeque::from([(root.id, Place::of_file(root_file, None)?)]);
         while let Some((parent, place)) = queue.pop_front() {
             for child in children.get(&parent).into_iter().flatten() {
+                let place = place.for_module(child, |id| index.call(id))?;
                 let mut path = found.paths[&parent].clone();
                 path.push(child.name.clone());
                 found.paths.insert(child.id, path.clone());
