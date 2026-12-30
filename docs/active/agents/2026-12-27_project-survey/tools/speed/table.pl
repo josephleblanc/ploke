@@ -1,5 +1,5 @@
 # table.pl <jsonl>... : the table in Markdown, medians of all runs. The last two columns:
-# how much more merged needs than nomon and than wren. SPREAD=1 adds the lowest and highest value.
+# how much more merged needs than nomon and than wren. SPREAD=1 adds the lowest and highest value, SUMMARY=1 shows the main lines only.
 use JSON::PP; use strict; use warnings; no warnings 'uninitialized'; my (%d, @order, %seen, %rows, %bytes, %groups, %repeats);
 my @V = qw(start nomon wren merged);
 sub put { my ($p,$k,$v,$x)=@_; return unless defined $x; push @order,[$p,$k] unless $seen{$p}{$k}++; push @{$d{$p}{$k}{$v}},$x }
@@ -37,6 +37,10 @@ sub med { my @x=@{$_[0]||[]}; return undef unless @x; return 'unseen' if grep{$_
 sub num { my $n=shift; return '-' unless defined $n; return $n if $n eq 'unseen'; abs($n)>=1000?do{my$t=sprintf('%.0f',$n);1 while $t=~s/^(-?\d+)(\d{3})/$1,$2/;$t}:abs($n)>=100?sprintf('%.0f',$n):abs($n)>=1?sprintf('%.1f',$n):sprintf('%.3f',$n) }
 sub cell { my $x=shift; my $m=num(med($x)); return $m unless $ENV{SPREAD}&&@{$x||[]}>1&&$m ne 'unseen'; my @s=sort{$a<=>$b}@$x; "$m (".num($s[0])."-".num($s[-1]).")" }
 my @all=qw(semver petgraph syn tokio serde serde_core anstream toml_edit objc2-quartz-core ash ploke); my %plans=map{$_=>1}map{$_->[0]}@order;
+if ($ENV{SUMMARY}) { for my $m (["index until search ready, ms","index without vectors, ms"],["edit until search is current, ms"],["index: peak memory, MB"],["index: memory at rest, MB"],["space: graph in memory, MB"],["space: graph in a file, MB"],["space: code items"]) {
+    print "\n**$m->[0]**\n\n| | start | nomon | wren | merged | merged to nomon | merged to wren |\n|---|---|---|---|---|---|---|\n";
+    for my $p (grep{$plans{$_}}@all) { my ($k)=grep{$d{$p}{$_}}@$m or next; my $x=$d{$p}{$k}; my ($n,$w,$g)=map{med($x->{$_})}qw(nomon wren merged);
+      my @c=map{(grep{!defined||$_ eq "unseen"}($g,$_))||$_<=0?"-":sprintf("%+.0f%%",100*($g/$_-1))}($n,$w); print "| `$p`",($k=~/without/?" without vectors":"")," | ",join(" | ",(map{cell($x->{$_})}@V),@c)," |\n" } } exit }
 for my $p (grep{$plans{$_}}@all) { print "\n### `$p`\n\n| | start | nomon | wren | merged | merged to nomon | merged to wren |\n|---|---|---|---|---|---|---|\n";
   for (grep{$_->[0] eq $p}@order) { my $k=$_->[1]; my $x=$d{$p}{$k}; my ($n,$w,$m)=map{med($x->{$_})}qw(nomon wren merged);
     my $cmp=join " | ",map{(grep{!defined||$_ eq "unseen"}($m,$_))||$_<=0?"-":sprintf("%+.0f%%",100*($m/$_-1))}($n,$w);
@@ -45,6 +49,6 @@ for my $p (grep{$plans{$_}}@all) { print "\n### `$p`\n\n| | start | nomon | wren
     my $big=sub{ my @x=map{$all{$_[0]}{$_}?$all{$_[0]}{$_}[1]:0}grep{$t->{$_}}qw(nomon wren merged); my ($a,$b)=(sort{$a<=>$b}@x)[0,-1]; $b-$a };
     print "\nTables that differ most: rows, kB in memory, bytes for each row\n\n| | start | nomon | wren | merged |\n|---|---|---|---|---|\n"; my $c=0;
     for my $k (sort{$big->($b)<=>$big->($a)||$a cmp $b}keys %all) { last if $c++>=($ENV{TOP}||8); print "| `$k` | ",join(' | ',map{my $x=$all{$k}{$_};$x?sprintf('%d, %.0f, %.0f',$x->[0],$x->[1]/1e3,$x->[1]/$x->[0]):'-'}@V)," |\n" } }
-  for my $v (@V) { my $r=$repeats{$p}{$v}; print "\nMade text, $v: ",join('; ',map{my $c=$r->{$_};sprintf('%d %s, %d bytes, %d distinct with %d bytes (saves %.0f%%), largest group %d',$c->{n},$_,$c->{bytes},$c->{distinct},$c->{distinct_bytes},$c->{bytes}?100*(1-$c->{distinct_bytes}/$c->{bytes}):0,$c->{largest})}qw(calls items)),"; texts in the database  bytes, with each text once \n" if $r;
+  for my $v (@V) { my $r=$repeats{$p}{$v}; print "\nMade text, $v: ",join('; ',map{my $c=$r->{$_};sprintf('%d %s, %d bytes, %d distinct with %d bytes (saves %.0f%%), largest group %d',$c->{n},$_,$c->{bytes},$c->{distinct},$c->{distinct_bytes},$c->{bytes}?100*(1-$c->{distinct_bytes}/$c->{bytes}):0,$c->{largest})}qw(calls items)),"; $r->{bytes_in_items} bytes belong to items, $r->{bytes_of_calls_without_items} to calls that made none; rows of texts in memory $r->{stored_bytes} bytes, with each text once $r->{stored_once_bytes}\n" if $r;
     my $g=$groups{$p}{$v}; print "\nItems with a vector, $v: $g->{n}, $g->{distinct} distinct texts, largest group $g->{largest}, in groups over 64: $g->{over_64}\n" if $g }
 }

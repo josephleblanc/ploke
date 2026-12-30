@@ -406,7 +406,6 @@ impl App {
             let (cost, answer) = ask(repeats, async || rag.get_context(plan.terms, 12, &budget, &strategy, RetrievalScope::LoadedWorkspace).await.map(|c| c.parts.len()).map_err(|e| e.to_string())).await;
             out["context_with_types"] = cost;
             out["context_with_types"]["answer"] = json!(answer);
-            out["context_with_types"]["off"] = json!(rag.type_context_degraded());
         }
         if self.state.indexer_task.is_some() {
             let (cost, answer) = ask(repeats, async || {
