@@ -474,7 +474,7 @@ async fn indexing_tells_how_many_calls_are_not_expanded() {
     let [told] = &told[..] else {
         panic!("{told:?}");
     };
-    let expected = "2 macro calls and derives are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope";
+    let expected = "2 macro calls and derives are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope (absent!, gone::legs!)";
     assert_eq!(told, expected);
 }
 

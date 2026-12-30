@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use fxhash::FxHashSet;
 
 use log::debug;
 
@@ -92,7 +92,7 @@ pub(super) fn shortest_public_path(
         .ok_or(ModuleTreeError::ContainingModuleNotFound(item_any_id))?;
 
     let mut queue: VecDeque<(ModuleNodeId, Vec<String>)> = VecDeque::new();
-    let mut visited: HashSet<ModuleNodeId> = HashSet::new();
+    let mut visited: FxHashSet<ModuleNodeId> = FxHashSet::default();
 
     // Enqueue the *parent* module. Path starts with the item's name.
     queue.push_back((initial_parent_mod_id, vec![item_name]));
@@ -235,7 +235,7 @@ pub(super) fn explore_up_via_containment(
     current_mod_id: ModuleNodeId,
     path_to_item: &[String],
     queue: &mut VecDeque<(ModuleNodeId, Vec<String>)>,
-    visited: &mut HashSet<ModuleNodeId>,
+    visited: &mut FxHashSet<ModuleNodeId>,
     // graph: &ParsedCodeGraph, // Removed unused parameter
 ) -> Result<(), ModuleTreeError> {
     // Added Result return
@@ -336,7 +336,7 @@ pub(super) fn explore_up_via_reexports(
     target_id: ModuleNodeId, // Changed name for clarity
     path_to_item: &[String],
     queue: &mut VecDeque<(ModuleNodeId, Vec<String>)>,
-    visited: &mut HashSet<ModuleNodeId>,
+    visited: &mut FxHashSet<ModuleNodeId>,
     graph: &ParsedCodeGraph,
 ) -> Result<(), ModuleTreeError> {
     // Added Result return
@@ -530,7 +530,7 @@ pub(super) fn is_part_of_reexport_chain(
     target_item_id: AnyNodeId, // Target can be any node type
 ) -> Result<bool, ModuleTreeError> {
     let mut current_import_id = start_import_id;
-    let mut visited_imports = HashSet::new(); // Track visited ImportNodeIds to detect cycles
+    let mut visited_imports = FxHashSet::default(); // Track visited ImportNodeIds to detect cycles
 
     // Limit iterations to prevent infinite loops in case of unexpected cycles
     for _ in 0..100 {

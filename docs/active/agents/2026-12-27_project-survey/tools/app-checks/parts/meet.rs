@@ -391,9 +391,11 @@ async fn d23_gaps() {
             .unwrap_or_default();
         let columns = user.state.db.raw_query("::columns macro_gap").map(|c| c.rows.iter().map(|row| row[0].get_str().unwrap_or("?").to_string()).collect::<Vec<_>>());
         say(&format!("D23 gap {gap}: stored"), stored == [gap], format!("{stored:?}; columns {:?}", columns.ok()));
-        say(&format!("D23 gap {gap}: told when indexed"), shown.contains(name), &shown);
+        // The macro itself has to be named. What is not expanded under an attribute macro is that one.
+        let call = &if gap == "Attribute" { "rustversion::since!".to_string() } else { format!("{name}!") };
+        say(&format!("D23 gap {gap}: told when indexed"), shown.contains(call), &shown);
         let lookup = user.lookup("function", "crate", "lost", &folder.path("app/src/lib.rs")).await;
-        say(&format!("D23 gap {gap}: told by a lookup of a lost item"), lookup.as_ref().is_err_and(|e| e.contains(name)), format!("{lookup:?}"));
+        say(&format!("D23 gap {gap}: told by a lookup of a lost item"), lookup.as_ref().is_err_and(|e| e.contains(call)), format!("{lookup:?}"));
         let rest = user.words("goodword").await;
         say(&format!("D23 gap {gap}: the rest is found"), rest == ["good"], format!("{rest:?}"));
     }

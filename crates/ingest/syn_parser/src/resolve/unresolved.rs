@@ -3,8 +3,7 @@
 //! Linking gives either a relation or an entry here. The cause is worked out only after linking has
 //! failed, so it adds nothing to the names that do resolve.
 
-use std::collections::{HashMap, HashSet};
-
+use fxhash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::discovery::TargetKind;
@@ -165,26 +164,26 @@ struct Named<'a> {
 /// What the lookups of every module tree need to know about the graph.
 pub(crate) struct GraphIndex<'a> {
     pub(super) graph: &'a ParsedCodeGraph,
-    pub(super) type_by_id: HashMap<AnyTypeId, &'a TypeNode>,
-    pub(super) impls: HashMap<ImplNodeId, &'a ImplNode>,
-    pub(super) params_of_owner: HashMap<GenericParamOwnerId, &'a [GenericParamNode]>,
-    pub(super) generic_params: HashMap<GenericParamNodeId, &'a GenericParamNode>,
-    items: HashMap<PrimaryNodeId, Named<'a>>,
-    imports: HashMap<ImportNodeId, &'a ImportNode>,
+    pub(super) type_by_id: FxHashMap<AnyTypeId, &'a TypeNode>,
+    pub(super) impls: FxHashMap<ImplNodeId, &'a ImplNode>,
+    pub(super) params_of_owner: FxHashMap<GenericParamOwnerId, &'a [GenericParamNode]>,
+    pub(super) generic_params: FxHashMap<GenericParamNodeId, &'a GenericParamNode>,
+    items: FxHashMap<PrimaryNodeId, Named<'a>>,
+    imports: FxHashMap<ImportNodeId, &'a ImportNode>,
     /// Each `macro_rules!`. Unlike other items, it is not named by the path of its module.
-    macro_rules: HashMap<MacroNodeId, &'a MacroNode>,
+    macro_rules: FxHashMap<MacroNodeId, &'a MacroNode>,
     /// Where each macro call stands.
-    call_spans: HashMap<MacroCallNodeId, ItemSpan>,
-    with_macros: HashSet<ModuleNodeId>,
+    call_spans: FxHashMap<MacroCallNodeId, ItemSpan>,
+    with_macros: FxHashSet<ModuleNodeId>,
     /// The names of primitive types that an item or import of the package has too.
-    shadowed: HashSet<&'a str>,
+    shadowed: FxHashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
 }
 
 impl<'a> GraphIndex<'a> {
     pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
-        let mut items = HashMap::new();
+        let mut items = FxHashMap::default();
         let mut add = |id: PrimaryNodeId, node: &'a dyn GraphNode, namespaces| {
             let (name, visibility) = (node.name(), node.visibility());
             let named = Named {
@@ -280,8 +279,10 @@ impl GraphIndex<'_> {
 }
 
 /// The generic parameters of every item that has some.
-fn params_of_owners(graph: &ParsedCodeGraph) -> HashMap<GenericParamOwnerId, &[GenericParamNode]> {
-    let mut all = HashMap::new();
+fn params_of_owners(
+    graph: &ParsedCodeGraph,
+) -> FxHashMap<GenericParamOwnerId, &[GenericParamNode]> {
+    let mut all = FxHashMap::default();
     for node in graph.functions() {
         all.insert(node.id.into(), &node.generic_params[..]);
     }
@@ -327,15 +328,15 @@ enum Scope {
 pub(crate) struct ModuleNames<'a> {
     index: &'a GraphIndex<'a>,
     tree: &'a ModuleTree,
-    names: HashMap<Scope, HashMap<&'a str, Vec<PrimaryNodeId>>>,
+    names: FxHashMap<Scope, FxHashMap<&'a str, Vec<PrimaryNodeId>>>,
     /// Each `macro_rules!` by its name, exported or not, for [`Self::macro_before`].
-    macro_rules: HashMap<&'a str, Vec<&'a MacroNode>>,
-    globs: HashMap<Scope, Vec<ImportNodeId>>,
+    macro_rules: FxHashMap<&'a str, Vec<&'a MacroNode>>,
+    globs: FxHashMap<Scope, Vec<ImportNodeId>>,
     /// The module of the file for each `mod name;`.
-    definitions: HashMap<ModuleNodeId, ModuleNodeId>,
+    definitions: FxHashMap<ModuleNodeId, ModuleNodeId>,
     /// The module that has each item and import.
-    homes: HashMap<PrimaryNodeId, ModuleNodeId>,
-    failed_imports: HashMap<ImportNodeId, &'a Cause>,
+    homes: FxHashMap<PrimaryNodeId, ModuleNodeId>,
+    failed_imports: FxHashMap<ImportNodeId, &'a Cause>,
     /// The names of the package's library, if the tree belongs to another target, such as a test.
     library: Option<&'a ModuleNames<'a>>,
 }
@@ -346,11 +347,11 @@ impl<'a> ModuleNames<'a> {
         tree: &'a ModuleTree,
         library: Option<&'a ModuleNames<'a>>,
     ) -> Self {
-        let mut names: HashMap<_, HashMap<&'a str, Vec<PrimaryNodeId>>> = HashMap::new();
-        let mut macro_rules: HashMap<_, Vec<&'a MacroNode>> = HashMap::new();
-        let mut globs: HashMap<_, Vec<ImportNodeId>> = HashMap::new();
-        let mut homes = HashMap::new();
-        let mut definitions = HashMap::new();
+        let mut names: FxHashMap<_, FxHashMap<&'a str, Vec<PrimaryNodeId>>> = FxHashMap::default();
+        let mut macro_rules: FxHashMap<_, Vec<&'a MacroNode>> = FxHashMap::default();
+        let mut globs: FxHashMap<_, Vec<ImportNodeId>> = FxHashMap::default();
+        let mut homes = FxHashMap::default();
+        let mut definitions = FxHashMap::default();
         for relation in tree.tree_relations() {
             let (source, target) = match relation.rel() {
                 SyntacticRelation::Contains { source, target } => (source, target),
@@ -896,7 +897,7 @@ impl<'a> Place<'a> {
         name: &str,
         namespace: Namespace,
         users: &[Place<'a>],
-        seen: &mut HashSet<ImportNodeId>,
+        seen: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
         let mut found: Vec<Binding<'a>> = Vec::new();
         let mut has_own = false;
