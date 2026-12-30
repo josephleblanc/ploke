@@ -31,7 +31,7 @@ fn item(graph: &ParsedCodeGraph, name: &str) -> OrdinaryTypeDefId {
     items.next().expect("the item")
 }
 
-fn impls<'a>(graph: &'a ParsedCodeGraph, trees: &'a [ModuleTree]) -> Impls<'a> {
+pub(super) fn impls<'a>(graph: &'a ParsedCodeGraph, trees: &'a [ModuleTree]) -> Impls<'a> {
     let mut impls = impls_of_trees(graph, trees).expect("impls");
     impls.remove(0)
 }
