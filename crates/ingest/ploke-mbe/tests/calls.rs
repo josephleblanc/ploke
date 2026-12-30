@@ -345,3 +345,38 @@ fn each_token_says_where_it_was_written() {
         ]
     );
 }
+
+/// For who reads the text, `$crate` says which crate it is. The next macro gets the tokens as they were.
+#[test]
+fn the_text_says_which_crate_is_meant() {
+    let source = "($t:ty, $p:path) => { use $crate::a; use {$crate::b, c}; use $p as q; $crate::m! { x } \
+                  fn f(_: $t) -> impl $crate::T + use<$crate::U> { $crate::é::g(&$crate::X) } struct S; }";
+    let lex = |text: &str| Tokens::lex(text, 0..text.len()).expect("tokens");
+    let rules = Rules::new(lex(source), Edition::E2021).expect("a definition");
+    let inner = Rules::new(lex("() => { u8, $crate::d }"), Edition::E2021);
+    let argument = inner
+        .expect("a definition")
+        .expand(&lex(""), PackageIndex(1));
+    let made = rules.expand(&argument.expect("a list"), PackageIndex(2));
+    let made = made.expect("items");
+    let name = |PackageIndex(number)| (number == 2).then(|| "outer".to_string());
+    let named = made.clone().with_crate_names(name);
+    let expected = "use ::outer::a; use {outer::b, c}; use crate::d as q; ::outer::m! { x } \
+                    fn f(_: u8) -> impl ::outer::T + use< ::outer::U> { ::outer::é::g(& ::outer::X) } struct S;";
+    assert_eq!(words(named.text()), words(expected));
+    assert_eq!(named.clone().with_crate_names(|_| None), made);
+
+    // Each place in the text still leads to its token.
+    let start = |part: &str| named.text().find(part).expect("in the text");
+    for (place, package) in [
+        (start("::outer ::m"), Some(2)),
+        (start("outer ::b"), Some(2)),
+        (start("crate ::d"), Some(1)),
+        (start("m! { x }"), None),
+        (start("struct"), None),
+    ] {
+        assert_eq!(named.crate_at(place), package.map(PackageIndex), "{place}");
+    }
+    let call = start("x }");
+    assert_eq!(named.part(call..call + 1).text(), "x");
+}

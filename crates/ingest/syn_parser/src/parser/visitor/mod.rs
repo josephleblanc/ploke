@@ -1647,7 +1647,11 @@ pub(crate) fn read_macros(
     });
     let mut expansion = expand::Expansion::new(package, packages, Some(as_dependency));
     let mut opened = open_package(package, roots.collect(), Some(&mut expansion));
-    expansion.finish(&mut opened.files)
+    let mut names = expansion.finish(&mut opened.files);
+    if let Some(error) = opened.errors.first() {
+        names.note_error(error.to_string());
+    }
+    names
 }
 
 struct OpenPackage {
