@@ -13,6 +13,8 @@ This continues the target of June, `6114c8bd1:docs/workflow/evalnomicon/drafts/f
 
 For the agent this means no shell (the owner, 2026-12-30): neither a tool that takes a command line, which does not exist today, nor the way around it, where the agent writes code or a setting and `cargo test` or `cargo check` runs it (B1 to B3, E1, E2).
 
+The test for each case, from the owner: "could this stop the loop?" The places that may need a low-level function are kept in the Claude doc "Ploke: what could stop the loop"; each needs a reason to exist.
+
 A finished claim has this form: **"No child that passes the check can do X, provided that the things under 'Always trusted' work."** A child about which that cannot be shown is refused. So a limit of the check costs harmless edits, and lets nothing dangerous through.
 
 **Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
