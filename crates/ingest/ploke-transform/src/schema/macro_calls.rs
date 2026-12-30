@@ -55,5 +55,8 @@ define_schema!(UsedMacroSchema {
     macro_id: "Uuid",
     package_root: "String",
     macro_hash: "Uuid",
+    // The file with the macro, and its hash when it was read. It tells of a change if the package is not stored.
+    file_path: "String",
+    file_hash: "Bytes",
     call_ids: "[Uuid]",
 });

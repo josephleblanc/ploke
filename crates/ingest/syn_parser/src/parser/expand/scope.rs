@@ -9,7 +9,7 @@ use ploke_mbe::{DefinitionError, Edition, Rules};
 use ploke_core::TrackingHash;
 
 use super::Source;
-use crate::parser::nodes::MacroNodeId;
+use crate::parser::nodes::{MacroNodeId, ReadFile};
 
 /// Builds of the package that can have different definitions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,6 +80,7 @@ struct Inner {
     /// Without `r#`, which does not make it another name.
     name: String,
     hash: TrackingHash,
+    file: Arc<ReadFile>,
     source: Source,
     rules: Range<usize>,
     builds: Builds,
@@ -94,6 +95,7 @@ impl Definition {
         id: MacroNodeId,
         name: &str,
         hash: TrackingHash,
+        file: Arc<ReadFile>,
         source: Source,
         rules: Range<usize>,
         builds: Builds,
@@ -103,6 +105,7 @@ impl Definition {
             id,
             name: name.trim_start_matches("r#").to_string(),
             hash,
+            file,
             source,
             rules,
             builds,
@@ -118,6 +121,11 @@ impl Definition {
 
     pub(super) fn hash(&self) -> TrackingHash {
         self.0.hash
+    }
+
+    /// With the path in its package.
+    pub(super) fn file(&self) -> &ReadFile {
+        &self.0.file
     }
 
     pub(super) fn name(&self) -> &str {
@@ -276,11 +284,18 @@ mod tests {
         test: true,
     };
 
+    use ploke_core::file_hash::FileHash;
+
     const HASH: TrackingHash = TrackingHash(Uuid::nil());
 
     fn definition(name: &str, builds: Builds) -> Definition {
         let id = MacroNodeId::new_test(NodeId::Synthetic(Uuid::nil()));
-        Definition::new(id, name, HASH, Source::File("".into()), 0..0, builds, MARKS)
+        let file = Arc::new(ReadFile {
+            path: "src/lib.rs".into(),
+            hash: FileHash::from_bytes(b""),
+        });
+        let source = Source::File("".into());
+        Definition::new(id, name, HASH, file, source, 0..0, builds, MARKS)
     }
 
     fn is_same(found: Option<Found>, expected: &Definition) -> bool {

@@ -30,6 +30,7 @@ use tracing::{debug, error, info, trace, warn};
 use crate::{
     app_state::core::WorkspaceFreshness,
     parser::{StoreCrateError, is_crate_current, parse_and_store_crate},
+    tools::macro_info::broken_calls_note,
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
     utils::parse_errors::{
         extract_nested_parser_diagnostics, format_parse_failure, format_skipped_target,
@@ -1529,6 +1530,24 @@ impl ScanQueue {
     }
 }
 
+/// Tells the user of macro calls that made items before `before` and do not now.
+async fn warn_of_broken_calls(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    before: i64,
+) -> Result<(), ploke_error::Error> {
+    let changes = ploke_db::macro_calls::made_changes(&state.db, before)?;
+    let (root, _) = loaded_crate_targets(state).await?;
+    let root = root.unwrap_or_default();
+    if let Some(message) = broken_calls_note(&state.io_handle, &changes, &root).await? {
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message,
+            severity: crate::error::ErrorSeverity::Warning,
+        }));
+    }
+    Ok(())
+}
+
 /// Scans each of `targets` and returns the changed files, or `None` if there are none.
 /// Then come the packages that use a macro which changed with that.
 /// What changed is embedded again, once for all of them. If one cannot be scanned, the others are still, and the first
@@ -1541,6 +1560,7 @@ async fn scan_targets(
     let mut changed_paths = Vec::new();
     let mut changed_crates = Vec::new();
     let mut failed = None;
+    let before = chrono::Utc::now().timestamp_micros();
     let mut queue = ScanQueue::new(targets);
     while let Some((target, is_user)) = queue.next(state).await? {
         let (target_tx, target_rx) = oneshot::channel();
@@ -1567,6 +1587,9 @@ async fn scan_targets(
                 }));
             }
         }
+    }
+    if !changed_crates.is_empty() {
+        warn_of_broken_calls(state, event_bus, before).await?;
     }
     // Each target goes through the whole workspace, so one is enough
     let changed = match changed_crates.as_slice() {

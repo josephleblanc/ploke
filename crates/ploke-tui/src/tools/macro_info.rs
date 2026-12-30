@@ -508,6 +508,51 @@ impl MacroEffects {
     }
 }
 
+/// For the user, after a change of files: the calls that made items before and do not now.
+pub(crate) async fn broken_calls_note(
+    io: &IoManagerHandle,
+    changes: &MadeChanges,
+    root: &Path,
+) -> Result<Option<String>, Error> {
+    let broken = &changes.broken;
+    let texts = Texts::read(io, root, sites(broken)).await?;
+    let missing = texts.missing(broken);
+    Ok(missing.is_some().then(|| {
+        format!(
+            "{} macro calls no longer make their items, and {} items are gone:{}",
+            broken.len(),
+            changes.gone.len(),
+            reasons(missing)
+        )
+    }))
+}
+
+/// For the user, after indexing: how many calls are not expanded, and the most frequent reasons.
+pub(crate) fn gaps_note(gaps: &[Gap]) -> Option<String> {
+    if gaps.is_empty() {
+        return None;
+    }
+    let mut counts = BTreeMap::<String, usize>::new();
+    for gap in gaps {
+        *counts.entry(cut(&gap.cause.to_string())).or_default() += 1;
+    }
+    let mut counts: Vec<_> = counts.into_iter().collect();
+    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+    let shown = counts.iter().take(CALLS);
+    let shown: Vec<_> = shown
+        .map(|(why, count)| format!("{count}: {why}"))
+        .collect();
+    let others = match counts.len().saturating_sub(CALLS) {
+        0 => String::new(),
+        others => format!("\nAnd {others} other reasons."),
+    };
+    Some(format!(
+        "{} macro calls are not expanded, so what they make cannot be found:\n{}{others}",
+        gaps.len(),
+        shown.join("\n")
+    ))
+}
+
 /// The folder that shown paths start from.
 pub(crate) async fn shown_root(state: &AppState) -> Result<PathBuf, Error> {
     let context = state.with_system_read(|sys| sys.tool_path_context()).await;
