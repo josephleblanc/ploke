@@ -13,7 +13,7 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 | ok | 95 | 151 | 139 | 151 |
 | wrong | 166 | 110 | 122 | 110 |
 
-Merged is at this commit nomon's version with the repairs of lane `review`, and gives the same result for each check. Between repeated runs of one version no result changed.
+Merged is at this commit nomon's version with lanes `review`, `links` and `types`, and gives the same result for each check. It gave the same at `7e044228e` (`review` only). Between repeated runs of one version no result changed.
 The target for merged: the 44 checks that only Wren's version passes, the 56 that only nomon's passes, and the 95 that both pass. That is 195 ok; the other 66 are wrong in both.
 
 A check of Wren's version or the start that needs a made item is `WRONG` there, since those versions do not store them.
