@@ -90,6 +90,8 @@ mod input_keymap_normal;
 
 #[path = "integration/load_db_crate_focus.rs"]
 mod load_db_crate_focus;
+#[path = "integration/made_items.rs"]
+mod made_items;
 
 #[path = "integration/no_workspace_fallback.rs"]
 mod no_workspace_fallback;
