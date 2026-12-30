@@ -450,6 +450,29 @@ impl Database {
             .collect()
     }
 
+    /// The items that fields and generic parameters belong to. A field of a variant belongs to the enum. IDs of anything
+    /// else are left out.
+    pub fn items_of_parts(&self, parts: &BTreeSet<Uuid>) -> Result<BTreeMap<Uuid, Uuid>, DbError> {
+        let script = [
+            r#"wanted[id] <- $ids
+            owner[part, item] := wanted[part], *field{id: part, owner_id: item @ 'NOW'}
+            owner[part, item] := wanted[part], *generic_type{id: part, owner_id: item @ 'NOW'}
+            owner[part, item] := wanted[part], *generic_const{id: part, owner_id: item @ 'NOW'}
+            in_variant[part, item] := owner[part, variant], *variant{id: variant, owner_id: item @ 'NOW'}
+            is_in_variant[part] := in_variant[part, _]
+            ?[part, item] := owner[part, item], not is_in_variant[part]
+            ?[part, item] := in_variant[part, item]
+            "#,
+            COMPUTE_ONCE,
+        ];
+        let params = Self::ids_param(parts);
+        let found = self.run_script(&script.concat(), params, ScriptMutability::Immutable)?;
+        let found = found.rows.iter();
+        found
+            .map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)))
+            .collect()
+    }
+
     /// Why no search by type can find anything: the database has no table for it, or nothing in it. An index changes
     /// both, so this has to be asked for each search and not kept.
     pub fn type_link_gap(&self) -> Result<Option<TypeLinkGap>, DbError> {

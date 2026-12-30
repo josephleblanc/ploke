@@ -729,21 +729,26 @@ impl RagService {
             .map(|id| [TypeContextSeed::Owner(*id), TypeContextSeed::Target(*id)]);
         let seeds: Vec<_> = seeds.flatten().collect();
         let found = self.db.expand_type_contexts(&seeds, cfg.options)?;
+        // A field or a parameter has no code of its own, so its item is shown.
+        let parts = found.iter().flatten().map(|candidate| candidate.node_id);
+        let items = self.db.items_of_parts(&parts.collect())?;
         for (&(seed_id, seed_score), found) in seed_hits.iter().zip(found.chunks(2)) {
             for found in found {
                 for candidate in found {
-                    if candidate.node_id == seed_id || scores.contains_key(&candidate.node_id) {
+                    let id = candidate.node_id;
+                    let node_id = items.get(&id).copied().unwrap_or(id);
+                    if node_id == seed_id || scores.contains_key(&node_id) {
                         continue;
                     }
 
                     let distance = candidate.distance.max(1) as f32;
                     let derived_score = seed_score * cfg.score_factor / distance;
                     expanded_scores
-                        .entry(candidate.node_id)
+                        .entry(node_id)
                         .and_modify(|score| *score = score.max(derived_score))
                         .or_insert(derived_score);
                     expanded_context
-                        .entry(candidate.node_id)
+                        .entry(node_id)
                         .and_modify(|existing| {
                             if candidate.distance < existing.distance {
                                 *existing = TypeContextInfo {
@@ -783,7 +788,7 @@ impl RagService {
             }
         });
 
-        // Parameters and fields have no code to show, so they do not count for the limit.
+        // What has no code to show does not count for the limit.
         let mut shown_hits: Vec<(Uuid, f32)> = Vec::new();
         for best in expanded.chunks(cfg.max_expanded_hits) {
             let ids = best.iter().map(|(id, _)| *id).collect();
