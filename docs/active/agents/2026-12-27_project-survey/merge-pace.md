@@ -111,7 +111,7 @@ The programs are in `tools/pace`: copy `pace.rs` and `rows.rs` to `crates/ingest
 Measured with `tools/pace/edit.rs`: ploke's workspace at `69c448be0` is stored, one function is added to
 `ploke-eval/src/spec.rs`, and the crate is parsed and stored again as the app does it. Without the keyword index and
 vectors, so the peak is lower than that of the whole app. "Live" is what the program holds, "process" what the system
-gives it. MB; before is `8743f4c88`, nomon is `796c51eca`; four threads.
+gives it. MB; before is `bc17f0d14`, nomon is `796c51eca`; four threads.
 
 | | nomon | before | now |
 |---|---|---|---|
@@ -120,7 +120,7 @@ gives it. MB; before is `8743f4c88`, nomon is `796c51eca`; four threads.
 | Live at the peak | 341 | 522 | 411 |
 | Of that above the database | 206 | 291 | 180 |
 | Process, peak of the first scan | 531 | 835 | 722 |
-| Second and third scan, ms | 2,830 to 3,110 | 3,960 to 4,190 | 4,230 to 4,290 |
+| Second and third scan, ms | 2,830 to 3,110 | 3,960 to 4,260 | 4,230 to 4,290 |
 
 **What was alive at the peak, before:** the database 44%, all new rows of the crate 51% (put there before the first
 table was compared), what was left of the graph 4%. Old rows were not in it: they were read later, one table at a time.
