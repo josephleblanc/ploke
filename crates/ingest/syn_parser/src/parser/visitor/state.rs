@@ -320,6 +320,11 @@ impl VisitorState {
         TrackingHash::generate(self.crate_namespace, &self.current_file_path, item_tokens)
     }
 
+    /// The same from the text of the tokens.
+    pub(crate) fn tracking_hash_of(&self, text: &str) -> TrackingHash {
+        TrackingHash::of_text(self.crate_namespace, &self.current_file_path, text)
+    }
+
     // --- End Conditional Methods ---
 
     pub(crate) fn convert_visibility(&self, vis: &syn::Visibility) -> VisibilityKind {

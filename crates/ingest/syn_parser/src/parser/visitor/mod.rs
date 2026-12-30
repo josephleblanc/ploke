@@ -28,6 +28,7 @@ mod type_processing;
 mod type_processing_syn1;
 #[cfg(test)]
 mod type_round_trip;
+mod written;
 
 pub use code_visitor::CodeVisitor;
 pub use state::VisitorState;
