@@ -320,7 +320,11 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
             own[1] += usize::from(hole.is_first);
             own[2] += hole.count;
             let (_, file, numbers) = &hole.order;
-            let sign = if hole.is_first { "first hole" } else { "hole" };
+            let sign = match hole.is_first {
+                _ if hole.cause == typed::FAULT => "fault",
+                true => "first hole",
+                false => "hole",
+            };
             let doubt = hole.doubt.as_deref().unwrap_or("-");
             let line = numbers.first().copied().unwrap_or_default();
             println!(
@@ -367,6 +371,13 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
         let (count, known) = steps.get(&step).copied().unwrap_or_default();
         eprintln!("{name:<26} {count:>7} {known:>7}");
     }
+    let faults = holes
+        .iter()
+        .filter(|((cause, _), _)| *cause == typed::FAULT);
+    let faults: usize = faults.map(|(_, [count, ..])| count).sum();
+    eprintln!(
+        "\n{faults} faults: rustc takes the code, and for ploke nothing fits. Each has a line with `fault`"
+    );
     match wrong {
         0 => Ok(()),
         _ => Err(XtaskError::new(format!(
