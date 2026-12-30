@@ -103,11 +103,7 @@ impl<'a> Impls<'a> {
     }
 
     /// What `f::<args>` takes and gives.
-    pub fn function_types(
-        &self,
-        id: FunctionNodeId,
-        args: &[Arg],
-    ) -> Found<Answer<Called, Doubt>> {
+    pub fn function_types(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Called, Doubt>> {
         let node = self.function_node(id)?;
         let place = Place::of(&node.generic_params, &node.where_predicates);
         let mut solver = Solver::new(self, &[]);

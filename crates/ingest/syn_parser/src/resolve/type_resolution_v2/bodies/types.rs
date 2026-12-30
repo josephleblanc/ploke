@@ -19,7 +19,7 @@ use super::*;
 use crate::parser::code::{
     self, Args, Block, BlockId, BlockKind, CallId, Closure, Code, Expanded, Expr, ExprId, Literal,
     LocalId, MacroCallId, MathOp, MethodCallId, Name, NotExpanded, OperatorId, OperatorKind, Param,
-    Pat, PatId, PathId, Statement, TypeRef, TypeRefId,
+    Pat, PatId, PathId, Statement, StatementEnd, TypeRef, TypeRefId,
 };
 
 type Found<T> = Result<T, SynParserError>;
@@ -29,6 +29,8 @@ type Found<T> = Result<T, SynParserError>;
 pub enum TypeGap {
     /// What the name leads to is not known.
     Name(Box<BodyCause>),
+    /// The value never comes, so it is of any type that is needed there: `{ return 1 }`. Other expressions say which.
+    Never,
     /// The name can lead to more than one thing.
     Several,
     /// The macro call is not expanded.
@@ -83,6 +85,7 @@ impl TypeGap {
             Self::Value => "call of a value",
             Self::Join => "arms of different types",
             Self::End => "end of a block",
+            Self::Never => "value that never comes",
             Self::InCode => "item in the body",
             Self::Package => "type of another package",
             Self::Std => "type from std",
@@ -358,7 +361,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         self.site = site.clone();
         self.ends = Ends::No;
         self.loops.clear();
+        // Its own code gives the real type behind `-> impl Shape`
         self.given = self.filled(output, TypeGap::Written);
+        self.given = self.filled(&self.given.without_hidden(), TypeGap::Later);
         for (pat, ty) in params {
             let ty = self.filled(ty, TypeGap::Written);
             self.pat(*pat, &ty, Taken::Moved)?;
@@ -394,6 +399,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         of_code.unwrap_or_else(|| self.hole(TypeGap::doubted(self.impls, doubts)))
     }
 
+    fn is_never(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Never => true,
+            Ty::Open(Some(OpenId::Code(at))) => self.gaps[*at as usize] == TypeGap::Never,
+            _ => false,
+        }
+    }
+
     fn number(&self, ty: &Ty) -> Option<bool> {
         let Ty::Open(Some(OpenId::Code(at))) = ty else {
             return None;
@@ -426,9 +439,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         if let Some(ty) = expected.is() {
             return ty.clone();
         }
-        let mut types = types.into_iter().filter(|ty| *ty != Ty::Never);
+        let (never, types): (Vec<_>, Vec<_>) = types.into_iter().partition(|ty| self.is_never(ty));
+        let mut types = types.into_iter();
         let Some(mut found) = types.next() else {
-            return Ty::Never;
+            let known = never.into_iter().find(is_hole);
+            return known.unwrap_or_else(|| self.hole(TypeGap::Never));
         };
         for ty in types {
             if let Some(number) = self.same_number(&found, &ty) {
@@ -1000,11 +1015,18 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     fn operator(&mut self, id: OperatorId) -> Found<Ty> {
         let own = &self.code[id];
         let of = self.free(own.of)?;
+        // A shift takes any other number
+        let is_same = !matches!(
+            own.kind,
+            OperatorKind::Math(MathOp::Shl | MathOp::Shr)
+                | OperatorKind::MathAssign(MathOp::Shl | MathOp::Shr)
+        );
         // The types of both sides come before the operator is looked up.
         let other = match own.other {
             Some(other) => {
                 let expected = match own.kind {
                     OperatorKind::Index => Expected::Nothing,
+                    _ if !is_same => Expected::Nothing,
                     // As in rustc, only a number says what the other side has to be.
                     _ if is_int(&of) || is_float(&of) => Expected::Hint(of.clone()),
                     _ => Expected::Nothing,
@@ -1016,7 +1038,6 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             None => Ty::unit(),
         };
-        let is_same = !matches!(own.kind, OperatorKind::Math(MathOp::Shl | MathOp::Shr));
         match own.kind {
             OperatorKind::Deref => self.operation(&of, Operation::Deref { is_written: false }),
             OperatorKind::Not => self.operation(&of, Operation::Not),
@@ -1042,6 +1063,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             OperatorKind::Await => self.operation(&of, Operation::Await),
             OperatorKind::Math(op) => match self.same_number(&of, &other).filter(|_| is_same) {
                 Some(ty) => Ok(ty),
+                // `level << 1`, with any number behind it
+                None if !is_same && is_int(&of) && self.number(&other) == Some(false) => Ok(of),
                 None => self.operation(&of, Operation::Math(op, &other)),
             },
             OperatorKind::MathAssign(_) => Ok(Ty::unit()),
@@ -1162,16 +1185,18 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     }
                     let ty = match (written, found) {
                         (Some(ty), _) => ty,
-                        // The edition says what a value is that never comes.
-                        (None, Some(Ty::Never)) => self.hole(TypeGap::End),
+                        (None, Some(Ty::Never)) => self.hole(TypeGap::Never),
                         (None, Some(ty)) => ty,
                         (None, None) => self.hole(TypeGap::Later),
                     };
                     self.pat(*pat, &ty, Taken::Moved)?;
                 }
-                Statement::Expr { code, is_value } => match is_value {
-                    true => tail = Some(self.expr(*code, expected)?),
-                    false => {
+                Statement::Expr { code, end } => match end {
+                    StatementEnd::Value => tail = Some(self.expr(*code, expected)?),
+                    StatementEnd::Block => {
+                        self.expr_as(*code, Ty::unit())?;
+                    }
+                    StatementEnd::Semicolon => {
                         self.free(*code)?;
                     }
                 },
@@ -1182,7 +1207,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         self.site = site;
         Ok(match (tail, expected.is(), self.ends) {
             (Some(_), Some(ty), _) => ty.clone(),
-            (Some(ty), ..) => ty,
+            (Some(ty), ..) => self.joined(vec![ty], expected),
             (None, _, Ends::No) => Ty::unit(),
             (None, _, Ends::Yes) => Ty::Never,
             (None, _, Ends::Maybe) => self.hole(TypeGap::End),

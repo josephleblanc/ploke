@@ -275,6 +275,7 @@ impl<'a> Links<'a> {
             trait_nodes: HashMap::new(),
             impl_nodes: HashMap::new(),
             assoc_homes: HashMap::new(),
+            by_script: HashSet::new(),
             types_outside: HashSet::new(),
             known,
         }
@@ -297,6 +298,11 @@ impl<'a> Links<'a> {
             .extend(graph.type_graph().iter().map(|n| (n.id(), n)));
         let defs = graph.defined_types().iter();
         self.defs.extend(defs.map(|n| (def_id(n), n)));
+        if let Some(context) = &graph.crate_context {
+            let defs = graph.defined_types().iter();
+            let open = defs.filter(|node| context.cfg.is_by_script(node.cfgs()));
+            self.by_script.extend(open.map(def_id));
+        }
         self.trait_nodes
             .extend(graph.traits().iter().map(|n| (n.id, n)));
         self.impl_nodes
@@ -973,6 +979,9 @@ impl<'a> Impls<'a> {
             Doubt::Type(id) => match self.missed(*id) {
                 Some(missed) => {
                     format!("name {} ({})", missed.path.join("::"), missed.cause.label())
+                }
+                None if self.links.is_by_script_at(*id) => {
+                    "type that the build script decides".to_string()
                 }
                 None => "type that cannot be read".to_string(),
             },

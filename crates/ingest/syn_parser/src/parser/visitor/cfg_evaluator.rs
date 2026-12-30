@@ -301,6 +301,15 @@ impl ActiveCfg {
         Ok((holds, self.undecided(&condition)))
     }
 
+    /// Whether only the build script could decide one of these conditions, and nobody knows what it said.
+    pub(crate) fn is_by_script<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
+        self.std.is_none()
+            && conditions.iter().any(|condition| {
+                parse_condition(condition.as_ref())
+                    .is_ok_and(|condition| !self.undecided(&condition).is_empty())
+            })
+    }
+
     /// The names in `condition` that only the build script could decide, if the result needs them.
     pub(super) fn undecided(&self, condition: &Expression) -> Vec<String> {
         let decided = [false, true]

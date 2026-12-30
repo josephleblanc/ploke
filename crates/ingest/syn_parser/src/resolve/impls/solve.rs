@@ -1371,7 +1371,9 @@ impl<'s, 'a> Solver<'s, 'a> {
             let is_same = self.unify(&known.subject, &subject)?
                 && self.unify_traits(&known.of_trait, &of_trait)?;
             let more = self.doubts.split_off(mark.doubts);
-            if is_same && more.is_empty() {
+            // A bound does not say what a type is that nobody knows, as in `choose_among`.
+            let is_guess = matches!(subject, Ty::Var(_)) && self.changes.len() != mark.changes;
+            if is_same && more.is_empty() && !is_guess {
                 return Ok(AssocValue::Known(value.clone()));
             }
             self.undo(mark);

@@ -639,6 +639,20 @@ impl<'a> Impls<'a> {
 
     // ---- `?`, `.await` and `for` ----
 
+    /// Why it is not known what `?` does with this type.
+    fn no_try(&self, ty: &Ty) -> Doubt {
+        let known = self.links.known;
+        match ty {
+            Ty::Open(id) => Doubt::Type(*id),
+            Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
+            // The list has `fmt::Result` as a type of its own
+            Ty::Item(TypeKey::Std(id), _) if !known.is_whole() => {
+                Doubt::Partial(known.type_of(*id).path.clone())
+            }
+            _ => Doubt::NothingFits,
+        }
+    }
+
     /// `x?`. `Try` is not stable, so these are all types that have it.
     fn tried(&self, solver: &mut Solver<'_, 'a>, of: &Ty, given: &Ty) -> Found<Outcome> {
         let known = self.links.known;
@@ -661,11 +675,11 @@ impl<'a> Impls<'a> {
                         let value = of_std("option::Option", value);
                         (of_std("task::Poll", &value), Some(error))
                     }
-                    _ => return Ok(Outcome::unknown(no_try(inner))),
+                    _ => return Ok(Outcome::unknown(self.no_try(inner))),
                 },
-                _ => return Ok(Outcome::unknown(no_try(inner))),
+                _ => return Ok(Outcome::unknown(self.no_try(inner))),
             },
-            _ => return Ok(Outcome::unknown(no_try(of))),
+            _ => return Ok(Outcome::unknown(self.no_try(of))),
         };
         let mut running = Running::default();
         match (error, error.map(|_| self.error_of(given))) {
@@ -679,7 +693,7 @@ impl<'a> Impls<'a> {
                     }
                 }
             }
-            (_, Some(Err(other))) => running.doubt([no_try(other)]),
+            (_, Some(Err(other))) => running.doubt([self.no_try(other)]),
             (_, None) | (None, Some(Ok(_))) => {}
         }
         Ok(Outcome::new(running, given_as(solver, &value)?))
@@ -815,14 +829,5 @@ impl<'a> Impls<'a> {
         let goals = bounds.iter().map(|goal| goal.replace(&put)).collect();
         // Without knowing, the next steps are looked at too, and what they run counts.
         Ok(solver.prove(goals)? == Eval::Yes)
-    }
-}
-
-/// Why it is not known what `?` does with this type.
-fn no_try(ty: &Ty) -> Doubt {
-    match ty {
-        Ty::Open(id) => Doubt::Type(*id),
-        Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
-        _ => Doubt::NothingFits,
     }
 }

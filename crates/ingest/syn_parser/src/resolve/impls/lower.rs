@@ -6,7 +6,8 @@ use std::sync::Arc;
 use super::{
     known::Known,
     ty::{
-        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey,
+        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, TraitKey, TraitRef, Ty,
+        TypeKey,
     },
     written::Missing,
 };
@@ -126,6 +127,8 @@ pub(super) struct Links<'a> {
     pub(super) trait_nodes: HashMap<TraitNodeId, &'a TraitNode>,
     pub(super) impl_nodes: HashMap<ImplNodeId, &'a ImplNode>,
     pub(super) assoc_homes: HashMap<AssocTypeNodeId, (AssocHome, &'a str)>,
+    /// Types that only the build script says are there, if nobody knows what it said.
+    pub(super) by_script: HashSet<OrdinaryTypeDefId>,
     /// Paths in other packages that are used as types.
     pub(super) types_outside: HashSet<Vec<String>>,
     pub(super) known: &'a Known,
@@ -328,6 +331,9 @@ impl<'a> Links<'a> {
             return Ok(own.clone());
         }
         let source = OrdinaryTypeSourceId::from(node.id());
+        if self.is_by_script(source) {
+            return Ok(Ty::Open(Some(any.into())));
+        }
         let item = |id: OrdinaryTypeDefId| -> Lowered<Ty> {
             let params = params_of(self.def(id)?);
             let own = self.in_def(id)?.asked_for(&place.asked);
@@ -375,6 +381,29 @@ impl<'a> Links<'a> {
                 Ok(Ty::Object(goals))
             }
             None => self.lower_unlinked(any, node, place),
+        }
+    }
+
+    /// Whether the name leads to one of [`Self::by_script`]. There can be another type with this name.
+    pub(super) fn is_by_script(&self, source: OrdinaryTypeSourceId) -> bool {
+        let id = match self.targets.get(&source) {
+            Some(OrdinaryTypeTargetId::Struct(id)) => (*id).into(),
+            Some(OrdinaryTypeTargetId::Enum(id)) => (*id).into(),
+            Some(OrdinaryTypeTargetId::Union(id)) => (*id).into(),
+            Some(OrdinaryTypeTargetId::TypeAlias(id)) => (*id).into(),
+            Some(OrdinaryTypeTargetId::GenericParam(_) | OrdinaryTypeTargetId::AssocType(_))
+            | None => return false,
+        };
+        self.by_script.contains(&id)
+    }
+
+    pub(super) fn is_by_script_at(&self, id: Option<OpenId>) -> bool {
+        let Some(OpenId::Written(id)) = id else {
+            return false;
+        };
+        match self.types.get(&id) {
+            Some(TypeNode::Named(node)) => self.is_by_script(node.id().into()),
+            _ => false,
         }
     }
 

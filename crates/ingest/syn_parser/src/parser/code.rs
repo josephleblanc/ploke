@@ -666,10 +666,22 @@ pub enum Statement {
         /// `else { .. }`
         other: Option<ExprId>,
     },
-    /// `is_value`: the value of the block, as the last one without `;`.
-    Expr { code: ExprId, is_value: bool },
+    Expr {
+        code: ExprId,
+        end: StatementEnd,
+    },
     /// `macro_rules! name { .. }`
     Macro(MacroRulesId),
+}
+
+/// How an expression ends that is a statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatementEnd {
+    /// The last one, without a `;`: the value of the block.
+    Value,
+    /// Something comes after it without a `;`: `if a { b(); }`. rustc takes only `()` there.
+    Block,
+    Semicolon,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -343,6 +343,14 @@ impl Ty {
         }
     }
 
+    /// The same, where the real type behind each `impl Shape` is still looked for.
+    pub fn without_hidden(&self) -> Ty {
+        match self {
+            Ty::Opaque(..) => Ty::Open(None),
+            ty => ty.each(&|part| part.without_hidden()),
+        }
+    }
+
     pub fn unit() -> Self {
         Self::Tuple(Vec::new())
     }

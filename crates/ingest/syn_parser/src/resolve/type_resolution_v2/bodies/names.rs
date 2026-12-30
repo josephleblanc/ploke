@@ -1546,7 +1546,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             LeadTo::InCode | LeadTo::Foreign(_) => return Ok(Err(TypeGap::InCode)),
             LeadTo::Item(_) | LeadTo::Std(_) => return Ok(Err(TypeGap::Missed)),
         };
-        Ok(Ok(Constructor { of, variant }))
+        Ok(match of {
+            Ty::Open(_) => Err(TypeGap::Written),
+            of => Ok(Constructor { of, variant }),
+        })
     }
 
     /// What `path` is as a value, or why nobody knows it.
@@ -1568,9 +1571,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 output: method.output.clone(),
             }),
         };
-        if let Ok(Constructor { of, variant }) = self.constructor(id, leads, Namespace::Value)?
-            && let Some(fields) = impls.fields_of(&of, variant.as_deref())?
+        let constructor = self.constructor(id, leads, Namespace::Value)?;
+        if let Ok(Constructor { of, variant }) = &constructor
+            && let Some(fields) = impls.fields_of(of, variant.as_deref())?
         {
+            let of = of.clone();
             let fields = match fields {
                 Answer::All(fields) => fields,
                 Answer::AtLeast(some) => return Ok(Err(self.doubted(some.gaps()))),
@@ -1626,7 +1631,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => Err(TypeGap::InCode),
-            LeadTo::Item(_) | LeadTo::Std(_) => Err(TypeGap::Missed),
+            LeadTo::Item(_) | LeadTo::Std(_) => Err(constructor.err().unwrap_or(TypeGap::Missed)),
         })
     }
 
