@@ -24,7 +24,8 @@ impl Database {
         graph: ParsedCodeGraph,
         trees: &[ModuleTree],
     ) -> Result<CrateChange, TransformError> {
-        self.write_update(compare_parsed_graph(self, graph, trees)?)
+        let update = compare_parsed_graph(self, graph, trees)?;
+        self.write_update(update, |update| update.write(self))
     }
 
     /// Stores a crate and, for each compilation unit, which of its items are active in that unit.
@@ -33,9 +34,8 @@ impl Database {
         files: ParsedFiles,
         units: Option<Vec<CompilationUnitKey>>,
     ) -> Result<CrateChange, TransformError> {
-        self.write_update(compare_union_crate_and_structural_masks(
-            self, files, units,
-        )?)
+        let update = compare_union_crate_and_structural_masks(self, files, units)?;
+        self.write_update(update, |update| update.write(self))
     }
 
     pub fn store_workspace(
@@ -43,7 +43,8 @@ impl Database {
         workspace: ParsedWorkspace,
     ) -> Result<Vec<CrateChange>, TransformError> {
         store_parsed_workspace(self, workspace, |graph, trees| {
-            self.store_crate(graph, trees)
+            let update = compare_parsed_graph(self, graph, trees)?;
+            self.write_update(update, |update| update.write_unlinked(self))
         })
     }
 
@@ -77,18 +78,22 @@ impl Database {
         }
     }
 
-    /// Writes a crate and, in the same transaction, removes the embeddings and keyword search rows that
-    /// become outdated: those of removed items, of items with another text, and of every item in a changed file.
-    fn write_update(&self, mut update: CrateUpdate) -> Result<CrateChange, TransformError> {
+    /// Writes the rows of a crate with `write` and, in the same transaction, the removal of the embeddings and keyword
+    /// search rows that become outdated: those of removed items, of items with another text, and of every item in a changed file.
+    fn write_update<T>(
+        &self,
+        mut update: CrateUpdate,
+        write: impl FnOnce(CrateUpdate) -> Result<T, TransformError>,
+    ) -> Result<T, TransformError> {
         // The database still has the old items here. New ones have no such rows.
         let mut outdated = self.items_in_files(update.change.files.keys().copied().collect())?;
         outdated.extend(&update.change.removed);
         outdated.extend(&update.change.items);
         update.also_write(self.retracted_search_rows(&outdated)?)?;
-        let change = update.write(self)?;
+        let written = write(update)?;
         // After the write, so that an update that fails leaves the index as it was
         self.leave_index(&outdated)?;
-        Ok(change)
+        Ok(written)
     }
 
     /// The files' modules and the items in them, without the items of other files below them.

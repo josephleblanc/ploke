@@ -12,7 +12,7 @@ use crate::error::TransformError;
 use crate::schema::crate_node::WorkspaceMetadataSchema;
 use tracing::instrument;
 
-use super::{CrateChange, transform_parsed_graph};
+use super::{CrateChange, compare_parsed_graph, link_packages};
 
 /// Transforms workspace metadata into a database row and then transforms each parsed crate graph.
 #[instrument(skip_all, fields(crate_count = parsed_workspace.crates.len()))]
@@ -21,11 +21,11 @@ pub fn transform_parsed_workspace(
     parsed_workspace: ParsedWorkspace,
 ) -> Result<Vec<CrateChange>, TransformError> {
     store_parsed_workspace(db, parsed_workspace, |graph, trees| {
-        transform_parsed_graph(db, graph, trees)
+        compare_parsed_graph(db, graph, trees)?.write_unlinked(db)
     })
 }
 
-/// Writes the workspace metadata and stores each crate with `store_crate`.
+/// Writes the workspace metadata and stores each crate with `store_crate`, which leaves the links between them to this.
 pub fn store_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
@@ -34,19 +34,24 @@ pub fn store_parsed_workspace(
     transform_workspace_metadata(db, &parsed_workspace.workspace)?;
 
     let mut changes = Vec::new();
-    for parsed_crate in parsed_workspace.crates {
-        let mut parser_output = parsed_crate.parser_output;
-        let merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
-            TransformError::Transformation(
-                "ParsedWorkspace crate was missing its merged graph".to_string(),
-            )
-        })?;
-        let module_trees = parser_output.extract_module_trees();
+    let store_all = || {
+        for parsed_crate in parsed_workspace.crates {
+            let mut parser_output = parsed_crate.parser_output;
+            let merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
+                TransformError::Transformation(
+                    "ParsedWorkspace crate was missing its merged graph".to_string(),
+                )
+            })?;
+            let module_trees = parser_output.extract_module_trees();
 
-        changes.push(store_crate(merged_graph, &module_trees)?);
-    }
-
-    Ok(changes)
+            changes.push(store_crate(merged_graph, &module_trees)?);
+        }
+        Ok(())
+    };
+    let stored = store_all();
+    // Also if a crate is refused, since those before it are stored.
+    link_packages(db, &changes)?;
+    stored.map(|()| changes)
 }
 
 pub(super) fn transform_workspace_metadata(
