@@ -332,8 +332,12 @@ fn parse_and_store(
 }
 
 /// Whether the database holds the crate at `root` as its files are now. Reads the files but does not
-/// parse them.
-pub fn is_crate_current(db: &Database, root: &Path) -> Result<bool, ploke_error::Error> {
+/// parse them. `known`: as for [`parse_and_store_crate`].
+pub fn is_crate_current(
+    db: &Database,
+    known: &KnownPackages,
+    root: &Path,
+) -> Result<bool, ploke_error::Error> {
     let root = root.to_path_buf();
     let found = match run_discovery_phase(None, std::slice::from_ref(&root)) {
         Ok(found) => found,
@@ -346,7 +350,7 @@ pub fn is_crate_current(db: &Database, root: &Path) -> Result<bool, ploke_error:
     let Some(context) = found.get_crate_context(&root) else {
         return Ok(false);
     };
-    Ok(db.is_crate_current(context)?)
+    Ok(db.is_crate_current(context, known)?)
 }
 
 #[cfg(test)]

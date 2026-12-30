@@ -103,6 +103,12 @@ impl KnownPackages {
         }
     }
 
+    /// See [`CrateContext::features_in_build`]. The manifests of other packages decide this too, so it can change while
+    /// all files of this one stay the same.
+    pub fn features_in_build(&self, package: &CrateContext) -> BTreeMap<String, Option<bool>> {
+        self.scan().packages_of(package).features_in_build(package)
+    }
+
     pub(crate) fn scan(&self) -> Scan<'_> {
         let open = Mutex::default();
         Scan { known: self, open }
@@ -788,6 +794,14 @@ impl Packages {
             let lock: Lock = toml::from_str(&text).map_err(|error| unread(error.to_string()))?;
             Ok(lock.with_index())
         })
+    }
+
+    /// See [`CrateContext::features_in_build`].
+    pub(crate) fn features_in_build(
+        &self,
+        package: &CrateContext,
+    ) -> BTreeMap<String, Option<bool>> {
+        self.build().features_of(package)
     }
 
     /// The files that say which packages there are and could not be read. Without them, versions and features are guesses.
