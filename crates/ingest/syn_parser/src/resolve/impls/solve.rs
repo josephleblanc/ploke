@@ -24,6 +24,31 @@ const MAX_DEPTH: usize = 48;
 /// How many goals one question may have in all.
 const MAX_WORK: usize = 20_000;
 
+/// Where a question ends without an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// At most 63.
+    pub depth: usize,
+    pub work: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            depth: MAX_DEPTH,
+            work: MAX_WORK,
+        }
+    }
+}
+
+/// The steps of one question.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Spent {
+    pub work: usize,
+    /// The most goals inside of each other.
+    pub depth: usize,
+}
+
 /// How many types can be in a type. What an associated type stands for can have that type in it again.
 pub(super) const MAX_SIZE: usize = 400;
 
@@ -183,7 +208,7 @@ pub(super) struct Solver<'s, 'a> {
     /// The circles met since the innermost open goal was asked. What is inside of a circle is only true there.
     circles: Circles,
     depth: usize,
-    work: usize,
+    pub(super) spent: Spent,
 }
 
 /// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again.
@@ -232,7 +257,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             settled_assoc: HashMap::new(),
             circles: Circles::default(),
             depth: 0,
-            work: 0,
+            spent: Spent::default(),
         }
     }
 
@@ -631,9 +656,16 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
+    /// Counts a step. Whether it may be taken.
+    fn has_steps(&mut self) -> bool {
+        self.spent.work += 1;
+        self.spent.depth = self.spent.depth.max(self.depth);
+        let limits = self.impls.limits;
+        self.depth < limits.depth && self.spent.work < limits.work
+    }
+
     fn prove_one(&mut self, goal: &Goal) -> Solved<Eval> {
-        self.work += 1;
-        if self.depth >= MAX_DEPTH || self.work >= MAX_WORK {
+        if !self.has_steps() {
             return Ok(Eval::Maybe(vec![Doubt::TooDeep]));
         }
         self.depth += 1;
@@ -1305,8 +1337,7 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     /// What `<X as Shape>::Unit` is.
     pub(super) fn value_of(&mut self, of: &AssocOf) -> Solved<AssocValue> {
-        self.work += 1;
-        if self.depth >= MAX_DEPTH || self.work >= MAX_WORK {
+        if !self.has_steps() {
             return Ok(AssocValue::Unknown(vec![Doubt::TooDeep]));
         }
         let whole = Ty::Assoc(Box::new(of.clone()));

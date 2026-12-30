@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
@@ -301,7 +302,7 @@ fn of_standard(copy: &Path) -> Vec<Question> {
 }
 
 /// `::std::` by the name that each question gives it: a package without `std` has no `::std`.
-fn with_std(text: &str) -> String {
+pub(super) fn with_std(text: &str) -> String {
     let mut parts = text.split("::std::");
     let mut all = parts.next().unwrap_or_default().to_string();
     for part in parts {
@@ -411,11 +412,40 @@ pub(super) struct RustcError {
 
 /// The errors of rustc in the library of the package.
 pub(super) fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
-    let output = Command::new("cargo")
-        .args(["check", "--lib", "--message-format=json"])
+    check_with(copy, "--cap-lints=allow")
+}
+
+/// Whether the newer trait solver of rustc judges. rustc 1.101 uses it only to see whether impls overlap.
+pub(super) static IS_NEWER: AtomicBool = AtomicBool::new(false);
+
+/// How long rustc may take. Some questions about made-up impls take it hours, or all memory.
+pub(super) static SECONDS: AtomicU64 = AtomicU64::new(1200);
+
+/// The same with these flags for rustc.
+pub(super) fn check_with(copy: &Path, flags: &str) -> Result<Vec<RustcError>, XtaskError> {
+    let mut command = Command::new("sh");
+    let limits = "ulimit -v 5000000; exec timeout \"$0\" cargo \"$@\"";
+    let seconds = SECONDS.load(Ordering::Relaxed);
+    command.args(["-c", limits, &seconds.to_string()]);
+    if IS_NEWER.load(Ordering::Relaxed) {
+        command.args(["rustc", "--profile=check", "--lib", "--message-format=json"]);
+        command.args(["--", "-Znext-solver=globally"]);
+        // Only this crate may use the flag, so the build scripts of others see a stable compiler.
+        let manifest = copy.join("Cargo.toml");
+        let text = std::fs::read_to_string(&manifest);
+        let text = text.map_err(|e| failed(manifest.display(), e))?;
+        let manifest: toml::Table =
+            toml::from_str(&text).map_err(|e| failed(manifest.display(), e))?;
+        let name = |table: &str| Some(manifest.get(table)?.get("name")?.as_str()?.to_string());
+        let name = name("lib").or_else(|| name("package")).unwrap_or_default();
+        command.env("RUSTC_BOOTSTRAP", name.replace('-', "_"));
+    } else {
+        command.args(["check", "--lib", "--message-format=json"]);
+        command.env_remove("RUSTC_BOOTSTRAP");
+    }
+    let output = command
         .current_dir(copy)
-        .env("RUSTFLAGS", "--cap-lints=allow")
-        .env_remove("RUSTC_BOOTSTRAP")
+        .env("RUSTFLAGS", flags)
         .env_remove("CARGO_TARGET_DIR")
         .output()
         .map_err(|e| failed("cargo", e))?;
@@ -460,10 +490,17 @@ pub(super) fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
         });
     }
     if errors.is_empty() && !output.status.success() {
-        return Err(failed(
-            copy.display(),
-            String::from_utf8_lossy(&output.stderr),
-        ));
+        let text = String::from_utf8_lossy(&output.stderr);
+        let is_out = ["signal: ", "memory allocation", "out of memory"];
+        if output.status.code() != Some(124) && !is_out.iter().any(|word| text.contains(word)) {
+            return Err(failed(copy.display(), text));
+        }
+        errors.push(RustcError {
+            code: Some("no end".to_string()),
+            text: text.to_string(),
+            places: Vec::new(),
+            method: Vec::new(),
+        });
     }
     Ok(errors)
 }

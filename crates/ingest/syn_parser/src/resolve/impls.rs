@@ -87,6 +87,7 @@ pub use methods::{
 };
 pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
+pub use solve::{Limits, Spent};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
 };
@@ -173,6 +174,7 @@ pub struct Impls<'a> {
     is_other_release: bool,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
+    limits: Limits,
 }
 
 /// The path of each trait of `std` that ploke knows, without `std::`, and how many parameters it has.
@@ -572,6 +574,7 @@ impl<'a> Impls<'a> {
             is_other_release: false,
             scopes,
             shared: solve::Shared::default(),
+            limits: Limits::default(),
         };
         for graph in &graphs {
             let functions = graph.functions().iter();
@@ -921,6 +924,20 @@ impl<'a> Impls<'a> {
         self
     }
 
+    /// With other limits, to see whether an answer comes from one.
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = Limits {
+            depth: limits.depth.min(63),
+            ..limits
+        };
+        self
+    }
+
+    /// Drops the answers that were kept, to measure a question by itself.
+    pub fn forget(&mut self) {
+        self.shared = solve::Shared::default();
+    }
+
     /// The number of impls in the package.
     pub fn len(&self) -> usize {
         self.own.len()
@@ -1035,7 +1052,18 @@ impl<'a> Impls<'a> {
 
     /// `ty` with the value of each `<Lamp as Shape>::Unit` in it that has one, if `known` holds.
     pub fn normal(&self, known: &[Goal], ty: &Ty) -> Result<Ty, SynParserError> {
-        Solver::new(self, known).normal(ty)
+        Ok(self.normal_with_steps(known, ty)?.0)
+    }
+
+    /// [`Self::normal`] and what it took.
+    pub fn normal_with_steps(
+        &self,
+        known: &[Goal],
+        ty: &Ty,
+    ) -> Result<(Ty, Spent), SynParserError> {
+        let mut solver = Solver::new(self, known);
+        let ty = solver.normal(ty)?;
+        Ok((ty, solver.spent))
     }
 
     /// Whether all of `goals` hold, if `known` does. `None` if that is not decided, with the reasons.
@@ -1044,12 +1072,24 @@ impl<'a> Impls<'a> {
         known: &[Goal],
         goals: &[Goal],
     ) -> Result<Result<bool, Vec<Doubt>>, SynParserError> {
-        Ok(match Solver::new(self, known).prove(goals.to_vec())? {
+        Ok(self.hold_with_steps(known, goals)?.0)
+    }
+
+    /// [`Self::hold`] and what it took.
+    #[allow(clippy::type_complexity)]
+    pub fn hold_with_steps(
+        &self,
+        known: &[Goal],
+        goals: &[Goal],
+    ) -> Result<(Result<bool, Vec<Doubt>>, Spent), SynParserError> {
+        let mut solver = Solver::new(self, known);
+        let answer = match solver.prove(goals.to_vec())? {
             Eval::Yes | Eval::No if self.is_other_release => Err(vec![Doubt::OtherRelease]),
             Eval::Yes => Ok(true),
             Eval::No => Ok(false),
             Eval::Maybe(doubts) => Err(doubts),
-        })
+        };
+        Ok((answer, solver.spent))
     }
 
     /// The impls that apply to `asked`, in the order of the graph.
