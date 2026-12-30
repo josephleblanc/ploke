@@ -51,13 +51,14 @@ mod names;
 mod names_only;
 mod packages;
 mod scope;
+mod select;
 mod types;
 mod version;
 mod words;
 
 use attributes::Helpers;
 pub(crate) use attributes::{AttributeCall, NoMacros};
-use names::{Answer, Elsewhere, Meant, Module, Named, Question};
+use names::{Answer, BuiltIn, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
@@ -291,8 +292,14 @@ pub(crate) struct Lookup {
     /// The crate that `$crate` means, if the path starts with it.
     home: Option<Home>,
     builds: Builds,
-    /// `None` for `include!`.
-    found: Option<Definition>,
+    found: Expanded,
+}
+
+/// The macro that a call was expanded with.
+#[derive(Debug, Clone, PartialEq)]
+enum Expanded {
+    Rules(Definition),
+    BuiltIn(BuiltIn),
 }
 
 /// An item that a call has word for word.
@@ -1154,7 +1161,10 @@ impl<'a> Expansion<'a> {
                 let file = &mut open[walk.file];
                 let found = self.meaning_at_end(question);
                 let outcome = match (answer, &found) {
-                    (None | Some(Meant::Elsewhere(_)), Some(Meant::Macro { .. })) => {
+                    (
+                        None | Some(Meant::BuiltIn(_) | Meant::Elsewhere(_)),
+                        Some(Meant::Macro { .. }),
+                    ) => {
                         CallOutcome::Gap(CallGap::Late)
                     }
                     (
@@ -1257,16 +1267,20 @@ impl Walk {
                 definition,
                 is_sure,
                 ..
-            }) if Some(&definition) == lookup.found.as_ref() => Some(Meaning::Same { is_sure }),
-            Answer::Found(Meant::Elsewhere(Elsewhere::Standard(_))) if lookup.found.is_none() => {
+            }) if Expanded::Rules(definition.clone()) == lookup.found => {
+                Some(Meaning::Same { is_sure })
+            }
+            Answer::Found(Meant::BuiltIn(built_in))
+                if Expanded::BuiltIn(built_in) == lookup.found =>
+            {
                 Some(Meaning::Same { is_sure: true })
             }
             Answer::Found(_) => Some(Meaning::Other),
             Answer::Unknown => {
                 self.does_without(&question, names, rules)
-                    .then(|| match lookup.found.is_none() {
-                        true => Meaning::Same { is_sure: true },
-                        false => Meaning::Other,
+                    .then(|| match lookup.found {
+                        Expanded::BuiltIn(_) => Meaning::Same { is_sure: true },
+                        Expanded::Rules(_) => Meaning::Other,
                     })
             }
             Answer::Needs(needed) => {
@@ -1506,9 +1520,7 @@ impl Walk {
         names: &Names,
     ) -> Option<Step> {
         let Call { index, builds, .. } = call;
-        let is_include =
-            matches!(meant, Err(CallGap::OtherPackage(_))) && include::is_include(&question);
-        if rules.as_dependency.is_some() && !is_include {
+        if rules.as_dependency.is_some() {
             let argument = call.source.text(call.argument.clone());
             match &meant {
                 Err(_) => self.outside.push((question.clone(), argument.to_string())),
@@ -1523,26 +1535,31 @@ impl Walk {
                         return None;
                     }
                 }
-                Ok(Meant::Elsewhere(_)) => {}
+                Ok(Meant::BuiltIn(_) | Meant::Elsewhere(_)) => {}
             }
         }
-        let made = match is_include {
-            true => match self.include(&call, file, rules, names) {
-                Ok(Some(made)) => Ok((made, None, true, CallOutcome::Expanded)),
-                // Nothing in it is of use to others.
-                Ok(None) => return None,
-                Err(gap) => Err(gap),
-            },
-            false => meant.and_then(|meant| {
-                let Meant::Macro {
-                    definition,
-                    is_sure,
-                    home,
-                } = meant
-                else {
-                    unreachable!("`meaning_of` gives only macros");
+        let made = match meant {
+            Ok(Meant::BuiltIn(built_in)) => {
+                let made = match built_in {
+                    BuiltIn::Include => self.include(&call, file, rules, names),
+                    BuiltIn::CfgSelect => self.select(&call, file, rules, names),
                 };
-                let made = self.expand(&call, &definition, home, file, rules, names)?;
+                match made {
+                    Ok(Some(made)) => {
+                        let found = Expanded::BuiltIn(built_in);
+                        Ok((made, found, true, CallOutcome::Expanded))
+                    }
+                    // Nothing in it is of use to others.
+                    Ok(None) => return None,
+                    Err(gap) => Err(gap),
+                }
+            }
+            Ok(Meant::Macro {
+                definition,
+                is_sure,
+                home,
+            }) => {
+                let made = self.expand(&call, &definition, home, file, rules, names);
                 let outcome = match home {
                     _ if !is_sure => CallOutcome::ExpandedUnsure,
                     Home::Package(number) if rules.packages.is_guess(number) => {
@@ -1550,8 +1567,10 @@ impl Walk {
                     }
                     _ => CallOutcome::Expanded,
                 };
-                Ok((made, Some(definition), is_sure, outcome))
-            }),
+                made.map(|made| (made, Expanded::Rules(definition), is_sure, outcome))
+            }
+            Ok(Meant::Elsewhere(_)) => unreachable!("`meaning_of` gives it as a gap"),
+            Err(gap) => Err(gap),
         };
         let expanded = made.and_then(|(made, found, is_sure, outcome)| {
             self.visit(call, made, file, rules)?;
@@ -1610,6 +1629,31 @@ impl Walk {
             tokens: tokens.without_origins(),
             argument: argument_of(call)?,
             included: Some(Arc::new(included)),
+        }))
+    }
+
+    /// The arm of a `cfg_select!`. `None` as for [`Self::include`].
+    fn select(
+        &self,
+        call: &Call,
+        file: &mut OpenFile,
+        rules: &Rules,
+        names: &Names,
+    ) -> Result<Option<Made>, CallGap> {
+        let argument = argument_of(call)?;
+        let path = file.state.code_graph.macro_calls[call.index]
+            .path
+            .join("::");
+        let active_cfg = file.state.active_cfg.clone();
+        let selected = select::select(&argument, call.builds, &active_cfg, &path)?;
+        file.add_undecided(selected.undecided);
+        if rules.as_dependency.is_some() && !names.has_declaration(selected.tokens.text()) {
+            return Ok(None);
+        }
+        Ok(Some(Made {
+            tokens: selected.tokens,
+            argument,
+            included: None,
         }))
     }
 

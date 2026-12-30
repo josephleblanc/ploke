@@ -13,7 +13,7 @@ use crate::item_docs::{all_docs, docs_of};
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
     ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
-    MODULES_IN_FILES_RULES, PendingItem,
+    MODULES_IN_FILES_RULES, PendingItem, VectorOfText,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -3044,6 +3044,12 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
     pub fn read_pending(&self, items: &[PendingItem]) -> Result<Vec<TypedEmbedData>, PlokeError> {
         let active_set = self.with_active_set(|set| set.clone())?;
         self.deref().read_pending(items, &active_set)
+    }
+
+    /// [`EmbeddingExt::embed_unchanged`] for the active embedding set.
+    pub fn embed_unchanged(&self, vectors: Vec<VectorOfText>) -> Result<BTreeSet<Uuid>, DbError> {
+        let active_set = self.with_active_set(|set| set.clone())?;
+        self.deref().embed_unchanged(vectors, &active_set)
     }
 
     // TODO:migrate-multi-embed-full

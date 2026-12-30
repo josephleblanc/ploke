@@ -138,8 +138,8 @@ impl Expansion<'_> {
                         Verdict::Known(state_of_standard(&recorded.path))
                     }
                     (Some(Meant::Elsewhere(found)), _) => Verdict::Macro(found.clone().into()),
-                    (Some(Meant::Macro { .. }), _) => {
-                        unreachable!("no `macro_rules!` is an attribute")
+                    (Some(Meant::Macro { .. } | Meant::BuiltIn(_)), _) => {
+                        unreachable!("no `name!` is an attribute")
                     }
                     (None, Some(_)) if file.is_standard_attribute(call.index) => {
                         Verdict::Known(state_of_standard(&recorded.path))
@@ -148,7 +148,7 @@ impl Expansion<'_> {
                         let absent = self.names.fallback(self.rules.packages, &question);
                         Verdict::Nothing(absent.and_then(|absent| match absent {
                             Meant::Elsewhere(absent) => Some(absent.into()),
-                            Meant::Macro { .. } => None,
+                            Meant::Macro { .. } | Meant::BuiltIn(_) => None,
                         }))
                     }
                 };
