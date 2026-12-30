@@ -98,6 +98,7 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 5]), XtaskError
             let cause = match call.outcome {
                 CallOutcome::Expanded => return None,
                 CallOutcome::ExpandedUnsure => "expanded, not sure",
+                CallOutcome::ExpandedVersionGuess => "expanded, version is a guess",
                 CallOutcome::ExpandedForFirstMount => "expanded, differs between targets",
                 CallOutcome::Gap(_) => "not expanded",
             };

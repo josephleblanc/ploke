@@ -58,7 +58,7 @@ pub enum TokenKind {
     Punct {
         joint: bool,
     },
-    /// `$crate` of this package. The text has `crate`.
+    /// `$crate` of this package. The text has `crate`, or what [`Tokens::with_crate_names`] writes.
     Crate(PackageIndex),
     /// A name that calls a macro of this package without `$crate`, see [`crate::Rules::with_own_calls`].
     Own(PackageIndex),
@@ -378,17 +378,88 @@ impl Tokens {
         self.table.get(index)
     }
 
-    /// The crate that `$crate` means, or that has the macro called here, if one of them starts at this byte.
+    /// The crate that `$crate` means, or that has the macro called here, if one of them stands at this byte.
     pub fn crate_at(&self, byte: usize) -> Option<PackageIndex> {
-        let first = self
+        let after = self
             .table
-            .partition_point(|token| (token.at as usize) < byte);
-        let here = self.table[first..].iter();
-        let mut here = here.take_while(|token| token.at as usize == byte);
-        here.find_map(|token| match token.kind {
-            TokenKind::Crate(package) | TokenKind::Own(package) => Some(package),
+            .partition_point(|token| token.at as usize <= byte);
+        // Brackets without a text share their place with a token next to them.
+        let is_fragment = |token: &&Token| {
+            let kind = token.kind;
+            matches!(
+                kind,
+                TokenKind::Open(Bracket::Fragment { .. })
+                    | TokenKind::Close(Bracket::Fragment { .. })
+            )
+        };
+        let mut here = self.table[..after].iter().rev().skip_while(is_fragment);
+        let token = here.next()?;
+        match token.kind {
+            TokenKind::Crate(package) | TokenKind::Own(package) => {
+                (byte < token.end as usize).then_some(package)
+            }
             _ => None,
-        })
+        }
+    }
+
+    /// The same tokens for someone who reads only the text. `name`: that of a crate that is not the one where
+    /// the text stands. `$crate` is written as `::name` then, as rustc prints it, and stays one token. Without a
+    /// name it is `crate`, and so it has to be in what [`crate::Rules`] take.
+    pub fn with_crate_names(self, name: impl Fn(PackageIndex) -> Option<String>) -> Self {
+        let mut names = Vec::new();
+        let (mut before, mut is_in_use) = ("", false);
+        for (index, token) in self.table.iter().enumerate() {
+            let text = self.text_of(index);
+            match token.kind {
+                TokenKind::Crate(package) => {
+                    let new = match name(package) {
+                        // Rust takes `use {::a::b};`, but `syn` does not.
+                        Some(name) if is_in_use && before != "use" => name,
+                        Some(name) => format!("::{name}"),
+                        None => "crate".to_string(),
+                    };
+                    if new != text {
+                        names.push((index, new));
+                    }
+                }
+                TokenKind::Ident if text == "use" => is_in_use = true,
+                // `use<'a>` in a type is no import.
+                TokenKind::Punct { .. } if text == ";" || (text == "<" && before == "use") => {
+                    is_in_use = false
+                }
+                _ => {}
+            }
+            if !text.is_empty() {
+                before = text;
+            }
+        }
+        if names.is_empty() {
+            return self;
+        }
+        let Self {
+            text: old,
+            mut table,
+        } = self;
+        let mut text = String::with_capacity(old.len());
+        // How much of the old text is in the new one
+        let mut copied = 0;
+        let mut names = names.into_iter().peekable();
+        for (index, token) in table.iter_mut().enumerate() {
+            let moved = |byte: u32| (byte as usize - copied + text.len()) as u32;
+            let (at, end) = (token.at as usize, token.end as usize);
+            token.at = moved(token.at);
+            if !matches!(token.kind, TokenKind::Open(_)) {
+                token.end = moved(token.end);
+            }
+            if let Some((_, name)) = names.next_if(|(named, _)| *named == index) {
+                text.push_str(&old[copied..at]);
+                text.push_str(&name);
+                token.end = text.len() as u32;
+                copied = end;
+            }
+        }
+        text.push_str(&old[copied..]);
+        Self { text, table }
     }
 
     pub(crate) fn kind(&self, index: usize) -> Option<TokenKind> {

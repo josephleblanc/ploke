@@ -71,3 +71,4 @@ does not grow; Wren's has exact type links, safe saving, no outdated vectors, an
 |---|---|
 | 23:50 | Branch made at `796c51eca`. Fourteen lanes start |
 | 23:52 | nomon at `796c51eca` checked (`/tmp/cmp-d`): `use bitflags::bitflags; bitflags! {}` is not expanded (review), `$crate` in made items links to the wrong package (review), dependencies are read again after each edit (next). Lane `values` starts: every stage of the pipeline, and signatures against rustc |
+| 00:21 | `review` merged: steps 8 and 9 can be built on; the import of a macro with the name of its crate, and `$crate`, repaired. ploke-db 242 passed, the 2 known failures. Lane `cache` starts: dependencies read once, features as Cargo adds them up |
