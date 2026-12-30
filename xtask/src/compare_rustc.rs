@@ -224,8 +224,9 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
                 .join(", ")
         };
         counts.push(format!(
-            "{package:<20} same {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}, made by macros {}, misplaced {} of {}\n    no link: {}\n    outside: {}",
+            "{package:<20} same {}, in a list {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}, made by macros {}, misplaced {} of {}\n    no link: {}\n    outside: {}",
             found.same,
+            found.listed,
             found.wrong.len(),
             found.unseen.len(),
             found.unknown.len(),

@@ -550,13 +550,12 @@ impl<'s, 'a> Solver<'s, 'a> {
             (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
                 a == b && !a.is_empty() || self.doubt(Doubt::Paths(a.clone(), b.clone()))
             }
-            // A package that passes on a trait of `std` keeps its name. There are no aliases of traits.
+            // It can pass on a trait of `std` with another name, or have it above its own. See `Impls::has_items_of`.
             (TraitKey::Outside { path, .. }, TraitKey::Std(id))
             | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
                 let known = self.impls.links.known.trait_of(*id);
                 let known: Vec<_> = known.path.split("::").map(str::to_string).collect();
-                (path.is_empty() || path.last() == known.last())
-                    && self.doubt(Doubt::Paths(path.clone(), known))
+                self.doubt(Doubt::Paths(path.clone(), known))
             }
             (TraitKey::Outside { path, .. }, TraitKey::Own(_))
             | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => {

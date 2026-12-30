@@ -169,6 +169,7 @@ fn cause_of(cause: &BodyCause) -> (GapCause, Option<&str>) {
         BodyCause::Name(cause) => return (GapCause::Name, Some(cause.label())),
         BodyCause::Doubt(reason) => return (GapCause::Doubt, Some(reason)),
         BodyCause::OfValue => GapCause::OfValue,
+        BodyCause::NoType(gap) => return (GapCause::NeedsTypes, Some(gap.label())),
         BodyCause::NeedsTypes => GapCause::NeedsTypes,
         BodyCause::NoSuchItem => GapCause::NoSuchItem,
         BodyCause::InBody => GapCause::InBody,

@@ -183,6 +183,12 @@ impl Code {
         list.find(id).map(|at| &list.all[at])
     }
 
+    /// The place of the part among all of its kind, for tables beside the tree.
+    pub fn number_of<I: Part>(&self, id: I) -> usize {
+        let at = I::list(self).find(id);
+        at.unwrap_or_else(|| self.has_no(id))
+    }
+
     pub fn place_of<I: Part>(&self, id: I) -> I::Place {
         let list = I::list(self);
         let at = list.find(id);

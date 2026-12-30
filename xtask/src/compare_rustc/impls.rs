@@ -373,10 +373,15 @@ fn answers(copy: &Path, count: usize) -> Result<Vec<Option<Answer>>, XtaskError>
     let impls = impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
     let impls = &impls[at];
     let mut answers: Vec<Option<Answer>> = vec![None; count];
+    // A test can read a file of the library again, and that is another item.
+    let parents = parents(&trees[at]);
     for node in graph.defined_types() {
         let TypeDefNode::Struct(node) = node else {
             continue;
         };
+        if !parents.contains_key(&AnyNodeId::from(node.id)) {
+            continue;
+        }
         let Some(number) = node.name.strip_prefix("PlokeAsk") else {
             continue;
         };
