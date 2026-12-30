@@ -52,7 +52,9 @@ If ploke knew every type in `std` as well as rustc, what would the steps of the 
 
 Half of those that ask have 5 questions or fewer, one in ten has more than 66. This is an upper limit: a question that a function of `std` above it already answers is counted too. The most frequent ones are the drop of a `T` (428 functions), `FnOnce` (229) and `From` (208), counted without the questions inside of drops.
 
-**The 101 that no work on types settles**, by what they need. One function can need several:
+**How certain the 101 are.** 44 have no parameters: these are certain. 34 are open with each of the two or more sets of types that ploke uses. 23 are used with one set only, and there it cannot be seen whether the function itself or that type is the reason. For three of them it is the type: `Option::insert`, `Result::inspect` and `RefCell::replace` drop an `io::Error` that is the caller's `T`, so they ask and are not open. The other 20 are not checked one by one.
+
+**What they need.** I sorted the pointers into these five groups by hand, by their type and by where the MIR takes them from. [std-open-steps.tsv](std-open-steps.tsv) has each of the 101 with its group, its sets of types and its reasons, so that single lines can be checked. One function can need several:
 
 | Where the pointer or `dyn` comes from | Functions | Need nothing else |
 |---|---|---|
@@ -69,7 +71,7 @@ So steps are enough, with two additions:
 
 The writer of a `Formatter` and the content of an `io::Error` are questions about the program as a whole, "which types become this `dyn`?", like the panic hook. The last two lines of the table are short closed lists.
 
-**What this does not show:** how much of it ploke reaches with its own types (the second half of step 1). The five groups were made by hand from the types of the pointers. The names of the two sources were matched by package, trait, type and method: 8,918 of 9,287 were found, and none of those not found had a call through a pointer. Before drops were counted, `io::Error` was missing from the list without a sign.
+**What this does not show:** how much of it ploke reaches with its own types (the second half of step 1). The names of the two sources were matched by package, trait, type and method: 8,918 of 9,287 were found, and none of those not found had a call through a pointer. Before drops were counted, `io::Error` was missing from the list without a sign.
 
 ## What is stored
 
