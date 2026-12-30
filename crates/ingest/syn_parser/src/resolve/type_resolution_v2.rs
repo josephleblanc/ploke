@@ -1296,6 +1296,9 @@ impl Iterator for DirectTypeUseIter<'_> {
                 }
                 if let Some(bound) = node.associated_type_bounds.get(*associated_type_bound_idx) {
                     *associated_type_bound_idx += 1;
+                    // It sees the parameters of its type: `U` in `type Out<U>: Into<U>`.
+                    let of_type = &node.assoc_types[bound.associated_type_index];
+                    let owner = GenericParamOwnerId::from(of_type.id);
                     return Some(trait_type_use_site(
                         owner.into(),
                         *module,
