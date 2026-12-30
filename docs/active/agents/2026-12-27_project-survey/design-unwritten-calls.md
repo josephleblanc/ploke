@@ -1,0 +1,72 @@
+# The calls that nobody writes
+
+2026-12-30, lane `bodymacros`. A plan to read before any code. Operators, `x[i]`, `?`, `for`, `.await`, automatic `Deref` and drops become calls in the body, beside
+the written ones. Builds on [types in code](design-types-in-code.md) (lane `calls`) and [what runs because of a type](design-runs-of-types.md) (lane `runs`).
+
+**Most of it exists.** `Impls::operation`, `converted` and `drops` answer for a given type what runs. `BodyReport::values` lists what a body can drop. `Typing` in `bodies/types.rs` already
+asks `operation` for the type of `a + b` or `*x`, **and throws away what runs** (`let Outcome { ty, .. }`). It does not ask at all for `==`, `<` and `+=`, takes every place as not written to, and gives `?` no
+type of the code around it. Missing are: to keep the answers, to ask at the right time, to ask where a value is converted, and to store them.
+
+## When each is decided, and what must be known first
+
+Order of rustc, checked in its source: `rustc_hir_typeck/src/lib.rs` (`typeck_with_inspect`), `op.rs`, `coercion.rs`, `place_op.rs`, `writeback.rs`, `rustc_mir_build/src/builder/scope.rs`, `elaborate_drops.rs`.
+
+| | What | Must be known first | Decided |
+|---|---|---|---|
+| 0 | `?`, `for`, `.await` are calls of `std` traits | only the syntax (`rustc_ast_lowering`) | before types |
+| 1 | `*x`; the steps of `*` in `x.f`, `x.go()`, `x[i]` | the type of `x`, at this place | in order, at the expression |
+| 2 | A value is converted (`&String` for `&str`) | its type **and** the expected one, *as known at this place* | in order. If one is still unknown, rustc makes them equal and nothing runs, also if it is known later |
+| 3 | `a + b`: what the right side has to be | the left type; then the trait with an unknown right side; if one impl is left, it gives the expected type | in order: left, trait, right (converted, row 2), result |
+| 4 | Is the place written to: `deref` or `deref_mut`, `index` or `index_mut` | what stands around it: `&mut`, `=`, a method with `&mut self` | when that is decided, going back into the place |
+| 5 | Numbers without a type | everything above | end of the body |
+| 6 | `x as T` | row 5. It can be a conversion as in row 2 | end |
+| 7 | What a closure captures, and if by value | rows 1 to 6 for its body | end |
+| 8 | **Which impl** runs for 0, 3 and 4; whether `a + b` is the language itself; which `From` a `?` runs (error type of the nearest function, closure or `async`) | all types final | end (`writeback`; the impl itself only when code is made) |
+| 9 | Drops: which values, where | all types, moves, captures (row 7), scopes | after types, when MIR is built; moved values are taken out later |
+
+**So there are two times, and that is the design:** rows 1 to 4 have to be asked *while* types are worked out, in rustc's order, since the answer depends on what is known there. Rows 5 to 9 are asked *once at the end*, with final types.
+
+- During: `Typing` notes for each place `Converted { from, to }`, `Steps`, `Operation`, with types that can have unknowns. It asks `operation` only for the type.
+- End: a new file `bodies/unwritten.rs` goes over these notes with final types and asks the same functions for `runs`. If the type is then another one than before, ploke has a fault: counted, and a gap.
+- **Row 2 is where a hidden door is easy.** If ploke does not know a type at a conversion, it cannot say "rustc did not know it either". That is a gap (*withheld* in the design of types), never "nothing runs".
+
+**Drops.** First as `BodyReport::values` has it: every value of the body can be dropped in it. That can name too much, never too little. But "can be dropped" is not "is dropped", so such a call is stored as
+not certain: it can make a function `can't tell`, and never `forbidden`. Moves and scopes as in rustc only if the count against MIR shows that they are needed.
+
+## What is stored
+
+No new table. `body.links`, `outside` and `gaps` get rows of new kinds: `Operator`, `Index`, `Deref`, `Convert`, `Question`, `For`, `Await`, `Drop`, with the bytes of the expression. An impl of ours is a link; one of
+`std` or another package is a path; what is not known is a gap with the cause that its *type* has. "Nothing runs" (`1 + 2`) has no row, so each owner needs the number of such places that were asked: a place that was never asked must not look the
+same. **This changes stored rows, and the backups made from them. I need your word before that.**
+
+## What disappears from `check-reach`
+
+| Part | Lines | Then |
+|---|---|---|
+| `source.rs`: `Names` (`taken`, `aliases`), `known_type`, `may_be_reference`, `Signature`, `Inside`, `fields`, `variants`, `header` | about 300 of 460 | gone. Together with `tree.rs` it had all ten wrong "clear" of 2026-12-30 (R16 of the gaps list): it asks names, and lists places by hand |
+| `tree.rs`: `Known`, `Fate`, `adjusted`, `made`, `pattern`, `binding`, `operator`, `type_known` | about 800 of 1,195 | gone. What stays: which closure a call is in, what can panic, code under a `cfg`, attributes, code that the graph does not mention |
+| `stored.rs`: `Graph::known`, `AllNames`, `Seer`, `STD_TRAITS`, `STD_ITEMS`, `find_not_std` | about 450 of 1,967 | gone. `is_doubtful` too, once method calls have types |
+| Reasons `operator`, `deref`, `coercion`, `question-mark`, `for`, `await`, `drop` | 7 | one reason, "a type is not known", with its cause. `held-value`, `package-drop`, `parameter` stay: there the type is known and does not decide |
+
+The line counts are estimates. What it can bring, at most: of 51,037 pieces that are `can't tell` (derived code included, tests not), 33,466 have one of these seven reasons. 3,343 have only them, 13,474 have only them and calls of methods or trait items whose type is not known.
+
+## Steps, each with its test first
+
+0. Count, before anything is built: for each place of the table, how often are its types known today (`wren/m-calls`)? This says whether the rest waits for unknown types (`Vec::new()`, closures, numbers).
+1. Operators, `*x`, `x[i]`: keep `runs`; row 4. Judge: calls in rustc's MIR on 13 packages. Missing has to be 0, or a gap at that place.
+2. Conversions, casts, the steps of `*`. Judge: `Adjust` in rustc's THIR, by place. All `coercion_*` programs in `tests/rustc_reach`.
+3. `?`, `for`, `.await`.
+4. Drops, not certain. Judge: each `drop` in MIR whose type runs something has a row or a gap. Too many are counted.
+5. `check-reach` takes the rows, **one reason at a time**, with both ways in one run. Each piece that becomes `clear` is judged by MIR. Only then the old rule goes. The programs stay for good.
+
+## Other ways, and why not
+
+- **All at the end, with final types.** One pass, simple. Wrong for row 2: with final types ploke sees `&String` and `&str` where rustc made them equal, or the other way round, and says nothing about the difference.
+- **Lower to our own MIR first, then read calls and drops from it.** The cleanest form, the one of rustc, and needed for data flow later. But scopes of temporaries (which changed with edition 2024), patterns and moves have to be right before the first
+  call comes out. The notes of `Typing` are what such a step would read, so nothing is lost by doing it later.
+- **Improve the rules in `check-reach`.** Today's faults show where that ends.
+
+## Questions
+
+1. The new kinds of stored rows: may I?
+2. `Typing` belongs to lane `calls`. I would add only the notes, and ask nothing about unknown types there. Who does that part, and when does it come?
