@@ -57,6 +57,10 @@ type Items = BTreeMap<String, usize>;
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     match args.iter().map(String::as_str).collect_vec()[..] {
         [] => compare_all(),
+        ["--whole-std", _, ..] => {
+            standard::use_whole()?;
+            run(args[1..].to_vec())
+        }
         ["--record", ref packages @ ..] if !packages.is_empty() => {
             packages.iter().try_for_each(|package| record(package))
         }
@@ -87,7 +91,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --std <library> | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }

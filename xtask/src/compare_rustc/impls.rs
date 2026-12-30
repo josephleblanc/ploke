@@ -18,7 +18,7 @@ use syn_parser::parser::nodes::{
 };
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKind};
-use syn_parser::resolve::impls::{Doubt, impls_of_trees, known_traits, known_types};
+use syn_parser::resolve::impls::{Doubt, known_traits, known_types};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::{XtaskError, copy_package, failed};
@@ -383,7 +383,7 @@ fn answers(copy: &Path, count: usize) -> Result<Vec<Option<Answer>>, XtaskError>
     let library = graph.library_tree(&trees).map(|tree| tree.root());
     let at = trees.iter().position(|tree| Some(tree.root()) == library);
     let at = at.ok_or_else(|| error(&"no library"))?;
-    let impls = impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
+    let impls = super::standard::impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
     let impls = &impls[at];
     let mut answers: Vec<Option<Answer>> = vec![None; count];
     for node in graph.defined_types() {

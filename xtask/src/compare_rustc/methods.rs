@@ -11,7 +11,7 @@ use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, ItemSpan, MethodNodeId};
-use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Method, impls_of_trees};
+use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Method};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::asked::Around;
@@ -284,7 +284,7 @@ fn questions(
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
     with_graph(copy, |graph, trees, tree| {
         let at = trees.iter().position(|other| other.root() == tree.root());
-        let impls = impls_of_trees(graph, trees).map_err(|e| error(&e))?;
+        let impls = super::standard::impls_of_trees(graph, trees).map_err(|e| error(&e))?;
         let impls = &impls[at.expect("the tree is one of them")];
         let places = methods(graph, tree, added);
         let in_tests = in_tests(graph);

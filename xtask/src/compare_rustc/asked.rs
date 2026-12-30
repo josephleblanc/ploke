@@ -20,9 +20,7 @@ use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, GraphNode, ItemSpan, StructNode, TypeDefNode};
 use syn_parser::parser::types::{GenericParamNode, TypeNode};
-use syn_parser::resolve::impls::{
-    Answer, Doubt, Goal, ImplKey, Impls, Limits, Proof, Spent, Ty, impls_of_trees,
-};
+use syn_parser::resolve::impls::{Answer, Doubt, Goal, ImplKey, Impls, Limits, Proof, Spent, Ty};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::impls::{
@@ -698,7 +696,7 @@ fn read(
     let at = trees.iter().position(|tree| tree.root() == library);
     let at = at.expect("the library is one of the trees");
     let new = || -> Result<Impls<'_>, XtaskError> {
-        let mut impls = impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
+        let mut impls = super::standard::impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
         Ok(impls.swap_remove(at))
     };
     let asker = Asker::new(&graph, &trees[at], questions);
