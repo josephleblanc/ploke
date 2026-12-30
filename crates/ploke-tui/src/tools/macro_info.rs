@@ -5,11 +5,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use ploke_core::{IncludedPlace, ItemText, shown_call};
+use ploke_core::{IncludedPlace, ItemText};
 use ploke_db::macro_calls::{
     CallSite, ContainerName, Gap, GapCount, GapCounts, GapsInside, ItemGaps, MacroUse, MadeBy,
-    MadeChanges, MadeItems, TextOrigin, UsedMacro, call_gaps, gaps_at, gaps_in, gaps_in_items,
-    made_by, made_containers, uses_of,
+    MadeChanges, MadeItems, Place, TextOrigin, UsedMacro, call_gaps, gaps_at, gaps_in,
+    gaps_in_items, made_by, made_containers, uses_of,
 };
 use ploke_db::neighbors::ItemAddress;
 use ploke_error::{DomainError, Error, InternalError};
@@ -103,7 +103,7 @@ pub struct MissingInfo {
     pub reasons: Vec<Missing>,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub reasons_not_shown: usize,
-    /// For a module: how many derives and calls in types are not expanded at the items in it.
+    /// For a module: how many derives, attributes and calls in types are not expanded at the items in it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_items: Option<String>,
 }
@@ -179,7 +179,7 @@ impl<'a> Texts<'a> {
 
     /// `lamps! src/lib.rs:13` or `#[derive(Clone)] src/lib.rs:13`
     fn place(&self, site: &CallSite) -> String {
-        let name = shown_call(&site.path, site.is_derive);
+        let name = site.place.shown(&site.path);
         let file = self.relative(&site.file_path);
         match self.line_of_call(site) {
             Some(line) => format!("{name} {file}:{line}"),
@@ -189,14 +189,14 @@ impl<'a> Texts<'a> {
 
     fn gap_place(&self, gap: &Gap) -> String {
         if let Some(included) = &gap.site.included {
-            let name = shown_call(&gap.path, gap.derives_on.is_some());
+            let name = gap.place.shown(&gap.path);
             return format!("{name} {}", self.included(&included.place));
         }
         let place = self.place(&gap.site);
         match gap.path == gap.site.path {
             true => place,
             false => {
-                let name = shown_call(&gap.path, gap.derives_on.is_some());
+                let name = gap.place.shown(&gap.path);
                 format!("{name} inside {place}")
             }
         }
@@ -250,6 +250,7 @@ impl<'a> Texts<'a> {
 fn on_items_line(gaps: &ItemGaps) -> String {
     let counts = [
         (gaps.derives, "derives"),
+        (gaps.attributes, "attribute macros"),
         (gaps.types, "calls in the place of a type"),
     ];
     let counts = counts.iter().filter(|(count, _)| *count > 0);
@@ -345,7 +346,7 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
     };
     let mut from_call = Vec::new();
     let edit = match (text, &included) {
-        _ if from.is_derive && site.is_derive => format!(
+        _ if from.is_derive && site.place == Place::Derive => format!(
             "A derive made it from the type. Change the type, or write the impl instead of `derive({name})`."
         ),
         _ if from.is_derive && included.is_none() => format!(
@@ -704,48 +705,54 @@ pub(crate) async fn broken_calls_note(
 const NAMED_CALLS: usize = 3;
 
 /// For the user, after indexing: how many calls are not expanded, the most frequent reasons, and of which macros.
-/// Derives have a part of their own: they are so many that they would hide the calls.
+/// Derives and attributes have parts of their own: they are so many that they would hide the calls.
 pub(crate) fn gaps_note(counts: GapCounts) -> Option<String> {
     let GapCounts {
         calls,
         types,
         derives,
+        attributes,
     } = counts;
     let parts = [
         (
             "macro calls are not expanded, so what they make cannot be found",
             calls,
-            false,
         ),
         (
             "macro calls in the place of a type are not expanded, so these types are not known",
             types,
-            false,
         ),
         (
             "derives are not expanded, so their impls are missing",
             derives,
-            true,
+        ),
+        (
+            "attribute macros are not expanded, so their items are known only as they are written",
+            attributes,
         ),
     ];
-    let parts = parts
-        .into_iter()
-        .filter(|(_, counts, _)| !counts.is_empty());
+    let parts = parts.into_iter().filter(|(_, counts)| !counts.is_empty());
     let parts: Vec<_> = parts
-        .map(|(what, counts, is_derive)| {
+        .map(|(what, counts)| {
             let all: usize = counts.iter().map(|found| found.count).sum();
-            format!("{all} {what}:\n{}", reasons_with_names(counts, is_derive))
+            format!("{all} {what}:\n{}", reasons_with_names(counts))
         })
         .collect();
     (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
-fn reasons_with_names(counts: Vec<GapCount>, is_derive: bool) -> String {
+fn reasons_with_names(counts: Vec<GapCount>) -> String {
     let mut reasons = BTreeMap::<String, (usize, BTreeSet<String>)>::new();
-    for GapCount { cause, path, count } in counts {
+    for GapCount {
+        cause,
+        path,
+        place,
+        count,
+    } in counts
+    {
         let (all, names) = reasons.entry(cut(&cause.to_string())).or_default();
         *all += count;
-        names.insert(shown_call(&path, is_derive));
+        names.insert(place.shown(&path));
     }
     let mut reasons: Vec<_> = reasons.into_iter().collect();
     reasons.sort_by_key(|(_, (count, _))| std::cmp::Reverse(*count));

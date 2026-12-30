@@ -213,7 +213,7 @@ impl<'ast> syn1::visit::Visit<'ast> for Finder<'_> {
 
 /// Calls in the types of an item. Modules and macro calls have none, and only what is in them can.
 macro_rules! calls_in_item {
-    ($name:ident, $syn:ident, $attributes:ident, $visitor:ident) => {
+    ($name:ident, $syn:ident, $attributes:ident) => {
         pub(super) fn $name(item: &$syn::Item, active: &ActiveCfg) -> Vec<TypeCall> {
             use $syn::Item;
             let own = match item {
@@ -221,9 +221,7 @@ macro_rules! calls_in_item {
                 Item::Enum(item) => &item.attrs,
                 Item::Fn(item) => &item.attrs,
                 // An attribute macro replaces the block, so nothing in it is visited.
-                Item::ForeignMod(item)
-                    if super::$visitor::attribute_macro(&item.attrs).is_none() =>
-                {
+                Item::ForeignMod(item) if $attributes::attribute_macro(&item.attrs).is_none() => {
                     &item.attrs
                 }
                 Item::Impl(item) => &item.attrs,
@@ -248,8 +246,8 @@ macro_rules! calls_in_item {
         }
     };
 }
-calls_in_item!(in_item, syn, attributes, code_visitor);
-calls_in_item!(in_item_syn1, syn1, attributes_syn1, code_visitor_syn1);
+calls_in_item!(in_item, syn, attributes);
+calls_in_item!(in_item_syn1, syn1, attributes_syn1);
 
 /// Calls in what another call made. Its conditions hold for these too.
 pub(crate) fn in_type(ty: &syn::Type, active: &ActiveCfg, cfgs: Vec<String>) -> Vec<TypeCall> {

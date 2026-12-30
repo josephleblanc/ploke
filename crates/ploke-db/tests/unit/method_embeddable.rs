@@ -180,7 +180,7 @@ fn pending_counts_include_associated_items() {
     // But for the methods of derives
     let rows = db.raw_query(
         "?[id] := *method{ id @ 'NOW' }, *item_of_call{ item_id: id, call_id @ 'NOW' }, \
-         *macro_call{ id: call_id, derives_on @ 'NOW' }, derives_on != null",
+         *macro_call{ id: call_id, place @ 'NOW' }, place == 'Derive'",
     );
     let derived = rows.expect("should query ids").rows.len();
     assert_eq!(derived, 3, "`Debug` twice and `Clone`");

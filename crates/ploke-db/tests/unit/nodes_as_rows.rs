@@ -806,7 +806,6 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             id,
             path,
             place: made_place,
-            derives_on,
             span: place,
             cfgs,
             outer,
@@ -862,6 +861,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         }
         let (stands_for, owner, made) = match *made_place {
             CallPlace::Items(owner) => ("Items", AnyNodeId::from(owner), DataValue::Null),
+            CallPlace::Derive { owner, .. } => ("Derive", owner.into(), DataValue::Null),
+            CallPlace::Attribute { owner, .. } => ("Attribute", owner.into(), DataValue::Null),
             CallPlace::Type { owner, made } => {
                 let made = made.map_or(DataValue::Null, |id| id.to_cozo_uuid());
                 ("Type", owner.into(), made)
@@ -878,7 +879,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("place", string(stands_for)),
             ("owner_id", node(owner)),
             ("type_id", made),
-            ("derives_on", derives_on.map_or(DataValue::Null, node)),
+            ("on_id", made_place.on().map_or(DataValue::Null, node)),
             ("outer_id", outer.map_or(DataValue::Null, node)),
             (
                 "macro_id",

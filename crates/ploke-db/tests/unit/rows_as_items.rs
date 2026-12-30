@@ -184,7 +184,7 @@ fn expected(tables: &Tables) -> Vec<Expected> {
             let hash = ploke_core::TrackingHash(id(row, "tracking_hash"));
             let is_of_derive = kind == NodeType::Method
                 && of_call.get(&id(row, "id")).is_some_and(|of_call| {
-                    calls[&id(of_call, "call_id")]["derives_on"] != DataValue::Null
+                    calls[&id(of_call, "call_id")]["place"] == DataValue::from("Derive")
                 });
             let item = if row["span"] == DataValue::Null {
                 let of_call = &of_call[&id(row, "id")];
@@ -203,7 +203,7 @@ fn expected(tables: &Tables) -> Vec<Expected> {
                     call: CallPlace {
                         id: id(call, "id"),
                         path: text(&call["path"]),
-                        is_derive: call["derives_on"] != DataValue::Null,
+                        is_derive: call["place"] == DataValue::from("Derive"),
                         included: None,
                         file_path,
                         file_hash,

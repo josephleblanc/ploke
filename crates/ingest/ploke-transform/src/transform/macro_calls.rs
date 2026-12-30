@@ -41,37 +41,34 @@ pub(super) fn transform_macro_calls(
         let owner = cozo_id(call.owner());
         let cfgs = call.cfgs.into_iter().map(DataValue::from).collect();
         let outer = call.outer.map(cozo_id);
+        let on = call.place.on().map(cozo_id);
         let definition = call.definition.map(|used| cozo_id(used.id));
         let written = call.written.iter().map(|piece| {
             let WrittenPiece { made, file } = piece;
             let bytes = [made.start, made.end, file.start, file.end];
             DataValue::List(bytes.map(|byte| (byte as i64).into()).to_vec())
         });
-        let derives_on = call.derives_on.map(cozo_id);
         let is_included = call.outer.is_some_and(|outer| includes.contains(&outer));
         let outer_span = match is_included {
             true => cozo_made_span(call.span),
             false => DataValue::Null,
         };
         let included = call.included.map(|file| file.path.display().to_string());
-        let (place, made_type) = match call.place {
-            CallPlace::Items(_) => ("Items", None),
-            CallPlace::Type { made, .. } => ("Type", made),
+        let made_type = match call.place {
+            CallPlace::Type { made, .. } => made,
+            CallPlace::Items(_) | CallPlace::Derive { .. } | CallPlace::Attribute { .. } => None,
         };
         let made_type = made_type.map(|id| id.to_cozo_uuid());
         let row = BTreeMap::from([
             (schema.id().to_string(), cozo_id(call.id)),
             (schema.path().to_string(), call.path.join("::").into()),
             (schema.owner_id().to_string(), owner),
-            (schema.place().to_string(), place.into()),
+            (schema.place().to_string(), call.place.kind_str().into()),
             (
                 schema.type_id().to_string(),
                 made_type.unwrap_or(DataValue::Null),
             ),
-            (
-                schema.derives_on().to_string(),
-                derives_on.unwrap_or(DataValue::Null),
-            ),
+            (schema.on_id().to_string(), on.unwrap_or(DataValue::Null)),
             (
                 schema.outer_id().to_string(),
                 outer.unwrap_or(DataValue::Null),

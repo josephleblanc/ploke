@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ploke_db::macro_calls::{Gap, gaps, gaps_in};
+use ploke_db::macro_calls::{Gap, Place, gaps, gaps_in};
 use ploke_db::{Database, to_uuid};
 use uuid::Uuid;
 
@@ -18,9 +18,9 @@ pub mod cellar;
 pub mod hall {
     pub mod niche { absent! { two } #[derive(Nowhere)] pub struct Vase; }
     pub struct Mirror;
-    impl Mirror { pub fn shine(&self) {} absent! { three } }
+    impl Mirror { #[gone::wrap] pub fn shine(&self) {} absent! { three } }
 }
-pub trait Shine { absent! { four } fn glow(&self); }
+pub trait Shine { absent! { four } #[gone::wrap] fn glow(&self); }
 as_is! {
     pub mod shed { absent! { five } pub struct Rake; impl Rake { absent! { six } } }
     #[derive(Clone, Nowhere)]
@@ -29,6 +29,9 @@ as_is! {
 impl cellar::Barrel { absent! { seven } pub fn roll(&self) -> absent!() {} }
 impl Shine for cellar::Barrel { absent! { eight } fn glow(&self) {} }
 pub const SIZE: absent!() = 1;
+#[gone::wrap] pub fn open() {}
+#[gone::wrap] pub mod attic { pub struct Trunk; }
+#[gone::wrap] extern "C" { fn creak(); }
 "#;
 
 const ROOM: &str = "pub mod shelf;\nabsent! { nine }\npub fn sit() {}\n";
@@ -53,31 +56,34 @@ inside[id] := inside[outer], *syntax_edge{{ source_id: outer, target_id: id, rel
     ids.collect::<Result<_, _>>().expect("IDs")
 }
 
-/// What `gaps_in` has to answer. `owners`: what each call belongs to. The numbers are those of the derives
-/// and of the calls in types inside a module.
+/// What `gaps_in` has to answer. `owners`: what each call belongs to. The numbers are those of the derives, of the
+/// attributes and of the calls in types inside a module.
 fn expected(
     db: &Database,
     all: &[Gap],
     owners: &BTreeMap<Uuid, Uuid>,
     asked: (Uuid, bool),
-) -> (BTreeSet<Uuid>, [usize; 2]) {
+) -> (BTreeSet<Uuid>, [usize; 3]) {
     let (item, is_module) = asked;
     let inside = inside(db, item);
-    let found = all.iter().filter(|gap| match gap.derives_on {
-        Some(on) => on == item,
-        None => inside.contains(&owners[&gap.call]) && (!is_module || !gap.is_type),
+    let is_listed = |gap: &Gap| gap.hides_items() || (!is_module && gap.place != Place::Derive);
+    let found = all.iter().filter(|gap| {
+        gap.on == Some(item) || (inside.contains(&owners[&gap.call]) && is_listed(gap))
     });
     let found = found.map(|gap| gap.call).collect();
-    let count = |is_derive: bool| {
+    let count = |place: Place| {
         let counted = all.iter().filter(|gap| {
             is_module
                 && !gap.hides_items()
-                && gap.derives_on.is_some() == is_derive
+                && gap.place == place
                 && inside.contains(&owners[&gap.call])
         });
         counted.count()
     };
-    (found, [count(true), count(false)])
+    (
+        found,
+        [Place::Derive, Place::Attribute, Place::Type].map(count),
+    )
 }
 
 /// How many items were compared, and how many of them have a gap.
@@ -111,7 +117,9 @@ fn compare(db: &Database) -> (usize, usize) {
             let found = gaps_in(db, row[0]).expect("gaps");
             let calls: BTreeSet<_> = found.gaps.iter().map(|gap| gap.call).collect();
             let wanted = expected(db, &all, &owners, (row[0], table == "module"));
-            let counted = found.on_items.map_or([0, 0], |on| [on.derives, on.types]);
+            let counted = found
+                .on_items
+                .map_or([0; 3], |on| [on.derives, on.attributes, on.types]);
             assert_eq!(
                 (&calls, counted),
                 (&wanted.0, wanted.1),
@@ -154,8 +162,9 @@ fn the_gaps_in_an_item_are_those_below_it() {
         write(root, path, text);
     }
     let db = index(root);
-    // Eleven calls in `house` and one in `yard`, five in types, and three derives
-    assert_eq!(gaps(&db).expect("gaps").len(), 12 + 5 + 3);
+    // Eleven calls in `house` and one in `yard`, five in types, three derives, and five attributes: on a function, on methods
+    // of an impl and of a trait, on a module and on an `extern` block
+    assert_eq!(gaps(&db).expect("gaps").len(), 12 + 5 + 3 + 5);
     let (compared, with_gaps) = compare(&db);
     assert!(compared > 25 && with_gaps > 15, "{compared} {with_gaps}");
 }

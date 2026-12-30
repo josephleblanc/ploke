@@ -5,12 +5,13 @@
 //! `StructuralPartialEq` and `TrivialClone`, the hidden method of `Eq`, and `#[inline]` and the like.
 
 mod make;
-mod read;
+pub(crate) mod read;
 mod search;
 
 use std::ops::Range;
 
 use crate::error::DeriveFault;
+use crate::modelled::ModelledDerive;
 
 /// A derive that this crate expands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,6 +60,23 @@ impl<'a> DeriveInput<'a> {
             Self::Enum(item) => &item.attrs,
             Self::Union(item) => &item.attrs,
         }
+    }
+
+    /// The names of the parameters that an impl of a derive can have, lifetimes too: those of the item, and those that
+    /// a derive adds. Each impl has its own.
+    pub fn names_of_params(self) -> Vec<String> {
+        let generics = match self {
+            Self::Struct(item) => &item.generics,
+            Self::Enum(item) => &item.generics,
+            Self::Union(item) => &item.generics,
+        };
+        let own = generics.params.iter().map(|param| match param {
+            syn::GenericParam::Lifetime(param) => param.lifetime.to_string(),
+            syn::GenericParam::Type(param) => param.ident.to_string(),
+            syn::GenericParam::Const(param) => param.ident.to_string(),
+        });
+        let added = [make::HASHER].into_iter().chain(ModelledDerive::PARAMS);
+        own.chain(added.map(str::to_string)).collect()
     }
 }
 

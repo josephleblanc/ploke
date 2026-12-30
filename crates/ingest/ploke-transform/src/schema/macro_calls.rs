@@ -6,14 +6,16 @@ define_schema!(MacroCallSchema {
     id: "Uuid",
     // As written: `name` or `a::name`.
     path: "String",
-    // What the call stands for: "Items" or "Type".
+    // What the call stands for: "Items" or "Type" for `name!`, else "Derive" or "Attribute".
     place: "String",
     // The module, impl, trait, const or static that the made items belong to. For a type, the item that has it.
     owner_id: "Uuid",
     // The type that the call makes. Null for items, and if the call is not expanded.
     type_id: "Uuid?",
-    // Of a derive: the struct, enum or union that it is on.
-    derives_on: "Uuid?",
+    // Of a derive or an attribute: the item that it is on. An item with an attribute is stored as it is written, and the
+    // macro may change it or add others. rustc refuses a derive on something else than a type, so that is always a gap.
+    // Null if the item is not stored, as an `extern` block.
+    on_id: "Uuid?",
     // The call that made this one.
     outer_id: "Uuid?",
     // Its bytes in the `made_text` of that call if that is an `include!`, and null for all others: they are not needed to
@@ -22,6 +24,7 @@ define_schema!(MacroCallSchema {
     // The definition that the name means here.
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
+    // With `place = "Derive"` it is that of a procedural macro whose impls ploke makes by rules, without running it.
     macro_package: "String?",
     // The file that the call brings in, if it is an `include!`. `included_file` has its hash.
     included_path: "String?",

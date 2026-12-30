@@ -19,21 +19,23 @@
 //! - A `#[derive(..)]` on an item is a call too. It defines no macro, so nothing waits for it, and all of them are
 //!   expanded at the end ([`Expansion::expand_derives`]).
 //!
+//! - So is an attribute that is a macro. It is never expanded, see [`attributes`].
+//!
 //! The design is `docs/active/agents/2026-12-27_project-survey/design-macros.md`.
 
 use std::cmp::Reverse;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Piece, Tokens};
+use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveItem, Edition, ModelledDerive, Piece, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
-    AnyNodeId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId,
-    MacroCallOwner, ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
+    AnyNodeId, AttributeInputId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan,
+    MacroCallNodeId, MacroCallOwner, ModuleNode, PrimaryNodeId, ReadFile, UsedMacro, WrittenPiece,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -42,6 +44,7 @@ use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
 
+mod attributes;
 mod features;
 mod include;
 mod names;
@@ -52,8 +55,10 @@ mod types;
 mod version;
 mod words;
 
+pub(crate) use attributes::AttributeCall;
+use attributes::Helpers;
 use names::{Answer, Elsewhere, Meant, Module, Named, Question};
-pub(crate) use names::{Home, Names};
+pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
 use packages::Needed;
@@ -61,7 +66,7 @@ pub(crate) use packages::{AsDependency, Packages, Scan};
 pub use packages::{Dependency, DependencyKind, PackageSource, UnreadFile};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
-pub(crate) use types::{Reserved, TypesOfCalls, Waiting};
+pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
 
 /// As in rustc, if no target of the package asks for more.
 const DEEPEST: usize = 128;
@@ -151,6 +156,8 @@ pub(crate) struct Derived {
     pub(crate) place: AnyNodeId,
     /// The names of the parameters. They belong to one impl.
     pub(crate) params: Arc<[String]>,
+    /// The calls in the types of the item that were not expanded. The impl can repeat them.
+    failed: Arc<[FailedCall]>,
 }
 
 /// What a call gives before it is visited.
@@ -210,6 +217,7 @@ pub(crate) enum Entry {
     /// Something with calls in its types. It comes after them.
     Visit(Waiting),
     Derives(Derives),
+    Attribute(AttributeCall),
 }
 
 /// How a macro is called.
@@ -221,7 +229,12 @@ pub(crate) enum CallKind {
         in_extern_block: bool,
     },
     /// `#[name]` on an item.
-    Attribute,
+    Attribute {
+        path_start: usize,
+        on: Option<AttributeInputId>,
+    },
+    /// `#[derive(..)]` on an item that is not a type.
+    WrongDerive(Option<AttributeInputId>),
 }
 
 #[derive(Debug)]
@@ -246,8 +259,11 @@ pub(crate) struct Call {
 pub(crate) struct Derives {
     /// What they need of the item, or why it cannot be read.
     pub(crate) item: Result<DeriveItem, String>,
+    /// The item by [`ModelledDerive::text_of`], if some derive on it can be modelled.
+    pub(crate) text: Option<String>,
     /// See [`Derived::params`].
     pub(crate) params: Arc<[String]>,
+    pub(crate) failed: Arc<[FailedCall]>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
     /// How many calls the item is inside of.
@@ -446,6 +462,7 @@ struct Walk {
     outside: Vec<(Question, String)>,
     /// With the module that each stands in.
     derives: Vec<(Module, Derives)>,
+    attributes: Vec<(Module, AttributeCall)>,
 }
 
 /// What a call means for a further walk.
@@ -587,6 +604,20 @@ struct Rules<'a> {
     folder: PathBuf,
 }
 
+impl Rules<'_> {
+    /// See [`packages::Reading::Root`].
+    fn only_root(&self) -> bool {
+        let dependency = self.as_dependency.as_ref();
+        dependency.is_some_and(|dependency| dependency.only_root)
+    }
+}
+
+/// Whether a module file can say `#![macro_use]`, which changes the macros of the text after its `mod` line.
+fn say_macro_use(files: &[(PathBuf, Place)]) -> bool {
+    let mut texts = files.iter().map(|(path, _)| std::fs::read_to_string(path));
+    texts.any(|text| text.is_ok_and(|text| text.contains("macro_use")))
+}
+
 /// The expansion of the calls in one package.
 pub(crate) struct Expansion<'a> {
     rules: Rules<'a>,
@@ -641,14 +672,21 @@ impl<'a> Expansion<'a> {
         self.rules.as_dependency.is_some()
     }
 
+    /// The files of modules that are wanted, if not all are.
+    pub(crate) fn wanted_files(&self) -> Option<BTreeSet<PathBuf>> {
+        let files = self.mounts.iter().flat_map(|mount| &mount.files);
+        let files = files.map(|(path, _)| path.clone());
+        self.rules.only_root().then(|| files.collect())
+    }
+
     /// Expands what can be expanded with the files that are open. `open` only grows from call to call.
     pub(crate) fn advance(&mut self, open: &mut [OpenFile]) -> Result<(), ModuleTreeError> {
         for (index, file) in open.iter_mut().enumerate().skip(self.steps.len()) {
             let path = file.path().normalize();
             let keeps_macros = file.has_attribute("macro_use");
             self.files.insert(path, (index, keeps_macros));
-            for (name, is_derive) in file.procedural_macros() {
-                self.names.add_procedural(name, is_derive);
+            for procedural in file.procedural_macros() {
+                self.names.add_procedural(procedural);
             }
             let mut left = file.take_entries();
             left.reverse();
@@ -840,7 +878,7 @@ impl<'a> Expansion<'a> {
         let steps = &mut self.steps[file];
         let left = steps.left.iter().rev().filter_map(|entry| match entry {
             Entry::Step(step) => Some(step),
-            Entry::Call(_) | Entry::Derives(_) | Entry::Visit(_) => None,
+            Entry::Call(_) | Entry::Derives(_) | Entry::Attribute(_) | Entry::Visit(_) => None,
         });
         let mut module = mount.module.clone();
         self.names.add(Named::root(module.clone()));
@@ -906,6 +944,7 @@ impl<'a> Expansion<'a> {
             made: 0,
             outside: Vec::new(),
             derives: Vec::new(),
+            attributes: Vec::new(),
         });
         steps.has_walk = true;
         None
@@ -1016,8 +1055,24 @@ impl<'a> Expansion<'a> {
         }
     }
 
-    /// Expands the derives of all files. What each name means is looked up once all names are known.
-    fn expand_derives(&mut self, open: &mut [OpenFile]) {
+    /// Reads the packages that these names lead to, all together, so that it is done in parallel.
+    fn read_for(&self, questions: &[Question]) {
+        loop {
+            let find = |question| self.names.find(self.rules.packages, question);
+            let answers = questions.par_iter().map(find);
+            let needed = answers.filter_map(|answer| match answer {
+                Answer::Needs(needed) => Some(needed),
+                _ => None,
+            });
+            if !self.read(needed.flatten().collect()) {
+                break;
+            }
+        }
+    }
+
+    /// Expands the derives of all files. What each name means is looked up once all names are known. Gives the
+    /// attributes that they read, by file.
+    fn expand_derives(&mut self, open: &mut [OpenFile]) -> Vec<Helpers> {
         let mut by_file: Vec<Vec<(Module, Derives)>> = open.iter().map(|_| Vec::new()).collect();
         for walk in &mut self.walks {
             by_file[walk.file].append(&mut walk.derives);
@@ -1034,60 +1089,58 @@ impl<'a> Expansion<'a> {
                             path: call.path.clone(),
                             home: None,
                             builds: derives.builds,
-                            is_derive: true,
+                            kind: NameKind::Derive,
                         });
                     }
                 }
             }
         }
         let questions: Vec<_> = questions.into_values().flatten().collect();
-        // First all together, so that packages are read in parallel.
-        loop {
-            let find = |question| self.names.find(self.rules.packages, question);
-            let answers = questions.par_iter().map(find);
-            let needed = answers.filter_map(|answer| match answer {
-                Answer::Needs(needed) => Some(needed),
-                _ => None,
-            });
-            let needed: Vec<_> = needed.flatten().collect();
-            if !self.read(needed) {
-                break;
-            }
-        }
+        self.read_for(&questions);
         let (names, rules) = (&self.names, &self.rules);
         let work: Vec<_> = open.iter_mut().zip(by_file).collect();
-        work.into_par_iter().for_each(|(file, all)| {
+        let helpers = work.into_par_iter().map(|(file, all)| {
+            let mut helpers = Helpers::default();
             for (module, derives) in all {
                 with_texts(|| {
+                    let mut before = HashSet::new();
                     for index in derives.calls.clone() {
                         let question = Question {
                             module: module.clone(),
                             path: file.state.code_graph.macro_calls[index].path.clone(),
                             home: None,
                             builds: derives.builds,
-                            is_derive: true,
+                            kind: NameKind::Derive,
                         };
                         let derive = names.derive(rules.packages, &question);
-                        let made = derive
-                            .map_err(CallGap::from)
-                            .and_then(|derive| expand_derive(index, derive, &derives, file));
-                        file.set_outcome(
-                            index,
-                            match made {
-                                Ok(()) => CallOutcome::Expanded,
-                                Err(gap) => CallOutcome::Gap(gap),
-                            },
-                        );
+                        if let Err(Elsewhere::Procedural { helpers: names, .. }) = &derive {
+                            let on = file.state.code_graph.macro_calls[index].place.derives_on();
+                            helpers.add(on.expect("it is a derive"), names);
+                        }
+                        let made =
+                            KnownDerive::new(derive, &derives).and_then(|derive| {
+                                match before.insert(derive.implements()) {
+                                    true => expand_derive(index, derive, &derives, file),
+                                    false => {
+                                        Err(CallGap::Derive(DeriveFault::Repeated.to_string()))
+                                    }
+                                }
+                            });
+                        file.set_outcome(index, made.unwrap_or_else(CallOutcome::Gap));
                     }
                 });
             }
+            helpers
         });
+        helpers.collect()
     }
 
     /// Settles what can only be known once every file is read. Gives what others can call.
     pub(crate) fn finish(mut self, open: &mut [OpenFile]) -> Names {
+        let mut no_macros = vec![HashSet::new(); open.len()];
         if self.rules.as_dependency.is_none() {
-            self.expand_derives(open);
+            let helpers = self.expand_derives(open);
+            no_macros = self.resolve_attributes(open, &helpers);
         }
         for walk in &self.walks {
             for (call, question, answer) in &walk.asked {
@@ -1111,15 +1164,17 @@ impl<'a> Expansion<'a> {
                 file.set_outcome(*call, outcome);
             }
         }
-        for (file, steps) in open.iter_mut().zip(self.steps) {
+        for ((file, steps), mut no_macros) in open.iter_mut().zip(self.steps).zip(no_macros) {
             let gap = match steps.has_walk {
                 true => CallGap::Circular,
                 false => CallGap::NotReached,
             };
             let mut left = file.take_entries();
             left.extend(steps.left);
-            file.visit_rest(left, &gap);
+            no_macros.extend(file.visit_rest(left, &gap));
             file.settle_places();
+            // From here on nobody needs the place of a call in the list.
+            file.remove_calls(&no_macros);
         }
         let mut names = self.names;
         for walk in self.walks {
@@ -1127,8 +1182,8 @@ impl<'a> Expansion<'a> {
         }
         names.open();
         for file in open {
-            for (name, is_derive) in file.procedural_macros() {
-                names.add_procedural(name, is_derive);
+            for procedural in file.procedural_macros() {
+                names.add_procedural(procedural);
             }
         }
         names
@@ -1188,7 +1243,7 @@ impl Walk {
             path: lookup.path.clone(),
             home: lookup.home,
             builds,
-            is_derive: false,
+            kind: NameKind::Bang,
         };
         match self.look_up(&question, names, rules) {
             Answer::Found(Meant::Macro {
@@ -1263,8 +1318,14 @@ impl Walk {
                     steps.left.extend(file.take_entries().into_iter().rev());
                     None
                 }
-                Entry::Derives(derives) => {
+                Entry::Derives(mut derives) => {
+                    derives.builds = self.builds.and(derives.builds);
                     self.derives.push((self.module.clone(), derives));
+                    None
+                }
+                Entry::Attribute(mut call) => {
+                    call.builds = self.builds.and(call.builds);
+                    self.attributes.push((self.module.clone(), call));
                     None
                 }
                 Entry::Call(call) => {
@@ -1350,8 +1411,12 @@ impl Walk {
                     return Ok(());
                 }
                 let module = module_of(file, *module);
+                let paths = self.place_for(module, file)?.files_of(module)?;
+                if rules.only_root() && !keeps_macros && !say_macro_use(&paths) {
+                    return Ok(());
+                }
                 let mount = Mount {
-                    files: self.place_for(module, file)?.files_of(module)?,
+                    files: paths,
                     module: self.module.child(&module.name),
                     scope: self.scope.clone(),
                     builds: self.builds.and(*builds),
@@ -1395,7 +1460,7 @@ impl Walk {
             path: file.state.code_graph.macro_calls[call.index].path.clone(),
             home: call.home,
             builds: self.builds.and(call.builds),
-            is_derive: false,
+            kind: NameKind::Bang,
         };
         // `name!` that `#[macro_export(local_inner_macros)]` makes a call of its own crate.
         if question.home.is_some() && question.path.len() == 1 {
@@ -1712,19 +1777,83 @@ impl OpenFile {
     }
 }
 
+/// A derive whose impl can be made.
+enum KnownDerive<'a> {
+    Builtin(BuiltinDerive),
+    Modelled {
+        derive: ModelledDerive,
+        /// See [`Derives::text`].
+        item: &'a str,
+        package: String,
+        /// See [`CallOutcome::ExpandedVersionGuess`].
+        is_guess: bool,
+    },
+}
+
+impl<'a> KnownDerive<'a> {
+    fn new(
+        derive: Result<BuiltinDerive, Elsewhere>,
+        derives: &'a Derives,
+    ) -> Result<Self, CallGap> {
+        let elsewhere = match derive {
+            Ok(derive) => return Ok(Self::Builtin(derive)),
+            Err(elsewhere) => elsewhere,
+        };
+        if let Elsewhere::Procedural {
+            package,
+            name,
+            is_guess,
+            ..
+        } = &elsewhere
+            && let Some(derive) = ModelledDerive::find(package, name)
+            && let Some(item) = &derives.text
+        {
+            return Ok(Self::Modelled {
+                derive,
+                item,
+                package: package.clone(),
+                is_guess: *is_guess,
+            });
+        }
+        Err(elsewhere.into())
+    }
+
+    /// The trait of the impl. A type can have one impl of it.
+    fn implements(&self) -> &'static str {
+        match self {
+            Self::Builtin(derive) => derive.implements(),
+            Self::Modelled { derive, .. } => derive.implements(),
+        }
+    }
+}
+
 /// Expands one derive on an item.
 fn expand_derive(
     index: usize,
-    derive: BuiltinDerive,
+    derive: KnownDerive<'_>,
     derives: &Derives,
     file: &mut OpenFile,
-) -> Result<(), CallGap> {
-    let item = derives.item.as_ref();
-    let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
-    let made = item.expand(derive);
-    let made = made.map_err(|error| CallGap::Derive(error.to_string()))?;
+) -> Result<CallOutcome, CallGap> {
+    let mut model = None;
+    let made = match derive {
+        KnownDerive::Builtin(derive) => {
+            let item = derives.item.as_ref();
+            let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
+            item.expand(derive).map_err(|error| error.fault)
+        }
+        KnownDerive::Modelled {
+            derive,
+            item,
+            package,
+            is_guess,
+        } => {
+            model = Some((package, is_guess));
+            derive.expand(item)
+        }
+    };
+    let made = made.map_err(|fault| CallGap::Derive(fault.to_string()))?;
     let call = &file.state.code_graph.macro_calls[index];
-    let on = call.derives_on.expect("the call is a derive");
+    let on = call.place.derives_on().expect("the call is a derive");
     let text = MadeText {
         call: call.id,
         index,
@@ -1738,6 +1867,7 @@ fn expand_derive(
             item: on.into(),
             place: derives.site.owner.into(),
             params: derives.params.clone(),
+            failed: derives.failed.clone(),
         }),
         included: None,
     };
@@ -1745,7 +1875,16 @@ fn expand_derive(
         owner: derives.site.owner,
         in_extern_block: false,
     };
-    visit_made(text, &derives.site, place, file)
+    visit_made(text, &derives.site, place, file)?;
+    let Some((package, is_guess)) = model else {
+        return Ok(CallOutcome::Expanded);
+    };
+    let recorded = &mut file.state.code_graph.macro_calls[index];
+    recorded.package = Some(package);
+    Ok(match is_guess {
+        true => CallOutcome::ExpandedVersionGuess,
+        false => CallOutcome::Expanded,
+    })
 }
 
 impl From<Elsewhere> for CallGap {
@@ -1753,7 +1892,7 @@ impl From<Elsewhere> for CallGap {
         match elsewhere {
             Elsewhere::Standard(package) => Self::OtherPackage(package),
             Elsewhere::NotOnDisk(package) => Self::NotOnDisk(package),
-            Elsewhere::Procedural { package, name } => Self::Procedural { package, name },
+            Elsewhere::Procedural { package, name, .. } => Self::Procedural { package, name },
             Elsewhere::Missing(package) => Self::NotInPackage(package),
             Elsewhere::Unreadable { package, error } => Self::Unreadable { package, error },
             Elsewhere::NotAsked => Self::NotFound,

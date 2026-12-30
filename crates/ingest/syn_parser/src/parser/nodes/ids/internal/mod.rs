@@ -495,7 +495,7 @@ impl GeneratesAnyNodeId for VisitorState {
 }
 
 impl VisitorState {
-    /// The ID of a macro call. `parent`: the call that made this one, or the item that has the derive. Without one,
+    /// The ID of a macro call. `parent`: the call that made this one, or the item that has the derive or attribute. Without one,
     /// it is the scope.
     pub(in crate::parser) fn macro_call_id(
         &mut self,
@@ -1101,6 +1101,11 @@ impl Default for TryFromSelfScopeOwnerError {
     }
 }
 
+/// Error type for failed `AttributeInputId` conversions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, thiserror::Error)]
+#[error("AttributeInputId variant mismatch")]
+pub struct TryFromAttributeInputError;
+
 /// Error type for failed `DeriveInputId` conversions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, thiserror::Error)]
 #[error("DeriveInputId variant mismatch")]
@@ -1379,6 +1384,30 @@ define_category_enum!(
 );
 
 define_category_enum!(
+    #[doc = "Represents node IDs of what an attribute macro can be on."]
+    AttributeInputId,
+    TryFromAttributeInputError,
+    ItemKind,
+    [
+        (Function, FunctionNodeId, ItemKind::Function),
+        (Struct, StructNodeId, ItemKind::Struct),
+        (Enum, EnumNodeId, ItemKind::Enum),
+        (Union, UnionNodeId, ItemKind::Union),
+        (TypeAlias, TypeAliasNodeId, ItemKind::TypeAlias),
+        (Trait, TraitNodeId, ItemKind::Trait),
+        (Impl, ImplNodeId, ItemKind::Impl),
+        (Const, ConstNodeId, ItemKind::Const),
+        (Static, StaticNodeId, ItemKind::Static),
+        (Macro, MacroNodeId, ItemKind::Macro),
+        (Import, ImportNodeId, ItemKind::Import),
+        (Module, ModuleNodeId, ItemKind::Module),
+        (Method, MethodNodeId, ItemKind::Method),
+        (AssocConst, AssocConstNodeId, ItemKind::AssocConst),
+        (AssocType, AssocTypeNodeId, ItemKind::AssocType),
+    ]
+);
+
+define_category_enum!(
     #[doc = "Represents node IDs of what a `#[derive(..)]` can be on."]
     DeriveInputId,
     TryFromDeriveInputError,
@@ -1389,6 +1418,16 @@ define_category_enum!(
         (Union, UnionNodeId, ItemKind::Union),
     ]
 );
+
+impl From<DeriveInputId> for AttributeInputId {
+    fn from(id: DeriveInputId) -> Self {
+        match id {
+            DeriveInputId::Struct(id) => Self::Struct(id),
+            DeriveInputId::Enum(id) => Self::Enum(id),
+            DeriveInputId::Union(id) => Self::Union(id),
+        }
+    }
+}
 
 impl From<InitializerId> for PrimaryNodeId {
     fn from(id: InitializerId) -> Self {

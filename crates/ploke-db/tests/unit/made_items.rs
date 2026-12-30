@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ploke_core::{EmbeddingData, ItemText, MadeItem};
 use ploke_db::helpers::{find_item_texts, graph_resolve_exact};
+use ploke_db::macro_calls::Place;
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::{Database, DbError, NodeType};
 use syn_parser::try_run_phases_and_merge;
@@ -179,8 +180,8 @@ fn the_method_of_a_derive_is_stored_and_not_searched() {
     let methods = rows("?[name] := *method{ name @ 'NOW' }");
     assert_eq!(methods, ["dim", "fmt", "glow", "shine"]);
     let causes = rows(
-        "?[path, item, method] := *macro_call{ id: call, path, derives_on @ 'NOW' }, \
-         *struct{ id: derives_on, name: item @ 'NOW' }, *item_of_call{ item_id, call_id: call @ 'NOW' }, \
+        "?[path, item, method] := *macro_call{ id: call, path, place, on_id @ 'NOW' }, place == 'Derive', \
+         *struct{ id: on_id, name: item @ 'NOW' }, *item_of_call{ item_id, call_id: call @ 'NOW' }, \
          *method{ id: item_id, name: method @ 'NOW' }",
     );
     assert_eq!(causes, ["Debug Lamp fmt"]);
@@ -208,7 +209,7 @@ fn a_call_in_a_type_hides_no_item() {
     let (_folder, db, file) = stored_from(source);
     let found = ploke_db::macro_calls::gaps(&db).expect("gaps");
     assert_eq!(found.len(), 1);
-    assert!(found[0].is_type);
+    assert!(found[0].place == Place::Type);
     let module = ["crate".to_string()];
     let at = ploke_db::macro_calls::gaps_at(&db, &file, &module).expect("gaps");
     assert_eq!(at, []);

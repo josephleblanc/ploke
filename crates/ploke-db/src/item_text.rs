@@ -12,6 +12,7 @@ use ploke_core::{
 use uuid::Uuid;
 
 use crate::database::{to_usize, to_uuid};
+use crate::macro_calls::Place;
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
 use crate::result::{Row, get_pos};
 use crate::{DbError, NodeType, QueryResult, TypedEmbedData};
@@ -163,8 +164,8 @@ from[call, outer] := from[call, inner],
 # Each call on this way can be in doubt
 outcomes_of[call, unique(outcome)] := from[call, other], *macro_call{ id: other, outcome @ 'NOW' }
 
-?[item, call, made_span, written, path, span, outcomes, derives_on] := made[item, call, made_span],
-    from[call, written], *macro_call{ id: written, path, span, derives_on @ 'NOW' }, !is_null(span),
+?[item, call, made_span, written, path, span, outcomes, place] := made[item, call, made_span],
+    from[call, written], *macro_call{ id: written, path, span, place @ 'NOW' }, !is_null(span),
     outcomes_of[call, outcomes]
 "#,
         items.iter().copied(),
@@ -201,7 +202,7 @@ wanted[id] <- $ids
             text: text.to_string(),
             call: to_uuid(&row[3])?,
             path: row[4].get_str().unwrap_or_default().to_string(),
-            is_derive: row[7] != DataValue::Null,
+            is_derive: Place::read(&row[7])? == Place::Derive,
             included: included.remove(&to_uuid(&row[0])?).map(|text| text.place),
             place: two_numbers(&row[5])?,
             doubt: doubt_of(&row[6])?,

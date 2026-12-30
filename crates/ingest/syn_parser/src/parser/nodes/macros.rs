@@ -32,15 +32,16 @@ pub struct MacroNode {
     pub cfgs: Vec<String>,
 }
 
-/// A macro call where an item could stand or in the place of a type of an item, or an entry of a `#[derive(..)]` on one.
+/// A macro call where an item could stand or in the place of a type of an item, or an entry of a `#[derive(..)]` or an
+/// attribute macro on one.
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
 pub struct MacroCall {
     pub id: MacroCallNodeId,
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
     pub place: CallPlace,
-    /// Of a derive: the item that it is on. The impl that it makes follows from that item.
-    pub derives_on: Option<DeriveInputId>,
+    /// The whole call. Of a derive its name, and of an attribute what is in its brackets. An attribute without a node
+    /// has the item with it.
     pub span: ItemSpan,
     pub cfgs: Vec<String>,
     /// The call that made this one.
@@ -62,14 +63,63 @@ pub struct MacroCall {
 /// What a macro call stands for.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 pub enum CallPlace {
-    /// Items that belong to this.
+    /// `name!`: items that belong to this.
     Items(MacroCallOwner),
-    /// A type.
+    /// `name!`: a type.
     Type {
         owner: TypeOwner,
         /// The type that the call makes. `None` if the call is not expanded: the type is then the call itself.
         made: Option<OrdinaryTypeUseId>,
     },
+    /// An entry of `#[derive(..)]`: impls beside the item. rustc refuses it if the item is not a type.
+    Derive {
+        owner: MacroCallOwner,
+        /// The item that it is on. The impls follow from it. `None` as below.
+        on: Option<AttributeInputId>,
+    },
+    /// `#[name(..)]`: what replaces the item. Nobody but the macro knows what that is, and the node is the item as it is
+    /// written.
+    Attribute {
+        owner: MacroCallOwner,
+        /// `None`: there is no node. That is so for an `extern` block, for another macro call, and for an item whose
+        /// name occurs twice until the macro gives it another one.
+        on: Option<AttributeInputId>,
+    },
+}
+
+impl CallPlace {
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::Items(_) => "Items",
+            Self::Type { .. } => "Type",
+            Self::Derive { .. } => "Derive",
+            Self::Attribute { .. } => "Attribute",
+        }
+    }
+
+    /// The item that has the derive or the attribute.
+    pub fn on(self) -> Option<AttributeInputId> {
+        match self {
+            Self::Derive { on, .. } | Self::Attribute { on, .. } => on,
+            Self::Items(_) | Self::Type { .. } => None,
+        }
+    }
+
+    /// The item that has the derive.
+    pub fn derives_on(self) -> Option<AttributeInputId> {
+        match self {
+            Self::Derive { on, .. } => on,
+            Self::Items(_) | Self::Type { .. } | Self::Attribute { .. } => None,
+        }
+    }
+
+    /// The item that has the attribute.
+    pub fn attribute_on(self) -> Option<AttributeInputId> {
+        match self {
+            Self::Attribute { on, .. } => on,
+            Self::Items(_) | Self::Type { .. } | Self::Derive { .. } => None,
+        }
+    }
 }
 
 /// The narrowest item that has a type: not the field or the parameter.
@@ -93,7 +143,9 @@ impl MacroCall {
     /// What the made items belong to, or the item that has the type.
     pub fn owner(&self) -> AnyNodeId {
         match self.place {
-            CallPlace::Items(owner) => owner.into(),
+            CallPlace::Items(owner)
+            | CallPlace::Derive { owner, .. }
+            | CallPlace::Attribute { owner, .. } => owner.into(),
             CallPlace::Type { owner, .. } => owner.into(),
         }
     }
@@ -182,7 +234,6 @@ impl CallGap {
             Self::TurnedOff => "TurnedOff",
             Self::NotReached => "NotReached",
             Self::Circular => "Circular",
-            Self::Attribute => "Attribute",
             Self::NotFound => "NotFound",
             Self::OtherPackage(_) => "OtherPackage",
             Self::NotOnDisk(_) => "NotOnDisk",
@@ -211,7 +262,6 @@ impl CallGap {
             "TurnedOff" => Self::TurnedOff,
             "NotReached" => Self::NotReached,
             "Circular" => Self::Circular,
-            "Attribute" => Self::Attribute,
             "NotFound" => Self::NotFound,
             "OtherPackage" => Self::OtherPackage(package?),
             "NotOnDisk" => Self::NotOnDisk(package?),
@@ -240,12 +290,9 @@ impl CallGap {
 
     pub fn detail(&self) -> GapDetail<'_> {
         let (package, detail) = match self {
-            Self::TurnedOff
-            | Self::NotReached
-            | Self::Circular
-            | Self::Attribute
-            | Self::NotFound
-            | Self::Late => (None, None),
+            Self::TurnedOff | Self::NotReached | Self::Circular | Self::NotFound | Self::Late => {
+                (None, None)
+            }
             Self::OtherPackage(package)
             | Self::NotOnDisk(package)
             | Self::NotInPackage(package) => (Some(package.as_str()), None),
@@ -273,9 +320,7 @@ pub enum CallGap {
     NotReached,
     #[error("files of the package wait for the macros of each other")]
     Circular,
-    #[error("the output of attribute macros is not known")]
-    Attribute,
-    #[error("no `macro_rules!` with this name is in scope")]
+    #[error("no macro with this name is in scope")]
     NotFound,
     #[error("the macro is from the package `{0}`, which is not read")]
     OtherPackage(String),
@@ -286,7 +331,8 @@ pub enum CallGap {
     /// The manifest, or a file that can have the macro.
     #[error("the package `{package}`, which can have the macro, cannot be read: {error}")]
     Unreadable { package: String, error: String },
-    #[error("`{name}` is a procedural macro of the package `{package}`")]
+    /// Only running it would tell what it makes, and ploke never does that.
+    #[error("the output of `{name}`, a procedural macro of the package `{package}`, is not known")]
     Procedural { package: String, name: String },
     #[error("the macro is made by a call that waits for this one")]
     Late,
@@ -367,6 +413,20 @@ impl MacroNode {
         let derive = attributes.find(|attribute| attribute.name == "proc_macro_derive")?;
         derive.args.first().map(String::as_str)
     }
+
+    /// Of a derive: the attributes that it reads, from `#[proc_macro_derive(Name, attributes(..))]`.
+    pub fn derive_helpers(&self) -> Vec<String> {
+        let attributes = self.attributes.iter();
+        let derives = attributes.filter(|attribute| attribute.name == "proc_macro_derive");
+        let lists = derives.flat_map(|derive| derive.args.iter().skip(1));
+        let lists = lists.filter_map(|list| {
+            let names = list.strip_prefix("attributes")?.trim();
+            names.strip_prefix('(')?.strip_suffix(')')
+        });
+        let names = lists.flat_map(|names| names.split(','));
+        let names = names.map(|name| name.trim().trim_start_matches("r#").to_string());
+        names.filter(|name| !name.is_empty()).collect()
+    }
 }
 
 impl GraphNode for MacroNode {
@@ -424,7 +484,6 @@ mod tests {
             CallGap::TurnedOff,
             CallGap::NotReached,
             CallGap::Circular,
-            CallGap::Attribute,
             CallGap::NotFound,
             CallGap::OtherPackage(text()),
             CallGap::NotOnDisk(text()),
@@ -454,7 +513,6 @@ mod tests {
                 CallGap::TurnedOff
                 | CallGap::NotReached
                 | CallGap::Circular
-                | CallGap::Attribute
                 | CallGap::NotFound
                 | CallGap::OtherPackage(_)
                 | CallGap::NotOnDisk(_)

@@ -127,7 +127,7 @@ fn reasons(missing: &MissingInfo) -> BTreeSet<String> {
     all.collect()
 }
 
-const ABSENT: &str = "absent! src/lib.rs:25: no `macro_rules!` with this name is in scope";
+const ABSENT: &str = "absent! src/lib.rs:25: no macro with this name is in scope";
 const LEGS: &str = "gone::legs! src/lib.rs:26: ";
 
 #[tokio::test]
@@ -193,6 +193,37 @@ async fn an_item_says_what_is_missing_in_it() {
     );
 }
 
+/// The item is there as it is written, and only the macro knows what it makes of it.
+#[tokio::test]
+async fn an_item_says_which_attribute_macro_can_change_it() {
+    let source = "#[gone::wrap(1)] pub fn start() {}\npub fn stop() {}\n\
+        pub struct Lamp;\nimpl Lamp { #[gone::wrap] pub fn glow(&self) {} }\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let file = "src/lib.rs";
+    let reason = "no macro with this name is in scope";
+    for (kind, module, name, line) in [
+        ("function", "crate", "start", 1),
+        ("method", "crate::Lamp", "glow", 4),
+        ("struct", "crate", "Lamp", 4),
+    ] {
+        let missing = macros(&indexed, kind, file, module, name).await;
+        let missing = missing.expect("macros").missing.expect("a gap");
+        let expected = format!("#[gone::wrap] src/lib.rs:{line}: {reason}");
+        assert_eq!(reasons(&missing), set(&[&expected]), "{name}");
+    }
+    let stop = macros(&indexed, "function", file, "crate", "stop").await;
+    assert_eq!(stop, None);
+    // The method can come from an attribute of the type or its impls. A function next to `start` does not.
+    let ask = async |kind, module, name| {
+        let arguments = arguments(kind, file, module, name);
+        lookup(&indexed, &arguments).await.expect_err("not there")
+    };
+    let error = ask("method", "crate::Lamp", "dim").await;
+    assert!(error.contains("#[gone::wrap]"), "{error}");
+    let error = ask("function", "crate", "pause").await;
+    assert!(!error.contains("#[gone::wrap]"), "{error}");
+}
+
 #[tokio::test]
 async fn a_lookup_that_finds_nothing_says_what_is_missing_there() {
     let indexed = Indexed::with_files(&[("lib.rs", LAMPS)]).await;
@@ -203,7 +234,7 @@ async fn a_lookup_that_finds_nothing_says_what_is_missing_there() {
     let proof = "This does not prove that it does not exist";
     let error = ask("struct", "crate::room", "Hidden").await;
     assert!(error.contains(proof), "{error}");
-    let named = "`Hidden` stands in the call absent! src/lib.rs:25: no `macro_rules!`";
+    let named = "`Hidden` stands in the call absent! src/lib.rs:25: no macro";
     assert!(error.contains(named), "{error}");
     // Such a module is not there, and it could come from the calls in the one around it
     let error = ask("struct", "crate::room::inner", "Deep").await;
@@ -479,8 +510,8 @@ async fn indexing_tells_how_many_calls_are_not_expanded() {
     let [told] = &told[..] else {
         panic!("{told:?}");
     };
-    let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope (absent!, gone::legs!)\n\
-        1 derives are not expanded, so their impls are missing:\n1: no `macro_rules!` with this name is in scope (#[derive(Nowhere)])";
+    let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no macro with this name is in scope (absent!, gone::legs!)\n\
+        1 derives are not expanded, so their impls are missing:\n1: no macro with this name is in scope (#[derive(Nowhere)])";
     assert_eq!(told, expected);
 }
 
@@ -520,7 +551,7 @@ async fn derives_are_told_apart_from_calls() {
     assert!(made.edit.starts_with("A derive made it"), "{}", made.edit);
     let missing = macros(&indexed, "struct", file, "crate", "Desk").await;
     let missing = missing.expect("macros").missing.expect("a gap");
-    let expected = "#[derive(Nowhere)] src/lib.rs:1: no `macro_rules!` with this name is in scope";
+    let expected = "#[derive(Nowhere)] src/lib.rs:1: no macro with this name is in scope";
     assert_eq!(reasons(&missing), set(&[expected]));
 
     let ask = async |kind, module, name| {
@@ -645,7 +676,7 @@ async fn an_included_item_is_told_of_with_its_own_file() {
     let expected = "Its text is in src/parts.rs:2, which the call brings in. Edit that file.";
     assert_eq!(made.edit, expected);
     let missing = made.missing.expect("a gap");
-    let absent = "absent! src/parts.rs:5: no `macro_rules!` with this name is in scope";
+    let absent = "absent! src/parts.rs:5: no macro with this name is in scope";
     assert_eq!(reasons(&missing), set(&[absent]));
 
     let found = macros(&indexed, "struct", file, "crate", "Shelf").await;
@@ -761,7 +792,7 @@ macro_rules! late { () => {}; }
     // Not the derive and the type: they make no item of the module, which only counts them
     assert_eq!(missing.calls, 9);
     let line = "The items in this module have macros that are not expanded (derives: 1, calls in the place of a type: 1). Most frequent reason: \
-        no `macro_rules!` with this name is in scope. `code_item_edges` of an item has the details.";
+        no macro with this name is in scope. `code_item_edges` of an item has the details.";
     assert_eq!(missing.on_items.as_deref(), Some(line));
     let missing = macros(&indexed, "struct", file, "crate", "Door").await;
     let missing = missing.expect("macros").missing.expect("a gap");

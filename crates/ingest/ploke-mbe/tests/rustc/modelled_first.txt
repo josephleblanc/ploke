@@ -1,0 +1,106 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+RUSTC_BOOTSTRAP=1 cargo rustc -- -Zunpretty=expanded, with thiserror = "=1.0.69"
+#![feature(prelude_import)]
+//! As `modelled.rs`, for version 1 of `thiserror`.
+#![allow(dead_code)]
+extern crate std;
+#[prelude_import]
+use std::prelude::rust_2024::*;
+use thiserror::Error;
+
+#[error("{a} {b} {}", .b.len(), b = 1)]
+struct OldArguments<T, U: Clone> {
+    a: T,
+    b: Vec<U>,
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug, U: ::core::fmt::Debug + Clone> ::core::fmt::Debug
+    for OldArguments<T, U> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T, U: Clone> std::error::Error for OldArguments<T, U> where
+    Self: ::core::fmt::Debug + ::core::fmt::Display {
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T, U: Clone> ::core::fmt::Display for OldArguments<T, U> where
+    T: ::core::fmt::Display, Vec<U>: ::core::fmt::Display {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+enum OldFaults<T: std::error::Error + 'static, U> {
+
+    #[error("io")]
+    Io(
+        #[from]
+        std::io::Error),
+
+    #[error(transparent)]
+    Any(T),
+
+    #[error("{0:?}")]
+    Shown(U),
+}
+#[automatically_derived]
+impl<T: ::core::fmt::Debug + std::error::Error + 'static,
+    U: ::core::fmt::Debug> ::core::fmt::Debug for OldFaults<T, U> {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static, U> std::error::Error for OldFaults<T, U>
+    where T: std::error::Error, Self: ::core::fmt::Debug +
+    ::core::fmt::Display {
+    fn source(&self)
+        -> ::core::option::Option<&(dyn std::error::Error + 'static)> {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static, U> ::core::fmt::Display for
+    OldFaults<T, U> where T: ::core::fmt::Display, U: ::core::fmt::Debug {
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl<T: std::error::Error + 'static, U> ::core::convert::From<std::io::Error>
+    for OldFaults<T, U> {
+    #[allow(deprecated)]
+    fn from(source: std::io::Error) -> Self { OldFaults::Io { 0: source } }
+}
+#[error("x")]
+struct OldSourced {
+    #[source]
+    a: std::io::Error,
+}
+#[automatically_derived]
+impl ::core::fmt::Debug for OldSourced {
+    #[inline]
+    fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl std::error::Error for OldSourced {
+    fn source(&self)
+        -> ::core::option::Option<&(dyn std::error::Error + 'static)> {
+    }
+}
+#[allow(unused_qualifications)]
+#[automatically_derived]
+impl ::core::fmt::Display for OldSourced {
+    #[allow(clippy :: used_underscore_binding)]
+    fn fmt(&self, __formatter: &mut ::core::fmt::Formatter)
+        -> ::core::fmt::Result {
+    }
+}
