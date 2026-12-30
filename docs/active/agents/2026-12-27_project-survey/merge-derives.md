@@ -34,6 +34,31 @@ The level does not change the time to parse. It is a question of space only.
 On the whole merge (`3cb9f3ee3`, with lanes `cache`, `pace` and `deps`), level (a) for `ploke`: 697,882 -> 938,673 rows (+35%),
 170.4 -> 224.2 MB, parsing 1.7 -> 3.0 s, storing 3.1 -> 4.0 s.
 
+## With and without derives, beside nomon's version
+
+`ploke` (its source at `69c448be0`), release build, median of 3 runs in turns, `41c0e4e6c`. No vectors are made in this
+measurement, so "ready" is the first index with the keyword index. nomon is `nomon/pipeline-tests` at `796c51eca`.
+"Without" does not look at any derive, also not at those of packages (serde and so on), which are then not listed
+either. It is a temporary change for the measurement, not a setting that exists.
+
+| | nomon | without | with |
+|---|---|---|---|
+| First index until ready | 10.2 s | 8.8 s | 12.0 s |
+| Scan after an edit in the largest crate | 2.9 s | 2.7 s | 3.7 s |
+| The same with the keyword index | 7.9 s | 6.7 s | 7.9 s |
+| Scan after an edit in a small crate | 15 ms | 51 ms | 84 ms |
+| Peak memory | 746 MB | 729 MB | 907 MB |
+| Memory at rest after the first index | 354 MB | 403 MB | 494 MB |
+| Saved file | 148 MB | 178 MB | 237 MB |
+| Rows | 608,053 | 724,785 | 986,746 |
+| Question: list all calls that are not expanded | - | 5 ms | 416 ms |
+| Question: edges of an item | 12 ms | 88 ms | 536 ms |
+
+Most of the last two rows is not the impls. `macro_calls::gaps` takes about 0.1 ms for each call that is not expanded,
+and 4,172 derives of packages are such calls. A version that records the built-in derives as switched off has 18,439 of
+them: listing takes 1.8 s, the edges 1.9 s, and the first index is hardly faster (11.3 s). So a switch must not work that
+way.
+
 ## What could no longer be asked
 
 | | (b) | (c) |
