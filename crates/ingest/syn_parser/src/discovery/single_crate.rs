@@ -586,6 +586,8 @@ pub struct TargetSpec {
     pub kind: TargetKind,
     pub name: String,
     pub root: PathBuf,
+    /// Of its own table in the manifest, or else of the package.
+    pub edition: cargo_toml::Edition,
 }
 
 /// Optional selector to focus discovery output on one target.
@@ -695,6 +697,13 @@ impl CrateContext {
             .iter()
             .filter(|target| target.kind.is_product());
         products.map(|target| target.root.as_path())
+    }
+
+    /// The edition of the target with this root file.
+    pub fn edition_of(&self, root: &Path) -> cargo_toml::Edition {
+        let mut targets = self.targets.iter();
+        let target = targets.find(|target| target.root == root);
+        target.map_or(self.edition, |target| target.edition)
     }
 
     /// Returns the features of the crate.

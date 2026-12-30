@@ -11,7 +11,7 @@ use std::{
 
 use build_script::Wanted;
 pub use build_script::{BuildScript, GapCause, ScriptDoubt, ScriptGap, ScriptRun, Setting};
-use cargo_toml::{Dependency, DepsSet, Manifest};
+use cargo_toml::{Dependency, DepsSet, Manifest, Package, Product};
 pub use error::*;
 use ploke_core::{CrateId, file_hash::InputsHash};
 pub use single_crate::*;
@@ -122,10 +122,12 @@ pub fn run_discovery_phase_with_target(
         let benches_path = crate_root_path.join("benches");
         let mut files_set: HashSet<PathBuf> = HashSet::new();
         let mut target_specs =
-            collect_targets_from_cargo_manifest(&manifest, crate_root_path, &crate_name);
+            collect_targets_from_cargo_manifest(&manifest, crate_root_path, package);
 
         for spec in &target_specs {
-            files_set.insert(spec.root.clone());
+            if spec.root.is_file() {
+                files_set.insert(spec.root.clone());
+            }
         }
 
         // --- Walk src/ directory if it exists ---
@@ -457,7 +459,7 @@ pub(crate) fn library_context(
             path: manifest_path,
         });
     };
-    let mut targets = collect_targets_from_cargo_manifest(&manifest, root, package.name());
+    let mut targets = collect_targets_from_cargo_manifest(&manifest, root, package);
     targets.retain(|target| target.kind == TargetKind::Lib);
     let Some(library) = targets.first() else {
         return Ok(None);
@@ -510,94 +512,41 @@ fn file_stem_name(path: &Path, fallback: &str) -> String {
         .to_string()
 }
 
+/// Also those whose file is missing: the parse says so.
 fn collect_targets_from_cargo_manifest(
     manifest: &Manifest,
     crate_root_path: &Path,
-    package_name: &str,
+    package: &Package,
 ) -> Vec<TargetSpec> {
-    let mut target_specs = Vec::new();
-    let lib_name_default = package_name.replace('-', "_");
-
-    if let Some(lib) = &manifest.lib
-        && let Some(rel) = lib.path.as_deref()
-    {
-        let lib_path = crate_root_path.join(rel);
-        if lib_path.is_file() {
-            let name = lib.name.as_deref().unwrap_or(&lib_name_default).to_string();
-            target_specs.push(TargetSpec {
-                kind: TargetKind::Lib,
-                name,
-                root: lib_path,
-            });
-        }
-    }
-
-    for product in &manifest.bin {
-        if let Some(rel) = product.path.as_deref() {
-            let bin_path = crate_root_path.join(rel);
-            if bin_path.is_file() {
-                let name = product.name.as_deref().unwrap_or(package_name).to_string();
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Bin,
-                    name,
-                    root: bin_path,
-                });
-            }
-        }
-    }
-
-    for product in &manifest.test {
-        if let Some(rel) = product.path.as_deref() {
-            let test_path = crate_root_path.join(rel);
-            if test_path.is_file() {
-                let name = product
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| file_stem_name(&test_path, "test"));
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Test,
-                    name,
-                    root: test_path,
-                });
-            }
-        }
-    }
-
-    for product in &manifest.example {
-        if let Some(rel) = product.path.as_deref() {
-            let example_path = crate_root_path.join(rel);
-            if example_path.is_file() {
-                let name = product
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| file_stem_name(&example_path, "example"));
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Example,
-                    name,
-                    root: example_path,
-                });
-            }
-        }
-    }
-
-    for product in &manifest.bench {
-        if let Some(rel) = product.path.as_deref() {
-            let bench_path = crate_root_path.join(rel);
-            if bench_path.is_file() {
-                let name = product
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| file_stem_name(&bench_path, "bench"));
-                target_specs.push(TargetSpec {
-                    kind: TargetKind::Bench,
-                    name,
-                    root: bench_path,
-                });
-            }
-        }
-    }
-
-    target_specs
+    let target = |kind: TargetKind, product: &Product, default_path: Option<&str>| {
+        let root = crate_root_path.join(product.path.as_deref().or(default_path)?);
+        let default_name = match kind {
+            TargetKind::Lib => package.name().replace('-', "_"),
+            TargetKind::Bin => package.name().to_string(),
+            TargetKind::Test => file_stem_name(&root, "test"),
+            TargetKind::Example => file_stem_name(&root, "example"),
+            TargetKind::Bench => file_stem_name(&root, "bench"),
+        };
+        Some(TargetSpec {
+            kind,
+            name: product.name.clone().unwrap_or(default_name),
+            root,
+            edition: product.edition.unwrap_or_else(|| package.edition()),
+        })
+    };
+    let library = manifest.lib.iter();
+    let library = library.filter_map(|lib| target(TargetKind::Lib, lib, Some("src/lib.rs")));
+    let others = [
+        (TargetKind::Bin, &manifest.bin),
+        (TargetKind::Test, &manifest.test),
+        (TargetKind::Example, &manifest.example),
+        (TargetKind::Bench, &manifest.bench),
+    ];
+    let others = others.into_iter().flat_map(|(kind, products)| {
+        let products = products.iter();
+        products.filter_map(move |product| target(kind.clone(), product, None))
+    });
+    library.chain(others).collect()
 }
 
 fn collect_rs_files_under(

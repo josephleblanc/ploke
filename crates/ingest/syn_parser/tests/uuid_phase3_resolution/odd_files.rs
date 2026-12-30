@@ -396,3 +396,128 @@ fn unusual_but_valid_files_are_read() {
         assert!(graph.unread_items().is_empty());
     }
 }
+
+const HEAD: &str = "[package]\nname = \"odd\"\nversion = \"0.1.0\"\n";
+
+/// What Cargo says about all targets of the package, warnings too, and whether it takes them.
+fn cargo(package: &Package) -> (bool, String) {
+    let output = Command::new("cargo")
+        .args(["check", "--all-targets", "--offline", "--target-dir"])
+        .arg(package.path().join("out"))
+        .current_dir(package.path())
+        .output()
+        .expect("cargo runs");
+    let text = String::from_utf8_lossy(&output.stderr).into_owned();
+    (output.status.success(), text)
+}
+
+/// The links of the target with this root file, and the names of all functions.
+fn links_and_functions(package: &Package, root: &str) -> (Vec<String>, Vec<String>) {
+    let output = try_run_phases_and_merge(package.path());
+    let mut output = output.unwrap_or_else(|error| panic!("{error}"));
+    let graph = output.extract_merged_graph().expect("a graph");
+    let trees = output.extract_module_trees();
+    let tree = trees.iter().find(|tree| {
+        let module = &tree.modules()[&tree.root()];
+        module.file_path() == Some(&package.path().join(root))
+    });
+    let links = tree.expect("the target").tree_relations().iter();
+    // The folder of a package is not in its IDs.
+    let links = links.map(|link| format!("{:?}", link.rel()));
+    let functions = functions(&graph).into_iter().map(str::to_string);
+    (links.sorted().collect(), functions.collect())
+}
+
+/// Cargo calls it deprecated, but builds each target with the edition that its table has.
+#[test]
+fn a_target_has_the_edition_of_its_table() {
+    // Each line needs edition 2015.
+    let old: [(&str, &[u8]); 2] = [
+        (
+            "src/lib.rs",
+            b"pub mod old;\npub fn async() {}\npub trait Tt { fn anon(u8); }\npub fn rooted(_: ::Thing) {}\n\
+              pub struct Thing;\nmacro_rules! rooted { () => { mod made { use Thing; } } }\nrooted!();\n",
+        ),
+        ("src/old.rs", b"use Thing;\npub fn await(_: Thing) {}\n"),
+    ];
+    // These need a later one.
+    let new: [(&str, &[u8]); 2] = [
+        ("src/main.rs", b"mod new;\nfn main() { new::waits(); }\n"),
+        (
+            "src/new.rs",
+            b"mod part { pub struct Part; }\nuse part::Part;\npub async fn waits() -> Part { Part }\n",
+        ),
+    ];
+    let manifest = |package: &str, tables: &str| format!("{HEAD}edition = \"{package}\"\n{tables}");
+    let with = |manifest: String, files: &[(&str, &[u8])]| {
+        let package = Package::new("2021", files);
+        package.write("Cargo.toml", manifest.as_bytes());
+        let (is_right, text) = cargo(&package);
+        assert!(is_right, "{manifest}{text}");
+        package
+    };
+    let only_old = with(manifest("2015", ""), &old);
+    let only_old = links_and_functions(&only_old, "src/lib.rs");
+    let only_new = with(manifest("2021", ""), &new);
+    let only_new = links_and_functions(&only_new, "src/main.rs");
+
+    let table = "[lib]\nedition = \"2015\"\n";
+    let package = with(manifest("2021", table), &old);
+    assert_eq!(links_and_functions(&package, "src/lib.rs"), only_old);
+
+    let bin = "[[bin]]\nname = \"odd\"\npath = \"src/main.rs\"\nedition = \"2021\"\n";
+    for manifest in [manifest("2021", table), manifest("2015", bin)] {
+        let package = with(manifest.clone(), &[old, new].concat());
+        let (links, functions) = links_and_functions(&package, "src/lib.rs");
+        assert_eq!(links, only_old.0, "{manifest}");
+        let both = [&only_old.1[..], &only_new.1].concat();
+        assert_eq!(functions, both.into_iter().sorted().collect::<Vec<_>>());
+        assert_eq!(
+            links_and_functions(&package, "src/main.rs").0,
+            only_new.0,
+            "{manifest}"
+        );
+    }
+}
+
+/// Cargo refuses each of these.
+#[test]
+fn a_target_without_its_file_is_named() {
+    let files: [(&str, &[u8]); 1] = [("src/lib.rs", b"pub fn kept() {}\n")];
+    let with = |table: &str| {
+        let package = Package::new("2021", &files);
+        package.write(
+            "Cargo.toml",
+            format!("{HEAD}edition = \"2021\"\n{table}").as_bytes(),
+        );
+        let (is_right, text) = cargo(&package);
+        assert!(!is_right && text.contains("not_there"), "{text}");
+        package
+    };
+    for kind in ["[lib]", "[[bin]]\nname = \"tool\""] {
+        let package = with(&format!("{kind}\npath = \"src/not_there.rs\"\n"));
+        let error = try_run_phases_and_merge(package.path()).map(|_| ());
+        let error = error.expect_err(kind).to_string();
+        let file = package.path().join("src/not_there.rs");
+        assert!(
+            error.contains(&file.display().to_string()),
+            "{kind}: {error}"
+        );
+    }
+    for kind in ["test", "example", "bench"] {
+        let package = with(&format!(
+            "[[{kind}]]\nname = \"extra\"\npath = \"{kind}/not_there.rs\"\n"
+        ));
+        let graph = package.parse();
+        assert_eq!(functions(&graph), ["kept"]);
+        let [skipped] = &graph.skipped_targets[..] else {
+            panic!("{kind}: {:?}", graph.skipped_targets);
+        };
+        assert_eq!(skipped.root, package.path().join(kind).join("not_there.rs"));
+        let context = graph.crate_context().expect("a context");
+        assert!(
+            context.inputs_hash.is_some(),
+            "a rescan can tell whether something changed"
+        );
+    }
+}
