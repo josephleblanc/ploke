@@ -39,3 +39,4 @@ feature_on_elsewhere	door	main; start
 module_named_str	door	main; start
 struct_named_u16	door	main; start
 trait_of_glob_import	door	<u32 as ext::inner::Wide>::wide; main; start
+signature_with_u16	door	go; main; start

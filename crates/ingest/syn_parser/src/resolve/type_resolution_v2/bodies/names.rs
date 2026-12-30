@@ -1423,7 +1423,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     methods, outside, ..
                 } = &some.found;
                 let is_outside = outside.is_some() || some.gaps() == [Doubt::NothingFits];
-                (!methods.is_empty() || !is_outside, false)
+                let is_other = some.gaps().contains(&Doubt::OtherRelease);
+                (!methods.is_empty() || !is_outside || is_other, false)
             }
         };
         Ok(match (is_ours, is_one, ty) {

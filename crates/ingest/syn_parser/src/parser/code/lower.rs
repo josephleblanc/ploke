@@ -2,6 +2,7 @@
 //!
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
+use ploke_mbe::DerivePath;
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
@@ -1300,7 +1301,7 @@ impl<'a> Lowering<'a> {
     fn derives(&mut self, attributes: &[syn::Attribute]) -> Box<[PathId]> {
         let mut derives = Vec::new();
         for attribute in attributes {
-            if attribute.path().is_ident("derive") {
+            if DerivePath::has_some(std::slice::from_ref(attribute)) {
                 let parser =
                     syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated;
                 match attribute.parse_args_with(parser) {

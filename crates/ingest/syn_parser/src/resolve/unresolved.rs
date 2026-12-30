@@ -61,6 +61,9 @@ pub enum UnresolvedTypeSource {
 pub enum Cause {
     /// A type of the language itself, such as `u8`.
     Builtin,
+    /// The same, unless a glob import brings a type with this name from another package. Which of the two is known when
+    /// that package is.
+    MaybeBuiltin,
     /// Defined in another crate, which is not parsed. Names of the standard prelude are in `std`.
     OtherCrate(String),
     /// Depends on the type of something: `<Vec<u8>>::Out`.
@@ -101,6 +104,7 @@ impl Cause {
     pub fn label(&self) -> &'static str {
         match self {
             Cause::Builtin => "builtin",
+            Cause::MaybeBuiltin => "builtin?",
             Cause::OtherCrate(_) => "other crate",
             Cause::NeedsTypes => "needs types",
             Cause::UnlinkedTraits(_) => "trait without link",

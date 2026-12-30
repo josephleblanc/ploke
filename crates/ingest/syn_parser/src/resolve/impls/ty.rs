@@ -142,6 +142,8 @@ pub enum Doubt {
     ForeignType(Vec<String>),
     /// Which impls `std` has for this trait or type, as ploke knows only some.
     Partial(String),
+    /// What `std` has in the Rust of this project. ploke only has the list of another release.
+    OtherRelease,
     /// This macro call is not expanded, and can make an impl.
     Macro(MacroCallNodeId),
     /// This decides it, and is about a type that is still looked for.

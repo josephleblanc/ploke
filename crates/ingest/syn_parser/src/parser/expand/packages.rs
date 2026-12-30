@@ -476,9 +476,13 @@ impl Packages {
         package.source.is_guess || !package.is_sure
     }
 
-    /// Whether the last build was with the release of Rust whose macros `ploke_mbe` knows.
+    /// Whether the last build was with the release of Rust whose macros `ploke_mbe` knows. The standard library itself is
+    /// of one release, however it was built.
     pub(super) fn has_known_standard(&self) -> bool {
-        let read = || has_known_standard(&self.root.folder);
+        let read = || match &self.std {
+            Some(std) => std.release() == ploke_mbe::STANDARD_RELEASE,
+            None => has_known_standard(&self.root.folder),
+        };
         *self.known_standard.get_or_init(read)
     }
 
