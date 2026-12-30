@@ -3,7 +3,7 @@
 // -- external
 use cozo::{DataValue, Db, MemStorage, Num};
 
-use crate_context::transform_crate_context;
+use crate_context::{transform_build_script, transform_crate_context};
 pub use workspace::{store_parsed_workspace, transform_parsed_workspace};
 // -- from workspace
 use syn_parser::ParsedCodeGraph;
@@ -166,11 +166,13 @@ pub fn compare_parsed_graph(
     trees: &[ModuleTree],
 ) -> Result<CrateUpdate, TransformError> {
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
+    let build_script_problem = parsed_graph.build_script_problem();
     let unread_items = parsed_graph.graph.unread_items.clone();
     let parsed = ParsedRows::new()?;
     write_graph(&parsed, parsed_graph, trees)?;
     let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
+    update.change.build_script_problem = build_script_problem;
     update.change.unread_items = unread_items;
     Ok(update)
 }
@@ -232,6 +234,7 @@ fn write_graph(
     // First, so that an error about another row can name the package.
     let namespace = crate_context.namespace;
     tracing::trace!("{}: Starting", "crate_context".log_step());
+    transform_build_script(db, &crate_context, &parsed_graph.undecided_cfgs)?;
     transform_crate_context(db, crate_context.clone())?;
 
     code_graph.try_for_each_span(|item, span| match item {

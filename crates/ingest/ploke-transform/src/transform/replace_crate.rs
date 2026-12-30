@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 use crate::error::TransformError;
 use crate::schema::crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
+use crate::schema::data_format::DATA_FORMAT_TABLE;
 use crate::schema::meta::Bm25MetaSchema;
 use crate::schema::packages::OutsideUserSchema;
 use crate::schema::subnode_variants::FileModuleNodeSchema;
@@ -27,13 +28,15 @@ mod link;
 pub use link::link_packages;
 use link::{LINK_TABLES, LinkUsers, is_seen_by_others};
 
-/// Tables that hold no rows of the graph: keyword search and the workspace write two of them, and [`StoredCrates`]
-/// is made from the third. The last has the links between packages in the other direction, see [`LinkUsers`].
-const OTHER_TABLES: [&str; 4] = [
+/// Tables that hold no rows of the graph: keyword search and the workspace write two of them, the schema
+/// writes [`DATA_FORMAT_TABLE`], and [`StoredCrates`] is made from the fourth.
+/// The other one has the links between packages in the other direction, see [`LinkUsers`].
+const OTHER_TABLES: [&str; 5] = [
     CrateIds::RELATION,
     OutsideUserSchema::SCHEMA.relation,
     Bm25MetaSchema::SCHEMA.relation,
     WorkspaceMetadataSchema::SCHEMA.relation,
+    DATA_FORMAT_TABLE,
 ];
 
 /// What changed when a crate was stored.
@@ -53,6 +56,8 @@ pub struct CrateChange {
     pub files: BTreeMap<Uuid, PathBuf>,
     /// Tests, examples and benches that could not be read. Their items are not stored.
     pub skipped_targets: Vec<SkippedTarget>,
+    /// See `ParsedCodeGraph::build_script_problem`.
+    pub build_script_problem: Option<String>,
     /// Items that the parser cannot read. The table `unread_item` has them.
     pub unread_items: Vec<UnreadItem>,
 }

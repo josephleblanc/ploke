@@ -131,9 +131,22 @@ impl Indexed {
         }
     }
 
+    /// This state with the files of another package.
+    pub(crate) fn with_package_of(&self, other: &Self) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+            event_bus: Arc::clone(&self.event_bus),
+            source_file: other.source_file.clone(),
+            package: Arc::clone(&other.package),
+        }
+    }
+
+    pub(crate) fn root(&self) -> PathBuf {
+        std::fs::canonicalize(self.package.path()).expect("canonical root")
+    }
+
     pub(crate) async fn index(&self, needs_parse: bool) {
-        let root = std::fs::canonicalize(self.package.path()).expect("canonical root");
-        let target = Some(IndexTargetDir::new(root));
+        let target = Some(IndexTargetDir::new(self.root()));
         index_workspace(&self.state, &self.event_bus, target, needs_parse).await;
     }
 
@@ -478,7 +491,7 @@ async fn lookup_accepts_the_path_that_search_shows() {
 }
 
 /// `zanzibar` is only in `shine`. The other items are related to it by their types.
-const SHOP: &str = r#"
+pub(crate) const SHOP: &str = r#"
 pub struct Bulb;
 
 macro_rules! lamp {
@@ -530,7 +543,7 @@ async fn related_items_are_shown_after_indexing_and_loading() {
 }
 
 /// What a search for `zanzibar` shows, and why. The related items are sorted, since those of one score come by their IDs.
-async fn shown(rag: &RagService) -> Vec<String> {
+pub(crate) async fn shown(rag: &RagService) -> Vec<String> {
     let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
     let everywhere = RetrievalScope::LoadedWorkspace;
     let budget = TokenBudget::default();

@@ -7,6 +7,7 @@ use cozo::DataValue;
 use ploke_db::{
     Database, TypeContextOptions, TypeContextRelation, TypeContextSeed, TypeUseRole, to_uuid,
 };
+use ploke_transform::schema::data_format::{DATA_FORMAT_TABLE, FINGERPRINT};
 use syn_parser_fixtures::variants;
 use syn_parser_fixtures::variants::assert_seen;
 use uuid::Uuid;
@@ -38,6 +39,10 @@ impl Tables {
     pub fn read(db: &Database) -> Self {
         let mut tables = BTreeMap::new();
         for table in db.relations_vec().expect("tables") {
+            // The number of the format, which follows from the rows of the others.
+            if table == DATA_FORMAT_TABLE {
+                continue;
+            }
             let described = db
                 .raw_query(&format!("::columns {table}"))
                 .expect("columns");
@@ -688,4 +693,73 @@ impl Lamp {}
         assert_eq!(docs("import"), imports, "edition {edition}");
         assert_eq!(docs("impl"), [" How it shines. allow"], "edition {edition}");
     }
+}
+
+/// `fixture_lamps` in a folder of its own.
+fn copied_lamps() -> tempfile::TempDir {
+    let from = ploke_common::fixtures_crates_dir().join("fixture_lamps");
+    let to = tempfile::tempdir().expect("temporary folder");
+    std::fs::create_dir_all(to.path().join("src/odd")).expect("folders");
+    for file in [
+        "Cargo.toml",
+        "src/lib.rs",
+        "src/shapes.rs",
+        "src/odd/place.rs",
+    ] {
+        std::fs::copy(from.join(file), to.path().join(file)).expect("a copy");
+    }
+    to
+}
+
+/// Items that calls make or repeat, and calls that could not be expanded.
+const CALLS: &str = "
+macro_rules! lamp { ($name:ident) => { pub fn $name() {} }; }
+macro_rules! lamps { ($($name:ident)*) => { $( lamp!($name); )* }; }
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+lamps!(floor wall);
+as_is! { pub struct Written; }
+absent!(desk);
+";
+
+/// Of every value in every row, IDs and hashes too. Only `inputs_hash` is left out: it covers the folder, and an
+/// old one only makes ploke parse the crate again.
+fn fingerprint() -> String {
+    let lamps = copied_lamps();
+    let mut text = String::new();
+    for db in [stored(lamps.path()), stored_source("2021", CALLS)] {
+        let mut tables = Tables::read(&db).0;
+        let crates = tables.get_mut("crate_context").expect("the crate");
+        let folder = crates[0]["root_path"]
+            .get_str()
+            .expect("a path")
+            .to_string();
+        for row in crates {
+            row.remove("inputs_hash").expect("the hash of the files");
+        }
+        let tables = tables.into_iter();
+        let tables = tables.filter(|(_, rows)| !rows.is_empty());
+        let sorted = tables.map(|(table, rows)| (table, BTreeSet::from_iter(rows)));
+        let rows = format!("{:?}", sorted.collect::<Vec<_>>());
+        text += &rows.replace(&folder, "ROOT");
+    }
+    Uuid::new_v5(&Uuid::NAMESPACE_OID, text.as_bytes()).to_string()
+}
+
+/// Saved databases of another format are refused. The rows of a table can change their meaning while its columns
+/// stay, and then only the number of the format tells.
+#[test]
+fn the_data_format_is_known() {
+    let found = fingerprint();
+    assert_eq!(
+        found,
+        fingerprint(),
+        "it depends on the folder or on chance"
+    );
+    assert!(
+        found == FINGERPRINT,
+        "The same source gives other rows than before. In `FORMATS` (ploke-transform/src/schema/data_format.rs):
+- If only the source of this test changed, put \"{found}\" in the place of the last line.
+- Otherwise add \"{found}\" as a new line. Saved databases are then refused until their code is indexed again. \
+Make the test databases again (docs/testing/BACKUP_DB_FIXTURES.md), and raise `STARTING_DB_CACHE_VERSION` in ploke-eval."
+    );
 }

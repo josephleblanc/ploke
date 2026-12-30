@@ -28,7 +28,8 @@ pub fn format_parse_failure(target_dir: &Path, err: &SynParserError) -> String {
 pub fn format_left_out(change: &CrateChange) -> Vec<String> {
     let targets = change.skipped_targets.iter().map(format_skipped_target);
     let items = change.unread_items.iter().map(format_unread_item);
-    targets.chain(items).collect()
+    let script = change.build_script_problem.clone();
+    targets.chain(items).chain(script).collect()
 }
 
 fn format_unread_item(item: &UnreadItem) -> String {

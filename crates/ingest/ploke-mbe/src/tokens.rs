@@ -170,7 +170,7 @@ impl Tokens {
         Ok(tokens)
     }
 
-    /// The tokens of a text that no file has, such as the impl of a derive.
+    /// The tokens of a text that no file has, such as the impl of a derive, or that `include!` brings from another file.
     pub fn made(text: &str) -> Result<Self, LexError> {
         let mut tokens = Self::written(text.parse()?, text);
         for token in &mut tokens.table {

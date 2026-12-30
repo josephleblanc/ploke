@@ -112,6 +112,8 @@ pub enum ValidationError {
     NoDatabase,
     #[error("LLM is not configured")]
     NoLlmConfigured,
+    #[error("`{command}` is not implemented yet; nothing was changed")]
+    NotImplemented { command: &'static str },
     #[error("{0}")]
     Other(String),
 }

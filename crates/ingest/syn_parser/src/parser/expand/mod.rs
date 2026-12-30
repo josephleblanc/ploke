@@ -42,6 +42,7 @@ use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
 
+mod include;
 mod names;
 mod packages;
 mod scope;
@@ -115,6 +116,17 @@ pub(crate) struct MadeText {
     /// How many calls this one is inside of.
     pub(crate) level: usize,
     is_derived: bool,
+    /// The file that this is, or is in, if `include!` has brought it.
+    included: Option<PathBuf>,
+}
+
+/// What a call gives before it is visited.
+struct Made {
+    tokens: Tokens,
+    /// What stands in the brackets of the call.
+    argument: Tokens,
+    /// The file, if it is an `include!`.
+    included: Option<PathBuf>,
 }
 
 /// A step in the text of a file.
@@ -222,7 +234,8 @@ pub(crate) struct Lookup {
     /// The crate that `$crate` means, if the path starts with it.
     home: Option<Home>,
     builds: Builds,
-    found: Definition,
+    /// `None` for `include!`.
+    found: Option<Definition>,
 }
 
 /// An item that a call has word for word.
@@ -1146,11 +1159,18 @@ impl Walk {
                 definition,
                 is_sure,
                 ..
-            }) if definition == lookup.found => Some(Meaning::Same { is_sure }),
+            }) if Some(&definition) == lookup.found.as_ref() => Some(Meaning::Same { is_sure }),
+            Answer::Found(Meant::Elsewhere(Elsewhere::Standard(_))) if lookup.found.is_none() => {
+                Some(Meaning::Same { is_sure: true })
+            }
             Answer::Found(_) => Some(Meaning::Other),
-            Answer::Unknown => self
-                .does_without(&question, names, rules)
-                .then_some(Meaning::Other),
+            Answer::Unknown => {
+                self.does_without(&question, names, rules)
+                    .then(|| match lookup.found.is_none() {
+                        true => Meaning::Same { is_sure: true },
+                        false => Meaning::Other,
+                    })
+            }
             Answer::Needs(needed) => {
                 self.wait = Some(Wait::Packages(needed));
                 None
@@ -1364,7 +1384,9 @@ impl Walk {
         names: &Names,
     ) -> Option<Step> {
         let Call { index, builds, .. } = call;
-        if rules.as_dependency.is_some() {
+        let is_include =
+            matches!(meant, Err(CallGap::OtherPackage(_))) && include::is_include(&question);
+        if rules.as_dependency.is_some() && !is_include {
             let argument = call.source.text(call.argument.clone());
             match &meant {
                 Err(_) => self.outside.push((question.clone(), argument.to_string())),
@@ -1382,24 +1404,36 @@ impl Walk {
                 Ok(Meant::Elsewhere(_)) => {}
             }
         }
-        let expanded = meant.and_then(|meant| {
-            let Meant::Macro {
-                definition,
-                is_sure,
-                home,
-            } = meant
-            else {
-                unreachable!("`meaning_of` gives only macros");
-            };
-            self.expand(call, &definition, home, file, rules, names)?;
-            let outcome = match home {
-                _ if !is_sure => CallOutcome::ExpandedUnsure,
-                Home::Package(number) if rules.packages.is_guess(number) => {
-                    CallOutcome::ExpandedVersionGuess
-                }
-                _ => CallOutcome::Expanded,
-            };
-            Ok((definition, is_sure, outcome))
+        let made = match is_include {
+            true => match self.include(&call, file, rules, names) {
+                Ok(Some(made)) => Ok((made, None, true, CallOutcome::Expanded)),
+                // Nothing in it is of use to others.
+                Ok(None) => return None,
+                Err(gap) => Err(gap),
+            },
+            false => meant.and_then(|meant| {
+                let Meant::Macro {
+                    definition,
+                    is_sure,
+                    home,
+                } = meant
+                else {
+                    unreachable!("`meaning_of` gives only macros");
+                };
+                let made = self.expand(&call, &definition, home, file, rules, names)?;
+                let outcome = match home {
+                    _ if !is_sure => CallOutcome::ExpandedUnsure,
+                    Home::Package(number) if rules.packages.is_guess(number) => {
+                        CallOutcome::ExpandedVersionGuess
+                    }
+                    _ => CallOutcome::Expanded,
+                };
+                Ok((made, Some(definition), is_sure, outcome))
+            }),
+        };
+        let expanded = made.and_then(|(made, found, is_sure, outcome)| {
+            self.visit(call, made, file, rules)?;
+            Ok((found, is_sure, outcome))
         });
         let (found, is_sure, outcome) = match expanded {
             Ok(expanded) => expanded,
@@ -1419,17 +1453,42 @@ impl Walk {
         }))
     }
 
+    /// The file that a call includes. `None` if a package that is only read for its macros has none in there.
+    fn include(
+        &self,
+        call: &Call,
+        file: &OpenFile,
+        rules: &Rules,
+        names: &Names,
+    ) -> Result<Option<Made>, CallGap> {
+        let from = match &call.source {
+            Source::Made(made) => made.included.as_deref(),
+            Source::File(_) => None,
+        };
+        let from = from.unwrap_or(file.path());
+        let argument = call.source.text(call.argument.clone());
+        let (path, text) = include::read(argument, from, rules.package)?;
+        if rules.as_dependency.is_some() && !names.has_declaration(&text) {
+            return Ok(None);
+        }
+        let tokens = Tokens::made(&text);
+        Ok(Some(Made {
+            tokens: tokens.map_err(|error| CallGap::Items(error.to_string()))?,
+            argument: argument_of(call)?,
+            included: Some(path),
+        }))
+    }
+
     fn expand(
-        &mut self,
-        call: Call,
+        &self,
+        call: &Call,
         definition: &Definition,
         home: Home,
         file: &mut OpenFile,
         rules: &Rules,
         names: &Names,
-    ) -> Result<(), CallGap> {
+    ) -> Result<Made, CallGap> {
         let recorded = &mut file.state.code_graph.macro_calls[call.index];
-        let id = recorded.id;
         let root = match home {
             Home::Own(_) => rules.package.root_path.normalize(),
             Home::Package(number) => rules.packages.folder(number),
@@ -1452,8 +1511,7 @@ impl Walk {
         };
         let read = definition.rules(edition);
         let read = read.map_err(|error| CallGap::Definition(error.clone()))?;
-        let argument = call.source.tokens(call.argument);
-        let argument = argument.map_err(|error| CallGap::Call(error.to_string()))?;
+        let argument = argument_of(call)?;
         let made = read.expand(&argument, home.into());
         let made = made.map_err(|error| CallGap::Call(error.to_string()))?;
         // An item says which crate `$crate` is. Else it would mean one of the crate that has the call.
@@ -1462,17 +1520,35 @@ impl Walk {
             let home = Home::from(package);
             (home != here).then(|| names.crate_name(home, rules.packages))
         });
+        Ok(Made {
+            tokens: made,
+            argument,
+            included: None,
+        })
+    }
+
+    /// Visits what a call makes.
+    fn visit(
+        &mut self,
+        call: Call,
+        made: Made,
+        file: &mut OpenFile,
+        rules: &Rules,
+    ) -> Result<(), CallGap> {
+        let id = file.state.code_graph.macro_calls[call.index].id;
+        let mut included = made.included;
         let (outer, outermost, level) = match call.source {
             Source::File(_) => {
                 self.made = 0;
-                (None, Arc::new(argument), 1)
+                (None, Arc::new(made.argument), 1)
             }
             Source::Made(outer) => {
+                included = included.or_else(|| outer.included.clone());
                 let (outermost, level) = (outer.outermost.clone(), outer.level + 1);
                 (Some((outer, call.range)), outermost, level)
             }
         };
-        self.made += made.len();
+        self.made += made.tokens.len();
         if level > rules.deepest {
             return Err(CallGap::TooDeep(rules.deepest));
         }
@@ -1481,12 +1557,13 @@ impl Walk {
         }
         let text = MadeText {
             call: id,
-            tokens: made,
+            tokens: made.tokens,
             outer,
             outermost,
             cfgs: call.site.own_cfgs.clone(),
             depth: call.site.scopes.len(),
             level,
+            included,
             is_derived: false,
         };
         let place = MadePlace {
@@ -1495,6 +1572,11 @@ impl Walk {
         };
         visit_made(call.index, text, &call.site, place, file, rules)
     }
+}
+
+fn argument_of(call: &Call) -> Result<Tokens, CallGap> {
+    let argument = call.source.tokens(call.argument.clone());
+    argument.map_err(|error| CallGap::Call(error.to_string()))
 }
 
 /// Visits what a call made, where the call stands.
@@ -1547,6 +1629,7 @@ fn expand_derive(
         depth: derives.site.scopes.len(),
         level: derives.level + 1,
         is_derived: true,
+        included: None,
     };
     let place = MadePlace {
         owner: derives.site.owner,
