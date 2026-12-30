@@ -252,7 +252,7 @@ impl<'a> Links<'a> {
     fn in_impl_for(&self, node: &'a ImplNode, asked: &Asked) -> Lowered<Place<'a>> {
         let place = Place::of(&node.generic_params, &node.where_predicates);
         let mut place = place.asked_for(asked);
-        let self_type = self.lower(node.self_type, &place)?;
+        let self_type = self.lower_header(node.self_type, &place)?;
         // `impl Add<Self> for Lamp`
         place.self_type = Some(self_type.clone());
         if let Some(of_trait) = node.trait_type {
@@ -260,6 +260,19 @@ impl<'a> Links<'a> {
             place.of_trait = Some(of_trait);
         }
         Ok(place)
+    }
+
+    /// The type that an impl is for. The impl is there only if the type is, so it is this one, also if only the build script
+    /// decides about both.
+    fn lower_header(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
+        if let TypeNode::Named(node) = self.node(id)?
+            && let Some(id @ OrdinaryTypeDefId::Struct(_))
+            | Some(id @ OrdinaryTypeDefId::Enum(_))
+            | Some(id @ OrdinaryTypeDefId::Union(_)) = self.def_at(node.id().into())
+        {
+            return self.lower_item(node, place, id);
+        }
+        self.lower(id, place)
     }
 
     /// The type written as `id` in `place`.
@@ -334,12 +347,7 @@ impl<'a> Links<'a> {
         if self.is_by_script(source) {
             return Ok(Ty::Open(Some(any.into())));
         }
-        let item = |id: OrdinaryTypeDefId| -> Lowered<Ty> {
-            let params = params_of(self.def(id)?);
-            let own = self.in_def(id)?.asked_for(&place.asked);
-            let args = self.args(any, params, angle(&node.args), place, &own, None)?;
-            Ok(Ty::Item(TypeKey::Own(id), args))
-        };
+        let item = |id| self.lower_item(node, place, id);
         match self.targets.get(&source) {
             Some(OrdinaryTypeTargetId::GenericParam(id)) => {
                 Ok(Ty::Param(ParamKey::Own(GenericParamNodeId::from(*id))))
@@ -384,17 +392,37 @@ impl<'a> Links<'a> {
         }
     }
 
+    /// The type of the package that the name leads to.
+    fn def_at(&self, source: OrdinaryTypeSourceId) -> Option<OrdinaryTypeDefId> {
+        Some(match self.targets.get(&source)? {
+            OrdinaryTypeTargetId::Struct(id) => (*id).into(),
+            OrdinaryTypeTargetId::Enum(id) => (*id).into(),
+            OrdinaryTypeTargetId::Union(id) => (*id).into(),
+            OrdinaryTypeTargetId::TypeAlias(id) => (*id).into(),
+            OrdinaryTypeTargetId::GenericParam(_) | OrdinaryTypeTargetId::AssocType(_) => {
+                return None;
+            }
+        })
+    }
+
     /// Whether the name leads to one of [`Self::by_script`]. There can be another type with this name.
     pub(super) fn is_by_script(&self, source: OrdinaryTypeSourceId) -> bool {
-        let id = match self.targets.get(&source) {
-            Some(OrdinaryTypeTargetId::Struct(id)) => (*id).into(),
-            Some(OrdinaryTypeTargetId::Enum(id)) => (*id).into(),
-            Some(OrdinaryTypeTargetId::Union(id)) => (*id).into(),
-            Some(OrdinaryTypeTargetId::TypeAlias(id)) => (*id).into(),
-            Some(OrdinaryTypeTargetId::GenericParam(_) | OrdinaryTypeTargetId::AssocType(_))
-            | None => return false,
-        };
-        self.by_script.contains(&id)
+        let id = self.def_at(source);
+        id.is_some_and(|id| self.by_script.contains(&id))
+    }
+
+    /// `Lamp<u8>` for the item `Lamp`, which is no alias.
+    fn lower_item(
+        &self,
+        node: &NamedTypeNode,
+        place: &Place<'a>,
+        id: OrdinaryTypeDefId,
+    ) -> Lowered<Ty> {
+        let any = AnyTypeId::from(OrdinaryTypeUseId::from(node.id()));
+        let params = params_of(self.def(id)?);
+        let own = self.in_def(id)?.asked_for(&place.asked);
+        let args = self.args(any, params, angle(&node.args), place, &own, None)?;
+        Ok(Ty::Item(TypeKey::Own(id), args))
     }
 
     pub(super) fn is_by_script_at(&self, id: Option<OpenId>) -> bool {

@@ -798,7 +798,12 @@ impl<'a> Impls<'a> {
         };
         let place = self.links.in_def(id)?;
         let own = own_args(params_of(node));
+        // The other type with this name can have other fields
+        let is_open = self.links.by_script.contains(&id);
         let types = fields.into_iter().map(|field| {
+            if is_open {
+                return Ok(Ty::Open(None));
+            }
             let ty = self.links.lower(field.type_id, &place)?;
             Ok(ty.replace(&|leaf| ty::put_for(&own, args, &leaf)))
         });

@@ -478,3 +478,36 @@ fn go(cup: Cup, all: Vec<Cup>, lamp: Lamp) { let made = Cup; }";
     ];
     assert_eq!(found, wanted);
 }
+
+/// The impl is there only if its type is, so its methods stay, and what is in the type can be something else.
+#[test]
+fn an_impl_for_a_type_that_only_the_build_script_decides_keeps_its_methods() {
+    let text = "\
+#[cfg(by_script)] pub struct Cup(u8);
+#[cfg(not(by_script))] pub struct Cup(String);
+impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; own.fill(); Self::fill(own); } }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let uses = uses_of_parsed(&output, text, |kind| {
+        matches!(kind, UseKind::MethodCall | UseKind::Call)
+    });
+    assert_eq!(
+        uses,
+        ["fill MethodCall Method@3", "Self::fill Call Method@3"]
+    );
+    let inner = reports(&output)
+        .iter()
+        .flat_map(|report| {
+            report
+                .code
+                .locals
+                .iter()
+                .map(move |(id, own)| (report, id, own))
+        })
+        .filter(|(report, _, own)| report.code.text(own.name) == "inner")
+        .map(|(report, id, _)| matches!(report.types.local(report.code, id), Answer::All(_)))
+        .collect::<Vec<_>>();
+    assert_eq!(inner, [false]);
+}

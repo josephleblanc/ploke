@@ -1232,6 +1232,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             End::OwnSelf | End::Header(_) => {
                 match self.type_at_end(&end, None, Missing::Open)? {
                     Ty::Item(TypeKey::Own(id), _) => Leads::one(LeadTo::Item(id.into())),
+                    Ty::Open(_) => Leads::gap(BodyCause::NeedsTypes),
                     // Whatever it is, the header of the impl names it.
                     _ if is_type => return Ok(None),
                     _ if matches!(end, End::Header(_)) => Leads::one(LeadTo::InCode),

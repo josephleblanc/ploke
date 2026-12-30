@@ -1989,6 +1989,9 @@ impl<'a> Impls<'a> {
                     let at = name.parse::<usize>().ok();
                     at.and_then(|at| parts.get(at)).cloned()
                 }
+                Ty::Item(TypeKey::Own(id), _) if self.links.by_script.contains(id) => {
+                    return Ok(FieldLookup::Unknown(vec![Doubt::Type(None)]));
+                }
                 Ty::Item(TypeKey::Own(id), args) => {
                     let fields = match self.links.def(*id)? {
                         TypeDefNode::Struct(node) => &node.fields[..],

@@ -181,7 +181,14 @@ impl<'a> Impls<'a> {
         variant: Option<&str>,
     ) -> Found<Option<Answer<FieldTypes, Doubt>>> {
         let found = match ty {
-            Ty::Item(TypeKey::Own(id), args) => self.fields_of_own(*id, args, variant)?,
+            Ty::Item(TypeKey::Own(id), args) => {
+                let found = self.fields_of_own(*id, args, variant)?;
+                if self.links.by_script.contains(id) {
+                    let doubts = vec![Doubt::Type(None)];
+                    return Ok(found.map(|found| Answer::new(found, doubts)));
+                }
+                found
+            }
             Ty::Item(TypeKey::Std(id), args) => {
                 let known = self.links.known;
                 let found = known.fields_with(*id, args, variant).or_else(|| {
