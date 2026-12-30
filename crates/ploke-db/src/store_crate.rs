@@ -24,8 +24,8 @@ impl Database {
         graph: ParsedCodeGraph,
         trees: &[ModuleTree],
     ) -> Result<CrateChange, TransformError> {
-        self.updated(compare_parsed_graph(self, graph, trees)?)?
-            .write(self)
+        let update = compare_parsed_graph(self, graph, trees)?;
+        self.write_update(update, |update| update.write(self))
     }
 
     /// Stores a crate and, for each compilation unit, which of its items are active in that unit.
@@ -35,7 +35,7 @@ impl Database {
         units: Option<Vec<CompilationUnitKey>>,
     ) -> Result<CrateChange, TransformError> {
         let update = compare_union_crate_and_structural_masks(self, files, units)?;
-        self.updated(update)?.write(self)
+        self.write_update(update, |update| update.write(self))
     }
 
     pub fn store_workspace(
@@ -43,8 +43,8 @@ impl Database {
         workspace: ParsedWorkspace,
     ) -> Result<Vec<CrateChange>, TransformError> {
         store_parsed_workspace(self, workspace, |graph, trees| {
-            self.updated(compare_parsed_graph(self, graph, trees)?)?
-                .write_unlinked(self)
+            let update = compare_parsed_graph(self, graph, trees)?;
+            self.write_update(update, |update| update.write_unlinked(self))
         })
     }
 
@@ -78,15 +78,22 @@ impl Database {
         }
     }
 
-    /// Adds to the rows of a crate, for the same transaction, the removal of the embeddings and keyword search rows that
-    /// become outdated: those of removed items, of items with another text, and of every item in a changed file.
-    fn updated(&self, mut update: CrateUpdate) -> Result<CrateUpdate, TransformError> {
+    /// Writes the rows of a crate with `write` and, in the same transaction, the removal of the embeddings and keyword
+    /// search rows that become outdated: those of removed items, of items with another text, and of every item in a changed file.
+    fn write_update<T>(
+        &self,
+        mut update: CrateUpdate,
+        write: impl FnOnce(CrateUpdate) -> Result<T, TransformError>,
+    ) -> Result<T, TransformError> {
         // The database still has the old items here. New ones have no such rows.
         let mut outdated = self.items_in_files(update.change.files.keys().copied().collect())?;
         outdated.extend(&update.change.removed);
         outdated.extend(&update.change.items);
         update.also_write(self.retracted_search_rows(&outdated)?)?;
-        Ok(update)
+        let written = write(update)?;
+        // After the write, so that an update that fails leaves the index as it was
+        self.leave_index(&outdated)?;
+        Ok(written)
     }
 
     /// The files' modules and the items in them, without the items of other files below them.
@@ -126,7 +133,9 @@ mod tests {
 
     use super::*;
     use crate::database::ImmutQuery;
-    use crate::multi_embedding::db_ext::EmbeddingExt;
+    use crate::multi_embedding::{
+        db_ext::EmbeddingExt, hnsw_ext::HnswExt, schema::EmbeddingSetExt,
+    };
 
     const MANIFEST: &str = "[package]\nname = \"lamp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
     const LIB: &str = "pub mod other;\npub fn kept(a: u8) -> Option<u8> { None }\n";
@@ -211,6 +220,8 @@ mod tests {
         store(&db, package.path()).expect("stored");
         let ids = ids_by_name(&db);
         let dims = db.with_active_set(|set| set.dims() as usize).unwrap();
+        let set = db.with_active_set(|set| set.clone()).unwrap();
+        db.create_embedding_index(&set).expect("an index");
         let vectors = ids.values().map(|id| (*id, vec![0.5; dims])).collect();
         db.update_embeddings_batch(vectors).expect("embedded");
 
@@ -229,6 +240,81 @@ mod tests {
             embedded(&db),
             [ids["doomed"], ids["glow"], ids["kept"]].into()
         );
+        let [indexed, current] = indexed_and_current(&db);
+        assert_eq!((indexed.len(), &indexed), (3, &current));
+    }
+
+    /// Each row of the table of embeddings: the item, and when it was written or retracted.
+    fn vector_history(db: &Database) -> BTreeSet<Vec<DataValue>> {
+        let table = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+        let script = format!("?[node_id, at, vector] := *{table} {{ node_id, at, vector }}");
+        let rows = db.raw_query(&script).expect("embeddings").rows;
+        rows.into_iter().collect()
+    }
+
+    /// The items with their vectors in the vector index, and the current ones in the table of embeddings.
+    fn indexed_and_current(db: &Database) -> [BTreeSet<Vec<DataValue>>; 2] {
+        let table = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+        let indexed = format!(
+            "?[id, vector] := *{table}_distinct:hnsw_idx {{ layer: 0, fr_vector_id: at }},
+                *{table}_distinct {{ vector_id: at, vector }},
+                *{table}_distinct_items {{ vector_id: at, node_id: id }}"
+        );
+        let current = format!("?[id, vector] := *{table} {{ node_id: id, vector @ 'NOW' }}");
+        [indexed, current].map(|script| {
+            let rows = db.raw_query(&script).expect("vectors").rows;
+            rows.into_iter().collect()
+        })
+    }
+
+    #[test]
+    fn the_vector_index_holds_current_vectors_only() {
+        let package = package();
+        let db = Database::init_with_schema().expect("database");
+        db.setup_multi_embedding().expect("embedding tables");
+        store(&db, package.path()).expect("stored");
+        let set = db.with_active_set(|set| set.clone()).unwrap();
+        db.create_embedding_index(&set).expect("an index");
+        let embed = |value: f32| {
+            let missing = ids_by_name(&db).into_values().collect::<BTreeSet<_>>();
+            let missing = missing.difference(&embedded(&db)).copied().collect_vec();
+            let vector = vec![value; set.dims() as usize];
+            let vectors = missing.into_iter().map(|id| (id, vector.clone()));
+            db.update_embeddings_batch(vectors.collect())
+                .expect("embedded");
+        };
+        embed(0.5);
+
+        let mut history = vector_history(&db);
+        assert_eq!(history.len(), 4);
+        // Each edit embeds `glow` again, and `lit` or the item in its place
+        for (edit, name) in ["dim", "lit", "dark"].into_iter().enumerate() {
+            write(package.path(), "src/other.rs", &OTHER.replace("lit", name));
+            store(&db, package.path()).expect("stored again");
+            let [indexed, current] = indexed_and_current(&db);
+            assert_eq!(current.len(), 2);
+            assert_eq!(indexed, current);
+
+            embed(0.6 + edit as f32);
+            let [indexed, current] = indexed_and_current(&db);
+            assert_eq!(current.len(), 4);
+            assert_eq!(indexed, current);
+
+            let now = vector_history(&db);
+            assert!(now.is_superset(&history), "history is kept");
+            // Two retracted, two embedded
+            assert_eq!(now.len(), history.len() + 4);
+            history = now;
+        }
+
+        // As after loading a saved workspace, which has the history but no index
+        let drop_index = format!("::hnsw drop {}", set.hnsw_rel_name());
+        db.raw_query_mut(&drop_index).expect("dropped");
+        db.create_embedding_index(&set).expect("an index");
+        let [indexed, current] = indexed_and_current(&db);
+        assert_eq!(current.len(), 4);
+        assert_eq!(indexed, current);
+        assert_eq!(vector_history(&db), history);
     }
 
     /// The edges between two items, by kind, source and target.
