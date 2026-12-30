@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::database::{to_string, to_string_list, to_usize, to_uuid};
 use crate::helpers::{Moment, inside_rules, module_rules, owner_label, spellings};
 pub use crate::item_text::IncludedText;
-use crate::item_text::{bytes_of, included_texts, two_numbers};
+use crate::item_text::{bytes_of, included_texts, list_of, two_numbers};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules};
 use crate::neighbors::{ItemAddress, addresses};
 use crate::{Database, DbError};
@@ -207,8 +207,8 @@ fn no_site(call: Uuid) -> DbError {
 /// The bytes of the file that are in these bytes of the made text.
 fn pieces_in(written: &DataValue, item: Range<usize>) -> Result<Vec<Range<usize>>, DbError> {
     let mut pieces = Vec::new();
-    for piece in written.get_slice().unwrap_or_default() {
-        let bytes = piece.get_slice().unwrap_or_default().iter().map(to_usize);
+    for piece in list_of(written)? {
+        let bytes = list_of(piece)?.iter().map(to_usize);
         let bytes = bytes.collect::<Result<Vec<_>, _>>()?;
         let [made_start, made_end, start, end] = bytes[..] else {
             return Err(DbError::Cozo(format!("no piece of a call: {piece:?}")));
@@ -776,7 +776,7 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
     let mut calls = BTreeSet::new();
     for row in &rows {
         if is_stored(&to_string(&row[0])?) {
-            for id in row[1].get_slice().unwrap_or_default() {
+            for id in list_of(&row[1])? {
                 calls.insert(to_uuid(id)?);
             }
         }

@@ -35,9 +35,9 @@ of a small workspace (`gaps_of_items.rs`), its lists and numbers are equal to th
 ## Files that `include!` brings
 
 The items stand in the module with the `include!`, so a lookup still names the file with that call. What to edit is told with the file that is
-brought: "Its text is in src/parts.rs:2, which the call brings in. Edit that file." If the file is below `OUT_DIR`: "An edit there is lost: edit `build.rs` or what that
-reads, and build again." The comment above the text and the refusal of an edit say the same. A call in such a file, a gap and a use of a macro have
-its place too, and `used_macro.file_path` is that file for a macro that it defines.
+brought: "Its text is in src/parts.rs:2, which the call brings in. Edit that file." If the file is below `OUT_DIR`: "An edit there is lost: edit `build.rs`
+or what that reads, and build again." The comment above the text and the refusal of an edit say the same. A call in such a file, a gap and a
+use of a macro have its place too, and `used_macro.file_path` is that file for a macro that it defines.
 
 Columns (databases have to be made again, no ID changes):
 
@@ -97,7 +97,8 @@ for the call that made the item 20; the rest is for edges and links.
 
 `gaps_in` alone, on 14 packages of ploke: about 28 ms for an item and 35 ms for a module, with the number and the reason. For the root module
 of `ploke-eval` (1,982 derives inside) it is 36 to 41 ms. The mark was 18 ms, which an earlier form took for the list alone. A walk down takes
-190 ms. 13 ms of it are for reading the rows of 3,900 gaps in `macro_call`, which every form needs.
+190 ms. About 13 ms of every form go into reading the rows of 3,900 gaps in `macro_call`.
+
 ## When a macro of another package changes
 
 - A loaded package: `used_macro` has the hash of each used macro. If the stored macro has another hash, the user is outdated.
@@ -119,6 +120,7 @@ caller.
 - App check D15.12 (`tools/app-checks`) was wrong in all four versions and is right now. D15.4 is still wrong: vectors of the old text (lane
   `vectors`). To build the checks, `type_context_degraded` in `parts/driver.rs` has to become `type_context_gap`.
 - On `240c0b0f1`: ploke-db 332 passed and 3 failed, ploke-tui 565 and 2, ploke-transform 43 and 0, ploke-rag 48 and 8.
-LASTCHECKS
+- On `e617f0425`, with lanes `leftapp`, `derives` and `reach`: syn_parser 1024 and 20, core, io and mbe 93 and 0, ploke-transform 43 and 0, ploke-db
+  336 and 3, ploke-tui 577 and 2, ploke-rag 48 and 8. The last commit after it was checked with ploke-db (336 and 3) and the integration tests of ploke-tui (245 and 0).
 - The failures are known: checkouts of serde and axum that are not on this machine, semver `matches`, a memchr checkout, two tests that need a Google
   account, and the 8 of ploke-rag in `MERGE.md`. `the_data_format_is_known` fails until the line for the joined schema is written.

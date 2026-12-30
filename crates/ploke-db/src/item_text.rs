@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability, UuidWrapper};
 use ploke_core::{
@@ -11,7 +11,7 @@ use ploke_core::{
 };
 use uuid::Uuid;
 
-use crate::database::{to_usize, to_uuid};
+use crate::database::{to_string, to_string_list, to_usize, to_uuid};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
 use crate::result::{Row, get_pos};
 use crate::{DbError, NodeType, QueryResult, TypedEmbedData};
@@ -248,7 +248,7 @@ wanted[id] <- $ids
                 .get(&call)
                 .ok_or_else(|| DbError::QueryExecution(format!("there is no macro call {call}")))?;
             if let Some(path) = row[3].get_str() {
-                let all = row[4].get_str().unwrap_or_default();
+                let all = to_string(&row[4])?;
                 let text = bytes.clone().and_then(|bytes| all.get(bytes));
                 let file = files.get(&call);
                 let line = match (file, &bytes) {
@@ -311,11 +311,11 @@ folders[namespace, all] := in_package[_, _, namespace], not folder_of[namespace,
     );
     let rows = rows_of(db, &script, calls.into_iter())?;
     let rows = rows.iter().map(|row| {
-        let path = Path::new(row[1].get_str().unwrap_or_default());
-        let mut folders = row[3].get_slice().unwrap_or_default().iter();
+        let path = PathBuf::from(to_string(&row[1])?);
+        let folders = to_string_list(&row[3])?;
         let file = IncludedFile {
             lines: row[2].clone(),
-            is_built: folders.any(|folder| folder.get_str().is_some_and(|it| path.starts_with(it))),
+            is_built: folders.iter().any(|folder| path.starts_with(folder)),
         };
         Ok((to_uuid(&row[0])?, file))
     });
@@ -325,7 +325,7 @@ folders[namespace, all] := in_package[_, _, namespace], not folder_of[namespace,
 /// The line of the file that a byte of the made text is from. `lines` is `included_file.lines`.
 fn line_at(lines: &DataValue, byte: usize) -> Result<Option<usize>, DbError> {
     let mut found = None;
-    for line in lines.get_slice().unwrap_or_default() {
+    for line in list_of(lines)? {
         let (made, line) = two_numbers(line)?;
         if made > byte {
             break;
@@ -368,6 +368,11 @@ pub(crate) fn bytes_of(span: &DataValue) -> Result<Option<Range<usize>>, DbError
         return Ok(None);
     }
     two_numbers(span).map(|(start, end)| Some(start..end))
+}
+
+pub(crate) fn list_of(value: &DataValue) -> Result<&[DataValue], DbError> {
+    let list = value.get_slice();
+    list.ok_or_else(|| DbError::Cozo(format!("expected a list, found {value:?}")))
 }
 
 pub(crate) fn two_numbers(span: &DataValue) -> Result<(usize, usize), DbError> {
