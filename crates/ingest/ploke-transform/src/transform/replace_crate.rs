@@ -17,16 +17,18 @@ use uuid::Uuid;
 
 use crate::error::TransformError;
 use crate::schema::crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
+use crate::schema::data_format::DATA_FORMAT_TABLE;
 use crate::schema::meta::Bm25MetaSchema;
 use crate::schema::subnode_variants::FileModuleNodeSchema;
 use crate::schema::{create_schema_all, list_stored_relations};
 
-/// Tables that hold no rows of the graph: keyword search and the workspace write two of them, and [`StoredCrates`]
-/// is made from the third.
-const OTHER_TABLES: [&str; 3] = [
+/// Tables that hold no rows of the graph: keyword search and the workspace write two of them, the schema
+/// writes [`DATA_FORMAT_TABLE`], and [`StoredCrates`] is made from the fourth.
+const OTHER_TABLES: [&str; 4] = [
     CrateIds::RELATION,
     Bm25MetaSchema::SCHEMA.relation,
     WorkspaceMetadataSchema::SCHEMA.relation,
+    DATA_FORMAT_TABLE,
 ];
 
 /// What changed when a crate was stored.

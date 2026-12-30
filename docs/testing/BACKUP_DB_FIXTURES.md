@@ -56,6 +56,10 @@ and validated before it is copied or staged.
   The same nine fixtures were made again. A backup made before does not import.
 - 2026-12-29, later: calls of macros and the items that they make are stored (tables `macro_call` and `item_of_call`), and `span` may be empty.
   The same nine fixtures were made again. A backup made before does not import.
+- 2026-12-29, with the table `data_format`: it holds one number for what the stored rows mean (`DATA_FORMAT` in
+  `ploke-transform/src/schema/data_format.rs`), and an import refuses a file with another number or none. This also finds rows
+  that changed their meaning while the columns stayed. A backup made before does not import. The test `the_data_format_is_known`
+  says when they have to be made again.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

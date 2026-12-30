@@ -22,6 +22,7 @@ use ploke_core::{EmbeddingData, FileData, ItemText, MadeItem, TrackingHash, file
 use ploke_error::Error as PlokeError;
 use ploke_transform::error::TransformError;
 use ploke_transform::schema::crate_node::{CrateIds, WorkspaceMetadataSchema};
+use ploke_transform::schema::data_format::{DATA_FORMAT, DATA_FORMAT_TABLE};
 use ploke_transform::schema::meta::Bm25MetaSchema;
 use ploke_transform::transform::{remove_crate, rows_of_crate};
 use serde::{Deserialize, Serialize};
@@ -250,6 +251,26 @@ fn create_table(
         return Err(DbError::Cozo(format!("cannot copy the columns of {table}")));
     }
     Ok(())
+}
+
+/// The number of what the rows of a database mean, if it has one.
+fn format_of<S>(db: &Db<S>) -> Result<Option<i64>, DbError>
+where
+    S: for<'s> cozo::Storage<'s>,
+{
+    if !table_names(db)?.contains(DATA_FORMAT_TABLE) {
+        return Ok(None);
+    }
+    let script = format!("?[format] := *{DATA_FORMAT_TABLE} {{ format @ 'NOW' }}");
+    let found = db.run_script(&script, BTreeMap::new(), ScriptMutability::Immutable)?;
+    match &found.rows[..] {
+        [] => Ok(None),
+        [row] => Ok(row[0].get_int()),
+        rows => Err(DbError::Cozo(format!(
+            "{} data formats in one database",
+            rows.len()
+        ))),
+    }
 }
 
 fn remove_tables(
@@ -1949,7 +1970,8 @@ impl Database {
     ///
     /// Cozo copies the stored bytes without comparing columns, so rows saved under another layout
     /// would be misread. This refuses them instead, and hides the unchecked method of the inner
-    /// `Db`.
+    /// `Db`. It also refuses rows of another [`DATA_FORMAT`], whose columns are the same and whose
+    /// values mean something else.
     pub fn import_from_backup(
         &self,
         backup: impl AsRef<Path>,
@@ -1957,6 +1979,13 @@ impl Database {
     ) -> Result<(), DbError> {
         let backup = backup.as_ref();
         let saved = cozo::new_cozo_sqlite(backup)?;
+        let format = format_of(&saved)?;
+        if format != Some(DATA_FORMAT) {
+            return Err(DbError::BackupFormat {
+                path: backup.to_path_buf(),
+                saved: format,
+            });
+        }
         let stored = table_names(&saved)?;
         // Names with a colon are indices, which Cozo rejects itself.
         for relation in relations.iter().filter(|name| !name.contains(':')) {
@@ -2181,6 +2210,8 @@ impl Database {
     pub async fn create_new_backup_default(path: impl AsRef<Path>) -> Result<Database, PlokeError> {
         let new_db = cozo::new_cozo_mem().map_err(DbError::from)?;
         new_db.restore_backup(&path).map_err(DbError::from)?;
+        // Cozo does not read the number of the last table itself, and would then put a new table on the rows of an old one.
+        new_db.initialize().map_err(DbError::from)?;
         crate::type_graph::fixed_rules::register_ploke_fixed_rules(&new_db)
             .map_err(DbError::from)?;
         Ok(Self {

@@ -39,6 +39,7 @@ pub mod assoc_nodes {
 
 pub mod compilation_unit;
 pub mod crate_node;
+pub mod data_format;
 pub mod edges;
 pub mod macro_calls;
 pub mod meta;
@@ -54,6 +55,7 @@ use compilation_unit::{
 };
 use cozo::{Db, MemStorage, ScriptMutability};
 use crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
+use data_format::create_data_format;
 use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeImplSchema, TypeRelationSchema, TypeUseSchema};
 use itertools::Itertools;
@@ -147,6 +149,8 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
 
     // -- bm25_doc_meta --
     Bm25MetaSchema::create_and_insert_schema(db)?;
+
+    create_data_format(db)?;
     Ok(())
 }
 
