@@ -17,6 +17,7 @@ ordinary[id] := *union{id @ 'NOW'}
 ordinary[id] := *type_alias{id @ 'NOW'}
 ordinary[id] := *generic_type{id @ 'NOW'}
 trait_source[id] := *trait_ref_type{type_id: id @ 'NOW'}
+trait_source[id] := *named_type{type_id: id @ 'NOW'}
 valid[source, target, kind] := *type_relation{source_id: source, target_id: target, relation_kind: kind @ 'NOW'},
     kind = "Ordinary", *named_type{type_id: source @ 'NOW'}, ordinary[target]
 valid[source, target, kind] := *type_relation{source_id: source, target_id: target, relation_kind: kind @ 'NOW'},

@@ -225,7 +225,7 @@ fn write_graph(
         Some(item) => transform_item_of_call(db, item, *span),
     })?;
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
-    transform_type_graph_edges(db, &code_graph)?;
+    transform_type_graph_edges(db, &code_graph, &type_relations)?;
     transform_macro_calls(db, code_graph.macro_calls)?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;

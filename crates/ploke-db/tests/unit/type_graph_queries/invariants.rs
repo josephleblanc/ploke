@@ -83,8 +83,15 @@ fn coordinate_relation_for_role(role: &str) -> Option<&'static str> {
         "WherePredicateBound" => Some("type_use_where_bound_slot"),
         "WhereGenericParamBound" => Some("type_use_where_generic_param_bound_slot"),
         "AssociatedTypeBound" => Some("type_use_associated_type_bound_slot"),
-        "FunctionReturn" | "MethodReturn" | "TypeAliasTarget" | "ImplSelf" | "ImplTrait"
-        | "ConstType" | "StaticType" => None,
+        "FunctionReturn"
+        | "MethodReturn"
+        | "TypeAliasTarget"
+        | "ImplSelf"
+        | "ImplTrait"
+        | "ConstType"
+        | "StaticType"
+        | "GenericParamDefault"
+        | "ConstParamType" => None,
         other => panic!("unexpected type-use role {other}"),
     }
 }

@@ -383,7 +383,9 @@ impl Database {
             | TypeUseRole::ImplSelf
             | TypeUseRole::ImplTrait
             | TypeUseRole::ConstType
-            | TypeUseRole::StaticType => Ok(TypeUseCoordinate::None),
+            | TypeUseRole::StaticType
+            | TypeUseRole::GenericParamDefault
+            | TypeUseRole::ConstParamType => Ok(TypeUseCoordinate::None),
         }
     }
 

@@ -427,6 +427,8 @@ variants!(role: TypeUseRole {
     StaticType,
     GenericBound,
     GenericParamBound,
+    GenericParamDefault,
+    ConstParamType,
     WherePredicateSubject,
     WherePredicateBound,
     WhereGenericParamBound,

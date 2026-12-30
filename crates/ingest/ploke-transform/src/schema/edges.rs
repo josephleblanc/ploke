@@ -110,6 +110,8 @@ stored_names! {
         StaticType,
         GenericBound,
         GenericParamBound,
+        GenericParamDefault,
+        ConstParamType,
         WherePredicateSubject,
         WherePredicateBound,
         WhereGenericParamBound,

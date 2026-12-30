@@ -227,6 +227,8 @@ type_relation: relation_kind="Ordinary" source_id=super::super::Lamp<'static, 's
 type_relation: relation_kind="Trait" source_id=Form source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
 type_relation: relation_kind="Trait" source_id=Form<Unit = u8> source_kind="TraitRefId" target_id=Shape@shapes:1 target_kind="Trait"
 type_use: id=AssociatedTypeBound of Shape@shapes:1 owner_id=Shape@shapes:1 polarity="Positive" role="AssociatedTypeBound" root_type_id=Copy
+type_use: id=ConstParamType of Lamp@lib:9.N owner_id=Lamp@lib:9.N role="ConstParamType" root_type_id=usize
+type_use: id=ConstParamType of over@lib:54.W owner_id=over@lib:54.W role="ConstParamType" root_type_id=usize
 type_use: id=ConstType of COUNT@lib:33 owner_id=COUNT@lib:33 role="ConstType" root_type_id=usize
 type_use: id=ConstType of DARK@lib:50 owner_id=DARK@lib:50 role="ConstType" root_type_id=bool
 type_use: id=ConstType of SIDES@lib:24 owner_id=SIDES@lib:24 role="ConstType" root_type_id=usize
@@ -261,6 +263,7 @@ type_use: id=GenericParamBound of Lamp@lib:9.T owner_id=Lamp@lib:9.T polarity="P
 type_use: id=GenericParamBound of over@lib:54.L owner_id=over@lib:54.L polarity="Positive" role="GenericParamBound" root_type_id=Clone
 type_use: id=GenericParamBound of sell@lib:39.F owner_id=sell@lib:39.F polarity="Positive" role="GenericParamBound" root_type_id=Fn(u8) -> u8
 type_use: id=GenericParamBound of sell@lib:39.S owner_id=sell@lib:39.S polarity="Positive" role="GenericParamBound" root_type_id=Form<Unit = u8>
+type_use: id=GenericParamDefault of Lamp@lib:9.T owner_id=Lamp@lib:9.T role="GenericParamDefault" root_type_id=u8
 type_use: id=ImplSelf of impl@lib:18 owner_id=impl@lib:18 role="ImplSelf" root_type_id=Lamp<'a, 'b>
 type_use: id=ImplSelf of impl@lib:23 owner_id=impl@lib:23 role="ImplSelf" root_type_id=Lamp<'_, '_>
 type_use: id=ImplSelf of impl@lib:47 owner_id=impl@lib:47 role="ImplSelf" root_type_id=Bits

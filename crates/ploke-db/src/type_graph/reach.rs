@@ -37,6 +37,8 @@ valid[source, target, kind] := linked[source, target, kind], kind = "Ordinary",
     *named_type{type_id: source @ 'NOW'}, ordinary[target]
 valid[source, target, kind] := linked[source, target, kind], kind = "Trait",
     *trait_ref_type{type_id: source @ 'NOW'}, *trait{id: target @ 'NOW'}
+valid[source, target, kind] := linked[source, target, kind], kind = "Trait",
+    *named_type{type_id: source @ 'NOW'}, *trait{id: target @ 'NOW'}
 ?[use, owner, top, source, target, kind, depth, role] := root[owner, use, top, role], inside[top, source, depth],
     valid[source, target, kind]
 "#;
