@@ -18,7 +18,7 @@ use ploke_db::{Database, create_index_primary};
 use ploke_embed::{
     cancel_token::CancellationToken,
     config::OpenRouterConfig,
-    indexer::{EmbeddingProcessor, EmbeddingSource, IndexerTask},
+    indexer::{EmbeddingProcessor, EmbeddingSource, IndexerCommand, IndexerTask},
     providers::openrouter::OpenRouterBackend,
     runtime::EmbeddingRuntime,
 };
@@ -33,7 +33,7 @@ use syn_parser::{
     discovery::workspace::{locate_workspace_manifest, try_parse_manifest},
     parse_workspace, try_run_phases_and_merge, try_run_phases_union_for_crate_with_dimensions,
 };
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, watch};
 use tracing::field::{Field, Visit};
 use tracing::info_span;
 use tracing_subscriber::{
@@ -991,7 +991,7 @@ fn run_single_iteration<'a>(
 
             rt.block_on(async move {
                 let (progress_tx, _progress_rx) = broadcast::channel(32);
-                let (_control_tx, control_rx) = mpsc::channel(4);
+                let (_control_tx, control_rx) = watch::channel(IndexerCommand::Resume);
                 let task = Arc::new(indexer);
                 task.run(Arc::new(progress_tx), control_rx)
                     .await

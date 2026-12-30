@@ -28,7 +28,7 @@ Found by reading, repaired with these: a run of more than 20 minutes panicked wi
 Left, the worst first:
 
 1. `code_item_lookup` gives an item whole, whatever its size: 409,060 bytes for a table of 60,000 numbers (D33.3), so about 100,000 tokens to the model. Search cuts its parts, `read_file` stops at 32 KiB.
-2. A member that was deleted: each message repeats the parse error of it, with the advice to run `cargo check`. What helps is `/index`.
+2. A member that was deleted: each message repeats the parse error of it, with the advice to run `cargo check`. What helps is `/index`; the warning of D31.1 says so once.
 3. A package that did not parse when it was first indexed, and is repaired then: the next message does not read it, and nothing says that `/index` is needed (D32.6).
 4. Without a package, the search tool answers with an error about a missing table of vectors (D35.8).
 5. `/index crate <name>` where there is none says `Internal state error` (D35.7).
