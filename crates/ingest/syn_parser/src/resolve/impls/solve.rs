@@ -183,6 +183,21 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
+    /// `ty` with an unknown for each argument in it that is open.
+    pub(super) fn open_as_vars(&mut self, ty: &Ty) -> Ty {
+        let mut ty = ty.clone();
+        if let Ty::Item(_, args) | Ty::Outside { args, .. } = &mut ty {
+            let new = args.iter().map(|arg| match arg {
+                Arg::Type(Ty::Open(_)) => self.new_var_for(arg),
+                Arg::Const(Const::Written(text)) if text == "_" => self.new_var_for(arg),
+                Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
+                Arg::Const(_) => arg.clone(),
+            });
+            *args = new.collect();
+        }
+        ty
+    }
+
     pub(super) fn mark(&self) -> Mark {
         Mark {
             changes: self.changes.len(),

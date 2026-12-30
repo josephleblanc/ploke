@@ -7,11 +7,11 @@ use syn_parser::{
     parser::{
         ParsedCodeGraph,
         graph::GraphAccess,
-        nodes::{ItemSpan, TypeDefNode},
+        nodes::{ItemSpan, MethodNode, TypeDefNode},
     },
     resolve::impls::{
-        CodeOwner, Declared, FieldLookup, Goal, Impls, Lookup, Method, Runs, TraitKey, TraitRef,
-        Ty, impls_of_trees,
+        AssocId, CodeOwner, Declared, FieldLookup, Goal, Impls, Lookup, Method, Runs, TraitKey,
+        TraitRef, Ty, impls_of_trees,
     },
 };
 
@@ -256,7 +256,7 @@ fn lookup(lib: &str, ty: &str, name: &str) -> (String, Lookup) {
     };
     let mut homes = graph.impls().iter().filter(|node| {
         let mut methods = node.methods.iter();
-        methods.any(|method| Some(method.id) == runs)
+        methods.any(|method| Some(AssocId::Method(method.id)) == runs)
     });
     let header = homes.next().map(|node| match node.span {
         ItemSpan::Written { place, .. } => lib[place.range()]
@@ -377,7 +377,102 @@ pub struct A(Lamp); pub struct B(Gen<u16>); pub struct C(Gen<bool>); pub fn ask<
     assert_eq!(item("T", None, "make"), "T");
 }
 
+/// What `Asked::name` is, as the text of each item that it can mean. A `_` in the type stands for arguments that nobody wrote.
+fn items(lib: &str, asked: &str, name: &str) -> (bool, Vec<String>) {
+    let lib = format!("{lib} pub struct PlokeAsk({asked});");
+    let (graph, trees) = parse(&lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+        TypeDefNode::Struct(node) if node.name == "PlokeAsk" => Some(node),
+        _ => None,
+    });
+    let node = asks.next().expect("the question");
+    let site = impls.site(CodeOwner::Item(node.id.into())).expect("a site");
+    let ty = impls.type_at(&site, node.fields[0].type_id);
+    let ty = ty.expect("a type");
+    let found = impls.item(&site, &ty, None, name, &[]).expect("an answer");
+    let (is_one, methods) = match found {
+        Lookup::One(method) => (true, vec![method]),
+        Lookup::OneOf { methods, .. } => (false, methods),
+        other => panic!("{asked}::{name}: {other:?}"),
+    };
+    let mut homes: Vec<(AssocId, &str)> = Vec::new();
+    let text = |span: ItemSpan| match span {
+        ItemSpan::Written { place, .. } => &lib[place.range()],
+        ItemSpan::Made { .. } => panic!("no macros here"),
+    };
+    let of_traits = graph.traits().iter();
+    let of_traits = of_traits.map(|node| (&node.methods, &node.assoc_consts));
+    let of_impls = graph.impls().iter();
+    let of_impls = of_impls.map(|node| (&node.methods, &node.assoc_consts));
+    for (methods, consts) in of_traits.chain(of_impls) {
+        let methods = methods.iter();
+        homes.extend(methods.map(|own| (AssocId::Method(own.id), text(own.span))));
+        let consts = consts.iter();
+        homes.extend(consts.map(|own| (AssocId::Const(own.id), text(own.span))));
+    }
+    let mut all: Vec<_> = methods
+        .iter()
+        .map(|method| {
+            let Runs::One(id) = method.runs else {
+                panic!("{asked}::{name}: {method:?}");
+            };
+            let home = homes.iter().find(|(own, _)| *own == id);
+            home.expect("a home").1.to_string()
+        })
+        .collect();
+    all.sort_unstable();
+    (is_one, all)
+}
+
+/// A const is found as a function is: that of the type first, then those of traits, with the default of the trait.
+#[test]
+fn consts_of_a_type() {
+    let lib = "pub struct Lamp; pub struct Dark; pub struct Gen<T>(T); pub trait Tr { const A: u8 = 1; const B: u8 = 2; }
+impl Tr for Lamp { const A: u8 = 3; const B: u8 = 4; } impl Lamp { pub const B: u8 = 5; } impl Tr for Dark { const B: u8 = 6; }
+impl Gen<u8> { pub const C: u8 = 7; } impl Gen<u16> { pub const C: u8 = 8; }";
+    let one = |asked: &str, name: &str| {
+        let (is_one, mut all) = items(lib, asked, name);
+        assert!(is_one, "{asked}::{name}: {all:?}");
+        all.remove(0)
+    };
+    assert_eq!(one("Lamp", "A"), "const A: u8 = 3;");
+    assert_eq!(one("Lamp", "B"), "pub const B: u8 = 5;");
+    assert_eq!(one("Dark", "A"), "const A: u8 = 1;");
+    assert_eq!(one("Dark", "B"), "const B: u8 = 6;");
+    assert_eq!(one("Gen<u16>", "C"), "pub const C: u8 = 8;");
+    let (is_one, all) = items(lib, "Gen<_>", "C");
+    assert_eq!(
+        (is_one, &all[..]),
+        (
+            false,
+            &["pub const C: u8 = 7;", "pub const C: u8 = 8;"].map(String::from)[..]
+        )
+    );
+}
+
+/// `Gen::new()` for a `Gen<T>`: nobody wrote what `T` is, also not in what the function is asked for.
+#[test]
+fn arguments_that_nobody_wrote() {
+    let lib = "pub struct Gen<T>(T); pub struct Two<T, U>(T, U); pub trait Tr { fn of() -> u8; } impl<T> Gen<T> { pub fn new() {} }
+impl Gen<u8> { pub fn only() {} } impl Tr for Two<u8, u16> { fn of() -> u8 { 1 } } impl Tr for Two<u8, u8> { fn of() -> u8 { 2 } }";
+    let text = |all: &[&str]| all.iter().map(|text| text.to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        items(lib, "Gen<_>", "new"),
+        (true, text(&["pub fn new() {}"]))
+    );
+    assert_eq!(
+        items(lib, "Gen<_>", "only"),
+        (true, text(&["pub fn only() {}"]))
+    );
+    assert_eq!(
+        items(lib, "Two<_, u16>", "of"),
+        (true, text(&["fn of() -> u8 { 1 }"]))
+    );
+}
+
 /// `http` is another package. A name that is used as a type is not that of a trait, which could have the method.
+
 #[test]
 fn names_of_other_packages() {
     let answer = |uses: &str| {
@@ -727,7 +822,9 @@ fn can_run(lib: &str, name: &str) -> String {
         .iter()
         .map(|id| {
             let mut homes = homes.iter();
-            let home = homes.find(|(_, methods)| methods.iter().any(|own| own.id == *id));
+            let is_it = |own: &MethodNode| AssocId::Method(own.id) == *id;
+            let home = homes.find(|(_, methods)| methods.iter().any(is_it));
+
             header(home.expect("a home").0)
         })
         .collect();

@@ -184,6 +184,6 @@ What the IDs cost, measured later in the same way:
 So 1.1 s and 114 MB, for the 924,476 expressions and about as many other parts. A first form that did not have every token in it took 0.6 s.
 
 The memory is only used until the package is stored. After indexing ploke and giving free memory back, 511 MB are in use with trees and 512 MB without (medians of
-3). The peak of the whole indexing goes from 907 to 1,176 MB, since all packages are parsed before the first is stored.
+3). The peak of the whole indexing goes from 907 to 1,176 MB (the flat list, 60 MB, is still there beside the trees), since all packages are parsed before the first is stored.
 
 

@@ -50,8 +50,8 @@ mod ty;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
-    Adjust, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod, Reach, Runs,
-    Steps,
+    Adjust, AssocId, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod,
+    Reach, Runs, Steps,
 };
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
@@ -515,7 +515,7 @@ impl<'a> Impls<'a> {
             let functions = graph.functions().iter();
             impls.functions.extend(functions.map(|n| (n.id, n)));
             for node in graph.traits() {
-                impls.methods.add_trait(node.id, &node.methods);
+                impls.methods.add_trait(node);
             }
         }
         let nodes = graphs.iter().flat_map(|graph| graph.impls());
@@ -542,17 +542,8 @@ impl<'a> Impls<'a> {
                 assoc,
             };
             if let Some(of_trait) = &def.of_trait {
-                for method in &node.methods {
-                    let is_known = match &of_trait.key {
-                        TraitKey::Own(_) => true,
-                        TraitKey::Std(id) => impls.links.known.method(*id, &method.name).is_some(),
-                        TraitKey::Outside { .. } => false,
-                    };
-                    if !is_known {
-                        let key = of_trait.key.clone();
-                        impls.methods.add_foreign(node.id, method, key);
-                    }
-                }
+                let known = impls.links.known;
+                impls.methods.add_foreign(node, &of_trait.key, known);
             }
             impls.places.insert(node.id, impls.own.len());
             impls.index(&def);
