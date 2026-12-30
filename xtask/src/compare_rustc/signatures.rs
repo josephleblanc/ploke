@@ -11,7 +11,8 @@ use itertools::Itertools;
 use quote::ToTokens;
 use syn::punctuated::Punctuated;
 use syn_parser::parser::nodes::{
-    AnyNodeId, AnyTypeId, FieldNode, OrdinaryTypeUseId, ParamData, VariantNode,
+    Abi, AnyNodeId, AnyTypeId, FieldNode, FnHeader, OrdinaryTypeUseId, ParamData, Variadic,
+    VariantNode,
 };
 use syn_parser::parser::type_nodes::{
     AssocValue, Bound, GenericArg, GenericArgs, Polarity, Qualifier, SegmentArgs,
@@ -581,7 +582,24 @@ impl<'a> Printer<'a> {
         ])
     }
 
-    pub fn function(&self, params: &[ParamData], output: Option<OrdinaryTypeUseId>) -> String {
+    pub fn function(
+        &self,
+        header: &FnHeader,
+        params: (&[ParamData], &Option<Variadic>),
+        output: Option<OrdinaryTypeUseId>,
+    ) -> String {
+        let (params, variadic) = params;
+        let abi = match &header.abi {
+            Abi::Rust => String::new(),
+            Abi::ExternDefault => "extern".into(),
+            Abi::Named(name) => format!("extern \"{name}\""),
+        };
+        let words = [
+            (header.is_const, "const"),
+            (header.is_async, "async"),
+            (header.is_unsafe, "unsafe"),
+            (true, abi.as_str()),
+        ];
         let params = params.iter().map(|param| {
             let word = if param.is_mutable { "mut" } else { "" };
             let name = match param.is_self {
@@ -591,10 +609,18 @@ impl<'a> Printer<'a> {
             format!("{word} {name}: {}", self.ty(param.type_id))
         });
         let output = output.map(|id| self.ty(id)).unwrap_or_default();
+        let variadic = variadic.iter().map(|_| "...".to_string());
         signature([
-            ("params", params.collect_vec().join(",")),
+            ("words", self.words(&words)),
+            ("params", params.chain(variadic).join(",")),
             ("return", output),
         ])
+    }
+
+    /// Those that are there.
+    pub fn words(&self, words: &[(bool, &str)]) -> String {
+        let there = words.iter().filter(|(is_there, _)| *is_there);
+        there.map(|(_, word)| word).join(" ")
     }
 
     pub fn fields(&self, fields: &[FieldNode]) -> String {

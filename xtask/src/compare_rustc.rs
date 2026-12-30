@@ -645,8 +645,12 @@ fn associated(
     let mut all = Vec::new();
     for node in methods.iter().filter(|node| !is_left_out(&node.cfgs)) {
         let visibility = Some(&node.visibility).filter(|_| is_shown);
-        let signature = printer.function(&node.parameters, node.return_type)
-            + &*printer.item(visibility, &node.generic_params, &node.where_predicates);
+        let signature =
+            printer.function(
+                &node.header,
+                (&node.parameters, &node.variadic),
+                node.return_type,
+            ) + &*printer.item(visibility, &node.generic_params, &node.where_predicates);
         all.push((
             "method",
             node.name.clone(),
@@ -776,12 +780,15 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
     // `#[test]` functions exist only in a test build.
     let is_test = |node: &&FunctionNode| node.attributes.iter().any(|a| a.name == "test");
     for node in graph.functions().iter().filter(|node| !is_test(node)) {
-        let signature = printer.function(&node.parameters, node.return_type)
-            + &*printer.item(
-                Some(&node.visibility),
-                &node.generic_params,
-                &node.where_predicates,
-            );
+        let signature = printer.function(
+            &node.header,
+            (&node.parameters, &node.variadic),
+            node.return_type,
+        ) + &*printer.item(
+            Some(&node.visibility),
+            &node.generic_params,
+            &node.where_predicates,
+        );
         place(node.id.as_any(), &node.cfgs).map(|path| {
             add(format!("fn {path}::{}{signature}", node.name));
             let path = format!("{path}::{}", node.name);
@@ -901,7 +908,13 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
             continue;
         };
         let supers = printer.with_lifetimes(&node.super_traits, &node.super_lifetimes);
-        let own = signature([("supers", supers)]);
+        let own = signature([
+            (
+                "words",
+                printer.words(&[(node.is_unsafe, "unsafe"), (node.is_auto, "auto")]),
+            ),
+            ("supers", supers),
+        ]);
         let rest = printer.item(
             Some(&node.visibility),
             &node.generic_params,
@@ -951,6 +964,7 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
         );
         let of_trait = node.trait_type.map(|id| printer.any(id.into()));
         let own = signature([
+            ("words", printer.words(&[(node.is_unsafe, "unsafe")])),
             ("trait", of_trait.unwrap_or_default()),
             ("type", printer.ty(node.self_type)),
         ]);
@@ -1147,6 +1161,10 @@ mod tests {
             }
             impl Iterator for Mode { type Item = u8; fn next(&mut self) -> Option<Self::Item> { None } }
             pub(in crate::inner) mod inner { pub(super) fn deep(x: impl Into<String>, y: ::std::string::String) {} }
+            pub async unsafe fn run() {}
+            pub const extern "C" fn flat(_: u8) {}
+            pub unsafe trait Risky {}
+            unsafe impl Risky for Mode {}
         "#;
         let ploke = ploke_items(package(source).path()).expect("items");
         assert_eq!(differing(&expected(source), &ploke), []);
