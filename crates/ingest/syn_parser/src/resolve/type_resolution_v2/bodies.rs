@@ -9,8 +9,8 @@ use std::collections::HashMap;
 use super::*;
 use crate::parser::bodies::{Body, BodyOwnerId, BodyPlace, BodyUse, PathStart, UseKind, Wanted};
 use crate::parser::nodes::{
-    EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MethodNodeId, StructNodeId, TraitNode, TraitNodeId,
-    TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
+    EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MethodNodeId, StructNodeId, TraitNode,
+    TraitNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
 
 /// An alias of an alias, and so on. rustc refuses one that leads to itself.
@@ -352,9 +352,10 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
         if let Some(place) = self.module_named(site, modules)? {
             for binding in place.lookup(name, Namespace::Type, site.user, None)? {
                 let items = binding.items.into_iter().map(|(_, id)| id);
-                if let Some(id) = items.into_iter().find(|id| {
-                    holder(*id).is_some() || matches!(id, PrimaryNodeId::TypeAlias(_))
-                }) {
+                if let Some(id) = items
+                    .into_iter()
+                    .find(|id| holder(*id).is_some() || matches!(id, PrimaryNodeId::TypeAlias(_)))
+                {
                     return Ok(Ok(id));
                 }
             }
@@ -567,7 +568,11 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
                 true => names.types,
                 false => names.values,
             };
-            if own.items.iter().any(|(name, names)| name == first && has_name(names)) {
+            if own
+                .items
+                .iter()
+                .any(|(name, names)| name == first && has_name(names))
+            {
                 return Ok(Some(Err(BodyCause::InBody)));
             }
             // Names that are written out come before those of `*`.

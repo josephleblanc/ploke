@@ -214,7 +214,8 @@ impl<'a> CodeVisitor<'a> {
         self.pop_assoc_scope(&method_name);
         if let Some(code) = item.code {
             let inputs = &item.sig.inputs;
-            self.state.read_body(method_typed_id, item.span, inputs, code);
+            self.state
+                .read_body(method_typed_id, item.span, inputs, code);
         }
 
         MethodNode {
@@ -431,7 +432,8 @@ impl<'a> CodeVisitor<'a> {
                     };
                     if let Some(block) = &method.default {
                         let inputs = &method.sig.inputs;
-                        self.state.read_body(method_node.id, method_node.span, inputs, block);
+                        self.state
+                            .read_body(method_node.id, method_node.span, inputs, block);
                     }
                     methods.push(method_node);
                     // ANCHOR_END: method_from_trait_node
@@ -1348,7 +1350,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             };
             let typed_macro_id = macro_node.macro_id();
             let inputs = &func.sig.inputs;
-            self.state.read_body(typed_macro_id, span, inputs, &func.block);
+            self.state
+                .read_body(typed_macro_id, span, inputs, &func.block);
             self.state.code_graph.macros.push(macro_node);
             let relation = SyntacticRelation::Contains {
                 source: parent_mod_id,
@@ -2997,7 +3000,8 @@ use statement ident: {:?}
 
         // Convert const ID
         let typed_const_id: crate::parser::nodes::ConstNodeId = const_any_id.try_into().unwrap();
-        self.state.read_value(typed_const_id, span, &item_const.expr);
+        self.state
+            .read_value(typed_const_id, span, &item_const.expr);
 
         // Construct ConstNode directly
         let const_node = ConstNode {

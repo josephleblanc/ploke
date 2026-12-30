@@ -1,3 +1,5 @@
+#[cfg(feature = "body_uses")]
+mod body_uses;
 pub mod database_tests;
 pub mod debug_cozo;
 pub mod index_test;

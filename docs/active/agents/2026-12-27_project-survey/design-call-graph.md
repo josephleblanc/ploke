@@ -3,6 +3,23 @@
 Proposal for task 10 in [RUN-2026-12-28.md](RUN-2026-12-28.md), 2026-12-28. Nothing here is built. It starts from scratch, as the owner asked; the earlier work (PR 74, `9f09e8d32`, `6114c8bd1`) gives one decision that still holds and a good list
 of call shapes for tests.
 
+> **State on 2026-12-30 (branch `wren/m-calls`).** Steps 1 to 3 are built for everything that follows from names, behind the feature `body_uses`, which is off. Method calls and other names that need types are stored with that cause. Where the text
+> below differs from this box, the box is right.
+>
+> - **Earlier attempts.** One is left as a branch, `feature/call-site-tracking-clean-20260802` (`9f09e8d32`; PR 74). Two decisions of it hold: a call is not a node, and one without a proven target gets a row with a status and no edge. It had its own
+>   resolver for paths (`resolve/call_resolution.rs`), and it recorded only calls. Here the lookup is the one that imports and types use, and values, literals and patterns are recorded too.
+> - **No `CallId`.** The key is the owner and the place where the name starts, in bytes from the start of the owner. A number in the body would change for all later calls when one is added, and so does the place; but the place also finds the text.
+>   Edits outside the item change nothing. IDs of existing nodes did not change.
+> - **Names in code** (`parser/visitor/bodies.rs`, `resolve/type_resolution_v2/bodies.rs`), as the ribs of rustc: `let` holds from the next statement to the end of the block, parameters of closures and names of patterns in their arm or body. Items and `use` in a
+>   block hold in the whole block, also above their line. An item in code does not see the locals around it. A name alone in a pattern is a constant or unit struct if there is one, and otherwise a new local name. Assumption: a name in lower case in a pattern
+>   is always a local name, so a constant in lower case gets no row there. A name that is surely local has no row.
+> - **`Lamp::new`** is the item `new` of the impls of `Lamp` without a trait, if there is just one. With several (`Lamp<u8>`, `Lamp<u16>`) the cause is "several", and with none "of a trait". `Self::x` in the impl of a trait also finds the item of that impl.
+> - **Not read:** arguments of macro calls in code (a gap for each call), code of items that a macro made, types in code, modules inside functions. Items inside functions have no nodes, so names that lead to them have the cause "in the body".
+> - **Stored:** `body_link {owner_id, start, target_id => end, kind, owner_kind, target_kind}` and `body_gap {owner_id, start => end, kind, owner_kind, path, cause}`. If the builds of a package differ, a name can have several links, and it has a gap only if no
+>   build has a link.
+> - **The judge** is not MIR but two other outputs: `-Zunpretty=hir-tree` has what names decide, `-Zunpretty=thir-tree` what types decide (`Lamp::new`, and the method of every `x.glow()`, which the next step can use). Both have the place in the text, so each
+>   name is compared by itself. Saved in `tests/rustc_bodies/`; run `cargo run -p xtask --features body_uses -- compare-rustc --bodies`.
+
 ## Two questions that need different answers
 
 - **Navigation:** "what does this function call?" A wrong entry misleads. Leaving one out is a gap, and must be visible.

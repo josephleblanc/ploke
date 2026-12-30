@@ -1,0 +1,928 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/io/async_buf_read.rs
+100:37-100:41 Self (type)
+101:21-101:23 core
+101:24-101:29 core
+101:9-101:20 core
+104:35-104:39 Self (type)
+105:18-105:22 core
+105:22-105:29 core
+105:9-105:14 core
+109:30-109:42 crate::io::async_buf_read::AsyncBufRead (type)
+110:37-110:41 Self (type)
+111:21-111:42 alloc
+111:48-111:55 core
+111:9-111:20 core
+114:31-114:35 Self (type)
+115:35-115:42 core
+115:9-115:29 alloc
+23:25-23:34 crate::io::async_read::AsyncRead (type)
+77:18-77:30 crate::io::async_buf_read::AsyncBufRead (type)
+77:40-77:52 crate::io::async_buf_read::AsyncBufRead (type)
+81:18-81:30 crate::io::async_buf_read::AsyncBufRead (type)
+81:40-81:52 crate::io::async_buf_read::AsyncBufRead (type)
+85:9-85:21 crate::io::async_buf_read::AsyncBufRead (type)
+88:16-88:28 crate::io::async_buf_read::AsyncBufRead (type)
+90:37-90:41 Self (type)
+91:45-91:58 crate::io::async_buf_read::AsyncBufRead::poll_fill_buf
+91:9-91:38 crate::util::pin_as_deref_mut
+94:31-94:35 Self (type)
+95:45-95:52 crate::io::async_buf_read::AsyncBufRead::consume
+95:9-95:38 crate::util::pin_as_deref_mut
+99:6-99:18 crate::io::async_buf_read::AsyncBufRead (type)
+@src/io/async_read.rs
+100:19-100:30 crate::io::read_buf::ReadBuf (type)
+102:19-102:32 core
+102:33-102:43 core
+102:38-102:41 core
+102:49-102:58 src/io/read_buf.rs:183:6
+103:22-103:40 core
+103:27-103:35 core
+104:13-104:22 src/io/read_buf.rs:274:6
+105:9-105:14 core
+106:21-106:23 core
+106:9-106:20 core
+110:30-110:39 crate::io::async_read::AsyncRead (type)
+112:28-112:32 Self (type)
+114:19-114:30 crate::io::read_buf::ReadBuf (type)
+116:19-116:34 core
+116:24-116:32 core
+117:28-117:35 core
+117:36-117:43 core
+117:46-117:52 core
+120:24-120:27 core
+121:20-121:31 core
+121:32-121:34 core
+125:19-125:32 core
+125:39-125:42 core
+125:58-125:67 src/io/read_buf.rs:183:6
+128:13-128:22 src/io/read_buf.rs:274:6
+128:29-128:41 core
+129:14-129:26 core
+129:9-129:38 core
+131:21-131:23 core
+131:9-131:20 core
+58:19-58:30 crate::io::read_buf::ReadBuf (type)
+74:18-74:27 crate::io::async_read::AsyncRead (type)
+74:37-74:46 crate::io::async_read::AsyncRead (type)
+78:18-78:27 crate::io::async_read::AsyncRead (type)
+78:37-78:46 crate::io::async_read::AsyncRead (type)
+82:9-82:18 crate::io::async_read::AsyncRead (type)
+85:16-85:25 crate::io::async_read::AsyncRead (type)
+88:24-88:28 Self (type)
+90:19-90:30 crate::io::read_buf::ReadBuf (type)
+92:45-92:54 crate::io::async_read::AsyncRead::poll_read
+92:9-92:38 crate::util::pin_as_deref_mut
+96:6-96:15 crate::io::async_read::AsyncRead (type)
+98:28-98:32 Self (type)
+@src/io/async_seek.rs
+67:18-67:27 crate::io::async_seek::AsyncSeek (type)
+67:37-67:46 crate::io::async_seek::AsyncSeek (type)
+71:18-71:27 crate::io::async_seek::AsyncSeek (type)
+71:37-71:46 crate::io::async_seek::AsyncSeek (type)
+75:9-75:18 crate::io::async_seek::AsyncSeek (type)
+78:16-78:25 crate::io::async_seek::AsyncSeek (type)
+80:34-80:38 Self (type)
+81:45-81:55 crate::io::async_seek::AsyncSeek::start_seek
+81:9-81:38 crate::util::pin_as_deref_mut
+84:37-84:41 Self (type)
+85:45-85:58 crate::io::async_seek::AsyncSeek::poll_complete
+85:9-85:38 crate::util::pin_as_deref_mut
+89:30-89:39 crate::io::async_seek::AsyncSeek (type)
+90:38-90:42 Self (type)
+91:29-91:34 core
+91:41-91:44 core
+91:45-91:49 core
+91:9-91:23 core
+93:37-93:41 Self (type)
+94:21-94:23 core
+94:29-94:36 core
+94:39-94:47 core
+94:9-94:20 core
+@src/io/async_write.rs
+158:14-158:18 core
+159:14-159:18 core
+159:24-159:36 core
+159:26-159:34 core
+160:14-160:20 core
+160:24-160:28 core
+160:35-160:38 core
+161:14-161:24 crate::io::async_write::AsyncWrite::poll_write
+211:18-211:28 crate::io::async_write::AsyncWrite (type)
+211:38-211:48 crate::io::async_write::AsyncWrite (type)
+215:18-215:28 crate::io::async_write::AsyncWrite (type)
+215:38-215:48 crate::io::async_write::AsyncWrite (type)
+219:9-219:19 crate::io::async_write::AsyncWrite (type)
+222:16-222:26 crate::io::async_write::AsyncWrite (type)
+225:24-225:28 Self (type)
+229:45-229:55 crate::io::async_write::AsyncWrite::poll_write
+229:9-229:38 crate::util::pin_as_deref_mut
+233:24-233:28 Self (type)
+237:45-237:64 crate::io::async_write::AsyncWrite::poll_write_vectored
+237:9-237:38 crate::util::pin_as_deref_mut
+240:27-240:31 Self (type)
+241:18-241:35 crate::io::async_write::AsyncWrite::is_write_vectored
+241:9-241:17 core
+244:34-244:38 Self (type)
+245:45-245:55 crate::io::async_write::AsyncWrite::poll_flush
+245:9-245:38 crate::util::pin_as_deref_mut
+248:37-248:41 Self (type)
+249:45-249:58 crate::io::async_write::AsyncWrite::poll_shutdown
+249:9-249:38 crate::util::pin_as_deref_mut
+253:6-253:16 crate::io::async_write::AsyncWrite (type)
+255:24-255:28 Self (type)
+259:14-259:21 core
+259:24-259:41 alloc
+260:21-260:23 core
+260:28-260:31 core
+260:9-260:20 core
+264:28-264:32 Self (type)
+268:21-268:46 core
+268:52-268:57 core
+268:9-268:20 core
+271:27-271:31 Self (type)
+275:34-275:38 Self (type)
+276:21-276:23 core
+276:9-276:20 core
+279:37-279:41 Self (type)
+280:21-280:23 core
+280:9-280:20 core
+284:6-284:16 crate::io::async_write::AsyncWrite (type)
+286:28-286:32 Self (type)
+290:21-290:37 core
+290:43-290:48 core
+290:9-290:20 core
+294:28-294:32 Self (type)
+298:21-298:46 core
+298:52-298:57 core
+298:9-298:20 core
+301:27-301:31 Self (type)
+305:38-305:42 Self (type)
+306:21-306:37 core
+306:43-306:48 core
+306:9-306:20 core
+309:37-309:41 Self (type)
+310:14-310:24 crate::io::async_write::AsyncWrite::poll_flush
+314:6-314:16 crate::io::async_write::AsyncWrite (type)
+316:28-316:32 Self (type)
+320:21-320:37 core
+320:43-320:48 core
+320:9-320:20 core
+324:28-324:32 Self (type)
+328:21-328:46 core
+328:52-328:57 core
+328:9-328:20 core
+331:27-331:31 Self (type)
+335:38-335:42 Self (type)
+336:21-336:37 core
+336:43-336:48 core
+336:9-336:20 core
+339:37-339:41 Self (type)
+340:14-340:24 crate::io::async_write::AsyncWrite::poll_flush
+344:6-344:16 crate::io::async_write::AsyncWrite (type)
+346:28-346:32 Self (type)
+350:21-350:37 core
+350:43-350:48 core
+350:9-350:20 core
+354:28-354:32 Self (type)
+358:21-358:46 core
+358:52-358:57 core
+358:9-358:20 core
+361:27-361:31 Self (type)
+365:38-365:42 Self (type)
+366:21-366:37 core
+366:43-366:48 core
+366:9-366:20 core
+369:37-369:41 Self (type)
+370:14-370:24 crate::io::async_write::AsyncWrite::poll_flush
+374:6-374:16 crate::io::async_write::AsyncWrite (type)
+376:28-376:32 Self (type)
+380:21-380:37 core
+380:43-380:48 core
+380:9-380:20 core
+384:28-384:32 Self (type)
+388:21-388:46 core
+388:52-388:57 core
+388:9-388:20 core
+391:27-391:31 Self (type)
+395:38-395:42 Self (type)
+396:21-396:37 core
+396:43-396:48 core
+396:9-396:20 core
+399:37-399:41 Self (type)
+400:14-400:24 crate::io::async_write::AsyncWrite::poll_flush
+@src/io/read_buf.rs
+103:33-103:37 Self (type)
+104:34-104:54 core
+107:18-107:39 crate::io::read_buf::slice_assume_init_mut
+125:34-125:38 Self (type)
+137:37-137:41 Self (type)
+138:22-138:37 core
+146:37-146:41 Self (type)
+147:14-147:36 src/io/read_buf.rs:177:6
+147:42-147:51 src/io/read_buf.rs:183:6
+158:40-158:44 Self (type)
+159:22-159:31 src/io/read_buf.rs:183:6
+166:25-166:48 core
+167:22-167:32 core
+168:22-168:33 core
+173:34-173:52 core
+176:18-176:39 crate::io::read_buf::slice_assume_init_mut
+181:23-181:27 Self (type)
+182:14-182:22 src/io/read_buf.rs:60:6
+189:23-189:27 Self (type)
+202:25-202:29 Self (type)
+203:31-203:42 core
+203:46-203:52 core
+204:14-204:24 src/io/read_buf.rs:225:6
+219:28-219:32 Self (type)
+236:36-236:40 Self (type)
+250:27-250:31 Self (type)
+252:18-252:27 src/io/read_buf.rs:183:6
+252:37-252:40 core
+254:17-254:20 core
+255:18-255:27 src/io/read_buf.rs:183:6
+258:23-258:26 core
+264:21-264:39 core
+265:18-265:28 core
+266:18-266:22 core
+267:18-267:42 core
+267:47-267:53 core
+29:10-29:21 crate::io::read_buf::ReadBuf (type)
+306:21-306:32 crate::io::read_buf::ReadBuf (type)
+307:13-307:17 Self (type)
+308:11-308:23 core
+309:14-309:19 core
+310:14-310:19 core
+311:14-311:19 core
+311:38-311:46 src/io/read_buf.rs:60:6
+312:14-312:20 core
+32:38-32:49 crate::io::read_buf::ReadBuf (type)
+33:31-33:34 core
+34:28-34:47 crate::io::read_buf::slice_to_uninit_mut
+35:9-35:16 crate::io::read_buf::ReadBuf (type)
+48:54-48:65 crate::io::read_buf::ReadBuf (type)
+49:9-49:16 crate::io::read_buf::ReadBuf (type)
+58:22-58:26 Self (type)
+59:18-59:21 core
+64:20-64:24 Self (type)
+65:30-65:45 core
+68:18-68:35 crate::io::read_buf::slice_assume_init
+73:28-73:32 Self (type)
+74:34-74:49 core
+77:18-77:39 crate::io::read_buf::slice_assume_init_mut
+82:22-82:26 Self (type)
+82:41-82:52 crate::io::read_buf::ReadBuf (type)
+83:19-83:32 core
+83:38-83:47 src/io/read_buf.rs:183:6
+85:18-85:25 crate::io::read_buf::ReadBuf (type)
+85:18-85:33 src/io/read_buf.rs:54:6
+85:44-85:56 src/io/read_buf.rs:139:6
+85:58-85:65 core
+92:25-92:29 Self (type)
+93:30-93:50 core
+96:18-96:35 crate::io::read_buf::slice_assume_init
+@src/lib.rs
+578:13-578:35 core
+584:30-584:40 crate::trace::trace_leaf
+584:9-584:29 core
+@src/loom/std/atomic_u16.rs
+11:22-11:31 crate::loom::std::atomic_u16::AtomicU16 (type)
+12:22-12:31 crate::loom::std::atomic_u16::AtomicU16 (type)
+13:31-13:40 crate::loom::std::atomic_u16::AtomicU16 (type)
+14:28-14:37 crate::loom::std::atomic_u16::AtomicU16 (type)
+16:6-16:15 crate::loom::std::atomic_u16::AtomicU16 (type)
+17:42-17:51 crate::loom::std::atomic_u16::AtomicU16 (type)
+18:21-18:36 core
+18:37-18:70 core
+19:9-19:18 crate::loom::std::atomic_u16::AtomicU16 (type)
+28:39-28:43 Self (type)
+29:18-29:33 core
+29:45-29:48 core
+33:16-33:25 crate::loom::std::atomic_u16::AtomicU16 (type)
+36:15-36:19 Self (type)
+36:25-36:29 Self (type)
+39:31-39:34 core
+43:21-43:30 crate::loom::std::atomic_u16::AtomicU16 (type)
+44:13-44:17 Self (type)
+45:14-45:19 core
+45:22-45:25 core
+@src/loom/std/atomic_u32.rs
+11:22-11:31 crate::loom::std::atomic_u32::AtomicU32 (type)
+12:22-12:31 crate::loom::std::atomic_u32::AtomicU32 (type)
+13:31-13:40 crate::loom::std::atomic_u32::AtomicU32 (type)
+14:28-14:37 crate::loom::std::atomic_u32::AtomicU32 (type)
+16:6-16:15 crate::loom::std::atomic_u32::AtomicU32 (type)
+17:42-17:51 crate::loom::std::atomic_u32::AtomicU32 (type)
+18:21-18:36 core
+18:37-18:70 core
+19:9-19:18 crate::loom::std::atomic_u32::AtomicU32 (type)
+28:39-28:43 Self (type)
+29:18-29:33 core
+29:45-29:48 core
+33:16-33:25 crate::loom::std::atomic_u32::AtomicU32 (type)
+36:15-36:19 Self (type)
+36:25-36:29 Self (type)
+39:31-39:34 core
+43:21-43:30 crate::loom::std::atomic_u32::AtomicU32 (type)
+44:13-44:17 Self (type)
+45:14-45:19 core
+45:22-45:25 core
+@src/loom/std/atomic_usize.rs
+11:22-11:33 crate::loom::std::atomic_usize::AtomicUsize (type)
+12:22-12:33 crate::loom::std::atomic_usize::AtomicUsize (type)
+13:31-13:42 crate::loom::std::atomic_usize::AtomicUsize (type)
+14:28-14:39 crate::loom::std::atomic_usize::AtomicUsize (type)
+16:6-16:17 crate::loom::std::atomic_usize::AtomicUsize (type)
+17:44-17:55 crate::loom::std::atomic_usize::AtomicUsize (type)
+18:21-18:36 core
+18:37-18:72 core
+19:9-19:20 crate::loom::std::atomic_usize::AtomicUsize (type)
+28:39-28:43 Self (type)
+29:18-29:33 core
+29:45-29:48 core
+32:36-32:40 Self (type)
+34:33-34:36 core
+34:40-34:47 core
+34:9-34:10 core
+38:21-38:32 crate::loom::std::atomic_usize::AtomicUsize (type)
+41:15-41:19 Self (type)
+41:25-41:29 Self (type)
+44:31-44:34 core
+48:24-48:35 crate::loom::std::atomic_usize::AtomicUsize (type)
+49:23-49:27 Self (type)
+49:37-49:41 Self (type)
+51:35-51:38 core
+55:21-55:32 crate::loom::std::atomic_usize::AtomicUsize (type)
+56:13-56:17 Self (type)
+57:18-57:21 core
+57:9-57:17 core
+@src/loom/std/barrier.rs
+132:25-132:29 Self (type)
+132:34-132:51 crate::loom::std::barrier::BarrierWaitResult (type)
+133:34-133:38 src/loom/std/mutex.rs:26:6
+134:25-134:43 core
+135:9-135:19 core
+136:12-136:22 core
+139:32-139:50 core
+140:34-140:38 std
+140:45-140:51 core
+142:13-142:30 crate::loom::std::barrier::BarrierWaitResult
+144:13-144:23 core
+145:13-145:31 core
+145:34-145:52 core
+145:53-145:65 core
+146:23-146:33 std
+147:13-147:30 crate::loom::std::barrier::BarrierWaitResult
+153:33-153:37 Self (type)
+153:68-153:85 crate::loom::std::barrier::BarrierWaitResult (type)
+157:24-157:36 std
+157:24-157:48 core
+161:20-161:24 core
+161:44-161:52 src/loom/std/mutex.rs:35:6
+163:23-163:35 std
+163:23-163:48 core
+164:24-164:28 core
+166:17-166:39 std
+171:32-171:57 std
+171:58-171:70 std
+173:25-173:43 core
+174:9-174:19 core
+175:12-175:22 core
+178:32-178:50 core
+179:57-179:69 std
+179:85-179:91 core
+181:35-181:44 std
+182:28-182:32 core
+185:13-185:17 core
+185:18-185:35 crate::loom::std::barrier::BarrierWaitResult
+187:13-187:23 core
+188:13-188:31 core
+188:34-188:52 core
+188:53-188:65 core
+189:23-189:33 std
+190:13-190:17 core
+190:18-190:35 crate::loom::std::barrier::BarrierWaitResult
+195:21-195:38 crate::loom::std::barrier::BarrierWaitResult (type)
+196:13-196:17 Self (type)
+197:11-197:23 core
+198:14-198:19 core
+198:39-198:48 src/loom/std/barrier.rs:222:6
+199:14-199:20 core
+203:6-203:23 crate::loom::std::barrier::BarrierWaitResult (type)
+220:30-220:34 Self (type)
+39:11-39:30 crate::loom::std::mutex::Mutex (type)
+39:17-39:29 crate::loom::std::barrier::BarrierState (type)
+63:21-63:28 crate::loom::std::barrier::Barrier (type)
+64:13-64:17 Self (type)
+65:11-65:23 core
+65:35-65:56 core
+69:6-69:13 crate::loom::std::barrier::Barrier (type)
+85:36-85:43 crate::loom::std::barrier::Barrier (type)
+86:9-86:16 crate::loom::std::barrier::Barrier (type)
+87:19-87:24 crate::loom::std::mutex::Mutex (type)
+87:19-87:29 src/loom/std/mutex.rs:13:6
+87:30-87:42 crate::loom::std::barrier::BarrierState (type)
+91:19-91:31 std
+@src/loom/std/mod.rs
+116:9-116:29 core
+38:33-38:47 core
+41:26-41:42 std
+43:20-43:28 core
+43:29-43:36 crate::loom::std::rand::COUNTER
+43:37-43:46 core
+43:50-43:57 core
+@src/loom/std/mutex.rs
+11:32-11:40 crate::loom::std::mutex::Mutex (type)
+12:15-12:31 std
+12:9-12:14 crate::loom::std::mutex::Mutex
+16:44-16:52 crate::loom::std::mutex::Mutex (type)
+17:15-17:31 std
+17:9-17:14 crate::loom::std::mutex::Mutex
+21:25-21:29 Self (type)
+22:22-22:26 std
+23:13-23:15 core
+24:13-24:16 core
+24:33-24:43 std
+29:29-29:33 Self (type)
+30:22-30:30 std
+31:13-31:15 core
+31:26-31:30 core
+32:13-32:16 core
+32:17-32:39 std
+32:51-32:55 core
+32:62-32:72 std
+33:13-33:16 core
+33:17-33:41 std
+33:46-33:50 core
+9:9-9:17 crate::loom::std::mutex::Mutex (type)
+@src/loom/std/rwlock.rs
+11:32-11:36 Self (type)
+12:14-12:31 std
+12:9-12:13 Self (type)
+16:25-16:29 Self (type)
+17:22-17:26 std
+18:13-18:15 core
+19:13-19:16 core
+19:33-19:43 std
+24:29-24:33 Self (type)
+25:22-25:30 std
+26:13-26:15 core
+26:26-26:30 core
+27:13-27:16 core
+27:17-27:39 std
+27:51-27:55 core
+27:62-27:72 std
+28:13-28:16 core
+28:17-28:41 std
+28:46-28:50 core
+33:26-33:30 Self (type)
+34:22-34:27 std
+35:13-35:15 core
+36:13-36:16 core
+36:33-36:43 std
+41:30-41:34 Self (type)
+42:22-42:31 std
+43:13-43:15 core
+43:26-43:30 core
+44:13-44:16 core
+44:17-44:39 std
+44:51-44:55 core
+44:62-44:72 std
+45:13-45:16 core
+45:17-45:41 std
+45:46-45:50 core
+9:9-9:18 crate::loom::std::rwlock::RwLock (type)
+@src/loom/std/unsafe_cell.rs
+10:28-10:32 Self (type)
+11:18-11:21 core
+11:9-11:10 core
+15:32-15:36 Self (type)
+16:18-16:21 core
+16:9-16:10 core
+4:9-4:22 crate::loom::std::unsafe_cell::UnsafeCell (type)
+5:41-5:54 crate::loom::std::unsafe_cell::UnsafeCell (type)
+6:20-6:46 core
+6:9-6:19 crate::loom::std::unsafe_cell::UnsafeCell
+@src/net/addr.rs
+104:6-104:19 crate::net::addr::ToSocketAddrs (type)
+106:6-106:31 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+108:19-108:42 crate::net::addr::ReadyFuture (alias)
+108:31-108:35 Self (type)
+110:25-110:29 Self (type)
+110:34-110:50 crate::net::addr::sealed::Internal (type)
+110:55-110:59 Self (type)
+112:37-112:52 crate::net::addr::sealed::ToSocketAddrsPriv::to_socket_addrs
+112:53-112:69 crate::net::addr::sealed::Internal
+112:9-112:26 core
+118:6-118:19 crate::net::addr::ToSocketAddrs (type)
+120:6-120:31 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+122:19-122:42 crate::net::addr::ReadyFuture (alias)
+122:31-122:35 Self (type)
+124:25-124:29 Self (type)
+124:34-124:50 crate::net::addr::sealed::Internal (type)
+124:55-124:59 Self (type)
+126:43-126:58 crate::net::addr::sealed::ToSocketAddrsPriv::to_socket_addrs
+126:59-126:75 crate::net::addr::sealed::Internal
+126:9-126:26 core
+132:6-132:19 crate::net::addr::ToSocketAddrs (type)
+134:6-134:31 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+136:19-136:42 crate::net::addr::ReadyFuture (alias)
+136:31-136:35 Self (type)
+138:25-138:29 Self (type)
+138:34-138:50 crate::net::addr::sealed::Internal (type)
+138:55-138:59 Self (type)
+141:19-141:25 alloc
+154:20-154:32 src/net/addr.rs:142:10
+154:39-154:48 core
+155:23-155:25 core
+155:9-155:22 core
+19:26-19:51 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+266:45-266:53 crate::net::addr::sealed::Internal (type)
+34:33-34:46 crate::net::addr::ToSocketAddrs (type)
+34:9-34:22 crate::net::addr::ToSocketAddrs (type)
+36:9-36:34 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+38:8-38:33 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+43:25-43:29 Self (type)
+43:34-43:50 crate::net::addr::sealed::Internal (type)
+43:55-43:59 Self (type)
+44:18-44:33 crate::net::addr::sealed::ToSocketAddrsPriv::to_socket_addrs
+44:34-44:50 crate::net::addr::sealed::Internal
+50:6-50:19 crate::net::addr::ToSocketAddrs (type)
+52:6-52:31 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+54:19-54:42 crate::net::addr::ReadyFuture (alias)
+54:31-54:35 Self (type)
+56:25-56:29 Self (type)
+56:34-56:50 crate::net::addr::sealed::Internal (type)
+56:55-56:59 Self (type)
+57:20-57:24 core
+57:32-57:41 core
+58:23-58:25 core
+58:9-58:22 core
+64:6-64:19 crate::net::addr::ToSocketAddrs (type)
+66:6-66:31 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+68:19-68:42 crate::net::addr::ReadyFuture (alias)
+68:31-68:35 Self (type)
+70:25-70:29 Self (type)
+70:34-70:50 crate::net::addr::sealed::Internal (type)
+70:55-70:59 Self (type)
+71:31-71:46 crate::net::addr::sealed::ToSocketAddrsPriv::to_socket_addrs
+71:47-71:63 crate::net::addr::sealed::Internal
+71:9-71:23 core
+77:6-77:19 crate::net::addr::ToSocketAddrs (type)
+79:6-79:31 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+81:19-81:42 crate::net::addr::ReadyFuture (alias)
+81:31-81:35 Self (type)
+83:25-83:29 Self (type)
+83:34-83:50 crate::net::addr::sealed::Internal (type)
+83:55-83:59 Self (type)
+84:31-84:46 crate::net::addr::sealed::ToSocketAddrsPriv::to_socket_addrs
+84:47-84:63 crate::net::addr::sealed::Internal
+84:9-84:23 core
+90:6-90:19 crate::net::addr::ToSocketAddrs (type)
+92:6-92:31 crate::net::addr::sealed::ToSocketAddrsPriv (type)
+94:19-94:42 crate::net::addr::ReadyFuture (alias)
+94:31-94:35 Self (type)
+96:25-96:29 Self (type)
+96:34-96:50 crate::net::addr::sealed::Internal (type)
+96:55-96:59 Self (type)
+97:20-97:24 core
+97:25-97:41 core
+97:50-97:59 core
+98:23-98:25 core
+98:9-98:22 core
+@src/runtime/context.rs
+106:21-106:30 core
+106:31-106:43 crate::task::coop::Budget (type)
+106:31-106:58 src/task/coop/mod.rs:122:6
+134:46-134:58 crate::task::coop::Budget (type)
+135:13-135:21 std
+135:28-135:29 core
+135:5-135:12 crate::runtime::context::CONTEXT
+65:18-65:30 crate::task::coop::Budget (type)
+78:21-78:28 crate::runtime::context::Context (type)
+79:9-79:16 crate::runtime::context::Context (type)
+@src/runtime/driver.rs
+17:12-17:22 crate::runtime::driver::TimeDriver (alias)
+210:32-210:44 crate::runtime::park::UnparkThread (type)
+213:31-213:41 crate::runtime::park::ParkThread (type)
+215:72-215:79 crate::runtime::driver::IoStack (type)
+215:81-215:89 crate::runtime::driver::IoHandle (alias)
+215:91-215:103 crate::runtime::driver::SignalHandle (alias)
+216:27-216:37 crate::runtime::park::ParkThread (type)
+216:27-216:42 src/runtime/park.rs:52:6
+217:41-217:47 src/runtime/park.rs:57:6
+218:13-218:20 crate::runtime::driver::IoStack
+218:50-218:66 core
+218:9-218:11 core
+221:10-221:17 crate::runtime::driver::IoStack (type)
+222:33-222:37 Self (type)
+222:49-222:55 crate::runtime::driver::Handle (type)
+223:20-223:24 src/runtime/park.rs:63:6
+226:41-226:45 Self (type)
+226:57-226:63 crate::runtime::driver::Handle (type)
+227:20-227:32 src/runtime/park.rs:69:6
+230:37-230:41 Self (type)
+230:53-230:59 crate::runtime::driver::Handle (type)
+231:20-231:28 src/runtime/park.rs:73:6
+235:35-235:39 Self (type)
+23:20-23:28 crate::runtime::driver::IoHandle (alias)
+27:24-27:36 crate::runtime::driver::SignalHandle (alias)
+30:22-30:32 crate::runtime::driver::TimeHandle (alias)
+34:23-34:28 crate::runtime::driver::Clock (alias)
+355:23-355:30 crate::runtime::driver::IoStack (type)
+360:68-360:73 crate::runtime::driver::Clock (alias)
+366:24-366:51 crate::runtime::TimerFlavor (type)
+367:19-367:26 crate::runtime::driver::IoStack (type)
+368:18-368:23 crate::runtime::driver::Clock (alias)
+369:11-369:21 crate::runtime::driver::TimeDriver (alias)
+369:23-369:33 crate::runtime::driver::TimeHandle (alias)
+43:30-43:57 crate::runtime::TimerFlavor (type)
+46:6-46:12 crate::runtime::driver::Driver (type)
+47:28-47:31 crate::runtime::driver::Cfg (type)
+47:48-47:52 Self (type)
+47:54-47:60 crate::runtime::driver::Handle (type)
+48:52-48:67 crate::runtime::driver::create_io_stack
+50:21-50:33 crate::runtime::driver::create_clock
+53:13-53:31 crate::runtime::driver::create_time_driver
+55:9-55:11 core
+56:13-56:17 Self (type)
+57:13-57:19 crate::runtime::driver::Handle (type)
+66:29-66:33 Self (type)
+66:44-66:50 crate::runtime::driver::Handle (type)
+67:20-67:24 src/runtime/driver.rs:224:10
+70:37-70:41 Self (type)
+70:52-70:58 crate::runtime::driver::Handle (type)
+71:20-71:32 src/runtime/driver.rs:228:10
+74:33-74:37 Self (type)
+74:48-74:54 crate::runtime::driver::Handle (type)
+75:20-75:28 src/runtime/driver.rs:232:10
+79:6-79:12 crate::runtime::driver::Handle (type)
+80:27-80:31 Self (type)
+86:17-86:23 src/runtime/park.rs:222:6
+@src/runtime/park.rs
+102:27-102:57 core
+102:38-102:42 core
+102:43-102:48 crate::runtime::park::EMPTY
+102:50-102:56 core
+103:39-103:47 crate::runtime::park::NOTIFIED
+107:13-107:16 core
+111:30-111:34 std
+111:38-111:44 core
+113:16-115:67 core
+115:18-115:34 core
+115:35-115:43 crate::runtime::park::NOTIFIED
+115:45-115:50 crate::runtime::park::EMPTY
+115:52-115:58 core
+115:60-115:66 core
+116:18-116:23 core
+11:16-11:21 crate::runtime::park::Inner (type)
+127:22-127:26 Self (type)
+130:12-132:63 core
+132:14-132:30 core
+132:31-132:39 crate::runtime::park::NOTIFIED
+132:41-132:46 crate::runtime::park::EMPTY
+132:48-132:54 core
+132:56-132:62 core
+133:14-133:19 core
+138:12-138:43 core
+138:19-138:40 core
+142:28-142:32 src/loom/std/mutex.rs:26:6
+144:15-144:73 core
+144:26-144:42 core
+144:43-144:48 crate::runtime::park::EMPTY
+144:50-144:56 crate::runtime::park::PARKED
+144:58-144:64 core
+144:66-144:72 core
+145:13-145:15 core
+146:13-146:16 core
+146:17-146:25 crate::runtime::park::NOTIFIED
+148:27-148:57 core
+148:38-148:42 core
+148:43-148:48 crate::runtime::park::EMPTY
+148:50-148:56 core
+149:39-149:47 crate::runtime::park::NOTIFIED
+153:13-153:16 core
+161:42-161:54 std
+161:63-161:69 core
+170:15-170:45 core
+170:26-170:30 core
+170:31-170:36 crate::runtime::park::EMPTY
+170:38-170:44 core
+171:13-171:21 crate::runtime::park::NOTIFIED
+172:13-172:19 crate::runtime::park::PARKED
+177:16-177:20 Self (type)
+17:16-17:21 crate::runtime::park::Inner (type)
+183:15-183:48 core
+183:26-183:30 core
+183:31-183:39 crate::runtime::park::NOTIFIED
+183:41-183:47 core
+184:13-184:18 crate::runtime::park::EMPTY
+185:13-185:21 crate::runtime::park::NOTIFIED
+186:13-186:19 crate::runtime::park::PARKED
+201:25-201:29 src/loom/std/mutex.rs:26:6
+201:9-201:13 core
+203:22-203:32 std
+206:18-206:22 Self (type)
+207:22-207:32 std
+211:18-211:28 crate::runtime::park::ParkThread (type)
+212:21-212:25 Self (type)
+213:9-213:13 Self (type)
+213:9-213:18 src/runtime/park.rs:52:6
+219:6-219:18 crate::runtime::park::UnparkThread (type)
+220:27-220:31 Self (type)
+221:20-221:26 src/runtime/park.rs:204:6
+221:9-221:28 core
+22:12-22:23 crate::loom::std::atomic_usize::AtomicUsize (type)
+237:6-237:22 crate::runtime::park::CachedParkThread (type)
+23:12-23:21 crate::loom::std::mutex::Mutex (type)
+242:28-242:44 crate::runtime::park::CachedParkThread (type)
+243:9-243:25 crate::runtime::park::CachedParkThread (type)
+244:22-244:33 core
+248:26-248:30 Self (type)
+249:14-249:20 src/runtime/park.rs:254:6
+249:23-249:26 core
+249:27-249:39 crate::runtime::park::UnparkThread (type)
+249:27-249:51 src/runtime/park.rs:299:6
+252:16-252:20 Self (type)
+252:32-252:44 crate::runtime::park::UnparkThread (type)
+253:14-253:26 src/runtime/park.rs:272:6
+253:27-253:37 crate::runtime::park::ParkThread (type)
+253:27-253:45 src/runtime/park.rs:57:6
+256:29-256:33 Self (type)
+257:14-257:26 src/runtime/park.rs:272:6
+257:41-257:65 core
+257:59-257:63 src/runtime/park.rs:124:6
+258:14-258:20 core
+261:37-261:41 Self (type)
+262:14-262:26 src/runtime/park.rs:272:6
+262:41-262:81 core
+262:59-262:71 src/runtime/park.rs:175:6
+263:14-263:20 core
+267:28-267:32 Self (type)
+269:20-269:30 crate::runtime::park::ParkThread (type)
+271:24-271:32 std
+271:41-271:42 core
+271:9-271:23 crate::runtime::park::CURRENT_PARKER
+274:44-274:48 Self (type)
+278:26-278:31 src/runtime/park.rs:250:6
+279:22-279:41 core
+284:20-284:25 core
+284:31-284:56 crate::task::coop::budget
+284:62-284:68 core
+284:71-284:75 core
+285:24-285:26 core
+288:18-288:22 src/runtime/park.rs:259:6
+293:6-293:18 crate::runtime::park::UnparkThread (type)
+294:30-294:34 Self (type)
+296:23-296:44 crate::runtime::park::unparker_to_raw_waker
+297:13-297:28 core
+302:6-302:11 crate::runtime::park::Inner (type)
+304:27-304:32 crate::runtime::park::Inner (type)
+305:9-305:22 alloc
+311:47-311:52 crate::runtime::park::Inner (type)
+312:18-312:31 alloc
+312:46-312:51 crate::runtime::park::Inner (type)
+317:47-317:52 crate::runtime::park::Inner (type)
+318:5-318:18 core
+319:9-319:14 crate::runtime::park::Inner (type)
+319:9-319:24 src/runtime/park.rs:306:6
+320:10-320:29 core
+320:30-320:35 crate::runtime::park::clone
+320:37-320:41 crate::runtime::park::wake
+320:43-320:54 crate::runtime::park::wake_by_ref
+320:56-320:66 crate::runtime::park::drop_waker
+329:51-329:56 crate::runtime::park::Inner (type)
+329:9-329:36 alloc
+32:28-32:38 crate::runtime::park::ParkThread (type)
+32:41-32:51 crate::runtime::park::ParkThread (type)
+32:41-32:56 src/runtime/park.rs:52:6
+331:14-331:35 crate::runtime::park::unparker_to_raw_waker
+331:36-331:41 crate::runtime::park::Inner (type)
+331:36-331:51 src/runtime/park.rs:313:6
+338:19-338:24 crate::runtime::park::Inner (type)
+338:19-338:34 src/runtime/park.rs:313:6
+338:5-338:9 core
+345:29-345:34 crate::runtime::park::Inner (type)
+345:29-345:44 src/runtime/park.rs:313:6
+346:14-346:20 src/runtime/park.rs:204:6
+346:5-346:22 core
+353:29-353:34 crate::runtime::park::Inner (type)
+355:16-355:22 src/runtime/park.rs:204:6
+43:6-43:16 crate::runtime::park::ParkThread (type)
+44:28-44:32 Self (type)
+45:9-45:13 Self (type)
+46:20-46:28 alloc
+46:29-46:34 crate::runtime::park::Inner (type)
+47:24-47:35 crate::loom::std::atomic_usize::AtomicUsize (type)
+47:24-47:40 src/loom/std/atomic_usize.rs:20:6
+47:41-47:46 crate::runtime::park::EMPTY
+48:24-48:29 crate::loom::std::mutex::Mutex (type)
+48:24-48:34 src/loom/std/mutex.rs:13:6
+49:26-49:38 std
+54:27-54:31 Self (type)
+54:36-54:48 crate::runtime::park::UnparkThread (type)
+55:32-55:37 core
+56:9-56:21 crate::runtime::park::UnparkThread (type)
+59:29-59:33 Self (type)
+62:20-62:24 src/runtime/park.rs:124:6
+62:9-62:26 core
+65:37-65:41 Self (type)
+68:20-68:32 src/runtime/park.rs:175:6
+68:9-68:42 core
+71:33-71:37 Self (type)
+72:20-72:28 src/runtime/park.rs:208:6
+72:9-72:30 core
+78:6-78:11 crate::runtime::park::Inner (type)
+79:14-79:18 Self (type)
+82:12-84:63 core
+84:14-84:30 core
+84:31-84:39 crate::runtime::park::NOTIFIED
+84:41-84:46 crate::runtime::park::EMPTY
+84:48-84:54 core
+84:56-84:62 core
+85:14-85:19 core
+91:32-91:36 src/loom/std/mutex.rs:26:6
+93:15-93:73 core
+93:26-93:42 core
+93:43-93:48 crate::runtime::park::EMPTY
+93:50-93:56 crate::runtime::park::PARKED
+93:58-93:64 core
+93:66-93:72 core
+94:13-94:15 core
+95:13-95:16 core
+95:17-95:25 crate::runtime::park::NOTIFIED
+@src/runtime/scheduler/mod.rs
+54:6-54:12 crate::runtime::scheduler::Handle (type)
+56:27-56:31 Self (type)
+56:37-56:51 crate::runtime::driver::Handle (type)
+65:13-65:29 crate::runtime::scheduler::Handle::Disabled
+@src/task/coop/mod.rs
+104:6-104:12 crate::task::coop::Budget (type)
+115:27-115:33 crate::task::coop::Budget (type)
+116:16-116:20 core
+116:9-116:15 crate::task::coop::Budget
+120:44-120:50 crate::task::coop::Budget (type)
+121:16-121:20 core
+121:9-121:15 crate::task::coop::Budget
+124:22-124:26 Self (type)
+125:16-125:22 core
+133:17-133:23 crate::task::coop::Budget (type)
+133:17-133:32 src/task/coop/mod.rs:117:6
+133:5-133:16 crate::task::coop::with_budget
+140:17-140:23 crate::task::coop::Budget (type)
+140:17-140:38 src/task/coop/mod.rs:122:6
+140:5-140:16 crate::task::coop::with_budget
+144:27-144:33 crate::task::coop::Budget (type)
+146:15-146:21 crate::task::coop::Budget (type)
+149:19-149:29 crate::task::coop::with_budget::ResetGuard (type)
+150:22-150:26 Self (type)
+151:21-151:36 crate::runtime::context::budget
+152:22-152:25 core
+158:23-158:38 crate::runtime::context::budget
+159:25-159:28 core
+160:14-160:17 core
+162:9-162:19 crate::task::coop::with_budget::ResetGuard (type)
+167:5-167:6 core
+226:33-226:36 core
+226:39-226:52 src/task/coop/mod.rs:126:6
+226:5-226:20 crate::runtime::context::budget
+226:56-226:65 core
+@src/util/cacheline.rs
+70:9-70:23 crate::util::cacheline::CachePadded (type)
+72:36-72:50 crate::util::cacheline::CachePadded (type)
+73:9-73:25 crate::util::cacheline::CachePadded (type)
+77:19-77:33 crate::util::cacheline::CachePadded (type)
+80:15-80:19 Self (type)
+85:22-85:36 crate::util::cacheline::CachePadded (type)
+86:23-86:27 Self (type)
+@src/util/markers.rs
+5:22-5:33 crate::util::markers::SyncNotSend (type)
+@src/util/metric_atomics.rs
+19:6-19:21 crate::util::metric_atomics::MetricAtomicU64 (type)
+22:29-22:33 Self (type)
+23:24-23:28 core
+28:30-28:34 Self (type)
+29:24-29:29 core
+32:42-32:46 Self (type)
+33:13-33:17 Self (type)
+33:27-33:41 core
+36:28-36:32 Self (type)
+37:24-37:33 core
+59:6-59:23 crate::util::metric_atomics::MetricAtomicUsize (type)
+60:40-60:44 Self (type)
+61:9-61:13 Self (type)
+62:20-62:36 core
+66:25-66:29 Self (type)
+67:20-67:24 core
+70:26-70:30 Self (type)
+71:20-71:25 core
+74:30-74:34 Self (type)
+75:20-75:29 core
+75:33-75:50 core
+78:30-78:34 Self (type)
+79:20-79:29 core
+79:33-79:50 core
+@src/util/mod.rs
+109:18-109:35 core
+109:40-109:46 core

@@ -208,7 +208,8 @@ impl<'a> Reader<'a> {
         let mut scope = self.scope;
         while scope != local.scope {
             let own = &self.body.scopes[scope];
-            let is_imported = |import: &BodyImport| import.name.as_deref().is_none_or(|n| n == name);
+            let is_imported =
+                |import: &BodyImport| import.name.as_deref().is_none_or(|n| n == name);
             if own.imports.iter().any(is_imported) || own.items.iter().any(|(n, _)| n == name) {
                 return true;
             }
@@ -264,7 +265,13 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn path(&mut self, code: &impl ToTokens, qself: Option<&syn::QSelf>, path: &syn::Path, kind: UseKind) {
+    fn path(
+        &mut self,
+        code: &impl ToTokens,
+        qself: Option<&syn::QSelf>,
+        path: &syn::Path,
+        kind: UseKind,
+    ) {
         if path.is_ident("self") {
             return;
         }
@@ -275,7 +282,12 @@ impl<'a> Reader<'a> {
 
     fn macro_call(&mut self, call: &syn::Macro) {
         let place = self.place(call);
-        self.add(place, UseKind::MacroCall, PathStart::Names, names_of(&call.path));
+        self.add(
+            place,
+            UseKind::MacroCall,
+            PathStart::Names,
+            names_of(&call.path),
+        );
     }
 
     /// The name that a pattern makes.
@@ -339,7 +351,12 @@ impl<'a> Reader<'a> {
         }
     }
 
-    fn method(&mut self, attributes: &[syn::Attribute], signature: &syn::Signature, block: Option<&syn::Block>) {
+    fn method(
+        &mut self,
+        attributes: &[syn::Attribute],
+        signature: &syn::Signature,
+        block: Option<&syn::Block>,
+    ) {
         if let Some(block) = block
             && self.is_active(attributes)
         {
@@ -538,12 +555,18 @@ impl<'ast> Visit<'ast> for Reader<'_> {
         match pattern {
             syn::Pat::Ident(own) => {
                 let name = own.ident.to_string();
-                let is_plain = own.by_ref.is_none() && own.mutability.is_none() && own.subpat.is_none();
+                let is_plain =
+                    own.by_ref.is_none() && own.mutability.is_none() && own.subpat.is_none();
                 // `Off` can be a constant, which the pattern then compares with. So can `off`, but only against the
                 // naming rules of Rust, and then the graph has no link for it.
                 if is_plain && name.starts_with(char::is_uppercase) {
                     let number = self.body.uses.len();
-                    self.add(self.place(&own.ident), UseKind::Pattern, PathStart::Names, vec![name.clone()]);
+                    self.add(
+                        self.place(&own.ident),
+                        UseKind::Pattern,
+                        PathStart::Names,
+                        vec![name.clone()],
+                    );
                     let pattern = self.body.uses.get_mut(number).map(|own| {
                         own.wanted = Wanted::Constant;
                         number
@@ -558,7 +581,12 @@ impl<'ast> Visit<'ast> for Reader<'_> {
             }
             syn::Pat::Path(own) => self.path(own, own.qself.as_ref(), &own.path, UseKind::Pattern),
             syn::Pat::TupleStruct(own) => {
-                self.path(&WholePath(&own.qself, &own.path), own.qself.as_ref(), &own.path, UseKind::Pattern);
+                self.path(
+                    &WholePath(&own.qself, &own.path),
+                    own.qself.as_ref(),
+                    &own.path,
+                    UseKind::Pattern,
+                );
                 own.elems.iter().for_each(|inner| self.visit_pat(inner));
             }
             syn::Pat::Struct(own) => {
@@ -612,7 +640,10 @@ fn start_of(qself: Option<&syn::QSelf>, path: &syn::Path) -> (PathStart, Vec<Str
 
 fn names_of(path: &syn::Path) -> Vec<String> {
     let start = path.leading_colon.map(|_| String::new());
-    let names = path.segments.iter().map(|segment| segment.ident.to_string());
+    let names = path
+        .segments
+        .iter()
+        .map(|segment| segment.ident.to_string());
     start.into_iter().chain(names).collect()
 }
 

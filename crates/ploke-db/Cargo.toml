@@ -54,6 +54,7 @@ ploke-common = { path = "../common" }
 [features]
 default = ["typed_type_graph"]
 type_bearing_ids = []
+body_uses = ["syn_parser/body_uses", "ploke-transform/body_uses"]
 typed_type_graph = [
     "syn_parser/typed_type_graph",
     "syn_parser_fixtures/typed_type_graph",

@@ -6,6 +6,7 @@
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
+mod bodies;
 mod links;
 mod signatures;
 
@@ -51,8 +52,15 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--list", package] => list_differences(package),
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
+        ["--bodies", ref packages @ ..] => list_bodies(packages),
+        ["--record-bodies", ref packages @ ..] => {
+            let packages = chosen(packages)?;
+            packages
+                .iter()
+                .try_for_each(|package| record_bodies(package))
+        }
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --record <name-version>...]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -157,6 +165,54 @@ fn list_links(packages: &[&str]) -> Result<(), XtaskError> {
         "{:<20} {:>6} {:>8} {:>8} {:>8} {:>6}",
         "crate", "same", "outside", "unseen", "missing", "wrong"
     );
+    counts.iter().for_each(|line| eprintln!("{line}"));
+    Ok(())
+}
+
+/// Prints each path in code that ploke links wrongly or not at all, and at the end the counts.
+fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
+    if !cfg!(feature = "body_uses") {
+        return Err(XtaskError::new(
+            "code is only read with: cargo run -p xtask --features body_uses -- compare-rustc --bodies",
+        ));
+    }
+    let mut counts = Vec::new();
+    for package in chosen(packages)? {
+        let (ploke, calls) = bodies::of_ploke(&package_dir(&package)?)?;
+        let found = bodies::compare(&bodies::saved(&package)?, &ploke, &calls);
+        for ((file, place), rustc, ploke) in &found.wrong {
+            println!("{package}\twrong\t{file}:{place}\t{rustc}\t{ploke}");
+        }
+        for (cause, all) in &found.missing {
+            for ((file, place), rustc) in all {
+                println!("{package}\tmissing\t{file}:{place}\t{rustc}\t{cause}");
+            }
+        }
+        for ((file, place), ploke) in &found.unknown {
+            println!("{package}\tunknown\t{file}:{place}\t-\t{ploke}");
+        }
+        for ((file, place), rustc) in &found.unseen {
+            println!("{package}\tunseen\t{file}:{place}\t{rustc}\t-");
+        }
+        let missing = found.missing.iter().map(|(cause, all)| (*cause, all.len()));
+        let outside = found.outside.iter().map(|(cause, count)| (*cause, *count));
+        let show = |all: Vec<(&str, usize)>| {
+            all.iter()
+                .map(|(cause, count)| format!("{cause} {count}"))
+                .join(", ")
+        };
+        counts.push(format!(
+            "{package:<20} same {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}\n    no link: {}\n    outside: {}",
+            found.same,
+            found.wrong.len(),
+            found.unseen.len(),
+            found.unknown.len(),
+            found.in_macros,
+            found.not_compared,
+            show(missing.collect()),
+            show(outside.collect()),
+        ));
+    }
     counts.iter().for_each(|line| eprintln!("{line}"));
     Ok(())
 }
@@ -290,8 +346,48 @@ fn saved_items(package: &str) -> Result<Items, XtaskError> {
     Ok(items)
 }
 
-/// Asks rustc for the expanded source of a package and saves its items.
-fn record(package: &str) -> Result<(), XtaskError> {
+/// A copy of a package that rustc can compile.
+struct Workplace {
+    work: tempfile::TempDir,
+    copy: PathBuf,
+    wrapper: PathBuf,
+}
+
+impl Workplace {
+    fn rustc(&self, print: &str) -> Command {
+        let mut command = Command::new("cargo");
+        command
+            .args(["rustc", "--lib", "--", print])
+            .current_dir(&self.copy)
+            .env("RUSTC_WORKSPACE_WRAPPER", &self.wrapper)
+            .env_remove("RUSTC_BOOTSTRAP")
+            .env("CARGO_TARGET_DIR", self.work.path().join("target"));
+        command
+    }
+
+    /// Hands over what rustc prints as it comes, since it can be a gigabyte of text.
+    fn read<T>(
+        &self,
+        print: &str,
+        read: impl FnOnce(BufReader<std::process::ChildStdout>) -> Result<T, XtaskError>,
+    ) -> Result<T, XtaskError> {
+        let mut printing = self.rustc(print);
+        let printing = printing.stdout(Stdio::piped()).stderr(Stdio::null());
+        let mut printing = printing.spawn().map_err(|e| failed("cargo", e))?;
+        let printed = printing.stdout.take().expect("stdout is a pipe");
+        let found = read(BufReader::new(printed))?;
+        let status = printing.wait().map_err(|e| failed("cargo", e))?;
+        match status.success() {
+            true => Ok(found),
+            false => Err(failed(
+                self.copy.display(),
+                format!("rustc did not print {print}"),
+            )),
+        }
+    }
+}
+
+fn workplace(package: &str) -> Result<Workplace, XtaskError> {
     let work = tempfile::tempdir().map_err(|e| failed("temporary folder", e))?;
     let copy = work.path().join(package);
     let source = package_dir(package)?;
@@ -313,16 +409,17 @@ fn record(package: &str) -> Result<(), XtaskError> {
     std::fs::write(&wrapper, script).map_err(|e| failed(wrapper.display(), e))?;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
         .map_err(|e| failed(wrapper.display(), e))?;
-    let rustc = |print: &str| {
-        let mut command = Command::new("cargo");
-        command
-            .args(["rustc", "--lib", "--", print])
-            .current_dir(&copy)
-            .env("RUSTC_WORKSPACE_WRAPPER", &wrapper)
-            .env_remove("RUSTC_BOOTSTRAP")
-            .env("CARGO_TARGET_DIR", work.path().join("target"));
-        command
-    };
+    Ok(Workplace {
+        work,
+        copy,
+        wrapper,
+    })
+}
+
+/// Asks rustc for the expanded source of a package and saves its items.
+fn record(package: &str) -> Result<(), XtaskError> {
+    let place = workplace(package)?;
+    let rustc = |print: &str| place.rustc(print);
     let output = rustc("-Zunpretty=expanded").output();
     let output = output.map_err(|e| failed("cargo", e))?;
     if !output.status.success() {
@@ -350,17 +447,18 @@ fn record(package: &str) -> Result<(), XtaskError> {
         items.values().sum::<usize>()
     );
 
-    // Up to a gigabyte of text, so it is read as it comes
-    let mut printing = rustc("-Zunpretty=hir-tree");
-    let printing = printing.stdout(Stdio::piped()).stderr(Stdio::null());
-    let mut printing = printing.spawn().map_err(|e| failed("cargo", e))?;
-    let printed = printing.stdout.take().expect("stdout is a pipe");
-    links::record(package, BufReader::new(printed))?;
-    let status = printing.wait().map_err(|e| failed("cargo", e))?;
-    if !status.success() {
-        return Err(failed(package, "rustc did not print its tree of items"));
-    }
-    Ok(())
+    place.read("-Zunpretty=hir-tree", |printed| {
+        links::record(package, printed)
+    })
+}
+
+fn record_bodies(package: &str) -> Result<(), XtaskError> {
+    let place = workplace(package)?;
+    let hir = place.read("-Zunpretty=hir-tree", bodies::read_hir)?;
+    let all = place.read("-Zunpretty=thir-tree", |printed| {
+        bodies::read_thir(printed, hir.0)
+    })?;
+    bodies::save(package, &all, &hir.1)
 }
 
 /// The manifest without the packages that only tests use, which would have to be downloaded.

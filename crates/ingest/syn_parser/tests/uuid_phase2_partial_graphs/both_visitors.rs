@@ -69,6 +69,7 @@ pub fn printed(graph: &CodeGraph) -> Vec<String> {
         macro_calls,
         foreign_types,
         unread_items,
+        bodies,
     } = graph;
     let mut all = Vec::new();
     list(&mut all, "function", functions);
@@ -83,6 +84,7 @@ pub fn printed(graph: &CodeGraph) -> Vec<String> {
     list(&mut all, "macro call", macro_calls);
     list(&mut all, "foreign type", foreign_types);
     list(&mut all, "unread item", unread_items);
+    list(&mut all, "body", bodies);
     list(&mut all, "relation", relations);
     // Types are found by ID, and the visitors meet them in different orders.
     let mut types = Vec::new();

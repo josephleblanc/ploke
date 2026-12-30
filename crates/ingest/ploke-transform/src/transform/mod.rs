@@ -78,6 +78,8 @@ mod structs;
 mod traits;
 mod type_alias;
 mod unions;
+#[cfg(feature = "body_uses")]
+mod body_uses;
 mod unread_items;
 
 // -- types --
@@ -199,6 +201,8 @@ fn write_graph(
     }
     type_relations.sort_unstable();
     type_relations.dedup();
+    #[cfg(feature = "body_uses")]
+    body_uses::transform_body_uses(db, &parsed_graph, trees)?;
     let exports = exports_of_library(&parsed_graph, trees).map_err(|err| {
         TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
     })?;

@@ -1,0 +1,1670 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/backend/linux_raw/arch/x86_64.rs
+101:5-101:22 crate::backend::reg::FromAsm::from_asm
+106:9-106:26 crate::backend::reg::SyscallNumber (type)
+107:20-107:22 crate::backend::reg::A0 (type)
+107:9-107:23 crate::backend::reg::ArgReg (type)
+108:20-108:22 crate::backend::reg::A1 (type)
+108:9-108:23 crate::backend::reg::ArgReg (type)
+109:20-109:22 crate::backend::reg::A2 (type)
+109:9-109:23 crate::backend::reg::ArgReg (type)
+110:13-110:15 crate::backend::reg::R0 (type)
+110:6-110:16 crate::backend::reg::RetReg (type)
+114:29-114:35 crate::backend::reg::ToAsm::to_asm
+115:22-115:28 crate::backend::reg::ToAsm::to_asm
+116:22-116:28 crate::backend::reg::ToAsm::to_asm
+117:22-117:28 crate::backend::reg::ToAsm::to_asm
+122:5-122:22 crate::backend::reg::FromAsm::from_asm
+127:9-127:26 crate::backend::reg::SyscallNumber (type)
+128:20-128:22 crate::backend::reg::A0 (type)
+128:9-128:23 crate::backend::reg::ArgReg (type)
+129:20-129:22 crate::backend::reg::A1 (type)
+129:9-129:23 crate::backend::reg::ArgReg (type)
+12:56-12:73 crate::backend::reg::SyscallNumber (type)
+12:78-12:88 crate::backend::reg::RetReg (type)
+12:85-12:87 crate::backend::reg::R0 (type)
+130:20-130:22 crate::backend::reg::A2 (type)
+130:9-130:23 crate::backend::reg::ArgReg (type)
+131:13-131:15 crate::backend::reg::R0 (type)
+131:6-131:16 crate::backend::reg::RetReg (type)
+135:29-135:35 crate::backend::reg::ToAsm::to_asm
+136:22-136:28 crate::backend::reg::ToAsm::to_asm
+137:22-137:28 crate::backend::reg::ToAsm::to_asm
+138:22-138:28 crate::backend::reg::ToAsm::to_asm
+143:5-143:22 crate::backend::reg::FromAsm::from_asm
+148:9-148:26 crate::backend::reg::SyscallNumber (type)
+149:20-149:22 crate::backend::reg::A0 (type)
+149:9-149:23 crate::backend::reg::ArgReg (type)
+150:20-150:22 crate::backend::reg::A1 (type)
+150:9-150:23 crate::backend::reg::ArgReg (type)
+151:20-151:22 crate::backend::reg::A2 (type)
+151:9-151:23 crate::backend::reg::ArgReg (type)
+152:20-152:22 crate::backend::reg::A3 (type)
+152:9-152:23 crate::backend::reg::ArgReg (type)
+153:13-153:15 crate::backend::reg::R0 (type)
+153:6-153:16 crate::backend::reg::RetReg (type)
+157:29-157:35 crate::backend::reg::ToAsm::to_asm
+158:22-158:28 crate::backend::reg::ToAsm::to_asm
+159:22-159:28 crate::backend::reg::ToAsm::to_asm
+160:22-160:28 crate::backend::reg::ToAsm::to_asm
+161:22-161:28 crate::backend::reg::ToAsm::to_asm
+166:5-166:22 crate::backend::reg::FromAsm::from_asm
+16:29-16:35 crate::backend::reg::ToAsm::to_asm
+171:9-171:26 crate::backend::reg::SyscallNumber (type)
+172:20-172:22 crate::backend::reg::A0 (type)
+172:9-172:23 crate::backend::reg::ArgReg (type)
+173:20-173:22 crate::backend::reg::A1 (type)
+173:9-173:23 crate::backend::reg::ArgReg (type)
+174:20-174:22 crate::backend::reg::A2 (type)
+174:9-174:23 crate::backend::reg::ArgReg (type)
+175:20-175:22 crate::backend::reg::A3 (type)
+175:9-175:23 crate::backend::reg::ArgReg (type)
+176:13-176:15 crate::backend::reg::R0 (type)
+176:6-176:16 crate::backend::reg::RetReg (type)
+180:29-180:35 crate::backend::reg::ToAsm::to_asm
+181:22-181:28 crate::backend::reg::ToAsm::to_asm
+182:22-182:28 crate::backend::reg::ToAsm::to_asm
+183:22-183:28 crate::backend::reg::ToAsm::to_asm
+184:22-184:28 crate::backend::reg::ToAsm::to_asm
+189:5-189:22 crate::backend::reg::FromAsm::from_asm
+194:9-194:26 crate::backend::reg::SyscallNumber (type)
+195:20-195:22 crate::backend::reg::A0 (type)
+195:9-195:23 crate::backend::reg::ArgReg (type)
+196:20-196:22 crate::backend::reg::A1 (type)
+196:9-196:23 crate::backend::reg::ArgReg (type)
+197:20-197:22 crate::backend::reg::A2 (type)
+197:9-197:23 crate::backend::reg::ArgReg (type)
+198:20-198:22 crate::backend::reg::A3 (type)
+198:9-198:23 crate::backend::reg::ArgReg (type)
+199:20-199:22 crate::backend::reg::A4 (type)
+199:9-199:23 crate::backend::reg::ArgReg (type)
+200:13-200:15 crate::backend::reg::R0 (type)
+200:6-200:16 crate::backend::reg::RetReg (type)
+204:29-204:35 crate::backend::reg::ToAsm::to_asm
+205:22-205:28 crate::backend::reg::ToAsm::to_asm
+206:22-206:28 crate::backend::reg::ToAsm::to_asm
+207:22-207:28 crate::backend::reg::ToAsm::to_asm
+208:22-208:28 crate::backend::reg::ToAsm::to_asm
+209:21-209:27 crate::backend::reg::ToAsm::to_asm
+214:5-214:22 crate::backend::reg::FromAsm::from_asm
+219:9-219:26 crate::backend::reg::SyscallNumber (type)
+21:5-21:22 crate::backend::reg::FromAsm::from_asm
+220:20-220:22 crate::backend::reg::A0 (type)
+220:9-220:23 crate::backend::reg::ArgReg (type)
+221:20-221:22 crate::backend::reg::A1 (type)
+221:9-221:23 crate::backend::reg::ArgReg (type)
+222:20-222:22 crate::backend::reg::A2 (type)
+222:9-222:23 crate::backend::reg::ArgReg (type)
+223:20-223:22 crate::backend::reg::A3 (type)
+223:9-223:23 crate::backend::reg::ArgReg (type)
+224:20-224:22 crate::backend::reg::A4 (type)
+224:9-224:23 crate::backend::reg::ArgReg (type)
+225:13-225:15 crate::backend::reg::R0 (type)
+225:6-225:16 crate::backend::reg::RetReg (type)
+229:29-229:35 crate::backend::reg::ToAsm::to_asm
+230:22-230:28 crate::backend::reg::ToAsm::to_asm
+231:22-231:28 crate::backend::reg::ToAsm::to_asm
+232:22-232:28 crate::backend::reg::ToAsm::to_asm
+233:22-233:28 crate::backend::reg::ToAsm::to_asm
+234:21-234:27 crate::backend::reg::ToAsm::to_asm
+239:5-239:22 crate::backend::reg::FromAsm::from_asm
+244:9-244:26 crate::backend::reg::SyscallNumber (type)
+245:20-245:22 crate::backend::reg::A0 (type)
+245:9-245:23 crate::backend::reg::ArgReg (type)
+246:20-246:22 crate::backend::reg::A1 (type)
+246:9-246:23 crate::backend::reg::ArgReg (type)
+247:20-247:22 crate::backend::reg::A2 (type)
+247:9-247:23 crate::backend::reg::ArgReg (type)
+248:20-248:22 crate::backend::reg::A3 (type)
+248:9-248:23 crate::backend::reg::ArgReg (type)
+249:20-249:22 crate::backend::reg::A4 (type)
+249:9-249:23 crate::backend::reg::ArgReg (type)
+250:20-250:22 crate::backend::reg::A5 (type)
+250:9-250:23 crate::backend::reg::ArgReg (type)
+251:13-251:15 crate::backend::reg::R0 (type)
+251:6-251:16 crate::backend::reg::RetReg (type)
+255:29-255:35 crate::backend::reg::ToAsm::to_asm
+256:22-256:28 crate::backend::reg::ToAsm::to_asm
+257:22-257:28 crate::backend::reg::ToAsm::to_asm
+258:22-258:28 crate::backend::reg::ToAsm::to_asm
+259:22-259:28 crate::backend::reg::ToAsm::to_asm
+25:47-25:64 crate::backend::reg::SyscallNumber (type)
+25:70-25:84 crate::backend::reg::ArgReg (type)
+25:81-25:83 crate::backend::reg::A0 (type)
+25:89-25:99 crate::backend::reg::RetReg (type)
+25:96-25:98 crate::backend::reg::R0 (type)
+260:21-260:27 crate::backend::reg::ToAsm::to_asm
+261:21-261:27 crate::backend::reg::ToAsm::to_asm
+266:5-266:22 crate::backend::reg::FromAsm::from_asm
+271:9-271:26 crate::backend::reg::SyscallNumber (type)
+272:20-272:22 crate::backend::reg::A0 (type)
+272:9-272:23 crate::backend::reg::ArgReg (type)
+273:20-273:22 crate::backend::reg::A1 (type)
+273:9-273:23 crate::backend::reg::ArgReg (type)
+274:20-274:22 crate::backend::reg::A2 (type)
+274:9-274:23 crate::backend::reg::ArgReg (type)
+275:20-275:22 crate::backend::reg::A3 (type)
+275:9-275:23 crate::backend::reg::ArgReg (type)
+276:20-276:22 crate::backend::reg::A4 (type)
+276:9-276:23 crate::backend::reg::ArgReg (type)
+277:20-277:22 crate::backend::reg::A5 (type)
+277:9-277:23 crate::backend::reg::ArgReg (type)
+278:13-278:15 crate::backend::reg::R0 (type)
+278:6-278:16 crate::backend::reg::RetReg (type)
+282:29-282:35 crate::backend::reg::ToAsm::to_asm
+283:22-283:28 crate::backend::reg::ToAsm::to_asm
+284:22-284:28 crate::backend::reg::ToAsm::to_asm
+285:22-285:28 crate::backend::reg::ToAsm::to_asm
+286:22-286:28 crate::backend::reg::ToAsm::to_asm
+287:21-287:27 crate::backend::reg::ToAsm::to_asm
+288:21-288:27 crate::backend::reg::ToAsm::to_asm
+293:5-293:22 crate::backend::reg::FromAsm::from_asm
+29:29-29:35 crate::backend::reg::ToAsm::to_asm
+30:22-30:28 crate::backend::reg::ToAsm::to_asm
+35:5-35:22 crate::backend::reg::FromAsm::from_asm
+40:9-40:26 crate::backend::reg::SyscallNumber (type)
+41:20-41:22 crate::backend::reg::A0 (type)
+41:9-41:23 crate::backend::reg::ArgReg (type)
+42:13-42:15 crate::backend::reg::R0 (type)
+42:6-42:16 crate::backend::reg::RetReg (type)
+46:29-46:35 crate::backend::reg::ToAsm::to_asm
+47:22-47:28 crate::backend::reg::ToAsm::to_asm
+52:5-52:22 crate::backend::reg::FromAsm::from_asm
+56:56-56:73 crate::backend::reg::SyscallNumber (type)
+56:79-56:93 crate::backend::reg::ArgReg (type)
+56:90-56:92 crate::backend::reg::A0 (type)
+60:22-60:28 crate::backend::reg::ToAsm::to_asm
+61:22-61:28 crate::backend::reg::ToAsm::to_asm
+68:9-68:26 crate::backend::reg::SyscallNumber (type)
+69:20-69:22 crate::backend::reg::A0 (type)
+69:9-69:23 crate::backend::reg::ArgReg (type)
+70:20-70:22 crate::backend::reg::A1 (type)
+70:9-70:23 crate::backend::reg::ArgReg (type)
+71:13-71:15 crate::backend::reg::R0 (type)
+71:6-71:16 crate::backend::reg::RetReg (type)
+75:29-75:35 crate::backend::reg::ToAsm::to_asm
+76:22-76:28 crate::backend::reg::ToAsm::to_asm
+77:22-77:28 crate::backend::reg::ToAsm::to_asm
+82:5-82:22 crate::backend::reg::FromAsm::from_asm
+87:9-87:26 crate::backend::reg::SyscallNumber (type)
+88:20-88:22 crate::backend::reg::A0 (type)
+88:9-88:23 crate::backend::reg::ArgReg (type)
+89:20-89:22 crate::backend::reg::A1 (type)
+89:9-89:23 crate::backend::reg::ArgReg (type)
+90:13-90:15 crate::backend::reg::R0 (type)
+90:6-90:16 crate::backend::reg::RetReg (type)
+94:29-94:35 crate::backend::reg::ToAsm::to_asm
+95:22-95:28 crate::backend::reg::ToAsm::to_asm
+96:22-96:28 crate::backend::reg::ToAsm::to_asm
+@src/backend/linux_raw/c.rs
+256:34-256:64 linux_raw_sys
+257:34-257:64 linux_raw_sys
+258:35-258:66 linux_raw_sys
+259:34-259:64 linux_raw_sys
+260:35-260:66 linux_raw_sys
+261:35-261:66 linux_raw_sys
+262:34-262:64 linux_raw_sys
+263:34-263:64 linux_raw_sys
+264:35-264:66 linux_raw_sys
+265:35-265:66 linux_raw_sys
+266:35-266:66 linux_raw_sys
+267:35-267:66 linux_raw_sys
+268:35-268:66 linux_raw_sys
+269:35-269:66 linux_raw_sys
+270:35-270:66 linux_raw_sys
+279:37-279:70 linux_raw_sys
+280:35-280:66 linux_raw_sys
+281:35-281:66 linux_raw_sys
+282:35-282:66 linux_raw_sys
+283:35-283:66 linux_raw_sys
+284:35-284:66 linux_raw_sys
+285:35-285:66 linux_raw_sys
+286:34-286:64 linux_raw_sys
+287:35-287:66 linux_raw_sys
+288:35-288:66 linux_raw_sys
+289:37-289:70 linux_raw_sys
+290:35-290:66 linux_raw_sys
+291:36-291:68 linux_raw_sys
+292:33-292:62 linux_raw_sys
+293:34-293:64 linux_raw_sys
+294:34-294:64 linux_raw_sys
+312:36-312:68 linux_raw_sys
+314:43-314:82 linux_raw_sys
+315:42-315:80 linux_raw_sys
+316:47-316:90 linux_raw_sys
+318:5-318:51 linux_raw_sys
+319:49-319:94 linux_raw_sys
+321:5-321:52 linux_raw_sys
+323:5-323:53 linux_raw_sys
+@src/backend/linux_raw/conv.rs
+1012:40-1012:50 crate::backend::reg::RetReg (type)
+1012:47-1012:49 crate::backend::reg::R0 (type)
+1012:55-1012:74 crate::io::errno::Result (alias)
+1013:18-1013:35 crate::backend::io::errno::try_decode_raw_fd
+1014:5-1014:7 core
+1014:8-1014:48 std
+1027:44-1027:54 crate::backend::reg::RetReg (type)
+1027:51-1027:53 crate::backend::reg::R0 (type)
+1027:59-1027:73 crate::io::errno::Result (alias)
+1028:19-1028:36 crate::backend::io::errno::try_decode_raw_fd
+1029:5-1029:7 core
+1035:34-1035:44 crate::backend::reg::RetReg (type)
+1035:41-1035:43 crate::backend::reg::R0 (type)
+1035:49-1035:75 crate::io::errno::Result (alias)
+1036:5-1036:25 crate::backend::io::errno::try_decode_void_star
+104:35-104:44 crate::backend::reg::ArgNumber (type)
+104:59-104:74 crate::backend::reg::ArgReg (type)
+105:5-105:12 crate::backend::reg::raw_arg
+108:15-108:24 crate::backend::reg::ArgNumber (type)
+108:46-108:61 crate::backend::reg::ArgReg (type)
+110:27-110:31 Self (type)
+111:19-111:23 core
+111:9-111:16 crate::backend::reg::raw_arg
+115:15-115:24 crate::backend::reg::ArgNumber (type)
+115:48-115:63 crate::backend::reg::ArgReg (type)
+117:29-117:33 Self (type)
+119:25-119:29 core
+119:9-119:16 crate::backend::reg::raw_arg
+123:15-123:24 crate::backend::reg::ArgNumber (type)
+123:45-123:60 crate::backend::reg::ArgReg (type)
+125:29-125:33 Self (type)
+126:25-126:31 core
+127:25-127:29 core
+127:9-127:16 crate::backend::reg::raw_arg
+131:15-131:24 crate::backend::reg::ArgNumber (type)
+131:53-131:68 crate::backend::reg::ArgReg (type)
+133:37-133:41 Self (type)
+134:9-134:16 crate::backend::reg::raw_arg
+135:13-135:17 core
+136:33-136:39 core
+137:25-137:29 core
+139:13-139:17 core
+139:21-139:29 core
+145:15-145:24 crate::backend::reg::ArgNumber (type)
+145:51-145:66 crate::backend::reg::ArgReg (type)
+147:36-147:40 Self (type)
+151:18-151:24 crate::backend::conv::raw_fd
+151:28-151:37 std
+162:38-162:47 crate::backend::reg::ArgNumber (type)
+162:63-162:78 crate::backend::reg::ArgReg (type)
+175:5-175:15 crate::backend::conv::pass_usize
+181:30-181:39 crate::backend::reg::ArgNumber (type)
+181:46-181:61 crate::backend::reg::ArgReg (type)
+182:5-182:15 crate::backend::conv::pass_usize
+186:46-186:55 crate::backend::reg::ArgNumber (type)
+186:69-186:84 crate::backend::reg::ArgReg (type)
+187:21-187:27 core
+188:21-188:25 core
+188:5-188:12 crate::backend::reg::raw_arg
+192:50-192:59 crate::backend::reg::ArgNumber (type)
+192:77-192:92 crate::backend::reg::ArgReg (type)
+193:15-193:25 core
+193:28-193:32 core
+193:5-193:12 crate::backend::reg::raw_arg
+197:37-197:46 crate::backend::reg::ArgNumber (type)
+197:54-197:63 crate::backend::reg::ArgNumber (type)
+199:25-199:41 crate::backend::reg::ArgReg (type)
+199:7-199:23 crate::backend::reg::ArgReg (type)
+200:26-200:36 crate::backend::conv::pass_usize
+200:39-200:42 core
+200:6-200:21 crate::backend::conv::slice_just_addr
+204:41-204:50 crate::backend::reg::ArgNumber (type)
+204:58-204:67 crate::backend::reg::ArgNumber (type)
+206:25-206:41 crate::backend::reg::ArgReg (type)
+206:7-206:23 crate::backend::reg::ArgReg (type)
+207:16-207:26 core
+207:29-207:33 core
+207:38-207:48 crate::backend::conv::pass_usize
+207:51-207:54 core
+207:6-207:13 crate::backend::reg::raw_arg
+211:37-211:46 crate::backend::reg::ArgNumber (type)
+211:58-211:73 crate::backend::reg::ArgReg (type)
+212:19-212:25 crate::utils::as_ptr
+213:21-213:25 core
+213:5-213:12 crate::backend::reg::raw_arg
+217:37-217:46 crate::backend::reg::ArgNumber (type)
+217:62-217:77 crate::backend::reg::ArgReg (type)
+218:13-218:23 crate::utils::as_mut_ptr
+218:27-218:31 core
+218:5-218:12 crate::backend::reg::raw_arg
+224:38-224:47 crate::backend::reg::ArgNumber (type)
+224:71-224:86 crate::backend::reg::ArgReg (type)
+228:20-228:26 crate::backend::conv::by_mut
+228:9-228:13 core
+229:17-229:24 crate::backend::reg::raw_arg
+229:25-229:33 core
+229:9-229:13 core
+236:38-236:47 crate::backend::reg::ArgNumber (type)
+236:67-236:82 crate::backend::reg::ArgReg (type)
+240:20-240:26 crate::backend::conv::by_ref
+240:9-240:13 core
+241:17-241:24 crate::backend::reg::raw_arg
+241:25-241:33 core
+241:9-241:13 core
+249:30-249:39 crate::backend::reg::ArgNumber (type)
+249:57-249:72 crate::backend::reg::ArgReg (type)
+250:5-250:15 crate::backend::conv::pass_usize
+255:31-255:40 crate::backend::reg::ArgNumber (type)
+255:59-255:74 crate::backend::reg::ArgReg (type)
+256:5-256:15 crate::backend::conv::pass_usize
+261:31-261:40 crate::backend::reg::ArgNumber (type)
+261:65-261:80 crate::backend::reg::ArgReg (type)
+262:5-262:15 crate::backend::conv::pass_usize
+267:40-267:49 crate::backend::reg::ArgNumber (type)
+267:62-267:77 crate::backend::reg::ArgReg (type)
+270:5-270:15 crate::backend::conv::pass_usize
+510:15-510:24 crate::backend::reg::ArgNumber (type)
+510:31-510:49 crate::backend::io::types::FdFlags (type)
+510:55-510:70 crate::backend::reg::ArgReg (type)
+512:20-512:38 crate::backend::io::types::FdFlags (type)
+512:43-512:47 Self (type)
+513:22-513:26 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bitflags-2.9.1/src/lib.rs:653:14
+513:9-513:15 crate::backend::conv::c_uint
+533:15-533:24 crate::backend::reg::ArgNumber (type)
+533:31-533:50 crate::backend::io::types::DupFlags (type)
+533:56-533:71 crate::backend::reg::ArgReg (type)
+535:20-535:39 crate::backend::io::types::DupFlags (type)
+535:44-535:48 Self (type)
+536:22-536:26 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bitflags-2.9.1/src/lib.rs:653:14
+536:9-536:15 crate::backend::conv::c_uint
+540:15-540:24 crate::backend::reg::ArgNumber (type)
+540:31-540:56 crate::backend::io::types::ReadWriteFlags (type)
+540:62-540:77 crate::backend::reg::ArgReg (type)
+542:20-542:45 crate::backend::io::types::ReadWriteFlags (type)
+542:50-542:54 Self (type)
+543:22-543:26 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bitflags-2.9.1/src/lib.rs:653:14
+543:9-543:15 crate::backend::conv::c_uint
+671:30-671:39 crate::backend::reg::ArgNumber (type)
+671:54-671:69 crate::backend::reg::ArgReg (type)
+672:5-672:15 crate::backend::conv::pass_usize
+823:15-823:24 crate::backend::reg::ArgNumber (type)
+823:62-823:77 crate::backend::reg::ArgReg (type)
+825:43-825:47 Self (type)
+826:19-826:29 core
+826:32-826:36 core
+826:9-826:16 crate::backend::reg::raw_arg
+830:15-830:24 crate::backend::reg::ArgNumber (type)
+830:64-830:79 crate::backend::reg::ArgReg (type)
+832:45-832:49 Self (type)
+833:19-833:29 core
+833:32-833:36 core
+833:9-833:16 crate::backend::reg::raw_arg
+885:31-885:41 crate::backend::reg::RetReg (type)
+885:38-885:40 crate::backend::reg::R0 (type)
+885:46-885:60 crate::io::errno::Result (alias)
+886:5-886:20 crate::backend::io::errno::try_decode_void
+89:29-89:38 crate::backend::reg::ArgNumber (type)
+89:45-89:60 crate::backend::reg::ArgReg (type)
+909:42-909:52 crate::backend::reg::RetReg (type)
+909:49-909:51 crate::backend::reg::R0 (type)
+90:13-90:21 core
+90:5-90:12 crate::backend::reg::raw_arg
+912:30-912:36 core
+912:9-912:24 crate::backend::io::errno::try_decode_void
+921:30-921:40 crate::backend::reg::RetReg (type)
+921:37-921:39 crate::backend::reg::R0 (type)
+921:45-921:65 crate::io::errno::Result (alias)
+922:5-922:21 crate::backend::io::errno::try_decode_c_int
+928:31-928:41 crate::backend::reg::RetReg (type)
+928:38-928:40 crate::backend::reg::R0 (type)
+928:46-928:67 crate::io::errno::Result (alias)
+929:5-929:22 crate::backend::io::errno::try_decode_c_uint
+936:28-936:38 crate::backend::reg::RetReg (type)
+936:35-936:37 crate::backend::reg::R0 (type)
+936:43-936:58 crate::io::errno::Result (alias)
+937:5-937:19 crate::backend::io::errno::try_decode_u64
+943:30-943:40 crate::backend::reg::RetReg (type)
+943:37-943:39 crate::backend::reg::R0 (type)
+943:45-943:62 crate::io::errno::Result (alias)
+944:5-944:21 crate::backend::io::errno::try_decode_usize
+955:48-955:58 crate::backend::reg::RetReg (type)
+955:55-955:57 crate::backend::reg::R0 (type)
+958:31-958:37 core
+958:9-958:25 crate::backend::io::errno::try_decode_usize
+95:42-95:51 crate::backend::reg::ArgNumber (type)
+95:58-95:73 crate::backend::reg::ArgReg (type)
+96:16-96:39 core
+96:5-96:15 crate::backend::conv::pass_usize
+974:48-974:58 crate::backend::reg::RetReg (type)
+974:55-974:57 crate::backend::reg::R0 (type)
+977:31-977:37 core
+977:9-977:25 crate::backend::io::errno::try_decode_c_int
+993:49-993:59 crate::backend::reg::RetReg (type)
+993:56-993:58 crate::backend::reg::R0 (type)
+996:32-996:38 core
+996:9-996:26 crate::backend::io::errno::try_decode_c_uint
+@src/backend/linux_raw/io/errno.rs
+102:49-102:58 crate::backend::reg::RetNumber (type)
+103:10-103:21 crate::backend::reg::RetReg (type)
+104:6-104:26 crate::io::errno::Result (alias)
+105:12-105:23 src/backend/linux_raw/reg.rs:194:6
+108:16-108:19 core
+108:29-108:34 crate::backend::io::errno::Errno
+108:39-108:56 src/backend/linux_raw/reg.rs:179:6
+111:12-111:24 src/backend/linux_raw/reg.rs:140:6
+111:5-111:7 core
+117:50-117:59 crate::backend::reg::RetNumber (type)
+118:10-118:21 crate::backend::reg::RetReg (type)
+119:6-119:27 crate::io::errno::Result (alias)
+120:12-120:23 src/backend/linux_raw/reg.rs:194:6
+123:16-123:19 core
+123:29-123:34 crate::backend::io::errno::Errno
+123:39-123:56 src/backend/linux_raw/reg.rs:179:6
+126:12-126:25 src/backend/linux_raw/reg.rs:151:6
+126:5-126:7 core
+132:49-132:58 crate::backend::reg::RetNumber (type)
+132:65-132:76 crate::backend::reg::RetReg (type)
+132:81-132:98 crate::io::errno::Result (alias)
+133:12-133:23 src/backend/linux_raw/reg.rs:194:6
+136:16-136:19 core
+136:29-136:34 crate::backend::io::errno::Errno
+136:39-136:56 src/backend/linux_raw/reg.rs:179:6
+139:12-139:24 src/backend/linux_raw/reg.rs:118:6
+139:5-139:7 core
+145:53-145:62 crate::backend::reg::RetNumber (type)
+146:10-146:21 crate::backend::reg::RetReg (type)
+147:6-147:32 crate::io::errno::Result (alias)
+148:12-148:23 src/backend/linux_raw/reg.rs:194:6
+151:16-151:19 core
+151:29-151:34 crate::backend::io::errno::Errno
+151:39-151:56 src/backend/linux_raw/reg.rs:179:6
+154:12-154:28 src/backend/linux_raw/reg.rs:156:6
+154:5-154:7 core
+161:47-161:56 crate::backend::reg::RetNumber (type)
+161:63-161:74 crate::backend::reg::RetReg (type)
+161:79-161:94 crate::io::errno::Result (alias)
+162:12-162:23 src/backend/linux_raw/reg.rs:194:6
+165:16-165:19 core
+165:29-165:34 crate::backend::io::errno::Errno
+165:39-165:56 src/backend/linux_raw/reg.rs:179:6
+168:12-168:22 src/backend/linux_raw/reg.rs:162:6
+168:5-168:7 core
+179:57-179:66 crate::backend::reg::RetNumber (type)
+180:10-180:21 crate::backend::reg::RetReg (type)
+181:6-181:23 crate::io::errno::Result (alias)
+185:12-185:23 src/backend/linux_raw/reg.rs:189:6
+186:27-186:38 src/backend/linux_raw/reg.rs:194:6
+195:16-195:19 core
+195:20-195:25 crate::backend::io::errno::Errno
+195:30-195:47 src/backend/linux_raw/reg.rs:179:6
+198:12-198:25 src/backend/linux_raw/reg.rs:129:6
+198:5-198:7 core
+208:55-208:64 crate::backend::reg::RetNumber (type)
+209:10-209:21 crate::backend::reg::RetReg (type)
+210:6-210:20 crate::io::errno::Result (alias)
+214:12-214:22 src/backend/linux_raw/reg.rs:184:6
+215:27-215:38 src/backend/linux_raw/reg.rs:194:6
+224:16-224:19 core
+224:20-224:25 crate::backend::io::errno::Errno
+224:30-224:47 src/backend/linux_raw/reg.rs:179:6
+227:9-227:20 src/backend/linux_raw/reg.rs:168:6
+229:5-229:7 core
+274:6-274:11 crate::backend::io::errno::Errno (type)
+277:23-277:27 Self (type)
+277:30-277:34 Self (type)
+277:30-277:46 src/backend/linux_raw/io/errno.rs:96:6
+277:47-277:60 linux_raw_sys
+279:26-279:30 Self (type)
+279:33-279:37 Self (type)
+279:33-279:49 src/backend/linux_raw/io/errno.rs:96:6
+279:50-279:67 linux_raw_sys
+281:29-281:33 Self (type)
+281:36-281:40 Self (type)
+281:36-281:52 src/backend/linux_raw/io/errno.rs:96:6
+281:53-281:73 linux_raw_sys
+283:20-283:24 Self (type)
+283:27-283:31 Self (type)
+283:27-283:43 src/backend/linux_raw/io/errno.rs:96:6
+283:44-283:55 linux_raw_sys
+285:28-285:32 Self (type)
+285:35-285:39 Self (type)
+285:35-285:51 src/backend/linux_raw/io/errno.rs:96:6
+285:52-285:71 linux_raw_sys
+287:22-287:26 Self (type)
+287:29-287:33 Self (type)
+287:29-287:45 src/backend/linux_raw/io/errno.rs:96:6
+287:46-287:59 linux_raw_sys
+289:24-289:28 Self (type)
+289:31-289:35 Self (type)
+289:31-289:47 src/backend/linux_raw/io/errno.rs:96:6
+289:48-289:63 linux_raw_sys
+291:21-291:25 Self (type)
+291:28-291:32 Self (type)
+291:28-291:44 src/backend/linux_raw/io/errno.rs:96:6
+291:45-291:57 linux_raw_sys
+293:21-293:25 Self (type)
+293:28-293:32 Self (type)
+293:28-293:44 src/backend/linux_raw/io/errno.rs:96:6
+293:45-293:57 linux_raw_sys
+295:22-295:26 Self (type)
+295:29-295:33 Self (type)
+295:29-295:45 src/backend/linux_raw/io/errno.rs:96:6
+295:46-295:59 linux_raw_sys
+297:23-297:27 Self (type)
+297:30-297:34 Self (type)
+297:30-297:46 src/backend/linux_raw/io/errno.rs:96:6
+297:47-297:61 linux_raw_sys
+299:21-299:25 Self (type)
+299:28-299:32 Self (type)
+299:28-299:44 src/backend/linux_raw/io/errno.rs:96:6
+299:45-299:57 linux_raw_sys
+301:23-301:27 Self (type)
+301:30-301:34 Self (type)
+301:30-301:46 src/backend/linux_raw/io/errno.rs:96:6
+301:47-301:61 linux_raw_sys
+303:23-303:27 Self (type)
+303:30-303:34 Self (type)
+303:30-303:46 src/backend/linux_raw/io/errno.rs:96:6
+303:47-303:61 linux_raw_sys
+305:22-305:26 Self (type)
+305:29-305:33 Self (type)
+305:29-305:45 src/backend/linux_raw/io/errno.rs:96:6
+305:46-305:59 linux_raw_sys
+307:21-307:25 Self (type)
+307:28-307:32 Self (type)
+307:28-307:44 src/backend/linux_raw/io/errno.rs:96:6
+307:45-307:57 linux_raw_sys
+309:25-309:29 Self (type)
+309:32-309:36 Self (type)
+309:32-309:48 src/backend/linux_raw/io/errno.rs:96:6
+309:49-309:65 linux_raw_sys
+311:22-311:26 Self (type)
+311:29-311:33 Self (type)
+311:29-311:45 src/backend/linux_raw/io/errno.rs:96:6
+311:46-311:59 linux_raw_sys
+313:22-313:26 Self (type)
+313:29-313:33 Self (type)
+313:29-313:45 src/backend/linux_raw/io/errno.rs:96:6
+313:46-313:59 linux_raw_sys
+315:21-315:25 Self (type)
+315:28-315:32 Self (type)
+315:28-315:44 src/backend/linux_raw/io/errno.rs:96:6
+315:45-315:57 linux_raw_sys
+317:28-317:32 Self (type)
+317:35-317:39 Self (type)
+317:35-317:51 src/backend/linux_raw/io/errno.rs:96:6
+317:52-317:71 linux_raw_sys
+319:28-319:32 Self (type)
+319:35-319:39 Self (type)
+319:35-319:51 src/backend/linux_raw/io/errno.rs:96:6
+319:52-319:71 linux_raw_sys
+321:26-321:30 Self (type)
+321:33-321:37 Self (type)
+321:33-321:49 src/backend/linux_raw/io/errno.rs:96:6
+321:50-321:67 linux_raw_sys
+323:23-323:27 Self (type)
+323:30-323:34 Self (type)
+323:30-323:46 src/backend/linux_raw/io/errno.rs:96:6
+323:47-323:61 linux_raw_sys
+325:25-325:29 Self (type)
+325:32-325:36 Self (type)
+325:32-325:48 src/backend/linux_raw/io/errno.rs:96:6
+325:49-325:65 linux_raw_sys
+327:28-327:32 Self (type)
+327:35-327:39 Self (type)
+327:35-327:51 src/backend/linux_raw/io/errno.rs:96:6
+327:52-327:71 linux_raw_sys
+329:20-329:24 Self (type)
+329:27-329:31 Self (type)
+329:27-329:43 src/backend/linux_raw/io/errno.rs:96:6
+329:44-329:55 linux_raw_sys
+331:23-331:27 Self (type)
+331:30-331:34 Self (type)
+331:30-331:46 src/backend/linux_raw/io/errno.rs:96:6
+331:47-331:61 linux_raw_sys
+333:22-333:26 Self (type)
+333:29-333:33 Self (type)
+333:29-333:45 src/backend/linux_raw/io/errno.rs:96:6
+333:46-333:59 linux_raw_sys
+335:22-335:26 Self (type)
+335:29-335:33 Self (type)
+335:29-335:45 src/backend/linux_raw/io/errno.rs:96:6
+335:46-335:59 linux_raw_sys
+337:22-337:26 Self (type)
+337:29-337:33 Self (type)
+337:29-337:45 src/backend/linux_raw/io/errno.rs:96:6
+337:46-337:59 linux_raw_sys
+339:21-339:25 Self (type)
+339:28-339:32 Self (type)
+339:28-339:44 src/backend/linux_raw/io/errno.rs:96:6
+339:45-339:57 linux_raw_sys
+341:25-341:29 Self (type)
+341:32-341:36 Self (type)
+341:32-341:48 src/backend/linux_raw/io/errno.rs:96:6
+341:49-341:65 linux_raw_sys
+343:28-343:32 Self (type)
+343:35-343:39 Self (type)
+343:35-343:51 src/backend/linux_raw/io/errno.rs:96:6
+343:52-343:71 linux_raw_sys
+345:25-345:29 Self (type)
+345:32-345:36 Self (type)
+345:32-345:48 src/backend/linux_raw/io/errno.rs:96:6
+345:49-345:65 linux_raw_sys
+347:21-347:25 Self (type)
+347:28-347:32 Self (type)
+347:28-347:44 src/backend/linux_raw/io/errno.rs:96:6
+347:45-347:57 linux_raw_sys
+349:22-349:26 Self (type)
+349:29-349:33 Self (type)
+349:29-349:45 src/backend/linux_raw/io/errno.rs:96:6
+349:46-349:59 linux_raw_sys
+351:27-351:31 Self (type)
+351:34-351:38 Self (type)
+351:34-351:50 src/backend/linux_raw/io/errno.rs:96:6
+351:51-351:69 linux_raw_sys
+358:21-358:25 Self (type)
+358:28-358:32 Self (type)
+358:28-358:44 src/backend/linux_raw/io/errno.rs:96:6
+358:45-358:57 linux_raw_sys
+360:22-360:26 Self (type)
+360:29-360:33 Self (type)
+360:29-360:45 src/backend/linux_raw/io/errno.rs:96:6
+360:46-360:59 linux_raw_sys
+362:19-362:23 Self (type)
+362:26-362:30 Self (type)
+362:26-362:42 src/backend/linux_raw/io/errno.rs:96:6
+362:43-362:53 linux_raw_sys
+364:23-364:27 Self (type)
+364:30-364:34 Self (type)
+364:30-364:46 src/backend/linux_raw/io/errno.rs:96:6
+364:47-364:61 linux_raw_sys
+366:22-366:26 Self (type)
+366:29-366:33 Self (type)
+366:29-366:45 src/backend/linux_raw/io/errno.rs:96:6
+366:46-366:59 linux_raw_sys
+368:22-368:26 Self (type)
+368:29-368:33 Self (type)
+368:29-368:45 src/backend/linux_raw/io/errno.rs:96:6
+368:46-368:59 linux_raw_sys
+370:27-370:31 Self (type)
+370:34-370:38 Self (type)
+370:34-370:50 src/backend/linux_raw/io/errno.rs:96:6
+370:51-370:69 linux_raw_sys
+372:28-372:32 Self (type)
+372:35-372:39 Self (type)
+372:35-372:51 src/backend/linux_raw/io/errno.rs:96:6
+372:52-372:71 linux_raw_sys
+374:27-374:31 Self (type)
+374:34-374:38 Self (type)
+374:34-374:50 src/backend/linux_raw/io/errno.rs:96:6
+374:51-374:69 linux_raw_sys
+376:22-376:26 Self (type)
+376:29-376:33 Self (type)
+376:29-376:45 src/backend/linux_raw/io/errno.rs:96:6
+376:46-376:59 linux_raw_sys
+378:24-378:28 Self (type)
+378:31-378:35 Self (type)
+378:31-378:47 src/backend/linux_raw/io/errno.rs:96:6
+378:48-378:63 linux_raw_sys
+380:22-380:26 Self (type)
+380:29-380:33 Self (type)
+380:29-380:45 src/backend/linux_raw/io/errno.rs:96:6
+380:46-380:59 linux_raw_sys
+382:22-382:26 Self (type)
+382:29-382:33 Self (type)
+382:29-382:45 src/backend/linux_raw/io/errno.rs:96:6
+382:46-382:59 linux_raw_sys
+384:23-384:27 Self (type)
+384:30-384:34 Self (type)
+384:30-384:46 src/backend/linux_raw/io/errno.rs:96:6
+384:47-384:61 linux_raw_sys
+386:23-386:27 Self (type)
+386:30-386:34 Self (type)
+386:30-386:46 src/backend/linux_raw/io/errno.rs:96:6
+386:47-386:61 linux_raw_sys
+388:24-388:28 Self (type)
+388:31-388:35 Self (type)
+388:31-388:47 src/backend/linux_raw/io/errno.rs:96:6
+388:48-388:63 linux_raw_sys
+390:23-390:27 Self (type)
+390:30-390:34 Self (type)
+390:30-390:46 src/backend/linux_raw/io/errno.rs:96:6
+390:47-390:61 linux_raw_sys
+392:23-392:27 Self (type)
+392:30-392:34 Self (type)
+392:30-392:46 src/backend/linux_raw/io/errno.rs:96:6
+392:47-392:61 linux_raw_sys
+394:22-394:26 Self (type)
+394:29-394:33 Self (type)
+394:29-394:45 src/backend/linux_raw/io/errno.rs:96:6
+394:46-394:59 linux_raw_sys
+396:21-396:25 Self (type)
+396:28-396:32 Self (type)
+396:28-396:44 src/backend/linux_raw/io/errno.rs:96:6
+396:45-396:57 linux_raw_sys
+398:27-398:31 Self (type)
+398:34-398:38 Self (type)
+398:34-398:50 src/backend/linux_raw/io/errno.rs:96:6
+398:51-398:69 linux_raw_sys
+400:22-400:26 Self (type)
+400:29-400:33 Self (type)
+400:29-400:45 src/backend/linux_raw/io/errno.rs:96:6
+400:46-400:59 linux_raw_sys
+402:22-402:26 Self (type)
+402:29-402:33 Self (type)
+402:29-402:45 src/backend/linux_raw/io/errno.rs:96:6
+402:46-402:59 linux_raw_sys
+404:24-404:28 Self (type)
+404:31-404:35 Self (type)
+404:31-404:47 src/backend/linux_raw/io/errno.rs:96:6
+404:48-404:63 linux_raw_sys
+406:25-406:29 Self (type)
+406:32-406:36 Self (type)
+406:32-406:48 src/backend/linux_raw/io/errno.rs:96:6
+406:49-406:65 linux_raw_sys
+408:28-408:32 Self (type)
+408:35-408:39 Self (type)
+408:35-408:51 src/backend/linux_raw/io/errno.rs:96:6
+408:52-408:71 linux_raw_sys
+410:23-410:27 Self (type)
+410:30-410:34 Self (type)
+410:30-410:46 src/backend/linux_raw/io/errno.rs:96:6
+410:47-410:61 linux_raw_sys
+412:24-412:28 Self (type)
+412:31-412:35 Self (type)
+412:31-412:47 src/backend/linux_raw/io/errno.rs:96:6
+412:48-412:63 linux_raw_sys
+414:25-414:29 Self (type)
+414:32-414:36 Self (type)
+414:32-414:48 src/backend/linux_raw/io/errno.rs:96:6
+414:49-414:65 linux_raw_sys
+416:27-416:31 Self (type)
+416:34-416:38 Self (type)
+416:34-416:50 src/backend/linux_raw/io/errno.rs:96:6
+416:51-416:69 linux_raw_sys
+418:22-418:26 Self (type)
+418:29-418:33 Self (type)
+418:29-418:45 src/backend/linux_raw/io/errno.rs:96:6
+418:46-418:59 linux_raw_sys
+420:22-420:26 Self (type)
+420:29-420:33 Self (type)
+420:29-420:45 src/backend/linux_raw/io/errno.rs:96:6
+420:46-420:59 linux_raw_sys
+422:23-422:27 Self (type)
+422:30-422:34 Self (type)
+422:30-422:46 src/backend/linux_raw/io/errno.rs:96:6
+422:47-422:61 linux_raw_sys
+424:22-424:26 Self (type)
+424:29-424:33 Self (type)
+424:29-424:45 src/backend/linux_raw/io/errno.rs:96:6
+424:46-424:59 linux_raw_sys
+427:23-427:27 Self (type)
+427:30-427:34 Self (type)
+427:30-427:46 src/backend/linux_raw/io/errno.rs:96:6
+427:47-427:61 linux_raw_sys
+429:22-429:26 Self (type)
+429:29-429:33 Self (type)
+429:29-429:45 src/backend/linux_raw/io/errno.rs:96:6
+429:46-429:59 linux_raw_sys
+431:22-431:26 Self (type)
+431:29-431:33 Self (type)
+431:29-431:45 src/backend/linux_raw/io/errno.rs:96:6
+431:46-431:59 linux_raw_sys
+433:23-433:27 Self (type)
+433:30-433:34 Self (type)
+433:30-433:46 src/backend/linux_raw/io/errno.rs:96:6
+433:47-433:61 linux_raw_sys
+435:22-435:26 Self (type)
+435:29-435:33 Self (type)
+435:29-435:45 src/backend/linux_raw/io/errno.rs:96:6
+435:46-435:59 linux_raw_sys
+437:22-437:26 Self (type)
+437:29-437:33 Self (type)
+437:29-437:45 src/backend/linux_raw/io/errno.rs:96:6
+437:46-437:59 linux_raw_sys
+439:23-439:27 Self (type)
+439:30-439:34 Self (type)
+439:30-439:46 src/backend/linux_raw/io/errno.rs:96:6
+439:47-439:61 linux_raw_sys
+441:25-441:29 Self (type)
+441:32-441:36 Self (type)
+441:32-441:48 src/backend/linux_raw/io/errno.rs:96:6
+441:49-441:65 linux_raw_sys
+443:22-443:26 Self (type)
+443:29-443:33 Self (type)
+443:29-443:45 src/backend/linux_raw/io/errno.rs:96:6
+443:46-443:59 linux_raw_sys
+445:22-445:26 Self (type)
+445:29-445:33 Self (type)
+445:29-445:45 src/backend/linux_raw/io/errno.rs:96:6
+445:46-445:59 linux_raw_sys
+447:22-447:26 Self (type)
+447:29-447:33 Self (type)
+447:29-447:45 src/backend/linux_raw/io/errno.rs:96:6
+447:46-447:59 linux_raw_sys
+449:22-449:26 Self (type)
+449:29-449:33 Self (type)
+449:29-449:45 src/backend/linux_raw/io/errno.rs:96:6
+449:46-449:59 linux_raw_sys
+451:27-451:31 Self (type)
+451:34-451:38 Self (type)
+451:34-451:50 src/backend/linux_raw/io/errno.rs:96:6
+451:51-451:69 linux_raw_sys
+453:22-453:26 Self (type)
+453:29-453:33 Self (type)
+453:29-453:45 src/backend/linux_raw/io/errno.rs:96:6
+453:46-453:59 linux_raw_sys
+455:21-455:25 Self (type)
+455:28-455:32 Self (type)
+455:28-455:44 src/backend/linux_raw/io/errno.rs:96:6
+455:45-455:57 linux_raw_sys
+457:22-457:26 Self (type)
+457:29-457:33 Self (type)
+457:29-457:45 src/backend/linux_raw/io/errno.rs:96:6
+457:46-457:59 linux_raw_sys
+459:22-459:26 Self (type)
+459:29-459:33 Self (type)
+459:29-459:45 src/backend/linux_raw/io/errno.rs:96:6
+459:46-459:59 linux_raw_sys
+461:23-461:27 Self (type)
+461:30-461:34 Self (type)
+461:30-461:46 src/backend/linux_raw/io/errno.rs:96:6
+461:47-461:61 linux_raw_sys
+463:24-463:28 Self (type)
+463:31-463:35 Self (type)
+463:31-463:47 src/backend/linux_raw/io/errno.rs:96:6
+463:48-463:63 linux_raw_sys
+465:23-465:27 Self (type)
+465:30-465:34 Self (type)
+465:30-465:46 src/backend/linux_raw/io/errno.rs:96:6
+465:47-465:61 linux_raw_sys
+467:25-467:29 Self (type)
+467:32-467:36 Self (type)
+467:32-467:48 src/backend/linux_raw/io/errno.rs:96:6
+467:49-467:65 linux_raw_sys
+469:23-469:27 Self (type)
+469:30-469:34 Self (type)
+469:30-469:46 src/backend/linux_raw/io/errno.rs:96:6
+469:47-469:61 linux_raw_sys
+471:31-471:35 Self (type)
+471:38-471:42 Self (type)
+471:38-471:54 src/backend/linux_raw/io/errno.rs:96:6
+471:55-471:77 linux_raw_sys
+473:24-473:28 Self (type)
+473:31-473:35 Self (type)
+473:31-473:47 src/backend/linux_raw/io/errno.rs:96:6
+473:48-473:63 linux_raw_sys
+476:23-476:27 Self (type)
+476:30-476:34 Self (type)
+476:30-476:46 src/backend/linux_raw/io/errno.rs:96:6
+476:47-476:64 linux_raw_sys
+478:22-478:26 Self (type)
+478:29-478:33 Self (type)
+478:29-478:45 src/backend/linux_raw/io/errno.rs:96:6
+478:46-478:59 linux_raw_sys
+480:24-480:28 Self (type)
+480:31-480:35 Self (type)
+480:31-480:47 src/backend/linux_raw/io/errno.rs:96:6
+480:48-480:63 linux_raw_sys
+482:21-482:25 Self (type)
+482:28-482:32 Self (type)
+482:28-482:44 src/backend/linux_raw/io/errno.rs:96:6
+482:45-482:57 linux_raw_sys
+484:26-484:30 Self (type)
+484:33-484:37 Self (type)
+484:33-484:49 src/backend/linux_raw/io/errno.rs:96:6
+484:50-484:67 linux_raw_sys
+486:25-486:29 Self (type)
+486:32-486:36 Self (type)
+486:32-486:48 src/backend/linux_raw/io/errno.rs:96:6
+486:49-486:65 linux_raw_sys
+488:26-488:30 Self (type)
+488:33-488:37 Self (type)
+488:33-488:49 src/backend/linux_raw/io/errno.rs:96:6
+488:50-488:67 linux_raw_sys
+490:21-490:25 Self (type)
+490:28-490:32 Self (type)
+490:28-490:44 src/backend/linux_raw/io/errno.rs:96:6
+490:45-490:57 linux_raw_sys
+492:28-492:32 Self (type)
+492:35-492:39 Self (type)
+492:35-492:51 src/backend/linux_raw/io/errno.rs:96:6
+492:52-492:71 linux_raw_sys
+494:21-494:25 Self (type)
+494:28-494:32 Self (type)
+494:28-494:44 src/backend/linux_raw/io/errno.rs:96:6
+494:45-494:57 linux_raw_sys
+496:22-496:26 Self (type)
+496:29-496:33 Self (type)
+496:29-496:45 src/backend/linux_raw/io/errno.rs:96:6
+496:46-496:59 linux_raw_sys
+498:31-498:35 Self (type)
+498:38-498:42 Self (type)
+498:38-498:54 src/backend/linux_raw/io/errno.rs:96:6
+498:55-498:77 linux_raw_sys
+500:26-500:30 Self (type)
+500:33-500:37 Self (type)
+500:33-500:49 src/backend/linux_raw/io/errno.rs:96:6
+500:50-500:67 linux_raw_sys
+502:22-502:26 Self (type)
+502:29-502:33 Self (type)
+502:29-502:45 src/backend/linux_raw/io/errno.rs:96:6
+502:46-502:59 linux_raw_sys
+504:23-504:27 Self (type)
+504:30-504:34 Self (type)
+504:30-504:46 src/backend/linux_raw/io/errno.rs:96:6
+504:47-504:61 linux_raw_sys
+506:23-506:27 Self (type)
+506:30-506:34 Self (type)
+506:30-506:46 src/backend/linux_raw/io/errno.rs:96:6
+506:47-506:61 linux_raw_sys
+508:25-508:29 Self (type)
+508:32-508:36 Self (type)
+508:32-508:48 src/backend/linux_raw/io/errno.rs:96:6
+508:49-508:65 linux_raw_sys
+510:24-510:28 Self (type)
+510:31-510:35 Self (type)
+510:31-510:47 src/backend/linux_raw/io/errno.rs:96:6
+510:48-510:63 linux_raw_sys
+512:23-512:27 Self (type)
+512:30-512:34 Self (type)
+512:30-512:46 src/backend/linux_raw/io/errno.rs:96:6
+512:47-512:61 linux_raw_sys
+514:21-514:25 Self (type)
+514:28-514:32 Self (type)
+514:28-514:44 src/backend/linux_raw/io/errno.rs:96:6
+514:45-514:57 linux_raw_sys
+516:25-516:29 Self (type)
+516:32-516:36 Self (type)
+516:32-516:48 src/backend/linux_raw/io/errno.rs:96:6
+516:49-516:65 linux_raw_sys
+518:31-518:35 Self (type)
+518:38-518:42 Self (type)
+518:38-518:54 src/backend/linux_raw/io/errno.rs:96:6
+518:55-518:77 linux_raw_sys
+520:22-520:26 Self (type)
+520:29-520:33 Self (type)
+520:29-520:45 src/backend/linux_raw/io/errno.rs:96:6
+520:46-520:59 linux_raw_sys
+522:21-522:25 Self (type)
+522:28-522:32 Self (type)
+522:28-522:44 src/backend/linux_raw/io/errno.rs:96:6
+522:45-522:57 linux_raw_sys
+524:22-524:26 Self (type)
+524:29-524:33 Self (type)
+524:29-524:45 src/backend/linux_raw/io/errno.rs:96:6
+524:46-524:59 linux_raw_sys
+526:22-526:26 Self (type)
+526:29-526:33 Self (type)
+526:29-526:45 src/backend/linux_raw/io/errno.rs:96:6
+526:46-526:59 linux_raw_sys
+528:24-528:28 Self (type)
+528:31-528:35 Self (type)
+528:31-528:47 src/backend/linux_raw/io/errno.rs:96:6
+528:48-528:63 linux_raw_sys
+530:21-530:25 Self (type)
+530:28-530:32 Self (type)
+530:28-530:44 src/backend/linux_raw/io/errno.rs:96:6
+530:45-530:57 linux_raw_sys
+532:25-532:29 Self (type)
+532:32-532:36 Self (type)
+532:32-532:48 src/backend/linux_raw/io/errno.rs:96:6
+532:49-532:65 linux_raw_sys
+535:23-535:27 Self (type)
+535:30-535:34 Self (type)
+535:30-535:46 src/backend/linux_raw/io/errno.rs:96:6
+535:47-535:59 linux_raw_sys
+537:28-537:32 Self (type)
+537:35-537:39 Self (type)
+537:35-537:51 src/backend/linux_raw/io/errno.rs:96:6
+537:52-537:71 linux_raw_sys
+539:23-539:27 Self (type)
+539:30-539:34 Self (type)
+539:30-539:46 src/backend/linux_raw/io/errno.rs:96:6
+539:47-539:61 linux_raw_sys
+53:6-53:11 crate::backend::io::errno::Errno (type)
+541:23-541:27 Self (type)
+541:30-541:34 Self (type)
+541:30-541:46 src/backend/linux_raw/io/errno.rs:96:6
+541:47-541:61 linux_raw_sys
+543:23-543:27 Self (type)
+543:30-543:34 Self (type)
+543:30-543:46 src/backend/linux_raw/io/errno.rs:96:6
+543:47-543:61 linux_raw_sys
+545:22-545:26 Self (type)
+545:29-545:33 Self (type)
+545:29-545:45 src/backend/linux_raw/io/errno.rs:96:6
+545:46-545:59 linux_raw_sys
+547:27-547:31 Self (type)
+547:34-547:38 Self (type)
+547:34-547:50 src/backend/linux_raw/io/errno.rs:96:6
+547:51-547:69 linux_raw_sys
+549:21-549:25 Self (type)
+549:28-549:32 Self (type)
+549:28-549:44 src/backend/linux_raw/io/errno.rs:96:6
+549:45-549:57 linux_raw_sys
+551:22-551:26 Self (type)
+551:29-551:33 Self (type)
+551:29-551:45 src/backend/linux_raw/io/errno.rs:96:6
+551:46-551:59 linux_raw_sys
+60:61-60:65 Self (type)
+61:16-61:28 core
+61:31-61:39 core
+64:26-64:34 core
+65:17-65:21 core
+65:22-65:26 Self (type)
+65:22-65:38 src/backend/linux_raw/io/errno.rs:96:6
+67:17-67:21 core
+74:31-74:35 Self (type)
+75:32-75:44 core
+80:49-80:53 Self (type)
+81:9-81:13 Self (type)
+81:9-81:25 src/backend/linux_raw/io/errno.rs:96:6
+85:38-85:42 Self (type)
+88:27-88:39 core
+95:18-95:22 Self (type)
+@src/backend/linux_raw/io/syscalls.rs
+107:6-107:23 crate::io::errno::Result (alias)
+108:33-108:38 crate::backend::conv::slice
+108:44-108:77 core
+108:47-108:55 core
+108:61-108:64 core
+108:68-108:75 crate::backend::MAX_IOV
+113:9-113:18 crate::backend::conv::ret_usize
+118:13-118:23 crate::backend::conv::pass_usize
+119:13-119:23 crate::backend::conv::pass_usize
+129:12-129:26 crate::backend::io::types::ReadWriteFlags (type)
+130:6-130:23 crate::io::errno::Result (alias)
+131:33-131:38 crate::backend::conv::slice
+131:44-131:77 core
+131:47-131:55 core
+131:61-131:64 core
+131:68-131:75 crate::backend::MAX_IOV
+136:9-136:18 crate::backend::conv::ret_usize
+141:13-141:23 crate::backend::conv::pass_usize
+142:13-142:23 crate::backend::conv::pass_usize
+149:56-149:73 crate::io::errno::Result (alias)
+150:31-150:36 crate::backend::conv::slice
+152:14-152:23 crate::backend::conv::ret_usize
+156:67-156:84 crate::io::errno::Result (alias)
+157:31-157:36 crate::backend::conv::slice
+201:9-201:18 crate::backend::conv::ret_usize
+206:13-206:28 crate::backend::conv::loff_t_from_u64
+212:67-212:84 crate::io::errno::Result (alias)
+213:33-213:38 crate::backend::conv::slice
+213:44-213:77 core
+213:47-213:55 core
+213:61-213:64 core
+213:68-213:75 crate::backend::MAX_IOV
+215:14-215:23 crate::backend::conv::ret_usize
+219:78-219:95 crate::io::errno::Result (alias)
+220:33-220:38 crate::backend::conv::slice
+220:44-220:77 core
+220:47-220:55 core
+220:61-220:64 core
+220:68-220:75 crate::backend::MAX_IOV
+225:9-225:18 crate::backend::conv::ret_usize
+230:13-230:23 crate::backend::conv::pass_usize
+231:13-231:23 crate::backend::conv::pass_usize
+241:12-241:26 crate::backend::io::types::ReadWriteFlags (type)
+242:6-242:23 crate::io::errno::Result (alias)
+243:33-243:38 crate::backend::conv::slice
+243:44-243:77 core
+243:47-243:55 core
+243:61-243:64 core
+243:68-243:75 crate::backend::MAX_IOV
+248:9-248:18 crate::backend::conv::ret_usize
+253:13-253:23 crate::backend::conv::pass_usize
+254:13-254:23 crate::backend::conv::pass_usize
+263:35-263:41 crate::backend::conv::raw_fd
+263:47-263:58 src/backend/linux_raw/reg.rs:168:6
+275:14-275:20 crate::ioctl::Opcode (alias)
+277:17-277:28 crate::ioctl::IoctlOutput (alias)
+277:6-277:29 crate::io::errno::Result (alias)
+278:40-278:46 crate::backend::conv::c_uint
+278:5-278:14 crate::backend::conv::ret_c_int
+284:14-284:20 crate::ioctl::Opcode (alias)
+286:17-286:28 crate::ioctl::IoctlOutput (alias)
+286:6-286:29 crate::io::errno::Result (alias)
+287:49-287:55 crate::backend::conv::c_uint
+287:5-287:14 crate::backend::conv::ret_c_int
+291:42-291:61 crate::io::errno::Result (alias)
+292:14-292:26 crate::backend::conv::ret_owned_fd
+297:62-297:76 crate::io::errno::Result (alias)
+308:63-308:68 std
+308:9-308:25 crate::backend::conv::ret_discarded_fd
+314:66-314:74 crate::backend::io::types::DupFlags (type)
+314:79-314:93 crate::io::errno::Result (alias)
+315:14-315:30 crate::backend::conv::ret_discarded_fd
+315:68-315:73 std
+319:50-319:69 crate::io::errno::Result (alias)
+319:61-319:68 crate::backend::io::types::FdFlags (type)
+327:54-327:60 crate::backend::conv::c_uint
+327:61-327:68 linux_raw_sys
+327:9-327:19 crate::backend::conv::ret_c_uint
+328:14-328:17 core
+328:18-328:25 crate::backend::io::types::FdFlags (type)
+328:18-328:43 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/bitflags-2.9.1/src/lib.rs:676:14
+333:54-333:61 crate::backend::io::types::FdFlags (type)
+333:66-333:80 crate::io::errno::Result (alias)
+340:47-340:53 crate::backend::conv::c_uint
+340:54-340:61 linux_raw_sys
+340:9-340:12 crate::backend::conv::ret
+345:70-345:89 crate::io::errno::Result (alias)
+357:9-357:21 crate::backend::conv::ret_owned_fd
+35:73-35:90 crate::io::errno::Result (alias)
+360:13-360:19 crate::backend::conv::c_uint
+360:20-360:35 linux_raw_sys
+361:13-361:19 crate::backend::conv::raw_fd
+36:46-36:56 crate::backend::conv::pass_usize
+36:5-36:14 crate::backend::conv::ret_usize
+44:6-44:23 crate::io::errno::Result (alias)
+86:5-86:14 crate::backend::conv::ret_usize
+90:9-90:19 crate::backend::conv::pass_usize
+91:9-91:24 crate::backend::conv::loff_t_from_u64
+96:73-96:90 crate::io::errno::Result (alias)
+97:33-97:38 crate::backend::conv::slice
+97:44-97:77 core
+97:47-97:55 core
+97:61-97:64 core
+97:68-97:75 crate::backend::MAX_IOV
+99:14-99:23 crate::backend::conv::ret_usize
+@src/backend/linux_raw/io/types.rs
+13:25-13:59 linux_raw_sys
+29:23-29:56 linux_raw_sys
+31:23-31:56 linux_raw_sys
+33:22-33:54 linux_raw_sys
+35:24-35:58 linux_raw_sys
+37:24-37:58 linux_raw_sys
+52:25-52:58 linux_raw_sys
+@src/backend/linux_raw/mod.rs
+112:24-112:58 linux_raw_sys
+@src/backend/linux_raw/reg.rs
+108:31-108:40 crate::backend::reg::RetNumber (type)
+109:15-109:21 crate::backend::reg::Opaque (type)
+113:11-113:20 crate::backend::reg::RetNumber (type)
+113:22-113:33 crate::backend::reg::RetReg (type)
+115:32-115:36 Self (type)
+116:35-116:43 core
+121:33-121:37 Self (type)
+122:25-122:37 src/backend/linux_raw/reg.rs:118:6
+132:32-132:36 Self (type)
+133:25-133:37 src/backend/linux_raw/reg.rs:118:6
+143:33-143:37 Self (type)
+144:25-144:37 src/backend/linux_raw/reg.rs:118:6
+154:36-154:40 Self (type)
+155:18-155:22 core
+160:30-160:34 Self (type)
+161:14-161:26 src/backend/linux_raw/reg.rs:118:6
+165:31-165:35 Self (type)
+166:27-166:39 src/backend/linux_raw/reg.rs:118:6
+171:37-171:41 Self (type)
+176:34-176:42 core
+182:31-182:35 Self (type)
+183:19-183:26 core
+187:32-187:36 Self (type)
+192:32-192:36 Self (type)
+193:15-193:23 core
+197:11-197:20 crate::backend::reg::RetNumber (type)
+197:22-197:29 crate::backend::reg::FromAsm (type)
+197:34-197:45 crate::backend::reg::RetReg (type)
+199:34-199:40 crate::backend::reg::Opaque (type)
+199:45-199:49 Self (type)
+200:9-200:13 Self (type)
+202:23-202:34 core
+20:25-20:40 crate::backend::reg::private::Sealed (type)
+213:10-213:15 crate::backend::reg::ToAsm (type)
+213:20-213:37 crate::backend::reg::SyscallNumber (type)
+215:22-215:26 Self (type)
+215:36-215:42 crate::backend::reg::Opaque (type)
+216:34-216:40 crate::backend::reg::Opaque (type)
+222:32-222:41 crate::backend::reg::ArgNumber (type)
+222:53-222:59 crate::backend::reg::Opaque (type)
+222:64-222:79 crate::backend::reg::ArgReg (type)
+223:5-223:11 crate::backend::reg::ArgReg (type)
+225:19-225:30 core
+231:40-231:57 crate::backend::reg::SyscallNumber (type)
+232:5-232:18 crate::backend::reg::SyscallNumber (type)
+234:19-234:30 core
+245:19-245:35 crate::backend::reg::ArgNumber (type)
+245:37-245:43 crate::backend::reg::private::Sealed (type)
+245:48-245:70 crate::backend::reg::ArgReg (type)
+246:15-246:31 crate::backend::reg::RetNumber (type)
+246:33-246:39 crate::backend::reg::private::Sealed (type)
+246:44-246:62 crate::backend::reg::RetReg (type)
+247:14-247:20 crate::backend::reg::private::Sealed (type)
+247:25-247:49 crate::backend::reg::SyscallNumber (type)
+248:10-248:16 crate::backend::reg::private::Sealed (type)
+248:21-248:30 crate::backend::reg::A0 (type)
+249:10-249:16 crate::backend::reg::private::Sealed (type)
+249:21-249:30 crate::backend::reg::A1 (type)
+250:10-250:16 crate::backend::reg::private::Sealed (type)
+250:21-250:30 crate::backend::reg::A2 (type)
+251:10-251:16 crate::backend::reg::private::Sealed (type)
+251:21-251:30 crate::backend::reg::A3 (type)
+252:10-252:16 crate::backend::reg::private::Sealed (type)
+252:21-252:30 crate::backend::reg::A4 (type)
+253:10-253:16 crate::backend::reg::private::Sealed (type)
+253:21-253:30 crate::backend::reg::A5 (type)
+258:10-258:16 crate::backend::reg::private::Sealed (type)
+258:21-258:30 crate::backend::reg::R0 (type)
+29:36-29:42 crate::backend::reg::Opaque (type)
+32:27-32:42 crate::backend::reg::private::Sealed (type)
+41:34-41:40 crate::backend::reg::Opaque (type)
+63:29-63:44 crate::backend::reg::private::Sealed (type)
+64:20-64:22 crate::backend::reg::A0 (type)
+64:6-64:15 crate::backend::reg::ArgNumber (type)
+65:20-65:22 crate::backend::reg::A1 (type)
+65:6-65:15 crate::backend::reg::ArgNumber (type)
+66:20-66:22 crate::backend::reg::A2 (type)
+66:6-66:15 crate::backend::reg::ArgNumber (type)
+67:20-67:22 crate::backend::reg::A3 (type)
+67:6-67:15 crate::backend::reg::ArgNumber (type)
+68:20-68:22 crate::backend::reg::A4 (type)
+68:6-68:15 crate::backend::reg::ArgNumber (type)
+69:20-69:22 crate::backend::reg::A5 (type)
+69:6-69:15 crate::backend::reg::ArgNumber (type)
+78:29-78:44 crate::backend::reg::private::Sealed (type)
+79:20-79:22 crate::backend::reg::R0 (type)
+79:6-79:15 crate::backend::reg::RetNumber (type)
+89:35-89:44 crate::backend::reg::ArgNumber (type)
+90:15-90:21 crate::backend::reg::Opaque (type)
+94:15-94:24 crate::backend::reg::ArgNumber (type)
+94:26-94:31 crate::backend::reg::ToAsm (type)
+94:36-94:51 crate::backend::reg::ArgReg (type)
+96:22-96:26 Self (type)
+96:36-96:42 crate::backend::reg::Opaque (type)
+@src/buffer.rs
+106:22-106:40 crate::buffer::private::Sealed (type)
+109:9-109:18 crate::buffer::Buffer (type)
+110:25-110:34 crate::buffer::Buffer (type)
+112:9-112:18 crate::buffer::Buffer (type)
+113:9-113:18 crate::buffer::Buffer (type)
+114:25-114:34 crate::buffer::Buffer (type)
+116:9-116:18 crate::buffer::Buffer (type)
+118:13-118:22 crate::buffer::Buffer (type)
+118:27-118:47 crate::buffer::SpareCapacity (type)
+120:9-120:27 crate::buffer::private::Sealed (type)
+124:23-124:27 Self (type)
+125:15-125:25 core
+125:34-125:37 core
+129:27-129:31 Self (type)
+129:48-129:52 Self (type)
+134:25-134:43 crate::buffer::private::Sealed (type)
+138:23-138:27 Self (type)
+139:15-139:25 core
+143:27-143:31 Self (type)
+143:48-143:52 Self (type)
+152:9-152:27 crate::buffer::private::Sealed (type)
+156:23-156:27 Self (type)
+157:15-157:25 alloc
+157:34-157:37 alloc
+161:27-161:31 Self (type)
+161:48-161:52 Self (type)
+166:13-166:31 crate::buffer::private::Sealed (type)
+170:23-170:27 Self (type)
+171:15-171:25 core
+171:28-171:32 core
+171:41-171:44 core
+175:27-175:31 Self (type)
+175:48-175:52 Self (type)
+176:35-176:47 core
+179:20-179:45 core
+179:51-179:61 core
+179:64-179:68 core
+179:82-179:85 core
+185:29-185:47 crate::buffer::private::Sealed (type)
+189:23-189:27 Self (type)
+190:15-190:25 core
+190:28-190:32 core
+190:41-190:44 core
+194:27-194:31 Self (type)
+194:48-194:52 Self (type)
+195:35-195:47 core
+198:20-198:45 core
+198:51-198:61 core
+198:64-198:68 core
+198:82-198:85 core
+205:13-205:31 crate::buffer::private::Sealed (type)
+209:23-209:27 Self (type)
+210:15-210:25 alloc
+210:28-210:32 core
+210:41-210:44 alloc
+214:27-214:31 Self (type)
+214:48-214:52 Self (type)
+215:30-215:52 core
+215:35-215:47 core
+218:20-218:45 core
+218:51-218:61 core
+218:64-218:68 core
+218:82-218:85 core
+266:52-266:72 crate::buffer::SpareCapacity (type)
+268:11-268:19 alloc
+274:5-274:18 crate::buffer::SpareCapacity
+278:13-278:31 crate::buffer::private::Sealed (type)
+278:36-278:56 crate::buffer::SpareCapacity (type)
+285:23-285:27 Self (type)
+286:28-286:46 alloc
+287:16-287:26 core
+287:29-287:33 core
+287:43-287:46 core
+291:27-291:31 Self (type)
+291:48-291:52 Self (type)
+293:16-293:23 alloc
+293:31-293:34 alloc
+@src/io/close.rs
+55:5-55:33 crate::backend::io::syscalls::close
+@src/io/dup.rs
+123:57-123:65 crate::backend::io::types::DupFlags (type)
+123:70-123:84 crate::io::errno::Result (alias)
+124:36-124:41 std
+124:5-124:32 crate::backend::io::syscalls::dup3
+44:33-44:52 crate::io::errno::Result (alias)
+45:35-45:40 std
+45:5-45:31 crate::backend::io::syscalls::dup
+89:53-89:67 crate::io::errno::Result (alias)
+90:36-90:41 std
+90:5-90:32 crate::backend::io::syscalls::dup2
+@src/io/errno.rs
+15:40-15:45 crate::backend::io::errno::Errno (type)
+19:6-19:11 crate::backend::io::errno::Errno (type)
+23:17-23:21 Self (type)
+24:36-24:40 core
+24:9-24:29 core
+28:23-28:28 crate::backend::io::errno::Errno (type)
+29:13-29:17 Self (type)
+32:13-32:33 core
+32:41-32:44 core
+41:21-41:26 crate::backend::io::errno::Errno (type)
+42:13-42:17 Self (type)
+45:13-45:33 core
+45:41-45:44 core
+55:23-55:28 crate::backend::io::errno::Errno (type)
+58:11-58:16 crate::backend::io::errno::Errno (type)
+60:18-60:23 crate::backend::io::errno::Errno (type)
+60:28-60:32 Self (type)
+61:37-61:49 src/backend/linux_raw/io/errno.rs:76:6
+61:9-61:13 Self (type)
+61:9-61:32 std
+67:39-67:48 crate::io::errno::Result (alias)
+67:63-67:72 crate::io::errno::Result (alias)
+69:15-69:16 core
+70:13-70:16 core
+70:17-70:22 crate::backend::io::errno::Errno (type)
+@src/io/fcntl.rs
+105:61-105:80 crate::io::errno::Result (alias)
+106:5-106:47 crate::backend::io::syscalls::fcntl_dupfd_cloexec
+106:51-106:56 std
+40:41-40:60 crate::io::errno::Result (alias)
+40:52-40:59 crate::backend::io::types::FdFlags (type)
+41:43-41:48 std
+41:5-41:39 crate::backend::io::syscalls::fcntl_getfd
+68:45-68:52 crate::backend::io::types::FdFlags (type)
+68:57-68:71 crate::io::errno::Result (alias)
+69:43-69:48 std
+69:5-69:39 crate::backend::io::syscalls::fcntl_setfd
+@src/io/ioctl.rs
+26:43-26:57 crate::io::errno::Result (alias)
+29:19-29:49 crate::ioctl::patterns::NoArg (type)
+29:19-29:54 src/ioctl/patterns.rs:34:6
+29:36-29:46 linux_raw_sys
+30:9-30:21 crate::ioctl::ioctl
+44:44-44:58 crate::io::errno::Result (alias)
+47:19-47:50 crate::ioctl::patterns::NoArg (type)
+47:19-47:55 src/ioctl/patterns.rs:34:6
+47:36-47:47 linux_raw_sys
+48:9-48:21 crate::ioctl::ioctl
+64:56-64:70 crate::io::errno::Result (alias)
+67:19-67:60 crate::ioctl::patterns::Setter (type)
+67:19-67:65 src/ioctl/patterns.rs:143:6
+67:37-67:47 linux_raw_sys
+67:72-67:76 core
+68:9-68:21 crate::ioctl::ioctl
+92:44-92:59 crate::io::errno::Result (alias)
+95:19-95:61 crate::ioctl::patterns::Getter (type)
+95:19-95:66 src/ioctl/patterns.rs:88:6
+95:37-95:48 linux_raw_sys
+96:31-96:34 core
+96:9-96:21 crate::ioctl::ioctl
+@src/io/read_write.rs
+101:6-101:29 crate::io::errno::Result (alias)
+103:24-103:52 crate::backend::io::syscalls::pread
+103:56-103:61 std
+103:69-103:78 crate::buffer::private::Sealed::parts_mut
+105:14-105:16 core
+105:21-105:32 crate::buffer::private::Sealed::assume_init
+136:61-136:78 crate::io::errno::Result (alias)
+137:38-137:43 std
+137:5-137:34 crate::backend::io::syscalls::pwrite
+164:64-164:81 crate::io::errno::Result (alias)
+165:37-165:42 std
+165:5-165:33 crate::backend::io::syscalls::readv
+192:58-192:75 crate::io::errno::Result (alias)
+193:38-193:43 std
+193:5-193:34 crate::backend::io::syscalls::writev
+227:78-227:95 crate::io::errno::Result (alias)
+228:38-228:43 std
+228:5-228:34 crate::backend::io::syscalls::preadv
+266:72-266:89 crate::io::errno::Result (alias)
+267:39-267:44 std
+267:5-267:35 crate::backend::io::syscalls::pwritev
+286:12-286:26 crate::backend::io::types::ReadWriteFlags (type)
+287:6-287:23 crate::io::errno::Result (alias)
+288:39-288:44 std
+288:5-288:35 crate::backend::io::syscalls::preadv2
+307:12-307:26 crate::backend::io::types::ReadWriteFlags (type)
+308:6-308:23 crate::io::errno::Result (alias)
+309:40-309:45 std
+309:5-309:36 crate::backend::io::syscalls::pwritev2
+39:28-39:38 crate::buffer::Buffer (type)
+39:65-39:88 crate::io::errno::Result (alias)
+41:24-41:51 crate::backend::io::syscalls::read
+41:55-41:60 std
+41:68-41:77 crate::buffer::private::Sealed::parts_mut
+43:14-43:16 core
+43:21-43:32 crate::buffer::private::Sealed::assume_init
+69:47-69:64 crate::io::errno::Result (alias)
+70:37-70:42 std
+70:5-70:33 crate::backend::io::syscalls::write
+97:29-97:39 crate::buffer::Buffer (type)
+@src/ioctl/linux.rs
+10:10-10:16 crate::ioctl::Opcode (alias)
+11:11-11:17 crate::ioctl::Opcode (alias)
+12:6-12:12 crate::ioctl::Opcode (alias)
+20:28-20:32 crate::ioctl::linux::consts::NONE
+20:9-20:24 crate::ioctl::Direction::None
+21:28-21:32 crate::ioctl::linux::consts::READ
+21:9-21:24 crate::ioctl::Direction::Read
+22:29-22:34 crate::ioctl::linux::consts::WRITE
+22:9-22:25 crate::ioctl::Direction::Write
+23:33-23:37 crate::ioctl::linux::consts::READ
+23:40-23:45 crate::ioctl::linux::consts::WRITE
+23:9-23:29 crate::ioctl::Direction::ReadWrite
+26:28-26:39 crate::ioctl::linux::GROUP_SHIFT
+26:41-26:51 crate::ioctl::linux::GROUP_MASK
+27:32-27:41 crate::ioctl::linux::NUM_SHIFT
+27:43-27:51 crate::ioctl::linux::NUM_MASK
+28:33-28:43 crate::ioctl::linux::SIZE_SHIFT
+28:45-28:54 crate::ioctl::linux::SIZE_MASK
+29:32-29:41 crate::ioctl::linux::DIR_SHIFT
+29:43-29:51 crate::ioctl::linux::DIR_MASK
+32:17-32:23 crate::ioctl::Opcode (alias)
+33:19-33:25 crate::ioctl::Opcode (alias)
+35:18-35:24 crate::ioctl::Opcode (alias)
+36:20-36:26 crate::ioctl::Opcode (alias)
+36:29-36:38 crate::ioctl::linux::NUM_SHIFT
+36:41-36:49 crate::ioctl::linux::NUM_BITS
+37:19-37:25 crate::ioctl::Opcode (alias)
+37:28-37:39 crate::ioctl::linux::GROUP_SHIFT
+37:42-37:52 crate::ioctl::linux::GROUP_BITS
+38:18-38:24 crate::ioctl::Opcode (alias)
+38:27-38:37 crate::ioctl::linux::SIZE_SHIFT
+38:40-38:49 crate::ioctl::linux::consts::SIZE_BITS
+40:17-40:23 crate::ioctl::Opcode (alias)
+40:32-40:40 crate::ioctl::linux::NUM_BITS
+41:19-41:25 crate::ioctl::Opcode (alias)
+41:34-41:44 crate::ioctl::linux::GROUP_BITS
+42:18-42:24 crate::ioctl::Opcode (alias)
+42:33-42:42 crate::ioctl::linux::consts::SIZE_BITS
+43:17-43:23 crate::ioctl::Opcode (alias)
+43:32-43:40 crate::ioctl::linux::consts::DIR_BITS
+59:28-59:34 crate::ioctl::Opcode (alias)
+60:28-60:34 crate::ioctl::Opcode (alias)
+61:29-61:35 crate::ioctl::Opcode (alias)
+62:33-62:39 crate::ioctl::Opcode (alias)
+63:32-63:38 crate::ioctl::Opcode (alias)
+8:10-8:19 crate::ioctl::Direction (type)
+9:12-9:18 crate::ioctl::Opcode (alias)
+@src/ioctl/mod.rs
+101:9-101:24 crate::ioctl::_ioctl_readonly
+106:5-106:23 crate::ioctl::Ioctl::output_from_ptr
+109:47-109:53 crate::ioctl::Opcode (alias)
+109:79-109:98 crate::io::errno::Result (alias)
+109:86-109:97 crate::ioctl::IoctlOutput (alias)
+110:5-110:40 crate::backend::io::syscalls::ioctl
+115:14-115:20 crate::ioctl::Opcode (alias)
+117:13-117:24 crate::ioctl::IoctlOutput (alias)
+117:6-117:25 crate::io::errno::Result (alias)
+118:5-118:49 crate::backend::io::syscalls::ioctl_readonly
+171:25-171:31 crate::ioctl::Opcode (alias)
+187:14-187:25 crate::ioctl::IoctlOutput (alias)
+189:10-189:30 crate::io::errno::Result (alias)
+211:20-211:29 crate::ioctl::Direction (type)
+215:10-215:16 crate::ioctl::Opcode (alias)
+216:30-216:36 crate::ioctl::Opcode (alias)
+216:30-216:41 core
+218:9-218:33 crate::ioctl::linux::compose_opcode
+220:22-220:28 crate::ioctl::Opcode (alias)
+221:23-221:29 crate::ioctl::Opcode (alias)
+222:26-222:32 crate::ioctl::Opcode (alias)
+231:49-231:55 crate::ioctl::Opcode (alias)
+232:25-232:40 crate::ioctl::Direction::None
+232:9-232:24 crate::ioctl::opcode::from_components
+241:52-241:58 crate::ioctl::Opcode (alias)
+242:25-242:40 crate::ioctl::Direction::Read
+242:57-242:74 core
+242:9-242:24 crate::ioctl::opcode::from_components
+251:53-251:59 crate::ioctl::Opcode (alias)
+252:25-252:41 crate::ioctl::Direction::Write
+252:58-252:75 core
+252:9-252:24 crate::ioctl::opcode::from_components
+261:58-261:64 crate::ioctl::Opcode (alias)
+262:25-262:45 crate::ioctl::Direction::ReadWrite
+262:62-262:79 core
+262:9-262:24 crate::ioctl::opcode::from_components
+289:19-289:26 crate::ioctl::_Opcode (alias)
+91:33-91:38 crate::ioctl::Ioctl (type)
+91:64-91:81 crate::io::errno::Result (alias)
+92:17-92:22 std
+93:25-93:31 crate::ioctl::Ioctl::opcode
+94:21-94:27 crate::ioctl::Ioctl::as_ptr
+98:21-98:35 crate::ioctl::Ioctl::IS_MUTATING
+99:9-99:15 crate::ioctl::_ioctl
+@src/ioctl/patterns.rs
+100:20-100:24 Self (type)
+101:21-101:31 core
+101:34-101:38 core
+104:34-104:45 crate::ioctl::IoctlOutput (alias)
+104:71-104:91 crate::io::errno::Result (alias)
+104:78-104:82 Self (type)
+105:16-105:20 core
+105:33-105:37 core
+105:9-105:11 core
+118:33-118:39 crate::ioctl::Opcode (alias)
+123:20-123:26 crate::ioctl::Opcode (alias)
+123:62-123:83 crate::ioctl::patterns::Setter (type)
+124:13-124:17 Self (type)
+125:11-125:22 core
+126:14-126:19 core
+127:14-127:19 core
+128:14-128:20 core
+132:20-132:26 crate::ioctl::Opcode (alias)
+132:35-132:56 crate::ioctl::patterns::Setter (type)
+141:46-141:50 Self (type)
+142:9-142:13 Self (type)
+146:27-146:33 crate::ioctl::Opcode (alias)
+146:42-146:47 crate::ioctl::Ioctl (type)
+146:52-146:73 crate::ioctl::patterns::Setter (type)
+151:16-151:20 Self (type)
+151:25-151:37 crate::ioctl::Opcode (alias)
+155:20-155:24 Self (type)
+156:34-156:38 core
+159:34-159:45 crate::ioctl::IoctlOutput (alias)
+159:69-159:89 crate::io::errno::Result (alias)
+159:76-159:80 Self (type)
+160:9-160:11 core
+173:38-173:44 crate::ioctl::Opcode (alias)
+178:24-178:30 crate::ioctl::Opcode (alias)
+178:39-178:65 crate::ioctl::patterns::Updater (type)
+17:32-17:38 crate::ioctl::Opcode (alias)
+187:48-187:52 Self (type)
+188:9-188:13 Self (type)
+192:31-192:37 crate::ioctl::Opcode (alias)
+192:42-192:47 crate::ioctl::Ioctl (type)
+192:52-192:74 crate::ioctl::patterns::Updater (type)
+197:16-197:20 Self (type)
+197:25-197:37 crate::ioctl::Opcode (alias)
+19:20-19:26 crate::ioctl::Opcode (alias)
+19:43-19:56 crate::ioctl::patterns::NoArg (type)
+201:20-201:24 Self (type)
+202:32-202:36 core
+205:40-205:51 crate::ioctl::IoctlOutput (alias)
+205:78-205:88 crate::io::errno::Result (alias)
+206:9-206:11 core
+20:13-20:17 Self (type)
+216:40-216:46 crate::ioctl::Opcode (alias)
+21:11-21:22 core
+21:32-21:37 core
+21:47-21:53 core
+223:20-223:26 crate::ioctl::Opcode (alias)
+223:28-223:49 crate::ioctl::patterns::IntegerSetter (type)
+232:52-232:56 Self (type)
+233:9-233:13 Self (type)
+244:63-244:67 Self (type)
+245:9-245:13 Self (type)
+249:27-249:33 crate::ioctl::Opcode (alias)
+249:35-249:40 crate::ioctl::Ioctl (type)
+249:45-249:66 crate::ioctl::patterns::IntegerSetter (type)
+254:16-254:20 Self (type)
+254:25-254:37 crate::ioctl::Opcode (alias)
+258:20-258:24 Self (type)
+25:20-25:26 crate::ioctl::Opcode (alias)
+25:28-25:41 crate::ioctl::patterns::NoArg (type)
+263:15-263:26 crate::ioctl::IoctlOutput (alias)
+265:10-265:30 crate::io::errno::Result (alias)
+265:17-265:21 Self (type)
+266:9-266:11 core
+32:34-32:38 Self (type)
+33:9-33:13 Self (type)
+37:27-37:33 crate::ioctl::Opcode (alias)
+37:35-37:40 crate::ioctl::Ioctl (type)
+37:45-37:58 crate::ioctl::patterns::NoArg (type)
+42:16-42:20 Self (type)
+42:25-42:37 crate::ioctl::Opcode (alias)
+46:20-46:24 Self (type)
+47:9-47:28 core
+50:34-50:45 crate::ioctl::IoctlOutput (alias)
+50:69-50:89 crate::io::errno::Result (alias)
+50:76-50:80 Self (type)
+51:9-51:11 core
+64:33-64:39 crate::ioctl::Opcode (alias)
+69:20-69:26 crate::ioctl::Opcode (alias)
+69:51-69:73 crate::ioctl::patterns::Getter (type)
+70:13-70:17 Self (type)
+71:11-71:22 core
+71:33-71:38 core
+71:48-71:54 core
+75:20-75:26 crate::ioctl::Opcode (alias)
+75:36-75:58 crate::ioctl::patterns::Getter (type)
+84:34-84:38 Self (type)
+85:9-85:13 Self (type)
+86:21-86:45 core
+91:27-91:33 crate::ioctl::Opcode (alias)
+91:43-91:48 crate::ioctl::Ioctl (type)
+91:53-91:75 crate::ioctl::patterns::Getter (type)
+96:16-96:20 Self (type)
+96:25-96:37 crate::ioctl::Opcode (alias)
+@src/utils.rs
+26:9-26:13 core
+27:17-27:21 core
+27:9-27:13 core
+35:9-35:13 core
+36:17-36:25 core
+36:9-36:13 core
+44:25-44:36 core
+44:37-44:49 core
+44:53-44:60 core
+45:31-45:44 core
+47:16-47:20 core
+50:24-50:28 core
+50:5-50:17 core

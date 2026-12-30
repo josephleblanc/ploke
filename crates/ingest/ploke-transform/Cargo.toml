@@ -35,5 +35,7 @@ default = ["type_bearing_ids", "typed_type_graph"]
 debug = []
 type_bearing_ids = []
 typed_type_graph = ["syn_parser/typed_type_graph"]
+# Tables of what the code of functions, consts and statics names.
+body_uses = ["syn_parser/body_uses"]
 # get relations to have a mapping to higher level abstractions.
 level_up_relations = []

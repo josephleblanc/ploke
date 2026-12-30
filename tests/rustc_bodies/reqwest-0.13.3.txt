@@ -1,0 +1,3493 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/async_impl/body.rs
+115:30-115:34 crate::async_impl::body::Body (type)
+116:24-116:34 bytes
+116:9-116:13 crate::async_impl::body::Body (type)
+116:9-116:23 src/async_impl/body.rs:123:6
+119:45-119:49 crate::async_impl::body::Body (type)
+120:9-120:13 crate::async_impl::body::Body (type)
+121:20-121:35 crate::async_impl::body::Inner::Reusable
+138:33-138:37 crate::async_impl::body::Body (type)
+146:21-146:34 crate::async_impl::body::IntoBytesBody (type)
+146:45-146:52 http_body_util
+146:53-146:63 core
+146:65-146:70 http_body_util
+148:9-148:13 crate::async_impl::body::Body (type)
+149:20-149:36 crate::async_impl::body::Inner::Streaming
+153:30-153:34 Self (type)
+153:46-153:50 crate::async_impl::body::Body (type)
+155:13-155:28 crate::async_impl::body::Inner::Reusable
+155:43-155:47 core
+155:48-155:52 crate::async_impl::body::Body (type)
+155:48-155:62 src/async_impl/body.rs:123:6
+155:69-155:74 core
+156:13-156:29 crate::async_impl::body::Inner::Streaming (type)
+156:40-156:44 core
+169:18-169:22 crate::async_impl::body::Body (type)
+171:21-171:25 crate::async_impl::body::Body (type)
+172:9-172:13 crate::async_impl::body::Body (type)
+172:9-172:20 src/async_impl/body.rs:117:6
+189:22-189:26 crate::async_impl::body::Body (type)
+191:30-191:34 crate::async_impl::body::Body (type)
+192:9-192:13 crate::async_impl::body::Body (type)
+192:9-192:23 src/async_impl/body.rs:123:6
+196:24-196:28 crate::async_impl::body::Body (type)
+198:30-198:34 crate::async_impl::body::Body (type)
+199:28-199:32 core
+199:9-199:13 crate::async_impl::body::Body (type)
+199:9-199:23 src/async_impl/body.rs:123:6
+19:12-19:17 crate::async_impl::body::Inner (type)
+203:30-203:34 crate::async_impl::body::Body (type)
+205:34-205:38 crate::async_impl::body::Body (type)
+206:24-206:42 bytes
+206:9-206:13 crate::async_impl::body::Body (type)
+206:9-206:23 src/async_impl/body.rs:123:6
+210:23-210:27 crate::async_impl::body::Body (type)
+212:27-212:31 crate::async_impl::body::Body (type)
+213:26-213:30 core
+213:9-213:13 crate::async_impl::body::Body (type)
+213:9-213:23 src/async_impl/body.rs:123:6
+217:29-217:33 crate::async_impl::body::Body (type)
+219:33-219:37 crate::async_impl::body::Body (type)
+220:11-220:19 core
+220:22-220:26 core
+233:21-233:25 crate::async_impl::body::Body (type)
+234:13-234:17 Self (type)
+235:11-235:23 core
+235:32-235:38 core
+239:19-239:23 crate::async_impl::body::Body (type)
+241:18-241:30 crate::error::Error (type)
+244:28-244:32 Self (type)
+246:48-246:52 Self (type)
+246:61-246:65 Self (type)
+247:15-247:25 core
+248:13-248:28 crate::async_impl::body::Inner::Reusable
+249:33-249:42 bytes
+250:24-250:32 bytes
+251:21-251:32 core
+251:33-251:37 core
+253:21-253:32 core
+253:33-253:37 core
+253:38-253:40 core
+253:41-253:65 http_body
+256:13-256:29 crate::async_impl::body::Inner::Streaming
+256:47-256:58 core
+257:24-257:32 core
+257:39-257:49 http_body
+258:22-258:25 core
+258:48-258:55 core
+258:56-258:74 crate::error::body
+263:19-263:23 Self (type)
+265:13-265:28 crate::async_impl::body::Inner::Reusable
+265:43-265:74 http_body
+265:81-265:84 bytes
+266:13-266:29 crate::async_impl::body::Inner::Streaming
+266:48-266:57 http_body
+270:23-270:27 Self (type)
+272:13-272:28 crate::async_impl::body::Inner::Reusable
+272:49-272:57 bytes
+273:13-273:29 crate::async_impl::body::Inner::Streaming
+273:48-273:61 http_body
+280:70-280:89 crate::async_impl::body::TotalTimeoutBody (type)
+281:5-281:21 crate::async_impl::body::TotalTimeoutBody (type)
+287:67-287:85 crate::async_impl::body::ReadTimeoutBody (type)
+288:5-288:20 crate::async_impl::body::ReadTimeoutBody (type)
+290:16-290:20 core
+295:31-295:50 crate::async_impl::body::TotalTimeoutBody (type)
+301:18-301:30 crate::error::Error (type)
+304:24-304:28 Self (type)
+306:48-306:52 Self (type)
+306:61-306:65 Self (type)
+307:25-307:32 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+308:16-308:27 core
+308:47-308:53 core
+308:56-308:60 core
+309:20-309:31 core
+309:32-309:36 core
+309:37-309:40 core
+309:41-309:59 crate::error::body
+309:60-309:82 crate::error::TimedOut
+311:9-311:20 core
+312:31-312:41 http_body
+313:18-313:21 core
+313:44-313:51 core
+313:52-313:70 crate::error::body
+318:19-318:23 Self (type)
+319:20-319:29 http_body
+323:23-323:27 Self (type)
+324:20-324:33 http_body
+328:31-328:49 crate::async_impl::body::ReadTimeoutBody (type)
+334:18-334:30 crate::error::Error (type)
+337:24-337:28 Self (type)
+339:48-339:52 Self (type)
+339:61-339:65 Self (type)
+340:29-340:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+343:35-343:39 core
+343:59-343:65 core
+343:68-343:78 core
+346:24-346:27 core
+346:28-346:32 core
+346:33-346:51 tokio
+347:24-347:30 core
+347:33-347:43 core
+347:46-347:52 core
+351:16-351:27 core
+351:47-351:51 core
+352:20-352:31 core
+352:32-352:36 core
+352:37-352:40 core
+352:41-352:59 crate::error::body
+352:60-352:82 crate::error::TimedOut
+355:38-355:48 http_body
+356:14-356:17 core
+356:40-356:47 core
+356:48-356:66 crate::error::body
+358:20-358:23 core
+358:24-358:28 core
+359:9-359:20 core
+363:19-363:23 Self (type)
+364:20-364:29 http_body
+368:23-368:27 Self (type)
+369:20-369:33 http_body
+376:36-376:48 crate::async_impl::body::ResponseBody (alias)
+383:10-383:17 http_body_util
+383:18-383:25 crate::async_impl::body::box_err
+383:27-383:32 http_body_util
+390:6-390:18 crate::async_impl::body::ResponseBody (alias)
+398:10-398:14 core
+398:23-398:27 core
+399:24-399:41 crate::async_impl::body::with_read_timeout
+399:54-399:61 http_body_util
+399:62-399:69 crate::async_impl::body::box_err
+400:13-400:26 crate::async_impl::body::total_timeout
+400:40-400:47 http_body_util
+400:48-400:55 crate::async_impl::body::box_err
+400:57-400:62 http_body_util
+402:10-402:14 core
+402:23-402:27 core
+402:32-402:45 crate::async_impl::body::total_timeout
+402:59-402:66 http_body_util
+402:67-402:74 crate::async_impl::body::box_err
+402:76-402:81 http_body_util
+403:10-403:14 core
+403:16-403:20 core
+403:31-403:48 crate::async_impl::body::with_read_timeout
+403:61-403:68 http_body_util
+403:69-403:76 crate::async_impl::body::box_err
+403:78-403:83 http_body_util
+404:10-404:14 core
+404:16-404:20 core
+404:30-404:37 http_body_util
+404:38-404:45 crate::async_impl::body::box_err
+404:47-404:52 http_body_util
+412:9-412:13 core
+426:31-426:47 crate::async_impl::body::IntoBytesBody (type)
+435:24-435:28 Self (type)
+437:48-437:52 Self (type)
+437:61-437:65 Self (type)
+438:27-438:34 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+438:43-438:53 http_body
+439:13-439:17 core
+439:18-439:20 core
+439:28-439:39 core
+439:40-439:44 core
+439:45-439:47 core
+439:50-439:58 http_body
+439:59-439:69 core
+440:13-440:17 core
+440:18-440:21 core
+440:29-440:40 core
+440:41-440:45 core
+440:46-440:49 core
+441:13-441:17 core
+441:21-441:32 core
+441:33-441:37 core
+446:19-446:23 Self (type)
+447:20-447:29 http_body
+451:23-451:27 Self (type)
+452:20-452:33 http_body
+49:6-49:10 crate::async_impl::body::Body (type)
+53:22-53:26 Self (type)
+55:13-55:28 crate::async_impl::body::Inner::Reusable
+55:39-55:43 core
+55:50-55:56 core
+56:13-56:29 crate::async_impl::body::Inner::Streaming
+56:37-56:41 core
+@src/async_impl/client.rs
+1002:36-1002:41 hyper_util
+1002:60-1002:65 src/connect.rs:168:6
+1003:29-1003:41 crate::async_impl::client::HyperService (type)
+1008:25-1008:44 crate::redirect::TowerRedirectPolicy (type)
+1008:25-1008:49 src/redirect.rs:280:6
+1009:15-1009:27 src/redirect.rs:285:6
+100:13-100:19 crate::async_impl::client::Config (type)
+1010:18-1010:33 src/redirect.rs:290:6
+1014:48-1014:59 src/retry.rs:216:6
+1016:19-1016:43 tower
+1016:57-1016:62 core
+1020:21-1020:48 tower_http
+1020:70-1020:75 core
+1043:12-1043:18 crate::async_impl::client::Client (type)
+1043:9-1043:11 core
+1044:20-1044:28 alloc
+1044:29-1044:38 crate::async_impl::client::ClientRef (type)
+1086:32-1086:45 crate::config::RequestConfig (type)
+1086:32-1086:50 src/config.rs:55:6
+1119:30-1119:34 Self (type)
+1119:49-1119:62 crate::async_impl::client::ClientBuilder (type)
+1124:21-1124:29 core
+1125:13-1125:15 core
+1126:37-1126:43 http
+1126:44-1126:54 http
+1128:13-1128:16 core
+1129:37-1129:41 core
+1129:42-1129:63 crate::error::builder
+1129:66-1129:70 core
+1157:32-1157:36 Self (type)
+1157:61-1157:74 crate::async_impl::client::ClientBuilder (type)
+1158:37-1158:41 http
+1159:33-1159:39 http
+1159:51-1159:56 core
+124:18-124:25 crate::async_impl::client::Accepts (type)
+125:21-125:28 crate::async_impl::client::Accepts (type)
+126:9-126:16 crate::async_impl::client::Accepts (type)
+1309:20-1309:24 Self (type)
+1309:29-1309:42 crate::async_impl::client::ClientBuilder (type)
+1326:22-1326:26 Self (type)
+1326:31-1326:44 crate::async_impl::client::ClientBuilder (type)
+1343:20-1343:24 Self (type)
+1343:29-1343:42 crate::async_impl::client::ClientBuilder (type)
+1360:23-1360:27 Self (type)
+1360:32-1360:45 crate::async_impl::client::ClientBuilder (type)
+1377:25-1377:29 Self (type)
+1377:39-1377:55 crate::redirect::Policy (type)
+1377:60-1377:73 crate::async_impl::client::ClientBuilder (type)
+1385:24-1385:28 Self (type)
+1385:47-1385:60 crate::async_impl::client::ClientBuilder (type)
+1396:22-1396:26 Self (type)
+1396:36-1396:57 crate::retry::Builder (type)
+1396:62-1396:75 crate::async_impl::client::ClientBuilder (type)
+1408:22-1408:26 Self (type)
+1408:35-1408:40 crate::proxy::Proxy (type)
+1408:45-1408:58 crate::async_impl::client::ClientBuilder (type)
+1409:29-1409:33 alloc
+1409:40-1409:52 src/proxy.rs:424:6
+141:12-141:23 crate::async_impl::client::HyperClient (alias)
+1421:25-1421:29 Self (type)
+1421:34-1421:47 crate::async_impl::client::ClientBuilder (type)
+1422:29-1422:34 alloc
+1435:24-1435:28 Self (type)
+1435:52-1435:65 crate::async_impl::client::ClientBuilder (type)
+1436:31-1436:35 core
+1447:29-1447:33 Self (type)
+1447:57-1447:70 crate::async_impl::client::ClientBuilder (type)
+1448:36-1448:40 core
+144:29-144:58 crate::async_impl::body::Body (type)
+144:65-144:77 crate::async_impl::client::HyperService (type)
+145:18-145:30 crate::error::Error (type)
+1460:32-1460:36 Self (type)
+1460:60-1460:73 crate::async_impl::client::ClientBuilder (type)
+1461:39-1461:43 core
+1471:35-1471:39 Self (type)
+1471:59-1471:72 crate::async_impl::client::ClientBuilder (type)
+147:54-147:58 Self (type)
+147:70-147:74 Self (type)
+1483:37-1483:41 Self (type)
+1483:54-1483:67 crate::async_impl::client::ClientBuilder (type)
+1487:45-1487:49 core
+1494:39-1494:43 Self (type)
+1494:60-1494:73 crate::async_impl::client::ClientBuilder (type)
+149:24-149:28 Self (type)
+149:71-149:75 Self (type)
+1500:41-1500:45 Self (type)
+1500:50-1500:63 crate::async_impl::client::ClientBuilder (type)
+150:20-150:30 tower_service
+150:35-150:42 core
+150:43-150:64 crate::error::request
+1511:13-1511:17 Self (type)
+1513:10-1513:23 crate::async_impl::client::ClientBuilder (type)
+1520:58-1520:62 Self (type)
+1520:80-1520:93 crate::async_impl::client::ClientBuilder (type)
+1531:13-1531:17 Self (type)
+1533:10-1533:23 crate::async_impl::client::ClientBuilder (type)
+153:18-153:22 Self (type)
+153:44-153:73 crate::async_impl::body::Body (type)
+153:79-153:83 Self (type)
+1540:27-1540:31 Self (type)
+1540:36-1540:49 crate::async_impl::client::ClientBuilder (type)
+1541:41-1541:63 crate::async_impl::client::HttpVersionPref::Http1
+1546:33-1546:37 Self (type)
+1546:42-1546:55 crate::async_impl::client::ClientBuilder (type)
+154:32-154:37 core
+1554:38-1554:42 Self (type)
+1554:47-1554:60 crate::async_impl::client::ClientBuilder (type)
+1555:41-1555:63 crate::async_impl::client::HttpVersionPref::Http2
+155:25-155:42 core
+156:37-156:41 tower_service
+156:53-156:60 core
+156:61-156:82 crate::error::request
+156:9-156:17 alloc
+1572:49-1572:53 Self (type)
+1572:86-1572:99 crate::async_impl::client::ClientBuilder (type)
+1573:59-1573:63 core
+1583:13-1583:17 Self (type)
+1585:10-1585:23 crate::async_impl::client::ClientBuilder (type)
+1586:63-1586:67 core
+1596:38-1596:42 Self (type)
+1596:62-1596:75 crate::async_impl::client::ClientBuilder (type)
+1606:37-1606:41 Self (type)
+1606:74-1606:87 crate::async_impl::client::ClientBuilder (type)
+1607:47-1607:51 core
+1616:43-1616:47 Self (type)
+1616:80-1616:93 crate::async_impl::client::ClientBuilder (type)
+1617:50-1617:54 core
+1628:13-1628:17 Self (type)
+162:14-162:21 crate::async_impl::client::Accepts (type)
+1630:10-1630:23 crate::async_impl::client::ClientBuilder (type)
+1631:58-1631:62 core
+1642:41-1642:45 Self (type)
+1642:69-1642:82 crate::async_impl::client::ClientBuilder (type)
+1643:48-1643:52 core
+1655:44-1655:48 Self (type)
+1655:68-1655:81 crate::async_impl::client::ClientBuilder (type)
+1665:28-1665:32 Self (type)
+1665:52-1665:65 crate::async_impl::client::ClientBuilder (type)
+1684:33-1684:37 Self (type)
+1684:51-1684:64 crate::async_impl::client::ClientBuilder (type)
+1688:42-1688:46 core
+1736:26-1736:30 Self (type)
+1736:52-1736:65 crate::async_impl::client::ClientBuilder (type)
+1737:33-1737:37 core
+1737:48-1737:57 alloc
+1744:33-1744:37 Self (type)
+1744:50-1744:63 crate::async_impl::client::ClientBuilder (type)
+1748:41-1748:45 core
+1755:42-1755:46 Self (type)
+1755:59-1755:72 crate::async_impl::client::ClientBuilder (type)
+1759:50-1759:54 core
+1766:41-1766:45 Self (type)
+1766:62-1766:75 crate::async_impl::client::ClientBuilder (type)
+1770:53-1770:57 core
+1781:36-1781:40 Self (type)
+1781:53-1781:66 crate::async_impl::client::ClientBuilder (type)
+1785:44-1785:48 core
+1803:28-1803:32 Self (type)
+1803:45-1803:63 crate::connect::uds::UnixSocketProvider (type)
+1803:68-1803:81 crate::async_impl::client::ClientBuilder (type)
+1804:35-1804:39 core
+1804:45-1804:61 crate::connect::uds::UnixSocketProvider::reqwest_uds_path
+1804:62-1804:91 crate::connect::uds::Internal
+1804:93-1804:97 core
+180:22-180:30 crate::tls::Identity (type)
+181:18-181:30 crate::proxy::Matcher (type)
+183:22-183:38 crate::redirect::Policy (type)
+184:19-184:40 crate::retry::Builder (type)
+1852:13-1852:17 Self (type)
+1853:41-1853:52 crate::tls::Certificate (type)
+1854:10-1854:23 crate::async_impl::client::ClientBuilder (type)
+1855:32-1855:38 core
+1876:31-1876:35 Self (type)
+1876:69-1876:80 crate::tls::Certificate (type)
+1876:86-1876:99 crate::async_impl::client::ClientBuilder (type)
+1877:32-1877:38 core
+1885:37-1885:41 Self (type)
+1885:49-1885:60 crate::tls::Certificate (type)
+1885:65-1885:78 crate::async_impl::client::ClientBuilder (type)
+1886:32-1886:36 alloc
+189:21-189:32 crate::tls::Certificate (type)
+1906:13-1906:17 Self (type)
+1907:40-1907:65 crate::tls::CertificateRevocationList (type)
+1908:10-1908:23 crate::async_impl::client::ClientBuilder (type)
+1909:26-1909:32 core
+1916:24-1916:28 Self (type)
+1916:35-1916:60 crate::tls::CertificateRevocationList (type)
+1916:65-1916:78 crate::async_impl::client::ClientBuilder (type)
+1917:26-1917:30 alloc
+1925:13-1925:17 Self (type)
+1926:40-1926:65 crate::tls::CertificateRevocationList (type)
+1927:10-1927:23 crate::async_impl::client::ClientBuilder (type)
+1928:26-1928:32 core
+193:15-193:40 crate::tls::CertificateRevocationList (type)
+1940:25-1940:29 Self (type)
+1940:41-1940:49 crate::tls::Identity (type)
+1940:54-1940:67 crate::async_impl::client::ClientBuilder (type)
+1941:32-1941:36 core
+195:29-195:41 crate::tls::Version (type)
+1971:13-1971:17 Self (type)
+1973:10-1973:23 crate::async_impl::client::ClientBuilder (type)
+197:29-197:41 crate::tls::Version (type)
+1980:44-1980:48 Self (type)
+1980:84-1980:97 crate::async_impl::client::ClientBuilder (type)
+1981:14-1981:49 src/async_impl/client.rs:1976:6
+2005:48-2005:52 Self (type)
+2005:85-2005:98 crate::async_impl::client::ClientBuilder (type)
+2012:40-2012:44 Self (type)
+2012:77-2012:90 crate::async_impl::client::ClientBuilder (type)
+2013:14-2013:45 src/async_impl/client.rs:2008:6
+201:10-201:20 crate::tls::TlsBackend (type)
+2029:24-2029:28 Self (type)
+2029:48-2029:61 crate::async_impl::client::ClientBuilder (type)
+202:27-202:46 crate::connect::BoxedConnectorLayer (alias)
+203:24-203:39 crate::async_impl::client::HttpVersionPref (type)
+2054:32-2054:36 Self (type)
+2054:47-2054:59 crate::tls::Version (type)
+2054:64-2054:77 crate::async_impl::client::ClientBuilder (type)
+2055:39-2055:43 core
+2061:28-2061:32 Self (type)
+2061:43-2061:55 crate::tls::Version (type)
+2061:60-2061:73 crate::async_impl::client::ClientBuilder (type)
+2062:14-2062:29 src/async_impl/client.rs:2057:6
+2088:32-2088:36 Self (type)
+2088:47-2088:59 crate::tls::Version (type)
+2088:64-2088:77 crate::async_impl::client::ClientBuilder (type)
+2089:39-2089:43 core
+2095:28-2095:32 Self (type)
+2095:43-2095:55 crate::tls::Version (type)
+2095:60-2095:73 crate::async_impl::client::ClientBuilder (type)
+2096:14-2096:29 src/async_impl/client.rs:2091:6
+2130:35-2130:39 Self (type)
+2130:44-2130:57 crate::async_impl::client::ClientBuilder (type)
+2131:27-2131:45 crate::tls::TlsBackend::Rustls
+2138:27-2138:31 Self (type)
+2138:36-2138:49 crate::async_impl::client::ClientBuilder (type)
+2139:14-2139:32 src/async_impl/client.rs:2133:6
+2169:42-2169:46 Self (type)
+2169:66-2169:79 crate::async_impl::client::ClientBuilder (type)
+2170:23-2170:27 core
+2182:20-2182:24 core
+2183:44-2183:56 core
+2185:32-2185:36 core
+2185:39-2185:45 core
+2186:27-2186:62 crate::tls::TlsBackend::BuiltRustls
+2193:27-2193:71 crate::tls::TlsBackend::UnknownPreconfigured
+2199:34-2199:38 Self (type)
+2199:58-2199:71 crate::async_impl::client::ClientBuilder (type)
+2200:14-2200:39 src/async_impl/client.rs:2195:6
+2214:25-2214:29 Self (type)
+2214:50-2214:63 crate::async_impl::client::ClientBuilder (type)
+2222:27-2222:31 Self (type)
+2222:51-2222:64 crate::async_impl::client::ClientBuilder (type)
+2252:27-2252:31 Self (type)
+2252:36-2252:49 crate::async_impl::client::ClientBuilder (type)
+2268:20-2268:24 Self (type)
+2268:61-2268:74 crate::async_impl::client::ClientBuilder (type)
+2269:14-2269:30 src/async_impl/client.rs:2281:6
+2276:33-2276:37 Self (type)
+2276:78-2276:91 crate::async_impl::client::ClientBuilder (type)
+2279:14-2279:20 std
+2279:28-2279:46 alloc
+2279:56-2279:62 alloc
+2287:32-2287:36 Self (type)
+2287:54-2287:67 crate::async_impl::client::ClientBuilder (type)
+2289:12-2289:44 crate::dns::resolve::IntoResolve (type)
+2291:36-2291:40 core
+2291:50-2291:62 crate::dns::resolve::IntoResolve::into_resolve
+2435:35-2435:39 Self (type)
+2435:54-2435:67 crate::async_impl::client::ClientBuilder (type)
+2437:18-2437:39 crate::connect::BoxedConnectorService (alias)
+2439:21-2439:31 crate::connect::sealed::Unnameable (type)
+2439:44-2439:48 crate::connect::sealed::Conn (type)
+2439:58-2439:66 crate::error::BoxError (alias)
+243:19-243:31 crate::error::Error (type)
+2440:32-2440:42 crate::connect::sealed::Unnameable (type)
+2442:21-2442:50 tower
+2444:38-2444:42 alloc
+2450:55-2450:64 crate::connect::Connector (type)
+2450:66-2450:77 crate::async_impl::body::Body (type)
+2452:18-2452:24 crate::async_impl::client::Client (type)
+2453:21-2453:25 Self (type)
+2454:9-2454:13 Self (type)
+2454:9-2454:18 src/async_impl/client.rs:2479:6
+2464:14-2464:57 rustls
+2464:5-2464:13 alloc
+2467:6-2467:12 crate::async_impl::client::Client (type)
+2477:21-2477:27 crate::async_impl::client::Client (type)
+2478:30-2478:35 src/async_impl/client.rs:1095:6
+2478:38-2478:44 core
+2478:9-2478:22 crate::async_impl::client::ClientBuilder (type)
+2478:9-2478:27 src/async_impl/client.rs:393:6
+2484:25-2484:38 crate::async_impl::client::ClientBuilder (type)
+2485:9-2485:22 crate::async_impl::client::ClientBuilder (type)
+2485:9-2485:27 src/async_impl/client.rs:393:6
+2493:19-2493:26 crate::into_url::IntoUrl (type)
+2493:29-2493:33 Self (type)
+2493:46-2493:60 crate::async_impl::request::RequestBuilder (type)
+2494:14-2494:21 src/async_impl/client.rs:2553:6
+2494:22-2494:33 http
+2502:20-2502:27 crate::into_url::IntoUrl (type)
+2502:30-2502:34 Self (type)
+2502:47-2502:61 crate::async_impl::request::RequestBuilder (type)
+2503:14-2503:21 src/async_impl/client.rs:2553:6
+2503:22-2503:34 http
+2511:19-2511:26 crate::into_url::IntoUrl (type)
+2511:29-2511:33 Self (type)
+2511:46-2511:60 crate::async_impl::request::RequestBuilder (type)
+2512:14-2512:21 src/async_impl/client.rs:2553:6
+2512:22-2512:33 http
+2520:21-2520:28 crate::into_url::IntoUrl (type)
+2520:31-2520:35 Self (type)
+2520:48-2520:62 crate::async_impl::request::RequestBuilder (type)
+2521:14-2521:21 src/async_impl/client.rs:2553:6
+2521:22-2521:35 http
+2529:22-2529:29 crate::into_url::IntoUrl (type)
+2529:32-2529:36 Self (type)
+2529:49-2529:63 crate::async_impl::request::RequestBuilder (type)
+2530:14-2530:21 src/async_impl/client.rs:2553:6
+2530:22-2530:36 http
+2538:20-2538:27 crate::into_url::IntoUrl (type)
+2538:30-2538:34 Self (type)
+2538:47-2538:61 crate::async_impl::request::RequestBuilder (type)
+2539:14-2539:21 src/async_impl/client.rs:2553:6
+2539:22-2539:34 http
+2550:23-2550:30 crate::into_url::IntoUrl (type)
+2550:33-2550:37 Self (type)
+2550:66-2550:80 crate::async_impl::request::RequestBuilder (type)
+2551:23-2551:31 crate::into_url::IntoUrlSealed::into_url
+2551:34-2551:37 core
+2551:49-2551:56 crate::async_impl::request::Request (type)
+2551:49-2551:61 src/async_impl/request.rs:56:6
+2552:34-2552:39 core
+2552:9-2552:23 crate::async_impl::request::RequestBuilder (type)
+2552:9-2552:28 src/async_impl/request.rs:186:6
+2568:10-2568:14 Self (type)
+2569:18-2569:25 crate::async_impl::request::Request (type)
+2570:38-2570:46 crate::async_impl::response::Response (type)
+2570:48-2570:60 crate::error::Error (type)
+2571:14-2571:29 src/async_impl/client.rs:2652:6
+2574:36-2574:40 Self (type)
+2574:47-2574:54 crate::async_impl::request::Request (type)
+2574:59-2574:66 crate::async_impl::client::Pending (type)
+2575:73-2575:79 src/async_impl/request.rs:168:6
+2576:12-2576:34 core
+2576:16-2576:22 url
+2576:38-2576:61 core
+2576:42-2576:48 url
+2577:20-2577:27 crate::async_impl::client::Pending (type)
+2577:20-2577:36 src/async_impl/client.rs:3015:6
+2577:37-2577:58 crate::error::url_bad_scheme
+2581:12-2581:33 core
+2581:37-2581:60 core
+2581:41-2581:47 url
+2582:20-2582:27 crate::async_impl::client::Pending (type)
+2582:20-2582:36 src/async_impl/client.rs:3015:6
+2582:37-2582:58 crate::error::url_bad_scheme
+2587:30-2587:48 core
+2588:20-2588:33 http
+2588:51-2588:56 http
+2589:23-2589:29 http
+2589:36-2589:41 core
+2593:25-2593:32 crate::into_url::try_uri
+2594:13-2594:15 core
+2595:25-2595:32 crate::async_impl::client::Pending (type)
+2595:25-2595:41 src/async_impl/client.rs:3015:6
+2595:42-2595:64 crate::error::url_invalid_uri
+2598:25-2598:39 core
+2598:40-2598:44 crate::async_impl::body::Body (type)
+2598:40-2598:51 src/async_impl/body.rs:117:6
+2600:14-2600:24 src/async_impl/client.rs:2676:6
+2601:14-2601:34 src/async_impl/client.rs:2695:6
+2603:23-2603:46 http
+2604:14-2604:20 http
+2604:28-2604:33 core
+2605:14-2605:17 http
+2606:14-2606:21 http
+2617:39-2617:43 http
+2617:50-2617:56 core
+2618:22-2618:33 http
+2618:46-2618:51 core
+2619:33-2619:49 core
+2619:50-2619:55 core
+2620:17-2620:40 crate::async_impl::client::ResponseFuture::Default
+2620:47-2620:51 tower_service
+2624:29-2626:27 core
+2627:14-2627:19 src/config.rs:79:6
+2628:14-2628:20 core
+2629:14-2629:17 core
+2629:18-2629:36 tokio
+262:34-262:41 crate::dns::resolve::Resolve (type)
+2630:14-2630:17 core
+2630:18-2630:26 alloc
+2632:32-2634:26 core
+2635:14-2635:17 core
+2635:18-2635:36 tokio
+2636:14-2636:17 core
+2636:18-2636:26 alloc
+2638:9-2638:16 crate::async_impl::client::Pending (type)
+2639:20-2639:41 crate::async_impl::client::PendingInner::Request
+2639:42-2639:50 alloc
+2639:51-2639:65 crate::async_impl::client::PendingRequest (type)
+2644:36-2644:41 core
+2649:31-2649:54 core
+2654:20-2654:24 Self (type)
+2655:13-2655:47 core
+2662:12-2662:47 core
+2662:16-2662:22 http
+2662:28-2662:32 core
+2662:34-2662:46 http
+2666:20-2666:32 http
+2666:33-2666:52 http
+2670:22-2670:40 core
+2670:22-2670:47 core
+2670:41-2670:45 core
+2671:20-2671:24 core
+2671:41-2671:67 src/proxy.rs:562:6
+2672:25-2672:31 http
+2672:32-2672:51 http
+2678:30-2678:34 Self (type)
+2679:13-2679:57 core
+2683:12-2683:47 core
+2683:16-2683:22 http
+2683:28-2683:32 core
+2683:34-2683:46 http
+2687:22-2687:40 core
+2687:22-2687:47 core
+2687:41-2687:45 core
+2688:20-2688:24 core
+2688:39-2688:69 src/proxy.rs:577:6
+2689:22-2689:26 http
+2689:29-2689:37 core
+2690:29-2690:35 http
+2690:47-2690:52 core
+2698:21-2698:27 crate::async_impl::client::Client (type)
+2699:13-2699:17 Self (type)
+2700:29-2700:41 core
+2701:20-2701:30 src/async_impl/client.rs:2957:6
+2701:9-2701:44 core
+2702:17-2702:23 core
+2706:29-2706:36 crate::async_impl::request::Request (type)
+2706:42-2706:48 crate::async_impl::client::Client (type)
+2707:21-2707:29 crate::async_impl::response::Response (type)
+2708:18-2708:30 crate::error::Error (type)
+2709:19-2709:26 crate::async_impl::client::Pending (type)
+270:18-270:31 crate::async_impl::client::ClientBuilder (type)
+2711:24-2711:28 Self (type)
+2711:72-2711:76 Self (type)
+2712:21-2712:23 core
+2712:9-2712:20 core
+2715:18-2715:22 Self (type)
+2715:29-2715:36 crate::async_impl::request::Request (type)
+2715:41-2715:45 Self (type)
+2716:14-2716:29 src/async_impl/client.rs:2652:6
+271:21-271:25 Self (type)
+2720:29-2720:36 crate::async_impl::request::Request (type)
+2720:46-2720:52 crate::async_impl::client::Client (type)
+2721:21-2721:29 crate::async_impl::response::Response (type)
+2722:18-2722:30 crate::error::Error (type)
+2723:19-2723:26 crate::async_impl::client::Pending (type)
+2725:24-2725:28 Self (type)
+2725:72-2725:76 Self (type)
+2726:21-2726:23 core
+2726:9-2726:20 core
+2729:18-2729:22 Self (type)
+2729:29-2729:36 crate::async_impl::request::Request (type)
+2729:41-2729:45 Self (type)
+272:9-272:13 Self (type)
+272:9-272:18 src/async_impl/client.rs:393:6
+2730:14-2730:29 src/async_impl/client.rs:2652:6
+2734:21-2734:34 crate::async_impl::client::ClientBuilder (type)
+2735:13-2735:17 Self (type)
+2736:29-2736:41 core
+2737:21-2737:31 src/async_impl/client.rs:2873:6
+2738:17-2738:23 core
+2742:6-2742:12 crate::async_impl::client::Config (type)
+2743:20-2743:24 Self (type)
+2754:11-2754:16 core
+2756:26-2756:34 alloc
+2757:15-2757:20 core
+2760:34-2760:44 src/redirect.rs:157:6
+2761:15-2761:20 core
+2765:15-2765:20 core
+2768:11-2768:16 core
+276:6-276:19 crate::async_impl::client::ClientBuilder (type)
+2771:15-2771:20 core
+2775:15-2775:20 core
+2779:15-2779:20 core
+2783:15-2783:20 core
+2786:45-2786:67 crate::async_impl::client::HttpVersionPref::Http1
+2787:15-2787:20 core
+2791:45-2791:67 crate::async_impl::client::HttpVersionPref::Http2
+2792:15-2792:20 core
+2795:16-2795:20 core
+2796:15-2796:20 core
+2799:16-2799:20 core
+2800:15-2800:20 core
+2803:16-2803:20 core
+2804:15-2804:20 core
+280:21-280:25 Self (type)
+2819:16-2819:20 core
+281:51-281:75 http
+2820:15-2820:20 core
+2824:15-2824:20 core
+282:17-282:23 http
+282:24-282:30 http
+282:32-282:56 http
+2830:19-2830:24 core
+2837:19-2837:24 core
+2840:20-2840:24 core
+2841:19-2841:24 core
+2844:20-2844:24 core
+2845:19-2845:24 core
+2848:15-2848:20 core
+284:9-284:22 crate::async_impl::client::ClientBuilder (type)
+2850:15-2850:20 core
+2855:15-2855:20 core
+2858:32-2858:40 std
+2859:15-2859:20 core
+285:21-285:27 crate::async_impl::client::Config (type)
+286:24-286:28 core
+2870:16-2870:20 core
+2871:15-2871:20 core
+287:26-287:33 crate::async_impl::client::Accepts (type)
+287:26-287:42 core
+2898:26-2903:2 crate::async_impl::client::MaybeDecompression (alias)
+2900:48-2900:68 crate::retry::Policy (type)
+2900:9-2900:73 crate::async_impl::client::MaybeCookieService (alias)
+2901:9-2901:28 crate::redirect::TowerRedirectPolicy (type)
+2904:26-2904:43 crate::async_impl::client::LayeredService (alias)
+2904:69-2904:73 crate::async_impl::body::Body (type)
+2907:14-2907:21 crate::async_impl::client::Accepts (type)
+2911:12-2911:40 crate::async_impl::client::LayeredService (alias)
+2911:27-2911:39 crate::async_impl::client::HyperService (type)
+2915:20-2915:47 crate::config::RequestConfig (type)
+2915:34-2915:46 crate::config::TotalTimeout (type)
+2917:22-2917:34 crate::proxy::Matcher (type)
+2924:6-2924:15 crate::async_impl::client::ClientRef (type)
+2925:20-2925:24 Self (type)
+2936:11-2936:16 core
+2938:13-2938:36 core
+2938:26-2938:34 alloc
+2939:15-2939:20 core
+2942:16-2942:20 core
+2943:15-2943:20 core
+2947:15-2947:20 core
+2950:11-2950:16 core
+2952:28-2952:40 src/config.rs:64:6
+2954:16-2954:20 core
+2955:15-2955:20 core
+295:34-295:38 core
+2963:16-2963:28 crate::async_impl::client::PendingInner (type)
+2968:21-2968:35 crate::async_impl::client::PendingRequest (type)
+2969:18-2969:30 crate::error::Error (type)
+2978:21-2978:30 crate::async_impl::client::ClientRef (type)
+297:36-297:40 core
+297:41-297:60 core
+2981:20-2981:34 crate::async_impl::client::ResponseFuture (type)
+298:41-298:51 core
+2991:13-2991:40 crate::async_impl::client::LayeredFuture (alias)
+2991:27-2991:39 crate::async_impl::client::HyperService (type)
+2996:6-2996:20 crate::async_impl::client::PendingRequest (type)
+2997:33-2997:37 Self (type)
+2997:52-2997:66 crate::async_impl::client::ResponseFuture (type)
+2998:14-2998:21 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+299:32-299:36 core
+299:37-299:56 core
+3001:37-3001:41 Self (type)
+3002:14-3002:21 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+3005:36-3005:40 Self (type)
+3006:14-3006:21 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+300:41-300:45 core
+300:46-300:65 core
+3010:6-3010:13 crate::async_impl::client::Pending (type)
+3011:32-3011:44 crate::error::Error (type)
+3011:49-3011:56 crate::async_impl::client::Pending (type)
+3012:9-3012:16 crate::async_impl::client::Pending (type)
+3013:20-3013:39 crate::async_impl::client::PendingInner::Error
+3013:40-3013:44 core
+3017:29-3017:33 Self (type)
+3017:48-3017:60 crate::async_impl::client::PendingInner (type)
+3018:14-3018:21 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+301:40-301:44 core
+3022:17-3022:24 crate::async_impl::client::Pending (type)
+3023:26-3023:34 crate::async_impl::response::Response (type)
+3023:36-3023:48 crate::error::Error (type)
+3025:28-3025:32 Self (type)
+3025:65-3025:69 Self (type)
+3026:26-3026:31 src/async_impl/client.rs:3019:6
+3027:21-3027:28 core
+3028:13-3028:34 crate::async_impl::client::PendingInner::Request
+3028:51-3028:59 core
+3028:65-3028:69 core
+3029:13-3029:32 crate::async_impl::client::PendingInner::Error
+3029:49-3029:60 core
+3029:61-3029:64 core
+3030:18-3030:22 core
+3031:18-3031:24 core
+3036:17-3036:31 crate::async_impl::client::PendingRequest (type)
+3037:26-3037:34 crate::async_impl::response::Response (type)
+3037:36-3037:48 crate::error::Error (type)
+3039:32-3039:36 Self (type)
+3039:69-3039:73 Self (type)
+303:35-303:39 core
+303:40-303:59 core
+3040:16-3040:20 core
+3040:35-3040:41 core
+3040:44-3040:57 src/async_impl/client.rs:3003:6
+3040:60-3040:66 core
+3040:69-3040:79 core
+3041:20-3041:31 core
+3041:44-3041:48 core
+3042:24-3042:35 core
+3042:36-3042:39 core
+3043:21-3043:42 crate::error::request
+3043:43-3043:65 crate::error::TimedOut
+3043:67-3043:75 src/error.rs:80:6
+3043:76-3043:84 core
+3043:85-3043:90 core
+3048:16-3048:20 core
+3048:35-3048:41 core
+3048:44-3048:56 src/async_impl/client.rs:3007:6
+3048:59-3048:65 core
+3048:68-3048:78 core
+3049:20-3049:31 core
+3049:44-3049:48 core
+304:26-304:34 alloc
+3050:24-3050:35 core
+3050:36-3050:39 core
+3051:21-3051:42 crate::error::request
+3051:43-3051:65 crate::error::TimedOut
+3051:67-3051:75 src/error.rs:80:6
+3051:76-3051:84 core
+3051:85-3051:90 core
+3056:30-3056:36 core
+3056:39-3056:48 src/async_impl/client.rs:2999:6
+3056:51-3056:58 core
+3057:13-3057:36 crate::async_impl::client::ResponseFuture::Default
+3057:56-3057:64 core
+3057:68-3057:72 core
+3058:17-3058:20 core
+3059:28-3059:39 core
+3059:40-3059:43 core
+3059:46-3059:55 src/error.rs:87:6
+3059:59-3059:67 core
+3059:68-3059:73 core
+3061:17-3061:19 core
+3061:32-3061:35 http
+3061:36-3061:54 crate::async_impl::body::boxed
+306:34-306:50 crate::redirect::Policy (type)
+306:34-306:59 core
+3072:16-3072:20 core
+3073:14-3073:24 http
+3074:14-3074:17 http
+3076:13-3076:21 core
+3076:30-3076:40 url
+3076:41-3076:59 core
+3076:48-3076:57 alloc
+3077:17-3077:19 core
+3078:17-3078:20 core
+3078:34-3078:45 core
+3078:46-3078:49 core
+3078:50-3078:70 crate::error::decode
+307:31-307:52 crate::retry::Builder (type)
+307:31-307:61 src/retry.rs:203:6
+3082:19-3082:27 crate::async_impl::response::Response (type)
+3082:19-3082:32 src/async_impl/response.rs:52:6
+3084:13-3084:21 core
+3084:22-3084:27 core
+3085:13-3085:31 core
+3085:32-3085:36 core
+3086:13-3086:30 core
+3088:21-3088:23 core
+3088:9-3088:20 core
+3092:21-3092:28 crate::async_impl::client::Pending (type)
+3093:13-3093:17 Self (type)
+3095:13-3095:34 crate::async_impl::client::PendingInner::Request
+3096:18-3096:30 core
+3097:18-3097:23 core
+3097:35-3097:45 core
+3098:18-3098:23 core
+3098:32-3098:39 core
+3099:18-3099:24 core
+309:31-309:35 core
+3100:13-3100:32 crate::async_impl::client::PendingInner::Error
+3100:47-3100:59 core
+3100:71-3100:76 core
+3100:91-3100:97 core
+310:26-310:30 core
+312:29-312:37 alloc
+316:27-316:31 core
+320:34-320:38 core
+322:34-322:38 core
+326:22-326:32 crate::tls::TlsBackend (type)
+326:22-326:41 core
+327:35-327:43 alloc
+328:36-328:56 crate::async_impl::client::HttpVersionPref::All
+335:51-335:55 core
+337:55-337:59 core
+341:39-341:43 core
+343:45-343:49 core
+345:44-345:48 core
+347:43-347:47 core
+350:32-350:36 core
+363:28-363:32 core
+369:32-369:44 std
+386:31-386:35 core
+388:30-388:34 core
+396:6-396:19 crate::async_impl::client::ClientBuilder (type)
+403:18-403:22 Self (type)
+403:27-403:48 crate::error::Result (alias)
+403:41-403:47 crate::async_impl::client::Client (type)
+406:16-406:20 core
+407:20-407:23 core
+412:21-412:25 alloc
+412:26-412:38 crate::proxy::Matcher (type)
+412:26-412:46 src/proxy.rs:526:6
+414:23-414:31 alloc
+421:39-421:46 crate::dns::resolve::Resolve (type)
+422:26-422:34 alloc
+422:35-422:46 crate::dns::gai::GaiResolver (type)
+422:35-422:51 src/dns/gai.rs:13:6
+428:20-428:24 core
+431:38-431:46 std
+432:28-432:36 alloc
+432:37-432:61 crate::dns::resolve::DnsResolverWithOverrides (type)
+432:37-432:66 src/dns/resolve.rs:139:6
+437:13-437:24 crate::dns::resolve::DynResolver (type)
+437:13-437:29 src/dns/resolve.rs:73:6
+443:25-443:28 http
+443:29-443:39 http
+443:41-443:47 core
+446:28-446:60 hyper_util
+446:70-446:75 core
+447:18-447:37 hyper_util
+637:17-637:40 crate::tls::TlsBackend::BuiltRustls
+658:21-658:37 crate::connect::ConnectorBuilder (type)
+658:21-658:53 src/connect.rs:411:6
+661:33-661:38 core
+662:25-662:35 src/async_impl/client.rs:444:14
+676:42-676:50 core
+682:17-682:35 crate::tls::TlsBackend::Rustls
+686:40-686:60 rustls
+686:61-686:67 alloc
+688:28-688:32 core
+689:34-689:40 alloc
+690:35-690:47 crate::tls::Version (type)
+690:35-690:60 src/tls.rs:563:6
+691:33-691:37 core
+691:50-691:76 core
+694:33-694:37 core
+699:28-699:32 core
+700:34-700:40 alloc
+701:35-701:47 crate::tls::Version (type)
+701:35-701:60 src/tls.rs:563:6
+702:33-702:37 core
+702:50-702:76 core
+703:33-703:37 core
+708:33-708:41 alloc
+709:32-709:35 core
+709:36-709:57 crate::error::builder
+714:36-714:79 rustls
+715:26-715:29 core
+715:40-715:45 core
+716:26-716:40 core
+716:41-716:71 crate::async_impl::client::default_rustls_crypto_provider
+719:48-719:90 core
+721:25-721:68 rustls
+721:78-721:83 core
+722:30-722:52 rustls
+722:53-722:62 core
+723:30-723:37 core
+723:42-723:63 crate::error::builder
+727:30-727:39 rustls
+728:30-728:62 rustls
+728:63-728:71 alloc
+728:72-728:82 crate::tls::NoVerifier
+732:36-732:39 core
+732:40-732:61 crate::error::builder
+738:30-738:39 rustls
+739:30-739:62 rustls
+739:63-739:71 alloc
+739:72-739:86 crate::tls::IgnoreHostname (type)
+739:72-739:91 src/tls.rs:717:6
+740:33-740:57 crate::tls::rustls_store
+745:41-745:49 alloc
+746:36-746:39 core
+746:40-746:61 crate::error::builder
+751:61-751:69 alloc
+752:29-752:68 rustls_platform_verifier
+752:78-752:83 core
+753:34-753:41 core
+753:42-753:63 crate::error::builder
+760:33-760:89 rustls_platform_verifier
+761:37-761:59 crate::tls::rustls_der
+762:46-762:51 core
+764:34-764:41 core
+764:42-764:63 crate::error::builder
+777:30-777:39 rustls
+778:30-778:62 rustls
+778:63-778:71 alloc
+780:40-780:48 alloc
+781:44-781:66 rustls
+781:67-781:91 crate::tls::rustls_store
+785:40-787:40 core
+787:34-787:38 core
+788:34-788:37 core
+788:44-788:57 src/tls.rs:495:6
+789:34-789:41 core
+791:33-791:92 rustls
+792:37-792:45 alloc
+792:46-792:70 crate::tls::rustls_store
+795:34-795:43 rustls
+796:34-796:39 rustls
+797:34-797:41 core
+798:37-798:58 crate::error::builder
+800:44-800:64 rustls
+805:42-805:46 core
+806:28-806:41 src/tls.rs:427:6
+808:40-808:59 rustls
+815:25-815:47 crate::async_impl::client::HttpVersionPref::Http1
+816:66-816:70 core
+819:25-819:47 crate::async_impl::client::HttpVersionPref::Http2
+820:60-820:64 core
+826:25-826:45 crate::async_impl::client::HttpVersionPref::All
+829:38-829:42 core
+830:44-830:48 core
+858:21-858:37 crate::connect::ConnectorBuilder (type)
+858:21-858:53 src/connect.rs:411:6
+861:33-861:38 core
+862:25-862:35 src/async_impl/client.rs:444:14
+876:42-876:50 core
+882:17-882:49 crate::tls::TlsBackend::UnknownPreconfigured
+883:28-883:31 core
+883:32-883:53 crate::error::builder
+911:27-911:38 src/connect.rs:415:6
+912:27-912:38 src/connect.rs:419:6
+913:27-913:40 src/connect.rs:430:6
+914:27-914:49 src/connect.rs:441:6
+915:27-915:48 src/connect.rs:452:6
+917:27-917:47 src/connect.rs:469:6
+926:27-926:42 src/connect.rs:474:6
+931:13-931:56 hyper_util
+931:57-931:91 hyper_util
+934:51-934:73 crate::async_impl::client::HttpVersionPref::Http2
+935:25-935:35 hyper_util
+938:20-938:24 core
+940:25-940:57 hyper_util
+942:20-942:24 core
+945:25-945:61 hyper_util
+948:25-948:46 hyper_util
+94:16-94:25 crate::async_impl::client::ClientRef (type)
+950:20-950:24 core
+951:25-951:45 hyper_util
+953:20-953:24 core
+954:25-954:51 hyper_util
+956:20-956:24 core
+957:25-957:50 hyper_util
+959:20-959:24 core
+960:25-960:49 hyper_util
+963:25-963:52 hyper_util
+967:17-967:22 hyper_util
+967:23-967:54 hyper_util
+968:17-968:27 hyper_util
+968:28-968:59 hyper_util
+969:17-969:34 hyper_util
+970:17-970:39 hyper_util
+973:21-973:37 hyper_util
+977:21-977:45 hyper_util
+981:21-981:72 hyper_util
+985:21-985:62 hyper_util
+989:21-989:70 hyper_util
+992:39-992:53 core
+992:47-992:51 core
+992:54-992:57 core
+992:64-992:83 src/proxy.rs:551:6
+994:13-994:27 core
+994:21-994:25 core
+994:28-994:31 core
+994:38-994:67 src/proxy.rs:566:6
+996:62-996:72 src/redirect.rs:157:6
+997:13-997:17 core
+999:13-999:17 core
+@src/async_impl/request.rs
+102:26-102:30 Self (type)
+102:47-102:51 crate::async_impl::body::Body (type)
+108:31-108:35 Self (type)
+114:39-114:43 Self (type)
+120:21-120:25 Self (type)
+121:25-121:37 crate::config::TotalTimeout (type)
+121:9-121:38 crate::config::RequestConfig (type)
+121:9-121:43 src/config.rs:84:6
+126:29-126:33 Self (type)
+127:25-127:37 crate::config::TotalTimeout (type)
+127:9-127:38 crate::config::RequestConfig (type)
+127:9-127:47 src/config.rs:90:6
+132:21-132:25 Self (type)
+138:29-138:33 Self (type)
+145:23-145:27 Self (type)
+145:39-145:46 crate::async_impl::request::Request (type)
+146:36-146:42 core
+147:13-147:17 core
+147:27-147:31 core
+147:37-147:46 src/async_impl/body.rs:158:6
+148:13-148:17 core
+148:21-148:25 core
+150:23-150:30 crate::async_impl::request::Request (type)
+150:23-150:35 src/async_impl/request.rs:56:6
+150:41-150:47 src/async_impl/request.rs:62:6
+150:50-150:55 core
+150:64-150:67 src/async_impl/request.rs:74:6
+150:70-150:75 core
+151:14-151:25 src/async_impl/request.rs:128:6
+151:35-151:42 src/async_impl/request.rs:122:6
+151:45-151:51 core
+152:14-152:25 src/async_impl/request.rs:92:6
+152:35-152:42 src/async_impl/request.rs:86:6
+152:45-152:50 core
+153:14-153:25 src/async_impl/request.rs:140:6
+153:35-153:42 src/async_impl/request.rs:134:6
+154:14-154:28 src/async_impl/request.rs:116:6
+154:38-154:48 src/async_impl/request.rs:110:6
+154:51-154:56 core
+156:9-156:13 core
+159:26-159:30 Self (type)
+159:67-159:71 crate::async_impl::body::Body (type)
+171:6-171:20 crate::async_impl::request::RequestBuilder (type)
+172:31-172:37 crate::async_impl::client::Client (type)
+172:48-172:70 crate::error::Result (alias)
+172:62-172:69 crate::async_impl::request::Request (type)
+172:75-172:89 crate::async_impl::request::RequestBuilder (type)
+173:27-173:41 crate::async_impl::request::RequestBuilder (type)
+177:14-177:20 core
+178:14-178:16 core
+179:14-179:22 core
+179:29-179:46 crate::async_impl::request::extract_authority
+181:16-181:20 core
+182:21-182:31 src/async_impl/request.rs:270:6
+189:31-189:37 crate::async_impl::client::Client (type)
+189:48-189:55 crate::async_impl::request::Request (type)
+189:60-189:74 crate::async_impl::request::RequestBuilder (type)
+190:9-190:23 crate::async_impl::request::RequestBuilder (type)
+192:22-192:35 crate::error::Result (alias)
+197:25-197:29 Self (type)
+197:52-197:66 crate::async_impl::request::RequestBuilder (type)
+204:14-204:30 src/async_impl/request.rs:237:6
+208:35-208:39 Self (type)
+208:79-208:93 crate::async_impl::request::RequestBuilder (type)
+215:25-215:29 core
+216:16-216:18 core
+217:19-217:55 core
+218:17-218:19 core
+218:34-218:71 core
+219:21-219:23 core
+224:35-224:48 http
+226:29-226:40 src/async_impl/request.rs:92:6
+226:43-226:49 http
+228:21-228:24 core
+228:39-228:43 core
+228:44-228:65 crate::error::builder
+228:68-228:72 core
+230:17-230:20 core
+230:35-230:39 core
+230:40-230:61 crate::error::builder
+230:64-230:68 core
+233:16-233:20 core
+234:28-234:31 core
+242:24-242:28 Self (type)
+242:68-242:82 crate::async_impl::request::RequestBuilder (type)
+243:16-243:18 core
+244:13-244:41 crate::util::replace_headers
+244:46-244:57 src/async_impl/request.rs:92:6
+263:29-263:33 Self (type)
+263:72-263:86 crate::async_impl::request::RequestBuilder (type)
+268:28-268:51 crate::util::basic_auth
+269:14-269:30 src/async_impl/request.rs:237:6
+269:31-269:59 http
+273:27-273:31 Self (type)
+273:46-273:60 crate::async_impl::request::RequestBuilder (type)
+278:14-278:30 src/async_impl/request.rs:237:6
+278:31-278:59 http
+282:25-282:29 crate::async_impl::body::Body (type)
+282:36-282:40 Self (type)
+282:54-282:68 crate::async_impl::request::RequestBuilder (type)
+283:16-283:18 core
+284:18-284:26 src/async_impl/request.rs:104:6
+284:31-284:35 core
+284:41-284:45 core
+294:24-294:28 Self (type)
+294:52-294:66 crate::async_impl::request::RequestBuilder (type)
+295:16-295:18 core
+296:18-296:29 src/async_impl/request.rs:128:6
+296:34-296:38 core
+30:18-30:22 crate::async_impl::body::Body (type)
+389:24-389:28 Self (type)
+389:51-389:65 crate::async_impl::request::RequestBuilder (type)
+390:16-390:18 core
+40:13-40:19 crate::async_impl::client::Client (type)
+41:14-41:36 crate::error::Result (alias)
+41:28-41:35 crate::async_impl::request::Request (type)
+44:6-44:13 crate::async_impl::request::Request (type)
+47:45-47:49 Self (type)
+483:18-483:22 Self (type)
+483:27-483:49 crate::error::Result (alias)
+483:41-483:48 crate::async_impl::request::Request (type)
+48:9-48:16 crate::async_impl::request::Request (type)
+492:24-492:28 Self (type)
+492:34-492:40 crate::async_impl::client::Client (type)
+492:42-492:64 crate::error::Result (alias)
+492:56-492:63 crate::async_impl::request::Request (type)
+517:17-517:21 Self (type)
+517:54-517:62 crate::async_impl::response::Response (type)
+517:64-517:76 crate::error::Error (type)
+519:13-519:15 core
+519:36-519:51 src/async_impl/client.rs:2652:6
+51:22-51:36 http
+520:13-520:16 core
+520:25-520:32 crate::async_impl::client::Pending (type)
+520:25-520:41 src/async_impl/client.rs:3015:6
+52:19-52:23 core
+53:22-53:38 core
+543:23-543:27 Self (type)
+543:39-543:53 crate::async_impl::request::RequestBuilder (type)
+545:14-545:20 core
+546:14-546:16 core
+547:14-547:22 core
+547:33-547:42 src/async_impl/request.rs:157:6
+548:14-548:17 core
+548:24-548:38 crate::async_impl::request::RequestBuilder (type)
+549:37-549:42 core
+54:25-54:40 http
+550:26-550:28 core
+555:21-555:28 crate::async_impl::request::Request (type)
+556:13-556:17 Self (type)
+557:35-557:47 core
+557:66-557:72 core
+557:9-557:27 crate::async_impl::request::fmt_request_fields
+561:21-561:35 crate::async_impl::request::RequestBuilder (type)
+562:13-562:17 Self (type)
+563:29-563:41 core
+565:13-565:15 core
+565:28-565:46 crate::async_impl::request::fmt_request_fields
+565:66-565:72 core
+566:13-566:16 core
+566:37-566:42 core
+566:57-566:63 core
+573:11-573:18 crate::async_impl::request::Request (type)
+575:7-575:12 core
+576:10-576:15 core
+577:10-577:15 core
+585:12-585:25 url
+586:32-586:46 percent_encoding
+586:51-586:59 url
+586:62-586:70 core
+587:14-587:25 percent_encoding
+588:14-588:16 core
+589:14-589:18 core
+590:28-590:36 url
+590:39-590:47 core
+591:13-591:27 percent_encoding
+591:33-591:41 core
+592:18-592:29 percent_encoding
+593:18-593:20 core
+594:18-594:21 core
+594:22-594:34 core
+596:22-596:30 alloc
+596:45-596:52 core
+597:17-597:29 url
+598:18-598:24 core
+599:17-599:29 url
+599:30-599:34 core
+600:18-600:24 core
+601:20-601:24 core
+605:5-605:9 core
+608:37-608:44 crate::async_impl::request::Request (type)
+60:20-60:24 Self (type)
+610:13-610:17 crate::async_impl::body::Body (type)
+612:18-612:30 crate::error::Error (type)
+614:41-614:60 crate::error::Result (alias)
+614:55-614:59 Self (type)
+615:33-615:43 http
+624:19-624:29 url
+624:30-624:46 core
+624:35-624:44 alloc
+624:48-624:55 core
+624:56-624:77 crate::error::builder
+625:12-625:19 crate::async_impl::request::Request (type)
+625:9-625:11 core
+629:19-629:23 core
+629:29-629:33 core
+636:14-636:21 crate::async_impl::request::Request (type)
+636:39-636:43 crate::async_impl::body::Body (type)
+637:18-637:30 crate::error::Error (type)
+639:22-639:29 crate::async_impl::request::Request (type)
+639:34-639:53 crate::error::Result (alias)
+639:48-639:52 Self (type)
+640:13-640:20 crate::async_impl::request::Request (type)
+650:23-650:43 http
+651:14-651:21 http
+652:14-652:20 http
+653:14-653:17 http
+653:22-653:28 url
+654:14-654:18 http
+654:24-654:38 core
+654:39-654:43 crate::async_impl::body::Body (type)
+654:39-654:50 src/async_impl/body.rs:117:6
+655:14-655:21 core
+655:22-655:43 crate::error::builder
+657:14-657:25 http
+658:14-658:28 http
+659:9-659:11 core
+66:28-66:32 Self (type)
+72:17-72:21 Self (type)
+78:25-78:29 Self (type)
+84:21-84:25 Self (type)
+90:29-90:33 Self (type)
+96:18-96:22 Self (type)
+96:35-96:39 crate::async_impl::body::Body (type)
+97:19-97:25 core
+@src/async_impl/response.rs
+111:17-111:21 Self (type)
+116:25-116:29 Self (type)
+118:14-118:24 http
+119:14-119:17 http
+120:14-120:17 core
+120:30-120:41 hyper_util
+124:24-124:28 Self (type)
+125:18-125:28 http
+129:32-129:36 Self (type)
+130:18-130:32 http
+163:23-163:27 Self (type)
+163:32-163:53 crate::error::Result (alias)
+166:18-166:35 src/async_impl/response.rs:224:6
+208:36-208:40 Self (type)
+208:69-208:90 crate::error::Result (alias)
+210:14-210:21 src/async_impl/response.rs:70:6
+211:14-211:17 http
+211:18-211:45 http
+212:14-212:22 core
+212:37-212:43 http
+212:46-212:48 core
+213:14-213:22 core
+213:37-213:42 core
+213:53-213:55 core
+215:14-215:20 core
+216:14-216:22 core
+216:35-216:44 mime
+216:56-216:59 core
+216:78-216:84 mime
+217:14-217:23 core
+218:24-218:43 encoding_rs
+218:58-218:66 core
+218:70-218:79 core
+218:80-218:85 encoding_rs
+220:25-220:30 src/async_impl/response.rs:297:6
+222:37-222:43 encoding_rs
+222:44-222:49 core
+223:17-223:27 alloc
+223:9-223:11 core
+290:24-290:28 Self (type)
+290:33-290:53 crate::error::Result (alias)
+293:35-293:44 http
+293:9-293:25 http_body_util
+295:14-295:17 core
+295:28-295:36 http_body_util
+296:14-296:21 core
+296:22-296:42 crate::error::decode
+29:37-29:49 crate::async_impl::body::ResponseBody (alias)
+315:29-315:33 Self (type)
+315:38-315:66 crate::error::Result (alias)
+320:20-320:24 core
+320:41-320:49 http
+320:52-320:57 http_body_util
+321:33-321:40 core
+321:41-321:61 crate::error::decode
+322:24-322:26 core
+322:40-322:49 http_body
+323:28-323:30 core
+323:31-323:35 core
+327:24-327:26 core
+327:27-327:31 core
+35:6-35:14 crate::async_impl::response::Response (type)
+37:30-37:42 crate::async_impl::body::ResponseBody (alias)
+383:29-383:33 Self (type)
+383:38-383:57 crate::error::Result (alias)
+383:52-383:56 Self (type)
+384:27-384:33 src/async_impl/response.rs:58:6
+385:27-385:37 src/async_impl/response.rs:126:6
+385:40-385:43 http
+385:74-385:80 core
+386:19-386:34 http
+386:47-386:62 http
+387:13-387:16 core
+387:17-387:42 crate::error::status_code
+389:13-389:15 core
+414:34-414:38 Self (type)
+414:43-414:63 crate::error::Result (alias)
+414:58-414:62 Self (type)
+415:27-415:33 src/async_impl/response.rs:58:6
+416:27-416:37 src/async_impl/response.rs:126:6
+416:40-416:43 http
+416:74-416:80 core
+417:19-417:34 http
+417:47-417:62 http
+418:13-418:16 core
+418:17-418:42 crate::error::status_code
+418:53-418:58 core
+41:10-41:18 crate::async_impl::response::Response (type)
+420:13-420:15 core
+42:33-42:43 http
+437:21-437:29 crate::async_impl::response::Response (type)
+438:13-438:17 Self (type)
+439:11-439:23 core
+43:19-43:46 http
+440:14-440:19 core
+440:33-440:36 src/async_impl/response.rs:113:6
+440:39-440:45 url
+441:14-441:19 core
+441:36-441:42 src/async_impl/response.rs:58:6
+442:14-442:19 core
+442:36-442:43 src/async_impl/response.rs:70:6
+443:14-443:20 core
+448:11-448:19 crate::async_impl::response::Response (type)
+448:25-448:29 crate::async_impl::body::Body (type)
+449:16-449:24 crate::async_impl::response::Response (type)
+449:29-449:33 crate::async_impl::body::Body (type)
+450:26-450:35 http
+450:9-450:13 crate::async_impl::body::Body (type)
+450:9-450:19 src/async_impl/body.rs:151:6
+456:14-456:18 crate::async_impl::body::Body (type)
+456:49-456:57 crate::async_impl::response::Response (type)
+457:38-457:46 crate::async_impl::response::Response (type)
+45:13-45:34 crate::async_impl::body::response
+460:35-460:45 http
+461:19-461:48 crate::async_impl::body::Body (type)
+461:56-461:60 core
+464:14-464:20 http
+464:23-464:34 crate::response::ResponseUrl (type)
+465:14-465:28 core
+465:32-465:43 crate::response::ResponseUrl
+465:44-465:54 url
+465:87-465:93 core
+467:19-467:46 http
+467:54-467:66 crate::async_impl::body::ResponseBody (alias)
+467:54-467:71 http_body_util
+467:77-467:84 http_body_util
+467:85-467:95 core
+468:9-468:17 crate::async_impl::response::Response (type)
+470:18-470:26 alloc
+477:11-477:19 crate::async_impl::response::Response (type)
+477:40-477:44 crate::async_impl::body::Body (type)
+478:16-478:24 crate::async_impl::response::Response (type)
+478:44-478:48 crate::async_impl::body::Body (type)
+479:35-479:45 http
+480:20-480:24 crate::async_impl::body::Body (type)
+480:20-480:30 src/async_impl/body.rs:151:6
+481:9-481:35 http
+48:9-48:17 crate::async_impl::response::Response (type)
+50:18-50:26 alloc
+56:20-56:24 Self (type)
+57:18-57:24 http
+62:21-62:25 Self (type)
+63:18-63:25 http
+68:21-68:25 Self (type)
+69:18-69:25 http
+74:29-74:33 Self (type)
+75:18-75:29 http
+90:28-90:32 Self (type)
+93:34-93:38 http
+93:42-93:47 http_body
+93:9-93:24 http_body
+@src/async_impl/upgrade.rs
+13:20-13:28 crate::async_impl::upgrade::Upgraded (type)
+15:28-15:32 Self (type)
+19:23-19:33 core
+19:35-19:44 tokio
+19:9-19:17 core
+23:21-23:29 crate::async_impl::upgrade::Upgraded (type)
+25:28-25:32 Self (type)
+29:23-29:33 core
+29:35-29:45 tokio
+29:9-29:17 core
+33:28-33:32 Self (type)
+37:23-37:33 core
+37:35-37:54 tokio
+37:9-37:17 core
+40:38-40:42 Self (type)
+41:23-41:33 core
+41:35-41:45 tokio
+41:9-41:17 core
+44:41-44:45 Self (type)
+45:23-45:33 core
+45:35-45:48 tokio
+45:9-45:17 core
+48:27-48:31 Self (type)
+49:20-49:37 tokio
+53:21-53:29 crate::async_impl::upgrade::Upgraded (type)
+54:13-54:17 Self (type)
+55:11-55:23 core
+55:36-55:42 core
+59:41-59:49 crate::async_impl::upgrade::Upgraded (type)
+60:49-60:53 Self (type)
+61:9-61:17 crate::async_impl::upgrade::Upgraded (type)
+62:20-62:32 hyper_util
+67:6-67:31 crate::async_impl::response::Response (type)
+69:26-69:30 Self (type)
+69:35-69:58 crate::error::Result (alias)
+69:49-69:57 crate::async_impl::upgrade::Upgraded (type)
+70:9-70:27 hyper
+72:14-72:17 core
+72:18-72:26 crate::async_impl::upgrade::Upgraded (type)
+72:18-72:32 core
+73:14-73:21 core
+73:22-73:43 crate::error::upgrade
+@src/config.rs
+108:29-108:41 crate::config::TotalTimeout (type)
+108:6-108:24 crate::config::RequestConfigValue (type)
+41:36-41:54 crate::config::RequestConfigValue (type)
+43:41-43:57 crate::config::RequestConfig (type)
+43:9-43:27 crate::config::RequestConfigValue (type)
+44:21-44:25 Self (type)
+45:23-45:27 core
+45:9-45:22 crate::config::RequestConfig
+49:9-49:25 crate::config::RequestConfig (type)
+51:8-51:26 crate::config::RequestConfigValue (type)
+53:47-53:51 Self (type)
+54:9-54:22 crate::config::RequestConfig
+60:33-60:37 Self (type)
+61:16-61:20 core
+62:15-62:20 core
+62:21-62:35 core
+70:18-70:22 Self (type)
+76:13-76:16 http
+76:19-76:35 crate::config::RequestConfig (type)
+77:14-77:22 core
+77:31-77:37 core
+78:14-78:16 core
+78:24-78:30 core
+83:13-83:16 http
+83:19-83:35 crate::config::RequestConfig (type)
+83:39-83:47 core
+83:56-83:62 core
+88:23-88:44 http
+88:47-88:63 crate::config::RequestConfig (type)
+@src/connect.rs
+1019:6-1019:20 crate::connect::TlsInfoFactory (type)
+1020:18-1020:22 Self (type)
+1020:34-1020:53 crate::tls::TlsInfo (type)
+1021:32-1024:33 core
+1022:14-1022:21 tokio_rustls
+1024:14-1024:31 rustls
+1025:14-1025:22 core
+1025:37-1025:42 core
+1026:14-1026:17 core
+1026:22-1026:32 core
+1026:24-1026:30 alloc
+1027:14-1027:33 crate::tls::TlsInfo (type)
+1027:9-1027:13 core
+1032:6-1032:20 crate::connect::TlsInfoFactory (type)
+1037:18-1037:22 Self (type)
+1037:34-1037:53 crate::tls::TlsInfo (type)
+1038:32-1041:33 core
+1039:14-1039:21 tokio_rustls
+103:29-103:33 core
+1041:14-1041:31 rustls
+1042:14-1042:22 core
+1042:37-1042:42 core
+1043:14-1043:17 core
+1043:22-1043:32 core
+1043:24-1043:30 alloc
+1044:14-1044:33 crate::tls::TlsInfo (type)
+1044:9-1044:13 core
+1049:6-1049:20 crate::connect::TlsInfoFactory (type)
+1050:18-1050:22 Self (type)
+1050:34-1050:53 crate::tls::TlsInfo (type)
+1052:13-1052:50 hyper_rustls
+1052:63-1052:71 crate::connect::TlsInfoFactory::tls_info
+1053:13-1053:49 hyper_rustls
+1053:56-1053:60 core
+1062:6-1062:20 crate::connect::TlsInfoFactory (type)
+1063:18-1063:22 Self (type)
+1063:34-1063:53 crate::tls::TlsInfo (type)
+1064:9-1064:13 core
+1113:6-1113:20 crate::connect::TlsInfoFactory (type)
+1114:18-1114:22 Self (type)
+1114:34-1114:53 crate::tls::TlsInfo (type)
+1115:32-1118:33 core
+1116:14-1116:21 tokio_rustls
+1118:14-1118:31 rustls
+1119:14-1119:22 core
+1119:37-1119:42 core
+1120:14-1120:17 core
+1120:22-1120:32 core
+1120:24-1120:30 alloc
+1121:14-1121:33 crate::tls::TlsInfo (type)
+1121:9-1121:13 core
+1127:6-1127:20 crate::connect::TlsInfoFactory (type)
+1132:18-1132:22 Self (type)
+1132:34-1132:53 crate::tls::TlsInfo (type)
+1133:32-1136:33 core
+1134:14-1134:21 tokio_rustls
+1136:14-1136:31 rustls
+1137:14-1137:22 core
+1137:37-1137:42 core
+1138:14-1138:17 core
+1138:22-1138:32 core
+1138:24-1138:30 alloc
+1139:14-1139:33 crate::tls::TlsInfo (type)
+1139:9-1139:13 core
+113:37-113:44 core
+113:51-113:82 core
+113:72-113:80 alloc
+1145:6-1145:20 crate::connect::TlsInfoFactory (type)
+1146:18-1146:22 Self (type)
+1146:34-1146:53 crate::tls::TlsInfo (type)
+1148:13-1148:50 hyper_rustls
+1148:63-1148:71 crate::connect::TlsInfoFactory::tls_info
+1149:13-1149:49 hyper_rustls
+1149:56-1149:60 core
+114:36-114:52 core
+123:19-123:27 alloc
+126:20-126:37 crate::connect::Connector::Simple
+1273:68-1273:77 crate::connect::AsyncConn (type)
+1276:26-1276:35 crate::connect::AsyncConn (type)
+1276:38-1276:52 crate::connect::TlsInfoFactory (type)
+1281:21-1281:35 crate::connect::TlsInfoFactory (type)
+1281:37-1281:54 crate::connect::AsyncConnWithInfo (type)
+1281:9-1281:18 crate::connect::AsyncConn (type)
+1285:24-1285:41 crate::connect::AsyncConnWithInfo (type)
+1300:30-1300:37 crate::connect::BoxConn (alias)
+1307:25-1307:29 crate::connect::sealed::Conn (type)
+1308:23-1308:27 Self (type)
+1309:40-1309:49 hyper_util
+1309:52-1309:57 hyper_util
+1312:24-1312:28 core
+1312:52-1312:60 crate::connect::TlsInfoFactory::tls_info
+1313:31-1313:36 hyper_util
+1325:19-1325:23 crate::connect::sealed::Conn (type)
+1327:28-1327:32 Self (type)
+132:34-132:53 tower
+1331:29-1331:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1332:13-1332:28 hyper
+1336:20-1336:24 crate::connect::sealed::Conn (type)
+1338:28-1338:32 Self (type)
+133:14-133:19 tower
+133:20-133:40 tower
+133:51-133:61 crate::connect::sealed::Unnameable (type)
+1342:29-1342:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1343:13-1343:30 hyper
+1347:28-1347:32 Self (type)
+134:14-134:21 tower
+1351:29-1351:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1352:13-1352:39 hyper
+1355:31-1355:35 Self (type)
+1356:24-1356:41 hyper
+1359:38-1359:42 Self (type)
+135:27-135:51 tower
+1360:29-1360:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1361:13-1361:30 hyper
+1364:41-1364:45 Self (type)
+1365:29-1365:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1366:13-1366:33 hyper
+1385:39-1385:47 crate::connect::uds::Internal (type)
+138:23-138:42 tower
+138:45-138:50 tower
+138:58-138:65 tower
+1453:65-1453:69 crate::connect::sealed::Conn (type)
+1453:71-1453:79 crate::error::BoxError (alias)
+145:13-145:17 core
+146:31-146:50 tower
+147:22-147:27 tower
+147:28-147:45 tower
+148:22-148:29 tower
+149:31-149:50 tower
+150:22-150:29 tower
+150:38-150:46 crate::error::BoxError (alias)
+150:48-150:70 crate::error::cast_to_internal_error
+151:22-151:29 tower
+152:31-152:55 tower
+154:17-154:38 crate::connect::Connector::WithLayers
+156:13-156:17 core
+160:31-160:50 tower
+160:53-160:60 tower
+161:31-161:50 tower
+162:22-162:29 tower
+162:38-162:46 crate::error::BoxError (alias)
+162:48-162:70 crate::error::cast_to_internal_error
+163:22-163:29 tower
+164:31-164:55 tower
+165:17-165:38 crate::connect::Connector::WithLayers
+1664:25-1664:67 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+1665:23-1665:27 Self (type)
+1666:16-1666:62 core
+1666:16-1666:77 core
+1666:27-1666:32 hyper_util
+1666:35-1666:42 tokio_rustls
+1666:47-1666:60 rustls
+1666:66-1666:70 core
+1668:22-1668:27 hyper_util
+1669:22-1669:29 tokio_rustls
+1671:22-1671:27 hyper_util
+1672:22-1672:31 hyper_util
+1673:22-1673:35 hyper_util
+1675:28-1675:33 hyper_util
+1675:36-1675:43 tokio_rustls
+1675:48-1675:53 hyper_util
+1675:56-1675:65 hyper_util
+1679:25-1679:85 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+1680:23-1680:27 Self (type)
+1681:16-1681:62 core
+1681:16-1681:77 core
+1681:27-1681:32 hyper_util
+1681:35-1681:42 tokio_rustls
+1681:47-1681:60 rustls
+1681:66-1681:70 core
+1683:22-1683:27 hyper_util
+1684:22-1684:29 tokio_rustls
+1686:22-1686:27 hyper_util
+1687:22-1687:31 hyper_util
+1688:22-1688:35 hyper_util
+1690:28-1690:33 hyper_util
+1690:36-1690:43 tokio_rustls
+1690:48-1690:53 hyper_util
+1690:56-1690:65 hyper_util
+1696:25-1696:80 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+1697:23-1697:27 Self (type)
+1698:16-1698:62 core
+1698:16-1698:77 core
+1698:27-1698:32 hyper_util
+1698:35-1698:42 tokio_rustls
+1698:47-1698:60 rustls
+1698:66-1698:70 core
+1700:22-1700:27 hyper_util
+1701:22-1701:29 tokio_rustls
+1703:22-1703:27 hyper_util
+1704:22-1704:31 hyper_util
+1705:22-1705:35 hyper_util
+1707:28-1707:33 hyper_util
+1707:36-1707:43 tokio_rustls
+1707:48-1707:53 hyper_util
+1707:56-1707:65 hyper_util
+1713:25-1713:98 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+1714:23-1714:27 Self (type)
+1715:16-1715:62 core
+1715:16-1715:77 core
+1715:27-1715:32 hyper_util
+1715:35-1715:42 tokio_rustls
+1715:47-1715:60 rustls
+1715:66-1715:70 core
+1717:22-1717:27 hyper_util
+1718:22-1718:29 tokio_rustls
+1720:22-1720:27 hyper_util
+1721:22-1721:31 hyper_util
+1722:22-1722:35 hyper_util
+1724:28-1724:33 hyper_util
+1724:36-1724:43 tokio_rustls
+1724:48-1724:53 hyper_util
+1724:56-1724:65 hyper_util
+1769:54-1769:70 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+1771:28-1771:32 Self (type)
+1775:29-1775:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1776:13-1776:28 hyper
+1780:55-1780:71 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+1782:28-1782:32 Self (type)
+1786:29-1786:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1787:13-1787:30 hyper
+1791:28-1791:32 Self (type)
+1795:29-1795:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1796:13-1796:39 hyper
+1799:31-1799:35 Self (type)
+1800:24-1800:41 hyper
+1804:28-1804:32 Self (type)
+1807:29-1807:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1808:13-1808:30 hyper
+1812:28-1812:32 Self (type)
+1815:29-1815:36 /home/dev/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/pin-project-lite-0.2.19/src/lib.rs:1078:10
+1816:13-1816:33 hyper
+1819:13-1819:27 crate::connect::TlsInfoFactory (type)
+1819:32-1819:48 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+1821:32-1821:46 crate::connect::TlsInfoFactory (type)
+1823:22-1823:26 Self (type)
+1823:38-1823:57 crate::tls::TlsInfo (type)
+1824:24-1824:32 crate::connect::TlsInfoFactory::tls_info
+1954:27-1954:34 crate::connect::verbose::Wrapper (type)
+1954:37-1954:44 crate::connect::verbose::Wrapper
+1959:10-1959:17 crate::connect::verbose::Wrapper (type)
+1960:31-1960:55 crate::connect::AsyncConnWithInfo (type)
+1960:58-1960:62 Self (type)
+1960:76-1960:90 crate::connect::BoxConn (alias)
+1961:44-1961:61 log
+1962:17-1962:25 alloc
+1962:26-1962:33 crate::connect::verbose::Verbose (type)
+1964:25-1964:49 crate::util::fast_random
+1968:17-1968:25 alloc
+1978:63-1978:73 crate::connect::verbose::Verbose (type)
+1979:23-1979:27 Self (type)
+1980:24-1980:33 hyper_util
+1984:44-1984:54 crate::connect::verbose::Verbose (type)
+1986:32-1986:36 Self (type)
+1993:28-1993:54 hyper
+1993:68-1993:74 hyper
+1994:19-1994:27 core
+1994:33-1994:43 core
+1994:45-1994:54 hyper
+1994:64-1994:72 hyper
+1995:17-1995:28 core
+1995:29-1995:31 core
+1996:54-1996:61 core
+1996:63-1996:69 crate::util::Escape (type)
+1996:63-1996:74 src/util.rs:97:6
+1996:80-1996:86 hyper
+1997:36-1997:42 hyper
+1997:45-1997:48 core
+2001:29-2001:36 hyper
+2003:21-2003:32 core
+2003:33-2003:35 core
+2005:17-2005:28 core
+2005:29-2005:32 core
+2005:40-2005:51 core
+2005:52-2005:55 core
+2006:17-2006:30 core
+2006:34-2006:47 core
+2011:45-2011:55 crate::connect::verbose::Verbose (type)
+2013:32-2013:36 Self (type)
+2017:19-2017:27 core
+2017:33-2017:43 core
+2017:45-2017:55 hyper
+2018:17-2018:28 core
+2018:29-2018:31 core
+2019:55-2019:62 core
+2019:64-2019:70 crate::util::Escape (type)
+2019:64-2019:75 src/util.rs:97:6
+2019:80-2019:85 core
+2020:21-2020:32 core
+2020:33-2020:35 core
+2022:17-2022:28 core
+2022:29-2022:32 core
+2022:40-2022:51 core
+2022:52-2022:55 core
+2023:17-2023:30 core
+2023:34-2023:47 core
+2028:32-2028:36 Self (type)
+2032:19-2032:27 core
+2032:33-2032:43 core
+2032:45-2032:64 hyper
+2033:17-2033:28 core
+2033:29-2033:31 core
+2036:25-2036:32 core
+2037:25-2037:33 crate::connect::verbose::Vectored (type)
+2039:21-2039:32 core
+2039:33-2039:35 core
+2041:17-2041:28 core
+2041:29-2041:32 core
+2041:40-2041:51 core
+2041:52-2041:55 core
+2042:17-2042:30 core
+2042:34-2042:47 core
+2046:31-2046:35 Self (type)
+2047:24-2047:41 hyper
+2051:32-2051:36 Self (type)
+2054:13-2054:21 core
+2054:27-2054:37 core
+2054:39-2054:49 hyper
+2058:32-2058:36 Self (type)
+2061:13-2061:21 core
+2061:27-2061:37 core
+2061:39-2061:52 hyper
+2066:13-2066:34 crate::connect::TlsInfoFactory (type)
+2066:36-2066:57 crate::connect::TlsInfoFactory (type)
+2066:62-2066:72 crate::connect::verbose::Verbose (type)
+2067:22-2067:26 Self (type)
+2067:38-2067:57 crate::tls::TlsInfo (type)
+2068:24-2068:32 crate::connect::TlsInfoFactory::tls_info
+2077:25-2077:41 crate::connect::verbose::Vectored (type)
+2078:17-2078:21 Self (type)
+2080:34-2080:38 core
+2084:25-2084:28 core
+2084:35-2084:44 core
+2084:39-2084:42 core
+2085:17-2085:23 crate::util::Escape (type)
+2085:17-2085:28 src/util.rs:97:6
+2085:30-2085:33 core
+2085:33-2085:38 core
+2085:40-2085:43 core
+2088:13-2088:15 core
+340:19-340:32 crate::connect::HttpConnector (alias)
+342:26-342:38 crate::proxy::Matcher (type)
+34:84-34:95 crate::dns::resolve::DynResolver (type)
+360:10-360:26 crate::connect::ConnectorBuilder (type)
+364:14-364:31 hyper_util
+364:43-364:47 core
+377:16-377:20 core
+378:18-378:31 hyper_util
+378:42-378:50 alloc
+380:14-380:25 hyper_util
+381:14-381:26 hyper_util
+383:35-383:53 core
+383:43-383:51 alloc
+384:23-384:31 alloc
+385:18-385:23 core
+387:37-387:42 core
+388:38-388:43 alloc
+389:14-389:22 alloc
+389:29-389:37 alloc
+392:9-392:25 crate::connect::ConnectorBuilder (type)
+393:20-393:36 crate::connect::Inner::RustlsTls (type)
+399:22-399:34 crate::connect::verbose::OFF
+39:12-39:28 crate::connect::ConnectorService (type)
+403:22-403:26 core
+407:26-407:30 core
+413:36-413:40 Self (type)
+417:36-417:40 Self (type)
+421:38-421:42 Self (type)
+426:13-426:29 crate::connect::Inner::RustlsTls (type)
+426:51-426:64 hyper_util
+42:36-42:46 crate::connect::sealed::Unnameable (type)
+42:48-42:52 crate::connect::sealed::Conn (type)
+42:54-42:62 crate::error::BoxError (alias)
+432:47-432:51 Self (type)
+437:13-437:29 crate::connect::Inner::RustlsTls (type)
+437:51-437:73 hyper_util
+443:46-443:50 Self (type)
+448:13-448:29 crate::connect::Inner::RustlsTls (type)
+448:51-448:72 hyper_util
+45:23-45:32 crate::connect::Connector (type)
+460:45-460:49 Self (type)
+465:13-465:29 crate::connect::Inner::RustlsTls (type)
+465:51-465:71 hyper_util
+46:21-46:25 crate::connect::sealed::Conn (type)
+472:40-472:44 Self (type)
+47:18-47:26 crate::error::BoxError (alias)
+485:12-485:17 crate::connect::Inner (type)
+486:22-486:34 crate::proxy::Matcher (type)
+487:14-487:30 crate::connect::verbose::Wrapper (type)
+48:19-48:29 crate::connect::Connecting (alias)
+50:24-50:28 Self (type)
+50:71-50:75 Self (type)
+516:15-516:28 crate::connect::HttpConnector (alias)
+522:6-522:11 crate::connect::Inner (type)
+52:13-52:30 crate::connect::Connector::Simple
+52:51-52:61 tower_service
+536:6-536:22 crate::connect::ConnectorService (type)
+53:13-53:34 crate::connect::Connector::WithLayers
+53:55-53:65 tower_service
+57:18-57:22 Self (type)
+57:37-57:41 Self (type)
+59:13-59:30 crate::connect::Connector::Simple
+59:51-59:55 tower_service
+60:13-60:34 crate::connect::Connector::WithLayers
+60:55-60:59 tower_service
+60:60-60:70 crate::connect::sealed::Unnameable
+613:39-613:43 Self (type)
+613:81-613:85 crate::connect::sealed::Conn (type)
+613:87-613:95 crate::error::BoxError (alias)
+65:61-65:71 crate::connect::sealed::Unnameable (type)
+65:73-65:77 crate::connect::sealed::Conn (type)
+65:79-65:87 crate::error::BoxError (alias)
+664:13-664:29 crate::connect::Inner::RustlsTls (type)
+665:37-665:42 core
+670:37-670:75 core
+670:42-670:48 http
+670:54-670:58 core
+670:60-670:73 http
+671:26-671:37 hyper_util
+674:32-674:66 core
+674:78-674:83 core
+675:31-675:35 tower_service
+677:24-677:61 hyper_rustls
+679:46-679:51 hyper_util
+679:54-679:61 tokio_rustls
+680:28-680:33 hyper_util
+680:36-680:41 hyper_util
+680:44-680:55 tokio
+682:21-682:23 core
+682:24-682:28 crate::connect::sealed::Conn (type)
+683:45-683:49 src/connect.rs:1970:10
+683:50-683:63 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+688:21-688:23 core
+688:24-688:28 crate::connect::sealed::Conn (type)
+689:45-689:49 src/connect.rs:1970:10
+68:30-68:51 crate::connect::BoxedConnectorService (alias)
+68:53-68:63 crate::connect::sealed::Unnameable (type)
+68:65-68:69 crate::connect::sealed::Conn (type)
+68:71-68:79 crate::error::BoxError (alias)
+700:38-700:42 Self (type)
+700:64-700:68 crate::connect::sealed::Conn (type)
+700:70-700:78 crate::error::BoxError (alias)
+705:18-705:24 core
+706:18-706:24 core
+707:18-707:23 core
+708:13-708:30 tower
+709:27-709:58 tokio
+709:64-709:69 core
+712:21-712:44 core
+712:45-712:57 hyper_util
+71:12-71:17 crate::connect::Inner (type)
+72:22-72:34 crate::proxy::Matcher (type)
+73:14-73:30 crate::connect::verbose::Wrapper (type)
+762:13-762:29 crate::connect::Inner::RustlsTls (type)
+763:32-763:66 core
+763:77-763:82 core
+764:31-764:35 tower_service
+766:24-766:61 hyper_rustls
+767:21-767:23 core
+767:24-767:28 crate::connect::sealed::Conn (type)
+768:45-768:49 src/connect.rs:1970:10
+768:50-768:63 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+773:21-773:23 core
+773:24-773:28 crate::connect::sealed::Conn (type)
+774:45-774:49 src/connect.rs:1970:10
+783:32-783:36 Self (type)
+783:55-783:66 crate::proxy::Intercepted (type)
+783:78-783:82 crate::connect::sealed::Conn (type)
+783:84-783:92 crate::error::BoxError (alias)
+784:63-784:67 http
+794:31-794:34 src/proxy.rs:592:6
+794:37-794:42 core
+796:26-796:36 src/proxy.rs:599:6
+796:39-796:45 core
+799:26-799:40 src/proxy.rs:606:6
+799:43-799:48 core
+841:13-841:29 crate::connect::Inner::RustlsTls (type)
+846:20-846:56 core
+846:24-846:30 http
+846:36-846:40 core
+846:42-846:55 http
+852:37-852:42 core
+853:33-853:67 core
+853:85-853:90 core
+856:25-856:80 hyper_util
+857:28-857:32 core
+858:41-858:50 hyper_util
+860:28-860:32 core
+861:41-861:53 hyper_util
+861:69-861:74 core
+863:28-863:32 core
+864:43-864:63 http
+865:33-865:39 http
+865:40-865:64 http
+866:41-866:53 hyper_util
+870:43-870:47 tower_service
+870:52-870:57 core
+871:36-871:40 http
+871:43-871:48 core
+871:68-871:77 alloc
+872:39-872:59 core
+872:65-872:71 alloc
+872:74-872:82 alloc
+873:26-873:33 core
+874:30-874:51 core
+874:56-874:61 core
+875:26-875:33 tokio_rustls
+875:47-875:59 hyper_util
+878:28-878:30 core
+878:31-878:35 crate::connect::sealed::Conn (type)
+879:45-879:49 src/connect.rs:1970:10
+879:50-879:63 crate::connect::rustls_tls_conn::RustlsTlsConn (type)
+880:36-880:48 hyper_util
+891:14-891:38 src/connect.rs:696:6
+895:36-895:40 Self (type)
+897:33-897:40 core
+89:6-89:22 crate::connect::ConnectorBuilder (type)
+904:75-904:83 crate::error::BoxError (alias)
+906:34-906:42 crate::error::BoxError (alias)
+908:12-908:16 core
+909:15-909:35 tokio
+90:25-90:29 Self (type)
+90:43-90:62 crate::connect::BoxedConnectorLayer (alias)
+90:68-90:77 crate::connect::Connector (type)
+910:13-910:16 core
+910:30-910:33 core
+910:34-910:42 alloc
+910:43-910:65 crate::error::TimedOut
+910:70-910:78 crate::error::BoxError (alias)
+911:13-911:15 core
+911:16-911:18 core
+911:32-911:34 core
+912:13-912:15 core
+912:16-912:19 core
+912:27-912:30 core
+919:23-919:39 crate::connect::ConnectorService (type)
+920:21-920:25 crate::connect::sealed::Conn (type)
+921:18-921:26 crate::error::BoxError (alias)
+922:19-922:29 crate::connect::Connecting (alias)
+924:24-924:28 Self (type)
+924:72-924:76 Self (type)
+925:21-925:23 core
+925:9-925:20 core
+928:18-928:22 Self (type)
+928:37-928:41 Self (type)
+929:59-929:63 http
+934:17-934:43 src/connect.rs:901:6
+935:20-935:28 alloc
+935:29-935:41 crate::connect::with_timeout
+936:22-936:27 core
+936:30-936:53 src/connect.rs:781:6
+93:32-93:48 crate::connect::ConnectorService (type)
+941:21-941:40 core
+941:34-941:38 core
+942:20-942:24 core
+942:45-942:54 src/proxy.rs:538:6
+943:24-943:32 alloc
+943:33-943:45 crate::connect::with_timeout
+944:26-944:31 core
+944:34-944:51 src/connect.rs:892:6
+950:18-950:30 crate::connect::with_timeout
+950:9-950:17 alloc
+951:18-951:23 core
+951:26-951:50 src/connect.rs:696:6
+959:34-959:53 crate::tls::TlsInfo (type)
+963:25-963:39 crate::connect::TlsInfoFactory (type)
+963:9-963:23 crate::connect::TlsInfoFactory (type)
+964:18-964:22 Self (type)
+964:34-964:53 crate::tls::TlsInfo (type)
+965:14-965:19 hyper_util
+965:22-965:30 crate::connect::TlsInfoFactory::tls_info
+972:6-972:20 crate::connect::TlsInfoFactory (type)
+973:18-973:22 Self (type)
+973:34-973:53 crate::tls::TlsInfo (type)
+974:9-974:13 core
+@src/dns/gai.rs
+10:6-10:17 crate::dns::gai::GaiResolver (type)
+11:21-11:25 Self (type)
+12:14-12:35 hyper_util
+12:9-12:13 Self (type)
+16:18-16:29 crate::dns::gai::GaiResolver (type)
+17:21-17:25 Self (type)
+18:9-18:20 crate::dns::gai::GaiResolver (type)
+18:9-18:25 src/dns/gai.rs:13:6
+22:18-22:29 crate::dns::gai::GaiResolver (type)
+22:6-22:13 crate::dns::resolve::Resolve (type)
+23:17-23:21 Self (type)
+23:29-23:33 crate::dns::resolve::Name (type)
+23:38-23:47 crate::dns::resolve::Resolving (alias)
+24:31-24:36 core
+25:9-25:17 alloc
+26:18-26:22 tower_service
+28:18-28:21 core
+28:30-28:38 alloc
+28:49-28:54 crate::dns::resolve::Addrs (alias)
+29:18-29:25 core
+29:32-29:40 alloc
+29:49-29:57 crate::error::BoxError (alias)
+@src/dns/resolve.rs
+111:29-111:40 crate::dns::resolve::DynResolver (type)
+112:21-112:26 crate::dns::resolve::Addrs (alias)
+113:18-113:26 crate::error::BoxError (alias)
+114:19-114:28 crate::dns::resolve::Resolving (alias)
+116:24-116:28 Self (type)
+116:70-116:74 Self (type)
+117:21-117:23 core
+117:9-117:20 core
+120:18-120:22 Self (type)
+120:44-120:48 Self (type)
+121:23-121:30 crate::dns::resolve::Resolve::resolve
+121:31-121:35 crate::dns::resolve::Name
+121:9-121:42 core
+126:27-126:34 crate::dns::resolve::Resolve (type)
+130:6-130:30 crate::dns::resolve::DnsResolverWithOverrides (type)
+132:31-132:38 crate::dns::resolve::Resolve (type)
+134:10-134:14 Self (type)
+135:9-135:33 crate::dns::resolve::DnsResolverWithOverrides (type)
+137:24-137:32 alloc
+142:18-142:42 crate::dns::resolve::DnsResolverWithOverrides (type)
+142:6-142:13 crate::dns::resolve::Resolve (type)
+143:17-143:21 Self (type)
+143:29-143:33 crate::dns::resolve::Name (type)
+143:38-143:47 crate::dns::resolve::Resolving (alias)
+144:15-144:48 core
+144:30-144:33 std
+144:39-144:45 src/dns/resolve.rs:52:6
+145:13-145:17 core
+146:28-146:33 crate::dns::resolve::Addrs (alias)
+146:36-146:44 alloc
+146:50-146:55 core
+146:58-146:67 core
+147:17-147:25 alloc
+147:26-147:44 core
+147:45-147:47 core
+149:13-149:17 core
+149:21-149:52 core
+149:39-149:46 crate::dns::resolve::Resolve::resolve
+154:30-154:37 crate::dns::resolve::Resolve (type)
+154:6-154:17 crate::dns::resolve::IntoResolve (type)
+155:21-155:25 Self (type)
+155:38-155:45 crate::dns::resolve::Resolve (type)
+160:9-160:20 crate::dns::resolve::IntoResolve (type)
+162:8-162:15 crate::dns::resolve::Resolve (type)
+164:21-164:25 Self (type)
+164:38-164:45 crate::dns::resolve::Resolve (type)
+169:9-169:20 crate::dns::resolve::IntoResolve (type)
+171:8-171:15 crate::dns::resolve::Resolve (type)
+173:21-173:25 Self (type)
+173:38-173:45 crate::dns::resolve::Resolve (type)
+174:9-174:17 alloc
+186:27-186:43 crate::dns::resolve::sealed::InvalidNameError (type)
+187:17-187:21 Self (type)
+188:15-188:24 core
+18:57-18:62 crate::dns::resolve::Addrs (alias)
+18:64-18:72 crate::error::BoxError (alias)
+192:32-192:48 crate::dns::resolve::sealed::InvalidNameError (type)
+33:29-33:33 crate::dns::resolve::Name (type)
+33:38-33:47 crate::dns::resolve::Resolving (alias)
+45:38-45:45 crate::dns::resolve::Resolve (type)
+48:6-48:10 crate::dns::resolve::Name (type)
+50:20-50:24 Self (type)
+51:16-51:22 hyper_util
+55:18-55:22 crate::dns::resolve::Name (type)
+56:16-56:40 crate::dns::resolve::sealed::InvalidNameError (type)
+58:39-58:43 Self (type)
+58:45-58:49 Self (type)
+59:9-59:28 core
+60:14-60:17 core
+60:18-60:22 crate::dns::resolve::Name
+61:14-61:21 core
+61:26-61:50 crate::dns::resolve::sealed::InvalidNameError (type)
+67:23-67:30 crate::dns::resolve::Resolve (type)
+70:6-70:17 crate::dns::resolve::DynResolver (type)
+71:41-71:48 crate::dns::resolve::Resolve (type)
+71:54-71:58 Self (type)
+72:9-72:13 Self (type)
+@src/error.rs
+102:25-102:29 Self (type)
+103:35-103:49 crate::error::Kind::Redirect
+107:23-107:27 Self (type)
+110:39-110:51 crate::error::Kind::Status
+119:24-119:28 Self (type)
+120:31-120:37 core
+122:19-122:23 core
+123:20-123:22 core
+123:25-123:33 crate::error::TimedOut (type)
+130:20-130:24 core
+130:42-130:54 core
+131:30-131:40 hyper
+135:20-135:24 core
+135:35-135:47 core
+136:20-136:56 core
+136:23-136:27 core
+136:33-136:56 core
+13:45-13:50 crate::error::Error (type)
+140:26-140:32 core
+147:24-147:28 Self (type)
+148:35-148:48 crate::error::Kind::Request
+153:24-153:28 Self (type)
+154:31-154:37 core
+156:19-156:23 core
+157:20-157:24 core
+157:42-157:54 core
+158:30-158:40 hyper_util
+163:26-163:32 core
+170:21-170:25 Self (type)
+171:35-171:45 crate::error::Kind::Body
+175:23-175:27 Self (type)
+176:35-176:47 crate::error::Kind::Decode
+180:20-180:24 Self (type)
+188:13-188:25 crate::error::Kind::Status
+188:38-188:42 core
+189:18-189:22 core
+194:24-194:28 Self (type)
+195:35-195:48 crate::error::Kind::Upgrade
+201:27-201:31 Self (type)
+202:24-202:44 core
+202:9-202:23 alloc
+211:45-211:53 crate::error::BoxError (alias)
+211:58-211:66 crate::error::BoxError (alias)
+212:14-212:16 core
+213:18-213:40 crate::error::TimedOut
+213:45-213:53 crate::error::BoxError (alias)
+213:9-213:17 alloc
+219:21-219:26 crate::error::Error (type)
+21:16-21:21 crate::error::Inner (type)
+220:13-220:17 Self (type)
+221:29-221:41 core
+223:17-223:22 core
+225:16-225:20 core
+226:21-226:26 core
+226:39-226:45 url
+228:16-228:20 core
+229:21-229:26 core
+232:17-232:23 core
+236:23-236:28 crate::error::Error (type)
+237:13-237:17 Self (type)
+239:13-239:26 crate::error::Kind::Builder
+239:32-239:41 core
+240:13-240:26 crate::error::Kind::Request
+240:32-240:41 core
+241:13-241:23 crate::error::Kind::Body
+241:29-241:38 core
+242:13-242:25 crate::error::Kind::Decode
+242:31-242:40 core
+243:13-243:27 crate::error::Kind::Redirect
+243:33-243:42 core
+244:13-244:26 crate::error::Kind::Upgrade
+244:32-244:41 core
+259:13-259:25 crate::error::Kind::Status
+260:38-260:53 http
+263:40-263:55 http
+266:24-266:28 core
+270:30-270:36 http
+271:25-271:31 crate::util::Escape (type)
+271:25-271:36 src/util.rs:97:6
+271:44-271:52 hyper
+279:16-279:20 core
+27:11-27:15 crate::error::Kind (type)
+283:9-283:11 core
+287:19-287:24 crate::error::Error (type)
+288:16-288:20 Self (type)
+289:27-289:33 core
+289:36-289:39 core
+28:20-28:28 crate::error::BoxError (alias)
+323:31-323:39 crate::error::BoxError (alias)
+323:51-323:56 crate::error::Error (type)
+324:16-324:29 crate::error::Kind::Builder
+324:31-324:35 core
+324:5-324:10 crate::error::Error (type)
+324:5-324:15 src/error.rs:44:6
+327:28-327:36 crate::error::BoxError (alias)
+327:48-327:53 crate::error::Error (type)
+328:16-328:26 crate::error::Kind::Body
+328:28-328:32 core
+328:5-328:10 crate::error::Error (type)
+328:5-328:15 src/error.rs:44:6
+32:6-32:11 crate::error::Error (type)
+331:30-331:38 crate::error::BoxError (alias)
+331:50-331:55 crate::error::Error (type)
+332:16-332:28 crate::error::Kind::Decode
+332:30-332:34 core
+332:5-332:10 crate::error::Error (type)
+332:5-332:15 src/error.rs:44:6
+335:31-335:39 crate::error::BoxError (alias)
+335:51-335:56 crate::error::Error (type)
+336:16-336:29 crate::error::Kind::Request
+336:31-336:35 core
+336:5-336:10 crate::error::Error (type)
+336:5-336:15 src/error.rs:44:6
+339:32-339:40 crate::error::BoxError (alias)
+339:62-339:67 crate::error::Error (type)
+33:32-33:36 crate::error::Kind (type)
+33:60-33:65 crate::error::Error (type)
+340:16-340:30 crate::error::Kind::Redirect
+340:32-340:36 core
+340:41-340:49 src/error.rs:80:6
+340:5-340:10 crate::error::Error (type)
+340:5-340:15 src/error.rs:44:6
+347:6-347:11 crate::error::Error (type)
+348:5-348:10 crate::error::Error (type)
+348:5-348:15 src/error.rs:44:6
+349:9-349:21 crate::error::Kind::Status
+357:16-357:21 crate::error::Error (type)
+357:9-357:22 core
+359:6-359:14 src/error.rs:80:6
+35:17-35:25 crate::error::BoxError (alias)
+362:43-362:48 crate::error::Error (type)
+363:16-363:29 crate::error::Kind::Builder
+363:31-363:35 core
+363:36-363:45 crate::error::BadScheme
+363:48-363:56 src/error.rs:80:6
+363:5-363:10 crate::error::Error (type)
+363:5-363:15 src/error.rs:44:6
+366:44-366:49 crate::error::Error (type)
+367:16-367:29 crate::error::Kind::Builder
+367:31-367:35 core
+367:5-367:10 crate::error::Error (type)
+367:5-367:15 src/error.rs:44:6
+367:70-367:78 src/error.rs:80:6
+376:31-376:39 crate::error::BoxError (alias)
+376:51-376:56 crate::error::Error (type)
+377:16-377:29 crate::error::Kind::Upgrade
+377:31-377:35 core
+377:5-377:10 crate::error::Error (type)
+377:5-377:15 src/error.rs:44:6
+37:9-37:14 crate::error::Error (type)
+383:42-383:47 crate::error::Error (type)
+384:10-384:17 core
+384:20-384:23 core
+384:30-384:32 core
+384:35-384:40 crate::error::Error (type)
+384:45-384:54 core
+385:12-385:22 alloc
+386:14-386:20 core
+387:14-387:22 alloc
+387:25-387:30 crate::error::Error (type)
+388:14-388:20 core
+38:20-38:28 alloc
+38:29-38:34 crate::error::Inner (type)
+390:9-390:15 crate::error::decode
+399:23-399:31 crate::error::TimedOut (type)
+400:13-400:17 Self (type)
+401:11-401:20 core
+405:19-405:27 crate::error::TimedOut (type)
+40:32-40:35 core
+40:36-40:46 core
+410:23-410:32 crate::error::BadScheme (type)
+411:13-411:17 Self (type)
+412:11-412:20 core
+416:19-416:28 crate::error::BadScheme (type)
+41:22-41:26 core
+63:17-63:21 Self (type)
+64:24-64:30 core
+72:25-72:29 Self (type)
+73:24-73:30 core
+77:25-77:29 Self (type)
+77:44-77:48 Self (type)
+78:26-78:30 core
+82:33-82:37 Self (type)
+82:67-82:71 Self (type)
+83:27-83:34 core
+84:30-84:34 core
+84:35-84:36 core
+91:28-91:32 Self (type)
+91:37-91:41 Self (type)
+92:26-92:30 core
+97:24-97:28 Self (type)
+98:35-98:48 crate::error::Kind::Builder
+@src/into_url.rs
+10:6-10:13 crate::into_url::IntoUrl (type)
+11:10-11:17 crate::into_url::IntoUrl (type)
+12:10-12:17 crate::into_url::IntoUrl (type)
+17:26-17:44 crate::error::Result (alias)
+22:6-22:19 crate::into_url::IntoUrlSealed (type)
+23:17-23:21 Self (type)
+23:26-23:44 crate::error::Result (alias)
+34:17-34:25 url
+35:13-35:15 core
+37:13-37:16 core
+37:17-37:45 crate::error::url_bad_scheme
+41:16-41:20 Self (type)
+42:14-42:20 core
+46:10-46:23 crate::into_url::IntoUrlSealed (type)
+47:17-47:21 Self (type)
+47:26-47:44 crate::error::Result (alias)
+48:26-48:33 core
+48:34-48:55 crate::error::builder
+48:58-48:66 crate::into_url::IntoUrlSealed::into_url
+48:9-48:19 url
+51:16-51:20 Self (type)
+56:10-56:23 crate::into_url::IntoUrlSealed (type)
+57:17-57:21 Self (type)
+57:26-57:44 crate::error::Result (alias)
+58:11-58:17 core
+58:19-58:27 crate::into_url::IntoUrlSealed::into_url
+61:16-61:20 Self (type)
+62:14-62:20 core
+66:6-66:19 crate::into_url::IntoUrlSealed (type)
+67:17-67:21 Self (type)
+67:26-67:44 crate::error::Result (alias)
+68:11-68:16 core
+68:18-68:26 crate::into_url::IntoUrlSealed::into_url
+71:16-71:20 Self (type)
+72:14-72:20 core
+77:41-77:65 crate::error::Result (alias)
+78:13-78:19 url
+79:14-79:19 core
+7:20-7:33 crate::into_url::IntoUrlSealed (type)
+80:14-80:21 core
+80:26-80:55 crate::error::url_invalid_uri
+80:60-80:65 core
+9:6-9:13 crate::into_url::IntoUrl (type)
+@src/lib.rs
+325:21-325:28 crate::into_url::IntoUrl (type)
+325:41-325:64 crate::error::Result (alias)
+325:55-325:63 crate::async_impl::response::Response (type)
+326:23-326:28 src/async_impl/client.rs:1095:6
+326:32-326:35 src/async_impl/client.rs:2495:6
+326:41-326:45 src/async_impl/request.rs:522:6
+326:5-326:11 crate::async_impl::client::Client (type)
+326:5-326:20 src/async_impl/client.rs:2486:6
+334:19-334:25 crate::async_impl::client::Client (type)
+334:5-334:26 crate::_assert_impls::assert_send
+335:19-335:25 crate::async_impl::client::Client (type)
+335:5-335:26 crate::_assert_impls::assert_sync
+336:20-336:26 crate::async_impl::client::Client (type)
+336:5-336:27 crate::_assert_impls::assert_clone
+338:19-338:26 crate::async_impl::request::Request (type)
+338:5-338:27 crate::_assert_impls::assert_send
+339:19-339:33 crate::async_impl::request::RequestBuilder (type)
+339:5-339:34 crate::_assert_impls::assert_send
+343:23-343:31 crate::async_impl::response::Response (type)
+343:9-343:32 crate::_assert_impls::assert_send
+346:19-346:24 crate::error::Error (type)
+346:5-346:25 crate::_assert_impls::assert_send
+347:19-347:24 crate::error::Error (type)
+347:5-347:25 crate::_assert_impls::assert_sync
+349:19-349:23 crate::async_impl::body::Body (type)
+349:5-349:24 crate::_assert_impls::assert_send
+350:19-350:23 crate::async_impl::body::Body (type)
+350:5-350:24 crate::_assert_impls::assert_sync
+@src/proxy.rs
+121:28-121:46 crate::error::Result (alias)
+124:18-124:27 crate::proxy::IntoProxy (type)
+124:9-124:16 crate::into_url::IntoUrl (type)
+125:19-125:23 Self (type)
+125:28-125:46 crate::error::Result (alias)
+126:20-126:26 crate::into_url::IntoUrlSealed::as_str
+126:29-126:37 crate::into_url::IntoUrlSealed::into_url
+127:13-127:15 core
+129:24-129:28 url
+129:31-129:38 core
+130:37-130:43 url
+132:33-132:41 url
+132:42-132:46 core
+134:17-134:19 core
+136:13-136:16 core
+138:36-138:42 core
+139:27-139:31 core
+140:28-140:32 core
+140:52-140:64 core
+141:28-141:83 core
+141:44-141:83 url
+145:35-145:47 core
+145:50-145:73 crate::error::BadScheme (type)
+145:77-145:84 core
+149:34-149:40 core
+152:28-152:31 core
+152:32-152:53 crate::error::builder
+155:58-155:64 crate::into_url::IntoUrlSealed::as_str
+156:26-156:34 crate::into_url::IntoUrlSealed::into_url
+156:37-156:44 core
+158:21-158:42 crate::error::builder
+169:16-169:25 crate::proxy::IntoProxy (type)
+171:15-171:22 crate::into_url::IntoUrl (type)
+172:9-172:13 crate::proxy::_implied_bounds::prox
+176:6-176:11 crate::proxy::Proxy (type)
+191:20-191:29 crate::proxy::IntoProxy (type)
+191:51-191:71 crate::error::Result (alias)
+191:65-191:70 crate::proxy::Proxy (type)
+192:12-192:17 crate::proxy::Proxy (type)
+192:12-192:22 src/proxy.rs:274:6
+192:23-192:38 crate::proxy::Intercept::Http
+192:52-192:62 crate::proxy::IntoProxy::into_proxy
+192:9-192:11 core
+209:21-209:30 crate::proxy::IntoProxy (type)
+209:52-209:72 crate::error::Result (alias)
+209:66-209:71 crate::proxy::Proxy (type)
+210:12-210:17 crate::proxy::Proxy (type)
+210:12-210:22 src/proxy.rs:274:6
+210:23-210:39 crate::proxy::Intercept::Https
+210:53-210:63 crate::proxy::IntoProxy::into_proxy
+210:9-210:11 core
+230:19-230:28 crate::proxy::IntoProxy (type)
+230:50-230:70 crate::error::Result (alias)
+230:64-230:69 crate::proxy::Proxy (type)
+231:12-231:17 crate::proxy::Proxy (type)
+231:12-231:22 src/proxy.rs:274:6
+231:23-231:37 crate::proxy::Intercept::All
+231:51-231:61 crate::proxy::IntoProxy::into_proxy
+231:9-231:11 core
+255:25-255:34 crate::proxy::IntoProxy (type)
+255:47-255:52 crate::proxy::Proxy (type)
+259:20-259:37 crate::proxy::Intercept::Custom
+259:38-259:44 crate::proxy::Custom (type)
+259:9-259:14 crate::proxy::Proxy (type)
+259:9-259:19 src/proxy.rs:274:6
+260:19-260:27 alloc
+260:39-260:42 core
+260:48-260:51 core
+260:52-260:73 crate::proxy::IntoProxy::into_proxy
+261:23-261:27 core
+265:23-265:32 crate::proxy::Intercept (type)
+265:37-265:42 crate::proxy::Proxy (type)
+266:9-266:14 crate::proxy::Proxy (type)
+267:20-267:25 crate::proxy::Extra (type)
+268:23-268:27 core
+269:23-269:27 core
+272:23-272:27 core
+289:27-289:31 Self (type)
+289:68-289:73 crate::proxy::Proxy (type)
+291:13-291:27 crate::proxy::Intercept::All
+292:15-292:30 crate::proxy::Intercept::Http
+293:15-293:31 crate::proxy::Intercept::Https
+293:46-293:54 crate::proxy::url_auth
+294:13-294:30 crate::proxy::Intercept::Custom
+295:30-295:47 crate::proxy::encode_basic_auth
+296:35-296:39 core
+317:33-317:37 Self (type)
+317:69-317:74 crate::proxy::Proxy (type)
+318:27-318:31 core
+338:24-338:28 Self (type)
+338:53-338:58 crate::proxy::Proxy (type)
+340:13-340:27 crate::proxy::Intercept::All
+340:33-340:48 crate::proxy::Intercept::Http
+340:54-340:70 crate::proxy::Intercept::Https
+340:76-340:93 crate::proxy::Intercept::Custom
+341:35-341:39 core
+361:25-361:29 Self (type)
+361:48-361:55 crate::proxy::NoProxy (type)
+361:61-361:66 crate::proxy::Proxy (type)
+366:32-366:36 Self (type)
+366:41-366:48 crate::proxy::Matcher (type)
+367:13-367:18 crate::proxy::Proxy (type)
+377:13-377:27 crate::proxy::Intercept::All
+378:39-378:64 crate::proxy::cache_maybe_has_http_auth
+380:21-380:56 crate::proxy::cache_maybe_has_http_custom_headers
+381:17-381:31 crate::proxy::Matcher_::Util
+382:21-382:46 hyper_util
+383:26-383:29 hyper_util
+383:30-383:42 core
+384:26-384:28 hyper_util
+384:38-384:44 core
+384:47-384:50 core
+384:63-384:69 core
+384:73-384:82 core
+385:26-385:31 hyper_util
+388:13-388:28 crate::proxy::Intercept::Http
+389:39-389:64 crate::proxy::cache_maybe_has_http_auth
+391:21-391:56 crate::proxy::cache_maybe_has_http_custom_headers
+392:17-392:31 crate::proxy::Matcher_::Util
+393:21-393:46 hyper_util
+394:26-394:30 hyper_util
+394:31-394:43 core
+395:26-395:28 hyper_util
+395:38-395:44 core
+395:47-395:50 core
+395:63-395:69 core
+395:73-395:82 core
+396:26-396:31 hyper_util
+399:13-399:29 crate::proxy::Intercept::Https
+400:39-400:64 crate::proxy::cache_maybe_has_http_auth
+402:21-402:56 crate::proxy::cache_maybe_has_http_custom_headers
+403:17-403:31 crate::proxy::Matcher_::Util
+404:21-404:46 hyper_util
+405:26-405:31 hyper_util
+405:32-405:44 core
+406:26-406:28 hyper_util
+406:38-406:44 core
+406:47-406:50 core
+406:63-406:69 core
+406:73-406:82 core
+407:26-407:31 hyper_util
+410:13-410:30 crate::proxy::Intercept::Custom
+414:17-414:33 crate::proxy::Matcher_::Custom
+418:9-418:16 crate::proxy::Matcher (type)
+456:10-456:16 url
+456:32-456:55 core
+456:36-456:42 url
+456:6-456:28 core
+457:17-457:25 url
+457:28-457:31 core
+457:45-457:53 url
+457:56-457:63 core
+457:75-457:82 core
+461:10-461:16 url
+461:32-461:55 core
+461:36-461:42 url
+461:6-461:28 core
+461:66-461:73 core
+464:21-464:26 crate::proxy::Proxy (type)
+465:13-465:17 Self (type)
+466:11-466:22 core
+467:14-467:19 core
+468:14-468:19 core
+469:14-469:20 core
+473:6-473:13 crate::proxy::NoProxy (type)
+476:33-476:40 crate::proxy::NoProxy (type)
+477:19-477:32 std
+478:14-478:21 core
+478:26-478:39 std
+479:14-479:16 core
+484:14-484:18 Self (type)
+484:14-484:31 src/proxy.rs:511:6
+484:32-484:36 core
+484:38-484:55 core
+484:9-484:13 core
+506:55-506:59 Self (type)
+508:14-508:21 crate::proxy::NoProxy (type)
+508:9-508:13 core
+509:34-509:38 core
+514:6-514:13 crate::proxy::Matcher (type)
+515:31-515:35 Self (type)
+516:9-516:13 Self (type)
+517:20-517:34 crate::proxy::Matcher_::Util
+517:35-517:64 hyper_util
+518:20-518:25 crate::proxy::Extra (type)
+519:23-519:27 core
+520:23-520:27 core
+528:30-528:34 Self (type)
+528:57-528:68 crate::proxy::Intercepted (type)
+530:13-530:27 crate::proxy::Matcher_::Util
+530:40-530:49 hyper_util
+531:13-531:29 crate::proxy::Matcher_::Custom
+531:42-531:46 src/proxy.rs:800:6
+534:15-534:18 core
+534:27-534:38 crate::proxy::Intercepted (type)
+536:31-536:36 core
+549:40-549:44 Self (type)
+553:47-553:51 Self (type)
+554:16-554:20 core
+554:35-554:44 src/proxy.rs:538:6
+555:32-555:35 src/proxy.rs:592:6
+555:38-555:44 http
+556:16-556:45 core
+556:26-556:30 core
+556:32-556:44 http
+556:49-556:79 core
+556:59-556:63 core
+556:65-556:78 http
+557:30-557:40 src/proxy.rs:599:6
+557:43-557:49 core
+561:9-561:13 core
+564:50-564:54 Self (type)
+568:51-568:55 Self (type)
+569:16-569:20 core
+569:35-569:44 src/proxy.rs:538:6
+570:32-570:35 src/proxy.rs:592:6
+570:38-570:44 http
+571:16-571:45 core
+571:26-571:30 core
+571:32-571:44 http
+571:49-571:79 core
+571:59-571:63 core
+571:65-571:78 http
+572:30-572:44 src/proxy.rs:606:6
+572:47-572:53 core
+576:9-576:13 core
+57:12-57:17 crate::proxy::Extra (type)
+580:21-580:28 crate::proxy::Matcher (type)
+581:13-581:17 Self (type)
+583:13-583:27 crate::proxy::Matcher_::Util
+583:40-583:43 core
+584:13-584:29 crate::proxy::Matcher_::Custom
+584:42-584:45 core
+589:6-589:17 crate::proxy::Intercepted (type)
+58:16-58:25 crate::proxy::Intercept (type)
+590:24-590:28 Self (type)
+591:20-591:23 hyper_util
+594:31-594:35 Self (type)
+595:16-595:20 core
+596:20-596:24 core
+598:20-598:30 hyper_util
+59:22-59:29 crate::proxy::NoProxy (type)
+601:35-601:39 Self (type)
+602:16-602:20 core
+603:20-603:24 core
+605:9-605:13 core
+614:21-614:32 crate::proxy::Intercepted (type)
+615:13-615:17 Self (type)
+616:20-616:23 hyper_util
+616:26-616:29 core
+764:12-764:18 crate::proxy::Custom (type)
+768:32-768:38 core
+768:9-768:21 url
+769:22-769:26 core
+769:38-769:44 core
+769:9-769:21 url
+774:38-774:56 crate::error::Result (alias)
+775:22-775:29 crate::proxy::NoProxy (type)
+778:6-778:12 crate::proxy::Custom (type)
+779:14-779:18 Self (type)
+77:12-77:20 crate::proxy::Matcher_ (type)
+780:19-787:17 core
+782:17-782:23 http
+783:17-783:21 http
+784:17-784:21 http
+784:24-784:30 core
+785:17-785:21 http
+785:24-785:30 core
+785:31-785:42 alloc
+785:52-785:61 alloc
+787:10-787:15 core
+788:10-788:16 core
+78:12-78:17 crate::proxy::Extra (type)
+790:9-790:20 core
+791:14-791:22 core
+791:39-791:41 core
+792:14-792:22 core
+793:25-793:50 hyper_util
+794:22-794:25 hyper_util
+794:26-794:38 core
+795:22-795:27 hyper_util
+797:19-797:28 hyper_util
+803:21-803:27 crate::proxy::Custom (type)
+804:13-804:17 Self (type)
+805:11-805:20 core
+810:39-810:43 core
+810:5-810:28 crate::util::basic_auth
+85:12-85:18 crate::proxy::Custom (type)
+94:12-94:17 crate::proxy::Extra (type)
+@src/redirect.rs
+102:36-102:40 Self (type)
+104:15-104:22 crate::redirect::Attempt (type)
+104:27-104:33 crate::redirect::Action (type)
+106:9-106:13 Self (type)
+107:20-107:38 crate::redirect::PolicyKind::Custom
+107:39-107:47 alloc
+131:22-131:26 Self (type)
+131:37-131:44 crate::redirect::Attempt (type)
+131:49-131:55 crate::redirect::Action (type)
+133:13-133:31 crate::redirect::PolicyKind::Custom
+133:47-133:53 core
+134:13-134:30 crate::redirect::PolicyKind::Limit
+136:37-136:40 core
+137:29-137:34 src/redirect.rs:205:6
+137:35-137:51 crate::redirect::TooManyRedirects
+139:29-139:35 src/redirect.rs:187:6
+142:13-142:29 crate::redirect::PolicyKind::None
+142:41-142:45 src/redirect.rs:196:6
+146:26-146:30 Self (type)
+146:85-146:95 crate::redirect::ActionKind (type)
+147:14-147:22 src/redirect.rs:144:6
+147:23-147:30 crate::redirect::Attempt (type)
+155:31-155:35 Self (type)
+156:30-156:47 crate::redirect::PolicyKind::Limit
+160:18-160:24 crate::redirect::Policy (type)
+161:21-161:27 crate::redirect::Policy (type)
+163:9-163:15 crate::redirect::Policy (type)
+163:9-163:24 src/redirect.rs:55:6
+167:10-167:21 crate::redirect::Attempt (type)
+169:20-169:24 Self (type)
+174:17-174:21 Self (type)
+179:22-179:26 Self (type)
+183:19-183:23 Self (type)
+183:28-183:34 crate::redirect::Action (type)
+184:9-184:15 crate::redirect::Action (type)
+185:20-185:38 crate::redirect::ActionKind::Follow
+192:17-192:21 Self (type)
+192:26-192:32 crate::redirect::Action (type)
+193:9-193:15 crate::redirect::Action (type)
+194:20-194:36 crate::redirect::ActionKind::Stop
+201:60-201:64 Self (type)
+201:79-201:85 crate::redirect::Action (type)
+202:9-202:15 crate::redirect::Action (type)
+203:20-203:37 crate::redirect::ActionKind::Error
+203:44-203:48 core
+209:23-209:30 crate::redirect::Attempt (type)
+209:35-209:41 crate::redirect::Action (type)
+214:21-214:27 crate::redirect::Policy (type)
+215:13-215:17 Self (type)
+216:11-216:22 core
+216:33-216:38 core
+216:52-216:58 core
+220:21-220:31 crate::redirect::PolicyKind (type)
+221:13-221:17 Self (type)
+223:13-223:31 crate::redirect::PolicyKind::Custom
+223:41-223:44 core
+224:13-224:30 crate::redirect::PolicyKind::Limit
+224:41-224:52 core
+224:62-224:67 core
+224:74-224:80 core
+225:13-225:29 crate::redirect::PolicyKind::None
+225:35-225:38 core
+240:12-240:16 core
+240:38-240:42 core
+241:26-241:64 core
+241:31-241:39 url
+241:54-241:62 url
+242:16-242:80 core
+242:21-242:42 url
+242:57-242:78 url
+244:21-244:27 http
+244:28-244:41 http
+245:21-245:27 http
+245:28-245:34 http
+246:21-246:27 http
+247:21-247:27 http
+247:28-247:47 http
+248:21-248:27 http
+248:28-248:44 http
+256:23-256:39 crate::redirect::TooManyRedirects (type)
+257:13-257:17 Self (type)
+258:11-258:20 core
+262:19-262:35 crate::redirect::TooManyRedirects (type)
+266:17-266:23 crate::redirect::Policy (type)
+272:6-272:25 crate::redirect::TowerRedirectPolicy (type)
+273:31-273:37 crate::redirect::Policy (type)
+273:42-273:46 Self (type)
+274:9-274:13 Self (type)
+275:21-275:29 alloc
+277:19-277:27 alloc
+282:37-282:41 Self (type)
+282:66-282:70 Self (type)
+287:40-287:44 Self (type)
+287:72-287:76 Self (type)
+294:13-294:19 url
+294:35-294:63 core
+294:44-294:50 url
+294:8-294:31 core
+295:16-295:20 core
+298:32-298:37 core
+299:21-299:33 url
+29:12-29:22 crate::redirect::PolicyKind (type)
+300:21-300:33 url
+300:34-300:38 core
+301:13-301:25 url
+301:26-301:30 core
+302:13-302:19 url
+302:22-302:27 core
+302:30-302:32 core
+305:18-305:40 crate::async_impl::body::Body (type)
+305:42-305:54 crate::error::Error (type)
+305:60-305:79 crate::redirect::TowerRedirectPolicy (type)
+306:22-306:26 Self (type)
+306:79-306:91 crate::error::Error (type)
+308:13-308:23 url
+308:24-308:55 core
+308:33-308:41 tower_http
+308:44-308:53 alloc
+308:57-308:63 core
+310:30-310:40 url
+310:41-310:72 core
+310:50-310:58 tower_http
+310:61-310:70 alloc
+311:13-311:15 core
+312:13-312:16 core
+312:30-312:33 core
+312:34-312:55 crate::error::builder
+315:19-315:23 alloc
+315:37-315:42 core
+317:15-317:73 core
+317:27-317:32 src/redirect.rs:153:6
+317:41-317:47 tower_http
+317:62-317:72 core
+318:13-318:31 crate::redirect::ActionKind::Follow
+319:20-319:47 core
+319:29-319:35 url
+319:51-319:79 core
+319:60-319:66 url
+320:28-320:31 core
+320:32-320:60 crate::error::url_bad_scheme
+323:39-323:67 core
+323:48-323:54 url
+324:28-324:31 core
+324:32-324:54 crate::error::redirect
+325:25-325:53 crate::error::url_bad_scheme
+325:63-325:68 core
+329:17-329:19 core
+329:20-329:39 tower_http
+331:13-331:29 crate::redirect::ActionKind::Stop
+331:33-331:35 core
+331:36-331:53 tower_http
+332:13-332:30 crate::redirect::ActionKind::Error
+332:37-332:40 core
+332:41-332:63 crate::error::redirect
+336:24-336:28 Self (type)
+336:54-336:76 crate::async_impl::body::Body (type)
+337:16-337:18 core
+337:31-337:41 url
+337:42-337:64 core
+337:47-337:50 http
+337:53-337:62 alloc
+338:13-338:37 crate::redirect::remove_sensitive_headers
+338:42-338:53 http
+338:68-338:78 core
+340:24-340:28 core
+340:45-340:61 core
+340:55-340:59 core
+341:28-341:32 core
+341:38-341:50 crate::redirect::make_referer
+342:29-342:40 http
+342:43-342:49 http
+342:50-342:57 http
+350:20-350:24 Self (type)
+350:33-350:55 crate::async_impl::body::Body (type)
+350:67-350:89 crate::async_impl::body::Body (type)
+351:14-351:23 src/async_impl/body.rs:158:6
+44:12-44:22 crate::redirect::ActionKind (type)
+47:6-47:12 crate::redirect::Policy (type)
+51:35-51:39 Self (type)
+52:9-52:13 Self (type)
+53:20-53:37 crate::redirect::PolicyKind::Limit
+58:22-58:26 Self (type)
+59:9-59:13 Self (type)
+60:20-60:36 crate::redirect::PolicyKind::None
+@src/response.rs
+15:6-15:24 crate::response::ResponseBuilderExt (type)
+16:12-16:16 Self (type)
+16:31-16:35 Self (type)
+17:14-17:23 http
+17:24-17:35 crate::response::ResponseUrl
+@src/retry.rs
+101:6-101:13 crate::retry::Builder (type)
+105:31-105:43 crate::retry::scope::Scope (type)
+105:48-105:52 Self (type)
+106:9-106:13 Self (type)
+107:21-107:25 core
+108:25-108:52 crate::retry::classify::Classifier::Never
+110:20-110:38 crate::retry::scope::Scoped::Dyn
+110:39-110:47 alloc
+121:26-121:30 Self (type)
+121:35-121:39 Self (type)
+122:23-122:27 core
+141:31-141:35 Self (type)
+141:60-141:64 Self (type)
+144:23-144:27 core
+161:40-161:44 Self (type)
+161:59-161:63 Self (type)
+182:27-182:31 Self (type)
+182:45-182:49 Self (type)
+184:15-184:35 crate::retry::classify::ReqRep (type)
+184:40-184:56 crate::retry::classify::Action (type)
+186:14-186:22 src/retry.rs:193:6
+186:23-186:43 crate::retry::classify::ClassifyFn
+190:25-190:29 Self (type)
+190:48-190:66 crate::retry::classify::Classify (type)
+190:71-190:75 Self (type)
+191:27-191:52 crate::retry::classify::Classifier::Dyn
+191:53-191:61 alloc
+195:32-195:39 crate::retry::Builder (type)
+196:9-196:13 Self (type)
+198:21-198:25 core
+199:25-199:60 crate::retry::classify::Classifier::ProtocolNacks
+201:20-201:43 crate::retry::scope::Scoped::Unscoped
+205:31-205:35 Self (type)
+205:40-205:46 crate::retry::Policy (type)
+208:14-208:17 core
+208:22-208:30 alloc
+208:31-208:42 tower
+208:43-208:62 core
+209:9-209:15 crate::retry::Policy (type)
+221:26-221:55 crate::async_impl::body::Body (type)
+223:30-223:33 crate::retry::Req (alias)
+223:54-223:66 crate::error::Error (type)
+223:72-223:78 crate::retry::Policy (type)
+228:14-228:18 Self (type)
+229:19-229:22 crate::retry::Req (alias)
+230:22-230:54 crate::error::Result (alias)
+231:17-231:21 Self (type)
+232:31-232:39 src/retry.rs:479:10
+233:13-233:38 crate::retry::classify::Action::Success
+235:24-235:28 core
+236:21-236:37 core
+236:28-236:35 tower
+238:17-238:21 core
+240:13-240:40 crate::retry::classify::Action::Retryable
+242:32-242:38 core
+242:41-242:44 core
+242:49-242:61 core
+242:51-242:59 tower
+242:63-242:72 core
+244:21-244:25 core
+244:26-244:44 core
+247:21-247:25 core
+253:27-253:31 Self (type)
+253:39-253:42 crate::retry::Req (alias)
+253:54-253:57 crate::retry::Req (alias)
+254:46-254:56 src/retry.rs:363:10
+255:20-255:24 core
+259:20-259:24 core
+261:24-261:28 http
+261:31-261:40 src/async_impl/body.rs:158:6
+262:23-262:41 http
+263:14-263:24 http
+263:33-263:39 http
+263:42-263:47 core
+264:14-264:21 http
+264:30-264:33 http
+264:36-264:41 core
+265:14-265:25 http
+265:34-265:41 http
+266:14-266:25 http
+266:34-266:41 http
+266:44-266:49 core
+267:14-267:28 http
+267:37-267:47 http
+267:50-267:55 core
+269:9-269:13 core
+273:29-273:41 crate::error::Error (type)
+277:22-277:26 core
+277:38-277:44 core
+283:22-283:26 core
+283:38-283:44 core
+302:12-302:16 core
+302:30-302:36 core
+303:16-303:20 core
+303:34-303:46 core
+305:20-305:30 h2
+305:40-305:49 h2
+305:55-305:97 core
+305:59-305:65 h2
+305:71-305:75 core
+305:76-305:96 h2
+311:20-311:28 h2
+311:38-311:47 h2
+311:53-311:101 core
+311:57-311:63 h2
+311:69-311:73 core
+311:74-311:100 h2
+323:36-323:46 crate::retry::Req (alias)
+340:13-340:18 crate::retry::scope::Scope (type)
+340:23-340:33 crate::retry::scope::ScopeFn (type)
+342:16-342:26 crate::retry::Req (alias)
+344:24-344:28 Self (type)
+344:36-344:46 crate::retry::Req (alias)
+345:13-345:21 core
+352:32-352:37 crate::retry::scope::Scope (type)
+355:10-355:16 crate::retry::scope::Scoped (type)
+356:35-356:39 Self (type)
+356:47-356:57 crate::retry::Req (alias)
+358:17-358:21 Self (type)
+359:17-359:21 Self (type)
+359:33-359:50 core
+359:35-359:45 crate::retry::scope::Scope::applies_to
+366:30-366:36 crate::retry::scope::Scoped (type)
+367:17-367:21 Self (type)
+369:17-369:21 Self (type)
+369:37-369:46 core
+370:17-370:21 Self (type)
+370:35-370:44 core
+379:37-379:47 crate::retry::classify::ReqRep (type)
+379:52-379:58 crate::retry::classify::Action (type)
+390:13-390:21 crate::retry::classify::Classify (type)
+390:26-390:39 crate::retry::classify::ClassifyFn (type)
+392:15-392:25 crate::retry::classify::ReqRep (type)
+392:30-392:36 crate::retry::classify::Action (type)
+394:22-394:26 Self (type)
+394:37-394:47 crate::retry::classify::ReqRep (type)
+394:52-394:58 crate::retry::classify::Action (type)
+395:13-395:21 core
+403:31-403:41 crate::retry::Req (alias)
+403:72-403:84 crate::error::Error (type)
+405:10-405:20 crate::retry::classify::ReqRep (type)
+407:24-407:28 Self (type)
+408:20-408:26 http
+412:21-412:25 Self (type)
+413:20-413:23 http
+417:24-417:28 Self (type)
+418:20-418:22 core
+422:23-422:27 Self (type)
+423:20-423:26 core
+423:29-423:32 core
+423:35-423:38 core
+427:26-427:30 Self (type)
+427:35-427:41 crate::retry::classify::Action (type)
+428:13-428:30 crate::retry::classify::Action::Retryable
+434:24-434:28 Self (type)
+434:33-434:39 crate::retry::classify::Action (type)
+435:13-435:28 crate::retry::classify::Action::Success
+438:30-438:34 Self (type)
+440:18-440:24 core
+441:18-441:21 core
+442:18-442:21 core
+442:27-442:52 crate::retry::is_retryable_error
+443:18-443:27 core
+458:32-458:40 crate::retry::classify::Classify (type)
+461:10-461:20 crate::retry::classify::Classifier (type)
+463:14-463:18 Self (type)
+464:19-464:29 crate::retry::Req (alias)
+465:45-465:57 crate::error::Error (type)
+466:14-466:20 crate::retry::classify::Action (type)
+467:27-467:33 crate::retry::classify::ReqRep
+467:43-467:49 core
+467:52-467:55 core
+467:62-467:68 http
+469:17-469:21 Self (type)
+469:32-469:47 crate::retry::classify::Action::Success
+470:17-470:21 Self (type)
+471:32-471:48 src/retry.rs:444:10
+472:25-472:42 crate::retry::classify::Action::Retryable
+474:25-474:40 crate::retry::classify::Action::Success
+477:17-477:21 Self (type)
+477:33-477:52 core
+477:35-477:43 crate::retry::classify::Classify::classify
+482:30-482:40 crate::retry::classify::Classifier (type)
+483:17-483:21 Self (type)
+485:17-485:21 Self (type)
+485:34-485:43 core
+486:17-486:21 Self (type)
+486:42-486:51 core
+487:17-487:21 Self (type)
+487:35-487:44 core
+54:17-54:37 crate::retry::classify::Classifier (type)
+56:12-56:25 crate::retry::scope::Scoped (type)
+64:17-64:37 crate::retry::classify::Classifier (type)
+67:12-67:25 crate::retry::scope::Scoped (type)
+77:32-77:39 crate::retry::Builder (type)
+81:23-81:61 core
+81:35-81:38 http
+81:41-81:45 http
+81:48-81:57 core
+81:5-81:11 crate::retry::scoped
+88:19-88:26 crate::retry::Builder (type)
+89:23-89:32 src/retry.rs:124:6
+89:5-89:11 crate::retry::scoped
+92:26-92:33 crate::retry::Builder (type)
+94:12-94:15 crate::retry::Req (alias)
+96:21-96:35 crate::retry::scope::ScopeFn
+96:5-96:12 crate::retry::Builder (type)
+96:5-96:20 src/retry.rs:112:6
+@src/tls.rs
+106:16-106:26 crate::tls::ClientCert (type)
+107:15-107:19 Self (type)
+107:24-107:28 Self (type)
+114:13-114:28 crate::tls::ClientCert::Pem (type)
+114:47-114:62 crate::tls::ClientCert::Pem (type)
+115:26-115:35 rustls_pki_types
+116:30-116:35 core
+127:6-127:17 crate::tls::Certificate (type)
+144:36-144:62 crate::error::Result (alias)
+144:50-144:61 crate::tls::Certificate (type)
+145:12-145:23 crate::tls::Certificate (type)
+145:9-145:11 core
+149:23-149:32 crate::tls::Cert::Der
+149:37-149:45 alloc
+169:36-169:62 crate::error::Result (alias)
+169:50-169:61 crate::tls::Certificate (type)
+170:12-170:23 crate::tls::Certificate (type)
+170:9-170:11 core
+174:23-174:32 crate::tls::Cert::Pem
+174:37-174:45 alloc
+195:50-195:81 crate::error::Result (alias)
+195:68-195:79 crate::tls::Certificate (type)
+196:26-196:40 alloc
+198:9-198:13 Self (type)
+198:9-198:29 src/tls.rs:247:6
+198:9-199:20 core
+199:14-199:18 core
+200:14-200:17 core
+200:29-200:40 crate::tls::Certificate (type)
+200:29-200:50 src/tls.rs:151:6
+200:51-200:59 core
+201:14-201:21 core
+201:24-201:55 crate::error::Result (alias)
+201:42-201:53 crate::tls::Certificate (type)
+218:9-218:13 Self (type)
+220:10-220:27 crate::error::Result (alias)
+224:13-224:22 crate::tls::Cert::Der
+225:18-225:21 rustls
+225:26-225:30 core
+226:18-226:25 core
+226:26-226:47 crate::error::builder
+227:13-227:22 crate::tls::Cert::Pem
+228:34-228:45 core
+229:29-229:33 Self (type)
+229:29-229:49 src/tls.rs:247:6
+232:26-232:29 rustls
+232:32-232:36 core
+233:26-233:33 core
+233:34-233:55 crate::error::builder
+237:9-237:11 core
+240:53-240:80 crate::error::Result (alias)
+241:9-241:58 rustls_pki_types
+242:14-242:17 core
+243:17-243:19 core
+243:29-243:31 core
+243:37-243:43 core
+243:46-243:52 alloc
+244:17-244:20 core
+244:27-244:30 core
+244:31-244:52 crate::error::builder
+246:14-246:21 core
+250:6-250:14 crate::tls::Identity (type)
+351:36-351:59 crate::error::Result (alias)
+351:50-351:58 crate::tls::Identity (type)
+356:27-356:38 core
+357:26-357:69 alloc
+358:29-358:73 alloc
+360:23-360:27 core
+361:17-361:48 rustls_pki_types
+361:59-361:66 core
+362:21-362:42 crate::error::builder
+362:43-362:60 rustls
+362:61-362:73 core
+368:21-368:45 rustls_pki_types
+368:55-368:59 alloc
+368:65-368:69 core
+369:21-369:44 rustls_pki_types
+369:51-369:55 alloc
+369:56-369:76 rustls_pki_types
+369:82-369:86 core
+370:21-370:47 rustls_pki_types
+370:54-370:58 alloc
+370:59-370:79 rustls_pki_types
+370:85-370:89 core
+371:21-371:46 rustls_pki_types
+371:53-371:57 alloc
+371:58-371:77 rustls_pki_types
+371:83-371:87 core
+373:32-373:35 core
+373:36-373:57 crate::error::builder
+373:58-373:75 rustls
+373:76-373:88 core
+380:21-380:25 core
+380:44-380:47 alloc
+380:57-380:65 alloc
+383:24-383:27 core
+383:28-383:49 crate::error::builder
+383:50-383:67 rustls
+383:68-383:80 core
+389:12-389:20 crate::tls::Identity (type)
+389:9-389:11 core
+390:20-390:35 crate::tls::ClientCert::Pem (type)
+411:9-411:13 Self (type)
+417:10-417:45 crate::error::Result (alias)
+419:13-419:28 crate::tls::ClientCert::Pem (type)
+420:18-420:39 rustls
+421:18-421:25 core
+421:26-421:47 crate::error::builder
+431:6-431:31 crate::tls::CertificateRevocationList (type)
+453:36-453:76 crate::error::Result (alias)
+453:50-453:75 crate::tls::CertificateRevocationList (type)
+454:12-454:37 crate::tls::CertificateRevocationList (type)
+454:9-454:11 core
+456:20-456:82 rustls_pki_types
+457:18-457:25 core
+457:30-457:51 crate::error::builder
+483:50-483:95 crate::error::Result (alias)
+483:68-483:93 crate::tls::CertificateRevocationList (type)
+484:9-484:71 rustls_pki_types
+485:14-485:17 core
+486:17-486:19 core
+486:28-486:30 core
+486:31-486:56 crate::tls::CertificateRevocationList (type)
+487:17-487:20 core
+487:27-487:30 core
+487:31-487:52 crate::error::builder
+489:14-489:21 core
+489:24-489:69 crate::error::Result (alias)
+489:42-489:67 crate::tls::CertificateRevocationList (type)
+493:38-493:42 Self (type)
+494:20-494:25 core
+498:21-498:32 crate::tls::Certificate (type)
+499:13-499:17 Self (type)
+500:11-500:23 core
+500:39-500:45 core
+504:21-504:29 crate::tls::Identity (type)
+505:13-505:17 Self (type)
+506:11-506:23 core
+506:36-506:42 core
+511:21-511:46 crate::tls::CertificateRevocationList (type)
+512:13-512:17 Self (type)
+513:11-513:23 core
+513:53-513:59 core
+519:20-519:32 crate::tls::InnerVersion (type)
+532:6-532:13 crate::tls::Version (type)
+534:24-534:31 crate::tls::Version (type)
+534:34-534:41 crate::tls::Version
+534:42-534:62 crate::tls::InnerVersion::Tls1_0
+536:24-536:31 crate::tls::Version (type)
+536:34-536:41 crate::tls::Version
+536:42-536:62 crate::tls::InnerVersion::Tls1_1
+538:24-538:31 crate::tls::Version (type)
+538:34-538:41 crate::tls::Version
+538:42-538:62 crate::tls::InnerVersion::Tls1_2
+540:24-540:31 crate::tls::Version (type)
+540:34-540:41 crate::tls::Version
+540:42-540:62 crate::tls::InnerVersion::Tls1_3
+553:75-553:79 Self (type)
+555:13-555:43 rustls
+555:47-555:51 core
+556:13-556:43 rustls
+556:47-556:51 core
+557:13-557:45 rustls
+557:49-557:53 core
+557:54-557:58 Self (type)
+557:59-557:79 crate::tls::InnerVersion::Tls1_0
+558:13-558:45 rustls
+558:49-558:53 core
+558:54-558:58 Self (type)
+558:59-558:79 crate::tls::InnerVersion::Tls1_1
+559:13-559:45 rustls
+559:49-559:53 core
+559:54-559:58 Self (type)
+559:59-559:79 crate::tls::InnerVersion::Tls1_2
+560:13-560:45 rustls
+560:49-560:53 core
+560:54-560:58 Self (type)
+560:59-560:79 crate::tls::InnerVersion::Tls1_3
+561:18-561:22 core
+581:21-581:31 crate::tls::TlsBackend (type)
+582:13-582:17 Self (type)
+589:13-589:31 crate::tls::TlsBackend::Rustls
+591:13-591:36 crate::tls::TlsBackend::BuiltRustls
+593:13-593:45 crate::tls::TlsBackend::UnknownPreconfigured
+599:18-599:28 crate::tls::TlsBackend (type)
+600:21-600:31 crate::tls::TlsBackend (type)
+606:13-606:31 crate::tls::TlsBackend::Rustls
+617:39-617:50 crate::tls::Certificate (type)
+617:56-617:84 crate::error::Result (alias)
+618:31-618:59 rustls
+620:14-620:27 src/tls.rs:238:6
+622:5-622:7 core
+628:16-628:27 crate::tls::Certificate (type)
+629:6-629:67 crate::error::Result (alias)
+630:20-630:38 alloc
+630:45-630:48 alloc
+633:13-633:22 crate::tls::Cert::Der
+633:36-633:40 alloc
+633:45-633:49 core
+634:13-634:22 crate::tls::Cert::Pem
+635:34-635:54 core
+636:28-636:39 crate::tls::Certificate (type)
+636:28-636:55 src/tls.rs:247:6
+638:26-638:30 alloc
+638:33-638:37 core
+643:5-643:7 core
+651:29-651:39 crate::tls::NoVerifier (type)
+653:10-653:14 Self (type)
+660:12-660:41 rustls
+660:9-660:11 core
+664:10-664:14 Self (type)
+669:12-669:46 rustls
+669:9-669:11 core
+673:10-673:14 Self (type)
+678:12-678:46 rustls
+678:9-678:11 core
+681:34-681:38 Self (type)
+683:13-683:44 rustls
+684:13-684:47 rustls
+685:13-685:46 rustls
+686:13-686:51 rustls
+687:13-687:46 rustls
+688:13-688:51 rustls
+689:13-689:46 rustls
+690:13-690:51 rustls
+691:13-691:44 rustls
+692:13-692:44 rustls
+693:13-693:44 rustls
+694:13-694:37 rustls
+695:13-695:35 rustls
+708:6-708:20 crate::tls::IgnoreHostname (type)
+712:10-712:14 Self (type)
+713:9-713:13 Self (type)
+721:29-721:43 crate::tls::IgnoreHostname (type)
+723:10-723:14 Self (type)
+730:20-730:47 core
+732:9-732:66 rustls
+739:12-739:41 rustls
+739:9-739:11 core
+743:10-743:14 Self (type)
+748:9-748:47 rustls
+74:15-74:19 crate::tls::Cert (type)
+752:10-752:14 Self (type)
+757:9-757:47 rustls
+760:34-760:38 Self (type)
+761:35-761:52 rustls
+772:6-772:13 crate::tls::TlsInfo (type)
+774:30-774:34 Self (type)
+775:31-775:37 core
+775:40-775:43 core
+775:54-775:58 core
+779:26-779:33 crate::tls::TlsInfo (type)
+780:13-780:17 Self (type)
+781:11-781:23 core
+781:35-781:41 core
+91:12-91:22 crate::tls::ClientCert (type)
+@src/util.rs
+100:21-100:31 crate::util::Escape (type)
+101:13-101:17 Self (type)
+103:9-103:11 core
+107:23-107:33 crate::util::Escape (type)
+108:13-108:17 Self (type)
+128:9-128:11 core
+13:29-13:35 alloc
+15:27-15:45 base64
+15:57-15:72 base64
+17:16-17:20 core
+21:22-21:52 http
+21:53-21:71 core
+22:10-22:16 core
+23:12-23:25 http
+34:35-34:51 std
+35:37-35:46 core
+38:5-38:8 crate::util::fast_random::KEY
+38:9-38:13 std
+39:17-39:21 std
+39:9-39:16 crate::util::fast_random::COUNTER
+40:25-40:28 core
+40:31-40:43 core
+41:17-41:20 core
+43:29-43:41 core
+44:15-44:24 core
+45:15-45:21 core
+56:52-56:56 core
+59:13-59:17 core
+59:36-59:41 http
+60:17-60:32 http
+61:23-61:29 http
+62:34-62:38 core
+64:17-64:30 http
+65:31-65:43 http
+66:34-66:38 core
+69:13-69:17 core
+70:17-70:21 core
+71:27-71:33 http
+73:17-73:21 core
+94:10-94:20 crate::util::Escape (type)
+95:43-95:47 Self (type)
+96:9-96:15 crate::util::Escape

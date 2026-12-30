@@ -807,6 +807,11 @@ impl ParsedCodeGraph {
         self.graph
             .unread_items
             .retain(|item| !pruned_item_ids.contains(&item.owner.into()));
+        // With the methods, which are not in the list above
+        self.graph.bodies.retain(|body| {
+            let owner = body.owner.into();
+            !pruned_items.pruned_item_ids.contains(&owner)
+        });
 
         let mut removed = HashSet::new();
         let mut keep = |id: AnyNodeId| {

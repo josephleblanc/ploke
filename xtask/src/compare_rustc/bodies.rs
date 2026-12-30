@@ -1,0 +1,487 @@
+//! What each path in the code of functions, consts and statics leads to.
+//!
+//! rustc says it in two of its outputs. `-Zunpretty=hir-tree` has the paths that names decide. `Lamp::new` is not among
+//! them, since rustc needs types for it: that is in `-Zunpretty=thir-tree`, which also has the method of each call `x.glow()`.
+//! Both are text for people, so only the few lines that are needed are read. Only code that no macro made is compared.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+use std::io::BufRead;
+use std::path::{Path, PathBuf};
+
+use itertools::Itertools;
+use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
+use syn_parser::parser::graph::GraphAccess;
+use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
+use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::resolve::type_resolution_v2::bodies::resolve_bodies_of_trees;
+
+use super::failed;
+use super::links::{definition, end_of};
+use crate::error::XtaskError;
+
+const SAVED: &str = "tests/rustc_bodies";
+
+/// A file, and where a path starts and ends in it: `12:5-12:9`.
+pub type Place = (String, String);
+
+/// The definition of each path, as in [`super::links`]. An item of another package has only the name of that.
+pub type Bodies = BTreeMap<Place, String>;
+
+/// Ends the definition of a type. Types in code are not compared, except in `Lamp { .. }`.
+const TYPE: &str = " (type)";
+
+/// Ends the definition of an alias in `Alias { .. }`. ploke names the struct behind it.
+const ALIAS: &str = " (alias)";
+
+/// `src/lib.rs:12:5: 12:9 (#0)`. `None` if a macro made it, or for a file of another package.
+fn place_of(span: &str) -> Option<Place> {
+    let span = span.trim().trim_end_matches(',').strip_suffix(" (#0)")?;
+    let (start, end) = span.rsplit_once(": ")?;
+    let (rest, column) = start.rsplit_once(':')?;
+    let (file, line) = rest.rsplit_once(':')?;
+    let place = format!("{line}:{column}-{end}");
+    (!file.starts_with('/') && !file.starts_with('<')).then(|| (file.to_string(), place))
+}
+
+fn known_name(target: &str) -> String {
+    let target = target.split("::{constructor").next().unwrap_or_default();
+    match target.starts_with("crate") {
+        true => target.to_string(),
+        false => target.split("::").next().unwrap_or_default().to_string(),
+    }
+}
+
+/// Reads the paths that names decide, and where each impl item is, by its path.
+pub fn read_hir(printed: impl BufRead) -> Result<(Bodies, HashMap<String, String>), XtaskError> {
+    let (mut found, mut places) = (Bodies::new(), HashMap::new());
+    let mut item = None;
+    let mut path = None;
+    let mut kind = String::new();
+    // Whether the lines of `res: Def(` are being read
+    let mut is_def = false;
+    for line in printed.lines() {
+        let line = line.map_err(|e| failed("rustc", e))?;
+        let text = line.trim_start();
+        if line.starts_with("DefId(") {
+            item = definition(&line).filter(|name| name.contains("{impl"));
+        } else if line.len() - text.len() == 16 && text.starts_with("span: ") {
+            let end = end_of(text.trim_start_matches("span: ").trim_end_matches(','));
+            if let (Some(item), Some(end)) = (item.take(), end) {
+                places.insert(item, end);
+            }
+        } else if text == "Path {" || text.ends_with(": Path {") {
+            path = Some(None);
+        } else if let Some(None) = &path {
+            path = text.strip_prefix("span: ").and_then(place_of).map(Some);
+        } else if let Some(Some(place)) = &path {
+            if is_def {
+                if let Some(target) = definition(text).filter(|_| text.starts_with("DefId(")) {
+                    let mut target = known_name(&target);
+                    if matches!(
+                        &kind[..],
+                        "Struct," | "Enum," | "Union," | "TyAlias," | "Variant," | "Trait,"
+                    ) {
+                        target += if kind == "TyAlias," { ALIAS } else { TYPE };
+                    }
+                    if !((target.ends_with(TYPE) || target.ends_with(ALIAS))
+                        && !target.starts_with("crate"))
+                        && !matches!(&kind[..], "TyParam," | "AssocTy," | "Mod," | "ConstParam,")
+                    {
+                        found.insert(place.clone(), target);
+                    }
+                    (path, is_def) = (None, false);
+                } else if kind.is_empty() {
+                    kind = text.to_string();
+                }
+            } else if text.starts_with("res: Def(") {
+                (kind, is_def) = (String::new(), true);
+            } else if text.starts_with("res: SelfCtor") || text.starts_with("res: SelfTyAlias") {
+                found.insert(place.clone(), "Self".to_string() + TYPE);
+                path = None;
+            } else {
+                path = None;
+            }
+        }
+    }
+    Ok((found, places))
+}
+
+/// Adds the functions and constants that types decide.
+pub fn read_thir(printed: impl BufRead, mut found: Bodies) -> Result<Bodies, XtaskError> {
+    let (mut function, mut place) = (None, None);
+    let mut is_const = false;
+    for line in printed.lines() {
+        let line = line.map_err(|e| failed("rustc", e))?;
+        let text = line.trim_start();
+        let target = if let Some(ty) = text.strip_prefix("ty: ") {
+            function = ty.starts_with("FnDef(").then(|| definition(ty)).flatten();
+            None
+        } else if let Some(span) = text.strip_prefix("span: ") {
+            place = place_of(span);
+            None
+        } else if text.starts_with("ZstLiteral(") {
+            function.take()
+        } else if is_const {
+            definition(text)
+        } else {
+            None
+        };
+        is_const = text == "NamedConst {";
+        if let (Some(target), Some(place)) = (target, &place) {
+            let target = known_name(&target);
+            found.entry(place.clone()).or_insert(target);
+        }
+    }
+    Ok(found)
+}
+
+/// `places` has where each impl item is, by its path.
+pub fn save(
+    package: &str,
+    found: &Bodies,
+    places: &HashMap<String, String>,
+) -> Result<(), XtaskError> {
+    let mut text = String::from(
+        "# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`\n",
+    );
+    let mut file = "";
+    for ((own_file, place), target) in found {
+        if own_file != file {
+            file = own_file;
+            writeln!(text, "@{file}").expect("write to a string");
+        }
+        let target = places.get(target).unwrap_or(target);
+        writeln!(text, "{place} {target}").expect("write to a string");
+    }
+    std::fs::create_dir_all(SAVED).map_err(|e| failed(SAVED, e))?;
+    let path = Path::new(SAVED).join(format!("{package}.txt"));
+    std::fs::write(&path, text).map_err(|e| failed(path.display(), e))?;
+    println!("{}: {} paths", path.display(), found.len());
+    Ok(())
+}
+
+pub fn saved(package: &str) -> Result<Bodies, XtaskError> {
+    let path = Path::new(SAVED).join(format!("{package}.txt"));
+    let text = std::fs::read_to_string(&path).map_err(|e| failed(path.display(), e))?;
+    let mut found = Bodies::new();
+    let mut file = "";
+    for line in text.lines().filter(|line| !line.starts_with('#')) {
+        if let Some(name) = line.strip_prefix('@') {
+            file = name;
+            continue;
+        }
+        let (place, target) = line
+            .split_once(' ')
+            .ok_or_else(|| failed(path.display(), format!("cannot read line `{line}`")))?;
+        found.insert((file.to_string(), place.to_string()), target.to_string());
+    }
+    Ok(found)
+}
+
+/// What ploke says about a path.
+#[derive(Debug, Clone)]
+pub enum Said {
+    /// The target by the name that rustc has for it. `None` if a macro made it, which rustc puts elsewhere.
+    Link {
+        target: Option<String>,
+        /// The name of the item, if an impl of a trait has it. rustc names the trait instead.
+        in_impl: Option<String>,
+    },
+    Gap(&'static str),
+}
+
+#[derive(Debug, Default)]
+pub struct Difference {
+    pub same: usize,
+    /// Both say that it leads out of the package, by the cause that ploke gives.
+    pub outside: BTreeMap<&'static str, usize>,
+    /// ploke has no link, by cause.
+    pub missing: BTreeMap<&'static str, Vec<(Place, String)>>,
+    /// ploke has a link, and rustc nothing at this place.
+    pub unknown: Vec<(Place, String)>,
+    /// A struct behind an alias, or an item that a macro made: the two have different names for it.
+    pub not_compared: usize,
+    /// rustc has an item of the package at a place where ploke has no path: in the text of a macro call, or not.
+    pub in_macros: usize,
+    pub unseen: Vec<(Place, String)>,
+    pub wrong: Vec<(Place, String, String)>,
+}
+
+pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -> Difference {
+    let mut found = Difference::default();
+    for (place, said) in ploke {
+        let wanted = rustc.get(place).map(|target| target.trim_end_matches(TYPE));
+        match (wanted, said) {
+            (None, Said::Link { target, .. }) => {
+                let target = target.clone().unwrap_or_default();
+                found.unknown.push((place.clone(), target));
+            }
+            (None, Said::Gap(_)) => {}
+            (Some("Self"), Said::Link { .. }) => found.same += 1,
+            (Some(wanted), Said::Link { .. }) if wanted.ends_with(ALIAS) => found.not_compared += 1,
+            (
+                Some(_),
+                Said::Link {
+                    target: None,
+                    in_impl: None,
+                },
+            ) => found.not_compared += 1,
+            (Some(wanted), Said::Link { target, in_impl }) => {
+                let is_of_trait = in_impl
+                    .as_ref()
+                    .is_some_and(|name| is_trait_item(wanted, name));
+                match target.as_deref() == Some(wanted) || is_of_trait {
+                    true => found.same += 1,
+                    false => found.wrong.push((
+                        place.clone(),
+                        wanted.to_string(),
+                        target.clone().unwrap_or_default(),
+                    )),
+                }
+            }
+            (Some(wanted), Said::Gap(cause)) => {
+                if is_here(wanted) {
+                    let all = found.missing.entry(cause).or_default();
+                    all.push((place.clone(), wanted.to_string()));
+                } else {
+                    *found.outside.entry(cause).or_default() += 1;
+                }
+            }
+        }
+    }
+    let calls: HashMap<&str, Vec<_>> = calls
+        .iter()
+        .filter_map(|(file, place)| Some((&file[..], ends(place)?)))
+        .into_group_map();
+    for (place, wanted) in rustc {
+        if ploke.contains_key(place)
+            || wanted.ends_with(TYPE)
+            || wanted.ends_with(ALIAS)
+            || !is_here(wanted)
+        {
+            continue;
+        }
+        let own = ends(&place.1);
+        let calls = calls.get(&place.0[..]).into_iter().flatten();
+        let is_inside = |(start, end): &((usize, usize), (usize, usize))| {
+            own.is_some_and(|own| *start <= own.0 && own.1 <= *end)
+        };
+        match calls.into_iter().any(is_inside) {
+            true => found.in_macros += 1,
+            false => found.unseen.push((place.clone(), wanted.clone())),
+        }
+    }
+    found
+}
+
+/// Whether rustc names the item `name` of a trait. Of a trait of another package only that is known.
+fn is_trait_item(wanted: &str, name: &str) -> bool {
+    match wanted.starts_with("crate") {
+        true => wanted.ends_with(&format!("::{name}")),
+        // The item of another impl, which is known by its place, would be a wrong link
+        false => !is_here(wanted),
+    }
+}
+
+fn is_here(target: &str) -> bool {
+    // An impl item is known by its place
+    target.starts_with("crate") || target.contains(".rs:")
+}
+
+/// Line and column of both ends of `12:5-12:9`.
+fn ends(place: &str) -> Option<((usize, usize), (usize, usize))> {
+    let point = |text: &str| {
+        let (line, column) = text.split_once(':')?;
+        Some((line.parse().ok()?, column.parse().ok()?))
+    };
+    let (start, end) = place.split_once('-')?;
+    Some((point(start)?, point(end)?))
+}
+
+/// The text of a file, for the line and column of a byte.
+pub struct Lines {
+    text: String,
+    starts: Vec<usize>,
+}
+
+impl Lines {
+    pub fn read(file: &Path) -> Option<Self> {
+        let text = std::fs::read_to_string(file).ok()?;
+        let after = text.match_indices('\n').map(|(at, _)| at + 1);
+        let starts = [0].into_iter().chain(after).collect();
+        Some(Self { text, starts })
+    }
+
+    pub fn point(&self, byte: usize) -> Option<String> {
+        let line = self.starts.partition_point(|start| *start <= byte);
+        let column = self.text.get(self.starts[line - 1]..byte)?.chars().count() + 1;
+        Some(format!("{line}:{column}"))
+    }
+}
+
+/// The paths in the code of the library, what ploke says about each, and where macro calls stand.
+pub fn of_ploke(dir: &Path) -> Result<(BTreeMap<Place, Said>, Vec<Place>), XtaskError> {
+    let package = dir.display();
+    let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
+    let graph = output
+        .extract_merged_graph()
+        .ok_or_else(|| failed(&package, "no graph"))?;
+    let trees = output.extract_module_trees();
+    let tree = graph
+        .library_tree(&trees)
+        .ok_or_else(|| failed(&package, "no library"))?;
+    let mut parents: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();
+    let mut inside: HashMap<AnyNodeId, AnyNodeId> = HashMap::new();
+    for relation in tree.tree_relations().iter().map(|link| link.rel()) {
+        if let SyntacticRelation::Contains { source, target } = relation {
+            parents.insert(target.as_any(), *source);
+        }
+    }
+    let mut spans: HashMap<AnyNodeId, ItemSpan> = HashMap::new();
+    let mut names: HashMap<AnyNodeId, String> = HashMap::new();
+    let mut of_trait: HashMap<AnyNodeId, String> = HashMap::new();
+    let path_of = |id: AnyNodeId| {
+        let module = tree.modules().get(parents.get(&id)?)?;
+        Some(module.path.join("::"))
+    };
+    let mut add = |id: AnyNodeId, span: ItemSpan, name: &str| {
+        spans.insert(id, span);
+        if let Some(path) = path_of(id) {
+            names.insert(id, format!("{path}::{name}"));
+        }
+    };
+    for node in graph.functions() {
+        add(node.id.into(), node.span, &node.name);
+    }
+    for node in graph.consts() {
+        add(node.id.into(), node.span, &node.name);
+    }
+    for node in graph.statics() {
+        add(node.id.into(), node.span, &node.name);
+    }
+    for node in graph.macros() {
+        add(node.id.into(), node.span, &node.name);
+    }
+    for node in graph.defined_types() {
+        match node {
+            TypeDefNode::Struct(node) => add(node.id.into(), node.span, &node.name),
+            TypeDefNode::Union(node) => add(node.id.into(), node.span, &node.name),
+            TypeDefNode::Enum(_) | TypeDefNode::TypeAlias(_) => {}
+        }
+    }
+    for node in graph.defined_types() {
+        if let TypeDefNode::Enum(node) = node
+            && let Some(path) = path_of(node.id.into())
+        {
+            for variant in &node.variants {
+                let name = format!("{path}::{}::{}", node.name, variant.name);
+                names.insert(variant.id.into(), name);
+            }
+        }
+    }
+    for node in graph.traits() {
+        let path = path_of(node.id.into());
+        let methods = node.methods.iter();
+        let methods = methods.map(|item| (AnyNodeId::from(item.id), item.span, &item.name));
+        let consts = node.assoc_consts.iter();
+        for (id, span, name) in
+            methods.chain(consts.map(|item| (item.id.into(), item.span, &item.name)))
+        {
+            spans.insert(id, span);
+            inside.insert(id, node.id.into());
+            if let Some(path) = &path {
+                names.insert(id, format!("{path}::{}::{name}", node.name));
+            }
+        }
+    }
+    // An impl item is known by its place
+    let mut by_place = Vec::new();
+    for node in graph.impls() {
+        let methods = node.methods.iter();
+        let methods = methods.map(|item| (AnyNodeId::from(item.id), item.span, &item.name));
+        let consts = node.assoc_consts.iter();
+        for (id, span, name) in
+            methods.chain(consts.map(|item| (item.id.into(), item.span, &item.name)))
+        {
+            spans.insert(id, span);
+            inside.insert(id, node.id.into());
+            by_place.push((id, span));
+            if node.trait_type.is_some() {
+                of_trait.insert(id, name.clone());
+            }
+        }
+    }
+    let file_of = |id: AnyNodeId| {
+        let mut module = parents.get(inside.get(&id).unwrap_or(&id))?;
+        loop {
+            if let Some(file) = tree.modules().get(module)?.file_path() {
+                return Some(file.clone());
+            }
+            module = parents.get(&module.as_any())?;
+        }
+    };
+    let mut texts: HashMap<PathBuf, Option<Lines>> = HashMap::new();
+    let mut point = |file: &Path, byte: usize| {
+        let lines = texts
+            .entry(file.to_path_buf())
+            .or_insert_with(|| Lines::read(file));
+        lines.as_ref()?.point(byte)
+    };
+    let name_of = |file: &Path| Some(file.strip_prefix(dir).ok()?.display().to_string());
+    for (id, span) in by_place {
+        let place = file_of(id).and_then(|file| {
+            let end = point(&file, span.written()?.end)?;
+            Some(format!("{}:{end}", name_of(&file)?))
+        });
+        names.extend(place.map(|place| (id, place)));
+    }
+    let mut place_of = |owner: BodyOwnerId, place: BodyPlace| {
+        let owner = AnyNodeId::from(owner);
+        let file = file_of(owner)?;
+        let start = spans.get(&owner)?.written()?.start;
+        let first = point(&file, start + place.start as usize)?;
+        let last = point(&file, start + place.end as usize)?;
+        Some((name_of(&file)?, format!("{first}-{last}")))
+    };
+    let reports = resolve_bodies_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
+    let report = trees.iter().zip(reports);
+    let report = report.filter(|(own, _)| own.root() == tree.root());
+    let (mut said, mut calls) = (BTreeMap::new(), Vec::new());
+    for (_, report) in report {
+        for link in report.links {
+            let id = AnyNodeId::from(link.target);
+            if let Some(place) = place_of(link.owner, link.place) {
+                let target = names.get(&id).cloned();
+                let in_impl = of_trait.get(&id).cloned();
+                said.insert(place, Said::Link { target, in_impl });
+            }
+        }
+        for gap in report.gaps {
+            if let Some(place) = place_of(gap.owner, gap.place) {
+                if gap.kind == UseKind::MacroCall {
+                    calls.push(place);
+                } else {
+                    let label = match gap.kind {
+                        UseKind::MethodCall => "method call",
+                        _ => gap.cause.label(),
+                    };
+                    said.insert(place, Said::Gap(label));
+                }
+            }
+        }
+    }
+    Ok((said, calls))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_are_read() {
+        let place = place_of("src/a.rs:3:5: 4:9 (#0),");
+        assert_eq!(place, Some(("src/a.rs".to_string(), "3:5-4:9".to_string())));
+        assert_eq!(place_of("src/a.rs:3:5: 4:9 (#12),"), None);
+    }
+}

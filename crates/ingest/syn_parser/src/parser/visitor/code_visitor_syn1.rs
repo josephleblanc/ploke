@@ -793,7 +793,8 @@ impl<'a> CodeVisitor<'a> {
                 };
                 if has_body {
                     let (id, span) = (method_node.id, method_node.span);
-                    self.state.read_body_syn1(id, span, &method.sig, &method.block);
+                    self.state
+                        .read_body_syn1(id, span, &method.sig, &method.block);
                 }
                 methods.push(method_node);
                 // ANCHOR_END: method_from_impl_node
@@ -1027,7 +1028,8 @@ impl<'a> CodeVisitor<'a> {
         // Use helper function for logging
         self.pop_primary_scope(&fn_name);
         if let Some(code) = item.code {
-            self.state.read_body_syn1(fn_typed_id, item.span, item.sig, code);
+            self.state
+                .read_body_syn1(fn_typed_id, item.span, item.sig, code);
         }
 
         // Extract doc comments and other attributes
@@ -1523,7 +1525,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 cfgs: item_cfgs,
             };
             let typed_macro_id = macro_node.macro_id();
-            self.state.read_body_syn1(typed_macro_id, span, &func.sig, &func.block);
+            self.state
+                .read_body_syn1(typed_macro_id, span, &func.sig, &func.block);
             self.state.code_graph.macros.push(macro_node);
             let relation = SyntacticRelation::Contains {
                 source: parent_mod_id,
@@ -3170,7 +3173,8 @@ use statement ident: {:?}
 
         // Convert const ID
         let typed_const_id: crate::parser::nodes::ConstNodeId = const_any_id.try_into().unwrap();
-        self.state.read_value_syn1(typed_const_id, span, &item_const.expr);
+        self.state
+            .read_value_syn1(typed_const_id, span, &item_const.expr);
 
         // Construct ConstNode directly
         let const_node = ConstNode {
@@ -3237,7 +3241,8 @@ use statement ident: {:?}
         let Some((static_id, cfgs)) = added else {
             return;
         };
-        self.state.read_value_syn1(static_id, span, &item_static.expr);
+        self.state
+            .read_value_syn1(static_id, span, &item_static.expr);
 
         // Nested items inside static initializers must hash against the static scope for the same
         // reason as consts.
