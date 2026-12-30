@@ -29,7 +29,7 @@ So the bottom is a list of a few hundred lines.
 | A call through a pointer or `dyn`, no other ground | 355 |
 | Reach another foreign function: files, time, locks, random numbers, threads | 68 |
 
-For 177 of them the answer differs with the types they are called with.
+For 177 of them the answer differs with the types they are called with. The third line is too high: it counts a function as reached when only its address is taken, and some calls of `memcpy` as calls through a pointer. The next section has the right numbers.
 
 **Edges that a program has once.** How many of the 1,457 reach a function that opens or changes files:
 
@@ -39,17 +39,50 @@ For 177 of them the answer differs with the types they are called with.
 
 **The source, read with the tree of lane `calls`:** 31,842 bodies with 36,346 calls, 32,152 method calls and 23,830 operators. In 4,092 bodies (13%) something is not read, 3,609 of them in `core`. Nearly all are macros: `assert!`, `panic!`, `cfg!`, and those of the vector functions (`static_assert_uimm_bits!`, `simd_shuffle!`).
 
+## The best case for steps
+
+If ploke knew every type in `std` as well as rustc, what would the steps of the 1,457 say? What each function reaches is from the machine code above, with drops. What kind each step is comes from rustc's MIR of `std`, where the parameters are still open. Panic, allocator and its error are cut.
+
+| The function | Functions | |
+|---|---|---|
+| Has only steps that are known. They can lead to a door | 779 | 53% |
+| Asks something at our call: `T: Ord`, a closure, the drop of a `T` | 573 | 39% |
+| **Stays open** | **101** | 7% |
+| Not told: the names `FnOnce::call_once`, `call_mut`, `call` and `clone`, where our closures are called through `std` | 4 | |
+
+Half of those that ask have 5 questions or fewer, one in ten has more than 66. This is an upper limit: a question that a function of `std` above it already answers is counted too. The most frequent ones are the drop of a `T` (428 functions), `FnOnce` (229) and `From` (208), counted without the questions inside of drops.
+
+**The 101 that no work on types settles**, by what they need. One function can need several:
+
+| Where the pointer or `dyn` comes from | Functions | Need nothing else |
+|---|---|---|
+| A `dyn` that our code can have made: what an `io::Error` holds (its drop, 58 functions), `dyn Debug`, `dyn Error`, `dyn Any` | 74 | 6 |
+| `Formatter`: the `dyn Write` that it writes to, and the values that it prints | 69 | 14 |
+| **A parameter of the function itself**: `run_with_cstr(bytes, f)`, `Once::call(f)`, `reserve_rehash(hasher)` | 46 | 10 |
+| A table or a name of C that `std` fills in one place: `OsFunctions`, `weak!` | 31 | 1 |
+| A field of a constant: `LocalKey` | 13 | 2 |
+
+So steps are enough, with two additions:
+
+- **A call of an own parameter is a question like `T: Ord`.** The caller answers it, so a call has to say what it gives to such a parameter: a named function, a closure, its own parameter, or not known.
+- **A function that is only handed on is a step of its own.** `Argument::new_display(&x)` runs nothing, but keeps the address of `Display::fmt` for whoever prints. With this counted as a call, 356 functions were open and not 94 (both without drops), most of them because of a panic message. It must not be dropped either: a panic message with a value of ours runs our `Display`.
+
+The writer of a `Formatter` and the content of an `io::Error` are questions about the program as a whole, "which types become this `dyn`?", like the panic hook. The last two lines of the table are short closed lists.
+
+**What this does not show:** how much of it ploke reaches with its own types (the second half of step 1). The five groups were made by hand from the types of the pointers. The names of the two sources were matched by package, trait, type and method: 8,918 of 9,287 were found, and none of those not found had a call through a pointer. Before drops were counted, `io::Error` was missing from the list without a sign.
+
 ## What is stored
 
 For each function one of: *steps*, *not read*, *has none* (foreign, intrinsic). A step is one of:
 
 1. a known function, with its type arguments in terms of the parameters around it;
 2. a method of a trait on a type that has a parameter in it (`T::cmp`, `<Vec<T> as SpecExtend<T, I>>::spec_extend`), so also each choice between special impls;
-3. a call through `dyn` or a function pointer;
+3. a call through `dyn` or a function pointer, with where that comes from: an own parameter, a field, a constant;
 4. a value that is dropped, with its type;
 5. panic, allocator, or allocation error;
 6. a name of the ground;
-7. a gap, with the same reasons and places as in our own code.
+7. a function that is handed on and not called;
+8. a gap, with the same reasons and places as in our own code.
 
 Two rules for what is kept. An `if` on a `const` parameter or on `size_of::<T>()` chooses between two branches, and the steps of both are kept. A method of a trait on a type with a parameter stays a question even if `std` has only one impl today, since our code can add one.
 
@@ -61,7 +94,7 @@ The form of the record goes to version 2. It stays one file for each toolchain a
 
 - **Inside `std`, once:** functions that can call each other form a group (as in `design-check-reach.md`). Each group gets the ground, the edges and the gaps below it, and the open questions of kinds 2 to 4 in terms of its own parameters.
 - **At our call:** the arguments are put in, and only the questions are asked, by the solver that answers for our code. Walking every function with its types, as rustc does, would be 171,006 walks for ploke. If questions grow without end (a function that calls itself with a larger type), the answer is a gap.
-- **`dyn`:** every type that is turned into this `dyn` in the program, the rule of lane `runs`. It is needed inside `std` too: `fs::read` opens the file in a closure that it hands on as `&dyn Fn`, and its machine code shows `read` but not `open64`. `core::fmt` is the largest case: 367 of the 1,457 go through `Formatter`, which writes to a `dyn Write`.
+- **`dyn`:** every type that is turned into this `dyn` in the program, the rule of lane `runs`. It is needed inside `std` too: `fs::read` opens the file in a closure that it hands on as `&dyn Fn`, and its machine code shows `read` but not `open64`. `core::fmt` is one of the largest cases: 69 of the 1,457 go through `Formatter`, which writes to a `dyn Write`.
 - **Three answers of different types:** reaches these, clear, open for these reasons. "Can panic" and "can allocate" stay in each of them.
 
 **Panic, allocator, its error** end the walk at a closed list of functions. Each is then checked once for the whole program: who calls `set_hook` and with what, `#[global_allocator]`, and the hook of `std` itself. Two things stay with the caller: the drops that run while a panic goes up, and `Display` of a value of ours in the message, which the hook runs.
@@ -108,7 +141,7 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 
 ## Steps
 
-1. **Measure before the format is fixed.** Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. The numbers are discussed before step 2, whatever they are. Step 2 also waits for the independent design (rule 12).
+1. **Measure before the format is fixed.** The best case is measured, see above; it does not need our types. What is left needs the types of expressions (lane `calls`). Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. The numbers are discussed before step 2, whatever they are. Step 2 also waits for the independent design (rule 12).
 2. Steps in the record, the closed lists of edges and ground. A test fails for a name without a line.
 3. Answers for groups, used by `check-reach` in place of "a path outside".
 4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
