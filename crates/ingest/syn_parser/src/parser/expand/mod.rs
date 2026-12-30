@@ -41,7 +41,6 @@ use crate::parser::graph::CodeGraph;
 use crate::resolve::ModuleTreeError;
 use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
-use ploke_core::file_hash::FileHash;
 
 mod features;
 mod include;
@@ -510,10 +509,9 @@ fn names_in_text(
     scope: &Scope,
     module: &Module,
     around: Builds,
-    edition: Edition,
 ) -> Vec<(usize, Vec<Named>)> {
     // There the path of a `use` starts at the root, and no macro of the text is there.
-    if edition == Edition::E2015 {
+    if file.edition == cargo_toml::Edition::E2015 {
         return Vec::new();
     }
     let builds = around.and(line.builds);
@@ -562,7 +560,6 @@ fn edition_of(edition: cargo_toml::Edition) -> Edition {
 struct Rules<'a> {
     packages: &'a Packages,
     as_dependency: Option<AsDependency>,
-    edition: Edition,
     /// How many calls can be inside of each other.
     deepest: usize,
     package: &'a CrateContext,
@@ -603,7 +600,6 @@ impl<'a> Expansion<'a> {
         });
         Self {
             rules: Rules {
-                edition: edition_of(package.edition),
                 packages,
                 deepest: DEEPEST,
                 package,
@@ -859,8 +855,8 @@ impl<'a> Expansion<'a> {
                     scope = scope.with_unread(mount.builds.and(*builds));
                 }
                 Step::Use(line) => {
-                    let (file, edition) = (&open[file], self.rules.edition);
-                    let lines = names_in_text(line, file, &scope, &module, mount.builds, edition);
+                    let file = &open[file];
+                    let lines = names_in_text(line, file, &scope, &module, mount.builds);
                     for (index, names) in lines {
                         if !names.is_empty() && names.iter().all(Named::is_sure) {
                             uses_in_text.insert(index);
@@ -1054,7 +1050,7 @@ impl<'a> Expansion<'a> {
                         let derive = names.derive(rules.packages, &question);
                         let made = derive
                             .map_err(CallGap::from)
-                            .and_then(|derive| expand_derive(index, derive, &derives, file, rules));
+                            .and_then(|derive| expand_derive(index, derive, &derives, file));
                         file.set_outcome(
                             index,
                             match made {
@@ -1102,7 +1098,7 @@ impl<'a> Expansion<'a> {
             };
             let mut left = file.take_entries();
             left.extend(steps.left);
-            file.visit_rest(left, self.rules.package, &gap);
+            file.visit_rest(left, &gap);
             file.settle_places();
         }
         let mut names = self.names;
@@ -1243,7 +1239,7 @@ impl Walk {
                 // The macros of a dependency do not depend on its types.
                 Entry::Call(call) if call.is_type && rules.as_dependency.is_some() => None,
                 Entry::Visit(waiting) => {
-                    with_texts(|| file.visit_waiting(waiting, rules.package));
+                    with_texts(|| file.visit_waiting(waiting));
                     steps.left.extend(file.take_entries().into_iter().rev());
                     None
                 }
@@ -1274,6 +1270,12 @@ impl Walk {
         Ok(gained)
     }
 
+    fn place_for(&self, module: &ModuleNode, file: &OpenFile) -> Result<Place, ModuleTreeError> {
+        let calls = &file.state.code_graph.macro_calls;
+        self.place
+            .for_module(module, |id| calls.iter().find(|call| call.id == id))
+    }
+
     /// Takes one step.
     fn pass(
         &mut self,
@@ -1300,12 +1302,13 @@ impl Walk {
             Step::Enter(entered) => {
                 self.around.push((self.scope.clone(), self.place.clone()));
                 if let Entered::Module { module, .. } = entered {
-                    self.place = self.place.of_inline(module_of(file, *module));
+                    let module = module_of(file, *module);
+                    self.place = self.place_for(module, file)?.of_inline(module);
                 }
             }
             Step::Use(line) => {
                 let (scope, module) = (&self.scope, &self.module);
-                let lines = names_in_text(line, file, scope, module, self.builds, rules.edition);
+                let lines = names_in_text(line, file, scope, module, self.builds);
                 let lines = lines.into_iter();
                 let new = lines.filter(|(index, _)| !self.uses_in_text.contains(index));
                 gained.names.extend(new.flat_map(|(_, names)| names));
@@ -1328,7 +1331,7 @@ impl Walk {
                 }
                 let module = module_of(file, *module);
                 let mount = Mount {
-                    files: self.place.files_of(module)?,
+                    files: self.place_for(module, file)?.files_of(module)?,
                     module: self.module.child(&module.name),
                     scope: self.scope.clone(),
                     builds: self.builds.and(*builds),
@@ -1496,6 +1499,7 @@ impl Walk {
         let argument = call.source.text(call.argument.clone());
         let path = include::file(argument, from, rules.package)?;
         let (included, text) = include::read(path.clone());
+        let hash = included.hash;
         file.state.code_graph.macro_calls[call.index].included = Some(included);
         let text = text?;
         if rules.as_dependency.is_some() && !names.has_declaration(&text) {
@@ -1507,7 +1511,7 @@ impl Walk {
             included.lines = lines_of(&tokens, &text);
         }
         let included = ReadFile {
-            hash: FileHash::from_bytes(text.as_bytes()),
+            hash: hash.expect("a file that is read has a hash"),
             path,
         };
         Ok(Some(Made {
@@ -1541,7 +1545,7 @@ impl Walk {
             root,
         });
         let edition = match home {
-            Home::Own(_) => rules.edition,
+            Home::Own(target) => edition_of(rules.package.targets[target].edition),
             Home::Package(number) => {
                 recorded.package = Some(rules.packages.label(number));
                 edition_of(rules.packages.edition(number))
@@ -1616,7 +1620,7 @@ impl Walk {
             owner: call.site.owner,
             in_extern_block: call.in_extern_block,
         };
-        visit_made(text, &call.site, place, file, rules)
+        visit_made(text, &call.site, place, file)
     }
 }
 
@@ -1646,7 +1650,6 @@ fn visit_made(
     site: &Site,
     place: MadePlace,
     file: &mut OpenFile,
-    rules: &Rules,
 ) -> Result<(), CallGap> {
     let text = Arc::new(text);
     file.state.source = Source::Made(text.clone());
@@ -1655,7 +1658,7 @@ fn visit_made(
         .included
         .as_ref()
         .map(|included| std::mem::replace(&mut file.state.file, included.clone()));
-    let visited = visit_made_items(file, text.tokens.text(), place, rules.package);
+    let visited = visit_made_items(file, text.tokens.text(), place);
     if let Some(around) = around {
         file.state.file = around;
     }
@@ -1695,7 +1698,6 @@ fn expand_derive(
     derive: BuiltinDerive,
     derives: &Derives,
     file: &mut OpenFile,
-    rules: &Rules,
 ) -> Result<(), CallGap> {
     let item = derives.item.as_ref();
     let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
@@ -1718,7 +1720,7 @@ fn expand_derive(
         owner: derives.site.owner,
         in_extern_block: false,
     };
-    visit_made(text, &derives.site, place, file, rules)
+    visit_made(text, &derives.site, place, file)
 }
 
 impl From<Elsewhere> for CallGap {

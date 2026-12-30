@@ -677,12 +677,17 @@ async fn an_included_item_is_told_of_with_its_own_file() {
     let rows = indexed
         .state
         .db
-        .raw_query("?[file_path] := *used_macro{ file_path @ 'NOW' }");
+        .raw_query("?[file_path, file_hash] := *used_macro{ file_path, file_hash @ 'NOW' }");
     let rows = rows.expect("the macros").rows;
     let files: BTreeSet<_> = rows
         .iter()
         .map(|row| {
             let path = row[0].get_str().expect("a path");
+            let bytes = std::fs::read(path).expect("the file");
+            let hash = ploke_core::file_hash::FileHash::from_bytes(&bytes)
+                .0
+                .to_vec();
+            assert_eq!(row[1], cozo::DataValue::Bytes(hash), "{path}");
             path.rsplit('/').next().expect("a name").to_string()
         })
         .collect();

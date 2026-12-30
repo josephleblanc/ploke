@@ -11,6 +11,7 @@ use syn::parse::Parser as _;
 use super::names::Question;
 use crate::discovery::CrateContext;
 use crate::parser::nodes::{CallGap, IncludedFile};
+use crate::parser::visitor::{blank_cut_prefix, shebang_of};
 use crate::resolve::module_tree::PathNormalize as _;
 
 /// Whether a call of a macro of the standard library is an `include!`.
@@ -39,32 +40,10 @@ pub(super) fn read(path: PathBuf) -> (IncludedFile, Result<String, CallGap>) {
     let text = bytes
         .map_err(|error| gap(error.to_string()))
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| gap(error.to_string())));
-    let text = text.and_then(|text| {
-        if let Ok(file) = syn::parse_file(&text)
-            && let Some(module) = module_file(&file.items)
-        {
-            // Rust looks for it beside the included file, and ploke would look beside the one with the call.
-            let reason = format!(
-                "`{}` has `mod {module};`, which is not followed there",
-                path.display()
-            );
-            return Err(CallGap::Include(reason));
-        }
-        Ok(text)
-    });
+    // As at the start of any other file.
+    let text = text.map(|text| blank_cut_prefix(&text, shebang_of(&text)).unwrap_or(text));
     let lines = Vec::new();
     (IncludedFile { path, hash, lines }, text)
-}
-
-/// The first module whose text is in a file of its own.
-fn module_file(items: &[syn::Item]) -> Option<&syn::Ident> {
-    items.iter().find_map(|item| match item {
-        syn::Item::Mod(module) => match &module.content {
-            Some((_, items)) => module_file(items),
-            None => Some(&module.ident),
-        },
-        _ => None,
-    })
 }
 
 fn with_comma(input: syn::parse::ParseStream) -> syn::Result<syn::Expr> {

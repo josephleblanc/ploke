@@ -89,6 +89,39 @@ impl Indexed {
         indexed
     }
 
+    /// Parsed and stored, without vectors.
+    pub(crate) async fn folder(root: PathBuf) -> Self {
+        let indexed = Self {
+            state: build_state(),
+            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            source_file: root.join("src/lib.rs"),
+            package: Arc::new(tempfile::tempdir().unwrap()),
+        };
+        ploke_tui::app_state::set_indexing_test_delay_ms(3_600_000);
+        let index = index_workspace(
+            &indexed.state,
+            &indexed.event_bus,
+            Some(IndexTargetDir::new(root)),
+            true,
+        );
+        let loaded = async {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                if indexed
+                    .state
+                    .with_system_read(|sys| sys.tool_path_context().is_some())
+                    .await
+                {
+                    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+                    break;
+                }
+            }
+        };
+        tokio::select! { _ = index => {}, _ = loaded => {} }
+        ploke_tui::app_state::set_indexing_test_delay_ms(0);
+        indexed
+    }
+
     /// Indexes a package whose build script writes `made` to the file `made.rs`. Cargo runs it, since ploke does not.
     pub(crate) async fn with_build_script(library: &str, made: &str) -> Self {
         let package = tempfile::tempdir().expect("temp package");

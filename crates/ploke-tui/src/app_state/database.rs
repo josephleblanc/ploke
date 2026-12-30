@@ -53,6 +53,8 @@ struct LoadedCrateScanTarget {
 struct WorkspaceDriftStatus {
     added_member_roots: Vec<PathBuf>,
     removed_member_roots: Vec<PathBuf>,
+    /// Members of the manifest that were unloaded.
+    unloaded_member_roots: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,6 +193,14 @@ fn restored_workspace_members_from_db(
 ) -> Result<Option<(PathBuf, Vec<PathBuf>)>, ploke_error::Error> {
     let db_res = db
         .raw_query("?[root_path, members] := *workspace_metadata { root_path, members @ 'NOW' }")?;
+    if db_res.rows.len() > 1 {
+        return Err(ploke_error::Error::Domain(DomainError::Ui {
+            message: format!(
+                "Restored database contains {} workspace_metadata rows, expected at most one; refusing ambiguous workspace restore.",
+                db_res.rows.len()
+            ),
+        }));
+    }
     let Some(row) = db_res.rows.first() else {
         return Ok(None);
     };
@@ -436,7 +446,7 @@ fn crate_name_for_root_path(
     Ok(name.to_string())
 }
 
-/// Compares the manifest with the members that are loaded. Those in `left_out` were unloaded, and are no change.
+/// Compares the manifest with the members that are loaded. Those in `left_out` were unloaded, not added.
 fn workspace_drift_status(
     workspace_root: &std::path::Path,
     loaded_members: &[PathBuf],
@@ -458,19 +468,22 @@ fn workspace_drift_status(
     let loaded: BTreeSet<_> = loaded_members.iter().cloned().collect();
     let current: BTreeSet<_> = workspace.members.into_iter().collect();
 
-    let added_member_roots = current.difference(&loaded);
-    let added_member_roots = added_member_roots
-        .filter(|root| !left_out.contains(root))
+    let (unloaded_member_roots, added_member_roots): (Vec<_>, Vec<_>) = current
+        .difference(&loaded)
         .cloned()
-        .collect::<Vec<_>>();
+        .partition(|root| left_out.contains(root));
     let removed_member_roots = loaded.difference(&current).cloned().collect::<Vec<_>>();
 
-    if added_member_roots.is_empty() && removed_member_roots.is_empty() {
+    if added_member_roots.is_empty()
+        && removed_member_roots.is_empty()
+        && unloaded_member_roots.is_empty()
+    {
         Ok(None)
     } else {
         Ok(Some(WorkspaceDriftStatus {
             added_member_roots,
             removed_member_roots,
+            unloaded_member_roots,
         }))
     }
 }
@@ -585,15 +598,15 @@ async fn collect_workspace_status_report(
         Some(root) => state.db.members_left_out(root)?,
         None => None,
     };
-    let drift = match workspace_root.as_ref().zip(left_out) {
-        Some((root, left_out)) => {
+    let drift = match workspace_root.as_ref() {
+        Some(root) if left_out.is_some() || targets.len() > 1 => {
             let member_roots = targets
                 .iter()
                 .map(|target| target.root_path.clone())
                 .collect::<Vec<_>>();
-            workspace_drift_status(root, &member_roots, &left_out)?
+            workspace_drift_status(root, &member_roots, &left_out.unwrap_or_default())?
         }
-        None => None,
+        _ => None,
     };
 
     let mut members = Vec::with_capacity(targets.len());
@@ -643,9 +656,35 @@ fn format_workspace_status_report(report: &WorkspaceStatusReport) -> String {
                 lines.push(format!("- removed {}", path.display()));
             }
         }
+        if !drift.unloaded_member_roots.is_empty() {
+            lines.push("Unloaded workspace members, not in the graph:".to_string());
+            for path in &drift.unloaded_member_roots {
+                lines.push(format!("- unloaded {}", path.display()));
+            }
+        }
     }
 
     lines.join("\n")
+}
+
+/// Why `/workspace update` does not run.
+fn update_refusal(drift: &WorkspaceDriftStatus) -> String {
+    let mut reasons = Vec::new();
+    if !drift.added_member_roots.is_empty() || !drift.removed_member_roots.is_empty() {
+        reasons.push(format!(
+            "Workspace member drift detected (added: {}, removed: {}); re-index the workspace before updating.",
+            drift.added_member_roots.len(),
+            drift.removed_member_roots.len()
+        ));
+    }
+    if !drift.unloaded_member_roots.is_empty() {
+        let unloaded = drift.unloaded_member_roots.iter();
+        reasons.push(format!(
+            "Workspace members are unloaded, not added: {}. An update needs all members: load them with `/load crates`, or index the workspace again.",
+            unloaded.map(|path| path.display()).join(", ")
+        ));
+    }
+    reasons.join(" ")
 }
 
 /// Attempt to construct or reuse an embedder that matches the restored embedding set so the runtime
@@ -1593,11 +1632,7 @@ pub(super) async fn workspace_update(
             severity: crate::error::ErrorSeverity::Error,
         }));
         return Err(ploke_error::Error::Domain(DomainError::Ui {
-            message: format!(
-                "Workspace member drift detected (added: {}, removed: {}); re-index the workspace before updating.",
-                drift.added_member_roots.len(),
-                drift.removed_member_roots.len()
-            ),
+            message: update_refusal(drift),
         }));
     }
 
