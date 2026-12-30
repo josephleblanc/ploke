@@ -195,7 +195,7 @@ pub struct StdPackage {
 }
 
 /// Packages from crates.io that `std` is made of, and that types of `std` have in their fields.
-const LINKED: [&str; 1] = ["hashbrown"];
+pub(crate) const LINKED: [&str; 2] = ["libc", "hashbrown"];
 
 /// Where a package is, and how it was built.
 struct Place {
@@ -406,7 +406,10 @@ fn package(
     if context.build_script.take().is_some() {
         let path = root.join("build.rs");
         let text = std::fs::read_to_string(&path).map_err(|error| StdError::at(&path, error))?;
-        names.declare_by_script(&text)?;
+        match context.name.as_str() {
+            "libc" => names.declare_by_libc(&text)?,
+            _ => names.declare_by_script(&text)?,
+        }
     }
     let cfg = StdCfg {
         names: Arc::new(names),
@@ -436,23 +439,62 @@ pub(crate) mod tests {
     use super::*;
     use crate::parser::code::Expanded;
 
-    /// A standard library of one file for each package, and those that rustc has built from it. `hashbrown` is one from
-    /// crates.io, which `std` asks for the feature `small`.
+    /// A standard library of one file for each package, and those that rustc has built from it. `std` asks the packages
+    /// from crates.io for the feature `small`, and `libc` only for some systems.
     pub(crate) fn small(packages: &[(&str, &str)]) -> (tempfile::TempDir, StdSource) {
         let folder = tempfile::tempdir().expect("a folder");
-        let has_linked = packages.iter().any(|(name, _)| LINKED.contains(name));
+        let linked = packages.iter().map(|(name, _)| *name);
+        let linked: Vec<_> = linked.filter(|name| LINKED.contains(name)).collect();
+        // `core` under another name, for the packages from crates.io
+        let library = folder.path().join("library");
+        let other = library.join("rustc-std-workspace-core");
+        std::fs::create_dir_all(&other).expect("a folder");
+        for (path, text) in [
+            (
+                library.join("Cargo.toml"),
+                "[workspace]\nmembers = []\n[patch.crates-io]\n\
+                rustc-std-workspace-core = { path = 'rustc-std-workspace-core' }",
+            ),
+            (
+                library.join("Cargo.lock"),
+                "version = 4\n[[package]]\nname = \"libc\"\nversion = \"0.0.0\"\n\
+                source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+                dependencies = [\"rustc-std-workspace-core\"]\n\
+                [[package]]\nname = \"rustc-std-workspace-core\"\nversion = \"1.99.0\"",
+            ),
+            (
+                other.join("Cargo.toml"),
+                "[package]\nname = \"rustc-std-workspace-core\"\nversion = \"1.99.0\"\nedition = \"2024\"\n\
+                [lib]\npath = \"lib.rs\"\n[dependencies]\ncore = { path = \"../core\" }",
+            ),
+            (other.join("lib.rs"), "#![no_core]\npub use core::*;"),
+        ] {
+            std::fs::write(path, text).expect("a file");
+        }
         for (package, text) in packages {
             let (root, name, used) = match *package {
-                "hashbrown" => {
-                    let used = "[dependencies.rayon]\nversion = \"1\"\noptional = true";
-                    ("/cargo/registry/0f", "hashbrown-0.0.1".to_string(), used)
+                name if LINKED.contains(&name) => {
+                    let used = "[dependencies.rayon]\nversion = \"1\"\noptional = true\n\
+                        [dependencies.rustc-std-workspace-core]\nversion = \"1\"";
+                    (
+                        "/cargo/registry/0f",
+                        format!("{name}-0.0.1"),
+                        used.to_string(),
+                    )
                 }
-                "std" if has_linked => {
-                    let used = "[dependencies.hashbrown]\nversion = \"0.0.1\"\ndefault-features = false\n\
-                        features = [\"small\"]";
-                    ("/rustc/abc", format!("library/{package}"), used)
+                "std" => {
+                    let used = linked.iter().map(|name| {
+                        let table = match *name {
+                            "libc" => "target.'cfg(unix)'.dependencies",
+                            _ => "dependencies",
+                        };
+                        format!(
+                            "[{table}.{name}]\nversion = \"0.0.1\"\ndefault-features = false\nfeatures = [\"small\"]\n"
+                        )
+                    });
+                    ("/rustc/abc", "library/std".to_string(), used.collect())
                 }
-                _ => ("/rustc/abc", format!("library/{package}"), ""),
+                name => ("/rustc/abc", format!("library/{name}"), String::new()),
             };
             let source = folder.path().join("library");
             let source = match name.strip_prefix("library/") {

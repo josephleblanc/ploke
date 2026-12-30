@@ -9,7 +9,7 @@ use proc_macro2::TokenStream;
 use syn::Token;
 use syn::parse::{ParseStream, Parser as _};
 
-use super::StdError;
+use super::{StdError, md5::md5};
 
 /// `debug_assertions` and the checks are set for the program that is built. The standard library that comes with the
 /// toolchain was built without them.
@@ -32,6 +32,19 @@ const OF_SCRIPT: [(&str, bool); 5] = [
 
 /// The systems for which [`OF_SCRIPT`] was read.
 const SYSTEMS: [&str; 3] = ["linux", "macos", "windows"];
+
+/// The build script of `libc` 0.2.191, as the MD5 of its text. What it does was read once. Another one can decide in
+/// another way, so it is an error until it has been read too.
+const LIBC_SCRIPT: [u8; 16] = LIBC_SUM.to_be_bytes();
+const LIBC_SUM: u128 = 0x2ddd_fb77_fe5e_2c9f_8666_fd50_a54c_2db9;
+
+/// What the script of `libc` declares beside its own names.
+const OF_LIBC: [&str; 3] = [
+    "cfg(target_os, values(\"switch\", \"aix\", \"ohos\", \"hurd\", \"rtems\", \"visionos\", \"nuttx\", \"cygwin\", \
+     \"qurt\", \"qnx\", \"helenos\"))",
+    "cfg(target_env, values(\"illumos\", \"wasi\", \"aix\", \"ohos\", \"nto71_iosock\"))",
+    "cfg(target_arch, values(\"loongarch64\", \"mips32r6\", \"mips64r6\", \"csky\"))",
+];
 
 /// Values that the source asks for and rustc 1.101 has for none of its targets, so they never hold. `libnx`: in
 /// `backtrace`.
@@ -104,6 +117,37 @@ impl CfgNames {
             if *is_set {
                 self.set.insert((name.to_string(), None));
             }
+        }
+        Ok(())
+    }
+
+    /// The same for `libc`, whose script makes the lines from an `enum`.
+    pub(super) fn declare_by_libc(&mut self, script: &str) -> Result<(), StdError> {
+        let has = |name: &str, values: &[&str]| {
+            let mut values = values.iter();
+            values.any(|value| self.is_set(name, Some(value)))
+        };
+        // With 32 bits, and with other C libraries, more names can be set.
+        let is_read = md5(script.as_bytes()) == LIBC_SCRIPT
+            && has("target_pointer_width", &["64"])
+            && has("target_os", &SYSTEMS)
+            && has("target_env", &["", "gnu", "msvc"]);
+        if !is_read {
+            return Err(StdError::BuildScript("libc".to_string()));
+        }
+        let is_linux = has("target_os", &["linux"]);
+        let names = script.lines().filter_map(|line| {
+            let line = line.trim().strip_prefix("Cfg::")?;
+            line.split_once(" => \"")?.1.strip_suffix("\",")
+        });
+        for name in names {
+            self.declare(&format!("cfg({name})"))?;
+        }
+        for line in OF_LIBC {
+            self.declare(line)?;
+        }
+        if is_linux {
+            self.set.insert(("linux_time_bits64".to_string(), None));
         }
         Ok(())
     }
@@ -316,5 +360,7 @@ mod tests {
         assert!(matches!(error, StdError::BuildScript(name) if name == "netbsd11"));
         let mut elsewhere = CfgNames::of_compiler("target_os=\"xous\"\n", DECLARED).expect("reads");
         assert!(elsewhere.declare_by_script(script).is_err());
+        // Nobody has read this one.
+        assert!(names().declare_by_libc("fn main() {}").is_err());
     }
 }

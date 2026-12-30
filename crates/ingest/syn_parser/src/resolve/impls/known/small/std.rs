@@ -34,7 +34,16 @@ pub mod process {
 }
 
 mod sys {
-    pub struct Pid(i32);
+    pub struct Pid(libc::pid_t);
+    #[derive(Copy, Clone)]
+    pub struct Time {
+        t: libc::timespec,
+    }
+}
+
+pub mod time {
+    #[derive(Copy, Clone)]
+    pub struct SystemTime(crate::sys::Time);
 }
 
 pub mod path {

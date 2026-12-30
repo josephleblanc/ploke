@@ -111,5 +111,5 @@ What rustc and rust-analyzer do, read in their source (rustc at the commit of 1.
 1. **Measure before the format is fixed.** Read the macros above, work out the types in the bodies of the 5,897 functions, count known, asked at our call, and open. Each is reported by how many of the 1,457 functions it concerns, not only by steps. The numbers are discussed before step 2, whatever they are. Step 2 also waits for the independent design (rule 12).
 2. Steps in the record, the closed lists of edges and ground. A test fails for a name without a line.
 3. Answers for groups, used by `check-reach` in place of "a path outside".
-4. The other packages linked into `std`, `libc` first. `hashbrown` is in the record.
+4. The other packages linked into `std` (`object`, `addr2line`, `unwind`, ..). `hashbrown` and `libc` are in the record.
 5. Both witnesses with planted faults, then the ways up from the ground against the list of doors.

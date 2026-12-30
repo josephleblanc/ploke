@@ -13,7 +13,7 @@ use super::{Known, Unfit, file::FORM};
 use crate::{
     parser::{
         graph::GraphAccess,
-        std_source::{StdSource, StdVersion, md5::md5, tests::small},
+        std_source::{LINKED, StdSource, StdVersion, md5::md5, tests::small},
     },
     try_run_phases_and_merge,
 };
@@ -22,6 +22,7 @@ fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&[
         ("core", include_str!("small/core.rs")),
         ("alloc", include_str!("small/alloc.rs")),
+        ("libc", include_str!("small/libc.rs")),
         ("hashbrown", include_str!("small/hashbrown.rs")),
         ("std", include_str!("small/std.rs")),
     ])
@@ -30,7 +31,9 @@ fn small_source() -> (tempfile::TempDir, StdSource) {
 static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
     let (_folder, source) = small_source();
     let names = source.packages().expect("the manifest of `std`");
-    assert_eq!(names, ["core", "alloc", "hashbrown", "std"]);
+    // One that the reader takes in, and that is not in `small`, would change files without giving them another name.
+    let linked = names.iter().filter(|name| LINKED.contains(name));
+    assert_eq!(linked.count(), LINKED.len(), "{names:?}");
     let packages = names.into_iter().map(|name| {
         let package = source.read(name);
         package.unwrap_or_else(|error| panic!("{error}")).output
@@ -356,6 +359,27 @@ fn a_package_inside_of_std_is_read_but_has_no_name() {
             assert!(!matches!(types[0], Ty::Item(..)), "{:?}", types[0]);
         },
     );
+}
+
+/// The macro of `libc` writes the derive with its path.
+#[test]
+fn a_type_of_libc_inside_of_std_is_known() {
+    let library = "use std::{process::Command, time::SystemTime};\n\
+        pub fn sent() where SystemTime: Send {}\npub fn copied() where SystemTime: Copy {}\n\
+        pub fn started() where Command: Send {}";
+    with_types("2021", library, &[], |impls, _| {
+        let holds = |name: &str| {
+            let own = impls.functions.values().find(|node| node.name == name);
+            let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+            let site = site.expect("a site");
+            impls.hold(&[], site.known())
+        };
+        assert!(matches!(holds("sent"), Ok(Ok(true))), "{:?}", holds("sent"));
+        assert!(matches!(holds("copied"), Ok(Ok(true))));
+        // A `pid_t`, which is a `c_int` of `core` under its other name
+        let started = holds("started");
+        assert!(matches!(started, Ok(Ok(true))), "{started:?}");
+    });
 }
 
 /// `PhantomData<T>` has no field, but is `Send` only if `T` is.
