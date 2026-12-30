@@ -152,14 +152,17 @@ pub struct Method {
 }
 
 impl Method {
-    /// Whether this package has it or declares it.
-    pub fn is_ours(&self) -> bool {
-        matches!(self.runs, Runs::One(_)) || matches!(self.declared, Declared::Here(_))
+    /// Whether it can run a method of this package. For `T: From<Lamp>` that is one of any impl.
+    pub fn can_be_ours(&self) -> bool {
+        !matches!(self.runs, Runs::Outside) || matches!(self.declared, Declared::Here(_))
     }
 
     /// Whether a type of `std` has it without a trait.
     pub fn is_of_std_type(&self) -> bool {
-        matches!(self.of_std, Some(StdItem::OfImpl(..) | StdItem::ConstOfImpl(..)))
+        matches!(
+            self.of_std,
+            Some(StdItem::OfImpl(..) | StdItem::ConstOfImpl(..))
+        )
     }
 }
 

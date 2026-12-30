@@ -165,12 +165,12 @@ impl<'a> Impls<'a> {
         let can_hide = |gap: &Doubt| match gap {
             Doubt::NothingFits => false,
             // `Paths` is about one of the candidates. The others are about traits of other packages.
-            Doubt::Paths(..)
-            | Doubt::Names(_)
-            | Doubt::ForeignTrait(_)
-            | Doubt::ForeignType(_) => is_given,
+            Doubt::Paths(..) | Doubt::Names(_) | Doubt::ForeignTrait(_) | Doubt::ForeignType(_) => {
+                is_given
+            }
             _ => true,
         };
-        !all.methods.iter().any(Method::is_ours) && (all.outside.is_some() || !gaps.iter().any(can_hide))
+        !all.methods.iter().any(Method::can_be_ours)
+            && (all.outside.is_some() || !gaps.iter().any(can_hide))
     }
 }

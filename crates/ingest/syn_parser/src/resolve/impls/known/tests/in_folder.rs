@@ -221,3 +221,18 @@ fn a_path_into_another_package_can_be_a_trait_that_we_implement() {
     let expected = ["other::Fork::clone: open"];
     assert_eq!(calls_in(code), [expected, expected]);
 }
+
+/// Which impl of `From` it is, only the caller knows. It can be one of this package.
+#[test]
+fn a_bound_on_an_unread_type_can_be_met_by_our_impl() {
+    let code =
+        "pub struct Lamp; impl From<Lamp> for other::Gate { fn from(_: Lamp) -> Self { loop {} } }
+        pub fn go<T>(light: T) where other::Gate: From<T> { other::Gate::from(light); }";
+    // In the small `std`, only the prelude makes `From` public.
+    let expected = ["convert", "prelude::v1"].map(|home| {
+        [format!(
+            "other::Gate::from: one of other::Gate::from, std::{home}::From::from"
+        )]
+    });
+    assert_eq!(calls_in(code), expected);
+}
