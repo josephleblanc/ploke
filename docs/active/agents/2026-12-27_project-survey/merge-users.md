@@ -50,3 +50,27 @@ rustc keeps such maps in its metadata by definition (`rustc_metadata/src/rmeta/m
 kind of question. rust-analyzer keeps `ItemScope::unnamed_trait_imports` and the calls of a module in its `DefMap`.
 
 For a module, `gaps_in` still goes up from all calls: what is in a module can be most of a package.
+
+## "From `std`" in code, counted for ploke
+
+A name that a glob import could bring too is said to be of `std` only if no feature that is off and no macro call can have it.
+Lane `calls` said `std` in such a case. Both rules were run on the same source of ploke, with a small workspace as control in
+which they differ in one name.
+
+- Names in code that the rule turned from `std` into a gap: **0** of 87,778.
+- That is because code keeps both readings of `Vec` behind `use other::*`, `std::prelude::v1::Vec::new` and
+  `other::Vec::new`, and each is linked alone. So these places have a `std` reading and an open one beside it, with either rule:
+
+| Cause of the open reading | Places | Items with such code |
+|---|---:|---:|
+| `NotStored`: a dependency that is not loaded (`rayon` 1,090, `ratatui` 716, `cozo` 505, `colored` 434 gaps) | 3,509 | 1,173 |
+| `MaybeFromFeature`: a member with a feature that is off (`syn_parser_fixtures` 951, `syn_parser` 422 gaps) | 1,213 | 465 |
+| `InsideItem` | 1 | 1 |
+| `MaybeFromMacro` | 0 | 0 |
+
+The most frequent with `MaybeFromFeature` are `None` 686, `Ok` 282, `Some` 231, `to_string` 63, `Vec` 47 (gaps; a place can have
+several). In signatures and `use` lines the same cause has 1,255 names.
+
+**What would resolve them:** the names of the items that a feature that is off leaves out, stored for each module. A name that is
+not among them is then not there with any feature, and the reading in `std` is the only one. That decides `None`, `Ok` and `Some`
+for good, unless a macro behind such a feature makes items.
