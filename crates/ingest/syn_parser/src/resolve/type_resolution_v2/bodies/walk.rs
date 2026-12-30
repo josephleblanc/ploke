@@ -5,7 +5,7 @@
 use super::names::{Leads, Names, Rib, Scope, Site};
 use super::*;
 use crate::parser::code::{
-    Arg, Args, Block, BlockId, Code, Expr, ExprId, Function, Item, ItemKind, MacroCallId,
+    Arg, Args, Block, BlockId, Code, Expanded, Expr, ExprId, Function, Item, ItemKind, MacroCallId,
     OperatorKind, OrderOp, Param, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
     TypeRefId,
 };
@@ -142,10 +142,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                 self.all(output.as_slice(), Self::ty)
             }
             TypeRef::Dyn(traits) | TypeRef::Impl(traits) => self.traits(traits),
-            TypeRef::Macro(call) => {
-                self.macro_call(*call);
-                Ok(())
-            }
+            TypeRef::Macro(call) => self.macro_call(*call),
             TypeRef::Never | TypeRef::Infer | TypeRef::Unread => Ok(()),
         }
     }
@@ -169,8 +166,19 @@ impl<'g> Walk<'_, '_, '_, 'g> {
         }
     }
 
-    fn macro_call(&mut self, id: MacroCallId) {
-        self.not_expanded(self.code[id].path, self.code.place_of(id));
+    fn macro_call(&mut self, id: MacroCallId) -> Done {
+        let call = &self.code[id];
+        match call.made {
+            Expanded::Expr(made) => self.expr(made),
+            Expanded::Pat(made) => self.pat(made),
+            Expanded::Type(made) => self.ty(made),
+            // The block has them.
+            Expanded::Statements => Ok(()),
+            Expanded::Not => {
+                self.not_expanded(call.path, self.code.place_of(id));
+                Ok(())
+            }
+        }
     }
 
     fn not_expanded(&mut self, path: PathId, place: BodyPlace) {
@@ -235,10 +243,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                 self.ty(*ty)?;
                 self.pat(*inner)
             }
-            Pat::Macro(call) => {
-                self.macro_call(*call);
-                Ok(())
-            }
+            Pat::Macro(call) => self.macro_call(*call),
             Pat::Wild | Pat::Rest | Pat::Unread => Ok(()),
         }
     }
@@ -377,10 +382,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
             Expr::Return(value) | Expr::Break { value, .. } | Expr::Yield(value) => {
                 self.all(value.as_slice(), Self::expr)
             }
-            Expr::Macro(call) => {
-                self.macro_call(*call);
-                Ok(())
-            }
+            Expr::Macro(call) => self.macro_call(*call),
             // The last is in `Code::unread`.
             Expr::Literal(_) | Expr::Continue { .. } | Expr::Underscore | Expr::Unread => Ok(()),
         }
@@ -435,6 +437,7 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                         walk.pat(*pat)?;
                     }
                     Statement::Expr { code, .. } => walk.expr(*code)?,
+                    Statement::Macro(id) => walk.scope.ribs.push(Rib::Macro(*id)),
                 }
             }
             Ok(())

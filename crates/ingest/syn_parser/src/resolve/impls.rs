@@ -41,9 +41,11 @@ use super::{
 /// Macros of `std` that make items, but no impl of a trait that the package can name.
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
+mod handed;
 mod known;
 mod lower;
 mod methods;
+mod operation;
 mod scopes;
 mod solve;
 mod ty;
@@ -54,7 +56,7 @@ pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
     Runs, Unlisted,
 };
-
+pub use operation::{Operation, Outcome};
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
@@ -680,16 +682,25 @@ impl<'a> Impls<'a> {
     /// `goals` with what they say about supertraits.
     fn with_supertraits(&self, goals: Vec<Goal>) -> Result<Vec<Goal>, SynParserError> {
         let mut all: Vec<Goal> = Vec::new();
-        let mut next = goals;
-        next.reverse();
-        while let Some(goal) = next.pop() {
+        // Each with the number of the goal that has it as a supertrait.
+        let mut above: Vec<Option<usize>> = Vec::new();
+        let mut next: Vec<_> = goals.into_iter().rev().map(|goal| (goal, None)).collect();
+        while let Some((goal, below)) = next.pop() {
             if all.contains(&goal) {
                 continue;
             }
             if let Goal::Has(ty, of_trait) = &goal {
-                next.extend(self.links.supertraits(of_trait, ty, all.len())?);
+                // rustc refuses a trait that is above itself (E0391).
+                let mut line = std::iter::successors(below, |at| above[*at]);
+                let is_circle = line
+                    .any(|at| matches!(&all[at], Goal::Has(_, other) if other.key == of_trait.key));
+                if !is_circle {
+                    let more = self.links.supertraits(of_trait, ty)?.into_iter();
+                    next.extend(more.map(|goal| (goal, Some(all.len()))));
+                }
             }
             all.push(goal);
+            above.push(below);
         }
         Ok(all)
     }

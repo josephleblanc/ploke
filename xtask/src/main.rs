@@ -161,6 +161,8 @@ mod error;
 mod executor;
 mod measure;
 mod profile_ingest;
+#[cfg(feature = "body_uses")]
+mod reach;
 mod unresolved;
 
 enum DispatchError {
@@ -223,6 +225,8 @@ fn dispatch() -> Result<(), DispatchError> {
         "compare-rustc" => compare_rustc::run(tail).map_err(DispatchError::Xtask),
         #[cfg(feature = "body_uses")]
         "count-calls" => count_calls::run(tail).map_err(DispatchError::Xtask),
+        #[cfg(feature = "body_uses")]
+        "check-reach" => reach::run(tail).map_err(DispatchError::Xtask),
         "unresolved" => unresolved::run(tail).map_err(DispatchError::Xtask),
         "measure" => measure::run(tail).map_err(DispatchError::Xtask),
         "profile-ingest" => profile_ingest::parse_profile_ingest_args(tail)

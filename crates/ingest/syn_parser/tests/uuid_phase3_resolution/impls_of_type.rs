@@ -520,3 +520,71 @@ impl<T: Shine> Shine for Gen<T> { type Out = T::Out; } pub trait Other {} impl<T
     let asked: Vec<_> = asked.iter().map(String::as_str).collect();
     compare(lib, &asked);
 }
+
+/// `I::Item` is the one of `Walk`, and a line about `First<I::Item>` says nothing of `I`. Reading it to find that out asked for
+/// `I::Item` again, until the whole package was refused (`serde_core`).
+#[test]
+fn a_line_about_an_alias_is_no_line_about_its_argument() {
+    let lib = "pub struct Lamp; pub struct Desk; pub struct Gen<T>(T); pub struct Two<A, B>(A, B); pub trait Shine {} impl Shine for Lamp {}
+pub trait Pair { type A; type B; } impl<A, B> Pair for Two<A, B> { type A = A; type B = B; }
+pub type First<T> = <T as Pair>::A; pub type Second<T> = <T as Pair>::B; pub type Same<T> = T; pub type Both<T, U> = Two<T, U>;
+pub trait Walk { type Item; } impl<T> Walk for Gen<T> { type Item = T; }
+pub trait Less<T> {} impl<T, U> Less<T> for U {}
+pub trait One {} impl<I> One for I where I: Walk, I::Item: Pair, First<I::Item>: Shine {}
+pub trait Many {} impl<I> Many for I where First<I::Item>: Shine, Second<I::Item>: Shine, Both<I::Item, I::Item>: Less<I::Item>,
+Two<I::Item, I::Item>: Less<Same<I::Item>>, Same<I::Item>: Less<Both<I::Item, I::Item>>, I: Walk, I::Item: Pair {}
+pub trait Put {} impl<I: Less<u8> + Walk> Put for I where I: Less<I::Item>, Same<I>: Less<Same<I::Item>>, I::Item: Shine {}";
+    compare(
+        lib,
+        &[
+            "Gen<Two<Lamp, Desk>>: One",
+            "Gen<Two<Desk, Lamp>>: One",
+            "Gen<Lamp>: One",
+            "Gen<Two<Lamp, Lamp>>: Many",
+            "Gen<Two<Lamp, Desk>>: Many",
+            "Gen<Lamp>: Put",
+            "Gen<Desk>: Put",
+            "Lamp: Put",
+        ],
+    );
+}
+
+/// The same without an alias of our own: nothing stopped the search (`digest`).
+#[test]
+fn many_lines_about_one_associated_type() {
+    let lib = "pub struct Lamp; pub struct Desk; pub struct Gen<T>(T); pub struct Two<A, B>(A, B); pub trait Shine {} impl Shine for Lamp {}
+pub trait Walk { type Item; } impl<T> Walk for Gen<T> { type Item = T; } impl<A: Shine, B> Shine for Two<A, B> {} pub trait Of {}
+impl<I> Of for I where Two<I::Item, I::Item>: Shine, Two<I::Item, Two<I::Item, I::Item>>: Shine, Gen<I::Item>: Walk, I: Walk {}";
+    compare(lib, &["Gen<Lamp>: Of", "Gen<Desk>: Of", "Lamp: Of"]);
+}
+
+/// How many bounds there are says nothing of a circle.
+#[test]
+fn many_bounds() {
+    let count = 40;
+    let mut lib = "pub struct Lamp; pub struct Desk; pub type Same<T> = T; pub trait Unit<T> { type Out; } pub trait Shine {}
+impl Shine for Lamp {} impl<T, U> Unit<U> for T { type Out = T; } pub trait Last: Unit<Same<u8>> {} impl Last for Lamp {} impl Last for Desk {}\n"
+        .to_string();
+    let names: Vec<_> = (0..count).map(|at| format!("T{at}")).collect();
+    for (at, name) in names.iter().enumerate() {
+        let above = names.get(at + 1).map_or("Last", String::as_str);
+        lib += &format!(
+            "pub trait {name}: {above} {{}} impl {name} for Lamp {{}} impl {name} for Desk {{}}\n"
+        );
+    }
+    lib += "pub trait Of {} impl<X: T0> Of for X where <X as Unit<u8>>::Out: Shine {}\n";
+    lib += &format!(
+        "pub trait All {{}} impl<X> All for X where X: {} + Unit<Same<u8>>, X: Shine {{}}",
+        names.join(" + ")
+    );
+    compare(&lib, &["Lamp: Of", "Desk: Of", "Lamp: All", "Desk: All"]);
+
+    lib += "pub struct Kept<X: T0>(X);";
+    let (graph, trees) = parse(&lib);
+    let OrdinaryTypeDefId::Struct(id) = item(&graph, "Kept") else {
+        panic!("not a struct");
+    };
+    let bounds = impls(&graph, &trees).bounds_in(id.into()).expect("bounds");
+    // `T0` to `T39`, `Last`, `Unit`, and `Sized`.
+    assert_eq!(bounds.len(), count + 3);
+}

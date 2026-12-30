@@ -11,7 +11,7 @@ mod bodies;
 mod impls;
 mod links;
 mod methods;
-mod reach;
+pub mod reach;
 mod signatures;
 
 use std::collections::{BTreeMap, HashMap, HashSet};

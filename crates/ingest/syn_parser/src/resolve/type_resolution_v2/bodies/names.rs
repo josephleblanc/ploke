@@ -15,7 +15,9 @@ use super::super::super::impls::{
 
 use super::*;
 use crate::parser::code::{self, Args, Brings, Code, ExprId, Item, ItemKind, Literal, Name, Path};
-use crate::parser::code::{BlockId, Expr, Import, PathId, PathStart, TypeRef, TypeRefId};
+use crate::parser::code::{
+    BlockId, Expr, Import, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
+};
 use crate::parser::nodes::OrdinaryTypeDefId;
 
 /// Imports in code that lead to each other.
@@ -27,6 +29,8 @@ pub(super) enum Rib<'g> {
     Local(Name),
     /// Its items and imports hold in all of it.
     Block(BlockId),
+    /// From here outwards, what this macro has made means what holds here.
+    Macro(MacroRulesId),
     /// Generic parameters of an item in the code.
     Params(&'g [Name]),
     /// The impl or trait in the code that says what `Self` is.
@@ -240,12 +244,13 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     // ---- Where a path ends ----
 
-    /// `is_item`: no local name, parameter or `Self` of the code can be meant.
+    /// `first`: the first name as it stands in the code. Without it no local name, parameter or `Self` of the code can be
+    /// meant.
     fn find(
         &self,
         ribs: &[Rib<'g>],
         (path, namespace): (&[String], Namespace),
-        is_item: bool,
+        first: Option<Name>,
         open: &mut Vec<(BlockId, usize)>,
     ) -> Known<End<'g>> {
         let is_name = match &path[0][..] {
@@ -253,7 +258,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             "self" => path.len() == 1 && namespace == Namespace::Value,
             _ => true,
         };
-        if is_name && let Some(end) = self.in_code(ribs, (path, namespace), is_item, open)? {
+        if is_name && let Some(end) = self.in_code(ribs, (path, namespace), first, open)? {
             return Ok(end);
         }
         self.in_modules(path, namespace)
@@ -264,11 +269,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         &self,
         ribs: &[Rib<'g>],
         asked: (&[String], Namespace),
-        is_item: bool,
+        first: Option<Name>,
         open: &mut Vec<(BlockId, usize)>,
     ) -> Known<Option<End<'g>>> {
         let mut maybe = Vec::new();
-        let found = self.in_ribs(ribs, asked, is_item, open, &mut maybe)?;
+        let found = self.in_ribs(ribs, asked, first, open, &mut maybe)?;
         if maybe.is_empty() {
             return Ok(found);
         }
@@ -290,17 +295,18 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         &self,
         ribs: &[Rib<'g>],
         (path, namespace): (&[String], Namespace),
-        is_item: bool,
+        first: Option<Name>,
         open: &mut Vec<(BlockId, usize)>,
         maybe: &mut Vec<End<'g>>,
     ) -> Known<Option<End<'g>>> {
-        let (first, rest) = path.split_first().expect("a path has a name");
+        let (word, rest) = path.split_first().expect("a path has a name");
         let namespace_here = match rest {
             [] => namespace,
             _ => Namespace::Type,
         };
-        let is_first = |name: &Name| self.text(*name) == first;
-        let mut is_behind = is_item;
+        let is_first = |name: &Name| self.text(*name) == word;
+        let mut is_behind = first.is_none();
+        let mut local = first;
         for (at, rib) in ribs.iter().enumerate().rev() {
             let block = match rib {
                 Rib::Wall => {
@@ -308,9 +314,17 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     continue;
                 }
                 Rib::Module => return Ok(Some(End::Gap(BodyCause::InBody))),
+                Rib::Macro(definition) => {
+                    if let Some(hidden) = local.and_then(|name| self.code.hidden(name))
+                        && hidden.definition == Some(*definition)
+                    {
+                        local = Some(hidden.inside);
+                    }
+                    continue;
+                }
                 Rib::Local(name) => {
                     let is_value = rest.is_empty() && namespace == Namespace::Value;
-                    if !is_behind && is_value && is_first(name) {
+                    if !is_behind && is_value && local == Some(*name) {
                         return Ok(Some(End::Local));
                     }
                     continue;
@@ -322,14 +336,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     continue;
                 }
                 Rib::Header(item) => {
-                    if !is_behind && first == "Self" {
+                    if !is_behind && word == "Self" {
                         return Ok(Some(after(End::Header(item), rest)));
                     }
                     continue;
                 }
                 Rib::Block(id) => *id,
             };
-            if first == "Self" {
+            if word == "Self" {
                 continue;
             }
             let own = &self.code[block];
@@ -348,7 +362,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     && namespace_here == Namespace::Value
                     && names.iter().flatten().any(is_first)
                 {
-                    return Ok(Some(End::Foreign(first.clone())));
+                    return Ok(Some(End::Foreign(word.clone())));
                 }
             }
             let ribs = &ribs[..=at];
@@ -357,7 +371,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     return Ok(None);
                 }
                 open.push((block, number));
-                let end = self.find(ribs, asked, true, open);
+                let end = self.find(ribs, asked, None, open);
                 open.pop();
                 end.map(|end| Some(end).filter(|end| !end.is_nothing()))
             };
@@ -382,12 +396,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let of = self.path_of(import);
                 let variants = match follow(number, open, (&of, Namespace::Type))? {
                     Some(End::Own(Importable::Item(PrimaryNodeId::Enum(id)))) => {
-                        let id = self.variant_of(id, first);
+                        let id = self.variant_of(id, word);
                         Some(id.map(|id| End::Own(Importable::Variant(id))))
                     }
                     Some(End::Code(item)) if matches!(item.kind, ItemKind::Enum(_)) => {
-                        let member = End::Member(End::Code(item).into(), first.clone());
-                        Some(self.has_variant(item, first).then_some(member))
+                        let member = End::Member(End::Code(item).into(), word.clone());
+                        Some(self.has_variant(item, word).then_some(member))
                     }
                     _ => None,
                 };
@@ -417,7 +431,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         match &item.kind {
             ItemKind::Module(block) if !rest.is_empty() => {
                 let ribs = [Rib::Module, Rib::Block(*block)];
-                self.find(&ribs, (rest, namespace), true, open)
+                self.find(&ribs, (rest, namespace), None, open)
             }
             _ => Ok(after(End::Code(item), rest)),
         }
@@ -584,7 +598,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
             let mut open = vec![(block, number)];
             let asked = (&path[..], Namespace::Type);
-            match self.find(&ribs[..=at], asked, true, &mut open)? {
+            match self.find(&ribs[..=at], asked, None, &mut open)? {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
                 End::Outside(paths) if import.brings == Brings::All => globs.extend(paths),
                 End::Outside(paths) => outside.extend(paths),
@@ -749,8 +763,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let args = self.args(args.next().map(|(_, args)| args))?;
         let asked = (names, Namespace::Type);
         let impls = self.names.impls;
+        let first = path.names.first().copied();
         Ok(
-            match self.find(&self.ribs, asked, false, &mut Vec::new())? {
+            match self.find(&self.ribs, asked, first, &mut Vec::new())? {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
                     Some(impls.own_trait(id, args, subject)?)
                 }
@@ -855,7 +870,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             .iter()
             .map(|name| name.to_string())
             .collect();
-        self.find(&self.ribs, (&names, namespace), false, &mut Vec::new())
+        let first = path.names.first().copied();
+        self.find(&self.ribs, (&names, namespace), first, &mut Vec::new())
     }
 
     /// `None` for a local name or a parameter, which are no items.
@@ -930,7 +946,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             return Ok(None);
         }
         let asked = (&[text.to_string()][..], Namespace::Value);
-        let end = self.find(&self.ribs, asked, true, &mut Vec::new())?;
+        let end = self.find(&self.ribs, asked, None, &mut Vec::new())?;
         let is_constant = match &end {
             End::Own(Importable::Item(id)) => !matches!(id, PrimaryNodeId::Function(_)),
             End::Own(Importable::Variant(_)) | End::Outside(_) | End::Either(_) => true,

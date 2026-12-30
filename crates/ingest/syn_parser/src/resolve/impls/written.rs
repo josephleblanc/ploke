@@ -32,7 +32,7 @@ impl<'a> Impls<'a> {
             return Ok(Ty::Item(TypeKey::Own(id), args));
         };
         let args = by_param(params, &args);
-        let ty = links.lower(node.type_id, &inside.deeper(0))?;
+        let ty = links.lower(node.type_id, &inside)?;
         Ok(ty.replace(&|leaf| known_in(&args, leaf)))
     }
 
