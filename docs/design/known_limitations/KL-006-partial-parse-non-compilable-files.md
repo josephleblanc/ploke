@@ -14,6 +14,12 @@ Parsing such a crate therefore hits a **hard failure** on the bad file while
 others succeed—unlike proc-macro cases ([KL-002](KL-002-proc-macro-pre-expansion-syntax.md)),
 where the toolchain may accept raw source that `syn` still rejects.
 
+## Files that no `mod` line leads to (2026-12-30)
+
+They are not part of the package for `rustc`, wherever they are, so an error in one costs nothing: a template, or a
+table that `include!` reads as a value. `ParsedCodeGraph::unused_files` lists those in `src`, and the user is told.
+What follows is about files that are modules of the library or a program.
+
 ## Why skipping “bad” files is not automatic
 
 Treating unparsed files as empty would weaken graph completeness and can hide
