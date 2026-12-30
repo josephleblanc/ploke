@@ -1,3 +1,11 @@
-body_gap: outside=["std::iter::once"] owner_id=sell@lib:39 owner_kind="Function"
-body_gap: outside=["std::ptr::null"] owner_id=TOTAL@lib:35 owner_kind="Static"
+body_gap: others=[["a value", "price"]] owner_id=sell@lib:39 owner_kind="Function"
 body_link: kind="Value" owner_id=double@shapes:7 owner_kind="Method" places=[[61, 72]] target_id=SIDES@shapes:3 target_kind="AssocConst"
+body_outside: names=[["Call", [["std", "iter", "once"]], [[177, 192]]]] owner_id=sell@lib:39 owner_kind="Function"
+body_outside: names=[["Call", [["std", "ptr", "null"]], [[30, 44]]]] owner_id=TOTAL@lib:35 owner_kind="Static"
+exported_member: item_id=DARK@lib:50 item_table="assoc_const" name="DARK" owner_id=Shade@lib:49 position=0
+exported_member: item_id=SIDES@shapes:3 item_table="assoc_const" name="SIDES" owner_id=Shape@shapes:1 position=0
+exported_member: item_id=WATTS@lib:19 item_table="assoc_const" name="WATTS" owner_id=Lamp@lib:9 position=0
+exported_member: item_id=area@shapes:6 item_table="method" name="area" owner_id=Shape@shapes:1 position=0
+exported_member: item_id=double@shapes:7 item_table="method" name="double" owner_id=Shape@shapes:1 position=0
+exported_member: item_id=over@lib:54 item_table="method" name="over" owner_id=Shade@lib:49 position=0
+exported_member: item_id=taken@lib:47 item_table="method" name="taken" owner_id=Bits@lib:30 position=0

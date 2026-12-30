@@ -325,6 +325,16 @@ fn queries_give_the_values_of_the_rows() {
     check(&db, &expected(&Tables::read(&db)));
 }
 
+/// The kind and the paths of each name in `body_outside`, whose third part is its places.
+fn without_places(names: &DataValue) -> Vec<&[DataValue]> {
+    let names = names.get_slice().expect("names").iter();
+    let names = names.map(|name| match name.get_slice() {
+        Some([kind_and_paths @ .., _]) if kind_and_paths.len() == 2 => kind_and_paths,
+        _ => panic!("a name in another form: {name:?}"),
+    });
+    names.collect()
+}
+
 /// Every row without IDs and places, as text without spaces: tokens from a macro are printed with others.
 fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
     let mut lines = Vec::new();
@@ -343,7 +353,10 @@ fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
                 !is_id && !is_place
             });
             let shown: Vec<_> = shown
-                .map(|(column, value)| format!("{column}={value}"))
+                .map(|(column, value)| match (&table[..], &column[..]) {
+                    ("body_outside", "names") => format!("{column}={:?}", without_places(value)),
+                    _ => format!("{column}={value}"),
+                })
                 .collect();
             let line: String = shown.join(";").split_whitespace().collect();
             lines.push(format!("{table}: {line}"));
