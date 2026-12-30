@@ -79,9 +79,35 @@ syn, tokio, petgraph, hyper and semver have no group over 22. Between 6 and 15% 
 - The app leaves out hits with a squared distance over 100. Made-up vectors are about 256 apart, so with them the index gives no hits
   at all. Seen in the lab with the limit of the app, not in the app.
 
-The ignored test `equal_vectors_do_not_hide_other_items` in `ploke-db` (`hnsw_ext.rs`) shows the other fault, with equal vectors.
+## Repaired: equal vectors (`wren/m-vectors`, 2026-12-30)
+
+With items that macros make, more items share a text. Counted by `cargo run --release -p ploke-db --example equal_texts -- <folder>..`,
+with vectors as in the first table above and equal ones for equal texts. "Lost": not found by their own vector, `k` = `ef` = 160.
+
+ASH_TABLE
+
+The index is now over tables beside the table of embeddings, which stays as it was (`vector_index.rs`):
+
+| Table | Holds |
+|---|---|
+| `<embeddings>_distinct {vector_id => vector}` | each different vector once, with the HNSW index |
+| `<embeddings>_distinct_items {vector_id, node_id}` | the items that have it |
+| `<embeddings>_distinct_places {node_id => vector_id}` | the same from the other side |
+
+They have no history, are written in the script that writes the embeddings, and are made anew after loading. A search takes the `k`
+nearest vectors, then all their items. A run asks the model once for each text.
+
+- **This also replaces the repair of old hits below** (`while_deleted`, steps 2 and 3). A vector leaves the index when no item has it any
+  more, and no history is deleted for that.
+- **Turned down: embeddings that point to a table of texts** (option 3 below). It would store each vector once, but saved databases with
+  embeddings would have to be made again, which needs a model.
+- **Turned down: one item of each group in the index, by a filter of the HNSW.** When that item goes, another has to take its place.
+- **Left:** vectors are stored twice. A model that answers differently for the same text in two runs still makes groups of nearly
+  equal vectors. Making the index is several statements, so an embedding written in between would be missing.
 
 ## Repaired: hits by a vector that was replaced (`wren/1-old-hits`)
+
+Steps 2 and 3 are replaced since 2026-12-30, see above. The measurements are of the repair as it was.
 
 Through the app, the old code of an edited function found the function with its new text, in the first place and with full score, for
 each of two models. Deleted and moved items were not shown, but their vectors stayed and took places. Now:
