@@ -255,30 +255,36 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             // The block has them.
             Expanded::Statements => Ok(()),
             Expanded::Not(_) => {
-                self.not_expanded(call.path, self.code.place_of(id));
+                self.not_expanded(call.path, self.code.place_of(id), BodyCause::MacroCall);
                 Ok(())
             }
         }
     }
 
-    fn not_expanded(&mut self, path: PathId, place: BodyPlace) {
+    fn not_expanded(&mut self, path: PathId, place: BodyPlace, cause: BodyCause) {
         let path = self.scope.written(&self.code[path]);
-        let leads = Leads::gap(BodyCause::MacroCall);
+        let leads = Leads::gap(cause);
         self.add(place, UseKind::MacroCall, path, leads);
     }
 
-    /// The derives of `std` make impls that do the same for each field. The code of others is not known.
+    /// The impls that a derive makes for an item in the code have no nodes, so what they run is a gap here.
     fn derive(&mut self, id: PathId) -> Done {
         let names = &self.code[id].names;
         let name = names.last().map(|name| self.code.text(*name));
-        let is_known = name.and_then(BuiltinDerive::from_name).is_some()
-            && match self.scope.meaning(id, UseKind::Type, Namespace::Type)? {
-                Meaning::Leads(leads) => leads.is_of_std(),
-                Meaning::Local(_) | Meaning::NoItem => false,
-            };
-        if !is_known {
-            self.not_expanded(id, self.code.place_of(id));
-        }
+        let derive = match name.and_then(BuiltinDerive::from_name) {
+            Some(derive) => match self.scope.meaning(id, UseKind::Type, Namespace::Type)? {
+                Meaning::Leads(leads) if leads.is_of_std() => Some(derive),
+                Meaning::Leads(_) | Meaning::Local(_) | Meaning::NoItem => None,
+            },
+            None => None,
+        };
+        let cause = match derive {
+            // Their impls have no code.
+            Some(BuiltinDerive::Copy | BuiltinDerive::Eq) => return Ok(()),
+            Some(_) => BodyCause::Derived,
+            None => BodyCause::MacroCall,
+        };
+        self.not_expanded(id, self.code.place_of(id), cause);
         Ok(())
     }
 
@@ -560,6 +566,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             match kind {
                 ItemKind::Function(Function {
                     is_async: _,
+                    is_unsafe: _,
                     params,
                     output,
                     body,

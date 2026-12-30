@@ -1638,6 +1638,21 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     /// `paths` are all that it can mean in other packages. `String::from` can also be ours: `impl From<Lamp> for String`.
     fn leads_outside(&self, paths: Vec<OutsidePath>, args: PathArgs<'g>) -> Known<Leads> {
+        // `Clone::clone(x)` runs what the type of `x` has.
+        if let [path] = &paths[..]
+            && let Some((name, of)) = path.split_last()
+            && let Some(mut path) = self.names.impls.std_trait_at(of)
+        {
+            path.push(name.clone());
+            return Ok(Leads {
+                found: vec![Lead {
+                    how: How::AnyImpl,
+                    to: LeadTo::Outside(path),
+                }],
+                gaps: Vec::new(),
+                one: None,
+            });
+        }
         let own = match &paths[..] {
             [path] => match path.split_last() {
                 Some((name, of))

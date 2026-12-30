@@ -138,3 +138,93 @@ function of ours but the methods of traits, so for a function that cause could g
 
 `read-packages` before (`33bd5cee6`) and after: 946 packages, 1 refused as before. No row is gone or changed but `data_format`; new are the two
 tables (990,383 and 6,212 rows) and their part of `crate_ids`.
+
+## Names that the graph cannot follow, by cause
+
+`check-reach` on 4eab1161e, written code without tests. Counted are the calls and other names in a function itself, and the functions
+with such a name (by path). In `name` 6,102 places in 1,991 functions, in `not-in-graph` 381, in `doubtful-link` 146. Measured with a
+print that is not in the code.
+
+| | Cause | Places | Functions | Example | Who settles it |
+|---|---|---:|---:|---|---|
+| 1 | **Names of one macro call share its place.** Each path is sure, but `CodeGap` does not say so, and `check-reach` takes them for alternatives | 2,648 | 639 | `tracing::Level::TRACE`, `serde_json::to_value` of `json!` | nobody. Then they count as `package`: code that was not read |
+| 2 | **`use unread::*` could bring the name** of the prelude, or of an own item | 1,644 | 441 | `Some`, or `rayon::prelude::Some` | nobody |
+| 3 | **An item of a type or trait of `std`, or of an imported name** that could be a trait | 302 | 232 | `usize::MAX`, or `serde::Serialize::MAX` | `calls` in part |
+| 4 | **`Type::f` of a package that was not read**: its own, or of a trait of `std` | 520 | 320 | `cozo::DataValue::from` | nobody, until packages are read |
+| 5 | **`Type::f` in `std`**: its own, or of a trait | 490 | 371 | `PathBuf::from` | the whole record of `std`, which needs `rust-src` |
+| 6 | **A feature that is off** | 337 | 185 | `ploke_records::llm_response::FullResponseLine` | B: 0 left |
+| 7 | **A macro call in the same block could make the name** | 166 | 6 | `syn::Expr::If` in `attributes_of` | `calls`, bodies |
+| 8 | Not found in the own package | 10 | 8 | `fs::write` in `spec.rs`, `r#default` | not looked at |
+| 9 | **An item that stands in the code itself.** The graph knows it (`LeadTo::InCode`) and writes no row | 366 | 153 | `PROBE_ATTEMPTS` in `clear_stale`; `LAZY` of `lazy_static!` | nobody |
+| 10 | **`Type::f`, held for doubtful by `check-reach`** because of faults 1 and 2 of the review of the call graph | 115 | 101 | `DbEvalStore::new` | nobody. The graph now asks the lookup that checks both |
+| 11 | `use x::*` in code, for the same reason | 31 | 31 | `use KeyCode::*` | as 10 |
+
+Row 6 has 322 places of `name` and 15 of `not-in-graph`. A few places of row 9 can have another cause: 7 of them have no
+declaration of this name in their file or folder.
+
+## All packages of `ploke-eval` in one database: a measurement
+
+2026-12-30, on `4eab1161e`, release, 4 cores, 8 GB. Nothing of it is built. The throwaway is on `wren/m-all-packages-throwaway`; its commit says how to run it.
+
+**What:** `cargo tree -p ploke-eval -e normal,no-proc-macro`: 510 packages, 17 of them ours, **493 from outside**, all on disk, each with its features in that build. Not read, only counted: 41 procedural macros, and the build scripts of 62 packages (their saved results were there). Beside them the database has all 30 members, as `check-reach` always reads them.
+
+### Cost
+
+| | Our members | With the 493 | |
+|---|---|---|---|
+| Packages refused | 0 | 0 | |
+| Rows | 1,749,638 | 9,488,163 | +7.7 M, of them 0.6 M links |
+| Read / store / link | | 55 / 42 / 7 s | One package after the other |
+| Memory after that | 1.65 GB | 3.6 GB | |
+| Peak of `check-reach` | 2.4 GB | **7.0 GB** | It fits the 8 GB, with nothing beside it |
+| Facts, then answers | 14 s, 5 s | 69 s, 88 s | |
+| Saved file | not measured | 2,384 MB | |
+
+Types take most rows (`type_use`, `type_user`, `named_type`, `type_relation`, `type_contains`: 4.0 M), code few (`body`, `body_user`, `item_of_call`, `open_code_at`: 1.2 M).
+
+**50 names stand for several versions, which have the same IDs today.** The throwaway puts the version into the namespace of packages that are not ours. Way A needs that for real (decision 1 in `design-dependencies.md`).
+
+### Gain
+
+Written code without tests, 35,009 pieces of all 30 members:
+
+| | Before | After |
+|---|---|---|
+| Clear | 1,309 | 1,309 |
+| Forbidden | 1,318 | 2,014 |
+| Can't tell | 32,382 | 31,686 |
+| ... with reason `package` | 4,208 | 643 |
+| ... with reason `name` | 3,750 | 2,621 |
+| ... with reason `doubtful-link` | 193 | 1,800 |
+| ... with reason `not-in-graph` | 457 | 1,318 |
+| ... with reason `unsafe` | 6 | 1,018 |
+
+- **Nothing more is clear.** `package` was the only reason of 15 pieces. Behind it stand unknown types: of the 5,246 pieces that had it (derived ones counted here), 5,190 have `drop` now, 5,126 `method`, 5,041 `coercion`. From our code only 1,690 pieces in 71 packages are reached, since the way ends at the first method call. So this pays after types are known, and is needed then.
+- **The new "forbidden" are nearly all one question for the list.** Of 821 such pieces (derived ones counted here) 794 have only the kind "foreign code": 450 end at `transmute` (`log::max_level`, `uuid::new_v4`, `syn`), 343 at `libc::sysconf` (`dirs::home_dir`). A rule for our own code does not fit the inside of packages.
+- **`use unread::*`:** 2,011 places had such an alternative. Reading alone leaves 1,849: ploke does not take a feature as surely off, so `rayon` "may" have a `Some`. With the features taken as certain, which is what B brings, 415 are left, most of them from `syn_parser`, `serde` (its derives) and `eframe` (not in this build).
+- **`Type::f` of a package** (`DataValue::from`) leads to the trait now, and waits for types.
+- **`NotLoaded`:** 5,036 places, then 1,244. 1,080 of these are `$crate` in a macro of `tracing-core`, which our package does not name as a dependency. The path has a name, and would need the package.
+
+### Faults that this showed in `check-reach`
+
+They do nothing while packages are not read. The numbers above are without the first two.
+
+1. The list names functions of packages (`tokio::spawn`), and is only compared with names that lead outside. Once `tokio` is read, 328 pieces went from "forbidden" or "allowed" to "can't tell".
+2. A type named `str` or `bool` in any package makes these names doubtful in all. It is so in 9 packages.
+
+The rise of `doubtful-link` is not such a fault: 3,705 of its places are `new` and `len` in macros of `tracing`, which has them in `impl<const N: usize> FieldName<N>` and `impl FieldName<0>`. Which impl is meant depends on the arguments, and `check-reach` is right to doubt that until it knows them.
+
+### Three ways, no choice yet
+
+| | A: all in one database | B: a record for each package, as for `std` | C: only a summary of each function |
+|---|---|---|---|
+| What | As measured | Types, impls, names and what each function runs. Made once for version, features, target and `rustc` | For each function: which forbidden kinds, which reasons |
+| Disk | 2.4 GB | Estimate 50 to 100 MB: `std` has 3.2 MB without code, and the steps and gaps of all packages are 43 MB of text | 2.3 MB (measured, packed answers with paths) |
+| Memory | +2 GB, peak 7 GB | Not measured. The record of `std` takes 6 MB | A few MB |
+| New work for each check | Facts and answers of 291,000 pieces, 157 s | Only our code and what it reaches | Only our code |
+| After a change of `Cargo.lock` | Read that package, link its users | Make its record, and those of the packages that use it | As B |
+| For it | Exists, one kind of query for everything | Records of unchanged packages stay; can still be resolved later (rule 13) | Smallest |
+| Against it | Memory; IDs with a version | A second form beside the tables; a format to keep | Fixed for one deny list. What a caller hands over (closures, types) is lost. Our code needs the types of packages anyway, so it is never enough alone |
+
+- **rustc** does B: metadata for each crate, by crate ID and hash, with types and impls. Code (MIR) is in it only where another crate has to compile it; `-Zalways-encode-mir` puts all of it in.
+- **rust-analyzer** does A without a database: all sources in memory, and everything computed when asked for. It never has to answer for all functions at once, as this check has to.

@@ -20,7 +20,7 @@ struct Entry {
 }
 
 /// `core` and `alloc` are parts of `std`, and the prelude is only another way to its names.
-fn plain(path: &str) -> String {
+pub fn plain(path: &str) -> String {
     let (first, rest) = path.split_once("::").unwrap_or((path, ""));
     let rest = rest.strip_prefix("prelude::v1::").unwrap_or(rest);
     match first {
@@ -76,6 +76,12 @@ impl Forbidden {
         found
             .max_by_key(|entry| entry.path.len())
             .map(|entry| entry.kind)
+    }
+
+    /// Kind and path of each entry.
+    pub fn entries(&self) -> impl Iterator<Item = (&str, &str)> {
+        let entries = self.entries.iter();
+        entries.map(|entry| (&self.kinds[entry.kind][..], &entry.path[..]))
     }
 }
 

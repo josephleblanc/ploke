@@ -502,6 +502,7 @@ impl<'a> Body<'a> {
                 let selected = select::select(&argument, builds, self.active_cfg, &path);
                 let selected = selected.map_err(|_| NotExpanded::Call)?;
                 state.undecided.extend(selected.undecided);
+                lowering.leave_out(call, selected.left_out);
                 Ok(selected.tokens)
             }
         };
@@ -677,7 +678,7 @@ impl<'a> Body<'a> {
             _ if BuiltIn::from_name(name) == Some(BuiltIn::CfgSelect) => Ok(Found::Select),
             None if is_standard(name) => Err(NotExpanded::Standard.into()),
             None => Err(NotExpanded::NotFound.into()),
-            Some(_) if !self.packages.has_known_standard() => Err(NotExpanded::Standard.into()),
+            Some(_) if self.packages.known_rustc().is_none() => Err(NotExpanded::Standard.into()),
             Some(StandardMacro::Rules(rules)) => Ok(Found::Standard(rules)),
             Some(StandardMacro::Builtin(builtin)) => Ok(Found::Builtin(builtin)),
         }

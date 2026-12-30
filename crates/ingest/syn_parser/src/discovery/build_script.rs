@@ -20,6 +20,7 @@ use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+use ploke_mbe::ComparedRustc;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
@@ -591,12 +592,10 @@ pub(crate) fn compiler_of(workspace: &Path) -> Option<String> {
     folders.ok()?.of_compiler("rustc ")
 }
 
-/// Whether the last build in `workspace` was with the release of Rust whose macros `ploke_mbe` knows. Those of another one can
-/// make something else.
-pub(crate) fn has_known_standard(workspace: &Path) -> bool {
-    let compiler = compiler_of(workspace);
-    let release = compiler.as_deref().and_then(|text| text.split(' ').next());
-    release == Some(ploke_mbe::STANDARD_RELEASE)
+/// The compiler of the last build in `workspace`, if it has the release of Rust whose macros and derives `ploke_mbe` knows.
+/// Those of another one can make something else.
+pub(crate) fn known_rustc(workspace: &Path) -> Option<ComparedRustc> {
+    ComparedRustc::find(&compiler_of(workspace)?)
 }
 
 /// `$CARGO_HOME`, or `.cargo` in the home folder.

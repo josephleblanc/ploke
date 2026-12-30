@@ -1036,6 +1036,13 @@ impl<'a> Impls<'a> {
         })
     }
 
+    /// The path that a trait of `std` has in all answers, if `path` leads to one: `std::clone::Clone` for
+    /// `core::prelude::v1::Clone`.
+    pub fn std_trait_at(&self, path: &[String]) -> Option<Vec<String>> {
+        let id = self.links.known.trait_at(path)?;
+        Some(methods::path_in_std(&self.links.known.trait_of(id).path))
+    }
+
     /// What the parameters of an item can be relied on to have, with all supertraits. `None` if the item is unknown.
     pub fn bounds_in(&self, owner: GenericParamOwnerId) -> Result<Vec<Goal>, SynParserError> {
         let place = self.place_in(owner)?;

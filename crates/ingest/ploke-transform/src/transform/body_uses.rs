@@ -3,6 +3,7 @@ use std::collections::{BTreeSet, HashMap};
 use ploke_core::Answer;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace};
 use syn_parser::parser::code::Root;
+use syn_parser::parser::nodes::DerivedBy;
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyReport, BodyTargetId, CodeReport, CodeUse, How, Lead, LeadTo, Member, NoCode,
 };
@@ -62,21 +63,29 @@ impl Row {
         if !code.unread.is_empty() {
             of_code(GapCause::UnreadPart, &code.unread);
         }
-        if !code.attributes.is_empty() {
-            of_code(GapCause::Attribute, &code.attributes);
+        let open = code.attributes.iter().filter(|one| one.is_open);
+        let open: Vec<_> = open.map(|one| one.place).collect();
+        if !open.is_empty() {
+            of_code(GapCause::Attribute, &open);
         }
         row
     }
 
     fn without(why: NoCode) -> Self {
         let mut row = Self::default();
+        let detail = match why {
+            NoCode::Derived(DerivedBy::Compiler(code)) => code.why_unknown(),
+            _ => None,
+        };
         let cause = match why {
             NoCode::Foreign => GapCause::Foreign,
-            NoCode::Derived => GapCause::Derived,
+            NoCode::Derived(DerivedBy::Compiler(_)) => GapCause::Derived,
+            NoCode::Derived(DerivedBy::Package) => GapCause::PackageDerive,
+            NoCode::Attribute => GapCause::Attribute,
             // The impls have the code.
             NoCode::Declared => return row,
         };
-        row.add_gap(CODE_ITSELF, (cause, None), String::new(), &[]);
+        row.add_gap(CODE_ITSELF, (cause, detail.as_deref()), String::new(), &[]);
         row
     }
 
@@ -166,6 +175,7 @@ fn cause_of(cause: &BodyCause) -> (GapCause, Option<&str>) {
         BodyCause::InBody => GapCause::InBody,
         BodyCause::MaybeMade => GapCause::MaybeMade,
         BodyCause::MacroCall => GapCause::MacroCall,
+        BodyCause::Derived => GapCause::Derived,
     };
     (stored, None)
 }

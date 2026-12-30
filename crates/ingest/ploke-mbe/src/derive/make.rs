@@ -1,46 +1,42 @@
 //! The text of an impl.
 
-use super::{BuiltinDerive, DeriveError, DeriveItem, ItemKind, Param};
+use super::{Around, BuiltinDerive, Data, DeriveError, DeriveItem, Param};
 use crate::error::DeriveFault;
 
 const COPY: &str = "::core::marker::Copy";
 /// The parameter of `hash`, the only method here that has one.
 pub(super) const HASHER: &str = "__H";
 
-/// The path of the trait, and its methods. rustc writes the body of a method in a way that changes from release to
-/// release. It follows from the fields, and the graph has no bodies, so it is left out, with a word in its place.
+/// What stands in a method whose code is not known.
+const NOT_KNOWN: &str = "/* by the compiler */";
+
+/// The path of the trait, and what stands before the body of its method.
 fn text_of(derive: BuiltinDerive) -> (&'static str, &'static str) {
     match derive {
-        BuiltinDerive::Clone => (
-            "::core::clone::Clone",
-            "fn clone(&self) -> Self { /* by the compiler */ }",
-        ),
+        BuiltinDerive::Clone => ("::core::clone::Clone", "fn clone(&self) -> Self"),
         BuiltinDerive::Copy => (COPY, ""),
         BuiltinDerive::Debug => (
             "::core::fmt::Debug",
-            "fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ }",
+            "fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result",
         ),
-        BuiltinDerive::Default => (
-            "::core::default::Default",
-            "fn default() -> Self { /* by the compiler */ }",
-        ),
+        BuiltinDerive::Default => ("::core::default::Default", "fn default() -> Self"),
         BuiltinDerive::Eq => ("::core::cmp::Eq", ""),
         BuiltinDerive::Hash => (
             "::core::hash::Hash",
-            "fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H) { /* by the compiler */ }",
+            "fn hash<__H: ::core::hash::Hasher>(&self, state: &mut __H)",
         ),
         BuiltinDerive::Ord => (
             "::core::cmp::Ord",
-            "fn cmp(&self, other: &Self) -> ::core::cmp::Ordering { /* by the compiler */ }",
+            "fn cmp(&self, other: &Self) -> ::core::cmp::Ordering",
         ),
         BuiltinDerive::PartialEq => (
             "::core::cmp::PartialEq",
-            "fn eq(&self, other: &Self) -> bool { /* by the compiler */ }",
+            "fn eq(&self, other: &Self) -> bool",
         ),
         BuiltinDerive::PartialOrd => (
             "::core::cmp::PartialOrd",
             "fn partial_cmp(&self, other: &Self) \
-             -> ::core::option::Option<::core::cmp::Ordering> { /* by the compiler */ }",
+             -> ::core::option::Option<::core::cmp::Ordering>",
         ),
     }
 }
@@ -93,30 +89,43 @@ impl DeriveItem {
     pub fn as_written(self, written: Self) -> Self {
         let projections = written.projections.and(self.projections);
         Self {
+            // Which field is compared first follows from the type as it is written.
+            data: written.data,
             projections,
             ..self
         }
     }
 
-    /// The impl that rustc makes for the derive, as one item.
-    pub fn expand(&self, derive: BuiltinDerive) -> Result<String, DeriveError> {
+    /// The impl that rustc makes for the derive, as one item. rustc writes the code of a method in a way that changes
+    /// from release to release, so without `around` the method is empty.
+    pub fn expand(
+        &self,
+        derive: BuiltinDerive,
+        around: Option<Around>,
+    ) -> Result<String, DeriveError> {
         use BuiltinDerive::{Clone, Copy, Default, Eq};
         let refuse = |fault| Err(DeriveError { at: None, fault });
-        let is_union = self.kind == ItemKind::Union;
+        let is_union = matches!(self.data, Data::Union);
         if is_union && !matches!(derive, Clone | Copy | Eq) {
             return refuse(DeriveFault::Union);
         }
-        if self.packed.is_some() && self.kind == ItemKind::Enum {
+        if self.packed.is_some() && matches!(self.data, Data::Enum { .. }) {
             let fault = DeriveFault::PackedEnum;
             return Err(DeriveError {
                 at: self.packed,
                 fault,
             });
         }
-        let (path, methods) = text_of(derive);
+        let (path, start) = text_of(derive);
         let mut bounds = vec![path];
-        if derive == Default && self.default.clone()? {
-            bounds.clear();
+        if derive == Default {
+            if let Some(error) = &self.misplaced {
+                return Err(error.clone());
+            }
+            if let Data::Enum { default, .. } = &self.data {
+                default.as_ref().map_err(|error| error.clone())?;
+                bounds.clear();
+            }
         }
         if is_union && derive == Clone {
             bounds.insert(0, COPY);
@@ -140,9 +149,16 @@ impl DeriveItem {
         };
         let params = angles(self.params.iter().map(|param| param.declared(&bounds)));
         let names = angles(self.params.iter().map(|param| param.name().to_string()));
+        let method = match start {
+            "" => String::new(),
+            start => {
+                let code = around.map(|around| self.code(derive, around));
+                format!("{start} {{ {} }}", code.as_deref().unwrap_or(NOT_KNOWN))
+            }
+        };
         let name = &self.name;
         Ok(format!(
-            "impl{params} {path} for {name}{names}{predicates} {{ {methods} }}"
+            "impl{params} {path} for {name}{names}{predicates} {{ {method} }}"
         ))
     }
 }

@@ -451,7 +451,7 @@ fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
 }
 
 /// `path` as in `std_items.rs`.
-fn path_in_std(path: &str) -> Vec<String> {
+pub(super) fn path_in_std(path: &str) -> Vec<String> {
     let names = std::iter::once("std").chain(path.split("::"));
     names.map(str::to_string).collect()
 }
