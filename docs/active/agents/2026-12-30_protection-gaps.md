@@ -114,3 +114,13 @@ A limit set from outside (processes, memory, disk) is an **alarm and not a prote
 3. R4, then entry points for processes and files (Q4, Q5, E1, E2).
 4. B1, B2 and R5.
 5. The core, with `ploke-eval`'s rewrite, and proofs for it.
+
+## Repairs that are agreed and not built
+
+Found with the table of names in `merge-users.md`. Each makes answers more exact; none of them may turn an open answer into a clear one without the test named here.
+
+| | Repair | Condition |
+|---|---|---|
+| 1 | `check-reach` takes a gap that is only one of several possible targets for a certain one. `CodeGap` has to carry which of the two it is (`ploke-db/src/code_uses.rs`, `xtask/src/reach/stored.rs`) | After the reading of the tree (`design-reach-tree.md`) is merged |
+| 2 | `check-reach` doubts some links a second time, by their text (`is_doubtful`), though the graph now says itself what it doubts | As 1, and only if the programs of faults 1 and 2 of `review-call-graph.md` pass without it, also between packages |
+| 3 | Items that stand inside code (`LeadTo::InCode`) have no row, so a name that leads to one stays open: 366 places | A change of the format, together with the next one |
