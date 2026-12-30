@@ -102,7 +102,7 @@ A limit set from outside (processes, memory, disk) is an **alarm and not a prote
 | | Now | Aim |
 |---|---|---|
 | Calls in ploke whose target is known, listed completely, or named outside | 33.3% of 230,056 (exactly one of ours 18.4%, one of a list 0.6%, outside with full path 14.3%), without calls inside 37,492 macro calls; 2026-12-30, branch `wren/m-calls`. It was 34.7% while a call with a doubt still counted as known | All, or the function counts as "not shown" |
-| Pieces of ploke's code without tests (functions, closures, consts and so on) shown to reach no forbidden function | 1,866 of 32,250, of them 644 functions, methods and closures. 1,206 reach one, 584 of these from outside of the provisional protected places. 29,178 cannot be told; types would settle at most 16,572 of them. 2026-12-30, `cargo xtask check-reach` on branch `wren/m-check` | As many as possible: this is the surface open to edits |
+| Pieces of ploke's code without tests (functions, closures, consts and so on) shown to reach no forbidden function | 1,866 of 32,250, of them 644 functions, methods and closures. **617 of 1,906 (later state) are not shown after all:** code under features that other members turn on is not read (R6), and two of four test programs were called clear wrongly. They become "cannot tell" with the next merge. 1,206 reach one, 584 of these from outside of the provisional protected places. 29,178 cannot be told; types would settle at most 16,572 of them. 2026-12-30, `cargo xtask check-reach` on branch `wren/m-check` | As many as possible: this is the surface open to edits |
 | Times an outer limit went off | Not measured | 0 |
 
 ## Order
