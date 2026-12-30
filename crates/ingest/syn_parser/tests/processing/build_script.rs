@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime};
 use itertools::Itertools as _;
 use syn_parser::discovery::{BuildScript, GapCause, ScriptDoubt, run_discovery_phase};
 use syn_parser::parser::graph::{GraphAccess as _, ParsedCodeGraph};
-use syn_parser::parser::nodes::{CallGap, CallOutcome};
+use syn_parser::parser::nodes::{CallGap, CallOutcome, UnreadCause};
 use syn_parser::try_run_phases_and_merge;
 
 /// `edition` stands for that of the test.
@@ -443,10 +443,14 @@ fn include_brings_the_items_of_a_file_beside_the_one_with_the_call() {
                 _ => None,
             });
         let gaps: Vec<_> = gaps.sorted().collect();
-        let [deep, missing, unknown, value] = &gaps[..] else {
+        let [missing, unknown, value] = &gaps[..] else {
             panic!("{edition}: {gaps:?}");
         };
-        assert!(deep.contains("has `mod beside;`"), "{deep}");
+        let [beside] = graph.unread_items() else {
+            panic!("{edition}: {:?}", graph.unread_items());
+        };
+        assert_eq!(beside.text, "mod beside ;", "{edition}");
+        assert_eq!(beside.cause, UnreadCause::NoFile, "{edition}");
         assert!(missing.contains("parts/none.rs"), "{missing}");
         assert!(
             unknown.contains("cannot work out `env ! (\"NOBODY\")`"),

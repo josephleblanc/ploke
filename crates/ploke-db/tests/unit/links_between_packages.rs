@@ -482,6 +482,83 @@ async fn no_link_leads_to_a_removed_member() {
     assert_eq!(self::outcomes(&db), before, "the links are back");
 }
 
+/// A workspace of one package. Its row stands beside the one of the open workspace until that is closed.
+fn store_other_workspace(db: &Database) -> TempDir {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    write(root, "Cargo.toml", "[workspace]\nmembers = [\"lone\"]\n");
+    let manifest = "[package]\nname = \"lone\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    write(root, "lone/Cargo.toml", manifest);
+    write(root, "lone/src/lib.rs", "pub fn alone() {}\n");
+    let parsed = parse_workspace(root, None).expect("the workspace parses");
+    db.store_workspace(parsed).expect("stored");
+    folder
+}
+
+const TWO_ROWS: &str = "expected at most one workspace_metadata row, found 2";
+
+#[tokio::test]
+async fn a_member_is_not_removed_or_imported_beside_a_second_workspace() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let crates = db.list_crate_context_rows().expect("crates");
+    let of = |name: &str| {
+        let found = crates.iter().find(|found| found.name == name);
+        found.expect("the member").namespace
+    };
+    let artifact = db.export_namespace(of("core-lib")).expect("exported");
+    db.remove_namespace(of("core-lib")).await.expect("removed");
+    let _other = store_other_workspace(&db);
+
+    let refused = db.import_namespace(&artifact).await;
+    let refused = format!("{:?}", refused.expect_err("two workspaces"));
+    assert!(refused.contains(TWO_ROWS), "{refused}");
+    let refused = db.remove_namespace(of("middle")).await;
+    let refused = refused.expect_err("two workspaces").to_string();
+    assert!(refused.contains(TWO_ROWS), "{refused}");
+}
+
+#[tokio::test]
+async fn an_import_that_names_no_member_is_refused() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let crates = db.list_crate_context_rows().expect("crates");
+    let core = crates.iter().find(|found| found.name == "core-lib");
+    let core = core.expect("the member").namespace;
+    let mut artifact = db.export_namespace(core).expect("exported");
+    db.remove_namespace(core).await.expect("removed");
+    let exports = artifact.relation_exports.iter_mut();
+    let mut exports = exports.filter(|table| table.relation == "workspace_metadata");
+    let table = exports.next().expect("the workspace");
+    let mut columns = table.key_fields.iter().chain(&table.val_fields);
+    let members = columns
+        .position(|name| name == "members")
+        .expect("a column");
+    table.rows[0][members] = DataValue::List(Vec::new());
+
+    let refused = db.import_namespace(&artifact).await;
+    let refused = format!("{:?}", refused.expect_err("no member"));
+    assert!(refused.contains("had no member"), "{refused}");
+}
+
+/// What `/index` of another workspace does: both rows are there until the first workspace is closed.
+#[tokio::test]
+async fn a_workspace_is_closed_when_another_is_indexed() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let other = store_other_workspace(&db);
+    let root = std::fs::canonicalize(other.path()).expect("the root");
+
+    let closed = db.keep_only_workspace(&root, &[root.join("lone")]).await;
+    let closed = closed.expect("the first workspace is closed");
+    assert_eq!(BTreeSet::from_iter(closed).len(), 3);
+    let left = db.list_crate_context_rows().expect("crates");
+    assert_eq!(left.len(), 1);
+    let rows = db.raw_query("?[root_path] := *workspace_metadata { root_path @ 'NOW' }");
+    let rows = rows.expect("workspaces").rows;
+    assert_eq!(rows, [[DataValue::from(root.display().to_string())]]);
+}
+
 /// `/load crates` takes a package from another database. Links lead to it and from it as if it had been parsed here.
 #[tokio::test]
 async fn an_imported_member_is_linked() {
