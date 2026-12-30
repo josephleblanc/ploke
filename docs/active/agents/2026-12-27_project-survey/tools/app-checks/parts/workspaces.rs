@@ -314,6 +314,7 @@ async fn d5_one_of_several() {
         let (_, shown) = user.update().await;
         let refused = shown.contains(&format!("unloaded {}", folder.path(dropped).display()));
         let early = user.words("alphaedited").await;
+        // Whether an update may run while a member is unloaded is with the owner (F124). Until then it is refused.
         say(&format!("D5.8 {label}: update after rm is refused and names the unloaded member"), refused && early.is_empty(), format!("words {early:?} ## {shown}"));
         let (_, shown) = user.rescan().await;
         let words = user.words("alphaedited").await;
