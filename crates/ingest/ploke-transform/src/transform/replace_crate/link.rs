@@ -10,12 +10,13 @@ use std::collections::HashMap;
 use super::*;
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
-    OutsideLinkSchema, OutsideNameSchema,
+    OutsideLinkSchema, OutsideNameSchema, OutsideSourceSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
-pub(super) const LINK_TABLES: [&str; 2] = [
+pub(super) const LINK_TABLES: [&str; 3] = [
     OutsideLinkSchema::SCHEMA.relation,
+    OutsideSourceSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
 ];
 
@@ -94,9 +95,8 @@ fn link_crate(
     offers: &mut HashMap<Uuid, Offers>,
     user: Uuid,
 ) -> Result<usize, TransformError> {
-    let [links, gaps] = LINK_TABLES;
-    let names = OutsideNameSchema::SCHEMA.relation;
-    let stored = StoredCrates::read_tables(db, user, &[names, links, gaps])?;
+    let names = [OutsideNameSchema::SCHEMA.relation];
+    let stored = StoredCrates::read_tables(db, user, &[&names[..], &LINK_TABLES].concat())?;
     let mut new: BTreeMap<&str, Rows> = LINK_TABLES.map(|table| (table, Rows::new())).into();
     let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
         let (key, vals) = row.split_at(keys);
@@ -129,6 +129,15 @@ fn link_crate(
         {
             Ok(found) => {
                 for item in found {
+                    if !matches!(wanted, Wanted::Anything) {
+                        let row = vec![
+                            uuid_value(user),
+                            uuid_value(item.id),
+                            uuid_value(source),
+                            kind.as_str().into(),
+                        ];
+                        add(OutsideSourceSchema::SCHEMA.relation, row, 3);
+                    }
                     let row = vec![
                         uuid_value(source),
                         uuid_value(item.id),

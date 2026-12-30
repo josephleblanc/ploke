@@ -269,9 +269,9 @@ fn write_graph(
     transform_relations(db, links)?;
     tracing::trace!("{}: Starting", "type_relations".log_step());
     transform_type_relations(db, &type_relations)?;
-    put_type_users(db)?;
 
     outside.transform(db)?;
+    put_type_users(db)?;
     if let Some(exports) = exports {
         transform_exports(db, exports, namespace)?;
     }

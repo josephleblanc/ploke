@@ -28,6 +28,8 @@ inside[top, ty, min(depth)] := inside[top, outer, above], above < $max_depth,
     *type_contains{parent_type_id: outer, child_type_id: ty @ 'NOW'}, depth = above + 1
 linked[source, target, kind] := inside[_, source, _],
     *type_relation{source_id: source, target_id: target, relation_kind: kind @ 'NOW'}
+linked[source, target, kind] := inside[_, source, _],
+    *outside_link{source_id: source, target_id: target, source_kind: kind @ 'NOW'}
 ordinary[target] := linked[_, target, _], *struct{id: target @ 'NOW'}
 ordinary[target] := linked[_, target, _], *enum{id: target @ 'NOW'}
 ordinary[target] := linked[_, target, _], *union{id: target @ 'NOW'}
@@ -43,14 +45,19 @@ valid[source, target, kind] := linked[source, target, kind], kind = "Trait",
     valid[source, target, kind]
 "#;
 
-/// Only a trait can be used as a trait, so the kind of a link is that of its target.
+/// Only a trait can be used as a trait, so the kind of a link is that of its target. An item of another package is found
+/// through the types that lead to it, for which each crate is asked.
 const USERS: &str = r#"
 wanted[id] <- $ids
 is_trait[id] := wanted[id], *trait{id @ 'NOW'}
 kind_of[id, kind] := is_trait[id], kind = "Trait"
 kind_of[id, kind] := wanted[id], not is_trait[id], kind = "Ordinary"
-?[target, kind, owner, role, depth, through] := kind_of[target, kind],
+?[target, kind, owner, role, min(depth), or(through)] := kind_of[target, kind],
     *type_user{target_id: target, role, owner_id: owner, depth, through @ 'NOW'}
+outside[target, source] := wanted[target], *crate_context{id: crate @ 'NOW'},
+    *outside_source{crate_id: crate, target_id: target, source_id: source @ 'NOW'}
+?[target, kind, owner, role, min(depth), or(through)] := kind_of[target, kind], outside[target, source],
+    *outside_user{source_id: source, role, owner_id: owner, depth, through @ 'NOW'}
 "#;
 
 /// What an owner leads to, and in which role.

@@ -15,7 +15,7 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::IoManagerHandle;
 use std::collections::HashMap;
 #[cfg(feature = "typed_type_graph")]
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -694,6 +694,7 @@ impl RagService {
     fn expand_hits_with_type_context(
         &self,
         hits: &[(Uuid, f32)],
+        scope: RetrievalScope,
     ) -> Result<(Vec<(Uuid, f32)>, HashMap<Uuid, TypeContextInfo>), RagError> {
         let cfg = self.cfg.type_context;
         if !cfg.enabled || cfg.max_seed_hits == 0 || cfg.max_expanded_hits == 0 || hits.is_empty() {
@@ -731,11 +732,20 @@ impl RagService {
         let found = self.db.expand_type_contexts(&seeds, cfg.options)?;
         // A field or a parameter has no code of its own, so its item is shown.
         let parts = found.iter().flatten().map(|candidate| candidate.node_id);
-        let items = self.db.items_of_parts(&parts.collect())?;
+        let parts: BTreeSet<_> = parts.collect();
+        let items = self.db.items_of_parts(&parts)?;
+        // Types lead to other packages too, where this search may not go.
+        let in_scope = match scope.namespace_filter() {
+            Some(namespace) => self.db.ids_in_crate(&parts, namespace)?,
+            None => parts,
+        };
         for (&(seed_id, seed_score), found) in seed_hits.iter().zip(found.chunks(2)) {
             for found in found {
                 for candidate in found {
                     let id = candidate.node_id;
+                    if !in_scope.contains(&id) {
+                        continue;
+                    }
                     let node_id = items.get(&id).copied().unwrap_or(id);
                     if node_id == seed_id || scores.contains_key(&node_id) {
                         continue;
@@ -815,6 +825,7 @@ impl RagService {
     fn expand_hits_with_type_context(
         &self,
         hits: &[(Uuid, f32)],
+        _scope: RetrievalScope,
     ) -> Result<(Vec<(Uuid, f32)>, HashMap<Uuid, TypeContextInfo>), RagError> {
         Ok((hits.to_vec(), HashMap::new()))
     }
@@ -864,7 +875,7 @@ impl RagService {
             }
         };
 
-        let (hits, type_context) = self.expand_hits_with_type_context(&hits)?;
+        let (hits, type_context) = self.expand_hits_with_type_context(&hits, scope)?;
 
         // Optional reranker: requires IoManager to fetch texts
         let final_hits: Vec<(Uuid, f32)> = if let Some(rr) = &self.cfg.reranker {

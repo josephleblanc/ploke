@@ -3,11 +3,12 @@
 //! Each part has its own tests. Here each edit is seen by the others through several of them: a member makes a struct with
 //! a macro of a second, which has a derive and a field whose type is in a third, and a fourth names that struct.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use ploke_db::Database;
+use ploke_db::{Database, TypeContextSeed, to_uuid};
 use tempfile::TempDir;
+use uuid::Uuid;
 
 use super::links_between_packages::{
     assert_like_new, assert_same, index, outcomes_of, store, text, write,
@@ -365,4 +366,101 @@ fn a_trait_and_the_derive_of_its_name_are_both_linked() {
         .map(|row| row.iter().map(text).collect::<Vec<_>>())
         .collect();
     assert_eq!(gaps, [["Procedural", "make 0.1.0", "Shiny"]]);
+}
+
+fn item(db: &Database, table: &str, name: &str) -> Uuid {
+    let script = format!("?[id] := *{table} {{ id, name @ 'NOW' }}, name == '{name}'");
+    let rows = db.raw_query(&script).expect("items").rows;
+    assert_eq!(rows.len(), 1, "{script}");
+    to_uuid(&rows[0][0]).expect("an ID")
+}
+
+/// The items whose types lead to `target`, as search shows them: `Lamp.bulb`, or `impl` and the type it is for.
+fn users(db: &Database, target: &str) -> BTreeSet<String> {
+    let table = if target == "Shine" { "trait" } else { "struct" };
+    let target = item(db, table, target);
+    let named = "?[id, of, name] := *field { id, owner_id, name @ 'NOW' }, *struct { id: owner_id, name: of @ 'NOW' }
+        ?[id, of, name] := *impl { id, self_type @ 'NOW' }, *named_type { type_id: self_type, path @ 'NOW' },
+            of = 'impl', name = last(path)
+        ?[id, of, name] := *method { id, name @ 'NOW' }, of = 'fn'";
+    let named = db.raw_query(named).expect("names").rows;
+    let named = named.iter().map(|row| {
+        let name = format!("{}.{}", text(&row[1]), text(&row[2]));
+        (to_uuid(&row[0]).expect("an ID"), name)
+    });
+    let named: BTreeMap<_, _> = named.collect();
+
+    let paths = db.type_owners_for_target(target).expect("users");
+    let users: BTreeSet<_> = paths.iter().map(|path| path.owner_id).collect();
+    for user in &users {
+        let targets = db
+            .type_targets_reachable_from_owner(*user)
+            .expect("targets");
+        assert!(
+            targets.iter().any(|path| path.target_id == target),
+            "both directions"
+        );
+    }
+    let seed = TypeContextSeed::Target(target);
+    let related = db
+        .expand_type_context(seed, Default::default())
+        .expect("related");
+    let related: BTreeSet<_> = related.iter().map(|found| found.node_id).collect();
+    assert!(users.is_subset(&related), "search shows every user");
+    users.iter().map(|user| named[user].clone()).collect()
+}
+
+/// A search from an item finds those of other members that use it, also if a macro wrote the use.
+#[test]
+fn items_are_related_across_members() {
+    let folder = workspace();
+    let root = folder.path();
+    let db = index(root);
+    let names = |all: &[&str]| {
+        all.iter()
+            .map(|name| name.to_string())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(
+        users(&db, "Bulb"),
+        names(&["Lamp.bulb", "Night.bulb", "Room.bulb"])
+    );
+    assert_eq!(users(&db, "Shine"), names(&["impl.Lamp", "impl.Night"]));
+    assert_eq!(users(&db, "Wire"), names(&["Desk.wire", "Room.wire"]));
+    // `self` of the methods, and `Self` that `clone` gives.
+    let derived = [
+        "Desk.lamp",
+        "Room.lamp",
+        "fn.clone",
+        "fn.fmt",
+        "fn.shine",
+        "impl.Lamp",
+    ];
+    assert_eq!(users(&db, "Lamp"), names(&derived));
+
+    // A search in one member keeps what is in it.
+    let crates = db.list_crate_context_rows().expect("crates");
+    let room = crates.iter().find(|found| found.name == "room");
+    let room = room.expect("the member").namespace;
+    let paths = db.type_owners_for_target(item(&db, "struct", "Bulb"));
+    let of_bulb = paths
+        .expect("users")
+        .iter()
+        .map(|path| path.owner_id)
+        .collect();
+    let in_room = db.ids_in_crate(&of_bulb, room).expect("some of them");
+    assert_eq!((of_bulb.len(), in_room.len()), (3, 2));
+
+    // A member moves an item, and another one no longer uses it.
+    edit(
+        root,
+        "parts",
+        "pub struct Bulb;",
+        "pub use glass::Bulb; mod glass { pub struct Bulb; }",
+    );
+    store(&db, &root.join("parts"));
+    edit(root, "room", "pub bulb: Bulb, ", "");
+    store(&db, &root.join("room"));
+    assert_eq!(users(&db, "Bulb"), names(&["Lamp.bulb", "Night.bulb"]));
+    assert_like_new(&db, root);
 }

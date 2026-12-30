@@ -1,7 +1,8 @@
 //! What packages have to do with each other.
 //!
-//! `dependency`, `crate_feature`, `exported_name`, `exported_more` and `outside_name` are made from one package alone. The links between
-//! packages, `outside_link` and `outside_gap`, follow from them: see `transform/replace_crate/link.rs`.
+//! `dependency`, `crate_feature`, `exported_name`, `exported_more`, `outside_name` and `outside_user` are made from one
+//! package alone. The links between packages, `outside_link`, `outside_source` and `outside_gap`, follow from them: see
+//! `transform/replace_crate/link.rs`.
 
 use super::*;
 use crate::define_schema;
@@ -97,6 +98,28 @@ define_schema!(OutsideGapSchema {
     reached_id: "Uuid?",
 });
 
+// The uses of the types in `outside_name`, as `type_user` has those of the items of the crate. The item itself may change
+// with the other package, so the type that is written stands in its place.
+define_schema!(OutsideUserSchema {
+    "outside_user" keyed_by [role],
+    source_id: "Uuid",
+    role: "String",
+    owner_id: "Uuid",
+    depth: "Int",
+    through: "Bool",
+});
+
+// The way back of `outside_link` for types. It starts with the crate that has the type, so that the rows of a crate are
+// together; a search asks for the item in each crate.
+define_schema!(OutsideSourceSchema {
+    "outside_source" keyed_by [crate_id],
+    crate_id: "Uuid",
+    target_id: "Uuid",
+    source_id: "Uuid",
+    // "Ordinary" or "Trait"
+    kind: "String",
+});
+
 pub(crate) fn create_package_tables(db: &Db<MemStorage>) -> Result<(), TransformError> {
     DependencySchema::create_and_insert_schema(db)?;
     CrateFeatureSchema::create_and_insert_schema(db)?;
@@ -104,5 +127,7 @@ pub(crate) fn create_package_tables(db: &Db<MemStorage>) -> Result<(), Transform
     ExportedMoreSchema::create_and_insert_schema(db)?;
     OutsideNameSchema::create_and_insert_schema(db)?;
     OutsideLinkSchema::create_and_insert_schema(db)?;
-    OutsideGapSchema::create_and_insert_schema(db)
+    OutsideGapSchema::create_and_insert_schema(db)?;
+    OutsideUserSchema::create_and_insert_schema(db)?;
+    OutsideSourceSchema::create_and_insert_schema(db)
 }
