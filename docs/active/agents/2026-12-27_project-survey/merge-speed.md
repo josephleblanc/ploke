@@ -5,12 +5,13 @@ edit `tools/speed/text.md` and run step 4.
 
 **State:** start `69c448be0`, nomon `796c51eca`, wren `789265879`, merged `e9e872e54` for all packages. `ploke` and `ash` were measured without the vector index, since the way of searching is still being decided;
 the other packages with it. The last column compares merged with the better of nomon and wren in that line. Merged holds more code items than both, so read it together with "code items".
+`ploke` and `ash` were measured again at `24fc1d6b7`, in a table of their own. The two main changes for `ploke`: a first index with vectors went from 19.3 to 14.3 s, and the edges of an item from 41 to 63 ms.
 
 
 ## Run it again for a new commit of merged
 
 From the root of this worktree. Steps 2 and 3 go to the build machine. On a new machine the build takes about 8 minutes (measured for the first
-version built), later about 2.5.
+version built), later 2.7. Step 3 took 12.3 minutes, and since then nomon no longer runs `petgraph` in it, which took one more.
 
 ```bash
 # 1. local: the sources of merged, beside the driver (another commit works too)
@@ -119,7 +120,7 @@ In `objc2-quartz-core` the scan after an edit went from 4.7 to 2.2 s. What is le
 
 **Gaps, repaired.** In `515700b61`: `macro_calls::gaps` reads all macro calls that are not expanded, 4,172 in `ploke`, in 0.41 to 0.44 s. The tool for edges calls it for each question (three quarters of its 0.55 s), and each scan does so once in `users_to_read_again` (0.40 of 0.5 s for a small crate). `ash` has almost none, and its
 edges take 13 ms. Proposal: `gaps_in` starts from the item and goes down; `users_to_read_again` asks only for the causes `NotInPackage` and `Unreadable`, since it skips the others after loading them.
-Since then: `cf8356668` for the scan (507 to 89 ms), and the tool for edges no longer asks for all gaps (557 to 45 ms in `dc8c8cab8`). Nomon's version needs 11 ms for edges; what the other 34 ms are was not looked at.
+Since then: `cf8356668` for the scan (507 to 89 ms), and the tool for edges no longer asks for all gaps (557 to 45 ms in `dc8c8cab8`). Nomon's version needs 11 ms for edges; where the rest goes is below.
 
 **More rows.** `ploke` has 1,058,486 rows in `b1b8e59d9`, nomon's version 608,053 (1.74 times). Impls: 3,621 to 18,100, nearly all from derives. Mean of 3 runs of a copy with timers, `ploke`, ms:
 
@@ -188,7 +189,7 @@ So `written`, `item_ids`, `inner_ids` and `derives_on` are 2.9 MB of 14.8 in `pl
 a query of 14 rules, for each type (1,468 times, 819 ms). `get_all_snippet_nodes` and `collect_rebuild_sources` both call it, so 1.9 of the 2.0 s more. The row of the file is not the cause: with and without it 65 and 30 ms. `ploke` has 10 such impls.
 Measured with the mode `docs` of the driver.
 
-**Collecting the texts for vectors, open: 5.5 s in `ploke`, 0.8 in wren's version.** At `e9e872e54`, one run of a copy with timers. Of 909 queries for batches 776 have a made item, about 4,700 items in all, and each of those runs
+**Collecting the texts for vectors, repaired in `24fc1d6b7`: 5.5 to 1.5 s in `ploke`, 0.8 in wren's version.** Before the repair, at `e9e872e54`, one run of a copy with timers. Of 909 queries for batches 776 have a made item, about 4,700 items in all, and each of those runs
 all of `made_texts` in `item_text.rs`:
 
 | Step | runs | s | brought by |
@@ -202,7 +203,27 @@ all of `made_texts` in `item_text.rs`:
 The two steps for `include!` are the growth from 3.2 s in `c4226c064` to 5.6 s in `1f03a4cec`. Proposal: look the made items up once for the whole run. The keyword index asks for all 5,071 made items in one call, and that takes 0.28 s. The price is to
 hold the made texts during the run. Or `list_pending` puts the made items together at the end: about 150 lookups instead of 776. An item that was deleted or changed between the lookup and its batch must not get a vector of the old text.
 
-**A lookup that finds nothing:** 1.2 ms in nomon's version, 9 in merged for `ploke`. Merged then asks which macro calls there are not expanded (`missing_note`, `gaps_at`), and says in the answer that the item may come from one of them. Read in the code, not timed by itself.
+**A lookup that finds nothing, and the edges of an item.** At `24fc1d6b7`, `ploke`, one run of a copy that writes the time of each query, 5 to 7 questions. The copy is slower: without it these take 9.3 and 62.7 ms, so read the numbers as shares. `ploke` has 1,021 calls that are not expanded.
+
+| Lookup that finds nothing: 12.0 ms in queries | ms | since |
+|---|---|---|
+| `macro_calls::gaps_at`, in `pick_gaps` | 8.8 | merged |
+| `find_item_texts`, the lookup itself | 2.2 | all versions |
+| `stored_crates`, and which module it is | 1.1 | merged |
+
+`pick_gaps` starts from all 1,021 rows of `macro_gap` and reads the row of each call in `macro_call`, with all its columns, before the rules pick those of one module.
+
+| Edges: 81.8 ms in queries | ms | since |
+|---|---|---|
+| `macro_calls::gaps_in`, in `pick_gaps` | 26.4 | merged |
+| `package_links::candidates`: possible users, two queries | 22.9 | after `e9e872e54` |
+| `neighbors` and its addresses | 11.5 | all versions |
+| `users_of`, `places`, `Lines::read` and other links between packages | 12.4 | merged |
+| `graph_resolve_edges` | 6.1 | all versions |
+| `find_item_texts` | 2.2 | all versions |
+
+`gaps_in` starts from all calls too, and then goes up from each to its modules and files, to see which are under the item. `candidates` reads all names without a link (`outside_gap` with `outside_name`) and compares their last part with the name of the item.
+Both cost the same for an item without any gap. A table or index by owner and by name would let both start from the item; not tried.
 
 **Keyword index of `ploke`, repaired in `e9e872e54`:** 3.8 to 2.2 s with the list of items, wren's version 2.4. The dependencies' `Cargo.lock` (above) is read once for a workspace since the same commit.
 
@@ -232,6 +253,128 @@ A first index until search is ready, one run each, made-up vectors of length 1, 
 - Made-up vectors are all about equally far from each other, which is hard for such an index. With a model it may be made faster. Not measured.
 - `ploke` in merged with the index, nomon with 1,536 numbers, and the saved file of `ash` with the index were not measured: the owner keeps HNSW, and its repair is with another lane.
 - Results for `ash` in merged at `c4226c064` with the index say 468 MB for the saved file. That is too high: the driver wrote a plain copy then, and `/save db` leaves out the index. The driver saves as the app does since.
+
+## `ploke` and `ash` at a later commit
+
+The columns are commits of merged. `nomon-again` was measured in turns with `24fc1d6b7`, the columns before it in turns with each other. The last two compare with the better of `nomon` and `wren`.
+
+### `ash`
+
+|  | start | nomon | wren | e9e872e54 | nomon-again | 24fc1d6b7 | e9e872e54 to the better | 24fc1d6b7 to the better |
+|---|---|---|---|---|---|---|---|---|
+| space: code items | 16,056 | 19,795 | 16,056 | 24,446 | - | 24,446 | +52% | +52% |
+| space: rows | 402,264 | 361,582 | 465,965 | 515,118 | - | 515,118 | +42% | +42% |
+| space: graph in memory, MB | 84.9 | 81.3 | 89.2 | 117 | - | 117 | +44% | +44% |
+| space: keyword index, MB | 28.3 | 31.3 | 28.3 | 23.8 | - | 23.8 | -16% | -16% |
+| space: graph in a file, MB | 68.8 | 76.8 | 82.1 | 113 | - | 113 | +48% | +48% |
+| space: peak live memory, parse to store, MB | 177 | 226 | 197 | 324 | - | 324 | +65% | +65% |
+| index without vectors, ms | 3,107 | 2,376 | 2,193 | 2,792 | 2,279 | 2,763 | +27% | +26% |
+| - keyword index, ms | 10,076 | 11,917 | 943 | 994 | 11,877 | 1,044 | +5% | +11% |
+| index: peak memory, MB | 415 | 495 | 462 | 618 | 495 | 599 | +34% | +30% |
+| index: memory at rest, MB | 172 | 179 | 201 | 287 | 174 | 265 | +60% | +47% |
+| edit until search is current, ms | 14,659 | 15,012 | 3,657 | 4,851 | 15,441 | 4,913 | +33% | +34% |
+| - edit: scan, ms | 4,887 | 3,247 | 2,689 | 3,864 | 3,171 | 3,905 | +44% | +45% |
+| question: lookup, ms | 1.4 | 0.810 | 1.4 | 1.2 | 0.850 | 1.2 | +47% | +47% |
+| question: lookup that finds nothing, ms | 1.3 | 0.685 | 1.3 | 2.9 | 0.657 | 3.2 | +320% | +370% |
+| question: edges, ms | 408 | 8.9 | 260 | 15.2 | 9.1 | 21.5 | +72% | +143% |
+| question: neighbours, small file, ms | 250 | 4.9 | 105 | 5.3 | 5.3 | 5.5 | +9% | +12% |
+| question: neighbours, large file, ms | 1,736 | 264 | 309 | 212 | 283 | 213 | -20% | -19% |
+| question: related types of 12 hits, ms | 25,379 | 35,423 | 57.3 | 31.3 | 35,775 | 31.2 | -45% | -45% |
+| question: keyword search, ms | 2.7 | 2.5 | 2.7 | 1.9 | 2.7 | 1.9 | -26% | -24% |
+| holds: code items | 16,056 | 19,795 | 16,056 | 24,446 | 19,795 | 24,446 | +52% | +52% |
+| holds: rows of all tables | 402,264 | 361,582 | 465,965 | 515,118 | 361,582 | 515,118 | +42% | +42% |
+| saved file without vectors, MB | 68.8 | 76.8 | 82.1 | 113 | 76.8 | 113 | +48% | +48% |
+| question: (part) all gaps, ms | - | - | - | 0.268 | - | 0.272 | - | - |
+
+
+
+
+### `ash, no vector index`
+
+|  | start | nomon | wren | e9e872e54 | nomon-again | 24fc1d6b7 | e9e872e54 to the better | 24fc1d6b7 to the better |
+|---|---|---|---|---|---|---|---|---|
+| index until search ready, ms | - | 155,003 | 4,876 | 7,431 | - | 7,220 | +52% | +48% |
+| - collect items, ms | - | 136,924 | 529 | 1,349 | - | 900 | +155% | +70% |
+| - vectors, ms | - | 1,843 | 1,167 | 2,139 | - | 1,951 | +83% | +67% |
+| - keyword index, ms | - | 13,577 | 926 | 1,160 | - | 1,356 | +25% | +46% |
+| index, CPU ms | - | 158,211 | 6,310 | 9,351 | - | 8,690 | +48% | +38% |
+| index: peak memory, MB | - | 844 | 586 | 761 | - | 768 | +30% | +31% |
+| index: memory at rest, MB | - | 337 | 290 | 379 | - | 384 | +30% | +32% |
+| edit until search is current, ms | - | 18,670 | 4,005 | 5,040 | - | 5,749 | +26% | +44% |
+| - edit: scan, ms | - | 3,839 | 2,711 | 3,725 | - | 4,164 | +37% | +54% |
+| question: lookup, ms | - | 0.894 | 1.4 | 1.1 | - | 1.2 | +23% | +33% |
+| question: lookup that finds nothing, ms | - | - | 1.3 | 2.8 | - | 3.1 | +121% | +147% |
+| question: edges, ms | - | 9.9 | 250 | 15.1 | - | 23.3 | +52% | +135% |
+| question: neighbours, small file, ms | - | 5.4 | 108 | 5.2 | - | 5.9 | -5% | +7% |
+| question: neighbours, large file, ms | - | 288 | 307 | 205 | - | 233 | -29% | -19% |
+| question: related types of 12 hits, ms | - | 41,008 | 57.3 | 29.0 | - | 35.5 | -49% | -38% |
+| question: keyword search, ms | - | 2.9 | 2.4 | 1.8 | - | 1.9 | -25% | -21% |
+| holds: code items | - | 19,795 | 16,056 | 24,446 | - | 24,446 | +52% | +52% |
+| holds: rows of all tables | - | 381,257 | 481,901 | 534,793 | - | 534,793 | +40% | +40% |
+| saved file, MB | - | 118 | 116 | 155 | - | 155 | +34% | +34% |
+| question: search by meaning, ms | - | - | - | 97.3 | - | 112 | - | - |
+| question: (part) all gaps, ms | - | - | - | 0.269 | - | 0.234 | - | - |
+
+### `ploke`
+
+|  | start | nomon | wren | e9e872e54 | nomon-again | 24fc1d6b7 | e9e872e54 to the better | 24fc1d6b7 to the better |
+|---|---|---|---|---|---|---|---|---|
+| space: code items | 25,700 | 29,810 | 25,700 | 45,704 | - | 45,704 | +78% | +78% |
+| space: rows | 733,637 | 608,053 | 835,354 | 1,148,279 | - | 1,148,279 | +89% | +89% |
+| space: graph in memory, MB | 168 | 141 | 155 | 281 | - | 281 | +100% | +100% |
+| space: keyword index, MB | 80.1 | 92.7 | 80.1 | 57.3 | - | 57.3 | -28% | -28% |
+| space: graph in a file, MB | 139 | 148 | 160 | 272 | - | 272 | +84% | +84% |
+| space: peak live memory, parse to store, MB | 349 | 268 | 276 | 506 | - | 506 | +88% | +88% |
+| index without vectors, ms | 49,585 | 5,078 | 9,003 | 8,319 | 5,017 | 7,910 | +64% | +56% |
+| - keyword index, ms | 5,154 | 4,936 | 2,540 | 1,896 | 4,624 | 1,668 | -25% | -34% |
+| index: peak memory, MB | 721 | 456 | 451 | 769 | 459 | 771 | +71% | +71% |
+| index: memory at rest, MB | 275 | 244 | 243 | 467 | 251 | 464 | +92% | +91% |
+| edit until search is current, ms | 8,107 | 5,219 | 2,893 | 1,987 | 4,761 | 1,765 | -31% | -39% |
+| - edit: scan, ms | 2,822 | 16.0 | 304 | 87.5 | 13.0 | 81.5 | +446% | +409% |
+| edit in the largest crate until search is current, ms | 10,510 | 8,063 | 6,008 | 5,895 | 7,369 | 5,564 | -2% | -7% |
+| - edit in the largest crate: scan, ms | 5,156 | 2,940 | 3,417 | 4,029 | 2,583 | 3,885 | +37% | +32% |
+| question: lookup, ms | 3.6 | 1.6 | 4.0 | 1.9 | 1.4 | 1.7 | +19% | +6% |
+| question: lookup that finds nothing, ms | 3.3 | 1.3 | 3.7 | 9.6 | 1.2 | 9.3 | +616% | +592% |
+| question: edges, ms | 614 | 12.6 | 592 | 40.6 | 11.4 | 62.7 | +222% | +397% |
+| question: neighbours, small file, ms | 298 | 5.4 | 272 | 5.4 | 4.8 | 5.0 | +0% | -8% |
+| question: neighbours, large file, ms | 325 | 30.7 | 277 | 27.8 | 27.0 | 26.2 | -10% | -15% |
+| question: related types of 12 hits, ms | 27,617 | 39,910 | 21.6 | 15.3 | 38,317 | 14.4 | -29% | -34% |
+| question: keyword search, ms | 3.2 | 3.7 | 4.1 | 1.5 | 3.2 | 1.4 | -60% | -62% |
+| holds: code items | 25,700 | 29,810 | 25,700 | 45,704 | 29,810 | 45,704 | +78% | +78% |
+| holds: rows of all tables | 733,637 | 608,053 | 835,354 | 1,148,279 | 608,053 | 1,148,279 | +89% | +89% |
+| saved file without vectors, MB | 139 | 148 | 160 | 272 | 148 | 272 | +84% | +84% |
+| question: (part) all gaps, ms | - | - | - | 37.2 | - | 35.0 | - | - |
+
+
+
+
+### `ploke, no vector index`
+
+|  | start | nomon | wren | e9e872e54 | nomon-again | 24fc1d6b7 | e9e872e54 to the better | 24fc1d6b7 to the better |
+|---|---|---|---|---|---|---|---|---|
+| index until search ready, ms | - | 262,597 | 13,876 | 19,345 | - | 14,275 | +39% | +3% |
+| - collect items, ms | - | 248,674 | 826 | 5,482 | - | 1,544 | +564% | +87% |
+| - vectors, ms | - | 2,879 | 2,146 | 3,466 | - | 2,593 | +62% | +21% |
+| - keyword index, ms | - | 5,232 | 2,398 | 2,177 | - | 2,081 | -9% | -13% |
+| index, CPU ms | - | 271,267 | 18,149 | 27,959 | - | 21,013 | +54% | +16% |
+| index: peak memory, MB | - | 1,021 | 705 | 968 | - | 976 | +37% | +38% |
+| index: memory at rest, MB | - | 461 | 395 | 604 | - | 594 | +53% | +51% |
+| edit until search is current, ms | - | 5,647 | 3,404 | 2,661 | - | 2,503 | -22% | -26% |
+| - edit: scan, ms | - | 20.7 | 273 | 79.1 | - | 76.3 | +282% | +269% |
+| edit in the largest crate until search is current, ms | - | 10,397 | 6,194 | 6,451 | - | 6,447 | +4% | +4% |
+| - edit in the largest crate: scan, ms | - | 2,740 | 2,994 | 3,866 | - | 3,904 | +41% | +42% |
+| question: lookup, ms | - | 1.5 | 3.5 | 1.7 | - | 1.9 | +11% | +25% |
+| question: lookup that finds nothing, ms | - | - | 3.3 | 9.1 | - | 9.5 | +174% | +187% |
+| question: edges, ms | - | 11.4 | 577 | 38.7 | - | 64.4 | +241% | +467% |
+| question: neighbours, small file, ms | - | 5.4 | 241 | 5.0 | - | 4.9 | -6% | -8% |
+| question: neighbours, large file, ms | - | 27.6 | 255 | 26.1 | - | 26.2 | -5% | -5% |
+| question: related types of 12 hits, ms | - | 40,956 | 19.1 | 13.8 | - | 13.9 | -28% | -27% |
+| question: keyword search, ms | - | 3.3 | 3.5 | 1.4 | - | 1.4 | -59% | -58% |
+| holds: code items | - | 29,810 | 25,700 | 45,704 | - | 45,704 | +78% | +78% |
+| holds: rows of all tables | - | 636,836 | 860,027 | 1,178,044 | - | 1,178,044 | +85% | +85% |
+| saved file, MB | - | 208 | 212 | 335 | - | 335 | +60% | +60% |
+| question: search by meaning, ms | - | - | - | 112 | - | 115 | - | - |
+| question: (part) all gaps, ms | - | - | - | 34.8 | - | 35.0 | - | - |
 
 ## Main lines
 
@@ -1133,10 +1276,10 @@ Made text, merged: 6750 calls, 1268576 bytes, 6428 distinct with 1239094 bytes (
 | question: neighbours, large file, ms | - | 288 | 307 | 205 | -29% |
 | question: related types of 12 hits, ms | - | 41,008 | 57.3 | 29.0 | -49% |
 | question: keyword search, ms | - | 2.9 | 2.4 | 1.8 | -25% |
-| question: search by meaning, ms | - | 0.553 | 0.427 | 97.3 | +22669% |
 | holds: code items | - | 19,795 | 16,056 | 24,446 | +52% |
 | holds: rows of all tables | - | 381,257 | 481,901 | 534,793 | +40% |
 | saved file, MB | - | 118 | 116 | 155 | +34% |
+| question: search by meaning, ms | - | - | - | 97.3 | - |
 | question: (part) all gaps, ms | - | - | - | 0.269 | - |
 
 ### `ploke`
@@ -1208,8 +1351,8 @@ Made text, merged: 19319 calls, 6915557 bytes, 17732 distinct with 6726393 bytes
 | question: neighbours, large file, ms | - | 27.6 | 255 | 26.1 | -5% |
 | question: related types of 12 hits, ms | - | 40,956 | 19.1 | 13.8 | -28% |
 | question: keyword search, ms | - | 3.3 | 3.5 | 1.4 | -59% |
-| question: search by meaning, ms | - | 0.534 | 0.391 | 112 | +28634% |
 | holds: code items | - | 29,810 | 25,700 | 45,704 | +78% |
 | holds: rows of all tables | - | 636,836 | 860,027 | 1,178,044 | +85% |
 | saved file, MB | - | 208 | 212 | 335 | +60% |
+| question: search by meaning, ms | - | - | - | 112 | - |
 | question: (part) all gaps, ms | - | - | - | 34.8 | - |

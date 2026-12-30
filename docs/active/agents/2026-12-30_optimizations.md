@@ -19,7 +19,7 @@ Shares are of parsing and linking with one thread, unless another whole is named
 
 | # | What | Known | Note |
 |---|---|---|---|
-| 3 | Texts for vectors: calls of macros are looked up for each batch | 5.5 s of 19.3 s for ploke, about 1.5 s possible | In work, lane `pace` |
+| 3 | Texts for vectors: calls of macros were looked up for each batch | Done in `24fc1d6b7`: 5.5 to 1.5 s for ploke, wren 0.8 | Lane `pace`, part 4 |
 | 4 | Code is printed as text twice or more: file, module, trait and item each on their own | 11 to 13% | Print a file once, take items as parts of it. Hashes must stay the same |
 | 5 | The same name is looked up in the same module again for each use | Linking types is 18% in `syn`, 3% in `tokio` | Keep the answer while a tree is linked |
 | 6 | Rows are made on one thread | About 10% of parsing and storing | Needs `rayon` in `ploke-transform`: question 3 for the owner |
@@ -31,8 +31,8 @@ Shares are of parsing and linking with one thread, unless another whole is named
 | # | What | Known | Note |
 |---|---|---|---|
 | 9 | Search by meaning reads all vectors from Cozo | 110 ms (384 numbers) to 825 ms (8,192) for 33,000 items; 1.3 to 12.7 ms from memory | Proposed: question 1 for the owner |
-| 9a | A lookup that finds nothing | 9.6 ms in ploke, nomon 1.3 | It also looks for macro calls that were not expanded |
-| 9b | Edges of an item | 41 ms in ploke, nomon 13, wren 592 | Cause not looked at |
+| 9a | A lookup that finds nothing | 9.3 ms in ploke, nomon 1.2. About three quarters is one query: `pick_gaps` in `macro_calls.rs`, for `gaps_at`, reads all 1,021 calls that are not expanded with their rows of `macro_call`, and only then picks those of the module | Start from the module: an index of the calls by owner. Not tried |
+| 9b | Edges of an item | 63 ms in ploke at `24fc1d6b7` (41 at `e9e872e54`), nomon 11, wren 592. A third is `gaps_in`, the same query as 9a, which then goes up from every such call to see if it is under the item. More than a quarter is `candidates` in `package_links.rs`, the possible users, new since `e9e872e54`: it reads all names without a link and compares each with the name of the item | Start from the item: calls by owner, names without a link by their last part. Not tried. Shares are from one run, in `merge-speed.md` |
 | 10 | "Who uses this" reads whole tables | 106 ms for the most used type, of which 2% are the tables of users; for code 121 ms, or 0.3 ms with a table that starts with the target | The second is part of the call graph |
 
 ## Memory
