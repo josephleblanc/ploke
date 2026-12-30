@@ -6,32 +6,39 @@
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
-use std::collections::{BTreeMap, HashMap};
+mod links;
+mod signatures;
+
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
+use std::io::BufReader;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use itertools::Itertools;
-use ploke_core::ItemKind;
 use quote::ToTokens;
 use syn_parser::discovery::TargetKind;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
-    AnyNodeId, AnyTypeId, AsAnyNodeId, FunctionNode, GraphNode, ModuleNode, ModuleNodeId,
-    OrdinaryTypeUseId, TypeDefNode,
+    AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, FunctionNode, GraphNode,
+    ImportKind, ItemSpan, MethodNode, ModuleNode, ModuleNodeId, OrdinaryTypeUseId, TypeDefNode,
 };
-use syn_parser::parser::relations::SyntacticRelation;
+use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
+use syn_parser::parser::type_nodes::Bound;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::module_tree::ModuleTree;
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 use crate::error::XtaskError;
+use links::{Links, Name};
+use signatures::{Printer, signature};
 
 const SAVED: &str = "tests/rustc_items";
 /// Ends the line of an item that a built-in derive wrote. ploke does not expand derives.
 const DERIVED: &str = " (derived)";
 
-/// How often each item occurs. An item is its kind and path, such as `fn crate::a::b`.
+/// How often each item occurs. An item is its kind and path, such as `fn crate::a::b`, and then its signature.
 type Items = BTreeMap<String, usize>;
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
@@ -41,8 +48,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             packages.iter().try_for_each(|package| record(package))
         }
         ["--list", package] => list_differences(package),
+        ["--signatures", ref packages @ ..] => list_signatures(packages),
+        ["--links", ref packages @ ..] => list_links(packages),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --record <name-version>...]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --record <name-version>...]",
         )),
     }
 }
@@ -63,20 +72,22 @@ pub fn pinned_packages() -> Result<Vec<String>, XtaskError> {
 
 fn compare_all() -> Result<(), XtaskError> {
     println!(
-        "{:<20} {:>6} {:>6} {:>8} {:>8} {:>6}",
-        "crate", "rustc", "ploke", "derived", "missing", "extra"
+        "{:<20} {:>6} {:>6} {:>8} {:>8} {:>6} {:>8}",
+        "crate", "rustc", "ploke", "derived", "missing", "extra", "differs"
     );
     for package in pinned_packages()? {
         let (rustc, ploke) = (
             saved_items(&package)?,
             ploke_items(&package_dir(&package)?)?,
         );
+        let differs = differing(&rustc, &ploke).len();
+        let (rustc, ploke) = (by_name(&rustc), by_name(&ploke));
         let (derived, missing): (Vec<_>, Vec<_>) = minus(&rustc, &ploke)
             .into_iter()
             .partition(|(item, _)| item.ends_with(DERIVED));
         let count = |items: &mut dyn Iterator<Item = &usize>| items.sum::<usize>();
         println!(
-            "{package:<20} {:>6} {:>6} {:>8} {:>8} {:>6}",
+            "{package:<20} {:>6} {:>6} {:>8} {:>8} {:>6} {differs:>8}",
             count(&mut rustc.values()),
             count(&mut ploke.values()),
             count(&mut derived.iter().map(|(_, n)| n)),
@@ -89,6 +100,7 @@ fn compare_all() -> Result<(), XtaskError> {
 
 fn list_differences(package: &str) -> Result<(), XtaskError> {
     let (rustc, ploke) = (saved_items(package)?, ploke_items(&package_dir(package)?)?);
+    let (rustc, ploke) = (by_name(&rustc), by_name(&ploke));
     for (sign, items) in [
         ("missing", minus(&rustc, &ploke)),
         ("extra", minus(&ploke, &rustc)),
@@ -98,6 +110,134 @@ fn list_differences(package: &str) -> Result<(), XtaskError> {
         }
     }
     Ok(())
+}
+
+fn chosen(packages: &[&str]) -> Result<Vec<String>, XtaskError> {
+    match packages {
+        [] => pinned_packages(),
+        some => Ok(some.iter().map(|package| package.to_string()).collect()),
+    }
+}
+
+/// Prints each import and path whose definition is not the one that rustc finds, and at the end the counts.
+fn list_links(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut counts = Vec::new();
+    for package in chosen(packages)? {
+        let (_, ploke) = ploke_package(&package_dir(&package)?)?;
+        let found = links::compare(&links::saved(&package)?, &ploke);
+        let show = |name: &Name| match name {
+            Name::Import { module, name } => format!("use\t{module}\t{name}"),
+            Name::Path { item, path } => format!("path\t{item}\t{path}"),
+        };
+        let all = |targets: &std::collections::BTreeSet<String>| targets.iter().join(" | ");
+        for (name, rustc, ploke) in &found.wrong {
+            println!(
+                "{package}\twrong\t{}\t{}\t{}",
+                show(name),
+                all(rustc),
+                all(ploke)
+            );
+        }
+        for (sign, names) in [("missing", &found.missing), ("unseen", &found.unseen)] {
+            for (name, rustc) in names {
+                println!("{package}\t{sign}\t{}\t{}\t-", show(name), all(rustc));
+            }
+        }
+        counts.push(format!(
+            "{package:<20} {:>6} {:>8} {:>8} {:>8} {:>6}",
+            found.same,
+            found.outside,
+            found.unseen.len(),
+            found.missing.len(),
+            found.wrong.len()
+        ));
+    }
+    eprintln!(
+        "{:<20} {:>6} {:>8} {:>8} {:>8} {:>6}",
+        "crate", "same", "outside", "unseen", "missing", "wrong"
+    );
+    counts.iter().for_each(|line| eprintln!("{line}"));
+    Ok(())
+}
+
+/// Prints each part of a signature that is not the same: package, part, item, then what rustc and what ploke has.
+fn list_signatures(packages: &[&str]) -> Result<(), XtaskError> {
+    for package in chosen(packages)? {
+        let (rustc, ploke) = (
+            saved_items(&package)?,
+            ploke_items(&package_dir(&package)?)?,
+        );
+        for (item, left, right) in differing(&rustc, &ploke) {
+            let (left, right) = (parts_of(&left), parts_of(&right));
+            for part in left.keys().chain(right.keys()).unique() {
+                let of =
+                    |side: &BTreeMap<_, &str>| side.get(part).copied().unwrap_or("-").to_string();
+                if of(&left) != of(&right) {
+                    println!("{package}\t{part}\t{item}\t{}\t{}", of(&left), of(&right));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn split(item: &str) -> (&str, &str) {
+    let end = item.find('\t').unwrap_or(item.len());
+    item.split_at(end)
+}
+
+/// The same items without their signatures.
+fn by_name(items: &Items) -> Items {
+    let mut named = Items::new();
+    for (item, count) in items {
+        *named.entry(split(item).0.to_string()).or_default() += count;
+    }
+    named
+}
+
+fn parts_of(signature: &str) -> BTreeMap<&str, &str> {
+    signature
+        .split('\t')
+        .filter_map(|part| part.split_once('='))
+        .collect()
+}
+
+/// Items that both have by name and not by signature: the name, and the signatures of rustc and of ploke. Several with one
+/// name are paired so that the most parts are equal.
+fn differing(rustc: &Items, ploke: &Items) -> Vec<(String, String, String)> {
+    let by_item = |items: Items| {
+        let mut all: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        for (item, count) in items {
+            let (name, signature) = split(&item);
+            let signatures = all.entry(name.to_string()).or_default();
+            signatures.extend(std::iter::repeat_n(signature.to_string(), count));
+        }
+        all
+    };
+    let mut others = by_item(minus(ploke, rustc));
+    let mut pairs = Vec::new();
+    for (name, signatures) in by_item(minus(rustc, ploke)) {
+        let others = others.entry(name.clone()).or_default();
+        for left in signatures {
+            let parts = parts_of(&left);
+            let equal = |right: &String| {
+                let right = parts_of(right);
+                parts
+                    .iter()
+                    .filter(|(part, text)| right.get(*part) == Some(text))
+                    .count()
+            };
+            let best = others
+                .iter()
+                .enumerate()
+                .max_by_key(|(_, right)| equal(right));
+            if let Some((place, _)) = best {
+                let right = others.swap_remove(place);
+                pairs.push((name.clone(), left, right));
+            }
+        }
+    }
+    pairs
 }
 
 fn minus(left: &Items, right: &Items) -> Items {
@@ -172,14 +312,18 @@ fn record(package: &str) -> Result<(), XtaskError> {
     std::fs::write(&wrapper, script).map_err(|e| failed(wrapper.display(), e))?;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
         .map_err(|e| failed(wrapper.display(), e))?;
-    let output = Command::new("cargo")
-        .args(["rustc", "--lib", "--", "-Zunpretty=expanded"])
-        .current_dir(&copy)
-        .env("RUSTC_WORKSPACE_WRAPPER", &wrapper)
-        .env_remove("RUSTC_BOOTSTRAP")
-        .env("CARGO_TARGET_DIR", work.path().join("target"))
-        .output()
-        .map_err(|e| failed("cargo", e))?;
+    let rustc = |print: &str| {
+        let mut command = Command::new("cargo");
+        command
+            .args(["rustc", "--lib", "--", print])
+            .current_dir(&copy)
+            .env("RUSTC_WORKSPACE_WRAPPER", &wrapper)
+            .env_remove("RUSTC_BOOTSTRAP")
+            .env("CARGO_TARGET_DIR", work.path().join("target"));
+        command
+    };
+    let output = rustc("-Zunpretty=expanded").output();
+    let output = output.map_err(|e| failed("cargo", e))?;
     if !output.status.success() {
         return Err(failed(package, String::from_utf8_lossy(&output.stderr)));
     }
@@ -204,6 +348,17 @@ fn record(package: &str) -> Result<(), XtaskError> {
         path.display(),
         items.values().sum::<usize>()
     );
+
+    // Up to a gigabyte of text, so it is read as it comes
+    let mut printing = rustc("-Zunpretty=hir-tree");
+    let printing = printing.stdout(Stdio::piped()).stderr(Stdio::null());
+    let mut printing = printing.spawn().map_err(|e| failed("cargo", e))?;
+    let printed = printing.stdout.take().expect("stdout is a pipe");
+    links::record(package, BufReader::new(printed))?;
+    let status = printing.wait().map_err(|e| failed("cargo", e))?;
+    if !status.success() {
+        return Err(failed(package, "rustc did not print its tree of items"));
+    }
     Ok(())
 }
 
@@ -246,27 +401,29 @@ fn add_items<'a>(
     module: &str,
     out: &mut Items,
 ) -> Result<(), XtaskError> {
-    let mut add = |kind: &str, name: &dyn std::fmt::Display| {
-        *out.entry(format!("{kind} {module}::{name}")).or_default() += 1;
+    let mut add = |kind: &str, name: &dyn std::fmt::Display, signature: String| {
+        *out.entry(format!("{kind} {module}::{name}{signature}"))
+            .or_default() += 1;
     };
     let (mut modules, mut blocks) = (Vec::new(), Vec::new());
     for item in items {
+        let signature = signatures::of_item(item);
         match item {
             syn::Item::Const(item) => {
-                add("const", &item.ident);
+                add("const", &item.ident, signature);
                 blocks.push(&*item.expr);
             }
-            syn::Item::Enum(item) => add("enum", &item.ident),
-            syn::Item::Fn(item) => add("fn", &item.sig.ident),
+            syn::Item::Enum(item) => add("enum", &item.ident, signature),
+            syn::Item::Fn(item) => add("fn", &item.sig.ident, signature),
             syn::Item::Static(item) => {
-                add("static", &item.ident);
+                add("static", &item.ident, signature);
                 blocks.push(&*item.expr);
             }
-            syn::Item::Struct(item) => add("struct", &item.ident),
-            syn::Item::Type(item) => add("type", &item.ident),
-            syn::Item::Union(item) => add("union", &item.ident),
+            syn::Item::Struct(item) => add("struct", &item.ident, signature),
+            syn::Item::Type(item) => add("type", &item.ident, signature),
+            syn::Item::Union(item) => add("union", &item.ident, signature),
             syn::Item::Macro(item) => match &item.ident {
-                Some(name) => add("macro", name),
+                Some(name) => add("macro", name, String::new()),
                 None => {
                     let text = item.to_token_stream().to_string();
                     return Err(failed(
@@ -276,7 +433,7 @@ fn add_items<'a>(
                 }
             },
             syn::Item::Mod(item) => {
-                add("mod", &item.ident);
+                add("mod", &item.ident, signature);
                 let (_, items) = item.content.as_ref().ok_or_else(|| {
                     failed(
                         module,
@@ -286,15 +443,32 @@ fn add_items<'a>(
                 modules.push((format!("{module}::{}", item.ident), items));
             }
             syn::Item::Trait(item) => {
-                add("trait", &item.ident);
+                add("trait", &item.ident, signature);
                 for part in &item.items {
-                    let (kind, name) = match part {
-                        syn::TraitItem::Const(part) => ("assoc const", &part.ident),
-                        syn::TraitItem::Fn(part) => ("method", &part.sig.ident),
-                        syn::TraitItem::Type(part) => ("assoc type", &part.ident),
+                    let (kind, name, signature) = match part {
+                        syn::TraitItem::Const(part) => (
+                            "assoc const",
+                            &part.ident,
+                            signatures::of_assoc_const(Some(&item.vis), &part.ty),
+                        ),
+                        syn::TraitItem::Fn(part) => (
+                            "method",
+                            &part.sig.ident,
+                            signatures::of_fn(Some(&item.vis), &part.sig),
+                        ),
+                        syn::TraitItem::Type(part) => {
+                            let ty = part.default.as_ref().map(|(_, ty)| ty);
+                            let signature = signatures::of_assoc_type(
+                                Some(&item.vis),
+                                &part.generics,
+                                &part.bounds,
+                                ty,
+                            );
+                            ("assoc type", &part.ident, signature)
+                        }
                         other => return Err(not_known(module, other)),
                     };
-                    add(kind, &format!("{}::{name}", item.ident));
+                    add(kind, &format!("{}::{name}", item.ident), signature);
                 }
             }
             syn::Item::Impl(item) => {
@@ -304,23 +478,48 @@ fn add_items<'a>(
                     .any(|a| a.path().is_ident("automatically_derived"));
                 let derived = if derived { DERIVED } else { "" };
                 let label = impl_label(item);
-                add("impl", &format!("{label}{derived}"));
+                add("impl", &format!("{label}{derived}"), signature);
                 for part in &item.items {
-                    let (kind, name) = match part {
-                        syn::ImplItem::Const(part) => ("assoc const", &part.ident),
-                        syn::ImplItem::Fn(part) => ("method", &part.sig.ident),
-                        syn::ImplItem::Type(part) => ("assoc type", &part.ident),
+                    // Items of the impl of a trait have no `pub`, and are as visible as the trait
+                    let vis = |vis| Some(vis).filter(|_| item.trait_.is_none());
+                    let (kind, name, signature) = match part {
+                        syn::ImplItem::Const(part) => {
+                            let signature = signatures::of_assoc_const(vis(&part.vis), &part.ty);
+                            ("assoc const", &part.ident, signature)
+                        }
+                        syn::ImplItem::Fn(part) => (
+                            "method",
+                            &part.sig.ident,
+                            signatures::of_fn(vis(&part.vis), &part.sig),
+                        ),
+                        syn::ImplItem::Type(part) => {
+                            let (bounds, ty) = (Default::default(), Some(&part.ty));
+                            let vis = vis(&part.vis);
+                            let signature =
+                                signatures::of_assoc_type(vis, &part.generics, &bounds, ty);
+                            ("assoc type", &part.ident, signature)
+                        }
                         other => return Err(not_known(module, other)),
                     };
-                    add(kind, &format!("{label}::{name}{derived}"));
+                    add(kind, &format!("{label}::{name}{derived}"), signature);
                 }
             }
             syn::Item::ForeignMod(item) => {
                 for part in &item.items {
                     match part {
-                        syn::ForeignItem::Fn(part) => add("fn", &part.sig.ident),
-                        syn::ForeignItem::Static(part) => add("static", &part.ident),
-                        syn::ForeignItem::Type(part) => add("extern type", &part.ident),
+                        syn::ForeignItem::Fn(part) => add(
+                            "fn",
+                            &part.sig.ident,
+                            signatures::of_fn(Some(&part.vis), &part.sig),
+                        ),
+                        syn::ForeignItem::Static(part) => add(
+                            "static",
+                            &part.ident,
+                            signatures::of_assoc_const(Some(&part.vis), &part.ty),
+                        ),
+                        syn::ForeignItem::Type(part) => {
+                            add("extern type", &part.ident, String::new())
+                        }
                         other => return Err(not_known(module, other)),
                     }
                 }
@@ -429,8 +628,69 @@ fn stored_label(id: AnyTypeId, types: &HashMap<AnyTypeId, &TypeNode>) -> String 
     }
 }
 
+/// Kind, name and signature of the items of an impl or a trait. `is_shown` says whether they can have a `pub`.
+fn associated(
+    printer: &Printer,
+    (methods, consts, types): (&[MethodNode], &[AssocConstNode], &[AssocTypeNode]),
+    is_shown: bool,
+    bounds_of: &dyn Fn(&str) -> Vec<Bound>,
+    is_left_out: &dyn Fn(&[String]) -> bool,
+) -> Vec<(
+    &'static str,
+    String,
+    String,
+    ItemSpan,
+    Vec<(String, AnyTypeId)>,
+)> {
+    let mut all = Vec::new();
+    for node in methods.iter().filter(|node| !is_left_out(&node.cfgs)) {
+        let visibility = Some(&node.visibility).filter(|_| is_shown);
+        let signature = printer.function(&node.parameters, node.return_type)
+            + &*printer.item(visibility, &node.generic_params, &node.where_predicates);
+        all.push((
+            "method",
+            node.name.clone(),
+            signature,
+            node.span,
+            printer.take_paths(),
+        ));
+    }
+    for node in consts.iter().filter(|node| !is_left_out(&node.cfgs)) {
+        let visibility = Some(&node.visibility).filter(|_| is_shown);
+        let signature =
+            signature([("type", printer.ty(node.type_id))]) + &*printer.item(visibility, &[], &[]);
+        all.push((
+            "assoc const",
+            node.name.clone(),
+            signature,
+            node.span,
+            printer.take_paths(),
+        ));
+    }
+    for node in types.iter().filter(|node| !is_left_out(&node.cfgs)) {
+        let visibility = Some(&node.visibility).filter(|_| is_shown);
+        let bounds = printer.with_lifetimes(&bounds_of(&node.name), &node.lifetimes);
+        let ty = node.type_id.map(|id| printer.ty(id)).unwrap_or_default();
+        let signature = signature([("bounds", bounds), ("type", ty)])
+            + &*printer.item(visibility, &node.generic_params, &node.where_predicates);
+        all.push((
+            "assoc type",
+            node.name.clone(),
+            signature,
+            node.span,
+            printer.take_paths(),
+        ));
+    }
+    all
+}
+
 /// The items ploke has, without those that exist only in a test build.
 fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
+    Ok(ploke_package(dir)?.0)
+}
+
+/// The items, and what the names in their signatures and in imports lead to.
+fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
@@ -460,6 +720,9 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
     for relation in graph.relations().iter().chain(links) {
         match relation {
             SyntacticRelation::Contains { source, target } => {
+                parents.insert(target.as_any(), *source);
+            }
+            SyntacticRelation::ModuleImports { source, target } => {
                 parents.insert(target.as_any(), *source);
             }
             // A file's module is contained by whatever contains its `mod` line.
@@ -495,80 +758,323 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
         let module = module_of(id)?;
         (is_active(module.id) && !only_in_tests(cfgs)).then(|| module.path.join("::"))
     };
-    let kind_of = |item: &dyn GraphNode| match item.kind() {
-        ItemKind::Method => "method",
-        ItemKind::AssocConst => "assoc const",
-        ItemKind::AssocType => "assoc type",
-        other => unreachable!("a {other:?} in an impl or a trait"),
-    };
     let mut items = Items::new();
     let mut add = |item: String| *items.entry(item).or_default() += 1;
+
+    let types = graph.type_graph().iter();
+    let types: HashMap<AnyTypeId, &TypeNode> = types.map(|node| (node.id(), node)).collect();
+    let printer = Printer::new(types);
+    // An item with the paths in its signature. `path` is where rustc has it, if that is a path of names only
+    let mut named: Vec<(
+        Option<String>,
+        ItemSpan,
+        AnyNodeId,
+        Vec<(String, AnyTypeId)>,
+    )> = Vec::new();
+    let types = &printer.types;
 
     // `#[test]` functions exist only in a test build.
     let is_test = |node: &&FunctionNode| node.attributes.iter().any(|a| a.name == "test");
     for node in graph.functions().iter().filter(|node| !is_test(node)) {
-        place(node.id.as_any(), &node.cfgs).map(|path| add(format!("fn {path}::{}", node.name)));
+        let signature = printer.function(&node.parameters, node.return_type)
+            + &*printer.item(
+                Some(&node.visibility),
+                &node.generic_params,
+                &node.where_predicates,
+            );
+        place(node.id.as_any(), &node.cfgs).map(|path| {
+            add(format!("fn {path}::{}{signature}", node.name));
+            let path = format!("{path}::{}", node.name);
+            named.push((
+                Some(path),
+                node.span,
+                node.id.as_any(),
+                printer.take_paths(),
+            ));
+        });
+        printer.take_paths();
     }
     for node in graph.consts() {
-        place(node.id.as_any(), &node.cfgs).map(|path| add(format!("const {path}::{}", node.name)));
+        let signature = signature([("type", printer.ty(node.type_id))])
+            + &*printer.item(Some(&node.visibility), &[], &[]);
+        place(node.id.as_any(), &node.cfgs).map(|path| {
+            add(format!("const {path}::{}{signature}", node.name));
+            let path = format!("{path}::{}", node.name);
+            named.push((
+                Some(path),
+                node.span,
+                node.id.as_any(),
+                printer.take_paths(),
+            ));
+        });
+        printer.take_paths();
     }
     for node in graph.statics() {
-        place(node.id.as_any(), &node.cfgs)
-            .map(|path| add(format!("static {path}::{}", node.name)));
+        let word = if node.is_mutable { "mut" } else { "" };
+        let signature = signature([("words", word.into()), ("type", printer.ty(node.type_id))])
+            + &*printer.item(Some(&node.visibility), &[], &[]);
+        place(node.id.as_any(), &node.cfgs).map(|path| {
+            add(format!("static {path}::{}{signature}", node.name));
+            let path = format!("{path}::{}", node.name);
+            named.push((
+                Some(path),
+                node.span,
+                node.id.as_any(),
+                printer.take_paths(),
+            ));
+        });
+        printer.take_paths();
     }
     for node in graph.macros() {
         place(node.id.as_any(), &node.cfgs).map(|path| add(format!("macro {path}::{}", node.name)));
     }
     for node in graph.defined_types() {
-        let (kind, cfgs) = match node {
-            TypeDefNode::Struct(node) => ("struct", &node.cfgs),
-            TypeDefNode::Enum(node) => ("enum", &node.cfgs),
-            TypeDefNode::TypeAlias(node) => ("type", &node.cfgs),
-            TypeDefNode::Union(node) => ("union", &node.cfgs),
+        let (kind, cfgs, own) = match node {
+            TypeDefNode::Struct(node) => (
+                "struct",
+                &node.cfgs,
+                signature([("fields", printer.fields(&node.fields))]),
+            ),
+            TypeDefNode::Enum(node) => (
+                "enum",
+                &node.cfgs,
+                signature([("variants", printer.variants(&node.variants))]),
+            ),
+            TypeDefNode::TypeAlias(node) => (
+                "type",
+                &node.cfgs,
+                signature([("type", printer.ty(node.type_id))]),
+            ),
+            TypeDefNode::Union(node) => (
+                "union",
+                &node.cfgs,
+                signature([("fields", printer.fields(&node.fields))]),
+            ),
         };
-        place(node.any_id(), cfgs).map(|path| add(format!("{kind} {path}::{}", node.name())));
+        let (visibility, generics, clause, span) = match node {
+            TypeDefNode::Struct(node) => (
+                &node.visibility,
+                &node.generic_params,
+                &node.where_predicates,
+                node.span,
+            ),
+            TypeDefNode::Enum(node) => (
+                &node.visibility,
+                &node.generic_params,
+                &node.where_predicates,
+                node.span,
+            ),
+            TypeDefNode::TypeAlias(node) => (
+                &node.visibility,
+                &node.generic_params,
+                &node.where_predicates,
+                node.span,
+            ),
+            TypeDefNode::Union(node) => (
+                &node.visibility,
+                &node.generic_params,
+                &node.where_predicates,
+                node.span,
+            ),
+        };
+        let signature = own + &*printer.item(Some(visibility), generics, clause);
+        place(node.any_id(), cfgs).map(|path| {
+            add(format!("{kind} {path}::{}{signature}", node.name()));
+            let path = format!("{path}::{}", node.name());
+            named.push((Some(path), span, node.any_id(), printer.take_paths()));
+        });
+        printer.take_paths();
     }
     for node in graph.modules().iter().filter(|module| !module.is_decl()) {
         if node.path.len() > 1 && modules.contains_key(&node.id) && is_active(node.id) {
-            add(format!("mod {}", node.path.join("::")));
+            // The word before `mod` stands on the line that mounts the file
+            let line = declarations
+                .get(&node.id)
+                .and_then(|line| modules.get(line));
+            let visibility = &line.unwrap_or(&node).visibility;
+            let signature = printer.item(Some(visibility), &[], &[]);
+            add(format!("mod {}{signature}", node.path.join("::")));
         }
     }
     for node in graph.traits() {
         let Some(path) = place(node.id.as_any(), &node.cfgs) else {
             continue;
         };
-        add(format!("trait {path}::{}", node.name));
-        for item in node.associated_items() {
-            if !only_in_tests(item.cfgs()) {
-                let kind = kind_of(item);
-                add(format!("{kind} {path}::{}::{}", node.name, item.name()));
-            }
+        let supers = printer.with_lifetimes(&node.super_traits, &node.super_lifetimes);
+        let own = signature([("supers", supers)]);
+        let rest = printer.item(
+            Some(&node.visibility),
+            &node.generic_params,
+            &node.where_predicates,
+        );
+        add(format!("trait {path}::{}{own}{rest}", node.name));
+        let own_path = format!("{path}::{}", node.name);
+        named.push((
+            Some(own_path.clone()),
+            node.span,
+            node.id.as_any(),
+            printer.take_paths(),
+        ));
+        let bounds_of = |name: &str| {
+            let bounds = node.associated_type_bounds.iter();
+            let bounds = bounds.filter(|bound| bound.associated_type_name == name);
+            bounds.map(|bound| bound.bound.clone()).collect_vec()
+        };
+        for (kind, name, signature, span, paths) in associated(
+            &printer,
+            (&node.methods, &node.assoc_consts, &node.assoc_types),
+            true,
+            &bounds_of,
+            &only_in_tests,
+        ) {
+            add(format!("{kind} {path}::{}::{name}{signature}", node.name));
+            named.push((
+                Some(format!("{own_path}::{name}")),
+                span,
+                node.id.as_any(),
+                paths,
+            ));
         }
     }
-    let types = graph.type_graph().iter();
-    let types: HashMap<AnyTypeId, &TypeNode> = types.map(|node| (node.id(), node)).collect();
     for node in graph.impls() {
         let Some(path) = place(node.id.as_any(), &node.cfgs) else {
             continue;
         };
         let trait_name = node.trait_type.map(|id| {
             let sign = if node.is_negative { "!" } else { "" };
-            format!("{sign}{} for ", stored_label(id.into(), &types))
+            format!("{sign}{} for ", stored_label(id.into(), types))
         });
         let trait_name = trait_name.unwrap_or_default();
         let label = format!(
             "<{trait_name}{}>",
-            stored_label(node.self_type.into(), &types)
+            stored_label(node.self_type.into(), types)
         );
-        add(format!("impl {path}::{label}"));
-        for item in node.associated_items() {
-            if !only_in_tests(item.cfgs()) {
-                let kind = kind_of(item);
-                add(format!("{kind} {path}::{label}::{}", item.name()));
+        let of_trait = node.trait_type.map(|id| printer.any(id.into()));
+        let own = signature([
+            ("trait", of_trait.unwrap_or_default()),
+            ("type", printer.ty(node.self_type)),
+        ]);
+        let rest = printer.item(None, &node.generic_params, &node.where_predicates);
+        add(format!("impl {path}::{label}{own}{rest}"));
+        named.push((None, node.span, node.id.as_any(), printer.take_paths()));
+        let own = node.trait_type.is_none();
+        for (kind, name, signature, span, paths) in associated(
+            &printer,
+            (&node.methods, &node.assoc_consts, &node.assoc_types),
+            own,
+            &|_| Vec::new(),
+            &only_in_tests,
+        ) {
+            add(format!("{kind} {path}::{label}::{name}{signature}"));
+            named.push((None, span, node.id.as_any(), paths));
+        }
+    }
+
+    // What each ID is called by rustc
+    let mut names: HashMap<AnyNodeId, String> = printer.take_params();
+    for node in graph.modules() {
+        names.insert(node.id.as_any(), node.path.join("::"));
+        for item in node.items().into_iter().flatten() {
+            let item = item.as_any();
+            if let Some(found) = graph.find_any_node(item) {
+                names
+                    .entry(item)
+                    .or_insert(format!("{}::{}", node.path.join("::"), found.name()));
             }
         }
     }
-    Ok(items)
+    let mut sources: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
+    let of_tree = tree.tree_relations().iter().map(|link| link.rel());
+    for relation in graph.relations().iter().chain(of_tree) {
+        if let SyntacticRelation::ImportedBy { source, target } = relation {
+            sources
+                .entry(target.as_any())
+                .or_default()
+                .push(source.as_any());
+        }
+    }
+    // A link can lead to an import. rustc names what is behind it, which can be in another package
+    let imports: HashSet<_> = graph
+        .use_statements()
+        .iter()
+        .map(|node| node.id.as_any())
+        .collect();
+    let ends = |start: AnyNodeId| {
+        let (mut open, mut seen, mut found) = (vec![start], HashSet::new(), Vec::new());
+        while let Some(id) = open.pop() {
+            if !seen.insert(id) {
+                continue;
+            }
+            match imports.contains(&id) {
+                true => open.extend(sources.get(&id).into_iter().flatten()),
+                false => found.push(id),
+            }
+        }
+        found
+    };
+    let name_of = |id: AnyNodeId| names.get(&id).cloned().unwrap_or(format!("{id}"));
+    let reports = resolve_types_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
+    let report = trees
+        .iter()
+        .zip(reports)
+        .find(|(of, _)| of.root() == tree.root());
+    let mut targets: HashMap<AnyTypeId, Vec<String>> = HashMap::new();
+    for relation in report.into_iter().flat_map(|(_, report)| report.relations) {
+        let (source, target) = match relation {
+            TypeRelation::Ordinary { source, target } => (source.into(), target.into()),
+            TypeRelation::Trait { source, target } => (AnyTypeId::from(source), target.into()),
+        };
+        targets
+            .entry(source)
+            .or_default()
+            .extend(ends(target).into_iter().map(name_of));
+    }
+
+    let mut links = Links::new();
+    let mut texts = HashMap::new();
+    for (path, span, id, paths) in named {
+        let file = || {
+            let mut module = module_of(id)?;
+            while module.file_path().is_none() {
+                module = module_of(module.id.as_any())?;
+            }
+            module.file_path().cloned()
+        };
+        // A macro made it: rustc gives the place in the macro
+        let place = || links::end_place(dir, &file()?, span.written()?.end, &mut texts);
+        let Some(item) = path.or_else(place) else {
+            continue;
+        };
+        for (path, ty) in paths {
+            // rustc prints `::core::fmt` and `core::fmt` alike
+            let path = path.trim_start_matches("::").to_string();
+            let name = Name::Path {
+                item: item.clone(),
+                path,
+            };
+            links
+                .entry(name)
+                .or_default()
+                .extend(targets.get(&ty).into_iter().flatten().cloned());
+        }
+    }
+    for node in graph.use_statements().iter().filter(|node| !node.is_glob) {
+        let id = node.id.as_any();
+        if let (Some(module), true) = (
+            place(id, &node.cfgs),
+            matches!(node.kind, ImportKind::UseStatement(_)),
+        ) {
+            let name = Name::Import {
+                module,
+                name: node.visible_name.clone(),
+            };
+            links
+                .entry(name)
+                .or_default()
+                .extend(ends(id).into_iter().map(name_of));
+        }
+    }
+    Ok((items, links))
 }
 
 #[cfg(test)]
@@ -609,14 +1115,47 @@ mod tests {
 
     #[test]
     fn plain_source_has_no_differences() {
-        let expected = expected(PLAIN);
+        let expected = by_name(&expected(PLAIN));
         assert_eq!(expected["assoc type crate::<Shape for Lamp>::Unit"], 1);
         assert_eq!(
             expected["method crate::<Shape for &[(u8, Colour)]>::area"],
             1
         );
         assert_eq!(expected["method crate::inner::more::<Colour>::red"], 1);
-        assert_eq!(ploke_items(package(PLAIN).path()).expect("items"), expected);
+        assert_eq!(
+            by_name(&ploke_items(package(PLAIN).path()).expect("items")),
+            expected
+        );
+    }
+
+    /// Each kind of signature, in a source where both sides must agree.
+    #[test]
+    fn plain_signatures_have_no_differences() {
+        let source = r#"
+            pub(crate) struct Lamp<'a, T: Clone + Send = u8, const N: usize = 2>(pub &'a mut T, pub(crate) [T; N]);
+            pub struct Named { pub a: *const u8, b: Option<Box<dyn Fn(u8, &str) -> bool + Send + 'static>> }
+            enum Mode { Off = 3, On { level: u8 }, Dim(i8, i16) }
+            union Bits { a: u8, pub(self) b: [u16; 2] }
+            pub type Call<'a> = for<'b> fn(&'b u8, (u8, u16)) -> &'b u8;
+            static mut TOTAL: u8 = 0;
+            pub trait Shape<T>: Clone + 'static where T: Sized {
+                const SIDES: u8; type Unit: Iterator<Item = T> + Send;
+                fn area(self: Box<Self>, mut a: T, _: Self::Unit) -> <Self::Unit as Iterator>::Item;
+            }
+            impl<'a, T: Clone + Send + ?Sized> Lamp<'a, T> where for<'b> &'b T: Shape<u8>, 'a: 'static {
+                pub fn glow<F>(&mut self, mut f: F) -> impl Iterator<Item = &'a T> + 'a where F: FnMut(T) -> ! { loop {} }
+            }
+            impl Iterator for Mode { type Item = u8; fn next(&mut self) -> Option<Self::Item> { None } }
+            pub(in crate::inner) mod inner { pub(super) fn deep(x: impl Into<String>, y: ::std::string::String) {} }
+        "#;
+        let ploke = ploke_items(package(source).path()).expect("items");
+        assert_eq!(differing(&expected(source), &ploke), []);
+        let changed = source.replace("a: u8, pub(self)", "a: i8, pub(self)");
+        let [(item, left, right)] = &differing(&expected(&changed), &ploke)[..] else {
+            panic!("one difference");
+        };
+        assert_eq!(item, "union crate::Bits");
+        assert_ne!(parts_of(left)["fields"], parts_of(right)["fields"]);
     }
 
     #[test]
@@ -631,14 +1170,15 @@ mod tests {
         std::fs::write(dir.path().join("src/main.rs"), program).expect("program");
         let mut expected = expected(PLAIN);
         expected.insert("impl crate::<Colour>".to_string(), 1);
-        assert_eq!(ploke_items(dir.path()).expect("items"), expected);
+        let ploke = ploke_items(dir.path()).expect("items");
+        assert_eq!(by_name(&ploke), by_name(&expected));
     }
 
     #[test]
     fn a_missing_item_is_reported() {
         let mut fewer = expected(PLAIN);
-        fewer.remove("fn crate::inner::deep");
-        let missing = minus(&expected(PLAIN), &fewer);
+        fewer.retain(|item, _| split(item).0 != "fn crate::inner::deep");
+        let missing = by_name(&minus(&expected(PLAIN), &fewer));
         assert_eq!(
             missing,
             Items::from([("fn crate::inner::deep".to_string(), 1)])

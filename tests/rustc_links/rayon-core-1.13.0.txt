@@ -1,0 +1,1276 @@
+# Kind, module or item, name or path, definitions. See `xtask/src/compare_rustc/links.rs`
+use	crate	Any	core::any::Any
+use	crate	BroadcastContext	crate::broadcast::BroadcastContext
+use	crate	CustomSpawn	crate::registry::CustomSpawn
+use	crate	DefaultSpawn	crate::registry::DefaultSpawn
+use	crate	Error	core::error::Error
+use	crate	FromStr	core::str::traits::FromStr
+use	crate	PhantomData	core::marker::PhantomData
+use	crate	Scope	crate::scope::Scope
+use	crate	ScopeFifo	crate::scope::ScopeFifo
+use	crate	ThreadBuilder	crate::registry::ThreadBuilder
+use	crate	ThreadPool	crate::thread_pool::ThreadPool
+use	crate	ThreadSpawn	crate::registry::ThreadSpawn
+use	crate	Yield	crate::thread_pool::Yield
+use	crate	broadcast	crate::broadcast::broadcast
+use	crate	current_thread_has_pending_tasks	crate::thread_pool::current_thread_has_pending_tasks
+use	crate	current_thread_index	crate::thread_pool::current_thread_index
+use	crate	env	core::macros::builtin::env | std::env
+use	crate	fmt	alloc::fmt
+use	crate	in_place_scope	crate::scope::in_place_scope
+use	crate	in_place_scope_fifo	crate::scope::in_place_scope_fifo
+use	crate	io	std::io
+use	crate	join	crate::join::join
+use	crate	join_context	crate::join::join_context
+use	crate	scope	crate::scope::scope
+use	crate	scope_fifo	crate::scope::scope_fifo
+use	crate	spawn	crate::spawn::spawn
+use	crate	spawn_broadcast	crate::broadcast::spawn_broadcast
+use	crate	spawn_fifo	crate::spawn::spawn_fifo
+use	crate	sync	std::sync
+use	crate	thread	std::thread
+use	crate	yield_local	crate::thread_pool::yield_local
+use	crate	yield_now	crate::thread_pool::yield_now
+use	crate::broadcast	Arc	alloc::rcs::arc::Arc
+use	crate::broadcast	ArcJob	crate::job::ArcJob
+use	crate::broadcast	CountLatch	crate::latch::CountLatch
+use	crate::broadcast	LatchRef	crate::latch::LatchRef
+use	crate::broadcast	PhantomData	core::marker::PhantomData
+use	crate::broadcast	Registry	crate::registry::Registry
+use	crate::broadcast	StackJob	crate::job::StackJob
+use	crate::broadcast	WorkerThread	crate::registry::WorkerThread
+use	crate::broadcast	fmt	alloc::fmt
+use	crate::job	Any	core::any::Any
+use	crate::job	Arc	alloc::rcs::arc::Arc
+use	crate::job	Injector	crossbeam_deque::deque::Injector
+use	crate::job	Latch	crate::latch::Latch
+use	crate::job	Steal	crossbeam_deque::deque::Steal
+use	crate::job	UnsafeCell	core::cell::UnsafeCell
+use	crate::job	mem	core::mem
+use	crate::job	unwind	crate::unwind
+use	crate::join	Any	core::any::Any
+use	crate::join	FnContext	crate::FnContext
+use	crate::join	SpinLatch	crate::latch::SpinLatch
+use	crate::join	StackJob	crate::job::StackJob
+use	crate::join	WorkerThread	crate::registry::WorkerThread
+use	crate::join	registry	crate::registry
+use	crate::join	unwind	crate::unwind
+use	crate::latch	Arc	alloc::rcs::arc::Arc
+use	crate::latch	AtomicUsize	core::sync::atomic::AtomicUsize
+use	crate::latch	Condvar	std::sync::poison::condvar::Condvar
+use	crate::latch	Deref	core::ops::deref::Deref
+use	crate::latch	Mutex	std::sync::poison::mutex::Mutex
+use	crate::latch	Ordering	core::sync::atomic::Ordering
+use	crate::latch	PhantomData	core::marker::PhantomData
+use	crate::latch	Registry	crate::registry::Registry
+use	crate::latch	WorkerThread	crate::registry::WorkerThread
+use	crate::registry	Arc	alloc::rcs::arc::Arc
+use	crate::registry	AsCoreLatch	crate::latch::AsCoreLatch
+use	crate::registry	AtomicUsize	core::sync::atomic::AtomicUsize
+use	crate::registry	Cell	core::cell::Cell
+use	crate::registry	CoreLatch	crate::latch::CoreLatch
+use	crate::registry	DefaultHasher	std::hash::random::DefaultHasher
+use	crate::registry	ErrorKind	crate::ErrorKind
+use	crate::registry	ExitHandler	crate::ExitHandler
+use	crate::registry	Hasher	core::hash::Hasher
+use	crate::registry	Injector	crossbeam_deque::deque::Injector
+use	crate::registry	JobFifo	crate::job::JobFifo
+use	crate::registry	JobRef	crate::job::JobRef
+use	crate::registry	Latch	crate::latch::Latch
+use	crate::registry	LatchRef	crate::latch::LatchRef
+use	crate::registry	LockLatch	crate::latch::LockLatch
+use	crate::registry	Mutex	std::sync::poison::mutex::Mutex
+use	crate::registry	Once	std::sync::once::Once
+use	crate::registry	OnceLatch	crate::latch::OnceLatch
+use	crate::registry	Ordering	core::sync::atomic::Ordering
+use	crate::registry	PanicHandler	crate::PanicHandler
+use	crate::registry	Sleep	crate::sleep::Sleep
+use	crate::registry	SpinLatch	crate::latch::SpinLatch
+use	crate::registry	StackJob	crate::job::StackJob
+use	crate::registry	StartHandler	crate::StartHandler
+use	crate::registry	Steal	crossbeam_deque::deque::Steal
+use	crate::registry	Stealer	crossbeam_deque::deque::Stealer
+use	crate::registry	ThreadPoolBuildError	crate::ThreadPoolBuildError
+use	crate::registry	ThreadPoolBuilder	crate::ThreadPoolBuilder
+use	crate::registry	Worker	crossbeam_deque::deque::Worker
+use	crate::registry	Yield	crate::thread_pool::Yield
+use	crate::registry	fmt	alloc::fmt
+use	crate::registry	io	std::io
+use	crate::registry	mem	core::mem
+use	crate::registry	ptr	core::ptr
+use	crate::registry	thread	std::thread
+use	crate::registry	unwind	crate::unwind
+use	crate::scope	Any	core::any::Any
+use	crate::scope	Arc	alloc::rcs::arc::Arc
+use	crate::scope	ArcJob	crate::job::ArcJob
+use	crate::scope	AtomicPtr	core::sync::atomic::AtomicPtr
+use	crate::scope	BroadcastContext	crate::broadcast::BroadcastContext
+use	crate::scope	CountLatch	crate::latch::CountLatch
+use	crate::scope	HeapJob	crate::job::HeapJob
+use	crate::scope	JobFifo	crate::job::JobFifo
+use	crate::scope	JobRef	crate::job::JobRef
+use	crate::scope	Latch	crate::latch::Latch
+use	crate::scope	ManuallyDrop	core::mem::manually_drop::ManuallyDrop
+use	crate::scope	Ordering	core::sync::atomic::Ordering
+use	crate::scope	PhantomData	core::marker::PhantomData
+use	crate::scope	Registry	crate::registry::Registry
+use	crate::scope	WorkerThread	crate::registry::WorkerThread
+use	crate::scope	fmt	alloc::fmt
+use	crate::scope	global_registry	crate::registry::global_registry
+use	crate::scope	in_worker	crate::registry::in_worker
+use	crate::scope	ptr	core::ptr
+use	crate::scope	unwind	crate::unwind
+use	crate::sleep	AtomicCounters	crate::sleep::counters::AtomicCounters
+use	crate::sleep	CachePadded	crossbeam_utils::cache_padded::CachePadded
+use	crate::sleep	Condvar	std::sync::poison::condvar::Condvar
+use	crate::sleep	CoreLatch	crate::latch::CoreLatch
+use	crate::sleep	JobsEventCounter	crate::sleep::counters::JobsEventCounter
+use	crate::sleep	Mutex	std::sync::poison::mutex::Mutex
+use	crate::sleep	Ordering	core::sync::atomic::Ordering
+use	crate::sleep	THREADS_MAX	crate::sleep::counters::THREADS_MAX
+use	crate::sleep	thread	std::thread
+use	crate::sleep::counters	AtomicUsize	core::sync::atomic::AtomicUsize
+use	crate::sleep::counters	Ordering	core::sync::atomic::Ordering
+use	crate::spawn	Arc	alloc::rcs::arc::Arc
+use	crate::spawn	Registry	crate::registry::Registry
+use	crate::spawn	mem	core::mem
+use	crate::spawn	unwind	crate::unwind
+use	crate::thread_pool	Arc	alloc::rcs::arc::Arc
+use	crate::thread_pool	BroadcastContext	crate::broadcast::BroadcastContext
+use	crate::thread_pool	Error	core::error::Error
+use	crate::thread_pool	Registry	crate::registry::Registry
+use	crate::thread_pool	Scope	crate::scope::Scope
+use	crate::thread_pool	ScopeFifo	crate::scope::ScopeFifo
+use	crate::thread_pool	ThreadPoolBuildError	crate::ThreadPoolBuildError
+use	crate::thread_pool	ThreadPoolBuilder	crate::ThreadPoolBuilder
+use	crate::thread_pool	ThreadSpawn	crate::registry::ThreadSpawn
+use	crate::thread_pool	WorkerThread	crate::registry::WorkerThread
+use	crate::thread_pool	broadcast	crate::broadcast
+use	crate::thread_pool	do_in_place_scope	crate::scope::do_in_place_scope
+use	crate::thread_pool	do_in_place_scope_fifo	crate::scope::do_in_place_scope_fifo
+use	crate::thread_pool	fmt	alloc::fmt
+use	crate::thread_pool	join	crate::join | crate::join::join
+use	crate::thread_pool	scope	crate::scope | crate::scope::scope
+use	crate::thread_pool	scope_fifo	crate::scope::scope_fifo
+use	crate::thread_pool	spawn	crate::spawn | crate::spawn::spawn
+use	crate::unwind	Any	core::any::Any
+use	crate::unwind	AssertUnwindSafe	core::panic::unwind_safe::AssertUnwindSafe
+use	crate::unwind	panic	std::panic
+use	crate::unwind	thread	std::thread
+path	crate::CURRENT_THREAD_ALREADY_IN_POOL	str	primitive
+path	crate::Configuration	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	crate::ErrorKind	io::Error	core::io::error::Error
+path	crate::ExitHandler	Fn	core::ops::function::Fn
+path	crate::ExitHandler	Send	core::marker::Send
+path	crate::ExitHandler	Sync	core::marker::Sync
+path	crate::ExitHandler	usize	primitive
+path	crate::FnContext	PhantomData	core::marker::PhantomData
+path	crate::FnContext	bool	primitive
+path	crate::GLOBAL_POOL_ALREADY_INITIALIZED	str	primitive
+path	crate::PanicHandler	Any	core::any::Any
+path	crate::PanicHandler	Box	alloc::boxed::Box
+path	crate::PanicHandler	Fn	core::ops::function::Fn
+path	crate::PanicHandler	Send	core::marker::Send
+path	crate::PanicHandler	Sync	core::marker::Sync
+path	crate::StartHandler	Fn	core::ops::function::Fn
+path	crate::StartHandler	Send	core::marker::Send
+path	crate::StartHandler	Sync	core::marker::Sync
+path	crate::StartHandler	usize	primitive
+path	crate::ThreadPoolBuildError	ErrorKind	crate::ErrorKind
+path	crate::ThreadPoolBuilder	Box	alloc::boxed::Box
+path	crate::ThreadPoolBuilder	DefaultSpawn	crate::registry::DefaultSpawn
+path	crate::ThreadPoolBuilder	ExitHandler	crate::ExitHandler
+path	crate::ThreadPoolBuilder	FnMut	core::ops::function::FnMut
+path	crate::ThreadPoolBuilder	Option	core::option::Option
+path	crate::ThreadPoolBuilder	PanicHandler	crate::PanicHandler
+path	crate::ThreadPoolBuilder	S	param S
+path	crate::ThreadPoolBuilder	StartHandler	crate::StartHandler
+path	crate::ThreadPoolBuilder	String	alloc::string::String
+path	crate::ThreadPoolBuilder	bool	primitive
+path	crate::ThreadPoolBuilder	usize	primitive
+path	crate::broadcast::BroadcastContext	Fn	core::ops::function::Fn
+path	crate::broadcast::BroadcastContext	PhantomData	core::marker::PhantomData
+path	crate::broadcast::BroadcastContext	WorkerThread	crate::registry::WorkerThread
+path	crate::broadcast::broadcast	BroadcastContext	crate::broadcast::BroadcastContext
+path	crate::broadcast::broadcast	Fn	core::ops::function::Fn
+path	crate::broadcast::broadcast	OP	param OP
+path	crate::broadcast::broadcast	R	param R
+path	crate::broadcast::broadcast	Send	core::marker::Send
+path	crate::broadcast::broadcast	Sync	core::marker::Sync
+path	crate::broadcast::broadcast	Vec	alloc::vec::Vec
+path	crate::broadcast::broadcast_in	Arc	alloc::rcs::arc::Arc
+path	crate::broadcast::broadcast_in	BroadcastContext	crate::broadcast::BroadcastContext
+path	crate::broadcast::broadcast_in	Fn	core::ops::function::Fn
+path	crate::broadcast::broadcast_in	OP	param OP
+path	crate::broadcast::broadcast_in	R	param R
+path	crate::broadcast::broadcast_in	Registry	crate::registry::Registry
+path	crate::broadcast::broadcast_in	Send	core::marker::Send
+path	crate::broadcast::broadcast_in	Sync	core::marker::Sync
+path	crate::broadcast::broadcast_in	Vec	alloc::vec::Vec
+path	crate::broadcast::spawn_broadcast	BroadcastContext	crate::broadcast::BroadcastContext
+path	crate::broadcast::spawn_broadcast	Fn	core::ops::function::Fn
+path	crate::broadcast::spawn_broadcast	OP	param OP
+path	crate::broadcast::spawn_broadcast	Send	core::marker::Send
+path	crate::broadcast::spawn_broadcast	Sync	core::marker::Sync
+path	crate::broadcast::spawn_broadcast_in	Arc	alloc::rcs::arc::Arc
+path	crate::broadcast::spawn_broadcast_in	BroadcastContext	crate::broadcast::BroadcastContext
+path	crate::broadcast::spawn_broadcast_in	Fn	core::ops::function::Fn
+path	crate::broadcast::spawn_broadcast_in	OP	param OP
+path	crate::broadcast::spawn_broadcast_in	Registry	crate::registry::Registry
+path	crate::broadcast::spawn_broadcast_in	Send	core::marker::Send
+path	crate::broadcast::spawn_broadcast_in	Sync	core::marker::Sync
+path	crate::current_num_threads	usize	primitive
+path	crate::initialize	Box	alloc::boxed::Box
+path	crate::initialize	Configuration	crate::Configuration
+path	crate::initialize	Error	core::error::Error
+path	crate::initialize	Result	core::result::Result
+path	crate::job::ArcJob	BODY	param BODY
+path	crate::job::ArcJob	Fn	core::ops::function::Fn
+path	crate::job::ArcJob	Send	core::marker::Send
+path	crate::job::ArcJob	Sync	core::marker::Sync
+path	crate::job::HeapJob	BODY	param BODY
+path	crate::job::HeapJob	FnOnce	core::ops::function::FnOnce
+path	crate::job::HeapJob	Send	core::marker::Send
+path	crate::job::JobFifo	Injector	crossbeam_deque::deque::Injector
+path	crate::job::JobFifo	JobRef	crate::job::JobRef
+path	crate::job::JobResult	Any	core::any::Any
+path	crate::job::JobResult	Box	alloc::boxed::Box
+path	crate::job::JobResult	Send	core::marker::Send
+path	crate::job::JobResult	T	param T
+path	crate::job::StackJob	F	param F
+path	crate::job::StackJob	FnOnce	core::ops::function::FnOnce
+path	crate::job::StackJob	JobResult	crate::job::JobResult
+path	crate::job::StackJob	L	param L
+path	crate::job::StackJob	Latch	crate::latch::Latch
+path	crate::job::StackJob	Option	core::option::Option
+path	crate::job::StackJob	R	param R
+path	crate::job::StackJob	Send	core::marker::Send
+path	crate::job::StackJob	Sync	core::marker::Sync
+path	crate::job::StackJob	UnsafeCell	core::cell::UnsafeCell
+path	crate::job::StackJob	bool	primitive
+path	crate::join::join	A	param A
+path	crate::join::join	B	param B
+path	crate::join::join	FnOnce	core::ops::function::FnOnce
+path	crate::join::join	RA	param RA
+path	crate::join::join	RB	param RB
+path	crate::join::join	Send	core::marker::Send
+path	crate::join::join_context	A	param A
+path	crate::join::join_context	B	param B
+path	crate::join::join_context	FnContext	crate::FnContext
+path	crate::join::join_context	FnOnce	core::ops::function::FnOnce
+path	crate::join::join_context	RA	param RA
+path	crate::join::join_context	RB	param RB
+path	crate::join::join_context	Send	core::marker::Send
+path	crate::join::join_recover_from_panic	Any	core::any::Any
+path	crate::join::join_recover_from_panic	Box	alloc::boxed::Box
+path	crate::join::join_recover_from_panic	Send	core::marker::Send
+path	crate::join::join_recover_from_panic	SpinLatch	crate::latch::SpinLatch
+path	crate::join::join_recover_from_panic	WorkerThread	crate::registry::WorkerThread
+path	crate::latch::AsCoreLatch::as_core_latch	CoreLatch	crate::latch::CoreLatch
+path	crate::latch::AsCoreLatch::as_core_latch	Self	Self
+path	crate::latch::CoreLatch	AtomicUsize	core::sync::atomic::AtomicUsize
+path	crate::latch::CountLatch	AtomicUsize	core::sync::atomic::AtomicUsize
+path	crate::latch::CountLatch	CountLatchKind	crate::latch::CountLatchKind
+path	crate::latch::CountLatchKind	Arc	alloc::rcs::arc::Arc
+path	crate::latch::CountLatchKind	CoreLatch	crate::latch::CoreLatch
+path	crate::latch::CountLatchKind	LockLatch	crate::latch::LockLatch
+path	crate::latch::CountLatchKind	Registry	crate::registry::Registry
+path	crate::latch::CountLatchKind	usize	primitive
+path	crate::latch::Latch::set	Self	Self
+path	crate::latch::LatchRef	L	param L
+path	crate::latch::LatchRef	PhantomData	core::marker::PhantomData
+path	crate::latch::LockLatch	Condvar	std::sync::poison::condvar::Condvar
+path	crate::latch::LockLatch	Mutex	std::sync::poison::mutex::Mutex
+path	crate::latch::LockLatch	bool	primitive
+path	crate::latch::OnceLatch	CoreLatch	crate::latch::CoreLatch
+path	crate::latch::SET	usize	primitive
+path	crate::latch::SLEEPING	usize	primitive
+path	crate::latch::SLEEPY	usize	primitive
+path	crate::latch::SpinLatch	Arc	alloc::rcs::arc::Arc
+path	crate::latch::SpinLatch	CoreLatch	crate::latch::CoreLatch
+path	crate::latch::SpinLatch	Registry	crate::registry::Registry
+path	crate::latch::SpinLatch	bool	primitive
+path	crate::latch::SpinLatch	usize	primitive
+path	crate::latch::UNSET	usize	primitive
+path	crate::max_num_threads	usize	primitive
+path	crate::registry::CustomSpawn	F	param F
+path	crate::registry::Registry	AtomicUsize	core::sync::atomic::AtomicUsize
+path	crate::registry::Registry	Box	alloc::boxed::Box
+path	crate::registry::Registry	ExitHandler	crate::ExitHandler
+path	crate::registry::Registry	Injector	crossbeam_deque::deque::Injector
+path	crate::registry::Registry	JobRef	crate::job::JobRef
+path	crate::registry::Registry	Mutex	std::sync::poison::mutex::Mutex
+path	crate::registry::Registry	Option	core::option::Option
+path	crate::registry::Registry	PanicHandler	crate::PanicHandler
+path	crate::registry::Registry	Sleep	crate::sleep::Sleep
+path	crate::registry::Registry	StartHandler	crate::StartHandler
+path	crate::registry::Registry	ThreadInfo	crate::registry::ThreadInfo
+path	crate::registry::Registry	Vec	alloc::vec::Vec
+path	crate::registry::Registry	Worker	crossbeam_deque::deque::Worker
+path	crate::registry::RegistryId	usize	primitive
+path	crate::registry::THE_REGISTRY	Arc	alloc::rcs::arc::Arc
+path	crate::registry::THE_REGISTRY	Option	core::option::Option
+path	crate::registry::THE_REGISTRY	Registry	crate::registry::Registry
+path	crate::registry::THE_REGISTRY_SET	Once	std::sync::once::Once
+path	crate::registry::Terminator	Arc	alloc::rcs::arc::Arc
+path	crate::registry::Terminator	Registry	crate::registry::Registry
+path	crate::registry::ThreadBuilder	Arc	alloc::rcs::arc::Arc
+path	crate::registry::ThreadBuilder	JobRef	crate::job::JobRef
+path	crate::registry::ThreadBuilder	Option	core::option::Option
+path	crate::registry::ThreadBuilder	Registry	crate::registry::Registry
+path	crate::registry::ThreadBuilder	Stealer	crossbeam_deque::deque::Stealer
+path	crate::registry::ThreadBuilder	String	alloc::string::String
+path	crate::registry::ThreadBuilder	Worker	crossbeam_deque::deque::Worker
+path	crate::registry::ThreadBuilder	usize	primitive
+path	crate::registry::ThreadInfo	JobRef	crate::job::JobRef
+path	crate::registry::ThreadInfo	LockLatch	crate::latch::LockLatch
+path	crate::registry::ThreadInfo	OnceLatch	crate::latch::OnceLatch
+path	crate::registry::ThreadInfo	Stealer	crossbeam_deque::deque::Stealer
+path	crate::registry::ThreadSpawn::__rayon_private__	Self	Self
+path	crate::registry::ThreadSpawn::__rayon_private__	crate::private::PrivateMarker	crate::private::PrivateMarker
+path	crate::registry::ThreadSpawn::spawn	Self	Self
+path	crate::registry::ThreadSpawn::spawn	ThreadBuilder	crate::registry::ThreadBuilder
+path	crate::registry::ThreadSpawn::spawn	io::Result	core::io::error::Result
+path	crate::registry::WORKER_THREAD_STATE	$crate::thread::LocalKey	std::thread::local::LocalKey
+path	crate::registry::WORKER_THREAD_STATE	Cell	core::cell::Cell
+path	crate::registry::WORKER_THREAD_STATE	WorkerThread	crate::registry::WorkerThread
+path	crate::registry::WORKER_THREAD_STATE::__RUST_STD_INTERNAL_INIT	Cell	core::cell::Cell
+path	crate::registry::WORKER_THREAD_STATE::__RUST_STD_INTERNAL_INIT	WorkerThread	crate::registry::WorkerThread
+path	crate::registry::WorkerThread	Arc	alloc::rcs::arc::Arc
+path	crate::registry::WorkerThread	JobFifo	crate::job::JobFifo
+path	crate::registry::WorkerThread	JobRef	crate::job::JobRef
+path	crate::registry::WorkerThread	Registry	crate::registry::Registry
+path	crate::registry::WorkerThread	Stealer	crossbeam_deque::deque::Stealer
+path	crate::registry::WorkerThread	Worker	crossbeam_deque::deque::Worker
+path	crate::registry::WorkerThread	XorShift64Star	crate::registry::XorShift64Star
+path	crate::registry::WorkerThread	usize	primitive
+path	crate::registry::XorShift64Star	Cell	core::cell::Cell
+path	crate::registry::XorShift64Star	u64	primitive
+path	crate::registry::default_global_registry	Arc	alloc::rcs::arc::Arc
+path	crate::registry::default_global_registry	Registry	crate::registry::Registry
+path	crate::registry::default_global_registry	Result	core::result::Result
+path	crate::registry::default_global_registry	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	crate::registry::global_registry	Arc	alloc::rcs::arc::Arc
+path	crate::registry::global_registry	Registry	crate::registry::Registry
+path	crate::registry::in_worker	FnOnce	core::ops::function::FnOnce
+path	crate::registry::in_worker	OP	param OP
+path	crate::registry::in_worker	R	param R
+path	crate::registry::in_worker	Send	core::marker::Send
+path	crate::registry::in_worker	WorkerThread	crate::registry::WorkerThread
+path	crate::registry::in_worker	bool	primitive
+path	crate::registry::init_global_registry	Arc	alloc::rcs::arc::Arc
+path	crate::registry::init_global_registry	Registry	crate::registry::Registry
+path	crate::registry::init_global_registry	Result	core::result::Result
+path	crate::registry::init_global_registry	S	param S
+path	crate::registry::init_global_registry	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	crate::registry::init_global_registry	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	crate::registry::init_global_registry	ThreadSpawn	crate::registry::ThreadSpawn
+path	crate::registry::main_loop	ThreadBuilder	crate::registry::ThreadBuilder
+path	crate::registry::set_global_registry	Arc	alloc::rcs::arc::Arc
+path	crate::registry::set_global_registry	F	param F
+path	crate::registry::set_global_registry	FnOnce	core::ops::function::FnOnce
+path	crate::registry::set_global_registry	Registry	crate::registry::Registry
+path	crate::registry::set_global_registry	Result	core::result::Result
+path	crate::registry::set_global_registry	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	crate::scope::Scope	ScopeBase	crate::scope::ScopeBase
+path	crate::scope::ScopeBase	Any	core::any::Any
+path	crate::scope::ScopeBase	Arc	alloc::rcs::arc::Arc
+path	crate::scope::ScopeBase	AtomicPtr	core::sync::atomic::AtomicPtr
+path	crate::scope::ScopeBase	Box	alloc::boxed::Box
+path	crate::scope::ScopeBase	CountLatch	crate::latch::CountLatch
+path	crate::scope::ScopeBase	FnOnce	core::ops::function::FnOnce
+path	crate::scope::ScopeBase	PhantomData	core::marker::PhantomData
+path	crate::scope::ScopeBase	Registry	crate::registry::Registry
+path	crate::scope::ScopeBase	Scope	crate::scope::Scope
+path	crate::scope::ScopeBase	Send	core::marker::Send
+path	crate::scope::ScopeBase	Sync	core::marker::Sync
+path	crate::scope::ScopeFifo	JobFifo	crate::job::JobFifo
+path	crate::scope::ScopeFifo	ScopeBase	crate::scope::ScopeBase
+path	crate::scope::ScopeFifo	Vec	alloc::vec::Vec
+path	crate::scope::ScopePtr	T	param T
+path	crate::scope::do_in_place_scope	Arc	alloc::rcs::arc::Arc
+path	crate::scope::do_in_place_scope	FnOnce	core::ops::function::FnOnce
+path	crate::scope::do_in_place_scope	OP	param OP
+path	crate::scope::do_in_place_scope	Option	core::option::Option
+path	crate::scope::do_in_place_scope	R	param R
+path	crate::scope::do_in_place_scope	Registry	crate::registry::Registry
+path	crate::scope::do_in_place_scope	Scope	crate::scope::Scope
+path	crate::scope::do_in_place_scope_fifo	Arc	alloc::rcs::arc::Arc
+path	crate::scope::do_in_place_scope_fifo	FnOnce	core::ops::function::FnOnce
+path	crate::scope::do_in_place_scope_fifo	OP	param OP
+path	crate::scope::do_in_place_scope_fifo	Option	core::option::Option
+path	crate::scope::do_in_place_scope_fifo	R	param R
+path	crate::scope::do_in_place_scope_fifo	Registry	crate::registry::Registry
+path	crate::scope::do_in_place_scope_fifo	ScopeFifo	crate::scope::ScopeFifo
+path	crate::scope::get_in_place_thread_registry	Arc	alloc::rcs::arc::Arc
+path	crate::scope::get_in_place_thread_registry	Option	core::option::Option
+path	crate::scope::get_in_place_thread_registry	Registry	crate::registry::Registry
+path	crate::scope::get_in_place_thread_registry	WorkerThread	crate::registry::WorkerThread
+path	crate::scope::in_place_scope	FnOnce	core::ops::function::FnOnce
+path	crate::scope::in_place_scope	OP	param OP
+path	crate::scope::in_place_scope	R	param R
+path	crate::scope::in_place_scope	Scope	crate::scope::Scope
+path	crate::scope::in_place_scope_fifo	FnOnce	core::ops::function::FnOnce
+path	crate::scope::in_place_scope_fifo	OP	param OP
+path	crate::scope::in_place_scope_fifo	R	param R
+path	crate::scope::in_place_scope_fifo	ScopeFifo	crate::scope::ScopeFifo
+path	crate::scope::scope	FnOnce	core::ops::function::FnOnce
+path	crate::scope::scope	OP	param OP
+path	crate::scope::scope	R	param R
+path	crate::scope::scope	Scope	crate::scope::Scope
+path	crate::scope::scope	Send	core::marker::Send
+path	crate::scope::scope_fifo	FnOnce	core::ops::function::FnOnce
+path	crate::scope::scope_fifo	OP	param OP
+path	crate::scope::scope_fifo	R	param R
+path	crate::scope::scope_fifo	ScopeFifo	crate::scope::ScopeFifo
+path	crate::scope::scope_fifo	Send	core::marker::Send
+path	crate::sleep::IdleState	JobsEventCounter	crate::sleep::counters::JobsEventCounter
+path	crate::sleep::IdleState	u32	primitive
+path	crate::sleep::IdleState	usize	primitive
+path	crate::sleep::ROUNDS_UNTIL_SLEEPING	u32	primitive
+path	crate::sleep::ROUNDS_UNTIL_SLEEPY	u32	primitive
+path	crate::sleep::Sleep	AtomicCounters	crate::sleep::counters::AtomicCounters
+path	crate::sleep::Sleep	CachePadded	crossbeam_utils::cache_padded::CachePadded
+path	crate::sleep::Sleep	Vec	alloc::vec::Vec
+path	crate::sleep::Sleep	WorkerSleepState	crate::sleep::WorkerSleepState
+path	crate::sleep::WorkerSleepState	Condvar	std::sync::poison::condvar::Condvar
+path	crate::sleep::WorkerSleepState	Mutex	std::sync::poison::mutex::Mutex
+path	crate::sleep::WorkerSleepState	bool	primitive
+path	crate::sleep::counters::AtomicCounters	AtomicUsize	core::sync::atomic::AtomicUsize
+path	crate::sleep::counters::Counters	usize	primitive
+path	crate::sleep::counters::INACTIVE_SHIFT	usize	primitive
+path	crate::sleep::counters::JEC_SHIFT	usize	primitive
+path	crate::sleep::counters::JobsEventCounter	usize	primitive
+path	crate::sleep::counters::ONE_INACTIVE	usize	primitive
+path	crate::sleep::counters::ONE_JEC	usize	primitive
+path	crate::sleep::counters::ONE_SLEEPING	usize	primitive
+path	crate::sleep::counters::SLEEPING_SHIFT	usize	primitive
+path	crate::sleep::counters::THREADS_BITS	usize	primitive
+path	crate::sleep::counters::THREADS_MAX	usize	primitive
+path	crate::sleep::counters::select_jec	usize	primitive
+path	crate::sleep::counters::select_thread	usize	primitive
+path	crate::spawn::spawn	F	param F
+path	crate::spawn::spawn	FnOnce	core::ops::function::FnOnce
+path	crate::spawn::spawn	Send	core::marker::Send
+path	crate::spawn::spawn_fifo	F	param F
+path	crate::spawn::spawn_fifo	FnOnce	core::ops::function::FnOnce
+path	crate::spawn::spawn_fifo	Send	core::marker::Send
+path	crate::spawn::spawn_fifo_in	Arc	alloc::rcs::arc::Arc
+path	crate::spawn::spawn_fifo_in	F	param F
+path	crate::spawn::spawn_fifo_in	FnOnce	core::ops::function::FnOnce
+path	crate::spawn::spawn_fifo_in	Registry	crate::registry::Registry
+path	crate::spawn::spawn_fifo_in	Send	core::marker::Send
+path	crate::spawn::spawn_in	Arc	alloc::rcs::arc::Arc
+path	crate::spawn::spawn_in	F	param F
+path	crate::spawn::spawn_in	FnOnce	core::ops::function::FnOnce
+path	crate::spawn::spawn_in	Registry	crate::registry::Registry
+path	crate::spawn::spawn_in	Send	core::marker::Send
+path	crate::spawn::spawn_job	Arc	alloc::rcs::arc::Arc
+path	crate::spawn::spawn_job	F	param F
+path	crate::spawn::spawn_job	FnOnce	core::ops::function::FnOnce
+path	crate::spawn::spawn_job	JobRef	crate::job::JobRef
+path	crate::spawn::spawn_job	Registry	crate::registry::Registry
+path	crate::spawn::spawn_job	Send	core::marker::Send
+path	crate::thread_pool::ThreadPool	Arc	alloc::rcs::arc::Arc
+path	crate::thread_pool::ThreadPool	Registry	crate::registry::Registry
+path	crate::thread_pool::current_thread_has_pending_tasks	Option	core::option::Option
+path	crate::thread_pool::current_thread_has_pending_tasks	bool	primitive
+path	crate::thread_pool::current_thread_index	Option	core::option::Option
+path	crate::thread_pool::current_thread_index	usize	primitive
+path	crate::thread_pool::yield_local	Option	core::option::Option
+path	crate::thread_pool::yield_local	Yield	crate::thread_pool::Yield
+path	crate::thread_pool::yield_now	Option	core::option::Option
+path	crate::thread_pool::yield_now	Yield	crate::thread_pool::Yield
+path	crate::unwind::halt_unwinding	F	param F
+path	crate::unwind::halt_unwinding	FnOnce	core::ops::function::FnOnce
+path	crate::unwind::halt_unwinding	R	param R
+path	crate::unwind::halt_unwinding	thread::Result	std::thread::Result
+path	crate::unwind::resume_unwinding	Any	core::any::Any
+path	crate::unwind::resume_unwinding	Box	alloc::boxed::Box
+path	crate::unwind::resume_unwinding	Send	core::marker::Send
+path	src/broadcast/mod.rs:60:6	BroadcastContext	crate::broadcast::BroadcastContext
+path	src/broadcast/mod.rs:60:6	FnOnce	core::ops::function::FnOnce
+path	src/broadcast/mod.rs:60:6	R	param R
+path	src/broadcast/mod.rs:66:6	Self	Self
+path	src/broadcast/mod.rs:66:6	usize	primitive
+path	src/broadcast/mod.rs:78:6	Self	Self
+path	src/broadcast/mod.rs:78:6	usize	primitive
+path	src/broadcast/mod.rs:79:2	BroadcastContext	crate::broadcast::BroadcastContext
+path	src/broadcast/mod.rs:88:6	Self	Self
+path	src/broadcast/mod.rs:88:6	fmt::Formatter	core::fmt::Formatter
+path	src/broadcast/mod.rs:88:6	fmt::Result	core::fmt::Result
+path	src/broadcast/mod.rs:89:2	BroadcastContext	crate::broadcast::BroadcastContext
+path	src/broadcast/mod.rs:89:2	fmt::Debug	core::fmt::Debug
+path	src/job.rs:103:6	R	param R
+path	src/job.rs:103:6	Self	Self
+path	src/job.rs:103:6	bool	primitive
+path	src/job.rs:107:6	R	param R
+path	src/job.rs:107:6	Self	Self
+path	src/job.rs:108:2	F	param F
+path	src/job.rs:108:2	FnOnce	core::ops::function::FnOnce
+path	src/job.rs:108:2	L	param L
+path	src/job.rs:108:2	Latch	crate::latch::Latch
+path	src/job.rs:108:2	R	param R
+path	src/job.rs:108:2	Send	core::marker::Send
+path	src/job.rs:108:2	StackJob	crate::job::StackJob
+path	src/job.rs:108:2	Sync	core::marker::Sync
+path	src/job.rs:108:2	bool	primitive
+path	src/job.rs:124:2	F	param F
+path	src/job.rs:124:2	FnOnce	core::ops::function::FnOnce
+path	src/job.rs:124:2	Job	crate::job::Job
+path	src/job.rs:124:2	L	param L
+path	src/job.rs:124:2	Latch	crate::latch::Latch
+path	src/job.rs:124:2	R	param R
+path	src/job.rs:124:2	Send	core::marker::Send
+path	src/job.rs:124:2	StackJob	crate::job::StackJob
+path	src/job.rs:124:2	Sync	core::marker::Sync
+path	src/job.rs:124:2	bool	primitive
+path	src/job.rs:145:6	BODY	param BODY
+path	src/job.rs:145:6	Box	alloc::boxed::Box
+path	src/job.rs:145:6	Self	Self
+path	src/job.rs:152:6	Box	alloc::boxed::Box
+path	src/job.rs:152:6	JobRef	crate::job::JobRef
+path	src/job.rs:152:6	Self	Self
+path	src/job.rs:160:6	BODY	param BODY
+path	src/job.rs:160:6	Box	alloc::boxed::Box
+path	src/job.rs:160:6	JobRef	crate::job::JobRef
+path	src/job.rs:160:6	Self	Self
+path	src/job.rs:161:2	BODY	param BODY
+path	src/job.rs:161:2	FnOnce	core::ops::function::FnOnce
+path	src/job.rs:161:2	HeapJob	crate::job::HeapJob
+path	src/job.rs:161:2	Send	core::marker::Send
+path	src/job.rs:171:2	BODY	param BODY
+path	src/job.rs:171:2	FnOnce	core::ops::function::FnOnce
+path	src/job.rs:171:2	HeapJob	crate::job::HeapJob
+path	src/job.rs:171:2	Job	crate::job::Job
+path	src/job.rs:171:2	Send	core::marker::Send
+path	src/job.rs:188:6	Arc	alloc::rcs::arc::Arc
+path	src/job.rs:188:6	BODY	param BODY
+path	src/job.rs:188:6	Self	Self
+path	src/job.rs:195:6	Arc	alloc::rcs::arc::Arc
+path	src/job.rs:195:6	JobRef	crate::job::JobRef
+path	src/job.rs:195:6	Self	Self
+path	src/job.rs:203:6	Arc	alloc::rcs::arc::Arc
+path	src/job.rs:203:6	BODY	param BODY
+path	src/job.rs:203:6	JobRef	crate::job::JobRef
+path	src/job.rs:203:6	Self	Self
+path	src/job.rs:204:2	ArcJob	crate::job::ArcJob
+path	src/job.rs:204:2	BODY	param BODY
+path	src/job.rs:204:2	Fn	core::ops::function::Fn
+path	src/job.rs:204:2	Send	core::marker::Send
+path	src/job.rs:204:2	Sync	core::marker::Sync
+path	src/job.rs:214:2	ArcJob	crate::job::ArcJob
+path	src/job.rs:214:2	BODY	param BODY
+path	src/job.rs:214:2	Fn	core::ops::function::Fn
+path	src/job.rs:214:2	Job	crate::job::Job
+path	src/job.rs:214:2	Send	core::marker::Send
+path	src/job.rs:214:2	Sync	core::marker::Sync
+path	src/job.rs:222:6	FnOnce	core::ops::function::FnOnce
+path	src/job.rs:222:6	Self	Self
+path	src/job.rs:222:6	T	param T
+path	src/job.rs:222:6	bool	primitive
+path	src/job.rs:234:6	Self	Self
+path	src/job.rs:234:6	T	param T
+path	src/job.rs:235:2	JobResult	crate::job::JobResult
+path	src/job.rs:235:2	T	param T
+path	src/job.rs:247:6	Self	Self
+path	src/job.rs:255:6	JobRef	crate::job::JobRef
+path	src/job.rs:255:6	Self	Self
+path	src/job.rs:256:2	JobFifo	crate::job::JobFifo
+path	src/job.rs:270:2	Job	crate::job::Job
+path	src/job.rs:270:2	JobFifo	crate::job::JobFifo
+path	src/job.rs:38:31	JobRef	crate::job::JobRef
+path	src/job.rs:38:31	Send	core::marker::Send
+path	src/job.rs:39:31	JobRef	crate::job::JobRef
+path	src/job.rs:39:31	Sync	core::marker::Sync
+path	src/job.rs:53:6	Job	crate::job::Job
+path	src/job.rs:53:6	JobRef	crate::job::JobRef
+path	src/job.rs:53:6	T	param T
+path	src/job.rs:60:6	Eq	core::cmp::Eq
+path	src/job.rs:60:6	Self	Self
+path	src/job.rs:65:6	Self	Self
+path	src/job.rs:66:2	JobRef	crate::job::JobRef
+path	src/job.rs:95:6	F	param F
+path	src/job.rs:95:6	L	param L
+path	src/job.rs:95:6	R	param R
+path	src/job.rs:95:6	StackJob	crate::job::StackJob
+path	src/job.rs:99:6	JobRef	crate::job::JobRef
+path	src/job.rs:99:6	Self	Self
+path	src/latch.rs:105:6	Self	Self
+path	src/latch.rs:105:6	bool	primitive
+path	src/latch.rs:117:6	Self	Self
+path	src/latch.rs:129:6	Self	Self
+path	src/latch.rs:129:6	bool	primitive
+path	src/latch.rs:135:6	Self	Self
+path	src/latch.rs:135:6	bool	primitive
+path	src/latch.rs:136:2	CoreLatch	crate::latch::CoreLatch
+path	src/latch.rs:142:6	CoreLatch	crate::latch::CoreLatch
+path	src/latch.rs:142:6	Self	Self
+path	src/latch.rs:143:2	AsCoreLatch	crate::latch::AsCoreLatch
+path	src/latch.rs:143:2	CoreLatch	crate::latch::CoreLatch
+path	src/latch.rs:168:6	SpinLatch	crate::latch::SpinLatch
+path	src/latch.rs:168:6	WorkerThread	crate::registry::WorkerThread
+path	src/latch.rs:179:6	SpinLatch	crate::latch::SpinLatch
+path	src/latch.rs:179:6	WorkerThread	crate::registry::WorkerThread
+path	src/latch.rs:184:6	Self	Self
+path	src/latch.rs:184:6	bool	primitive
+path	src/latch.rs:185:2	SpinLatch	crate::latch::SpinLatch
+path	src/latch.rs:191:6	CoreLatch	crate::latch::CoreLatch
+path	src/latch.rs:191:6	Self	Self
+path	src/latch.rs:192:2	AsCoreLatch	crate::latch::AsCoreLatch
+path	src/latch.rs:192:2	SpinLatch	crate::latch::SpinLatch
+path	src/latch.rs:222:6	Self	Self
+path	src/latch.rs:223:2	Latch	crate::latch::Latch
+path	src/latch.rs:223:2	SpinLatch	crate::latch::SpinLatch
+path	src/latch.rs:240:6	LockLatch	crate::latch::LockLatch
+path	src/latch.rs:249:6	Self	Self
+path	src/latch.rs:257:6	Self	Self
+path	src/latch.rs:258:2	LockLatch	crate::latch::LockLatch
+path	src/latch.rs:266:6	Self	Self
+path	src/latch.rs:267:2	Latch	crate::latch::Latch
+path	src/latch.rs:267:2	LockLatch	crate::latch::LockLatch
+path	src/latch.rs:292:6	OnceLatch	crate::latch::OnceLatch
+path	src/latch.rs:305:6	Registry	crate::registry::Registry
+path	src/latch.rs:305:6	Self	Self
+path	src/latch.rs:305:6	usize	primitive
+path	src/latch.rs:306:2	OnceLatch	crate::latch::OnceLatch
+path	src/latch.rs:312:6	CoreLatch	crate::latch::CoreLatch
+path	src/latch.rs:312:6	Self	Self
+path	src/latch.rs:313:2	AsCoreLatch	crate::latch::AsCoreLatch
+path	src/latch.rs:313:2	OnceLatch	crate::latch::OnceLatch
+path	src/latch.rs:356:6	Self	Self
+path	src/latch.rs:356:6	std::fmt::Formatter	core::fmt::Formatter
+path	src/latch.rs:356:6	std::fmt::Result	core::fmt::Result
+path	src/latch.rs:357:2	CountLatchKind	crate::latch::CountLatchKind
+path	src/latch.rs:357:2	std::fmt::Debug	core::fmt::Debug
+path	src/latch.rs:362:6	Option	core::option::Option
+path	src/latch.rs:362:6	Self	Self
+path	src/latch.rs:362:6	WorkerThread	crate::registry::WorkerThread
+path	src/latch.rs:378:6	Option	core::option::Option
+path	src/latch.rs:378:6	Self	Self
+path	src/latch.rs:378:6	WorkerThread	crate::registry::WorkerThread
+path	src/latch.rs:378:6	usize	primitive
+path	src/latch.rs:384:6	Self	Self
+path	src/latch.rs:400:6	Option	core::option::Option
+path	src/latch.rs:400:6	Self	Self
+path	src/latch.rs:400:6	WorkerThread	crate::registry::WorkerThread
+path	src/latch.rs:401:2	CountLatch	crate::latch::CountLatch
+path	src/latch.rs:423:6	Self	Self
+path	src/latch.rs:424:2	CountLatch	crate::latch::CountLatch
+path	src/latch.rs:424:2	Latch	crate::latch::Latch
+path	src/latch.rs:438:6	L	param L
+path	src/latch.rs:438:6	LatchRef	crate::latch::LatchRef
+path	src/latch.rs:439:2	L	param L
+path	src/latch.rs:439:2	LatchRef	crate::latch::LatchRef
+path	src/latch.rs:441:49	L	param L
+path	src/latch.rs:441:49	LatchRef	crate::latch::LatchRef
+path	src/latch.rs:441:49	Sync	core::marker::Sync
+path	src/latch.rs:444:21	L	param L
+path	src/latch.rs:449:6	L	param L
+path	src/latch.rs:449:6	Self	Self
+path	src/latch.rs:450:2	Deref	core::ops::deref::Deref
+path	src/latch.rs:450:2	L	param L
+path	src/latch.rs:450:2	LatchRef	crate::latch::LatchRef
+path	src/latch.rs:456:6	Self	Self
+path	src/latch.rs:457:2	L	param L
+path	src/latch.rs:457:2	Latch	crate::latch::Latch
+path	src/latch.rs:457:2	LatchRef	crate::latch::LatchRef
+path	src/latch.rs:85:6	Self	Self
+path	src/latch.rs:95:6	Self	Self
+path	src/latch.rs:95:6	bool	primitive
+path	src/lib.rs:239:6	Self	Self
+path	src/lib.rs:240:2	Default	core::default::Default
+path	src/lib.rs:240:2	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:246:6	Self	Self
+path	src/lib.rs:247:2	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:258:6	Result	core::result::Result
+path	src/lib.rs:258:6	Self	Self
+path	src/lib.rs:258:6	ThreadPool	crate::thread_pool::ThreadPool
+path	src/lib.rs:258:6	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/lib.rs:281:6	Result	core::result::Result
+path	src/lib.rs:281:6	Self	Self
+path	src/lib.rs:281:6	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/lib.rs:282:2	S	param S
+path	src/lib.rs:282:2	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:282:2	ThreadSpawn	crate::registry::ThreadSpawn
+path	src/lib.rs:343:6	F	param F
+path	src/lib.rs:343:6	Fn	core::ops::function::Fn
+path	src/lib.rs:343:6	FnOnce	core::ops::function::FnOnce
+path	src/lib.rs:343:6	R	param R
+path	src/lib.rs:343:6	Result	core::result::Result
+path	src/lib.rs:343:6	Self	Self
+path	src/lib.rs:343:6	Sync	core::marker::Sync
+path	src/lib.rs:343:6	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/lib.rs:343:6	ThreadPool	crate::thread_pool::ThreadPool
+path	src/lib.rs:343:6	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/lib.rs:343:6	W	param W
+path	src/lib.rs:344:2	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:449:6	CustomSpawn	crate::registry::CustomSpawn
+path	src/lib.rs:449:6	F	param F
+path	src/lib.rs:449:6	FnMut	core::ops::function::FnMut
+path	src/lib.rs:449:6	Self	Self
+path	src/lib.rs:449:6	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/lib.rs:449:6	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:449:6	io::Result	core::io::error::Result
+path	src/lib.rs:454:6	S	param S
+path	src/lib.rs:454:6	Self	Self
+path	src/lib.rs:486:6	Self	Self
+path	src/lib.rs:486:6	usize	primitive
+path	src/lib.rs:492:6	Option	core::option::Option
+path	src/lib.rs:492:6	Self	Self
+path	src/lib.rs:492:6	String	alloc::string::String
+path	src/lib.rs:492:6	usize	primitive
+path	src/lib.rs:502:6	F	param F
+path	src/lib.rs:502:6	FnMut	core::ops::function::FnMut
+path	src/lib.rs:502:6	Self	Self
+path	src/lib.rs:502:6	String	alloc::string::String
+path	src/lib.rs:502:6	usize	primitive
+path	src/lib.rs:532:6	Self	Self
+path	src/lib.rs:532:6	usize	primitive
+path	src/lib.rs:550:6	Self	Self
+path	src/lib.rs:555:6	Box	alloc::boxed::Box
+path	src/lib.rs:555:6	Option	core::option::Option
+path	src/lib.rs:555:6	PanicHandler	crate::PanicHandler
+path	src/lib.rs:555:6	Self	Self
+path	src/lib.rs:577:6	Any	core::any::Any
+path	src/lib.rs:577:6	Box	alloc::boxed::Box
+path	src/lib.rs:577:6	Fn	core::ops::function::Fn
+path	src/lib.rs:577:6	H	param H
+path	src/lib.rs:577:6	Self	Self
+path	src/lib.rs:577:6	Send	core::marker::Send
+path	src/lib.rs:577:6	Sync	core::marker::Sync
+path	src/lib.rs:582:6	Option	core::option::Option
+path	src/lib.rs:582:6	Self	Self
+path	src/lib.rs:582:6	usize	primitive
+path	src/lib.rs:588:6	Self	Self
+path	src/lib.rs:588:6	usize	primitive
+path	src/lib.rs:621:6	Self	Self
+path	src/lib.rs:625:6	Self	Self
+path	src/lib.rs:625:6	bool	primitive
+path	src/lib.rs:630:6	Box	alloc::boxed::Box
+path	src/lib.rs:630:6	Option	core::option::Option
+path	src/lib.rs:630:6	Self	Self
+path	src/lib.rs:630:6	StartHandler	crate::StartHandler
+path	src/lib.rs:644:6	Fn	core::ops::function::Fn
+path	src/lib.rs:644:6	H	param H
+path	src/lib.rs:644:6	Self	Self
+path	src/lib.rs:644:6	Send	core::marker::Send
+path	src/lib.rs:644:6	Sync	core::marker::Sync
+path	src/lib.rs:644:6	usize	primitive
+path	src/lib.rs:649:6	Box	alloc::boxed::Box
+path	src/lib.rs:649:6	ExitHandler	crate::ExitHandler
+path	src/lib.rs:649:6	Option	core::option::Option
+path	src/lib.rs:649:6	Self	Self
+path	src/lib.rs:663:6	Fn	core::ops::function::Fn
+path	src/lib.rs:663:6	H	param H
+path	src/lib.rs:663:6	Self	Self
+path	src/lib.rs:663:6	Send	core::marker::Send
+path	src/lib.rs:663:6	Sync	core::marker::Sync
+path	src/lib.rs:663:6	usize	primitive
+path	src/lib.rs:664:2	S	param S
+path	src/lib.rs:664:2	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:673:6	Configuration	crate::Configuration
+path	src/lib.rs:678:6	Box	alloc::boxed::Box
+path	src/lib.rs:678:6	Error	core::error::Error
+path	src/lib.rs:678:6	Result	core::result::Result
+path	src/lib.rs:678:6	Self	Self
+path	src/lib.rs:678:6	ThreadPool	crate::thread_pool::ThreadPool
+path	src/lib.rs:687:6	F	param F
+path	src/lib.rs:687:6	FnMut	core::ops::function::FnMut
+path	src/lib.rs:687:6	Self	Self
+path	src/lib.rs:687:6	String	alloc::string::String
+path	src/lib.rs:687:6	usize	primitive
+path	src/lib.rs:693:6	Configuration	crate::Configuration
+path	src/lib.rs:693:6	Self	Self
+path	src/lib.rs:693:6	usize	primitive
+path	src/lib.rs:702:6	Any	core::any::Any
+path	src/lib.rs:702:6	Box	alloc::boxed::Box
+path	src/lib.rs:702:6	Configuration	crate::Configuration
+path	src/lib.rs:702:6	Fn	core::ops::function::Fn
+path	src/lib.rs:702:6	H	param H
+path	src/lib.rs:702:6	Self	Self
+path	src/lib.rs:702:6	Send	core::marker::Send
+path	src/lib.rs:702:6	Sync	core::marker::Sync
+path	src/lib.rs:708:6	Self	Self
+path	src/lib.rs:708:6	usize	primitive
+path	src/lib.rs:714:6	Self	Self
+path	src/lib.rs:723:6	Configuration	crate::Configuration
+path	src/lib.rs:723:6	Fn	core::ops::function::Fn
+path	src/lib.rs:723:6	H	param H
+path	src/lib.rs:723:6	Self	Self
+path	src/lib.rs:723:6	Send	core::marker::Send
+path	src/lib.rs:723:6	Sync	core::marker::Sync
+path	src/lib.rs:723:6	usize	primitive
+path	src/lib.rs:732:6	Configuration	crate::Configuration
+path	src/lib.rs:732:6	Fn	core::ops::function::Fn
+path	src/lib.rs:732:6	H	param H
+path	src/lib.rs:732:6	Self	Self
+path	src/lib.rs:732:6	Send	core::marker::Send
+path	src/lib.rs:732:6	Sync	core::marker::Sync
+path	src/lib.rs:732:6	usize	primitive
+path	src/lib.rs:737:6	Self	Self
+path	src/lib.rs:737:6	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:738:2	Configuration	crate::Configuration
+path	src/lib.rs:743:6	ErrorKind	crate::ErrorKind
+path	src/lib.rs:743:6	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/lib.rs:747:6	Self	Self
+path	src/lib.rs:747:6	bool	primitive
+path	src/lib.rs:748:2	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/lib.rs:764:6	Self	Self
+path	src/lib.rs:764:6	str	primitive
+path	src/lib.rs:771:6	Error	core::error::Error
+path	src/lib.rs:771:6	Option	core::option::Option
+path	src/lib.rs:771:6	Self	Self
+path	src/lib.rs:772:2	Error	core::error::Error
+path	src/lib.rs:772:2	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/lib.rs:781:6	Self	Self
+path	src/lib.rs:781:6	fmt::Formatter	core::fmt::Formatter
+path	src/lib.rs:781:6	fmt::Result	core::fmt::Result
+path	src/lib.rs:782:2	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/lib.rs:782:2	fmt::Display	core::fmt::Display
+path	src/lib.rs:828:6	Self	Self
+path	src/lib.rs:828:6	fmt::Formatter	core::fmt::Formatter
+path	src/lib.rs:828:6	fmt::Result	core::fmt::Result
+path	src/lib.rs:829:2	S	param S
+path	src/lib.rs:829:2	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/lib.rs:829:2	fmt::Debug	core::fmt::Debug
+path	src/lib.rs:835:6	Self	Self
+path	src/lib.rs:835:6	fmt::Formatter	core::fmt::Formatter
+path	src/lib.rs:835:6	fmt::Result	core::fmt::Result
+path	src/lib.rs:836:2	Configuration	crate::Configuration
+path	src/lib.rs:836:2	fmt::Debug	core::fmt::Debug
+path	src/lib.rs:854:6	Self	Self
+path	src/lib.rs:854:6	bool	primitive
+path	src/lib.rs:855:2	FnContext	crate::FnContext
+path	src/lib.rs:863:6	Self	Self
+path	src/lib.rs:863:6	bool	primitive
+path	src/lib.rs:864:2	FnContext	crate::FnContext
+path	src/private.rs:24:10	Self	Self
+path	src/private.rs:24:10	crate::private::PrivateMarker	crate::private::PrivateMarker
+path	src/registry.rs:1001:6	Self	Self
+path	src/registry.rs:1001:6	usize	primitive
+path	src/registry.rs:1002:2	XorShift64Star	crate::registry::XorShift64Star
+path	src/registry.rs:113:6	F	param F
+path	src/registry.rs:113:6	Self	Self
+path	src/registry.rs:114:2	CustomSpawn	crate::registry::CustomSpawn
+path	src/registry.rs:114:2	F	param F
+path	src/registry.rs:114:2	FnMut	core::ops::function::FnMut
+path	src/registry.rs:114:2	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:114:2	io::Result	core::io::error::Result
+path	src/registry.rs:125:6	Self	Self
+path	src/registry.rs:125:6	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:125:6	io::Result	core::io::error::Result
+path	src/registry.rs:126:2	CustomSpawn	crate::registry::CustomSpawn
+path	src/registry.rs:126:2	F	param F
+path	src/registry.rs:126:2	FnMut	core::ops::function::FnMut
+path	src/registry.rs:126:2	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:126:2	ThreadSpawn	crate::registry::ThreadSpawn
+path	src/registry.rs:126:2	io::Result	core::io::error::Result
+path	src/registry.rs:235:6	Self	Self
+path	src/registry.rs:236:2	Drop	core::ops::drop::Drop
+path	src/registry.rs:236:2	Terminator	crate::registry::Terminator
+path	src/registry.rs:322:6	Arc	alloc::rcs::arc::Arc
+path	src/registry.rs:322:6	Result	core::result::Result
+path	src/registry.rs:322:6	S	param S
+path	src/registry.rs:322:6	Self	Self
+path	src/registry.rs:322:6	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/registry.rs:322:6	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/registry.rs:322:6	ThreadSpawn	crate::registry::ThreadSpawn
+path	src/registry.rs:334:6	Arc	alloc::rcs::arc::Arc
+path	src/registry.rs:334:6	Registry	crate::registry::Registry
+path	src/registry.rs:348:6	usize	primitive
+path	src/registry.rs:35:6	Self	Self
+path	src/registry.rs:35:6	usize	primitive
+path	src/registry.rs:360:6	Option	core::option::Option
+path	src/registry.rs:360:6	Self	Self
+path	src/registry.rs:360:6	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:369:6	RegistryId	crate::registry::RegistryId
+path	src/registry.rs:369:6	Self	Self
+path	src/registry.rs:373:6	Self	Self
+path	src/registry.rs:373:6	usize	primitive
+path	src/registry.rs:384:6	FnOnce	core::ops::function::FnOnce
+path	src/registry.rs:384:6	Self	Self
+path	src/registry.rs:394:6	Self	Self
+path	src/registry.rs:40:6	Option	core::option::Option
+path	src/registry.rs:40:6	Self	Self
+path	src/registry.rs:40:6	str	primitive
+path	src/registry.rs:423:6	JobRef	crate::job::JobRef
+path	src/registry.rs:423:6	Self	Self
+path	src/registry.rs:444:6	JobRef	crate::job::JobRef
+path	src/registry.rs:444:6	Self	Self
+path	src/registry.rs:448:6	Self	Self
+path	src/registry.rs:448:6	bool	primitive
+path	src/registry.rs:458:6	JobRef	crate::job::JobRef
+path	src/registry.rs:458:6	Option	core::option::Option
+path	src/registry.rs:458:6	Self	Self
+path	src/registry.rs:45:6	Option	core::option::Option
+path	src/registry.rs:45:6	Self	Self
+path	src/registry.rs:45:6	usize	primitive
+path	src/registry.rs:489:6	ExactSizeIterator	core::iter::traits::exact_size::ExactSizeIterator
+path	src/registry.rs:489:6	JobRef	crate::job::JobRef
+path	src/registry.rs:489:6	Self	Self
+path	src/registry.rs:514:6	FnOnce	core::ops::function::FnOnce
+path	src/registry.rs:514:6	OP	param OP
+path	src/registry.rs:514:6	R	param R
+path	src/registry.rs:514:6	Self	Self
+path	src/registry.rs:514:6	Send	core::marker::Send
+path	src/registry.rs:514:6	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:514:6	bool	primitive
+path	src/registry.rs:51:6	Self	Self
+path	src/registry.rs:52:2	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:540:6	FnOnce	core::ops::function::FnOnce
+path	src/registry.rs:540:6	OP	param OP
+path	src/registry.rs:540:6	R	param R
+path	src/registry.rs:540:6	Self	Self
+path	src/registry.rs:540:6	Send	core::marker::Send
+path	src/registry.rs:540:6	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:540:6	bool	primitive
+path	src/registry.rs:563:6	FnOnce	core::ops::function::FnOnce
+path	src/registry.rs:563:6	OP	param OP
+path	src/registry.rs:563:6	R	param R
+path	src/registry.rs:563:6	Self	Self
+path	src/registry.rs:563:6	Send	core::marker::Send
+path	src/registry.rs:563:6	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:563:6	bool	primitive
+path	src/registry.rs:589:6	Self	Self
+path	src/registry.rs:600:6	Self	Self
+path	src/registry.rs:605:6	Self	Self
+path	src/registry.rs:605:6	usize	primitive
+path	src/registry.rs:606:2	Registry	crate::registry::Registry
+path	src/registry.rs:62:6	Self	Self
+path	src/registry.rs:62:6	fmt::Formatter	core::fmt::Formatter
+path	src/registry.rs:62:6	fmt::Result	core::fmt::Result
+path	src/registry.rs:63:2	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:63:2	fmt::Debug	core::fmt::Debug
+path	src/registry.rs:641:6	JobRef	crate::job::JobRef
+path	src/registry.rs:641:6	Stealer	crossbeam_deque::deque::Stealer
+path	src/registry.rs:641:6	ThreadInfo	crate::registry::ThreadInfo
+path	src/registry.rs:642:2	ThreadInfo	crate::registry::ThreadInfo
+path	src/registry.rs:684:6	Self	Self
+path	src/registry.rs:684:6	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:685:2	From	core::convert::From
+path	src/registry.rs:685:2	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:685:2	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:694:6	Self	Self
+path	src/registry.rs:695:2	Drop	core::ops::drop::Drop
+path	src/registry.rs:695:2	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:704:6	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:713:6	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:719:6	Arc	alloc::rcs::arc::Arc
+path	src/registry.rs:719:6	Registry	crate::registry::Registry
+path	src/registry.rs:719:6	Self	Self
+path	src/registry.rs:725:6	Self	Self
+path	src/registry.rs:725:6	usize	primitive
+path	src/registry.rs:732:6	JobRef	crate::job::JobRef
+path	src/registry.rs:732:6	Self	Self
+path	src/registry.rs:737:6	JobRef	crate::job::JobRef
+path	src/registry.rs:737:6	Self	Self
+path	src/registry.rs:742:6	Self	Self
+path	src/registry.rs:742:6	bool	primitive
+path	src/registry.rs:763:6	JobRef	crate::job::JobRef
+path	src/registry.rs:763:6	Option	core::option::Option
+path	src/registry.rs:763:6	Self	Self
+path	src/registry.rs:767:6	Self	Self
+path	src/registry.rs:767:6	bool	primitive
+path	src/registry.rs:777:6	AsCoreLatch	crate::latch::AsCoreLatch
+path	src/registry.rs:777:6	L	param L
+path	src/registry.rs:777:6	Self	Self
+path	src/registry.rs:777:6	Sized	core::marker::Sized
+path	src/registry.rs:817:6	CoreLatch	crate::latch::CoreLatch
+path	src/registry.rs:817:6	Self	Self
+path	src/registry.rs:831:6	Self	Self
+path	src/registry.rs:842:6	JobRef	crate::job::JobRef
+path	src/registry.rs:842:6	Option	core::option::Option
+path	src/registry.rs:842:6	Self	Self
+path	src/registry.rs:852:6	Self	Self
+path	src/registry.rs:852:6	Yield	crate::thread_pool::Yield
+path	src/registry.rs:862:6	Self	Self
+path	src/registry.rs:862:6	Yield	crate::thread_pool::Yield
+path	src/registry.rs:867:6	JobRef	crate::job::JobRef
+path	src/registry.rs:867:6	Self	Self
+path	src/registry.rs:905:6	JobRef	crate::job::JobRef
+path	src/registry.rs:905:6	Option	core::option::Option
+path	src/registry.rs:905:6	Self	Self
+path	src/registry.rs:906:2	WorkerThread	crate::registry::WorkerThread
+path	src/registry.rs:97:6	Self	Self
+path	src/registry.rs:97:6	ThreadBuilder	crate::registry::ThreadBuilder
+path	src/registry.rs:97:6	io::Result	core::io::error::Result
+path	src/registry.rs:986:6	Self	Self
+path	src/registry.rs:98:2	DefaultSpawn	crate::registry::DefaultSpawn
+path	src/registry.rs:98:2	ThreadSpawn	crate::registry::ThreadSpawn
+path	src/registry.rs:996:6	Self	Self
+path	src/registry.rs:996:6	u64	primitive
+path	src/scope/mod.rs:469:6	Arc	alloc::rcs::arc::Arc
+path	src/scope/mod.rs:469:6	Option	core::option::Option
+path	src/scope/mod.rs:469:6	Registry	crate::registry::Registry
+path	src/scope/mod.rs:469:6	Self	Self
+path	src/scope/mod.rs:469:6	WorkerThread	crate::registry::WorkerThread
+path	src/scope/mod.rs:539:6	BODY	param BODY
+path	src/scope/mod.rs:539:6	FnOnce	core::ops::function::FnOnce
+path	src/scope/mod.rs:539:6	Scope	crate::scope::Scope
+path	src/scope/mod.rs:539:6	Self	Self
+path	src/scope/mod.rs:539:6	Send	core::marker::Send
+path	src/scope/mod.rs:558:6	BODY	param BODY
+path	src/scope/mod.rs:558:6	BroadcastContext	crate::broadcast::BroadcastContext
+path	src/scope/mod.rs:558:6	Fn	core::ops::function::Fn
+path	src/scope/mod.rs:558:6	Scope	crate::scope::Scope
+path	src/scope/mod.rs:558:6	Self	Self
+path	src/scope/mod.rs:558:6	Send	core::marker::Send
+path	src/scope/mod.rs:558:6	Sync	core::marker::Sync
+path	src/scope/mod.rs:559:2	Scope	crate::scope::Scope
+path	src/scope/mod.rs:567:6	Arc	alloc::rcs::arc::Arc
+path	src/scope/mod.rs:567:6	Option	core::option::Option
+path	src/scope/mod.rs:567:6	Registry	crate::registry::Registry
+path	src/scope/mod.rs:567:6	Self	Self
+path	src/scope/mod.rs:567:6	WorkerThread	crate::registry::WorkerThread
+path	src/scope/mod.rs:604:6	BODY	param BODY
+path	src/scope/mod.rs:604:6	FnOnce	core::ops::function::FnOnce
+path	src/scope/mod.rs:604:6	ScopeFifo	crate::scope::ScopeFifo
+path	src/scope/mod.rs:604:6	Self	Self
+path	src/scope/mod.rs:604:6	Send	core::marker::Send
+path	src/scope/mod.rs:623:6	BODY	param BODY
+path	src/scope/mod.rs:623:6	BroadcastContext	crate::broadcast::BroadcastContext
+path	src/scope/mod.rs:623:6	Fn	core::ops::function::Fn
+path	src/scope/mod.rs:623:6	ScopeFifo	crate::scope::ScopeFifo
+path	src/scope/mod.rs:623:6	Self	Self
+path	src/scope/mod.rs:623:6	Send	core::marker::Send
+path	src/scope/mod.rs:623:6	Sync	core::marker::Sync
+path	src/scope/mod.rs:624:2	ScopeFifo	crate::scope::ScopeFifo
+path	src/scope/mod.rs:640:6	Arc	alloc::rcs::arc::Arc
+path	src/scope/mod.rs:640:6	Option	core::option::Option
+path	src/scope/mod.rs:640:6	Registry	crate::registry::Registry
+path	src/scope/mod.rs:640:6	Self	Self
+path	src/scope/mod.rs:640:6	WorkerThread	crate::registry::WorkerThread
+path	src/scope/mod.rs:650:6	Box	alloc::boxed::Box
+path	src/scope/mod.rs:650:6	FUNC	param FUNC
+path	src/scope/mod.rs:650:6	FnOnce	core::ops::function::FnOnce
+path	src/scope/mod.rs:650:6	HeapJob	crate::job::HeapJob
+path	src/scope/mod.rs:650:6	JobRef	crate::job::JobRef
+path	src/scope/mod.rs:650:6	Self	Self
+path	src/scope/mod.rs:650:6	Send	core::marker::Send
+path	src/scope/mod.rs:663:6	Arc	alloc::rcs::arc::Arc
+path	src/scope/mod.rs:663:6	ArcJob	crate::job::ArcJob
+path	src/scope/mod.rs:663:6	FUNC	param FUNC
+path	src/scope/mod.rs:663:6	Fn	core::ops::function::Fn
+path	src/scope/mod.rs:663:6	Self	Self
+path	src/scope/mod.rs:663:6	Send	core::marker::Send
+path	src/scope/mod.rs:663:6	Sync	core::marker::Sync
+path	src/scope/mod.rs:675:6	FUNC	param FUNC
+path	src/scope/mod.rs:675:6	FnOnce	core::ops::function::FnOnce
+path	src/scope/mod.rs:675:6	Option	core::option::Option
+path	src/scope/mod.rs:675:6	R	param R
+path	src/scope/mod.rs:675:6	Self	Self
+path	src/scope/mod.rs:675:6	WorkerThread	crate::registry::WorkerThread
+path	src/scope/mod.rs:684:6	FUNC	param FUNC
+path	src/scope/mod.rs:684:6	FnOnce	core::ops::function::FnOnce
+path	src/scope/mod.rs:684:6	Self	Self
+path	src/scope/mod.rs:702:6	FUNC	param FUNC
+path	src/scope/mod.rs:702:6	FnOnce	core::ops::function::FnOnce
+path	src/scope/mod.rs:702:6	Option	core::option::Option
+path	src/scope/mod.rs:702:6	R	param R
+path	src/scope/mod.rs:702:6	Self	Self
+path	src/scope/mod.rs:721:6	Any	core::any::Any
+path	src/scope/mod.rs:721:6	Box	alloc::boxed::Box
+path	src/scope/mod.rs:721:6	Self	Self
+path	src/scope/mod.rs:721:6	Send	core::marker::Send
+path	src/scope/mod.rs:732:6	Self	Self
+path	src/scope/mod.rs:733:2	ScopeBase	crate::scope::ScopeBase
+path	src/scope/mod.rs:742:6	Self	Self
+path	src/scope/mod.rs:742:6	fmt::Formatter	core::fmt::Formatter
+path	src/scope/mod.rs:742:6	fmt::Result	core::fmt::Result
+path	src/scope/mod.rs:743:2	Scope	crate::scope::Scope
+path	src/scope/mod.rs:743:2	fmt::Debug	core::fmt::Debug
+path	src/scope/mod.rs:753:6	Self	Self
+path	src/scope/mod.rs:753:6	fmt::Formatter	core::fmt::Formatter
+path	src/scope/mod.rs:753:6	fmt::Result	core::fmt::Result
+path	src/scope/mod.rs:754:2	ScopeFifo	crate::scope::ScopeFifo
+path	src/scope/mod.rs:754:2	fmt::Debug	core::fmt::Debug
+path	src/scope/mod.rs:763:45	ScopePtr	crate::scope::ScopePtr
+path	src/scope/mod.rs:763:45	Send	core::marker::Send
+path	src/scope/mod.rs:763:45	Sync	core::marker::Sync
+path	src/scope/mod.rs:763:45	T	param T
+path	src/scope/mod.rs:766:45	ScopePtr	crate::scope::ScopePtr
+path	src/scope/mod.rs:766:45	Sync	core::marker::Sync
+path	src/scope/mod.rs:766:45	T	param T
+path	src/scope/mod.rs:772:6	Self	Self
+path	src/scope/mod.rs:772:6	T	param T
+path	src/scope/mod.rs:773:2	ScopePtr	crate::scope::ScopePtr
+path	src/scope/mod.rs:773:2	T	param T
+path	src/sleep/counters.rs:103:6	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:103:6	Ordering	core::sync::atomic::Ordering
+path	src/sleep/counters.rs:103:6	Self	Self
+path	src/sleep/counters.rs:110:6	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:110:6	Ordering	core::sync::atomic::Ordering
+path	src/sleep/counters.rs:110:6	Self	Self
+path	src/sleep/counters.rs:110:6	bool	primitive
+path	src/sleep/counters.rs:122:6	Self	Self
+path	src/sleep/counters.rs:143:6	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:143:6	Fn	core::ops::function::Fn
+path	src/sleep/counters.rs:143:6	JobsEventCounter	crate::sleep::counters::JobsEventCounter
+path	src/sleep/counters.rs:143:6	Self	Self
+path	src/sleep/counters.rs:143:6	bool	primitive
+path	src/sleep/counters.rs:169:6	Self	Self
+path	src/sleep/counters.rs:169:6	usize	primitive
+path	src/sleep/counters.rs:189:6	Self	Self
+path	src/sleep/counters.rs:206:6	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:206:6	Self	Self
+path	src/sleep/counters.rs:206:6	bool	primitive
+path	src/sleep/counters.rs:207:2	AtomicCounters	crate::sleep::counters::AtomicCounters
+path	src/sleep/counters.rs:223:6	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:223:6	usize	primitive
+path	src/sleep/counters.rs:232:6	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:232:6	Self	Self
+path	src/sleep/counters.rs:237:6	JobsEventCounter	crate::sleep::counters::JobsEventCounter
+path	src/sleep/counters.rs:237:6	Self	Self
+path	src/sleep/counters.rs:244:6	Self	Self
+path	src/sleep/counters.rs:244:6	usize	primitive
+path	src/sleep/counters.rs:255:6	Self	Self
+path	src/sleep/counters.rs:255:6	usize	primitive
+path	src/sleep/counters.rs:260:6	Self	Self
+path	src/sleep/counters.rs:260:6	usize	primitive
+path	src/sleep/counters.rs:261:2	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:272:6	Self	Self
+path	src/sleep/counters.rs:272:6	std::fmt::Formatter	core::fmt::Formatter
+path	src/sleep/counters.rs:272:6	std::fmt::Result	core::fmt::Result
+path	src/sleep/counters.rs:273:2	Counters	crate::sleep::counters::Counters
+path	src/sleep/counters.rs:273:2	std::fmt::Debug	core::fmt::Debug
+path	src/sleep/counters.rs:30:77	JobsEventCounter	crate::sleep::counters::JobsEventCounter
+path	src/sleep/counters.rs:35:6	Self	Self
+path	src/sleep/counters.rs:35:6	usize	primitive
+path	src/sleep/counters.rs:44:6	Self	Self
+path	src/sleep/counters.rs:44:6	bool	primitive
+path	src/sleep/counters.rs:52:6	Self	Self
+path	src/sleep/counters.rs:52:6	bool	primitive
+path	src/sleep/counters.rs:53:2	JobsEventCounter	crate::sleep::counters::JobsEventCounter
+path	src/sleep/counters.rs:95:6	AtomicCounters	crate::sleep::counters::AtomicCounters
+path	src/sleep/mod.rs:108:6	CoreLatch	crate::latch::CoreLatch
+path	src/sleep/mod.rs:108:6	FnOnce	core::ops::function::FnOnce
+path	src/sleep/mod.rs:108:6	IdleState	crate::sleep::IdleState
+path	src/sleep/mod.rs:108:6	Self	Self
+path	src/sleep/mod.rs:108:6	bool	primitive
+path	src/sleep/mod.rs:115:6	JobsEventCounter	crate::sleep::counters::JobsEventCounter
+path	src/sleep/mod.rs:115:6	Self	Self
+path	src/sleep/mod.rs:194:6	CoreLatch	crate::latch::CoreLatch
+path	src/sleep/mod.rs:194:6	FnOnce	core::ops::function::FnOnce
+path	src/sleep/mod.rs:194:6	IdleState	crate::sleep::IdleState
+path	src/sleep/mod.rs:194:6	Self	Self
+path	src/sleep/mod.rs:194:6	bool	primitive
+path	src/sleep/mod.rs:202:6	Self	Self
+path	src/sleep/mod.rs:202:6	usize	primitive
+path	src/sleep/mod.rs:221:6	Self	Self
+path	src/sleep/mod.rs:221:6	bool	primitive
+path	src/sleep/mod.rs:221:6	u32	primitive
+path	src/sleep/mod.rs:238:6	Self	Self
+path	src/sleep/mod.rs:238:6	bool	primitive
+path	src/sleep/mod.rs:238:6	u32	primitive
+path	src/sleep/mod.rs:272:6	Self	Self
+path	src/sleep/mod.rs:272:6	bool	primitive
+path	src/sleep/mod.rs:272:6	u32	primitive
+path	src/sleep/mod.rs:286:6	Self	Self
+path	src/sleep/mod.rs:286:6	u32	primitive
+path	src/sleep/mod.rs:311:6	Self	Self
+path	src/sleep/mod.rs:311:6	bool	primitive
+path	src/sleep/mod.rs:311:6	usize	primitive
+path	src/sleep/mod.rs:312:2	Sleep	crate::sleep::Sleep
+path	src/sleep/mod.rs:318:6	Self	Self
+path	src/sleep/mod.rs:323:6	Self	Self
+path	src/sleep/mod.rs:324:2	IdleState	crate::sleep::IdleState
+path	src/sleep/mod.rs:66:6	Sleep	crate::sleep::Sleep
+path	src/sleep/mod.rs:66:6	usize	primitive
+path	src/sleep/mod.rs:77:6	IdleState	crate::sleep::IdleState
+path	src/sleep/mod.rs:77:6	Self	Self
+path	src/sleep/mod.rs:77:6	usize	primitive
+path	src/sleep/mod.rs:85:6	Self	Self
+path	src/thread_pool/mod.rs:143:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:143:6	OP	param OP
+path	src/thread_pool/mod.rs:143:6	R	param R
+path	src/thread_pool/mod.rs:143:6	Self	Self
+path	src/thread_pool/mod.rs:143:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:194:6	BroadcastContext	crate::broadcast::BroadcastContext
+path	src/thread_pool/mod.rs:194:6	Fn	core::ops::function::Fn
+path	src/thread_pool/mod.rs:194:6	OP	param OP
+path	src/thread_pool/mod.rs:194:6	R	param R
+path	src/thread_pool/mod.rs:194:6	Self	Self
+path	src/thread_pool/mod.rs:194:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:194:6	Sync	core::marker::Sync
+path	src/thread_pool/mod.rs:194:6	Vec	alloc::vec::Vec
+path	src/thread_pool/mod.rs:209:6	Self	Self
+path	src/thread_pool/mod.rs:209:6	usize	primitive
+path	src/thread_pool/mod.rs:235:6	Option	core::option::Option
+path	src/thread_pool/mod.rs:235:6	Self	Self
+path	src/thread_pool/mod.rs:235:6	usize	primitive
+path	src/thread_pool/mod.rs:262:6	Option	core::option::Option
+path	src/thread_pool/mod.rs:262:6	Self	Self
+path	src/thread_pool/mod.rs:262:6	bool	primitive
+path	src/thread_pool/mod.rs:275:6	A	param A
+path	src/thread_pool/mod.rs:275:6	B	param B
+path	src/thread_pool/mod.rs:275:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:275:6	RA	param RA
+path	src/thread_pool/mod.rs:275:6	RB	param RB
+path	src/thread_pool/mod.rs:275:6	Self	Self
+path	src/thread_pool/mod.rs:275:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:289:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:289:6	OP	param OP
+path	src/thread_pool/mod.rs:289:6	R	param R
+path	src/thread_pool/mod.rs:289:6	Scope	crate::scope::Scope
+path	src/thread_pool/mod.rs:289:6	Self	Self
+path	src/thread_pool/mod.rs:289:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:304:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:304:6	OP	param OP
+path	src/thread_pool/mod.rs:304:6	R	param R
+path	src/thread_pool/mod.rs:304:6	ScopeFifo	crate::scope::ScopeFifo
+path	src/thread_pool/mod.rs:304:6	Self	Self
+path	src/thread_pool/mod.rs:304:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:316:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:316:6	OP	param OP
+path	src/thread_pool/mod.rs:316:6	R	param R
+path	src/thread_pool/mod.rs:316:6	Scope	crate::scope::Scope
+path	src/thread_pool/mod.rs:316:6	Self	Self
+path	src/thread_pool/mod.rs:328:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:328:6	OP	param OP
+path	src/thread_pool/mod.rs:328:6	R	param R
+path	src/thread_pool/mod.rs:328:6	ScopeFifo	crate::scope::ScopeFifo
+path	src/thread_pool/mod.rs:328:6	Self	Self
+path	src/thread_pool/mod.rs:344:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:344:6	OP	param OP
+path	src/thread_pool/mod.rs:344:6	Self	Self
+path	src/thread_pool/mod.rs:344:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:360:6	FnOnce	core::ops::function::FnOnce
+path	src/thread_pool/mod.rs:360:6	OP	param OP
+path	src/thread_pool/mod.rs:360:6	Self	Self
+path	src/thread_pool/mod.rs:360:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:372:6	BroadcastContext	crate::broadcast::BroadcastContext
+path	src/thread_pool/mod.rs:372:6	Fn	core::ops::function::Fn
+path	src/thread_pool/mod.rs:372:6	OP	param OP
+path	src/thread_pool/mod.rs:372:6	Self	Self
+path	src/thread_pool/mod.rs:372:6	Send	core::marker::Send
+path	src/thread_pool/mod.rs:372:6	Sync	core::marker::Sync
+path	src/thread_pool/mod.rs:384:6	Option	core::option::Option
+path	src/thread_pool/mod.rs:384:6	Self	Self
+path	src/thread_pool/mod.rs:384:6	Yield	crate::thread_pool::Yield
+path	src/thread_pool/mod.rs:396:6	Option	core::option::Option
+path	src/thread_pool/mod.rs:396:6	Self	Self
+path	src/thread_pool/mod.rs:396:6	Yield	crate::thread_pool::Yield
+path	src/thread_pool/mod.rs:397:2	ThreadPool	crate::thread_pool::ThreadPool
+path	src/thread_pool/mod.rs:402:6	Self	Self
+path	src/thread_pool/mod.rs:403:2	Drop	core::ops::drop::Drop
+path	src/thread_pool/mod.rs:403:2	ThreadPool	crate::thread_pool::ThreadPool
+path	src/thread_pool/mod.rs:411:6	Self	Self
+path	src/thread_pool/mod.rs:411:6	fmt::Formatter	core::fmt::Formatter
+path	src/thread_pool/mod.rs:411:6	fmt::Result	core::fmt::Result
+path	src/thread_pool/mod.rs:412:2	ThreadPool	crate::thread_pool::ThreadPool
+path	src/thread_pool/mod.rs:412:2	fmt::Debug	core::fmt::Debug
+path	src/thread_pool/mod.rs:56:6	Box	alloc::boxed::Box
+path	src/thread_pool/mod.rs:56:6	Error	core::error::Error
+path	src/thread_pool/mod.rs:56:6	Result	core::result::Result
+path	src/thread_pool/mod.rs:56:6	ThreadPool	crate::thread_pool::ThreadPool
+path	src/thread_pool/mod.rs:56:6	crate::Configuration	crate::Configuration
+path	src/thread_pool/mod.rs:66:6	Result	core::result::Result
+path	src/thread_pool/mod.rs:66:6	S	param S
+path	src/thread_pool/mod.rs:66:6	ThreadPool	crate::thread_pool::ThreadPool
+path	src/thread_pool/mod.rs:66:6	ThreadPoolBuildError	crate::ThreadPoolBuildError
+path	src/thread_pool/mod.rs:66:6	ThreadPoolBuilder	crate::ThreadPoolBuilder
+path	src/thread_pool/mod.rs:66:6	ThreadSpawn	crate::registry::ThreadSpawn
+path	src/unwind.rs:30:6	Self	Self
+path	src/unwind.rs:31:2	AbortIfPanic	crate::unwind::AbortIfPanic
+path	src/unwind.rs:31:2	Drop	core::ops::drop::Drop
