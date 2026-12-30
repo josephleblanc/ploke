@@ -796,6 +796,12 @@ fn open_file_syn1(
     let mut active = Active::new(&active_cfg, logical_module_path.clone(), None);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &mut active)?;
     let decided = active.decided;
+    if active_cfg.is_dependency()
+        && !only_names
+        && !attribute_processing_syn1::should_include_item(&file.attrs, &active_cfg)
+    {
+        file.items.clear();
+    }
     let checked = supported_syntax::check_file_syn1(&file)?;
     let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions, &decided);
 
@@ -1288,8 +1294,10 @@ fn open_file(
     let mut active = Active::new(&active_cfg, logical_module_path.clone(), None);
     cfg_attr::syn2_file::add_active_attributes(&mut file, &mut active)?;
     let decided = active.decided;
-    // `#![cfg(..)]` at the start of the file. For other packages the items stay, with the condition on the module.
-    if active_cfg.is_std() && !attribute_processing::should_include_item(&file.attrs, &active_cfg) {
+    // `#![cfg(..)]` at the start of the file. In a package of the user the items stay, with the condition on the module.
+    if (active_cfg.is_std() || active_cfg.is_dependency() && !only_names)
+        && !attribute_processing::should_include_item(&file.attrs, &active_cfg)
+    {
         file.items.clear();
     }
     let checked = supported_syntax::check_file_for(&active_cfg, &file)?;

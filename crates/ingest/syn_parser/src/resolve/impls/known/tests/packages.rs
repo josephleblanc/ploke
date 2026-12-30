@@ -16,6 +16,7 @@ const BASE: &str = "
         pub struct Bulb;
         pub enum Colour { Red, Blue(u8) }
     }
+    mod off;
     mod inner { pub struct Hidden; }
     pub fn hidden() -> inner::Hidden { loop {} }";
 const MIDDLE: &str = "
@@ -59,6 +60,8 @@ fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[T
     let folder = tempfile::tempdir().expect("a folder");
     let folder = folder.path();
     write(folder, "base", &[], BASE);
+    let off = "#![cfg(feature = \"off\")] impl crate::Glow for u32 {}";
+    std::fs::write(folder.join("base/src/off.rs"), off).expect("a file");
     write(folder, "maker", &[], "#[proc_macro_derive(Make)] pub fn make() {}");
     let manifest = folder.join("maker/Cargo.toml");
     let text = std::fs::read_to_string(&manifest).expect("a file");
@@ -150,6 +153,7 @@ fn an_impl_counts_wherever_it_is() {
         fn number() where u16: middle::Glow {}
         fn none() where middle::Own: middle::Shine {}
         fn no_number() where u8: middle::Glow {}
+        fn off() where u32: middle::Glow {}
         fn noisy() where noisy::Loud: base::Glow {}
         fn unread() where base::Lamp: gone::Blink {}";
     with_packages(library, &[], |impls, _| {
@@ -163,7 +167,7 @@ fn an_impl_counts_wherever_it_is() {
         for name in ["both", "other", "mine", "number"] {
             assert_eq!(holds(name), Ok(true), "{name}");
         }
-        for name in ["none", "no_number"] {
+        for name in ["none", "no_number", "off"] {
             assert_eq!(holds(name), Ok(false), "{name}");
         }
         let because = |name: &str| {
