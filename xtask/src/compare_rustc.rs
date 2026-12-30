@@ -9,6 +9,7 @@
 
 mod bodies;
 mod links;
+mod reach;
 mod signatures;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -60,8 +61,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .iter()
                 .try_for_each(|package| record_bodies(package))
         }
+        ["--record-reach"] => reach::record(),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
