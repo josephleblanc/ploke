@@ -32,8 +32,8 @@ use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
-    CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId, MacroCallOwner,
-    ModuleNode, PrimaryNodeId,
+    AnyNodeId, CallGap, CallOutcome, FileSpan, ImportKind, ItemSpan, MacroCallNodeId,
+    MacroCallOwner, ModuleNode, PrimaryNodeId,
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
@@ -79,7 +79,14 @@ impl MadeText {
 impl Source {
     /// Whether this is the impl of a built-in derive. The bodies in it are empty, since only the compiler knows them.
     pub(crate) fn is_derived(&self) -> bool {
-        matches!(self, Self::Made(made) if made.is_derived)
+        self.derived().is_some()
+    }
+
+    pub(crate) fn derived(&self) -> Option<&Derived> {
+        match self {
+            Self::Made(made) => made.derived.as_ref(),
+            Self::File(_) => None,
+        }
     }
 
     fn text(&self, bytes: Range<usize>) -> &str {
@@ -113,7 +120,18 @@ pub(crate) struct MadeText {
     pub(crate) depth: usize,
     /// How many calls this one is inside of.
     pub(crate) level: usize,
-    is_derived: bool,
+    derived: Option<Derived>,
+}
+
+/// Where the types in the impl of a derive belong. An item has many such impls with the same few types in them.
+#[derive(Debug)]
+pub(crate) struct Derived {
+    /// The struct, enum or union, which `Self` means in all of its impls.
+    pub(crate) item: AnyNodeId,
+    /// Where the item stands. A type without `Self` and without a parameter means the same for all items there.
+    pub(crate) place: AnyNodeId,
+    /// The names of the parameters. They belong to one impl.
+    pub(crate) params: Arc<[String]>,
 }
 
 /// A step in the text of a file.
@@ -196,6 +214,8 @@ pub(crate) struct Call {
 pub(crate) struct Derives {
     /// What they need of the item, or why it cannot be read.
     pub(crate) item: Result<DeriveItem, String>,
+    /// See [`Derived::params`].
+    pub(crate) params: Arc<[String]>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
     /// How many calls the item is inside of.
@@ -1476,7 +1496,7 @@ impl Walk {
             cfgs: call.site.own_cfgs.clone(),
             depth: call.site.scopes.len(),
             level,
-            is_derived: false,
+            derived: None,
         };
         let place = MadePlace {
             owner: call.site.owner,
@@ -1523,16 +1543,21 @@ fn expand_derive(
     let item = item.map_err(|error| CallGap::Derive(error.clone()))?;
     let made = item.expand(derive);
     let made = made.map_err(|error| CallGap::Derive(error.to_string()))?;
-    let tokens = Tokens::made(&made).map_err(|error| CallGap::Derive(error.to_string()))?;
+    let call = &file.state.code_graph.macro_calls[index];
+    let on = call.derives_on.expect("the call is a derive");
     let text = MadeText {
-        call: file.state.code_graph.macro_calls[index].id,
-        tokens,
+        call: call.id,
+        tokens: Tokens::unread(made),
         outer: None,
         outermost: Arc::default(),
         cfgs: derives.site.own_cfgs.clone(),
         depth: derives.site.scopes.len(),
         level: derives.level + 1,
-        is_derived: true,
+        derived: Some(Derived {
+            item: on.into(),
+            place: derives.site.owner.into(),
+            params: derives.params.clone(),
+        }),
     };
     let place = MadePlace {
         owner: derives.site.owner,

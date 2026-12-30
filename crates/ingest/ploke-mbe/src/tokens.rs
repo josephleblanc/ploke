@@ -163,13 +163,12 @@ impl Tokens {
         Ok(tokens)
     }
 
-    /// The tokens of a text that no file has, such as the impl of a derive.
-    pub fn made(text: &str) -> Result<Self, LexError> {
-        let mut tokens = Self::written(text.parse()?, text);
-        for token in &mut tokens.table {
-            token.origin = Origin::MADE;
+    /// A text of which nobody asks for single tokens: the impl of a derive. No file has it, and it has no calls.
+    pub fn unread(text: String) -> Self {
+        Self {
+            text,
+            ..Self::default()
         }
-        Ok(tokens)
     }
 
     /// Where these bytes of a made text stand in the file, if `call` has them word for word in one piece.

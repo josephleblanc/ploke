@@ -39,9 +39,7 @@ fn impls(graph: &ParsedCodeGraph) -> BTreeSet<String> {
             assert_eq!(call_of(graph, method.span).0.id, call.id);
         }
         let methods: Vec<_> = node.methods.iter().map(|it| it.name.as_str()).collect();
-        let text = text
-            .strip_prefix("#[automatically_derived] impl")
-            .expect("an impl");
+        let text = text.strip_prefix("impl").expect("an impl");
         let head = text.split_once('{').expect("a body").0.trim();
         let (path, methods) = (call.path.join("::"), methods.join(" "));
         found.insert(format!(

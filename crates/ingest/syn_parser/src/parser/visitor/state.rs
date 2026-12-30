@@ -85,6 +85,8 @@ pub struct VisitorState {
 
     /// The types in `code_graph`.
     pub(crate) type_ids: HashSet<AnyTypeId>,
+    /// The owner of the type that is read, if it is not the scope around it. See [`Self::with_type_owner`].
+    pub(crate) type_owner: Option<AnyNodeId>,
     /// What the parsed text is missing. Only `code_visitor_syn1.rs` has such words.
     pub(super) new_words: NewWords,
 }
@@ -153,6 +155,7 @@ impl VisitorState {
             linked: Default::default(),
             repeats: HashMap::new(),
             type_ids: HashSet::new(),
+            type_owner: None,
             new_words: NewWords::default(),
         }
     }
@@ -267,7 +270,9 @@ impl VisitorState {
                 };
                 let builds = &self.code_graph.macro_calls[calls.clone()];
                 let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
+                let params = item.iter().flat_map(DeriveItem::names_of_params);
                 self.entries.push(Entry::Derives(Derives {
+                    params: params.map(str::to_string).collect(),
                     item,
                     builds: self.active_cfg.builds(builds),
                     calls,
