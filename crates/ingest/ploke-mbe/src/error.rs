@@ -90,4 +90,9 @@ pub enum DeriveFault {
     DefaultArguments,
     #[error("only a variant of an enum can have `#[default]`")]
     DefaultPlace,
+    #[error("only a struct, an enum or a union can have a derive")]
+    Place,
+    /// Found by rustc as two impls of the same trait for a type.
+    #[error("the item has this derive a second time")]
+    Repeated,
 }

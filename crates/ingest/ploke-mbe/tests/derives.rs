@@ -266,7 +266,7 @@ fn what_rustc_refuses_is_refused_at_the_same_line() {
         let Some(error) = error.strip_prefix("derives_rejected.rs:") else {
             continue;
         };
-        // On another item than a type. The parser does not ask for a derive there.
+        // On another item than a type. `syn_parser` finds those: `a_derive_that_rustc_refuses_says_why`.
         if error.contains("may only be applied to") {
             continue;
         }

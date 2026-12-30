@@ -86,6 +86,16 @@ impl DeriveItem {
         self.params.iter().map(Param::name).chain([HASHER])
     }
 
+    /// The item as `self`, which has the types that macro calls made, with what rustc says to the text with the calls:
+    /// a derive comes before the calls inside its item, and refuses some.
+    pub fn as_written(self, written: Self) -> Self {
+        let projections = written.projections.and(self.projections);
+        Self {
+            projections,
+            ..self
+        }
+    }
+
     /// The impl that rustc makes for the derive, as one item.
     pub fn expand(&self, derive: BuiltinDerive) -> Result<String, DeriveError> {
         use BuiltinDerive::{Clone, Copy, Default, Eq};

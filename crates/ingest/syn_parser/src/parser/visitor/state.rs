@@ -20,7 +20,7 @@ use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
-use ploke_mbe::{DeriveInput, DeriveItem, DerivePath};
+use ploke_mbe::{DeriveFault, DeriveInput, DeriveItem, DerivePath};
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::parse::{ParseStream, Parser as _};
@@ -240,12 +240,13 @@ impl VisitorState {
         };
         let (path, home) = match kind {
             CallKind::Rules { path_start, .. } => self.macro_path(path, path_start),
-            CallKind::Attribute => (path, None),
+            CallKind::Attribute | CallKind::WrongDerive => (path, None),
         };
         let id = self.macro_call_id(&path.join("::"), outer.map(AnyNodeId::from), &cfgs);
         let gap = match kind {
             CallKind::Rules { .. } => CallGap::TurnedOff,
             CallKind::Attribute => CallGap::Attribute,
+            CallKind::WrongDerive => CallGap::Derive(DeriveFault::Place.to_string()),
         };
         if let CallKind::Rules {
             argument,
@@ -315,7 +316,7 @@ impl VisitorState {
                 let active_cfg = &self.active_cfg;
                 let is_active = |attributes: &[_]| should_include_item(attributes, active_cfg);
                 let item = match self.types.has_some() {
-                    true => self.read_with_types(item),
+                    true => self.read_with_types(item, &is_active),
                     false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
                 };
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
@@ -324,9 +325,11 @@ impl VisitorState {
                 };
                 let builds = &self.code_graph.macro_calls[calls.clone()];
                 let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
+                let failed = self.failed_calls().into();
                 let params = item.iter().flat_map(DeriveItem::names_of_params);
                 self.entries.push(Entry::Derives(Derives {
                     params: params.map(str::to_string).collect(),
+                    failed,
                     item,
                     builds: self.active_cfg.builds(builds),
                     calls,
@@ -348,8 +351,12 @@ impl VisitorState {
     }
 
     /// Reads what derives need of an item with the types that the calls in it made.
-    fn read_with_types(&self, item: DeriveInput) -> Result<DeriveItem, String> {
-        let is_active = |attributes: &[_]| should_include_item(attributes, &self.active_cfg);
+    fn read_with_types(
+        &self,
+        item: DeriveInput,
+        is_active: &dyn Fn(&[Attribute]) -> bool,
+    ) -> Result<DeriveItem, String> {
+        let written = DeriveItem::read(item, is_active).map_err(|error| error.to_string())?;
         let tokens = match item {
             DeriveInput::Struct(item) => self.with_types(item),
             DeriveInput::Enum(item) => self.with_types(item),
@@ -362,7 +369,8 @@ impl VisitorState {
             syn::Item::Union(item) => DeriveInput::Union(item),
             _ => unreachable!("only types change"),
         };
-        DeriveItem::read(item, &is_active).map_err(|error| error.to_string())
+        let read = DeriveItem::read(item, is_active).map_err(|error| error.to_string())?;
+        Ok(read.as_written(written))
     }
 
     /// Records a `#[derive(..)]` whose entries or whose item cannot be read.

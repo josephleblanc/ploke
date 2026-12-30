@@ -28,7 +28,7 @@ use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use ploke_mbe::{BuiltinDerive, DeriveItem, Edition, Piece, Tokens};
+use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveItem, Edition, Piece, Tokens};
 use rayon::prelude::*;
 
 use super::nodes::{
@@ -61,7 +61,7 @@ pub(crate) use packages::{AsDependency, Packages, Scan};
 pub use packages::{Dependency, DependencyKind, PackageSource};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
-pub(crate) use types::{Reserved, TypesOfCalls, Waiting};
+pub(crate) use types::{FailedCall, Reserved, TypesOfCalls, Waiting};
 
 /// As in rustc, if no target of the package asks for more.
 const DEEPEST: usize = 128;
@@ -151,6 +151,8 @@ pub(crate) struct Derived {
     pub(crate) place: AnyNodeId,
     /// The names of the parameters. They belong to one impl.
     pub(crate) params: Arc<[String]>,
+    /// The calls in the types of the item that were not expanded. The impl can repeat them.
+    failed: Arc<[FailedCall]>,
 }
 
 /// What a call gives before it is visited.
@@ -222,6 +224,8 @@ pub(crate) enum CallKind {
     },
     /// `#[name]` on an item.
     Attribute,
+    /// `#[derive(..)]` on an item that is not a type.
+    WrongDerive,
 }
 
 #[derive(Debug)]
@@ -248,6 +252,7 @@ pub(crate) struct Derives {
     pub(crate) item: Result<DeriveItem, String>,
     /// See [`Derived::params`].
     pub(crate) params: Arc<[String]>,
+    pub(crate) failed: Arc<[FailedCall]>,
     /// Their places in `CodeGraph::macro_calls`, in the order of the text.
     pub(crate) calls: Range<usize>,
     /// How many calls the item is inside of.
@@ -1059,6 +1064,7 @@ impl<'a> Expansion<'a> {
         work.into_par_iter().for_each(|(file, all)| {
             for (module, derives) in all {
                 with_texts(|| {
+                    let mut before = HashSet::new();
                     for index in derives.calls.clone() {
                         let question = Question {
                             module: module.clone(),
@@ -1068,9 +1074,12 @@ impl<'a> Expansion<'a> {
                             is_derive: true,
                         };
                         let derive = names.derive(rules.packages, &question);
-                        let made = derive
-                            .map_err(CallGap::from)
-                            .and_then(|derive| expand_derive(index, derive, &derives, file));
+                        let made = derive.map_err(CallGap::from).and_then(|derive| {
+                            match before.insert(derive) {
+                                true => expand_derive(index, derive, &derives, file),
+                                false => Err(CallGap::Derive(DeriveFault::Repeated.to_string())),
+                            }
+                        });
                         file.set_outcome(
                             index,
                             match made {
@@ -1705,6 +1714,7 @@ fn expand_derive(
             item: on.into(),
             place: derives.site.owner.into(),
             params: derives.params.clone(),
+            failed: derives.failed.clone(),
         }),
         included: None,
     };
