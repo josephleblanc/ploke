@@ -47,6 +47,12 @@ fn answer(impls: &Impls<'_>, node: &StructNode, is_value: bool) -> String {
 /// decide it. Whatever was asked before, the answer has to stay.
 #[track_caller]
 fn compare(lib: &str, params: &str, predicates: &str, asked: &[&str]) {
+    compare_with("", lib, params, predicates, asked);
+}
+
+/// `http` is a package that only rustc has. ploke does not know what is in it.
+#[track_caller]
+fn compare_with(http: &str, lib: &str, params: &str, predicates: &str, asked: &[&str]) {
     let args = params.split(", ").filter(|param| !param.is_empty());
     let args = args.map(|param| match param.strip_prefix("const ") {
         Some(name) => format!("[(); {}],", name.trim_end_matches(": usize")),
@@ -63,7 +69,7 @@ fn compare(lib: &str, params: &str, predicates: &str, asked: &[&str]) {
     });
     let parts: Vec<_> = parts.collect();
     let mut own = lib.to_string();
-    let mut judged = format!("#![allow(warnings)]\n{lib}\n{JUDGE}");
+    let mut judged = format!("#![allow(warnings)]\npub mod http {{ {http} }}\n{lib}\n{JUDGE}");
     let first = judged.lines().count() + 1;
     for (at, (ty, other, is_value)) in parts.iter().enumerate() {
         let sign = match is_value {
@@ -733,6 +739,65 @@ fn bounds_that_no_type_keeps() {
             "T: Shape<Unit = u8>",
             "T: Shape<Unit = u16>",
             "<T as Shape>::Unit = u8",
+        ],
+    );
+}
+
+/// What stands above `http::Far` can give a type more than its bounds say here. `generic-array` has `ArrayLength: Unsigned`,
+/// where `Unsigned` of `typenum` is `Copy`.
+#[test]
+fn a_trait_outside_can_have_others_above_it() {
+    let http = "pub trait Far: Copy + Iterator<Item = u8> {} pub trait Plain {}";
+    let lib = "pub trait Near: http::Far {} pub trait Out { type Out: http::Far; type Plain; } pub trait Every { type Out; } \
+               impl<T> Every for T { type Out = u16; }";
+    compare_with(
+        http,
+        lib,
+        "T, U, V, O",
+        "T: Near, U: http::Far, V: Clone, O: Out, Vec<V>: http::Far",
+        &[
+            "?T: Clone",
+            "?T: Iterator",
+            "?U: Copy",
+            "?U: Send",
+            "?O::Out: Clone",
+            "?Vec<V>: Copy",
+            "T: Sized",
+            "V: Copy",
+            "O: Clone",
+            "O::Plain: Clone",
+            "Vec<O>: Copy",
+            "V: Every",
+            "<V as Every>::Out = u16",
+        ],
+    );
+    compare_with(
+        http,
+        lib,
+        "T, U",
+        "T: Iterator + http::Far, U: Iterator + Clone",
+        &[
+            "?<T as Iterator>::Item = u8",
+            "?T: Iterator<Item = u8>",
+            "U: Iterator<Item = u8>",
+        ],
+    );
+}
+
+/// `tower` has `Service`, and only that says that its `Error` is `Sized`.
+#[test]
+fn what_a_trait_outside_promises() {
+    compare_with(
+        "pub trait Service { type Error; type Body: Iterator<Item = u8> + ?Sized; }",
+        "pub trait Own { type Error; }",
+        "T, O",
+        "T: http::Service, O: Own",
+        &[
+            "?<T as http::Service>::Error: Sized",
+            "?<T as http::Service>::Error: Clone",
+            "?<T as http::Service>::Body: Iterator",
+            "<O as Own>::Error: Sized",
+            "<O as Own>::Error: Clone",
         ],
     );
 }

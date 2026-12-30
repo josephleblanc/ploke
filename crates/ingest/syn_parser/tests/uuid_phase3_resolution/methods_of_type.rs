@@ -1055,3 +1055,32 @@ impl Low { pub fn own(&self) { let x = Low; x.area(); } }";
         assert_eq!(is_refused, refused.contains(&name), "{line}\n{errors}");
     }
 }
+
+/// `http::Shine` can have `Deref` above it. A method of ours is behind that only if a trait of ours has it, or if the bound
+/// names a type of ours.
+#[test]
+fn a_trait_outside_can_lead_to_another_type() {
+    let lib = "pub struct Bulb; impl Bulb { pub fn glow(&self) {} } pub trait Near { fn near(&self); } impl Near for str { fn near(&self) {} }";
+    for (bound, name, is_open) in [
+        ("T: http::Shine", "glow", false),
+        ("T: http::Shine<Bulb>", "glow", true),
+        ("T: http::Shine<Out = Bulb>", "glow", true),
+        ("T: http::Shine", "near", true),
+    ] {
+        let lib = format!("{lib} fn ask<{bound}>(x: T) {{}}");
+        let (graph, trees) = parse(&lib);
+        let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+        let node = graph.functions().iter().find(|node| node.name == "ask");
+        let node = node.expect("the question");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        let found = impls.method(&site, &ty.expect("a type"), name, &[]);
+        // Which type outside it is stays open: `Shine` says it.
+        let found = found.expect("an answer");
+        let is_outside = match &found {
+            Answer::All(all) => all.outside.is_some(),
+            Answer::AtLeast(some) => some.found.outside.is_some(),
+        };
+        assert_eq!(is_outside, !is_open, "{bound} {name}: {found:?}");
+    }
+}

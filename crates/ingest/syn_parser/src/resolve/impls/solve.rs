@@ -955,6 +955,47 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn choose_among(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<Choice> {
+        match self.choose_from(ty, of_trait)? {
+            Choice::No => {
+                let own = self.bounds_about(ty)?;
+                let above = self.above_outside(ty, &own)?;
+                Ok(match above.is_empty() {
+                    true => Choice::No,
+                    false => Choice::Maybe(above),
+                })
+            }
+            choice => Ok(choice),
+        }
+    }
+
+    /// The traits outside that can say more of `ty`: those that it is bound by, as nobody knows what stands above them, and
+    /// that of `<T as http::Service>::Error`, which can promise something of it.
+    fn above_outside(&mut self, ty: &Ty, own: &[Goal]) -> Solved<Vec<Doubt>> {
+        let mut doubts = Vec::new();
+        let mut inner = ty;
+        while let Ty::Assoc(of) = inner {
+            if let TraitKey::Outside { .. } = of.of_trait.key {
+                add_doubts(&mut doubts, [Doubt::ForeignTrait(of.of_trait.key.clone())]);
+            }
+            inner = &of.subject;
+        }
+        for goal in own.iter().chain(self.known) {
+            let Goal::Has(subject, bound) = goal else {
+                continue;
+            };
+            if !matches!(bound.key, TraitKey::Outside { .. }) {
+                continue;
+            }
+            let mark = self.mark();
+            if self.unify(subject, ty)? {
+                add_doubts(&mut doubts, [Doubt::ForeignTrait(bound.key.clone())]);
+            }
+            self.undo(mark);
+        }
+        Ok(doubts)
+    }
+
+    fn choose_from(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<Choice> {
         let goal = ty.clone().has(of_trait.clone());
         if !self.of_vars.is_empty() && {
             let of_vars = self.of_vars.iter();
@@ -1552,6 +1593,13 @@ impl<'s, 'a> Solver<'s, 'a> {
             Choice::No => return Ok(AssocValue::None),
             Choice::Maybe(doubts) => return Ok(AssocValue::Unknown(doubts)),
         };
+        // `trait Far: Iterator<Item = u8>` outside would say the value, also where an impl fits.
+        // What the trait itself says of it is no value.
+        let mut above = self.above_outside(&subject, &bounds)?;
+        above.retain(|doubt| *doubt != Doubt::ForeignTrait(of_trait.key.clone()));
+        if !above.is_empty() {
+            return Ok(AssocValue::Unknown(above));
+        }
         let By::Impl(key) = by else {
             return Ok(match &subject {
                 Ty::Object(_) => AssocValue::Unknown(vec![Doubt::Several]),
