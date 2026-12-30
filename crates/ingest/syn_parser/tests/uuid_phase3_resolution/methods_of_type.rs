@@ -10,7 +10,8 @@ use syn_parser::{
         nodes::{ItemSpan, TypeDefNode},
     },
     resolve::impls::{
-        CodeOwner, Declared, FieldLookup, Impls, Lookup, TraitKey, TraitRef, Ty, impls_of_trees,
+        CodeOwner, Declared, FieldLookup, Goal, Impls, Lookup, Method, Runs, TraitKey, TraitRef,
+        Ty, impls_of_trees,
     },
 };
 
@@ -93,7 +94,7 @@ fn check(lib: &str, asked: &[&str]) {
             Lookup::One(method) => shown(&graph, &method.output),
             Lookup::OneOf { methods, .. } => format!("one of {}", text(&methods)),
             Lookup::Unknown { methods, .. } => format!("? {}", text(&methods)).trim().to_string(),
-            Lookup::Outside => "outside".to_string(),
+            Lookup::Outside(_) => "outside".to_string(),
             Lookup::None => "none".to_string(),
         };
         let listed = expected.split('/').next().expect("an answer");
@@ -247,7 +248,10 @@ fn lookup(lib: &str, ty: &str, name: &str) -> (String, Lookup) {
         .expect("a type");
     let found = impls.method(&site, &ty, name, &[]).expect("an answer");
     let runs = match &found {
-        Lookup::One(method) => method.runs,
+        Lookup::One(method) => match method.runs {
+            Runs::One(id) => Some(id),
+            _ => None,
+        },
         _ => None,
     };
     let mut homes = graph.impls().iter().filter(|node| {
@@ -298,11 +302,14 @@ fn impls_of_foreign_traits() {
     };
     assert_eq!(
         method.declared,
-        Declared::Outside("http::Shine::shine".to_string())
+        Declared::Outside(["http", "Shine", "shine"].map(String::from).to_vec())
     );
     assert_eq!(method.output, Ty::Builtin("u8"));
     // `http` can have an impl for every type, so this can be one of its methods, but not ours.
-    assert_eq!(lookup(&used, "Dark", "shine").1, Lookup::Outside);
+    assert!(matches!(
+        lookup(&used, "Dark", "shine").1,
+        Lookup::Outside(_)
+    ));
     // Another name of the same trait: what runs can be ours.
     let other = format!("use http::prelude::Shine; {lib}");
     assert!(matches!(
@@ -461,12 +468,12 @@ impl Lamp { pub fn into(&self) -> Out3 { Out3 } }";
     };
     assert!(matches!(answer("Q", "is"), Lookup::Unknown { .. }));
     // `Into::into` takes `self`, so it is before `&self`. rustc asks for the type that it gives, and takes no other method.
-    assert_eq!(answer("R", "into"), Lookup::Outside);
+    assert_eq!(outside_names(&answer("R", "into")), "of std::convert::Into");
     // Two impls fit, so which one runs is open, but not which method it is.
     let Lookup::One(method) = answer("R", "a") else {
         panic!("one method");
     };
-    assert_eq!(method.runs, None);
+    assert!(matches!(method.runs, Runs::Open(_)));
 }
 
 /// Parameters of the impl and the method are put into what a call gives.
@@ -512,4 +519,217 @@ pub struct Q1(Gen<Lamp>); pub struct Q2(&'static Box<Lamp>); mod m { pub struct 
     assert_eq!(field("Q2", "glow"), "u8 2");
     assert_eq!(field("Q3", "inner"), "None");
     assert_eq!(field("Q1", "missing"), "None");
+}
+
+/// What can run in `fn ask`, where the type of `x` is known only by a bound, or is `dyn`. Each method is named by the header
+/// of its impl or trait.
+#[test]
+fn what_can_run() {
+    let lib = "pub struct Lamp; pub struct Bulb; impl Bulb { pub fn glow(&self) {} }
+pub trait Shape { fn a(&self); fn b(&self) {} } impl Shape for Lamp { fn a(&self) {} } impl Shape for Bulb { fn a(&self) {} fn b(&self) {} }
+trait Near { fn c(&self); } impl Near for Lamp { fn c(&self) {} } pub trait Made { fn d(&self) {} } impl Made for Lamp { http::items!(); }
+impl Clone for Lamp { fn clone(&self) -> Lamp { Lamp } } impl std::fmt::Write for Lamp { fn write_str(&mut self, _: &str) -> std::fmt::Result { Ok(()) } }
+impl http::Shine for Lamp { fn shine(&self) {} }";
+    let asks = [
+        (
+            "T: Shape",
+            "T",
+            "a",
+            "impl Shape for Lamp, impl Shape for Bulb, above",
+        ),
+        (
+            "T: Shape",
+            "T",
+            "b",
+            "pub trait Shape, impl Shape for Bulb, above",
+        ),
+        (
+            "T",
+            "&dyn Shape",
+            "a",
+            "impl Shape for Lamp, impl Shape for Bulb, above",
+        ),
+        ("T: Near", "T", "c", "impl Near for Lamp"),
+        (
+            "T: Clone",
+            "T",
+            "clone",
+            "impl Clone for Lamp, outside, above",
+        ),
+        (
+            "T",
+            "&mut dyn std::fmt::Write",
+            "write_str",
+            "impl std::fmt::Write for Lamp, outside, above",
+        ),
+        // Nothing of the package has these.
+        ("T: Iterator", "T", "map", "not ours"),
+        ("T", "Vec<Lamp>", "len", "not ours"),
+        (
+            "T: http::Shine",
+            "T",
+            "shine",
+            "impl http::Shine for Lamp, outside, above",
+        ),
+        ("T", "Lamp", "clone", "impl Clone for Lamp"),
+        // `Bulb` has a `glow`, and `Shine` can have one too.
+        ("T: http::Shine", "T", "glow", "not ours"),
+    ];
+    for has_macro in [false, true] {
+        for (bound, ty, name, expected) in asks {
+            // The call in `impl Made` can also make the `d` of `Lamp`.
+            let lib = match has_macro {
+                true => lib.to_string(),
+                false => lib.replace("http::items!();", ""),
+            };
+            let lib = format!("{lib} fn ask<{bound}>(x: {ty}, y: T) {{}}");
+            let expected = match (has_macro, expected) {
+                (true, "not ours" | "impl Clone for Lamp") => continue,
+                (true, expected) => format!("{expected}, macro call"),
+                (false, expected) => expected.to_string(),
+            };
+            assert_eq!(can_run(&lib, name), expected, "{ty}.{name} with {bound}");
+        }
+    }
+    let made = format!("{lib} fn ask(x: Lamp) {{}}");
+    assert_eq!(can_run(&made, "d"), "pub trait Made, above, macro call");
+    let made = made.replace("http::items!();", "");
+    assert_eq!(can_run(&made, "d"), "pub trait Made");
+}
+
+/// `a, b of C, D`: types and traits, and `?` with a reason if there can be more.
+fn outside_names(found: &Lookup) -> String {
+    let Lookup::Outside(of) = found else {
+        panic!("{found:?} is not outside");
+    };
+    let text = |paths: &[Vec<String>]| {
+        let paths = paths.iter().map(|path| path.join("::"));
+        paths.collect::<Vec<_>>().join(", ")
+    };
+    let mut all = text(&of.types);
+    if !of.traits.is_empty() {
+        all = format!("{all} of {}", text(&of.traits));
+    }
+    if !of.because.is_empty() {
+        all += " ?";
+    }
+    all.trim().to_string()
+}
+
+/// A list of functions that code must not call names them by type or trait: `std::process::Command::spawn`.
+#[test]
+fn names_of_methods_outside() {
+    let lib = "use std::process::Command as Run; pub type Mine = Run; pub struct Lamp; impl std::ops::Deref for Lamp { type Target = Run; fn deref(&self) -> &Run { todo!() } }";
+    let names = |ty: &str, name: &str| outside_names(&lookup(lib, ty, name).1);
+    assert_eq!(names("Run", "spawn"), "std::process::Command");
+    assert_eq!(names("&'static mut Mine", "spawn"), "std::process::Command");
+    assert_eq!(names("Lamp", "spawn"), "std::process::Command");
+    assert_eq!(
+        names("Box<Run>", "spawn"),
+        "std::boxed::Box, std::process::Command"
+    );
+    assert_eq!(names("std::fs::File", "set_len"), "std::fs::File");
+    assert_eq!(names("[u8; 3]", "sort"), "array, slice");
+    assert_eq!(
+        names("std::path::PathBuf", "exists"),
+        "std::path::PathBuf, std::path::Path"
+    );
+    // The table does not have all methods of `str`, and these come first.
+    assert_eq!(names("&'static str", "clone"), "str of std::clone::Clone");
+    // Nobody here knows what `*` makes of it, or whether it is another name for `Command`.
+    assert_eq!(names("http::Command", "spawn"), "http::Command ?");
+    // In scope, and perhaps a trait
+    let used = format!("use http::Spawn; {lib}");
+    let found = lookup(&used, "Lamp", "spawn").1;
+    assert_eq!(
+        outside_names(&found),
+        "std::process::Command of http::Spawn"
+    );
+    let of_trait = format!("{lib} pub fn ask<T: std::io::Write>(x: T) {{}}");
+    let (graph, trees) = parse(&of_trait);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let ask = &graph.functions()[0];
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+    let ty = impls
+        .type_at(&site, ask.parameters[0].type_id)
+        .expect("a type");
+    let found = impls
+        .method(&site, &ty, "write_all", &[])
+        .expect("an answer");
+    assert_eq!(outside_names(&found), "of std::io::Write");
+}
+
+/// `<T as http::Shine>::shine` can be that of `Lamp`, and `<Bulb as http::Shine>::shine` is not in the package.
+#[test]
+fn paths_with_foreign_traits() {
+    let lib = "pub struct Lamp; pub struct Bulb; impl http::Shine for Lamp { fn shine() {} }
+pub fn ask<T: http::Shine>(x: T, y: Bulb, z: Lamp) {} pub struct Has<T: http::Shine>(T);";
+    let (graph, trees) = parse(lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let ask = &graph.functions()[0];
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+    let has = graph.defined_types().iter().find_map(|node| match node {
+        TypeDefNode::Struct(node) if node.name == "Has" => Some(node.id),
+        _ => None,
+    });
+    let of_trait = impls.bounds_in(has.expect("`Has`").into()).expect("bounds");
+    let of_trait = of_trait.iter().find_map(|goal| match goal {
+        Goal::Has(_, of) if matches!(of.key, TraitKey::Outside { .. }) => Some(of),
+        _ => None,
+    });
+    let answer = |at: usize| {
+        let ty = impls.type_at(&site, ask.parameters[at].type_id);
+        let found = impls.item(&site, &ty.expect("a type"), of_trait, "shine", &[]);
+        found.expect("an answer")
+    };
+    assert!(matches!(answer(0), Lookup::Unknown { .. }));
+    assert_eq!(outside_names(&answer(1)), "of http::Shine");
+    assert!(matches!(
+        answer(2),
+        Lookup::One(Method {
+            runs: Runs::One(_),
+            ..
+        })
+    ));
+}
+
+fn can_run(lib: &str, name: &str) -> String {
+    let (graph, trees) = parse(lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let ask = graph.functions().iter().find(|node| node.name == "ask");
+    let ask = ask.expect("`fn ask`");
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+    let ty = impls.type_at(&site, ask.parameters[0].type_id);
+    let ty = ty.expect("a type");
+    let found = impls.method(&site, &ty, name, &[]).expect("an answer");
+    let methods = match &found {
+        Lookup::Outside(_) => return "not ours".to_string(),
+        Lookup::One(method) => std::slice::from_ref(method),
+        Lookup::OneOf { methods, .. } | Lookup::Unknown { methods, .. } => &methods[..],
+        Lookup::None => panic!("{name} is a method"),
+    };
+    let reach = impls.reach(&methods[0]);
+    let header = |span: ItemSpan| {
+        let ItemSpan::Written { place, .. } = span else {
+            panic!("no macros here");
+        };
+        let text = lib[place.range()].split(" {").next().expect("text");
+        text.to_string()
+    };
+    let of_traits = graph.traits().iter().map(|node| (node.span, &node.methods));
+    let of_impls = graph.impls().iter().map(|node| (node.span, &node.methods));
+    let homes: Vec<_> = of_traits.chain(of_impls).collect();
+    let mut all: Vec<String> = reach
+        .methods
+        .iter()
+        .map(|id| {
+            let mut homes = homes.iter();
+            let home = homes.find(|(_, methods)| methods.iter().any(|own| own.id == *id));
+            header(home.expect("a home").0)
+        })
+        .collect();
+    all.extend(reach.can_be_outside.then(|| "outside".to_string()));
+    all.extend(reach.can_be_above.then(|| "above".to_string()));
+    all.extend(reach.because.iter().map(|doubt| impls.reason(doubt)));
+    all.join(", ")
 }

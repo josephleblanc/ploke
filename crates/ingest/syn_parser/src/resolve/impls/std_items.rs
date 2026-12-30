@@ -5,7 +5,8 @@
 // - Of a method, the type of `self` and what it gives. `names!` has those that give a type that is not in this file.
 // - `ints! { .. N .. }` repeats what is in it for each of these types.
 // - A trait or type is complete: if no impl is here, there is none. `#[partial]` takes that back. For a trait it is about
-//   types of `std` only, so every blanket impl has to be here. For a type it is about all traits but `Send` and the like.
+//   types of `std` only, so every blanket impl has to be here. For a type it is about all traits but `Send` and the like,
+//   and `Deref`: what `*` makes of a type decides where a method is looked for.
 
 mod marker {
     trait Sized {}
@@ -635,6 +636,26 @@ mod ffi {
 mod process {
     #[partial]
     struct Command(boxed::Box<dyn ops::FnMut() + marker::Send + marker::Sync>);
+    #[partial]
+    struct Child(i32);
+}
+
+mod fs {
+    #[partial]
+    struct File(i32);
+    #[partial]
+    struct OpenOptions(u32);
+    #[partial]
+    struct DirBuilder(u32);
+}
+
+mod net {
+    #[partial]
+    struct TcpStream(i32);
+    #[partial]
+    struct TcpListener(i32);
+    #[partial]
+    struct UdpSocket(i32);
 }
 
 mod num {
@@ -1321,6 +1342,32 @@ impl<P: marker::Copy> marker::Copy for pin::Pin<P> {}
 impl<P: fmt::Debug> fmt::Debug for pin::Pin<P> {}
 impl<P: fmt::Display> fmt::Display for pin::Pin<P> {}
 impl<P: fmt::Pointer> fmt::Pointer for pin::Pin<P> {}
+impl ops::Deref for ffi::CString {
+    type Target = ffi::CStr;
+}
+impl ops::Deref for ffi::OsString {
+    type Target = ffi::OsStr;
+}
+impl ops::DerefMut for ffi::OsString {}
+impl ops::Deref for path::PathBuf {
+    type Target = path::Path;
+}
+impl ops::DerefMut for path::PathBuf {}
+impl ops::Deref for io::IoSlice {
+    type Target = [u8];
+}
+impl ops::Deref for io::IoSliceMut {
+    type Target = [u8];
+}
+impl ops::DerefMut for io::IoSliceMut {}
+impl<T: ?Sized> ops::Deref for mem::ManuallyDrop<T> {
+    type Target = T;
+}
+impl<T: ?Sized> ops::DerefMut for mem::ManuallyDrop<T> {}
+impl<T> ops::Deref for panic::AssertUnwindSafe<T> {
+    type Target = T;
+}
+impl<T> ops::DerefMut for panic::AssertUnwindSafe<T> {}
 impl<P: ops::Deref> ops::Deref for pin::Pin<P> {
     type Target = P::Target;
 }

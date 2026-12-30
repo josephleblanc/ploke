@@ -98,7 +98,13 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     // A build script says which code there is, so it runs before ploke reads the package.
     check(&copy)?;
     let questions = match package {
-        STANDARD => some_of(of_standard(&copy), MOST_OF_STANDARD),
+        STANDARD => {
+            // `std_items.rs` says that it has each `Deref`, so all of these are asked.
+            let is_deref = |asked: &Question| asked.of_trait.starts_with("::std::ops::Deref");
+            let (mut all, rest) = of_standard(&copy).into_iter().partition(is_deref);
+            Vec::append(&mut all, &mut some_of(rest, MOST_OF_STANDARD));
+            all
+        }
         _ => questions(&copy)?,
     };
     let places = questions.iter().map(|asked| asked.place.clone());

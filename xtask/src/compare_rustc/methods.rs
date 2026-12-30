@@ -293,7 +293,7 @@ fn questions(
                 let methods = match &answer {
                     Lookup::One(method) => std::slice::from_ref(method),
                     Lookup::OneOf { methods, .. } | Lookup::Unknown { methods, .. } => methods,
-                    Lookup::Outside | Lookup::None => &[],
+                    Lookup::Outside(_) | Lookup::None => &[],
                 };
                 let mut ids = methods.iter().filter_map(|method| match method.declared {
                     Declared::Here(id) => Some(id),
@@ -327,7 +327,7 @@ fn questions(
                     Lookup::Unknown { methods, because } => {
                         (some(methods, because, false), &mut found)
                     }
-                    Lookup::Outside => (Answer::One(None), &mut rest),
+                    Lookup::Outside(_) => (Answer::One(None), &mut rest),
                     Lookup::None => (Answer::None, &mut rest),
                 };
                 // For `Lamp.missing()` the name alone settles it, and rustc would refuse the call.

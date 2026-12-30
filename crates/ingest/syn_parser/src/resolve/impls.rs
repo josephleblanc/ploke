@@ -49,7 +49,10 @@ mod solve;
 mod ty;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
-pub use methods::{Adjust, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, Steps};
+pub use methods::{
+    Adjust, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, OutsideMethod, Reach, Runs,
+    Steps,
+};
 use solve::{By, Choice, Eval, Solver};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
@@ -112,6 +115,8 @@ struct Unread {
     calls: Vec<MacroCallNodeId>,
     /// Those of `#[derive(..)]` are taken to be about their item only.
     derives: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
+    /// Those in an impl, which can give it more methods.
+    in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
 }
 
 /// The impls that one target of a package can use: its own, those of the library, and what ploke knows of `std`.
@@ -128,6 +133,8 @@ pub struct Impls<'a> {
     methods: methods::Methods<'a>,
     /// Names of methods in impls inside of functions, which have no nodes.
     local_methods: HashSet<String>,
+    /// Whether other packages can use this target.
+    has_users: bool,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
 }
@@ -426,7 +433,9 @@ impl<'a> Member<'a> {
             let library = library.filter(|_| self.library != Some(at));
             let own = [(self, own)].into_iter().chain(library);
             let parts: Vec<_> = own.chain(others.iter().copied()).collect();
-            Impls::new(&parts, &items, members)
+            let mut impls = Impls::new(&parts, &items, members)?;
+            impls.has_users = self.library == Some(at);
+            Ok(impls)
         });
         impls.collect()
     }
@@ -498,6 +507,7 @@ impl<'a> Impls<'a> {
             functions: HashMap::new(),
             methods: methods::Methods::default(),
             local_methods: HashSet::new(),
+            has_users: true,
             scopes,
             shared: solve::Shared::default(),
         };
@@ -569,6 +579,9 @@ impl<'a> Impls<'a> {
                 && items.contains(&owner.into())
             {
                 impls.unread.calls.push(call.id);
+                if let AnyNodeId::Impl(id) = owner.into() {
+                    impls.unread.in_impls.insert(id, call.id);
+                }
             }
         }
         Ok(impls)
@@ -681,6 +694,7 @@ impl<'a> Impls<'a> {
             Arg::Type(ty) if !is_function => Some(ty),
             _ => None,
         });
+        let is_deref = self.links.known.is_deref(&of_trait.key);
         let is_own_trait = matches!(of_trait.key, TraitKey::Own(_));
         if let TraitKey::Outside { .. } = of_trait.key {
             add(Doubt::ForeignTrait(of_trait.key.clone()));
@@ -713,7 +727,7 @@ impl<'a> Impls<'a> {
                     match part {
                         Ty::Item(TypeKey::Std(id), _) => {
                             let of = self.links.known.type_of(*id);
-                            if of.is_partial {
+                            if of.is_partial && !is_deref {
                                 add(Doubt::Partial(of.path.clone()));
                             }
                         }

@@ -839,6 +839,11 @@ impl Known {
         &self.traits[id.0 as usize].methods[at].name
     }
 
+    pub(super) fn is_deref(&self, key: &TraitKey) -> bool {
+        let names = ["ops::Deref", "ops::DerefMut"];
+        matches!(key, TraitKey::Std(id) if names.contains(&&self.trait_of(*id).path[..]))
+    }
+
     /// The path of a method, what it takes as `self`, and what it gives.
     pub(super) fn method_with(
         &self,
