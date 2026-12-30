@@ -38,9 +38,11 @@ fn a_run_says_what_differs_from_an_earlier_one() {
     assert!(text.contains("3 packages in"), "{text}");
     assert!(text.contains("1 refused, 2 stored"), "{text}");
 
-    // Nothing differs
-    let (output, text) = read(root, &["--out", "two", "--against", "one"]);
+    // Nothing differs, and another limit is no reason not to compare times
+    let args = ["--out", "two", "--against", "one", "--limit", "100"];
+    let (output, text) = read(root, &args);
     assert!(output.status.success(), "{text}");
+    assert!(text.contains("times as much"), "{text}");
     assert!(
         text.contains("Rows are the same in 2 of 2 packages."),
         "{text}"

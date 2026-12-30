@@ -75,7 +75,7 @@ struct Package {
     mb: u64,
 }
 
-/// Times of two runs can be compared only if these are the same.
+/// How a run was made.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Settings {
     jobs: usize,

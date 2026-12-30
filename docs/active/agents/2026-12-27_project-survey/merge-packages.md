@@ -22,8 +22,8 @@ cargo build --release -p xtask && cp target/release/xtask ~/xtask-before
 cargo run --release -p xtask -- read-packages --out ~/packages/after --against ~/packages/before
 ```
 
-The first run can be kept for all changes that start from the same commit. It takes 3 to 4 minutes on a build machine with 4 threads (939 packages, 610 MB in the folder), and a comparison alone (`--compare <before> <after>`) less than a minute.
-The release build takes 8 minutes the first time. For a single package: `read-packages <name-version>`.
+The first run can be kept for all changes that start from the same commit. It takes 2.5 to 4 minutes on a build machine with 4 threads (939 packages, 610 MB in the folder), and a comparison alone (`--compare <before> <after>`) up to half a minute.
+The release build takes 8 minutes the first time, and 3 to 4 after a change in the parser. For a single package: `read-packages <name-version>`.
 
 **Passed** means all of these:
 
@@ -46,6 +46,8 @@ The report of the lane has the last lines of the output. It does not say that wh
 | not finished | ended after `--limit` seconds (120). The slowest package takes 51 |
 | too much memory | ended above `--memory` MB (3000) |
 
+`inputs_hash` of `crate_context` is not compared: it covers the code of ploke too, so it differs after each change.
+
 With each: time and most memory of reading and storing. `packages.jsonl` has the list, `<package>.rows.gz` all rows as text. What ploke leaves out of a package and tells (a target, a file) is in the rows too, as `(left out)`.
 
 ## Why it is built this way
@@ -60,3 +62,12 @@ With each: time and most memory of reading and storing. `packages.jsonl` has the
 | Only a hash for each table | Small, but does not say which rows. The earlier version would have to be built again to find out |
 
 rustc's `crater` works like the chosen way: each package apart, two toolchains, and a report of states that changed. It compares states only.
+
+## First results
+
+| Run | Not stored |
+|---|---|
+| `8c7cb5c86` | `digest-0.10.7` not finished. Refused: `ndarray-0.15.6`, `serde_core-1.0.228`, `serde_core-1.0.230` (an alias "leads through too many aliases"), `strum_macros-0.26.4` |
+| with `0e672471d` | `strum_macros-0.26.4` only. No row of the 934 others differs |
+
+`strum_macros` has a function twice, for compilers before and since 1.34 (`rustversion`). ploke asks the compiler of the last build, and a downloaded package has none, so both stay and have one ID.

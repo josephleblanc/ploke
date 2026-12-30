@@ -52,10 +52,17 @@ pub fn run(earlier: &Path, later: &Path) -> Result<(), XtaskError> {
         .filter_map(|(name, before)| Some((before, after.get(name)?)))
         .collect();
     let lost = print_states(&both);
-    let settings = |folder: &Path| read::<Settings>(&folder.join(SETTINGS));
-    match settings(earlier)? == settings(later)? {
+    // The limits do not change how long a package takes
+    let speed = |folder: &Path| {
+        let settings = read::<Settings>(&folder.join(SETTINGS))?.into_iter();
+        let speed = settings.map(|run| (run.jobs, run.threads, run.is_debug));
+        Ok::<_, XtaskError>(speed.collect::<Vec<_>>())
+    };
+    match speed(earlier)? == speed(later)? {
         true => print_costs(&both),
-        false => println!("Times are not compared: the runs have different settings."),
+        false => println!(
+            "Times are not compared: the runs differ in jobs, threads or the kind of build."
+        ),
     }
 
     let mut tables = Tables::new();

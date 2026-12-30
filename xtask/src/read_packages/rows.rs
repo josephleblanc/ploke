@@ -21,6 +21,9 @@ pub const LEFT_OUT: &str = "(left out)";
 /// Longer values are cut, with a hash of the whole.
 const LONGEST: usize = 200;
 
+/// The hash of `crate_context` covers the code of ploke too, so it differs after each change of ploke.
+const OF_PLOKE: &str = "inputs_hash";
+
 /// Returns the number of rows.
 pub fn write(
     db: &Database,
@@ -80,7 +83,10 @@ pub fn write(
                 if at > 0 {
                     line.push('\t');
                 }
-                push(value, &package, &mut line);
+                match all[at] == OF_PLOKE {
+                    true => line.push_str("(not compared)"),
+                    false => push(value, &package, &mut line),
+                }
             }
             line.push('\n');
             if line.len() > 1 << 16 {

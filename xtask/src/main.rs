@@ -161,9 +161,9 @@ mod error;
 mod executor;
 mod measure;
 mod profile_ingest;
-mod read_packages;
 #[cfg(feature = "body_uses")]
 mod reach;
+mod read_packages;
 mod unresolved;
 
 enum DispatchError {
