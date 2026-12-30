@@ -7,6 +7,7 @@ use super::{
     ty::{
         Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey,
     },
+    written::Missing,
 };
 use crate::{
     error::SynParserError,
@@ -55,11 +56,11 @@ impl<'a> Place<'a> {
         }
     }
 
-    fn params(&self) -> impl Iterator<Item = &'a GenericParamNode> {
+    pub(super) fn params(&self) -> impl Iterator<Item = &'a GenericParamNode> {
         self.asks.iter().flat_map(|asks| asks.params)
     }
 
-    fn deeper(mut self, steps: usize) -> Self {
+    pub(super) fn deeper(mut self, steps: usize) -> Self {
         self.steps = steps + 1;
         self
     }
@@ -125,12 +126,15 @@ fn with_values(params: &[GenericParamNode]) -> impl Iterator<Item = &GenericPara
     params.filter(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }))
 }
 
-fn by_param(params: &[GenericParamNode], args: &[Arg]) -> HashMap<GenericParamNodeId, Arg> {
+pub(super) fn by_param(
+    params: &[GenericParamNode],
+    args: &[Arg],
+) -> HashMap<GenericParamNodeId, Arg> {
     let ids = with_values(params).map(|param| param.id);
     ids.zip(args.iter().cloned()).collect()
 }
 
-fn known_in(known: &HashMap<GenericParamNodeId, Arg>, leaf: Leaf<'_>) -> Option<Arg> {
+pub(super) fn known_in(known: &HashMap<GenericParamNodeId, Arg>, leaf: Leaf<'_>) -> Option<Arg> {
     match leaf {
         Leaf::Param(ParamKey::Own(id)) => known.get(id).cloned(),
         _ => None,
@@ -375,7 +379,7 @@ impl<'a> Links<'a> {
             return Ok(known.with(args).unwrap_or(Ty::Open(Some(any))));
         }
         Ok(Ty::Outside {
-            id: any,
+            id: Some(any),
             path: path.clone(),
             args,
         })
@@ -418,17 +422,7 @@ impl<'a> Links<'a> {
                     Some(true) | None => Some(of_trait),
                 }
             }
-            None => {
-                let deeper = place.clone().deeper(place.steps);
-                let mut found = None;
-                for bound in self.traits_of(&subject, &deeper)? {
-                    found = self.declaring(&bound, &subject, name, place.steps)?;
-                    if found.is_some() {
-                        break;
-                    }
-                }
-                found
-            }
+            None => self.asked_with(place, &subject, name)?,
         };
         Ok(match of_trait {
             Some(of_trait) => Ty::Assoc(Box::new(AssocOf {
@@ -438,6 +432,23 @@ impl<'a> Links<'a> {
             })),
             None => Ty::Open(Some(any)),
         })
+    }
+
+    /// The trait with the associated type `name` that the items around `place` ask of `subject`.
+    pub(super) fn asked_with(
+        &self,
+        place: &Place<'a>,
+        subject: &Ty,
+        name: &str,
+    ) -> Lowered<Option<TraitRef>> {
+        let deeper = place.clone().deeper(place.steps);
+        for bound in self.traits_of(subject, &deeper)? {
+            let found = self.declaring(&bound, subject, name, place.steps)?;
+            if found.is_some() {
+                return Ok(found);
+            }
+        }
+        Ok(None)
     }
 
     /// The traits that the items around `place` ask of `subject`, without what they ask of the types in these.
@@ -476,7 +487,7 @@ impl<'a> Links<'a> {
     }
 
     /// Whether the trait itself has an associated type `name`. `None` if that is not known.
-    fn declares(&self, key: &TraitKey, name: &str) -> Lowered<Option<bool>> {
+    pub(super) fn declares(&self, key: &TraitKey, name: &str) -> Lowered<Option<bool>> {
         Ok(match key {
             TraitKey::Own(id) => {
                 let node = self.trait_node(*id)?;
@@ -640,7 +651,7 @@ impl<'a> Links<'a> {
                 TraitKey::Std(id)
             }
             (None, None) => TraitKey::Outside {
-                id: any,
+                id: Some(any),
                 path: outside().cloned().unwrap_or_default(),
             },
         };
@@ -770,20 +781,46 @@ impl<'a> Links<'a> {
         inside: &Place<'a>,
         subject: Option<&Ty>,
     ) -> Lowered<Vec<Arg>> {
-        let mut written =
+        let written =
             written.filter(|arg| matches!(arg, GenericArg::Type(_) | GenericArg::Const(_)));
-        let mut known = HashMap::new();
-        let mut args = Vec::new();
-        for param in with_values(params) {
+        let given = with_values(params).zip(written).map(|(param, arg)| {
             let is_const = matches!(param.kind, GenericParamKind::Const { .. });
-            let given = match written.next() {
-                Some(GenericArg::Type(id)) if is_const => match self.node(*id)? {
+            Ok(match arg {
+                GenericArg::Type(id) if is_const => match self.node(*id)? {
                     TypeNode::Named(node) => {
                         Some(Arg::Const(const_named(&node.path.join("::"), place)))
                     }
                     _ => None,
                 },
-                Some(arg) => self.lower_arg(arg, place)?,
+                arg => self.lower_arg(arg, place)?,
+            })
+        });
+        let given = given.collect::<Lowered<Vec<_>>>()?;
+        self.with_missing(Some(any), params, given, inside, subject, Missing::Default)
+    }
+
+    /// `given`, and what `missing` says for the parameters after them.
+    pub(super) fn with_missing(
+        &self,
+        any: Option<AnyTypeId>,
+        params: &'a [GenericParamNode],
+        given: Vec<Option<Arg>>,
+        inside: &Place<'a>,
+        subject: Option<&Ty>,
+        missing: Missing,
+    ) -> Lowered<Vec<Arg>> {
+        let mut given = given.into_iter();
+        let mut known = HashMap::new();
+        let mut args = Vec::new();
+        for param in with_values(params) {
+            let given = match given.next() {
+                Some(arg) => arg,
+                None if missing == Missing::Open => match param.kind {
+                    GenericParamKind::Const { .. } => {
+                        Some(Arg::Const(Const::Written("_".to_string())))
+                    }
+                    _ => None,
+                },
                 None => match &param.kind {
                     GenericParamKind::Type {
                         default: Some(id), ..
@@ -803,7 +840,7 @@ impl<'a> Links<'a> {
                 },
             };
             // rustc refuses the rest: too few arguments, or one of the wrong kind.
-            let arg = given.unwrap_or(Arg::Type(Ty::Open(Some(any))));
+            let arg = given.unwrap_or(Arg::Type(Ty::Open(any)));
             known.insert(param.id, arg.clone());
             args.push(arg);
         }

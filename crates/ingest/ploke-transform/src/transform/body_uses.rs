@@ -1,11 +1,13 @@
 use std::collections::BTreeSet;
 
+use ploke_core::Answer;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
+use syn_parser::parser::code::Root;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyLink, BodyReport, BodyTargetId, CodeReport, Member,
+    BodyReport, BodyTargetId, CodeReport, CodeUse, How, Lead, LeadTo, Member,
 };
 use syn_parser::resolve::unresolved::Importable;
-use syn_parser::resolve::unresolved::outside::{ExportTo, Exports};
+use syn_parser::resolve::unresolved::outside::{ExportTo, Exports, OutsidePath};
 
 use super::*;
 use crate::schema::body_uses::{
@@ -18,6 +20,12 @@ struct Gaps<'g> {
     methods: BTreeSet<&'g str>,
     macros: BTreeSet<String>,
     others: BTreeSet<(&'static str, String)>,
+}
+
+impl Gaps<'_> {
+    fn is_empty(&self) -> bool {
+        self.methods.is_empty() && self.macros.is_empty() && self.others.is_empty()
+    }
 }
 
 fn names<'n>(names: impl IntoIterator<Item = &'n str>) -> DataValue {
@@ -43,24 +51,74 @@ pub(super) fn transform_code(
     exports: Option<&Exports>,
 ) -> Result<(), TransformError> {
     transform_members(db, code.members, exports)?;
-    for report in code.bodies {
-        transform_outside(db, &report)?;
-        transform_links(db, report.owner, &report.links)?;
-        transform_gaps(db, &report)?;
+    for report in &code.bodies {
+        let mut sorted = Sorted::default();
+        report.uses.iter().for_each(|one| sorted.add(one));
+        transform_outside(db, report.owner, &sorted.outside)?;
+        transform_links(db, report.owner, &sorted.links)?;
+        transform_gaps(db, report, sorted.gaps)?;
     }
     Ok(())
+}
+
+/// The uses of one owner, by the table that they go to.
+#[derive(Default)]
+struct Sorted<'g> {
+    links: Vec<(BodyPlace, &'static str, BodyTargetId)>,
+    outside: BTreeMap<(&'static str, Vec<&'g OutsidePath>), Vec<BodyPlace>>,
+    gaps: Gaps<'g>,
+}
+
+impl<'g> Sorted<'g> {
+    fn add(&mut self, one: &'g CodeUse<'g>) {
+        // Not in the tables yet
+        if let UseKind::Type | UseKind::Operator = one.kind {
+            return;
+        }
+        let (found, gaps) = match &one.leads {
+            Answer::All(found) => (found, &[][..]),
+            Answer::AtLeast(more) => (&more.found, more.gaps()),
+        };
+        let kind = one.kind.as_str();
+        let path = one.path.join("::");
+        let mut add_gap = |cause: &'static str| match (one.kind, cause) {
+            (UseKind::MethodCall, _) => self.gaps.methods.extend(&one.path),
+            (UseKind::MacroCall, _) => {
+                self.gaps.macros.insert(path.clone());
+            }
+            _ => {
+                self.gaps.others.insert((cause, path.clone()));
+            }
+        };
+        for Lead { how, to } in found {
+            match to {
+                LeadTo::Item(id) => self.links.push((one.place, kind, *id)),
+                LeadTo::Outside(path) => {
+                    let places = self.outside.entry((kind, vec![path])).or_default();
+                    places.push(one.place);
+                }
+                LeadTo::Foreign(_) => add_gap("foreign"),
+                // What it does is among the uses of the owner.
+                LeadTo::InCode | LeadTo::Std(_) => {}
+            }
+            if *how == How::AnyImpl {
+                add_gap("any impl");
+            }
+        }
+        gaps.iter().for_each(|gap| add_gap(gap.label()));
+    }
 }
 
 fn transform_links(
     db: &impl PutRow,
     owner: BodyOwnerId,
-    links: &[BodyLink],
+    links: &[(BodyPlace, &'static str, BodyTargetId)],
 ) -> Result<(), TransformError> {
     let mut items: BTreeMap<_, Vec<BodyPlace>> = BTreeMap::new();
-    for link in links {
-        let places = items.entry((link.target, link.kind.as_str())).or_default();
-        places.push(link.place);
+    for (place, kind, target) in links {
+        items.entry((*target, *kind)).or_default().push(*place);
     }
+
     let schema = &BodyLinkSchema::SCHEMA;
     for ((target, kind), places) in items {
         let row = [
@@ -77,27 +135,23 @@ fn transform_links(
 }
 
 /// They are linked when packages are linked, and have a gap there if that fails.
-fn transform_outside(db: &impl PutRow, report: &BodyReport) -> Result<(), TransformError> {
-    let mut found: BTreeMap<_, Vec<BodyPlace>> = BTreeMap::new();
-    for gap in &report.gaps {
-        if let BodyCause::Outside(paths) = &gap.cause {
-            let places = found.entry((gap.kind.as_str(), paths)).or_default();
-            places.push(gap.place);
-        }
-    }
+fn transform_outside(
+    db: &impl PutRow,
+    owner: BodyOwnerId,
+    found: &BTreeMap<(&'static str, Vec<&OutsidePath>), Vec<BodyPlace>>,
+) -> Result<(), TransformError> {
     if found.is_empty() {
         return Ok(());
     }
-    let found = found.into_iter().map(|((kind, paths), places)| {
+    let found = found.iter().map(|((kind, paths), places)| {
         let paths = paths.iter();
         let paths = paths.map(|path| names(path.iter().map(String::as_str)));
-        list([kind.into(), list(paths), cozo_places(places)])
+        list([(*kind).into(), list(paths), cozo_places(places.clone())])
     });
     let schema = &BodyOutsideSchema::SCHEMA;
-    let owner = AnyNodeId::from(report.owner).to_cozo_uuid();
     let row = [
-        (schema.owner_id(), owner),
-        (schema.owner_kind(), report.owner.kind_str().into()),
+        (schema.owner_id(), AnyNodeId::from(owner).to_cozo_uuid()),
+        (schema.owner_kind(), owner.kind_str().into()),
         (schema.names(), list(found)),
     ];
     db.put_row(schema.relation, row)?;
@@ -147,29 +201,22 @@ fn transform_members(
     Ok(())
 }
 
-fn transform_gaps(db: &impl PutRow, report: &BodyReport) -> Result<(), TransformError> {
-    let is_here = |cause: &BodyCause| !matches!(cause, BodyCause::Outside(_));
-    if !report.gaps.iter().any(|gap| is_here(&gap.cause)) && !report.is_unread {
-        return Ok(());
-    }
-    let mut known = Gaps::default();
-    for gap in &report.gaps {
-        match (gap.kind, &gap.cause) {
-            // These have rows in `body_outside`
-            (_, BodyCause::Outside(_)) => {}
-            (UseKind::MethodCall, _) => known.methods.extend(gap.path.iter().map(String::as_str)),
-            (_, BodyCause::MacroCall) => {
-                known.macros.insert(gap.path.join("::"));
-            }
-            (_, cause) => {
-                known.others.insert((cause.label(), gap.path.join("::")));
-            }
-        }
-    }
+fn transform_gaps(
+    db: &impl PutRow,
+    report: &BodyReport,
+    mut known: Gaps,
+) -> Result<(), TransformError> {
     // Nothing is known about such code, and without a row it would look as if it named nothing
-    if report.is_unread {
+    if report.code.root == Root::Unread {
         known.others.insert(("unread code", String::new()));
     }
+    if !report.code.unread.is_empty() || !report.code.attributes.is_empty() {
+        known.others.insert(("part not read", String::new()));
+    }
+    if known.is_empty() {
+        return Ok(());
+    }
+
     let schema = &BodyGapSchema::SCHEMA;
     let others = known.others.iter();
     let others = others.map(|(cause, path)| names([*cause, path]));

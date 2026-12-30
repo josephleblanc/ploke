@@ -47,6 +47,7 @@ mod methods;
 mod scopes;
 mod solve;
 mod ty;
+mod written;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
@@ -57,6 +58,7 @@ use solve::{By, Choice, Eval, Solver};
 pub use ty::{
     Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey,
 };
+pub use written::Missing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImplKey {
@@ -792,7 +794,7 @@ impl<'a> Impls<'a> {
             Doubt::Consts(..) => "constants".to_string(),
             Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
             Doubt::ForeignTrait(TraitKey::Outside { path, id }) if path.is_empty() => {
-                let missed = self.links.unlinked.get(id);
+                let missed = id.and_then(|id| self.links.unlinked.get(&id));
                 let missed = missed.map(|of| (of.path.join("::"), of.cause.label(), &of.outside));
                 format!("trait without one path: {missed:?}")
             }

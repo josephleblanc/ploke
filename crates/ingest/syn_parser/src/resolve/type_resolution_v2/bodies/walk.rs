@@ -1,0 +1,535 @@
+//! One walk over the code of an owner, with the scopes that hold at each place.
+//!
+//! Each `match` names every kind of part, so that a new one cannot be forgotten.
+
+use super::names::{Leads, Names, Rib, Scope, Site};
+use super::*;
+use crate::parser::code::{
+    Arg, Args, Block, BlockId, Code, Expr, ExprId, Function, Item, ItemKind, MacroCallId,
+    OperatorKind, OrderOp, Param, Pat, PatId, PathId, PathStart, Root, Statement, TypeRef,
+    TypeRefId,
+};
+
+type Done = Result<(), SynParserError>;
+
+pub(super) struct Walk<'w, 'r, 'a, 'g> {
+    scope: Scope<'w, 'r, 'a, 'g>,
+    code: &'g Code,
+    uses: Vec<CodeUse<'g>>,
+}
+
+/// The uses in the order of the text.
+pub(super) fn uses_in<'g, 'a>(
+    names: &Names<'_, 'a>,
+    site: Site<'_>,
+    code: &'g Code,
+) -> Result<Vec<CodeUse<'g>>, SynParserError> {
+    let mut walk = Walk {
+        scope: Scope::new(names, site, code),
+        code,
+        uses: Vec::new(),
+    };
+    for param in &code.params {
+        walk.pat(param.pat)?;
+    }
+    match code.root {
+        Root::Code(id) | Root::ItemsInGraph(id) => walk.expr(id)?,
+        Root::Unread => {}
+    }
+    walk.uses.sort_by_key(|one| (one.place, one.kind));
+    Ok(walk.uses)
+}
+
+impl<'g> Walk<'_, '_, '_, 'g> {
+    fn within(&mut self, read: impl FnOnce(&mut Self) -> Done) -> Done {
+        let known = self.scope.ribs.len();
+        read(self)?;
+        self.scope.ribs.truncate(known);
+        Ok(())
+    }
+
+    fn all<T: Copy>(&mut self, parts: &[T], mut read: impl FnMut(&mut Self, T) -> Done) -> Done {
+        parts.iter().try_for_each(|part| read(self, *part))
+    }
+
+    fn add(&mut self, place: BodyPlace, kind: UseKind, path: Vec<&'g str>, leads: Leads) {
+        let Leads { found, mut gaps } = leads;
+        // What the constant holds runs.
+        let is_value = |lead: &Lead| match lead.to {
+            LeadTo::Item(id) => matches!(
+                id,
+                BodyTargetId::Const(_) | BodyTargetId::AssocConst(_) | BodyTargetId::Static(_)
+            ),
+            _ => false,
+        };
+        if kind == UseKind::Call && found.iter().any(is_value) {
+            gaps.push(BodyCause::OfValue);
+        }
+        self.uses.push(CodeUse {
+            place,
+            kind,
+            path,
+            leads: Answer::new(found, gaps),
+        });
+    }
+
+    fn path(&mut self, id: PathId, kind: UseKind, namespace: Namespace) -> Done {
+        let path = &self.code[id];
+        let leads = match self.scope.leads(id, kind, namespace)? {
+            Some(leads) => leads,
+            // `run()` for a parameter `run`
+            None if kind == UseKind::Call => Leads::gap(BodyCause::OfValue),
+            None => return self.parts_of_path(id),
+        };
+        let written = self.scope.written(path);
+        self.add(self.code.place_of(id), kind, written, leads);
+        self.parts_of_path(id)
+    }
+
+    /// The types in a path.
+    fn parts_of_path(&mut self, id: PathId) -> Done {
+        let path = &self.code[id];
+        match path.start {
+            PathStart::Type(of) | PathStart::Trait { of, .. } => self.ty(of)?,
+            PathStart::Names | PathStart::Colons => {}
+        }
+        for (_, args) in path.args.iter().flatten() {
+            match args {
+                Args::Angles(args) => self.args(args)?,
+                Args::Function { params, output } => {
+                    self.all(params, Self::ty)?;
+                    self.all(output.as_slice(), Self::ty)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn args(&mut self, args: &'g [Arg]) -> Done {
+        for arg in args {
+            match arg {
+                Arg::Type(id) | Arg::IsType(_, id) => self.ty(*id)?,
+                Arg::Const(id) | Arg::IsConst(_, id) => self.expr(*id)?,
+                Arg::Has(_, traits) => self.traits(traits)?,
+                // In `Code::unread`
+                Arg::Unread => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn traits(&mut self, traits: &[PathId]) -> Done {
+        self.all(traits, |walk, id| {
+            walk.path(id, UseKind::Type, Namespace::Type)
+        })
+    }
+
+    fn ty(&mut self, id: TypeRefId) -> Done {
+        match &self.code[id] {
+            TypeRef::Path(path) => self.path(*path, UseKind::Type, Namespace::Type),
+            TypeRef::Ref { of, .. } | TypeRef::Pointer { of, .. } | TypeRef::Slice(of) => {
+                self.ty(*of)
+            }
+            TypeRef::Tuple(parts) => self.all(parts, Self::ty),
+            TypeRef::Array { of, len } => {
+                self.ty(*of)?;
+                self.expr(*len)
+            }
+            TypeRef::Function { params, output } => {
+                self.all(params, Self::ty)?;
+                self.all(output.as_slice(), Self::ty)
+            }
+            TypeRef::Dyn(traits) | TypeRef::Impl(traits) => self.traits(traits),
+            TypeRef::Macro(call) => {
+                self.macro_call(*call);
+                Ok(())
+            }
+            TypeRef::Never | TypeRef::Infer | TypeRef::Unread => Ok(()),
+        }
+    }
+
+    fn macro_call(&mut self, id: MacroCallId) {
+        let path = self.scope.written(&self.code[self.code[id].path]);
+        let place = self.code.place_of(id);
+        let leads = Leads::gap(BodyCause::MacroCall);
+        self.add(place, UseKind::MacroCall, path, leads);
+    }
+
+    // ---- Patterns ----
+
+    /// The names of the pattern hold from here on.
+    fn pat(&mut self, id: PatId) -> Done {
+        match &self.code[id] {
+            Pat::Bind {
+                local,
+                is_plain,
+                inner,
+            } => {
+                let name = self.code[*local].name;
+                if *is_plain && let Some(leads) = self.scope.constant_at(name)? {
+                    let place = self.code.place_of(id);
+                    let path = vec![self.code.text(name)];
+                    self.add(place, UseKind::Pattern, path, leads);
+                    return Ok(());
+                }
+                self.all(inner.as_slice(), Self::pat)?;
+                self.scope.ribs.push(Rib::Local(name));
+                Ok(())
+            }
+            Pat::Path(path) => self.path(*path, UseKind::Pattern, Namespace::Value),
+            Pat::TupleStruct(path, parts) => {
+                self.path(*path, UseKind::Pattern, Namespace::Value)?;
+                self.all(parts, Self::pat)
+            }
+            Pat::Struct(path, fields) => {
+                self.path(*path, UseKind::Pattern, Namespace::Type)?;
+                self.all(fields, |walk, (_, pat)| walk.pat(pat))
+            }
+            Pat::Tuple(parts) | Pat::Slice(parts) | Pat::Or(parts) => self.all(parts, Self::pat),
+            Pat::Ref(inner) => self.pat(*inner),
+            Pat::Value(value) => self.end_of_range(*value),
+            Pat::Range { start, end, .. } => {
+                self.all(start.as_slice(), Self::end_of_range)?;
+                self.all(end.as_slice(), Self::end_of_range)
+            }
+            Pat::Typed(inner, ty) => {
+                self.ty(*ty)?;
+                self.pat(*inner)
+            }
+            Pat::Macro(call) => {
+                self.macro_call(*call);
+                Ok(())
+            }
+            Pat::Wild | Pat::Rest | Pat::Unread => Ok(()),
+        }
+    }
+
+    fn end_of_range(&mut self, id: ExprId) -> Done {
+        match &self.code[id] {
+            Expr::Path(path) => self.path(*path, UseKind::Pattern, Namespace::Value),
+            _ => self.expr(id),
+        }
+    }
+
+    // ---- Expressions ----
+
+    fn expr(&mut self, id: ExprId) -> Done {
+        let code = self.code;
+        match &code[id] {
+            Expr::Path(path) => self.path(*path, UseKind::Value, Namespace::Value),
+            Expr::Block(_, block) => self.block(*block),
+            // The names of a condition hold in the rest of it and in the block, but not after `else`.
+            Expr::If {
+                condition,
+                then,
+                other,
+            } => {
+                self.within(|walk| {
+                    walk.expr(*condition)?;
+                    walk.expr(*then)
+                })?;
+                self.all(other.as_slice(), Self::expr)
+            }
+            Expr::Let { pat, value } => {
+                self.expr(*value)?;
+                self.pat(*pat)
+            }
+            Expr::Loop { body, .. } => self.expr(*body),
+            Expr::While {
+                condition, body, ..
+            } => self.within(|walk| {
+                walk.expr(*condition)?;
+                walk.expr(*body)
+            }),
+            Expr::For(own) => {
+                let own = &code[*own];
+                self.expr(own.over)?;
+                let place = code.sign(id);
+                let runs = [
+                    "std::iter::IntoIterator::into_iter",
+                    "std::iter::Iterator::next",
+                ];
+                self.operator(place, &runs);
+                self.within(|walk| {
+                    walk.pat(own.pat)?;
+                    walk.expr(own.body)
+                })
+            }
+            Expr::Match { of, arms } => {
+                self.expr(*of)?;
+                for arm in arms {
+                    self.within(|walk| {
+                        walk.pat(arm.pat)?;
+                        walk.all(arm.guard.as_slice(), Self::expr)?;
+                        walk.expr(arm.body)
+                    })?;
+                }
+                Ok(())
+            }
+            Expr::Call(call) => {
+                let call = &code[*call];
+                match &code[call.callee] {
+                    Expr::Path(path) => self.path(*path, UseKind::Call, Namespace::Value)?,
+                    // `(self.run)()`, and `make()()`, whose place is the second `(`.
+                    callee => {
+                        self.expr(call.callee)?;
+                        let (place, path) = match callee {
+                            Expr::Field { name, .. }
+                                if !code.text(*name).starts_with(char::is_numeric) =>
+                            {
+                                (code.sign(call.callee), vec![code.text(*name)])
+                            }
+                            _ => (code.sign(id), Vec::new()),
+                        };
+                        self.add(place, UseKind::Call, path, Leads::gap(BodyCause::OfValue));
+                    }
+                }
+                self.all(&call.args, Self::expr)
+            }
+            Expr::MethodCall(call) => {
+                let call = &code[*call];
+                self.expr(call.of)?;
+                let path = vec![code.text(call.name)];
+                let leads = Leads::gap(BodyCause::NeedsTypes);
+                self.add(code.sign(id), UseKind::MethodCall, path, leads);
+                if let Some(types) = &call.types {
+                    self.args(types)?;
+                }
+                self.all(&call.args, Self::expr)
+            }
+            Expr::Operator(own) => {
+                let own = &code[*own];
+                self.expr(own.of)?;
+                self.operator(code.sign(id), runs_for(own.kind));
+                self.all(own.other.as_slice(), Self::expr)
+            }
+            Expr::Lazy(_, left, right) => {
+                self.expr(*left)?;
+                self.expr(*right)
+            }
+            Expr::Struct { path, fields, rest } => {
+                self.path(*path, UseKind::Literal, Namespace::Type)?;
+                self.all(fields, |walk, (_, value)| walk.expr(value))?;
+                self.all(rest.as_slice(), Self::expr)
+            }
+            Expr::Field { of, .. } | Expr::Ref { of, .. } => self.expr(*of),
+            Expr::Assign { to, value } => {
+                self.expr(*to)?;
+                self.expr(*value)
+            }
+            Expr::Cast { of, to } => {
+                self.expr(*of)?;
+                self.ty(*to)
+            }
+            Expr::Closure(own) => self.within(|walk| {
+                walk.params(&own.params)?;
+                walk.all(own.output.as_slice(), Self::ty)?;
+                walk.expr(own.body)
+            }),
+            Expr::Tuple(parts) | Expr::Array(parts) => self.all(parts, Self::expr),
+            Expr::Repeat { value, len } => {
+                self.expr(*value)?;
+                self.expr(*len)
+            }
+            Expr::Range { start, end, .. } => {
+                self.all(start.as_slice(), Self::expr)?;
+                self.all(end.as_slice(), Self::expr)
+            }
+            Expr::Return(value) | Expr::Break { value, .. } | Expr::Yield(value) => {
+                self.all(value.as_slice(), Self::expr)
+            }
+            Expr::Macro(call) => {
+                self.macro_call(*call);
+                Ok(())
+            }
+            // The last is in `Code::unread`.
+            Expr::Literal(_) | Expr::Continue { .. } | Expr::Underscore | Expr::Unread => Ok(()),
+        }
+    }
+
+    /// All of `runs` may run, or nothing: `1 + 2` calls no function.
+    fn operator(&mut self, place: BodyPlace, runs: &[&'static str]) {
+        let found = runs.iter().map(|path| Lead {
+            how: How::AnyImpl,
+            to: LeadTo::Std(path),
+        });
+        let leads = Leads {
+            found: found.collect(),
+            gaps: Vec::new(),
+        };
+        self.add(place, UseKind::Operator, Vec::new(), leads);
+    }
+
+    fn params(&mut self, params: &[Param]) -> Done {
+        self.all(params, |walk, param| {
+            walk.all(param.ty.as_slice(), Self::ty)?;
+            walk.pat(param.pat)
+        })
+    }
+
+    // ---- Blocks and items ----
+
+    fn block(&mut self, id: BlockId) -> Done {
+        let Block {
+            items,
+            // Looked up when a name asks for them.
+            imports: _,
+            statements,
+            made_names: _,
+        } = &self.code[id];
+        self.within(|walk| {
+            walk.scope.ribs.push(Rib::Block(id));
+            for item in items {
+                walk.item(item)?;
+            }
+            for statement in statements {
+                match statement {
+                    Statement::Let {
+                        pat,
+                        ty,
+                        value,
+                        other,
+                    } => {
+                        walk.all(ty.as_slice(), Self::ty)?;
+                        walk.all(value.as_slice(), Self::expr)?;
+                        walk.all(other.as_slice(), Self::expr)?;
+                        walk.pat(*pat)?;
+                    }
+                    Statement::Expr { code, .. } => walk.expr(*code)?,
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// An item in the code. What it does counts for the owner.
+    fn item(&mut self, item: &'g Item) -> Done {
+        self.within(|walk| {
+            walk.scope.ribs.push(Rib::Wall);
+            walk.inner_item(item)
+        })
+    }
+
+    /// The same for an item of a trait or impl, which sees the parameters and the `Self` of that.
+    fn inner_item(&mut self, item: &'g Item) -> Done {
+        let Item {
+            name: _,
+            derives: _,
+            generics,
+            kind,
+        } = item;
+        self.within(|walk| {
+            walk.scope.ribs.push(Rib::Params(&generics.params));
+            if let ItemKind::Impl { .. } | ItemKind::Trait { .. } = kind {
+                walk.scope.ribs.push(Rib::Header(item));
+            }
+            walk.all(&generics.bounds, |walk, (of, of_trait)| {
+                walk.ty(of)?;
+                walk.traits(&[of_trait])
+            })?;
+            match kind {
+                ItemKind::Function(Function {
+                    is_async: _,
+                    params,
+                    output,
+                    body,
+                }) => {
+                    walk.params(params)?;
+                    walk.all(output.as_slice(), Self::ty)?;
+                    walk.all(body.as_slice(), Self::expr)
+                }
+                ItemKind::Value { ty, value } => {
+                    walk.ty(*ty)?;
+                    walk.all(value.as_slice(), Self::expr)
+                }
+                ItemKind::Struct { fields, .. } | ItemKind::Union(fields) => {
+                    walk.all(fields, |walk, field| walk.ty(field.ty))
+                }
+                ItemKind::Enum(variants) => {
+                    for variant in variants {
+                        walk.all(&variant.fields, |walk, field| walk.ty(field.ty))?;
+                        walk.all(variant.value.as_slice(), Self::expr)?;
+                    }
+                    Ok(())
+                }
+                ItemKind::Type { ty } => walk.all(ty.as_slice(), Self::ty),
+                ItemKind::Trait { above, items } => {
+                    walk.traits(above)?;
+                    items.iter().try_for_each(|item| walk.inner_item(item))
+                }
+                ItemKind::Impl {
+                    of_trait,
+                    of,
+                    items,
+                } => {
+                    walk.traits(of_trait.as_slice())?;
+                    walk.ty(*of)?;
+                    items.iter().try_for_each(|item| walk.inner_item(item))
+                }
+                ItemKind::Module(block) => {
+                    walk.scope.ribs.push(Rib::Module);
+                    walk.block(*block)
+                }
+                ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),
+            }
+        })
+    }
+}
+
+/// What the operator calls, if the type is not one of the language.
+fn runs_for(kind: OperatorKind) -> &'static [&'static str] {
+    use crate::parser::code::MathOp::*;
+    match kind {
+        OperatorKind::Deref => &["std::ops::Deref::deref", "std::ops::DerefMut::deref_mut"],
+        OperatorKind::Not => &["std::ops::Not::not"],
+        OperatorKind::Neg => &["std::ops::Neg::neg"],
+        OperatorKind::Index => &["std::ops::Index::index", "std::ops::IndexMut::index_mut"],
+        OperatorKind::Try => &[
+            "std::ops::Try::branch",
+            "std::ops::FromResidual::from_residual",
+        ],
+        OperatorKind::Await => &[
+            "std::future::IntoFuture::into_future",
+            "std::future::Future::poll",
+        ],
+        OperatorKind::Math(Add) => &["std::ops::Add::add"],
+        OperatorKind::Math(Sub) => &["std::ops::Sub::sub"],
+        OperatorKind::Math(Mul) => &["std::ops::Mul::mul"],
+        OperatorKind::Math(Div) => &["std::ops::Div::div"],
+        OperatorKind::Math(Rem) => &["std::ops::Rem::rem"],
+        OperatorKind::Math(BitXor) => &["std::ops::BitXor::bitxor"],
+        OperatorKind::Math(BitAnd) => &["std::ops::BitAnd::bitand"],
+        OperatorKind::Math(BitOr) => &["std::ops::BitOr::bitor"],
+        OperatorKind::Math(Shl) => &["std::ops::Shl::shl"],
+        OperatorKind::Math(Shr) => &["std::ops::Shr::shr"],
+        OperatorKind::MathAssign(Add) => &["std::ops::AddAssign::add_assign"],
+        OperatorKind::MathAssign(Sub) => &["std::ops::SubAssign::sub_assign"],
+        OperatorKind::MathAssign(Mul) => &["std::ops::MulAssign::mul_assign"],
+        OperatorKind::MathAssign(Div) => &["std::ops::DivAssign::div_assign"],
+        OperatorKind::MathAssign(Rem) => &["std::ops::RemAssign::rem_assign"],
+        OperatorKind::MathAssign(BitXor) => &["std::ops::BitXorAssign::bitxor_assign"],
+        OperatorKind::MathAssign(BitAnd) => &["std::ops::BitAndAssign::bitand_assign"],
+        OperatorKind::MathAssign(BitOr) => &["std::ops::BitOrAssign::bitor_assign"],
+        OperatorKind::MathAssign(Shl) => &["std::ops::ShlAssign::shl_assign"],
+        OperatorKind::MathAssign(Shr) => &["std::ops::ShrAssign::shr_assign"],
+        OperatorKind::Equal(true) => &["std::cmp::PartialEq::eq"],
+        // The defaults in these traits call the second one.
+        OperatorKind::Equal(false) => &["std::cmp::PartialEq::ne", "std::cmp::PartialEq::eq"],
+        OperatorKind::Order(OrderOp::Less) => &[
+            "std::cmp::PartialOrd::lt",
+            "std::cmp::PartialOrd::partial_cmp",
+        ],
+        OperatorKind::Order(OrderOp::LessEqual) => &[
+            "std::cmp::PartialOrd::le",
+            "std::cmp::PartialOrd::partial_cmp",
+        ],
+        OperatorKind::Order(OrderOp::Greater) => &[
+            "std::cmp::PartialOrd::gt",
+            "std::cmp::PartialOrd::partial_cmp",
+        ],
+        OperatorKind::Order(OrderOp::GreaterEqual) => &[
+            "std::cmp::PartialOrd::ge",
+            "std::cmp::PartialOrd::partial_cmp",
+        ],
+    }
+}

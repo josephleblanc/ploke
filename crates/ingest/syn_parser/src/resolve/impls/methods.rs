@@ -26,8 +26,8 @@ use crate::{
         graph::GraphNode,
         nodes::{
             AnyNodeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, FunctionNodeId, ImplNode,
-            ImplNodeId, MethodNode, MethodNodeId, ModuleNodeId, OrdinaryTypeUseId, PrimaryNodeId,
-            TraitNode, TraitNodeId, TypeDefNode,
+            ImplNodeId, InitializerId, MethodNode, MethodNodeId, ModuleNodeId, OrdinaryTypeUseId,
+            PrimaryNodeId, TraitNode, TraitNodeId, TypeDefNode,
         },
         types::{GenericParamNode, VisibilityKind},
     },
@@ -44,6 +44,8 @@ pub enum CodeOwner {
     AssocConst(AssocConstNodeId),
     /// A const, static or anything else without parameters.
     Item(PrimaryNodeId),
+    /// The block that is the value of this const or static, whose items are in the graph.
+    Inside(InitializerId),
 }
 
 /// Where code stands: what its names mean, which bounds count and which traits are in scope.
@@ -55,6 +57,12 @@ pub struct CodeSite<'a> {
     traits: Vec<TraitKey>,
     /// Names in scope from other packages. Each may be a trait, and nobody knows the methods of these.
     unread: Vec<Doubt>,
+}
+
+impl<'a> CodeSite<'a> {
+    pub(super) fn place(&self) -> &Place<'a> {
+        &self.place
+    }
 }
 
 /// What happens to `x` before the call.
@@ -275,6 +283,16 @@ impl<'a> Methods<'a> {
         }
     }
 
+    /// Whether the impl of a trait can have it. The traits themselves count, for what they give to every type.
+    pub(super) fn is_given(&self, name: &str) -> bool {
+        self.of_traits.contains_key(name) || self.given.contains(name)
+    }
+
+    pub(super) fn declared_in(&self, id: TraitNodeId, name: &str) -> Option<AssocId> {
+        let mut same = self.of_traits.get(name)?.iter();
+        same.find(|(own, _)| *own == id).map(|(_, node)| node.id())
+    }
+
     fn has(&self, name: &str) -> bool {
         self.inherent.contains_key(name)
             || self.of_traits.contains_key(name)
@@ -404,6 +422,13 @@ struct Fit {
     doubts: Vec<Doubt>,
 }
 
+/// The items of an impl that other packages can name.
+pub(super) fn offered_by(node: &ImplNode) -> impl Iterator<Item = (&str, AssocId)> {
+    let items = AssocNode::of_impl(node);
+    let items = items.filter(|own| *own.visibility() == VisibilityKind::Public);
+    items.map(|own| (own.name(), own.id()))
+}
+
 impl<'a> Impls<'a> {
     /// The place of the code of `owner`.
     pub fn site(&self, owner: CodeOwner) -> Found<CodeSite<'a>> {
@@ -425,8 +450,12 @@ impl<'a> Impls<'a> {
                 (self.in_home(home)?, home.item())
             }
             CodeOwner::Item(id) => (Place::of(&[], &[]), id.as_any()),
+            CodeOwner::Inside(id) => (Place::of(&[], &[]), PrimaryNodeId::from(id).as_any()),
         };
-        let (module, scope) = self.scopes.of(item)?;
+        let (module, scope) = match owner {
+            CodeOwner::Inside(id) => self.scopes.inside(id)?,
+            _ => self.scopes.of(item)?,
+        };
         let mut known = self.links.asked_in(&place)?;
         if let (Some(own @ Ty::Param(_)), Some(of_trait)) = (&place.self_type, &place.of_trait) {
             known.push(own.clone().has(of_trait.clone()));
@@ -455,10 +484,11 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         traits: &[TraitNodeId],
         outside: &[Vec<String>],
+        globs: &[Vec<String>],
     ) -> CodeSite<'a> {
         let mut site = site.clone();
         let own = traits.iter().map(|id| TraitKey::Own(*id));
-        self.add_to_site(&mut site, own, outside.iter(), [].iter());
+        self.add_to_site(&mut site, own, outside.iter(), globs.iter());
         site
     }
 

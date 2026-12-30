@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::error::SynParserError;
 
 use crate::parser::{
-    bodies::Body,
     code::Code,
 
     // Updated node types
@@ -51,9 +50,7 @@ pub struct CodeGraph {
     pub foreign_types: Vec<ForeignType>,
     /// What stands in the place of an item and is not in the graph for another reason.
     pub unread_items: Vec<UnreadItem>,
-    /// What the code of functions, consts and statics names. Worked out from their text, so it is not written out.
-    #[serde(skip)]
-    pub bodies: Vec<Arc<Body>>,
+    /// The code of functions, consts and statics. Worked out from their text, so it is not written out.
     #[serde(skip)]
     pub codes: Vec<Arc<Code>>,
 }
@@ -251,7 +248,6 @@ impl CodeGraph {
             macro_calls,
             foreign_types,
             unread_items,
-            bodies,
             codes,
         } = other;
         self.functions.extend(functions);
@@ -268,7 +264,6 @@ impl CodeGraph {
         self.macro_calls.extend(macro_calls);
         self.foreign_types.extend(foreign_types);
         self.unread_items.extend(unread_items);
-        self.bodies.extend(bodies);
         self.codes.extend(codes);
     }
     // ANCHOR_END: code_graph_append_all
