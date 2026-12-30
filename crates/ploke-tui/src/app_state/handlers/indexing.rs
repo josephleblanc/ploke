@@ -110,7 +110,11 @@ pub async fn index_workspace(
     let mut failed = Vec::new();
     let mut member_roots = resolved.member_roots.clone();
     if needs_parse {
-        match run_parse_members(Arc::clone(&state.db), &resolved) {
+        match run_parse_members(
+            Arc::clone(&state.db),
+            state.system.known_packages(),
+            &resolved,
+        ) {
             Ok(IndexedMembers {
                 changes,
                 stored,

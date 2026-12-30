@@ -67,6 +67,9 @@ pub struct ActiveCfg {
     #[serde(serialize_with = "write_triple")]
     target: &'static TargetInfo,
     debug_assertions: bool,
+    /// Whether a test build counts too. Nobody who depends on a package sees its tests.
+    #[serde(skip)]
+    has_tests: bool,
     script: ScriptSettings,
 }
 
@@ -111,6 +114,7 @@ impl ActiveCfg {
             features: enabled_features(features, dependencies, &AskedFeatures::default()),
             target: target_info(&triple)?,
             debug_assertions: true,
+            has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
         })
     }
@@ -138,7 +142,11 @@ impl ActiveCfg {
     ) -> Result<Self, UnknownTriple> {
         let own = Self::of_package(features, dependencies)?;
         let features = enabled_features(features, dependencies, asked);
-        Ok(Self { features, ..own })
+        Ok(Self {
+            features,
+            has_tests: false,
+            ..own
+        })
     }
 
     /// With what the build script of the package sets.
@@ -190,18 +198,19 @@ impl ActiveCfg {
             features: key.normalized_features().into_iter().collect(),
             target: target_info(&key.target_triple)?,
             debug_assertions: key.profile != "release",
+            has_tests: true,
             script: ScriptSettings::Known(BTreeSet::new()),
         })
     }
 
-    /// Whether an item with these `cfg` conditions exists, either in a normal or in a test build.
+    /// Whether an item with these `cfg` conditions exists, either in a normal or in a test build. For a dependency,
+    /// only a normal one counts.
     ///
     /// # Panics
     /// If a condition is malformed. `supported_syntax` rejects those before items are visited.
     pub fn includes<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
-        [false, true]
-            .into_iter()
-            .any(|test| self.includes_when(conditions, test))
+        self.includes_when(conditions, false)
+            || (self.has_tests && self.includes_when(conditions, true))
     }
 
     /// Whether an item with these `cfg` conditions exists in a normal build.
@@ -219,7 +228,7 @@ impl ActiveCfg {
     pub(crate) fn builds<S: AsRef<str>>(&self, conditions: &[S]) -> Builds {
         Builds {
             normal: self.includes_when(conditions, false),
-            test: self.includes_when(conditions, true),
+            test: self.has_tests && self.includes_when(conditions, true),
         }
     }
 

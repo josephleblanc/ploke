@@ -8,14 +8,15 @@ use ploke_db::Database;
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
 use ploke_transform::{error::TransformError, transform::CrateChange};
 use syn_parser::{
-    FailedMember, ManifestKind, ParseWorkspaceConfig, ParsedMembers, ParsedWorkspace,
+    FailedMember, KnownPackages, ManifestKind, ParseWorkspaceConfig, ParsedMembers,
+    ParsedWorkspace,
     compilation_unit::CompilationUnitDimensionRequest,
     discovery::run_discovery_phase,
     discovery::workspace::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
     error::SynParserError,
-    parse_members, parse_workspace, try_run_phases_and_merge,
+    parse_crate_with_packages, parse_members, parse_workspace,
     try_run_phases_union_for_crate_with_dimensions,
 };
 use tracing::instrument;
@@ -192,7 +193,7 @@ pub fn run_parse_resolved(
     resolved: &ResolvedIndexTarget,
 ) -> Result<Vec<CrateChange>, SynParserError> {
     match resolved.kind {
-        IndexTargetKind::Crate => store_focused_crate(&db, resolved),
+        IndexTargetKind::Crate => store_focused_crate(&db, &KnownPackages::default(), resolved),
         IndexTargetKind::Workspace => {
             store_workspace(&db, parse_workspace(&resolved.workspace_root, None)?)
         }
@@ -208,22 +209,24 @@ pub struct IndexedMembers {
 }
 
 /// Like [`run_parse_resolved`], but stores the members of a workspace that can be read, and gives back the others. What
-/// the database had of those stays. Fails if no member can be read.
-#[instrument(skip(db), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
+/// the database had of those stays. Fails if no member can be read. `known`: what earlier scans have read of the packages
+/// that these depend on.
+#[instrument(skip(db, known), fields(target = %resolved.requested_path.display(), kind = ?resolved.kind))]
 pub fn run_parse_members(
     db: Arc<Database>,
+    known: &KnownPackages,
     resolved: &ResolvedIndexTarget,
 ) -> Result<IndexedMembers, SynParserError> {
     match resolved.kind {
         IndexTargetKind::Crate => Ok(IndexedMembers {
-            changes: store_focused_crate(&db, resolved)?,
+            changes: store_focused_crate(&db, known, resolved)?,
             stored: resolved.member_roots.clone(),
             failed: Vec::new(),
         }),
         IndexTargetKind::Workspace => {
             let config = ParseWorkspaceConfig::default();
             let ParsedMembers { mut parsed, failed } =
-                parse_members(&resolved.workspace_root, &config)?;
+                parse_members(&resolved.workspace_root, &config, known)?;
             if parsed.crates.is_empty() && !failed.is_empty() {
                 let errors = failed.into_iter().map(|member| member.error);
                 return Err(SynParserError::MultipleErrors(errors.collect()));
@@ -246,9 +249,10 @@ pub fn run_parse_members(
 
 fn store_focused_crate(
     db: &Database,
+    known: &KnownPackages,
     resolved: &ResolvedIndexTarget,
 ) -> Result<Vec<CrateChange>, SynParserError> {
-    let change = parse_and_store_crate(db, &resolved.focused_root);
+    let change = parse_and_store_crate(db, known, &resolved.focused_root);
     let change = change.map_err(|err| match err {
         StoreCrateError::Parse(err) => err,
         StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
@@ -281,7 +285,11 @@ pub enum StoreCrateError {
 }
 
 /// Parses the crate at `root` and makes the rows of the database equal to it.
-pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, StoreCrateError> {
+pub fn parse_and_store_crate(
+    db: &Database,
+    known: &KnownPackages,
+    root: &Path,
+) -> Result<CrateChange, StoreCrateError> {
     if compilation_union_ingest_enabled() {
         let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
             root,
@@ -295,7 +303,7 @@ pub fn parse_and_store_crate(db: &Database, root: &Path) -> Result<CrateChange, 
         let compilation_units = parser_output.extract_compilation_units();
         Ok(db.store_crate_with_units(graphs, compilation_units)?)
     } else {
-        let mut parser_output = try_run_phases_and_merge(root)?;
+        let mut parser_output = parse_crate_with_packages(root, known)?;
         let merged = parser_output.extract_merged_graph().ok_or_else(|| {
             SynParserError::InternalState("Missing parsed code graph".to_string())
         })?;

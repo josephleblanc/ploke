@@ -50,6 +50,8 @@ use error::SynParserError;
 pub use error::PartialSuccess;
 use itertools::Itertools;
 use parser::analyze_files_parallel;
+use parser::expand::Scan;
+use parser::visitor::analyze_files;
 // Re-export key items for easier access
 pub use discovery::CrateContext;
 pub use discovery::ManifestCtx;
@@ -60,7 +62,7 @@ pub use discovery::WithDiscoveryManifestRead;
 pub use discovery::WithDiscoveryManifestToml;
 pub use discovery::try_parse_manifest;
 pub use parser::visitor::{analyze_file_phase2, logical_module_path_for_file};
-pub use parser::{CodeGraph, ParserMessage, create_parser_channel};
+pub use parser::{CodeGraph, KnownPackages, ParserMessage, create_parser_channel};
 use ploke_common::fixtures_crates_dir;
 pub use ploke_core::TypeId; // Re-export the enum/struct from ploke-core
 
@@ -98,7 +100,8 @@ pub fn parse_workspace_with_config(
     target_workspace_dir: &Path,
     config: &ParseWorkspaceConfig<'_>,
 ) -> Result<ParsedWorkspace, SynParserError> {
-    let ParsedMembers { parsed, failed } = parse_members(target_workspace_dir, config)?;
+    let known = KnownPackages::default();
+    let ParsedMembers { parsed, failed } = parse_members(target_workspace_dir, config, &known)?;
     if !failed.is_empty() {
         let errors = failed.into_iter().map(|member| member.error);
         return Err(SynParserError::MultipleErrors(errors.collect()));
@@ -107,11 +110,13 @@ pub fn parse_workspace_with_config(
 }
 
 /// Like [`parse_workspace_with_config`], but a member that cannot be read does not cost the others. The caller has to
-/// tell the user about those in `failed`.
+/// tell the user about those in `failed`. What `known` has of other packages is not read again.
 pub fn parse_members(
     target_workspace_dir: &Path,
     config: &ParseWorkspaceConfig<'_>,
+    known: &KnownPackages,
 ) -> Result<ParsedMembers, SynParserError> {
+    let scan = known.scan();
     let path_buf = PathBuf::from(target_workspace_dir);
     let workspace_metadata = try_parse_manifest(&path_buf, discovery::ManifestKind::WorkspaceRoot)
         .map_err(SynParserError::from)?;
@@ -175,7 +180,8 @@ pub fn parse_members(
                 rel_path = %rel_path
             )
             .entered();
-            try_run_phases_and_merge_with_target(member, config.target_selector)
+            parse_files(member, config.target_selector, &scan)
+                .and_then(merge_parsed_files)
                 .and_then(ParsedCrate::try_from)
                 .map_err(|error| FailedMember {
                     root: member.to_path_buf(),
@@ -239,6 +245,16 @@ pub fn try_run_phases_and_resolve_with_target(
     target_crate_dir: &Path,
     selected_target: Option<&TargetSelector>,
 ) -> Result<ParsedFiles, SynParserError> {
+    let known = KnownPackages::default();
+    let scan = known.scan();
+    parse_files(target_crate_dir, selected_target, &scan)
+}
+
+fn parse_files(
+    target_crate_dir: &Path,
+    selected_target: Option<&TargetSelector>,
+    scan: &Scan,
+) -> Result<ParsedFiles, SynParserError> {
     // NOTE: Although the `run_discovery_phase` fuction takes two arguments, one for root path to a
     // workspace dir and another for the paths of multiple crates, it currently does not use the
     // argument for the root path, and so is left empty below for convenience.
@@ -253,8 +269,7 @@ pub fn try_run_phases_and_resolve_with_target(
     // the target crate's syntax (e.g. a `ub fn some_func() {}` instead of `pub fn some_func() {}`)
     // .unwrap_or_else(|e| panic!("Phase 1 Discovery failed for {}: {:?}", fixture_name, e));
 
-    // num_workers ignored by rayon bridge
-    ParsedFiles::collect(analyze_files_parallel(&discovery_output, 0))
+    ParsedFiles::collect(analyze_files(&discovery_output, scan))
 }
 
 /// Runs the discovery and parsing phases and collects the `ParsedCodeGraph`s.
@@ -344,6 +359,15 @@ pub fn try_run_phases_union_for_crate_with_dimensions(
 
 pub fn try_run_phases_and_merge(target_crate: &Path) -> Result<ParserOutput, SynParserError> {
     try_run_phases_and_merge_with_target(target_crate, None)
+}
+
+/// Like [`try_run_phases_and_merge`], but what `known` has of other packages is not read again.
+pub fn parse_crate_with_packages(
+    target_crate: &Path,
+    known: &KnownPackages,
+) -> Result<ParserOutput, SynParserError> {
+    let scan = known.scan();
+    merge_parsed_files(parse_files(target_crate, None, &scan)?)
 }
 
 /// Like [`try_run_phases_and_merge`], but passes `selected_target` through to discovery (see
