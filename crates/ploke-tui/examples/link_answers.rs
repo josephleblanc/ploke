@@ -1,9 +1,9 @@
 //! What answers about links between packages cost in a workspace: time and tokens, a token as 4 characters.
 //!
 //! Usage: `link_answers <workspace folder> <kind> <file> <module path> <name>..`, any number of items. With `searches` in
-//! the place of the items, ten keyword searches, without and with related items of other packages.
+//! the place of the items, ten keyword searches with all that they show: compare the output of two versions with `diff`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -43,12 +43,9 @@ const SEARCHES: [&str; 10] = [
 fn search_service(
     db: &Arc<Database>,
     embedder: &Arc<EmbeddingRuntime>,
-    bm25: &Sender<Bm25Cmd>,
-    include_outside: bool,
+    bm25: Sender<Bm25Cmd>,
 ) -> RagService {
-    let bm25 = bm25.clone();
-    let mut config = RagConfig::default();
-    config.type_context.options.include_outside = include_outside;
+    let config = RagConfig::default();
     let io = IoManagerHandle::new();
     RagService::new_full(Arc::clone(db), Arc::clone(embedder), io, config, bm25)
         .expect("search service")
@@ -61,7 +58,7 @@ fn app() -> Arc<AppState> {
         EmbeddingProcessor::new_mock(),
     ));
     let bm25 = bm25_service::start(Arc::clone(&db), 0.0).expect("keyword index");
-    let rag = search_service(&db, &embedder, &bm25, true);
+    let rag = search_service(&db, &embedder, bm25);
     Arc::new(AppState {
         chat: ChatState::new(ChatHistory::new()),
         config: ConfigState::new(RuntimeConfig::default()),
@@ -145,18 +142,15 @@ async fn ask(state: &Arc<AppState>, item: &[String]) {
     );
 }
 
-/// Parts, tokens and time of each search, and what the links between packages bring.
+/// Parts, tokens and time of each search, and what it shows.
 async fn search(state: &Arc<AppState>) {
     let bm25 = bm25_service::start(Arc::clone(&state.db), 0.0).expect("keyword index");
-    let services = [false, true]
-        .map(|include_outside| search_service(&state.db, &state.embedder, &bm25, include_outside));
-    for service in &services {
-        service.bm25_rebuild().await.expect("a rebuild");
-        service
-            .bm25_status_with_timeout(Duration::from_secs(60))
-            .await
-            .expect("keyword index");
-    }
+    let service = search_service(&state.db, &state.embedder, bm25);
+    service.bm25_rebuild().await.expect("a rebuild");
+    service
+        .bm25_status_with_timeout(Duration::from_secs(60))
+        .await
+        .expect("keyword index");
     let roots: BTreeMap<_, _> = state
         .db
         .list_crate_context_rows()
@@ -177,63 +171,50 @@ async fn search(state: &Arc<AppState>) {
         per_part_max: 256,
         ..TokenBudget::default()
     };
-    let mut sums = [[0.0; 3]; 2];
+    let mut sum = [0.0; 3];
     for query in SEARCHES {
-        let mut shown = Vec::new();
-        for (service, sum) in services.iter().zip(&mut sums) {
-            let mut best = Duration::MAX;
-            let mut found = None;
-            for _ in 0..5 {
-                let start = Instant::now();
-                let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
-                let context = service.get_context(
-                    query,
-                    15,
-                    &budget,
-                    &strategy,
-                    RetrievalScope::LoadedWorkspace,
-                );
-                found = Some(context.await.expect("a context"));
-                best = best.min(start.elapsed());
-            }
-            let parts = found.expect("a context").parts;
-            let tokens: usize = parts.iter().map(|part| part.text.len() / 4).sum();
-            *sum = [
-                sum[0] + parts.len() as f64,
-                sum[1] + tokens as f64,
-                sum[2] + milliseconds(best),
-            ];
-            println!(
-                "{query}: {} parts, {tokens} tokens, {:.1} ms",
-                parts.len(),
-                milliseconds(best)
+        let mut best = Duration::MAX;
+        let mut found = None;
+        for _ in 0..5 {
+            let start = Instant::now();
+            let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+            let context = service.get_context(
+                query,
+                15,
+                &budget,
+                &strategy,
+                RetrievalScope::LoadedWorkspace,
             );
-            let names = parts.iter().map(|part| {
+            found = Some(context.await.expect("a context"));
+            best = best.min(start.elapsed());
+        }
+        let parts = found.expect("a context").parts;
+        let tokens: usize = parts.iter().map(|part| part.text.len() / 4).sum();
+        sum = [
+            sum[0] + parts.len() as f64,
+            sum[1] + tokens as f64,
+            sum[2] + milliseconds(best),
+        ];
+        println!(
+            "{query}: {} parts, {tokens} tokens, {:.1} ms",
+            parts.len(),
+            milliseconds(best)
+        );
+        let mut lines: Vec<_> = parts
+            .iter()
+            .map(|part| {
                 let how = part.type_context.as_ref().map_or("hit".to_string(), |how| {
                     format!("{:?} {}", how.relation, how.distance)
                 });
-                (
-                    part.id,
-                    format!(
-                        "{} {} ({how})",
-                        package(part.file_path.as_ref()),
-                        part.canon_path.as_ref()
-                    ),
-                )
-            });
-            shown.push(names.collect::<BTreeMap<_, _>>());
-        }
-        let ids = |at: usize| shown[at].keys().copied().collect::<BTreeSet<_>>();
-        for (sign, from, to) in [("-", 0, 1), ("+", 1, 0)] {
-            for id in ids(from).difference(&ids(to)) {
-                println!("  {sign} {}", shown[from][id]);
-            }
-        }
+                let file = package(part.file_path.as_ref());
+                format!("  {file} {} ({how})", part.canon_path.as_ref())
+            })
+            .collect();
+        lines.sort();
+        println!("{}", lines.join("\n"));
     }
-    for sum in sums {
-        let [parts, tokens, time] = sum.map(|sum| sum / SEARCHES.len() as f64);
-        println!("mean: {parts} parts, {tokens} tokens, {time:.1} ms");
-    }
+    let [parts, tokens, time] = sum.map(|sum| sum / SEARCHES.len() as f64);
+    println!("mean: {parts} parts, {tokens} tokens, {time:.1} ms");
 }
 
 #[tokio::main]

@@ -73,6 +73,7 @@ pub(super) fn transform_build_script(
     let settings = run.into_iter().flat_map(|run| &run.settings);
     let settings = settings.map(|setting| DataValue::from(setting.to_string()));
     let output = run.map(|run| cozo_file(&run.output)).transpose()?;
+    let out_dir = run.map(|run| cozo_file(&run.out_dir)).transpose()?;
     let undecided = undecided.iter().map(|name| cozo_string(name));
     let row = BTreeMap::from([
         (
@@ -95,6 +96,10 @@ pub(super) fn transform_build_script(
         (
             schema.output().to_string(),
             output.map_or(DataValue::Null, DataValue::from),
+        ),
+        (
+            schema.out_dir().to_string(),
+            out_dir.map_or(DataValue::Null, DataValue::from),
         ),
     ]);
     db.put_row(schema.relation, row)

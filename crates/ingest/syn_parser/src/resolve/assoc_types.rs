@@ -6,7 +6,7 @@
 //! item of `Tr` itself, never of a supertrait. More than one candidate is an error in rustc.
 //!
 //! No types are compared and no impls are searched, so the target is what the trait declares, whatever `T` is. Only for
-//! `Self::Out` in an impl that gives `Out` is the target what that impl gives.
+//! `Self::Out` and `<Self as Tr>::Out` in an impl of `Tr` that gives `Out` is the target what that impl gives.
 
 use std::collections::HashSet;
 
@@ -17,7 +17,9 @@ use crate::{
             AssocTypeNode, AssocTypeNodeId, GenericParamOwnerId, OrdinaryTypeUseId,
             SelfScopeOwnerId, TraitNodeId, TraitRefId,
         },
-        type_nodes::{Bound, NamedTypeNode, Polarity, Qualifier},
+        type_nodes::{
+            Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, Qualifier, SegmentArgs,
+        },
         types::{GenericParamKind, TypeNode, WherePredicate},
     },
 };
@@ -49,8 +51,14 @@ impl<'a> TypeRelationResolver<'a> {
             (Some(qualifier), [name]) => match qualifier {
                 Qualifier {
                     of_trait: Some(of_trait),
-                    ..
-                } => return self.assoc_type_of(context, *of_trait, name).map(Some),
+                    self_type,
+                } => {
+                    let given = self.given_by_impl(context, *self_type, *of_trait, name)?;
+                    return match given {
+                        Some(id) => Ok(Some(Ok(id))),
+                        None => self.assoc_type_of(context, *of_trait, name).map(Some),
+                    };
+                }
                 Qualifier { self_type, .. } => match self.plain_name(*self_type)? {
                     Some(subject) => (subject, &name[..]),
                     None => return Ok(None),
@@ -86,6 +94,107 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         }
         self.search_traits(declared, written, name).map(Some)
+    }
+
+    /// `<Self as Tr>::Out` in `impl Tr for Lamp`: what that impl gives. `None` if the impl is of another trait, or of
+    /// the same one with arguments that are written in another way, or if it leaves `Out` to the trait.
+    fn given_by_impl(
+        &self,
+        context: ResolutionContext,
+        self_type: OrdinaryTypeUseId,
+        of_trait: TraitRefId,
+        name: &str,
+    ) -> Result<Option<AssocTypeNodeId>, SynParserError> {
+        if self.plain_name(self_type)? != Some("Self") {
+            return Ok(None);
+        }
+        let Some(SelfScopeOwnerId::Impl(id)) = self.self_scope(context.resolution_context_owner)
+        else {
+            return Ok(None);
+        };
+        let node = self.impl_node(id)?;
+        let Some(own) = node.trait_type else {
+            return Ok(None);
+        };
+        let (TypeNode::TraitRef(asked), TypeNode::TraitRef(header)) =
+            (self.type_node(of_trait)?, self.type_node(own)?)
+        else {
+            return Ok(None);
+        };
+        // Without links, equal paths still mean the same trait: both are written in one module.
+        let is_same = match (
+            self.linked_trait(context, of_trait)?,
+            self.linked_trait(context.within(id.into()), own)?,
+        ) {
+            (Some(asked), Some(header)) => asked == header,
+            (None, None) => asked.path == header.path,
+            _ => false,
+        };
+        if !is_same || !self.are_same_args(&asked.args, &header.args)? {
+            return Ok(None);
+        }
+        Ok(named(&node.assoc_types, name).first().copied())
+    }
+
+    /// Whether the arguments of two traits are written in the same way, lifetimes aside. A name means the same in an impl
+    /// and in its items: Rust does not let these reuse a type parameter of the impl.
+    fn are_same_args(&self, a: &[SegmentArgs], b: &[SegmentArgs]) -> Result<bool, SynParserError> {
+        fn written(args: &[SegmentArgs]) -> Vec<&GenericArg> {
+            let args = args.iter().flat_map(|of| match &of.args {
+                GenericArgs::Angle(args) => args.iter().collect(),
+                GenericArgs::Fn { .. } => Vec::new(),
+            });
+            args.filter(|arg| !matches!(arg, GenericArg::Lifetime(_)))
+                .collect()
+        }
+        let is_fn = |args: &[SegmentArgs]| {
+            let mut args = args.iter();
+            args.any(|of| matches!(of.args, GenericArgs::Fn { .. }))
+        };
+        let (own, other) = (written(a), written(b));
+        if is_fn(a) || is_fn(b) || own.len() != other.len() {
+            return Ok(false);
+        }
+        for pair in own.into_iter().zip(other) {
+            let is_same = match pair {
+                (GenericArg::Type(a), GenericArg::Type(b)) => self.is_same_type(*a, *b)?,
+                (GenericArg::Const(a), GenericArg::Const(b)) => a == b,
+                _ => false,
+            };
+            if !is_same {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// The same for two types. Forms that are rare as the argument of a trait count as different.
+    fn is_same_type(
+        &self,
+        a: OrdinaryTypeUseId,
+        b: OrdinaryTypeUseId,
+    ) -> Result<bool, SynParserError> {
+        Ok(match (self.type_node(a)?, self.type_node(b)?) {
+            (TypeNode::Named(a), TypeNode::Named(b)) => {
+                a.path == b.path
+                    && a.qualifier.is_none()
+                    && b.qualifier.is_none()
+                    && self.are_same_args(&a.args, &b.args)?
+            }
+            (TypeNode::Reference(a), TypeNode::Reference(b)) => {
+                a.is_mutable == b.is_mutable && self.is_same_type(a.referenced, b.referenced)?
+            }
+            (TypeNode::Slice(a), TypeNode::Slice(b)) => self.is_same_type(a.element, b.element)?,
+            (TypeNode::Tuple(a), TypeNode::Tuple(b)) => {
+                let pairs = a.elements.iter().zip(&b.elements);
+                let mut is_same = a.elements.len() == b.elements.len();
+                for (a, b) in pairs {
+                    is_same = is_same && self.is_same_type(*a, *b)?;
+                }
+                is_same
+            }
+            _ => false,
+        })
     }
 
     /// `name` in the trait `of_trait` itself.

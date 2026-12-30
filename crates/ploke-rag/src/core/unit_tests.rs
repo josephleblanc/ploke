@@ -1746,6 +1746,28 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         Ok(())
     }
 
+    /// Types can lead to other packages, and a search in one crate shows nothing of them.
+    #[cfg(feature = "typed_type_graph")]
+    #[tokio::test]
+    async fn expansion_stays_in_the_scope() -> Result<(), Error> {
+        init_tracing_once();
+        let db = Arc::new(Database::new(setup_db_full_multi_embedding(
+            "fixture_nodes",
+        )?));
+        let seed = unique_id_by_name(&db, "trait", "GenericSuperTrait")?;
+        let crates = db.list_crate_context_rows()?;
+        let rag = init_test_rag_mock(db);
+        let in_crate = |id| {
+            let scope = RetrievalScope::SpecificCrate(CrateId::new(id));
+            rag.expand_hits_with_type_context(&[(seed, 1.0)], scope)
+        };
+        let all = rag.expand_hits_with_type_context(&[(seed, 1.0)], LOADED_WORKSPACE_SCOPE)?;
+        assert!(all.0.len() > 1, "nothing related to the seed");
+        assert_eq!(in_crate(crates[0].namespace)?, all);
+        assert_eq!(in_crate(Uuid::nil())?.0, [(seed, 1.0)]);
+        Ok(())
+    }
+
     /// Type parameters and fields are found too, but have no code to show.
     #[cfg(feature = "typed_type_graph")]
     #[tokio::test]

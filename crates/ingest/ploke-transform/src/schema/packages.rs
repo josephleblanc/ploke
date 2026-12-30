@@ -1,7 +1,7 @@
 //! What packages have to do with each other.
 //!
 //! `dependency`, `crate_feature`, `exported_name`, `exported_more` and `outside_name` are made from one package alone. The links between
-//! packages, `outside_link` and `outside_gap`, follow from them: see `transform/replace_crate/link.rs`.
+//! packages, `outside_link`, `outside_user` and `outside_gap`, follow from them: see `transform/replace_crate/link.rs`.
 
 use super::*;
 use crate::define_schema;
@@ -99,9 +99,11 @@ define_schema!(OutsideGapSchema {
 
 // The way back from an item to the imports and types of other packages that lead to it: `outside_link`, and what
 // `outside_gap` reached, such as the enum for `use other::Color::Red`. The users of a type are in `type_user`, under the ID
-// of the type.
+// of the type. The crate that has the import or type comes first, so that its rows are replaced and copied with it; a lookup
+// asks for the item in each crate.
 define_schema!(OutsideUserSchema {
-    "outside_user",
+    "outside_user" keyed_by [crate_id],
+    crate_id: "Uuid",
     target_id: "Uuid",
     source_id: "Uuid",
 });

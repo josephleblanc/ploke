@@ -71,6 +71,8 @@ and validated before it is copied or staged.
   not import. Not made again yet, as above.
 - 2026-12-30: `import` got `module_id`, `type_user` also has the users of types that lead to another package, and the table `outside_user` is
   new. A backup made before does not import.
+- 2026-12-30: the table `included_file` is new, `macro_call` got `included_path` and `build_script` got `out_dir`. A backup made before
+  does not import.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 

@@ -288,7 +288,8 @@ asked[line] := *file_mod{ owner_id: $id, declared_by @ 'NOW' }, line in declared
 asked[file] := *syntax_edge{ source_id: $id, target_id: file, relation_kind @ 'NOW' },
     relation_kind in ["ResolvesToDefinition", "CustomPath"]
 name[id] := asked[id]
-name[type] := asked[id], *outside_user{ target_id: id, source_id: type @ 'NOW' }
+crate[id] := *crate_context{ id @ 'NOW' }
+name[type] := asked[id], crate[crate_id], *outside_user{ crate_id, target_id: id, source_id: type @ 'NOW' }
 owner[owner, role, depth] := name[id], *type_user{ target_id: id, role, owner_id: owner, depth @ 'NOW' }
 
 import[id] := asked[item], *syntax_edge{ source_id: item, target_id: id, relation_kind @ 'NOW' },
@@ -310,7 +311,7 @@ has_it[module] := glob[id], *import{ id, module_id: module, vis_kind @ 'NOW' }, 
 has_it[line] := has_it[file], *file_mod{ owner_id: file, declared_by @ 'NOW' }, line in declared_by
 of_module[id] := has_it[module], *syntax_edge{ source_id: module, target_id: id, relation_kind @ 'NOW' },
     relation_kind == "ImportedBy"
-of_module[id] := has_it[module], *outside_user{ target_id: module, source_id: id @ 'NOW' }
+of_module[id] := has_it[module], crate[crate_id], *outside_user{ crate_id, target_id: module, source_id: id @ 'NOW' }
 glob[id] := of_module[id], *import{ id, is_glob @ 'NOW' }, is_glob == true
 
 ?[id, how, depth] := owner[id, how, depth]

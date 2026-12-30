@@ -4,6 +4,7 @@
 //! in what those offer (`exported_name`), and either the item or the cause is stored. The links of a crate follow from the
 //! rows of that crate and of those it depends on. So they are made again for the crates that were stored, and, if what one
 //! of these offers has changed, for all that depend on it, also through others.
+//! The hashes of the files that have the macros of other crates are brought up to date here too.
 
 use std::collections::HashMap;
 
@@ -14,8 +15,9 @@ use crate::schema::packages::{
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
-pub(super) const LINK_TABLES: [&str; 2] = [
+pub(super) const LINK_TABLES: [&str; 3] = [
     OutsideLinkSchema::SCHEMA.relation,
+    OutsideUserSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
 ];
 
@@ -32,51 +34,6 @@ const SEEN_BY_OTHERS: [&str; 4] = [
     DependencySchema::SCHEMA.relation,
     CrateFeatureSchema::SCHEMA.relation,
 ];
-
-/// The rows of `outside_user` for some links and gaps of one crate, before and after. Not a table of a crate, since its
-/// rows start with items of others: those of two users of an item could not be told apart.
-#[derive(Default)]
-pub(super) struct LinkUsers {
-    old: Rows,
-    new: Rows,
-}
-
-impl LinkUsers {
-    /// `table` is one of [`LINK_TABLES`].
-    pub(super) fn add(
-        &mut self,
-        table: &Table,
-        old: &Rows,
-        new: &Rows,
-    ) -> Result<(), TransformError> {
-        let is_link = table.name == OutsideLinkSchema::SCHEMA.relation;
-        let reached = match is_link {
-            true => 0,
-            false => table.val_index(OutsideGapSchema::SCHEMA.reached_id())?,
-        };
-        for (from, to) in [(old, &mut self.old), (new, &mut self.new)] {
-            for (key, vals) in from {
-                let target = if is_link { &key[1] } else { &vals[reached] };
-                if *target != DataValue::Null {
-                    to.insert(vec![target.clone(), key[0].clone()], Vec::new());
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Returns how many rows were added to `writes`.
-    pub(super) fn push_changes(self, writes: &mut BTreeMap<String, NamedRows>) -> usize {
-        let schema = OutsideUserSchema::SCHEMA;
-        let table = Table {
-            name: schema.relation.to_string(),
-            keys: vec![schema.target_id().into(), schema.source_id().into()],
-            vals: Vec::new(),
-            types: vec!["Uuid".to_string(); 2],
-        };
-        table.push_changes(self.old, self.new, writes)
-    }
-}
 
 /// Whether `writes` can change where the names of other crates lead.
 pub(super) fn is_seen_by_others(writes: &BTreeMap<String, NamedRows>) -> bool {
@@ -105,7 +62,36 @@ pub fn link_packages(
     for user in to_link.iter().filter(|id| packages.roots.contains_key(id)) {
         rows += link_crate(db, &packages, &mut offers, *user)?;
     }
-    Ok(rows)
+    Ok(rows + update_macro_files(db, changes)?)
+}
+
+/// A macro can stay as it is in a file that changes. The crates that use it are not read again then, and this brings
+/// their hash of the file up to date.
+fn update_macro_files(
+    db: &Db<MemStorage>,
+    changes: &[CrateChange],
+) -> Result<usize, TransformError> {
+    let files: BTreeSet<_> = changes.iter().flat_map(|one| one.files.keys()).collect();
+    if files.is_empty() {
+        return Ok(0);
+    }
+    let files = files.into_iter().copied().collect();
+    let columns = "namespace, macro_id, package_root, macro_hash, file_path, file_hash, call_ids";
+    let script = format!(
+        "changed[file] <- $ids
+         ?[{columns}, at] := changed[file], *file_mod {{ owner_id: file, file_path, file_hash @ 'NOW' }},
+            *used_macro {{ namespace, macro_id, package_root, macro_hash, file_path, file_hash: before, call_ids @ 'NOW' }},
+            before != file_hash, *macro {{ id: macro_id, tracking_hash: macro_hash @ 'NOW' }}, at = 'ASSERT'"
+    );
+    let rows = query(db, &script, ids_param(&files))?;
+    let count = rows.len();
+    if count > 0 {
+        let script = format!("?[{columns}, at] <- $rows :put used_macro");
+        let rows = DataValue::List(rows.into_iter().map(DataValue::List).collect());
+        let params = BTreeMap::from([("rows".to_string(), rows)]);
+        db.run_script(&script, params, ScriptMutability::Mutable)?;
+    }
+    Ok(count)
 }
 
 /// The crates that depend on one of `crates`, also through others.
@@ -139,9 +125,8 @@ fn link_crate(
     offers: &mut HashMap<Uuid, Offers>,
     user: Uuid,
 ) -> Result<usize, TransformError> {
-    let [links, gaps] = LINK_TABLES;
-    let names = OutsideNameSchema::SCHEMA.relation;
-    let stored = StoredCrates::read_tables(db, user, &[names, links, gaps])?;
+    let names = [OutsideNameSchema::SCHEMA.relation];
+    let stored = StoredCrates::read_tables(db, user, &[&names[..], &LINK_TABLES].concat())?;
     let mut new: BTreeMap<&str, Rows> = LINK_TABLES.map(|table| (table, Rows::new())).into();
     let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
         let (key, vals) = row.split_at(keys);
@@ -162,6 +147,7 @@ fn link_crate(
     }
     for (source, (kind, paths)) in sources {
         let wanted = Wanted::of(&kind)?;
+        let way_back = |item| vec![uuid_value(user), uuid_value(item), uuid_value(source)];
         let mut lookup = Lookup {
             db,
             packages,
@@ -174,6 +160,7 @@ fn link_crate(
         {
             Ok(found) => {
                 for item in found {
+                    add(OutsideUserSchema::SCHEMA.relation, way_back(item.id), 3);
                     let row = vec![
                         uuid_value(source),
                         uuid_value(item.id),
@@ -185,6 +172,9 @@ fn link_crate(
             }
             Err(gap) => {
                 let (cause, detail, reached) = gap.columns();
+                if let Some(item) = reached {
+                    add(OutsideUserSchema::SCHEMA.relation, way_back(item), 3);
+                }
                 let row = vec![
                     uuid_value(source),
                     cause.into(),
@@ -198,7 +188,6 @@ fn link_crate(
 
     let mut writes = BTreeMap::new();
     let mut lists = stored.lists.clone();
-    let mut link_users = LinkUsers::default();
     let mut count = 0;
     for (name, new) in new {
         let table = table_named(name)?;
@@ -210,12 +199,9 @@ fn link_crate(
             let ids = ids.into_iter().map(uuid_value).collect();
             lists.insert(key, vec![DataValue::List(ids)]);
         }
-        let old = stored.rows(db, table)?;
-        link_users.add(table, &old, &new)?;
-        count += table.push_changes(old, new, &mut writes);
+        count += table.push_changes(stored.rows(db, table)?, new, &mut writes);
     }
     count += stored.push_changes(lists, &mut writes);
-    count += link_users.push_changes(&mut writes);
     db.import_relations(writes)?;
     Ok(count)
 }

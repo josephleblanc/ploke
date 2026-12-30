@@ -124,7 +124,7 @@ fn main() {
         ("outside_name", "source_id, position"),
         ("outside_link", "source_id, target_id"),
         ("outside_gap", "source_id"),
-        ("outside_user", "target_id, source_id"),
+        ("outside_user", "crate_id, target_id, source_id"),
         ("type_user", "target_id, role, owner_id"),
     ];
     for (table, keys) in tables {

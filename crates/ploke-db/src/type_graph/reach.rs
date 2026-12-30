@@ -26,33 +26,38 @@ root[owner, use, ty, role] := wanted[owner],
 inside[top, ty, min(depth)] := root[_, _, top, _], ty = top, depth = 0
 inside[top, ty, min(depth)] := inside[top, outer, above], above < $max_depth,
     *type_contains{parent_type_id: outer, child_type_id: ty @ 'NOW'}, depth = above + 1
-linked[source, target, kind] := inside[_, source, _],
-    *type_relation{source_id: source, target_id: target, relation_kind: kind @ 'NOW'}
-ordinary[target] := linked[_, target, _], *struct{id: target @ 'NOW'}
-ordinary[target] := linked[_, target, _], *enum{id: target @ 'NOW'}
-ordinary[target] := linked[_, target, _], *union{id: target @ 'NOW'}
-ordinary[target] := linked[_, target, _], *type_alias{id: target @ 'NOW'}
-ordinary[target] := linked[_, target, _], *generic_type{id: target @ 'NOW'}
-valid[source, target, kind] := linked[source, target, kind], kind = "Ordinary",
+linked[source, target, kind, outside] := inside[_, source, _],
+    *type_relation{source_id: source, target_id: target, relation_kind: kind @ 'NOW'}, outside = false
+linked[source, target, kind, outside] := inside[_, source, _],
+    *outside_link{source_id: source, target_id: target, source_kind: kind @ 'NOW'}, outside = true
+ordinary[target] := linked[_, target, _, _], *struct{id: target @ 'NOW'}
+ordinary[target] := linked[_, target, _, _], *enum{id: target @ 'NOW'}
+ordinary[target] := linked[_, target, _, _], *union{id: target @ 'NOW'}
+ordinary[target] := linked[_, target, _, _], *type_alias{id: target @ 'NOW'}
+ordinary[target] := linked[_, target, _, _], *generic_type{id: target @ 'NOW'}
+valid[source, target, kind, outside] := linked[source, target, kind, outside], kind = "Ordinary",
     *named_type{type_id: source @ 'NOW'}, ordinary[target]
-valid[source, target, kind] := linked[source, target, kind], kind = "Trait",
+valid[source, target, kind, outside] := linked[source, target, kind, outside], kind = "Trait",
     *trait_ref_type{type_id: source @ 'NOW'}, *trait{id: target @ 'NOW'}
-valid[source, target, kind] := linked[source, target, kind], kind = "Trait",
+valid[source, target, kind, outside] := linked[source, target, kind, outside], kind = "Trait",
     *named_type{type_id: source @ 'NOW'}, *trait{id: target @ 'NOW'}
 ?[use, owner, top, source, target, kind, depth, role, outside] := root[owner, use, top, role], inside[top, source, depth],
-    valid[source, target, kind], outside = false
-?[use, owner, top, source, target, kind, depth, role, outside] := root[owner, use, top, role], inside[top, source, depth],
-    *outside_link{source_id: source, target_id: target, source_kind: kind @ 'NOW'}, outside = true
+    valid[source, target, kind, outside]
 "#;
 
-/// Only a trait can be used as a trait, so the kind of a link is that of its target.
+/// Only a trait can be used as a trait, so the kind of a link is that of its target. An item of another package is found
+/// through the types that lead to it, for which each crate is asked.
 const USERS: &str = r#"
 wanted[id] <- $ids
 is_trait[id] := wanted[id], *trait{id @ 'NOW'}
 kind_of[id, kind] := is_trait[id], kind = "Trait"
 kind_of[id, kind] := wanted[id], not is_trait[id], kind = "Ordinary"
-?[target, kind, owner, role, depth, through] := kind_of[target, kind],
-    *type_user{target_id: target, role, owner_id: owner, depth, through @ 'NOW'}
+?[target, kind, owner, role, min(depth), or(through), outside] := kind_of[target, kind],
+    *type_user{target_id: target, role, owner_id: owner, depth, through @ 'NOW'}, outside = false
+elsewhere[target, source] := wanted[target], *crate_context{id: crate @ 'NOW'},
+    *outside_user{crate_id: crate, target_id: target, source_id: source @ 'NOW'}
+?[target, kind, owner, role, min(depth), or(through), outside] := kind_of[target, kind], elsewhere[target, source],
+    *type_user{target_id: source, role, owner_id: owner, depth, through @ 'NOW'}, outside = true
 "#;
 
 /// What an owner leads to, and in which role.
@@ -73,6 +78,8 @@ pub(super) struct TypeUser {
     pub depth: u32,
     /// The owner uses a reference to the item, a pointer to it, or has it in parentheses.
     pub through: bool,
+    /// The owner is in another package.
+    pub is_outside: bool,
 }
 
 /// What was found so far for one search. The functions `load_*` ask for many IDs at once; asking for an ID that was
@@ -142,6 +149,7 @@ impl<'db> TypeReach<'db> {
                 role: role_of(&row[3])?,
                 depth: required_index(&row[4])?,
                 through: row[5] == DataValue::from(true),
+                is_outside: row[6] == DataValue::from(true),
             };
             let of_target = self.users.entry(to_uuid(&row[0])?).or_default();
             of_target.push(user);
