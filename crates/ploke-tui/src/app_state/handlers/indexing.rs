@@ -39,7 +39,7 @@ async fn maybe_delay_indexing_for_test() {
     }
 }
 
-fn emit_indexing_failed_status(
+pub(crate) fn emit_indexing_failed_status(
     event_bus: &Arc<EventBus>,
     detail: String,
     current_file: Option<PathBuf>,
@@ -243,6 +243,8 @@ pub async fn index_workspace(
         }
     }
     tracing::info!("end parse");
+    #[cfg(test)]
+    crate::parser::planted_panic(&resolved.workspace_root, "index");
 
     add_msg_immediate(
         state,
@@ -273,58 +275,62 @@ pub async fn index_workspace(
     };
     // From here on, so that the reports of the run before are not taken for those of this one
     let progress_rx = event_bus.index_subscriber();
-    if let Ok((callback_manager, db_callbacks, unreg_codes_arc, shutdown)) =
-        ploke_db::CallbackManager::new_bounded(Arc::clone(&indexer_task.db), 1000)
-    {
-        let counter = callback_manager.clone_counter();
-        let callback_handler = std::thread::spawn(move || callback_manager.run());
-        let indexer_task = Arc::clone(&indexer_task);
-        let watcher_bus = Arc::clone(event_bus);
-        let res = tokio::spawn(async move {
-            let indexing_result = ploke_embed::indexer::IndexerTask::index_workspace(
-                indexer_task,
-                resolved.workspace_root.display().to_string(),
-                progress_tx,
-                progress_rx,
-                control_rx,
-                callback_handler,
-                db_callbacks,
-                counter,
-                shutdown,
-                turn,
-            )
-            .await;
-            tracing::info!("Indexer task returned");
-            match indexing_result {
-                Ok(_) => {
-                    tracing::info!("Indexer finished successfully");
-                    // SSoT: Do not emit AppEvent here; run_event_bus will forward IndexingStatus::Completed
-                }
-                Err(e) => {
-                    tracing::warn!("Indexer finished with error: {}", e);
-                    if let Some(message) = no_end(&e) {
-                        watcher_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
-                            message,
-                            severity: crate::error::ErrorSeverity::Error,
-                        }));
-                    }
-                    // SSoT: Do not emit AppEvent here; run_event_bus will forward IndexingStatus::Cancelled/Failed
-                }
-            }
-        })
+    let callbacks = ploke_db::CallbackManager::new_bounded(Arc::clone(&indexer_task.db), 1000);
+    let (callback_manager, db_callbacks, unreg_codes_arc, shutdown) = match callbacks {
+        Ok(callbacks) => callbacks,
+        Err(error) => {
+            emit_indexing_failed_status(event_bus, error.to_string(), None);
+            return;
+        }
+    };
+    let counter = callback_manager.clone_counter();
+    let callback_handler = std::thread::spawn(move || callback_manager.run());
+    let indexer_task = Arc::clone(&indexer_task);
+    let watcher_bus = Arc::clone(event_bus);
+    let res = tokio::spawn(async move {
+        let indexing_result = ploke_embed::indexer::IndexerTask::index_workspace(
+            indexer_task,
+            resolved.workspace_root.display().to_string(),
+            progress_tx,
+            progress_rx,
+            control_rx,
+            callback_handler,
+            db_callbacks,
+            counter,
+            shutdown,
+            turn,
+        )
         .await;
-        match res {
+        tracing::info!("Indexer task returned");
+        match indexing_result {
             Ok(_) => {
-                tracing::info!("Sending Indexing Completed");
+                tracing::info!("Indexer finished successfully");
+                // SSoT: Do not emit AppEvent here; run_event_bus will forward IndexingStatus::Completed
             }
             Err(e) => {
-                let err_msg = e.to_string();
-                add_msg_shortcut(&err_msg).await;
-                tracing::warn!("Sending Indexing Failed with error message: {}", err_msg);
+                tracing::warn!("Indexer finished with error: {}", e);
+                if let Some(message) = no_end(&e) {
+                    watcher_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
+                        message,
+                        severity: crate::error::ErrorSeverity::Error,
+                    }));
+                }
+                // SSoT: Do not emit AppEvent here; run_event_bus will forward IndexingStatus::Cancelled/Failed
             }
         }
-        tracing::info!("Indexer task returned");
+    })
+    .await;
+    match res {
+        Ok(_) => {
+            tracing::info!("Sending Indexing Completed");
+        }
+        Err(e) => {
+            let err_msg = e.to_string();
+            emit_indexing_failed_status(event_bus, err_msg.clone(), None);
+            tracing::warn!("Sending Indexing Failed with error message: {}", err_msg);
+        }
     }
+    tracing::info!("Indexer task returned");
 }
 
 pub async fn index_target(

@@ -14,6 +14,7 @@ use std::{
     borrow::Cow,
     collections::{BTreeSet, HashMap},
     ops::Deref,
+    panic::AssertUnwindSafe,
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -21,13 +22,16 @@ use std::{
 use crate::{
     AppEvent,
     app_state::{AppState, events::SystemEvent},
+    panics::stopped,
     rag::utils::ToolCallParams,
 };
 use color_eyre::eyre::eyre;
+use futures::FutureExt as _;
 use itertools::Itertools;
 use once_cell::sync::OnceCell;
 use ploke_core::{
     ArcStr,
+    panics::panic_text,
     rag_types::{ContextPart, ContextPartKind, Modality},
 };
 use ploke_error::DomainError;
@@ -233,6 +237,23 @@ fn validate_tool_args_with<T: Tool>(args: &str) -> Result<(), ToolError> {
         .map_err(T::adapt_error)
 }
 
+/// [`process_tool`] for a task that nobody waits for. A tool that panics has failed: the model waits for an answer.
+pub(crate) async fn process_told(tool_call: ToolCall, ctx: Ctx) {
+    let (name, on_panic) = (tool_call.function.name, ctx.clone());
+    let done = AssertUnwindSafe(process_tool(tool_call, ctx));
+    // An error was sent as the answer of the tool
+    if let Err(payload) = done.catch_unwind().await {
+        let message = stopped(
+            &format!("The tool {}", name.as_str()),
+            panic_text(&*payload),
+        );
+        emit_tool_error(
+            &on_panic,
+            ToolError::new(name, ToolErrorCode::Internal, message),
+        );
+    }
+}
+
 // potential alternative for static dispatch, might be helpful for macro
 pub(crate) async fn process_tool(tool_call: ToolCall, ctx: Ctx) -> color_eyre::Result<()> {
     // TODO: Implement this as the Clone method for Ctx
@@ -243,6 +264,13 @@ pub(crate) async fn process_tool(tool_call: ToolCall, ctx: Ctx) -> color_eyre::R
     //     parent_id: ctx.parent_id,
     //     call_id: ctx.call_id.clone(),
     // };
+    #[cfg(test)]
+    assert_ne!(
+        tool_call.function.arguments,
+        crate::parser::PLANTED,
+        "planted: in a tool"
+    );
+
     let name = tool_call.function.name;
     let args = sanitize_tool_args(&tool_call.function.arguments);
     tracing::debug!(target: DEBUG_TOOLS,

@@ -368,8 +368,17 @@ impl IndexCmd {
             None => base_dir()?,
         };
 
-        let resolved = resolve_index_target(Some(resolved_path), &pwd)
-            .map_err(|err| IndexResolveError::TargetResolution(err.to_string()))?;
+        let folder = resolved_path.clone();
+        let resolved = resolve_index_target(Some(resolved_path), &pwd).map_err(|err| {
+            let error = match (&self.target, folder.try_exists()) {
+                (Some(target), Ok(false)) => format!(
+                    "No crate `{target}` is loaded, and there is no folder {}. Failed to normalize target path.",
+                    folder.display()
+                ),
+                _ => err.to_string(),
+            };
+            IndexResolveError::TargetResolution(error)
+        })?;
 
         Ok(IndexResolution {
             target_dir: IndexTargetDir::new(resolved.requested_path),

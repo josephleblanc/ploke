@@ -1397,6 +1397,20 @@ async fn scan_for_change_target(
         crate_path = %crate_path.display(),
         "scan_for_change_target_start"
     );
+    if let Ok(false) = crate_path.join("Cargo.toml").try_exists() {
+        let message = format!(
+            "The package {crate_name} is not there any more: there is no Cargo.toml in {}. `/index` reads the workspace without it. Until then, search and edits by name are refused.",
+            crate_path.display()
+        );
+        state
+            .with_system_txn(|txn| txn.record_parse_failure(crate_path.clone(), message.clone()))
+            .await;
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message: message.clone(),
+            severity: crate::error::ErrorSeverity::Error,
+        }));
+        return Err(ploke_error::Error::Domain(DomainError::Ui { message }));
+    }
     let is_current = !must_read
         && is_crate_current(&state.db, &crate_path).inspect_err(|err| {
             event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
@@ -1424,20 +1438,8 @@ async fn scan_for_change_target(
             "scan_for_change_target_parse_start"
         );
         let parse_started = Instant::now();
-        let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path)
-        }))
-        .unwrap_or_else(|payload| {
-            let detail = payload
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("non-string panic payload");
-            Err(SynParserError::InternalState(format!(
-                "Parser invariant panic while refreshing {crate_name}: {detail}"
-            ))
-            .into())
-        });
+        let parse_result =
+            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path);
         let change = match parse_result {
             Ok(change) => {
                 info!(
@@ -1518,6 +1520,19 @@ pub(super) async fn scan_for_change(
     event_bus: &Arc<EventBus>,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
+    let unread = state
+        .with_system_txn(|txn| txn.take_unread_folder())
+        .await
+        .result;
+    if let Some(folder) = unread {
+        let folder = folder.display();
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message: format!(
+                "{folder} is not loaded, since the last `/index` of it failed. It is not read again by itself: when it is repaired, run `/index start {folder}`."
+            ),
+            severity: crate::error::ErrorSeverity::Warning,
+        }));
+    }
     let (root, targets) = loaded_crate_targets(state).await?;
     if targets.is_empty() {
         let e = ploke_error::Error::from(StateError::MissingCrateFocus {

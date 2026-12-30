@@ -310,3 +310,61 @@ async fn a_run_during_which_items_are_deleted_fails_and_says_why() {
     assert_eq!(status, IndexStatus::Completed);
     assert_eq!(left(&task.db), BTreeSet::new());
 }
+
+/// Watches a run as the app does. Returns its result and what was reported as its failure.
+async fn watched(task: &Arc<IndexerTask>) -> (Result<(), ploke_error::Error>, Vec<String>) {
+    let (progress, mut reports) = broadcast::channel(1000);
+    let progress_rx = progress.subscribe();
+    let (_control, commands) = watch::channel(IndexerCommand::Resume);
+    let callbacks = ploke_db::CallbackManager::new_bounded(Arc::clone(&task.db), 1000);
+    let (manager, calls, _, shutdown) = callbacks.expect("callbacks");
+    let counter = manager.clone_counter();
+    let result = IndexerTask::index_workspace(
+        Arc::clone(task),
+        "a workspace".to_string(),
+        Arc::new(progress),
+        progress_rx,
+        commands,
+        std::thread::spawn(move || manager.run()),
+        calls,
+        counter,
+        shutdown,
+        Arc::clone(&task.turn).lock_owned().await,
+    );
+    let result = result.await;
+    let mut failures = Vec::new();
+    while let Ok(report) = reports.try_recv() {
+        if let IndexStatus::Failed(detail) = report.status {
+            failures.push(detail);
+        }
+    }
+    (result, failures)
+}
+
+#[tokio::test]
+async fn a_panic_in_a_run_is_reported_and_the_next_run_goes_on() {
+    let mut task = Arc::new(task(fixture(), EmbeddingProcessor::new_mock()));
+    let is_alone = "nobody else has the indexer";
+    Arc::get_mut(&mut task).expect(is_alone).batch_size_override = Some(usize::MAX);
+    let (result, failures) = watched(&task).await;
+    result.expect_err("the run fails");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("planted: in a run"), "{failures:?}");
+
+    Arc::get_mut(&mut task).expect(is_alone).batch_size_override = Some(SIZE);
+    let (result, failures) = watched(&task).await;
+    result.expect("the run ends");
+    assert_eq!(failures, Vec::<String>::new());
+    assert_eq!(left(&task.db), BTreeSet::new());
+}
+
+/// It was only logged, and the user waited for a run that had ended.
+#[tokio::test]
+async fn an_error_before_the_first_batch_is_reported() {
+    let task = Arc::new(task(fixture(), EmbeddingProcessor::new_mock()));
+    let removed = task.db.raw_query_mut("::remove function");
+    removed.expect("a table is removed");
+    let (result, failures) = watched(&task).await;
+    result.expect_err("the run fails");
+    assert_eq!(failures.len(), 1, "{failures:?}");
+}
