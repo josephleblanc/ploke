@@ -43,6 +43,20 @@ pub enum DbError {
     )]
     BackupLacksTable { path: PathBuf, relation: String },
 
+    #[error(
+        "Saved database '{}' is damaged: {reason}. Index the code again to replace it.", .path.display()
+    )]
+    BackupDamaged { path: PathBuf, reason: String },
+
+    #[error(
+        "Saved database '{}' has {}, and this version of ploke needs data format {}. \
+         Index the code again to replace it.",
+        .path.display(),
+        .saved.map_or("no data format".to_string(), |saved| format!("data format {saved}")),
+        ploke_transform::schema::data_format::DATA_FORMAT
+    )]
+    BackupFormat { path: PathBuf, saved: Option<i64> },
+
     #[error("Query execution error: {0}")]
     QueryExecution(String),
 

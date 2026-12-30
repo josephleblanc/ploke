@@ -15,6 +15,46 @@ use std::{
 };
 use uuid::Uuid;
 
+pub(crate) type Params = BTreeMap<String, DataValue>;
+
+/// The two ways to write a name. `r#match` and `match` are one name for Rust, and the tables have it as the source does.
+pub(crate) fn spellings(name: &str) -> Vec<DataValue> {
+    let bare = name.strip_prefix("r#").unwrap_or(name);
+    match bare.contains('#') {
+        // No name in Rust.
+        true => vec![name.into()],
+        false => vec![bare.into(), format!("r#{bare}").into()],
+    }
+}
+
+/// `module_with_path[id]`: the modules with this path in any crate, however its names are written. Follows the path
+/// name by name, so it reads no other modules.
+///
+/// What the user gives is in the parameters. In the text of a query, Cozo takes a `#` for the start of a comment, even
+/// inside quotes.
+pub(crate) fn module_rules(module_path: &[String]) -> (&'static str, Params) {
+    let (root, inner) = module_path.split_at(module_path.len().min(1));
+    let names = inner.iter().zip(1i64..).flat_map(|(name, depth)| {
+        let row = move |name| DataValue::List(vec![depth.into(), name]);
+        spellings(name).into_iter().map(row)
+    });
+    let root = root.iter().map(|name| name.as_str().into());
+    let params = Params::from([
+        ("root".to_string(), DataValue::List(root.collect())),
+        ("inner_names".to_string(), DataValue::List(names.collect())),
+        ("depth".to_string(), (inner.len() as i64).into()),
+    ]);
+    let rules = r#"
+name_at[depth, name] <- $inner_names
+path_to[namespace, depth, path] := *crate_context{ namespace @ 'NOW' }, depth = 0, path = $root
+path_to[namespace, depth, path] := path_to[namespace, above, outer], depth = above + 1, name_at[depth, name],
+  path = append(outer, name), *module_at{ namespace, path @ 'NOW' }
+module_with_path[id] := path_to[namespace, depth, path], depth == $depth,
+  *module_at{ namespace, path, module_id: id @ 'NOW' }
+"#;
+    (rules, params)
+}
+
 /// `item[id, name, hash, span, file]`: the items with this name inside the module with this path. `file` is
 /// the module of the file. Looks in one file, or in all if there is none given.
 fn item_rules(
@@ -22,37 +62,39 @@ fn item_rules(
     file_path: Option<&Path>,
     module_path: &[String],
     item_name: &str,
-) -> String {
-    let inside = inside_rules(file_path, module_path);
-    let name = serde_json::json!(item_name);
-    format!(
+) -> (String, Params) {
+    let (inside, mut params) = inside_rules(file_path, module_path);
+    params.insert("names".to_string(), DataValue::List(spellings(item_name)));
+    let rules = format!(
         r#"{inside}
 item[id, name, hash, span, file] := inside[id, file],
-  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name == {name}
+  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name in $names
 "#
-    )
+    );
+    (rules, params)
 }
 
 /// `inside[id, file]`: the module with this path, and what is in it.
-pub(crate) fn inside_rules(file_path: Option<&Path>, module_path: &[String]) -> String {
-    // JSON literals escape the values
-    let path = serde_json::json!(module_path);
-    let in_file = file_path.map_or(String::new(), |file| {
-        let file = serde_json::json!(file.to_string_lossy());
-        format!(", file_path == {file}")
+pub(crate) fn inside_rules(file_path: Option<&Path>, module_path: &[String]) -> (String, Params) {
+    let (module_rules, mut params) = module_rules(module_path);
+    let in_file = file_path.map_or("", |file| {
+        let file = file.to_string_lossy();
+        params.insert("file_path".to_string(), file.as_ref().into());
+        ", file_path == $file_path"
     });
-    format!(
+    let rules = format!(
         r#"
-# The modules with this path in any crate, and what is around each, up to the module of its file
-within[id, outer] := *crate_context{{ namespace @ 'NOW' }},
-  *module_at{{ namespace, path: {path}, module_id: id @ 'NOW' }}, outer = id
+{module_rules}
+# What is around each of these modules, up to the module of its file
+within[id, outer] := module_with_path[id], outer = id
 within[id, outer] := within[id, inner], *module{{ id: inner, module_id: outer @ 'NOW' }}, outer != null
 inside[id, file] := within[id, file], *file_mod{{ owner_id: file, file_path @ 'NOW' }}{in_file}
 inside[id, file] := inside[outer, file],
   *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
   relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
 "#
-    )
+    );
+    (rules, params)
 }
 
 /// Like [`graph_resolve_exact`], and for an item that a macro made its text. Without a file, items at this path
@@ -64,16 +106,16 @@ pub fn find_item_texts(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<ItemText>, DbError> {
+    let (item_rules, params) = item_rules(relation, file_path, module_path, item_name);
     let script = format!(
         r#"
-{}
+{item_rules}
 ?[id, name, file_path, file_hash, hash, span, namespace] := item[id, name, hash, span, file],
   *file_mod{{ owner_id: file, file_path, file_hash, namespace @ 'NOW' }}
 {COMPUTE_ONCE}
-"#,
-        item_rules(relation, file_path, module_path, item_name)
+"#
     );
-    items_with_texts(db, &db.raw_query(&script)?)
+    items_with_texts(db, &db.raw_query_params(&script, params)?)
 }
 
 /// Resolve nodes by canonical module path and item name within a specific file at NOW.
@@ -83,6 +125,8 @@ pub fn find_item_texts(
 /// - file_path: absolute file path (string-equal match)
 /// - module_path: canonical module path segments, including leading "crate", e.g. ["crate","mod","submod"]
 /// - item_name: simple item name at the tail of the canonical path
+///
+/// The names may be written with or without `r#`.
 pub fn graph_resolve_exact(
     db: &Database,
     relation: &str,
@@ -160,6 +204,30 @@ pub(crate) fn owner_label(moment: Moment, owner_id: Uuid) -> Result<String, DbEr
     }
 }
 
+/// [`owner_label`] of many, read at once.
+fn owner_labels(
+    moment: Moment,
+    owners: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, String>, DbError> {
+    let script = r#"
+wanted[id] <- $ids
+?[id, name, self_type] := wanted[id], *trait{id, name @ 'NOW'}, self_type = null
+?[id, name, self_type] := wanted[id], *impl{id, self_type @ 'NOW'}, name = null
+"#;
+    let rows = moment.rows(script, Database::ids_param(owners))?;
+    let types = rows.iter().map(|row| &row[2]);
+    let types = types.filter(|id| **id != DataValue::Null).map(to_uuid);
+    let types = type_labels(moment, &types.collect::<Result<_, _>>()?)?;
+    let labels = rows.iter().map(|row| {
+        let label = match &row[2] {
+            DataValue::Null => to_string(&row[1])?,
+            id => types[&to_uuid(id)?].clone(),
+        };
+        Ok((to_uuid(&row[0])?, label))
+    });
+    labels.collect()
+}
+
 /// Found items, with or without a place in a file.
 pub trait HasItemId {
     fn item_id(&self) -> Uuid;
@@ -184,9 +252,28 @@ pub fn keep_items_of<T: HasItemId>(
     owner: &str,
 ) -> Result<Vec<T>, DbError> {
     let owner = owner.split('<').next().unwrap_or(owner).trim();
+    let now = Moment::now(db);
+    let ids: BTreeSet<_> = items.iter().map(HasItemId::item_id).collect();
+    let script = r#"
+wanted[id] <- $ids
+?[id, owner_id] := wanted[id], *method{id, owner_id @ 'NOW'}
+?[id, owner_id] := wanted[id], *assoc_const{id, owner_id @ 'NOW'}
+?[id, owner_id] := wanted[id], *assoc_type{id, owner_id @ 'NOW'}
+"#;
+    let rows = now.rows(script, Database::ids_param(&ids))?;
+    let owners = rows
+        .iter()
+        .map(|row| Ok((to_uuid(&row[0])?, to_uuid(&row[1])?)));
+    let owners = owners.collect::<Result<BTreeMap<_, _>, DbError>>()?;
+    let labels = owner_labels(now, &owners.values().copied().collect())?;
     let mut kept = Vec::new();
     for item in items {
-        if assoc_owner(db, item.item_id())? == owner {
+        let id = item.item_id();
+        let label = owners.get(&id).and_then(|owner| labels.get(owner));
+        let label = label.ok_or_else(|| {
+            DbError::QueryExecution(format!("the associated item {id} has no owner"))
+        })?;
+        if label == owner {
             kept.push(item);
         }
     }
@@ -199,18 +286,15 @@ pub fn keep_modules_at<T: HasItemId>(
     mut items: Vec<T>,
     path: &[String],
 ) -> Result<Vec<T>, DbError> {
-    let script =
-        "wanted[id] <- $ids\n?[id] := wanted[id], *module{id, path @ 'NOW'}, path == $path";
-    let path = path.iter().map(|name| DataValue::from(name.as_str()));
+    let (module_rules, mut params) = module_rules(path);
     let ids = items
         .iter()
         .map(|item| DataValue::List(vec![DataValue::Uuid(UuidWrapper(item.item_id()))]));
-    let params = BTreeMap::from([
-        ("path".to_string(), DataValue::List(path.collect())),
-        ("ids".to_string(), DataValue::List(ids.collect())),
-    ]);
+    params.insert("ids".to_string(), DataValue::List(ids.collect()));
+    let script =
+        format!("{module_rules}\nwanted[id] <- $ids\n?[id] := wanted[id], module_with_path[id]");
     let rows = db
-        .run_script(script, params, ScriptMutability::Immutable)
+        .run_script(&script, params, ScriptMutability::Immutable)
         .map_err(|e| DbError::Cozo(e.to_string()))?
         .rows;
     let ids = rows.iter().map(|row| to_uuid(&row[0]));
@@ -318,7 +402,7 @@ pub fn graph_resolve_edges(
     module_path: &[String],
     item_name: &str,
 ) -> Result<Vec<ResolvedEdgeData>, DbError> {
-    let item_rules = item_rules(relation, Some(file_path), module_path, item_name);
+    let (item_rules, params) = item_rules(relation, Some(file_path), module_path, item_name);
     let mut kinds = NodeType::primary_and_assoc_nodes().into_iter();
     let kind = kinds.find(|kind| kind.relation_str() == relation);
     let kind = kind.ok_or_else(|| {
@@ -371,7 +455,7 @@ node_with_context[id, name, canon_path, file_path] := wanted[id],
 "#
     );
 
-    let qr = db.raw_query(&script)?;
+    let qr = db.raw_query_params(&script, params)?;
     tracing::debug!(
         headers = ?qr.headers,
         rows_len = qr.rows.len(),

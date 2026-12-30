@@ -13,7 +13,7 @@ use syn_parser::resolve::module_tree::PathNormalize as _;
 use uuid::Uuid;
 
 use crate::database::{to_string, to_string_list, to_usize, to_uuid};
-use crate::helpers::{Moment, inside_rules, owner_label};
+use crate::helpers::{Moment, inside_rules, module_rules, owner_label, spellings};
 pub use crate::item_text::IncludedText;
 use crate::item_text::{included_texts, two_numbers};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
@@ -54,7 +54,7 @@ impl MadeItems {
 }
 
 /// How many items one answer names.
-const NAMED: usize = 100;
+const NAMED: usize = 40;
 
 /// Where an item comes from that came through a macro call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,10 +99,7 @@ pub struct Gap {
     pub site: CallSite,
     pub cause: CallGap,
     /// The call itself, which `site` can have made.
-    call: Uuid,
-    pub module_path: Vec<String>,
-    /// The modules around it, up to the crate, and the impl or trait that it is in.
-    around: BTreeSet<Uuid>,
+    pub call: Uuid,
     /// The type with the `#[derive(..)]`, if it is one. That makes impls only.
     pub derives_on: Option<Uuid>,
 }
@@ -183,7 +180,9 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     let root = BTreeSet::from([site.id]);
     let made = made_items(now, &root)?.remove(&site.id).unwrap_or_default();
     let others = made.into_iter().filter(|other| *other != item).collect();
-    let gaps = gaps_of(now, Some(&calls_in(now, &root)?))?;
+    let mut gaps = gaps_of(now, &calls_in(now, &root)?)?;
+    // [`gaps_in`] tells of a derive with the type that it is on
+    gaps.retain(|gap| gap.derives_on.is_none());
     Ok(Some(MadeBy {
         site,
         included,
@@ -351,50 +350,98 @@ fn show(named: &Named, ids: &BTreeSet<Uuid>) -> MadeItems {
     }
 }
 
-/// Every call of the loaded packages that is not expanded.
+/// Every call and derive of the loaded packages that is not expanded. These can be thousands: use this only if all
+/// of them are needed.
 pub fn gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
-    gaps_of(Moment::now(db), None)
+    gaps_where(
+        Moment::now(db),
+        "?[id] := of_call[id, _, _]",
+        BTreeMap::new(),
+    )
 }
 
-/// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls. A
-/// module can be given as its `mod` line or as the file that this leads to.
+/// [`gaps`] without derives. Those make impls only, and most packages have many that are procedural macros.
+pub fn call_gaps(db: &Database) -> Result<Vec<Gap>, DbError> {
+    let rules = "?[id] := of_call[id, _, derives_on], is_null(derives_on)";
+    gaps_where(Moment::now(db), rules, BTreeMap::new())
+}
+
+/// How often there is each reason why something is not expanded.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GapCounts {
+    pub calls: Vec<(CallGap, usize)>,
+    pub derives: Vec<(CallGap, usize)>,
+}
+
+pub fn gap_counts(db: &Database) -> Result<GapCounts, DbError> {
+    let script = r#"
+?[is_derive, cause, package, detail, count(id)] := *macro_gap{ call_id: id, cause, package, detail @ 'NOW' },
+    *macro_call{ id, derives_on @ 'NOW' }, is_derive = !is_null(derives_on)
+"#;
+    let mut counts = GapCounts::default();
+    for row in Moment::now(db).rows(script, BTreeMap::new())? {
+        let list = match row[0] == DataValue::from(true) {
+            true => &mut counts.derives,
+            false => &mut counts.calls,
+        };
+        list.push((cause_of(&row[1..4])?, to_usize(&row[4])?));
+    }
+    Ok(counts)
+}
+
+/// From the columns `cause`, `package` and `detail`.
+fn cause_of(columns: &[DataValue]) -> Result<CallGap, DbError> {
+    let [cause, package, detail] = columns else {
+        unreachable!("a cause has three columns")
+    };
+    let found = CallGap::from_parts(&to_string(cause)?, package.get_str(), detail.get_str());
+    found.ok_or_else(|| DbError::Cozo(format!("no gap: {columns:?}")))
+}
+
+/// `inside[item, id]`: each `wanted[item]`, its impls if it is a type, and all that is in them.
+const INSIDE_RULES: &str = r#"
+inside[item, id] := wanted[item], id = item
+inside[item, id] := wanted[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth @ 'NOW' }, depth == 0
+inside[item, id] := inside[item, outer], *syntax_edge{ source_id: outer, target_id: id, relation_kind @ 'NOW' },
+    relation_kind in ["Contains", "ResolvesToDefinition", "CustomPath", "ImplAssociatedItem", "TraitAssociatedItem"]
+"#;
+
+/// The calls inside an item that are not expanded: for a module with the modules in it, for a type with its impls and
+/// the derives on it. Derives on the types in a module are left out, since they make no item of it. A module can be
+/// given as its `mod` line or as the file that this leads to.
 pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
-    let mut gaps = gaps(db)?;
-    if gaps.is_empty() {
-        return Ok(gaps);
-    }
-    let inside = with_impls(Moment::now(db), &[item].into())?;
-    gaps.retain(|gap| !gap.around.is_disjoint(&inside) || gap.derives_on == Some(item));
-    Ok(gaps)
+    let rules = format!(
+        "wanted[id] <- $ids\n{INSIDE_RULES}\n\
+         ?[id] := of_call[id, owner, derives_on], is_null(derives_on), inside[_, owner]\n\
+         ?[id] := of_call[id, _, derives_on], wanted[derives_on]"
+    );
+    gaps_where(Moment::now(db), &rules, Database::ids_param(&[item].into()))
 }
 
-/// These items, without the modules, and the impls of the types among them. They can be compared with
-/// [`Gap::is_in`].
-pub fn without_modules(db: &Database, items: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>, DbError> {
-    let now = Moment::now(db);
-    let mut inside = with_impls(now, items)?;
-    let script = "wanted[id] <- $ids\n?[id] := wanted[id], *module{ id @ 'NOW' }";
-    for row in now.rows(script, Database::ids_param(items))? {
-        inside.remove(&to_uuid(&row[0])?);
-    }
-    Ok(inside)
+/// The calls that are not expanded in these items, but for the modules among them, which can have too much in them.
+pub fn gaps_in_items(db: &Database, items: &BTreeSet<Uuid>) -> Result<Vec<Gap>, DbError> {
+    let rules = format!(
+        "asked[id] <- $ids\nis_module[id] := asked[id], *module{{ id @ 'NOW' }}\n\
+         wanted[id] := asked[id], not is_module[id]\n{INSIDE_RULES}\n\
+         ?[id] := of_call[id, owner, derives_on], is_null(derives_on), inside[_, owner]"
+    );
+    gaps_where(Moment::now(db), &rules, Database::ids_param(items))
 }
 
-fn with_impls(moment: Moment, items: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>, DbError> {
-    let script = "wanted[item] <- $ids\n\
-        ?[id] := wanted[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth: 0 @ 'NOW' }";
-    let mut inside = items.clone();
-    for row in moment.rows(script, Database::ids_param(items))? {
-        inside.insert(to_uuid(&row[0])?);
-    }
-    Ok(inside)
-}
-
-impl Gap {
-    /// Whether it is in one of these items, at any depth.
-    pub fn is_in(&self, items: &BTreeSet<Uuid>) -> bool {
-        !self.around.is_disjoint(items)
-    }
+/// The gaps that `rules` pick. They have `of_call[id, owner, derives_on]` for each one. A workspace can have thousands,
+/// so more is only read about those that are picked.
+fn gaps_where(
+    moment: Moment,
+    rules: &str,
+    params: BTreeMap<String, DataValue>,
+) -> Result<Vec<Gap>, DbError> {
+    let script = format!(
+        "of_call[id, owner, derives_on] := *macro_gap{{ call_id: id @ 'NOW' }},\n\
+         *macro_call{{ id, owner_id: owner, derives_on @ 'NOW' }}\n{rules}\n{COMPUTE_ONCE}"
+    );
+    let rows = moment.rows(&script, params)?;
+    let calls = rows.iter().map(|row| to_uuid(&row[0]));
+    gaps_of(moment, &calls.collect::<Result<_, _>>()?)
 }
 
 /// A module, trait or impl that came through a macro call.
@@ -423,28 +470,27 @@ pub fn made_containers(
     name: ContainerName,
 ) -> Result<Vec<MadeContainer>, DbError> {
     let now = Moment::now(db);
+    let (inside, mut params) = inside_rules(Some(file), path);
     let (item, own_name) = match name {
         ContainerName::Module => {
-            let path = serde_json::json!(path);
-            let item = format!("*module{{ id, path, span @ 'NOW' }}, path == {path}");
-            (item, None)
+            let own = "*module{ id, name, path, span @ 'NOW' }, length(path) == $length";
+            params.insert("length".to_string(), (path.len() as i64).into());
+            (own, None)
         }
         ContainerName::Trait(name) => {
-            let name = serde_json::json!(name);
-            let item = format!("*trait{{ id, name, span @ 'NOW' }}, name == {name}");
-            (item, None)
+            params.insert("own_names".to_string(), DataValue::List(spellings(name)));
+            ("*trait{ id, name, span @ 'NOW' }, name in $own_names", None)
         }
         ContainerName::Impl(name) => {
-            let item = "*impl{ id, trait_type, span @ 'NOW' }, is_null(trait_type)".to_string();
-            (item, Some(name))
+            let own = "*impl{ id, trait_type, span @ 'NOW' }, is_null(trait_type)";
+            (own, Some(name))
         }
     };
     let script = format!(
-        "{}\n?[id, span, call] := inside[id, _], {item}, *item_of_call{{ item_id: id, call_id: call @ 'NOW' }}\n{COMPUTE_ONCE}",
-        inside_rules(Some(file), path)
+        "{inside}\n?[id, span, call] := inside[id, _], {item}, *item_of_call{{ item_id: id, call_id: call @ 'NOW' }}\n{COMPUTE_ONCE}"
     );
     let mut found = Vec::new();
-    for row in now.rows(&script, BTreeMap::new())? {
+    for row in now.rows(&script, params)? {
         if let Some(name) = own_name
             && owner_label(now, to_uuid(&row[0])?)? != name
         {
@@ -476,84 +522,71 @@ pub fn gaps_at(db: &Database, file: &Path, path: &[String]) -> Result<Vec<Gap>, 
     let Some(owner) = owner.max_by_key(|known| known.root.components().count()) else {
         return Ok(Vec::new());
     };
-    let mut gaps = gaps(db)?;
-    gaps.retain(|gap| gap.site.namespace == owner.namespace && path.starts_with(&gap.module_path));
-    if gaps.is_empty() {
-        return Ok(gaps);
-    }
-    let script = "?[id] := namespace = $namespace, *module_at{ namespace, path: $path, module_id: id @ 'NOW' }";
     let mut last = path.len();
-    while last > 1 {
-        let names = path[..last].iter().map(|name| name.as_str().into());
-        let params = BTreeMap::from([
-            ("path".to_string(), DataValue::List(names.collect())),
-            ("namespace".to_string(), uuid_value(owner.namespace)),
-        ]);
-        if !now.rows(script, params)?.is_empty() {
-            break;
+    let (rules, params) = loop {
+        let (rules, mut params) = module_rules(&path[..last]);
+        params.insert("namespace".to_string(), uuid_value(owner.namespace));
+        let script = format!("{rules}\n{HERE_RULE}\n?[id] := here[id]");
+        if last == 1 || !now.rows(&script, params.clone())?.is_empty() {
+            // A derive makes no item of a module. It can make a method of the type that follows on the path.
+            let of_type = path.get(last).map_or(Vec::new(), |name| spellings(name));
+            params.insert("type_names".to_string(), DataValue::List(of_type));
+            break (rules, params);
         }
         last -= 1;
-    }
-    // A derive makes no item of a module, and it can make a method of a type, which is on the path like a module
-    let is_in_type = path.len() > last;
-    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.derives_on.is_none()));
-    Ok(gaps)
+    };
+    let rules = format!(
+        r#"
+{rules}
+{HERE_RULE}
+type_name[name] := name in $type_names
+within[id] := here[id]
+inner[id] := here[module], *syntax_edge{{ source_id: module, target_id: id, relation_kind @ 'NOW' }}, relation_kind == "Contains"
+# What is in an inner module is not at this path
+within[id] := inner[id], *impl{{ id @ 'NOW' }}
+within[id] := inner[id], *trait{{ id @ 'NOW' }}
+named[id] := inner[id], *struct{{ id, name @ 'NOW' }}, type_name[name]
+named[id] := inner[id], *enum{{ id, name @ 'NOW' }}, type_name[name]
+named[id] := inner[id], *union{{ id, name @ 'NOW' }}, type_name[name]
+?[id] := of_call[id, owner, derives_on], is_null(derives_on), within[owner]
+?[id] := of_call[id, _, derives_on], named[derives_on]
+"#
+    );
+    gaps_where(now, &rules, params)
 }
+
+/// `here[id]`: those of [`module_rules`] in the package `$namespace`.
+const HERE_RULE: &str = r#"
+here[id] := namespace = $namespace, path_to[namespace, depth, path], depth == $depth,
+    *module_at{ namespace, path, module_id: id @ 'NOW' }
+"#;
 
 fn uuid_value(id: Uuid) -> DataValue {
     DataValue::Uuid(UuidWrapper(id))
 }
 
-/// All gaps, or those of `calls`. It starts from the gaps, which are few, and goes up to the modules around.
-fn gaps_of(moment: Moment, calls: Option<&BTreeSet<Uuid>>) -> Result<Vec<Gap>, DbError> {
-    let (asked, params) = match calls {
-        Some(calls) => (
-            "asked[id] <- $ids\ngap[id] := asked[id], *macro_gap{ call_id: id @ 'NOW' }",
-            Database::ids_param(calls),
-        ),
-        None => (
-            "gap[id] := *macro_gap{ call_id: id @ 'NOW' }",
-            BTreeMap::new(),
-        ),
-    };
-    let script = format!(
-        r#"
-{asked}
-owner_of[id, owner] := gap[id], *macro_call{{ id, owner_id: owner @ 'NOW' }}
-wanted[owner] := owner_of[id, owner]
-{ABOVE_WANTED_RULES}
-# From a file to the `mod` lines that lead to it, and on
-climbed[line] := climbed[file], *file_mod{{ owner_id: file, declared_by @ 'NOW' }}, line in declared_by
-around[id, owner] := owner_of[id, owner]
-around[id, outer] := around[id, inner], outer_of[inner, outer]
-around[id, line] := around[id, file], *file_mod{{ owner_id: file, declared_by @ 'NOW' }}, line in declared_by
-is_module[id] := climbed[id], *module{{ id @ 'NOW' }}
-module_of[id, module] := owner_of[id, module], is_module[module]
-module_of[id, module] := owner_of[id, owner], not is_module[owner], outer_of[owner, module]
-all_around[id, collect(outer)] := around[id, outer]
-?[id, name, cause, package, detail, path, outer, derives_on] := gap[id], *macro_call{{ id, path: name, derives_on @ 'NOW' }},
-    *macro_gap{{ call_id: id, cause, package, detail @ 'NOW' }},
-    module_of[id, module], *module{{ id: module, path @ 'NOW' }}, all_around[id, outer]
-{COMPUTE_ONCE}
-"#
-    );
-    let rows = moment.rows(&script, params)?;
+/// Those of these calls that are not expanded.
+fn gaps_of(moment: Moment, calls: &BTreeSet<Uuid>) -> Result<Vec<Gap>, DbError> {
+    if calls.is_empty() {
+        return Ok(Vec::new());
+    }
+    let script = r#"
+asked[id] <- $ids
+?[id, name, cause, package, detail, derives_on] := asked[id], *macro_gap{ call_id: id, cause, package, detail @ 'NOW' },
+    *macro_call{ id, path: name, derives_on @ 'NOW' }
+"#;
+    let rows = moment.rows(script, Database::ids_param(calls))?;
     let ids = rows.iter().map(|row| to_uuid(&row[0]));
     let sites = sites(moment, &ids.collect::<Result<_, _>>()?)?;
     let mut gaps = Vec::new();
     for row in &rows {
         let id = to_uuid(&row[0])?;
-        let cause = to_string(&row[2])?;
-        let cause = CallGap::from_parts(&cause, row[3].get_str(), row[4].get_str());
-        let around = row[6].get_slice().unwrap_or_default().iter().map(to_uuid);
         gaps.push(Gap {
             call: id,
             path: to_string(&row[1])?,
             site: sites.get(&id).cloned().ok_or_else(|| no_site(id))?,
-            cause: cause.ok_or_else(|| DbError::Cozo(format!("no gap: {row:?}")))?,
-            module_path: to_string_list(&row[5])?,
-            around: around.collect::<Result<_, _>>()?,
-            derives_on: match &row[7] {
+            cause: cause_of(&row[2..5])?,
+            derives_on: match &row[5] {
                 DataValue::Null => None,
                 id => Some(to_uuid(id)?),
             },
@@ -639,7 +672,8 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
             .copied()
             .collect(),
     )?;
-    let gaps = gaps_of(now, Some(&inside.values().flatten().copied().collect()))?;
+    let mut gaps = gaps_of(now, &inside.values().flatten().copied().collect())?;
+    gaps.retain(|gap| gap.derives_on.is_none());
     let mut shown = Vec::new();
     for (site, items, calls) in uses.into_values() {
         let inside: BTreeSet<_> = calls
@@ -778,9 +812,17 @@ pub fn users_to_read_again(db: &Database, changed: &[PathBuf]) -> Result<Vec<Pat
             users.insert(row.user);
         }
     }
+    // Without the version if not even the manifest could be read
+    let labels = owners.iter().flat_map(|known| {
+        let name = known.label.split(' ').next().unwrap_or_default();
+        [known.label.as_str().into(), name.into()]
+    });
+    let params = BTreeMap::from([("packages".to_string(), DataValue::List(labels.collect()))]);
+    let rules = "?[id] := *macro_gap{ call_id: id, cause, package @ 'NOW' }, \
+        cause in ['NotInPackage', 'Unreadable'], package in $packages";
     let gaps = match owners.is_empty() {
         true => Vec::new(),
-        false => gaps_of(now, None)?,
+        false => gaps_where(now, rules, params)?,
     };
     for gap in gaps {
         let (CallGap::NotInPackage(package) | CallGap::Unreadable { package, .. }) = &gap.cause
@@ -789,7 +831,6 @@ pub fn users_to_read_again(db: &Database, changed: &[PathBuf]) -> Result<Vec<Pat
         };
         let user = gap.site.namespace;
         let owner = owners.iter().find(|known| {
-            // Without the version if not even the manifest could be read
             known.label == *package || known.label.split(' ').next() == Some(package)
         });
         let Some(owner) = owner.filter(|owner| owner.namespace != user) else {
@@ -847,7 +888,7 @@ pub fn made_changes(db: &Database, time: i64) -> Result<MadeChanges, DbError> {
         gone: sorted(then, &only_in(&before, &after))?,
         new: sorted(now, &only_in(&after, &before))?,
         changed: sorted(now, &changed)?,
-        broken: gaps_of(now, Some(&expanded.collect::<Result<_, _>>()?))?,
+        broken: gaps_of(now, &expanded.collect::<Result<_, _>>()?)?,
     })
 }
 

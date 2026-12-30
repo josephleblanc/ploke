@@ -460,7 +460,11 @@ async fn a_changed_macro_reaches_the_packages_that_use_it() {
 /// Indexing succeeds, and the user is told what the index lacks.
 #[tokio::test]
 async fn indexing_tells_how_many_calls_are_not_expanded() {
-    let indexed = Indexed::with_files(&[("lib.rs", LAMPS)]).await;
+    let indexed = Indexed::with_files(&[(
+        "lib.rs",
+        &format!("{LAMPS}#[derive(Nowhere)] struct Shelf;"),
+    )])
+    .await;
     let mut events = indexed.event_bus.subscribe(EventPriority::Background);
     let mut realtime = indexed.event_bus.subscribe(EventPriority::Realtime);
     indexed.index(true).await;
@@ -475,7 +479,8 @@ async fn indexing_tells_how_many_calls_are_not_expanded() {
     let [told] = &told[..] else {
         panic!("{told:?}");
     };
-    let expected = "2 macro calls and derives are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope";
+    let expected = "2 macro calls are not expanded, so what they make cannot be found:\n2: no `macro_rules!` with this name is in scope\n\
+        1 derives are not expanded, so their impls are missing:\n1: no `macro_rules!` with this name is in scope";
     assert_eq!(told, expected);
 }
 
@@ -707,4 +712,84 @@ async fn an_item_of_a_build_script_leads_to_the_script() {
     let arguments = arguments("function", file, "crate", "made_by_script");
     let shown = lookup(&indexed, &arguments).await.expect("the function");
     assert!(shown.contains("which the build script wrote"), "{shown}");
+}
+
+/// Every tool answers beside each cause of a gap that a small package can have, and an edit is read.
+#[tokio::test]
+async fn every_cause_of_a_gap_can_be_told() {
+    let house = r#"
+#[derive(Clone, Nowhere)]
+pub struct Door { pub lamp: u8 }
+macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
+macro_rules! deep { () => { deep!{} }; }
+absent! { one }
+as_is!(1);
+deep! {}
+include!("none.rs");
+include!(concat!(env!("OUT_DIR"), "/made.rs"));
+gone::lamp!();
+lamps_pkg::nowhere!();
+std::nowhere!();
+late! {}
+macro_rules! late { () => {}; }
+"#;
+    let build = ("house/build.rs", "fn main() {}\n");
+    let gone = "gone = \"1\"\n";
+    let indexed = Indexed::workspace_with(LAMP, house, gone, &[build]).await;
+    let db = &indexed.state.db;
+    let causes = || {
+        let rows = db.raw_query("?[cause] := *macro_gap{ cause @ 'NOW' }");
+        let rows = rows.expect("the causes").rows.into_iter();
+        let causes = rows.map(|row| row[0].get_str().expect("a cause").to_string());
+        causes.collect::<BTreeSet<_>>()
+    };
+    let expected = [
+        "BuildScript",
+        "Call",
+        "Include",
+        "NotFound",
+        "NotInPackage",
+        "NotOnDisk",
+        "OtherPackage",
+        "TooDeep",
+    ];
+    assert_eq!(causes(), set(&expected));
+
+    let file = "house/src/lib.rs";
+    let missing = macros(&indexed, "module", file, "crate", "crate").await;
+    let missing = missing.expect("macros").missing.expect("gaps");
+    // Not the derive: it makes no item of the module
+    assert_eq!(missing.calls, 9);
+    let missing = macros(&indexed, "struct", file, "crate", "Door").await;
+    let missing = missing.expect("macros").missing.expect("a gap");
+    assert_eq!(missing.calls, 1);
+    let arguments = arguments("struct", file, "crate", "Hidden");
+    let error = lookup(&indexed, &arguments).await.expect_err("not there");
+    assert!(
+        error.contains("9 macro calls there are not expanded"),
+        "{error}"
+    );
+
+    // Both the package with the gaps and the one whose macro is missing
+    for (path, text) in [
+        (file, format!("{house}pub fn added() {{}}\n")),
+        (
+            "lamps_pkg/src/lib.rs",
+            format!(
+                "{LAMP}#[macro_export]\nmacro_rules! nowhere {{ () => {{ pub fn found() {{}} }}; }}\n"
+            ),
+        ),
+    ] {
+        let path = indexed.root().join(path);
+        std::fs::write(&path, text).expect("write source");
+        let (sender, _receiver) = tokio::sync::oneshot::channel();
+        let (state, bus) = (&indexed.state, &indexed.event_bus);
+        let scanned = scan_paths_for_change_for_test(state, bus, vec![path], sender).await;
+        scanned.expect("the scan");
+    }
+    for name in ["added", "found"] {
+        let arguments = self::arguments("function", file, "crate", name);
+        lookup(&indexed, &arguments).await.expect(name);
+    }
+    assert!(!causes().contains("NotInPackage"));
 }

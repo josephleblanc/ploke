@@ -9,13 +9,14 @@ use std::path::{Path, PathBuf};
 use ploke_core::file_hash::FileHash;
 use ploke_core::{IncludedPlace, ItemText, shown_call};
 use ploke_db::macro_calls::{
-    CallSite, ContainerName, Gap, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin, gaps,
-    gaps_at, gaps_in, made_by, made_containers, uses_of, without_modules,
+    CallSite, ContainerName, Gap, GapCounts, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin,
+    call_gaps, gaps_at, gaps_in, gaps_in_items, made_by, made_containers, uses_of,
 };
 use ploke_db::neighbors::ItemAddress;
 use ploke_error::{DomainError, Error, InternalError};
 use ploke_io::IoManagerHandle;
 use serde::{Deserialize, Serialize};
+use syn_parser::parser::nodes::CallGap;
 use uuid::Uuid;
 
 use super::get_code_edges::{NeighborGroup, group};
@@ -488,8 +489,7 @@ pub(super) async fn search_note(
     search: &str,
 ) -> Result<Option<String>, Error> {
     // A search for an item is not for the impl of a derive
-    let mut gaps = gaps(&state.db)?;
-    gaps.retain(|gap| gap.derives_on.is_none());
+    let gaps = call_gaps(&state.db)?;
     if gaps.is_empty() {
         return Ok(None);
     }
@@ -521,12 +521,12 @@ pub(super) async fn found_note(
     search: &str,
     found: &BTreeSet<Uuid>,
 ) -> Result<Option<String>, Error> {
-    let mut gaps = gaps(&state.db)?;
-    gaps.retain(|gap| gap.derives_on.is_none());
+    let mut gaps = call_gaps(&state.db)?;
     if gaps.is_empty() {
         return Ok(None);
     }
-    let inside = without_modules(&state.db, found)?;
+    let inside = gaps_in_items(&state.db, found)?;
+    let inside: BTreeSet<_> = inside.iter().map(|gap| gap.call).collect();
     let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
     let words = search.split(|c: char| !c.is_alphanumeric() && c != '_');
     let words: Vec<_> = words.filter(|word| word.len() > 2).collect();
@@ -537,7 +537,8 @@ pub(super) async fn found_note(
     let names: Vec<_> = names.collect();
     gaps.retain(|gap| {
         let text = texts.text(&gap.site);
-        gap.is_in(&inside) || text.is_some_and(|text| names.iter().any(|name| has_word(text, name)))
+        inside.contains(&gap.call)
+            || text.is_some_and(|text| names.iter().any(|name| has_word(text, name)))
     });
     Ok(texts.missing(&gaps).map(|missing| {
         format!(
@@ -668,30 +669,39 @@ pub(crate) async fn broken_calls_note(
     }))
 }
 
-/// For the user, after indexing: how many calls are not expanded, and the most frequent reasons.
-pub(crate) fn gaps_note(gaps: &[Gap]) -> Option<String> {
-    if gaps.is_empty() {
-        return None;
-    }
-    let mut counts = BTreeMap::<String, usize>::new();
-    for gap in gaps {
-        *counts.entry(cut(&gap.cause.to_string())).or_default() += 1;
-    }
-    let mut counts: Vec<_> = counts.into_iter().collect();
-    counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
-    let shown = counts.iter().take(CALLS);
-    let shown: Vec<_> = shown
-        .map(|(why, count)| format!("{count}: {why}"))
-        .collect();
-    let others = match counts.len().saturating_sub(CALLS) {
-        0 => String::new(),
-        others => format!("\nAnd {others} other reasons."),
+/// For the user, after indexing: how many calls and derives are not expanded, and the most frequent reasons.
+pub(crate) fn gaps_note(counts: GapCounts) -> Option<String> {
+    let GapCounts { calls, derives } = counts;
+    let part = |what: &str, counts: Vec<(CallGap, usize)>| {
+        let all: usize = counts.iter().map(|(_, count)| count).sum();
+        let mut by_reason = BTreeMap::<String, usize>::new();
+        for (cause, count) in counts {
+            *by_reason.entry(cut(&cause.to_string())).or_default() += count;
+        }
+        let mut by_reason: Vec<_> = by_reason.into_iter().collect();
+        by_reason.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+        let shown = by_reason.iter().take(CALLS);
+        let shown: Vec<_> = shown
+            .map(|(why, count)| format!("{count}: {why}"))
+            .collect();
+        let others = match by_reason.len().saturating_sub(CALLS) {
+            0 => String::new(),
+            others => format!("\nAnd {others} other reasons."),
+        };
+        (all > 0).then(|| format!("{all} {what}:\n{}{others}", shown.join("\n")))
     };
-    Some(format!(
-        "{} macro calls and derives are not expanded, so what they make cannot be found:\n{}{others}",
-        gaps.len(),
-        shown.join("\n")
-    ))
+    let parts = [
+        part(
+            "macro calls are not expanded, so what they make cannot be found",
+            calls,
+        ),
+        part(
+            "derives are not expanded, so their impls are missing",
+            derives,
+        ),
+    ];
+    let parts: Vec<_> = parts.into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join("\n"))
 }
 
 /// The folder that shown paths start from.
