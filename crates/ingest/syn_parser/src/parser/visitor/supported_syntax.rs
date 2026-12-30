@@ -22,6 +22,7 @@ struct Check {
 }
 
 /// What a text is found to have.
+#[derive(Debug)]
 pub(super) struct Checked {
     /// The `cfg` conditions on its items.
     pub(super) conditions: Vec<Expression>,

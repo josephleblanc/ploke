@@ -14,6 +14,7 @@ pub(super) fn transform_macro_calls(
         if let CallOutcome::Gap(gap) = &call.outcome {
             transform_gap(db, call.id, gap)?;
         }
+        let owner = cozo_id(call.owner());
         let cfgs = call.cfgs.into_iter().map(DataValue::from).collect();
         let outer = call.outer.map(cozo_id);
         let definition = call.definition.map(cozo_id);
@@ -25,7 +26,7 @@ pub(super) fn transform_macro_calls(
         let row = BTreeMap::from([
             (schema.id().to_string(), cozo_id(call.id)),
             (schema.path().to_string(), call.path.join("::").into()),
-            (schema.owner_id().to_string(), cozo_id(call.owner())),
+            (schema.owner_id().to_string(), owner),
             (schema.place().to_string(), place.into()),
             (
                 schema.type_id().to_string(),

@@ -1089,7 +1089,9 @@ impl<'a> CodeVisitor<'a> {
         self.debug_new_id(&static_name, static_any_id); // Now uses trace!
 
         // Process the type (no need to push/pop scope)
+        self.state.types.of_value = static_any_id.try_into().ok();
         let type_id = get_or_create_type(self.state, item.ty);
+        self.state.types.of_value = None;
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(item.attrs);
@@ -3079,7 +3081,9 @@ use statement ident: {:?}
         let span = self.state.item_span(item_const.span().byte_range());
 
         // Process the type
+        self.state.types.of_value = const_any_id.try_into().ok();
         let type_id = get_or_create_type(self.state, &item_const.ty);
+        self.state.types.of_value = None;
 
         // Extract the value expression as a string
         let value = Some(item_const.expr.to_token_stream().to_string());

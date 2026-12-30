@@ -155,7 +155,7 @@ fn type_of(graph: &ParsedCodeGraph, id: AnyTypeId) -> &TypeNode {
 #[test]
 fn a_call_says_which_type_of_which_item_it_is() {
     let lib = format!(
-        "{RULES}pub struct S(byte!());\nimpl S {{ fn on(a: list!(byte!())) {{}} }}\npub type A = absent!();\n"
+        "{RULES}pub struct S(byte!());\nimpl S {{ fn on(a: list!(byte!())) {{}} }}\npub type A = absent!();\nconst C: wrap!(u8) = 1;\n"
     );
     let graph = parse("2021", &[("lib.rs", &lib)]).expect("parses");
     let find = |path: &str, is_nested: bool| {
@@ -202,6 +202,13 @@ fn a_call_says_which_type_of_which_item_it_is() {
         panic!("a name");
     };
     assert_eq!(node.path, ["u8"]);
+
+    let (_, owner, made) = find("wrap", false);
+    let constant = &graph.consts()[0];
+    assert_eq!(
+        (owner, made),
+        (constant.id.as_any(), Some(constant.type_id))
+    );
 
     let TypeDefNode::TypeAlias(alias) = item("A") else {
         panic!("an alias");

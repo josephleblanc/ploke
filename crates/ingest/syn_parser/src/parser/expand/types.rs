@@ -23,7 +23,7 @@ use super::{Call, Entry, MadeText, Site, Source};
 use crate::discovery::CrateContext;
 use crate::parser::nodes::{
     AnyNodeId, CallGap, CallOutcome, CallPlace, MacroCall, MacroCallNodeId, OrdinaryTypeUseId,
-    TypeOwner,
+    PrimaryNodeId, TypeOwner,
 };
 use crate::parser::visitor::type_calls::{self, TypeCall};
 use crate::parser::visitor::{
@@ -89,6 +89,8 @@ fn read_type(text: &MadeText) -> syn::Result<syn::Type> {
 pub(crate) struct TypesOfCalls {
     /// Whether the text that is visited can have such calls at all.
     pub(crate) are_here: bool,
+    /// The const or static whose type is read. It is not a scope for its type.
+    pub(crate) of_value: Option<PrimaryNodeId>,
     here: CallsHere,
     /// By the place of the call in `CodeGraph::macro_calls`.
     made: HashMap<usize, Arc<MadeType>>,
@@ -224,7 +226,8 @@ impl VisitorState {
         let start = name.span().byte_range().start + self.text_start;
         let index = self.types.here.get(&start)?.index;
         let assoc = self.current_assoc_defn_scope.last();
-        let item = self.current_primary_defn_scope.last();
+        let scope = self.current_primary_defn_scope.last();
+        let item = self.types.of_value.as_ref().or(scope);
         let owner = match (assoc, item) {
             (Some(id), _) => TypeOwner::AssocItem(*id),
             (None, Some(id)) => TypeOwner::Item(*id),
