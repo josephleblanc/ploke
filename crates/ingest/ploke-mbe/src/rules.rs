@@ -10,6 +10,14 @@ use crate::matching::first_match;
 use crate::tokens::{Bracket, PackageIndex, TokenKind, Tokens};
 use crate::transcribe::transcribe;
 
+/// The rustc that the code is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Toolchain {
+    Stable,
+    /// With `${count(..)}` and the like, `$$`, `$g:guard`, and rules for attributes and derives.
+    Nightly,
+}
+
 /// A `macro_rules!` definition.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rules {
@@ -89,8 +97,16 @@ pub(crate) enum Part {
 }
 
 impl Rules {
-    /// `tokens` is what stands in the brackets of `macro_rules! name { .. }`.
+    /// `tokens` is what stands in the brackets of `macro_rules! name { .. }`. Reads what the stable rustc reads.
     pub fn new(tokens: Tokens, edition: Edition) -> Result<Self, DefinitionError> {
+        Self::for_toolchain(tokens, edition, Toolchain::Stable)
+    }
+
+    pub fn for_toolchain(
+        tokens: Tokens,
+        edition: Edition,
+        toolchain: Toolchain,
+    ) -> Result<Self, DefinitionError> {
         let mut rules = Vec::new();
         let mut at = 0;
         if tokens.is_empty() {
@@ -101,6 +117,7 @@ impl Rules {
             let reader = Reader {
                 tokens: &tokens,
                 edition,
+                toolchain,
             };
             // A rule for `#[name]` or `#[derive(name)]`, which only the nightly rustc has. No call means it.
             let is_unsafe = reader.is(at, "unsafe", tokens.len());
@@ -111,6 +128,7 @@ impl Rules {
                 _ => false,
             };
             if is_other {
+                reader.needs_nightly(&format!("a rule `{}`", tokens.whole(word)))?;
                 at = reader.brackets(word + 1, "`(`")?.end + 1;
             }
             let matcher = reader.brackets(at, "a matcher in brackets")?;
@@ -179,9 +197,17 @@ impl Rules {
 struct Reader<'a> {
     tokens: &'a Tokens,
     edition: Edition,
+    toolchain: Toolchain,
 }
 
 impl Reader<'_> {
+    fn needs_nightly(&self, syntax: &str) -> Result<(), DefinitionError> {
+        match self.toolchain {
+            Toolchain::Stable => Err(DefinitionError::Unstable(syntax.to_string())),
+            Toolchain::Nightly => Ok(()),
+        }
+    }
+
     fn expected(&self, at: usize, expected: &'static str) -> DefinitionError {
         let is_token = at < self.tokens.len();
         let found = if is_token {
@@ -292,6 +318,9 @@ impl Reader<'_> {
                     let kind = kind.to_string();
                     return Err(DefinitionError::NoSuchFragment { name, kind });
                 };
+                if fragment == Fragment::Guard {
+                    self.needs_nightly(&format!("`${name}:guard`"))?;
+                }
                 if rule.names.iter().any(|bound| bound.text == name) {
                     return Err(DefinitionError::BoundTwice { name });
                 }
@@ -313,6 +342,11 @@ impl Reader<'_> {
     }
 
     fn unsupported(&self, at: usize, end: usize) -> DefinitionError {
+        DefinitionError::Unsupported(self.shown(at, end))
+    }
+
+    /// The `$` here with the token or the brackets after it.
+    fn shown(&self, at: usize, end: usize) -> String {
         let after = at + 1..end;
         let after = match after
             .clone()
@@ -322,7 +356,7 @@ impl Reader<'_> {
             Some(tree) => &self.tokens.text()[self.tokens.bytes(after.start..tree)],
             None => "",
         };
-        DefinitionError::Unsupported(format!("${after}"))
+        format!("${after}")
     }
 
     /// `$( .. ) separator *`: what is inside, the separator, the operator, and the place after it.
@@ -417,6 +451,7 @@ impl Reader<'_> {
                 Part::Name(bound)
             } else if self.is(*at + 1, "$", end) {
                 // `$$` is a `$` for the macro that this one defines
+                self.needs_nightly("`$$`")?;
                 flush(parts, copied, *at);
                 *at += 2;
                 Part::Copy(*at - 1..*at)
@@ -425,6 +460,7 @@ impl Reader<'_> {
                 let after = inside.end + 1;
                 let read = Expression::read(&self.tokens.slice(inside), names);
                 let expression = read.ok_or_else(|| self.unsupported(*at, end))?;
+                self.needs_nightly(&format!("`{}`", self.shown(*at, end)))?;
                 flush(parts, copied, *at);
                 *at = after;
                 Part::Expression(expression)

@@ -25,6 +25,9 @@ pub enum DefinitionError {
     /// Syntax that rustc does not know either, or only where it stands in another place.
     #[error("`{0}` in a definition is not supported")]
     Unsupported(String),
+    /// The stable rustc refuses the whole definition, also if a call needs only another rule.
+    #[error("{0} in a definition is unstable")]
+    Unstable(String),
 }
 
 /// Why a call has no result. In a crate that compiles, only `Definition` and `Unparsable` can happen.

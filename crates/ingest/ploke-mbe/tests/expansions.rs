@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use ploke_mbe::{Bracket, Edition, ExpandError, PackageIndex, Rules, TokenKind, Tokens};
+use ploke_mbe::{Bracket, Edition, ExpandError, PackageIndex, Rules, TokenKind, Tokens, Toolchain};
 
 fn read(name: &str) -> String {
     let path = format!("{}/tests/rustc/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -111,7 +111,7 @@ struct Macros {
 impl Macros {
     fn define(&mut self, tokens: &Tokens, name: usize, rules: &Tokens) -> Result<(), String> {
         let name = tokens.text_of(name).to_owned();
-        let read = Rules::new(rules.clone(), self.edition);
+        let read = Rules::for_toolchain(rules.clone(), self.edition, Toolchain::Nightly);
         let read = read.map_err(|error| format!("{name}: {error}"))?;
         self.known.insert(name, read);
         Ok(())

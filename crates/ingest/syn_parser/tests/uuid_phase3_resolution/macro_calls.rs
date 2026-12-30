@@ -569,6 +569,37 @@ fn a_macro_with_a_wrong_matcher_is_not_expanded() {
     assert!(functions(&graph).is_empty());
 }
 
+/// The stable rustc refuses the definition, though the call needs only its first rule.
+#[test]
+fn a_macro_with_unstable_syntax_is_not_expanded() {
+    let rules = [
+        (
+            "($($i:ident)*) => { const N: usize = ${count($i)}; }",
+            "`${count($i)}`",
+        ),
+        (
+            "($i:ident) => { macro_rules! inner { ($$x:ident) => {} } }",
+            "`$$`",
+        ),
+        ("($g:guard) => {}", "`$g:guard`"),
+        ("attr() () => {}", "a rule `attr`"),
+        ("derive() () => {}", "a rule `derive`"),
+    ];
+    for (rule, named) in rules {
+        let lib = format!("macro_rules! m {{ () => {{ fn wrong() {{}} }}; {rule} }}\nm! {{}}\n");
+        let graph = parse("2021", &[("lib.rs", &lib)]).expect("parses");
+        let reason = format!("{named} in a definition is unstable");
+        let gap = CallOutcome::Gap(CallGap::Definition(reason));
+        let outcomes: Vec<_> = graph
+            .macro_calls()
+            .iter()
+            .map(|call| &call.outcome)
+            .collect();
+        assert_eq!(outcomes, [&gap]);
+        assert!(functions(&graph).is_empty());
+    }
+}
+
 /// The names of the functions, and the calls that have an outcome of this kind.
 pub(super) fn made_with(
     files: &[(&str, &str)],
