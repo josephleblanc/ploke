@@ -606,7 +606,13 @@ impl<'a> Impls<'a> {
         for path in globs {
             match known.traits_in(path) {
                 Some(traits) => site.traits.extend(traits),
-                None => site.unread.push(Doubt::Names(path.clone())),
+                // Any trait in there: `other::*::name`.
+                None => {
+                    let is_std = matches!(&path[0][..], "std" | "core" | "alloc");
+                    let any = (!is_std).then(|| "*".to_string());
+                    let path = path.iter().cloned().chain(any).collect();
+                    site.unread.push(Doubt::Names(path));
+                }
             }
         }
         let mut seen = std::collections::HashSet::new();

@@ -45,6 +45,7 @@ define_schema!(BodyOutsideSchema {
     // The cause as in `outside_gap`, and more about it.
     gaps: "[(Int, String, String?)]",
     // `OneOf` paths that lead nowhere, where another meaning of the same names is there and so the right one.
+    // Also those into a built-in type, where a glob import brings in what comes before it.
     unmeant: "[Int]",
 
 });

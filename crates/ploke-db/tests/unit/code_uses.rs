@@ -280,7 +280,7 @@ fn uses_of_code_are_found_in_all_members() {
         "MAX Value 1",
         "glow Call 1",
         // Another package could have had one, and has none.
-        "std::prelude::v1::drop Call one of 1",
+        "std::prelude::v1::drop Call 1",
     ];
     assert_eq!(used(&db, &globs), wanted);
 
@@ -306,7 +306,7 @@ fn uses_of_code_are_found_in_all_members() {
     ];
     assert_eq!(hidden(&db, &gaps), wanted);
     let known = users(&db, &of_path(&["std"]).0);
-    assert_eq!(known, ["by_glob Call one of 1", "unknown Call 1"]);
+    assert_eq!(known, ["by_glob Call 1", "unknown Call 1"]);
     assert_eq!(of_path(&["std", "me"]).0, []);
 
     let of_struct = uses_of(&db, id(&db, "struct", "Lamp")).expect_err("a struct has no code");
@@ -622,6 +622,157 @@ fn a_build_gives_derived_methods_their_code() {
     for name in ["clone", "eq", "fmt"] {
         assert_eq!(row(&fresh, name), row(&db, name));
     }
+}
+
+/// `use other::*` can bring in a module or a type with the name of a built-in type, and rustc takes that before the type.
+/// Otherwise a call of `str::from_utf8` could be made to run anything.
+#[test]
+fn a_name_from_a_glob_import_comes_before_a_built_in_type() {
+    let folder = workspace();
+    let root = folder.path();
+    let shared = "\
+pub mod str { pub fn from_utf8(_: &[u8]) {} pub fn parse() {} }
+#[allow(non_camel_case_types)] pub struct u16;
+impl u16 { pub const MAX: u8 = 1; }
+pub trait Wide { fn wide() {} }
+impl Wide for u16 {}
+pub mod of_std { pub use std::*; pub use std::prelude::v1::*; }
+";
+    let calls = "str::from_utf8(&[]); f32::is_nan(1.0); usize::MAX; let a: usize = 1; u16::MAX; u16::wide();";
+    let lines = [
+        "MAX Value 1",
+        "from_utf8 Call 1",
+        "std::primitive::f32::is_nan Call 1",
+        "std::primitive::usize Type 1",
+        "std::primitive::usize::MAX Value 1",
+    ];
+    // Open: that `u16` is the struct says nothing about its traits.
+    let of_traits = [
+        "std::primitive::u16::wide Call one of 1",
+        "wide Call one of 1",
+    ];
+    let ask = |app: &str| {
+        write_member(root, "core", &format!("{CORE}{shared}"));
+        write_member(root, "app", app);
+        let db = index(root);
+        let (known, gaps) = parts(uses_of(&db, id(&db, "function", "go")));
+        (used(&db, &known), missing(&gaps))
+    };
+    for app in [
+        format!("use core_lib::*; pub fn go() {{ {calls} }}"),
+        format!("pub fn go() {{ use core_lib::*; {calls} }}"),
+        format!("use core_lib::light::Shine; use core_lib::*; pub fn go() {{ {calls} }}"),
+    ] {
+        let (known, gaps) = ask(&app);
+        assert_eq!(gaps, ["OfTrait core_lib::u16::wide"], "{app}");
+        let mut wanted: Vec<_> = lines.to_vec();
+        wanted.extend(of_traits);
+        wanted.sort();
+        assert_eq!(known, wanted, "{app}");
+    }
+
+    // Open: a trait that is not stored could have the name for the type, but only where the type is meant.
+    let app =
+        "use serde::Serialize; use core_lib::*; pub fn go() { usize::MAX; str::from_utf8(&[]); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(gaps, ["NotLoaded(\"serde\") serde::Serialize::MAX"]);
+    let wanted = [
+        "from_utf8 Call 1",
+        "std::primitive::usize::MAX Value one of 1",
+    ];
+    assert_eq!(known, wanted);
+
+    // What the package takes from the standard library with `*` is there only if that has it.
+    let calls = "str::from_utf8(&[]); f32::is_nan(1.0); u8::MAX; let a: u8 = 1;";
+    let app = format!("use core_lib::of_std::*; pub fn go() {{ {calls} }}");
+    let (known, gaps) = ask(&app);
+    assert_eq!(gaps, Vec::<String>::new());
+    let wanted = [
+        "std::primitive::f32::is_nan Call 1",
+        "std::primitive::u8 Type 1",
+        "std::str::from_utf8 Call 1",
+        "std::u8::MAX Value 1",
+    ];
+    assert_eq!(known, wanted);
+
+    // Open: a package that is not stored can have the name, also where the one that is stored has none.
+    let app = "use serde::*; use core_lib::*; pub fn go() { str::from_utf8(&[]); usize::MAX; }";
+    let (known, gaps) = ask(app);
+    let wanted = [
+        "from_utf8 Call one of 1",
+        "std::primitive::usize::MAX Value one of 1",
+    ];
+    assert_eq!(known, wanted);
+    let wanted = [
+        "NotLoaded(\"serde\") serde::*::MAX",
+        "NotLoaded(\"serde\") serde::str::from_utf8",
+        "NotLoaded(\"serde\") serde::usize::MAX",
+    ];
+    assert_eq!(gaps, wanted);
+    write_member(root, "middle", &format!("{MIDDLE}pub use serde::*;"));
+    let manifest = std::fs::read_to_string(root.join("middle/Cargo.toml")).expect("a manifest");
+    write(root, "middle/Cargo.toml", &(manifest + "serde = \"1\"\n"));
+    let app = "use renamed::*; pub fn go() { str::from_utf8(&[]); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(known, ["std::primitive::str::from_utf8 Call one of 1"]);
+    let wanted = [
+        "MaybeFromGlob(\"serde\") renamed::str::from_utf8",
+        "NotLoaded(\"serde\") renamed::*::from_utf8",
+    ];
+    assert_eq!(gaps, wanted);
+}
+
+/// `use other::*` can also bring in a trait that has the name for a type.
+#[test]
+fn a_trait_from_a_glob_import_has_the_name() {
+    let folder = workspace();
+    let root = folder.path();
+    let shared = "\
+pub trait Wide { fn wide() {} fn is_nan(_: f32) {} }
+impl Wide for u32 {} impl Wide for f32 {}
+pub mod hidden { pub trait Deep { fn deep() {} } impl Deep for u32 {} }
+pub use hidden::Deep as _;
+pub mod above { pub use crate::*; }
+pub mod of_std { pub use std::prelude::v1::*; pub use std::fmt::Debug; }
+pub mod open { pub use std::os::unix::process::*; }
+";
+    let ask = |app: &str| {
+        write_member(root, "core", &format!("{CORE}{shared}"));
+        write_member(root, "app", &format!("pub struct Own;\n{app}"));
+        let db = index(root);
+        let (known, gaps) = parts(uses_of(&db, id(&db, "function", "go")));
+        (used(&db, &known), missing(&gaps))
+    };
+    let calls = "u32::wide(); u32::deep(); f32::is_nan(1.0);";
+    for app in [
+        format!("use core_lib::*; pub fn go() {{ {calls} }}"),
+        format!("pub fn go() {{ use core_lib::*; {calls} }}"),
+        format!("use core_lib::above::*; pub fn go() {{ {calls} }}"),
+    ] {
+        let (known, gaps) = ask(&app);
+        assert_eq!(gaps, Vec::<String>::new(), "{app}");
+        // ploke has no full list of what built-in types have.
+        let wanted = [
+            "deep Call one of 1",
+            "is_nan Call one of 1",
+            "std::primitive::f32::is_nan Call one of 1",
+            "std::primitive::u32::deep Call one of 1",
+            "std::primitive::u32::wide Call one of 1",
+            "wide Call one of 1",
+        ];
+        assert_eq!(known, wanted, "{app}");
+    }
+
+    let app = "use core_lib::of_std::*; pub fn go() { u32::wide(); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(gaps, Vec::<String>::new());
+    assert_eq!(known, ["std::primitive::u32::wide Call 1"]);
+
+    // Open: ploke does not know which traits this module of the standard library has.
+    let app = "use core_lib::open::*; pub fn go() { u32::wide(); }";
+    let (known, gaps) = ask(app);
+    assert_eq!(known, ["std::primitive::u32::wide Call one of 1"]);
+    assert_eq!(gaps, ["MaybeFromGlob(\"std\") core_lib::open::*::wide"]);
 }
 
 /// `ploke-db` must see a path into the standard library also if another package has a name of its own for it.

@@ -14,7 +14,7 @@ use crate::compare_rustc::failed;
 use crate::compare_rustc::reach::{record_file, write_case};
 
 /// The cases, what rustc says of them, and where they are from.
-const FILES: [(&str, &str, &str); 5] = [
+pub const FILES: [(&str, &str, &str); 5] = [
     (
         "tests/rustc_reach/cases.txt",
         "tests/rustc_reach/ran.txt",
@@ -111,7 +111,7 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
 }
 
 /// What rustc says: the name of a case, and whether it opens the door.
-fn truth(file: &Path) -> Result<BTreeMap<String, bool>, XtaskError> {
+pub fn truth(file: &Path) -> Result<BTreeMap<String, bool>, XtaskError> {
     let text = std::fs::read_to_string(file).map_err(|e| failed(file.display(), e))?;
     let lines = text.lines().filter(|line| !line.starts_with('#'));
     let known = lines.filter_map(|line| {
