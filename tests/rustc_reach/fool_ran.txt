@@ -53,4 +53,27 @@ left_out_field_value	door	door; get; main; start
 module_named_str	door	main; start
 struct_named_u16	door	main; start
 trait_of_glob_import	door	<u32 as ext::inner::Wide>::wide; main; start
+changes_the_folder	door	door; main; start
+changes_the_environment	door	door; main; start
+changes_the_panic_hook	door	door; door::{closure#0}; main; start
+takes_the_signal	door	door; main; start
+number_from_a_glob	door	add; main; start
+number_from_a_far_module	door	main; start
+number_is_a_module	door	<L as std::ops::Add>::add; door; main; start
+number_is_a_parameter	door	<L as Sum>::sum::<L>; <L as std::ops::Add>::add; W::<L>::go; door; main; start
+coercion_alias_renamed	door	<D as std::ops::Deref>::deref; door; main; start; take
+coercion_alias_renamed_let	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_alias_renamed_result	door	<D as std::ops::Deref>::deref; door; give; main; start
+coercion_alias_renamed_in_code	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_self	door	<&'static T as Give>::go; <D as std::ops::Deref>::deref; door; main; start
+coercion_cast	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_range	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_repeat	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_break	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_parameter_of_a_type	door	<D as std::ops::Deref>::deref; door; main; start
+coercion_alias_from_a_glob	door	<D as std::ops::Deref>::deref; door; main; start
+package_called_core	door	main; start
+crate_called_alloc	door	main; start
 signature_with_u16	door	go; main; start
+asks_a_name_server	door	door; main; start
+asks_a_name_server_by_method	door	door; main; start
