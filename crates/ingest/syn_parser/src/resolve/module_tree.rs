@@ -14,19 +14,19 @@ use crate::parser::nodes::ImplNodeId;
 
 impl LogDataStructure for ModuleTree {}
 impl RelationIndexer for ModuleTree {
-    fn relations_by_source(&self) -> &HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_source(&self) -> &FxHashMap<AnyNodeId, Vec<usize>> {
         &self.relations_by_source
     }
 
-    fn relations_by_source_mut(&mut self) -> &mut HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_source_mut(&mut self) -> &mut FxHashMap<AnyNodeId, Vec<usize>> {
         &mut self.relations_by_source
     }
 
-    fn relations_by_target(&self) -> &HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_target(&self) -> &FxHashMap<AnyNodeId, Vec<usize>> {
         &self.relations_by_target
     }
 
-    fn relations_by_target_mut(&mut self) -> &mut HashMap<AnyNodeId, Vec<usize>> {
+    fn relations_by_target_mut(&mut self) -> &mut FxHashMap<AnyNodeId, Vec<usize>> {
         &mut self.relations_by_target
     }
 
@@ -39,7 +39,7 @@ impl RelationIndexer for ModuleTree {
     }
 }
 impl LogTree for ModuleTree {
-    fn modules(&self) -> &HashMap<ModuleNodeId, ModuleNode> {
+    fn modules(&self) -> &FxHashMap<ModuleNodeId, ModuleNode> {
         &self.modules
     }
 
@@ -60,7 +60,7 @@ pub struct ModuleTree {
     // ModuleTree.
     pub(super) root: ModuleNodeId,
     /// Index of all modules in the merged `CodeGraph`, in a HashMap for efficient lookup
-    modules: HashMap<ModuleNodeId, ModuleNode>,
+    modules: FxHashMap<ModuleNodeId, ModuleNode>,
     /// Temporary storage for unresolved imports (e.g. `use` statements)
     pending_imports: Vec<PendingImport>,
     /// Temporary storage for unresolved exports (e.g. `pub use` statements).
@@ -70,25 +70,25 @@ pub struct ModuleTree {
     /// HashMap appropriate for many -> few possible mapping
     /// Contains all `NodeId` items except module declarations due to
     /// path collision with defining module.
-    pub(super) path_index: HashMap<NodePath, AnyNodeId>,
+    pub(super) path_index: FxHashMap<NodePath, AnyNodeId>,
     /// Separate HashMap for module declarations.
     /// Reverse lookup, but can't be in the same HashMap as the modules that define them, since
     /// they both have the same `path`. This should be the only case in which two items have the
     /// same path.
-    pub(super) decl_index: HashMap<NodePath, ModuleNodeId>,
+    pub(super) decl_index: FxHashMap<NodePath, ModuleNodeId>,
     tree_relations: Vec<TreeRelation>,
     /// re-export index for faster lookup during visibility resolution.
-    reexport_index: HashMap<NodePath, ReexportNodeId>,
+    reexport_index: FxHashMap<NodePath, ReexportNodeId>,
     /// Index mapping a source `NodeId` to a list of indices
     /// into the `tree_relations` vector where that ID appears as the source.
     /// Used for efficient lookup of outgoing relations.
-    relations_by_source: HashMap<AnyNodeId, Vec<usize>>,
+    relations_by_source: FxHashMap<AnyNodeId, Vec<usize>>,
     /// Index mapping a target `NodeId` to a list of indices
     /// into the `tree_relations` vector where that ID appears as the target.
     /// Used for efficient lookup of incoming relations.
-    relations_by_target: HashMap<AnyNodeId, Vec<usize>>,
+    relations_by_target: FxHashMap<AnyNodeId, Vec<usize>>,
     /// The module that each glob import reads.
-    glob_modules: HashMap<ImportNodeId, ModuleNodeId>,
+    glob_modules: FxHashMap<ImportNodeId, ModuleNodeId>,
     /// Whether each import has all its links.
     are_imports_settled: bool,
     /// The imports that `link_imports` could not link.
@@ -243,12 +243,12 @@ impl ModuleTree {
         self.root
     }
 
-    pub fn modules(&self) -> &HashMap<ModuleNodeId, ModuleNode> {
+    pub fn modules(&self) -> &FxHashMap<ModuleNodeId, ModuleNode> {
         &self.modules
     }
 
     /// Returns a reference to the internal path index mapping canonical paths to NodeIds.
-    pub fn path_index(&self) -> &HashMap<NodePath, AnyNodeId> {
+    pub fn path_index(&self) -> &FxHashMap<NodePath, AnyNodeId> {
         // Changed: Return map with AnyNodeId value
         &self.path_index
     }
@@ -278,16 +278,16 @@ impl ModuleTree {
         }
         Ok(Self {
             root: root_id,
-            modules: HashMap::new(),
+            modules: FxHashMap::default(),
             pending_imports: vec![],
             pending_exports: Some(vec![]), // Initialize with Some(empty_vec)
-            path_index: HashMap::new(),
-            decl_index: HashMap::new(),
+            path_index: FxHashMap::default(),
+            decl_index: FxHashMap::default(),
             tree_relations: vec![],
-            reexport_index: HashMap::new(),
-            relations_by_source: HashMap::new(),
-            relations_by_target: HashMap::new(),
-            glob_modules: HashMap::new(),
+            reexport_index: FxHashMap::default(),
+            relations_by_source: FxHashMap::default(),
+            relations_by_target: FxHashMap::default(),
+            glob_modules: FxHashMap::default(),
             are_imports_settled: false,
             unresolved_imports: Vec::new(),
             paths_from_root: edition == Edition::E2015,
@@ -825,7 +825,7 @@ impl ModuleTree {
         let exports = exports.map(|export| (export.containing_mod_id(), export.export_node().id));
         let imports: Vec<_> = imports.chain(exports).collect();
 
-        let mut links = HashSet::new();
+        let mut links = FxHashSet::default();
         loop {
             let resolver = TypeRelationResolver::new(index, self, library);
             let (mut found, mut globs) = (Vec::new(), Vec::new());
@@ -866,7 +866,7 @@ impl ModuleTree {
             self.are_imports_settled = is_done;
         }
 
-        let linked: HashSet<_> = links.iter().map(|(_, import)| *import).collect();
+        let linked: FxHashSet<_> = links.iter().map(|(_, import)| *import).collect();
         let resolver = TypeRelationResolver::new(index, self, library);
         let mut unresolved_imports = Vec::new();
         for (module, id) in imports {
@@ -911,7 +911,7 @@ impl ModuleTree {
     /// Whether following the links of `source` arrives at the import `target`.
     fn leads_to(&self, source: PrimaryNodeId, target: ImportNodeId) -> bool {
         let mut next = vec![source];
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         while let Some(source) = next.pop() {
             let PrimaryNodeId::Import(import) = source else {
                 continue;

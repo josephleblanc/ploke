@@ -12,8 +12,9 @@ use crate::{
         unresolved::{GraphIndex, ModuleNames},
     },
 };
+use fxhash::{FxHashMap, FxHashSet};
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashSet},
     ops::Range,
     path::{Path, PathBuf},
 };
@@ -206,10 +207,10 @@ impl FilePart {
 
 /// The types in files that no tree has. The ID of a type is made from its file, so no other file has them.
 fn types_of_files_outside(
-    reached: &HashSet<ModuleNodeId>,
+    reached: &FxHashSet<ModuleNodeId>,
     parts: &[FilePart],
     types: &[TypeNode],
-) -> HashSet<AnyTypeId> {
+) -> FxHashSet<AnyTypeId> {
     let outside = parts
         .iter()
         .filter(|part| part.root.is_some_and(|root| !reached.contains(&root)));
@@ -270,7 +271,7 @@ impl ParsedCodeGraph {
             return Err(SynParserError::MergeRequiresInput);
         }
 
-        let selected_root_paths: HashSet<PathBuf> = graphs
+        let selected_root_paths: FxHashSet<PathBuf> = graphs
             .iter()
             .filter(|graph| graph.crate_context.is_some())
             .map(|graph| graph.file_path.clone())
@@ -344,7 +345,7 @@ impl ParsedCodeGraph {
         let context = files.context()?;
         // The library and the programs come first: a file that a test shares with them keeps the path
         // that it has there.
-        let products: HashSet<PathBuf> = context.product_roots().map(Path::to_path_buf).collect();
+        let products: FxHashSet<PathBuf> = context.product_roots().map(Path::to_path_buf).collect();
         let targets = context.targets.iter();
         let mut roots = targets.map(|target| target.root.clone()).collect_vec();
         roots.sort_by_key(|root| (!products.contains(root), root.clone()));
@@ -373,7 +374,7 @@ impl ParsedCodeGraph {
         }
         merged.skipped_targets = skipped;
         let reached = trees.iter().flat_map(|tree| tree.modules().keys());
-        let reached: HashSet<_> = reached.copied().collect();
+        let reached: FxHashSet<_> = reached.copied().collect();
         let unnamed_types = types_of_files_outside(&reached, &parts, merged.type_graph());
         if trees.is_empty() {
             return Err(merged.skipped_targets.remove(0).error);
@@ -432,8 +433,12 @@ impl ParsedCodeGraph {
         let files = ModuleFiles::find(root_module, index)?;
         let is_used = |part: &FilePart| part.root.is_some_and(|root| files.has(root));
         let used: Vec<_> = parts.iter().filter(|part| is_used(part)).collect();
-        let modules = used.iter().map(|part| &self.modules()[part.modules.clone()]);
-        let relations = used.iter().map(|part| &self.relations()[part.relations.clone()]);
+        let modules = used
+            .iter()
+            .map(|part| &self.modules()[part.modules.clone()]);
+        let relations = used
+            .iter()
+            .map(|part| &self.relations()[part.relations.clone()]);
         let tree = self.build_tree(root_module, &files, modules.flatten(), relations.flatten())?;
         if let Some(suspects) = suspects {
             let used = suspects.iter().zip(parts).filter(|(_, part)| is_used(part));
@@ -465,8 +470,8 @@ impl ParsedCodeGraph {
     }
 
     /// Lists the file modules that are not in `reached` and, separately, what is defined in them.
-    fn files_outside(&self, reached: &HashSet<ModuleNodeId>) -> PruningResult {
-        let pruned_module_ids: HashSet<ModuleNodeId> = self
+    fn files_outside(&self, reached: &FxHashSet<ModuleNodeId>) -> PruningResult {
+        let pruned_module_ids: FxHashSet<ModuleNodeId> = self
             .modules()
             .iter()
             .filter(|module| module.is_file_based())
@@ -474,14 +479,14 @@ impl ParsedCodeGraph {
             .filter(|id| !reached.contains(id))
             .collect();
 
-        let mut children: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
+        let mut children: FxHashMap<AnyNodeId, Vec<AnyNodeId>> = FxHashMap::default();
         for relation in self.relations() {
             children
                 .entry(relation.source())
                 .or_default()
                 .push(relation.target());
         }
-        let mut pruned_item_ids: HashSet<AnyNodeId> =
+        let mut pruned_item_ids: FxHashSet<AnyNodeId> =
             pruned_module_ids.iter().map(|id| id.as_any()).collect();
         let mut queue = pruned_item_ids.iter().copied().collect_vec();
         while let Some(id) = queue.pop() {
@@ -699,7 +704,7 @@ impl ParsedCodeGraph {
         let modules = self.modules().iter();
         let modules = modules.filter(|module| !outside.contains(module.id));
         let pruned = outside.pruned_relations.iter();
-        let pruned: HashSet<_> = pruned.map(|relation| *relation.rel()).collect();
+        let pruned: FxHashSet<_> = pruned.map(|relation| *relation.rel()).collect();
         let relations = self.relations().iter();
         let relations = relations.filter(|relation| !pruned.contains(relation));
         let tree = self.build_tree(root_module, &files, modules, relations)?;
@@ -778,7 +783,7 @@ impl ParsedCodeGraph {
         // -- handle pruning items
         // Parts of an item, such as fields and methods, go with the item that holds them.
         // ANCHOR: prune_methods_and_retain
-        let pruned_item_ids: HashSet<AnyNodeId> = pruned_items
+        let pruned_item_ids: FxHashSet<AnyNodeId> = pruned_items
             .pruned_item_ids
             .iter()
             .copied()
@@ -801,7 +806,7 @@ impl ParsedCodeGraph {
             .foreign_types
             .retain(|node| !pruned_item_ids.contains(&node.owner.into()));
 
-        let mut removed = HashSet::new();
+        let mut removed = FxHashSet::default();
         let mut keep = |id: AnyNodeId| {
             let pruned = pruned_item_ids.contains(&id);
             if pruned {
@@ -829,7 +834,7 @@ impl ParsedCodeGraph {
 
         // -- handle pruning relations
         // Links that only the tree has, such as `ResolvesToDefinition`, are not in the graph.
-        let pruned_relations: HashSet<_> = pruned_items
+        let pruned_relations: FxHashSet<_> = pruned_items
             .pruned_relations
             .iter()
             .map(|relation| *relation.rel())

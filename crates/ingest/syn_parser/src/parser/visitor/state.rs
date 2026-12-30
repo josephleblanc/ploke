@@ -26,8 +26,8 @@ use super::type_processing::{as_written, for_lifetimes, get_or_create_type, spli
 
 use {
     crate::parser::nodes::ParamData,
+    fxhash::{FxHashMap, FxHashSet},
     ploke_core::TrackingHash,
-    std::collections::{HashMap, HashSet},
     std::ops::Range,
     std::sync::Arc,
     uuid::Uuid,
@@ -71,13 +71,13 @@ pub struct VisitorState {
 
     /// The targets of the first links in `code_graph`, and how many links that is. See
     /// [`Self::is_named_again`].
-    linked: (HashSet<AnyNodeId>, usize),
+    linked: (FxHashSet<AnyNodeId>, usize),
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
-    pub(crate) repeats: HashMap<AnyNodeId, usize>,
+    pub(crate) repeats: FxHashMap<AnyNodeId, usize>,
 
     /// The types in `code_graph`.
-    pub(crate) type_ids: HashSet<AnyTypeId>,
+    pub(crate) type_ids: FxHashSet<AnyTypeId>,
 }
 
 impl VisitorState {
@@ -141,8 +141,8 @@ impl VisitorState {
             restated: RestatedItems::default(),
             blocks: 0,
             linked: Default::default(),
-            repeats: HashMap::new(),
-            type_ids: HashSet::new(),
+            repeats: FxHashMap::default(),
+            type_ids: FxHashSet::default(),
         }
     }
 

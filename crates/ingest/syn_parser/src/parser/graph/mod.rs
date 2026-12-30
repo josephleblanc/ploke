@@ -4,8 +4,7 @@ mod parsed_graph;
 mod unique;
 
 use crate::utils::logging::{LOG_TARGET_GRAPH_FIND, LOG_TARGET_NODE};
-use std::collections::HashMap;
-use std::collections::HashSet;
+use fxhash::{FxHashMap, FxHashSet};
 
 pub use code_graph::CodeGraph;
 use colored::Colorize;
@@ -92,7 +91,7 @@ pub trait GraphAccess {
 
     /// Whether no relation is in the graph twice. For IDs too, see `check_unique`.
     fn validate_unique_rels(&self) -> bool {
-        let mut seen = HashSet::new();
+        let mut seen = FxHashSet::default();
         let mut unique = true;
         for relation in self.relations() {
             if !seen.insert(*relation) {
@@ -126,12 +125,12 @@ pub trait GraphAccess {
             "Difference".log_step(),
             (self.relations().len() - unique_rels.len() ).to_string().log_magenta_debug(),
         );
-        let rel_map: HashMap<SyntacticRelation, usize> = // Use updated type
+        let rel_map: FxHashMap<SyntacticRelation, usize> = // Use updated type
             self
                 .relations()
                 .iter()
                 .copied()
-                .fold(HashMap::new(), |mut hmap, r| {
+                .fold(FxHashMap::default(), |mut hmap, r| {
                     match hmap.entry(r) {
                         std::collections::hash_map::Entry::Occupied(mut occupied_entry) => {
                             let existing_count = occupied_entry.get();
@@ -1030,11 +1029,11 @@ pub trait GraphAccess {
 
 /// The items, modules and imports of a graph by ID, for passes that look up many of them.
 /// [`GraphAccess::find_node_unique`] reads the whole graph each time.
-pub(crate) struct PrimaryNodes<'a>(HashMap<PrimaryNodeId, &'a dyn GraphNode>);
+pub(crate) struct PrimaryNodes<'a>(FxHashMap<PrimaryNodeId, &'a dyn GraphNode>);
 
 impl<'a> PrimaryNodes<'a> {
     pub(crate) fn new(graph: &'a ParsedCodeGraph) -> Self {
-        let mut nodes = HashMap::new();
+        let mut nodes = FxHashMap::default();
         let mut add = |id: PrimaryNodeId, node: &'a dyn GraphNode| nodes.insert(id, node);
         for node in graph.functions() {
             add(node.id.into(), node);

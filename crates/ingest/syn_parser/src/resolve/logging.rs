@@ -4,7 +4,7 @@ pub(super) trait LogTree
 where
     Self: RelationIndexer,
 {
-    fn modules(&self) -> &HashMap<ModuleNodeId, ModuleNode>;
+    fn modules(&self) -> &FxHashMap<ModuleNodeId, ModuleNode>;
     #[cfg(feature = "validate")]
     fn pending_imports(&self) -> &Vec<PendingImport>;
     #[cfg(feature = "validate")]
