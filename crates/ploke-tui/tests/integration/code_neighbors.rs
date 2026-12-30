@@ -190,3 +190,35 @@ async fn a_module_in_its_own_file_is_among_the_edges() {
     };
     assert_eq!(found.edge_info.iter().filter(to_file).count(), 1);
 }
+
+/// `r#match` and `match` are one name. Before, the first was an error of the query, and the second was not found.
+#[tokio::test]
+async fn a_name_that_is_a_keyword_is_found_by_both_spellings() {
+    const KEYWORDS: &str = r#"
+pub fn r#match() {}
+pub mod r#type {
+    pub struct r#struct;
+    impl r#struct { pub fn r#fn(&self) {} }
+    pub struct Other;
+    impl Other { pub fn r#fn(&self) {} }
+}
+"#;
+    let indexed = Indexed::with_files(&[("lib.rs", KEYWORDS)]).await;
+    for (kind, module, name) in [
+        ("function", "crate", "r#match"),
+        ("struct", "crate::r#type", "r#struct"),
+        ("method", "crate::r#type::r#struct", "r#fn"),
+        ("module", "crate::r#type", "r#type"),
+    ] {
+        let plain = |text: &str| text.replace("r#", "");
+        let raw = edges(&indexed, &item(kind, "lib.rs", module, name)).await;
+        let bare = edges(
+            &indexed,
+            &item(kind, "lib.rs", &plain(module), &plain(name)),
+        )
+        .await;
+        assert_eq!(raw.node_info.id, bare.node_info.id, "{name}");
+        assert_eq!(raw.neighbors, bare.neighbors, "{name}");
+        assert_eq!(raw.neighbors.parents.len(), 1, "{name}");
+    }
+}

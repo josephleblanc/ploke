@@ -712,6 +712,8 @@ rustc has one `TraitRef` for both places, so `TraitBound` would be the better ki
 
 **F124. `/status` with two or more loaded packages calls a package "added" that was left out on purpose.** The members that were not chosen are not stored, so it cannot tell. The same reason for which F116 was turned down. *Read only, by the review of task 2. For the owner, with F116.*
 
+*F116 and F124, fixed 2026-12-30 on `wren/merged`:* the row in `workspace_metadata` has a column `left_out` with the members that were unloaded with `/workspace rm`. The status and the update compare the manifest with both lists, also with one member loaded.
+
 **F125. A plain `cargo check --workspace` did not compile** from `89e613eaa` to the commit of this entry. My fault: the helpers of the tests became a library, which without `typed_type_graph` contains a module that needs the removed `type_resolution` (F110). The suites always turn the feature on, so they could not show it. *Fixed: the feature is a default of that library.*
 
 **F127. An edit made outside ploke was noticed in one of the loaded crates only.** Before each message ploke scans for changed files, but only in "the" crate in focus (F117). Edits in the other members stayed out of the graph without a word, until the workspace was indexed again. Edits that ploke makes itself were always scanned in the right crate. Found 2026-12-29 by the design for F117. *Fixed with it: all loaded crates are scanned, and what changed is embedded again once, not once for each crate.* Two faults of the first version, found by the review and fixed: a crate that parsed cleared the recorded failure of another one, and embedding again without parsing took new members of the manifest for loaded, after which every scan stopped.
@@ -755,6 +757,8 @@ Not covered: `A<{1 + 2}>` and `A<3>` stay two types, since nothing is computed; 
 **F138. One module with a file for tests and another for the rest fails the package.** `#[cfg(test)] #[path = "a.rs"] mod imp; #[cfg(not(test))] #[path = "b.rs"] mod imp;` is valid, but stops with "Duplicate definition path 'crate::imp'". The two `mod` lines have different IDs, and the tree of modules allows one definition per path. *Found by the reviewer of macro steps 7 and 8, repeated by me. None of the 1,237 packages has it. Files that only some builds have belong to the parked question of build targets.*
 
 **F139. `/save db`, `/load crates` and all `/workspace` commands do nothing, and `/load workspace` loses the code.** `exec.rs` sends `StateCommand::Workspace(..)`, but the dispatcher (`app_state/dispatcher.rs`) has no arm for it and ends with `_ => {}`; `handle_workspace_cmd` has no caller. Since `22df286bd` (2026-04-05). `load_db` clears every table and then imports the tables that are left. *Found and repaired on `wren/run` (`ed810841b`, with tests). Checked here by reading only. Not fixed on this branch: the owner decides first which branch goes on.*
+
+*Fixed 2026-12-29 on `wren/merged`* (from `ed810841b`), with tests in `tests/integration/load_workspace.rs`, also for items made by macros. The saved database is opened and checked as one of its own (`Database::open_backup`), and its tables take the place of the open ones in one transaction.
 
 **F140. The app never shows related types.** It looks for the tables of types once, at the start, when nothing is indexed. *Found on `wren/run`, not checked here.*
 
