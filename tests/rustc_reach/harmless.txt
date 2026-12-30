@@ -163,3 +163,9 @@ version = "0.1.0"
 edition = "2021"
 --- tempfile/src/lib.rs
 pub fn tempdir() {}
+
+== quiet_only_a_lifetime
+--- src/main.rs
+fn start() { trait Inner { fn id(&self) -> u8 where Self: 'static; } impl Inner for u8 { fn id(&self) -> u8 where Self: 'static { *self } } fn of<T>(_: T) where T: 'static {} of(1u8.id()); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); if std::env::args().count() > 9 { door() } }

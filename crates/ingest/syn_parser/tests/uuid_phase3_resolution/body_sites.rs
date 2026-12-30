@@ -162,3 +162,13 @@ fn go() { two!({ #[f] c() }); other!(d()) }";
     ];
     assert_eq!(sites(text), wanted.concat());
 }
+
+/// Such a type has no trait that would lead to it.
+#[test]
+fn types_with_only_a_lifetime_are_visited() {
+    let text = "fn go() {
+            trait Inner { fn id(&self) where Self: 'static; }
+            fn other<T>(_: T) where T: 'static, [T; { 1 + 2 }]: ?Sized {}
+        }";
+    assert_eq!(sites(text), ["Math(Add): + const"]);
+}

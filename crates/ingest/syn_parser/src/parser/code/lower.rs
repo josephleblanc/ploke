@@ -1269,6 +1269,7 @@ impl<'a> Lowering<'a> {
 
     fn generics(&mut self, generics: &syn::Generics) -> Generics {
         let (mut params, mut bounds) = (Vec::new(), Vec::new());
+        let mut without_traits = Vec::new();
         for param in &generics.params {
             match param {
                 syn::GenericParam::Type(own) => {
@@ -1295,6 +1296,9 @@ impl<'a> Lowering<'a> {
                 syn::WherePredicate::Type(own) => {
                     let ty = self.ty(&own.bounded_ty);
                     let traits = self.traits(&own.bounds);
+                    if traits.is_empty() {
+                        without_traits.push(ty);
+                    }
                     bounds.extend(traits.into_iter().map(|of_trait| (ty, of_trait)));
                 }
                 syn::WherePredicate::Lifetime(_) => {}
@@ -1306,6 +1310,7 @@ impl<'a> Lowering<'a> {
         Generics {
             params: params.into(),
             bounds: bounds.into(),
+            without_traits: without_traits.into(),
         }
     }
 
