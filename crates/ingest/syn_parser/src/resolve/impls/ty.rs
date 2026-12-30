@@ -18,8 +18,9 @@ pub enum TypeKey {
 pub enum TraitKey {
     Own(TraitNodeId),
     Std(StdId),
-    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait. Without an ID, code names it.
+    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait.
     Outside {
+        /// Where it is written, if it has no path. The same path is the same trait in each place.
         id: Option<AnyTypeId>,
         path: Vec<String>,
     },
@@ -46,10 +47,8 @@ pub enum Ty {
     /// A type that is still looked for.
     Var(u32),
     Builtin(&'static str),
-    /// A type of another package. Its name says little: it can be an alias, or renamed by an import. Without an ID, code
-    /// names it.
+    /// A type of another package. Its name says little: it can be an alias, or renamed by an import.
     Outside {
-        id: Option<AnyTypeId>,
         path: Vec<String>,
         args: Vec<Arg>,
     },
@@ -154,6 +153,8 @@ pub enum Doubt {
     Local(String),
     /// The question leads to longer and longer ones.
     TooDeep,
+    /// The question leads to the same one about another type that is still looked for.
+    Circle,
     /// Everything is known, and there is no such method or field. The code compiles, so ploke has a fault here, or was asked
     /// about the wrong type.
     NothingFits,
@@ -162,6 +163,7 @@ pub enum Doubt {
 pub(super) enum Leaf<'t> {
     Param(&'t ParamKey),
     Var(u32),
+    ConstVar(u32),
 }
 
 /// What to put in place of a parameter or an unknown.
@@ -173,7 +175,8 @@ pub(super) fn put_for(from: &[Arg], to: &[Arg], leaf: &Leaf<'_>) -> Option<Arg> 
         (Arg::Type(Ty::Param(own)) | Arg::Const(Const::Param(own)), Leaf::Param(key)) => {
             own == *key
         }
-        (Arg::Type(Ty::Var(own)) | Arg::Const(Const::Var(own)), Leaf::Var(var)) => own == var,
+        (Arg::Type(Ty::Var(own)), Leaf::Var(var)) => own == var,
+        (Arg::Const(Const::Var(own)), Leaf::ConstVar(var)) => own == var,
         _ => false,
     };
     to.get(from.iter().position(is_same)?).cloned()
@@ -261,8 +264,7 @@ impl Ty {
         let goals = |goals: &[Goal]| goals.iter().map(|goal| goal.rebuild(parts)).collect();
         match self {
             Ty::Item(key, args) => Ty::Item(*key, parts.args(args)),
-            Ty::Outside { id, path, args } => Ty::Outside {
-                id: *id,
+            Ty::Outside { path, args } => Ty::Outside {
                 path: path.clone(),
                 args: parts.args(args),
             },
@@ -355,7 +357,7 @@ impl Const {
     pub(super) fn replace(&self, put: PutIn<'_>) -> Const {
         let known = match self {
             Const::Param(key) => put(Leaf::Param(key)),
-            Const::Var(var) => put(Leaf::Var(*var)),
+            Const::Var(var) => put(Leaf::ConstVar(*var)),
             Const::Written(_) => None,
         };
         match known {
@@ -387,6 +389,16 @@ impl Arg {
         match self {
             Arg::Type(ty) => Arg::Type(ty.replace(put)),
             Arg::Const(value) => Arg::Const(value.replace(put)),
+        }
+    }
+}
+
+impl Doubt {
+    pub(super) fn replace(&self, put: PutIn<'_>) -> Doubt {
+        match self {
+            Doubt::If(goal) => Doubt::If(Box::new(goal.replace(put))),
+            Doubt::Consts(a, b) => Doubt::Consts(a.replace(put), b.replace(put)),
+            _ => self.clone(),
         }
     }
 }
