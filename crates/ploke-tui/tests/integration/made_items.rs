@@ -264,3 +264,23 @@ async fn the_app_itself_shows_related_items() {
     let related = indexed.related(rag, "hubword").await;
     assert!(!related.is_empty());
 }
+
+/// A scan reads the gaps of the package from the database, so it has to know every cause.
+#[tokio::test]
+async fn an_edit_is_scanned_beside_a_file_that_cannot_be_included() {
+    let source = "include!(\"none.rs\");\npub fn desk() -> &'static str { \"zanzibar\" }\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let causes = indexed
+        .state
+        .db
+        .raw_query("?[cause] := *macro_gap { cause @ 'NOW' }")
+        .expect("gaps");
+    let causes: Vec<_> = causes.rows.iter().map(|row| row[0].get_str()).collect();
+    assert_eq!(causes, [Some("Include")]);
+
+    indexed
+        .edit(&[("lib.rs", &source.replace("zanzibar", "mongolia"))])
+        .await;
+    let code = "pub fn desk() -> &'static str { \"mongolia\" }";
+    assert_eq!(indexed.vector_hits(code).await, ["desk"]);
+}
