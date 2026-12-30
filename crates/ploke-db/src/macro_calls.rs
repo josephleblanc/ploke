@@ -37,7 +37,19 @@ pub struct MadeItems {
     pub items: Vec<ItemAddress>,
     /// `use` lines, which have no address.
     pub imports: usize,
+    /// How many more there are, `use` lines among them. One call can make hundreds of items, and an address is what
+    /// costs time.
+    pub unnamed: usize,
 }
+
+impl MadeItems {
+    pub fn count(&self) -> usize {
+        self.items.len() + self.unnamed
+    }
+}
+
+/// How many items one answer names.
+const NAMED: usize = 100;
 
 /// Where an item comes from that came through a macro call.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,7 +168,7 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
         site,
         from,
         text,
-        others: show(&addresses(now, &others)?, &others),
+        others: show(&Named::find(now, &others)?, &others),
         gaps,
     }))
 }
@@ -262,12 +274,28 @@ fn made_items(
     Ok(made)
 }
 
-fn show(known: &BTreeMap<Uuid, ItemAddress>, ids: &BTreeSet<Uuid>) -> MadeItems {
-    let items = ids.iter().filter_map(|id| known.get(id));
+/// The addresses of the first [`NAMED`] of some items.
+struct Named {
+    asked: BTreeSet<Uuid>,
+    known: BTreeMap<Uuid, ItemAddress>,
+}
+
+impl Named {
+    fn find(moment: Moment, ids: &BTreeSet<Uuid>) -> Result<Self, DbError> {
+        let asked: BTreeSet<_> = ids.iter().copied().take(NAMED).collect();
+        let known = addresses(moment, &asked)?;
+        Ok(Self { asked, known })
+    }
+}
+
+fn show(named: &Named, ids: &BTreeSet<Uuid>) -> MadeItems {
+    let items = ids.iter().filter_map(|id| named.known.get(id));
     let mut items: Vec<_> = items.cloned().collect();
     items.sort();
+    let asked = ids.intersection(&named.asked).count();
     MadeItems {
-        imports: ids.len() - items.len(),
+        imports: asked - items.len(),
+        unnamed: ids.len() - asked,
         items,
     }
 }
@@ -441,7 +469,7 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
     }
     let sites = sites(now, &calls)?;
     let made = made_items(now, &calls)?;
-    let known = addresses(now, &made.values().flatten().copied().collect())?;
+    let known = Named::find(now, &made.values().flatten().copied().collect())?;
     let mut uses = BTreeMap::<Uuid, (CallSite, BTreeSet<Uuid>, BTreeSet<Uuid>)>::new();
     for call in calls {
         let site = sites.get(&call).cloned().ok_or_else(|| no_site(call))?;
