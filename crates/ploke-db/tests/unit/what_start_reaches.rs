@@ -142,7 +142,7 @@ fn how_many_are_solved() {
             .count()
     };
     let results = ["Door", "Nothing", "InList", "Open", "TooMuch", "Missed"];
-    assert_eq!(results.map(count), [28, 1, 27, 12, 1, 0]);
+    assert_eq!(results.map(count), [30, 1, 27, 11, 1, 0]);
 }
 
 cases! {
@@ -172,8 +172,9 @@ cases! {
     for_loop InList
     deref InList
     index InList
-    macro_in_body Open["a macro call that is not expanded: m"]
-    macro_makes_fn_in_body Open["a macro call that is not expanded: d", "a name that a macro may make: run"]
+    macro_in_body Door
+    macro_makes_fn_in_body Door
+    macro_not_expanded Open["a macro call that is not expanded: std::thread_local"]
 
     path_attr Door
     cfg_pair Door
