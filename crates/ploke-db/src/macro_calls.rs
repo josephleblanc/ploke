@@ -601,7 +601,9 @@ on_items[owner, kind, cause, count(id)] := is_module[_], of_call[id, owner, _, k
         };
         let place = Place::read(&row[1])?;
         if place == Place::Items {
-            return Err(DbError::Cozo(format!("no kind of a call at an item: {row:?}")));
+            return Err(DbError::Cozo(format!(
+                "no kind of a call at an item: {row:?}"
+            )));
         }
         on_items.push((place, cause_of(cause)?, to_usize(&row[3])?));
     }
@@ -891,7 +893,10 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
             .filter_map(|call| inside.get(call))
             .flatten()
             .collect();
-        let gaps = gaps.iter().filter(|gap| inside.contains(&gap.call)).cloned();
+        let gaps = gaps
+            .iter()
+            .filter(|gap| inside.contains(&gap.call))
+            .cloned();
         let (gaps, on_items) = gaps.partition(Gap::hides_items);
         shown.push(MacroUse {
             site,
