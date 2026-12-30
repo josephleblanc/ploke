@@ -10,7 +10,7 @@ use syn::Token;
 use syn::parse::{ParseStream, Parser};
 
 use super::cfg_evaluator::parse_condition;
-use crate::parser::utils::{convert_attribute_syn1_to_syn2, unread, variadic_name};
+use crate::parser::utils::{convert_attribute_syn1_to_syn2, unread, variadic_name, variadic_param};
 
 /// Keeps the first error found, and the conditions of `cfg` and `cfg_attr` on items.
 #[derive(Default)]
@@ -107,11 +107,12 @@ pub(super) fn tilde_const_bound(tokens: &TokenStream) -> Option<syn::TraitBound>
     parse.parse2(tokens.clone()).ok()
 }
 
-/// An item of an `extern` block, if the graph can represent it. `syn` returns `safe fn` as plain tokens.
-pub(super) fn known_foreign_item(item: &syn::ForeignItem) -> Option<syn::ForeignItem> {
+/// An item of an `extern` block, if the graph can represent it, and whether it is marked `safe`. `syn` returns
+/// `safe fn` as plain tokens.
+pub(super) fn known_foreign_item(item: &syn::ForeignItem) -> Option<(syn::ForeignItem, bool)> {
     use syn::ForeignItem::*;
     match item {
-        Fn(_) | Static(_) | Type(_) | Macro(_) => Some(item.clone()),
+        Fn(_) | Static(_) | Type(_) | Macro(_) => Some((item.clone(), false)),
         Verbatim(tokens) => {
             let mut tokens: Vec<_> = tokens.clone().into_iter().collect();
             let is_word = |token: &TokenTree, words: [&str; 2]| matches!(token, TokenTree::Ident(word) if words.iter().any(|known| word == known));
@@ -119,9 +120,9 @@ pub(super) fn known_foreign_item(item: &syn::ForeignItem) -> Option<syn::Foreign
             let keyword = places.position(|token| is_word(token, ["fn", "static"]))?;
             let mut places = tokens[..keyword].iter();
             let safety = places.position(|token| is_word(token, ["safe", "unsafe"]))?;
-            tokens.remove(safety);
+            let is_safe = is_word(&tokens.remove(safety), ["safe"; 2]);
             let plain = syn::parse2(tokens.into_iter().collect()).ok()?;
-            matches!(plain, Fn(_) | Static(_)).then_some(plain)
+            matches!(plain, Fn(_) | Static(_)).then_some((plain, is_safe))
         }
         _ => None,
     }
@@ -133,10 +134,67 @@ pub(super) fn known_foreign_item_syn1(item: &syn1::ForeignItem) -> Option<syn1::
     matches!(item, Fn(_) | Static(_) | Type(_) | Macro(_)).then(|| item.clone())
 }
 
+/// A method without a body in an `impl`, such as a signal under `#[zbus(signal)]`. rustc parses it and refuses it only when
+/// no macro has replaced it. `syn` 1 reads it too, and `syn` 2 returns it as plain tokens.
+pub(super) struct BareMethod {
+    pub attrs: Vec<syn::Attribute>,
+    pub vis: syn::Visibility,
+    defaultness: Option<Token![default]>,
+    pub sig: syn::Signature,
+    semi: Token![;],
+}
+
+impl BareMethod {
+    pub fn read(item: &TokenStream) -> Option<Self> {
+        let parse = |input: ParseStream| {
+            Ok(Self {
+                attrs: input.call(syn::Attribute::parse_outer)?,
+                vis: input.parse()?,
+                defaultness: input.parse()?,
+                sig: input.parse()?,
+                semi: input.parse()?,
+            })
+        };
+        parse.parse2(item.clone()).ok()
+    }
+}
+
+/// As `syn` writes the methods that it knows, because hashes are made from this.
+impl ToTokens for BareMethod {
+    fn to_tokens(&self, tokens: &mut TokenStream) {
+        let Self {
+            attrs,
+            vis,
+            defaultness,
+            sig,
+            semi,
+        } = self;
+        tokens.extend(quote::quote!(#(#attrs)* #vis #defaultness #sig #semi));
+    }
+}
+
+/// Whether a method of an `impl` is only `fn name();`, which the source has in place of a block.
+pub(super) fn is_without_body_syn1(method: &syn1::ImplItemMethod) -> bool {
+    let last = method.to_token_stream().into_iter().last();
+    matches!(last, Some(TokenTree::Punct(_)))
+}
+
 impl<'ast> syn::visit::Visit<'ast> for Check {
+    fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
+        let syn::ImplItem::Verbatim(tokens) = item else {
+            return syn::visit::visit_impl_item(self, item);
+        };
+        if let Some(method) = BareMethod::read(tokens) {
+            for attribute in &method.attrs {
+                self.visit_attribute(attribute);
+            }
+            self.visit_signature(&method.sig);
+        }
+    }
+
     fn visit_foreign_item(&mut self, item: &'ast syn::ForeignItem) {
         match known_foreign_item(item) {
-            Some(known) => syn::visit::visit_foreign_item(self, &known),
+            Some((known, _)) => syn::visit::visit_foreign_item(self, &known),
             None => self.reject(item, "unsupported item in an `extern` block"),
         }
     }
@@ -202,6 +260,17 @@ impl<'ast> syn1::visit::Visit<'ast> for Check {
             Some(_) => syn1::visit::visit_foreign_item(self, item),
             None => self.reject(item, "unsupported item in an `extern` block"),
         }
+    }
+
+    fn visit_signature(&mut self, signature: &'ast syn1::Signature) {
+        let mut known = signature.clone();
+        if let Some(variadic) = variadic_param(signature) {
+            for attribute in &variadic.attrs {
+                self.visit_attribute(attribute);
+            }
+            known.inputs.pop();
+        }
+        syn1::visit::visit_signature(self, &known);
     }
 
     fn visit_block(&mut self, block: &'ast syn1::Block) {
@@ -340,5 +409,20 @@ mod tests {
                       pub fn f(_: *const u8, _: fn(u8) -> !, _: (u8, &str), _: m!()) {}\n";
         check_file(&syn::parse_file(source).unwrap()).unwrap();
         check_file_syn1(&syn1::parse_file(source).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn only_the_last_parameter_is_variadic() {
+        for parameters in ["a: ..., u8: u8", "..., a: u8", "a: ..., ..."] {
+            let source = format!("unsafe extern \"C\" fn f({parameters}) {{}}\n");
+            assert!(syn::parse_file(&source).is_err(), "{source}");
+            let error = check_file_syn1(&syn1::parse_file(&source).unwrap()).unwrap_err();
+            assert_eq!(error.to_string(), "unsupported type: `...`", "{source}");
+        }
+        for parameters in ["a: ...", "a: ...,", "u: u8, ...", "u: u8, ...,"] {
+            let source = format!("unsafe extern \"C\" fn f({parameters}) {{}}\n");
+            check_file(&syn::parse_file(&source).unwrap()).expect("edition 2021");
+            check_file_syn1(&syn1::parse_file(&source).unwrap()).expect("edition 2015");
+        }
     }
 }

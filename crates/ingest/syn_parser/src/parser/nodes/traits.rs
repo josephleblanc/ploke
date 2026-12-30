@@ -24,6 +24,10 @@ pub struct TraitNode {
     #[expected(text)]
     pub span: ItemSpan,
     pub visibility: VisibilityKind,
+    /// `unsafe trait Tr`: an impl of it needs `unsafe`.
+    pub is_unsafe: bool,
+    /// `auto trait Tr`, which only nightly Rust has.
+    pub is_auto: bool,
     #[expected(methods: Vec<String> = expected::method_names)]
     pub methods: Vec<MethodNode>, // Changed from FunctionNode
     #[expected(assoc_consts: Vec<String> = expected::const_names)]

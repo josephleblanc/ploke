@@ -45,6 +45,8 @@ Links, ploke's 30 crates. Before, all were 0.
 | type in a signature | 5,603 | 4,714 | 328 | 561 | 0 |
 | trait in a bound or `impl` | 123 | 86 | 4 | 33 | 0 |
 
+Counted before the last merges. At `48983fb21`, which has the lanes `links` and `types`: 3,559 of 3,860 `use` lines, 4,785 types and 86 traits.
+
 The third column means the package has some feature that is off; it is not proof that this one brings the name. The `std` column is for names like `Vec` in a module with a glob of a member. In 40 links drawn at random, none led to a wrong item.
 
 Cost for the 30 crates, three runs each, middle value:
@@ -83,6 +85,7 @@ Not on the machine, so not counted: 207 packages of ploke's lock file and 101 of
 - A package is read with its own default features. Cargo adds the features that others ask for. This is the likely cause of most of ploke's missing links; seen in the source of `ploke-records` and `ploke-core`, which have 555 of the 633.
 - A changed `Cargo.lock` alone does not count as a change of a member, so `locked` can be old until a file of the member changes.
 - A library whose name differs from its package (`md-5` is `md5`) is not found.
+- Without a lock file, a dependency from a registry has no link, since the version is not known.
 - Build dependencies are not in `dependency`; discovery drops them.
 - Method calls and paths inside bodies are not linked, only `use` and types in signatures.
 

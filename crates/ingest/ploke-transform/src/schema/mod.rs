@@ -46,6 +46,7 @@ pub mod packages;
 pub mod secondary_nodes;
 pub mod subnode_variants;
 pub mod types;
+pub mod unread_items;
 
 use crate::error::TransformError;
 use assoc_nodes::{AssocConstNodeSchema, AssocTypeNodeSchema, MethodNodeSchema};
@@ -65,6 +66,7 @@ use std::collections::BTreeMap;
 use subnode_variants::{FileModuleNodeSchema, ModuleAtSchema};
 use syn_parser::utils::LogStyle;
 use types::create_and_insert_types;
+use unread_items::UnreadItemSchema;
 
 // TODO: use lazy_static and SmartString
 // &str for now,
@@ -109,6 +111,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     MacroCallSchema::create_and_insert_schema(db)?;
     MacroGapSchema::create_and_insert_schema(db)?;
     ItemOfCallSchema::create_and_insert_schema(db)?;
+    UnreadItemSchema::create_and_insert_schema(db)?;
     ModuleNodeSchema::create_and_insert_schema(db)?;
     StaticNodeSchema::create_and_insert_schema(db)?;
     StructNodeSchema::create_and_insert_schema(db)?;

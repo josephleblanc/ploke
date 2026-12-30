@@ -97,6 +97,8 @@ lazy_static! {
         let mut m = HashMap::new();
 
         m.insert("crate::process_tuple", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_tuple",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -110,6 +112,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::process_slice", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_slice",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -123,6 +127,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::process_array", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_array",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -136,6 +142,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::process_ref", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_ref",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -149,6 +157,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::process_mut_ref", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_mut_ref",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -162,6 +172,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::apply_op", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "apply_op",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -175,6 +187,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::process_const_ptr", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_const_ptr",
             visibility: VisibilityKind::Inherited, // private
             attributes: vec![],
@@ -188,6 +202,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::process_mut_ptr", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_mut_ptr",
             visibility: VisibilityKind::Inherited, // private
             attributes: vec![],
@@ -201,6 +217,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::draw_object", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "draw_object",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -214,6 +232,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::process_impl_trait_arg", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "process_impl_trait_arg",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -227,6 +247,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::create_impl_trait_return", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "create_impl_trait_return",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -240,6 +262,8 @@ lazy_static! {
             body_is_some: true,
         });
         m.insert("crate::inferred_type_example", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "inferred_type_example",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -254,6 +278,8 @@ lazy_static! {
         });
         // consumes_point in src/func/return_types.rs
         m.insert("crate::func::return_types::consumes_point", ExpectedFunctionNode { // Renamed key to be unique
+            header: plain_header(),
+            variadic: None,
             name: "consumes_point",
             visibility: VisibilityKind::Crate, // pub(crate)
             attributes: vec![],
@@ -268,6 +294,8 @@ lazy_static! {
         });
         // generic_func in src/func/return_types.rs
         m.insert("crate::func::return_types::generic_func", ExpectedFunctionNode { // Renamed key
+            header: plain_header(),
+            variadic: None,
             name: "generic_func",
             visibility: VisibilityKind::Crate, // pub(crate)
             attributes: vec![],
@@ -282,6 +310,8 @@ lazy_static! {
         });
         // math_operation_consumer in src/func/return_types.rs
         m.insert("crate::func::return_types::math_operation_consumer", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "math_operation_consumer",
             visibility: VisibilityKind::Inherited, // private
             attributes: vec![],
@@ -296,6 +326,8 @@ lazy_static! {
         });
         // math_operation_producer in src/func/return_types.rs
         m.insert("crate::func::return_types::math_operation_producer", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "math_operation_producer",
             visibility: VisibilityKind::Inherited, // private
             attributes: vec![],
@@ -310,6 +342,8 @@ lazy_static! {
         });
         // consumes_point in src/func/return_types.rs/restricted_duplicate
         m.insert("crate::func::return_types::restricted_duplicate::consumes_point", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "consumes_point",
             visibility: VisibilityKind::Crate, // pub(crate)
             attributes: vec![],
@@ -324,6 +358,8 @@ lazy_static! {
         });
         // generic_func in src/func/return_types.rs/restricted_duplicate
         m.insert("crate::func::return_types::restricted_duplicate::generic_func", ExpectedFunctionNode {
+            header: plain_header(),
+            variadic: None,
             name: "generic_func",
             visibility: VisibilityKind::Crate, // pub(crate)
             attributes: vec![],
@@ -338,6 +374,8 @@ lazy_static! {
         });
         // process_tuple in src/lib.rs/duplicate_names
         m.insert("crate::duplicate_names::process_tuple", ExpectedFunctionNode { // Renamed key
+            header: plain_header(),
+            variadic: None,
             name: "process_tuple",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -352,6 +390,8 @@ lazy_static! {
         });
         // process_slice in src/lib.rs/duplicate_names
         m.insert("crate::duplicate_names::process_slice", ExpectedFunctionNode { // Renamed key
+            header: plain_header(),
+            variadic: None,
             name: "process_slice",
             visibility: VisibilityKind::Public,
             attributes: vec![],
@@ -366,6 +406,8 @@ lazy_static! {
         });
         // process_array in src/lib.rs/duplicate_names
         m.insert("crate::duplicate_names::process_array", ExpectedFunctionNode { // Renamed key
+            header: plain_header(),
+            variadic: None,
             name: "process_array",
             visibility: VisibilityKind::Public,
             attributes: vec![],
