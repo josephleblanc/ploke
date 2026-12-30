@@ -31,6 +31,9 @@ out in the text, so it has few derives. Parsing `petgraph`, `tokio` and `syn` di
 
 The level does not change the time to parse. It is a question of space only.
 
+On the whole merge (`3cb9f3ee3`, with lanes `cache`, `pace` and `deps`), level (a) for `ploke`: 697,882 -> 938,673 rows (+35%),
+170.4 -> 224.2 MB, parsing 1.7 -> 3.0 s, storing 3.1 -> 4.0 s.
+
 ## What could no longer be asked
 
 | | (b) | (c) |
@@ -51,25 +54,27 @@ takes away the targets of calls.
 ## Is the lookup of `Clone` or `Debug` needed?
 
 A derive macro of another crate can hide the built-in one: `use derive_more::*` brings its own `Debug`. So a name is
-looked up, but a package is read only if a `use package::*` is in reach. Without such a line nothing is read.
+looked up, but a package is read only if a `use package::*` or `#[macro_use] extern crate` is in reach. Without such a
+line nothing is read.
 
-In `ploke`, on `wren/m-cache`, such lines (`ratatui`, `rayon`, `tracing_subscriber`, `httpmock`, ..) cause 11 readings
-for the built-in names. They take most of the 0.7 s that built-in derives add to the first scan. A scan that has the
-packages from an earlier one does not read them again.
+In `ploke` such lines (`ratatui`, `rayon`, `tracing_subscriber`, `httpmock`, ..) cause 11 readings for the built-in
+names. A scan that has the packages from an earlier one does not read them again.
 
-| `ploke`, parsing | no derives | built-in derives only | all derives |
+| `ploke`, first scan, parsing | no derives | built-in derives only | all derives |
 |---|---|---|---|
-| `36d9916a0`, without `cache` | 2.4 s | 3.6 s | 6.3 s |
-| `wren/m-cache` with this lane | 2.3 s | 3.0 s | 3.4 to 3.5 s |
+| `36d9916a0`, before `cache` and this lane | 2.4 s | 3.6 s | 6.3 s |
+| `3cb9f3ee3`, with both and `pace` | 1.7 s | 2.6 s | 3.0 s |
 
-Two steps are left. Both are in `parser/expand/packages.rs`, which lane `cache` is changing, so they are not built:
+Of the 1.9 s of processor time that built-in derives still add, about 0.75 are these readings and 0.3 are making and
+visiting the impls. Making the impls as text and parsing that is not what costs.
+
+Two steps are possible and not built, since each needs care not to give a wrong answer silently:
 
 1. A package is read again with all features if its text has a `use` that ends in the name. For `Debug` that is nearly
-   always `use std::fmt::Debug`, which is the built-in derive itself. Leaving out such lines for the 9 built-in names
-   gives the same answers and saves 4 of the 11 readings (0.16 s if they run one after the other).
-2. The first reading could be left out if the text of the package shows that it cannot give the name: no
-   `proc_macro_derive`, and no `use` that leads out of the package except to `std`. A macro of a third package that
-   writes such a `use` would be missed, so this needs a decision first.
+   always `use std::fmt::Debug`, the built-in derive itself. For a plain name that is reached only through `use x::*`,
+   such lines could be left out. This saves 4 of the 11 readings.
+2. The first reading could be left out if no package below this one has a `proc_macro_derive` of the name. But a
+   package can also give another derive that name (`pub use x::Foo as Debug`), so the texts of all of them count.
 
 ## Saved databases
 
