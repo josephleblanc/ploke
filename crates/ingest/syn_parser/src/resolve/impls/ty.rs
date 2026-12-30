@@ -159,6 +159,8 @@ pub enum Doubt {
     Partial(String),
     /// What `std` has in the Rust of this project. ploke only has the list of another release.
     OtherRelease,
+    /// The same, where nothing says which Rust this project is for: it was never built.
+    UnknownRelease,
     /// This macro call is not expanded, and can make an impl.
     Macro(MacroCallNodeId),
     /// This decides it, and is about a type that is still looked for.

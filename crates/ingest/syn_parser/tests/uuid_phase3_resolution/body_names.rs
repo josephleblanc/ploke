@@ -15,10 +15,18 @@ use syn_parser::resolve::type_resolution_v2::bodies::{
 use syn_parser::{GraphAccess, ParserOutput, try_run_phases_and_merge};
 
 pub(super) fn parse_in(edition: &str, text: &str) -> ParserOutput {
-    parse_with(edition, text, |_| {})
+    parse_with(edition, text, pin("1.101.0"))
 }
 
 /// `add` puts more into the folder of the package.
+/// The release that a project asks rustup for. Without a known one, no answer is whole.
+pub(super) fn pin(release: &str) -> impl Fn(&Path) {
+    let text = format!("[toolchain]\nchannel = \"{release}\"\n");
+    move |folder: &Path| {
+        std::fs::write(folder.join("rust-toolchain.toml"), &text).expect("file");
+    }
+}
+
 pub(super) fn parse_with(edition: &str, text: &str, add: impl Fn(&Path)) -> ParserOutput {
     let dir = tempfile::tempdir().expect("temporary folder");
     let manifest = format!(
@@ -225,7 +233,15 @@ fn what_needs_types_is_a_gap_with_its_cause() {
         let found = below_items(&format!("fn go<T: Shape>(lamp: Lamp) {{ {code} }}"));
         assert_eq!(found, [wanted], "{code}");
     }
-    let found = below_items("fn go() { println!(\"{}\", helper()); }");
+    // Without a build and a pin, no macro of `std` is expanded.
+    let text = format!("{ITEMS}fn go() {{ println!(\"{{}}\", helper()); }}\n");
+    let is_asked = |kind| {
+        !matches!(
+            kind,
+            UseKind::Operator | UseKind::Type | UseKind::Impl | UseKind::Literal
+        )
+    };
+    let found = uses_of_parsed(&parse_with("2021", &text, |_| {}), &text, is_asked);
     assert_eq!(found.len(), 1);
     assert!(found[0].ends_with("MacroCall ? macro call"), "{found:?}");
 }

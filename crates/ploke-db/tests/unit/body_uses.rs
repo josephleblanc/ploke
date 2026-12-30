@@ -20,7 +20,7 @@ pub fn go(lamp: Lamp) -> u8 {
     let mode = Mode::Off;
     let other = Lamp::new();
     absent::call();
-    println!();
+    unknown!();
     std::mem::drop(TOP);
     TOP
 }
@@ -103,6 +103,8 @@ fn code_has_rows_that_follow_its_changes() {
     fs::create_dir(folder.path().join("src")).expect("folder");
     let manifest = "[package]\nname = \"uses\"\nversion = \"0.1.0\"\nedition = \"2024\"\n";
     fs::write(folder.path().join("Cargo.toml"), manifest).expect("manifest");
+    // Without a known release, no answer is whole.
+    fs::write(folder.path().join("rust-toolchain"), "1.101.0\n").expect("toolchain");
     let db = Database::init_with_schema().expect("a database");
 
     store(&db, folder.path(), TEXT);
@@ -122,7 +124,7 @@ fn code_has_rows_that_follow_its_changes() {
     assert_eq!(users(&db), wanted_users);
     let wanted_gaps = [
         "Function Call Name not found absent::call",
-        "Function MacroCall MacroCall null println",
+        "Function MacroCall MacroCall null unknown",
         // `Lamp` has no `glow`, so what comes after it has no type.
         "Function MethodCall NeedsTypes fault in types fade",
         "Function MethodCall NeedsTypes fault in types glow",

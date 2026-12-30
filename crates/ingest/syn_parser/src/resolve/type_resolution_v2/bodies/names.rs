@@ -1571,6 +1571,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Ok(Constructor { of, variant }) = self.constructor(id, leads, Namespace::Value)?
             && let Some(fields) = impls.fields_of(&of, variant.as_deref())?
         {
+            let fields = match fields {
+                Answer::All(fields) => fields,
+                Answer::AtLeast(some) => return Ok(Err(self.doubted(some.gaps()))),
+            };
             let is_unit = fields.is_empty() && !is_called;
             let inputs = fields.into_iter().map(|(_, ty)| ty).collect();
             return Ok(Ok(match is_unit {
@@ -1583,7 +1587,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(match to {
             LeadTo::Item(BodyTargetId::Function(id)) => {
                 let args = self.args(args.own)?;
-                Ok(ValueType::Called(impls.function_types(*id, &args)?))
+                self.whole(impls.function_types(*id, &args)?)
+                    .map(ValueType::Called)
             }
             LeadTo::Item(BodyTargetId::Const(id)) => self.type_of_value((*id).into())?,
             LeadTo::Item(BodyTargetId::Static(id)) => self.type_of_value((*id).into())?,
@@ -1601,7 +1606,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     return Ok(Ok(of_method(method, is_const(method))));
                 }
                 if let Some(found) = impls.value_of_std(own, &self.args(args.own)?)? {
-                    return Ok(Ok(found));
+                    return Ok(self.whole(found));
                 }
                 let Some((name, of)) = own.split_last() else {
                     return Ok(Err(TypeGap::Package));
@@ -1623,6 +1628,13 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             LeadTo::InCode | LeadTo::Foreign(_) => Err(TypeGap::InCode),
             LeadTo::Item(_) | LeadTo::Std(_) => Err(TypeGap::Missed),
         })
+    }
+
+    fn whole<T>(&self, found: Answer<T, Doubt>) -> Result<T, TypeGap> {
+        match found {
+            Answer::All(found) => Ok(found),
+            Answer::AtLeast(some) => Err(self.doubted(some.gaps())),
+        }
     }
 
     /// Why the lookup of a method or field does not say what it is.
@@ -1680,8 +1692,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     methods, outside, ..
                 } = &some.found;
                 let is_outside = outside.is_some() || some.gaps() == [Doubt::NothingFits];
-                let is_other = some.gaps().contains(&Doubt::OtherRelease);
-                (!methods.is_empty() || !is_outside || is_other, false)
+                let is_release = |gap| matches!(gap, &Doubt::OtherRelease | &Doubt::UnknownRelease);
+                let is_unsure = some.gaps().iter().any(is_release);
+                (!methods.is_empty() || !is_outside || is_unsure, false)
             }
         };
         Ok(match (is_ours, is_one, ty) {

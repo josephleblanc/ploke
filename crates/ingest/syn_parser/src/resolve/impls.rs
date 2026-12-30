@@ -172,8 +172,8 @@ pub struct Impls<'a> {
     local_methods: HashSet<String>,
     /// Whether other packages can use this target.
     has_users: bool,
-    /// Whether what is known of `std` is for another release of Rust than that of the project.
-    is_other_release: bool,
+    /// Why what is known of `std` may not be what the project has: it is for one release of Rust.
+    release_doubt: Option<Doubt>,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
 }
@@ -509,10 +509,14 @@ impl<'a> Member<'a> {
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
         let context = self.graph.crate_context.as_ref();
         let release = context.and_then(|context| context.release.as_deref());
-        let is_other = release.is_some_and(|release| release != known::RELEASE);
+        let doubt = match release {
+            Some(known::RELEASE) => None,
+            Some(_) => Some(Doubt::OtherRelease),
+            None => Some(Doubt::UnknownRelease),
+        };
         let mut impls = self.impls_among(others, known::known())?;
         for impls in &mut impls {
-            impls.is_other_release = is_other;
+            impls.release_doubt = doubt.clone();
         }
         Ok(impls)
     }
@@ -618,7 +622,7 @@ impl<'a> Impls<'a> {
             methods: methods::Methods::default(),
             local_methods: HashSet::new(),
             has_users: true,
-            is_other_release: false,
+            release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
         };
@@ -987,6 +991,7 @@ impl<'a> Impls<'a> {
             Doubt::ForeignType(path) => format!("type {}", path.join("::")),
             Doubt::Partial(path) => format!("std has more: {path}"),
             Doubt::OtherRelease => "std of another release of Rust".to_string(),
+            Doubt::UnknownRelease => "the release of Rust is not known".to_string(),
             Doubt::Macro(_) => "macro call".to_string(),
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
@@ -1099,10 +1104,10 @@ impl<'a> Impls<'a> {
     ) -> Result<Answer, SynParserError> {
         let mut solver = Solver::new(self, known);
         let choice = solver.choose(ty, of_trait)?;
+        if let (Some(doubt), Choice::Found { .. } | Choice::No) = (&self.release_doubt, &choice) {
+            return Ok(Answer::Undecided(vec![doubt.clone()]));
+        }
         Ok(match choice {
-            Choice::Found { .. } | Choice::No if self.is_other_release => {
-                Answer::Undecided(vec![Doubt::OtherRelease])
-            }
             Choice::Found { by, more, .. } => {
                 // The question itself is asked again, so that a circle through it is seen.
                 drop(more);
@@ -1123,8 +1128,13 @@ impl<'a> Impls<'a> {
     }
 
     /// `ty` with the value of each `<Lamp as Shape>::Unit` in it that has one, if `known` holds.
-    pub fn normal(&self, known: &[Goal], ty: &Ty) -> Result<Ty, SynParserError> {
-        Solver::new(self, known).normal(ty)
+    pub fn normal(
+        &self,
+        known: &[Goal],
+        ty: &Ty,
+    ) -> Result<ploke_core::Answer<Ty, Doubt>, SynParserError> {
+        let ty = Solver::new(self, known).normal(ty)?;
+        Ok(self.as_far_as_known(ploke_core::Answer::All(ty)))
     }
 
     /// Whether all of `goals` hold, if `known` does. `None` if that is not decided, with the reasons.
@@ -1133,11 +1143,12 @@ impl<'a> Impls<'a> {
         known: &[Goal],
         goals: &[Goal],
     ) -> Result<Result<bool, Vec<Doubt>>, SynParserError> {
-        Ok(match Solver::new(self, known).prove(goals.to_vec())? {
-            Eval::Yes | Eval::No if self.is_other_release => Err(vec![Doubt::OtherRelease]),
-            Eval::Yes => Ok(true),
-            Eval::No => Ok(false),
-            Eval::Maybe(doubts) => Err(doubts),
+        let eval = Solver::new(self, known).prove(goals.to_vec())?;
+        Ok(match (eval, &self.release_doubt) {
+            (Eval::Maybe(doubts), _) => Err(doubts),
+            (_, Some(doubt)) => Err(vec![doubt.clone()]),
+            (Eval::Yes, None) => Ok(true),
+            (Eval::No, None) => Ok(false),
         })
     }
 
@@ -1147,10 +1158,8 @@ impl<'a> Impls<'a> {
         for def in &self.own {
             found.extend(self.applying(def, asked)?);
         }
-        if self.is_other_release {
-            let doubts = found.iter_mut().map(|of: &mut Applying| &mut of.doubts);
-            doubts.for_each(|doubts| doubts.push(Doubt::OtherRelease));
-        }
+        let doubts = found.iter_mut().map(|of: &mut Applying| &mut of.doubts);
+        doubts.for_each(|doubts| doubts.extend(self.release_doubt.clone()));
         Ok(found)
     }
 

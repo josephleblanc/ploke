@@ -1362,7 +1362,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 _ => self.unknown_part(ty),
             }));
         };
-        let fields = fields.into_iter();
+        let fields = match fields {
+            Answer::All(fields) => fields.into_iter(),
+            Answer::AtLeast(some) => return Ok(Err(self.doubted(some.gaps()))),
+        };
         let fields = fields.map(|(name, ty)| (name, self.filled(&ty, TypeGap::Later)));
         Ok(Ok(fields.collect()))
     }

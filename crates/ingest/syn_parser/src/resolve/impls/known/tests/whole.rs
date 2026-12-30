@@ -292,6 +292,9 @@ fn each_line_of_the_list_follows_from_the_source() {
             }
             for at in (1..node.parameters.len()).step_by(2) {
                 let is = of_std.normal(&given, &ty(at)).expect("a type");
+                let ploke_core::Answer::All(is) = is else {
+                    panic!("{is:?} has a gap");
+                };
                 let (is, listed) = (of_std.text(&is), of_std.text(&ty(at + 1)));
                 if is != listed {
                     faults.push(format!("{is}, not {listed}: {header}"));

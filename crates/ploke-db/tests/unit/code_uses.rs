@@ -59,7 +59,7 @@ pub fn of_types(mode: Mode) -> u8 {
     Shine::shine(&1);
     match mode { Mode::Off => light::MAX, Mode::Dim(at) => Mode::TOP }
 }
-pub fn unknown() { Lamp::default(); serde::call(); std::mem::drop(1); println!(); }
+pub fn unknown() { Lamp::default(); serde::call(); std::mem::drop(1); unknown!(); }
 mod globs {
     use core_lib::prelude::*;
     pub fn by_glob() { glow(); let mode = Mode::Dim(MAX); drop(mode); }
@@ -75,6 +75,8 @@ fn workspace() -> TempDir {
     let root = folder.path();
     let shared = "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"core\", \"middle\"]\n";
     write(root, "Cargo.toml", shared);
+    // Without a known release, no answer is whole.
+    write(root, "rust-toolchain", "1.101.0\n");
     let core = "core-lib = { path = \"../core\" }\n";
     let app = "core-lib = { path = \"../core\" }\nserde = \"1\"\n\
                renamed = { package = \"middle\", path = \"../middle\" }\n";
@@ -226,7 +228,7 @@ fn users_are_found_in_all_members() {
     let db = index(folder.path());
     let (known, gaps) = parts(users_of(&db, id(&db, "function", "glow")));
     assert_eq!(users(&db, &known), USERS_OF_GLOW);
-    // `println!()`. `serde::call` is no gap: a package of a registry cannot depend on a member.
+    // `unknown!()`. `serde::call` is no gap: a package of a registry cannot depend on a member.
     let anywhere = ["MacroCall in 1"];
     assert_eq!(hidden(&db, &gaps), anywhere);
     let by_import = id(&db, "function", "by_import");
@@ -290,7 +292,7 @@ fn uses_of_code_are_found_in_all_members() {
     let (known, gaps) = of("unknown");
     assert_eq!(used(&db, &known), ["std::mem::drop Call 1"]);
     let wanted = [
-        "MacroCall println",
+        "MacroCall unknown",
         "NotLoaded(\"serde\") serde::call",
         "OfTrait core_lib::light::Lamp::default",
     ];
@@ -438,8 +440,7 @@ pub fn go(blah: u8) { send(blah); send(blah) }
 /// Everything below is a gap in what is known of a package, and an answer that is called complete would be wrong.
 #[test]
 fn an_answer_says_what_is_missing() {
-    let one = Edited::new(
-        "\
+    let source = "\
 unsafe extern \"C\" { pub fn abs(x: i32) -> i32; }
 #[derive(Clone)] pub struct Lamp;
 pub trait Glow { fn glow(&self); fn dim() {} }
@@ -449,8 +450,19 @@ pub fn by_trait<T: Glow>(lamp: T) { T::glow(&lamp) }
 pub fn complete() { by_trait(Lamp) }
 pub fn foreign() { unsafe { abs(1) }; }
 #[wrap::it] impl Lamp { pub fn by_wrap(&self); }
-",
-    );
+";
+    let one = Edited::new(source);
+    // Without the release of Rust there are the most gaps.
+    let pin = one.folder.path().join("rust-toolchain");
+    std::fs::remove_file(&pin).expect("removed");
+    let store_all = || {
+        let folders = ["core", "middle", "app"].map(|name| one.folder.path().join(name));
+        for folder in &folders {
+            store(&one.db, folder);
+        }
+        assert_like_new(&one.db, one.folder.path());
+    };
+    store_all();
     let of = |table: &str, name: &str| parts(uses_of(&one.db, id(&one.db, table, name)));
     let (known, gaps) = of("function", "complete");
     assert_eq!(used(&one.db, &known), ["Lamp Value 1", "by_trait Call 1"]);
@@ -464,7 +476,8 @@ pub fn foreign() { unsafe { abs(1) }; }
     // The code of `T::glow` is that of an impl
     let (known, gaps) = of("function", "by_trait");
     assert_eq!(used(&one.db, &known), ["glow Call any impl 1"]);
-    assert_eq!(gaps, []);
+    let doubt = "Doubt (the release of Rust is not known) T::glow";
+    assert_eq!(missing(&gaps), [doubt]);
     let hidden_of = |method: &str| {
         let script = format!(
             "?[id] := *impl{{ id: owner, trait_type: of @ 'NOW' }}, of != null,
@@ -483,7 +496,8 @@ pub fn foreign() { unsafe { abs(1) }; }
         [
             "Attribute in 1",
             "Derived (the last build was not with rustc 1.101.0) in 1",
-            "by the trait: by_trait"
+            "by the trait: by_trait",
+            "by_trait may: Doubt (the release of Rust is not known) T::glow"
         ]
     );
     assert_eq!(
@@ -494,6 +508,13 @@ pub fn foreign() { unsafe { abs(1) }; }
             "a trait outside"
         ]
     );
+
+    std::fs::write(&pin, "1.101.0\n").expect("a pin");
+    store_all();
+    for (table, name) in [("function", "by_trait"), ("method", "clone")] {
+        let answer = uses_of(&one.db, id(&one.db, table, name));
+        assert_eq!(parts(answer).1, [], "{name}");
+    }
 }
 
 /// The code of `Clone` is the same for each type. What the methods of a package's derive run, only that package knows.

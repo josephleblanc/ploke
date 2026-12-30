@@ -194,7 +194,10 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
     }
     let mut counts = Vec::new();
     for package in chosen(packages)? {
-        let ploke = bodies::of_ploke(&package_dir(&package)?)?;
+        let work = tempfile::tempdir().map_err(|e| failed(&package, e))?;
+        let copy = copy_source(&package, work.path())?;
+        name_compiler(&copy)?;
+        let ploke = bodies::of_ploke(&copy)?;
         let found = bodies::compare(&bodies::saved(&package)?, &ploke.said, &ploke.calls);
         for name in &ploke.misplaced {
             println!("{package}\tmisplaced\t{name}");
@@ -611,14 +614,32 @@ fn record_bodies(package: &str) -> Result<(), XtaskError> {
     bodies::save(package, &all, &hir.1)
 }
 
-/// A copy of a package in this folder that Cargo can build by itself.
-fn copy_package(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
+fn copy_source(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
     let copy = folder.join(package);
     let source = package_dir(package)?;
     let copied = Command::new("cp").arg("-r").args([&source, &copy]).status();
     if !copied.map_err(|e| failed("cp", e))?.success() {
         return Err(failed(source.display(), "could not be copied"));
     }
+    Ok(copy)
+}
+
+/// Writes what Cargo keeps of the compiler after a build. Without it, ploke does not know which release of Rust a package is
+/// for, and no answer is whole.
+fn name_compiler(copy: &Path) -> Result<(), XtaskError> {
+    let asked = Command::new("rustc").arg("-vV").output();
+    let asked = asked.map_err(|e| failed("rustc", e))?;
+    let said = String::from_utf8_lossy(&asked.stdout);
+    let info = serde_json::json!({ "outputs": { "1": { "stdout": said } } });
+    let target = copy.join("target");
+    let written = std::fs::create_dir_all(&target)
+        .and_then(|()| std::fs::write(target.join(".rustc_info.json"), info.to_string()));
+    written.map_err(|e| failed(target.display(), e))
+}
+
+/// A copy of a package in this folder that Cargo can build by itself.
+fn copy_package(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
+    let copy = copy_source(package, folder)?;
     let manifest = copy.join("Cargo.toml");
     let text = std::fs::read_to_string(&manifest).map_err(|e| failed(manifest.display(), e))?;
     let text = without_test_packages(&text).map_err(|e| failed(manifest.display(), e))?;

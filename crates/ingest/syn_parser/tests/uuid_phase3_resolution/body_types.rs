@@ -8,7 +8,7 @@ use syn_parser::parser::nodes::GraphNode;
 use syn_parser::resolve::impls::impls_of_trees;
 use syn_parser::{GraphAccess, ParserOutput};
 
-use super::body_names::{parse_in, reports, uses_of_parsed};
+use super::body_names::{parse_in, parse_with, reports, uses_of_parsed};
 
 const ITEMS: &str = "\
 use std::collections::HashMap;
@@ -326,4 +326,43 @@ fn four() { shape().glow(); }
     let of_dyn = "area MethodCall area, ? doubt, ? doubt";
     let sure = "glow MethodCall Method@1";
     assert_eq!(found, [glow, area, glow, area, glow, of_dyn, sure]);
+}
+
+/// What ploke knows of `std` is for one release. What is written stays known, and what `std` has a part in is open.
+#[test]
+fn without_a_known_release_a_type_from_std_is_open() {
+    let code = "let written: Vec<u8> = Vec::new(); let field = lamp.level; let made = find(1);
+let taken = String::new(); if let Some(inner) = found {} let same = lamp;";
+    let text = format!("{ITEMS}pub fn go(lamp: Lamp, found: Option<u8>) {{\n{code}\n}}\n");
+    let unknown = "? doubt about a type";
+    let of = |output: &ParserOutput| -> Vec<String> {
+        let found = locals(output).into_iter();
+        found.map(|(name, ty)| format!("{name}: {ty}")).collect()
+    };
+    assert_eq!(
+        of(&parse_with("2021", &text, |_| {})),
+        [
+            "lamp: Lamp".to_string(),
+            "found: Option<u8>".to_string(),
+            "written: Vec<u8>".to_string(),
+            format!("field: {unknown}"),
+            format!("made: {unknown}"),
+            format!("taken: {unknown}"),
+            format!("inner: {unknown}"),
+            "same: Lamp".to_string(),
+        ]
+    );
+    assert_eq!(
+        of(&parse_in("2021", &text)),
+        [
+            "lamp: Lamp",
+            "found: Option<u8>",
+            "written: Vec<u8>",
+            "field: u8",
+            "made: Option<Lamp>",
+            "taken: ? type from std",
+            "inner: u8",
+            "same: Lamp",
+        ]
+    );
 }
