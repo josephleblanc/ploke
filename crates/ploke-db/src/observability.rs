@@ -141,6 +141,10 @@ pub trait ObservabilityStore {
     fn get_edit_proposal(&self, req_id: uuid::Uuid) -> Result<Option<CodeEditProposal>, DbError>;
 }
 
+/// The tables that [`Database::ensure_observability_schema`] makes. They are not in the schema, since a database has none of
+/// them before the first conversation.
+pub(crate) const OWN_TABLES: [&str; 3] = ["code_edit_proposal", "conversation_turn", "tool_call"];
+
 impl Database {
     /// Returns the current Cozo validity timestamp in microseconds.
     ///

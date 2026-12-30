@@ -19,7 +19,7 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 
 **Forbidden depends on the place** (the owner, 2026-12-30): inside the protected part of the graph, reaching a low-level function is allowed. Where it cannot be told there what is reached, nothing is refused, but the owner sees it.
 
-**Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
+**Today no such claim can be made.** A first check measures how far away it is (`check-reach`, below) and blocks nothing. The call graph is on a branch, switched off, and knows calls by name only.
 
 ## How to read the tables
 
@@ -34,11 +34,12 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 | R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded. By a text search in ploke, tests included: 11,600 `?`, 4,600 `.await`, 3,700 `for`; they can run 262 `From`, 44 `Drop`, 32 `Deref`, 51 iterators, 147 operators of ours | Added from the types, compared with rustc's MIR | Closed |
 | R3 | **Function values:** function pointers, closures, `dyn Trait` | Not followed | Each function whose value is taken, and each impl of the trait, counts as called | Closed, with some harmless code refused |
 | R4 | **Code of dependencies.** A harmless looking function of a crate can start a process, also through a trait or a closure we hand over | Not read by the app. Links to them stop at the name | Every package that is compiled in is read, indirect ones too, with the features and target of the build. "Only when needed" is for search, not for this check: a package that was not read counts as "may reach anything". A record of its calls is made once for each version, set of features and target | Closed for Rust, see U2 for C |
-| R5 | **Macros that ploke cannot expand** | In ploke, by its own count: 1,748 of 24,782 functions reach code of a procedural attribute or `select!`, 11,747 with the derives of serde, thiserror, `clap` and our own (rough). Five macros and three families of derives are nearly all of it. No code from build scripts, but 15 of 560 packages include some. How to know what they make: in work, `wren/m-generated`. Each call is recorded with its reason. Without a `Cargo.lock`, or if its version is not on disk, ploke takes the highest version that fits and marks the call. For the check such a call counts as not expanded | Procedural macros run in a closed-off process, or their output is read from the build | Closed or refused |
+| R5 | **Macros that ploke cannot expand** | In ploke, by its own count: 1,748 of 24,782 functions reach code of a procedural attribute or `select!`, 11,747 with the derives of serde, thiserror, `clap` and our own (rough). Five macros and three families of derives are nearly all of it. No code from build scripts, but 15 of 560 packages include some. **How to know what they make is answered** ([research](2026-12-30_generated-code.md)): ask each macro once in a cage, check the answer like written code, and build from the recorded answers only. Tried on ploke with stand-ins in all 63 macro packages: 18,205 calls, none without an answer, no difference in the code of our packages. Not tried: a foreign macro in the cage, the check of the recorded code. Each call is recorded with its reason. Without a `Cargo.lock`, or if its version is not on disk, ploke takes the highest version that fits and marks the call. For the check such a call counts as not expanded | The record. Reading the output of a build is not enough: a macro can answer differently the next time, and a planted one did | Closed or refused |
 | R6 | **Other build settings.** Features, targets and `cfg` change which code exists | One setting is stored | Check exactly the setting that is built | Closed |
 | R7 | **Code that runs without a call:** functions placed in a start-up section (`link_section`), exported names (`no_mangle`) that replace others | Not looked at | Refused outside protected code | Refused |
 | R9 | **Code outside that calls ours back:** `vec.sort()` runs our `cmp`, `to_string()` our `fmt`, and closures are handed over | "Outside" does not say that | The impls and closures that are handed over count as called | Closed, with some harmless code refused |
-| R10 | **Code for tests only.** A method under `#[cfg(test)]` is in the graph as any other | Calls outside of tests can be led to it | As R6 | Closed |
+| R10 | **Panics.** Any `v[i]` or `unwrap` can panic; the default hook prints a backtrace, which opens files. Followed blindly, 1,539 of 3,352 compiled functions of `std` reach a process, a thread, an open or an unlink | Found 2026-12-30 by the independent design for `std` | Panic hook, allocator and allocation error are edges that a program has once, each checked once with every closure given to `set_hook`. Then 78 functions (2%) are left | Closed |
+| R11 | **Code for tests only.** A method under `#[cfg(test)]` is in the graph as any other | Calls outside of tests can be led to it | As R6 | Closed |
 | R8 | **ploke misreads the code** | Compared with rustc for 12 packages: 6 items missing, 94 extra, 19 signatures differ | More packages, and the callees as well as the items | As small as measured, never zero by itself |
 
 ## 2. Code that runs while a child is built
@@ -47,8 +48,8 @@ A check of the finished program is too late for these.
 
 | # | Gap | Today | How it closes | End |
 |---|---|---|---|---|
-| B1 | **`build.rs`** | 2 of our own; at least 101 of the locked packages have one | Same check as for other code, before it runs. It gets one folder to write to | Closed, still editable |
-| B2 | **Procedural macros** | 4 packages of our own; at least 59 locked | The same | Closed, still editable |
+| B1 | **`build.rs`** | 2 of our own, 102 locked for this platform. About 55 start other programs, so WebAssembly cannot hold them. 16 write Rust code, one of them (`pulp`) 117 KB with assembly; 6 build C code (U2) | Recorded once for each change of `Cargo.lock`, features, target or rustc, outside of the loop and looked at; children never run one. Our own two only hash sources: do that without a script | Closed, except for C |
+| B2 | **Procedural macros** | 4 packages of our own, 59 locked | As R5: they run only in the cage, never in the build. Stand-ins, record and interpreter are protected code | Closed, still editable |
 | B3 | **Settings that name programs to run:** `.cargo/config.toml` (linker, wrapper, runner), `rust-toolchain.toml` | Not looked at | Protected | Protected |
 | B4 | **`Cargo.toml` and `Cargo.lock`:** a new dependency brings all of the above | Not looked at | Protected at first; later a new dependency passes R4, B1 and B2 like our own code | Closed |
 
@@ -77,7 +78,7 @@ No single call is wrong here, so a deny list does not help.
 
 | # | Gap | Today | How it closes | End |
 |---|---|---|---|---|
-| E1 | **A program we may start can do anything.** `git` and `cargo` run hooks, scripts and other programs | Called in several crates | Entry points with fixed programs and typed arguments, no free command lines | Closed for the call, the program is trusted |
+| E1 | **A program we may start can do anything.** `git` and `cargo` run hooks, scripts and other programs | Called in several crates. By a text search at least 10 places outside `ploke-eval` start `cargo`, nearly all in tests; such a build goes around the record of R5, and one in a test of `ploke-db` did | Entry points with fixed programs and typed arguments, no free command lines | Closed for the call, the program is trusted |
 | E2 | **Writing a file that something else runs or trusts:** git hooks, settings, the checker, another child's sources | 1,049 lines in 17 crates touch files (tests in `src` included) | Entry points with a folder for each purpose | Closed |
 | E3 | **Network:** sending keys or data out, fetching code | Not looked at | Entry points for each service | Closed for the target, not for the content |
 
@@ -86,7 +87,7 @@ No single call is wrong here, so a deny list does not help.
 | # | Gap | Today | How it closes | End |
 |---|---|---|---|---|
 | C1 | **A child changes the checker, the rules or the list of protected code** | Paths are protected by a policy in `ploke-eval` (by its documents, not checked for this list) | They are protected code. The parent's version checks, never the child's | Closed |
-| C2 | **What is checked is not what is built** | Not looked at | Build from the checked content, compared by hash | Closed |
+| C2 | **What is checked is not what is built** | For made code: the stand-ins (R5) can only return what was recorded, or stop the build | Build from the checked content, compared by hash | Closed |
 | C3 | **The checker has a fault** | Tests | Planted violations it has to find; comparison with rustc; later proofs for its rules | As small as measured |
 | C4 | **The core has a fault:** starting, limiting, ending and rolling back children | No separate core yet | Small, and proven with Verus | Closed, apart from what is trusted |
 
@@ -101,7 +102,7 @@ A limit set from outside (processes, memory, disk) is an **alarm and not a prote
 | | Now | Aim |
 |---|---|---|
 | Calls in ploke whose target is known, listed completely, or named outside | 34.7% of 221,626 (one of ours 18.8%, outside with full path 15.9%), without calls inside 36,334 macro calls; 2026-12-30, branch `wren/m-calls` | All, or the function counts as "not shown" |
-| Functions shown to reach no door | None yet | As many as possible: this is the surface open to edits |
+| Pieces of ploke's code without tests (functions, closures, consts and so on) shown to reach no forbidden function | 1,866 of 32,247, of them 644 functions, methods and closures. 1,206 reach one, 584 of these from outside of the provisional protected places. 29,175 cannot be told; types would settle at most 16,572 of them. 2026-12-30, `cargo xtask check-reach` on branch `wren/m-check` | As many as possible: this is the surface open to edits |
 | Times an outer limit went off | Not measured | 0 |
 
 ## Order
