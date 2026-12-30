@@ -28,12 +28,12 @@ sub ty { my($id,$d)=@_; $d//=0; return '..' if $d>7; my $i=types(); my $e=$i->{t
   my @f; for(sort keys %r){ next if $_ eq 'type_id' || !defined $r{$_}; my $j=js($r{$_}); next if $j eq 'false'||$j=~/[0-9a-f]{8}-[0-9a-f]{4}-/; push @f,"$_=$j" }
   my $pos=sub{ my $x=$_[0]{place}//$_[0]{position}; ref $x?join('.',map{sprintf'%02d',$_}@$x):sprintf('%03d',$x) };
   my @x; for(@{$i->{parts}{$id}||[]}){ my %q=%$_; my $p=$pos->($_); delete @q{qw(type_id place position)}; push @x,[$p,'#'.join(',',map{"$_=".js($q{$_})}grep{defined $q{$_}}sort keys %q)] }
-  for(@{$i->{kids}{$id}||[]}){ push @x,[$pos->($_),"$_->{kind}".($_->{polarity} && $_->{polarity} ne 'Positive'?"/$_->{polarity}":'').(@{$_->{for_lifetimes}||[]}?'/for'.js($_->{for_lifetimes}):'').':'.ty($_->{child_type_id},$d+1)] }
+  for(@{$i->{kids}{$id}||[]}){ push @x,[$pos->($_),"$_->{kind}".($_->{is_tilde_const}?"/~const":'').($_->{polarity} && $_->{polarity} ne 'Positive'?"/$_->{polarity}":'').(@{$_->{for_lifetimes}||[]}?'/for'.js($_->{for_lifetimes}):'').':'.ty($_->{child_type_id},$d+1)] }
   my $s=$t.'('.join(',',@f).')'; $s.='{'.join('; ',map{$_->[1]}sort{$a->[0] cmp $b->[0]||$a->[1] cmp $b->[1]}@x).'}' if @x; my $l=lnk($id); $s.="->$l" if $l; $s }
 sub param { my @r=grep{$_->{name} eq $_[0]}tbl('param'); $r[0]{type_id} } # type of a parameter with this name
 sub alias { my $r=ref1('type_alias',$_[0]); $r->{ty_id} }
 sub uses { my($owner,$role)=@_; my @r=grep{$_->{role} eq $role && ($owner eq '*'||named($_->{owner_id}) eq $owner)}tbl('type_use'); @r }
-sub use_text { join ' ;; ',map{ my $u=$_; ($u->{polarity} && $u->{polarity} ne 'Positive'?"$u->{polarity} ":'').(@{$u->{for_lifetimes}||[]}?'for'.js($u->{for_lifetimes}).' ':'').ty($u->{root_type_id}).join('',map{my $t=$_; map{" binder=".js($_->{binder})}grep{$_->{type_use_id} eq $u->{id} && @{$_->{binder}||[]}}tbl($t)}grep{/slot$/}keys %{$c->{T}}) }@_ }
+sub use_text { join ' ;; ',map{ my $u=$_; ($u->{is_tilde_const}?'~const ':'').($u->{polarity} && $u->{polarity} ne 'Positive'?"$u->{polarity} ":'').(@{$u->{for_lifetimes}||[]}?'for'.js($u->{for_lifetimes}).' ':'').ty($u->{root_type_id}).join('',map{my $t=$_; map{" binder=".js($_->{binder})}grep{$_->{type_use_id} eq $u->{id} && @{$_->{binder}||[]}}tbl($t)}grep{/slot$/}keys %{$c->{T}}) }@_ }
 sub into { my $n=shift; my($i)=grep{$_->{name} eq $n}tbl('import'); return undef unless $i; my %l; for(tbl('syntax_edge')){ next unless $_->{relation_kind} eq 'ImportedBy'; $l{named($_->{source_id})}=1 if $_->{target_id} eq $i->{id}; $l{named($_->{target_id})}=1 if $_->{source_id} eq $i->{id} } join '|',sort keys %l }
 sub attrs { my($re)=@_; join '|',sort map{named($_->{owner_id})}grep{js($_)=~$re}tbl('attribute') }
 sub docs { my($t,$n)=@_; my($r)=grep{$n eq ''||$_->{name} eq $n}tbl($t); $r->{docstring}//'' }

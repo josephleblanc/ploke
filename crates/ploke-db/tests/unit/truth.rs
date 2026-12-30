@@ -171,7 +171,6 @@ impl Stored {
 // ---- types ----
 
 #[test]
-#[ignore = "lane types"]
 fn each_associated_type_has_its_own_parameter() {
     let source = "pub trait Two { type First<U>: Into<U>; type Second<U>: Into<U>; }";
     for edition in EDITIONS {
@@ -188,7 +187,6 @@ fn each_associated_type_has_its_own_parameter() {
 }
 
 #[test]
-#[ignore = "lane types"]
 fn a_const_bound_is_read() {
     let source =
         "pub trait Tr {}\npub const fn tilde<T: ~const Tr>() {}\npub const fn plain<T: Tr>() {}\n";
@@ -201,7 +199,6 @@ fn a_const_bound_is_read() {
 }
 
 #[test]
-#[ignore = "lane types"]
 fn names_in_a_function_pointer_are_kept() {
     let source = "pub type Pair = fn(first_nm: u8, second_nm: u16);";
     let stored = Stored::library("2021", source);
@@ -356,7 +353,6 @@ fn visibility_of_an_extern_crate() {
 // ---- links ----
 
 #[test]
-#[ignore = "lane links"]
 fn an_exported_macro_is_at_the_root_only() {
     let source = r#"
 pub mod inner { pub mod deep { #[macro_export] macro_rules! shown { () => {}; } } }
@@ -371,7 +367,6 @@ pub mod wrong { use crate::inner::deep::shown as from_module; }
 }
 
 #[test]
-#[ignore = "lane links"]
 fn a_glob_takes_no_macro_that_has_no_path() {
     let macros = r#"
 macro_rules! hidden { () => {}; }
@@ -399,7 +394,6 @@ macro_rules! shown { () => {}; }
 }
 
 #[test]
-#[ignore = "lane links"]
 fn self_in_a_use_takes_only_what_has_a_path() {
     let source = r#"
 pub mod a { pub mod b {} pub fn b() {} pub enum En { V } pub trait Tt {} pub struct St; pub fn lone() {} }
@@ -424,7 +418,6 @@ pub mod u7 { use crate::a::lone::{self as ff}; }
 }
 
 #[test]
-#[ignore = "lane links"]
 fn a_type_parameter_hides_a_module() {
     let source = r#"
 pub mod T { pub struct Out; }
@@ -440,7 +433,6 @@ pub fn direct(module: T::Out) {}
 }
 
 #[test]
-#[ignore = "lane links"]
 fn a_trait_object_without_dyn() {
     let source = "pub trait Tr {}\npub fn bare(boxed: Box<Tr>) {}\n";
     for edition in ["2015", "2018"] {
@@ -450,7 +442,6 @@ fn a_trait_object_without_dyn() {
 }
 
 #[test]
-#[ignore = "lane links"]
 fn self_is_what_the_impl_is_for() {
     let source = r#"
 pub enum D { One }
@@ -471,7 +462,6 @@ pub struct Node { pub next: Option<Box<Self>> }
 }
 
 #[test]
-#[ignore = "lane links"]
 fn an_own_struct_wins_over_a_primitive() {
     let source = "pub struct f16(pub u8);\npub fn half(own: f16) {}\npub mod user { use crate::f16; pub fn far(taken: f16) {} }\n";
     for edition in EDITIONS {

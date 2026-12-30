@@ -1,6 +1,6 @@
 # Is the merged branch as right as the better of the two?
 
-Four versions, measured by the same programs on the same machine: start `69c448be0`, nomon `796c51eca`, wren `789265879`, and merged `7e044228e`.
+Four versions, measured by the same programs on the same machine: start `69c448be0`, nomon `796c51eca`, wren `789265879`, and merged `49b44c4f9`.
 Written by lane `truth`; the tables are made by `tools/truth/report.sh`, so change the scripts and not this file (`head.md` and `tail.md` hold the text).
 
 - **Facts:** 78 facts about small packages whose right answer was written by hand (`tools/truth/facts.pl`, sources in `cases.txt`). Each runs in every edition where it is valid Rust, and counts as right only if it is right in all of
@@ -40,15 +40,15 @@ copy `tests/rustc_items` of `796c51eca` to `~/keep/lists`. `NOTES=1 perl facts.p
 | 1 | types | 32 pairs of different types in one item have different IDs | **wrong** | right | right | right |
 | 2 | types | 10 pairs of equal types in one item have one ID | right | right | right | right |
 | 3 | types | `T: ?Sized` and `T: Sized` can be told apart | **wrong** | right | right | right |
-| 4 | types | `U` of two associated types of one trait: two types, each linked to its own `U` | **wrong** | **wrong** | right | **wrong** |
+| 4 | types | `U` of two associated types of one trait: two types, each linked to its own `U` | **wrong** | **wrong** | right | right |
 | 5 | types | `for<'a>` is kept: function pointer, `dyn`, bound, `where` | **wrong** | right | right | right |
 | 6 | types | `dyn Tr + 'a` and `impl Tr + 'a` keep the lifetime | **wrong** | right | right | right |
 | 7 | types | `T: 'a`, `where 'a: 'b`, `trait X: 'a`, `type A: 'a` are stored | **wrong** | right | right | right |
 | 8 | types | Array lengths `4usize`, `N`, `1 + 2` are kept | **wrong** | right | right | right |
-| 9 | types | Names in `fn(first: u8, second: u16)` are kept | **wrong** | **wrong** | right | **wrong** |
+| 9 | types | Names in `fn(first: u8, second: u16)` are kept | **wrong** | **wrong** | right | right |
 | 10 | types | `impl Tr + use<'a, T>` keeps what it captures; `use<>` is not nothing | **wrong** | right | right | right |
-| 11 | types | `impl Tr + use<..>` in edition 2015 | **refused** | **refused** | **refused** | **refused** |
-| 12 | types | `T: ~const Tr` is stored and differs from `T: Tr` | **wrong** | **refused** | right | **refused** |
+| 11 | types | `impl Tr + use<..>` in edition 2015 | **refused** | **refused** | **refused** | right |
+| 12 | types | `T: ~const Tr` is stored and differs from `T: Tr` | **wrong** | **refused** | right | **wrong** |
 | 13 | types | In `<S as Tr<A>>::X`, `A` is an argument of the trait only | **wrong** | right | right | right |
 | 14 | types | Types of files that no target reaches are not stored | **wrong** | right | right | right |
 | 15 | types | Generic parameters of methods, traits, aliases, associated types; defaults of consts | **wrong** | right | right | right |
@@ -77,23 +77,23 @@ copy `tests/rustc_items` of `796c51eca` to `~/keep/lists`. `NOTES=1 perl facts.p
 | 38 | items | `unsafe extern "C" { safe fn .. }` is read, `safe` is told from `unsafe` | **wrong** | **wrong** | right | **wrong** |
 | 39 | items | Visibility of `extern crate` | **wrong** | right | **wrong** | right |
 | 40 | items | A macro call in an `extern` block has the conditions of the block | **wrong** | right | right | right |
-| 41 | links | `use crate::name` finds a `#[macro_export]` macro | **wrong** | **wrong** | right | **wrong** |
-| 42 | links | A `#[macro_export]` macro is not found at `crate::module::name` | **wrong** | **wrong** | right | **wrong** |
-| 43 | links | Exported macros with the paths of edition 2015: at the root only | **wrong** | **wrong** | right | **wrong** |
-| 44 | links | `use a::b::{self}` takes a module, enum or trait, nothing else | **wrong** | **wrong** | right | **wrong** |
-| 45 | links | `use a::b::{self}` with the paths of edition 2015 | **wrong** | **wrong** | right | **wrong** |
-| 46 | links | `use super::*` takes no macro without `#[macro_export]`, and an exported one from the root only | **wrong** | **wrong** | right | **wrong** |
+| 41 | links | `use crate::name` finds a `#[macro_export]` macro | **wrong** | **wrong** | right | right |
+| 42 | links | A `#[macro_export]` macro is not found at `crate::module::name` | **wrong** | **wrong** | right | right |
+| 43 | links | Exported macros with the paths of edition 2015: at the root only | **wrong** | **wrong** | right | right |
+| 44 | links | `use a::b::{self}` takes a module, enum or trait, nothing else | **wrong** | **wrong** | right | right |
+| 45 | links | `use a::b::{self}` with the paths of edition 2015 | **wrong** | **wrong** | right | right |
+| 46 | links | `use super::*` takes no macro without `#[macro_export]`, and an exported one from the root only | **wrong** | **wrong** | right | right |
 | 47 | links | `use std::fmt::{self as format}` has the path `std::fmt` | **wrong** | **wrong** | **wrong** | **wrong** |
-| 48 | links | `T::Out` of a parameter `T` is not taken for the module `T` | **wrong** | **wrong** | right | **wrong** |
-| 49 | links | `Box<Tr>` without `dyn` leads to the trait | **wrong** | **wrong** | right | **wrong** |
-| 50 | links | `Self` in `impl<D> Dims for D` is the parameter, not `enum D` | **wrong** | **wrong** | right | **wrong** |
-| 51 | links | `Self` in `impl<T> Tr for T` | **wrong** | **wrong** | right | **wrong** |
-| 52 | links | `Self` in a field of its own type | **wrong** | **wrong** | right | **wrong** |
+| 48 | links | `T::Out` of a parameter `T` is not taken for the module `T` | **wrong** | **wrong** | right | right |
+| 49 | links | `Box<Tr>` without `dyn` leads to the trait | **wrong** | **wrong** | right | right |
+| 50 | links | `Self` in `impl<D> Dims for D` is the parameter, not `enum D` | **wrong** | **wrong** | right | right |
+| 51 | links | `Self` in `impl<T> Tr for T` | **wrong** | **wrong** | right | right |
+| 52 | links | `Self` in a field of its own type | **wrong** | **wrong** | right | right |
 | 53 | links | `::shapes::Lit` in edition 2015 | **wrong** | right | right | right |
 | 54 | links | `::shapes::Lit` through `extern crate self as shapes` | **wrong** | right | right | right |
-| 55 | links | An own `struct f16` wins over the primitive | **wrong** | **wrong** | right | **wrong** |
+| 55 | links | An own `struct f16` wins over the primitive | **wrong** | **wrong** | right | right |
 | 56 | links | `where K: ..` on a method reaches the parameter of the impl | **wrong** | **wrong** | right | **wrong** |
-| 57 | links | A parameter of a generic associated type, in its bound and in an impl | **wrong** | **wrong** | right | **wrong** |
+| 57 | links | A parameter of a generic associated type, in its bound and in an impl | **wrong** | **wrong** | right | right |
 | 58 | links | The cause for `N` in `A<N>` names the const parameter | **wrong** | right | **wrong** | right |
 | 59 | links | `impl !Tr for X` is not found as an impl of `Tr` | **wrong** | right | **wrong** | right |
 | 60 | related | Two items with one key are an error that names them | **wrong** | **wrong** | right | **wrong** |
@@ -115,11 +115,11 @@ copy `tests/rustc_items` of `796c51eca` to `~/keep/lists`. `NOTES=1 perl facts.p
 | 76 | buildrs | A `[lib] path` that does not exist: the error names the file | **wrong** | **wrong** | **wrong** | **wrong** |
 | 77 | buildrs | A `Cargo.toml` that cannot be read: an error with the reason | right | right | right | right |
 | 78 | buildrs | An unknown `$TARGET`: one error, not one for each file | **wrong** | right | **wrong** | right |
-|  |  | right of 78 | 2 | 33 | 47 | 38 |
+|  |  | right of 78 | 2 | 33 | 47 | 54 |
 
-Merged is behind the better of the two in 30: 4 (types), 9 (types), 12 (types), 16 (items), 17 (items), 18 (items), 19 (items), 20 (items), 22 (items), 23 (items), 24 (items), 25 (items), 26 (items), 27 (items), 38 (items), 41 (links), 42 (links), 43 (links), 44 (links), 45 (links), 46 (links), 48 (links), 49 (links), 50 (links), 51 (links), 52 (links), 55 (links), 56 (links), 57 (links), 60 (related)
+Merged is behind the better of the two in 15: 12 (types), 16 (items), 17 (items), 18 (items), 19 (items), 20 (items), 22 (items), 23 (items), 24 (items), 25 (items), 26 (items), 27 (items), 38 (items), 56 (links), 60 (related)
 
-Right in no version yet: 11 (types), 34 (items), 47 (links), 67 (review), 68 (review), 69 (review), 72 (next), 74 (derives), 75 (buildrs), 76 (buildrs)
+Right in no version yet: 34 (items), 47 (links), 67 (review), 68 (review), 69 (review), 72 (next), 74 (derives), 75 (buildrs), 76 (buildrs)
 
 ## Downloaded packages
 
@@ -131,7 +131,7 @@ Right in no version yet: 11 (types), 34 (items), 47 (links), 67 (review), 68 (re
 | Gap: NotOnDisk | 0 | 783 | 0 | 783 |
 | Gap: OtherPackage | 0 | 237 | 0 | 237 |
 | Gap: Procedural | 0 | 122 | 0 | 196 |
-| Imports without a link | 71,376 | 71,327 | 70,801 | 71,336 |
+| Imports without a link | 71,376 | 71,327 | 70,801 | 70,758 |
 | Macro calls | 0 | 73,184 | 0 | 78,260 |
 | Macro calls: Expanded | 0 | 71,392 | 0 | 54,512 |
 | Macro calls: Expanded by a macro of another package | 0 | 25,207 | 0 | 30,488 |
@@ -147,27 +147,27 @@ Right in no version yet: 11 (types), 34 (items), 47 (links), 67 (review), 68 (re
 | rows: import | 138,344 | 149,249 | 138,344 | 149,461 |
 | rows: macro_call | 0 | 73,184 | 0 | 78,260 |
 | rows: method | 164,323 | 234,312 | 164,334 | 241,388 |
-| rows: named_type | 1,536,936 | 1,232,382 | 920,756 | 1,252,421 |
+| rows: named_type | 1,536,936 | 1,232,382 | 920,756 | 1,251,204 |
 | rows: param | 52,776 | 469,233 | 52,776 | 480,052 |
 | rows: struct | 24,245 | 30,132 | 24,245 | 30,353 |
-| rows: syntax_edge | 1,073,603 | 1,379,636 | 1,074,163 | 1,398,124 |
+| rows: syntax_edge | 1,073,603 | 1,379,636 | 1,074,163 | 1,398,182 |
 | rows: trait | 3,920 | 4,560 | 3,920 | 4,562 |
-| rows: type_impl | 0 | 93,383 | 0 | 97,222 |
-| rows: type_relation | 560,525 | 798,994 | 550,724 | 814,475 |
+| rows: type_impl | 0 | 93,383 | 0 | 97,263 |
+| rows: type_relation | 560,525 | 798,994 | 550,724 | 816,045 |
 | rows: type_use | 971,644 | 1,407,355 | 977,431 | 1,434,461 |
-| types without a link: builtin | 128,333 | 186,709 | 128,247 | 188,821 |
-| types without a link: const parameter | 0 | 7,022 | 0 | 7,022 |
-| types without a link: glob? | 12,517 | 30,846 | 12,500 | 22,205 |
-| types without a link: inside item | 94 | 91 | 92 | 91 |
+| types without a link: builtin | 128,333 | 186,709 | 128,247 | 194,107 |
+| types without a link: const parameter | 0 | 7,022 | 0 | 7,008 |
+| types without a link: glob? | 12,517 | 30,846 | 12,500 | 22,206 |
+| types without a link: inside item | 94 | 91 | 92 | 89 |
 | types without a link: macro | 96 | 4,288 | 96 | 4,288 |
 | types without a link: macro? | 30,245 | 2,765 | 30,135 | 1,761 |
-| types without a link: missed | 213 | 270 | 1 | 270 |
-| types without a link: needs types | 48,279 | 78,742 | 33,951 | 79,078 |
-| types without a link: not found | 5,764 | 15,773 | 5,680 | 6,258 |
-| types without a link: other crate | 300,743 | 373,031 | 297,894 | 399,036 |
-| types without a link: other kind | 465 | 1,370 | 51 | 762 |
-| types without a link: through import | 6,544 | 7,485 | 6,502 | 7,142 |
-| types without a link: trait `Self` | 0 | 0 | 13,445 | 0 |
+| types without a link: missed | 213 | 270 | 1 | 7 |
+| types without a link: needs types | 48,279 | 78,742 | 33,951 | 63,626 |
+| types without a link: not found | 5,764 | 15,773 | 5,680 | 6,255 |
+| types without a link: other crate | 300,743 | 373,031 | 297,894 | 394,861 |
+| types without a link: other kind | 465 | 1,370 | 51 | 60 |
+| types without a link: through import | 6,544 | 7,485 | 6,502 | 7,114 |
+| types without a link: trait `Self` | 0 | 0 | 13,445 | 14,339 |
 
 Merged against each version. "Lost" is what that version has and merged does not.
 
@@ -179,17 +179,17 @@ Merged against each version. "Lost" is what that version has and merged does not
 | ... lost, of those written in a file | 0 | 0 | 11 |
 | Nodes more | 319,010 | 31,516 | 294,107 |
 | Nodes with the same ID and another kind | 0 | 0 | 0 |
-| Links between items lost | 0 | 0 | 1,446 |
-| ... gained | 0 | 0 | 897 |
-| Type links lost | 293 | 70 | 1,840 |
-| ... gained | 20,893 | 570 | 20,481 |
-| ... that lead elsewhere | 0 | 0 | 2 |
+| Links between items lost | 897 | 1,402 | 0 |
+| ... gained | 1,446 | 1,463 | 0 |
+| Type links lost | 293 | 70 | 538 |
+| ... gained | 22,186 | 2,272 | 20,481 |
+| ... that lead elsewhere | 2 | 2 | 0 |
 | Rows of parameters, attributes, files lost | 0 | 0 | 0 |
 | ... gained | 359,244 | 0 | 357,970 |
 | Values of columns that differ | 24,628 | 11,309 | 2,418 |
-| Types that read differently | 85,925 | 10,948 | 1,169 |
+| Types that read differently | 86,023 | 12,032 | 1,071 |
 | Uses of types lost | 175 | 0 | 679 |
-| Type links, all | 1,041,676 | 1,041,676 | 1,041,676 |
+| Type links, all | 1,043,378 | 1,043,378 | 1,043,378 |
 | Packages that parse in one version only | 0 | 0 | 0 |
 | Packages refused by both | 3 | 3 | 3 |
 
