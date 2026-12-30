@@ -8,6 +8,7 @@ use crate::{
     discovery::run_discovery_phase,
     parse_crate_with_packages,
     parser::{Lost, bodies::UseKind, std_source::StdRecords},
+    resolve::impls::impls_of_trees,
     resolve::type_resolution_v2::bodies::{How, Lead, LeadTo, resolve_types_and_bodies},
 };
 
@@ -107,6 +108,22 @@ fn a_crate_is_read_again_when_a_record_comes_or_goes() {
     let records = StdRecords::in_folder(records.path().to_path_buf()).for_unbuilt(version);
     let (graph, _) = hash(&KnownPackages::default().with_std(records));
     assert!(context(&graph).used_std.is_some());
+}
+
+/// No caller has to choose, so none can ask the list of ploke about a type of the record.
+#[test]
+fn the_impls_of_a_package_are_those_of_its_record() {
+    let (app, records) = (package(), tempfile::tempdir().expect("a folder"));
+    let known = known(records.path());
+    let (graph, trees) = read(app.path(), &known);
+    let impls = impls_of_trees(&graph, &trees).expect("impls");
+    assert!(std::ptr::eq(impls[0].links.known, super::super::known()));
+
+    make_record(records.path(), &graph);
+    let (graph, trees) = read(app.path(), &known);
+    let used = context(&graph).used_std.as_ref().expect("a record");
+    let impls = impls_of_trees(&graph, &trees).expect("impls");
+    assert!(std::ptr::eq(impls[0].links.known, &used.record.0));
 }
 
 #[test]

@@ -456,9 +456,14 @@ impl<'a> Member<'a> {
     }
 
     /// The impls that each target can use, in the order of the trees. `others` are the members that this one depends on, also
-    /// through others.
+    /// through others. What the standard library has is taken from the record that the package was read with. Without one,
+    /// ploke knows a part of that.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
-        let context = self.graph.crate_context.as_ref();
+        let graph: &'a ParsedCodeGraph = self.graph;
+        let context = graph.crate_context.as_ref();
+        if let Some(std) = context.and_then(|context| context.used_std.as_ref()) {
+            return self.impls_with(others, &std.record);
+        }
         let release = context.and_then(|context| context.release.as_deref());
         let doubt = match release {
             Some(known::RELEASE) => None,
@@ -472,7 +477,7 @@ impl<'a> Member<'a> {
         Ok(impls)
     }
 
-    /// The same, where `std` says what the standard library has. Without it, ploke knows a part of that.
+    /// The same, where `std` says what the standard library has.
     pub fn impls_with(
         &self,
         others: &[&Member<'a>],

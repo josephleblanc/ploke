@@ -394,11 +394,7 @@ pub fn resolve_types_and_bodies<'g>(
     let types = resolve_types_of_trees(graph, trees)?;
     let index = GraphIndex::new(graph);
     let package = Package::read(graph, trees, OutsideLinks::default())?;
-    let context = graph.crate_context.as_ref();
-    let impls = match context.and_then(|context| context.used_std.as_ref()) {
-        Some(std) => package.impls_with(&[], &std.record)?,
-        None => package.impls(&[])?,
-    };
+    let impls = package.impls(&[])?;
     let library = graph.library_tree(trees);
     let library = library.and_then(|own| trees.iter().position(|tree| tree.root() == own.root()));
     let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));
