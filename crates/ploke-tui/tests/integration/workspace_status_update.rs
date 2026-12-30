@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -19,10 +19,13 @@ use tui::app_state::events::SystemEvent;
 use tui::app_state::handlers::indexing::index_workspace;
 use tui::app_state::{
     AppState, ChatState, ConfigState, RuntimeConfig, SystemState, scan_for_change_for_test,
-    scan_paths_for_change_for_test, workspace_status_for_test, workspace_update_for_test,
+    scan_paths_for_change_for_test, workspace_remove_for_test, workspace_status_for_test,
+    workspace_update_for_test,
 };
 use tui::chat_history::ChatHistory;
 use tui::event_bus::{EventBus, EventBusCaps};
+
+use crate::workspace_subset_remove::XdgConfigHomeGuard;
 
 /// A copy of `ws_fixture_01`. The tests here edit its files, and other tests read the original.
 fn private_workspace() -> (tempfile::TempDir, PathBuf) {
@@ -540,4 +543,144 @@ async fn workspace_status_reports_workspace_member_drift() {
         rendered.contains("nested/member_nested"),
         "workspace status output should identify the drifted member: {rendered}"
     );
+}
+
+/// Writes the member list of the workspace, and a package for each member that has none.
+fn set_members(root: &Path, members: &[&str]) {
+    let manifest = format!(
+        "[workspace]\nmembers = {members:?}\nresolver = \"2\"\n\n\
+         [workspace.package]\nversion = \"0.2.0\"\nedition = \"2024\"\nlicense = \"MIT\"\n\n\
+         [workspace.dependencies]\nws_fixture_root = {{ path = \"member_root\" }}\n"
+    );
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("write workspace manifest");
+    for member in members.iter().map(|member| root.join(member)) {
+        if member.exists() {
+            continue;
+        }
+        let name = member.file_name().unwrap().to_str().unwrap();
+        std::fs::create_dir_all(member.join("src")).expect("folder of the new member");
+        let package =
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+        std::fs::write(member.join("Cargo.toml"), package).expect("manifest of the new member");
+        std::fs::write(member.join("src/lib.rs"), "pub fn added() {}\n").expect("new member");
+    }
+}
+
+/// What `/workspace status` shows, and the error of `/workspace update` if it refuses.
+async fn status_and_update(state: &Arc<AppState>, bus: &Arc<EventBus>) -> (String, Option<String>) {
+    let before: Vec<_> = state.chat.read().await.messages.keys().copied().collect();
+    workspace_status_for_test(state, bus).await.expect("status");
+    let chat = state.chat.read().await;
+    let new = chat.messages.iter().filter(|(id, _)| !before.contains(id));
+    let status = new.map(|(_, message)| message.content.clone()).collect();
+    drop(chat);
+    let update = workspace_update_for_test(state, bus).await;
+    (status, update.err().map(|error| error.to_string()))
+}
+
+async fn indexed(root: &Path) -> (Arc<AppState>, Arc<EventBus>) {
+    let (state, bus) = (
+        build_state(),
+        Arc::new(EventBus::new(EventBusCaps::default())),
+    );
+    index_workspace(
+        &state,
+        &bus,
+        Some(IndexTargetDir::new(root.to_path_buf())),
+        true,
+    )
+    .await;
+    (state, bus)
+}
+
+const KEPT: &str = "member_root";
+const OTHER: &str = "nested/member_nested";
+
+#[tokio::test]
+async fn a_member_added_to_a_workspace_of_one_is_shown() {
+    let (_dir, root) = private_workspace();
+    set_members(&root, &[KEPT]);
+    let (state, bus) = indexed(&root).await;
+    set_members(&root, &[KEPT, "lamp"]);
+    let (status, refused) = status_and_update(&state, &bus).await;
+    assert!(
+        status.contains(&format!("- added {}", root.join("lamp").display())),
+        "{status}"
+    );
+    assert!(refused.is_some_and(|error| error.contains("added: 1")));
+}
+
+/// `/workspace rm` leaves one member of two loaded, then a third is added.
+#[tokio::test]
+async fn a_member_added_beside_an_unloaded_one_is_shown() {
+    let _config_lock = crate::workspace_registry_env_lock().lock().await;
+    let config = tempfile::tempdir().expect("temp config");
+    let _guard = XdgConfigHomeGuard::set_to(config.path());
+    let (_dir, root) = private_workspace();
+    let (state, bus) = indexed(&root).await;
+    let other = root.join(OTHER).display().to_string();
+    workspace_remove_for_test(&state, &bus, other)
+        .await
+        .expect("unload a member");
+    set_members(&root, &[KEPT, OTHER, "lamp"]);
+    let (status, refused) = status_and_update(&state, &bus).await;
+    assert!(
+        status.contains(&format!("- added {}", root.join("lamp").display())),
+        "{status}"
+    );
+    assert!(refused.is_some_and(|error| error.contains("added: 1")));
+}
+
+/// The update takes the list of loaded members from the manifest, also those that were unloaded.
+#[tokio::test]
+async fn an_update_does_not_list_an_unloaded_member() {
+    let _config_lock = crate::workspace_registry_env_lock().lock().await;
+    let config = tempfile::tempdir().expect("temp config");
+    let _guard = XdgConfigHomeGuard::set_to(config.path());
+    let (_dir, root) = private_workspace();
+    let (state, bus) = indexed(&root).await;
+    let other = root.join(OTHER).display().to_string();
+    workspace_remove_for_test(&state, &bus, other)
+        .await
+        .expect("unload a member");
+    std::fs::write(root.join(KEPT).join("src/lib.rs"), "pub fn edited() {}\n").expect("edit");
+    let (_, refused) = status_and_update(&state, &bus).await;
+    assert_eq!(refused, None);
+    let loaded = state.system.loaded_workspace_member_roots_for_test().await;
+    assert_eq!(loaded, [root.join(KEPT)]);
+}
+
+/// Two of three members stay loaded. That is no change of the manifest, so an edit is read as with all three.
+#[tokio::test]
+async fn an_update_works_beside_an_unloaded_member() {
+    let _config_lock = crate::workspace_registry_env_lock().lock().await;
+    let config = tempfile::tempdir().expect("temp config");
+    let _guard = XdgConfigHomeGuard::set_to(config.path());
+    let (_dir, root) = private_workspace();
+    set_members(&root, &[KEPT, OTHER, "lamp"]);
+    let (state, bus) = indexed(&root).await;
+    let other = root.join(OTHER).display().to_string();
+    workspace_remove_for_test(&state, &bus, other)
+        .await
+        .expect("unload a member");
+    std::fs::write(root.join(KEPT).join("src/lib.rs"), "pub fn edited() {}\n").expect("edit");
+    let (status, refused) = status_and_update(&state, &bus).await;
+    assert!(!status.contains("Workspace member drift"), "{status}");
+    assert_eq!(refused, None);
+
+    let mut loaded = state.system.loaded_workspace_member_roots_for_test().await;
+    loaded.sort();
+    assert_eq!(loaded, [root.join("lamp"), root.join(KEPT)]);
+    let stored = state.db.list_crate_context_rows().expect("crates");
+    let stored: BTreeSet<_> = stored.iter().map(|row| root.join(&row.root_path)).collect();
+    assert_eq!(stored, loaded.into_iter().collect());
+    let edited = "?[name] := *function { name @ 'NOW' }, name = 'edited'";
+    assert_eq!(state.db.raw_query(edited).expect("functions").rows.len(), 1);
+
+    // What the manifest really changed is still refused.
+    set_members(&root, &[KEPT, OTHER, "lamp", "torch"]);
+    let (status, refused) = status_and_update(&state, &bus).await;
+    let torch = format!("- added {}", root.join("torch").display());
+    assert!(status.contains(&torch), "{status}");
+    assert!(refused.is_some_and(|error| error.contains("added: 1")));
 }
