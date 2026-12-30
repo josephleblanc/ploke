@@ -66,7 +66,12 @@ pub(super) fn record_of(sources: &[Source<'_>]) -> Made<Known> {
     let (last, others) = members.split_last().ok_or_else(|| internal("no package"))?;
     let library = last.library.ok_or_else(|| internal("no library"))?;
     let others: Vec<_> = others.iter().collect();
-    let impls = last.impls(&others)?.swap_remove(library);
+    // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
+    let impls = last.impls_among(&others, super::known())?;
+    let impls = impls
+        .into_iter()
+        .nth(library)
+        .ok_or_else(|| internal("no library"))?;
     Maker::new(&impls, sources, &shelf)?.make()
 }
 

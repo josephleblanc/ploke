@@ -357,3 +357,58 @@ fn a_condition_that_cannot_be_read_is_undecided() {
         ["rustversion::any(edition(2024),nightly)"]
     );
 }
+
+/// The release of the last build, and before the first one that of a `rust-toolchain` file, if it is exact.
+#[test]
+fn a_release_is_known_from_a_build_or_an_exact_pin() {
+    let toml = |channel: &str| format!("[toolchain]\nchannel = \"{channel}\"\ncomponents = []\n");
+    let old = "app/rust-toolchain";
+    let new = "app/rust-toolchain.toml";
+    let above = "rust-toolchain.toml";
+    let built = r#"{"outputs":{"1":{"stdout":"rustc 1.99.0 (0123 2026-07-11)\n"}}}"#.to_string();
+    let path = "[toolchain]\npath = \"/opt/rust\"\n".to_string();
+    let host = "1.101.0-x86_64-unknown-linux-gnu";
+    let cases: [(&[(&str, String)], Option<&str>); 14] = [
+        (&[], None),
+        (&[(old, "1.101.0\n".into())], Some("1.101.0")),
+        (&[(old, toml("1.101.0"))], Some("1.101.0")),
+        (&[(new, toml("1.101.0"))], Some("1.101.0")),
+        (&[(new, toml(host))], Some("1.101.0")),
+        (&[(above, toml("1.101.0"))], Some("1.101.0")),
+        (&[(new, toml("stable"))], None),
+        (&[(new, toml("1.101"))], None),
+        (&[(new, toml("1.101.0-beta.3"))], None),
+        (&[(new, toml("nightly-2026-12-01"))], None),
+        (&[(new, path)], None),
+        // The nearest file counts, and the old name before the new one.
+        (&[(new, toml("stable")), (above, toml("1.101.0"))], None),
+        (&[(old, "stable".into()), (new, toml("1.101.0"))], None),
+        // What was built is what the code was checked with.
+        (
+            &[
+                ("app/target/.rustc_info.json", built),
+                (new, toml("1.101.0")),
+            ],
+            Some("1.99.0"),
+        ),
+    ];
+    for (added, release) in cases {
+        let folder = tempfile::tempdir().expect("a folder");
+        let app = folder.path().join("app");
+        let manifest = format!("{HEAD}edition = \"2021\"\n");
+        let mut files = vec![
+            ("app/Cargo.toml", manifest.as_str()),
+            ("app/src/lib.rs", ""),
+        ];
+        files.extend(added.iter().map(|(file, text)| (*file, text.as_str())));
+        for (file, text) in &files {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            std::fs::write(file, text).expect("a file");
+        }
+        let parsed = syn_parser::try_run_phases_and_merge(&app).expect("the package parses");
+        let graph = parsed.merged_graph.expect("a graph");
+        let context = graph.crate_context.as_ref().expect("a context");
+        assert_eq!(context.release.as_deref(), release, "{files:?}");
+    }
+}

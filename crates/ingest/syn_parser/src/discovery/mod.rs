@@ -270,7 +270,7 @@ pub fn run_discovery_phase_with_target(
         let standard = match release.as_deref() {
             Some(ploke_mbe::STANDARD_RELEASE) => "true",
             Some(_) => "other",
-            None => "false",
+            None => "unknown",
         };
         let standard = standard.to_string();
         let texts = texts.chain([&standard]);

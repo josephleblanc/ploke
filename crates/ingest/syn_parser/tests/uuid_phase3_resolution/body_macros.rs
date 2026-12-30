@@ -11,7 +11,7 @@ use syn_parser::parser::graph::GraphAccess;
 use syn_parser::resolve::impls::{self, CodeOwner, FieldLookup, impls_of_trees};
 use syn_parser::resolve::type_resolution_v2::bodies::{How, Lead};
 
-use super::body_names::{parse_with, reports, uses_of_parsed};
+use super::body_names::{parse_with, pin, reports, uses_of_parsed};
 
 /// Cargo writes this in a build. ploke only expands the macros of the standard library that it knows.
 pub(super) fn build_with(release: &str) -> impl Fn(&Path) {
@@ -223,6 +223,17 @@ fn macros_of_another_std_are_not_guessed() {
         gaps(&parse_with("2021", text, |_| {})),
         [NotExpanded::Standard]
     );
+    // Before the first build, an exact pin says the same as a build. A build goes first.
+    let pinned = |release: &str| gaps(&parse_with("2021", text, pin(release)));
+    assert_eq!(pinned("1.101.0"), []);
+    assert_eq!(pinned("1.100.0"), [NotExpanded::Standard]);
+    assert_eq!(pinned("stable"), [NotExpanded::Standard]);
+    let both = |folder: &Path| {
+        build_with("1.100.0")(folder);
+        pin("1.101.0")(folder);
+    };
+    let both = parse_with("2021", text, both);
+    assert_eq!(gaps(&both), [NotExpanded::Standard]);
 }
 
 /// `{x}` in a text is the `x` where the text was written.
@@ -381,16 +392,18 @@ impl Lamp { fn show(&self) { print!(\"{self:?}\"); } }";
 }
 
 /// What ploke knows of `std` is a list for one release. For a project of another one, an answer that can rest on it is not
-/// whole.
+/// whole, and neither for a project that does not say which it has.
 #[test]
 fn no_answer_is_whole_with_the_list_of_another_release() {
     let text = "\
 fn helper() {}
 struct Lamp { on: bool }
+trait Glow { fn glow(&self); }
+impl Glow for Lamp { fn glow(&self) {} }
 impl Lamp { fn new() -> Self { Lamp { on: true } } }
-fn ask(x: Lamp) { helper(); Lamp::new(); }";
-    let answers = |release: &str| {
-        let output = parse_with("2021", text, build_with(release));
+fn ask(x: Lamp, y: &dyn Glow) { helper(); Lamp::new(); }";
+    let answers = |add: &dyn Fn(&Path)| {
+        let output = parse_with("2021", text, add);
         let is_call = |kind| matches!(kind, UseKind::Call);
         let calls = uses_of_parsed(&output, text, is_call);
 
@@ -405,6 +418,19 @@ fn ask(x: Lamp) { helper(); Lamp::new(); }";
         let is_all = |found: &dyn std::fmt::Debug| format!("{found:?}").starts_with("All");
         let copy = impls.std_trait("marker::Copy", Vec::new(), &lamp);
         let copy = copy.expect("a trait");
+        let new = graph.impls().iter().flat_map(|node| &node.methods);
+        let new = new.filter(|node| node.name == "new").next();
+        let new = new.expect("a method").id;
+        let glow = impls.type_at(&site, ask.parameters[1].type_id);
+        let glow = impls.method(&site, &glow.expect("a type"), "glow", &[]);
+        let glow = match glow.expect("a method") {
+            Answer::All(found) => found,
+            Answer::AtLeast(some) => some.found,
+        };
+        let gap = match impls.holds(&[], &lamp, &copy).expect("an answer") {
+            impls::Answer::Undecided(doubts) => Some(impls.reason(&doubts[0])),
+            _ => None,
+        };
 
         let whole = [
             is_all(&impls.steps(&site, &lamp).expect("steps")),
@@ -417,17 +443,24 @@ fn ask(x: Lamp) { helper(); Lamp::new(); }";
                 impls.holds(&[], &lamp, &copy).expect("an answer"),
                 impls::Answer::No
             ),
+            is_all(&impls.reach(glow.one().expect("a method"))),
+            is_all(&impls.normal(&[], &lamp).expect("a type")),
+            is_all(&impls.method_output(new, None, &[]).expect("a type")),
+            is_all(&impls.function_output(ask.id, &[]).expect("a type")),
         ];
-        (calls, whole)
+        (calls, whole, gap)
     };
-    let known = ["helper Call Function@1", "Lamp::new Call Method@3"];
-    assert_eq!(
-        answers("1.101.0"),
-        (known.map(str::to_string).to_vec(), [true; 4])
-    );
-    let other = ["helper Call Function@1", "Lamp::new Call Method@3, ? doubt"];
-    assert_eq!(
-        answers("1.100.0"),
-        (other.map(str::to_string).to_vec(), [false; 4])
-    );
+    let known = ["helper Call Function@1", "Lamp::new Call Method@5"];
+    let known = (known.map(str::to_string).to_vec(), [true; 8], None);
+    assert_eq!(answers(&build_with("1.101.0")), known);
+    assert_eq!(answers(&pin("1.101.0")), known);
+    let other = ["helper Call Function@1", "Lamp::new Call Method@5, ? doubt"];
+    let other = other.map(str::to_string).to_vec();
+    let open = |gap: &str| (other.clone(), [false; 8], Some(gap.to_string()));
+    let gap = "std of another release of Rust";
+    assert_eq!(answers(&build_with("1.100.0")), open(gap));
+    assert_eq!(answers(&pin("1.100.0")), open(gap));
+    let gap = "the release of Rust is not known";
+    assert_eq!(answers(&|_| ()), open(gap));
+    assert_eq!(answers(&pin("stable")), open(gap));
 }
