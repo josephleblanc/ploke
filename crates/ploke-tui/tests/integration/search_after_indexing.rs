@@ -99,9 +99,12 @@ impl Indexed {
         }
     }
 
+    pub(crate) fn root(&self) -> PathBuf {
+        std::fs::canonicalize(self.package.path()).expect("canonical root")
+    }
+
     pub(crate) async fn index(&self, needs_parse: bool) {
-        let root = std::fs::canonicalize(self.package.path()).expect("canonical root");
-        let target = Some(IndexTargetDir::new(root));
+        let target = Some(IndexTargetDir::new(self.root()));
         index_workspace(&self.state, &self.event_bus, target, needs_parse).await;
     }
 

@@ -1902,7 +1902,6 @@ mod tests {
     use ploke_transform::schema::crate_node::CrateContextSchema;
     use tempfile::TempDir;
 
-    const HNSW_SUFFIX: &str = ":hnsw_idx";
     use crate::test_support::config_home_lock;
     use crate::user_config::PLOKE_WORKSPACE_REGISTRY_PATH_ENV;
 
@@ -2143,10 +2142,10 @@ mod tests {
             1
         );
 
-        let hnsw_rel = format!("{}{}", target_set.rel_name(), HNSW_SUFFIX);
+        let hnsw_rel = target_set.hnsw_rel_name();
         let rels = fresh_state.db.relations_vec().expect("relations");
         assert!(
-            rels.iter().any(|r| r == &hnsw_rel),
+            rels.iter().any(|r| r == hnsw_rel.as_ref()),
             "HNSW index for restored set should exist"
         );
 

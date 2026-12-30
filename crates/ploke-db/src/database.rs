@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, RwLock};
 use std::{ops::Deref, panic::Location, path::Path};
 
@@ -15,6 +15,7 @@ use crate::multi_embedding::db_ext::{
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
+use crate::multi_embedding::vector_index::{VectorIndex, is_index_table};
 use crate::result::get_pos;
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use itertools::Itertools;
@@ -368,6 +369,21 @@ impl Database {
         ids: &BTreeSet<Uuid>,
     ) -> Result<BTreeMap<String, NamedRows>, DbError> {
         Ok(Self::rows_to_write(&self.search_rows_of(ids)?, "RETRACT"))
+    }
+
+    /// Takes items whose vectors are retracted out of the vector index of each model, where they would take the
+    /// places of current ones. The tables of embeddings keep the vectors as history.
+    pub(crate) fn leave_index(&self, items: &BTreeSet<Uuid>) -> Result<(), DbError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        for table in self.list_embedding_vector_relations()? {
+            let index = VectorIndex::of(self, &table);
+            if index.exists()? {
+                index.leave(items)?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes rows of several tables in one transaction.
@@ -832,9 +848,7 @@ impl Database {
             return Ok(false);
         }
 
-        let script = format!("::hnsw drop {}", active_set.hnsw_rel_name());
-        self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
+        VectorIndex::of(self, active_set.rel_name.as_ref()).remove()?;
         Ok(true)
     }
 
@@ -1150,7 +1164,7 @@ impl Database {
         Ok(self
             .relations_vec()?
             .into_iter()
-            .filter(|r| !r.starts_with("compilation_unit"))
+            .filter(|r| !r.starts_with("compilation_unit") && !is_index_table(r))
             .collect())
     }
 
@@ -2324,6 +2338,8 @@ desc[id] := parent_of[id, parent], desc[parent]
             self.update_workspace_metadata_after_namespace_removal(&removed_root_path)?;
 
         let hnsw_invalidated = self.invalidate_active_hnsw_index()?;
+        // The indices of other models are still there
+        self.leave_index(&change.removed)?;
 
         Ok(NamespaceRemovalResult {
             removed_namespace: inventory.crate_context.namespace,
@@ -2651,6 +2667,31 @@ desc[id] := parent_of[id, parent], desc[parent]
         let active_embedding_set = self.with_active_set(|set| set.clone())?;
         self.deref()
             .get_nodes_ordered_for_set(nodes, &active_embedding_set)
+    }
+
+    /// The vectors that these items have now in the active set. Items without one are left out.
+    pub fn current_vectors(
+        &self,
+        items: &BTreeSet<Uuid>,
+    ) -> Result<HashMap<Uuid, Vec<f32>>, DbError> {
+        if items.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let set = self.with_active_set(|set| set.clone())?;
+        let script = format!(
+            "wanted[node_id] <- $ids
+             ?[node_id, vector] := wanted[node_id], *{}{{ node_id, vector @ 'NOW' }}",
+            set.rel_name
+        );
+        let found =
+            self.run_script(&script, Self::ids_param(items), ScriptMutability::Immutable)?;
+        let of_row = |row: &Vec<DataValue>| match &row[1] {
+            DataValue::Vec(Vector::F32(parts)) => Ok((to_uuid(&row[0])?, parts.to_vec())),
+            other => Err(DbError::QueryExecution(format!(
+                "expected a vector of `F32`, found {other:?}"
+            ))),
+        };
+        found.rows.iter().map(of_row).collect()
     }
 
     /// Those of `items` that have an embedding in the active set.

@@ -1,5 +1,5 @@
 //! After any change, a rescan and a full index each leave the rows that a fresh index would, and keyword search
-//! then finds the same with the same scores.
+//! then finds the same with the same scores. After the next indexing, the vectors are the same too.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -50,15 +50,25 @@ const DOOMED: &str = "pub enum Doom { Near { days: u8 }, Far }\npub fn doomed() 
 /// Every current row of the code graph. What search derives from it is left out.
 fn graph_rows(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
     let vectors = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
-    let derived = [
-        "bm25_doc_meta",
-        "embedding_set",
-        "active_embedding_set",
-        &vectors,
-    ];
+    let derived = ["bm25_doc_meta", "embedding_set", "active_embedding_set"];
+    rows_of(db, |relation| {
+        !derived.contains(&relation) && !relation.starts_with(&vectors)
+    })
+}
+
+/// The current embeddings, and the tables of the vector index.
+fn vector_rows(db: &Database) -> BTreeMap<String, BTreeSet<String>> {
+    let vectors = db.with_active_set(|set| set.rel_name.to_string()).unwrap();
+    let rows = rows_of(db, |relation| relation.starts_with(&vectors));
+    assert_eq!(rows.len(), 4, "{:?}", rows.keys());
+    assert!(rows.values().all(|rows| !rows.is_empty()));
+    rows
+}
+
+fn rows_of(db: &Database, wanted: impl Fn(&str) -> bool) -> BTreeMap<String, BTreeSet<String>> {
     let mut rows = BTreeMap::new();
     for relation in db.relations_vec().expect("relations") {
-        if relation.contains(':') || derived.contains(&relation.as_str()) {
+        if relation.contains(':') || !wanted(&relation) {
             continue;
         }
         let columns = db
@@ -86,7 +96,15 @@ fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
         !expected["function"].is_empty(),
         "{label}: the fresh index is empty"
     );
-    for (relation, expected) in &expected {
+    assert_equal(label, &current, &expected);
+}
+
+fn assert_equal(
+    label: &str,
+    current: &BTreeMap<String, BTreeSet<String>>,
+    expected: &BTreeMap<String, BTreeSet<String>>,
+) {
+    for (relation, expected) in expected {
         let current = &current[relation];
         let lost = expected.difference(current).collect::<Vec<_>>();
         let left = current.difference(expected).collect::<Vec<_>>();
@@ -143,6 +161,9 @@ async fn check(label: &str, change: impl Fn(&Path)) {
     // As the app does after a scan.
     rescanned.index(false).await;
     assert_eq!(hits(&rescanned).await, expected, "{label}, rescan");
+    let vectors = vector_rows(&fresh.state.db);
+    let current = vector_rows(&rescanned.state.db);
+    assert_equal(&format!("{label}, rescan"), &current, &vectors);
 
     reindexed.index(true).await;
     assert_same_rows(
@@ -151,6 +172,8 @@ async fn check(label: &str, change: impl Fn(&Path)) {
         &fresh.state.db,
     );
     assert_eq!(hits(&reindexed).await, expected, "{label}, full index");
+    let current = vector_rows(&reindexed.state.db);
+    assert_equal(&format!("{label}, full index"), &current, &vectors);
 }
 
 fn write(root: &Path, file: &str, text: &str) {

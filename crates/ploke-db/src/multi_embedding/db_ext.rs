@@ -19,7 +19,10 @@ use crate::{
     Database, DbError, NodeType, QueryResult, TypedEmbedData, create_index_for_set,
     database::{HNSW_SUFFIX, to_usize, to_uuid},
     item_text::{items_in_files, items_of_type},
-    multi_embedding::schema::{CozoEmbeddingSetExt, EmbeddingSetExt, EmbeddingVector},
+    multi_embedding::{
+        schema::{CozoEmbeddingSetExt, EmbeddingSetExt, EmbeddingVector},
+        vector_index::VectorIndex,
+    },
     query::builder::EMBEDDABLE_NODES_NOW,
 };
 
@@ -771,6 +774,13 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
             return Ok(());
         }
 
+        let index = VectorIndex::of(self, embedding_set.rel_name.as_ref());
+        let vectors = updates.iter().map(|(id, vector)| (*id, vector.as_slice()));
+        let steps = match index.exists()? {
+            true => Some(index.steps_to_put(vectors)),
+            false => None,
+        };
+
         // Convert updates into cozo-friendly values after validation.
         let mut updates_data = Vec::with_capacity(updates.len());
         for (node_id, vector) in updates {
@@ -779,8 +789,12 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
             updates_data.push(vector.into_cozo_datavalue());
         }
 
-        let params = BTreeMap::from([("updates".to_string(), DataValue::List(updates_data))]);
-        let script = embedding_set.script_put_vector_with_param_batch();
+        let mut params = BTreeMap::from([("updates".to_string(), DataValue::List(updates_data))]);
+        let mut script = embedding_set.script_put_vector_with_param_batch();
+        if let Some((steps, more)) = steps {
+            script.push_str(&steps);
+            params.extend(more);
+        }
 
         self.run_script(&script, params, ScriptMutability::Mutable)
             .map_err(DbError::from)?;
