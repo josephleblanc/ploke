@@ -3,8 +3,64 @@
 Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, with its services wired as at start-up and a stand-in for the embedding service, and ask what a user or a model would ask. No provider is called.
 
 - Checks: [`tools/app-checks`](tools/app-checks). `D1` to `D15` are the 170 of the comparison of 2026-12-29 (151, and 19 for made items). `D16` to `D25` (91) are new.
+  `D26` to `D36` (61) are what a user does in a day: files renamed, another branch, edits during indexing, cancel, moved folders.
 - Results, one line for each check: [`results.tsv`](tools/app-checks/results.tsv).
 - Those that need no save or second package are also ordinary tests: `crates/ploke-tui/tests/integration/made_items.rs` (11 tests, 6 ignored with the reason).
+
+## Lane `leftapp`, 2026-12-30
+
+319 of 323 are right on `3b4b1335e`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`), and D28.3: a run during which a file is saved fails, see below. D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
+
+Repaired, each with a test in the suites:
+
+| Checks | Before | After |
+|---|---|---|
+| D10.1 | Each start and each run of the indexer added a row to `embedding_set`, each save one to `active_embedding_set`. The current row was the right one, so only the history grew | A row is written if it differs |
+| D12 | Docs of files (`//!`, of every module and not only the root) and of impls were stored and not in the keyword index | Found by their words, shown with file and path, without the code. They have no vector |
+| D30 | `/index pause`, `resume` and `cancel` did nothing. The sender for them was never kept | They work from the next batch on. A cancel is told with the number of items left |
+| D28.5 | An edit or a second `/index` during a run started another one that embedded the same items (18 requests instead of 10) | One run at a time |
+| D33, D36.2 | Word search answered `bm25 index not ready` until all vectors were made, and for good if the service failed | The keyword index is made first |
+| D31.1 | A member added to the workspace was passed over without a word until `/workspace status` | Told once, at the next message |
+| D34.5 | A save whose folder is gone was loaded as a success | A warning with the way out |
+
+Found by reading, repaired with these: a paused run would have skipped items; a cancelled run counted as completed if an earlier run of the session had done enough items.
+
+### Errors of before: two stay, one is told otherwise
+
+| Before | Now | For the owner, on `wren/m-leftapp-owner` |
+|---|---|---|
+| The task that watches a run of the indexer panicked after 20 minutes, with `Test timed out without completion signal`. The run itself went on | The same limit. The user gets an error: `Indexing has no end after 20 minutes. The run itself goes on: ..`. The run keeps its turn, so the next `/index` waits for it | An error only if there was no progress for some minutes |
+| A run that found fewer items than it counted at its start ended as cancelled, shown as `Indexing failed`. Only in the first run of a session, since the items of all runs were added up | Failed, in each run: `` N items were deleted while indexing ran; run `/index` again `` | Completed, with a note |
+| A cancelled run was shown as `Indexing failed` | `Indexing cancelled`, with the number of items left | |
+
+Repaired after that, from the list of what was left:
+
+| Checks | Before | After |
+|---|---|---|
+| D33.3 | `code_item_lookup` and `code_item_edges` gave an item whole: 409,060 bytes for a table of 60,000 numbers | Cut at 32 KiB, as `read_file` is, at the end of a line. The last line says how much is shown and with which `start_line` `read_file` goes on. For an item that a macro made, that no file has the rest |
+| D32.6 | A package that did not parse when it was indexed was not read by later messages, and nothing said so | The next message says it once, with the command |
+| D31.4 | A deleted member repeated a parse error with the advice to run `cargo check` | Still an error at each message: the package is not there any more, and `/index` reads the workspace without it |
+| D35.7 | `/index crate <name>` said `Internal state error` | No such crate is loaded, and there is no such folder |
+| D36.1 | `Temporary stopgap; fix the underlying setup issue before the next release` | `Indexing failed: <cause>`. The old text is still in the log. The two tests that wanted its words want the cause now, one the whole message and one the file |
+| D35.8 | The search tool without a package named a missing table | `No workspace is loaded.` (by the merge, not by this lane) |
+
+### A panic in a task (F144)
+
+A panic was planted in each place by a test. Nothing in the product makes one.
+
+| Where | Before | After |
+|---|---|---|
+| Parse, store, or the rest of `/index` | No message, a progress bar without end | `Indexing failed: .. while reading <package>: <file>: <text>`. The rows stay, the next `/index` works |
+| A run of the indexer, and an error of its first or last step | Only in the log, or not at all | `Indexing failed: <text>` |
+| Any command | No command was taken any more until a restart | An error with the name of the command, and the next one is taken |
+| A tool | The model waited until the limit of the tool | The tool has failed, with the text |
+| The keyword index | Each later `/index` failed until a restart | This run fails, the next one makes it |
+| The other 31 places where the app starts a task that nobody waits for | Nothing | An error that says what stopped (`spawn_told` in `ploke-tui/src/panics.rs`) |
+| The hook for panics | Put the terminal back for a panic of any thread, and printed nothing | Only for the thread that runs the app, and prints it. Others go to the log |
+
+Can still end without a message: the thread that watches files in `ploke-io` (the app does not start it), and the keyword service by a panic in a search: that search and the later ones fail with an error. An overflow of the stack ends the app, and no code can catch it. The long tasks, such as the manager of the language model, are told and not started again.
+
+Left: `#![doc = include_str!(..)]` is not read, and docs of `use` items are stored and not searched.
 
 ## Merged at `2fe536c83`, 2026-12-30 02:12
 

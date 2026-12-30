@@ -6,15 +6,15 @@
 //! add rows that must change with them. Everything is written in one transaction.
 
 use std::cell::{Ref, RefCell};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
-use syn_parser::SkippedTarget;
 use syn_parser::parser::UnreadFile;
 use syn_parser::parser::nodes::UnreadItem;
+use syn_parser::{SkippedTarget, UnparsedFile};
 use uuid::Uuid;
 
 use crate::error::TransformError;
@@ -60,6 +60,8 @@ pub struct CrateChange {
     pub unread_files: Vec<UnreadFile>,
     /// Items that the parser cannot read. The table `unread_item` has them.
     pub unread_items: Vec<UnreadItem>,
+    /// See `ParsedCodeGraph::unused_files`.
+    pub unused_files: Vec<UnparsedFile>,
 }
 
 /// The differences between a parsed crate and the stored one, not written yet.
@@ -127,7 +129,15 @@ impl PutRow for Db<MemStorage> {
 type Tables = BTreeMap<String, (Table, Sheet)>;
 
 /// The rows of one parsed crate, in memory.
-pub(super) struct ParsedRows(RefCell<Tables>);
+pub(super) struct ParsedRows<'d> {
+    db: &'d Db<MemStorage>,
+    /// The tables that can still get rows.
+    open: RefCell<Tables>,
+    /// What came out for the others.
+    compared: RefCell<Option<Comparison>>,
+    /// The names of the items in those, for errors.
+    names: RefCell<HashMap<Uuid, DataValue>>,
+}
 
 /// The new rows of a table. A row is one allocation from here to the import: its keys, `at`, and its values.
 #[derive(Default)]
@@ -158,23 +168,61 @@ impl Sheet {
     }
 }
 
-impl ParsedRows {
-    pub(super) fn new() -> Result<Self, TransformError> {
+impl<'d> ParsedRows<'d> {
+    /// `db`: where the crate will be stored.
+    pub(super) fn new(db: &'d Db<MemStorage>) -> Result<Self, TransformError> {
         let tables = crate_tables()?
             .iter()
             .map(|table| (table.name.clone(), (table.clone(), Sheet::default())));
-        Ok(Self(RefCell::new(tables.collect())))
+        Ok(Self {
+            db,
+            open: RefCell::new(tables.collect()),
+            compared: RefCell::default(),
+            names: RefCell::default(),
+        })
+    }
+
+    /// Compares tables that have all their rows with the stored ones, and drops every row that is stored already. So the
+    /// rows of a large crate are not all held at once. The row of the crate has to be there. A row that is put into
+    /// one of these tables later is an error.
+    pub(super) fn complete<T: AsRef<str>>(&self, tables: &[T]) -> Result<(), TransformError> {
+        let mut compared = self.compared.borrow_mut();
+        let compared = match &mut *compared {
+            Some(compared) => compared,
+            none => {
+                self.settle(CrateContextSchema::SCHEMA.relation)?;
+                let (namespace, replaced) = replaced_crates(self.db, &self.open.borrow())?;
+                none.insert(Comparison::new(self.db, namespace, replaced)?)
+            }
+        };
+        for name in tables.iter().map(AsRef::as_ref) {
+            self.settle(name)?;
+            let table = self.open.borrow_mut().remove(name);
+            let (table, sheet) = table.ok_or_else(|| no_table(name))?;
+            if let (1, Ok(place)) = (table.keys.len(), table.place_of("name")) {
+                let mut names = self.names.borrow_mut();
+                for row in &sheet.rows {
+                    names.insert(first_id(row)?, row[place].clone());
+                }
+            }
+            compared.add(self.db, table, sheet.rows)?;
+        }
+        Ok(())
     }
 
     /// Puts the rows of a table in order. Two rows with one key are an error.
     fn settle(&self, table: &str) -> Result<(), TransformError> {
-        let mut tables = self.0.borrow_mut();
+        let mut tables = self.open.borrow_mut();
         let (table, sheet) = tables.get_mut(table).ok_or_else(|| no_table(table))?;
         let Some(rows) = sheet.settle(table.keys.len()) else {
             return Ok(());
         };
         let table = table.clone();
-        Err(two_contents(&tables, table, &rows))
+        let names = Names {
+            open: &tables,
+            compared: &self.names.borrow(),
+        };
+        Err(two_contents(&names, table, &rows))
     }
 
     /// Some columns of all rows of a table, in the order of the keys. No row can be put before the iterator is dropped.
@@ -184,7 +232,7 @@ impl ParsedRows {
         columns: [&str; N],
     ) -> Result<impl Iterator<Item = [DataValue; N]>, TransformError> {
         self.settle(table)?;
-        let tables = self.0.borrow();
+        let tables = self.open.borrow();
         let (table, sheet) = tables.get(table).ok_or_else(|| no_table(table))?;
         let mut places = [0; N];
         for (place, column) in places.iter_mut().zip(columns) {
@@ -198,13 +246,13 @@ impl ParsedRows {
 }
 
 /// The same row may come twice. Another one with its key is an error, which [`Sheet::settle`] finds.
-impl PutRow for ParsedRows {
+impl PutRow for ParsedRows<'_> {
     fn put_row<C: AsRef<str>>(
         &self,
         table: &str,
         row: impl IntoIterator<Item = (C, DataValue)>,
     ) -> Result<(), TransformError> {
-        let mut tables = self.0.borrow_mut();
+        let mut tables = self.open.borrow_mut();
         let (table, sheet) = tables.get_mut(table).ok_or_else(|| no_table(table))?;
         sheet.rows.push(table.lay_out(row)?);
         sheet.is_settled = false;
@@ -213,7 +261,7 @@ impl PutRow for ParsedRows {
 }
 
 /// Describes two rows by their key, their names and the columns in which they differ.
-fn two_contents(tables: &Tables, table: Table, rows: &[Vec<DataValue>; 2]) -> TransformError {
+fn two_contents(names: &Names, table: Table, rows: &[Vec<DataValue>; 2]) -> TransformError {
     let key = &rows[0][..table.keys.len()];
     let rows = [&rows[0], &rows[1]].map(|row| table.vals_of(row));
     let describe = |column: &String, value: &DataValue| {
@@ -221,7 +269,7 @@ fn two_contents(tables: &Tables, table: Table, rows: &[Vec<DataValue>; 2]) -> Tr
             DataValue::Uuid(id) => id.0.to_string(),
             other => other.to_string().chars().take(200).collect(),
         };
-        match name_of(tables, value) {
+        match names.of(value) {
             Some(name) => format!("{column} {text} (`{name}`)"),
             None => format!("{column} {text}"),
         }
@@ -233,8 +281,8 @@ fn two_contents(tables: &Tables, table: Table, rows: &[Vec<DataValue>; 2]) -> Tr
             .map(|(i, column)| describe(column, &row[i]))
             .join(", ")
     };
-    let package = tables.get(CrateContextSchema::SCHEMA.relation);
-    let package = package.and_then(|(_, crates)| name_of(tables, crates.rows.first()?.first()?));
+    let package = names.open.get(CrateContextSchema::SCHEMA.relation);
+    let package = package.and_then(|(_, crates)| names.of(crates.rows.first()?.first()?));
     let keys = table.keys.iter().zip(key);
     TransformError::TwoContents {
         package: package.unwrap_or_default(),
@@ -246,77 +294,146 @@ fn two_contents(tables: &Tables, table: Table, rows: &[Vec<DataValue>; 2]) -> Tr
     }
 }
 
-/// The name of the item or package with this ID, if its row is there already.
-fn name_of(tables: &Tables, id: &DataValue) -> Option<String> {
-    let mut tables = tables.values().filter(|(table, _)| table.keys.len() == 1);
-    tables.find_map(|(table, sheet)| {
-        let name = table.place_of("name").ok()?;
-        let row = sheet.rows.iter().find(|row| row[0] == *id)?;
-        row[name].get_str().map(str::to_string)
-    })
+/// See [`ParsedRows`].
+struct Names<'a> {
+    open: &'a Tables,
+    compared: &'a HashMap<Uuid, DataValue>,
+}
+
+impl Names<'_> {
+    /// The name of the item or package with this ID, if its row is there already.
+    fn of(&self, id: &DataValue) -> Option<String> {
+        let compared = |id| self.compared.get(&id)?.get_str().map(str::to_string);
+        if let Some(name) = first_id(std::slice::from_ref(id)).ok().and_then(compared) {
+            return Some(name);
+        }
+        let mut tables = self
+            .open
+            .values()
+            .filter(|(table, _)| table.keys.len() == 1);
+        tables.find_map(|(table, sheet)| {
+            let name = table.place_of("name").ok()?;
+            let row = sheet.rows.iter().find(|row| row[0] == *id)?;
+            row[name].get_str().map(str::to_string)
+        })
+    }
 }
 
 fn no_table(name: &str) -> TransformError {
-    TransformError::SchemaValidation(format!("no table `{name}` for parsed crates"))
+    let is_known = crate_tables().is_ok_and(|tables| tables.iter().any(|table| table.name == name));
+    TransformError::SchemaValidation(match is_known {
+        true => format!("the table `{name}` was compared before it had all its rows"),
+        false => format!("no table `{name}` for parsed crates"),
+    })
 }
 
 /// What has to be written to make the rows of one crate in `db` equal to those in `parsed`, which holds
 /// only that crate.
-pub(super) fn compare_crate(
-    db: &Db<MemStorage>,
-    parsed: ParsedRows,
-) -> Result<CrateUpdate, TransformError> {
-    for table in crate_tables()? {
-        parsed.settle(&table.name)?;
+pub(super) fn compare_crate(parsed: ParsedRows) -> Result<CrateUpdate, TransformError> {
+    let left: Vec<_> = parsed.open.borrow().keys().cloned().collect();
+    for table in &left {
+        parsed.settle(table)?;
     }
-    let (namespace, replaced) = replaced_crates(db, &parsed)?;
-    differences(db, parsed, namespace, replaced)
+    let is_link = |table: &String| LINK_TABLES.contains(&table.as_str());
+    let (links, tables): (Vec<_>, Vec<_>) = left.into_iter().partition(is_link);
+    parsed.complete(&tables)?;
+    // The links are last: one stays for now if its source does.
+    parsed.complete(&links)?;
+    let compared = parsed.compared.into_inner();
+    Ok(compared.expect("made for the first table").finish())
 }
 
 /// Removes every row of a crate.
 pub fn remove_crate(db: &Db<MemStorage>, namespace: Uuid) -> Result<CrateChange, TransformError> {
-    let replaced = BTreeSet::from([namespace]);
-    differences(db, ParsedRows::new()?, namespace, replaced)?.write(db)
+    let parsed = ParsedRows::new(db)?;
+    let comparison = Comparison::new(db, namespace, BTreeSet::from([namespace]))?;
+    parsed.compared.replace(Some(comparison));
+    compare_crate(parsed)?.write(db)
 }
 
-fn differences(
-    db: &Db<MemStorage>,
-    parsed: ParsedRows,
+/// The differences of the tables that were compared.
+struct Comparison {
     namespace: Uuid,
+    /// The stored crates that this one takes the place of.
     replaced: BTreeSet<Uuid>,
-) -> Result<CrateUpdate, TransformError> {
-    let mut change = CrateChange {
-        crates: replaced.iter().copied().chain([namespace]).collect(),
-        ..CrateChange::default()
-    };
-    let mut writes = BTreeMap::new();
+    /// The stored lists that do not stay as they are.
+    stored: StoredCrates,
+    /// The lists in their place.
+    lists: Rows,
+    ids: Vec<Uuid>,
+    /// IDs that a table no longer has. Another one can have them.
+    gone: BTreeSet<Uuid>,
+    change: CrateChange,
+    writes: BTreeMap<String, NamedRows>,
+}
 
-    let stored = StoredCrates::read(db, &replaced)?;
-    let mut ids = BTreeSet::new();
-    let mut lists = Rows::new();
-    let tables = parsed.0.into_inner().into_values();
-    let is_link = |table: &Table| LINK_TABLES.contains(&table.name.as_str());
-    let (links, tables): (Vec<_>, Vec<_>) = tables.partition(|(table, _)| is_link(table));
-    // The links are last: one stays for now if its source does.
-    for (table, sheet) in tables.into_iter().chain(links) {
-        let mut new = sheet.rows;
-        let old = stored.sorted_rows(db, &table)?;
-        if is_link(&table) {
-            for row in &old {
-                if ids.contains(&first_id(row)?) {
-                    new.push(table.with_time(row.clone(), "ASSERT"));
+impl Comparison {
+    fn new(
+        db: &Db<MemStorage>,
+        namespace: Uuid,
+        replaced: BTreeSet<Uuid>,
+    ) -> Result<Self, TransformError> {
+        StoredCrates::check(db, &replaced)?;
+        Ok(Self {
+            namespace,
+            stored: StoredCrates::default(),
+            lists: Rows::new(),
+            ids: Vec::new(),
+            gone: BTreeSet::new(),
+            change: CrateChange {
+                crates: replaced.iter().copied().chain([namespace]).collect(),
+                ..CrateChange::default()
+            },
+            writes: BTreeMap::new(),
+            replaced,
+        })
+    }
+
+    /// Takes the new rows of a table, in the order of their keys.
+    fn add(
+        &mut self,
+        db: &Db<MemStorage>,
+        table: Table,
+        mut new: Vec<Vec<DataValue>>,
+    ) -> Result<(), TransformError> {
+        let mut stored = StoredCrates::default();
+        for namespace in &self.replaced {
+            stored.add_lists(db, *namespace, &[&table.name])?;
+        }
+        let stored_ids = stored.ids_in.remove(table.name.as_str());
+        let stored_ids = stored_ids.unwrap_or_default();
+        if LINK_TABLES.contains(&table.name.as_str()) {
+            self.ids.sort_unstable();
+            self.ids.dedup();
+            for row in table.read_in_order(db, &stored_ids) {
+                let row = row?;
+                if self.ids.binary_search(&first_id(&row)?).is_ok() {
+                    new.push(table.with_time(row, "ASSERT"));
                 }
             }
         }
-        let ids_here: BTreeSet<_> = new.iter().map(|row| first_id(row)).try_collect()?;
-        if !ids_here.is_empty() {
-            let key = vec![uuid_value(namespace), table.name.as_str().into()];
-            let list = ids_here.iter().copied().map(uuid_value).collect();
-            lists.insert(key, vec![DataValue::List(list)]);
-            ids.extend(ids_here);
+        let mut ids: Vec<_> = new.iter().map(|row| first_id(row)).try_collect()?;
+        ids.sort_unstable();
+        ids.dedup();
+        let gone = stored_ids.iter().copied();
+        let gone = gone.filter(|id| ids.binary_search(id).is_err());
+        self.gone.extend(gone);
+        if !ids.is_empty() {
+            let key = vec![uuid_value(self.namespace), table.name.as_str().into()];
+            let list = ids.iter().copied().map(uuid_value).collect();
+            let list = vec![DataValue::List(list)];
+            if stored.lists.get(&key) == Some(&list) {
+                stored.lists.remove(&key);
+            } else {
+                self.lists.insert(key, list);
+            }
+            self.ids.extend(ids);
         }
+        self.stored.lists.append(&mut stored.lists);
         let hash = table.place_of("tracking_hash").ok();
         let is_files = table.name == FileModuleNodeSchema::SCHEMA.relation;
+        let change = &mut self.change;
+        let old = table.read_in_order(db, &stored_ids);
         let rows = table.changes(old, new, |before, after| {
             if let (Some(hash), Some(before), Some(after)) = (hash, before, after)
                 // The stored row has no `at`.
@@ -331,15 +448,29 @@ fn differences(
         })?;
         change.rows += rows.len();
         if !rows.is_empty() {
-            writes.insert(table.name.clone(), NamedRows::new(table.headers(), rows));
+            let rows = NamedRows::new(table.headers(), rows);
+            self.writes.insert(table.name, rows);
         }
+        Ok(())
     }
-    let stored_ids = stored.ids_in.values().flatten();
-    change.removed = stored_ids.filter(|id| !ids.contains(id)).copied().collect();
-    change.rows += stored.push_changes(lists, &mut writes);
-    change.is_seen_by_others = is_seen_by_others(&writes);
 
-    Ok(CrateUpdate { change, writes })
+    fn finish(self) -> CrateUpdate {
+        let Self {
+            stored,
+            lists,
+            mut ids,
+            mut gone,
+            mut change,
+            mut writes,
+            ..
+        } = self;
+        ids.sort_unstable();
+        gone.retain(|id| ids.binary_search(id).is_err());
+        change.removed = gone;
+        change.rows += stored.push_changes(lists, &mut writes);
+        change.is_seen_by_others = is_seen_by_others(&writes);
+        CrateUpdate { change, writes }
+    }
 }
 
 fn uuid_value(id: Uuid) -> DataValue {
@@ -347,6 +478,7 @@ fn uuid_value(id: Uuid) -> DataValue {
 }
 
 /// Which IDs some stored crates have, and in which tables.
+#[derive(Default)]
 struct StoredCrates {
     /// The rows of [`CrateIds`].
     lists: Rows,
@@ -357,21 +489,28 @@ impl StoredCrates {
     const KEYS: [&'static str; 2] = ["namespace", "relation"];
     const VALS: [&'static str; 1] = ["ids"];
 
-    /// A crate that is not stored has no IDs. One that is stored without a list is an error: its rows would stay forever.
     fn read(db: &Db<MemStorage>, crates: &BTreeSet<Uuid>) -> Result<Self, TransformError> {
+        Self::check(db, crates)?;
+        let tables = crate_tables()?.iter().map(|table| table.name.as_str());
+        let tables = tables.collect_vec();
+        let mut stored = Self::default();
+        for namespace in crates {
+            stored.add_lists(db, *namespace, &tables)?;
+        }
+        Ok(stored)
+    }
+
+    /// A crate that is not stored has no IDs. One that is stored without a list is an error: its rows would stay forever.
+    fn check(db: &Db<MemStorage>, crates: &BTreeSet<Uuid>) -> Result<(), TransformError> {
         let script = format!(
             "wanted[namespace] <- $ids\n\
-             ?[namespace, relation, ids] := wanted[namespace], *{} {{ namespace, relation, ids }}",
+             ?[namespace, relation] := wanted[namespace], *{} {{ namespace, relation }}",
             CrateIds::RELATION
         );
-        let mut stored = Self {
-            lists: Rows::new(),
-            ids_in: BTreeMap::new(),
-        };
         let mut found = BTreeSet::new();
         for row in query(db, &script, ids_param(crates))? {
             found.insert(first_id(&row)?);
-            stored.add_list(row)?;
+            known_table(&row)?;
         }
         let without_list: BTreeSet<_> = crates.difference(&found).copied().collect();
         let name = CrateContextSchema::SCHEMA.relation;
@@ -387,22 +526,13 @@ impl StoredCrates {
                 "the stored crate `{name}` has no list of its items; index it into a new database"
             )));
         }
-        Ok(stored)
+        Ok(())
     }
 
     /// Takes a row of [`CrateIds`].
     fn add_list(&mut self, mut row: Vec<DataValue>) -> Result<(), TransformError> {
-        let (Some(name), Some(ids)) = (row[1].get_str(), row[2].get_slice()) else {
-            return Err(TransformError::Database(format!(
-                "unexpected row in `{}`: {row:?}",
-                CrateIds::RELATION
-            )));
-        };
-        let mut known = crate_tables()?.iter().map(|table| table.name.as_str());
-        let table = known.find(|known| *known == name);
-        let ids_here = self.ids_in.entry(table.ok_or_else(|| no_table(name))?);
-        let ids_here = ids_here.or_default();
-        for id in ids {
+        let ids_here = self.ids_in.entry(known_table(&row)?).or_default();
+        for id in row[2].get_slice().ok_or_else(|| unexpected_list(&row))? {
             ids_here.insert(first_id(std::slice::from_ref(id))?);
         }
         let vals = row.split_off(Self::KEYS.len());
@@ -416,6 +546,17 @@ impl StoredCrates {
         namespace: Uuid,
         tables: &[&str],
     ) -> Result<Self, TransformError> {
+        let mut found = Self::default();
+        found.add_lists(db, namespace, tables)?;
+        Ok(found)
+    }
+
+    fn add_lists(
+        &mut self,
+        db: &Db<MemStorage>,
+        namespace: Uuid,
+        tables: &[&str],
+    ) -> Result<(), TransformError> {
         let script = format!(
             "wanted[namespace, relation] <- $keys\n\
              ?[namespace, relation, ids] := wanted[namespace, relation], *{} {{ namespace, relation, ids }}",
@@ -426,14 +567,10 @@ impl StoredCrates {
             DataValue::List(key)
         });
         let keys = BTreeMap::from([("keys".to_string(), DataValue::List(keys.collect()))]);
-        let mut found = Self {
-            lists: Rows::new(),
-            ids_in: BTreeMap::new(),
-        };
         for row in query(db, &script, keys)? {
-            found.add_list(row)?;
+            self.add_list(row)?;
         }
-        Ok(found)
+        Ok(())
     }
 
     fn rows(&self, db: &Db<MemStorage>, table: &Table) -> Result<Rows, TransformError> {
@@ -441,21 +578,6 @@ impl StoredCrates {
             Some(ids) => table.rows_starting_with(db, ids),
             None => Ok(Rows::new()),
         }
-    }
-
-    /// The same rows in the order of their keys, each with its values after its keys.
-    fn sorted_rows(
-        &self,
-        db: &Db<MemStorage>,
-        table: &Table,
-    ) -> Result<Vec<Vec<DataValue>>, TransformError> {
-        let Some(ids) = self.ids_in.get(table.name.as_str()) else {
-            return Ok(Vec::new());
-        };
-        let mut rows = table.read_starting_with(db, ids)?;
-        let keys = table.keys.len();
-        rows.sort_by(|a, b| a[..keys].cmp(&b[..keys]));
-        Ok(rows)
     }
 
     /// Adds what turns the stored lists into `new` to `writes`, and returns how many rows that are.
@@ -480,6 +602,19 @@ impl StoredCrates {
         }
         count
     }
+}
+
+/// The table that a row of [`CrateIds`] is about.
+fn known_table(row: &[DataValue]) -> Result<&'static str, TransformError> {
+    let name = row[1].get_str().ok_or_else(|| unexpected_list(row))?;
+    let mut known = crate_tables()?.iter().map(|table| table.name.as_str());
+    let table = known.find(|known| *known == name);
+    table.ok_or_else(|| no_table(name))
+}
+
+fn unexpected_list(row: &[DataValue]) -> TransformError {
+    let name = CrateIds::RELATION;
+    TransformError::Database(format!("unexpected row in `{name}`: {row:?}"))
 }
 
 /// The current rows of one table that belong to a crate.
@@ -542,9 +677,8 @@ fn crate_tables() -> Result<&'static [Table], TransformError> {
 /// have the same namespace, so storing one would remove the other.
 fn replaced_crates(
     db: &Db<MemStorage>,
-    parsed: &ParsedRows,
+    tables: &Tables,
 ) -> Result<(Uuid, BTreeSet<Uuid>), TransformError> {
-    let tables = parsed.0.borrow();
     let context = CrateContextSchema::SCHEMA.relation;
     let (table, crates) = tables.get(context).ok_or_else(|| no_table(context))?;
     let root = |vals: &[DataValue]| {
@@ -599,7 +733,7 @@ fn note_file(
         (_, Some((row, vals))) => drop(files.insert(first_id(row)?, path(vals)?.into())),
         // A new row with the same ID says where the file is now.
         (Some((row, vals)), None) => {
-            drop(files.entry(first_id(row)?).or_insert(path(vals)?.into()))
+            files.entry(first_id(row)?).or_insert(path(vals)?.into());
         }
         (None, None) => {}
     }
@@ -664,25 +798,53 @@ impl Table {
         db: &Db<MemStorage>,
         ids: &BTreeSet<Uuid>,
     ) -> Result<Rows, TransformError> {
-        Ok(self.split(self.read_starting_with(db, ids)?))
+        if ids.is_empty() {
+            return Ok(Rows::new());
+        }
+        Ok(self.split(self.read_starting_with(db, ids_param(ids))?))
     }
 
-    /// The same with each row in one piece, its values after its keys.
-    fn read_starting_with(
+    /// The same rows in the order of their keys, each in one piece, its values after its keys. Only some are read at a
+    /// time, because Cozo has each row of a result twice.
+    fn read_in_order(
         &self,
         db: &Db<MemStorage>,
         ids: &BTreeSet<Uuid>,
+    ) -> impl Iterator<Item = Result<Vec<DataValue>, TransformError>> {
+        const IDS_AT_ONCE: usize = 2000;
+        // Cozo has another order of IDs than `Uuid`.
+        let mut ids = ids.iter().copied().map(uuid_value).sorted_unstable();
+        let mut rows = Vec::new().into_iter();
+        std::iter::from_fn(move || {
+            while rows.len() == 0 && ids.len() > 0 {
+                let some = ids.by_ref().take(IDS_AT_ONCE);
+                let some = some.map(|id| DataValue::List(vec![id])).collect();
+                let some = BTreeMap::from([("ids".to_string(), DataValue::List(some))]);
+                match self.read_starting_with(db, some) {
+                    Ok(found) => rows = found.into_iter(),
+                    Err(error) => return Some(Err(error)),
+                }
+            }
+            rows.next().map(Ok)
+        })
+    }
+
+    /// `ids`: see [`ids_param`].
+    fn read_starting_with(
+        &self,
+        db: &Db<MemStorage>,
+        ids: BTreeMap<String, DataValue>,
     ) -> Result<Vec<Vec<DataValue>>, TransformError> {
-        if ids.is_empty() {
-            return Ok(Vec::new());
-        }
         let columns = self.columns();
         let script = format!(
             "wanted[{id}] <- $ids\n?[{columns}] := wanted[{id}], *{name} {{ {columns} @ 'NOW' }}",
             id = self.keys[0],
             name = self.name,
         );
-        query(db, &script, ids_param(ids))
+        let mut rows = query(db, &script, ids)?;
+        let keys = self.keys.len();
+        rows.sort_by(|a, b| a[..keys].cmp(&b[..keys]));
+        Ok(rows)
     }
 
     fn split(&self, rows: Vec<Vec<DataValue>>) -> Rows {
@@ -796,31 +958,40 @@ impl Table {
     /// changed: how it is stored, and how it is now.
     fn changes(
         &self,
-        old: Vec<Vec<DataValue>>,
+        old: impl Iterator<Item = Result<Vec<DataValue>, TransformError>>,
         new: Vec<Vec<DataValue>>,
         mut note: impl FnMut(Option<&[DataValue]>, Option<&[DataValue]>) -> Result<(), TransformError>,
     ) -> Result<Vec<Vec<DataValue>>, TransformError> {
         let keys = self.keys.len();
-        let mut old = old.into_iter().peekable();
+        let mut old = old.peekable();
         let mut gone = Vec::new();
-        let mut rows = new;
-        let mut result = Ok(());
-        rows.retain(|row| {
-            while let Some(before) = old.next_if(|before| before[..keys].cmp(&row[..keys]).is_lt())
+        let mut rows = Vec::new();
+        for row in new {
+            // An error is taken too, and returned.
+            let is_later = |before: &Result<Vec<DataValue>, _>| {
+                before
+                    .as_ref()
+                    .is_ok_and(|before| before[..keys] > row[..keys])
+            };
+            let mut before = None;
+            while before.is_none()
+                && let Some(next) = old.next_if(|before| !is_later(before)).transpose()?
             {
-                gone.push(before);
+                match next[..keys] == row[..keys] {
+                    true => before = Some(next),
+                    false => gone.push(next),
+                }
             }
-            let before = old.next_if(|before| before[..keys] == row[..keys]);
             let is_same = before
                 .as_ref()
-                .is_some_and(|before| before[keys..] == *self.vals_of(row));
-            if !is_same && result.is_ok() {
-                result = note(before.as_deref(), Some(row));
+                .is_some_and(|before| before[keys..] == *self.vals_of(&row));
+            if !is_same {
+                note(before.as_deref(), Some(&row))?;
+                rows.push(row);
             }
-            !is_same
-        });
-        result?;
-        for before in gone.into_iter().chain(old) {
+        }
+        for before in gone.into_iter().map(Ok).chain(old) {
+            let before = before?;
             note(Some(&before), None)?;
             rows.push(self.with_time(before, "RETRACT"));
         }
@@ -963,7 +1134,8 @@ mod tests {
             (schema.files().to_string(), DataValue::List(vec![text("a")])),
             (schema.inputs_hash().to_string(), DataValue::Null),
         ]);
-        let rows = ParsedRows::new().expect("the tables of the schema");
+        let db = Db::new(MemStorage::default()).expect("a database");
+        let rows = ParsedRows::new(&db).expect("the tables of the schema");
         let put = |table: &str, change: &dyn Fn(&mut BTreeMap<String, DataValue>)| {
             let mut row = fitting.clone();
             change(&mut row);
@@ -990,7 +1162,8 @@ mod tests {
 
     #[test]
     fn a_type_with_two_contents_is_refused() {
-        let rows = ParsedRows::new().expect("the tables of the schema");
+        let db = Db::new(MemStorage::default()).expect("a database");
+        let rows = ParsedRows::new(&db).expect("the tables of the schema");
         let id = DataValue::Uuid(UuidWrapper(Uuid::nil()));
         let row = |is_mutable: bool| {
             BTreeMap::from([
@@ -1032,6 +1205,7 @@ mod tests {
         ];
         let now = vec![new(2, false), new(3, true), new(4, false)];
         let mut noted = Vec::new();
+        let old = old.into_iter().map(Ok);
         let rows = table.changes(old, now, |before, after| {
             let key = first_id(before.or(after).expect("a row"))?;
             noted.push((key.as_u128(), before.is_some(), after.is_some()));
@@ -1050,23 +1224,109 @@ mod tests {
         assert_eq!(table.headers()[..2], ["type_id", "at"]);
     }
 
-    #[test]
-    fn two_items_with_one_key_are_named() {
-        let rows = ParsedRows::new().expect("the tables of the schema");
-        let [lamp, glow] = [1, 2].map(|id| DataValue::Uuid(UuidWrapper(Uuid::from_u128(id))));
-        let text = |text: &str| DataValue::from(text);
-        let put = |table: &str, row: &[(&str, DataValue)]| rows.put_row(table, row.iter().cloned());
+    fn database() -> Db<MemStorage> {
+        let db = Db::new(MemStorage::default()).expect("a database");
+        db.initialize().expect("an empty database");
+        create_schema_all(&db).expect("the tables of the schema");
+        db
+    }
+
+    fn put_package(rows: &ParsedRows, id: &DataValue) {
         let context = CrateContextSchema::SCHEMA;
         let package = [
-            (context.id(), lamp.clone()),
-            (context.name(), text("lamp")),
-            (context.version(), text("0.1.0")),
-            (context.namespace(), lamp.clone()),
-            (context.root_path(), text("/lamp")),
+            (context.id(), id.clone()),
+            (context.name(), "lamp".into()),
+            (context.version(), "0.1.0".into()),
+            (context.namespace(), id.clone()),
+            (context.root_path(), "/lamp".into()),
             (context.files(), DataValue::List(Vec::new())),
             (context.inputs_hash(), DataValue::Null),
         ];
-        put(context.relation, &package).expect("the package");
+        rows.put_row(context.relation, package)
+            .expect("the package");
+    }
+
+    #[test]
+    fn a_row_after_the_comparison_is_refused() {
+        let db = database();
+        let rows = ParsedRows::new(&db).expect("the tables of the schema");
+        let id = uuid_value(Uuid::from_u128(1));
+        put_package(&rows, &id);
+        let link = [("module_id", id.clone()), ("path", "lamp".into())];
+        rows.complete(&["module_at"]).expect("no rows so far");
+        let error = rows.put_row("module_at", link).expect_err("too late");
+        let expected = "the table `module_at` was compared before it had all its rows";
+        assert!(error.to_string().contains(expected), "{error}");
+        rows.complete(&["module_at"]).expect_err("only once");
+    }
+
+    #[test]
+    fn stored_rows_come_in_the_order_of_new_ones() {
+        let db = database();
+        let tables = crate_tables().expect("the tables of the schema");
+        let table = tables.iter().find(|table| table.name == "reference_type");
+        let table = table.expect("a table with one key and three values");
+        // More than are read at once, and with bits where Cozo and `Uuid` compare differently.
+        let ids: BTreeSet<_> = (1..=4500_u128)
+            .map(|id| Uuid::from_u128(id << 96 | (4500 - id) << 64))
+            .collect();
+        let row = |id: &Uuid| {
+            let id = uuid_value(*id);
+            vec![id.clone(), DataValue::Null, false.into(), id]
+        };
+        let mut new = ids.iter().map(|id| table.with_time(row(id), "ASSERT"));
+        let new = Sheet {
+            rows: new.by_ref().collect(),
+            is_settled: false,
+        };
+        let rows = NamedRows::new(table.headers(), new.rows.clone());
+        db.import_relations(BTreeMap::from([(table.name.clone(), rows)]))
+            .expect("rows that fit");
+
+        let mut sorted = new;
+        assert!(sorted.settle(1).is_none());
+        let stored: Vec<_> = table
+            .read_in_order(&db, &ids)
+            .try_collect()
+            .expect("the stored rows");
+        let expected = sorted
+            .rows
+            .iter()
+            .map(|row| [&row[..1], &row[2..]].concat());
+        assert!(stored.iter().cloned().eq(expected));
+        let stored = stored.into_iter().map(Ok);
+        let changes = table.changes(stored, sorted.rows, |_, _| panic!("a change"));
+        assert_eq!(changes.expect("no error"), Vec::<Vec<DataValue>>::new());
+    }
+
+    #[test]
+    fn two_items_with_one_key_are_named() {
+        let db = database();
+        let [lamp, glow, package] = [1, 2, 3].map(|id| uuid_value(Uuid::from_u128(id)));
+        let text = |text: &str| DataValue::from(text);
+        let rows = ParsedRows::new(&db).expect("the tables of the schema");
+        put_package(&rows, &package);
+        let put = |table: &str, row: &[(&str, DataValue)]| rows.put_row(table, row.iter().cloned());
+        // The table of the owner is compared before the one with the fault.
+        let tables = crate_tables().expect("the tables of the schema");
+        let owners = tables.iter().find(|table| table.name == "enum");
+        let owners = owners.expect("the table of enums");
+        let columns = owners.keys.iter().chain(&owners.vals).zip(&owners.types);
+        let owner = columns.map(|(column, column_type)| {
+            let value = match column_type.as_str() {
+                "Uuid" => lamp.clone(),
+                "String" => text("lamp"),
+                "Bool" => false.into(),
+                "Int" => 0.into(),
+                "Bytes" => DataValue::Bytes(Vec::new()),
+                "[Int; 2]" | "[Int;2]" => DataValue::List(vec![0.into(), 0.into()]),
+                "[Uuid]" => DataValue::List(Vec::new()),
+                _ => DataValue::Null,
+            };
+            (column.as_str(), value)
+        });
+        put("enum", &owner.collect_vec()).expect("the owner");
+        rows.complete(&["enum"]).expect("nothing is stored yet");
         let put_variant = |name: &str| {
             let row = [
                 ("id", glow.clone()),

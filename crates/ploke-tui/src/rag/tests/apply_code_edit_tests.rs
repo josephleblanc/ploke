@@ -594,7 +594,7 @@ async fn every_shown_method_path_leads_back_to_its_method() {
     let methods = db
         .raw_query(
             "derived[id] := *item_of_call{item_id: id, call_id @ 'NOW'},
-                *macro_call{id: call_id, derives_on @ 'NOW'}, derives_on != null
+                *macro_call{id: call_id, place @ 'NOW'}, place == 'Derive'
              ?[id] := *method{id @ 'NOW'}, not derived[id]",
         )
         .expect("methods")

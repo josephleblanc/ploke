@@ -419,6 +419,17 @@ async fn an_edit_after_loading_is_found_by_a_rescan() {
     assert!(code.contains("neon"), "{code}");
 }
 
+#[tokio::test]
+async fn a_load_tells_that_the_folder_is_gone() {
+    let registry = Registry::new().await;
+    let saved = Indexed::new().await;
+    let entry = registry.save(&saved).await;
+    std::fs::remove_dir_all(saved.root()).expect("the folder is deleted");
+    let seen = load(&saved.with_new_state(), &entry).await;
+    assert_eq!(seen.done, Some(true), "{}", seen.text);
+    assert!(seen.text.contains("is not there any more"), "{}", seen.text);
+}
+
 /// Saved databases that lack a table or have another data format, and one that the registry describes wrongly.
 #[tokio::test]
 async fn a_load_that_fails_changes_nothing() {

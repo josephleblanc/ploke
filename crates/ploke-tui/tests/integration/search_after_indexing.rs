@@ -89,30 +89,89 @@ impl Indexed {
         indexed
     }
 
+    /// Indexes a package whose build script writes `made` to the file `made.rs`. Cargo runs it, since ploke does not.
+    pub(crate) async fn with_build_script(library: &str, made: &str) -> Self {
+        let package = tempfile::tempdir().expect("temp package");
+        let root = std::fs::canonicalize(package.path()).expect("canonical root");
+        let script = format!(
+            "fn main() {{ let out = std::env::var(\"OUT_DIR\").unwrap(); \
+             std::fs::write(out + \"/made.rs\", {made:?}).unwrap(); }}"
+        );
+        let manifest = "[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        std::fs::create_dir(root.join("src")).expect("create src");
+        for (file, text) in [
+            ("Cargo.toml", manifest),
+            ("build.rs", &script),
+            ("src/lib.rs", library),
+        ] {
+            std::fs::write(root.join(file), text).expect("write file");
+        }
+        let mut cargo = std::process::Command::new("cargo");
+        let done = cargo
+            .arg("check")
+            .current_dir(&root)
+            .output()
+            .expect("cargo runs");
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+        let indexed = Self {
+            state: build_state(),
+            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            source_file: root.join("src/lib.rs"),
+            package: Arc::new(package),
+        };
+        indexed.index(true).await;
+        indexed
+    }
+
     /// Indexes a workspace with the packages `lamps_pkg` and `house`, which depends on it.
     pub(crate) async fn workspace(lamps: &str, house: &str) -> Self {
+        Self::workspace_with(lamps, house, "", &[]).await
+    }
+
+    /// With more lines for the dependencies of `house`, and more files.
+    pub(crate) async fn workspace_with(
+        lamps: &str,
+        house: &str,
+        needs_too: &str,
+        files: &[(&str, &str)],
+    ) -> Self {
+        let needs =
+            format!("[dependencies]\nlamps_pkg = {{ path = \"../lamps_pkg\" }}\n{needs_too}");
+        let members = [("lamps_pkg", "", lamps), ("house", needs.as_str(), house)];
+        Self::members_with(&members, files).await
+    }
+
+    /// Indexes a workspace with these packages: name, dependencies, and `lib.rs`. `source_file` is that of the first.
+    pub(crate) async fn members(members: &[(&str, &str, &str)]) -> Self {
+        Self::members_with(members, &[]).await
+    }
+
+    async fn members_with(members: &[(&str, &str, &str)], files: &[(&str, &str)]) -> Self {
         let folder = tempfile::tempdir().expect("temp workspace");
         let root = std::fs::canonicalize(folder.path()).expect("canonical root");
-        let manifest = |name: &str| {
-            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
-        };
-        let members = "[workspace]\nresolver = \"2\"\nmembers = [\"house\", \"lamps_pkg\"]\n";
-        let needs = "[dependencies]\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
-        for (file, text) in [
-            ("Cargo.toml", members.to_string()),
-            ("lamps_pkg/Cargo.toml", manifest("lamps_pkg")),
-            ("lamps_pkg/src/lib.rs", lamps.to_string()),
-            ("house/Cargo.toml", manifest("house") + needs),
-            ("house/src/lib.rs", house.to_string()),
-        ] {
-            let file = root.join(file);
-            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
-            std::fs::write(file, text).expect("write file");
+        let names: Vec<_> = members.iter().map(|(name, ..)| name).collect();
+        let shared = format!("[workspace]\nresolver = \"2\"\nmembers = {names:?}\n");
+        std::fs::write(root.join("Cargo.toml"), shared).expect("write manifest");
+        for (name, needs, source) in members {
+            let folder = root.join(name);
+            let manifest = format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{needs}"
+            );
+            std::fs::create_dir_all(folder.join("src")).expect("folders");
+            std::fs::write(folder.join("Cargo.toml"), manifest).expect("write manifest");
+            std::fs::write(folder.join("src/lib.rs"), source).expect("write source");
+        }
+        for (file, text) in files {
+            std::fs::write(root.join(file), text).expect("write file");
         }
         let indexed = Self {
             state: build_state(),
             event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
-            source_file: root.join("lamps_pkg/src/lib.rs"),
+            source_file: root.join(members[0].0).join("src/lib.rs"),
             package: Arc::new(folder),
         };
         indexed.index(true).await;

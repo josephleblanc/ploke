@@ -68,7 +68,7 @@ pub struct SkippedTarget {
     pub error: SynParserError,
 }
 
-/// A file that does not parse, and that the library and the programs may not need.
+/// A file that does not parse, and that the library and the programs do not need, as far as is known.
 #[derive(Debug, Clone)]
 pub struct UnparsedFile {
     pub path: PathBuf,
@@ -79,7 +79,7 @@ pub struct UnparsedFile {
 #[derive(Debug, Clone, Default)]
 pub struct ParsedFiles {
     pub graphs: Vec<ParsedCodeGraph>,
-    /// Only [`ParsedCodeGraph::merge_targets`] can tell which targets use these.
+    /// From [`Self::collect`]: neither the library nor a program leads to these.
     pub unparsed: Vec<UnparsedFile>,
 }
 
@@ -92,7 +92,9 @@ impl From<Vec<ParsedCodeGraph>> for ParsedFiles {
 }
 
 impl ParsedFiles {
-    /// Fails if a file does not parse that is not [optional](SynParserError::OptionalFile).
+    /// Fails if a file does not parse that is not [optional](SynParserError::OptionalFile), or that the `mod` lines of
+    /// the library or a program lead to. As in rustc, a file is not part of the package because of its folder: one
+    /// that `include!` reads as a value, or a template, stays in [`Self::unparsed`].
     pub fn collect(
         results: Vec<Result<ParsedCodeGraph, SynParserError>>,
     ) -> Result<Self, SynParserError> {
@@ -104,6 +106,10 @@ impl ParsedFiles {
                 Err(SynParserError::OptionalFile(file)) => files.unparsed.push(*file),
                 Err(error) => errors.push(error),
             }
+        }
+        match files.take_needed() {
+            Ok(needed) => errors.extend(needed),
+            Err(error) => errors.push(error),
         }
         // Without the root file there is no context, and the error says why.
         if errors.is_empty() {
@@ -117,6 +123,26 @@ impl ParsedFiles {
                 errors,
             }),
         }
+    }
+
+    /// Takes out the errors of the files that the library or a program leads to.
+    fn take_needed(&mut self) -> Result<Vec<SynParserError>, SynParserError> {
+        let mut contexts = self
+            .graphs
+            .iter()
+            .filter_map(ParsedCodeGraph::crate_context);
+        let (Some(context), false) = (contexts.next(), self.unparsed.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let paths = self.unparsed.iter().map(|file| file.path.normalize());
+        let paths: HashSet<PathBuf> = paths.collect();
+        let roots = context.product_roots().collect();
+        let needed = ModuleFiles::find_unparsed(&roots, &self.graphs, |path| paths.contains(path))?;
+        let unparsed = std::mem::take(&mut self.unparsed).into_iter();
+        let (needed, others) = unparsed.partition(|file| needed.contains(&file.path.normalize()));
+        self.unparsed = others;
+        let needed: Vec<UnparsedFile> = needed;
+        Ok(needed.into_iter().map(|file| file.error).collect())
     }
 
     /// The graphs, if every file parses.
@@ -266,6 +292,23 @@ impl ParsedCodeGraph {
                 _ => None,
             },
         }
+    }
+
+    /// The files in `src` that do not parse and that no `mod` line of the library or a program leads to. They are not
+    /// part of the package, but the user may have thought so.
+    pub fn unused_files(&self) -> Vec<UnparsedFile> {
+        let context = self.crate_context.as_ref();
+        let Some(source) = context.map(|context| context.root_path.join("src").normalize()) else {
+            return Vec::new();
+        };
+        let files = self.unparsed_files.iter();
+        let files = files.filter(|(path, _)| path.starts_with(&source));
+        files
+            .map(|(path, error)| UnparsedFile {
+                path: path.clone(),
+                error: error.clone(),
+            })
+            .collect()
     }
 
     /// Returns a set of dependency names declared in the crate's Cargo.toml.

@@ -105,6 +105,42 @@ fn functions(graph: &ParsedCodeGraph) -> Vec<&str> {
     names.sorted().collect()
 }
 
+fn unused(graph: &ParsedCodeGraph) -> Vec<String> {
+    let files = graph.unused_files().into_iter();
+    let names = files.map(|file| file.path.file_name().unwrap().display().to_string());
+    names.collect()
+}
+
+/// rustc reads a file because of a `mod` line, not because of its folder.
+#[test]
+fn a_file_that_is_no_module_does_not_have_to_be_a_list_of_items() {
+    for edition in EDITIONS {
+        let package = Package::new(
+            edition,
+            &[
+                (
+                    "src/lib.rs",
+                    b"pub static TABLE: [u8; 2] = include!(\"table.rs\");\npub fn kept() {}\n\
+                      #[cfg(any())] mod switched_off;\nmod part;\n",
+                ),
+                ("src/table.rs", b"[1, 2]\n"),
+                ("src/part/template.rs", b"pub fn {{name}}() { .. }\n"),
+                ("src/part.rs", b"pub fn in_part() {}\n"),
+                ("src/switched_off.rs", b"fn later( {}\n"),
+                ("src/latin.rs", b"// caf\xe9\npub fn latin() {}\n"),
+                ("src/fine.rs", b"pub fn in_no_module() {}\n"),
+            ],
+        );
+        assert_eq!(package.rustc(), "", "edition {edition}");
+        let graph = package.parse();
+        assert_eq!(functions(&graph), ["in_part", "kept"]);
+        assert_eq!(
+            unused(&graph),
+            ["latin.rs", "template.rs", "switched_off.rs", "table.rs"]
+        );
+    }
+}
+
 /// Also if an `include!` or a macro leads to them, and all of them, so that they can be repaired in one go.
 #[test]
 fn every_module_that_does_not_parse_is_named() {
@@ -137,11 +173,40 @@ fn every_module_that_does_not_parse_is_named() {
             "src/latin.rs",
             "src/made.rs",
             "src/parts/listed.rs",
-            "src/unused.rs",
         ];
         assert_eq!(package.broken(), expected, "edition {edition}");
         package.check_error_of_each(&lines);
     }
+}
+
+/// A program needs its own files, and a test only itself.
+#[test]
+fn a_program_names_the_files_that_it_needs() {
+    let package = Package::new(
+        "2021",
+        &[
+            ("src/lib.rs", b"pub fn kept() {}\n"),
+            (
+                "src/bin/my-tool.rs",
+                b"#[path = \"../tool.rs\"] mod tool;\nfn main() {}\n",
+            ),
+            ("src/tool.rs", b"fn tool( {}\n"),
+            (
+                "tests/it.rs",
+                b"#[path = \"../src/for_tests.rs\"] mod helper;\n",
+            ),
+            ("src/for_tests.rs", b"fn helper( {}\n"),
+        ],
+    );
+    assert_eq!(package.broken(), ["src/tool.rs"]);
+    package.write("src/tool.rs", b"fn tool() {}\n");
+    let graph = package.parse();
+    assert_eq!(functions(&graph), ["kept", "main", "tool"]);
+    let [skipped] = &graph.skipped_targets[..] else {
+        panic!("{:?}", graph.skipped_targets);
+    };
+    assert!(skipped.root.ends_with("tests/it.rs"));
+    assert!(skipped.error.to_string().contains("for_tests.rs"));
 }
 
 /// Paths start at the folder of the included file, as if it were a `mod.rs`.
@@ -310,6 +375,7 @@ fn unusual_but_valid_files_are_read() {
         let docs = graph.functions().iter().find(|node| node.name == "docs");
         let docs = docs.and_then(|node| node.docstring.as_deref());
         assert_eq!(docs, Some("One.\nTwo."), "edition {edition}");
+        assert!(unused(&graph).is_empty());
         assert!(graph.unread_items().is_empty());
     }
 }

@@ -55,7 +55,7 @@ parent_of[item_id, trait_id] := *syntax_edge{source_id: trait_id, target_id: ite
 macro_rules! outer_rules {
     ($rule:literal, $from:literal) => {
         outer_rules!(@each $rule, $from,
-            "module_id": "function" "const" "enum" "macro" "static" "struct" "trait" "type_alias" "union" "impl" "module";
+            "module_id": "function" "const" "enum" "macro" "static" "struct" "trait" "type_alias" "union" "impl" "module" "import";
             "owner_id": "method" "assoc_const" "assoc_type";)
     };
     (@each $rule:literal, $from:literal, $($column:literal: $($table:literal)+;)+) => {
@@ -89,6 +89,13 @@ in_file[id, file] := wanted_file[file], id = file
 in_file[id, file] := in_file[outer, file],
     *syntax_edge{source_id: outer, target_id: id, relation_kind @ 'NOW'},
     relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
+"#;
+
+/// `module_in[module, file]`: the module of each `wanted_file[file]`, and the modules written in it. Unlike
+/// [`FILE_CONTENTS_RULES`] it reads no links, of which derived impls have many. For queries about all items.
+pub const MODULES_IN_FILES_RULES: &str = r#"
+module_in[module, file] := wanted_file[file], module = file
+module_in[module, file] := module_in[outer, file], *module{id: module, module_id: outer @ 'NOW'}
 "#;
 
 /// An item without an embedding, from [`EmbeddingExt::list_pending`].
@@ -371,29 +378,9 @@ not embedded[id]
     }
 
     fn is_embedding_set_row_present(&self, embedding_set: &EmbeddingSet) -> Result<bool, DbError> {
-        let mut params = BTreeMap::new();
-        params.insert(
-            "embedding_set_id".into(),
-            cozo::DataValue::from(embedding_set.hash_id.into_inner() as i64),
-        );
-
-        let get_rel_name_script =
-            "?[rel_name] := *embedding_set{id: $embedding_set_id, rel_name @ 'NOW'}";
-        let result = self
-            .run_script(
-                get_rel_name_script,
-                params,
-                cozo::ScriptMutability::Immutable,
-            )
-            .map_err(|e| DbError::Cozo(e.to_string()))?;
-
-        let is_present = result
-            .rows
-            .first()
-            .and_then(|row| row.first())
-            .map(|v| v.get_str().is_some())
-            .unwrap_or(false);
-        Ok(is_present)
+        let found = self.get_rel_name_by_id(embedding_set.hash_id)?;
+        let name = found.rows.first().and_then(|row| row.first());
+        Ok(name.and_then(|name| name.get_str()) == Some(embedding_set.rel_name.as_ref()))
     }
 
     fn is_embedding_id_present(&self, embedding_set_id: EmbeddingSetId) -> Result<bool, DbError> {
@@ -616,8 +603,8 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
             .iter()
             .enumerate()
             .map(|(kind, ty)| {
-                let rows = ty.embeddable_rows("id");
-                format!("pending[id, kind] := {rows}, not embedded[id], kind = {kind}")
+                let rows = ty.embeddable_in_module("id");
+                format!("pending[id, kind, module] := {rows}, not embedded[id], kind = {kind}")
             })
             .join("\n");
         // Cozo cannot compare UUIDs, and writes one as the list of its bytes in decimal. So this is
@@ -627,11 +614,10 @@ batch[id, name, file_path, file_hash, hash, span, namespace, ordering] :=
 {embedded_rule}
 {pending_rules}
 wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
-{FILE_CONTENTS_RULES}
+{MODULES_IN_FILES_RULES}
 ?[kind, string_id, id, file] :=
-    pending[id, kind],
-    in_file[id, file],
-    id != file,
+    pending[id, kind, module],
+    module_in[module, file],
     string_id = to_string(id)
 :order kind, string_id
 {COMPUTE_ONCE}
@@ -900,6 +886,10 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
         Ok(())
     }
     fn put_embedding_set(&self, embedding_set: &EmbeddingSet) -> Result<(), PlokeError> {
+        // Tables keep history: the same row again would be one more
+        if self.is_embedding_set_row_present(embedding_set)? {
+            return Ok(());
+        }
         let script_put = embedding_set.script_put();
         let db_result = self
             .run_script(&script_put, BTreeMap::new(), ScriptMutability::Mutable)
@@ -1011,7 +1001,7 @@ wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
     fn get_rel_name_by_id(&self, embedding_set_id: EmbeddingSetId) -> Result<NamedRows, DbError> {
         let params = BTreeMap::from([(
             "embedding_set_name".into(),
-            cozo::DataValue::from(embedding_set_id.into_inner() as i64),
+            cozo::DataValue::from(embedding_set_id.to_string()),
         )]);
 
         let get_rel_name_script = format!(

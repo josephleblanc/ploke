@@ -106,14 +106,13 @@ fn derive(mut item: Item) -> Vec<Result<String, DeriveError>> {
 }
 
 /// The text of an impl. What only the compiler uses is not made: two traits, the hidden method of `Eq`, the
-/// bodies, and attributes other than the one that says where the impl comes from.
+/// bodies and all attributes. That a derive made the impl, its call says.
 fn wanted_impl(mut item: syn::ItemImpl) -> Option<String> {
     let trait_name = item.trait_.as_ref()?.1.segments.last()?.ident.to_string();
     if ["StructuralPartialEq", "TrivialClone"].contains(&trait_name.as_str()) {
         return None;
     }
-    let is_mark = |it: &Attribute| it.path().is_ident("automatically_derived");
-    item.attrs.retain(is_mark);
+    item.attrs.clear();
     item.items.retain_mut(|part| {
         let syn::ImplItem::Fn(method) = part else {
             panic!("a derive makes only methods");
@@ -267,7 +266,7 @@ fn what_rustc_refuses_is_refused_at_the_same_line() {
         let Some(error) = error.strip_prefix("derives_rejected.rs:") else {
             continue;
         };
-        // On another item than a type. The parser does not ask for a derive there.
+        // On another item than a type. `syn_parser` finds those: `a_derive_that_rustc_refuses_says_why`.
         if error.contains("may only be applied to") {
             continue;
         }

@@ -42,7 +42,8 @@ pub(super) fn read(path: PathBuf) -> (IncludedFile, Result<String, CallGap>) {
         .and_then(|bytes| String::from_utf8(bytes).map_err(|error| gap(error.to_string())));
     // As at the start of any other file.
     let text = text.map(|text| blank_cut_prefix(&text, shebang_of(&text)).unwrap_or(text));
-    (IncludedFile { path, hash }, text)
+    let lines = Vec::new();
+    (IncludedFile { path, hash, lines }, text)
 }
 
 fn with_comma(input: syn::parse::ParseStream) -> syn::Result<syn::Expr> {

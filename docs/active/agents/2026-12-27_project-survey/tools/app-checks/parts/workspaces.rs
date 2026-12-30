@@ -310,14 +310,16 @@ async fn d5_one_of_several() {
         folder.write("alpha/src/lib.rs", "pub fn alpha_one() -> &'static str { \"alphaedited\" }\n");
         let (_, shown) = user.status().await;
         say(&format!("D5.1 {label}: status sees the edit after rm"), shown.contains("alpha [stale]"), &shown);
+        // Refused until the owner decides (F124). The scan before the next message reads the edit.
         let (_, shown) = user.update().await;
+        let refused = shown.contains(&format!("unloaded {}", folder.path(dropped).display()));
+        let early = user.words("alphaedited").await;
+        say(&format!("D5.8 {label}: update after rm is refused and names the unloaded member"), refused && early.is_empty(), format!("words {early:?} ## {shown}"));
+        let (_, shown) = user.rescan().await;
         let words = user.words("alphaedited").await;
         let back = user.functions().contains(&format!("{dropped}_one"));
         let loaded = user.members().await;
-        // Whether an update may run while a member is unloaded is with the owner (F124). Until then it is refused, with a
-        // message that names the member. If it may: `words == ["alpha_one"]` and no `refused`.
-        let refused = shown.contains(&format!("unloaded, not added: {}", folder.path(dropped).display()));
-        say(&format!("D5.2 {label}: update after rm and an edit"), refused && words.is_empty() && !back && loaded == kept, format!("words {words:?}; {dropped} is back in the database: {back}; loaded {loaded:?} ## {shown}"));
+        say(&format!("D5.2 {label}: a message after rm and an edit"), words == ["alpha_one"] && !back && loaded == kept, format!("words {words:?}; {dropped} is back in the database: {back}; loaded {loaded:?} ## {shown}"));
         let lookup = user.lookup("function", "crate", "alpha_one", &folder.path("alpha/src/lib.rs")).await;
         say(&format!("D5.3 {label}: lookup after that"), lookup.is_ok(), format!("{:?}", lookup.err()));
 

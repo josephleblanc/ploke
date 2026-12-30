@@ -29,7 +29,7 @@ pub(crate) fn rescan_for_changes_calls_for_test() -> u64 {
 }
 
 pub fn spawn_auto_confirm_edits(state: Arc<AppState>, event_bus: Arc<EventBus>, proposal_id: Uuid) {
-    tokio::spawn(async move {
+    crate::panics::spawn_told("The approval of an edit", async move {
         approve_edits(&state, &event_bus, proposal_id).await;
     });
 }
@@ -1237,7 +1237,7 @@ pub async fn approve_creations(state: &Arc<AppState>, event_bus: &Arc<EventBus>,
     // Post-apply: trigger a rescan to refresh indexes
     let (scan_tx, scan_rx) = tokio::sync::oneshot::channel();
     let changed_paths = file_paths.clone();
-    tokio::spawn({
+    crate::panics::spawn_told("The scan after new files", {
         let state = Arc::clone(state);
         let event_bus = Arc::clone(event_bus);
         async move {

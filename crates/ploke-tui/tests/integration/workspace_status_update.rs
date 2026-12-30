@@ -50,6 +50,18 @@ fn private_workspace() -> (tempfile::TempDir, PathBuf) {
     (dir, root)
 }
 
+fn add_member(workspace_root: &Path) {
+    std::fs::create_dir_all(workspace_root.join("added/src")).expect("folder of the new member");
+    let package = "[package]\nname = \"added\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(workspace_root.join("added/Cargo.toml"), package).expect("new manifest");
+    std::fs::write(workspace_root.join("added/src/lib.rs"), "").expect("new library");
+    let manifest = workspace_root.join("Cargo.toml");
+    let text = std::fs::read_to_string(&manifest).expect("workspace manifest");
+    let with_member = text.replacen("members = [", "members = [\"added\", ", 1);
+    assert_ne!(text, with_member);
+    std::fs::write(&manifest, with_member).expect("add the member");
+}
+
 fn build_state() -> Arc<AppState> {
     let db = Arc::new(Database::init_with_schema().expect("init db"));
     let embedder = Arc::new(EmbeddingRuntime::from_shared_set(
@@ -314,6 +326,102 @@ async fn scan_notices_edits_in_every_loaded_crate() {
     }
 }
 
+/// The scan before each message reads no new member, so it has to say that there is one.
+#[tokio::test]
+async fn a_scan_tells_once_that_the_members_changed() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target.clone()), true).await;
+    let mut errors = event_bus.subscribe(tui::EventPriority::Background);
+    let mut told = async || {
+        let (scan_tx, _) = tokio::sync::oneshot::channel();
+        let scan = scan_for_change_for_test(&state, &event_bus, scan_tx).await;
+        scan.expect("scan");
+        let mut told = Vec::new();
+        while let Ok(event) = errors.try_recv() {
+            if let AppEvent::Error(error) = event {
+                told.push(error.message);
+            }
+        }
+        told
+    };
+    assert_eq!(told().await, Vec::<String>::new());
+
+    add_member(&workspace_root);
+    let first = told().await;
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert!(first[0].contains("Not indexed yet: ") && first[0].contains("added"));
+    assert_eq!(told().await, Vec::<String>::new());
+
+    index_workspace(&state, &event_bus, Some(target), true).await;
+    assert_eq!(told().await, Vec::<String>::new());
+}
+
+async fn scan_errors(state: &Arc<AppState>, event_bus: &Arc<EventBus>) -> Vec<String> {
+    let mut errors = event_bus.subscribe(tui::EventPriority::Background);
+    let (scan_tx, _) = tokio::sync::oneshot::channel();
+    let scan = scan_for_change_for_test(state, event_bus, scan_tx).await;
+    scan.expect_err("the scan fails");
+    let mut told = Vec::new();
+    while let Ok(event) = errors.try_recv() {
+        if let AppEvent::Error(error) = event {
+            told.push(error.message);
+        }
+    }
+    told
+}
+
+#[tokio::test]
+async fn a_deleted_member_is_an_error_that_says_what_helps() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target), true).await;
+    let member = workspace_root.join("nested/member_nested");
+    std::fs::remove_dir_all(&member).expect("delete a member");
+
+    for _ in 0..2 {
+        let told = scan_errors(&state, &event_bus).await;
+        let place = format!("no Cargo.toml in {}. `/index` reads", member.display());
+        let about = told.iter().filter(|told| told.contains(&place));
+        assert_eq!(about.count(), 1, "{told:?}");
+        assert!(
+            told.iter().all(|told| !told.contains("cargo check")),
+            "{told:?}"
+        );
+    }
+    let failure = state
+        .with_system_read(|sys| sys.last_parse_failure().cloned())
+        .await;
+    assert_eq!(failure.expect("a failure").target_dir, member);
+}
+
+#[tokio::test]
+async fn a_folder_that_was_never_read_is_named_at_the_next_scan() {
+    let (_dir, workspace_root) = private_workspace();
+    let state = build_state();
+    let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
+    let broken = workspace_root.join("member_root/src/lib.rs");
+    let text = std::fs::read_to_string(&broken).expect("the first member");
+    std::fs::write(&broken, "pub fn {").expect("break the first member");
+    let target = IndexTargetDir::new(workspace_root.clone());
+    index_workspace(&state, &event_bus, Some(target.clone()), true).await;
+
+    let told = scan_errors(&state, &event_bus).await;
+    let command = format!("`/index start {}`", workspace_root.display());
+    assert!(told.len() == 1 && told[0].contains(&command), "{told:?}");
+    assert_eq!(scan_errors(&state, &event_bus).await, Vec::<String>::new());
+
+    std::fs::write(&broken, text).expect("repair it");
+    index_workspace(&state, &event_bus, Some(target), true).await;
+    let (scan_tx, _) = tokio::sync::oneshot::channel();
+    let scan = scan_for_change_for_test(&state, &event_bus, scan_tx).await;
+    scan.expect("all is read");
+}
+
 /// A crate that does not parse is reported, and does not hide edits in the crates after it.
 #[tokio::test]
 async fn a_broken_crate_does_not_stop_the_scan() {
@@ -357,15 +465,7 @@ async fn embedding_again_loads_no_new_member() {
     index_workspace(&state, &event_bus, target(), true).await;
     let loaded = state.system.loaded_workspace_member_roots_for_test().await;
 
-    std::fs::create_dir_all(workspace_root.join("added/src")).expect("folder of the new member");
-    let package = "[package]\nname = \"added\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
-    std::fs::write(workspace_root.join("added/Cargo.toml"), package).expect("new manifest");
-    std::fs::write(workspace_root.join("added/src/lib.rs"), "").expect("new library");
-    let manifest = workspace_root.join("Cargo.toml");
-    let text = std::fs::read_to_string(&manifest).expect("workspace manifest");
-    let with_member = text.replacen("members = [", "members = [\"added\", ", 1);
-    assert_ne!(text, with_member);
-    std::fs::write(&manifest, with_member).expect("add the member");
+    add_member(&workspace_root);
 
     index_workspace(&state, &event_bus, target(), false).await;
     let still_loaded = state.system.loaded_workspace_member_roots_for_test().await;

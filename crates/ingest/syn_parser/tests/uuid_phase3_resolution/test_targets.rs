@@ -182,7 +182,7 @@ fn a_target_that_cannot_be_read_is_left_out_unless_it_is_a_product() {
         }
     }
 
-    for product in ["src/unused.rs", "src/main.rs", "src/bin/tool.rs"] {
+    for product in ["src/lib.rs", "src/main.rs", "src/bin/tool.rs"] {
         let error = parse(&[library, good, common, (product, broken)]).map(|_| ());
         let Err(SynParserError::PartialParsing { errors, .. }) = error else {
             panic!("{product}: {error:?}");

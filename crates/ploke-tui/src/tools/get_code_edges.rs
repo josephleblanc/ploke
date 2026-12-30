@@ -6,6 +6,7 @@ use std::{
 
 use itertools::Itertools;
 use ploke_core::{
+    ItemText,
     rag_types::{CanonPath, ConciseContext, NodeFilepath},
     tool_descriptions::ToolDescription,
     tool_types::ToolName,
@@ -22,7 +23,9 @@ use uuid::Uuid;
 
 use crate::rag::utils::NodeKind;
 use crate::tools::{
-    Tool, ToolError, ToolErrorCode, ToolInvocationError, ValidatesAbolutePath, lookup_support,
+    Tool, ToolError, ToolErrorCode, ToolInvocationError, ValidatesAbolutePath,
+    link_info::LinkInfo,
+    lookup_support,
     macro_info::{self, MacroInfo},
 };
 
@@ -280,6 +283,20 @@ for a more fuzzy search."#
         let resolved_item_id = found.nodes[0].id();
         let macros = MacroInfo::find(&ctx.state, node_kind, &found.nodes[0], &primary_root).await?;
 
+        let crate_root = match (node_kind, &mod_path[..], &found.nodes[0]) {
+            (NodeKind::Module, [_], ItemText::InFile(root)) if root.name == "crate" => {
+                Some(root.namespace)
+            }
+            _ => None,
+        };
+        let links = LinkInfo::find(
+            &ctx.state.db,
+            node_kind,
+            resolved_item_id,
+            crate_root,
+            &primary_root,
+        )?;
+
         let mut resolved_edges = graph_resolve_edges(
             &ctx.state.db,
             node_kind.as_relation(),
@@ -288,27 +305,10 @@ for a more fuzzy search."#
             &params.item_name,
         )?;
         resolved_edges.retain(|edge| edge.source_id == resolved_item_id);
-        let tool_results = ctx
-            .state
-            .io_handle
-            .show_items(found.nodes)
-            .await
-            .map_err(|e| {
-                ploke_error::Error::Internal(InternalError::CompilerError(format!(
-                    "io channel error: {e}"
-                )))
-            })?;
-        let mut tool_results_iter = tool_results.into_iter();
-        let snippet_result = tool_results_iter.next().ok_or_else(|| {
-            ploke_error::Error::Internal(InternalError::CompilerError(
-                "show_items returned no results".to_string(),
-            ))
+        let item = found.nodes.into_iter().next().ok_or_else(|| {
+            ploke_error::Error::Internal(InternalError::CompilerError("no item".to_string()))
         })?;
-        let snippet = snippet_result.map_err(|e| {
-            ploke_error::Error::Internal(InternalError::CompilerError(format!(
-                "failed to read snippet: {e}"
-            )))
-        })?;
+        let snippet = lookup_support::show_item(&ctx.state.io_handle, item).await?;
         let concise_context = ConciseContext {
             id: resolved_item_id,
             file_path: NodeFilepath::new(rel_path.display().to_string()),
@@ -326,6 +326,7 @@ for a more fuzzy search."#
             edge_info: resolved_edges,
             neighbors: NeighborInfo::find(&ctx.state.db, resolved_item_id, &primary_root)?,
             macros,
+            links,
         };
 
         let summary = format!("Resolved {} edges", node_edge_info.edge_info.len());
@@ -354,6 +355,8 @@ pub struct NodeEdgeInfo {
     /// Where the item comes from, where it is used, and what is missing in it, if that has to do with macros.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub macros: Option<MacroInfo>,
+    /// What it uses of other packages, and who uses it in all of them.
+    pub links: LinkInfo,
 }
 
 /// The items around an item in the module tree.

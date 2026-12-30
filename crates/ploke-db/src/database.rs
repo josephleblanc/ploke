@@ -9,10 +9,11 @@ use crate::bm25_index::{DocMeta, TOKENIZER_VERSION};
 use crate::error::DbError;
 use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
+use crate::item_docs::{all_docs, docs_of};
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
-    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, FILE_CONTENTS_RULES, METHOD_NODE_ANCESTOR_RULE,
-    PendingItem,
+    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
+    MODULES_IN_FILES_RULES, PendingItem,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
@@ -1653,6 +1654,11 @@ impl Database {
         embedding_set: &EmbeddingSet,
     ) -> Result<(), DbError> {
         self.ensure_active_embedding_relation()?;
+        // Tables keep history: the same row again would be one more. A row that cannot be read is written anew.
+        if matches!(self.get_active_embedding_set_meta(crate_name), Ok(Some(now)) if now == *embedding_set)
+        {
+            return Ok(());
+        }
 
         let mut params = BTreeMap::new();
         params.insert("crate_name".to_string(), cozo::DataValue::from(crate_name));
@@ -2789,16 +2795,19 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     /// Like [`Self::get_snippet_nodes_ordered`], and for an item that a macro made its text.
     pub fn get_item_texts_ordered(&self, nodes: Vec<Uuid>) -> Result<Vec<ItemText>, PlokeError> {
-        self.snippet_nodes_in_modules(nodes)
+        self.found_in_modules(nodes)
             .map(|nodes| nodes.into_iter().map(|(node, _paths)| node).collect())
     }
 
-    /// Retrieves what is needed to read the code of every item that search covers, except whole files.
+    /// Retrieves what is needed to read the text of all that word search covers: the code of every item, and the docs
+    /// of files and impls.
     pub fn get_all_snippet_nodes(&self) -> Result<Vec<ItemText>, PlokeError> {
-        Ok(items_with_texts(self, &self.all_items()?)?)
+        let mut items = items_with_texts(self, &self.all_items()?)?;
+        items.extend(all_docs(self)?.into_iter().map(ItemText::Docs));
+        Ok(items)
     }
 
-    /// The row of every item that search covers, except whole files, as [`items_with_texts`] takes it.
+    /// The row of every item whose code search covers, as [`items_with_texts`] takes it.
     pub(crate) fn all_items(&self) -> Result<QueryResult, DbError> {
         self.raw_query(&Self::all_items_script())
     }
@@ -2807,8 +2816,8 @@ desc[id] := parent_of[id, parent], desc[parent]
         let item_rules = NodeType::primary_and_assoc_nodes()
             .iter()
             .map(|ty| {
-                let rows = ty.embeddable_rows("id, name, tracking_hash: hash, span");
-                format!("item[id, name, hash, span] := {rows}")
+                let rows = ty.embeddable_in_module("id, name, tracking_hash: hash, span");
+                format!("item[id, name, hash, span, module] := {rows}")
             })
             .join("\n");
         // The row of a file lists all that is in it, so it is read once and not again for each item.
@@ -2816,13 +2825,12 @@ desc[id] := parent_of[id, parent], desc[parent]
             r#"
 {item_rules}
 wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
-{FILE_CONTENTS_RULES}
+{MODULES_IN_FILES_RULES}
 file_row[file, file_path, file_hash, namespace] :=
     *file_mod{{owner_id: file, file_path, file_hash, namespace @ 'NOW'}}
 ?[id, name, file_path, file_hash, hash, span, namespace] :=
-    item[id, name, hash, span],
-    in_file[id, file],
-    id != file,
+    item[id, name, hash, span, module],
+    module_in[module, file],
     file_row[file, file_path, file_hash, namespace]
 {COMPUTE_ONCE}
 "#
@@ -2848,7 +2856,7 @@ file_row[file, file_path, file_hash, namespace] :=
         let associated = associated.rows.iter().map(|row| to_uuid(&row[0]));
         let associated = associated.collect::<Result<HashSet<Uuid>, _>>()?;
 
-        let mut found = self.snippet_nodes_in_modules(nodes)?;
+        let mut found = self.found_in_modules(nodes)?;
         for (node, paths) in &mut found {
             if associated.contains(&node.id()) {
                 let owner = assoc_owner(self, node.id())?;
@@ -2857,6 +2865,26 @@ file_row[file, file_path, file_hash, namespace] :=
             }
         }
         Ok(found)
+    }
+
+    /// In the order of `nodes`: items by their code, files and impls by their docs. What has neither is left out.
+    fn found_in_modules(&self, nodes: Vec<Uuid>) -> Result<Vec<(ItemText, NodePaths)>, PlokeError> {
+        let items = self.snippet_nodes_in_modules(nodes.clone())?;
+        if items.len() == nodes.len() {
+            return Ok(items);
+        }
+        let mut others: BTreeSet<Uuid> = nodes.iter().copied().collect();
+        for (item, _) in &items {
+            others.remove(&item.id());
+        }
+        let docs = docs_of(self, &others)?;
+        let mut items = items.into_iter().peekable();
+        let in_order = nodes.iter().filter_map(|id| {
+            items
+                .next_if(|(item, _)| item.id() == *id)
+                .or_else(|| docs.get(id).cloned())
+        });
+        Ok(in_order.collect())
     }
 
     /// Retrieves ordered snippet metadata and the path `module::name` in one strict batch query.
@@ -3314,6 +3342,44 @@ mod tests {
             .filter(|row| row[op].get_str().is_some_and(|op| op.ends_with("join")))
             .collect();
         assert!(joins.is_empty(), "{joins:?}");
+        // The links are not read: many of them lead to derived impls, which no search shows.
+        let mut tables = plan.rows.iter().map(|row| &row[table]);
+        assert!(tables.all(|name| name.get_str() != Some(":syntax_edge")));
+        Ok(())
+    }
+
+    /// The columns `module_id` and `owner_id` lead to the same files as the links do.
+    #[test]
+    fn all_items_are_what_the_links_lead_to() -> Result<(), PlokeError> {
+        let db = fresh_local_backup_fixture_db(&FIXTURE_NODES_CANONICAL)?;
+        let rules = NodeType::primary_and_assoc_nodes().map(|ty| {
+            let rows = ty.embeddable_rows("id");
+            format!("item[id] := {rows}")
+        });
+        let script = format!(
+            r#"
+{}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{FILE_CONTENTS_RULES}
+?[id, file_path] := item[id], in_file[id, file], id != file, *file_mod{{owner_id: file, file_path @ 'NOW'}}
+{COMPUTE_ONCE}
+"#,
+            rules.join("\n")
+        );
+        let by_links: BTreeSet<_> = db.raw_query(&script)?.rows.into_iter().collect();
+        let found = db.all_items()?.rows.into_iter();
+        let found: Vec<_> = found
+            .map(|row| vec![row[0].clone(), row[2].clone()])
+            .collect();
+        assert_eq!(found.len(), by_links.len(), "no item twice");
+        assert_eq!(found.into_iter().collect::<BTreeSet<_>>(), by_links);
+        // Nothing has a vector yet.
+        db.ensure_vector_embedding_relation(&EmbeddingSet::default())?;
+        let pending = db.list_pending()?;
+        let pending: BTreeSet<_> = pending.iter().map(|item| item.id).collect();
+        let ids = by_links.iter().map(|row| to_uuid(&row[0]));
+        assert_eq!(pending, ids.collect::<Result<_, _>>()?);
+        assert!(!pending.is_empty());
         Ok(())
     }
 
@@ -3321,7 +3387,7 @@ mod tests {
     use crate::Database;
     use crate::DbError;
     use crate::RestoredEmbeddingSet;
-    use crate::multi_embedding::db_ext::EmbeddingExt;
+    use crate::multi_embedding::db_ext::{EmbeddingExt, FILE_CONTENTS_RULES};
     use crate::multi_embedding::hnsw_ext::HnswExt;
     use crate::multi_embedding::schema::CozoEmbeddingSetExt;
     use cozo::{Db, MemStorage, ScriptMutability};
@@ -3357,7 +3423,9 @@ mod tests {
     use tracing_subscriber::util::SubscriberInitExt;
     use uuid::Uuid;
 
-    use ploke_test_utils::{WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root};
+    use ploke_test_utils::{
+        FIXTURE_NODES_CANONICAL, WS_FIXTURE_01_CANONICAL, fresh_backup_fixture_db, workspace_root,
+    };
 
     fn setup_db() -> Database {
         let db = Db::new(MemStorage::default()).unwrap();
@@ -4270,6 +4338,51 @@ mod tests {
             restored.rel_name(),
             "round-tripped rel_name should match"
         );
+        Ok(())
+    }
+
+    /// Tables keep history, so writing the same set again would add a row for each `/index` and each `/save db`.
+    #[test]
+    fn a_set_that_is_written_again_adds_no_row() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        db.setup_multi_embedding()?;
+        let of_provider = |provider: &str, dims| {
+            EmbeddingSet::new(
+                EmbeddingProviderSlug::new_from_str(provider),
+                EmbeddingModelId::new_from_str("test/model"),
+                EmbeddingShape::new_dims_default(dims),
+            )
+        };
+        // The second has the vector table of the first, and is another set all the same
+        let sets = [
+            of_provider("openrouter", 768),
+            of_provider("openai", 768),
+            of_provider("openai", 512),
+        ];
+        let with_history = |table: &str, id: &str| -> Result<usize, DbError> {
+            let rows = db.raw_query(&format!("?[{id}, at] := *{table}{{ {id}, at }}"))?;
+            Ok(rows.rows.len())
+        };
+        for set in &sets {
+            assert!(!db.is_embedding_set_row_present(set)?, "{set:?}");
+            for _ in 0..3 {
+                db.put_embedding_set(set)?;
+                assert!(db.is_embedding_set_row_present(set)?, "{set:?}");
+                assert_eq!(db.get_embedding_rel_name(set.hash_id())?, *set.rel_name());
+            }
+        }
+        // With the default set
+        assert_eq!(with_history("embedding_set", "id")?, 4);
+        assert_eq!(db.list_embedding_sets()?.len(), 4);
+
+        for (set, rows) in [(&sets[0], 1), (&sets[0], 1), (&sets[1], 2), (&sets[0], 3)] {
+            db.put_active_embedding_set_meta("lamps", set)?;
+            assert_eq!(with_history(ACTIVE_EMBEDDING_SET_REL, "crate_name")?, rows);
+            assert_eq!(
+                db.get_active_embedding_set_meta("lamps")?,
+                Some(set.clone())
+            );
+        }
         Ok(())
     }
 
