@@ -258,13 +258,17 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
             let end = end.and_then(|end| end.ok_or(BodyCause::NeedsTypes));
             resolver.own.aliases.insert(*id, end);
         }
-        for node in names.graph.impls() {
+        let impls = names.graph.impls().par_iter();
+        let headers = impls.map(|node| {
             let owner = GenericParamOwnerId::from(node.id);
             let Some(site) = resolver.site(owner.into())? else {
-                continue;
+                return Ok(None);
             };
             let end = resolver.holder_of_type(&site, names.type_node(node.self_type)?)?;
-            let end = end.and_then(|end| resolver.follow(end));
+            Ok(Some((node, end.and_then(|end| resolver.follow(end)))))
+        });
+        let headers = headers.collect::<Result<Vec<_>, SynParserError>>()?;
+        for (node, end) in headers.into_iter().flatten() {
             if let (Ok(holder), None) = (&end, node.trait_type) {
                 let own = resolver.own.inherent.entry(*holder).or_default();
                 for (name, target) in members_of(&node.methods, &node.assoc_consts) {

@@ -1,3 +1,3 @@
-body_gap: outside=[["std", "iter", "once"]] owner_id=sell@lib:39 owner_kind="Function"
-body_gap: outside=[["std", "ptr", "null"]] owner_id=TOTAL@lib:35 owner_kind="Static"
+body_gap: outside=["std::iter::once"] owner_id=sell@lib:39 owner_kind="Function"
+body_gap: outside=["std::ptr::null"] owner_id=TOTAL@lib:35 owner_kind="Static"
 body_link: kind="Value" owner_id=double@shapes:7 owner_kind="Method" places=[[61, 72]] target_id=SIDES@shapes:3 target_kind="AssocConst"

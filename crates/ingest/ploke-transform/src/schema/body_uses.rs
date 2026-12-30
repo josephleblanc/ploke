@@ -27,7 +27,7 @@ define_schema!(BodyGapSchema {
     // Macros that are called and not expanded, as written.
     macros: "[String]",
     // Paths, as written, that lead to other packages.
-    outside: "[[String]]",
-    // The cause, such as "of a trait", and then the path. Only "unread code" if the code cannot be read at all.
+    outside: "[String]",
+    // The cause, such as "of a trait", and the path, which is empty for "unread code": that cannot be read at all.
     others: "[[String]]",
 });

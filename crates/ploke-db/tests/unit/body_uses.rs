@@ -92,7 +92,7 @@ fn code_has_rows_that_follow_its_changes() {
         "Method new Literal Struct Lamp 1",
     ];
     assert_eq!(links(&db), wanted);
-    let wanted_gaps = ["Function [fade glow] [println] [[std mem drop]] [[not found absent call]]"];
+    let wanted_gaps = ["Function [fade glow] [println] [std::mem::drop] [[not found absent::call]]"];
     assert_eq!(gaps(&db), wanted_gaps);
 
     let callers = |method: &str| {

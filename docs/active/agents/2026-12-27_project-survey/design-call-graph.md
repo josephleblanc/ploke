@@ -17,7 +17,7 @@ of call shapes for tests.
 > - **Not read:** arguments of macro calls in code (a gap for each call), code of built-in derives, types in code, modules inside functions. Items inside functions have no nodes, so names that lead to them have the cause "in the body".
 >   Code of items that a macro made is read, but it is in no file, so the comparison with rustc only counts its links.
 > - **Stored:** `body_link {owner_id, target_id, kind => owner_kind, target_kind, places}` and `body_gap {owner_id => owner_kind, methods, macros, outside, others}`. `body_gap` has each name once: methods called as `x.glow()`, macros that are not expanded, paths into other
->   packages, and the rest with the cause in front. "Who may call a method named `glow`" is `*body_gap{owner_id, methods @ 'NOW'}, is_in('glow', methods)`. Not stored: where a name without a link stands, and how often. If the builds of a package differ, a name can have several links, and it is a gap
+>   packages, and the rest with the cause in front. Paths are written as `a::b`. "Who may call a method named `glow`" is `*body_gap{owner_id, methods @ 'NOW'}, is_in('glow', methods)`. Not stored: where a name without a link stands, and how often. If the builds of a package differ, a name can have several links, and it is a gap
 >   only if no build has a link.
 > - **Saved databases:** one made with the feature is refused without it, and the other way round, since the number of its data format is negative. Before that, it opened, and then storing a crate failed each time. All other rows and IDs are the same with and
 >   without the feature; the test `the_data_format_is_known` compares them.
@@ -25,9 +25,9 @@ of call shapes for tests.
 >   name is compared by itself. Saved in `tests/rustc_bodies/`; run `cargo run -p xtask --features body_uses -- compare-rustc --bodies`.
 > - **Against rustc**, 12 packages: 4,782 links are the same and none is wrong. 1,116 links in code that a macro made and 665 at places where rustc prints nothing (at the first count of 668: 585 in tests, 44 patterns such as `Self::Off`, 39 behind a `cfg` that is off) are **not checked**. Of the names
 >   that rustc leads to the package and that have no link, 3,736 are method calls and 104 others need types. Each place is also compared with the text there: 71,174 names, none misplaced. rustix has few links because its `backend` is chosen by a build script that has not run.
-> - **Cost** on ploke's own workspace, release build, medians of 10 runs: 9.41 to 10.16 s, 8.0% more; rows 1,163,430 to 1,240,517, 6.6% more (55,792 links, 21,005 rows of gaps); 259.8 to 279.4 MB, 7.5% more. Of the extra time about 0.1 s is reading, 0.1 s resolving, 0.16 s making the rows and the rest comparing and
->   storing them. The feature is still off; whether to turn it on is for the owner.
-> - **Forms that were measured** (rows and MB more than without the feature): a row for each name, 26.6% and 24.4%; links by place and gaps by body, 7.8% and 8.1%; links by target and gaps by owner and cause, 8.6% and 9.4%; links by target and gaps by body, 6.6% and 7.5%, which was taken.
+> - **Cost** on ploke's own workspace after lane `pace`, release build: 8.65 to 9.42 s, 8.9% more (medians of 20 runs each in two sessions, which gave 10.1% and 7.6%, so the limit of 10% is met but not by much); rows 1,185,626 to 1,262,988, 6.5% more (56,137 links, 21,168 rows of gaps); 264.6 to 283.9 MB,
+>   7.3% more. Of the extra time about 0.16 s is parsing, 0.1 s resolving, 0.1 s making the rows, 0.2 s importing them. The feature is still off; whether to turn it on is for the owner.
+> - **Forms that were measured** before `pace` (rows and MB more than without the feature): a row for each name, 26.6% and 24.4%; links by place and gaps by body, 7.8% and 8.1%; links by target and gaps by owner and cause, 8.6% and 9.4%; links by target and gaps by body, 6.6% and 7.5%, which was taken.
 
 ## Two questions that need different answers
 

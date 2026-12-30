@@ -12,8 +12,8 @@ use crate::schema::body_uses::{BodyGapSchema, BodyLinkSchema};
 struct Gaps<'g> {
     methods: BTreeSet<&'g str>,
     macros: BTreeSet<String>,
-    outside: BTreeSet<&'g [String]>,
-    others: BTreeSet<(&'static str, &'g [String])>,
+    outside: BTreeSet<String>,
+    others: BTreeSet<(&'static str, String)>,
 }
 
 fn names<'n>(names: impl IntoIterator<Item = &'n str>) -> DataValue {
@@ -52,23 +52,14 @@ fn transform_links(
             let ends = [place.start, place.end];
             list(ends.map(|byte| i64::from(byte).into()))
         };
-        let row = BTreeMap::from([
-            (
-                schema.owner_id().to_string(),
-                AnyNodeId::from(owner).to_cozo_uuid(),
-            ),
-            (
-                schema.target_id().to_string(),
-                AnyNodeId::from(target).to_cozo_uuid(),
-            ),
-            (schema.kind().to_string(), kind.into()),
-            (schema.owner_kind().to_string(), owner.kind_str().into()),
-            (schema.target_kind().to_string(), target.kind_str().into()),
-            (
-                schema.places().to_string(),
-                list(places.into_iter().map(place)),
-            ),
-        ]);
+        let row = [
+            (schema.owner_id(), AnyNodeId::from(owner).to_cozo_uuid()),
+            (schema.target_id(), AnyNodeId::from(target).to_cozo_uuid()),
+            (schema.kind(), kind.into()),
+            (schema.owner_kind(), owner.kind_str().into()),
+            (schema.target_kind(), target.kind_str().into()),
+            (schema.places(), list(places.into_iter().map(place))),
+        ];
         db.put_row(schema.relation, row)?;
     }
     Ok(())
@@ -86,43 +77,34 @@ fn transform_gaps(db: &impl PutRow, report: &BodyReport) -> Result<(), Transform
                 known.macros.insert(gap.path.join("::"));
             }
             (_, BodyCause::Name(Cause::OtherCrate(_))) => {
-                known.outside.insert(gap.path);
+                known.outside.insert(gap.path.join("::"));
             }
             (_, cause) => {
-                known.others.insert((cause.label(), gap.path));
+                known.others.insert((cause.label(), gap.path.join("::")));
             }
         }
     }
     // Nothing is known about such code, and without a row it would look as if it named nothing
     if report.is_unread {
-        known.others.insert(("unread code", &[]));
+        known.others.insert(("unread code", String::new()));
     }
     let schema = &BodyGapSchema::SCHEMA;
-    let path = |path: &[String]| names(path.iter().map(String::as_str));
-    let others = known.others.into_iter().map(|(cause, path)| {
-        let path = path.iter().map(String::as_str);
-        names([cause].into_iter().chain(path))
-    });
-    let row = BTreeMap::from([
+    let others = known.others.iter();
+    let others = others.map(|(cause, path)| names([*cause, path]));
+    let row = [
         (
-            schema.owner_id().to_string(),
+            schema.owner_id(),
             AnyNodeId::from(report.owner).to_cozo_uuid(),
         ),
+        (schema.owner_kind(), report.owner.kind_str().into()),
+        (schema.methods(), names(known.methods)),
         (
-            schema.owner_kind().to_string(),
-            report.owner.kind_str().into(),
-        ),
-        (schema.methods().to_string(), names(known.methods)),
-        (
-            schema.macros().to_string(),
+            schema.macros(),
             names(known.macros.iter().map(String::as_str)),
         ),
-        (
-            schema.outside().to_string(),
-            list(known.outside.into_iter().map(path)),
-        ),
-        (schema.others().to_string(), list(others)),
-    ]);
+        (schema.outside(), names(known.outside.iter().map(String::as_str))),
+        (schema.others(), list(others)),
+    ];
     db.put_row(schema.relation, row)?;
     Ok(())
 }
