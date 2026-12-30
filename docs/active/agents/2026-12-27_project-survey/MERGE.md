@@ -1,6 +1,6 @@
 # Work order: one branch from two
 
-**Active since 2026-12-29 23:50 UTC. Ends 2026-12-30 03:00 UTC**, with everything that works merged and pushed by 02:45. The owner, 2026-12-29: merge the branches of nomon and Wren, test all three versions, above all where both changed the same thing,
+**Active since 2026-12-29 23:50 UTC. No end time since 2026-12-30 02:00 UTC** (the owner: "keep working until I come back to stop you and the sub-agents"). The owner, 2026-12-29: merge the branches of nomon and Wren, test all three versions, above all where both changed the same thing,
 and "have the test data for correctness and performance to justify" that the result is the best of both. Work that does not depend on the merge goes on beside it.
 
 Read this file, [RUN.md](RUN.md) from "Direction" to "Settled" (its rules hold; the queue does not), and `AGENTS.md`. The comparison behind the choices: nomon's version stores items made by macros, stores crates and answers lookups at a cost that
@@ -26,7 +26,7 @@ does not grow; Wren's has exact type links, safe saving, no outdated vectors, an
 5. IDs of written nodes do not change. Type IDs may change only where two different types share one. New tables or columns are fine; say so in the report, since databases have to be made again.
 6. When done: `git merge wren/merged` into your branch, solve conflicts, run the suites of the crates you touched, and list each failure that is not in the baseline. The baseline is 42 failures that both branches have; most lack a model key or a checkout of `serde` or `axum`.
 7. No `ploke-eval`, no live model calls, no new dependencies, no build script or procedural macro is ever run by ploke, nothing deleted that you did not make. No sub-agents of your own.
-8. **Time:** commit something useful within 40 minutes, hand back within 80. If a part turns out large, hand back what is finished and describe the rest. Run commands that do not depend on each other at the same time in one tool call; limit a test run to what you changed while you work, and run whole suites once at the end. A checking script should take about a minute unless the answer needs more.
+8. **Size:** no time limit. Hand back small finished parts: compiled, and with the suites run that they touch. If a part turns out large, hand back what is finished and describe the rest. Run commands that do not depend on each other at the same time in one tool call; limit a test run to what you changed while you work, and run whole suites once at the end. A checking script should take about a minute unless the answer needs more.
 9. Builds: `cargo` runs on a build machine by itself ("Where builds run" in `AGENTS.md`). Call `cargo` directly in the command, never through a script or a variable; `git` in a call of its own. One crate per command hits the warm cache: `cargo test --locked -p <crate> <filter>`. Release builds only to measure. Logs under `/tmp/m-<lane>-*`. No `python3`, `jq` or `node` here; `perl`, `awk`, `rg` are.
 10. Names have at most three parts (`AGENTS.md`). Plain English in comments and commits. End each commit message with:
     `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_017rkJH2egNMVFArxQgsmQ65`.
