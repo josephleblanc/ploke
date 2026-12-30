@@ -1,0 +1,518 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/body/incoming.rs
+102:6-102:14 crate::body::incoming::Incoming (type)
+139:18-139:22 crate::body::incoming::Kind (type)
+139:27-139:35 crate::body::incoming::Incoming (type)
+140:9-140:17 crate::body::incoming::Incoming (type)
+144:30-144:38 crate::body::incoming::Incoming (type)
+145:23-145:34 crate::body::incoming::Kind::Empty
+145:9-145:17 crate::body::incoming::Incoming (type)
+145:9-145:22 src/body/incoming.rs:141:6
+189:15-189:23 crate::body::incoming::Incoming (type)
+191:18-191:30 crate::error::Error (type)
+201:28-201:32 Self (type)
+210:35-210:39 Self (type)
+210:48-210:52 Self (type)
+211:15-211:24 core
+212:13-212:24 crate::body::incoming::Kind::Empty
+212:28-212:39 core
+212:40-212:44 core
+282:23-282:27 Self (type)
+284:13-284:24 crate::body::incoming::Kind::Empty
+294:19-294:23 Self (type)
+308:13-308:24 crate::body::incoming::Kind::Empty
+308:28-308:48 http_body
+319:21-319:29 crate::body::incoming::Incoming (type)
+320:13-320:17 Self (type)
+333:29-333:40 core
+335:13-335:24 crate::body::incoming::Kind::Empty
+335:36-335:41 core
+335:43-335:48 src/body/incoming.rs:331:22
+346:17-346:23 core
+53:11-53:15 crate::body::incoming::Kind (type)
+@src/body/mod.rs
+48:20-48:28 crate::body::incoming::Incoming (type)
+48:5-48:29 crate::body::_assert_send_sync::_assert_send
+49:20-49:28 crate::body::incoming::Incoming (type)
+49:5-49:29 crate::body::_assert_send_sync::_assert_sync
+@src/common/io/rewind.rs
+100:23-100:33 core
+100:35-100:48 crate::rt::io::Write::poll_shutdown
+100:9-100:17 core
+103:27-103:31 Self (type)
+104:20-104:37 crate::rt::io::Write::is_write_vectored
+16:9-16:18 crate::common::io::rewind::Rewind (type)
+25:54-25:58 Self (type)
+26:9-26:15 crate::common::io::rewind::Rewind (type)
+27:18-27:22 core
+38:30-38:34 Self (type)
+39:31-39:48 core
+47:18-47:27 crate::common::io::rewind::Rewind (type)
+47:9-47:13 crate::rt::io::Read (type)
+49:8-49:12 crate::rt::io::Read (type)
+52:28-52:32 Self (type)
+54:18-54:35 crate::rt::io::ReadBufCursor (type)
+56:16-56:20 core
+56:35-56:43 core
+56:44-56:48 core
+58:24-58:32 bytes
+59:32-59:40 core
+59:48-59:51 bytes
+59:59-59:68 src/rt/io.rs:254:6
+61:21-61:30 src/rt/io.rs:285:6
+61:32-61:38 core
+61:38-61:50 core
+62:24-62:31 bytes
+64:28-64:36 bytes
+65:21-65:29 core
+65:32-65:36 core
+68:24-68:35 core
+68:36-68:38 core
+71:23-71:33 core
+71:35-71:44 crate::rt::io::Read::poll_read
+71:9-71:17 core
+75:19-75:28 crate::common::io::rewind::Rewind (type)
+75:9-75:14 crate::rt::io::Write (type)
+77:8-77:13 crate::rt::io::Write (type)
+80:28-80:32 Self (type)
+84:23-84:33 core
+84:35-84:45 crate::rt::io::Write::poll_write
+84:9-84:17 core
+88:28-88:32 Self (type)
+92:23-92:33 core
+92:35-92:54 crate::rt::io::Write::poll_write_vectored
+92:9-92:17 core
+95:38-95:42 Self (type)
+96:23-96:33 core
+96:35-96:45 crate::rt::io::Write::poll_flush
+96:9-96:17 core
+99:41-99:45 Self (type)
+@src/error.rs
+174:6-174:11 crate::error::Error (type)
+176:22-176:26 Self (type)
+177:35-177:46 crate::error::Kind::Parse
+191:29-191:33 Self (type)
+192:35-192:46 crate::error::Kind::Parse
+192:47-192:60 crate::error::Parse::Status
+196:21-196:25 Self (type)
+197:35-197:45 crate::error::Kind::User
+201:25-201:29 Self (type)
+202:35-202:49 crate::error::Kind::Canceled
+206:23-206:27 Self (type)
+221:35-221:39 Self (type)
+230:35-230:39 Self (type)
+245:25-245:29 Self (type)
+254:24-254:28 Self (type)
+259:14-259:25 src/error.rs:289:6
+259:28-259:36 crate::error::TimedOut (type)
+259:40-259:47 core
+262:29-262:33 crate::error::Kind (type)
+262:38-262:43 crate::error::Error (type)
+263:9-263:14 crate::error::Error (type)
+264:20-264:28 alloc
+264:29-264:38 crate::error::ErrorImpl (type)
+264:54-264:58 core
+268:32-268:37 crate::error::Cause (alias)
+268:44-268:48 Self (type)
+268:63-268:68 crate::error::Error (type)
+269:28-269:32 core
+269:39-269:43 core
+278:55-278:59 Self (type)
+279:30-279:36 core
+280:19-280:23 core
+281:20-281:24 core
+281:38-281:50 core
+282:24-282:28 core
+284:25-284:31 core
+288:9-288:13 core
+300:37-300:42 crate::error::Error (type)
+301:20-301:34 crate::error::Kind::Canceled
+301:9-301:14 crate::error::Error (type)
+301:9-301:19 src/error.rs:266:6
+32:16-32:25 crate::error::ErrorImpl (type)
+364:23-364:27 crate::error::User (type)
+364:32-364:37 crate::error::Error (type)
+365:20-365:30 crate::error::Kind::User
+365:9-365:14 crate::error::Error (type)
+365:9-365:19 src/error.rs:266:6
+36:11-36:15 crate::error::Kind (type)
+37:19-37:24 crate::error::Cause (alias)
+385:44-385:49 crate::error::Error (type)
+386:25-386:40 crate::error::User::NoUpgrade
+386:9-386:14 crate::error::Error (type)
+386:9-386:24 src/error.rs:366:6
+42:11-42:16 crate::error::Parse (type)
+439:21-439:25 Self (type)
+43:10-43:14 crate::error::User (type)
+441:13-441:24 crate::error::Kind::Parse
+441:25-441:38 crate::error::Parse::Method
+446:13-446:24 crate::error::Kind::Parse
+446:25-446:35 crate::error::Parse::Uri
+465:13-465:24 crate::error::Kind::Parse
+465:25-465:38 crate::error::Parse::Status
+479:13-479:27 crate::error::Kind::Canceled
+529:13-529:23 crate::error::Kind::User
+529:24-529:39 crate::error::User::NoUpgrade
+540:21-540:26 crate::error::Error (type)
+541:13-541:17 Self (type)
+542:23-542:34 core
+543:11-543:16 core
+544:16-544:20 core
+545:15-545:20 core
+547:11-547:17 core
+551:23-551:28 crate::error::Error (type)
+552:13-552:17 Self (type)
+553:11-553:20 core
+553:26-553:37 src/error.rs:537:6
+557:19-557:24 crate::error::Error (type)
+558:16-558:20 Self (type)
+561:14-561:20 core
+562:14-562:17 core
+567:11-567:16 crate::error::Parse (type)
+567:22-567:27 crate::error::Error (type)
+568:18-568:23 crate::error::Parse (type)
+568:28-568:33 crate::error::Error (type)
+569:20-569:31 crate::error::Kind::Parse
+569:9-569:14 crate::error::Error (type)
+569:9-569:19 src/error.rs:266:6
+606:44-606:49 crate::error::Parse (type)
+607:48-607:53 crate::error::Parse (type)
+608:9-608:22 crate::error::Parse::Method
+612:48-612:53 crate::error::Parse (type)
+613:52-613:57 crate::error::Parse (type)
+614:9-614:22 crate::error::Parse::Status
+618:38-618:43 crate::error::Parse (type)
+619:42-619:47 crate::error::Parse (type)
+620:9-620:19 crate::error::Parse::Uri
+624:43-624:48 crate::error::Parse (type)
+625:47-625:52 crate::error::Parse (type)
+626:9-626:19 crate::error::Parse::Uri
+632:23-632:31 crate::error::TimedOut (type)
+633:13-633:17 Self (type)
+634:11-634:20 core
+638:19-638:27 crate::error::TimedOut (type)
+6:45-6:50 crate::error::Error (type)
+@src/rt/io.rs
+132:18-132:29 crate::rt::io::ReadBuf (type)
+135:13-135:27 crate::rt::io::ReadBuf (type)
+138:41-138:45 Self (type)
+139:23-139:26 core
+140:9-140:13 Self (type)
+150:57-150:61 Self (type)
+151:9-151:13 Self (type)
+160:20-160:24 Self (type)
+162:30-162:46 core
+167:43-167:47 Self (type)
+167:52-167:74 crate::rt::io::ReadBufCursor (type)
+168:9-168:22 crate::rt::io::ReadBufCursor (type)
+172:17-172:98 core
+172:52-172:66 crate::rt::io::ReadBuf (type)
+172:81-172:97 crate::rt::io::ReadBuf (type)
+204:19-204:23 Self (type)
+205:14-205:22 src/rt/io.rs:211:6
+209:18-209:22 Self (type)
+210:18-210:21 core
+214:21-214:32 crate::rt::io::ReadBuf (type)
+215:13-215:17 Self (type)
+216:11-216:23 core
+217:14-217:19 core
+218:14-218:19 core
+219:14-219:19 core
+219:38-219:46 src/rt/io.rs:211:6
+220:14-220:20 core
+224:6-224:23 crate::rt::io::ReadBufCursor (type)
+232:31-232:35 Self (type)
+233:26-233:45 core
+242:32-242:36 Self (type)
+243:43-243:54 core
+243:58-243:64 core
+244:41-244:44 core
+252:23-252:27 Self (type)
+253:18-253:27 src/rt/io.rs:206:6
+263:27-263:31 Self (type)
+265:22-265:31 src/rt/io.rs:206:6
+265:41-265:44 core
+269:23-269:26 core
+275:25-275:47 core
+276:18-276:28 core
+277:18-277:22 core
+278:18-278:42 core
+278:47-278:53 core
+300:18-300:22 crate::rt::io::Read (type)
+300:32-300:36 crate::rt::io::Read (type)
+304:18-304:22 crate::rt::io::Read (type)
+304:32-304:36 crate::rt::io::Read (type)
+308:9-308:13 crate::rt::io::Read (type)
+311:16-311:20 crate::rt::io::Read (type)
+314:24-314:28 Self (type)
+316:14-316:31 crate::rt::io::ReadBufCursor (type)
+318:32-318:41 crate::rt::io::Read::poll_read
+318:9-318:25 crate::rt::io::pin_as_deref_mut
+357:18-357:23 crate::rt::io::Write (type)
+357:33-357:38 crate::rt::io::Write (type)
+361:18-361:23 crate::rt::io::Write (type)
+361:33-361:38 crate::rt::io::Write (type)
+365:9-365:14 crate::rt::io::Write (type)
+368:16-368:21 crate::rt::io::Write (type)
+371:24-371:28 Self (type)
+375:32-375:42 crate::rt::io::Write::poll_write
+375:9-375:25 crate::rt::io::pin_as_deref_mut
+379:24-379:28 Self (type)
+383:32-383:51 crate::rt::io::Write::poll_write_vectored
+383:9-383:25 crate::rt::io::pin_as_deref_mut
+386:27-386:31 Self (type)
+387:18-387:35 crate::rt::io::Write::is_write_vectored
+387:9-387:17 core
+390:34-390:38 Self (type)
+391:32-391:42 crate::rt::io::Write::poll_flush
+391:9-391:25 crate::rt::io::pin_as_deref_mut
+394:37-394:41 Self (type)
+395:32-395:45 crate::rt::io::Write::poll_shutdown
+395:9-395:25 crate::rt::io::pin_as_deref_mut
+404:18-404:35 core
+404:40-404:46 core
+41:14-41:31 crate::rt::io::ReadBufCursor (type)
+95:14-95:18 core
+96:14-96:18 core
+96:24-96:36 core
+96:26-96:34 core
+97:14-97:20 core
+97:24-97:28 core
+97:35-97:38 core
+98:14-98:24 crate::rt::io::Write::poll_write
+@src/rt/timer.rs
+101:12-101:17 crate::rt::timer::Sleep (type)
+103:14-103:23 crate::rt::timer::Sleep::__type_id
+103:24-103:39 crate::rt::timer::private::Sealed (type)
+103:47-103:62 core
+103:9-103:64 core
+107:47-107:51 Self (type)
+109:12-109:17 crate::rt::timer::Sleep (type)
+111:12-111:26 core
+111:17-111:19 src/rt/timer.rs:104:6
+113:29-113:54 core
+114:17-114:21 core
+114:22-114:40 core
+115:52-115:57 crate::rt::timer::Sleep (type)
+119:13-119:17 core
+72:56-72:61 crate::rt::timer::Sleep (type)
+75:61-75:66 crate::rt::timer::Sleep (type)
+78:45-78:50 crate::rt::timer::Sleep (type)
+79:23-79:34 crate::rt::timer::Timer::sleep_until
+87:28-87:43 crate::rt::timer::private::Sealed (type)
+91:9-91:27 core
+95:10-95:15 crate::rt::timer::Sleep (type)
+99:19-99:23 Self (type)
+@src/service/http.rs
+20:33-20:56 crate::service::http::sealed::Sealed (type)
+40:17-40:32 crate::service::http::HttpService (type)
+42:8-42:53 crate::service::service::Service (type)
+51:18-51:22 Self (type)
+51:45-51:49 Self (type)
+52:9-52:22 crate::service::service::Service::call
+56:17-56:35 crate::service::http::sealed::Sealed (type)
+58:8-58:53 crate::service::service::Service (type)
+@src/service/service.rs
+103:18-103:34 crate::service::service::Service (type)
+103:45-103:61 crate::service::service::Service (type)
+109:14-109:18 Self (type)
+109:37-109:41 Self (type)
+110:18-110:22 crate::service::service::Service::call
+110:9-110:17 core
+59:18-59:34 crate::service::service::Service (type)
+59:45-59:61 crate::service::service::Service (type)
+65:14-65:18 Self (type)
+65:37-65:41 Self (type)
+66:18-66:22 crate::service::service::Service::call
+70:18-70:34 crate::service::service::Service (type)
+70:45-70:61 crate::service::service::Service (type)
+76:14-76:18 Self (type)
+76:37-76:41 Self (type)
+77:18-77:22 crate::service::service::Service::call
+81:18-81:34 crate::service::service::Service (type)
+81:45-81:61 crate::service::service::Service (type)
+87:14-87:18 Self (type)
+87:37-87:41 Self (type)
+88:18-88:22 crate::service::service::Service::call
+92:18-92:34 crate::service::service::Service (type)
+92:45-92:61 crate::service::service::Service (type)
+98:14-98:18 Self (type)
+98:37-98:41 Self (type)
+99:18-99:22 crate::service::service::Service::call
+99:9-99:17 core
+@src/service/util.rs
+30:37-30:52 crate::service::util::ServiceFn (type)
+35:5-35:14 crate::service::util::ServiceFn (type)
+37:15-37:26 core
+47:35-47:60 crate::service::service::Service (type)
+47:65-47:86 crate::service::util::ServiceFn (type)
+59:14-59:18 Self (type)
+59:46-59:50 Self (type)
+60:9-60:17 core
+64:27-64:42 crate::service::util::ServiceFn (type)
+65:13-65:17 Self (type)
+66:11-66:23 core
+66:40-66:46 core
+70:22-70:37 crate::service::util::ServiceFn (type)
+74:15-74:19 Self (type)
+74:24-74:28 Self (type)
+75:9-75:18 crate::service::util::ServiceFn (type)
+76:23-76:28 core
+77:19-77:30 core
+82:21-82:36 crate::service::util::ServiceFn (type)
+@src/upgrade.rs
+105:14-105:32 crate::upgrade::sealed::CanUpgrade (type)
+105:45-105:54 crate::upgrade::OnUpgrade (type)
+106:9-106:19 crate::upgrade::sealed::CanUpgrade::on_upgrade
+133:6-133:14 crate::upgrade::Upgraded (type)
+151:24-151:28 crate::rt::io::Read (type)
+151:31-151:36 crate::rt::io::Write (type)
+151:56-151:60 Self (type)
+151:72-151:80 crate::upgrade::Parts (type)
+151:82-151:86 Self (type)
+152:33-152:43 src/common/io/rewind.rs:40:6
+153:18-153:34 src/upgrade.rs:314:6
+154:13-154:15 core
+154:22-154:24 core
+154:25-154:30 crate::upgrade::Parts (type)
+158:13-158:16 core
+158:24-158:27 core
+158:28-158:36 crate::upgrade::Upgraded (type)
+159:21-159:27 crate::common::io::rewind::Rewind (type)
+159:21-159:41 src/common/io/rewind.rs:30:6
+165:15-165:23 crate::upgrade::Upgraded (type)
+165:6-165:10 crate::rt::io::Read (type)
+167:28-167:32 Self (type)
+169:14-169:31 crate::rt::io::ReadBufCursor (type)
+171:23-171:30 core
+171:32-171:41 crate::rt::io::Read::poll_read
+171:9-171:17 core
+175:16-175:24 crate::upgrade::Upgraded (type)
+175:6-175:11 crate::rt::io::Write (type)
+177:28-177:32 Self (type)
+181:23-181:30 core
+181:32-181:42 crate::rt::io::Write::poll_write
+181:9-181:17 core
+185:28-185:32 Self (type)
+189:23-189:30 core
+189:32-189:51 crate::rt::io::Write::poll_write_vectored
+189:9-189:17 core
+192:38-192:42 Self (type)
+193:23-193:30 core
+193:32-193:42 crate::rt::io::Write::poll_flush
+193:9-193:17 core
+196:41-196:45 Self (type)
+197:23-197:30 core
+197:32-197:45 crate::rt::io::Write::poll_shutdown
+197:9-197:17 core
+200:27-200:31 Self (type)
+201:17-201:34 crate::rt::io::Write::is_write_vectored
+205:21-205:29 crate::upgrade::Upgraded (type)
+206:13-206:17 Self (type)
+207:11-207:23 core
+207:36-207:42 core
+213:6-213:15 crate::upgrade::OnUpgrade (type)
+214:29-214:33 Self (type)
+215:25-215:29 core
+215:9-215:18 crate::upgrade::OnUpgrade (type)
+224:17-224:26 crate::upgrade::OnUpgrade (type)
+225:26-225:34 crate::upgrade::Upgraded (type)
+225:36-225:48 crate::error::Error (type)
+227:28-227:32 Self (type)
+227:65-227:69 Self (type)
+228:15-228:22 core
+229:13-229:17 core
+229:29-229:37 core
+229:43-229:62 core
+229:44-229:53 core
+229:47-229:51 std
+229:54-229:60 core
+230:18-230:22 core
+231:18-231:21 core
+232:21-232:23 core
+232:24-232:26 core
+232:41-232:43 core
+233:21-233:23 core
+233:24-233:27 core
+233:37-233:40 core
+234:21-234:24 core
+235:25-235:28 core
+235:29-235:41 crate::error::Error (type)
+235:29-235:55 src/error.rs:302:6
+235:58-235:62 src/error.rs:271:6
+235:63-235:78 crate::upgrade::UpgradeExpected
+238:13-238:17 core
+238:21-238:32 core
+238:33-238:36 core
+238:37-238:49 crate::error::Error (type)
+238:37-238:70 src/error.rs:387:6
+243:21-243:30 crate::upgrade::OnUpgrade (type)
+244:13-244:17 Self (type)
+245:11-245:23 core
+245:37-245:43 core
+280:23-280:38 crate::upgrade::UpgradeExpected (type)
+281:13-281:17 Self (type)
+282:11-282:20 core
+286:19-286:34 crate::upgrade::UpgradeExpected (type)
+290:22-290:26 crate::rt::io::Read (type)
+290:29-290:34 crate::rt::io::Write (type)
+292:9-292:27 core
+296:16-296:21 crate::rt::io::Write (type)
+296:41-296:43 crate::upgrade::Io (type)
+296:9-296:13 crate::rt::io::Read (type)
+298:10-298:12 crate::upgrade::Io (type)
+299:22-299:24 crate::upgrade::Io (type)
+299:27-299:31 Self (type)
+300:17-300:32 core
+301:14-301:29 crate::upgrade::Io::__hyper_type_id
+301:9-301:36 core
+304:28-304:30 crate::upgrade::Io (type)
+304:42-304:46 Self (type)
+304:71-304:75 Self (type)
+305:17-305:27 src/upgrade.rs:302:6
+308:35-308:37 crate::upgrade::Io (type)
+308:40-308:53 alloc
+309:17-309:19 core
+309:20-309:33 alloc
+312:13-312:16 core
+321:32-321:41 crate::upgrade::OnUpgrade (type)
+324:13-324:23 crate::upgrade::sealed::CanUpgrade (type)
+325:27-325:31 Self (type)
+325:36-325:45 crate::upgrade::OnUpgrade (type)
+326:18-326:32 http
+327:18-327:24 http
+327:27-327:36 crate::upgrade::OnUpgrade (type)
+328:18-328:32 core
+328:33-328:42 crate::upgrade::OnUpgrade (type)
+328:33-328:48 src/upgrade.rs:216:6
+332:13-332:23 crate::upgrade::sealed::CanUpgrade (type)
+333:23-333:27 Self (type)
+333:32-333:41 crate::upgrade::OnUpgrade (type)
+334:18-334:32 http
+335:18-335:24 http
+335:27-335:36 crate::upgrade::OnUpgrade (type)
+336:18-336:32 core
+336:33-336:42 crate::upgrade::OnUpgrade (type)
+336:33-336:48 src/upgrade.rs:216:6
+340:13-340:23 crate::upgrade::sealed::CanUpgrade (type)
+341:27-341:31 Self (type)
+341:36-341:45 crate::upgrade::OnUpgrade (type)
+342:18-342:32 http
+343:18-343:24 http
+343:27-343:36 crate::upgrade::OnUpgrade (type)
+344:18-344:32 core
+344:33-344:42 crate::upgrade::OnUpgrade (type)
+344:33-344:48 src/upgrade.rs:216:6
+348:13-348:23 crate::upgrade::sealed::CanUpgrade (type)
+349:23-349:27 Self (type)
+349:32-349:41 crate::upgrade::OnUpgrade (type)
+350:18-350:32 http
+351:18-351:24 http
+351:27-351:36 crate::upgrade::OnUpgrade (type)
+352:18-352:32 core
+352:33-352:42 crate::upgrade::OnUpgrade (type)
+352:33-352:48 src/upgrade.rs:216:6
+66:24-66:26 crate::upgrade::Io (type)
+66:9-66:35 crate::common::io::rewind::Rewind (type)
+74:44-74:67 crate::error::Result (alias)
+74:58-74:66 crate::upgrade::Upgraded (type)

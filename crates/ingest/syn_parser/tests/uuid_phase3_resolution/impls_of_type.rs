@@ -1,32 +1,45 @@
-//! Which impls of a package apply to a type, against what rustc accepts.
+//! Which impls of a package apply to a type, and whether a type has a trait. rustc is asked the same.
 
-use syn_parser::GraphAccess;
+use std::process::Command;
+
+use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::nodes::{ItemSpan, OrdinaryTypeDefId, TypeDefNode};
-use syn_parser::resolve::impls::{Applying, Arg, Const, PackageImpls, Ty};
-use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::resolve::impls::{Applying, Arg, Const, Impls, ParamKey, Ty, impls_of_trees};
+use syn_parser::{GraphAccess, ModuleTree};
 
-/// Each impl that applies to the item `name`, as its header and what the answer says about it.
-fn impls_of(name: &str, lib: &str) -> Vec<String> {
+pub(super) fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let dir = tempfile::tempdir().expect("temporary folder");
     std::fs::create_dir(dir.path().join("src")).expect("src");
-    let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nhttp = \"1\"\n";
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), lib).expect("source");
     let mut output = syn_parser::try_run_phases_and_merge(dir.path()).expect("the package parses");
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph().expect("a graph");
-    let reports = resolve_types_of_trees(&graph, &trees).expect("types resolve");
-    let impls = PackageImpls::new(&graph, &reports[0], |_| true).expect("impls");
+    (graph, trees)
+}
 
+/// The item `name`, also if it is an alias.
+fn item(graph: &ParsedCodeGraph, name: &str) -> OrdinaryTypeDefId {
     let mut items = graph.defined_types().iter().filter_map(|node| match node {
         TypeDefNode::Struct(node) if node.name == name => Some(OrdinaryTypeDefId::from(node.id)),
         TypeDefNode::TypeAlias(node) if node.name == name => Some(node.id.into()),
         _ => None,
     });
-    let asked = impls
-        .type_of(items.next().expect("the item"))
-        .expect("type");
-    let found = impls.applying_to(&asked);
+    items.next().expect("the item")
+}
+
+fn impls<'a>(graph: &'a ParsedCodeGraph, trees: &'a [ModuleTree]) -> Impls<'a> {
+    let mut impls = impls_of_trees(graph, trees).expect("impls");
+    impls.remove(0)
+}
+
+/// Each impl that applies to the item `name`, as its header and what the answer says about it.
+fn impls_of(name: &str, lib: &str) -> Vec<String> {
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    let asked = impls.type_of(item(&graph, name)).expect("type");
+    let found = impls.applying_to(&asked).expect("an answer");
     let show = |found: Applying| {
         let mut nodes = graph.impls().iter().filter(|node| node.id == found.imple);
         let ItemSpan::Written { place, .. } = nodes.next().expect("the impl").span else {
@@ -49,9 +62,9 @@ fn impls_of(name: &str, lib: &str) -> Vec<String> {
 
 fn shown(value: &Arg) -> String {
     match value {
-        Arg::Type(Ty::Builtin(name)) => name.clone(),
-        Arg::Type(Ty::Param(_)) => "a parameter".to_string(),
-        Arg::Type(Ty::Open(_)) => "?".to_string(),
+        Arg::Type(Ty::Builtin(name)) => name.to_string(),
+        Arg::Type(Ty::Param(ParamKey::Own(_))) => "a parameter".to_string(),
+        Arg::Type(Ty::Assoc(_)) => "an associated type".to_string(),
         Arg::Const(Const::Written(text)) => text.clone(),
         other => format!("{other:?}"),
     }
@@ -59,6 +72,7 @@ fn shown(value: &Arg) -> String {
 
 /// `asked` is the item in the first line, and an impl with `// yes` behind it applies. What the answer has to say more
 /// follows in the comment.
+#[track_caller]
 fn check(name: &str, lib: &str) {
     let expected: Vec<_> = lib
         .lines()
@@ -68,6 +82,69 @@ fn check(name: &str, lib: &str) {
         })
         .collect();
     assert_eq!(impls_of(name, lib), expected, "{lib}");
+}
+
+/// Asks ploke and rustc whether each `Type: Trait` of `asked` holds. With `?` in front, ploke must not decide it.
+#[track_caller]
+fn compare(lib: &str, asked: &[&str]) {
+    let mut own = lib.to_string();
+    let mut judged = format!("#![allow(warnings)]\n{lib}\n");
+    judged += "trait AskNot { const IS: bool = false; }\nimpl<T: ?Sized> AskNot for T {}\n";
+    for (at, asked) in asked.iter().enumerate() {
+        let asked = asked.trim_start_matches('?');
+        let (ty, of_trait) = asked.split_once(": ").expect("a type and a trait");
+        own += &format!("\npub struct Ask{at} where {asked};");
+        judged += &format!(
+            "const _: () = {{ struct AskIs<T: ?Sized>(std::marker::PhantomData<T>); impl<T: ?Sized + {of_trait}> AskIs<T> {{ const IS: bool = true; }} \
+             assert!(<AskIs<{ty}>>::IS, \"ask {at} is no\"); }};\n"
+        );
+    }
+    let (graph, trees) = parse(&own);
+    let impls = impls(&graph, &trees);
+    let answers = asked.iter().enumerate().map(|(at, _)| {
+        let id = item(&graph, &format!("Ask{at}"));
+        let OrdinaryTypeDefId::Struct(id) = id else {
+            panic!("not a struct");
+        };
+        let goals = impls.asked_by(id.into()).expect("bounds");
+        impls.hold(&[], &goals).expect("an answer")
+    });
+    let answers: Vec<_> = answers.collect();
+
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let file = dir.path().join("lib.rs");
+    std::fs::write(&file, &judged).expect("source");
+    let output = Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+        .arg("--out-dir")
+        .args([dir.path(), &file])
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let count = errors
+        .lines()
+        .filter(|line| line.starts_with("error["))
+        .count();
+    let refused = |at: usize| {
+        errors.contains(&format!("ask {at} is no\n"))
+            || errors.contains(&format!("ask {at} is no'"))
+    };
+    let no: Vec<_> = (0..asked.len()).filter(|at| refused(*at)).collect();
+    assert_eq!(count, no.len(), "rustc has other errors:\n{errors}");
+
+    let mut wrong = Vec::new();
+    for (at, (asked, answer)) in asked.iter().zip(&answers).enumerate() {
+        let is_right = match (answer, asked.starts_with('?')) {
+            (Err(_), is_open) => is_open,
+            (Ok(_), true) => false,
+            (Ok(holds), false) => *holds != no.contains(&at),
+        };
+        if !is_right {
+            let rustc = if no.contains(&at) { "no" } else { "yes" };
+            wrong.push(format!("{asked}: {answer:?}, rustc {rustc}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 #[test]
@@ -95,12 +172,30 @@ impl Of<u8> for u8 {}
 fn blanket_impls_and_their_conditions() {
     check(
         "Lamp",
-        "pub struct Lamp; pub trait Tr {} pub trait Of<X> {} pub trait Shine {}
+        "pub struct Lamp; pub struct Desk; pub trait Tr {} pub trait Of<X> {} pub trait Shine {}
+impl Shine for Lamp {} // yes
 impl<T> Of<u8> for T {} // yes
-impl<T: Shine + ?Sized> Of<u16> for T {} // yes | if
-impl<T> Of<u32> for T where T: Shine + Tr, Vec<T>: Tr {} // yes | if | if | if
+impl<T: Shine + ?Sized> Of<u16> for T {} // yes
+impl<T> Of<u32> for T where T: Shine, [T; 1]: Tr {} // yes
+impl<T> Of<u64> for T where T: Shine + Tr, [T; 1]: Tr {}
+impl<T: Of<i8>> Of<i16> for T {}
 impl<T: Shine> Tr for &T {}
-impl<T> Tr for Vec<T> {}
+impl<T> Tr for [T; 1] {}
+",
+    );
+}
+
+/// What is not known of a parameter stays as a condition.
+#[test]
+fn conditions_on_parameters() {
+    check(
+        "Lamp",
+        "pub struct Lamp<T>(T); pub trait Tr {} pub trait Of<X> {} pub trait Shine {}
+impl<T: Shine> Shine for Lamp<T> {} // yes | if
+impl<T: Shine> Of<u8> for T {} // yes | if
+impl<T> Of<u16> for Lamp<T> where T: Shine, [T; 1]: Shine {}
+impl<T: Tr> Of<u32> for T {} // yes | only u8
+impl Tr for Lamp<u8> {} // yes | only u8
 ",
     );
 }
@@ -146,9 +241,282 @@ impl<T> Of<u32> for Lamp<T> {} // yes
 fn doubts() {
     check(
         "Lamp",
-        "pub struct Lamp<T>(T); pub trait Of<X> {} pub trait Shape { type Unit; }
-impl Of<u8> for <u8 as Shape>::Unit {} // yes | doubt
-impl Of<u16> for Lamp<<u8 as Shape>::Unit> {} // yes | only ?
+        "pub struct Lamp<T>(T); pub trait Of<X> {} 
+impl Of<u8> for <std::net::IpAddr as std::str::FromStr>::Err {} // yes | doubt
+impl Of<u16> for Lamp<<std::net::IpAddr as std::str::FromStr>::Err> {} // yes | only an associated type
+impl Of<u32> for <u8 as std::str::FromStr>::Err {}
+impl Of<u64> for Lamp<<Vec<u8> as IntoIterator>::Item> {} // yes | only u8
 ",
     );
+}
+
+const TRAITS: &str =
+    "pub struct Lamp; pub struct Desk; pub struct Gen<T>(T); pub struct Num<const N: usize>;
+pub trait Shine {} pub trait Of<X = u8> {} pub trait Unit { type Out; } pub trait Bright: Shine {}
+";
+
+#[test]
+fn written_impls() {
+    let lib = format!(
+        "{TRAITS}impl Shine for Lamp {{}} impl Shine for u8 {{}} impl Of for Lamp {{}} impl Of<Lamp> for u16 {{}}
+impl Shine for Gen<u8> {{}} impl<T> Of<T> for Gen<T> {{}} impl Shine for Num<3> {{}} impl Shine for [Lamp] {{}}
+impl Shine for (Lamp, u8) {{}} impl Shine for &Lamp {{}} impl Shine for fn(u8) -> Lamp {{}} impl Shine for *const u8 {{}}"
+    );
+    compare(
+        &lib,
+        &[
+            "Lamp: Shine",
+            "Desk: Shine",
+            "u8: Shine",
+            "u16: Shine",
+            "Lamp: Of",
+            "Lamp: Of<u8>",
+            "Lamp: Of<u16>",
+            "u16: Of<Lamp>",
+            "Gen<u8>: Shine",
+            "Gen<u16>: Shine",
+            "Gen<Lamp>: Of<Lamp>",
+            "Gen<Lamp>: Of<Desk>",
+            "Num<3>: Shine",
+            "Num<{ 3 }>: Shine",
+            "Num<4>: Shine",
+            "[Lamp]: Shine",
+            "[Desk]: Shine",
+            "[Lamp; 2]: Shine",
+            "(Lamp, u8): Shine",
+            "(Lamp, u16): Shine",
+            "(Lamp,): Shine",
+            "&Lamp: Shine",
+            "&mut Lamp: Shine",
+            "&&Lamp: Shine",
+            "fn(u8) -> Lamp: Shine",
+            "fn(u8): Shine",
+            "unsafe fn(u8) -> Lamp: Shine",
+            "*const u8: Shine",
+            "*mut u8: Shine",
+        ],
+    );
+}
+
+#[test]
+fn blanket_impls() {
+    let lib = format!(
+        "{TRAITS}impl Shine for Lamp {{}} impl<T: Shine> Of for T {{}} impl<T: Shine + ?Sized> Shine for &T {{}}
+impl<T> Bright for T where T: Shine + Copy {{}} impl<T: Of> Unit for T {{ type Out = [T; 2]; }}
+impl<T, U> Of<U> for Gen<T> where T: Unit<Out = [Lamp; 2]>, U: Copy {{}} impl Shine for str {{}} impl Shine for [u8] {{}}
+pub trait All {{}} impl<T> All for T {{}} pub trait Any {{}} impl<T: ?Sized> Any for T {{}}"
+    );
+    compare(
+        &lib,
+        &[
+            "Lamp: Of",
+            "Desk: Of",
+            "&Lamp: Of",
+            "&&Lamp: Of",
+            "&Desk: Of",
+            "&mut Lamp: Of",
+            "Lamp: Bright",
+            "&Lamp: Bright",
+            "Gen<Lamp>: Of<u8>",
+            "Gen<Lamp>: Of<Lamp>",
+            "Gen<Desk>: Of<u8>",
+            "Gen<&Lamp>: Of<u8>",
+            "&str: Of",
+            "str: Of",
+            "&[u8]: Of",
+            "&[u16]: Of",
+            "str: All",
+            "str: Any",
+            "[u8]: All",
+            "dyn All: All",
+            "dyn Any: Any",
+        ],
+    );
+}
+
+#[test]
+fn associated_types() {
+    let lib = format!(
+        "{TRAITS}impl Unit for Lamp {{ type Out = u8; }} impl Unit for Desk {{ type Out = Lamp; }} impl Shine for u8 {{}}
+impl<T: Unit> Of for T where T::Out: Shine {{}} impl<T: Unit<Out = Lamp>> Bright for T where T: Shine {{}}
+impl Shine for Desk {{}} impl Shine for <Lamp as Unit>::Out where Lamp: Copy {{}}
+impl<T: Unit> Unit for Gen<T> {{ type Out = Gen<T::Out>; }} impl<T: Unit> Shine for Gen<T> where T::Out: Unit {{}}
+pub trait Late {{ type A; type B; }} impl<T> Late for T where T: Unit {{ type A = T::Out; type B = <Self as Late>::A; }}
+pub trait Last {{}} impl<T: Late<B = u8>> Last for T {{}}"
+    );
+    // The second impl of `Shine` for `u8` is refused by rustc, so it is not asked with it.
+    let lib = lib.replace("impl Shine for <Lamp as Unit>::Out where Lamp: Copy {}", "");
+    compare(
+        &lib,
+        &[
+            "Lamp: Of",
+            "Desk: Of",
+            "Desk: Bright",
+            "Lamp: Bright",
+            "Gen<Lamp>: Shine",
+            "Gen<Desk>: Shine",
+            "Gen<Gen<Desk>>: Shine",
+            "Lamp: Unit<Out = u8>",
+            "Desk: Unit<Out = u8>",
+            "<Desk as Unit>::Out: Unit",
+            "<Lamp as Unit>::Out: Unit",
+            "Lamp: Last",
+            "Desk: Last",
+        ],
+    );
+}
+
+/// An impl that asks for itself never applies, and `Send` in a circle holds.
+#[test]
+fn circles() {
+    let lib = "pub struct Node { next: Option2<Node>, all: *const u8 } pub struct Free { next: Option2<Free> }
+pub enum Option2<T> { Some(*mut T), None } pub trait Shine {} pub trait Other {} pub struct Lamp;
+impl<T: Other> Shine for T {} impl<T: Shine> Other for Gen<T> {} pub struct Gen<T>(T);
+impl<T> Other for [T; 1] where [T; 1]: Shine {} unsafe impl<T: Send> Send for Option2<T> {} unsafe impl<T: Sync> Sync for Option2<T> {}";
+    compare(
+        lib,
+        &[
+            "Free: Send",
+            "Free: Sync",
+            "Node: Send",
+            "[Lamp; 1]: Shine",
+            "[Lamp; 1]: Other",
+            "Gen<Lamp>: Shine",
+        ],
+    );
+}
+
+#[test]
+fn rules_of_the_language() {
+    let lib = "pub struct Lamp; pub struct Raw(*const u8); pub struct Gen<T: ?Sized>(T); pub enum Mode { A(Raw), B }
+#[derive(Clone, Copy)] pub struct Small(u8); #[derive(Clone)] pub struct Of<T>(T); pub trait Tr {}
+pub struct Sure(*const u8); unsafe impl Send for Sure {} pub struct Fixed(u8); unsafe impl<T> Send for Half<T> {}
+pub struct Half<T>(T, *const u8); pub trait Up: Send {} pub struct Pinned(std::marker::PhantomPinned);
+pub struct Shown(*const u8, u8); impl std::ops::Neg for Shown { type Output = u8; fn neg(self) -> u8 { 1 } }
+unsafe impl Sync for Shown {}";
+    compare(
+        lib,
+        &[
+            "Lamp: Send",
+            "Raw: Send",
+            "Raw: Unpin",
+            "Mode: Sync",
+            "Gen<Raw>: Send",
+            "Gen<Lamp>: Send",
+            "&Lamp: Send",
+            "Shown: Send",
+            "Shown: Sync",
+            "Shown: Unpin",
+            "Shown: Clone",
+            "&Raw: Send",
+            "&mut Raw: Send",
+            "&mut Lamp: Send",
+            "(Lamp, Raw): Send",
+            "[Raw; 2]: Send",
+            "Sure: Send",
+            "Sure: Sync",
+            "Half<Raw>: Send",
+            "Half<Raw>: Sync",
+            "dyn Tr: Send",
+            "dyn Tr + Send: Send",
+            "dyn Up: Send",
+            "dyn Up: Sync",
+            "fn(Raw): Send",
+            "u8: Sized",
+            "str: Sized",
+            "[u8]: Sized",
+            "dyn Tr: Sized",
+            "&str: Sized",
+            "Gen<str>: Sized",
+            "Gen<u8>: Sized",
+            "(u8, u8): Copy",
+            "(u8, Lamp): Copy",
+            "Small: Copy",
+            "Small: Clone",
+            "Of<Small>: Clone",
+            "Of<Lamp>: Clone",
+            "Of<Small>: Copy",
+            "Lamp: Clone",
+            "&Lamp: Copy",
+            "&mut Lamp: Copy",
+            "&mut Lamp: Clone",
+            "[Small; 4]: Copy",
+            "[Lamp; 4]: Clone",
+            "[Small]: Clone",
+            "str: Clone",
+            "fn(Lamp): Copy",
+            "*const Lamp: Copy",
+            "fn(u8) -> u16: Fn(u8) -> u16",
+            "fn(u8) -> u16: Fn(u8) -> u8",
+            "fn(u8) -> u16: FnOnce(u8) -> u16",
+            "fn(u8) -> u16: Fn(u16) -> u16",
+            "unsafe fn(u8): Fn(u8)",
+            "&fn(u8): Fn(u8)",
+            "Pinned: Unpin",
+        ],
+    );
+}
+
+#[test]
+fn trait_objects() {
+    let lib = format!(
+        "{TRAITS}pub trait More<T>: Of<T> {{}} pub trait Kind: Unit<Out = u8> {{}}
+impl<T: ?Sized + Shine> Of<u16> for T {{}} impl<T: ?Sized + Unit<Out = u8>> Of<i8> for T {{}} impl Of<i16> for dyn Bright {{}}"
+    );
+    compare(
+        &lib,
+        &[
+            "dyn Shine: Shine",
+            "dyn Bright: Shine",
+            "dyn Shine: Bright",
+            "dyn Bright: Of<u16>",
+            "dyn Of<u8>: Of<u8>",
+            "dyn Of<u8>: Of<i32>",
+            "dyn More<i32>: Of<i32>",
+            "dyn Unit<Out = u8>: Of<i8>",
+            "dyn Unit<Out = u16>: Of<i8>",
+            "dyn Kind: Of<i8>",
+            "dyn Bright: Of<i16>",
+            "dyn Bright + Send: Of<i16>",
+            "dyn Shine: Of<i16>",
+        ],
+    );
+}
+
+/// `http` is another package. It can have an impl of `PartialEq` for `str` and its type, but nobody has one of `Fn`.
+#[test]
+fn types_of_other_packages() {
+    let lib = "use http::Request; pub struct Lamp;
+pub struct A0 where str: PartialEq<Request<u8>>; pub struct A1 where &'static str: Fn(Request<u8>); pub struct A2 where Lamp: Fn(Request<u8>);
+pub struct A3 where fn(Request<u8>) -> u8: Fn(Request<u8>) -> u8; pub struct A4 where Request<u8>: Clone;";
+    let (graph, trees) = parse(lib);
+    let impls = impls(&graph, &trees);
+    let expected = [None, Some(false), Some(false), Some(true), None];
+    for (at, expected) in expected.into_iter().enumerate() {
+        let OrdinaryTypeDefId::Struct(id) = item(&graph, &format!("A{at}")) else {
+            panic!("a struct");
+        };
+        let goals = impls.asked_by(id.into()).expect("a question");
+        let answer = impls.hold(&[], &goals).expect("an answer");
+        assert_eq!(answer.ok(), expected, "A{at}");
+    }
+}
+
+/// A thread of a test has 2 MB of stack, and so has one of tokio.
+#[test]
+fn long_ways_end_in_a_doubt() {
+    let nested = |depth: usize| format!("{}Lamp{}", "Gen<".repeat(depth), ">".repeat(depth));
+    let lib = "pub struct Lamp; pub struct Gen<T>(T); pub trait Shine { type Out; } impl Shine for Lamp { type Out = u8; }
+impl<T: Shine> Shine for Gen<T> { type Out = T::Out; } pub trait Other {} impl<T: Shine<Out = u8>> Other for T {}";
+    let (near, far) = (nested(12), nested(60));
+    let asked = [
+        format!("{near}: Shine"),
+        format!("{near}: Other"),
+        format!("{near}: Send"),
+        format!("?{far}: Shine"),
+        format!("?{far}: Other"),
+        format!("?{far}: Send"),
+    ];
+    let asked: Vec<_> = asked.iter().map(String::as_str).collect();
+    compare(lib, &asked);
 }

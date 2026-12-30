@@ -1,0 +1,39 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/aserror.rs
+11:22-11:26 Self (type)
+16:10-16:24 crate::aserror::AsDynError (type)
+18:22-18:26 Self (type)
+23:10-23:24 crate::aserror::AsDynError (type)
+25:22-25:26 Self (type)
+30:10-30:24 crate::aserror::AsDynError (type)
+32:22-32:26 Self (type)
+37:10-37:24 crate::aserror::AsDynError (type)
+39:22-39:26 Self (type)
+46:16-46:22 crate::aserror::Sealed (type)
+47:6-47:12 crate::aserror::Sealed (type)
+48:6-48:12 crate::aserror::Sealed (type)
+49:6-49:12 crate::aserror::Sealed (type)
+50:6-50:12 crate::aserror::Sealed (type)
+5:27-5:33 crate::aserror::Sealed (type)
+9:25-9:39 crate::aserror::AsDynError (type)
+@src/display.rs
+14:13-14:26 crate::display::AsDisplay (type)
+20:23-20:27 Self (type)
+20:32-20:36 Self (type)
+26:10-26:23 crate::display::AsDisplay (type)
+30:23-30:27 Self (type)
+30:32-30:36 Self (type)
+31:14-31:21 std
+36:10-36:23 crate::display::AsDisplay (type)
+40:23-40:27 Self (type)
+40:32-40:36 Self (type)
+41:14-41:21 std
+41:9-41:23 core
+47:27-47:33 crate::display::Sealed (type)
+49:6-49:12 crate::display::Sealed (type)
+51:6-51:12 crate::display::Sealed (type)
+6:26-6:32 crate::display::Sealed (type)
+@src/var.rs
+5:43-5:53 crate::var::Var (type)
+6:13-6:17 Self (type)
+7:9-7:21 core

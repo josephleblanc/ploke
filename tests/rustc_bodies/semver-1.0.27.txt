@@ -1,0 +1,876 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/display.rs
+101:24-101:32 src/lib.rs:569:6
+102:19-102:24 core
+104:15-104:21 core
+108:16-108:26 crate::Prerelease (type)
+109:13-109:17 Self (type)
+114:16-114:29 crate::BuildMetadata (type)
+115:13-115:17 Self (type)
+11:28-11:36 src/lib.rs:569:6
+125:37-125:42 core
+126:9-126:13 core
+127:24-127:34 core
+127:9-127:13 core
+130:15-130:21 core
+132:16-132:26 core
+135:25-135:40 core
+136:27-136:32 core
+136:35-136:44 core
+139:9-139:24 core
+140:9-140:25 core
+141:9-141:26 core
+144:26-144:30 core
+146:19-146:29 core
+149:5-149:15 core
+14:13-14:15 core
+152:19-152:29 core
+154:5-154:7 core
+161:13-161:19 crate::display::digits
+18:13-18:19 crate::display::digits
+20:19-20:25 crate::display::digits
+22:19-22:25 crate::display::digits
+23:29-23:37 src/lib.rs:551:6
+24:19-24:33 core
+24:28-24:31 core
+25:31-25:39 src/lib.rs:569:6
+26:19-26:35 core
+26:30-26:33 core
+29:9-29:12 crate::display::pad
+33:18-33:28 crate::VersionReq (type)
+34:13-34:17 Self (type)
+35:29-35:37 alloc
+36:30-36:39 core
+38:32-38:55 core
+38:49-38:53 core
+38:56-38:65 core
+40:27-40:36 core
+44:9-44:11 core
+48:18-48:28 crate::Comparator (type)
+49:13-49:17 Self (type)
+4:18-4:25 crate::Version (type)
+51:13-51:22 crate::Op::Exact
+52:13-52:24 crate::Op::Greater
+53:13-53:26 crate::Op::GreaterEq
+54:13-54:21 crate::Op::Less
+55:13-55:23 crate::Op::LessEq
+56:13-56:22 crate::Op::Tilde
+57:13-57:22 crate::Op::Caret
+58:13-58:25 crate::Op::Wildcard
+5:13-5:17 Self (type)
+60:19-60:28 core
+62:16-62:20 core
+64:20-64:24 core
+66:30-66:38 src/lib.rs:551:6
+69:23-69:46 core
+69:34-69:46 crate::Op::Wildcard
+70:27-70:36 core
+72:19-72:42 core
+72:30-72:42 crate::Op::Wildcard
+73:23-73:32 core
+75:9-75:11 core
+79:18-79:28 crate::Prerelease (type)
+80:13-80:17 Self (type)
+81:19-81:28 core
+81:34-81:40 src/lib.rs:547:6
+85:18-85:31 crate::BuildMetadata (type)
+86:13-86:17 Self (type)
+87:19-87:28 core
+87:34-87:40 src/lib.rs:565:6
+8:26-8:34 src/lib.rs:551:6
+91:16-91:23 crate::Version (type)
+92:13-92:17 Self (type)
+93:35-93:47 core
+95:14-95:19 core
+96:14-96:19 core
+97:14-97:19 core
+98:22-98:30 src/lib.rs:551:6
+99:19-99:24 core
+@src/error.rs
+104:16-104:21 crate::parse::Error (type)
+105:13-105:17 Self (type)
+106:19-106:28 core
+107:9-107:21 core
+108:19-108:28 core
+109:9-109:11 core
+10:17-10:25 crate::error::Position (type)
+115:18-115:28 crate::error::QuotedChar (type)
+116:13-116:17 Self (type)
+11:14-11:22 crate::error::Position (type)
+121:23-121:32 core
+12:18-12:26 crate::error::Position (type)
+13:22-13:30 crate::error::Position (type)
+30:28-30:33 crate::parse::Error (type)
+32:18-32:23 crate::parse::Error (type)
+33:13-33:17 Self (type)
+35:13-35:29 crate::error::ErrorKind::Empty
+35:43-35:52 core
+36:13-36:37 crate::error::ErrorKind::UnexpectedEnd
+39:13-39:38 crate::error::ErrorKind::UnexpectedChar
+43:21-43:31 crate::error::QuotedChar
+47:13-47:43 crate::error::ErrorKind::UnexpectedCharAfter
+51:21-51:31 crate::error::QuotedChar
+55:13-55:42 crate::error::ErrorKind::ExpectedCommaFound
+60:21-60:31 crate::error::QuotedChar
+63:13-63:35 crate::error::ErrorKind::LeadingZero
+66:13-66:32 crate::error::ErrorKind::Overflow
+69:13-69:36 crate::error::ErrorKind::EmptySegment
+6:19-6:27 crate::error::Position (type)
+72:13-72:40 crate::error::ErrorKind::IllegalCharacter
+75:13-75:52 crate::error::ErrorKind::WildcardNotTheOnlyComparator
+7:20-7:28 crate::error::Position (type)
+82:13-82:47 crate::error::ErrorKind::UnexpectedAfterWildcard
+83:27-83:36 core
+85:13-85:44 crate::error::ErrorKind::ExcessiveComparators
+86:27-86:36 core
+8:25-8:33 crate::error::Position (type)
+92:18-92:26 crate::error::Position (type)
+93:13-93:17 Self (type)
+94:19-94:28 core
+95:13-95:28 crate::error::Position::Major
+96:13-96:28 crate::error::Position::Minor
+97:13-97:28 crate::error::Position::Patch
+98:13-98:26 crate::error::Position::Pre
+99:13-99:28 crate::error::Position::Build
+9:24-9:32 crate::error::Position (type)
+@src/eval.rs
+103:9-103:13 core
+104:9-104:13 core
+10:16-10:24 src/lib.rs:551:6
+111:5-111:22 core
+114:24-114:34 crate::Comparator (type)
+114:42-114:49 crate::Version (type)
+119:12-119:16 core
+125:12-125:16 core
+131:5-131:23 core
+134:24-134:34 crate::Comparator (type)
+134:42-134:49 crate::Version (type)
+140:9-140:13 core
+141:9-141:13 core
+145:9-145:13 core
+152:9-152:13 core
+171:5-171:23 core
+174:28-174:38 crate::Comparator (type)
+174:46-174:53 crate::Version (type)
+176:12-176:40 core
+176:25-176:29 core
+177:12-177:40 core
+177:25-177:29 core
+178:21-178:29 src/lib.rs:551:6
+18:12-18:29 crate::eval::pre_is_compatible
+26:40-26:50 crate::Comparator (type)
+26:58-26:65 crate::Version (type)
+27:40-27:48 src/lib.rs:551:6
+27:5-27:17 crate::eval::matches_impl
+27:54-27:71 crate::eval::pre_is_compatible
+30:23-30:33 crate::Comparator (type)
+30:41-30:48 crate::Version (type)
+32:21-32:33 crate::Op::Wildcard
+32:37-32:50 crate::eval::matches_exact
+32:9-32:18 crate::Op::Exact
+33:24-33:39 crate::eval::matches_greater
+33:9-33:20 crate::Op::Greater
+34:26-34:39 crate::eval::matches_exact
+34:53-34:68 crate::eval::matches_greater
+34:9-34:22 crate::Op::GreaterEq
+35:21-35:33 crate::eval::matches_less
+35:9-35:17 crate::Op::Less
+36:23-36:36 crate::eval::matches_exact
+36:50-36:62 crate::eval::matches_less
+36:9-36:19 crate::Op::LessEq
+37:22-37:35 crate::eval::matches_tilde
+37:9-37:18 crate::Op::Tilde
+38:22-38:35 crate::eval::matches_caret
+38:9-38:18 crate::Op::Caret
+3:33-3:43 crate::VersionReq (type)
+3:51-3:58 crate::Version (type)
+42:24-42:34 crate::Comparator (type)
+42:42-42:49 crate::Version (type)
+47:12-47:16 core
+53:12-53:16 core
+59:5-59:23 core
+5:13-5:25 crate::eval::matches_impl
+62:26-62:36 crate::Comparator (type)
+62:44-62:51 crate::Version (type)
+68:9-68:13 core
+69:9-69:13 core
+77:9-77:13 core
+78:9-78:13 core
+85:5-85:22 core
+88:23-88:33 crate::Comparator (type)
+88:41-88:48 crate::Version (type)
+94:9-94:13 core
+95:9-95:13 core
+@src/identifier.rs
+104:57-104:61 Self (type)
+105:26-105:29 core
+106:30-106:40 core
+108:18-108:22 Self (type)
+108:18-108:29 src/identifier.rs:101:6
+110:39-110:65 core
+110:54-110:64 crate::identifier::Identifier (type)
+113:26-113:50 core
+113:58-113:64 core
+113:74-113:84 core
+116:26-116:90 core
+116:48-116:74 core
+116:63-116:73 crate::identifier::Identifier (type)
+116:79-116:89 crate::identifier::Identifier (type)
+120:28-120:44 crate::identifier::bytes_for_varint
+120:54-120:81 core
+131:20-131:41 core
+132:37-132:47 core
+137:39-137:72 core
+139:36-139:41 alloc
+140:24-140:31 core
+141:21-141:39 alloc
+148:30-148:40 core
+151:44-151:47 core
+155:26-155:50 core
+155:58-155:64 core
+156:17-156:27 crate::identifier::Identifier (type)
+157:27-157:38 crate::identifier::ptr_to_repr
+158:31-158:41 crate::identifier::TAIL_BYTES
+167:29-167:33 Self (type)
+169:21-169:25 Self (type)
+169:21-169:32 src/identifier.rs:101:6
+170:24-170:47 core
+170:51-170:74 core
+174:9-174:20 core
+178:19-178:23 Self (type)
+180:19-180:25 core
+180:41-180:50 crate::identifier::PTR_BYTES
+183:28-183:32 Self (type)
+185:14-185:22 src/identifier.rs:176:6
+185:33-185:42 src/identifier.rs:181:6
+188:27-188:31 Self (type)
+189:17-189:25 src/identifier.rs:176:6
+191:24-191:33 src/identifier.rs:181:6
+193:22-193:35 crate::identifier::inline_as_str
+196:22-196:32 crate::identifier::ptr_as_str
+200:27-200:31 Self (type)
+200:39-200:43 Self (type)
+201:34-201:55 core
+201:9-201:30 core
+205:16-205:26 crate::identifier::Identifier (type)
+206:15-206:19 Self (type)
+206:24-206:28 Self (type)
+207:17-207:35 src/identifier.rs:186:6
+208:13-208:23 crate::identifier::Identifier (type)
+213:23-213:34 crate::identifier::repr_to_ptr
+215:32-215:42 crate::identifier::decode_len
+216:24-216:40 crate::identifier::bytes_for_varint
+216:52-216:55 core
+222:35-222:68 core
+224:34-224:39 alloc
+225:22-225:29 core
+226:17-226:35 alloc
+231:22-231:46 core
+232:13-232:23 crate::identifier::Identifier (type)
+233:23-233:34 crate::identifier::ptr_to_repr
+234:27-234:37 crate::identifier::TAIL_BYTES
+240:15-240:25 crate::identifier::Identifier (type)
+241:18-241:22 Self (type)
+242:17-242:35 src/identifier.rs:186:6
+245:19-245:34 crate::identifier::repr_to_ptr_mut
+247:28-247:38 crate::identifier::decode_len
+248:20-248:36 crate::identifier::bytes_for_varint
+248:48-248:51 core
+253:31-253:64 core
+256:18-256:25 alloc
+260:20-260:30 crate::identifier::Identifier (type)
+261:12-261:16 Self (type)
+261:24-261:28 Self (type)
+262:17-262:23 src/identifier.rs:202:6
+265:24-265:42 src/identifier.rs:186:6
+265:52-265:70 src/identifier.rs:186:6
+269:22-269:32 crate::identifier::ptr_as_str
+269:22-269:69 core
+269:48-269:58 crate::identifier::ptr_as_str
+274:22-274:32 crate::identifier::Identifier (type)
+275:22-275:32 crate::identifier::Identifier (type)
+284:44-284:56 core
+287:25-287:37 core
+288:29-288:41 core
+292:14-292:36 core
+300:29-300:35 core
+304:25-304:37 core
+305:14-305:26 core
+309:5-309:16 crate::identifier::repr_to_ptr
+317:29-317:39 crate::identifier::Identifier (type)
+321:25-321:34 core
+321:50-321:60 crate::identifier::Identifier (type)
+324:40-324:53 core
+332:14-332:41 core
+337:32-337:42 crate::identifier::Identifier (type)
+338:30-338:40 crate::identifier::Identifier (type)
+339:24-339:34 crate::identifier::inline_len
+339:43-339:46 core
+343:26-343:47 core
+346:14-346:38 core
+360:36-360:45 core
+365:18-365:45 core
+367:25-367:40 crate::identifier::decode_len::decode_len_cold
+384:37-384:64 core
+387:36-387:39 core
+398:15-398:26 crate::identifier::repr_to_ptr
+399:24-399:34 crate::identifier::decode_len
+400:18-400:34 crate::identifier::bytes_for_varint
+401:26-401:47 core
+401:52-401:55 core
+401:69-401:72 core
+404:14-404:38 core
+409:22-409:43 core
+410:37-410:50 core
+76:26-76:53 core
+81:32-81:41 crate::identifier::PTR_BYTES
+81:58-81:67 crate::identifier::PTR_BYTES
+81:71-81:80 crate::identifier::PTR_BYTES
+86:16-86:26 crate::identifier::TAIL_BYTES
+89:6-89:16 crate::identifier::Identifier (type)
+90:36-90:40 Self (type)
+94:44-94:66 core
+97:9-97:19 crate::identifier::Identifier (type)
+98:19-98:23 src/identifier.rs:94:84
+99:24-99:34 crate::identifier::TAIL_BYTES
+@src/impls.rs
+101:16-101:20 core
+101:23-101:30 core
+102:13-102:28 core
+104:13-104:27 core
+109:14-109:27 crate::BuildMetadata (type)
+10:21-10:25 Self (type)
+110:13-110:17 Self (type)
+110:25-110:29 Self (type)
+111:28-111:34 src/identifier.rs:202:6
+112:20-112:35 core
+115:24-115:30 src/lib.rs:565:6
+115:33-115:38 core
+116:27-116:33 src/lib.rs:565:6
+116:36-116:41 core
+119:33-119:37 core
+11:9-11:19 crate::identifier::Identifier (type)
+11:9-11:26 src/identifier.rs:101:6
+120:17-120:21 core
+120:32-120:49 core
+121:17-121:21 core
+124:44-124:58 core
+126:21-126:26 core
+126:29-126:32 core
+127:21-127:26 core
+127:29-127:32 core
+131:37-131:55 core
+132:37-132:55 core
+133:21-133:29 core
+133:37-133:40 core
+133:51-133:54 core
+134:26-134:35 core
+134:39-134:47 core
+135:26-135:35 core
+135:39-135:47 core
+135:53-135:56 core
+135:65-135:68 core
+137:41-137:55 core
+138:41-138:58 core
+139:35-139:43 core
+142:16-142:43 core
+142:28-142:43 core
+147:16-147:20 core
+147:23-147:30 core
+148:13-148:28 core
+150:13-150:27 core
+155:19-155:29 crate::Comparator (type)
+155:35-155:45 crate::VersionReq (type)
+156:33-156:37 Self (type)
+158:32-158:42 crate::Comparator (type)
+15:13-15:23 crate::identifier::Identifier (type)
+160:27-160:41 core
+161:9-161:19 crate::VersionReq (type)
+17:15-17:25 crate::identifier::Identifier (type)
+18:25-18:29 Self (type)
+19:14-19:20 src/identifier.rs:198:6
+19:23-19:27 core
+23:16-23:26 crate::Prerelease (type)
+26:15-26:19 Self (type)
+26:25-26:29 Self (type)
+27:25-27:31 src/identifier.rs:198:6
+31:16-31:29 crate::BuildMetadata (type)
+34:15-34:19 Self (type)
+34:25-34:29 Self (type)
+35:25-35:31 src/identifier.rs:198:6
+39:21-39:31 crate::Prerelease (type)
+40:21-40:25 Self (type)
+40:33-40:37 Self (type)
+41:19-41:22 core
+41:9-41:13 core
+45:21-45:34 crate::BuildMetadata (type)
+46:21-46:25 Self (type)
+46:33-46:37 Self (type)
+47:19-47:22 core
+47:9-47:13 core
+51:14-51:24 crate::Prerelease (type)
+52:13-52:17 Self (type)
+52:25-52:29 Self (type)
+53:28-53:34 src/identifier.rs:202:6
+54:20-54:35 core
+57:20-57:28 src/lib.rs:551:6
+59:28-59:45 core
+61:26-61:34 src/lib.rs:551:6
+61:47-61:61 core
+65:24-65:30 src/lib.rs:547:6
+65:33-65:38 core
+66:27-66:33 src/lib.rs:547:6
+66:36-66:41 core
+69:33-69:37 core
+73:17-73:21 core
+73:32-73:49 core
+74:17-74:21 core
+77:33-77:41 core
+78:44-78:58 core
+80:21-80:26 core
+80:29-80:32 core
+81:21-81:26 core
+81:29-81:32 core
+86:33-86:41 core
+86:47-86:50 core
+86:59-86:62 core
+86:66-86:75 core
+89:41-89:55 core
+90:41-90:58 core
+93:35-93:45 core
+96:16-96:43 core
+96:28-96:43 core
+9:18-9:28 crate::identifier::Identifier (type)
+@src/lib.rs
+163:14-163:24 crate::Prerelease (type)
+164:16-164:29 crate::BuildMetadata (type)
+186:26-186:36 crate::Comparator (type)
+193:13-193:15 crate::Op (type)
+199:14-199:24 crate::Prerelease (type)
+311:17-311:27 crate::identifier::Identifier (type)
+369:17-369:27 crate::identifier::Identifier (type)
+372:6-372:13 crate::Version (type)
+390:61-390:65 Self (type)
+391:9-391:16 crate::Version (type)
+395:18-395:28 crate::Prerelease (type)
+395:18-395:35 src/lib.rs:539:7
+396:20-396:33 crate::BuildMetadata (type)
+396:20-396:40 src/lib.rs:557:7
+423:40-423:44 Self (type)
+423:46-423:51 crate::parse::Error (type)
+424:9-424:16 crate::Version (type)
+424:9-424:26 core
+467:28-467:32 Self (type)
+467:42-467:46 Self (type)
+468:9-468:17 core
+475:6-475:16 crate::VersionReq (type)
+489:21-489:25 Self (type)
+489:28-489:38 crate::VersionReq (type)
+490:22-490:30 alloc
+508:40-508:44 Self (type)
+508:46-508:51 crate::parse::Error (type)
+509:9-509:19 crate::VersionReq (type)
+509:9-509:29 core
+514:21-514:25 Self (type)
+514:37-514:44 crate::Version (type)
+515:9-515:26 crate::eval::matches_req
+520:18-520:28 crate::VersionReq (type)
+521:21-521:25 Self (type)
+522:9-522:19 crate::VersionReq (type)
+522:9-522:25 src/lib.rs:491:7
+526:6-526:16 crate::Comparator (type)
+527:40-527:44 Self (type)
+527:46-527:51 crate::parse::Error (type)
+528:9-528:19 crate::Comparator (type)
+528:9-528:29 core
+531:21-531:25 Self (type)
+531:37-531:44 crate::Version (type)
+532:9-532:33 crate::eval::matches_comparator
+536:6-536:16 crate::Prerelease (type)
+537:22-537:26 Self (type)
+537:29-537:39 crate::Prerelease (type)
+538:21-538:31 crate::identifier::Identifier (type)
+538:21-538:38 src/identifier.rs:101:6
+541:38-541:42 Self (type)
+541:44-541:49 crate::parse::Error (type)
+542:9-542:19 crate::Prerelease (type)
+542:9-542:29 core
+545:20-545:24 Self (type)
+546:25-546:31 src/identifier.rs:198:6
+549:22-549:26 Self (type)
+550:25-550:33 src/identifier.rs:176:6
+554:6-554:19 crate::BuildMetadata (type)
+555:22-555:26 Self (type)
+555:29-555:42 crate::BuildMetadata (type)
+556:21-556:31 crate::identifier::Identifier (type)
+556:21-556:38 src/identifier.rs:101:6
+559:38-559:42 Self (type)
+559:44-559:49 crate::parse::Error (type)
+560:9-560:22 crate::BuildMetadata (type)
+560:9-560:32 core
+563:20-563:24 Self (type)
+564:25-564:31 src/identifier.rs:198:6
+567:22-567:26 Self (type)
+568:25-568:33 src/identifier.rs:176:6
+@src/parse.rs
+101:31-101:39 alloc
+102:19-102:30 crate::parse::version_req
+103:30-103:37 alloc
+104:12-104:22 crate::VersionReq (type)
+104:9-104:11 core
+108:18-108:28 crate::Comparator (type)
+109:16-109:21 crate::parse::Error (type)
+111:39-111:43 Self (type)
+111:45-111:49 Self (type)
+112:25-112:43 core
+113:39-113:49 crate::parse::comparator
+114:18-114:26 core
+115:35-115:40 core
+115:43-115:47 core
+115:50-115:56 core
+116:20-116:23 core
+116:24-116:29 crate::parse::Error (type)
+116:24-116:34 src/parse.rs:149:6
+116:35-116:65 crate::error::ErrorKind::UnexpectedCharAfter
+118:9-118:11 core
+122:18-122:28 crate::Prerelease (type)
+123:16-123:21 crate::parse::Error (type)
+125:39-125:43 Self (type)
+125:45-125:49 Self (type)
+126:27-126:48 crate::parse::prerelease_identifier
+127:18-127:26 core
+128:20-128:23 core
+128:24-128:29 crate::parse::Error (type)
+128:24-128:34 src/parse.rs:149:6
+128:35-128:62 crate::error::ErrorKind::IllegalCharacter
+128:63-128:76 crate::error::Position::Pre
+130:9-130:11 core
+134:18-134:31 crate::BuildMetadata (type)
+135:16-135:21 crate::parse::Error (type)
+137:39-137:43 Self (type)
+137:45-137:49 Self (type)
+138:29-138:45 crate::parse::build_identifier
+139:18-139:26 core
+140:20-140:23 core
+140:24-140:29 crate::parse::Error (type)
+140:24-140:34 src/parse.rs:149:6
+140:35-140:62 crate::error::ErrorKind::IllegalCharacter
+140:63-140:78 crate::error::Position::Build
+142:9-142:11 core
+146:6-146:11 crate::parse::Error (type)
+147:18-147:27 crate::error::ErrorKind (type)
+147:32-147:36 Self (type)
+148:9-148:14 crate::parse::Error (type)
+152:6-152:8 crate::Op (type)
+153:20-153:24 Self (type)
+153:27-153:36 crate::Op::Caret
+156:41-156:49 crate::error::Position (type)
+156:74-156:79 crate::parse::Error (type)
+160:15-160:19 core
+160:36-160:44 core
+160:47-160:50 core
+165:20-165:23 core
+165:24-165:29 crate::parse::Error (type)
+165:24-165:34 src/parse.rs:149:6
+165:35-165:57 crate::error::ErrorKind::LeadingZero
+168:14-168:25 core
+169:14-169:22 core
+169:37-169:48 core
+171:13-171:17 core
+172:13-172:17 core
+172:28-172:31 core
+172:32-172:37 crate::parse::Error (type)
+172:32-172:42 src/parse.rs:149:6
+172:43-172:62 crate::error::ErrorKind::Overflow
+178:26-178:33 core
+178:9-178:11 core
+179:19-179:23 core
+179:43-179:50 core
+179:51-179:56 core
+179:59-179:63 core
+180:13-180:18 crate::parse::Error (type)
+180:13-180:23 src/parse.rs:149:6
+180:24-180:49 crate::error::ErrorKind::UnexpectedChar
+180:9-180:12 core
+182:13-182:18 crate::parse::Error (type)
+182:13-182:23 src/parse.rs:149:6
+182:24-182:48 crate::error::ErrorKind::UnexpectedEnd
+182:9-182:12 core
+187:12-187:16 core
+187:31-187:43 core
+188:9-188:13 core
+189:19-189:23 core
+189:38-189:50 core
+190:9-190:13 core
+191:19-191:23 core
+191:38-191:50 core
+192:9-192:13 core
+194:9-194:13 core
+198:26-198:34 crate::error::Position (type)
+198:52-198:57 crate::parse::Error (type)
+199:12-199:16 core
+199:31-199:43 core
+200:9-200:11 core
+201:19-201:23 core
+201:44-201:49 core
+201:52-201:56 core
+202:13-202:18 crate::parse::Error (type)
+202:13-202:23 src/parse.rs:149:6
+202:24-202:54 crate::error::ErrorKind::UnexpectedCharAfter
+202:9-202:12 core
+204:13-204:18 crate::parse::Error (type)
+204:13-204:23 src/parse.rs:149:6
+204:24-204:48 crate::error::ErrorKind::UnexpectedEnd
+204:9-204:12 core
+208:50-208:60 crate::Prerelease (type)
+208:69-208:74 crate::parse::Error (type)
+209:26-209:36 crate::parse::identifier
+209:44-209:57 crate::error::Position::Pre
+210:31-210:41 crate::identifier::Identifier (type)
+210:31-210:56 src/identifier.rs:165:6
+211:5-211:7 core
+211:9-211:19 crate::Prerelease (type)
+214:45-214:58 crate::BuildMetadata (type)
+214:67-214:72 crate::parse::Error (type)
+215:26-215:36 crate::parse::identifier
+215:44-215:59 crate::error::Position::Build
+216:31-216:41 crate::identifier::Identifier (type)
+216:31-216:56 src/identifier.rs:165:6
+217:5-217:7 core
+217:9-217:22 crate::BuildMetadata (type)
+220:33-220:41 crate::error::Position (type)
+220:67-220:72 crate::parse::Error (type)
+226:21-226:29 core
+226:32-226:35 core
+227:13-227:17 core
+227:33-227:37 core
+227:53-227:57 core
+22:22-22:31 crate::error::ErrorKind (type)
+231:13-231:17 core
+236:48-236:71 core
+236:60-236:64 core
+237:32-237:34 core
+239:32-239:35 core
+239:36-239:41 crate::parse::Error (type)
+239:36-239:46 src/parse.rs:149:6
+239:47-239:70 crate::error::ErrorKind::EmptySegment
+242:20-242:40 core
+242:27-242:40 crate::error::Position::Pre
+245:29-245:48 core
+245:49-245:60 core
+247:28-247:31 core
+247:32-247:37 crate::parse::Error (type)
+247:32-247:42 src/parse.rs:149:6
+247:43-247:65 crate::error::ErrorKind::LeadingZero
+250:20-250:43 core
+250:32-250:36 core
+255:28-255:30 core
+255:37-255:45 core
+25:18-25:25 crate::Version (type)
+262:24-262:26 crate::Op (type)
+263:23-263:31 core
+264:14-264:19 core
+264:25-264:29 core
+264:8-264:36 core
+265:10-265:19 crate::Op::Exact
+265:27-265:32 core
+266:15-266:43 core
+266:21-266:26 core
+266:32-266:36 core
+267:12-267:39 core
+267:18-267:21 core
+267:28-267:32 core
+268:14-268:27 crate::Op::GreaterEq
+268:35-268:40 core
+26:16-26:21 crate::parse::Error (type)
+270:14-270:25 crate::Op::Greater
+270:33-270:38 core
+272:15-272:43 core
+272:21-272:26 core
+272:32-272:36 core
+273:12-273:39 core
+273:18-273:21 core
+273:28-273:32 core
+274:14-274:24 crate::Op::LessEq
+274:32-274:37 core
+276:14-276:22 crate::Op::Less
+276:30-276:35 core
+278:15-278:43 core
+278:21-278:26 core
+278:32-278:36 core
+279:10-279:19 crate::Op::Tilde
+279:27-279:32 core
+280:15-280:43 core
+280:21-280:26 core
+280:32-280:36 core
+281:10-281:19 crate::Op::Caret
+281:27-281:32 core
+283:10-283:12 crate::Op (type)
+283:10-283:21 src/parse.rs:153:37
+287:39-287:49 crate::Comparator (type)
+287:51-287:59 crate::error::Position (type)
+287:68-287:73 crate::parse::Error (type)
+288:26-288:28 crate::parse::op
+289:28-289:31 core
+289:42-289:45 core
+28:39-28:43 Self (type)
+28:45-28:49 Self (type)
+290:21-290:39 core
+292:19-292:34 crate::error::Position::Major
+293:25-293:43 crate::parse::numeric_identifier
+296:32-296:36 core
+296:50-296:62 core
+297:15-297:30 crate::error::Position::Minor
+298:16-298:20 core
+298:34-298:42 crate::parse::wildcard
+29:17-29:25 core
+301:22-301:34 crate::Op::Wildcard
+303:14-303:18 core
+305:33-305:51 crate::parse::numeric_identifier
+306:14-306:18 core
+309:10-309:14 core
+30:20-30:23 core
+30:24-30:29 crate::parse::Error (type)
+30:24-30:34 src/parse.rs:149:6
+30:35-30:51 crate::error::ErrorKind::Empty
+312:32-312:36 core
+312:50-312:62 core
+313:15-313:30 crate::error::Position::Patch
+314:16-314:20 core
+314:34-314:42 crate::parse::wildcard
+316:22-316:34 crate::Op::Wildcard
+318:14-318:18 core
+320:20-320:23 core
+320:24-320:29 crate::parse::Error (type)
+320:24-320:34 src/parse.rs:149:6
+320:35-320:69 crate::error::ErrorKind::UnexpectedAfterWildcard
+322:33-322:51 crate::parse::numeric_identifier
+323:14-323:18 core
+326:10-326:14 core
+329:32-329:39 core
+329:50-329:61 core
+330:15-330:28 crate::error::Position::Pre
+331:25-331:30 core
+332:27-332:48 crate::parse::prerelease_identifier
+333:16-333:24 src/lib.rs:551:6
+334:20-334:23 core
+334:24-334:29 crate::parse::Error (type)
+334:24-334:34 src/parse.rs:149:6
+334:35-334:58 crate::error::ErrorKind::EmptySegment
+338:10-338:20 crate::Prerelease (type)
+338:10-338:27 src/lib.rs:539:7
+33:23-33:38 crate::error::Position::Major
+341:25-341:32 core
+341:43-341:54 core
+342:15-342:30 crate::error::Position::Build
+343:25-343:30 core
+344:29-344:45 crate::parse::build_identifier
+345:18-345:26 src/lib.rs:569:6
+346:20-346:23 core
+346:24-346:29 crate::parse::Error (type)
+346:24-346:34 src/parse.rs:149:6
+346:35-346:58 crate::error::ErrorKind::EmptySegment
+34:29-34:47 crate::parse::numeric_identifier
+353:21-353:39 core
+355:22-355:32 crate::Comparator (type)
+35:20-35:23 crate::parse::dot
+363:5-363:7 core
+366:43-366:53 crate::Comparator (type)
+366:87-366:92 crate::parse::Error (type)
+367:41-367:51 crate::parse::comparator
+368:9-368:11 core
+369:9-369:12 core
+370:20-370:24 core
+370:43-370:51 crate::parse::wildcard
+371:29-371:47 core
+372:25-372:33 core
+372:44-372:55 core
+373:34-373:73 crate::error::ErrorKind::WildcardNotTheOnlyComparator
+376:20-376:23 core
+37:15-37:30 crate::error::Position::Minor
+380:13-380:21 core
+381:13-381:26 alloc
+382:22-382:32 alloc
+382:35-382:38 core
+382:46-382:51 core
+383:16-383:18 core
+386:23-386:27 core
+386:41-386:53 core
+387:14-387:32 core
+389:31-389:36 core
+389:39-389:43 core
+389:46-389:52 core
+38:29-38:47 crate::parse::numeric_identifier
+390:16-390:19 core
+390:20-390:25 crate::parse::Error (type)
+390:20-390:30 src/parse.rs:149:6
+390:31-390:60 crate::error::ErrorKind::ExpectedCommaFound
+394:21-394:36 crate::parse::version_req::MAX_COMPARATORS
+395:16-395:19 core
+395:20-395:25 crate::parse::Error (type)
+395:20-395:30 src/parse.rs:149:6
+395:31-395:62 crate::error::ErrorKind::ExcessiveComparators
+39:20-39:23 crate::parse::dot
+401:15-401:26 crate::parse::version_req
+402:18-402:28 alloc
+402:31-402:34 core
+402:42-402:47 core
+403:5-403:7 core
+41:15-41:30 crate::error::Position::Patch
+42:29-42:47 crate::parse::numeric_identifier
+44:17-44:25 core
+45:20-45:22 core
+45:23-45:30 crate::Version (type)
+45:23-45:35 src/lib.rs:398:6
+48:34-48:38 core
+48:52-48:64 core
+49:19-49:32 crate::error::Position::Pre
+50:31-50:52 crate::parse::prerelease_identifier
+51:20-51:28 src/lib.rs:551:6
+52:24-52:27 core
+52:28-52:33 crate::parse::Error (type)
+52:28-52:38 src/parse.rs:149:6
+52:39-52:62 crate::error::ErrorKind::EmptySegment
+56:14-56:24 crate::Prerelease (type)
+56:14-56:31 src/lib.rs:539:7
+59:36-59:40 core
+59:54-59:66 core
+60:19-60:34 crate::error::Position::Build
+61:33-61:49 crate::parse::build_identifier
+62:22-62:30 src/lib.rs:569:6
+63:24-63:27 core
+63:28-63:33 crate::parse::Error (type)
+63:28-63:38 src/parse.rs:149:6
+63:39-63:62 crate::error::ErrorKind::EmptySegment
+67:14-67:27 crate::BuildMetadata (type)
+67:14-67:34 src/lib.rs:557:7
+70:16-70:20 core
+70:40-70:45 core
+70:48-70:52 core
+71:20-71:23 core
+71:24-71:29 crate::parse::Error (type)
+71:24-71:34 src/parse.rs:149:6
+71:35-71:65 crate::error::ErrorKind::UnexpectedCharAfter
+74:12-74:19 crate::Version (type)
+74:9-74:11 core
+84:18-84:28 crate::VersionReq (type)
+85:16-85:21 crate::parse::Error (type)
+87:39-87:43 Self (type)
+87:45-87:49 Self (type)
+88:25-88:43 core
+89:16-89:20 core
+89:35-89:43 crate::parse::wildcard
+90:29-90:47 core
+91:21-91:29 core
+92:24-92:26 core
+92:27-92:37 crate::VersionReq (type)
+92:27-92:43 src/lib.rs:491:7
+93:28-93:39 core
+94:24-94:27 core
+94:28-94:33 crate::parse::Error (type)
+94:28-94:38 src/parse.rs:149:6
+94:39-94:78 crate::error::ErrorKind::WildcardNotTheOnlyComparator
+96:24-96:27 core
+96:28-96:33 crate::parse::Error (type)
+96:28-96:38 src/parse.rs:149:6
+96:39-96:73 crate::error::ErrorKind::UnexpectedAfterWildcard

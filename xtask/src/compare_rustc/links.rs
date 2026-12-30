@@ -96,7 +96,7 @@ fn is_projection(name: &Name, ploke: &Links) -> bool {
 // ---- rustc ---------------------------------------------------------------------------------------
 
 /// `DefId(0:36 ~ semver[c05e]::display::pad)` as `crate::display::pad`, and an item of another package under its name.
-fn definition(line: &str) -> Option<String> {
+pub(super) fn definition(line: &str) -> Option<String> {
     let (_, id) = line.split_once("DefId(")?;
     let (number, rest) = id.split_once(" ~ ")?;
     let (package, rest) = rest.split_once('[')?;
@@ -115,7 +115,7 @@ fn definition(line: &str) -> Option<String> {
 }
 
 /// `src/display.rs:121:1: 124:17 (#0)` as `src/display.rs:124:17`.
-fn end_of(span: &str) -> Option<String> {
+pub(super) fn end_of(span: &str) -> Option<String> {
     let (place, _) = span.rsplit_once(" (#")?;
     let (start, end) = place.rsplit_once(": ")?;
     let (file, _column) = start.rsplit_once(':')?;

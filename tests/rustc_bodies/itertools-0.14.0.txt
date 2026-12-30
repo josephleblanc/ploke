@@ -1,0 +1,4056 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/adaptors/coalesce.rs
+105:33-105:52 crate::adaptors::coalesce::CoalesceBy (type)
+108:8-108:44 crate::adaptors::coalesce::CoalescePredicate (type)
+109:8-109:26 crate::adaptors::coalesce::CountItem (type)
+10:8-10:26 crate::adaptors::coalesce::CountItem (type)
+122:26-122:33 crate::adaptors::coalesce::NoCount (type)
+122:9-122:21 crate::adaptors::coalesce::CountItem (type)
+130:26-130:35 crate::adaptors::coalesce::WithCount (type)
+130:9-130:21 crate::adaptors::coalesce::CountItem (type)
+141:27-141:52 crate::adaptors::coalesce::CoalesceBy (type)
+141:44-141:51 crate::adaptors::coalesce::NoCount (type)
+143:18-143:44 crate::adaptors::coalesce::CoalescePredicate (type)
+147:27-147:31 Self (type)
+148:9-148:13 core
+153:41-153:55 crate::adaptors::coalesce::Coalesce (alias)
+157:5-157:13 crate::adaptors::coalesce::Coalesce (alias)
+158:15-158:19 core
+167:29-167:81 crate::adaptors::coalesce::CoalesceBy (type)
+167:43-167:71 crate::adaptors::coalesce::DedupPred2CoalescePred (type)
+167:73-167:80 crate::adaptors::coalesce::NoCount (type)
+172:25-172:51 crate::adaptors::coalesce::DedupPred2CoalescePred (type)
+181:13-181:36 crate::adaptors::coalesce::CoalescePredicate (type)
+181:41-181:67 crate::adaptors::coalesce::DedupPred2CoalescePred (type)
+183:9-183:26 crate::adaptors::coalesce::DedupPredicate (type)
+185:27-185:31 Self (type)
+186:19-186:29 crate::adaptors::coalesce::DedupPredicate::dedup_pair
+187:13-187:15 core
+189:13-189:16 core
+197:20-197:37 crate::adaptors::coalesce::DedupPredicate (type)
+197:42-197:49 crate::adaptors::coalesce::DedupEq (type)
+198:24-198:28 Self (type)
+199:9-199:15 core
+203:35-203:52 crate::adaptors::coalesce::DedupPredicate (type)
+204:24-204:28 Self (type)
+205:9-205:13 core
+20:25-20:44 crate::adaptors::coalesce::CoalesceBy (type)
+210:56-210:72 crate::adaptors::coalesce::DedupBy (alias)
+214:5-214:12 crate::adaptors::coalesce::DedupBy (alias)
+215:15-215:19 core
+217:12-217:34 crate::adaptors::coalesce::DedupPred2CoalescePred
+224:21-224:40 crate::adaptors::coalesce::DedupBy (alias)
+224:32-224:39 crate::adaptors::coalesce::DedupEq (type)
+227:29-227:37 crate::adaptors::coalesce::Dedup (alias)
+231:20-231:27 crate::adaptors::coalesce::DedupEq
+231:5-231:13 crate::adaptors::coalesce::dedup_by
+240:19-240:56 crate::adaptors::coalesce::DedupPredWithCount2CoalescePred (type)
+240:5-240:68 crate::adaptors::coalesce::CoalesceBy (type)
+240:58-240:67 crate::adaptors::coalesce::WithCount (type)
+245:13-245:45 crate::adaptors::coalesce::CoalescePredicate (type)
+245:50-245:85 crate::adaptors::coalesce::DedupPredWithCount2CoalescePred (type)
+247:9-247:26 crate::adaptors::coalesce::DedupPredicate (type)
+24:8-24:26 crate::adaptors::coalesce::CountItem (type)
+250:14-250:18 Self (type)
+254:19-254:29 crate::adaptors::coalesce::DedupPredicate::dedup_pair
+255:13-255:15 core
+257:13-257:16 core
+266:30-266:58 crate::adaptors::coalesce::DedupByWithCount (alias)
+266:50-266:57 crate::adaptors::coalesce::DedupEq (type)
+269:67-269:92 crate::adaptors::coalesce::DedupByWithCount (alias)
+273:5-273:21 crate::adaptors::coalesce::DedupByWithCount (alias)
+274:15-274:19 core
+276:12-276:43 crate::adaptors::coalesce::DedupPredWithCount2CoalescePred
+281:40-281:57 crate::adaptors::coalesce::DedupWithCount (alias)
+285:31-285:38 crate::adaptors::coalesce::DedupEq
+285:5-285:24 crate::adaptors::coalesce::dedup_by_with_count
+30:30-30:49 crate::adaptors::coalesce::CoalesceBy (type)
+33:8-33:26 crate::adaptors::coalesce::CountItem (type)
+43:28-43:47 crate::adaptors::coalesce::CoalesceBy (type)
+46:8-46:44 crate::adaptors::coalesce::CoalescePredicate (type)
+47:8-47:26 crate::adaptors::coalesce::CountItem (type)
+51:18-51:22 Self (type)
+51:34-51:38 Self (type)
+52:13-52:17 Self (type)
+55:13-55:17 core
+55:30-55:34 core
+56:13-56:17 core
+57:25-57:29 core
+57:30-57:34 core
+58:22-58:26 core
+58:29-58:32 core
+58:33-58:39 crate::adaptors::coalesce::CountItem::new
+62:9-62:13 core
+63:18-63:26 core
+63:55-63:68 crate::adaptors::coalesce::CoalescePredicate::coalesce_pair
+64:17-64:19 core
+64:31-64:33 core
+65:17-65:20 core
+66:29-66:33 core
+66:34-66:38 core
+67:21-67:24 core
+70:14-70:28 core
+74:19-74:23 Self (type)
+75:25-75:46 crate::size_hint::add_scalar
+76:23-76:32 core
+77:33-77:37 core
+77:38-77:42 core
+82:25-82:29 Self (type)
+84:27-84:31 Self (type)
+86:13-86:17 Self (type)
+91:16-91:20 core
+91:34-91:48 core
+91:57-91:61 core
+91:64-91:67 core
+91:68-91:74 crate::adaptors::coalesce::CountItem::new
+92:36-92:40 core
+93:25-93:38 crate::adaptors::coalesce::CoalescePredicate::coalesce_pair
+94:21-94:23 core
+95:21-95:24 core
+95:52-95:58 core
+98:13-98:19 core
+@src/adaptors/map.rs
+102:26-102:68 crate::adaptors::map::MapSpecialCase (type)
+102:44-102:67 crate::adaptors::map::MapSpecialCaseFnInto (type)
+104:21-104:40 crate::adaptors::map::MapSpecialCaseFn (type)
+104:45-104:68 crate::adaptors::map::MapSpecialCaseFnInto (type)
+106:18-106:22 Self (type)
+106:33-106:37 Self (type)
+107:11-107:15 core
+113:29-113:52 crate::adaptors::map::MapSpecialCaseFnInto (type)
+117:19-117:42 crate::adaptors::map::MapSpecialCaseFnInto (type)
+119:15-119:19 Self (type)
+119:24-119:28 Self (type)
+120:14-120:25 core
+120:9-120:13 Self (type)
+125:35-125:48 crate::adaptors::map::MapInto (alias)
+126:5-126:19 crate::adaptors::map::MapSpecialCase (type)
+128:12-128:32 crate::adaptors::map::MapSpecialCaseFnInto
+128:33-128:44 core
+16:25-16:45 crate::adaptors::map::MapSpecialCase (type)
+19:8-19:33 crate::adaptors::map::MapSpecialCaseFn (type)
+23:18-23:22 Self (type)
+23:34-23:38 Self (type)
+24:19-24:23 core
+24:26-24:29 core
+24:41-24:45 crate::adaptors::map::MapSpecialCaseFn::call
+27:19-27:23 Self (type)
+28:19-28:28 core
+31:24-31:28 Self (type)
+33:26-33:30 Self (type)
+36:19-36:23 core
+36:44-36:50 core
+36:58-36:62 crate::adaptors::map::MapSpecialCaseFn::call
+39:19-39:23 Self (type)
+41:25-41:29 Self (type)
+44:19-44:22 core
+44:34-44:38 crate::adaptors::map::MapSpecialCaseFn::call
+44:43-44:50 core
+48:36-48:56 crate::adaptors::map::MapSpecialCase (type)
+51:8-51:33 crate::adaptors::map::MapSpecialCaseFn (type)
+53:23-53:27 Self (type)
+53:39-53:43 Self (type)
+54:19-54:28 core
+54:31-54:34 core
+54:46-54:50 crate::adaptors::map::MapSpecialCaseFn::call
+58:34-58:54 crate::adaptors::map::MapSpecialCase (type)
+61:8-61:33 crate::adaptors::map::MapSpecialCaseFn (type)
+68:24-68:64 crate::adaptors::map::MapSpecialCase (type)
+68:42-68:63 crate::adaptors::map::MapSpecialCaseFnOk (type)
+70:18-70:48 crate::adaptors::map::MapSpecialCaseFn (type)
+70:53-70:74 crate::adaptors::map::MapSpecialCaseFnOk (type)
+75:18-75:22 Self (type)
+75:44-75:48 Self (type)
+76:11-76:14 core
+76:19-76:25 core
+83:29-83:50 crate::adaptors::map::MapSpecialCaseFnOk (type)
+88:48-88:59 crate::adaptors::map::MapOk (alias)
+93:5-93:19 crate::adaptors::map::MapSpecialCase (type)
+95:12-95:30 crate::adaptors::map::MapSpecialCaseFnOk
+@src/adaptors/mod.rs
+1001:5-1001:16 crate::adaptors::FilterMapOk (type)
+1004:34-1004:51 crate::adaptors::FilterMapOk (type)
+1011:18-1011:22 Self (type)
+1011:34-1011:38 Self (type)
+1013:19-1013:27 core
+1014:13-1014:15 core
+1014:22-1014:23 core
+1014:27-1014:30 core
+1014:31-1014:33 core
+1015:13-1015:16 core
+1015:23-1015:27 core
+1015:28-1015:31 core
+1019:19-1019:23 Self (type)
+101:13-101:15 core
+101:26-101:30 core
+1020:23-1020:32 core
+1023:24-1023:28 Self (type)
+1025:26-1025:30 Self (type)
+1029:14-1029:24 core
+1029:29-1029:45 crate::adaptors::transpose_result
+1029:48-1029:51 core
+102:13-102:16 core
+102:27-102:31 core
+1030:14-1030:18 core
+1033:19-1033:23 Self (type)
+1035:25-1035:29 Self (type)
+1039:14-1039:24 core
+1039:29-1039:45 crate::adaptors::transpose_result
+1039:48-1039:51 core
+1040:14-1040:21 core
+1044:45-1044:62 crate::adaptors::FilterMapOk (type)
+1049:23-1049:27 Self (type)
+1049:39-1049:43 Self (type)
+1051:19-1051:25 core
+1051:28-1051:31 core
+1051:34-1051:42 core
+1052:13-1052:15 core
+1052:22-1052:23 core
+1052:27-1052:30 core
+1052:31-1052:33 core
+1053:13-1053:16 core
+1053:23-1053:27 core
+1053:28-1053:31 core
+1057:25-1057:29 Self (type)
+1059:26-1059:30 Self (type)
+1063:14-1063:24 core
+1063:29-1063:45 crate::adaptors::transpose_result
+1063:48-1063:51 core
+1064:14-1064:19 core
+1068:39-1068:56 crate::adaptors::FilterMapOk (type)
+107:30-107:46 crate::adaptors::Interleave (type)
+1085:27-1085:42 crate::adaptors::Positions (type)
+1093:42-1093:57 crate::adaptors::Positions (type)
+1098:21-1098:30 core
+1099:5-1099:14 crate::adaptors::Positions (type)
+1102:25-1102:40 crate::adaptors::Positions (type)
+1109:18-1109:22 Self (type)
+1109:34-1109:38 Self (type)
+1111:19-1111:27 core
+1111:43-1111:44 core
+1111:50-1111:59 core
+1114:19-1114:23 Self (type)
+1115:23-1115:32 core
+1118:19-1118:23 Self (type)
+1120:21-1120:25 Self (type)
+1123:19-1123:23 core
+1124:16-1124:17 core
+1125:23-1125:27 core
+1132:36-1132:51 crate::adaptors::Positions (type)
+1137:23-1137:27 Self (type)
+1137:39-1137:43 Self (type)
+1140:14-1140:20 core
+1141:14-1141:17 core
+1142:14-1142:22 core
+1142:38-1142:39 core
+1142:45-1142:54 core
+1145:20-1145:24 Self (type)
+1147:21-1147:25 Self (type)
+1150:19-1150:24 core
+1151:16-1151:17 core
+1152:23-1152:27 core
+1159:30-1159:45 crate::adaptors::Positions (type)
+1176:27-1176:39 crate::adaptors::Update (type)
+1184:39-1184:51 crate::adaptors::Update (type)
+1189:5-1189:11 crate::adaptors::Update (type)
+1192:25-1192:37 crate::adaptors::Update (type)
+1199:18-1199:22 Self (type)
+1199:34-1199:38 Self (type)
+1200:16-1200:20 core
+1200:40-1200:44 core
+1201:13-1201:21 core
+1202:13-1202:17 core
+1204:13-1204:17 core
+1208:19-1208:23 Self (type)
+1209:19-1209:28 core
+1212:21-1212:25 Self (type)
+1214:23-1214:27 Self (type)
+1217:19-1217:23 core
+1218:13-1218:14 core
+1219:13-1219:14 core
+1224:19-1224:23 Self (type)
+1226:25-1226:29 Self (type)
+1230:14-1230:17 core
+1231:17-1231:18 core
+1234:14-1234:21 core
+1238:34-1238:46 crate::adaptors::Update (type)
+1245:36-1245:48 crate::adaptors::Update (type)
+1250:23-1250:27 Self (type)
+1250:39-1250:43 Self (type)
+1251:16-1251:20 core
+1251:40-1251:49 core
+1252:13-1252:21 core
+1253:13-1253:17 core
+1255:13-1255:17 core
+1260:30-1260:42 crate::adaptors::Update (type)
+134:49-134:73 crate::adaptors::InterleaveShortest (type)
+139:5-139:23 crate::adaptors::InterleaveShortest (type)
+146:25-146:49 crate::adaptors::InterleaveShortest (type)
+154:18-154:22 Self (type)
+154:34-154:38 Self (type)
+156:20-156:24 core
+158:20-158:24 core
+160:14-160:21 core
+167:19-167:23 Self (type)
+169:33-169:42 core
+170:33-170:42 core
+180:13-180:34 crate::size_hint::mul_scalar
+180:35-180:49 crate::size_hint::min
+188:21-188:25 core
+189:18-189:22 core
+189:24-189:28 core
+190:18-190:22 core
+190:34-190:38 core
+193:32-193:40 core
+193:47-193:58 core
+201:19-201:23 Self (type)
+203:21-203:25 Self (type)
+205:13-205:17 Self (type)
+211:21-211:25 core
+212:17-212:21 core
+212:35-212:36 core
+213:17-213:21 core
+216:21-216:29 core
+217:19-217:20 core
+218:21-218:25 core
+219:17-219:21 core
+219:28-219:30 core
+219:31-219:32 core
+220:17-220:21 core
+220:25-220:28 core
+224:13-224:15 core
+225:13-225:16 core
+230:30-230:54 crate::adaptors::InterleaveShortest (type)
+252:36-252:56 crate::adaptors::PutBack (type)
+256:5-256:12 crate::adaptors::PutBack (type)
+257:14-257:18 core
+258:24-258:33 core
+262:9-262:19 crate::adaptors::PutBack (type)
+267:27-267:31 Self (type)
+267:52-267:56 Self (type)
+268:14-268:22 src/adaptors/mod.rs:285:6
+274:23-274:27 Self (type)
+275:13-275:17 Self (type)
+283:26-283:30 Self (type)
+284:18-284:25 core
+288:22-288:32 crate::adaptors::PutBack (type)
+294:18-294:22 Self (type)
+294:34-294:38 Self (type)
+296:13-296:17 core
+296:31-296:35 core
+297:34-297:38 core
+301:19-301:23 Self (type)
+303:41-303:50 core
+303:63-303:70 core
+303:9-303:30 crate::size_hint::add_scalar
+306:14-306:18 Self (type)
+307:19-307:24 core
+307:39-307:46 core
+310:13-310:17 Self (type)
+310:29-310:33 Self (type)
+311:19-311:23 core
+311:26-311:28 core
+314:17-314:21 Self (type)
+314:43-314:47 Self (type)
+316:13-316:17 core
+316:31-316:34 core
+319:26-319:30 core
+321:29-321:33 core
+322:31-322:34 core
+328:20-328:24 Self (type)
+330:18-330:22 Self (type)
+332:16-332:20 core
+332:37-332:41 core
+333:17-333:18 core
+337:19-337:22 core
+340:25-340:29 Self (type)
+342:23-342:27 Self (type)
+345:16-345:20 core
+345:37-345:41 core
+346:21-346:22 core
+348:19-348:23 core
+376:47-376:60 crate::adaptors::Product (type)
+382:5-382:12 crate::adaptors::Product (type)
+383:16-383:20 core
+385:14-385:19 core
+390:25-390:38 crate::adaptors::Product (type)
+398:18-398:22 Self (type)
+398:34-398:38 Self (type)
+399:13-399:17 Self (type)
+405:29-405:33 core
+406:13-406:17 core
+407:29-407:34 core
+408:25-408:29 core
+409:21-409:25 core
+409:36-409:40 core
+40:6-40:78 crate::adaptors::Interleave (type)
+410:21-410:25 core
+411:34-411:38 core
+411:41-411:45 core
+416:13-416:17 core
+419:14-419:32 core
+419:38-419:42 core
+420:14-420:20 core
+421:14-421:17 core
+421:25-421:30 core
+424:19-424:23 Self (type)
+427:22-427:36 crate::size_hint::mul
+427:44-427:53 core
+427:69-427:78 core
+428:33-428:37 core
+428:38-428:42 core
+429:18-429:32 crate::size_hint::add
+429:44-429:53 core
+434:21-434:25 Self (type)
+436:23-436:27 Self (type)
+440:13-440:17 Self (type)
+446:16-446:20 core
+446:40-446:54 core
+446:60-446:64 core
+448:27-448:31 core
+448:50-448:51 core
+448:64-448:69 core
+451:24-451:28 core
+451:45-451:49 core
+452:32-452:37 core
+45:5-45:15 crate::adaptors::Interleave (type)
+463:30-463:43 crate::adaptors::Product (type)
+46:14-46:23 core
+46:26-46:30 core
+47:14-47:23 core
+47:26-47:30 core
+484:27-484:41 crate::adaptors::Batching (type)
+492:41-492:55 crate::adaptors::Batching (type)
+493:5-493:13 crate::adaptors::Batching (type)
+496:28-496:42 crate::adaptors::Batching (type)
+503:18-503:22 Self (type)
+503:34-503:38 Self (type)
+504:9-504:17 core
+518:27-518:49 crate::adaptors::TakeWhileRef (type)
+526:52-526:70 crate::adaptors::TakeWhileRef (type)
+52:25-52:41 crate::adaptors::Interleave (type)
+530:5-530:17 crate::adaptors::TakeWhileRef (type)
+533:25-533:47 crate::adaptors::TakeWhileRef (type)
+540:18-540:22 Self (type)
+540:34-540:38 Self (type)
+541:29-541:34 core
+542:25-542:29 core
+543:13-543:17 core
+543:21-543:25 core
+544:13-544:17 core
+545:20-545:28 core
+546:21-546:25 core
+549:21-549:25 core
+555:19-555:23 Self (type)
+556:23-556:32 core
+571:34-571:46 crate::adaptors::WhileSome (type)
+572:5-572:14 crate::adaptors::WhileSome (type)
+575:25-575:37 crate::adaptors::WhileSome (type)
+581:18-581:22 Self (type)
+581:34-581:38 Self (type)
+582:25-582:29 core
+583:13-583:17 core
+583:20-583:24 core
+583:25-583:29 core
+583:34-583:38 core
+584:13-584:17 core
+588:19-588:23 Self (type)
+589:23-589:32 core
+592:23-592:27 Self (type)
+594:9-594:13 Self (type)
+595:21-595:25 Self (type)
+597:29-597:37 core
+598:13-598:17 core
+598:27-598:29 core
+598:30-598:31 core
+599:13-599:17 core
+599:21-599:24 core
+59:18-59:22 Self (type)
+59:34-59:38 Self (type)
+603:13-603:15 core
+604:13-604:16 core
+619:8-619:25 crate::adaptors::HasCombination (type)
+62:26-62:30 core
+630:45-630:68 crate::adaptors::TupleCombinations (type)
+634:8-634:25 crate::adaptors::HasCombination (type)
+636:5-636:22 crate::adaptors::TupleCombinations (type)
+637:15-637:35 core
+638:14-638:25 core
+63:17-63:21 core
+63:32-63:36 core
+642:25-642:48 crate::adaptors::TupleCombinations (type)
+645:8-645:25 crate::adaptors::HasCombination (type)
+649:18-649:22 Self (type)
+649:34-649:38 Self (type)
+650:19-650:23 core
+653:19-653:23 Self (type)
+653:28-653:36 crate::size_hint::SizeHint (alias)
+654:19-654:28 core
+657:14-657:18 Self (type)
+658:19-658:24 core
+661:19-661:23 Self (type)
+663:21-663:25 Self (type)
+665:19-665:23 core
+669:30-669:53 crate::adaptors::TupleCombinations (type)
+672:8-672:25 crate::adaptors::HasCombination (type)
+67:26-67:30 core
+681:21-681:41 crate::adaptors::Tuple1Combination (type)
+682:25-682:29 Self (type)
+683:9-683:13 Self (type)
+687:32-687:52 crate::adaptors::Tuple1Combination (type)
+68:17-68:21 core
+68:32-68:36 core
+690:18-690:22 Self (type)
+690:34-690:38 Self (type)
+691:19-691:23 core
+691:26-691:29 core
+694:19-694:23 Self (type)
+694:28-694:36 crate::size_hint::SizeHint (alias)
+695:19-695:28 core
+698:14-698:18 Self (type)
+699:19-699:24 core
+702:19-702:23 Self (type)
+704:21-704:25 Self (type)
+706:19-706:22 core
+706:33-706:37 core
+710:19-710:36 crate::adaptors::HasCombination (type)
+711:24-711:44 crate::adaptors::Tuple1Combination (type)
+74:19-74:23 Self (type)
+75:31-75:40 core
+75:51-75:60 core
+75:9-75:23 crate::size_hint::add
+78:19-78:23 Self (type)
+80:21-80:25 Self (type)
+82:13-82:17 Self (type)
+840:16-840:20 core
+843:17-843:20 core
+847:14-847:25 core
+848:14-848:25 core
+848:34-848:45 core
+851:5-851:9 core
+883:27-883:41 crate::adaptors::FilterOk (type)
+88:21-88:25 core
+891:48-891:62 crate::adaptors::FilterOk (type)
+896:5-896:13 crate::adaptors::FilterOk (type)
+899:31-899:45 crate::adaptors::FilterOk (type)
+89:17-89:21 core
+89:35-89:36 core
+906:18-906:22 Self (type)
+906:34-906:38 Self (type)
+908:19-908:23 core
+909:13-909:15 core
+909:22-909:23 core
+90:17-90:21 core
+90:34-90:38 core
+914:19-914:23 Self (type)
+915:23-915:32 core
+918:24-918:28 Self (type)
+920:26-920:30 Self (type)
+924:14-924:20 core
+924:27-924:33 core
+924:36-924:39 core
+924:48-924:57 core
+925:14-925:18 core
+928:19-928:23 Self (type)
+930:25-930:29 Self (type)
+934:14-934:20 core
+934:27-934:33 core
+934:36-934:39 core
+934:48-934:57 core
+935:14-935:21 core
+939:42-939:56 crate::adaptors::FilterOk (type)
+93:21-93:29 core
+944:23-944:27 Self (type)
+944:39-944:43 Self (type)
+946:19-946:24 core
+947:13-947:15 core
+947:22-947:23 core
+94:19-94:20 core
+952:25-952:29 Self (type)
+954:26-954:30 Self (type)
+958:14-958:20 core
+958:27-958:33 core
+958:36-958:39 core
+958:48-958:57 core
+959:14-959:19 core
+95:21-95:25 core
+963:36-963:50 crate::adaptors::FilterOk (type)
+96:17-96:21 core
+96:28-96:30 core
+96:31-96:32 core
+97:17-97:21 core
+97:25-97:28 core
+980:27-980:44 crate::adaptors::FilterMapOk (type)
+989:12-989:16 core
+989:24-989:28 core
+989:29-989:31 core
+989:9-989:11 core
+990:12-990:16 core
+990:21-990:25 core
+990:9-990:11 core
+991:19-991:23 core
+991:24-991:27 core
+991:9-991:12 core
+996:55-996:72 crate::adaptors::FilterMapOk (type)
+@src/adaptors/multi_product.rs
+103:18-103:22 Self (type)
+103:34-103:38 Self (type)
+105:28-105:34 core
+107:13-107:22 core
+108:44-108:52 alloc
+111:37-111:59 core
+111:49-111:57 core
+111:60-111:63 core
+111:64-111:81 core
+111:71-111:79 core
+111:83-111:86 core
+112:28-112:32 core
+112:50-112:54 core
+114:32-114:36 core
+114:44-114:49 core
+116:52-116:57 core
+118:43-118:47 core
+118:50-118:56 core
+121:26-121:38 core
+122:17-122:21 core
+125:13-125:28 core
+126:44-126:66 core
+126:56-126:64 core
+126:67-126:70 core
+126:82-126:86 core
+126:90-126:97 core
+127:25-127:32 core
+127:50-127:58 alloc
+129:30-129:42 core
+131:31-131:41 core
+138:14-138:18 Self (type)
+140:13-140:25 core
+144:13-144:30 core
+144:31-144:48 crate::adaptors::multi_product::MultiProductInner (type)
+146:22-146:37 core
+148:18-148:27 core
+149:18-149:21 core
+149:44-149:49 core
+150:18-150:26 core
+152:25-152:29 core
+154:25-154:29 core
+157:18-157:35 core
+159:13-159:30 core
+159:31-159:48 crate::adaptors::multi_product::MultiProductInner (type)
+161:22-161:31 core
+162:25-162:34 core
+162:37-162:41 core
+164:43-164:48 core
+166:33-166:38 core
+171:19-171:23 Self (type)
+173:13-173:25 core
+173:33-173:37 core
+174:13-174:30 core
+174:31-174:48 crate::adaptors::multi_product::MultiProductInner (type)
+176:22-176:37 core
+177:19-178:24 core
+178:18-178:22 core
+179:18-179:21 core
+179:44-179:53 core
+180:18-180:22 core
+180:27-180:31 core
+180:37-180:51 crate::size_hint::mul
+181:13-181:30 core
+181:31-181:48 crate::adaptors::multi_product::MultiProductInner (type)
+183:22-183:31 core
+185:51-185:55 core
+186:26-186:30 core
+186:33-186:37 core
+186:49-186:58 core
+187:30-187:44 crate::size_hint::mul
+187:64-187:73 core
+188:25-188:39 crate::size_hint::add
+188:54-188:63 core
+18:34-18:54 crate::adaptors::multi_product::MultiProductInner (type)
+198:13-198:17 Self (type)
+198:29-198:33 Self (type)
+199:13-199:30 crate::adaptors::multi_product::MultiProductInner (type)
+201:16-201:25 core
+202:35-202:38 alloc
+204:18-204:27 core
+205:18-205:21 core
+206:18-206:21 core
+207:28-207:32 core
+207:35-207:49 core
+213:18-213:25 core
+216:17-216:21 core
+218:17-218:21 core
+221:19-221:28 core
+221:31-221:34 core
+221:46-221:50 core
+221:54-221:61 core
+226:38-226:53 crate::adaptors::multi_product::MultiProduct (type)
+31:16-31:35 crate::adaptors::multi_product::MultiProductIter (type)
+36:29-36:44 crate::adaptors::multi_product::MultiProduct (type)
+44:29-44:49 crate::adaptors::multi_product::MultiProductInner (type)
+56:48-56:97 crate::adaptors::multi_product::MultiProduct (type)
+63:17-63:34 crate::adaptors::multi_product::MultiProductInner (type)
+65:14-65:17 core
+65:22-65:38 crate::adaptors::multi_product::MultiProductIter (type)
+65:22-65:43 src/adaptors/multi_product.rs:93:6
+65:46-65:55 core
+66:14-66:21 core
+67:14-67:29 core
+69:18-69:35 core
+69:5-69:17 crate::adaptors::multi_product::MultiProduct
+83:9-83:28 crate::adaptors::multi_product::MultiProductIter (type)
+88:24-88:28 Self (type)
+89:9-89:13 Self (type)
+90:24-90:29 core
+96:22-96:37 crate::adaptors::multi_product::MultiProduct (type)
+@src/combinations.rs
+101:19-101:29 crate::lazy_buffer::LazyBuffer (type)
+101:19-101:34 src/lazy_buffer.rs:22:6
+108:15-108:19 Self (type)
+109:22-109:25 crate::combinations::PoolIndex::len
+115:15-115:19 Self (type)
+116:19-116:22 src/lazy_buffer.rs:26:6
+121:24-121:28 Self (type)
+121:34-121:47 crate::lazy_buffer::LazyBuffer (type)
+126:31-126:35 Self (type)
+127:13-127:17 Self (type)
+12:28-12:62 crate::combinations::CombinationsGeneric (type)
+132:22-132:27 src/lazy_buffer.rs:34:6
+133:13-133:26 crate::combinations::remaining_for
+133:45-133:51 core
+133:55-133:61 core
+138:18-138:22 Self (type)
+139:19-139:26 src/lazy_buffer.rs:51:6
+139:32-139:33 src/combinations.rs:110:6
+140:25-140:26 src/combinations.rs:110:6
+140:36-140:37 src/combinations.rs:117:6
+14:49-14:83 crate::combinations::CombinationsGeneric (type)
+153:31-153:35 Self (type)
+155:36-155:46 core
+157:20-157:28 core
+161:36-161:39 core
+164:36-164:39 src/lazy_buffer.rs:26:6
+165:23-165:31 src/lazy_buffer.rs:43:6
+168:43-168:46 src/lazy_buffer.rs:26:6
+168:59-168:62 core
+179:33-179:36 core
+17:56-17:71 crate::combinations::Combinations (alias)
+187:32-187:36 Self (type)
+187:59-187:63 Self (type)
+193:18-193:22 src/combinations.rs:146:6
+195:18-195:35 src/combinations.rs:184:6
+198:20-198:23 core
+201:21-201:38 src/combinations.rs:184:6
+202:24-202:27 core
+205:25-205:37 crate::combinations::PoolIndex::extract_item
+205:9-205:11 core
+209:27-209:54 crate::combinations::CombinationsGeneric (type)
+213:10-213:28 crate::combinations::PoolIndex (type)
+216:18-216:22 Self (type)
+216:34-216:38 Self (type)
+218:18-218:22 src/combinations.rs:146:6
+21:36-21:43 core
+21:5-21:17 crate::combinations::Combinations (alias)
+21:5-21:22 src/combinations.rs:104:6
+220:18-220:35 src/combinations.rs:184:6
+224:20-224:24 core
+227:27-227:39 crate::combinations::PoolIndex::extract_item
+227:9-227:13 core
+230:17-230:21 Self (type)
+230:43-230:47 Self (type)
+231:14-231:21 src/combinations.rs:206:6
+231:25-231:27 core
+234:19-234:23 Self (type)
+235:44-235:53 src/lazy_buffer.rs:30:6
+236:15-236:28 crate::combinations::remaining_for
+236:59-236:65 core
+236:69-236:78 core
+236:79-236:89 core
+237:19-237:27 core
+237:34-237:47 crate::combinations::remaining_for
+237:78-237:84 core
+242:14-242:18 Self (type)
+243:14-243:25 src/combinations.rs:134:6
+247:32-247:59 crate::combinations::CombinationsGeneric (type)
+251:10-251:28 crate::combinations::PoolIndex (type)
+255:19-255:34 crate::combinations::Combinations (alias)
+25:68-25:91 crate::combinations::ArrayCombinations (alias)
+260:30-260:34 Self (type)
+263:29-263:32 alloc
+264:26-264:34 alloc
+266:29-266:32 core
+269:38-269:41 alloc
+270:29-270:32 core
+272:26-272:32 core
+272:46-272:49 alloc
+273:23-273:30 src/lazy_buffer.rs:51:6
+280:21-280:24 core
+282:9-282:13 core
+284:9-284:25 crate::adaptors::checked_binomial
+29:34-29:48 core
+29:5-29:22 crate::combinations::ArrayCombinations (alias)
+29:5-29:27 src/combinations.rs:104:6
+304:17-304:21 core
+304:24-304:33 core
+304:36-304:44 core
+305:17-305:28 core
+305:29-305:45 crate::adaptors::checked_binomial
+38:11-38:24 crate::lazy_buffer::LazyBuffer (type)
+47:58-47:71 crate::lazy_buffer::LazyBuffer (type)
+52:14-52:20 core
+52:23-52:26 core
+56:9-56:21 crate::combinations::PoolIndex (type)
+59:45-59:49 Self (type)
+59:58-59:71 crate::lazy_buffer::LazyBuffer (type)
+63:14-63:20 src/lazy_buffer.rs:61:6
+63:21-63:25 core
+67:25-67:37 crate::combinations::PoolIndex (type)
+70:45-70:49 Self (type)
+70:58-70:71 crate::lazy_buffer::LazyBuffer (type)
+74:14-74:23 src/lazy_buffer.rs:65:6
+78:24-78:51 crate::combinations::CombinationsGeneric (type)
+87:29-87:56 crate::combinations::CombinationsGeneric (type)
+96:24-96:42 crate::combinations::PoolIndex (type)
+96:44-96:71 crate::combinations::CombinationsGeneric (type)
+98:38-98:42 Self (type)
+99:9-99:13 Self (type)
+@src/combinations_with_replacement.rs
+100:20-100:24 core
+102:24-102:30 src/lazy_buffer.rs:61:6
+102:9-102:13 core
+105:17-105:21 Self (type)
+105:43-105:47 Self (type)
+108:31-108:39 core
+108:55-108:63 src/lazy_buffer.rs:43:6
+109:24-109:28 core
+112:24-112:41 src/combinations_with_replacement.rs:82:6
+113:20-113:24 core
+116:21-116:38 src/combinations_with_replacement.rs:82:6
+117:24-117:28 core
+120:24-120:30 src/lazy_buffer.rs:61:6
+120:9-120:13 core
+123:19-123:23 Self (type)
+124:44-124:53 src/lazy_buffer.rs:30:6
+125:15-125:28 crate::combinations_with_replacement::remaining_for
+125:61-125:70 core
+125:71-125:81 core
+126:19-126:27 core
+126:34-126:47 crate::combinations_with_replacement::remaining_for
+130:14-130:18 Self (type)
+131:13-131:17 Self (type)
+136:22-136:27 src/lazy_buffer.rs:34:6
+137:43-137:49 core
+137:9-137:22 crate::combinations_with_replacement::remaining_for
+141:27-141:57 crate::combinations_with_replacement::CombinationsWithReplacement (type)
+156:15-156:29 core
+158:21-158:32 core
+160:9-160:25 crate::adaptors::checked_binomial
+162:21-162:24 core
+164:9-164:14 core
+184:17-184:21 core
+184:24-184:33 core
+184:36-184:44 core
+185:17-185:28 core
+185:29-185:34 core
+21:11-21:24 crate::lazy_buffer::LazyBuffer (type)
+25:24-25:54 crate::combinations_with_replacement::CombinationsWithReplacement (type)
+34:63-34:93 crate::combinations_with_replacement::CombinationsWithReplacement (type)
+39:37-39:53 alloc
+40:15-40:28 crate::lazy_buffer::LazyBuffer (type)
+40:31-40:41 crate::lazy_buffer::LazyBuffer (type)
+40:31-40:46 src/lazy_buffer.rs:22:6
+42:5-42:32 crate::combinations_with_replacement::CombinationsWithReplacement (type)
+49:9-49:39 crate::combinations_with_replacement::CombinationsWithReplacement (type)
+58:31-58:35 Self (type)
+61:19-61:27 src/lazy_buffer.rs:43:6
+64:29-64:33 core
+65:46-65:50 core
+65:53-65:62 core
+65:65-65:68 core
+66:41-66:44 src/lazy_buffer.rs:26:6
+67:29-67:33 core
+67:38-67:53 core
+73:13-73:17 core
+76:29-76:47 core
+76:48-76:52 core
+80:13-80:17 core
+85:22-85:52 crate::combinations_with_replacement::CombinationsWithReplacement (type)
+92:18-92:22 Self (type)
+92:34-92:38 Self (type)
+95:31-95:39 core
+95:55-95:63 src/lazy_buffer.rs:43:6
+96:24-96:28 core
+99:24-99:41 src/combinations_with_replacement.rs:82:6
+@src/concat_impl.rs
+21:10-21:19 core
+22:10-22:16 core
+23:15-23:21 core
+26:10-26:27 core
+@src/cons_tuples_impl.rs
+27:26-27:57 crate::adaptors::map::MapSpecialCase (type)
+27:44-27:56 crate::cons_tuples_impl::ConsTuplesFn (type)
+31:39-31:62 crate::cons_tuples_impl::ConsTuples (alias)
+35:5-35:15 crate::cons_tuples_impl::ConsTuples (alias)
+36:24-36:33 core
+37:12-37:24 crate::cons_tuples_impl::ConsTuplesFn
+@src/diff.rs
+102:7-102:11 core
+103:10-103:13 core
+103:23-103:35 crate::diff::Diff::Longer
+103:41-103:49 crate::adaptors::put_back
+103:53-103:63 src/adaptors/mod.rs:270:6
+24:26-24:36 crate::adaptors::PutBack (type)
+24:38-24:48 crate::adaptors::PutBack (type)
+26:20-26:30 crate::adaptors::PutBack (type)
+28:19-28:29 crate::adaptors::PutBack (type)
+31:27-31:37 crate::diff::Diff (type)
+35:5-35:15 crate::adaptors::PutBack (type)
+36:5-36:15 crate::adaptors::PutBack (type)
+38:13-38:17 Self (type)
+40:13-40:17 Self (type)
+41:18-41:29 core
+42:18-42:23 core
+43:18-43:23 core
+44:18-44:23 core
+45:18-45:24 core
+46:13-46:17 Self (type)
+46:40-46:51 core
+46:63-46:68 core
+46:74-46:79 core
+46:83-46:89 core
+47:13-47:17 Self (type)
+47:39-47:50 core
+47:61-47:66 core
+47:72-47:77 core
+47:81-47:87 core
+52:22-52:32 crate::diff::Diff (type)
+56:5-56:15 crate::adaptors::PutBack (type)
+57:5-57:15 crate::adaptors::PutBack (type)
+59:15-59:19 Self (type)
+59:24-59:28 Self (type)
+61:13-61:17 Self (type)
+61:47-61:51 Self (type)
+61:75-61:80 core
+61:86-61:91 core
+62:13-62:17 Self (type)
+62:38-62:42 Self (type)
+62:60-62:65 core
+63:13-63:17 Self (type)
+63:37-63:41 Self (type)
+63:58-63:63 core
+80:66-80:96 crate::diff::Diff (type)
+86:19-86:28 core
+87:19-87:28 core
+89:15-89:19 core
+89:32-89:36 core
+90:17-90:21 core
+91:13-91:17 core
+91:28-91:32 core
+91:33-91:46 crate::diff::Diff::Shorter
+91:52-91:60 crate::adaptors::put_back
+91:64-91:74 src/adaptors/mod.rs:270:6
+92:13-92:17 core
+93:21-93:29 core
+94:39-94:47 crate::adaptors::put_back
+94:51-94:61 src/adaptors/mod.rs:270:6
+95:39-95:47 crate::adaptors::put_back
+95:51-95:61 src/adaptors/mod.rs:270:6
+96:28-96:32 core
+96:33-96:52 crate::diff::Diff::FirstMismatch
+@src/duplicates_impl.rs
+105:45-105:68 crate::duplicates_impl::private::DuplicatesBy (type)
+109:12-109:35 crate::duplicates_impl::private::KeyMethod (type)
+111:27-111:31 Self (type)
+111:43-111:47 Self (type)
+112:17-112:21 Self (type)
+113:18-113:21 core
+113:24-113:32 core
+113:42-113:48 src/duplicates_impl.rs:68:10
+119:25-119:42 crate::duplicates_impl::private::KeyXorValue (type)
+127:13-127:28 crate::duplicates_impl::private::KeyMethod (type)
+127:33-127:37 crate::duplicates_impl::private::ById (type)
+128:26-128:38 crate::duplicates_impl::private::JustValue (type)
+12:26-12:38 crate::duplicates_impl::private::Meta (type)
+130:22-130:26 Self (type)
+130:37-130:41 Self (type)
+131:13-131:22 crate::duplicates_impl::private::JustValue
+138:28-138:35 crate::duplicates_impl::private::ByFn (type)
+141:19-141:34 crate::duplicates_impl::private::KeyMethod (type)
+141:39-141:46 crate::duplicates_impl::private::ByFn (type)
+145:26-145:40 crate::duplicates_impl::private::KeyValue (type)
+147:22-147:26 Self (type)
+147:37-147:41 Self (type)
+148:13-148:21 crate::duplicates_impl::private::KeyValue
+148:22-148:30 core
+15:34-15:55 crate::duplicates_impl::private::DuplicatesBy (type)
+162:16-162:33 crate::duplicates_impl::private::KeyXorValue (type)
+162:38-162:52 crate::duplicates_impl::private::KeyValue (type)
+163:21-163:25 Self (type)
+166:16-166:20 Self (type)
+169:18-169:22 Self (type)
+176:13-176:30 crate::duplicates_impl::private::KeyXorValue (type)
+176:35-176:47 crate::duplicates_impl::private::JustValue (type)
+177:21-177:25 Self (type)
+180:16-180:20 Self (type)
+183:18-183:22 Self (type)
+192:34-192:79 crate::duplicates_impl::private::DuplicatesBy (type)
+192:62-192:78 crate::duplicates_impl::private::ByFn (type)
+195:51-195:74 crate::duplicates_impl::DuplicatesBy (alias)
+201:29-201:42 crate::duplicates_impl::private::ByFn
+201:5-201:17 crate::duplicates_impl::DuplicatesBy (alias)
+201:5-201:22 src/duplicates_impl.rs:33:10
+207:26-207:88 crate::duplicates_impl::private::DuplicatesBy (type)
+207:74-207:87 crate::duplicates_impl::private::ById (type)
+210:34-210:47 crate::duplicates_impl::Duplicates (alias)
+215:27-215:40 crate::duplicates_impl::private::ById
+215:5-215:15 crate::duplicates_impl::Duplicates (alias)
+215:5-215:20 src/duplicates_impl.rs:33:10
+23:42-23:65 crate::duplicates_impl::private::DuplicatesBy (type)
+24:54-24:58 Self (type)
+25:13-25:17 Self (type)
+27:23-27:27 crate::duplicates_impl::private::Meta (type)
+28:27-28:39 std
+43:18-43:30 crate::duplicates_impl::private::Meta (type)
+50:27-50:31 Self (type)
+52:16-52:33 crate::duplicates_impl::private::KeyMethod (type)
+54:38-54:42 crate::duplicates_impl::private::KeyMethod::make
+55:29-55:36 std
+55:40-55:47 crate::duplicates_impl::private::KeyXorValue::key_ref
+56:17-56:21 core
+57:31-57:37 std
+57:41-57:44 crate::duplicates_impl::private::KeyXorValue::key
+59:21-59:25 core
+61:17-61:21 core
+61:31-61:35 core
+62:17-62:21 core
+65:21-65:25 core
+65:29-65:34 crate::duplicates_impl::private::KeyXorValue::value
+71:34-71:57 crate::duplicates_impl::private::DuplicatesBy (type)
+75:12-75:35 crate::duplicates_impl::private::KeyMethod (type)
+79:22-79:26 Self (type)
+79:38-79:42 Self (type)
+80:17-80:21 Self (type)
+81:18-81:26 core
+81:36-81:42 src/duplicates_impl.rs:68:10
+85:23-85:27 Self (type)
+86:37-86:46 core
+87:25-87:28 core
+@src/either_or_both.rs
+113:23-113:27 Self (type)
+115:13-115:18 crate::either_or_both::EitherOrBoth::Right
+115:29-115:33 core
+116:18-116:22 core
+121:17-121:21 Self (type)
+123:13-123:17 crate::either_or_both::EitherOrBoth::Both
+123:27-123:31 core
+124:18-124:22 core
+129:22-129:26 Self (type)
+134:13-134:17 crate::either_or_both::EitherOrBoth::Left
+134:23-134:27 crate::either_or_both::EitherOrBoth::Both
+135:13-135:18 crate::either_or_both::EitherOrBoth::Right
+135:27-135:31 core
+140:23-140:27 Self (type)
+145:13-145:18 crate::either_or_both::EitherOrBoth::Right
+145:24-145:28 crate::either_or_both::EitherOrBoth::Both
+146:13-146:17 crate::either_or_both::EitherOrBoth::Left
+146:26-146:30 core
+151:20-151:24 Self (type)
+151:29-151:49 crate::either_or_both::EitherOrBoth (type)
+153:13-153:17 crate::either_or_both::EitherOrBoth::Left
+153:31-153:35 crate::either_or_both::EitherOrBoth::Left
+154:13-154:18 crate::either_or_both::EitherOrBoth::Right
+154:33-154:38 crate::either_or_both::EitherOrBoth::Right
+155:13-155:17 crate::either_or_both::EitherOrBoth::Both
+155:42-155:46 crate::either_or_both::EitherOrBoth::Both
+160:24-160:28 Self (type)
+160:33-160:61 crate::either_or_both::EitherOrBoth (type)
+162:13-162:17 crate::either_or_both::EitherOrBoth::Left
+162:35-162:39 crate::either_or_both::EitherOrBoth::Left
+163:13-163:18 crate::either_or_both::EitherOrBoth::Right
+163:37-163:42 crate::either_or_both::EitherOrBoth::Right
+164:13-164:17 crate::either_or_both::EitherOrBoth::Both
+164:50-164:54 crate::either_or_both::EitherOrBoth::Both
+169:22-169:26 Self (type)
+169:31-169:67 crate::either_or_both::EitherOrBoth (type)
+175:13-175:17 crate::either_or_both::EitherOrBoth::Left
+175:31-175:35 crate::either_or_both::EitherOrBoth::Left
+175:36-175:40 core
+176:13-176:18 crate::either_or_both::EitherOrBoth::Right
+176:33-176:38 crate::either_or_both::EitherOrBoth::Right
+176:39-176:44 core
+177:13-177:17 crate::either_or_both::EitherOrBoth::Both
+177:42-177:46 crate::either_or_both::EitherOrBoth::Both
+177:47-177:51 core
+177:53-177:58 core
+182:30-182:34 Self (type)
+182:39-182:83 crate::either_or_both::EitherOrBoth (type)
+188:13-188:17 crate::either_or_both::EitherOrBoth::Left
+188:35-188:39 crate::either_or_both::EitherOrBoth::Left
+188:40-188:44 core
+189:13-189:18 crate::either_or_both::EitherOrBoth::Right
+189:37-189:42 crate::either_or_both::EitherOrBoth::Right
+189:43-189:48 core
+18:12-18:30 crate::either_or_both::EitherOrBoth (type)
+190:13-190:17 crate::either_or_both::EitherOrBoth::Both
+190:50-190:54 crate::either_or_both::EitherOrBoth::Both
+190:55-190:59 core
+190:61-190:66 core
+195:17-195:21 Self (type)
+195:26-195:44 crate::either_or_both::EitherOrBoth (type)
+197:13-197:17 crate::either_or_both::EitherOrBoth::Left
+197:24-197:29 crate::either_or_both::EitherOrBoth::Right
+198:13-198:18 crate::either_or_both::EitherOrBoth::Right
+198:25-198:29 crate::either_or_both::EitherOrBoth::Left
+199:13-199:17 crate::either_or_both::EitherOrBoth::Both
+199:27-199:31 crate::either_or_both::EitherOrBoth::Both
+205:27-205:31 Self (type)
+205:42-205:60 crate::either_or_both::EitherOrBoth (type)
+20:22-20:26 Self (type)
+210:13-210:17 crate::either_or_both::EitherOrBoth::Both
+210:27-210:31 crate::either_or_both::EitherOrBoth::Both
+210:32-210:33 core
+211:13-211:17 crate::either_or_both::EitherOrBoth::Left
+211:24-211:28 crate::either_or_both::EitherOrBoth::Left
+211:29-211:30 core
+212:13-212:18 crate::either_or_both::EitherOrBoth::Right
+212:25-212:30 crate::either_or_both::EitherOrBoth::Right
+218:28-218:32 Self (type)
+218:43-218:61 crate::either_or_both::EitherOrBoth (type)
+21:14-21:20 src/either_or_both.rs:157:6
+21:23-21:27 src/either_or_both.rs:52:6
+21:30-21:37 core
+223:13-223:17 crate::either_or_both::EitherOrBoth::Left
+223:24-223:28 crate::either_or_both::EitherOrBoth::Left
+224:13-224:18 crate::either_or_both::EitherOrBoth::Right
+224:25-224:30 crate::either_or_both::EitherOrBoth::Right
+224:31-224:32 core
+225:13-225:17 crate::either_or_both::EitherOrBoth::Both
+225:27-225:31 crate::either_or_both::EitherOrBoth::Both
+225:35-225:36 core
+232:32-232:36 Self (type)
+232:53-232:71 crate::either_or_both::EitherOrBoth (type)
+238:13-238:17 crate::either_or_both::EitherOrBoth::Left
+238:24-238:28 crate::either_or_both::EitherOrBoth::Left
+238:29-238:30 core
+239:13-239:18 crate::either_or_both::EitherOrBoth::Right
+239:25-239:30 crate::either_or_both::EitherOrBoth::Right
+239:31-239:32 core
+240:13-240:17 crate::either_or_both::EitherOrBoth::Both
+240:27-240:31 crate::either_or_both::EitherOrBoth::Both
+240:32-240:33 core
+240:38-240:39 core
+246:32-246:36 Self (type)
+246:47-246:65 crate::either_or_both::EitherOrBoth (type)
+248:25-248:43 crate::either_or_both::EitherOrBoth (type)
+251:13-251:17 crate::either_or_both::EitherOrBoth::Left
+251:23-251:27 crate::either_or_both::EitherOrBoth::Both
+251:37-251:38 core
+252:13-252:18 crate::either_or_both::EitherOrBoth::Right
+252:25-252:30 crate::either_or_both::EitherOrBoth::Right
+258:33-258:37 Self (type)
+258:48-258:66 crate::either_or_both::EitherOrBoth (type)
+25:23-25:27 Self (type)
+260:25-260:43 crate::either_or_both::EitherOrBoth (type)
+263:13-263:17 crate::either_or_both::EitherOrBoth::Left
+263:24-263:28 crate::either_or_both::EitherOrBoth::Left
+264:13-264:18 crate::either_or_both::EitherOrBoth::Right
+264:24-264:28 crate::either_or_both::EitherOrBoth::Both
+264:38-264:39 core
+26:14-26:20 src/either_or_both.rs:157:6
+26:23-26:28 src/either_or_both.rs:60:6
+26:31-26:38 core
+287:15-287:19 Self (type)
+289:13-289:17 crate::either_or_both::EitherOrBoth::Left
+290:13-290:18 crate::either_or_both::EitherOrBoth::Right
+291:13-291:17 crate::either_or_both::EitherOrBoth::Both
+298:23-298:27 Self (type)
+304:13-304:17 crate::either_or_both::EitherOrBoth::Left
+304:28-304:38 core
+305:13-305:18 crate::either_or_both::EitherOrBoth::Right
+305:26-305:36 core
+306:13-306:17 crate::either_or_both::EitherOrBoth::Both
+31:21-31:25 Self (type)
+324:56-324:60 Self (type)
+326:13-326:17 crate::either_or_both::EitherOrBoth::Left
+326:40-326:41 core
+327:13-327:18 crate::either_or_both::EitherOrBoth::Right
+327:32-327:33 core
+328:13-328:17 crate::either_or_both::EitherOrBoth::Both
+32:24-32:28 crate::either_or_both::EitherOrBoth::Left
+334:32-334:36 Self (type)
+335:14-335:33 src/either_or_both.rs:354:6
+340:33-340:37 Self (type)
+341:14-341:34 src/either_or_both.rs:366:6
+346:40-346:44 Self (type)
+351:13-351:17 crate::either_or_both::EitherOrBoth::Left
+351:26-351:30 crate::either_or_both::EitherOrBoth::Both
+352:13-352:18 crate::either_or_both::EitherOrBoth::Right
+352:30-352:41 src/either_or_both.rs:409:6
+352:42-352:43 core
+358:41-358:45 Self (type)
+363:13-363:18 crate::either_or_both::EitherOrBoth::Right
+363:28-363:32 crate::either_or_both::EitherOrBoth::Both
+364:13-364:17 crate::either_or_both::EitherOrBoth::Left
+364:29-364:41 src/either_or_both.rs:450:6
+364:42-364:43 core
+37:22-37:26 Self (type)
+384:29-384:33 Self (type)
+386:13-386:17 crate::either_or_both::EitherOrBoth::Left
+386:26-386:30 crate::either_or_both::EitherOrBoth::Both
+38:24-38:29 crate::either_or_both::EitherOrBoth::Right
+390:13-390:18 crate::either_or_both::EitherOrBoth::Right
+395:33-395:47 core
+397:21-397:36 core
+397:53-397:57 crate::either_or_both::EitherOrBoth::Both
+400:24-400:28 crate::either_or_both::EitherOrBoth::Both
+405:30-405:62 core
+426:30-426:34 Self (type)
+428:13-428:18 crate::either_or_both::EitherOrBoth::Right
+428:28-428:32 crate::either_or_both::EitherOrBoth::Both
+42:21-42:25 Self (type)
+432:13-432:17 crate::either_or_both::EitherOrBoth::Left
+437:32-437:46 core
+439:21-439:36 core
+439:53-439:57 crate::either_or_both::EitherOrBoth::Both
+43:14-43:20 src/either_or_both.rs:157:6
+43:23-43:27 src/either_or_both.rs:126:6
+43:30-43:37 core
+441:24-441:28 crate::either_or_both::EitherOrBoth::Both
+446:30-446:62 core
+454:29-454:33 Self (type)
+455:17-455:21 crate::either_or_both::EitherOrBoth::Both
+456:16-456:20 crate::either_or_both::EitherOrBoth::Both
+461:22-461:54 core
+466:9-466:27 crate::either_or_both::EitherOrBoth (type)
+47:17-47:21 Self (type)
+485:22-485:26 Self (type)
+490:13-490:17 crate::either_or_both::EitherOrBoth::Left
+491:13-491:18 crate::either_or_both::EitherOrBoth::Right
+492:13-492:17 crate::either_or_both::EitherOrBoth::Both
+492:27-492:28 core
+497:17-497:35 crate::either_or_both::EitherOrBoth (type)
+498:20-498:38 crate::either_or_both::EitherOrBoth (type)
+498:43-498:47 Self (type)
+49:13-49:17 crate::either_or_both::EitherOrBoth::Left
+49:26-49:30 crate::either_or_both::EitherOrBoth::Both
+49:43-49:47 core
+500:13-500:17 crate::either_or_both::EitherOrBoth::Left
+500:24-500:28 core
+500:29-500:41 either
+501:13-501:18 crate::either_or_both::EitherOrBoth::Right
+501:25-501:29 core
+501:30-501:43 either
+502:13-502:17 crate::either_or_both::EitherOrBoth::Both
+502:25-502:29 core
+507:35-507:53 crate::either_or_both::EitherOrBoth (type)
+508:38-508:42 Self (type)
+50:18-50:22 core
+510:13-510:25 either
+510:32-510:36 crate::either_or_both::EitherOrBoth::Left
+511:13-511:26 either
+511:33-511:38 crate::either_or_both::EitherOrBoth::Right
+55:18-55:22 Self (type)
+57:13-57:18 crate::either_or_both::EitherOrBoth::Right
+57:28-57:32 crate::either_or_both::EitherOrBoth::Both
+57:46-57:50 core
+58:18-58:22 core
+66:27-66:31 Self (type)
+67:14-67:21 src/either_or_both.rs:242:6
+67:22-67:26 core
+67:28-67:32 core
+67:34-67:44 src/either_or_both.rs:308:6
+88:22-88:26 Self (type)
+90:13-90:17 crate::either_or_both::EitherOrBoth::Left
+90:27-90:31 core
+91:18-91:22 core
+@src/exactly_one_err.rs
+104:13-104:17 Self (type)
+105:25-105:37 core
+107:13-107:17 core
+107:18-107:30 either
+108:21-108:26 core
+108:43-108:48 core
+110:13-110:17 core
+110:18-110:31 either
+111:21-111:26 core
+113:13-113:17 core
+115:13-115:18 core
+115:41-115:47 core
+120:19-120:37 crate::exactly_one_err::ExactlyOneError (type)
+28:9-28:27 crate::exactly_one_err::ExactlyOneError (type)
+33:86-33:90 Self (type)
+34:9-34:13 Self (type)
+37:24-37:28 Self (type)
+39:13-39:17 core
+39:18-39:30 either
+40:13-40:17 core
+40:18-40:31 either
+41:13-41:17 core
+46:22-46:40 crate::exactly_one_err::ExactlyOneError (type)
+52:18-52:22 Self (type)
+52:34-52:38 Self (type)
+53:30-53:34 core
+54:13-54:17 core
+54:18-54:30 either
+55:34-55:38 core
+55:39-55:52 either
+56:17-56:21 core
+58:13-58:17 core
+58:18-58:31 either
+58:44-58:48 core
+59:13-59:17 core
+59:32-59:36 core
+63:19-63:23 Self (type)
+64:42-64:51 core
+64:60-64:74 src/exactly_one_err.rs:43:6
+64:9-64:30 crate::size_hint::add_scalar
+67:19-67:23 Self (type)
+69:21-69:25 Self (type)
+72:13-72:17 core
+72:18-72:30 either
+73:24-73:25 core
+74:24-74:25 core
+76:13-76:17 core
+76:18-76:31 either
+76:51-76:52 core
+77:13-77:17 core
+79:20-79:24 core
+83:31-83:49 crate::exactly_one_err::ExactlyOneError (type)
+85:21-85:39 crate::exactly_one_err::ExactlyOneError (type)
+89:13-89:17 Self (type)
+90:31-90:45 src/exactly_one_err.rs:43:6
+99:19-99:37 crate::exactly_one_err::ExactlyOneError (type)
+@src/extrema_set.rs
+15:14-15:18 core
+16:17-16:25 alloc
+16:9-16:13 core
+17:9-17:13 core
+18:35-18:42 core
+20:16-20:24 core
+21:27-21:34 core
+22:23-22:30 core
+22:48-22:51 core
+23:21-23:35 core
+24:32-24:37 alloc
+25:32-25:36 alloc
+28:21-28:36 core
+29:32-29:36 alloc
+31:21-31:38 core
+46:5-46:17 crate::extrema_set::min_set_impl
+47:9-47:16 core
+@src/flatten_ok.rs
+101:18-101:24 core
+102:18-102:21 core
+102:22-102:41 core
+103:18-103:27 core
+103:32-103:36 core
+105:27-105:37 core
+106:26-106:36 core
+108:37-108:46 core
+109:17-109:21 core
+109:33-109:37 core
+110:22-110:26 core
+113:24-113:38 crate::size_hint::add
+113:9-113:23 crate::size_hint::add
+117:39-117:57 crate::flatten_ok::FlattenOk (type)
+123:23-123:27 Self (type)
+123:39-123:43 Self (type)
+126:20-126:24 core
+127:24-127:28 core
+127:43-127:52 core
+128:28-128:32 core
+128:33-128:35 core
+12:5-12:14 crate::flatten_ok::FlattenOk (type)
+133:35-133:39 core
+136:29-136:38 core
+137:17-137:21 core
+137:22-137:24 core
+137:51-137:55 core
+137:59-137:68 core
+138:17-138:21 core
+138:22-138:25 core
+138:40-138:44 core
+138:45-138:48 core
+139:17-139:21 core
+141:28-141:32 core
+142:32-142:36 core
+142:51-142:60 core
+143:36-143:40 core
+143:41-143:43 core
+148:44-148:48 core
+14:22-14:26 core
+150:32-150:36 core
+157:20-157:24 Self (type)
+159:9-159:13 Self (type)
+15:21-15:25 core
+160:21-160:25 Self (type)
+164:13-164:17 core
+164:26-164:31 core
+164:45-164:46 core
+164:50-164:52 core
+165:13-165:17 core
+168:25-168:30 core
+169:13-169:15 core
+169:26-169:35 core
+169:38-169:43 core
+169:56-169:57 core
+169:61-169:63 core
+170:13-170:16 core
+170:23-170:24 core
+170:30-170:33 core
+175:13-175:17 core
+175:26-175:31 core
+175:44-175:45 core
+175:49-175:51 core
+176:13-176:17 core
+181:25-181:43 crate::flatten_ok::FlattenOk (type)
+190:30-190:48 crate::flatten_ok::FlattenOk (type)
+200:33-200:51 crate::flatten_ok::FlattenOk (type)
+34:28-34:46 crate::flatten_ok::FlattenOk (type)
+41:18-41:22 Self (type)
+41:34-41:38 Self (type)
+44:20-44:24 core
+45:24-45:28 core
+45:43-45:47 core
+46:28-46:32 core
+46:33-46:35 core
+51:36-51:40 core
+54:29-54:33 core
+55:17-55:21 core
+55:22-55:24 core
+55:52-55:56 core
+55:60-55:69 core
+56:17-56:21 core
+56:22-56:25 core
+56:40-56:44 core
+56:45-56:48 core
+57:17-57:21 core
+59:28-59:32 core
+60:32-60:36 core
+60:51-60:55 core
+61:36-61:40 core
+61:41-61:43 core
+66:43-66:47 core
+68:32-68:36 core
+75:19-75:23 Self (type)
+77:9-77:13 Self (type)
+78:21-78:25 Self (type)
+7:40-7:58 crate::flatten_ok::FlattenOk (type)
+82:13-82:17 core
+82:26-82:30 core
+82:44-82:45 core
+82:49-82:51 core
+83:13-83:17 core
+86:25-86:29 core
+87:13-87:15 core
+87:26-87:35 core
+87:38-87:42 core
+87:55-87:56 core
+87:60-87:62 core
+88:13-88:16 core
+88:23-88:24 core
+88:30-88:33 core
+93:13-93:17 core
+93:26-93:30 core
+93:43-93:44 core
+93:48-93:50 core
+94:13-94:17 core
+98:19-98:23 Self (type)
+@src/format.rs
+100:18-100:30 core
+101:30-101:38 core
+102:23-102:32 core
+107:9-107:11 core
+128:22-128:42 crate::format::FormatWith (type)
+132:15-132:19 Self (type)
+132:24-132:28 Self (type)
+134:23-134:43 crate::format::FormatWith (type)
+138:29-138:56 crate::format::{impl#3}::clone::PutBackOnDrop (type)
+139:26-139:30 Self (type)
+140:33-140:36 core
+140:48-140:52 core
+143:20-143:33 crate::format::{impl#3}::clone::PutBackOnDrop (type)
+144:31-144:35 core
+147:9-147:13 Self (type)
+148:20-148:29 core
+148:41-148:46 core
+154:19-154:32 crate::format::Format (type)
+158:15-158:19 Self (type)
+158:24-158:28 Self (type)
+160:23-160:36 crate::format::Format (type)
+164:26-164:50 crate::format::{impl#4}::clone::PutBackOnDrop (type)
+165:26-165:30 Self (type)
+166:33-166:36 core
+166:48-166:52 core
+169:20-169:33 crate::format::{impl#4}::clone::PutBackOnDrop (type)
+170:31-170:35 core
+173:9-173:13 Self (type)
+174:20-174:29 core
+174:41-174:46 core
+29:60-29:80 crate::format::FormatWith (type)
+34:5-34:15 crate::format::FormatWith (type)
+36:16-36:25 core
+36:26-36:30 core
+40:59-40:72 crate::format::Format (type)
+44:5-44:11 crate::format::Format (type)
+46:16-46:25 core
+46:26-46:30 core
+50:29-50:49 crate::format::FormatWith (type)
+55:13-55:17 Self (type)
+56:55-56:59 core
+57:13-57:17 core
+58:13-58:17 core
+61:16-61:20 core
+61:33-61:37 core
+62:13-62:19 core
+62:61-62:64 core
+63:18-63:30 core
+64:30-64:38 core
+65:23-65:32 core
+67:17-67:23 core
+67:65-67:68 core
+70:9-70:11 core
+74:27-74:47 crate::format::FormatWith (type)
+79:13-79:17 Self (type)
+80:9-80:26 core
+84:9-84:22 crate::format::Format (type)
+89:10-89:14 Self (type)
+93:41-93:45 core
+94:13-94:17 core
+95:13-95:17 core
+98:16-98:20 core
+98:33-98:37 core
+@src/free.rs
+105:14-105:23 core
+105:26-105:29 core
+133:19-133:22 core
+133:7-133:16 core
+159:19-159:24 core
+159:7-159:16 core
+176:14-176:23 core
+176:26-176:32 core
+193:14-193:23 core
+193:26-193:30 core
+210:14-210:23 core
+210:26-210:29 core
+227:14-227:23 core
+227:26-227:29 core
+244:14-244:23 core
+244:26-244:29 core
+261:14-261:23 core
+261:26-261:29 core
+279:14-279:23 core
+279:26-279:30 crate::Itertools::join
+293:34-293:54 crate::free::VecIntoIter (alias)
+298:14-298:23 core
+298:26-298:32 crate::Itertools::sorted
+313:43-313:63 crate::free::VecIntoIter (alias)
+318:14-318:23 core
+318:26-318:41 crate::Itertools::sorted_unstable
+41:57-41:81 crate::intersperse::Intersperse (alias)
+46:37-46:46 core
+46:5-46:27 crate::Itertools::intersperse
+61:59-61:90 crate::intersperse::IntersperseWith (type)
+66:42-66:51 core
+66:5-66:32 crate::Itertools::intersperse_with
+85:14-85:23 core
+85:26-85:35 core
+@src/group_map.rs
+16:22-16:34 std
+18:10-18:18 core
+19:16-19:21 std
+19:27-19:41 std
+19:42-19:50 alloc
+19:52-19:56 alloc
+31:25-31:28 core
+31:34-31:35 core
+31:5-31:19 crate::group_map::into_group_map
+@src/groupbylazy.rs
+101:13-101:17 core
+103:18-103:30 src/groupbylazy.rs:244:6
+105:18-105:32 src/groupbylazy.rs:202:6
+10:15-10:29 crate::groupbylazy::KeyFunction (type)
+110:27-110:31 Self (type)
+114:20-114:24 core
+116:19-116:46 core
+116:31-116:38 core
+116:47-116:55 core
+116:70-116:74 core
+117:16-117:23 core
+123:19-125:69 core
+125:18-125:21 core
+126:18-126:24 core
+126:42-126:45 core
+132:52-132:55 alloc
+134:29-134:35 alloc
+136:39-136:42 core
+148:26-148:30 Self (type)
+150:25-150:29 core
+151:13-151:17 core
+153:17-153:21 core
+160:28-160:32 Self (type)
+167:25-167:33 alloc
+169:16-169:20 core
+169:45-169:49 core
+16:22-16:26 Self (type)
+16:39-16:43 Self (type)
+171:23-171:27 alloc
+174:29-174:33 core
+176:19-176:23 core
+176:36-176:48 src/groupbylazy.rs:157:6
+177:32-177:40 crate::groupbylazy::KeyFunction::call_mut
+178:36-178:40 core
+179:17-179:21 core
+17:9-17:16 core
+180:17-180:21 core
+181:24-181:38 core
+182:44-182:48 core
+183:37-183:41 core
+188:32-188:36 core
+190:23-190:27 alloc
+195:18-195:33 src/groupbylazy.rs:216:6
+197:22-197:29 core
+204:29-204:33 Self (type)
+206:64-206:67 alloc
+207:28-207:36 alloc
+211:29-211:33 alloc
+211:34-211:42 alloc
+211:45-211:54 core
+214:21-214:25 alloc
+214:32-214:41 core
+215:77-215:80 alloc
+220:26-220:30 Self (type)
+222:22-222:26 core
+222:50-222:54 core
+225:20-225:32 src/groupbylazy.rs:157:6
+226:13-226:17 core
+226:21-226:25 core
+227:13-227:17 core
+228:36-228:44 crate::groupbylazy::KeyFunction::call_mut
+229:40-229:44 core
+230:21-230:25 core
+231:21-231:25 core
+232:28-232:42 core
+233:48-233:52 core
+234:48-234:52 core
+236:36-236:40 core
+240:36-240:40 core
+241:17-241:21 core
+251:23-251:27 Self (type)
+258:40-258:47 core
+259:40-259:47 core
+260:40-260:44 core
+260:47-260:53 core
+261:16-261:20 core
+261:33-261:45 src/groupbylazy.rs:157:6
+262:32-262:40 crate::groupbylazy::KeyFunction::call_mut
+263:16-263:30 core
+266:32-266:36 core
+267:32-267:36 core
+273:15-273:34 crate::groupbylazy::GroupInner (type)
+278:24-278:28 Self (type)
+288:29-288:45 crate::groupbylazy::ChunkBy (type)
+29:6-29:16 crate::groupbylazy::ChunkIndex (type)
+308:20-308:39 crate::groupbylazy::GroupInner (type)
+315:39-315:65 crate::groupbylazy::ChunkBy (type)
+31:28-31:32 Self (type)
+320:5-320:12 crate::groupbylazy::ChunkBy (type)
+321:16-321:28 core
+321:29-321:39 crate::groupbylazy::GroupInner (type)
+323:24-323:33 core
+324:26-324:30 core
+325:26-325:30 core
+32:9-32:13 Self (type)
+330:21-330:29 alloc
+333:16-333:25 core
+337:15-337:31 crate::groupbylazy::ChunkBy (type)
+342:14-342:18 Self (type)
+347:20-347:30 core
+347:33-347:37 src/groupbylazy.rs:107:6
+347:9-347:45 core
+351:20-351:24 Self (type)
+352:20-352:30 core
+352:33-352:43 src/groupbylazy.rs:283:6
+352:9-352:51 core
+356:40-356:56 crate::groupbylazy::ChunkBy (type)
+363:21-363:39 crate::groupbylazy::Group (type)
+364:21-364:40 crate::groupbylazy::Groups (type)
+366:18-366:22 Self (type)
+366:27-366:31 Self (type)
+367:9-367:15 crate::groupbylazy::Groups (type)
+385:17-385:33 crate::groupbylazy::ChunkBy (type)
+388:32-388:51 crate::groupbylazy::Groups (type)
+395:21-395:39 crate::groupbylazy::Group (type)
+398:18-398:22 Self (type)
+398:34-398:38 Self (type)
+399:39-399:42 core
+400:27-400:30 core
+401:26-401:57 core
+401:45-401:55 core
+402:15-402:19 src/groupbylazy.rs:107:6
+402:27-402:30 core
+403:29-403:38 src/groupbylazy.rs:270:6
+406:17-406:22 crate::groupbylazy::Group (type)
+409:28-409:32 core
+40:28-40:38 crate::groupbylazy::ChunkIndex (type)
+40:9-40:23 crate::groupbylazy::KeyFunction (type)
+426:17-426:33 crate::groupbylazy::ChunkBy (type)
+431:28-431:46 crate::groupbylazy::Group (type)
+436:18-436:22 Self (type)
+437:21-437:31 src/groupbylazy.rs:353:6
+43:22-43:26 Self (type)
+43:40-43:44 Self (type)
+441:32-441:50 crate::groupbylazy::Group (type)
+450:18-450:22 Self (type)
+450:34-450:38 Self (type)
+451:22-451:26 core
+451:44-451:48 core
+454:21-454:25 src/groupbylazy.rs:348:6
+461:47-461:70 crate::groupbylazy::IntoChunks (type)
+465:5-465:15 crate::groupbylazy::IntoChunks (type)
+466:16-466:28 core
+466:29-466:39 crate::groupbylazy::GroupInner (type)
+467:18-467:28 crate::groupbylazy::ChunkIndex (type)
+467:18-467:33 src/groupbylazy.rs:37:6
+468:24-468:33 core
+469:26-469:30 core
+470:26-470:30 core
+475:21-475:29 alloc
+478:16-478:25 core
+500:20-500:52 crate::groupbylazy::GroupInner (type)
+500:41-500:51 crate::groupbylazy::ChunkIndex (type)
+506:19-506:32 crate::groupbylazy::IntoChunks (type)
+514:9-514:22 crate::groupbylazy::IntoChunks (type)
+519:14-519:18 Self (type)
+520:20-520:30 core
+520:33-520:37 src/groupbylazy.rs:107:6
+520:9-520:45 core
+524:20-524:24 Self (type)
+525:20-525:30 core
+525:33-525:43 src/groupbylazy.rs:283:6
+525:9-525:51 core
+529:34-529:47 crate::groupbylazy::IntoChunks (type)
+534:17-534:29 crate::groupbylazy::Chunk (type)
+535:21-535:34 crate::groupbylazy::Chunks (type)
+537:18-537:22 Self (type)
+537:27-537:31 Self (type)
+538:9-538:15 crate::groupbylazy::Chunks (type)
+554:17-554:30 crate::groupbylazy::IntoChunks (type)
+557:26-557:39 crate::groupbylazy::Chunks (type)
+562:17-562:29 crate::groupbylazy::Chunk (type)
+565:18-565:22 Self (type)
+565:34-565:38 Self (type)
+566:39-566:42 core
+567:27-567:30 core
+568:26-568:57 core
+568:45-568:55 core
+569:15-569:19 src/groupbylazy.rs:107:6
+569:27-569:30 core
+569:37-569:42 crate::groupbylazy::Chunk (type)
+572:20-572:24 core
+585:17-585:30 crate::groupbylazy::IntoChunks (type)
+590:22-590:34 crate::groupbylazy::Chunk (type)
+595:18-595:22 Self (type)
+596:21-596:31 src/groupbylazy.rs:526:6
+600:26-600:38 crate::groupbylazy::Chunk (type)
+607:18-607:22 Self (type)
+607:34-607:38 Self (type)
+608:22-608:26 core
+608:44-608:48 core
+611:21-611:25 src/groupbylazy.rs:521:6
+79:15-79:34 crate::groupbylazy::GroupInner (type)
+82:16-82:49 crate::groupbylazy::KeyFunction (type)
+87:18-87:22 Self (type)
+95:13-95:17 core
+97:57-97:60 alloc
+99:18-99:31 src/groupbylazy.rs:143:6
+@src/grouping_map.rs
+108:29-108:33 Self (type)
+112:35-112:47 std
+114:19-114:27 core
+115:39-115:45 std
+116:20-116:24 core
+116:35-116:44 core
+117:33-117:39 std
+12:33-12:68 crate::adaptors::map::MapSpecialCase (type)
+12:51-12:67 crate::grouping_map::GroupingMapFn (type)
+157:33-157:37 Self (type)
+162:14-162:23 src/grouping_map.rs:122:6
+163:27-163:41 core
+163:45-163:49 core
+164:13-164:17 core
+164:18-164:27 core
+17:29-17:45 crate::grouping_map::GroupingMapFn (type)
+193:24-193:28 Self (type)
+198:14-198:23 src/grouping_map.rs:166:6
+198:36-198:41 core
+21:31-21:50 crate::adaptors::map::MapSpecialCaseFn (type)
+21:55-21:71 crate::grouping_map::GroupingMapFn (type)
+228:23-228:27 Self (type)
+232:14-232:23 src/grouping_map.rs:122:6
+233:13-233:17 core
+234:17-234:21 core
+234:30-234:39 core
+235:17-235:21 core
+23:18-23:22 Self (type)
+23:33-23:37 Self (type)
+242:27-242:31 Self (type)
+246:14-246:20 src/grouping_map.rs:238:6
+24:10-24:18 core
+267:23-267:27 Self (type)
+271:35-271:47 std
+273:19-273:27 core
+275:18-275:23 std
+276:18-276:32 std
+276:33-276:43 core
+277:18-277:24 core
+277:25-277:29 core
+301:16-301:20 Self (type)
+305:14-305:20 src/grouping_map.rs:335:6
+305:33-305:39 core
+31:6-31:26 crate::grouping_map::MapForGrouping (alias)
+327:22-327:26 Self (type)
+32:5-32:19 crate::adaptors::map::MapSpecialCase (type)
+331:14-331:20 src/grouping_map.rs:238:6
+331:43-331:50 core
+332:13-332:27 core
+332:30-332:45 core
+333:13-333:30 core
+34:12-34:25 crate::grouping_map::GroupingMapFn
+356:30-356:34 Self (type)
+361:14-361:20 src/grouping_map.rs:335:6
+361:35-361:36 core
+361:46-361:49 core
+361:51-361:52 core
+382:16-382:20 Self (type)
+386:14-386:20 src/grouping_map.rs:416:6
+386:33-386:39 core
+39:33-39:47 crate::grouping_map::GroupingMap (type)
+408:22-408:26 Self (type)
+412:14-412:20 src/grouping_map.rs:238:6
+412:43-412:50 core
+413:13-413:27 core
+413:30-413:45 core
+414:13-414:30 core
+437:30-437:34 Self (type)
+442:14-442:20 src/grouping_map.rs:416:6
+442:35-442:36 core
+442:46-442:49 core
+442:51-442:52 core
+44:5-44:16 crate::grouping_map::GroupingMap (type)
+472:19-472:23 Self (type)
+472:39-472:54 crate::minmax::MinMaxResult (type)
+476:14-476:23 src/grouping_map.rs:528:6
+476:36-476:42 core
+502:25-502:29 Self (type)
+502:61-502:76 crate::minmax::MinMaxResult (type)
+506:14-506:23 src/grouping_map.rs:122:6
+507:13-507:17 core
+508:17-508:21 core
+508:22-508:46 crate::minmax::MinMaxResult::OneElement
+509:24-509:31 core
+509:24-509:64 core
+509:50-509:64 core
+50:32-50:65 crate::grouping_map::GroupingMap (type)
+50:44-50:64 crate::grouping_map::MapForGrouping (alias)
+510:25-510:45 crate::minmax::MinMaxResult::MinMax
+512:25-512:45 crate::minmax::MinMaxResult::MinMax
+515:17-515:21 core
+515:22-515:42 crate::minmax::MinMaxResult::MinMax
+516:24-516:31 core
+516:24-516:66 core
+516:52-516:66 core
+517:25-517:45 crate::minmax::MinMaxResult::MinMax
+518:31-518:38 core
+518:31-518:73 core
+518:59-518:73 core
+519:25-519:45 crate::minmax::MinMaxResult::MinMax
+521:25-521:45 crate::minmax::MinMaxResult::MinMax
+524:17-524:21 core
+524:25-524:49 crate::minmax::MinMaxResult::OneElement
+525:17-525:21 core
+525:22-525:46 crate::minmax::MinMaxResult::NoElements
+553:33-553:37 Self (type)
+553:63-553:78 crate::minmax::MinMaxResult (type)
+558:14-558:23 src/grouping_map.rs:528:6
+558:38-558:39 core
+558:49-558:52 core
+558:54-558:55 core
+580:16-580:20 Self (type)
+584:14-584:20 src/grouping_map.rs:238:6
+584:35-584:44 core
+606:20-606:24 Self (type)
+610:14-610:20 src/grouping_map.rs:238:6
+610:35-610:44 core
+63:15-63:29 crate::grouping_map::GroupingMap (type)
+@src/intersperse.rs
+104:19-104:23 Self (type)
+105:32-105:41 core
+106:14-106:28 crate::size_hint::add
+108:13-108:17 core
+108:18-108:22 core
+108:30-108:51 crate::size_hint::add_scalar
+109:13-109:17 core
+109:18-109:22 core
+110:13-110:17 core
+110:21-110:42 crate::size_hint::sub_scalar
+114:19-114:23 Self (type)
+116:9-116:13 Self (type)
+117:21-117:25 Self (type)
+119:13-119:17 Self (type)
+11:19-11:43 crate::intersperse::IntersperseElement (type)
+11:48-11:78 crate::intersperse::IntersperseElementSimple (type)
+126:16-126:20 core
+126:31-126:45 core
+126:54-126:58 core
+127:21-127:22 core
+12:22-12:26 Self (type)
+130:14-130:18 core
+131:25-131:26 core
+131:42-131:50 crate::intersperse::IntersperseElement::generate
+132:13-132:14 core
+137:34-137:59 crate::intersperse::IntersperseWith (type)
+13:16-13:21 core
+140:12-140:39 crate::intersperse::IntersperseElement (type)
+25:27-25:94 crate::intersperse::IntersperseWith (type)
+25:46-25:93 crate::intersperse::IntersperseElementSimple (type)
+28:49-28:63 crate::intersperse::Intersperse (alias)
+32:28-32:52 crate::intersperse::IntersperseElementSimple
+32:5-32:21 crate::intersperse::intersperse_with
+35:32-35:56 crate::intersperse::IntersperseElement (type)
+36:22-36:26 Self (type)
+37:9-37:13 core
+64:59-64:84 crate::intersperse::IntersperseWith (type)
+68:5-68:20 crate::intersperse::IntersperseWith (type)
+69:15-69:19 core
+70:20-70:24 core
+75:29-75:54 crate::intersperse::IntersperseWith (type)
+78:12-78:39 crate::intersperse::IntersperseElement (type)
+82:18-82:22 Self (type)
+82:34-82:38 Self (type)
+83:13-83:17 Self (type)
+89:13-89:17 core
+89:25-89:29 core
+89:42-89:46 core
+90:13-90:17 core
+90:18-90:22 core
+90:38-90:42 core
+91:23-91:27 core
+92:29-92:33 core
+93:21-93:25 core
+93:34-93:42 crate::intersperse::IntersperseElement::generate
+95:17-95:21 core
+95:25-95:29 core
+97:13-97:17 core
+98:25-98:29 core
+98:30-98:34 core
+99:22-99:26 core
+@src/iter_index.rs
+105:14-105:18 Self (type)
+105:32-105:36 Self (type)
+113:8-113:34 crate::iter_index::IteratorIndex (type)
+115:11-115:16 crate::iter_index::IteratorIndex::index
+115:22-115:31 core
+12:10-12:16 crate::iter_index::private_iter_index::Sealed (type)
+13:10-13:16 crate::iter_index::private_iter_index::Sealed (type)
+14:10-14:16 crate::iter_index::private_iter_index::Sealed (type)
+15:10-15:16 crate::iter_index::private_iter_index::Sealed (type)
+16:10-16:16 crate::iter_index::private_iter_index::Sealed (type)
+17:10-17:16 crate::iter_index::private_iter_index::Sealed (type)
+22:29-22:55 crate::iter_index::private_iter_index::Sealed (type)
+36:9-36:25 crate::iter_index::IteratorIndex (type)
+42:14-42:18 Self (type)
+42:32-42:36 Self (type)
+43:14-43:18 core
+43:29-43:33 core
+47:9-47:25 crate::iter_index::IteratorIndex (type)
+53:14-53:18 Self (type)
+53:32-53:36 Self (type)
+55:31-55:34 core
+55:40-55:50 core
+56:30-56:35 core
+57:13-57:38 core
+57:18-57:21 core
+57:31-57:36 core
+59:13-59:29 core
+59:19-59:22 core
+59:30-59:44 core
+59:51-59:56 core
+61:14-61:18 core
+61:25-61:30 core
+61:34-61:38 core
+65:9-65:25 crate::iter_index::IteratorIndex (type)
+71:14-71:18 Self (type)
+71:32-71:36 Self (type)
+72:14-72:18 core
+76:9-76:25 crate::iter_index::IteratorIndex (type)
+82:14-82:18 Self (type)
+82:32-82:36 Self (type)
+83:30-83:40 core
+84:14-84:18 core
+88:9-88:25 crate::iter_index::IteratorIndex (type)
+94:14-94:18 Self (type)
+94:32-94:36 Self (type)
+95:14-95:18 core
+99:9-99:25 crate::iter_index::IteratorIndex (type)
+@src/k_smallest.rs
+101:25-101:29 core
+102:24-102:30 core
+102:33-102:37 core
+102:45-102:52 core
+104:12-104:15 alloc
+105:13-105:29 core
+105:9-105:46 core
+109:5-109:55 core
+109:9-109:31 core
+110:9-110:17 alloc
+112:10-112:18 core
+113:12-113:22 core
+113:12-113:59 core
+113:33-113:40 core
+113:45-113:59 core
+117:24-117:27 alloc
+117:35-117:43 alloc
+118:13-118:17 alloc
+120:16-120:19 alloc
+121:13-121:63 core
+121:17-121:39 core
+122:17-122:25 alloc
+126:5-126:42 core
+126:9-126:25 core
+127:9-127:17 alloc
+137:17-137:20 core
+137:24-137:27 core
+137:29-137:32 core
+22:29-22:32 core
+23:41-23:52 crate::k_smallest::k_smallest_general::sift_down::children_of
+24:33-24:36 core
+29:37-29:40 core
+29:46-29:58 core
+35:16-35:28 core
+36:22-36:26 core
+45:14-45:18 core
+46:16-46:24 alloc
+49:21-49:27 core
+49:40-49:49 core
+49:52-49:59 core
+51:25-51:29 core
+52:42-52:48 core
+52:51-52:55 core
+52:59-52:66 core
+54:48-54:58 core
+54:48-54:82 core
+54:68-54:82 core
+59:28-59:31 alloc
+59:40-59:43 core
+60:19-60:31 core
+60:9-60:18 crate::k_smallest::k_smallest_general::sift_down
+63:10-63:18 core
+64:34-64:37 alloc
+65:12-65:24 core
+65:39-65:42 core
+68:20-68:23 core
+70:13-70:22 crate::k_smallest::k_smallest_general::sift_down
+70:23-70:35 core
+79:32-79:36 core
+80:16-80:19 core
+81:29-81:32 core
+82:14-82:18 core
+84:25-84:37 core
+85:9-85:18 crate::k_smallest::k_smallest_general::sift_down
+97:14-97:18 core
+98:16-98:24 alloc
+@src/kmerge_impl.rs
+106:22-106:45 crate::kmerge_impl::KMergeBy (type)
+106:34-106:44 crate::kmerge_impl::KMergeByLt (type)
+115:21-115:39 crate::kmerge_impl::KMergePredicate (type)
+115:44-115:54 crate::kmerge_impl::KMergeByLt (type)
+116:25-116:29 Self (type)
+117:9-117:14 core
+121:35-121:53 crate::kmerge_impl::KMergePredicate (type)
+122:25-122:29 Self (type)
+123:9-123:13 core
+140:34-140:77 crate::kmerge_impl::KMerge (alias)
+146:25-146:35 crate::kmerge_impl::KMergeByLt
+146:5-146:14 crate::kmerge_impl::kmerge_by
+161:15-161:26 crate::kmerge_impl::HeadTail (type)
+165:27-165:41 crate::kmerge_impl::KMergeBy (type)
+179:6-179:54 crate::kmerge_impl::KMergeBy (type)
+183:8-183:74 crate::kmerge_impl::KMergePredicate (type)
+185:25-185:34 core
+186:27-186:36 core
+187:28-187:46 alloc
+188:10-188:16 core
+188:22-188:32 core
+188:38-188:46 crate::kmerge_impl::HeadTail (type)
+188:38-188:51 src/kmerge_impl.rs:32:6
+188:55-188:64 core
+189:13-189:22 core
+189:41-189:52 crate::kmerge_impl::KMergePredicate::kmerge_pred
+189:5-189:12 crate::kmerge_impl::heapify
+190:5-190:13 crate::kmerge_impl::KMergeBy (type)
+193:22-193:36 crate::kmerge_impl::KMergeBy (type)
+202:25-202:39 crate::kmerge_impl::KMergeBy (type)
+205:8-205:32 crate::kmerge_impl::KMergePredicate (type)
+209:18-209:22 Self (type)
+209:34-209:38 Self (type)
+210:22-210:30 alloc
+211:20-211:24 core
+213:29-213:33 core
+213:51-213:54 core
+213:55-213:59 src/kmerge_impl.rs:43:6
+216:23-216:34 alloc
+219:19-219:33 core
+219:9-219:18 crate::kmerge_impl::sift_down
+220:23-220:34 crate::kmerge_impl::KMergePredicate::kmerge_pred
+222:9-222:13 core
+225:19-225:23 Self (type)
+226:9-227:20 core
+227:14-227:18 core
+228:14-228:17 core
+228:24-228:33 src/kmerge_impl.rs:48:6
+229:14-229:20 core
+229:21-229:35 crate::size_hint::add
+230:14-230:23 core
+230:28-230:32 core
+234:30-234:44 crate::kmerge_impl::KMergeBy (type)
+237:8-237:32 crate::kmerge_impl::KMergePredicate (type)
+24:9-24:20 crate::kmerge_impl::HeadTail (type)
+29:33-29:37 Self (type)
+30:23-30:27 core
+31:14-31:17 core
+31:22-31:26 Self (type)
+37:18-37:22 Self (type)
+38:16-38:20 core
+38:39-38:43 core
+39:13-39:17 core
+39:18-39:25 core
+41:13-41:17 core
+46:19-46:23 Self (type)
+47:41-47:50 core
+47:9-47:30 crate::size_hint::add_scalar
+51:19-51:30 crate::kmerge_impl::HeadTail (type)
+64:23-64:26 core
+64:34-64:37 core
+65:9-65:18 crate::kmerge_impl::sift_down
+74:33-74:36 core
+80:28-80:31 core
+83:18-83:27 core
+86:13-86:22 core
+89:14-89:18 core
+95:26-95:29 core
+95:35-95:44 core
+96:14-96:18 core
+@src/lazy_buffer.rs
+13:9-13:22 crate::lazy_buffer::LazyBuffer (type)
+17:26-17:30 Self (type)
+18:9-18:13 Self (type)
+19:20-19:24 core
+20:21-20:29 alloc
+24:17-24:21 Self (type)
+25:21-25:24 alloc
+28:23-28:27 Self (type)
+28:32-28:40 crate::size_hint::SizeHint (alias)
+29:39-29:48 core
+29:57-29:60 src/lazy_buffer.rs:26:6
+29:9-29:30 crate::size_hint::add_scalar
+32:18-32:22 Self (type)
+33:14-33:17 src/lazy_buffer.rs:26:6
+33:30-33:35 core
+36:26-36:30 Self (type)
+37:16-37:20 core
+37:34-37:38 core
+38:25-38:29 alloc
+45:25-45:29 Self (type)
+46:38-46:41 alloc
+49:25-49:31 core
+49:40-49:46 core
+49:49-49:53 core
+54:9-54:22 crate::lazy_buffer::LazyBuffer (type)
+59:20-59:24 Self (type)
+60:17-60:21 core
+60:24-60:27 core
+60:43-60:47 core
+60:48-60:53 core
+60:57-60:64 core
+63:39-63:43 Self (type)
+64:17-64:20 core
+64:36-64:39 core
+64:40-64:45 core
+68:25-68:38 crate::lazy_buffer::LazyBuffer (type)
+76:15-76:19 Self (type)
+76:35-76:39 Self (type)
+77:21-77:26 core
+@src/lib.rs
+1016:19-1016:42 crate::process_results_impl::ProcessResults (type)
+1018:9-1018:24 crate::process_results_impl::process_results
+1035:36-1035:60 crate::merge_join::Merge (alias)
+1041:9-1041:14 crate::merge_join::merge
+1059:55-1059:84 crate::merge_join::MergeBy (type)
+1065:9-1065:33 crate::merge_join::merge_by_new
+1129:61-1129:94 crate::merge_join::MergeJoinBy (alias)
+1135:9-1135:22 crate::merge_join::merge_join_by
+1155:24-1155:70 crate::kmerge_impl::KMerge (alias)
+1161:9-1161:15 crate::kmerge_impl::kmerge
+1185:40-1185:91 crate::kmerge_impl::KMergeBy (type)
+1191:9-1191:18 crate::kmerge_impl::kmerge_by
+1205:48-1205:74 crate::adaptors::Product (type)
+1212:49-1212:58 core
+1212:9-1212:36 crate::adaptors::cartesian_product
+1252:41-1252:93 crate::adaptors::multi_product::MultiProduct (type)
+1259:9-1259:42 crate::adaptors::multi_product::multi_cartesian_product
+1290:35-1290:52 crate::adaptors::coalesce::Coalesce (alias)
+1295:9-1295:27 crate::adaptors::coalesce::coalesce
+1312:23-1312:34 crate::adaptors::coalesce::Dedup (alias)
+1317:9-1317:24 crate::adaptors::coalesce::dedup
+1335:41-1335:59 crate::adaptors::coalesce::DedupBy (alias)
+1340:9-1340:27 crate::adaptors::coalesce::dedup_by
+1358:34-1358:54 crate::adaptors::coalesce::DedupWithCount (alias)
+1362:9-1362:35 crate::adaptors::coalesce::dedup_with_count
+1381:52-1381:79 crate::adaptors::coalesce::DedupByWithCount (alias)
+1386:9-1386:38 crate::adaptors::coalesce::dedup_by_with_count
+1404:28-1404:44 crate::duplicates_impl::Duplicates (alias)
+1409:9-1409:36 crate::duplicates_impl::duplicates
+1430:43-1430:67 crate::duplicates_impl::DuplicatesBy (alias)
+1436:9-1436:39 crate::duplicates_impl::duplicates_by
+1458:24-1458:36 crate::unique_impl::Unique (type)
+1463:9-1463:28 crate::unique_impl::unique
+1485:39-1485:59 crate::unique_impl::UniqueBy (type)
+1491:9-1491:31 crate::unique_impl::unique_by
+1506:55-1506:80 crate::peeking_take_while::PeekingTakeWhile (type)
+1508:23-1508:34 crate::peeking_take_while::PeekingNext (type)
+1511:9-1511:47 crate::peeking_take_while::peeking_take_while
+1532:51-1532:72 crate::adaptors::TakeWhileRef (type)
+1537:9-1537:33 crate::adaptors::take_while_ref
+1601:52-1601:79 crate::take_while_inclusive::TakeWhileInclusive (type)
+1606:9-1606:49 crate::take_while_inclusive::TakeWhileInclusive (type)
+1606:9-1606:54 src/take_while_inclusive.rs:30:6
+1623:31-1623:46 crate::adaptors::WhileSome (type)
+1627:9-1627:29 crate::adaptors::while_some
+1668:39-1668:65 crate::adaptors::TupleCombinations (type)
+1672:12-1672:42 crate::adaptors::HasCombination (type)
+1674:9-1674:37 crate::adaptors::tuple_combinations
+1716:52-1716:78 crate::combinations::ArrayCombinations (alias)
+1721:9-1721:41 crate::combinations::array_combinations
+1759:40-1759:58 crate::combinations::Combinations (alias)
+1764:9-1764:35 crate::combinations::combinations
+1787:57-1787:90 crate::combinations_with_replacement::CombinationsWithReplacement (type)
+1792:9-1792:69 crate::combinations_with_replacement::combinations_with_replacement
+1836:40-1836:58 crate::permutations::Permutations (type)
+1841:9-1841:35 crate::permutations::permutations
+1873:26-1873:40 crate::powerset::Powerset (type)
+1878:9-1878:27 crate::powerset::powerset
+1898:48-1898:65 crate::pad_tail::PadUsing (type)
+1903:9-1903:28 crate::pad_tail::pad_using
+1925:31-1925:49 crate::with_position::WithPosition (type)
+1929:9-1929:37 crate::with_position::with_position
+1945:44-1945:62 crate::adaptors::Positions (type)
+1950:9-1950:28 crate::adaptors::positions
+1963:39-1963:54 crate::adaptors::Update (type)
+1968:9-1968:25 crate::adaptors::update
+1989:9-1989:31 crate::next_array::next_array
+2013:14-2013:24 crate::Itertools::next_array
+2013:27-2013:33 core
+2013:43-2013:47 core
+2013:50-2013:57 core
+2032:12-2032:36 crate::tuple_impl::HomogeneousTuple (type)
+2034:9-2034:36 crate::tuple_impl::TupleCollect::collect_from_iter_no_buf
+2058:12-2058:36 crate::tuple_impl::HomogeneousTuple (type)
+2060:20-2060:30 crate::Itertools::next_tuple
+2061:19-2061:23 core
+2061:41-2061:45 core
+2062:17-2062:21 core
+2062:28-2062:32 core
+2063:17-2063:21 core
+2065:18-2065:22 core
+2083:14-2083:23 core
+2083:26-2083:30 core
+2083:42-2083:46 core
+2111:24-2111:28 core
+2112:14-2112:22 core
+2113:16-2113:25 core
+2114:17-2114:21 core
+2116:24-2116:28 core
+2117:17-2117:21 core
+2120:10-2120:12 core
+2148:26-2148:30 core
+2149:17-2149:26 core
+2149:9-2149:13 core
+2152:18-2152:22 core
+2152:27-2152:36 core
+2152:41-2152:50 core
+2186:14-2186:17 core
+2186:22-2186:41 core
+2186:24-2186:30 core
+2210:20-2210:24 core
+2211:13-2211:17 core
+2212:13-2212:17 core
+2212:29-2212:32 core
+2212:37-2212:43 core
+2239:26-2239:30 core
+2239:33-2239:38 core
+2239:39-2239:43 core
+2240:26-2240:30 core
+2240:35-2240:46 core
+2241:16-2241:20 core
+2242:13-2242:16 core
+2242:17-2242:21 core
+2244:13-2244:15 core
+2269:24-2269:36 std
+2270:14-2270:17 core
+2270:34-2270:40 std
+2293:18-2293:21 core
+2318:25-2318:28 core
+2318:31-2318:34 core
+2342:9-2342:15 crate::concat_impl::concat
+2352:14-2352:21 core
+2383:14-2383:21 core
+2407:14-2407:23 core
+2408:14-2408:17 core
+2409:14-2409:17 core
+2410:14-2410:19 core
+2428:20-2428:24 core
+2429:13-2429:17 core
+2429:21-2429:32 alloc
+2430:13-2430:17 core
+2432:39-2432:48 core
+2433:34-2433:55 alloc
+2433:60-2433:63 core
+2434:54-2434:60 core
+2435:22-2435:30 core
+2436:28-2436:36 alloc
+2437:52-2437:58 core
+2459:35-2459:47 crate::format::Format (type)
+2463:9-2463:35 crate::format::new_format_default
+2498:54-2498:73 crate::format::FormatWith (type)
+2503:9-2503:27 crate::format::new_format
+2558:17-2558:19 core
+2558:34-2558:35 core
+2559:17-2559:20 core
+2559:34-2559:37 core
+2562:9-2562:11 core
+2591:17-2591:21 core
+2591:36-2591:37 core
+2592:17-2592:21 core
+2592:32-2592:36 core
+2595:9-2595:13 core
+2619:14-2619:18 core
+2619:21-2619:24 core
+2619:39-2619:43 core
+2718:58-2718:66 crate::Itertools::tree_reduce::State (alias)
+2727:28-2727:32 core
+2727:41-2727:45 core
+2730:24-2730:27 core
+2730:28-2730:32 core
+2732:28-2732:32 core
+2732:41-2732:45 core
+2735:24-2735:27 core
+2735:28-2735:32 core
+2737:13-2737:15 core
+2737:16-2737:17 core
+2740:70-2740:78 crate::Itertools::tree_reduce::State (alias)
+2745:25-2745:31 crate::Itertools::tree_reduce::inner0
+2750:21-2750:27 crate::Itertools::tree_reduce::inner0
+2752:21-2752:26 crate::Itertools::tree_reduce::inner
+2755:21-2755:23 core
+2755:34-2755:35 core
+2761:21-2761:24 core
+2761:25-2761:29 core
+2761:41-2761:44 core
+2761:45-2761:49 core
+2762:21-2762:24 core
+2762:25-2762:29 core
+2762:44-2762:47 core
+2762:48-2762:52 core
+2762:53-2762:54 core
+2765:13-2765:15 core
+2768:15-2768:20 crate::Itertools::tree_reduce::inner
+2768:21-2768:31 core
+2769:13-2769:16 core
+2781:14-2781:25 crate::Itertools::tree_reduce
+2823:58-2823:70 crate::FoldWhile (type)
+2826:36-2826:48 crate::FoldWhile (type)
+2830:27-2830:35 core
+2833:28-2833:29 core
+2834:17-2834:36 crate::FoldWhile::Continue
+2834:45-2834:53 core
+2835:17-2835:32 crate::FoldWhile::Done
+2835:41-2835:46 core
+2840:13-2840:21 core
+2840:30-2840:49 crate::FoldWhile::Continue
+2841:13-2841:18 core
+2841:27-2841:42 crate::FoldWhile::Done
+2871:14-2871:18 core
+2871:21-2871:24 core
+2871:33-2871:37 core
+2871:45-2871:50 core
+2871:57-2871:60 core
+2899:14-2899:18 core
+2899:21-2899:24 core
+2899:33-2899:37 core
+2899:45-2899:50 core
+2899:57-2899:64 core
+2922:33-2922:56 crate::VecIntoIter (alias)
+2929:21-2929:35 core
+2930:11-2930:24 core
+2930:9-2930:26 core
+2931:11-2931:20 core
+2960:47-2960:70 crate::VecIntoIter (alias)
+2965:21-2965:35 core
+2966:11-2966:27 core
+2966:9-2966:32 core
+2967:11-2967:20 core
+2996:52-2996:75 crate::VecIntoIter (alias)
+3002:21-3002:35 core
+3003:11-3003:31 core
+3003:9-3003:34 core
+3004:11-3004:20 core
+3027:24-3027:47 crate::VecIntoIter (alias)
+3034:21-3034:35 core
+3035:11-3035:15 alloc
+3035:9-3035:17 core
+3036:11-3036:20 core
+3065:38-3065:61 crate::VecIntoIter (alias)
+3070:21-3070:35 core
+3071:11-3071:18 alloc
+3071:9-3071:23 core
+3072:11-3072:20 core
+3101:43-3101:66 crate::VecIntoIter (alias)
+3107:21-3107:35 core
+3108:11-3108:22 alloc
+3108:9-3108:25 core
+3109:11-3109:20 core
+3139:50-3139:73 crate::VecIntoIter (alias)
+3145:21-3145:35 core
+3146:11-3146:29 alloc
+3146:9-3146:32 core
+3147:11-3147:20 core
+3178:38-3178:61 crate::VecIntoIter (alias)
+3189:18-3189:22 core
+3190:20-3190:28 alloc
+3190:31-3190:40 core
+3193:25-3193:28 core
+3193:31-3193:40 core
+3193:43-3193:54 crate::Itertools::collect_vec
+3193:57-3193:66 core
+3196:29-3196:33 core
+3197:44-3197:50 core
+3197:53-3197:57 core
+3197:61-3197:68 core
+3199:14-3199:22 core
+3200:35-3200:38 alloc
+3204:16-3204:41 core
+3204:22-3204:26 alloc
+3204:29-3204:35 core
+3205:17-3205:42 core
+3205:23-3205:31 alloc
+3205:34-3205:40 core
+3209:14-3209:29 alloc
+3209:32-3209:41 core
+3236:52-3236:75 crate::VecIntoIter (alias)
+3241:54-3241:63 core
+3241:9-3241:39 crate::k_smallest::k_smallest_general
+3268:59-3268:82 crate::VecIntoIter (alias)
+3274:14-3274:27 crate::Itertools::k_smallest_by
+3274:31-3274:53 crate::k_smallest::key_to_cmp
+3307:46-3307:69 crate::VecIntoIter (alias)
+3312:14-3312:35 crate::Itertools::k_smallest_relaxed_by
+3312:39-3312:47 core
+3337:60-3337:83 crate::VecIntoIter (alias)
+3342:62-3342:71 core
+3342:9-3342:47 crate::k_smallest::k_smallest_relaxed_general
+3367:67-3367:90 crate::VecIntoIter (alias)
+3373:14-3373:35 crate::Itertools::k_smallest_relaxed_by
+3373:39-3373:61 crate::k_smallest::key_to_cmp
+3399:37-3399:60 crate::VecIntoIter (alias)
+3404:14-3404:26 crate::Itertools::k_largest_by
+3404:30-3404:45 core
+3428:55-3428:78 crate::VecIntoIter (alias)
+3433:14-3433:27 crate::Itertools::k_smallest_by
+3433:43-3433:46 core
+3457:58-3457:81 crate::VecIntoIter (alias)
+3463:14-3463:26 crate::Itertools::k_largest_by
+3463:30-3463:52 crate::k_smallest::key_to_cmp
+3487:45-3487:68 crate::VecIntoIter (alias)
+3492:14-3492:34 crate::Itertools::k_largest_relaxed_by
+3492:38-3492:53 core
+3516:63-3516:86 crate::VecIntoIter (alias)
+3521:14-3521:35 crate::Itertools::k_smallest_relaxed_by
+3521:51-3521:54 core
+3545:66-3545:89 crate::VecIntoIter (alias)
+3551:14-3551:34 crate::Itertools::k_largest_relaxed_by
+3551:38-3551:60 crate::k_smallest::key_to_cmp
+3579:32-3579:60 crate::VecDequeIntoIter (alias)
+3585:22-3585:26 core
+3586:17-3586:30 alloc
+3588:23-3588:27 core
+3588:30-3588:39 core
+3588:42-3588:49 core
+3591:37-3591:46 core
+3592:37-3592:41 core
+3592:44-3592:48 core
+3592:53-3592:67 core
+3595:45-3595:51 core
+3595:54-3595:58 core
+3595:62-3595:69 core
+3597:32-3597:36 core
+3598:43-3598:46 alloc
+3599:25-3599:28 core
+3607:32-3607:46 core
+3608:22-3608:33 alloc
+3612:10-3612:19 core
+3643:24-3643:34 core
+3644:25-3644:35 core
+3646:14-3646:22 core
+3646:35-3646:44 core
+3647:13-3647:25 either
+3647:37-3647:43 core
+3647:44-3647:48 core
+3648:13-3648:26 either
+3648:39-3648:45 core
+3648:46-3648:50 core
+3675:14-3675:27 crate::Itertools::partition_map
+3676:13-3676:15 core
+3676:22-3676:34 either
+3677:13-3677:16 core
+3677:23-3677:36 either
+3703:9-3703:34 crate::group_map::into_group_map
+3740:9-3740:37 crate::group_map::into_group_map_by
+3753:41-3753:58 crate::grouping_map::GroupingMap (type)
+3758:9-3758:26 crate::grouping_map::new
+3770:62-3770:84 crate::grouping_map::GroupingMapBy (alias)
+3776:27-3776:61 crate::grouping_map::new_map_for_grouping
+3776:9-3776:26 crate::grouping_map::new
+3807:64-3807:67 core
+3807:9-3807:34 crate::extrema_set::min_set_impl
+3840:62-3840:69 core
+3840:9-3840:34 crate::extrema_set::min_set_impl
+3873:64-3873:67 core
+3873:9-3873:34 crate::extrema_set::min_set_impl
+3904:64-3904:67 core
+3904:9-3904:34 crate::extrema_set::max_set_impl
+3937:62-3937:69 core
+3937:9-3937:34 crate::extrema_set::max_set_impl
+3970:64-3970:67 core
+3970:9-3970:34 crate::extrema_set::max_set_impl
+4008:24-4008:48 crate::minmax::MinMaxResult (type)
+4013:56-4013:61 core
+4013:9-4013:28 crate::minmax::minmax_impl
+4027:45-4027:69 crate::minmax::MinMaxResult (type)
+4033:55-4033:62 core
+4033:9-4033:28 crate::minmax::minmax_impl
+4044:46-4044:70 crate::minmax::MinMaxResult (type)
+4049:56-4049:70 core
+4049:56-4049:87 core
+4049:74-4049:81 core
+4049:9-4049:28 crate::minmax::minmax_impl
+4076:14-4076:23 core
+4077:14-4077:20 core
+4077:28-4077:36 core
+4078:14-4078:17 core
+4107:14-4107:23 core
+4108:14-4108:20 core
+4108:28-4108:36 core
+4108:38-4108:41 core
+4108:50-4108:53 core
+4109:14-4109:17 core
+4137:14-4137:23 core
+4138:14-4138:20 core
+4138:28-4138:35 core
+4139:14-4139:17 core
+4166:14-4166:23 core
+4167:14-4167:20 core
+4167:28-4167:36 core
+4168:14-4168:17 core
+4197:14-4197:23 core
+4198:14-4198:20 core
+4198:28-4198:36 core
+4198:38-4198:41 core
+4198:50-4198:53 core
+4199:14-4199:17 core
+4227:14-4227:23 core
+4228:14-4228:20 core
+4228:28-4228:35 core
+4229:14-4229:17 core
+4274:33-4274:52 crate::minmax::MinMaxResult (type)
+4280:15-4280:34 crate::minmax::minmax_impl
+4280:40-4280:49 core
+4280:74-4280:83 core
+4281:13-4281:23 crate::minmax::MinMaxResult::NoElements
+4281:27-4281:37 crate::minmax::MinMaxResult::NoElements
+4282:13-4282:23 crate::minmax::MinMaxResult::OneElement
+4282:30-4282:40 crate::minmax::MinMaxResult::OneElement
+4283:13-4283:19 crate::minmax::MinMaxResult::MinMax
+4283:29-4283:35 crate::minmax::MinMaxResult::MinMax
+4321:58-4321:77 crate::minmax::MinMaxResult (type)
+4328:20-4328:29 core
+4328:32-4328:45 crate::Itertools::minmax_by_key
+4328:50-4328:53 core
+4329:13-4329:23 crate::minmax::MinMaxResult::NoElements
+4329:27-4329:37 crate::minmax::MinMaxResult::NoElements
+4330:13-4330:23 crate::minmax::MinMaxResult::OneElement
+4330:30-4330:40 crate::minmax::MinMaxResult::OneElement
+4331:13-4331:19 crate::minmax::MinMaxResult::MinMax
+4331:29-4331:35 crate::minmax::MinMaxResult::MinMax
+4366:55-4366:74 crate::minmax::MinMaxResult (type)
+4372:20-4372:29 core
+4372:32-4372:41 crate::Itertools::minmax_by
+4372:49-4372:56 core
+4373:13-4373:23 crate::minmax::MinMaxResult::NoElements
+4373:27-4373:37 crate::minmax::MinMaxResult::NoElements
+4374:13-4374:23 crate::minmax::MinMaxResult::OneElement
+4374:30-4374:40 crate::minmax::MinMaxResult::OneElement
+4375:13-4375:19 crate::minmax::MinMaxResult::MinMax
+4375:29-4375:35 crate::minmax::MinMaxResult::MinMax
+4396:52-4396:73 crate::exactly_one_err::ExactlyOneError (type)
+4400:20-4400:24 core
+4401:13-4401:17 core
+4401:39-4401:43 core
+4402:17-4402:21 core
+4402:33-4402:36 core
+4402:37-4402:52 crate::exactly_one_err::ExactlyOneError (type)
+4402:37-4402:57 src/exactly_one_err.rs:35:6
+4403:21-4403:25 core
+4403:26-4403:38 either
+4406:17-4406:21 core
+4406:25-4406:27 core
+4408:13-4408:17 core
+4408:21-4408:24 core
+4408:25-4408:40 crate::exactly_one_err::ExactlyOneError (type)
+4408:25-4408:45 src/exactly_one_err.rs:35:6
+4408:46-4408:50 core
+4429:60-4429:81 crate::exactly_one_err::ExactlyOneError (type)
+4433:20-4433:24 core
+4434:13-4434:17 core
+4434:39-4434:43 core
+4435:17-4435:21 core
+4435:33-4435:36 core
+4435:37-4435:52 crate::exactly_one_err::ExactlyOneError (type)
+4435:37-4435:57 src/exactly_one_err.rs:35:6
+4436:21-4436:25 core
+4436:26-4436:38 either
+4439:17-4439:21 core
+4439:25-4439:27 core
+4439:28-4439:32 core
+4441:13-4441:17 core
+4441:21-4441:23 core
+4441:24-4441:28 core
+4460:27-4460:42 crate::multipeek_impl::MultiPeek (type)
+4464:9-4464:34 crate::multipeek_impl::multipeek
+4486:26-4486:38 std
+4487:14-4487:22 core
+4487:38-4487:43 std
+4487:50-4487:60 std
+4531:14-4531:17 core
+4531:21-4531:27 crate::Itertools::counts
+453:41-453:70 crate::adaptors::Interleave (type)
+4556:23-4556:40 crate::unziptuple::MultiUnzip (type)
+4558:9-4558:31 crate::unziptuple::MultiUnzip::multiunzip
+4577:40-4577:59 crate::size_hint::SizeHint (alias)
+4578:23-4578:32 core
+4580:18-4580:22 core
+4580:43-4580:45 core
+4581:18-4581:21 core
+4586:9-4586:18 crate::Itertools (type)
+458:9-458:19 crate::adaptors::interleave
+4604:19-4604:21 core
+4604:7-4604:16 core
+4626:20-4626:29 core
+4627:20-4627:29 core
+4630:19-4630:23 core
+4630:30-4630:34 core
+4631:14-4631:18 core
+4631:20-4631:24 core
+4634:22-4634:26 core
+4634:31-4634:35 core
+4634:43-4634:49 core
+4674:25-4674:34 core
+4675:15-4675:19 core
+4675:34-4675:38 core
+4676:13-4676:17 core
+4677:24-4677:29 core
+4677:37-4677:41 core
+4678:17-4678:21 core
+4678:31-4678:45 core
+4679:17-4679:21 core
+4698:9-4698:21 crate::FoldWhile (type)
+4700:23-4700:27 Self (type)
+4702:13-4702:17 Self (type)
+4702:33-4702:37 Self (type)
+4707:21-4707:25 Self (type)
+4709:13-4709:17 Self (type)
+4710:13-4710:17 Self (type)
+472:50-472:87 crate::adaptors::InterleaveShortest (type)
+477:51-477:60 core
+477:9-477:38 crate::adaptors::interleave_shortest
+492:50-492:67 crate::intersperse::Intersperse (alias)
+497:9-497:33 crate::intersperse::intersperse
+514:49-514:73 crate::intersperse::IntersperseWith (type)
+519:9-519:38 crate::intersperse::intersperse_with
+567:12-567:39 crate::iter_index::IteratorIndex (type)
+569:9-569:24 crate::iter_index::get
+599:42-599:71 crate::zip_longest::ZipLongest (type)
+604:46-604:55 core
+604:9-604:33 crate::zip_longest::zip_longest
+613:37-613:61 crate::zip_eq_impl::ZipEq (type)
+618:9-618:15 crate::zip_eq_impl::zip_eq
+644:38-644:55 crate::adaptors::Batching (type)
+649:9-649:27 crate::adaptors::batching
+687:40-687:59 crate::groupbylazy::ChunkBy (type)
+693:9-693:25 crate::groupbylazy::new
+699:40-699:59 crate::groupbylazy::ChunkBy (type)
+705:14-705:22 crate::Itertools::chunk_by
+736:37-736:53 crate::groupbylazy::IntoChunks (type)
+741:9-741:32 crate::groupbylazy::new_chunks
+777:34-777:55 crate::tuple_impl::TupleWindows (type)
+780:12-780:36 crate::tuple_impl::HomogeneousTuple (type)
+783:9-783:34 crate::tuple_impl::tuple_windows
+813:43-813:72 crate::tuple_impl::CircularTupleWindows (type)
+816:12-816:36 crate::tuple_impl::TupleCollect (type)
+819:9-819:43 crate::tuple_impl::circular_tuple_windows
+852:27-852:42 crate::tuple_impl::Tuples (type)
+855:12-855:36 crate::tuple_impl::HomogeneousTuple (type)
+857:9-857:27 crate::tuple_impl::tuples
+878:22-878:31 crate::tee::Tee (type)
+878:33-878:42 crate::tee::Tee (type)
+883:9-883:17 crate::tee::new
+893:29-893:45 crate::adaptors::map::MapInto (alias)
+898:9-898:27 crate::adaptors::map::map_into
+912:42-912:56 crate::adaptors::map::MapOk (alias)
+917:9-917:25 crate::adaptors::map::map_ok
+931:42-931:59 crate::adaptors::FilterOk (type)
+936:9-936:28 crate::adaptors::filter_ok
+950:49-950:69 crate::adaptors::FilterMapOk (type)
+955:9-955:32 crate::adaptors::filter_map_ok
+975:34-975:55 crate::flatten_ok::FlattenOk (type)
+980:9-980:31 crate::flatten_ok::flatten_ok
+@src/merge_join.rs
+108:38-108:50 crate::merge_join::FuncLR (type)
+120:24-120:32 crate::size_hint::SizeHint (alias)
+120:41-120:49 crate::size_hint::SizeHint (alias)
+120:54-120:62 crate::size_hint::SizeHint (alias)
+123:42-123:62 crate::merge_join::OrderingOrBool (type)
+123:67-123:91 crate::merge_join::MergeFuncLR (type)
+124:24-124:42 crate::either_or_both::EitherOrBoth (type)
+125:25-125:29 Self (type)
+126:9-126:27 crate::either_or_both::EitherOrBoth::Left
+128:27-128:31 Self (type)
+129:9-129:28 crate::either_or_both::EitherOrBoth::Right
+131:19-131:23 Self (type)
+131:70-131:74 Self (type)
+132:15-132:21 core
+133:13-133:28 core
+133:33-133:37 core
+133:39-133:57 crate::either_or_both::EitherOrBoth::Both
+134:13-134:27 core
+134:32-134:36 core
+134:37-134:50 either
+134:60-134:78 crate::either_or_both::EitherOrBoth::Left
+135:13-135:30 core
+135:35-135:39 core
+135:40-135:52 either
+135:61-135:80 crate::either_or_both::EitherOrBoth::Right
+138:24-138:32 crate::size_hint::SizeHint (alias)
+138:41-138:49 crate::size_hint::SizeHint (alias)
+138:54-138:62 crate::size_hint::SizeHint (alias)
+141:21-141:36 core
+143:14-143:18 core
+143:23-143:27 core
+143:37-143:48 core
+144:18-144:22 core
+150:38-150:58 crate::merge_join::OrderingOrBool (type)
+150:63-150:83 crate::merge_join::MergeFuncLR (type)
+152:25-152:29 Self (type)
+153:9-153:21 either
+155:27-155:31 Self (type)
+156:9-156:22 either
+158:19-158:23 Self (type)
+158:70-158:74 Self (type)
+159:12-159:18 core
+160:14-160:18 core
+160:19-160:32 either
+160:42-160:54 either
+162:14-162:18 core
+162:19-162:31 either
+162:40-162:53 either
+165:24-165:32 crate::size_hint::SizeHint (alias)
+165:41-165:49 crate::size_hint::SizeHint (alias)
+165:54-165:62 crate::size_hint::SizeHint (alias)
+167:9-167:23 crate::size_hint::add
+171:35-171:55 crate::merge_join::OrderingOrBool (type)
+173:25-173:29 Self (type)
+176:27-176:31 Self (type)
+179:19-179:23 Self (type)
+179:70-179:74 Self (type)
+180:12-180:16 core
+181:14-181:18 core
+181:19-181:32 either
+183:14-183:18 core
+183:19-183:31 either
+186:24-186:32 crate::size_hint::SizeHint (alias)
+186:41-186:49 crate::size_hint::SizeHint (alias)
+186:54-186:62 crate::size_hint::SizeHint (alias)
+188:9-188:23 crate::size_hint::add
+192:21-192:41 crate::merge_join::OrderingOrBool (type)
+192:46-192:54 crate::merge_join::MergeLte (type)
+194:25-194:29 Self (type)
+197:27-197:31 Self (type)
+200:19-200:23 Self (type)
+200:70-200:74 Self (type)
+201:12-201:25 core
+202:14-202:18 core
+202:19-202:32 either
+204:14-204:18 core
+204:19-204:31 either
+207:24-207:32 crate::size_hint::SizeHint (alias)
+207:41-207:49 crate::size_hint::SizeHint (alias)
+207:54-207:62 crate::size_hint::SizeHint (alias)
+209:9-209:23 crate::size_hint::add
+213:25-213:41 crate::merge_join::MergeBy (type)
+217:5-217:21 crate::adaptors::PutBack (type)
+218:5-218:21 crate::adaptors::PutBack (type)
+224:30-224:46 crate::merge_join::MergeBy (type)
+234:28-234:44 crate::merge_join::MergeBy (type)
+238:8-238:40 crate::merge_join::OrderingOrBool (type)
+23:24-23:47 crate::merge_join::MergeBy (type)
+23:38-23:46 crate::merge_join::MergeLte (type)
+242:18-242:22 Self (type)
+242:34-242:38 Self (type)
+243:26-243:30 core
+243:45-243:49 core
+244:14-244:18 core
+244:20-244:24 core
+244:29-244:33 core
+245:14-245:18 core
+245:26-245:30 core
+245:35-245:39 core
+245:40-245:47 crate::merge_join::OrderingOrBool::left
+246:14-246:18 core
+246:20-246:24 core
+246:36-246:40 core
+246:41-246:49 crate::merge_join::OrderingOrBool::right
+247:14-247:18 core
+247:26-247:30 core
+248:52-248:57 crate::merge_join::OrderingOrBool::merge
+250:21-250:25 core
+250:26-250:38 either
+251:35-251:43 src/adaptors/mod.rs:285:6
+253:21-253:25 core
+253:26-253:39 either
+254:36-254:44 src/adaptors/mod.rs:285:6
+256:21-256:25 core
+259:17-259:21 core
+264:23-264:27 Self (type)
+266:9-266:13 Self (type)
+267:21-267:25 Self (type)
+270:34-270:38 core
+271:36-271:40 core
+275:18-275:22 core
+275:27-275:31 core
+275:57-275:62 crate::merge_join::OrderingOrBool::merge
+276:22-276:26 core
+276:27-276:40 either
+277:31-277:32 core
+278:42-278:46 core
+279:33-279:37 core
+281:22-281:26 core
+281:27-281:39 either
+282:31-282:32 core
+283:32-283:36 core
+284:44-284:48 core
+286:22-286:26 core
+287:31-287:32 core
+288:42-288:46 core
+289:44-289:48 core
+292:18-292:22 core
+292:27-292:31 core
+293:31-293:39 src/adaptors/mod.rs:285:6
+294:37-294:41 core
+294:56-294:57 core
+294:63-294:70 crate::merge_join::OrderingOrBool::left
+297:18-297:22 core
+297:24-297:28 core
+298:32-298:40 src/adaptors/mod.rs:285:6
+299:38-299:42 core
+299:57-299:58 core
+299:64-299:72 crate::merge_join::OrderingOrBool::right
+302:18-302:22 core
+302:24-302:28 core
+311:19-311:23 Self (type)
+311:28-311:36 crate::size_hint::SizeHint (alias)
+312:32-312:41 core
+312:56-312:65 core
+312:9-312:21 crate::merge_join::OrderingOrBool::size_hint
+315:17-315:21 Self (type)
+315:47-315:51 Self (type)
+318:28-318:32 core
+321:30-321:34 core
+321:49-321:53 core
+322:18-322:22 core
+322:24-322:28 core
+322:39-322:43 core
+323:18-323:22 core
+323:31-323:35 core
+323:56-323:59 core
+323:63-323:66 core
+323:67-323:74 crate::merge_join::OrderingOrBool::left
+324:18-324:22 core
+324:24-324:28 core
+324:58-324:61 core
+324:65-324:68 core
+324:69-324:77 crate::merge_join::OrderingOrBool::right
+325:18-325:22 core
+325:30-325:34 core
+326:53-326:58 crate::merge_join::OrderingOrBool::merge
+328:25-328:29 core
+328:30-328:42 either
+329:39-329:47 src/adaptors/mod.rs:285:6
+331:25-331:29 core
+331:30-331:43 either
+332:40-332:48 src/adaptors/mod.rs:285:6
+334:25-334:29 core
+342:33-342:49 crate::merge_join::MergeBy (type)
+346:8-346:40 crate::merge_join::OrderingOrBool (type)
+40:6-40:73 crate::merge_join::Merge (alias)
+46:24-46:32 crate::merge_join::MergeLte
+46:5-46:17 crate::merge_join::merge_by_new
+57:11-57:27 crate::adaptors::PutBack (type)
+58:12-58:28 crate::adaptors::PutBack (type)
+63:53-63:89 crate::merge_join::MergeBy (type)
+68:5-68:12 crate::merge_join::MergeBy (type)
+69:15-69:23 crate::adaptors::put_back
+69:26-69:35 core
+69:38-69:42 core
+70:16-70:24 crate::adaptors::put_back
+70:27-70:36 core
+70:39-70:43 core
+82:6-82:46 crate::merge_join::MergeJoinBy (alias)
+88:5-88:12 crate::merge_join::MergeBy (type)
+89:15-89:23 crate::adaptors::put_back
+89:29-89:38 core
+89:41-89:45 core
+90:16-90:24 crate::adaptors::put_back
+90:31-90:40 core
+90:43-90:47 core
+91:17-91:28 crate::merge_join::MergeFuncLR
+91:37-91:48 core
+99:19-99:97 crate::merge_join::MergeFuncLR (type)
+99:5-99:98 crate::merge_join::MergeBy (type)
+@src/minmax.rs
+104:16-104:18 core
+108:17-108:19 core
+115:5-115:25 crate::minmax::MinMaxResult::MinMax
+17:16-17:31 crate::minmax::MinMaxResult (type)
+38:24-38:28 Self (type)
+40:13-40:17 Self (type)
+40:33-40:37 core
+41:13-41:17 Self (type)
+41:36-41:40 core
+41:44-41:49 core
+42:13-42:17 Self (type)
+42:35-42:39 core
+48:73-48:94 crate::minmax::MinMaxResult (type)
+54:65-54:69 core
+55:24-55:48 crate::minmax::MinMaxResult::NoElements
+55:9-55:13 core
+56:29-56:33 core
+56:9-56:13 core
+57:13-57:17 core
+57:28-57:52 crate::minmax::MinMaxResult::OneElement
+58:13-58:17 core
+59:26-59:33 core
+60:26-60:33 core
+61:21-61:23 core
+76:30-76:34 core
+77:13-77:17 core
+78:13-78:17 core
+80:31-80:35 core
+81:13-81:17 core
+82:33-82:40 core
+83:20-83:22 core
+85:28-85:30 core
+90:13-90:17 core
+92:25-92:32 core
+93:26-93:33 core
+94:13-94:15 core
+95:16-95:18 core
+99:17-99:19 core
+@src/multipeek_impl.rs
+102:19-102:23 Self (type)
+103:41-103:50 core
+103:63-103:66 alloc
+103:9-103:30 crate::size_hint::add_scalar
+106:19-106:23 Self (type)
+108:21-108:25 Self (type)
+110:25-110:34 core
+110:37-110:41 core
+111:19-111:23 core
+116:31-116:43 crate::multipeek_impl::MultiPeek (type)
+24:37-24:59 crate::multipeek_impl::MultiPeek (type)
+28:5-28:14 crate::multipeek_impl::MultiPeek (type)
+29:24-29:33 core
+29:36-29:40 core
+30:14-30:27 alloc
+35:9-35:21 crate::multipeek_impl::MultiPeek (type)
+40:28-40:32 Self (type)
+45:19-45:31 crate::multipeek_impl::MultiPeek (type)
+50:22-50:26 Self (type)
+51:44-51:47 alloc
+52:13-52:17 core
+52:27-52:39 core
+54:29-54:33 core
+55:17-55:21 core
+56:30-56:39 alloc
+57:21-57:25 core
+57:35-57:47 core
+59:17-59:21 core
+59:32-59:36 core
+68:25-68:37 crate::multipeek_impl::MultiPeek (type)
+68:9-68:20 crate::peeking_take_while::PeekingNext (type)
+72:29-72:33 Self (type)
+72:56-72:60 Self (type)
+74:20-74:24 Self (type)
+76:21-76:29 alloc
+77:20-77:24 core
+77:35-77:39 src/multipeek_impl.rs:65:6
+78:21-78:27 core
+79:28-79:32 core
+82:23-82:27 core
+82:42-82:47 alloc
+83:17-83:23 core
+84:24-84:28 core
+87:14-87:18 core
+91:22-91:34 crate::multipeek_impl::MultiPeek (type)
+97:18-97:22 Self (type)
+97:34-97:38 Self (type)
+99:18-99:27 alloc
+99:30-99:37 core
+99:51-99:55 core
+@src/next_array.rs
+102:34-102:52 crate::next_array::ArrayBuilder (type)
+108:18-108:22 Self (type)
+118:18-118:42 core
+118:48-118:54 core
+141:23-141:35 crate::next_array::ArrayBuilder (type)
+141:23-141:40 src/next_array.rs:24:6
+143:17-143:21 src/next_array.rs:64:6
+143:25-143:29 core
+145:13-145:17 src/next_array.rs:88:6
+16:25-16:43 crate::next_array::ArrayBuilder (type)
+18:21-18:25 Self (type)
+20:9-20:13 Self (type)
+21:26-21:29 core
+21:34-21:53 core
+32:22-32:26 Self (type)
+40:18-40:34 core
+70:22-70:26 Self (type)
+78:23-78:35 core
+78:59-78:62 core
+78:67-78:86 core
+80:13-80:17 core
+80:22-80:25 core
+83:28-83:39 core
+86:13-86:17 core
+91:40-91:58 crate::next_array::ArrayBuilder (type)
+92:20-92:24 Self (type)
+93:34-93:46 core
+98:18-98:39 crate::next_array::slice_assume_init_mut
+@src/pad_tail.rs
+101:20-101:24 Self (type)
+103:21-103:25 Self (type)
+105:27-105:30 core
+106:14-106:17 core
+107:14-107:19 core
+108:19-108:24 core
+112:34-112:48 crate::pad_tail::PadUsing (type)
+119:30-119:44 crate::pad_tail::PadUsing (type)
+19:32-19:46 crate::pad_tail::PadUsing (type)
+27:59-27:73 crate::pad_tail::PadUsing (type)
+32:5-32:13 crate::pad_tail::PadUsing (type)
+33:20-33:24 core
+40:25-40:39 crate::pad_tail::PadUsing (type)
+48:18-48:22 Self (type)
+48:34-48:38 Self (type)
+49:25-49:29 core
+50:13-50:17 core
+52:29-52:33 core
+52:34-52:47 core
+56:21-56:25 core
+66:19-66:23 Self (type)
+67:29-67:43 core
+68:34-68:43 core
+68:54-68:58 core
+68:9-68:23 crate::size_hint::max
+71:19-71:23 Self (type)
+73:21-73:25 Self (type)
+76:26-76:30 core
+78:13-78:14 core
+80:25-80:28 core
+80:42-80:46 core
+84:36-84:50 crate::pad_tail::PadUsing (type)
+89:23-89:27 Self (type)
+89:39-89:43 Self (type)
+91:23-91:32 core
+92:29-92:32 core
+94:23-94:32 core
+97:13-97:17 core
+97:18-97:31 core
+@src/peek_nth.rs
+112:30-112:34 Self (type)
+113:40-113:54 core
+113:64-113:67 alloc
+115:18-115:24 core
+115:35-115:41 core
+115:44-115:48 core
+117:18-117:25 alloc
+121:25-121:29 Self (type)
+122:20-122:24 core
+123:13-123:17 core
+123:27-123:31 core
+123:42-123:46 core
+124:13-124:17 core
+125:26-125:36 alloc
+126:17-126:21 core
+128:18-128:22 core
+133:31-133:35 Self (type)
+138:14-138:21 src/peek_nth.rs:130:6
+138:29-138:45 core
+142:22-142:32 crate::peek_nth::PeekNth (type)
+148:18-148:22 Self (type)
+148:34-148:38 Self (type)
+149:18-149:27 alloc
+149:30-149:37 core
+149:51-149:55 core
+152:19-152:23 Self (type)
+153:41-153:50 core
+153:63-153:66 alloc
+153:9-153:30 crate::size_hint::add_scalar
+156:19-156:23 Self (type)
+158:21-158:25 Self (type)
+160:25-160:34 core
+160:37-160:41 core
+161:19-161:23 core
+165:31-165:41 crate::peek_nth::PeekNth (type)
+167:25-167:35 crate::peek_nth::PeekNth (type)
+167:9-167:20 crate::peeking_take_while::PeekingNext (type)
+171:29-171:33 Self (type)
+171:56-171:60 Self (type)
+173:20-173:24 Self (type)
+175:14-175:18 src/peek_nth.rs:41:6
+175:21-175:27 core
+175:35-175:41 core
+176:14-176:18 core
+24:36-24:56 crate::peek_nth::PeekNth (type)
+28:5-28:12 crate::peek_nth::PeekNth (type)
+29:24-29:33 core
+29:36-29:40 core
+30:14-30:27 alloc
+34:9-34:19 crate::peek_nth::PeekNth (type)
+39:22-39:26 Self (type)
+40:14-40:22 src/peek_nth.rs:77:6
+44:26-44:30 Self (type)
+45:14-45:26 src/peek_nth.rs:118:6
+71:26-71:30 Self (type)
+72:40-72:54 core
+72:64-72:67 alloc
+74:18-74:24 core
+74:35-74:41 core
+74:44-74:48 core
+76:18-76:21 alloc
+@src/peeking_take_while.rs
+100:26-100:32 core
+101:13-101:19 core
+102:20-102:24 core
+104:14-104:18 core
+121:36-121:62 crate::peeking_take_while::PeekingTakeWhile (type)
+129:56-129:78 crate::peeking_take_while::PeekingTakeWhile (type)
+133:5-133:21 crate::peeking_take_while::PeekingTakeWhile (type)
+136:25-136:51 crate::peeking_take_while::PeekingTakeWhile (type)
+138:8-138:19 crate::peeking_take_while::PeekingNext (type)
+142:18-142:22 Self (type)
+142:34-142:38 Self (type)
+143:19-143:31 crate::peeking_take_while::PeekingNext::peeking_next
+146:19-146:23 Self (type)
+147:23-147:32 core
+151:12-151:23 crate::peeking_take_while::PeekingNext (type)
+151:28-151:54 crate::peeking_take_while::PeekingTakeWhile (type)
+153:8-153:19 crate::peeking_take_while::PeekingNext (type)
+156:29-156:33 Self (type)
+156:51-156:55 Self (type)
+158:20-158:24 Self (type)
+161:19-161:31 crate::peeking_take_while::PeekingNext::peeking_next
+161:36-161:37 core
+161:44-161:45 core
+200:38-200:49 crate::peeking_take_while::PeekingNext (type)
+25:9-25:20 crate::peeking_take_while::PeekingNext (type)
+27:8-27:19 crate::peeking_take_while::PeekingNext (type)
+29:29-29:33 Self (type)
+29:56-29:60 Self (type)
+31:20-31:24 Self (type)
+33:17-33:29 crate::peeking_take_while::PeekingNext::peeking_next
+37:9-37:20 crate::peeking_take_while::PeekingNext (type)
+41:29-41:33 Self (type)
+41:56-41:60 Self (type)
+43:20-43:24 Self (type)
+45:16-45:20 core
+45:31-45:35 core
+46:17-46:23 core
+47:24-47:28 core
+50:14-50:18 core
+54:25-54:35 crate::adaptors::PutBack (type)
+54:9-54:20 crate::peeking_take_while::PeekingNext (type)
+58:29-58:33 Self (type)
+58:56-58:60 Self (type)
+60:20-60:24 Self (type)
+62:16-62:20 core
+62:31-62:35 core
+63:17-63:23 core
+64:22-64:30 src/adaptors/mod.rs:285:6
+65:24-65:28 core
+67:13-67:17 core
+69:13-69:17 core
+75:25-75:36 crate::put_back_n_impl::PutBackN (type)
+75:9-75:20 crate::peeking_take_while::PeekingNext (type)
+79:29-79:33 Self (type)
+79:56-79:60 Self (type)
+81:20-81:24 Self (type)
+83:16-83:20 core
+83:31-83:35 core
+84:17-84:23 core
+85:22-85:30 src/put_back_n_impl.rs:49:6
+86:24-86:28 core
+88:13-88:17 core
+90:13-90:17 core
+95:16-95:27 crate::peeking_take_while::PeekingNext (type)
+95:32-95:42 crate::repeatn::RepeatN (type)
+96:29-96:33 Self (type)
+96:56-96:60 Self (type)
+98:20-98:24 Self (type)
+@src/permutations.rs
+102:37-102:43 src/lazy_buffer.rs:61:6
+102:52-102:59 core
+103:30-103:54 crate::permutations::PermutationState::Loaded (type)
+104:21-104:25 core
+107:13-107:37 crate::permutations::PermutationState::Loaded (type)
+108:20-108:27 crate::permutations::advance
+109:30-109:51 crate::permutations::PermutationState::End
+110:28-110:32 core
+112:32-112:35 core
+113:17-113:21 core
+113:27-113:33 src/lazy_buffer.rs:61:6
+113:42-113:48 core
+115:13-115:34 crate::permutations::PermutationState::End
+115:38-115:42 core
+119:14-119:18 Self (type)
+120:13-120:17 Self (type)
+121:22-121:27 src/lazy_buffer.rs:34:6
+122:15-122:28 src/permutations.rs:185:6
+122:34-122:40 core
+125:19-125:23 Self (type)
+125:28-125:36 crate::size_hint::SizeHint (alias)
+126:44-126:53 src/lazy_buffer.rs:30:6
+127:26-127:39 src/permutations.rs:185:6
+128:19-128:27 core
+128:43-128:56 src/permutations.rs:185:6
+133:27-133:42 crate::permutations::Permutations (type)
+141:21-141:24 core
+142:20-142:23 core
+144:21-144:24 core
+147:20-147:25 core
+147:26-147:37 core
+150:21-150:25 core
+158:6-158:22 crate::permutations::PermutationState (type)
+159:23-159:27 Self (type)
+159:42-159:50 crate::size_hint::SizeHint (alias)
+163:41-163:49 core
+163:71-163:82 core
+164:20-164:29 core
+164:30-164:40 core
+167:13-167:17 Self (type)
+167:47-167:51 core
+168:13-168:17 Self (type)
+168:34-168:42 core
+169:13-169:17 Self (type)
+171:17-171:38 crate::size_hint::sub_scalar
+171:39-171:47 core
+173:13-173:17 Self (type)
+177:36-177:40 core
+177:43-177:52 core
+177:55-177:63 core
+178:25-178:36 core
+178:45-178:48 core
+179:26-179:34 core
+179:49-179:60 core
+17:11-17:24 crate::lazy_buffer::LazyBuffer (type)
+181:24-181:33 core
+181:34-181:44 core
+183:13-183:17 Self (type)
+183:30-183:34 core
+18:12-18:28 crate::permutations::PermutationState (type)
+21:19-21:34 crate::permutations::Permutations (type)
+44:24-44:39 crate::permutations::Permutations (type)
+52:56-52:71 crate::permutations::Permutations (type)
+53:5-53:17 crate::permutations::Permutations (type)
+54:15-54:25 crate::lazy_buffer::LazyBuffer (type)
+54:15-54:30 src/lazy_buffer.rs:22:6
+55:16-55:39 crate::permutations::PermutationState::Start (type)
+59:22-59:37 crate::permutations::Permutations (type)
+66:18-66:22 Self (type)
+66:34-66:38 Self (type)
+67:13-67:17 Self (type)
+69:13-69:36 crate::permutations::PermutationState::Start (type)
+70:26-70:47 crate::permutations::PermutationState::End
+71:17-71:21 core
+71:22-71:30 alloc
+73:18-73:41 crate::permutations::PermutationState::Start (type)
+74:22-74:29 src/lazy_buffer.rs:51:6
+75:25-75:28 src/lazy_buffer.rs:26:6
+76:30-76:51 crate::permutations::PermutationState::End
+77:28-77:32 core
+79:26-79:52 crate::permutations::PermutationState::Buffered (type)
+80:17-80:21 core
+80:26-80:32 core
+80:33-80:39 alloc
+82:13-82:39 crate::permutations::PermutationState::Buffered (type)
+83:25-83:33 src/lazy_buffer.rs:43:6
+85:26-85:31 core
+85:32-85:36 core
+86:26-86:29 core
+86:38-86:41 core
+86:42-86:47 core
+87:26-87:33 core
+89:21-89:25 core
+93:56-93:63 core
+94:49-94:54 core
+94:59-94:62 core
+94:65-94:72 core
+97:28-97:35 crate::permutations::advance
+98:38-98:59 crate::permutations::PermutationState::End
+99:36-99:40 core
+@src/powerset.rs
+100:23-100:36 crate::powerset::remaining_for
+100:43-100:49 core
+103:19-103:23 Self (type)
+105:21-105:25 Self (type)
+108:15-108:16 src/combinations.rs:110:6
+109:23-109:29 core
+109:32-109:36 core
+110:16-110:21 src/combinations.rs:275:6
+112:19-112:25 core
+112:28-112:32 core
+114:21-114:22 src/combinations.rs:110:6
+114:34-114:35 src/combinations.rs:117:6
+115:16-115:21 src/combinations.rs:275:6
+116:23-116:29 core
+116:32-116:36 core
+122:27-122:38 crate::powerset::Powerset (type)
+130:17-130:25 core
+130:47-130:58 core
+130:59-130:75 crate::adaptors::checked_binomial
+15:12-15:27 crate::combinations::Combinations (alias)
+18:19-18:30 crate::powerset::Powerset (type)
+26:24-26:35 crate::powerset::Powerset (type)
+35:31-35:42 crate::powerset::Powerset (type)
+40:5-40:13 crate::powerset::Powerset (type)
+41:16-41:28 crate::combinations::combinations
+45:19-45:30 crate::powerset::Powerset (type)
+47:25-47:29 Self (type)
+48:23-48:24 src/combinations.rs:110:6
+48:40-48:41 src/combinations.rs:117:6
+48:58-48:59 src/combinations.rs:110:6
+49:24-49:29 src/combinations.rs:275:6
+49:41-49:42 src/combinations.rs:110:6
+57:22-57:33 crate::powerset::Powerset (type)
+64:18-64:22 Self (type)
+64:34-64:38 Self (type)
+65:16-65:20 core
+65:39-65:43 core
+66:13-66:17 core
+67:24-67:35 src/powerset.rs:54:6
+68:24-68:28 core
+70:13-70:17 core
+74:17-74:21 Self (type)
+74:47-74:51 Self (type)
+76:30-76:37 src/combinations.rs:206:6
+77:17-77:19 core
+77:36-77:40 core
+78:17-78:20 core
+79:30-79:41 src/powerset.rs:54:6
+80:32-80:36 core
+88:19-88:23 Self (type)
+88:28-88:36 crate::size_hint::SizeHint (alias)
+89:28-89:29 src/combinations.rs:110:6
+91:41-91:44 src/combinations.rs:123:6
+91:47-91:56 src/lazy_buffer.rs:30:6
+92:19-92:32 crate::powerset::remaining_for
+92:43-92:52 core
+92:53-92:63 core
+93:25-93:33 core
+93:38-93:51 crate::powerset::remaining_for
+94:35-94:44 core
+94:9-94:23 crate::size_hint::add
+97:14-97:18 Self (type)
+98:28-98:29 src/combinations.rs:110:6
+99:43-99:54 src/combinations.rs:134:6
+@src/process_results_impl.rs
+100:21-100:23 core
+102:18-102:27 core
+102:28-102:42 crate::process_results_impl::ProcessResults (type)
+107:11-107:14 core
+16:12-16:36 crate::process_results_impl::ProcessResults (type)
+18:26-18:30 Self (type)
+20:13-20:17 core
+20:18-20:20 core
+20:28-20:32 core
+21:13-21:17 core
+21:18-21:21 core
+22:31-22:34 core
+23:17-23:21 core
+25:13-25:17 core
+25:21-25:25 core
+30:28-30:52 crate::process_results_impl::ProcessResults (type)
+36:18-36:22 Self (type)
+36:34-36:38 Self (type)
+37:30-37:34 core
+38:14-38:23 src/process_results_impl.rs:27:6
+41:19-41:23 Self (type)
+42:23-42:32 core
+45:23-45:27 Self (type)
+47:9-47:13 Self (type)
+48:21-48:25 Self (type)
+52:14-52:22 core
+53:17-53:19 core
+53:26-53:28 core
+53:29-53:30 core
+54:17-54:20 core
+55:30-55:33 core
+56:21-56:24 core
+59:14-59:28 core
+63:39-63:63 crate::process_results_impl::ProcessResults (type)
+68:23-68:27 Self (type)
+68:39-68:43 Self (type)
+69:30-69:39 core
+70:14-70:23 src/process_results_impl.rs:27:6
+73:24-73:28 Self (type)
+75:21-75:25 Self (type)
+79:14-79:23 core
+80:17-80:19 core
+80:26-80:28 core
+80:29-80:30 core
+81:17-81:20 core
+82:30-82:33 core
+83:21-83:24 core
+86:14-86:28 core
+97:15-97:45 crate::process_results_impl::ProcessResults (type)
+99:25-99:34 core
+@src/put_back_n_impl.rs
+20:38-20:59 crate::put_back_n_impl::PutBackN (type)
+24:5-24:13 crate::put_back_n_impl::PutBackN (type)
+25:14-25:22 alloc
+26:24-26:33 core
+30:19-30:30 crate::put_back_n_impl::PutBackN (type)
+47:26-47:30 Self (type)
+48:18-48:22 alloc
+52:32-52:43 crate::put_back_n_impl::PutBackN (type)
+55:18-55:22 Self (type)
+55:34-55:38 Self (type)
+56:18-56:21 alloc
+56:24-56:31 core
+56:45-56:49 core
+60:19-60:23 Self (type)
+61:41-61:50 core
+61:63-61:66 alloc
+61:9-61:30 crate::size_hint::add_scalar
+64:19-64:23 Self (type)
+66:21-66:25 Self (type)
+68:25-68:34 core
+68:37-68:42 core
+69:19-69:23 core
+@src/rciter_impl.rs
+102:30-102:39 crate::rciter_impl::RcIter (type)
+47:34-47:53 crate::rciter_impl::RcIter (type)
+51:5-51:11 crate::rciter_impl::RcIter (type)
+52:17-52:24 alloc
+52:25-52:37 core
+52:47-52:56 core
+56:19-56:28 crate::rciter_impl::RcIter (type)
+60:25-60:34 crate::rciter_impl::RcIter (type)
+66:18-66:22 Self (type)
+66:34-66:38 Self (type)
+67:21-67:31 core
+67:34-67:38 core
+67:9-67:33 core
+67:9-67:40 core
+71:19-71:23 Self (type)
+75:13-75:33 core
+75:13-75:45 core
+75:25-75:31 core
+75:34-75:43 core
+79:33-79:42 crate::rciter_impl::RcIter (type)
+84:23-84:27 Self (type)
+84:39-84:43 Self (type)
+85:21-85:31 core
+85:34-85:43 core
+85:9-85:33 core
+85:9-85:45 core
+90:27-90:36 crate::rciter_impl::RcIter (type)
+95:21-95:30 crate::rciter_impl::RcIter (type)
+97:18-97:22 Self (type)
+97:27-97:36 crate::rciter_impl::RcIter (type)
+98:14-98:19 core
+@src/repeatn.rs
+14:45-14:55 crate::repeatn::RepeatN (type)
+19:24-19:28 core
+19:9-19:16 crate::repeatn::RepeatN (type)
+21:9-21:16 crate::repeatn::RepeatN (type)
+22:18-22:22 core
+28:22-28:32 crate::repeatn::RepeatN (type)
+34:18-34:22 Self (type)
+34:34-34:38 Self (type)
+37:22-37:28 core
+37:31-37:37 core
+40:22-40:26 core
+44:19-44:23 Self (type)
+45:18-45:22 core
+48:19-48:23 Self (type)
+50:21-50:25 Self (type)
+53:13-53:17 Self (type)
+53:25-53:29 core
+55:31-55:34 core
+55:43-55:48 core
+55:52-55:56 core
+56:17-56:18 core
+63:33-63:43 crate::repeatn::RepeatN (type)
+68:23-68:27 Self (type)
+68:39-68:43 Self (type)
+69:14-69:18 core
+73:20-73:24 Self (type)
+75:21-75:25 Self (type)
+77:14-77:18 core
+81:31-81:41 crate::repeatn::RepeatN (type)
+83:27-83:37 crate::repeatn::RepeatN (type)
+@src/size_hint.rs
+11:15-11:23 crate::size_hint::SizeHint (alias)
+11:28-11:36 crate::size_hint::SizeHint (alias)
+11:41-11:49 crate::size_hint::SizeHint (alias)
+12:19-12:33 core
+14:10-14:14 core
+14:19-14:23 core
+14:33-14:44 core
+15:14-15:18 core
+23:23-23:31 crate::size_hint::SizeHint (alias)
+23:46-23:54 crate::size_hint::SizeHint (alias)
+25:15-25:29 core
+26:13-26:21 core
+26:32-26:43 core
+32:23-32:31 crate::size_hint::SizeHint (alias)
+32:46-32:54 crate::size_hint::SizeHint (alias)
+34:15-34:29 core
+35:13-35:16 core
+35:27-35:41 core
+41:15-41:23 crate::size_hint::SizeHint (alias)
+41:28-41:36 crate::size_hint::SizeHint (alias)
+41:41-41:49 crate::size_hint::SizeHint (alias)
+42:19-42:33 core
+44:10-44:14 core
+44:19-44:23 core
+44:33-44:44 core
+45:10-45:14 core
+45:19-45:23 core
+45:28-45:32 core
+45:34-45:38 core
+45:46-45:50 core
+46:14-46:18 core
+53:23-53:31 crate::size_hint::SizeHint (alias)
+53:46-53:54 crate::size_hint::SizeHint (alias)
+55:15-55:29 core
+56:13-56:21 core
+56:32-56:43 core
+62:15-62:23 crate::size_hint::SizeHint (alias)
+62:28-62:36 crate::size_hint::SizeHint (alias)
+62:41-62:49 crate::size_hint::SizeHint (alias)
+66:17-66:25 core
+69:10-69:14 core
+69:19-69:23 core
+69:31-69:35 core
+69:36-69:44 core
+70:14-70:18 core
+78:15-78:23 crate::size_hint::SizeHint (alias)
+78:28-78:36 crate::size_hint::SizeHint (alias)
+78:41-78:49 crate::size_hint::SizeHint (alias)
+81:17-81:25 core
+83:10-83:14 core
+83:20-83:24 core
+83:33-83:37 core
+83:38-83:46 core
+84:22-84:24 core
+@src/sources.rs
+101:28-101:42 crate::sources::Iterate (type)
+108:26-108:40 crate::sources::Iterate (type)
+115:18-115:22 Self (type)
+115:34-115:38 Self (type)
+116:26-116:34 core
+117:14-117:26 core
+117:9-117:13 core
+121:19-121:23 Self (type)
+122:10-122:20 core
+122:22-122:26 core
+145:51-145:65 crate::sources::Iterate (type)
+149:5-149:12 crate::sources::Iterate (type)
+48:53-48:66 crate::sources::Unfold (type)
+52:5-52:11 crate::sources::Unfold (type)
+58:28-58:41 crate::sources::Unfold (type)
+78:29-78:42 crate::sources::Unfold (type)
+85:18-85:22 Self (type)
+85:34-85:38 Self (type)
+86:9-86:17 core
+@src/take_while_inclusive.rs
+18:12-18:36 crate::take_while_inclusive::TakeWhileInclusive (type)
+24:49-24:53 Self (type)
+25:9-25:13 Self (type)
+33:27-33:51 crate::take_while_inclusive::TakeWhileInclusive (type)
+40:25-40:49 crate::take_while_inclusive::TakeWhileInclusive (type)
+47:18-47:22 Self (type)
+47:34-47:38 Self (type)
+49:13-49:17 core
+51:23-51:27 core
+51:30-51:33 core
+52:21-52:37 core
+60:19-60:23 Self (type)
+62:17-62:21 core
+64:27-64:36 core
+68:26-68:30 Self (type)
+70:24-70:28 Self (type)
+77:18-77:26 core
+78:33-78:42 core
+79:27-79:28 core
+81:25-81:27 core
+83:25-83:28 core
+86:18-86:32 core
+91:30-91:54 crate::take_while_inclusive::TakeWhileInclusive (type)
+@src/tee.rs
+25:26-25:47 crate::tee::TeeBuffer (type)
+29:28-29:34 crate::tee::Tee (type)
+29:36-29:42 crate::tee::Tee (type)
+33:18-33:27 crate::tee::TeeBuffer (type)
+34:18-34:31 alloc
+38:14-38:17 crate::tee::Tee (type)
+39:19-39:26 alloc
+39:27-39:39 core
+42:14-42:17 crate::tee::Tee (type)
+43:31-43:36 core
+49:22-49:28 crate::tee::Tee (type)
+55:18-55:22 Self (type)
+55:34-55:38 Self (type)
+58:26-58:52 core
+58:40-58:50 core
+59:12-59:24 core
+60:19-60:33 core
+60:34-60:43 alloc
+61:17-61:21 core
+65:15-65:26 core
+65:27-65:31 core
+66:13-66:17 core
+66:21-66:25 core
+67:13-67:17 core
+68:17-68:31 core
+68:32-68:41 alloc
+68:46-68:51 core
+69:17-69:29 core
+70:17-70:21 core
+75:19-75:23 Self (type)
+76:22-76:44 core
+76:36-76:42 core
+77:18-77:29 core
+77:30-77:39 core
+79:12-79:24 core
+80:27-80:41 core
+80:42-80:45 alloc
+81:13-81:34 crate::size_hint::add_scalar
+88:31-88:37 crate::tee::Tee (type)
+@src/tuple_impl.rs
+102:8-102:24 crate::tuple_impl::HomogeneousTuple (type)
+106:18-106:22 Self (type)
+106:34-106:38 Self (type)
+107:9-107:29 crate::tuple_impl::TupleCollect::collect_from_iter
+110:19-110:23 Self (type)
+113:24-113:37 crate::tuple_impl::TupleCollect::buffer_len
+115:56-115:65 core
+119:24-119:36 crate::tuple_impl::add_then_div
+119:62-119:74 crate::tuple_impl::TupleCollect::num_items
+119:78-119:87 core
+119:88-119:98 core
+122:38-122:46 core
+122:52-122:64 crate::tuple_impl::add_then_div
+122:79-122:91 crate::tuple_impl::TupleCollect::num_items
+130:13-130:24 core
+130:33-130:44 core
+133:34-133:46 crate::tuple_impl::Tuples (type)
+136:8-136:24 crate::tuple_impl::HomogeneousTuple (type)
+140:12-140:24 crate::tuple_impl::Tuples (type)
+143:8-143:24 crate::tuple_impl::HomogeneousTuple (type)
+155:24-155:28 Self (type)
+155:33-155:47 crate::tuple_impl::TupleBuffer (type)
+156:9-156:20 crate::tuple_impl::TupleBuffer (type)
+156:9-156:25 src/tuple_impl.rs:38:6
+15:29-15:41 crate::tuple_impl::TupleCollect (type)
+169:8-169:24 crate::tuple_impl::HomogeneousTuple (type)
+176:40-176:58 crate::tuple_impl::TupleWindows (type)
+179:8-179:24 crate::tuple_impl::HomogeneousTuple (type)
+17:23-17:39 crate::tuple_impl::HomogeneousTuple (type)
+17:9-17:21 crate::tuple_impl::TupleCollect (type)
+182:26-182:30 core
+182:5-182:17 crate::tuple_impl::TupleWindows (type)
+185:25-185:43 crate::tuple_impl::TupleWindows (type)
+188:8-188:24 crate::tuple_impl::HomogeneousTuple (type)
+193:18-193:22 Self (type)
+193:34-193:38 Self (type)
+194:12-194:24 crate::tuple_impl::TupleCollect::num_items
+195:20-195:47 crate::tuple_impl::TupleCollect::collect_from_iter_no_buf
+197:16-197:20 core
+197:38-197:42 core
+198:20-198:24 core
+199:22-199:37 crate::tuple_impl::TupleCollect::left_shift_push
+200:17-200:21 core
+200:27-200:32 core
+203:28-203:32 core
+203:38-203:43 core
+204:29-204:56 crate::tuple_impl::TupleCollect::collect_from_iter_no_buf
+205:27-205:32 core
+208:13-208:17 core
+212:19-212:23 Self (type)
+213:32-213:41 core
+216:22-216:29 core
+217:18-217:39 crate::size_hint::sub_scalar
+217:44-217:56 crate::tuple_impl::TupleCollect::num_items
+223:34-223:52 crate::tuple_impl::TupleWindows (type)
+226:8-226:24 crate::tuple_impl::HomogeneousTuple (type)
+231:30-231:48 crate::tuple_impl::TupleWindows (type)
+234:8-234:24 crate::tuple_impl::HomogeneousTuple (type)
+250:8-250:20 crate::tuple_impl::TupleCollect (type)
+252:11-252:36 crate::tuple_impl::TupleWindows (type)
+256:49-256:75 crate::tuple_impl::CircularTupleWindows (type)
+259:8-259:20 crate::tuple_impl::TupleCollect (type)
+262:20-262:23 core
+263:16-263:29 crate::tuple_impl::tuple_windows
+263:35-263:40 core
+265:5-265:25 crate::tuple_impl::CircularTupleWindows (type)
+268:25-268:51 crate::tuple_impl::CircularTupleWindows (type)
+26:8-26:24 crate::tuple_impl::HomogeneousTuple (type)
+271:8-271:20 crate::tuple_impl::TupleCollect (type)
+276:18-276:22 Self (type)
+276:34-276:38 Self (type)
+279:23-279:27 core
+281:13-281:17 core
+285:19-285:23 Self (type)
+286:20-286:24 core
+290:34-290:60 crate::tuple_impl::CircularTupleWindows (type)
+293:8-293:20 crate::tuple_impl::TupleCollect (type)
+298:30-298:56 crate::tuple_impl::CircularTupleWindows (type)
+301:8-301:20 crate::tuple_impl::TupleCollect (type)
+311:21-311:27 core
+312:11-312:15 core
+312:18-312:26 core
+312:27-312:42 core
+312:44-312:53 core
+312:56-312:59 core
+32:9-32:23 crate::tuple_impl::TupleBuffer (type)
+34:8-34:24 crate::tuple_impl::HomogeneousTuple (type)
+36:31-36:35 Self (type)
+37:9-37:13 Self (type)
+41:22-41:36 crate::tuple_impl::TupleBuffer (type)
+43:8-43:24 crate::tuple_impl::HomogeneousTuple (type)
+47:18-47:22 Self (type)
+47:34-47:38 Self (type)
+48:26-48:32 core
+49:16-49:20 core
+49:39-49:46 core
+51:18-51:22 core
+53:13-53:17 core
+57:19-57:23 Self (type)
+58:32-58:38 core
+58:40-58:52 core
+59:29-59:37 core
+63:18-63:22 core
+64:18-64:26 core
+64:33-64:40 core
+65:18-65:27 core
+65:35-65:38 core
+67:15-67:19 core
+71:31-71:45 crate::tuple_impl::TupleBuffer (type)
+71:55-71:71 crate::tuple_impl::HomogeneousTuple (type)
+81:8-81:24 crate::tuple_impl::HomogeneousTuple (type)
+88:33-88:45 crate::tuple_impl::Tuples (type)
+91:8-91:24 crate::tuple_impl::HomogeneousTuple (type)
+93:5-93:11 crate::tuple_impl::Tuples (type)
+94:20-94:24 core
+95:14-95:30 core
+99:25-99:37 crate::tuple_impl::Tuples (type)
+@src/unique_impl.rs
+100:22-100:31 crate::unique_impl::Unique (type)
+107:18-107:22 Self (type)
+107:34-107:38 Self (type)
+108:13-108:21 crate::unique_impl::UniqueBy (type)
+109:14-109:22 core
+110:20-110:33 std
+110:48-110:53 std
+111:33-111:36 std
+111:39-111:44 core
+112:23-112:29 std
+113:24-113:28 core
+115:13-115:17 core
+120:19-120:23 Self (type)
+121:40-121:49 core
+122:37-122:45 std
+125:14-125:18 Self (type)
+126:9-126:23 crate::unique_impl::count_new_keys
+130:33-130:42 crate::unique_impl::Unique (type)
+135:23-135:27 Self (type)
+135:39-135:43 Self (type)
+136:13-136:21 crate::unique_impl::UniqueBy (type)
+137:14-137:17 core
+137:20-137:28 core
+138:20-138:33 std
+138:48-138:53 std
+139:33-139:36 std
+139:39-139:44 core
+140:23-140:29 std
+141:24-141:28 core
+143:13-143:17 core
+148:27-148:36 crate::unique_impl::Unique (type)
+165:11-165:35 crate::unique_impl::UniqueBy (type)
+168:24-168:33 crate::unique_impl::Unique (type)
+176:30-176:39 crate::unique_impl::Unique (type)
+181:5-181:11 crate::unique_impl::Unique (type)
+182:15-182:23 crate::unique_impl::UniqueBy (type)
+184:19-184:31 std
+21:30-21:47 crate::unique_impl::UniqueBy (type)
+30:45-30:62 crate::unique_impl::UniqueBy (type)
+36:5-36:13 crate::unique_impl::UniqueBy (type)
+38:15-38:27 std
+49:25-49:34 core
+50:29-50:32 std
+51:10-51:16 core
+51:22-51:25 core
+52:10-52:13 std
+55:28-55:45 crate::unique_impl::UniqueBy (type)
+63:18-63:22 Self (type)
+63:34-63:38 Self (type)
+64:13-64:17 Self (type)
+65:14-65:18 core
+65:28-65:34 std
+65:35-65:36 core
+65:45-65:52 core
+69:19-69:23 Self (type)
+70:35-70:44 core
+71:32-71:40 std
+74:14-74:18 Self (type)
+76:45-76:48 core
+76:60-76:65 core
+76:9-76:23 crate::unique_impl::count_new_keys
+80:39-80:56 crate::unique_impl::UniqueBy (type)
+86:23-86:27 Self (type)
+86:39-86:43 Self (type)
+87:13-87:17 Self (type)
+88:14-88:19 core
+88:29-88:35 std
+88:36-88:37 core
+88:46-88:53 core
+92:33-92:50 crate::unique_impl::UniqueBy (type)
+@src/unziptuple.rs
+24:18-24:35 crate::unziptuple::MultiUnzip (type)
+26:19-26:29 crate::unziptuple::MultiUnzip::multiunzip
+26:7-26:16 core
+@src/with_position.rs
+102:37-102:41 core
+103:21-103:25 core
+104:37-104:54 core
+105:32-105:33 core
+105:41-105:56 crate::with_position::Position::First
+107:21-107:25 core
+107:36-107:37 core
+107:45-107:59 crate::with_position::Position::Only
+111:34-111:38 core
+112:17-112:31 core
+113:17-113:18 core
+113:25-113:41 crate::with_position::Position::Middle
+116:20-116:21 core
+116:29-116:43 crate::with_position::Position::Last
+122:31-122:46 crate::with_position::WithPosition (type)
+124:37-124:52 crate::with_position::WithPosition (type)
+18:24-18:39 crate::with_position::WithPosition (type)
+26:19-26:34 crate::with_position::WithPosition (type)
+35:37-35:52 crate::with_position::WithPosition (type)
+39:5-39:17 crate::with_position::WithPosition (type)
+41:24-41:28 core
+41:31-41:39 core
+61:32-61:47 crate::with_position::WithPosition (type)
+62:18-62:26 crate::with_position::Position (type)
+64:18-64:22 Self (type)
+64:34-64:38 Self (type)
+65:29-65:33 core
+66:13-66:17 core
+72:41-72:45 core
+73:25-73:29 core
+73:36-73:40 core
+73:42-73:57 crate::with_position::Position::First
+74:25-74:29 core
+74:33-74:37 core
+74:39-74:53 crate::with_position::Position::Only
+79:41-79:45 core
+80:25-80:29 core
+80:36-80:40 core
+80:42-80:58 crate::with_position::Position::Middle
+81:25-81:29 core
+81:33-81:37 core
+81:39-81:53 crate::with_position::Position::Last
+86:13-86:17 core
+86:21-86:25 core
+90:19-90:23 Self (type)
+91:23-91:32 core
+94:23-94:27 Self (type)
+96:21-96:25 Self (type)
+98:16-98:20 core
+98:47-98:51 core
+@src/zip_eq_impl.rs
+27:36-27:67 crate::zip_eq_impl::ZipEq (type)
+32:5-32:10 crate::zip_eq_impl::ZipEq (type)
+33:14-33:23 core
+34:14-34:23 core
+38:25-38:36 crate::zip_eq_impl::ZipEq (type)
+45:18-45:22 Self (type)
+45:34-45:38 Self (type)
+46:23-46:27 core
+46:38-46:42 core
+47:14-47:18 core
+47:20-47:24 core
+47:29-47:33 core
+48:14-48:18 core
+48:23-48:27 core
+48:35-48:39 core
+49:14-49:18 core
+49:20-49:24 core
+49:32-49:36 core
+49:41-49:45 core
+55:19-55:23 Self (type)
+56:31-56:40 core
+56:51-56:60 core
+56:9-56:23 crate::size_hint::min
+60:34-60:45 crate::zip_eq_impl::ZipEq (type)
+@src/zip_longest.rs
+100:23-100:26 core
+101:23-101:26 core
+102:21-102:24 core
+103:13-103:18 core
+104:13-104:20 core
+106:22-106:28 core
+107:22-107:25 core
+108:22-108:26 core
+109:22-109:25 core
+109:26-109:44 crate::either_or_both::EitherOrBoth::Left
+110:22-110:26 core
+112:13-112:17 core
+114:22-114:28 core
+115:22-115:25 core
+116:22-116:26 core
+117:22-117:25 core
+117:26-117:45 crate::either_or_both::EitherOrBoth::Right
+118:22-118:26 core
+121:11-121:16 core
+122:13-122:14 core
+122:20-122:38 crate::either_or_both::EitherOrBoth::Both
+122:49-122:58 core
+122:61-122:67 core
+127:34-127:50 crate::zip_longest::ZipLongest (type)
+134:30-134:46 crate::zip_longest::ZipLongest (type)
+24:41-24:57 crate::zip_longest::ZipLongest (type)
+29:5-29:15 crate::zip_longest::ZipLongest (type)
+30:14-30:18 core
+31:14-31:18 core
+35:25-35:41 crate::zip_longest::ZipLongest (type)
+40:17-40:47 crate::either_or_both::EitherOrBoth (type)
+43:18-43:22 Self (type)
+43:34-43:38 Self (type)
+44:23-44:27 core
+44:38-44:42 core
+45:14-45:18 core
+45:20-45:24 core
+45:29-45:33 core
+46:14-46:18 core
+46:23-46:27 core
+46:32-46:36 core
+46:37-46:55 crate::either_or_both::EitherOrBoth::Left
+47:14-47:18 core
+47:20-47:24 core
+47:32-47:36 core
+47:37-47:56 crate::either_or_both::EitherOrBoth::Right
+48:14-48:18 core
+48:23-48:27 core
+48:35-48:39 core
+48:40-48:58 crate::either_or_both::EitherOrBoth::Both
+53:19-53:23 Self (type)
+54:31-54:40 core
+54:51-54:60 core
+54:9-54:23 crate::size_hint::max
+58:19-58:23 Self (type)
+60:9-60:13 Self (type)
+61:21-61:25 Self (type)
+63:13-63:17 Self (type)
+64:21-64:29 core
+64:54-64:58 core
+65:13-65:17 core
+65:24-65:26 core
+65:27-65:28 core
+65:35-65:53 crate::either_or_both::EitherOrBoth::Both
+66:13-66:17 core
+66:21-66:24 core
+66:25-66:26 core
+66:33-66:51 crate::either_or_both::EitherOrBoth::Left
+69:13-69:15 core
+69:26-69:29 core
+69:30-69:49 crate::either_or_both::EitherOrBoth::Right
+69:51-69:55 core
+70:13-70:16 core
+70:27-70:30 core
+70:31-70:49 crate::either_or_both::EitherOrBoth::Left
+70:51-70:55 core
+75:36-75:52 crate::zip_longest::ZipLongest (type)
+81:23-81:27 Self (type)
+81:39-81:43 Self (type)
+82:22-82:25 core
+82:28-82:31 core
+82:40-82:43 core
+83:13-83:18 core
+83:36-83:45 core
+83:56-83:65 core
+84:18-84:22 core
+84:24-84:28 core
+84:33-84:37 core
+85:18-85:22 core
+85:27-85:31 core
+85:39-85:43 core
+85:44-85:62 crate::either_or_both::EitherOrBoth::Both
+87:18-87:22 core
+87:27-87:31 core
+87:36-87:40 core
+87:41-87:59 crate::either_or_both::EitherOrBoth::Left
+88:18-88:22 core
+88:24-88:28 core
+88:36-88:40 core
+88:41-88:60 crate::either_or_both::EitherOrBoth::Right
+90:13-90:20 core
+90:31-90:40 core
+90:43-90:46 core
+90:47-90:65 crate::either_or_both::EitherOrBoth::Left
+91:13-91:17 core
+91:28-91:37 core
+91:40-91:43 core
+91:44-91:63 crate::either_or_both::EitherOrBoth::Right
+95:20-95:24 Self (type)
+97:21-97:25 Self (type)
+99:13-99:17 Self (type)
+@src/ziptuple.rs
+39:32-39:38 crate::ziptuple::Zip (type)
+41:5-41:11 crate::ziptuple::Zip (type)
+43:5-43:14 core
+43:5-43:8 crate::ziptuple::Zip (type)

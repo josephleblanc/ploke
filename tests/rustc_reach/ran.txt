@@ -1,0 +1,71 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+direct	door	door; main; start
+import_alias	door	door; m::start; main
+reexport	door	door; main; start
+shadow_closure	-	main; start; start::{closure#0}
+nested_fn	door	door; main; start; start::inner
+impl_in_fn	door	door; main; start; start::S::go
+closure	door	door; main; start; start::{closure#0}
+fn_pointer	door	door; main; start
+static_table	door	door; main; start
+const_pointer	door	door; main; start
+lazy_static	door	X::{closure#0}; door; main; start
+trait_default_overridden	door	<L as T>::go; door; main; start
+qualified_trait	door	<L as T>::go; door; main; start
+default_calls_hook	door	<L as T>::hook; <L as T>::run; door; main; start
+generic_bound	door	<L as T>::go; door; g::<L>; main; start
+dyn_value	door	<L as T>::go; door; main; start
+drop	door	<G as std::ops::Drop>::drop; door; main; start
+std_drop	door	<G as std::ops::Drop>::drop; door; main; start
+operator	door	<L as std::ops::Add>::add; door; main; start
+question_mark	door	<F as std::convert::From<E>>::from; a; b; door; main; start
+for_loop	door	<I as std::iter::IntoIterator>::into_iter; <I as std::iter::Iterator>::next; door; main; start
+deref	door	<L as std::ops::Deref>::deref; door; main; start
+index	door	<L as std::ops::Index<u8>>::index; door; main; start
+macro_in_body	door	door; main; start
+macro_makes_fn_in_body	door	door; main; start; start::run
+path_attr	door	door; main; other::go; start
+cfg_pair	door	door; go; main; start
+cfg_off_statement	-	main; start
+private_inherent	door	<a::L as T>::go; door; main; start
+impl_for_other_argument	door	<L<u16> as T>::go; door; main; start
+impl_with_bound	door	<L<std::string::String> as T>::go; door; main; start
+derived_clone	door	<I as std::clone::Clone>::clone; <O as std::clone::Clone>::clone; door; main; start
+default_of_std_trait	door	<L as std::default::Default>::default; door; main; start
+type_alias_outside	door	main; start
+extern_crate_alias	door	door2; main; start
+include	door	door; go; main; start
+mod_in_body	door	door; main; start; start::m::go
+foreign_fn	door	main; start
+trait_const_pointer	door	door; main; start
+spawn_value	door	door; main; start
+impl_drop_in_other_fn	door	door; main; other::<impl std::ops::Drop for G>::drop; start
+generic_const_arg	door	door; main; start
+async_await	door	<F as std::future::Future>::poll; <F as std::future::IntoFuture>::into_future; a; a::{closure#0}; door; main; start
+partial_eq_match	door	<L as std::cmp::PartialEq>::eq; door; main; start
+shared_file_two_targets	door	door; go; main; shared::run; start
+shared_file_gap_in_one	door	door; hid::go; main; shared::run; start
+shared_file_outside_in_one	door	main; shared::run; start
+drop_in_body_block_glob	door	b::go; door; main; start
+attribute_macro	door	door; main; start
+glob_of_member_in_block	door	main; start
+generic_calls_ours	door	<L as ext::T>::go; door; ext::each::<L>; main; start
+member_private_and_argument	door	<ext::L<u16> as T>::go; door; main; start
+derived_method	door	<I as std::clone::Clone>::clone; <O as std::clone::Clone>::clone; door; main; start
+closure_handed_over	-	<L as std::cmp::Ord>::max; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; main; start
+outside_calls_ours	door	<L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort::<for<'a, 'b> fn(&'a L, &'b L) -> bool {<L as std::cmp::PartialOrd>::lt}>; <L as core::slice::sort::shared::smallsort::StableSmallSortTypeImpl>::small_sort_threshold; <L as core::slice::sort::stable::quicksort::IsFreeze>::is_freeze; <L as std::cmp::Ord>::cmp; <L as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::ne; <L as std::cmp::PartialOrd>::lt; <L as std::cmp::PartialOrd>::partial_cmp; <usize as std::iter::Step>::forward_overflowing; <usize as std::iter::Step>::forward_unchecked; door; main; start
+impl_method_in_other_fn	door	door; main; other::<impl G>::go; start
+impl_trait_in_other_fn	door	door; main; other::<impl T for S>::go; start
+impl_for_alias_in_other_fn	door	door; main; other::<impl std::ops::Drop for G>::drop; start
+assoc_type_of_argument	door	<L as Go>::go; door; g::<K>; main; start
+const_pointer_as_value	door	door; main; start
+constructor_as_value	door	<L as std::ops::Drop>::drop; L; door; main; start
+foreign_fn_in_body	door	main; start
+handed_generic	door	<L as std::ops::Drop>::drop; door; main; start::<L>
+handed_function	door	door; main; start
+handed_in_field	door	<L as std::any::Any>::type_id; <L as std::ops::Drop>::drop; door; main; start
+dyn_in_static	door	<L as std::any::Any>::type_id; <L as std::ops::Drop>::drop; door; main; start
+own_dyn_in_static	door	<L as std::ops::Drop>::drop; door; main; start
+function_in_static	door	door; main; start
+derive_in_body	door	<start::S as T>::go; door; g::<start::S>; main; start

@@ -8,31 +8,56 @@
 
 use std::collections::HashMap;
 
+use syn_parser::resolve::impls::OutsideLinks;
+
+#[cfg(feature = "body_uses")]
+mod code;
+
 use super::*;
+#[cfg(feature = "body_uses")]
+use crate::schema::body_uses::{
+    BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema,
+};
+
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OutsideGapSchema,
     OutsideLinkSchema, OutsideNameSchema, OutsideUserSchema,
 };
 
 /// The tables that this stage writes. Storing a crate leaves them alone, but for sources that are gone.
-pub(super) const LINK_TABLES: [&str; 3] = [
+pub(super) const LINK_TABLES: &[&str] = &[
     OutsideLinkSchema::SCHEMA.relation,
     OutsideUserSchema::SCHEMA.relation,
     OutsideGapSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    BodyOutsideSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    BodyOutsideUserSchema::SCHEMA.relation,
+];
+
+/// The tables with what a crate names of others.
+const SOURCE_TABLES: &[&str] = &[
+    OutsideNameSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    BodySchema::SCHEMA.relation,
 ];
 
 /// The tables that say what a crate offers.
-const OFFER_TABLES: [&str; 2] = [
+const OFFER_TABLES: &[&str] = &[
     ExportedNameSchema::SCHEMA.relation,
     ExportedMoreSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    ExportedMemberSchema::SCHEMA.relation,
 ];
 
 /// The tables that the links of other crates depend on. A `pub use` leads on through the dependencies.
-const SEEN_BY_OTHERS: [&str; 4] = [
+const SEEN_BY_OTHERS: &[&str] = &[
     ExportedNameSchema::SCHEMA.relation,
     ExportedMoreSchema::SCHEMA.relation,
     DependencySchema::SCHEMA.relation,
     CrateFeatureSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    ExportedMemberSchema::SCHEMA.relation,
 ];
 
 /// Whether `writes` can change where the names of other crates lead.
@@ -125,9 +150,9 @@ fn link_crate(
     offers: &mut HashMap<Uuid, Offers>,
     user: Uuid,
 ) -> Result<usize, TransformError> {
-    let names = [OutsideNameSchema::SCHEMA.relation];
-    let stored = StoredCrates::read_tables(db, user, &[&names[..], &LINK_TABLES].concat())?;
-    let mut new: BTreeMap<&str, Rows> = LINK_TABLES.map(|table| (table, Rows::new())).into();
+    let stored = StoredCrates::read_tables(db, user, &[SOURCE_TABLES, LINK_TABLES].concat())?;
+    let tables = LINK_TABLES.iter();
+    let mut new: BTreeMap<&str, Rows> = tables.map(|table| (*table, Rows::new())).collect();
     let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
         let (key, vals) = row.split_at(keys);
         let rows = new.get_mut(table).expect("a link table");
@@ -152,6 +177,7 @@ fn link_crate(
             db,
             packages,
             offers,
+            names: Names::OF_ITEMS,
             open: Vec::new(),
         };
         match lookup
@@ -185,6 +211,8 @@ fn link_crate(
             }
         }
     }
+    #[cfg(feature = "body_uses")]
+    code::link_code(db, packages, offers, user, &stored, &mut add)?;
 
     let mut writes = BTreeMap::new();
     let mut lists = stored.lists.clone();
@@ -204,6 +232,28 @@ fn link_crate(
     count += stored.push_changes(lists, &mut writes);
     db.import_relations(writes)?;
     Ok(count)
+}
+
+/// Where the names of a stored crate lead, for questions about its impls and those of the members that it uses.
+pub fn outside_links(db: &Db<MemStorage>, user: Uuid) -> Result<OutsideLinks, TransformError> {
+    let (links, gaps) = (
+        OutsideLinkSchema::SCHEMA.relation,
+        OutsideGapSchema::SCHEMA.relation,
+    );
+    let stored = StoredCrates::read_tables(db, user, &[links, gaps])?;
+    let mut found = OutsideLinks::default();
+    for key in stored.rows(db, table_named(links)?)?.into_keys() {
+        let items = found.items.entry(first_id(&key)?).or_default();
+        items.push(first_id(&key[1..])?);
+    }
+    let gaps = table_named(gaps)?;
+    for (key, vals) in stored.rows(db, gaps)? {
+        let cause = gaps.text(&vals, OutsideGapSchema::SCHEMA.cause())?;
+        if cause == Gap::StandardLibrary(BTreeSet::new()).columns().0 {
+            found.of_std.insert(first_id(&key)?);
+        }
+    }
+    Ok(found)
 }
 
 fn table_named(name: &str) -> Result<&'static Table, TransformError> {
@@ -313,7 +363,10 @@ impl Packages {
         stored
             .map(|dependency| dependency.id)
             .ok_or(match is_named {
-                false if ["std", "core", "alloc"].contains(&name) => Gap::StandardLibrary,
+                false if ["std", "core", "alloc"].contains(&name) => {
+                    Gap::StandardLibrary(BTreeSet::new())
+                }
+
                 _ => Gap::NotStored(missing),
             })
     }
@@ -326,10 +379,21 @@ struct Offers {
     names: HashMap<Uuid, HashMap<String, Vec<Offer>>>,
     /// The paths of `pub use other::*`, and `None` for a macro call that is not expanded.
     more: HashMap<Uuid, Vec<Option<Vec<String>>>>,
+    /// The items of types and traits.
+    #[cfg(feature = "body_uses")]
+    members: HashMap<Uuid, HashMap<String, Vec<Item>>>,
+}
+
+/// The namespaces of Rust.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Space {
+    Type,
+    Value,
+    Macro,
 }
 
 enum Offer {
-    Item { item: Item, is_type: bool },
+    Item { item: Item, space: Space },
     Outside(Vec<String>),
 }
 
@@ -341,7 +405,7 @@ struct Item {
 
 impl Offers {
     fn read(db: &Db<MemStorage>, namespace: Uuid) -> Result<Self, TransformError> {
-        let stored = StoredCrates::read_tables(db, namespace, &OFFER_TABLES)?;
+        let stored = StoredCrates::read_tables(db, namespace, OFFER_TABLES)?;
         let mut offers = Self::default();
         let schema = ExportedNameSchema::SCHEMA;
         let table = table_named(schema.relation)?;
@@ -359,7 +423,16 @@ impl Offers {
                             id: first_id(std::slice::from_ref(id))?,
                             table: table.text(&vals, schema.item_table())?,
                         },
-                        is_type: table.text(&vals, schema.space())? == "Type",
+                        space: match &table.text(&vals, schema.space())?[..] {
+                            "Type" => Space::Type,
+                            "Value" => Space::Value,
+                            "Macro" => Space::Macro,
+                            other => {
+                                return Err(TransformError::Database(format!(
+                                    "`exported_name` has the unknown space `{other}`"
+                                )));
+                            }
+                        },
                     }
                 }
             };
@@ -378,6 +451,8 @@ impl Offers {
             let more = offers.more.entry(first_id(&key)?).or_default();
             more.push(table.names(&vals, schema.outside())?);
         }
+        #[cfg(feature = "body_uses")]
+        code::read_members(db, &stored, &mut offers)?;
         Ok(offers)
     }
 }
@@ -420,8 +495,8 @@ impl Wanted {
 /// Why a path leads to no item of another package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Gap {
-    /// `std`, `core` or `alloc`, which are not read.
-    StandardLibrary,
+    /// `std`, `core` or `alloc`, which are not read, with the full paths that can be meant.
+    StandardLibrary(BTreeSet<Vec<String>>),
     /// The package is not in the database, or in another version.
     NotStored(String),
     NoLibrary(String),
@@ -435,6 +510,9 @@ enum Gap {
     MaybeFromMacro(String),
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
     InsideItem(Uuid),
+    /// The type has no such item of its own that others can see, so it is one of a trait.
+    #[cfg(feature = "body_uses")]
+    OfTrait(Uuid),
     OtherKind(Uuid),
     /// Several items fit.
     Ambiguous,
@@ -445,7 +523,8 @@ enum Gap {
 impl Gap {
     fn columns(self) -> (&'static str, Option<String>, Option<Uuid>) {
         match self {
-            Self::StandardLibrary => ("StandardLibrary", None, None),
+            Self::StandardLibrary(_) => ("StandardLibrary", None, None),
+
             Self::NotStored(package) => ("NotStored", Some(package), None),
             Self::NoLibrary(package) => ("NoLibrary", Some(package), None),
             Self::NotExported(path) => ("NotExported", Some(path), None),
@@ -453,6 +532,8 @@ impl Gap {
             Self::MaybeFromFeature(path) => ("MaybeFromFeature", Some(path), None),
             Self::MaybeFromMacro(path) => ("MaybeFromMacro", Some(path), None),
             Self::InsideItem(id) => ("InsideItem", None, Some(id)),
+            #[cfg(feature = "body_uses")]
+            Self::OfTrait(id) => ("OfTrait", None, Some(id)),
             Self::OtherKind(id) => ("OtherKind", None, Some(id)),
             Self::Ambiguous => ("Ambiguous", None, None),
             Self::Circle(path) => ("Circle", Some(path), None),
@@ -462,10 +543,28 @@ impl Gap {
 
 type Found = Result<BTreeSet<Item>, Gap>;
 
+/// Which names a path can end with.
+#[derive(Clone, Copy)]
+struct Names {
+    spaces: &'static [Space],
+    /// Also those inside a type or trait, such as `Lamp::new`.
+    #[cfg(feature = "body_uses")]
+    with_members: bool,
+}
+
+impl Names {
+    const OF_ITEMS: Self = Self {
+        spaces: &[Space::Type, Space::Value, Space::Macro],
+        #[cfg(feature = "body_uses")]
+        with_members: false,
+    };
+}
+
 struct Lookup<'a> {
     db: &'a Db<MemStorage>,
     packages: &'a Packages,
     offers: &'a mut HashMap<Uuid, Offers>,
+    names: Names,
     /// The paths that are being followed, each with the crate that has it.
     open: Vec<(Uuid, Vec<String>)>,
 }
@@ -499,9 +598,16 @@ impl Lookup<'_> {
             return Ok(Err(Gap::MaybeFromGlob(missing)));
         }
         // No glob import has the name, so it is that of the prelude.
-        let of_std = gaps.contains(&Gap::StandardLibrary);
+        let of_std = gaps.iter().filter_map(|gap| match gap {
+            Gap::StandardLibrary(paths) => Some(paths),
+            _ => None,
+        });
+        let of_std: BTreeSet<_> = of_std.flatten().cloned().collect();
         let first = gaps.into_iter().next().unwrap_or(Gap::Ambiguous);
-        Ok(Err(if of_std { Gap::StandardLibrary } else { first }))
+        Ok(Err(match of_std.is_empty() {
+            true => first,
+            false => Gap::StandardLibrary(of_std),
+        }))
     }
 
     /// The items at `path`, which is written in the crate `user`.
@@ -522,6 +628,10 @@ impl Lookup<'_> {
         };
         let package = match self.packages.named(user, name) {
             Ok(package) => package,
+            Err(Gap::StandardLibrary(_)) => {
+                let path = BTreeSet::from([path.to_vec()]);
+                return Ok(Err(Gap::StandardLibrary(path)));
+            }
             Err(gap) => return Ok(Err(gap)),
         };
         if let std::collections::hash_map::Entry::Vacant(free) = self.offers.entry(package) {
@@ -537,7 +647,7 @@ impl Lookup<'_> {
             let (mut items, mut outside) = (BTreeSet::new(), Vec::new());
             for offer in offered.into_iter().flatten() {
                 match offer {
-                    Offer::Item { item, is_type } if rest.is_empty() || *is_type => {
+                    Offer::Item { item, space } if self.fits(*space, rest) => {
                         items.insert(item.clone());
                     }
                     Offer::Item { .. } => {}
@@ -548,6 +658,10 @@ impl Lookup<'_> {
                 && let Some(item) = items.first()
             {
                 if item.table != "module" {
+                    #[cfg(feature = "body_uses")]
+                    if let (true, [name]) = (self.names.with_members, rest) {
+                        return Ok(self.offers[&package].member(item, name));
+                    }
                     return Ok(Err(Gap::InsideItem(item.id)));
                 }
                 module = item.id;
@@ -576,6 +690,14 @@ impl Lookup<'_> {
             id: module,
             table: "module".to_string(),
         }])))
+    }
+
+    /// Whether a name in `space` can stand before `rest`.
+    fn fits(&self, space: Space, rest: &[String]) -> bool {
+        match rest.is_empty() {
+            true => self.names.spaces.contains(&space),
+            false => space == Space::Type,
+        }
     }
 
     /// A name that `module` of `package` does not list.

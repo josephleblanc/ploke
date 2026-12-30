@@ -326,6 +326,22 @@ fn queries_give_the_values_of_the_rows() {
     check(&db, &expected(&Tables::read(&db)));
 }
 
+/// What a column of `body` has for each name, whose last part is its places.
+fn without_places(names: &DataValue) -> Vec<&[DataValue]> {
+    let names = names.get_slice().expect("names").iter();
+    let names = names.map(|name| match name.get_slice() {
+        Some([rest @ .., DataValue::List(places)])
+            if places
+                .iter()
+                .all(|place| matches!(place, DataValue::List(_))) =>
+        {
+            rest
+        }
+        _ => panic!("a name in another form: {name:?}"),
+    });
+    names.collect()
+}
+
 /// Every row without IDs and places, as text without spaces: tokens from a macro are printed with others.
 fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
     let mut lines = Vec::new();
@@ -340,10 +356,17 @@ fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
                     DataValue::List(all) => matches!(all.first(), Some(DataValue::Uuid(_))),
                     _ => false,
                 };
-                !is_id && !column.ends_with("span")
+                let is_place = column.ends_with("span") || &column[..] == "places";
+                !is_id && !is_place
             });
             let shown: Vec<_> = shown
-                .map(|(column, value)| format!("{column}={value}"))
+                .map(|(column, value)| match (&table[..], &column[..]) {
+                    ("body", "links" | "outside" | "gaps") => {
+                        format!("{column}={:?}", without_places(value))
+                    }
+
+                    _ => format!("{column}={value}"),
+                })
                 .collect();
             let line: String = shown.join(";").split_whitespace().collect();
             lines.push(format!("{table}: {line}"));

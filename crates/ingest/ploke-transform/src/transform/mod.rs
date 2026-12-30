@@ -11,7 +11,11 @@ use syn_parser::parser::nodes::*;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::{graph::CodeGraph, nodes::TypeDefNode, types::VisibilityKind};
 use syn_parser::resolve::module_tree::ModuleTree;
-use syn_parser::resolve::type_resolution_v2::{exports_of_library, resolve_types_of_trees};
+#[cfg(feature = "body_uses")]
+use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
+use syn_parser::resolve::type_resolution_v2::exports_of_library;
+#[cfg(not(feature = "body_uses"))]
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 use syn_parser::utils::LogStyle;
 
 // ---- local imports ----
@@ -58,10 +62,13 @@ mod crate_context;
 pub use crate_context::stored_inputs_hash;
 mod replace_crate;
 pub use replace_crate::{
-    CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, remove_crate, rows_of_crate,
+    CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, outside_links, remove_crate,
+    rows_of_crate,
 };
 mod workspace;
 // -- primary nodes --
+#[cfg(feature = "body_uses")]
+mod body_uses;
 mod consts;
 mod edges;
 mod enums;
@@ -252,9 +259,15 @@ fn write_graph(
     let mut type_relations = Vec::new();
     let mut unlinked: BTreeMap<&str, usize> = BTreeMap::new();
     let mut outside = OutsideNames::default();
-    let reports = resolve_types_of_trees(&parsed_graph, trees).map_err(|err| {
+    #[cfg(feature = "body_uses")]
+    let reports = resolve_types_and_bodies(&parsed_graph, trees);
+    #[cfg(not(feature = "body_uses"))]
+    let reports = resolve_types_of_trees(&parsed_graph, trees);
+    let reports = reports.map_err(|err| {
         TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
     })?;
+    #[cfg(feature = "body_uses")]
+    let (reports, code) = reports;
     for (tree, report) in trees.iter().zip(reports) {
         outside.add(tree, &report);
         for unresolved in tree.unresolved_imports() {
@@ -270,6 +283,8 @@ fn write_graph(
     let exports = exports_of_library(&parsed_graph, trees).map_err(|err| {
         TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
     })?;
+    #[cfg(feature = "body_uses")]
+    body_uses::transform_code(db, code, exports.as_ref())?;
 
     let mut code_graph = parsed_graph.graph;
     // The links that only the trees have: from `mod name;` to its file, and from items to imports.

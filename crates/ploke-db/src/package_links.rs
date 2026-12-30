@@ -64,7 +64,7 @@ impl LinkGap {
         "Ambiguous",
     ];
 
-    fn read(cause: &str, detail: Option<&str>) -> Result<Self, DbError> {
+    pub(crate) fn read(cause: &str, detail: Option<&str>) -> Result<Self, DbError> {
         let package = || detail.unwrap_or_default().to_string();
         Ok(match cause {
             "NotStored" => Self::NotLoaded(package()),

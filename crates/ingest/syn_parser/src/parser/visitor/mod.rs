@@ -15,11 +15,12 @@ use std::{
 use syn::visit::Visit;
 use tracing::instrument;
 mod assoc_items;
-mod attribute_processing;
+pub(in crate::parser) mod attribute_processing;
 mod attribute_processing_syn1;
+mod bodies;
 #[cfg(feature = "cfg_eval")]
 mod cfg_attr;
-mod cfg_evaluator;
+pub(in crate::parser) mod cfg_evaluator;
 #[cfg(feature = "cfg_eval")]
 pub(crate) use cfg_evaluator::AskedFeatures;
 pub use cfg_evaluator::{ActiveCfg, UnknownTriple};
@@ -29,7 +30,7 @@ mod new_words;
 pub(crate) mod rustversion;
 mod signatures;
 mod state;
-mod supported_syntax;
+pub(in crate::parser) mod supported_syntax;
 pub(crate) mod type_calls;
 mod type_processing;
 mod type_processing_syn1;
@@ -598,6 +599,11 @@ fn normalize_rewritten_graph(graph: &mut crate::parser::CodeGraph, insertion_poi
 
     for item in &mut graph.unread_items {
         item.span = remap_span_to_original(item.span, insertion_points);
+    }
+
+    // The places in them are those of the rewritten text
+    for code in &mut graph.codes {
+        *code = super::code::Code::unread(code.owner).into();
     }
 
     for node in &mut graph.foreign_types {

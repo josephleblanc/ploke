@@ -280,6 +280,13 @@ impl AttributePath {
     }
 }
 
+/// Whether an attribute in code can change or add code. That a `cfg` leaves something out is known, and what a `cfg_attr`
+/// stands for is there as attributes of its own. The tree has the names in a `derive`.
+pub(crate) fn can_change_code(attribute: &syn::Attribute) -> bool {
+    let names = AttributePath::of(attribute).names;
+    names == ["derive_const"] || !is_reserved(&names) || is_unclear(&names)
+}
+
 /// The attributes that can be macros, or that a macro reads, such as `#[serde(..)]`.
 pub(crate) fn possible_macros<'a>(
     attributes: &'a [syn::Attribute],

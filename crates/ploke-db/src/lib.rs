@@ -4,6 +4,8 @@
 extern crate self as ploke_db;
 
 pub mod bm25_index;
+#[cfg(feature = "body_uses")]
+pub mod code_uses;
 mod database;
 mod error;
 pub mod get_by_id;
