@@ -6,6 +6,8 @@ use std::sync::{Arc, OnceLock};
 
 use ploke_mbe::{DefinitionError, Edition, Rules};
 
+use ploke_core::TrackingHash;
+
 use super::Source;
 use crate::parser::nodes::MacroNodeId;
 
@@ -77,6 +79,7 @@ struct Inner {
     id: MacroNodeId,
     /// Without `r#`, which does not make it another name.
     name: String,
+    hash: TrackingHash,
     source: Source,
     rules: Range<usize>,
     builds: Builds,
@@ -90,6 +93,7 @@ impl Definition {
     pub(crate) fn new(
         id: MacroNodeId,
         name: &str,
+        hash: TrackingHash,
         source: Source,
         rules: Range<usize>,
         builds: Builds,
@@ -98,6 +102,7 @@ impl Definition {
         Self(Arc::new(Inner {
             id,
             name: name.trim_start_matches("r#").to_string(),
+            hash,
             source,
             rules,
             builds,
@@ -109,6 +114,10 @@ impl Definition {
 
     pub(super) fn id(&self) -> MacroNodeId {
         self.0.id
+    }
+
+    pub(super) fn hash(&self) -> TrackingHash {
+        self.0.hash
     }
 
     pub(super) fn name(&self) -> &str {
@@ -267,9 +276,11 @@ mod tests {
         test: true,
     };
 
+    const HASH: TrackingHash = TrackingHash(Uuid::nil());
+
     fn definition(name: &str, builds: Builds) -> Definition {
         let id = MacroNodeId::new_test(NodeId::Synthetic(Uuid::nil()));
-        Definition::new(id, name, Source::File("".into()), 0..0, builds, MARKS)
+        Definition::new(id, name, HASH, Source::File("".into()), 0..0, builds, MARKS)
     }
 
     fn is_same(found: Option<Found>, expected: &Definition) -> bool {

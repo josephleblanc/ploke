@@ -131,6 +131,10 @@ impl Packages {
         known[number as usize].clone()
     }
 
+    pub(super) fn folder(&self, number: Number) -> PathBuf {
+        self.get(number).folder.clone()
+    }
+
     pub(super) fn label(&self, number: Number) -> String {
         self.get(number).label()
     }

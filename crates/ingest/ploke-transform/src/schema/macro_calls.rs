@@ -19,6 +19,11 @@ define_schema!(MacroCallSchema {
     outcome: "String",
     // What the call made, if some of it is not in the file.
     made_text: "String?",
+    // Which bytes of `made_text` stand in the call that is written in the file: `[made, made, file, file]`.
+    written: "[[Int; 4]]",
+    // The items in `item_of_call` with this call, and the calls with it as `outer_id`.
+    item_ids: "[Uuid]",
+    inner_ids: "[Uuid]",
 });
 
 // Why the items of a call are not in the graph. A call with `outcome` "Gap" has one row, the others none.
@@ -39,4 +44,16 @@ define_schema!(ItemOfCallSchema {
     call_id: "Uuid",
     // The bytes of the item in `macro_call.made_text`. Null if its text is in the file.
     made_span: "[Int; 2]?",
+});
+
+// The macros that the calls of a crate use. The crate comes first, as every row of a crate is found by the ID it
+// starts with. If the package at `package_root` is stored too and its macro has another `tracking_hash` by now,
+// what the calls made is outdated.
+define_schema!(UsedMacroSchema {
+    "used_macro" keyed_by [namespace, macro_id, package_root],
+    namespace: "Uuid",
+    macro_id: "Uuid",
+    package_root: "String",
+    macro_hash: "Uuid",
+    call_ids: "[Uuid]",
 });

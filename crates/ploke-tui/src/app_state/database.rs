@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     ops::ControlFlow,
     path::{Path, PathBuf},
     time::Instant,
@@ -20,7 +20,10 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_error::DomainError;
 use ploke_rag::TokenBudget;
 use serde::{Deserialize, Serialize};
-use syn_parser::{discovery::workspace::try_parse_manifest, error::SynParserError};
+use syn_parser::{
+    discovery::workspace::try_parse_manifest, error::SynParserError,
+    resolve::module_tree::PathNormalize as _,
+};
 use tokio::sync::oneshot;
 use tracing::{debug, error, info, trace, warn};
 
@@ -1481,7 +1484,22 @@ pub(super) async fn scan_for_change(
     Ok(())
 }
 
+/// The loaded packages whose macro calls used a macro of another loaded package that is different now. Their own files
+/// did not change.
+async fn users_of_changed_macros(
+    state: &Arc<AppState>,
+) -> Result<Vec<LoadedCrateScanTarget>, ploke_error::Error> {
+    let outdated = ploke_db::macro_calls::outdated_users(&state.db)?;
+    if outdated.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (_, mut targets) = loaded_crate_targets(state).await?;
+    targets.retain(|target| outdated.contains(&target.root_path.normalize()));
+    Ok(targets)
+}
+
 /// Scans each of `targets` and returns the changed files, or `None` if there are none.
+/// Then come the packages that use a macro which changed with that.
 /// What changed is embedded again, once for all of them. If one cannot be scanned, the others are still, and the first
 /// error is returned; each is sent as an event.
 async fn scan_targets(
@@ -1492,7 +1510,18 @@ async fn scan_targets(
     let mut changed_paths = Vec::new();
     let mut changed_crates = Vec::new();
     let mut failed = None;
-    for target in targets {
+    let mut targets = VecDeque::from(targets);
+    let mut users = HashSet::new();
+    loop {
+        let Some(target) = targets.pop_front() else {
+            // Each package once, so that this ends
+            let found = users_of_changed_macros(state).await?.into_iter();
+            targets.extend(found.filter(|user| users.insert(user.crate_id)));
+            if targets.is_empty() {
+                break;
+            }
+            continue;
+        };
         let (target_tx, target_rx) = oneshot::channel();
         if let Err(error) = scan_for_change_target(state, event_bus, &target, target_tx).await {
             failed.get_or_insert(error);

@@ -56,6 +56,7 @@ pub mod get_code_edges;
 pub mod insert_rust_item;
 pub mod list_dir;
 mod lookup_support;
+pub mod macro_info;
 pub mod ns_patch;
 pub mod ns_read;
 pub mod ui;
