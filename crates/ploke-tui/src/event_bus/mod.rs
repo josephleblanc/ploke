@@ -99,13 +99,8 @@ pub async fn run_event_bus(event_bus: Arc<EventBus>) -> Result<()> {
                             continue;
                         }
                         IndexStatus::Failed(err) => {
-                            let message = format!(
-                                "Indexing failed: {}. {}",
-                                err, INDEXING_FAILURE_CONTAINMENT_NOTE
-                            );
-                            tracing::warn!("{}", message);
-                            // Temporary containment path: surface the setup failure without
-                            // letting the runtime stall or silently time out.
+                            let message = format!("Indexing failed: {err}");
+                            tracing::warn!("{message}. {INDEXING_FAILURE_CONTAINMENT_NOTE}");
                             event_bus.send(AppEvent::Error(ErrorEvent {
                                 message,
                                 severity: ErrorSeverity::Warning,
@@ -311,8 +306,7 @@ mod tests {
         match error_event {
             AppEvent::Error(error) => {
                 assert!(matches!(error.severity, ErrorSeverity::Warning));
-                assert!(error.message.contains("Indexing failed: boom"));
-                assert!(error.message.contains("before the next release"));
+                assert_eq!(error.message, "Indexing failed: boom");
             }
             other => panic!("expected AppEvent::Error, got {:?}", other),
         }
