@@ -246,7 +246,7 @@ async fn assert_found_by_meaning(label: &str, indexed: &Indexed) {
     let rows = db.raw_query(&script).expect("vectors").rows;
     assert!(!rows.is_empty(), "{label}: no vectors");
     let script = |ty: NodeType| format!("?[id] := *{} {{ id @ 'NOW' }}", ty.relation_str());
-    let kinds = NodeType::primary_nodes().into_iter().map(script);
+    let kinds = NodeType::primary_and_assoc_nodes().into_iter().map(script);
     let present: BTreeSet<_> = kinds
         .flat_map(|script| db.raw_query(&script).expect("items").rows)
         .map(|row| to_uuid(&row[0]).expect("an ID"))
@@ -261,7 +261,7 @@ async fn assert_found_by_meaning(label: &str, indexed: &Indexed) {
             panic!("{label}: not a vector: {row:?}");
         };
         let vector = vector.to_vec();
-        for kind in NodeType::primary_nodes() {
+        for kind in NodeType::primary_and_assoc_nodes() {
             let everywhere = RetrievalScope::LoadedWorkspace;
             let hits = search_similar(db, vector.clone(), 100, 200, everywhere, kind);
             found.extend(hits.expect("search").into_iter().map(|hit| hit.id));
