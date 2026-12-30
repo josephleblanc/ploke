@@ -3,16 +3,26 @@
 use ploke_core::Answer;
 use syn_parser::{
     parser::{graph::GraphAccess, nodes::TypeDefNode},
-    resolve::impls::{AssocId, CodeOwner, Runs, impls_of_trees},
+    resolve::impls::{AssocId, CodeOwner, Member, OutsideLinks, Runs},
 };
 
 use super::impls_of_type::parse;
 
 /// Whether ploke is sure that `Lamp::go()` and `lamp.go()` are the `go` of a trait.
 fn are_of_trait(lib: &str) -> [bool; 2] {
+    are_built(lib, true)
+}
+
+/// The same, for the package with its tests or without them.
+fn are_built(lib: &str, has_tests: bool) -> [bool; 2] {
     let lib = format!("pub struct Lamp; pub struct PlokeAsk(Lamp); {lib}");
     let (graph, trees) = parse(&lib);
-    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let package = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+    let package = match has_tests {
+        true => package,
+        false => package.without_tests(),
+    };
+    let impls = package.impls(&[]).expect("impls").remove(0);
     let mut asks = graph.defined_types().iter().filter_map(|node| match node {
         TypeDefNode::Struct(node) if node.name == "PlokeAsk" => Some(node),
         _ => None,
@@ -77,6 +87,15 @@ fn a_hidden_impl_can_make_another_count() {
         "fn a() { impl Near for Lamp {} }",
         "fn a() { impl<T> Near for T {} }",
         "fn a() { struct T; impl<T> Near for T {} }",
+        "fn a() { use crate::Near as Other; impl Other for Lamp {} }",
+        "use crate::Near as Other; type Own = Lamp; fn a() { impl Other for Own {} }",
+        "fn a() { struct Lamp; { use crate::Lamp; impl Near for Lamp {} } }",
+        "fn a() { mod m { use super::*; impl Near for Lamp {} } }",
+        "mod m { pub use crate::Near; } use m::*; fn a() { impl Near for Lamp {} }",
+        "pub trait Has { type Out; } impl Has for u8 { type Out = Lamp; } fn a() { impl Near for <u8 as Has>::Out {} }",
+        // The macro can make another `Near`, or another `Lamp`.
+        "fn a() { http::make!(Lamp Near); impl Near for Lamp {} }",
+        "fn a() { impl Near for http::same!(Lamp) {} }",
     ] {
         assert_eq!(
             are_of_trait(&format!("{NEAR} {hidden}")),
@@ -104,5 +123,69 @@ fn what_stays_in_the_code_changes_nothing_outside() {
             [true; 2],
             "{hidden}"
         );
+    }
+}
+
+/// A header says for which trait and type an impl is, so other questions do not depend on it.
+#[test]
+fn a_hidden_impl_counts_for_its_header() {
+    for hidden in [
+        "fn a() { impl std::fmt::Display for Lamp { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } }",
+        // What `bitflags!` makes.
+        "fn a() { impl http::__private::core::fmt::Binary for Lamp { fn fmt(&self) {} } }",
+        "pub struct Desk; fn a() { impl Near for Desk {} }",
+        "pub struct Desk; fn a() { impl Desk { pub fn go(&self) {} } }",
+        "pub struct Desk; fn a() { impl http::Shine for Desk { fn go(&self) {} } }",
+        "fn a() { impl<T> Near for Vec<T> {} }",
+        "fn a() { impl Near for (Lamp, Lamp) {} }",
+        "pub struct Of<T>(T); fn a() { impl Near for Of<Lamp> {} }",
+        "pub trait Other {} fn a() { impl<T> Other for T {} }",
+        "fn a() { impl Lamp { pub fn stay(&self) {} } }",
+    ] {
+        assert_eq!(
+            are_of_trait(&format!("{NEAR} {hidden}")),
+            [true; 2],
+            "{hidden}"
+        );
+    }
+    for hidden in [
+        // The trait has this method, or a name leads to it that is not known.
+        "fn a() { impl http::Shine for Lamp { fn go(&self) {} } }",
+        "fn a() { impl http::Shine for &Lamp { fn go(self) {} } }",
+        "fn a() { impl<T> http::Shine for T { fn go(&self) {} } }",
+    ] {
+        assert_eq!(
+            are_of_trait(&format!("{NEAR} {hidden}")),
+            [false; 2],
+            "{hidden}"
+        );
+    }
+}
+
+/// What only tests have is not in the library that others use.
+#[test]
+fn tests_can_be_left_out() {
+    for hidden in [
+        "#[cfg(test)] mod tests { fn a() { http::make!(Lamp); } }",
+        "#[cfg(test)] mod tests { mod inner { http::make!(Lamp); } }",
+        "#[test] fn a() { http::make!(Lamp); }",
+        "#[cfg(test)] http::make!(Lamp);",
+        "#[cfg(test)] fn a() { impl Near for crate::Lamp {} }",
+        "#[cfg(all(test, not(windows)))] fn a() { impl Lamp { pub fn go(&self) {} } }",
+        "#[cfg(test)] impl Lamp { pub fn go(&self) {} }",
+        "impl Lamp { #[cfg(test)] fn a() { http::make!(Lamp); } }",
+        "#[cfg(test)] impl Near for Lamp {}",
+    ] {
+        let lib = format!("{NEAR} {hidden}");
+        assert_eq!(are_built(&lib, true), [false; 2], "{hidden}");
+        assert_eq!(are_built(&lib, false), [true; 2], "{hidden}");
+    }
+    for hidden in [
+        "#[cfg(any(test, not(windows)))] fn a() { http::make!(Lamp); }",
+        "#[cfg(not(test))] fn a() { http::make!(Lamp); }",
+        "mod tests { http::make!(Lamp); }",
+    ] {
+        let lib = format!("{NEAR} {hidden}");
+        assert_eq!(are_built(&lib, false), [false; 2], "{hidden}");
     }
 }

@@ -827,6 +827,9 @@ impl<'a> Impls<'a> {
         }
         let mut solver = Solver::new(self, &site.known);
         let steps = self.steps_in(&mut solver, ty)?;
+        if let Some(doubt) = self.named_in_code(search.name, &steps.types) {
+            return Ok(Answer::new(Candidates::default(), vec![doubt]));
+        }
         if let Some(found) = by_name {
             // `x: impl fmt::Debug` has `x.fmt()` though nothing in scope does.
             let mut has_it = false;
@@ -1020,6 +1023,9 @@ impl<'a> Impls<'a> {
         let mut solver = Solver::new(self, &site.known);
         let ty = solver.open_as_vars(ty);
         let ty = solver.normal(&ty)?;
+        if let Some(doubt) = self.named_in_code(name, std::slice::from_ref(&ty)) {
+            return Ok(Answer::new(Candidates::default(), vec![doubt]));
+        }
         let mut site = site.clone();
         let steps = Steps {
             end: match ty {
@@ -1085,14 +1091,14 @@ impl<'a> Impls<'a> {
     /// The answer if the name alone gives it.
     fn by_name(&self, site: &CodeSite<'a>, search: &mut Search<'_>) -> Option<Meant> {
         let name = search.name;
-        if let Some(doubt) = self.in_code.named(name) {
-            return Some(Answer::new(Candidates::default(), vec![doubt]));
-        }
-
         search.unread = self.without_node();
         search.can_be_foreign = self.methods.foreign.contains_key(name);
         // Which one of `std` it is, only the type says.
-        if self.methods.has(name) || search.can_be_foreign || self.links.known.is_whole() {
+        if self.methods.has(name)
+            || search.can_be_foreign
+            || self.links.known.is_whole()
+            || self.in_code.has_name(name)
+        {
             return None;
         }
         // The impl of a trait of `std` can be ours: `lamp.clone()`.
@@ -1766,7 +1772,7 @@ impl<'a> Impls<'a> {
         let derives = derives.flat_map(|(_, calls)| calls);
         let calls = self.unread.calls.iter().chain(derives).min();
         let calls = calls.copied().map(Doubt::Macro).into_iter();
-        calls.chain(self.in_code.of_trait()).for_each(add);
+        calls.chain(self.listed_in_code(key)).for_each(add);
         let (is_offered, last) = match key {
             TraitKey::Own(id) => {
                 let node = self.links.trait_nodes[id];
@@ -1795,7 +1801,7 @@ impl<'a> Impls<'a> {
     }
 
     /// Whether two names can be the same trait, as in `Solver::is_same_trait`.
-    fn can_be_same(&self, a: &TraitKey, b: &TraitKey) -> bool {
+    pub(super) fn can_be_same(&self, a: &TraitKey, b: &TraitKey) -> bool {
         match (a, b) {
             (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
                 a.is_empty() || b.is_empty() || a.last() == b.last()

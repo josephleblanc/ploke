@@ -856,6 +856,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         })
     }
 
+    /// The trait and the type of an impl in the code. `None`: a trait that cannot be looked up.
+    pub(super) fn header(
+        &self,
+        of_trait: Option<PathId>,
+        of: TypeRefId,
+    ) -> Known<(Option<TraitRef>, Ty)> {
+        let ty = self.type_of(of)?;
+        let of_trait = match of_trait.map(|id| &self.code[id]) {
+            Some(path) => self.trait_at(path, path.names.len(), &ty)?,
+            None => None,
+        };
+        Ok((of_trait, ty))
+    }
+
     /// The trait that the first `count` names of `path` are.
     fn trait_at(&self, path: &'g Path, count: usize, subject: &Ty) -> Known<Option<TraitRef>> {
         let names: Vec<_> = self

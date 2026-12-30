@@ -18,6 +18,7 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
     scope: Scope<'w, 'r, 'a, 'g>,
     code: &'g Code,
     found: Named<'g>,
+    headers: Vec<Header<'g>>,
 }
 
 /// See [`BodyReport`].
@@ -32,11 +33,12 @@ pub(super) fn uses_in<'g, 'a>(
     names: &Names<'_, 'a>,
     site: Site<'_>,
     code: &'g Code,
-) -> Result<Named<'g>, SynParserError> {
+) -> Result<(Named<'g>, Vec<Header<'g>>), SynParserError> {
     let mut walk = Walk {
         scope: Scope::new(names, site, code),
         code,
         found: Named::default(),
+        headers: Vec::new(),
     };
     for param in &code.params {
         walk.pat(param.pat)?;
@@ -48,7 +50,7 @@ pub(super) fn uses_in<'g, 'a>(
     let mut found = walk.found;
     found.uses.sort_by_key(|one| (one.place, one.kind));
     found.locals.sort_unstable();
-    Ok(found)
+    Ok((found, walk.headers))
 }
 
 impl<'g> Walk<'_, '_, '_, 'g> {
@@ -532,6 +534,13 @@ impl<'g> Walk<'_, '_, '_, 'g> {
                         walk.path(id, UseKind::Impl, Namespace::Type)
                     })?;
                     walk.subject(*of)?;
+                    let (named, self_type) = walk.scope.header(*of_trait, *of)?;
+                    walk.headers.push(Header {
+                        item,
+                        has_trait: of_trait.is_some(),
+                        of_trait: named,
+                        self_type,
+                    });
 
                     items.iter().try_for_each(|item| walk.inner_item(item))
                 }

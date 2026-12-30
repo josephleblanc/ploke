@@ -15,12 +15,12 @@ use std::sync::Arc;
 use ploke_core::Answer;
 
 use super::super::impls::{
-    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, Ty, TypeKey,
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty, TypeKey,
 };
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
-use crate::parser::code::{Code, LocalId, PathId};
+use crate::parser::code::{Code, Item, LocalId, PathId};
 use crate::parser::nodes::{
     DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind,
     MethodNodeId, OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId,
@@ -317,11 +317,42 @@ fn uses_in_target<'g>(
     let codes = codes.par_iter();
     let uses = codes.map(|code| {
         let site = Site::of(names.names, code);
-        site.map(|site| walk::uses_in(names, site, code))
+        site.map(|site| walk::uses_in(names, site, code).map(|(uses, _)| uses))
             .transpose()
     });
     // Code can be nested deeply, above all what macros make
     parse_threads()?.install(|| uses.collect())
+}
+
+/// The header of an impl in the code.
+pub(in crate::resolve) struct Header<'g> {
+    pub item: &'g Item,
+    pub has_trait: bool,
+    /// `None` if it is not known which one it is.
+    pub of_trait: Option<TraitRef>,
+    /// Open where a name is not known for certain, and for a parameter.
+    pub self_type: Ty,
+}
+
+/// Those in `code`, or none if it is not in the target of `names`.
+pub(in crate::resolve) fn headers_in<'g>(
+    names: &TypeRelationResolver<'_>,
+    impls: &Impls<'_>,
+    code: &'g Code,
+) -> Result<Vec<Header<'g>>, SynParserError> {
+    let Some(site) = Site::of(names, code) else {
+        return Ok(Vec::new());
+    };
+    // No name of a trait or type depends on them.
+    let (enums, small) = (HashMap::new(), HashSet::new());
+    let names = Names {
+        names,
+        impls,
+        enums: &enums,
+        small: &small,
+    };
+    let headers = || walk::uses_in(&names, site, code).map(|(_, headers)| headers);
+    parse_threads()?.install(headers)
 }
 
 /// What other packages can name of the types and traits of the library. As in rustc, an item that they cannot see is as if it

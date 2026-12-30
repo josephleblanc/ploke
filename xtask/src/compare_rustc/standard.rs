@@ -54,7 +54,8 @@ pub fn impls_of_trees<'a>(
     graph: &'a ParsedCodeGraph,
     trees: &'a [ModuleTree],
 ) -> Result<Vec<Impls<'a>>, SynParserError> {
-    let package = Member::read(graph, trees, OutsideLinks::default())?;
+    // rustc is asked about the library as it is without tests.
+    let package = Member::read(graph, trees, OutsideLinks::default())?.without_tests();
     match WHOLE.get() {
         Some(record) => package.impls_with(&[], record),
         None => package.impls(&[]),
