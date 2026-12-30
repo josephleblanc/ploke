@@ -142,7 +142,7 @@ fn a_target_that_cannot_be_read_is_left_out_unless_it_is_a_product() {
     );
     assert!(skipped(&output).is_empty());
 
-    // The root of a target, a file that it uses, one that is missing, and two items with one ID.
+    // The root of a target, a file that it uses, and two items with one ID.
     let bad = [
         (vec![("tests/bad.rs", broken)], "bad.rs"),
         (
@@ -151,10 +151,6 @@ fn a_target_that_cannot_be_read_is_left_out_unless_it_is_a_product() {
                 ("tests/helper/mod.rs", broken),
             ],
             "mod.rs",
-        ),
-        (
-            vec![("examples/bad.rs", "#[path = \"gone.rs\"]\nmod gone;\n")],
-            "",
         ),
         (
             vec![(

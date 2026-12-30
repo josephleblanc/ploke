@@ -19,21 +19,22 @@ pub struct UnreadItem {
 }
 
 /// Why an item is not in the graph.
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum UnreadCause {
     /// Syntax of a newer Rust, or what only an attribute macro turns into Rust, such as `const LIMIT: u8;` in an `impl`.
     #[error("its syntax is not known")]
     Syntax,
-    /// `mod name;` without `name.rs` and `name/mod.rs`. The module is in the graph, without items.
-    #[error("the package has no file for it")]
-    NoFile,
+    /// `mod name;` without a file in the package, and those that it can stand for, from the folder of the package:
+    /// `name.rs` and `name/mod.rs`, or the one of its `#[path]`. The module is in the graph, without items.
+    #[error("the package has no file for it ({})", .0.iter().map(|file| format!("`{}`", file.display())).collect::<Vec<_>>().join(" or "))]
+    NoFile(Vec<PathBuf>),
 }
 
 impl UnreadCause {
-    pub fn kind_str(self) -> &'static str {
+    pub fn kind_str(&self) -> &'static str {
         match self {
             Self::Syntax => "Syntax",
-            Self::NoFile => "NoFile",
+            Self::NoFile(_) => "NoFile",
         }
     }
 }

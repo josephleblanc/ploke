@@ -58,9 +58,9 @@ fn format_unread_item(item: &UnreadItem) -> String {
         ItemSpan::Written { .. } => "",
         ItemSpan::Made { .. } => " that a macro call makes",
     };
-    let lost = match item.cause {
+    let lost = match &item.cause {
         UnreadCause::Syntax => "It",
-        UnreadCause::NoFile => "What should be in it",
+        UnreadCause::NoFile(_) => "What should be in it",
     };
     format!(
         "Left out an item{origin} in {file}, because {cause}: {text}\n{lost} cannot be found or edited by name. The rest of the crate is up to date.",
@@ -220,7 +220,7 @@ mod lost;
              # [given (later)] const LIMIT : u8 ;",
             "Left out an item that a macro call makes in src/lib.rs, because its syntax is not known: \
              trait Quick = Send ;",
-            "Left out an item in src/lib.rs, because the package has no file for it: mod lost ;",
+            "Left out an item in src/lib.rs, because the package has no file for it (`src/lost.rs` or `src/lost/mod.rs`): mod lost ;",
         ];
         let lost = ["It", "It", "What should be in it"];
         for ((message, first), lost) in messages[1..].iter().zip(expected).zip(lost) {

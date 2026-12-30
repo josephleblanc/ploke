@@ -71,10 +71,6 @@ pub enum ModuleTreeError {
     #[error("ModuleId not found in ModuleTree.modules: {0}")]
     ModuleNotFound(ModuleNodeId),
 
-    // --- For `#[path]` ---
-    #[error("Module definition not found for path attribute target: {0}")]
-    ModuleKindinitionNotFound(String), // Store detailed message
-
     // --- NEW VARIANT ---
     #[error("Shortest public path resolution failed for external item re-export: {0}")]
     ExternalItemNotResolved(AnyNodeId),

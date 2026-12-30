@@ -424,9 +424,6 @@ impl From<ModuleTreeError> for SynParserError {
                 "Module with ID {} not found in ModuleTree.modules map.",
                 module_id
             )),
-            ModuleTreeError::ModuleKindinitionNotFound(msg) => {
-                SynParserError::InternalState(format!("ModuleTree processing error: {}", msg))
-            }
             ModuleTreeError::ExternalItemNotResolved(id) => {
                 SynParserError::ExternalItemNotResolved(id)
             }

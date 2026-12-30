@@ -7,7 +7,7 @@ use itertools::Itertools as _;
 use ploke_error::DiagnosticInfo as _;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::nodes::GraphNode as _;
-use syn_parser::parser::nodes::{CallOutcome, ItemSpan, MacroCall};
+use syn_parser::parser::nodes::{CallOutcome, ItemSpan, MacroCall, UnreadCause};
 use syn_parser::{GraphAccess, ParsedCodeGraph, try_run_phases_and_merge};
 
 const EDITIONS: [&str; 2] = ["2015", "2021"];
@@ -267,15 +267,15 @@ fn a_module_in_an_included_file_is_found_beside_that_file() {
     }
 }
 
-/// Also in an included file: without the `cfg`, rustc and ploke refuse each of these.
+/// Also in an included file: without the `cfg`, rustc refuses each of these, and ploke lists the missing one.
 #[test]
 fn a_module_that_is_switched_off_needs_no_file() {
     for edition in EDITIONS {
         let lists = [
-            ("src/list.rs", "#[path = \"gone.rs\"] mod gone;"),
-            ("parts/list.rs", "mod broken;"),
+            ("src/list.rs", "#[path = \"gone.rs\"] mod gone;", false),
+            ("parts/list.rs", "mod broken;", true),
         ];
-        for (file, module) in lists {
+        for (file, module, is_refused) in lists {
             let package = |cfg: &str| {
                 let list = format!("{cfg}{module}\npub fn listed() {{}}\n");
                 let library = format!("include!(\"../{file}\");\n");
@@ -291,8 +291,56 @@ fn a_module_that_is_switched_off_needs_no_file() {
             assert_eq!(functions(&off.parse()), ["listed"], "edition {edition}");
             let on = package("");
             assert_ne!(on.rustc(), "", "edition {edition}");
-            assert!(try_run_phases_and_merge(on.path()).is_err());
+            match is_refused {
+                true => assert!(try_run_phases_and_merge(on.path()).is_err()),
+                false => assert_eq!(on.parse().unread_items().len(), 1, "edition {edition}"),
+            }
         }
+    }
+}
+
+/// For rustc a missing file is an error, wherever it should be. Here it costs that module, and the user is told.
+#[test]
+fn a_missing_file_is_listed_with_its_name() {
+    for edition in EDITIONS {
+        let lines = [
+            ("#[path = \"gone.rs\"] mod inside;\n", "gone.rs"),
+            (
+                "#[path = \"../../gone.rs\"] mod outside;\n",
+                "../../gone.rs",
+            ),
+            ("mod plain;\n", "plain.rs"),
+            ("include!(\"parts/list.rs\");\n", "parts/listed.rs"),
+            ("pub fn kept() {}\n", ""),
+        ];
+        let package = Package::new(
+            edition,
+            &[
+                ("src/lib.rs", lines.map(|line| line.0).concat().as_bytes()),
+                ("src/parts/list.rs", b"mod listed;\n"),
+            ],
+        );
+        let graph = package.parse();
+        assert_eq!(functions(&graph), ["kept"], "edition {edition}");
+        let causes = graph.unread_items().iter().map(|item| match &item.cause {
+            UnreadCause::NoFile(_) => {
+                let text = item.cause.to_string();
+                text.trim_start_matches("the package has no file for it ")
+                    .to_string()
+            }
+            other => panic!("{other}"),
+        });
+        assert_eq!(
+            causes.sorted().collect::<Vec<_>>(),
+            [
+                "(`../gone.rs`)",
+                "(`src/gone.rs`)",
+                "(`src/parts/listed.rs` or `src/parts/listed/mod.rs`)",
+                "(`src/plain.rs` or `src/plain/mod.rs`)",
+            ],
+            "edition {edition}"
+        );
+        package.check_error_of_each(&lines[..4]);
     }
 }
 

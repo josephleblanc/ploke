@@ -7,7 +7,7 @@ use crate::{
     parser::nodes::{AnyTypeId, CallGap, CallOutcome, MacroCall},
     resolve::{
         PruningResult, TreeRelation,
-        module_files::{ModuleFiles, ModuleIndex},
+        module_files::{MissingFiles, ModuleFiles, ModuleIndex},
         module_tree::{ModuleTree, PathNormalize},
         type_resolution_v2::TypeRelationResolver,
         unresolved::GraphIndex,
@@ -444,10 +444,14 @@ impl ParsedCodeGraph {
 
         let mut trees = Vec::with_capacity(roots.len());
         let mut skipped = Vec::new();
+        let mut missing = MissingFiles::default();
         let index = ModuleIndex::new(&merged);
         for root in roots {
             match merged.tree_of_target(&root, &index, &parts, suspects.as_deref()) {
-                Ok(tree) => trees.push(tree),
+                Ok((tree, files)) => {
+                    trees.push(tree);
+                    missing.extend(files);
+                }
                 Err(error) if products.contains(&root) => return Err(error),
                 Err(error) => skipped.push(SkippedTarget { root, error }),
             }
@@ -470,7 +474,7 @@ impl ParsedCodeGraph {
         let types = &mut merged.graph.type_graph;
         types.retain(|node| !unnamed_types.contains(&node.id()));
         merged.take_module_paths(&trees);
-        merged.list_modules_without_file(&trees)?;
+        merged.list_modules_without_file(missing, &trees)?;
         unique::check_unique(&merged)?;
 
         let index = GraphIndex::new(&merged);
@@ -498,13 +502,14 @@ impl ParsedCodeGraph {
     /// these files, if one of their IDs is there twice.
     ///
     /// With all files for each target, a package with many tests would take their number times its size.
+    /// Also gives the `mod name;` lines without a file.
     fn tree_of_target(
         &self,
         root: &Path,
         index: &ModuleIndex<'_>,
         parts: &[FilePart],
         suspects: Option<&[Self]>,
-    ) -> Result<ModuleTree, SynParserError> {
+    ) -> Result<(ModuleTree, MissingFiles), SynParserError> {
         if let Some(error) = self.unparsed_files.get(&root.normalize()) {
             return Err(error.clone());
         }
@@ -524,7 +529,7 @@ impl ParsedCodeGraph {
             let used = used.map(|(file, _)| file.clone()).collect();
             unique::check_unique(&Self::merge_union_all_roots(used)?)?;
         }
-        Ok(tree)
+        Ok((tree, files.into_missing()))
     }
 
     /// The tree of the package's library, which the other targets can name.
@@ -549,7 +554,11 @@ impl ParsedCodeGraph {
     }
 
     /// rustc stops at a `mod name;` that has no file. Here the rest of the package counts, and the module is listed.
-    fn list_modules_without_file(&mut self, trees: &[ModuleTree]) -> Result<(), SynParserError> {
+    fn list_modules_without_file(
+        &mut self,
+        mut missing: MissingFiles,
+        trees: &[ModuleTree],
+    ) -> Result<(), SynParserError> {
         let links = trees.iter().flat_map(|tree| tree.tree_relations());
         let with_file: FxHashSet<_> = links
             .filter_map(|link| match *link.rel() {
@@ -573,7 +582,11 @@ impl ParsedCodeGraph {
             .root_path;
         let mut items = Vec::new();
         for module in self.modules() {
-            if module.is_file_based() || module.is_inline() || with_file.contains(&module.id) {
+            let Some(files) = missing.remove(&module.id) else {
+                continue;
+            };
+            // It has one in another target.
+            if with_file.contains(&module.id) {
                 continue;
             }
             let around = |id: ModuleNodeId| parents.get(&id.to_pid()).copied();
@@ -585,13 +598,18 @@ impl ParsedCodeGraph {
                     module.name, module.id
                 )));
             };
+            let files = files.iter().map(|file| {
+                let file = PackagePath::new(package, file)?;
+                Ok(file.as_path().to_path_buf())
+            });
+            let files = files.collect::<Result<_, SynParserError>>()?;
             items.push(UnreadItem {
                 text: format!("mod {} ;", module.name),
                 file: PackagePath::new(package, file)?.as_path().to_path_buf(),
                 owner: MacroCallOwner::Module(owner),
                 span: module.span,
                 cfgs: module.cfgs.clone(),
-                cause: UnreadCause::NoFile,
+                cause: UnreadCause::NoFile(files),
             });
         }
         self.graph.unread_items.extend(items);

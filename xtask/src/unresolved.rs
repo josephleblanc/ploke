@@ -120,9 +120,9 @@ fn gaps(dir: &Path) -> Result<(Vec<Gap>, [(&'static str, usize); 6]), XtaskError
     }));
     gaps.extend(graph.unread_items().iter().map(|item| Gap {
         kind: "item",
-        cause: match item.cause {
+        cause: match &item.cause {
             UnreadCause::Syntax => "syntax not known",
-            UnreadCause::NoFile => "module without a file",
+            UnreadCause::NoFile(_) => "module without a file",
         },
         text: item.text.clone(),
     }));

@@ -30,7 +30,11 @@ pub(crate) struct ModuleFiles {
     paths: FxHashMap<ModuleNodeId, Vec<String>>,
     /// From each `mod name;` to its file.
     links: Vec<SyntacticRelation>,
+    missing: MissingFiles,
 }
+
+/// For each `mod name;` without a file, those that it can stand for.
+pub(crate) type MissingFiles = FxHashMap<ModuleNodeId, Vec<PathBuf>>;
 
 /// Where the files of the modules declared in a module are.
 #[derive(Clone)]
@@ -284,14 +288,13 @@ impl ModuleFiles {
                             });
                         }
                         (Some(found), None) => file = Some((*found, place)),
-                        (None, _) if attr.is_some() => {
-                            missing_path_attr(child, &candidate, root_file)?;
-                        }
                         (None, found) => file = found,
                     }
                 }
                 let Some((file, place)) = file else {
                     // `ParsedCodeGraph::merge_targets` lists it.
+                    let files = place.files_of(child)?.into_iter().map(|(file, _)| file);
+                    found.missing.insert(child.id, files.collect());
                     continue;
                 };
                 found.links.push(match attr {
@@ -329,6 +332,10 @@ impl ModuleFiles {
         &self.links
     }
 
+    pub(crate) fn into_missing(self) -> MissingFiles {
+        self.missing
+    }
+
     pub(crate) fn has(&self, module: ModuleNodeId) -> bool {
         self.paths.contains_key(&module)
     }
@@ -336,25 +343,4 @@ impl ModuleFiles {
     pub(crate) fn reached(&self) -> FxHashSet<ModuleNodeId> {
         self.paths.keys().copied().collect()
     }
-}
-
-/// Files outside the package are not read, and published packages can lack those outside the folder of the
-/// root file, so only a file inside that folder must exist.
-fn missing_path_attr(
-    module: &ModuleNode,
-    file: &Path,
-    root_file: &Path,
-) -> Result<(), ModuleTreeError> {
-    if root_file
-        .parent()
-        .is_some_and(|source| file.starts_with(source))
-    {
-        return Err(ModuleTreeError::ModuleKindinitionNotFound(format!(
-            "`{}` of `mod {};` ({})",
-            file.display(),
-            module.name,
-            module.id
-        )));
-    }
-    Ok(())
 }
