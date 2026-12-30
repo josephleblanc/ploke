@@ -723,6 +723,8 @@ ints! {
     impl fmt::UpperHex for N {}
     impl fmt::Octal for N {}
     impl fmt::Binary for N {}
+    impl fmt::LowerExp for N {}
+    impl fmt::UpperExp for N {}
     impl str::FromStr for N {
         type Err = num::ParseIntError;
     }

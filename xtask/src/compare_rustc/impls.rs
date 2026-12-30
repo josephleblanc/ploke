@@ -42,6 +42,11 @@ const PALETTE: [&str; 6] = [
 /// The package for questions about `std` alone.
 pub const STANDARD: &str = "std";
 
+const BUILT_IN: [&str; 18] = [
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32",
+    "f64", "bool", "char", "str", "!",
+];
+
 const STANDARD_LIBRARY: &str = "#![allow(dead_code)]
 pub struct Lamp;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -100,13 +105,23 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     check(&copy)?;
     let questions = match package {
         STANDARD => {
-            // `std_items.rs` says that it has each `Deref`, so all of these are asked.
-            let is_deref = |asked: &Question| asked.of_trait.starts_with("::std::ops::Deref");
-            let (mut all, rest) = of_standard(&copy).into_iter().partition(is_deref);
+            // `std_items.rs` says that it has each `Deref` and all impls of the built-in types, so all of these are asked.
+            let is_whole = |asked: &Question| {
+                asked.of_trait.starts_with("::std::ops::Deref")
+                    || BUILT_IN.contains(&asked.ty.as_str())
+            };
+            let (mut all, rest) = of_standard(&copy).into_iter().partition(is_whole);
             Vec::append(&mut all, &mut some_of(rest, MOST_OF_STANDARD));
             all
         }
-        _ => questions(&copy)?,
+        _ => {
+            // rustc says nothing of a module that is not compiled, so both answers would count as right there.
+            let mut all = questions(&copy)?;
+            let places = all.iter().map(|asked| asked.place.clone()).collect();
+            let compiled = super::inside::compiled(package, &copy, places)?;
+            all.retain(|asked| compiled.contains(&asked.place));
+            all
+        }
     };
     let places = questions.iter().map(|asked| asked.place.clone());
     let places = places.collect_vec();
@@ -248,12 +263,9 @@ fn of_standard(copy: &Path) -> Vec<Question> {
     ] {
         types.extend(fillings.iter().map(|filling| form.replace("{}", filling)));
     }
+    let built_in = BUILT_IN.iter().map(|name| name.to_string());
+    types.extend(built_in.filter(|name| !fillings.contains(&name.as_str())));
     let more = [
-        "i128",
-        "f32",
-        "bool",
-        "char",
-        "!",
         "()",
         "unsafe fn()",
         "extern \"C\" fn(u8)",
