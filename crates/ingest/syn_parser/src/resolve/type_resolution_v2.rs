@@ -54,6 +54,7 @@ use super::{
         BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace, Place,
         UnresolvedType, UnresolvedTypeSource, has_own_names,
         outside::{Exports, OutsidePath},
+        traits_here::TraitsHere,
     },
 };
 
@@ -636,6 +637,20 @@ impl<'a> TypeRelationResolver<'a> {
             _ => self.names.at(module),
         };
         Ok(Some((start, place)))
+    }
+
+    /// The traits that code of `item` can use, which stands in `module`. See [`ModuleNames::traits_at`].
+    pub(super) fn traits_around(
+        &self,
+        item: PrimaryNodeId,
+        module: ModuleNodeId,
+    ) -> Result<TraitsHere, SynParserError> {
+        self.names.traits_at(self.names.around(item, module))
+    }
+
+    /// The same for the module itself.
+    pub(super) fn traits_in(&self, module: ModuleNodeId) -> Result<TraitsHere, SynParserError> {
+        self.names.traits_at(self.names.at(module))
     }
 
     pub(super) fn import(&self, id: ImportNodeId) -> Result<&'a ImportNode, SynParserError> {

@@ -1,7 +1,7 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
 use crate::parser::nodes::{
-    AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
+    AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
 
 /// An item of the standard library that ploke knows, by its place in [`super::known`].
@@ -68,11 +68,21 @@ pub enum Ty {
     /// `dyn Shape + Send`. The bounds are about [`ParamKey::Object`].
     Object(Vec<Goal>),
     /// `impl Shape`, some type of which only the bounds are known. They are about the type itself.
-    Opaque(AnyTypeId, Vec<Goal>),
+    Opaque(OpaqueId, Vec<Goal>),
     /// `<T as Shape>::Unit`.
     Assoc(Box<AssocOf>),
-    /// The source does not say what it is: a macro call, or a name without a link.
-    Open(AnyTypeId),
+    /// The source does not say what it is: a macro call, or a name without a link. Without an ID, whoever asks does not
+    /// know it.
+    Open(Option<AnyTypeId>),
+}
+
+/// The one place that makes this type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OpaqueId {
+    /// `impl Shape`
+    Written(AnyTypeId),
+    /// What an `async fn` gives before `.await`.
+    Async(AnyNodeId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -118,7 +128,7 @@ pub enum Goal {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Doubt {
     /// What this type is, or which trait it names.
-    Type(AnyTypeId),
+    Type(Option<AnyTypeId>),
     /// Whether two constants are the same.
     Consts(Const, Const),
     /// Whether two types of other packages are the same: `std::io::Error` can also be called `IoError` elsewhere.
@@ -136,7 +146,11 @@ pub enum Doubt {
     /// Several impls fit, as the question leaves open what decides between them.
     Several,
     /// Whether what is behind `impl Shape` is `Send`. Only the code says that.
-    Hidden(AnyTypeId),
+    Hidden(OpaqueId),
+    /// Whether this name from another package is a trait with such a method.
+    Names(Vec<String>),
+    /// An impl inside of a function has a method of this name.
+    Local(String),
     /// The question leads to longer and longer ones.
     TooDeep,
 }
@@ -213,6 +227,20 @@ impl Ty {
             Some(Arg::Type(known)) => known,
             _ => putting(put, |parts| self.rebuild(parts)),
         }
+    }
+
+    /// The type with nothing in it that only one question knows.
+    pub(super) fn without_vars(&self) -> Ty {
+        if let Ty::Var(_) = self {
+            return Ty::Open(None);
+        }
+        self.rebuild(&Parts {
+            ty: &Ty::without_vars,
+            value: &|value| match value {
+                Const::Var(_) => Const::Written("_".to_string()),
+                value => value.clone(),
+            },
+        })
     }
 
     /// The type with each type directly in it changed.

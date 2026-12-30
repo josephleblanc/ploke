@@ -202,6 +202,13 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// Where the import `id`, which leads to no item of the package, ends in others.
+    pub(in crate::resolve) fn ends_of_import(
+        &'a self,
+        id: ImportNodeId,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        self.ends_of(id, &mut FxHashSet::default())
+    }
+
     fn ends_of(
         &'a self,
         id: ImportNodeId,

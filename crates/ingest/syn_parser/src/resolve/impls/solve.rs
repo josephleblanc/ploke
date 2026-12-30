@@ -258,7 +258,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 },
                 AssocValue::Unknown(doubts) => self.doubt_all(doubts),
             },
-            (Ty::Open(a), Ty::Open(b)) if a == b => true,
+            (Ty::Open(Some(a)), Ty::Open(Some(b))) if a == b => true,
             (Ty::Open(id), _) | (_, Ty::Open(id)) => self.doubt(Doubt::Type(*id)),
             (Ty::Param(a), Ty::Param(b)) => a == b,
             (Ty::Opaque(a, _), Ty::Opaque(b, _)) => a == b,
@@ -546,6 +546,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         let circle = circle.rposition(|goal| goal.ty == ty && goal.of_trait == of_trait);
         if let Some(at) = circle {
             self.circle = self.circle.min(at);
+            // Two types that nobody knows can be different ones.
+            if goal.has(&mut |ty| *ty == Ty::Open(None)) {
+                return Ok(Eval::Maybe(vec![Doubt::Type(None)]));
+            }
             return Ok(match self.open[at..].iter().all(|goal| goal.is_auto) {
                 true => Eval::Yes,
                 false => Eval::No,
@@ -799,7 +803,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     /// What the type itself promises: `dyn Shape`, `impl Shape`, and `T::Unit` by the bounds in the trait.
-    fn bounds_about(&mut self, ty: &Ty) -> Solved<Vec<Goal>> {
+    pub(super) fn bounds_about(&mut self, ty: &Ty) -> Solved<Vec<Goal>> {
         let goals = match ty {
             Ty::Object(bounds) => {
                 let put = |leaf: Leaf<'_>| match leaf {
@@ -1098,16 +1102,24 @@ fn is_const_var(arg: &Arg) -> bool {
 
 impl Goal {
     fn has_vars(&self) -> bool {
-        let in_trait = |of: &TraitRef| {
-            of.args.iter().any(|arg| match arg {
-                Arg::Type(ty) => ty.any(&mut is_var),
-                Arg::Const(_) => is_const_var(arg),
-            })
+        let of_trait = match self {
+            Goal::Has(_, of_trait) => of_trait,
+            Goal::Equal(of, _) => &of.of_trait,
+            Goal::Unknown(_) => return false,
+        };
+        of_trait.args.iter().any(is_const_var) || self.has(&mut is_var)
+    }
+
+    /// Whether a type in it is such a one.
+    fn has(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+        let in_trait = |of: &TraitRef, is: &mut dyn FnMut(&Ty) -> bool| {
+            let mut args = of.args.iter();
+            args.any(|arg| matches!(arg, Arg::Type(ty) if ty.any(is)))
         };
         match self {
-            Goal::Has(ty, of) => ty.any(&mut is_var) || in_trait(of),
+            Goal::Has(ty, of) => ty.any(is) || in_trait(of, is),
             Goal::Equal(of, ty) => {
-                ty.any(&mut is_var) || of.subject.any(&mut is_var) || in_trait(&of.of_trait)
+                ty.any(is) || of.subject.any(is) || in_trait(&of.of_trait, is)
             }
             Goal::Unknown(_) => false,
         }

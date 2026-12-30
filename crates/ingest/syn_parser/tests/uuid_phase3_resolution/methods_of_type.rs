@@ -1,0 +1,274 @@
+//! What `x.name()` means, by the lookup in `resolve::impls::methods`. rustc judges each answer: every method in a test
+//! gives another type, so a call that is given the type of ploke's answer compiles only if it is the right one.
+
+use std::process::Command;
+
+use syn_parser::{
+    parser::{ParsedCodeGraph, graph::GraphAccess, nodes::TypeDefNode},
+    resolve::impls::{CodeOwner, FieldLookup, Impls, Lookup, Ty, impls_of_trees},
+};
+
+use super::impls_of_type::parse;
+
+/// `Out7` for a method that gives it.
+fn shown(graph: &ParsedCodeGraph, ty: &Ty) -> String {
+    let name_of = |id: &_| {
+        let mut types = graph.defined_types().iter();
+        types.find_map(|node| match node {
+            TypeDefNode::Struct(node) => {
+                let own = syn_parser::parser::nodes::OrdinaryTypeDefId::from(node.id);
+                (own == *id).then(|| node.name.clone())
+            }
+            _ => None,
+        })
+    };
+    let args = |args: &[syn_parser::resolve::impls::Arg]| {
+        let args = args.iter().map(|arg| match arg {
+            syn_parser::resolve::impls::Arg::Type(ty) => shown(graph, ty),
+            other => format!("{other:?}"),
+        });
+        match args.collect::<Vec<_>>() {
+            args if args.is_empty() => String::new(),
+            args => format!("<{}>", args.join(", ")),
+        }
+    };
+    match ty {
+        Ty::Item(syn_parser::resolve::impls::TypeKey::Own(id), own) => {
+            format!("{}{}", name_of(id).expect("a struct"), args(own))
+        }
+        Ty::Builtin(name) => name.to_string(),
+        Ty::Reference(false, inner) => format!("&'static {}", shown(graph, inner)),
+        Ty::Tuple(parts) if parts.is_empty() => "()".to_string(),
+        Ty::Open(_) => "_".to_string(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// Each line of `asked` is `Type.name = answer`. The answer is what the method gives, `outside`, `none` or, if ploke must
+/// not say it for sure, `?` with what it found: `? Out1 Out2`. The code stands in `fn ask`, which can have bounds.
+#[track_caller]
+fn check(lib: &str, asked: &[&str]) {
+    let mut own = lib.to_string();
+    for (at, line) in asked.iter().enumerate() {
+        let (ty, _) = split(line);
+        own += &format!("\npub struct PlokeAsk{at}({ty});");
+    }
+    let mut own_module = own.clone();
+    if !own.contains("fn ask") {
+        own_module += "\npub fn ask() {}";
+    }
+    let (graph, trees) = parse(&own_module);
+    let mut impls = impls_of_trees(&graph, &trees).expect("impls");
+    let impls: Impls<'_> = impls.remove(0);
+    let ask = graph.functions().iter().find(|node| node.name == "ask");
+    let ask = ask.expect("`fn ask`");
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+
+    let mut wrong = Vec::new();
+    let mut judged = format!("#![allow(warnings)]\n{lib}\n");
+    let mut lines = Vec::new();
+    for (at, line) in asked.iter().enumerate() {
+        let (ty, rest) = split(line);
+        let (name, expected) = rest.split_once(" = ").expect("an answer");
+        let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+            TypeDefNode::Struct(node) if node.name == format!("PlokeAsk{at}") => Some(node),
+            _ => None,
+        });
+        let field = asks.next().expect("the question").fields[0].type_id;
+        let ty_of_ask = impls.type_at(&site, field).expect("a type");
+        let text = |methods: &[syn_parser::resolve::impls::Method]| {
+            let outputs = methods.iter().map(|method| shown(&graph, &method.output));
+            outputs.collect::<Vec<_>>().join(" ")
+        };
+        let answer = match impls.method(&site, &ty_of_ask, name, &[]).expect("an answer") {
+            Lookup::One(method) => shown(&graph, &method.output),
+            Lookup::OneOf { methods, .. } => format!("one of {}", text(&methods)),
+            Lookup::Unknown { methods, .. } => format!("? {}", text(&methods)).trim().to_string(),
+            Lookup::Outside => "outside".to_string(),
+            Lookup::None => "none".to_string(),
+        };
+        if answer != expected {
+            wrong.push(format!("{line}, ploke says {answer}"));
+        }
+        // rustc: the line has to compile, or not for `none`.
+        let first = expected.trim_start_matches("? ").trim_start_matches("one of ");
+        // No space in a type but for a lifetime
+        let first = first.replace("'static ", "'static_");
+        let first = first.split(' ').next().expect("a type").replace("'static_", "'static ");
+        let given = match first.as_str() {
+            "outside" | "none" | "?" => "_",
+            first => first,
+        };
+        lines.push((judged.lines().count() + 1, *line, first == "none"));
+        judged += &format!("fn ask{at}(x: {ty}) {{ let _: {given} = x.{name}(); }}\n");
+    }
+    assert!(wrong.is_empty(), "{lib}\n{wrong:#?}");
+
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let file = dir.path().join("lib.rs");
+    std::fs::write(&file, &judged).expect("source");
+    let output = Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+        .arg("--out-dir")
+        .args([dir.path(), &file])
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    for (number, line, is_none) in lines {
+        let is_refused = errors.contains(&format!("lib.rs:{number}:"));
+        assert_eq!(is_refused, is_none, "{line}\n{errors}");
+    }
+    assert!(!errors.contains("lib.rs:1:"), "{errors}");
+}
+
+fn split(line: &str) -> (&str, &str) {
+    let (question, answer) = line.rsplit_once(" = ").expect("an answer");
+    let dot = question.rfind('.').expect("a method");
+    (&line[..dot], &line[dot + 1..question.len() + 3 + answer.len()])
+}
+
+const OUTPUTS: &str = "
+pub struct Out1; pub struct Out2; pub struct Out3; pub struct Out4;
+";
+
+/// The table in `design-trait-resolution.md`.
+#[test]
+fn order_of_rustc() {
+    let lib = "pub struct Lamp; pub struct Wrap(Lamp); pub struct Gen<T>(T);
+impl Lamp { pub fn a(&self) -> Out1 { Out1 } pub fn b(&self) -> Out1 { Out1 } pub fn c(&self) -> Out1 { Out1 }
+    pub fn rc(self: std::rc::Rc<Self>) -> Out1 { Out1 } }
+pub trait Tr { fn a(self) -> Out2; fn b(&self) -> Out2; } impl Tr for Lamp { fn a(self) -> Out2 { Out2 } fn b(&self) -> Out2 { Out2 } }
+pub trait Dim { fn d(self) -> Out3; } impl Dim for &Lamp { fn d(self) -> Out3 { Out3 } }
+pub trait Bright { fn d(self) -> Out4; } impl Bright for &mut Lamp { fn d(self) -> Out4 { Out4 } }
+impl std::ops::Deref for Wrap { type Target = Lamp; fn deref(&self) -> &Lamp { &self.0 } }
+pub trait Cc { fn c(&self) -> Out2; } impl Cc for Wrap { fn c(&self) -> Out2 { Out2 } }
+pub trait Ea { fn e(&self) -> Out1; } impl<T: Copy> Ea for Gen<T> { fn e(&self) -> Out1 { Out1 } }
+pub trait Eb { fn e(&self) -> Out2; } impl Eb for Gen<String> { fn e(&self) -> Out2 { Out2 } }
+mod inner { pub struct P; impl P { fn g(&self) -> super::Out1 { super::Out1 } } }
+pub trait Gg { fn g(&self) -> Out2; } impl Gg for inner::P { fn g(&self) -> Out2 { Out2 } }";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &[
+            "Lamp.a = Out2",
+            "&'static Lamp.a = Out1",
+            "Lamp.b = Out1",
+            "Lamp.d = Out3",
+            "&'static mut Lamp.d = Out4",
+            "Wrap.c = Out2",
+            "Wrap.b = Out1",
+            "inner::P.g = Out2",
+            "Gen<String>.e = Out2",
+            "Gen<u8>.e = Out1",
+            "std::rc::Rc<Lamp>.rc = Out1",
+            "Box<Lamp>.c = Out1",
+            "&'static &'static Wrap.b = Out1",
+        ],
+    );
+}
+
+/// `T: Shape` counts as if the type had the method, also without the trait in scope. Another trait in scope comes after.
+#[test]
+fn bounds_and_objects() {
+    let lib = "mod inner { use super::*; pub trait Shape: Above { fn a(&self) -> Out1; fn make(&self) -> Self::Unit; type Unit; }
+    pub trait Above { fn up(&self) -> Out2; } pub trait Plain { fn p(&self) -> Out3; } impl Plain for super::Lamp { fn p(&self) -> Out3 { Out3 } } }
+pub trait Every { fn a(&self) -> Out4; fn p(&self) -> Out4; } impl<T: ?Sized> Every for T { fn a(&self) -> Out4 { Out4 } fn p(&self) -> Out4 { Out4 } }
+pub struct Lamp; pub fn ask() {}";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &[
+            // `&Box<..>` comes before the `*`, and `Every` is for all types.
+            "Box<dyn inner::Shape<Unit = Out3>>.a = Out4",
+            "&'static dyn inner::Shape<Unit = Out3>.a = Out1",
+            "&'static dyn inner::Shape<Unit = Out3>.up = Out2",
+            "&'static dyn inner::Shape<Unit = Out3>.make = Out3",
+            "&'static dyn inner::Plain.p = Out3",
+            "Lamp.p = Out4",
+            "Vec<Lamp>.p = ? Out4",
+        ],
+    );
+}
+
+/// `use` lines decide which traits count: by name, as `_`, through `*`, and hidden by another item of the same name.
+#[test]
+fn traits_in_scope() {
+    let lib = "pub struct Lamp;
+mod a { pub trait One { fn a(&self) -> super::Out1; } impl One for super::Lamp { fn a(&self) -> super::Out1 { super::Out1 } }
+    pub trait Two { fn b(&self) -> super::Out2; } impl Two for super::Lamp { fn b(&self) -> super::Out2 { super::Out2 } } }
+mod b { pub trait Three { fn c(&self) -> super::Out3; } impl Three for super::Lamp { fn c(&self) -> super::Out3 { super::Out3 } }
+    pub trait Four { fn d(&self) -> super::Out4; } impl Four for super::Lamp { fn d(&self) -> super::Out4 { super::Out4 } } }
+use a::One as _; use b::*; pub struct Four;";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &[
+            "Lamp.a = Out1",
+            "Lamp.b = none",
+            "Lamp.c = Out3",
+            "Lamp.d = none",
+        ],
+    );
+}
+
+/// Our impls of traits of `std` run too, and what `std` has first is not ours.
+#[test]
+fn traits_of_std() {
+    let lib = "#[derive(Clone)] pub struct Lamp; pub struct Many(Vec<Lamp>); pub struct Bulb;
+impl Iterator for Many { type Item = Lamp; fn next(&mut self) -> Option<Lamp> { self.0.pop() } }
+impl Lamp { pub fn count(&self) -> Out1 { Out1 } pub fn len(&self) -> Out1 { Out1 } pub fn into(&self) -> Out1 { Out1 } }
+impl Many { pub fn count(&self) -> Out2 { Out2 } }
+impl From<Bulb> for Lamp { fn from(_: Bulb) -> Lamp { Lamp } }";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &[
+            "Lamp.clone = Lamp",
+            "&'static Lamp.clone = Lamp",
+            "Lamp.count = Out1",
+            "Many.count = outside",
+            "&'static Many.count = Out2",
+            "Vec<Lamp>.len = outside",
+            "Lamp.len = Out1",
+        ],
+    );
+}
+
+/// Parameters of the impl and the method are put into what a call gives.
+#[test]
+fn what_a_call_gives() {
+    let lib = "pub struct Gen<T>(T); pub struct Lamp; pub trait Shape { type Unit; fn unit(&self) -> Self::Unit; }
+impl<T> Gen<T> { pub fn inner(&self) -> &'static T { todo!() } pub fn other<U>(&self) -> Gen<U> { todo!() } pub fn own(self) -> Self { self } }
+impl<T: Shape> Shape for Gen<T> { type Unit = Gen<T::Unit>; fn unit(&self) -> Self::Unit { todo!() } }
+impl Shape for Lamp { type Unit = u8; fn unit(&self) -> u8 { 1 } }";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &[
+            "Gen<Lamp>.inner = &'static Lamp",
+            "Gen<Gen<Lamp>>.unit = Gen<Gen<u8>>",
+            "&'static Gen<u8>.inner = &'static u8",
+            "Gen<u8>.own = Gen<u8>",
+        ],
+    );
+}
+
+#[test]
+fn fields() {
+    let lib = "pub struct Lamp { pub glow: u8 } pub struct Gen<T> { pub inner: T, pub pair: (T, u16) } pub fn ask() {}
+pub struct Q1(Gen<Lamp>); pub struct Q2(&'static Box<Lamp>); mod m { pub struct Hidden { inner: u8 } } pub struct Q3(m::Hidden);";
+    let (graph, trees) = parse(lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let site = impls.site(CodeOwner::Function(graph.functions()[0].id)).expect("a site");
+    let field = |of: &str, name: &str| {
+        let mut asks = graph.defined_types().iter().filter_map(|node| match node {
+            TypeDefNode::Struct(node) if node.name == of => Some(node),
+            _ => None,
+        });
+        let id = asks.next().expect("the question").fields[0].type_id;
+        let ty = impls.type_at(&site, id).expect("a type");
+        match impls.field(&site, &ty, name).expect("an answer") {
+            FieldLookup::One { ty, by } => format!("{} {}", shown(&graph, &ty), by.len()),
+            other => format!("{other:?}"),
+        }
+    };
+    assert_eq!(field("Q1", "inner"), "Lamp 0");
+    assert_eq!(field("Q2", "glow"), "u8 2");
+    assert_eq!(field("Q3", "inner"), "None");
+    assert_eq!(field("Q1", "missing"), "None");
+}

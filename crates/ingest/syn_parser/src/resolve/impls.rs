@@ -15,7 +15,7 @@ use crate::{
         ParsedCodeGraph,
         graph::GraphAccess,
         nodes::{
-            AnyNodeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, GenericParamNodeId,
+            AnyNodeId, AsAnyNodeId, FunctionNode, FunctionNodeId, CallGap, CallOutcome, CallPlace, GenericParamNodeId,
             GenericParamOwnerId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId, OrdinaryTypeUseId,
             TraitNodeId, TypeDefNode,
         },
@@ -35,12 +35,17 @@ const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"]
 
 mod known;
 mod lower;
+mod methods;
+mod scopes;
 mod solve;
 mod ty;
 
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 use solve::{By, Choice, Eval, Solver};
-pub use ty::{Arg, AssocOf, Const, Doubt, Goal, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey};
+pub use methods::{
+    Adjust, CodeOwner, CodeSite, Declared, FieldLookup, Lookup, Method, Steps,
+};
+pub use ty::{Arg, AssocOf, Const, Doubt, Goal, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ImplKey {
@@ -111,6 +116,11 @@ pub struct Impls<'a> {
     outside: Vec<ImplKey>,
     places: HashMap<ImplNodeId, usize>,
     unread: Unread,
+    functions: HashMap<FunctionNodeId, &'a FunctionNode>,
+    methods: methods::Methods<'a>,
+    /// Names of methods in impls inside of functions, which have no nodes.
+    local_methods: HashSet<String>,
+    scopes: scopes::Scopes<'a>,
 }
 
 /// The path of each trait of `std` that ploke knows, without `std::`, and how many parameters it has.
@@ -213,7 +223,7 @@ impl<'a> Links<'a> {
 /// The impls of every target of a package, in the order of `trees`.
 pub fn impls_of_trees<'a>(
     graph: &'a ParsedCodeGraph,
-    trees: &[ModuleTree],
+    trees: &'a [ModuleTree],
 ) -> Result<Vec<Impls<'a>>, SynParserError> {
     let index = GraphIndex::new(graph);
     let library = graph.library_tree(trees);
@@ -223,17 +233,17 @@ pub fn impls_of_trees<'a>(
     let impls = trees.iter().map(|tree| {
         let is_library = library.is_some_and(|library| library.root() == tree.root());
         let mut reports = Vec::new();
+        let mut scopes = scopes::Scopes::default();
         if !is_library {
             let own = TypeRelationResolver::new(&index, tree, resolver.as_ref()).keeping_std();
             reports.push(own.resolve_type_relations()?);
+            scopes.add(tree, &own)?;
+        }
+        if let (Some(tree), Some(resolver)) = (library, &resolver) {
+            scopes.add(tree, resolver)?;
         }
         reports.extend(of_library.clone());
-        let trees = [Some(tree), library.filter(|_| !is_library)];
-        Impls::new(
-            graph,
-            reports,
-            &trees.into_iter().flatten().collect::<Vec<_>>(),
-        )
+        Impls::new(graph, reports, scopes)
     });
     impls.collect()
 }
@@ -242,10 +252,10 @@ impl<'a> Impls<'a> {
     fn new(
         graph: &'a ParsedCodeGraph,
         reports: Vec<TypeRelationReport>,
-        trees: &[&ModuleTree],
+        scopes: scopes::Scopes<'a>,
     ) -> Result<Self, SynParserError> {
         let mut items: HashSet<AnyNodeId> = HashSet::new();
-        for tree in trees {
+        for tree in &scopes.trees {
             items.extend(tree.modules().keys().map(|id| AnyNodeId::from(*id)));
             for relation in tree.tree_relations() {
                 if let SyntacticRelation::Contains { target, .. } = relation.rel() {
@@ -260,12 +270,20 @@ impl<'a> Impls<'a> {
             outside: Vec::new(),
             places: HashMap::new(),
             unread: Unread::default(),
+            functions: graph.functions().iter().map(|n| (n.id, n)).collect(),
+            methods: methods::Methods::default(),
+            local_methods: HashSet::new(),
+            scopes,
         };
+        for node in graph.traits() {
+            impls.methods.add_trait(node.id, &node.methods);
+        }
         for node in graph
             .impls()
             .iter()
             .filter(|n| items.contains(&n.id.into()))
         {
+            impls.methods.add_impl(node);
             let place = impls.links.in_impl(node)?;
             let mut assoc = HashMap::new();
             for given in &node.assoc_types {
@@ -497,7 +515,7 @@ impl<'a> Impls<'a> {
     /// The kind of a doubt, with the name that it is about.
     pub fn reason(&self, doubt: &Doubt) -> String {
         match doubt {
-            Doubt::Type(id) => match self.links.unlinked.get(id) {
+            Doubt::Type(id) => match id.and_then(|id| self.links.unlinked.get(&id)) {
                 Some(missed) => {
                     format!("name {} ({})", missed.path.join("::"), missed.cause.label())
                 }
@@ -520,8 +538,17 @@ impl<'a> Impls<'a> {
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
+            Doubt::Names(path) => format!("methods of {}", path.join("::")),
+            Doubt::Local(name) => format!("an impl inside of a function has `{name}`"),
             Doubt::TooDeep => "too deep".to_string(),
         }
+    }
+
+    /// Methods with these names are in impls inside of functions. They count everywhere, and only who reads the code sees
+    /// them.
+    pub fn with_local_methods(mut self, names: impl IntoIterator<Item = String>) -> Self {
+        self.local_methods.extend(names);
+        self
     }
 
     /// The number of impls in the package.

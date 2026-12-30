@@ -2,6 +2,7 @@
 //
 // - The fields of a struct stand for what is in it. They decide whether it is `Send`, `Sync`, `Unpin` and `Sized`.
 // - `#[derive(..)]` makes an impl that asks the same of each type parameter.
+// - Of a method, the type of `self` and what it gives. `names!` has those that give a type that is not in this file.
 // - `ints! { .. N .. }` repeats what is in it for each of these types.
 // - A trait or type is complete: if no impl is here, there is none. `#[partial]` takes that back. For a trait it is about
 //   types of `std` only, so every blanket impl has to be here. For a type it is about all traits but `Send` and the like.
@@ -28,7 +29,10 @@ mod panic {
 }
 
 mod clone {
-    trait Clone: marker::Sized {}
+    trait Clone: marker::Sized {
+        fn clone(&self) -> Self;
+        fn clone_from(&mut self);
+    }
 }
 
 mod default {
@@ -36,10 +40,24 @@ mod default {
 }
 
 mod cmp {
-    trait PartialEq<Rhs: ?Sized = Self> {}
+    trait PartialEq<Rhs: ?Sized = Self> {
+        fn eq(&self) -> bool;
+        fn ne(&self) -> bool;
+    }
     trait Eq: cmp::PartialEq<Self> {}
-    trait PartialOrd<Rhs: ?Sized = Self>: cmp::PartialEq<Rhs> {}
-    trait Ord: cmp::Eq + cmp::PartialOrd<Self> {}
+    trait PartialOrd<Rhs: ?Sized = Self>: cmp::PartialEq<Rhs> {
+        fn partial_cmp(&self) -> option::Option<cmp::Ordering>;
+        fn lt(&self) -> bool;
+        fn le(&self) -> bool;
+        fn gt(&self) -> bool;
+        fn ge(&self) -> bool;
+    }
+    trait Ord: cmp::Eq + cmp::PartialOrd<Self> {
+        fn cmp(&self) -> cmp::Ordering;
+        fn max(self) -> Self;
+        fn min(self) -> Self;
+        fn clamp(self) -> Self;
+    }
 
     #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
     struct Ordering;
@@ -48,10 +66,17 @@ mod cmp {
 }
 
 mod hash {
-    trait Hash {}
-    trait Hasher {}
+    trait Hash {
+        fn hash(&self);
+    }
+    trait Hasher {
+        fn finish(&self) -> u64;
+        names! { &mut self: write write_u8 write_u16 write_u32 write_u64 write_u128 write_usize write_i8 write_i16 write_i32 write_i64 write_i128 write_isize }
+    }
     trait BuildHasher {
         type Hasher: hash::Hasher;
+        fn build_hasher(&self) -> Self::Hasher;
+        fn hash_one(&self) -> u64;
     }
     #[partial]
     struct RandomState;
@@ -62,16 +87,38 @@ mod hash {
 }
 
 mod fmt {
-    trait Debug {}
-    trait Display {}
-    trait Write {}
-    trait Pointer {}
-    trait LowerHex {}
-    trait UpperHex {}
-    trait Octal {}
-    trait Binary {}
-    trait LowerExp {}
-    trait UpperExp {}
+    trait Debug {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait Display {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait Write {
+        fn write_str(&mut self) -> fmt::Result;
+        fn write_char(&mut self) -> fmt::Result;
+        fn write_fmt(&mut self) -> fmt::Result;
+    }
+    trait Pointer {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait LowerHex {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait UpperHex {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait Octal {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait Binary {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait LowerExp {
+        fn fmt(&self) -> fmt::Result;
+    }
+    trait UpperExp {
+        fn fmt(&self) -> fmt::Result;
+    }
     #[derive(clone::Clone, marker::Copy, fmt::Debug, default::Default, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
     struct Error;
     #[partial]
@@ -80,11 +127,17 @@ mod fmt {
 }
 
 mod error {
-    trait Error: fmt::Debug + fmt::Display {}
+    trait Error: fmt::Debug + fmt::Display {
+        fn source(&self) -> option::Option<&'static (dyn error::Error)>;
+        fn cause(&self) -> option::Option<&'static (dyn error::Error)>;
+        fn description(&self) -> &str;
+    }
 }
 
 mod any {
-    trait Any {}
+    trait Any {
+        fn type_id(&self) -> any::TypeId;
+    }
     #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
     struct TypeId;
 }
@@ -92,24 +145,37 @@ mod any {
 mod convert {
     #[partial]
     trait From<T>: marker::Sized {}
-    trait Into<T>: marker::Sized {}
+    trait Into<T>: marker::Sized {
+        fn into(self) -> T;
+    }
     #[partial]
     trait TryFrom<T>: marker::Sized {
         type Error;
     }
     trait TryInto<T>: marker::Sized {
         type Error;
+        fn try_into(self) -> result::Result<T, Self::Error>;
     }
-    trait AsRef<T: ?Sized> {}
-    trait AsMut<T: ?Sized> {}
+    trait AsRef<T: ?Sized> {
+        fn as_ref(&self) -> &T;
+    }
+    trait AsMut<T: ?Sized> {
+        fn as_mut(&mut self) -> &mut T;
+    }
     type Infallible = !;
 }
 
 mod borrow {
-    trait Borrow<Borrowed: ?Sized> {}
-    trait BorrowMut<Borrowed: ?Sized>: borrow::Borrow<Borrowed> {}
+    trait Borrow<Borrowed: ?Sized> {
+        fn borrow(&self) -> &Borrowed;
+    }
+    trait BorrowMut<Borrowed: ?Sized>: borrow::Borrow<Borrowed> {
+        fn borrow_mut(&mut self) -> &mut Borrowed;
+    }
     trait ToOwned {
         type Owned;
+        fn to_owned(&self) -> Self::Owned;
+        fn clone_into(&self);
     }
 }
 
@@ -131,14 +197,18 @@ mod char {
 }
 
 mod string {
-    trait ToString {}
+    trait ToString {
+        fn to_string(&self) -> string::String;
+    }
     struct String(u8);
     #[partial]
     struct FromUtf8Error;
 }
 
 mod ops {
-    trait Drop {}
+    trait Drop {
+        fn drop(&mut self);
+    }
     trait FnOnce<Args> {
         type Output;
     }
@@ -146,63 +216,105 @@ mod ops {
     trait Fn<Args>: ops::FnMut<Args> {}
     trait Deref {
         type Target: ?Sized;
+        fn deref(&self) -> &Self::Target;
     }
-    trait DerefMut: ops::Deref {}
+    trait DerefMut: ops::Deref {
+        fn deref_mut(&mut self) -> &mut Self::Target;
+    }
     trait Index<Idx: ?Sized> {
         type Output: ?Sized;
+        fn index(&self) -> &Self::Output;
     }
-    trait IndexMut<Idx: ?Sized>: ops::Index<Idx> {}
+    trait IndexMut<Idx: ?Sized>: ops::Index<Idx> {
+        fn index_mut(&mut self) -> &mut Self::Output;
+    }
     trait Add<Rhs = Self> {
         type Output;
+        fn add(self) -> Self::Output;
     }
     trait Sub<Rhs = Self> {
         type Output;
+        fn sub(self) -> Self::Output;
     }
     trait Mul<Rhs = Self> {
         type Output;
+        fn mul(self) -> Self::Output;
     }
     trait Div<Rhs = Self> {
         type Output;
+        fn div(self) -> Self::Output;
     }
     trait Rem<Rhs = Self> {
         type Output;
+        fn rem(self) -> Self::Output;
     }
     trait BitAnd<Rhs = Self> {
         type Output;
+        fn bitand(self) -> Self::Output;
     }
     trait BitOr<Rhs = Self> {
         type Output;
+        fn bitor(self) -> Self::Output;
     }
     trait BitXor<Rhs = Self> {
         type Output;
+        fn bitxor(self) -> Self::Output;
     }
     #[partial]
     trait Shl<Rhs = Self> {
         type Output;
+        fn shl(self) -> Self::Output;
     }
     #[partial]
     trait Shr<Rhs = Self> {
         type Output;
+        fn shr(self) -> Self::Output;
     }
     trait Not {
         type Output;
+        fn not(self) -> Self::Output;
     }
     trait Neg {
         type Output;
+        fn neg(self) -> Self::Output;
     }
-    trait AddAssign<Rhs = Self> {}
-    trait SubAssign<Rhs = Self> {}
-    trait MulAssign<Rhs = Self> {}
-    trait DivAssign<Rhs = Self> {}
-    trait RemAssign<Rhs = Self> {}
+    trait AddAssign<Rhs = Self> {
+        fn add_assign(&mut self);
+    }
+    trait SubAssign<Rhs = Self> {
+        fn sub_assign(&mut self);
+    }
+    trait MulAssign<Rhs = Self> {
+        fn mul_assign(&mut self);
+    }
+    trait DivAssign<Rhs = Self> {
+        fn div_assign(&mut self);
+    }
+    trait RemAssign<Rhs = Self> {
+        fn rem_assign(&mut self);
+    }
     #[partial]
-    trait ShlAssign<Rhs = Self> {}
+    trait ShlAssign<Rhs = Self> {
+        fn shl_assign(&mut self);
+    }
     #[partial]
-    trait ShrAssign<Rhs = Self> {}
-    trait BitAndAssign<Rhs = Self> {}
-    trait BitOrAssign<Rhs = Self> {}
-    trait BitXorAssign<Rhs = Self> {}
-    trait RangeBounds<T: ?Sized> {}
+    trait ShrAssign<Rhs = Self> {
+        fn shr_assign(&mut self);
+    }
+    trait BitAndAssign<Rhs = Self> {
+        fn bitand_assign(&mut self);
+    }
+    trait BitOrAssign<Rhs = Self> {
+        fn bitor_assign(&mut self);
+    }
+    trait BitXorAssign<Rhs = Self> {
+        fn bitxor_assign(&mut self);
+    }
+    trait RangeBounds<T: ?Sized> {
+        fn start_bound(&self) -> ops::Bound<&T>;
+        fn end_bound(&self) -> ops::Bound<&T>;
+        fn contains(&self) -> bool;
+    }
     #[derive(clone::Clone, default::Default, cmp::PartialEq, cmp::Eq, hash::Hash, fmt::Debug)]
     struct Range<Idx>(Idx);
     #[derive(clone::Clone, cmp::PartialEq, cmp::Eq, hash::Hash, fmt::Debug)]
@@ -222,16 +334,59 @@ mod ops {
 mod iter {
     trait Iterator {
         type Item;
+        fn next(&mut self) -> option::Option<Self::Item>;
+        fn size_hint(&self) -> (usize, option::Option<usize>);
+        fn count(self) -> usize;
+        fn last(self) -> option::Option<Self::Item>;
+        fn reduce(self) -> option::Option<Self::Item>;
+        fn max(self) -> option::Option<Self::Item>;
+        fn max_by(self) -> option::Option<Self::Item>;
+        fn max_by_key(self) -> option::Option<Self::Item>;
+        fn min(self) -> option::Option<Self::Item>;
+        fn min_by(self) -> option::Option<Self::Item>;
+        fn min_by_key(self) -> option::Option<Self::Item>;
+        fn nth(&mut self) -> option::Option<Self::Item>;
+        fn find(&mut self) -> option::Option<Self::Item>;
+        fn for_each(self);
+        fn by_ref(&mut self) -> &mut Self;
+        fn all(&mut self) -> bool;
+        fn any(&mut self) -> bool;
+        fn position(&mut self) -> option::Option<usize>;
+        fn rposition(&mut self) -> option::Option<usize>;
+        fn cmp(self) -> cmp::Ordering;
+        fn partial_cmp(self) -> option::Option<cmp::Ordering>;
+        fn eq(self) -> bool;
+        fn ne(self) -> bool;
+        fn lt(self) -> bool;
+        fn le(self) -> bool;
+        fn gt(self) -> bool;
+        fn ge(self) -> bool;
+        fn is_sorted(self) -> bool;
+        fn is_sorted_by(self) -> bool;
+        fn is_sorted_by_key(self) -> bool;
+        names! { self: step_by chain zip map filter filter_map enumerate peekable skip_while take_while map_while skip take scan flat_map flatten fuse inspect collect partition fold sum product unzip copied cloned rev cycle }
+        names! { &mut self: try_fold try_for_each find_map }
     }
     trait IntoIterator {
         type Item;
         type IntoIter: iter::Iterator;
+        fn into_iter(self) -> Self::IntoIter;
     }
-    trait DoubleEndedIterator: iter::Iterator {}
-    trait ExactSizeIterator: iter::Iterator {}
+    trait DoubleEndedIterator: iter::Iterator {
+        fn next_back(&mut self) -> option::Option<Self::Item>;
+        fn nth_back(&mut self) -> option::Option<Self::Item>;
+        fn rfind(&mut self) -> option::Option<Self::Item>;
+        names! { self: rfold }
+        names! { &mut self: try_rfold }
+    }
+    trait ExactSizeIterator: iter::Iterator {
+        fn len(&self) -> usize;
+    }
     trait FusedIterator: iter::Iterator {}
     #[partial]
-    trait Extend<A> {}
+    trait Extend<A> {
+        fn extend(&mut self);
+    }
     #[partial]
     trait FromIterator<A>: marker::Sized {}
     trait Sum<A = Self>: marker::Sized {}
@@ -241,18 +396,47 @@ mod iter {
 mod future {
     trait Future {
         type Output;
+        fn poll(self: pin::Pin<&mut Self>) -> task::Poll<Self::Output>;
     }
     trait IntoFuture {
         type Output;
         type IntoFuture;
+        fn into_future(self) -> Self::IntoFuture;
     }
 }
 
 mod io {
-    trait Read {}
-    trait Write {}
-    trait Seek {}
-    trait BufRead: io::Read {}
+    trait Read {
+        fn read(&mut self) -> io::Result<usize>;
+        fn read_vectored(&mut self) -> io::Result<usize>;
+        fn read_to_end(&mut self) -> io::Result<usize>;
+        fn read_to_string(&mut self) -> io::Result<usize>;
+        fn read_exact(&mut self) -> io::Result<()>;
+        fn by_ref(&mut self) -> &mut Self;
+        names! { self: bytes chain take }
+    }
+    trait Write {
+        fn write(&mut self) -> io::Result<usize>;
+        fn write_vectored(&mut self) -> io::Result<usize>;
+        fn flush(&mut self) -> io::Result<()>;
+        fn write_all(&mut self) -> io::Result<()>;
+        fn write_fmt(&mut self) -> io::Result<()>;
+        fn by_ref(&mut self) -> &mut Self;
+    }
+    trait Seek {
+        fn seek(&mut self) -> io::Result<u64>;
+        fn stream_position(&mut self) -> io::Result<u64>;
+        fn rewind(&mut self) -> io::Result<()>;
+        fn seek_relative(&mut self) -> io::Result<()>;
+    }
+    trait BufRead: io::Read {
+        fn fill_buf(&mut self) -> io::Result<&[u8]>;
+        fn consume(&mut self);
+        fn read_until(&mut self) -> io::Result<usize>;
+        fn skip_until(&mut self) -> io::Result<usize>;
+        fn read_line(&mut self) -> io::Result<usize>;
+        names! { self: split lines }
+    }
     #[partial]
     struct Error(boxed::Box<dyn error::Error + marker::Send + marker::Sync>);
     #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]

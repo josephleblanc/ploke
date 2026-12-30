@@ -20,6 +20,7 @@ pub mod every_variant;
 pub mod extern_blocks;
 #[cfg(feature = "typed_type_graph")]
 pub mod impls_of_type;
+mod methods_of_type;
 mod macro_calls;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]

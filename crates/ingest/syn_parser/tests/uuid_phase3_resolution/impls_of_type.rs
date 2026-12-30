@@ -7,7 +7,7 @@ use syn_parser::parser::nodes::{ItemSpan, OrdinaryTypeDefId, TypeDefNode};
 use syn_parser::resolve::impls::{Applying, Arg, Const, Impls, ParamKey, Ty, impls_of_trees};
 use syn_parser::{GraphAccess, ModuleTree};
 
-fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
+pub(super) fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let dir = tempfile::tempdir().expect("temporary folder");
     std::fs::create_dir(dir.path().join("src")).expect("src");
     let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
@@ -29,7 +29,7 @@ fn item(graph: &ParsedCodeGraph, name: &str) -> OrdinaryTypeDefId {
     items.next().expect("the item")
 }
 
-fn impls<'a>(graph: &'a ParsedCodeGraph, trees: &[ModuleTree]) -> Impls<'a> {
+fn impls<'a>(graph: &'a ParsedCodeGraph, trees: &'a [ModuleTree]) -> Impls<'a> {
     let mut impls = impls_of_trees(graph, trees).expect("impls");
     impls.remove(0)
 }

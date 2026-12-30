@@ -91,10 +91,18 @@ impl Param {
     }
 }
 
+/// What it takes as `self` and gives. Its other parameters are not known.
+struct KnownMethod {
+    name: String,
+    receiver: Ty,
+    output: Ty,
+}
+
 pub(super) struct KnownTrait {
     pub(super) path: String,
     params: Vec<Param>,
     above: Vec<Goal>,
+    methods: Vec<KnownMethod>,
     /// Each associated type with its bounds.
     assoc: HashMap<String, Vec<Goal>>,
     pub(super) is_auto: bool,
@@ -279,6 +287,7 @@ impl Known {
                         path,
                         params: Vec::new(),
                         above: Vec::new(),
+                        methods: Vec::new(),
                         assoc: HashMap::new(),
                         is_auto: node.auto_token.is_some(),
                         is_partial: is_partial(&node.attrs),
@@ -382,9 +391,26 @@ impl Known {
         let mut above = Vec::new();
         self.add_bounds(&own, &node.supertraits, &names, &mut above);
         self.traits[id.0 as usize].above = above;
+        let mut methods = Vec::new();
         for item in &node.items {
-            let syn::TraitItem::Type(item) = item else {
-                panic!("`std_items.rs`: only types are read in `{path}`");
+            let item = match item {
+                syn::TraitItem::Type(item) => item,
+                syn::TraitItem::Fn(item) => {
+                    methods.push(self.method_of(&item.sig, &names));
+                    continue;
+                }
+                syn::TraitItem::Macro(item) => {
+                    // `names! { &self: len is_empty }`
+                    let text = item.mac.tokens.to_string();
+                    let (receiver, list) = text.split_once(':').expect("a receiver");
+                    for name in list.split_whitespace() {
+                        let sig = format!("fn {name}({receiver}) -> _");
+                        let sig = syn::parse_str(&sig).expect("a signature");
+                        methods.push(self.method_of(&sig, &names));
+                    }
+                    continue;
+                }
+                _ => panic!("`std_items.rs`: an item in `{path}`"),
             };
             let mut goals = Vec::new();
             let marker = Ty::Param(ParamKey::Object);
@@ -394,6 +420,19 @@ impl Known {
             own.assoc.insert(item.ident.to_string(), goals);
         }
         self.traits[id.0 as usize].params = params;
+        self.traits[id.0 as usize].methods = methods;
+    }
+
+    fn method_of(&mut self, sig: &syn::Signature, names: &Names) -> KnownMethod {
+        let receiver = sig.receiver().expect("a method has a `self`");
+        KnownMethod {
+            name: sig.ident.to_string(),
+            receiver: self.lower(&receiver.ty, names),
+            output: match &sig.output {
+                syn::ReturnType::Default => Ty::unit(),
+                syn::ReturnType::Type(_, ty) => self.lower(ty, names),
+            },
+        }
     }
 
     fn add_impl(&mut self, node: &syn::ItemImpl) {
@@ -620,6 +659,8 @@ impl Known {
                 abi: None,
             },
             syn::Type::Never(_) => Ty::Never,
+            syn::Type::Infer(_) => Ty::Open(None),
+            syn::Type::Paren(node) => self.lower(&node.elem, names),
             syn::Type::TraitObject(node) => {
                 let mut goals = Vec::new();
                 self.add_bounds(
@@ -713,6 +754,93 @@ impl Known {
 
     pub(super) fn trait_of(&self, id: StdId) -> &KnownTrait {
         &self.traits[id.0 as usize]
+    }
+
+    /// `path` as in the file.
+    pub(super) fn trait_named(&self, path: &str) -> StdId {
+        self.trait_paths[path]
+    }
+
+    /// The traits whose methods code can use without a `use`.
+    pub(super) fn prelude_traits(&self) -> impl Iterator<Item = TraitKey> {
+        let paths = PRELUDE.split_whitespace();
+        paths.filter_map(|path| self.trait_paths.get(path).copied().map(TraitKey::Std))
+    }
+
+    /// The traits that `use path::*` brings. `None` if that can be more than the file has.
+    pub(super) fn traits_in(&self, path: &[String]) -> Option<Vec<TraitKey>> {
+        let traits = match Self::canonical(path)?.as_str() {
+            "io::prelude" => &["io::Read", "io::Write", "io::Seek", "io::BufRead"][..],
+            _ => return None,
+        };
+        let traits = traits.iter().map(|path| TraitKey::Std(self.trait_named(path)));
+        Some(traits.collect())
+    }
+
+    /// Whether `path` names something else than a trait: a module, function or macro. Traits have a capital letter, in
+    /// `std` always, and in other packages unless a warning of rustc is turned off.
+    pub(super) fn is_no_trait(&self, path: &[String]) -> bool {
+        let name = path.last().and_then(|name| name.chars().next());
+        name.is_none_or(char::is_lowercase)
+    }
+
+    pub(super) fn params_of_trait(&self, id: StdId) -> Vec<Arg> {
+        let params = self.traits[id.0 as usize].params.iter();
+        params.map(Param::as_arg).collect()
+    }
+
+    /// The number of the method `name` in a trait.
+    pub(super) fn method(&self, id: StdId, name: &str) -> Option<usize> {
+        let mut methods = self.traits[id.0 as usize].methods.iter();
+        methods.position(|method| method.name == name)
+    }
+
+    pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {
+        &self.traits[id.0 as usize].methods[at].name
+    }
+
+    /// The path of a method, what it takes as `self`, and what it gives.
+    pub(super) fn method_with(
+        &self,
+        id: StdId,
+        at: usize,
+        args: &[Arg],
+        subject: &Ty,
+    ) -> (String, Ty, Ty) {
+        let of = &self.traits[id.0 as usize];
+        let method = &of.methods[at];
+        let put = |leaf: Leaf<'_>| of.value(id, args, subject, &leaf);
+        (
+            format!("{}::{}", of.path, method.name),
+            method.receiver.replace(&put),
+            method.output.replace(&put),
+        )
+    }
+
+    /// The name of a type to which `std` may give a method `name` without a trait. The file does not have those.
+    pub(super) fn with_own_method(&self, ty: &Ty, name: &str) -> Option<&str> {
+        // These pointers have functions instead, such as `Rc::downgrade(&x)`, to leave the names to what they point to.
+        const OF_POINTERS: [&str; 4] = ["downcast", "downcast_unchecked", "assume_init", "into_array"];
+        Some(match ty {
+            Ty::Item(TypeKey::Std(id), _)
+                if ["boxed::Box", "rc::Rc", "sync::Arc"].contains(&&self.type_of(*id).path[..])
+                    && !OF_POINTERS.contains(&name) =>
+            {
+                return None;
+            }
+            Ty::Item(TypeKey::Std(id), _) => &self.type_of(*id).path,
+            Ty::Builtin(name) => name,
+            Ty::Slice(_) => "slice",
+            Ty::Array(..) => "array",
+            Ty::Pointer(..) => "pointer",
+            _ => return None,
+        })
+    }
+
+    /// Whether a type has public fields.
+    pub(super) fn has_fields(&self, id: StdId) -> bool {
+        let path = &self.type_of(id).path;
+        path.starts_with("ops::Range") || path == "cmp::Reverse"
     }
 
     pub(super) fn sized(&self) -> StdId {

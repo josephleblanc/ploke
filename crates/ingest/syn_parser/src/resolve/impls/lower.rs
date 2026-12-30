@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use super::{
     known::Known,
-    ty::{Arg, AssocOf, Const, Doubt, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
+    ty::{Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::{
     error::SynParserError,
@@ -254,12 +254,12 @@ impl<'a> Links<'a> {
             }
             TypeNode::ImplTrait(node) => {
                 let mut goals = Vec::new();
-                let own = Ty::Opaque(any, Vec::new());
+                let own = Ty::Opaque(OpaqueId::Written(any), Vec::new());
                 self.add_bounds(&own, &node.bounds, place, &mut goals)?;
                 self.add_sized(&own, &node.bounds, &mut goals);
-                Ty::Opaque(any, goals)
+                Ty::Opaque(OpaqueId::Written(any), goals)
             }
-            TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => Ty::Open(any),
+            TypeNode::Inferred(_) | TypeNode::Macro(_) | TypeNode::TraitRef(_) => Ty::Open(Some(any)),
         })
     }
 
@@ -333,7 +333,7 @@ impl<'a> Links<'a> {
             Some(id) if place.steps < MAX_STEPS => {
                 self.lower(id, &self.in_impl_after(node, place.steps)?)
             }
-            _ => Ok(Ty::Open(any)),
+            _ => Ok(Ty::Open(Some(any))),
         }
     }
 
@@ -350,23 +350,23 @@ impl<'a> Links<'a> {
             }
         }
         let Some(missed) = self.unlinked.get(&any) else {
-            return Ok(Ty::Open(any));
+            return Ok(Ty::Open(Some(any)));
         };
         if matches!(missed.cause, crate::resolve::unresolved::Cause::Builtin) {
             let name = node.path.last().map(String::as_str);
             let name = BUILTIN_TYPES.into_iter().find(|own| Some(*own) == name);
-            return Ok(name.map_or(Ty::Open(any), Ty::Builtin));
+            return Ok(name.map_or(Ty::Open(Some(any)), Ty::Builtin));
         }
         let [path] = &missed.outside[..] else {
-            return Ok(Ty::Open(any));
+            return Ok(Ty::Open(Some(any)));
         };
         if node.qualifier.is_some() {
-            return Ok(Ty::Open(any));
+            return Ok(Ty::Open(Some(any)));
         }
         let args = angle(&node.args).filter_map(|arg| self.lower_arg(arg, place).transpose());
         let args: Vec<_> = args.collect::<Lowered<_>>()?;
         if let Some(known) = self.known.type_at(path) {
-            return Ok(known.with(args).unwrap_or(Ty::Open(any)));
+            return Ok(known.with(args).unwrap_or(Ty::Open(Some(any))));
         }
         Ok(Ty::Outside {
             id: any,
@@ -377,7 +377,7 @@ impl<'a> Links<'a> {
 
     /// `T::Out` or `<T as Shape>::Out`.
     fn lower_assoc(&self, any: AnyTypeId, node: &NamedTypeNode, place: &Place<'a>) -> Lowered<Ty> {
-        let open = Ok(Ty::Open(any));
+        let open = Ok(Ty::Open(Some(any)));
         if place.steps >= MAX_STEPS || !node.args.is_empty() {
             return open;
         }
@@ -430,7 +430,7 @@ impl<'a> Links<'a> {
                 of_trait,
                 name: name.clone(),
             })),
-            None => Ty::Open(any),
+            None => Ty::Open(Some(any)),
         })
     }
 
@@ -651,7 +651,7 @@ impl<'a> Links<'a> {
                     },
                     ty,
                 ),
-                None => Goal::Unknown(Doubt::Type(any)),
+                None => Goal::Unknown(Doubt::Type(Some(any))),
             });
             Ok(())
         };
@@ -688,10 +688,10 @@ impl<'a> Links<'a> {
                             }));
                             self.add_bounds(&whole, &node.bounds, place, &mut more)?;
                         }
-                        None => more.push(Goal::Unknown(Doubt::Type(any))),
+                        None => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
                     }
                 }
-                _ => more.push(Goal::Unknown(Doubt::Type(any))),
+                _ => more.push(Goal::Unknown(Doubt::Type(Some(any)))),
             }
         }
         Ok((of_trait, more))
@@ -713,7 +713,7 @@ impl<'a> Links<'a> {
     }
 
     /// Every parameter and associated type is `Sized`, unless `?Sized` takes that away.
-    fn add_sized(&self, subject: &Ty, bounds: &[Bound], goals: &mut Vec<Goal>) {
+    pub(super) fn add_sized(&self, subject: &Ty, bounds: &[Bound], goals: &mut Vec<Goal>) {
         if bounds.iter().all(|of| of.polarity != Polarity::Maybe) {
             let sized = TraitKey::Std(self.known.sized());
             goals.push(subject.clone().has(TraitRef::plain(sized)));
@@ -797,7 +797,7 @@ impl<'a> Links<'a> {
                 },
             };
             // rustc refuses the rest: too few arguments, or one of the wrong kind.
-            let arg = given.unwrap_or(Arg::Type(Ty::Open(any)));
+            let arg = given.unwrap_or(Arg::Type(Ty::Open(Some(any))));
             known.insert(param.id, arg.clone());
             args.push(arg);
         }
