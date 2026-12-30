@@ -257,8 +257,26 @@ enum Target {
 
 impl Code {
     fn read(file: &Path) -> Result<Self, XtaskError> {
-        let (functions, at) = functions(file)?;
-        let slots = slots(file)?;
+        let (mut functions, at) = functions(file)?;
+        let mut slots = slots(file)?;
+        // A shared library calls its own functions by name.
+        let own = own_symbols(file)?;
+        for function in &mut functions {
+            for call in &mut function.calls {
+                if let Call::Named(name) = call
+                    && let Some(place) = own.get(name)
+                {
+                    *call = Call::To(*place);
+                }
+            }
+        }
+        for slot in slots.values_mut() {
+            if let Slot::Named(name) = slot
+                && let Some(place) = own.get(name)
+            {
+                *slot = Slot::At(*place);
+            }
+        }
         Ok(Self {
             functions,
             at,
@@ -373,7 +391,14 @@ impl Code {
     }
 
     fn bottom(self, doors: &Doors, cut: &Cuts, ours: &HashSet<String>) -> Program {
-        let is_panic = |name: &str| cut.of(name) == Some(Cut::Panic);
+        // Without memory a program ends with a message, as after a panic. Nearly each function can come there.
+        const NO_MEMORY: [&str; 3] = [
+            "alloc::alloc::handle_alloc_error",
+            "alloc::raw_vec::handle_error",
+            "__rustc::__rust_alloc_error_handler",
+        ];
+        let is_panic =
+            |name: &str| cut.of(name) == Some(Cut::Panic) || NO_MEMORY.contains(&name);
         let mut entries = Entries::default();
         let mut calls = vec![Vec::new(); self.functions.len()];
         let mut direct = vec![Vec::new(); self.functions.len()];
@@ -592,24 +617,49 @@ fn spread(calls: &[Vec<u32>], direct: &[Vec<usize>], width: usize) -> Vec<u64> {
 }
 
 /// The lines that `objdump` writes.
-fn asked(args: &[&str], file: &Path, mut read: impl FnMut(&str)) -> Result<(), XtaskError> {
-    let mut child = Command::new("objdump")
+fn asked(args: &[&str], file: &Path, read: impl FnMut(&str)) -> Result<(), XtaskError> {
+    lines_of("objdump", args, file, read)
+}
+
+/// The functions that a file defines for others, by their name in it.
+fn own_symbols(file: &Path) -> Result<HashMap<String, u64>, XtaskError> {
+    let mut own = HashMap::new();
+    lines_of("nm", &["-D", "--defined-only"], file, |line| {
+        let mut parts = line.split_whitespace();
+        if let (Some(place), Some("T" | "t" | "W"), Some(name)) =
+            (parts.next(), parts.next(), parts.next())
+            && let Ok(place) = u64::from_str_radix(place, 16)
+        {
+            let name = name.split('@').next().unwrap_or(name);
+            own.insert(name.to_string(), place);
+        }
+    })?;
+    Ok(own)
+}
+
+fn lines_of(
+    program: &str,
+    args: &[&str],
+    file: &Path,
+    mut read: impl FnMut(&str),
+) -> Result<(), XtaskError> {
+    let mut child = Command::new(program)
         .args(args)
         .arg(file)
         .stdout(Stdio::piped())
         .spawn()
-        .map_err(|e| failed("objdump", e))?;
+        .map_err(|e| failed(program, e))?;
     let mut output = BufReader::new(child.stdout.take().expect("it is piped"));
     let mut line = Vec::new();
     while output
         .read_until(b'\n', &mut line)
-        .map_err(|e| failed("objdump", e))?
+        .map_err(|e| failed(program, e))?
         > 0
     {
         read(String::from_utf8_lossy(&line).trim_end());
         line.clear();
     }
-    let status = child.wait().map_err(|e| failed("objdump", e))?;
+    let status = child.wait().map_err(|e| failed(program, e))?;
     match status.success() {
         true => Ok(()),
         false => Err(failed(file.display(), status)),
