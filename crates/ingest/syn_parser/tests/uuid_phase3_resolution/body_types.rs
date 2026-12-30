@@ -201,6 +201,21 @@ let (mut s, t) = &(1u8, 2u8); // s: u8 and t: &u8",
     );
 }
 
+/// The type of an item in a block is written. Its names mean what they mean where it stands.
+#[test]
+fn an_item_in_a_block_says_its_type() {
+    check(
+        "\
+let a = { static META: u8 = 1; META }; // a: u8
+let b = { fn all(x: u8) -> Vec<Lamp> { Vec::new() } all(1) }; // b: Vec<Lamp>
+let c = { use self::Mode as Kind; const X: Kind = Mode::Off; { use self::Pair as Kind; X } }; // c: Mode
+let d = { fn none() {} none() }; // d: ()
+let e = { fn own<Lamp>(x: Lamp) -> Lamp { x } own(1u8) }; // e: ? type from later code = u8
+let f = { struct Lamp; const X: &Lamp = &Lamp; { X; 1u8 } }; // f: u8
+let g = { static META: Lamp = Lamp { on: true, level: 1, name: String::new() }; META.level() }; // g: u8",
+    );
+}
+
 /// rustc converts the value to the type of the place, so the value alone does not say what is there.
 #[test]
 fn the_place_decides_and_not_the_value() {

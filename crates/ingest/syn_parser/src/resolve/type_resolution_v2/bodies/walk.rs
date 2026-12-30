@@ -127,7 +127,18 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
         };
         match kind {
             UseKind::Value | UseKind::Call => {
-                let value = self.scope.value(id, &leads, kind == UseKind::Call)?;
+                let in_code = match &leads.found[..] {
+                    [
+                        Lead {
+                            to: LeadTo::InCode, ..
+                        },
+                    ] => self.scope.value_in_code(id)?,
+                    _ => None,
+                };
+                let value = match in_code {
+                    Some(value) => Ok(value),
+                    None => self.scope.value(id, &leads, kind == UseKind::Call)?,
+                };
                 self.meant.values.insert(id, value);
             }
             UseKind::Literal | UseKind::Pattern => {

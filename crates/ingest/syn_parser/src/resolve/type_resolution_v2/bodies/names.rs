@@ -1630,6 +1630,52 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         })
     }
 
+    /// The same for a const, static or function in a block around `id`. Its type is written, so it needs no node. `None` for
+    /// all else, and for what is in a module in the code.
+    pub(super) fn value_in_code(&mut self, id: PathId) -> Known<Option<ValueType>> {
+        let End::Code(item) = self.end_of(&self.code[id], Namespace::Value)? else {
+            return Ok(None);
+        };
+        let has_item = |rib: &Rib<'g>| match rib {
+            Rib::Block(id) => {
+                let mut items = self.code[*id].items.iter();
+                items.any(|own| std::ptr::eq(own, item))
+            }
+            _ => false,
+        };
+        let Some(at) = self.ribs.iter().rposition(has_item) else {
+            return Ok(None);
+        };
+        // Its names mean what they mean where it stands, not here.
+        let mut ribs = self.ribs[..=at].to_vec();
+        ribs.extend([Rib::Wall, Rib::Params(&item.generics.params)]);
+        let here = std::mem::replace(&mut self.ribs, ribs);
+        let found = self.type_of_item(item);
+        self.ribs = here;
+        found
+    }
+
+    fn type_of_item(&self, item: &Item) -> Known<Option<ValueType>> {
+        Ok(match &item.kind {
+            ItemKind::Value { ty, .. } => Some(ValueType::Is(self.type_of(*ty)?)),
+            ItemKind::Function(own) => {
+                let inputs = own.params.iter().map(|param| match param.ty {
+                    Some(ty) => self.type_of(ty),
+                    None => Ok(Ty::Open(None)),
+                });
+                let inputs = inputs.collect::<Known<_>>()?;
+                let output = match own.output {
+                    // It gives a future, whose type has no name.
+                    _ if own.is_async => Ty::Open(None),
+                    Some(ty) => self.type_of(ty)?,
+                    None => Ty::unit(),
+                };
+                Some(ValueType::Called(Called { inputs, output }))
+            }
+            _ => None,
+        })
+    }
+
     fn whole<T>(&self, found: Answer<T, Doubt>) -> Result<T, TypeGap> {
         match found {
             Answer::All(found) => Ok(found),
