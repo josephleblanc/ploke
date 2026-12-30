@@ -38,6 +38,7 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 | R6 | **Other build settings.** Features, targets and `cfg` change which code exists | One setting is stored | Check exactly the setting that is built | Closed |
 | R7 | **Code that runs without a call:** functions placed in a start-up section (`link_section`), exported names (`no_mangle`) that replace others | Not looked at | Refused outside protected code | Refused |
 | R9 | **Code outside that calls ours back:** `vec.sort()` runs our `cmp`, `to_string()` our `fmt`, and closures are handed over | "Outside" does not say that | The impls and closures that are handed over count as called | Closed, with some harmless code refused |
+| R10 | **Panics.** Any `v[i]` or `unwrap` can panic; the default hook prints a backtrace, which opens files. Followed blindly, 1,539 of 3,352 compiled functions of `std` reach a process, a thread, an open or an unlink | Found 2026-12-30 by the independent design for `std` | Panic hook, allocator and allocation error are edges that a program has once, each checked once with every closure given to `set_hook`. Then 78 functions (2%) are left | Closed |
 | R8 | **ploke misreads the code** | Compared with rustc for 12 packages: 6 items missing, 94 extra, 19 signatures differ | More packages, and the callees as well as the items | As small as measured, never zero by itself |
 
 ## 2. Code that runs while a child is built
