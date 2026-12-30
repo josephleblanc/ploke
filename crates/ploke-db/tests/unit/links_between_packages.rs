@@ -427,6 +427,8 @@ async fn no_link_leads_to_a_removed_member() {
     let crates = db.list_crate_context_rows().expect("crates");
     let core = crates.iter().find(|found| found.name == "core-lib");
     let core = core.expect("the member").namespace;
+    let before = self::outcomes(&db);
+    let artifact = db.export_namespace(core).expect("exported");
     db.remove_namespace(core).await.expect("removed");
 
     let outcomes = outcomes(&db);
@@ -441,6 +443,9 @@ async fn no_link_leads_to_a_removed_member() {
         "type_alias crate::Alias".into(),
     );
     assert!(outcomes.contains(&alias), "the other member is still there");
+
+    db.import_namespace(&artifact).await.expect("imported");
+    assert_eq!(self::outcomes(&db), before, "the links are back");
 }
 
 #[test]

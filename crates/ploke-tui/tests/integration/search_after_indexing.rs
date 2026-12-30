@@ -89,6 +89,36 @@ impl Indexed {
         indexed
     }
 
+    /// Indexes a workspace with the packages `lamps_pkg` and `house`, which depends on it.
+    pub(crate) async fn workspace(lamps: &str, house: &str) -> Self {
+        let folder = tempfile::tempdir().expect("temp workspace");
+        let root = std::fs::canonicalize(folder.path()).expect("canonical root");
+        let manifest = |name: &str| {
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        };
+        let members = "[workspace]\nresolver = \"2\"\nmembers = [\"house\", \"lamps_pkg\"]\n";
+        let needs = "[dependencies]\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
+        for (file, text) in [
+            ("Cargo.toml", members.to_string()),
+            ("lamps_pkg/Cargo.toml", manifest("lamps_pkg")),
+            ("lamps_pkg/src/lib.rs", lamps.to_string()),
+            ("house/Cargo.toml", manifest("house") + needs),
+            ("house/src/lib.rs", house.to_string()),
+        ] {
+            let file = root.join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            std::fs::write(file, text).expect("write file");
+        }
+        let indexed = Self {
+            state: build_state(),
+            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            source_file: root.join("lamps_pkg/src/lib.rs"),
+            package: Arc::new(folder),
+        };
+        indexed.index(true).await;
+        indexed
+    }
+
     /// The same package with an empty database.
     pub(crate) fn with_new_state(&self) -> Self {
         Self {
@@ -99,9 +129,22 @@ impl Indexed {
         }
     }
 
+    /// This state with the files of another package.
+    pub(crate) fn with_package_of(&self, other: &Self) -> Self {
+        Self {
+            state: Arc::clone(&self.state),
+            event_bus: Arc::clone(&self.event_bus),
+            source_file: other.source_file.clone(),
+            package: Arc::clone(&other.package),
+        }
+    }
+
+    pub(crate) fn root(&self) -> PathBuf {
+        std::fs::canonicalize(self.package.path()).expect("canonical root")
+    }
+
     pub(crate) async fn index(&self, needs_parse: bool) {
-        let root = std::fs::canonicalize(self.package.path()).expect("canonical root");
-        let target = Some(IndexTargetDir::new(root));
+        let target = Some(IndexTargetDir::new(self.root()));
         index_workspace(&self.state, &self.event_bus, target, needs_parse).await;
     }
 
@@ -446,7 +489,7 @@ async fn lookup_accepts_the_path_that_search_shows() {
 }
 
 /// `zanzibar` is only in `shine`. The other items are related to it by their types.
-const SHOP: &str = r#"
+pub(crate) const SHOP: &str = r#"
 pub struct Bulb;
 
 macro_rules! lamp {
@@ -498,7 +541,7 @@ async fn related_items_are_shown_after_indexing_and_loading() {
 }
 
 /// What a search for `zanzibar` shows, and why. The related items are sorted, since those of one score come by their IDs.
-async fn shown(rag: &RagService) -> Vec<String> {
+pub(crate) async fn shown(rag: &RagService) -> Vec<String> {
     let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
     let everywhere = RetrievalScope::LoadedWorkspace;
     let budget = TokenBudget::default();

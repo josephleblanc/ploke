@@ -301,7 +301,9 @@ wrap! { fn wrapped() {} }
     assert_eq!(made_text("doubled"), "fn doubled() {}");
     for call in calls {
         let mut macros = graph.macros().iter();
-        let definition = macros.find(|node| Some(node.id) == call.definition);
+        let used = call.definition.as_ref().expect("a macro");
+        let definition =
+            macros.find(|node| node.id == used.id && node.tracking_hash == Some(used.hash));
         assert_eq!(definition.map(|node| &node.name), call.path.last());
     }
     // The text is only kept for what is not in the file.

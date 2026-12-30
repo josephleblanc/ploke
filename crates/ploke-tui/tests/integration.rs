@@ -55,6 +55,8 @@ mod every_item_shown;
 
 #[path = "integration/file_changed_outside.rs"]
 mod file_changed_outside;
+#[path = "integration/macros_in_tools.rs"]
+mod macros_in_tools;
 #[path = "integration/rescan_equals_index.rs"]
 mod rescan_equals_index;
 
@@ -94,6 +96,9 @@ mod load_db_crate_focus;
 #[path = "integration/made_items.rs"]
 mod made_items;
 
+#[path = "integration/load_workspace.rs"]
+mod load_workspace;
+
 #[path = "integration/no_workspace_fallback.rs"]
 mod no_workspace_fallback;
 
@@ -126,6 +131,9 @@ mod prop_message_update;
 
 #[path = "integration/proposals_persistence.rs"]
 mod proposals_persistence;
+
+#[path = "integration/search_after_edit.rs"]
+mod search_after_edit;
 
 #[path = "integration/search_after_indexing.rs"]
 mod search_after_indexing;

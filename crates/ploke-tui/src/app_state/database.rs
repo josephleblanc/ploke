@@ -1,5 +1,5 @@
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     ops::ControlFlow,
     path::{Path, PathBuf},
     time::Instant,
@@ -20,13 +20,17 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_error::DomainError;
 use ploke_rag::TokenBudget;
 use serde::{Deserialize, Serialize};
-use syn_parser::{discovery::workspace::try_parse_manifest, error::SynParserError};
+use syn_parser::{
+    discovery::workspace::try_parse_manifest, error::SynParserError,
+    resolve::module_tree::PathNormalize as _,
+};
 use tokio::sync::oneshot;
 use tracing::{debug, error, info, trace, warn};
 
 use crate::{
     app_state::core::WorkspaceFreshness,
     parser::{StoreCrateError, is_crate_current, parse_and_store_crate},
+    tools::macro_info::broken_calls_note,
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
     utils::parse_errors::{
         extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
@@ -432,9 +436,11 @@ fn crate_name_for_root_path(
     Ok(name.to_string())
 }
 
+/// Compares the manifest with the members that are loaded. Those in `left_out` were unloaded, and are no change.
 fn workspace_drift_status(
     workspace_root: &std::path::Path,
     loaded_members: &[PathBuf],
+    left_out: &[PathBuf],
 ) -> Result<Option<WorkspaceDriftStatus>, ploke_error::Error> {
     let manifest = try_parse_manifest(workspace_root, syn_parser::ManifestKind::WorkspaceRoot)
         .map_err(|err| {
@@ -452,7 +458,11 @@ fn workspace_drift_status(
     let loaded: BTreeSet<_> = loaded_members.iter().cloned().collect();
     let current: BTreeSet<_> = workspace.members.into_iter().collect();
 
-    let added_member_roots = current.difference(&loaded).cloned().collect::<Vec<_>>();
+    let added_member_roots = current.difference(&loaded);
+    let added_member_roots = added_member_roots
+        .filter(|root| !left_out.contains(root))
+        .cloned()
+        .collect::<Vec<_>>();
     let removed_member_roots = loaded.difference(&current).cloned().collect::<Vec<_>>();
 
     if added_member_roots.is_empty() && removed_member_roots.is_empty() {
@@ -570,15 +580,20 @@ async fn collect_workspace_status_report(
         }));
     }
 
-    let drift = match workspace_root.as_ref() {
-        Some(root) if targets.len() > 1 => {
+    // A package outside a workspace is loaded as its own root and has no list of members.
+    let left_out = match &workspace_root {
+        Some(root) => state.db.members_left_out(root)?,
+        None => None,
+    };
+    let drift = match workspace_root.as_ref().zip(left_out) {
+        Some((root, left_out)) => {
             let member_roots = targets
                 .iter()
                 .map(|target| target.root_path.clone())
                 .collect::<Vec<_>>();
-            workspace_drift_status(root, &member_roots)?
+            workspace_drift_status(root, &member_roots, &left_out)?
         }
-        _ => None,
+        None => None,
     };
 
     let mut members = Vec::with_capacity(targets.len());
@@ -733,10 +748,36 @@ fn default_snapshot_file_for_entry(
     )))
 }
 
+/// Saves the database beside `file` and puts it in its place when it is complete, so that a save that fails keeps the last one.
+fn write_snapshot(
+    db: &ploke_db::Database,
+    file: &std::path::Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut partial = file.as_os_str().to_owned();
+    partial.push(".partial");
+    match std::fs::remove_file(&partial) {
+        Err(err) if err.kind() != std::io::ErrorKind::NotFound => return Err(err.into()),
+        _ => {}
+    }
+    db.write_backup_to_path(&partial)?;
+    std::fs::rename(&partial, file)?;
+    Ok(())
+}
+
 async fn persist_current_workspace_snapshot(
     state: &Arc<AppState>,
 ) -> Result<WorkspaceRegistryEntry, ploke_error::Error> {
     let mut registry_entry = current_workspace_registry_entry(state).await?;
+    restored_workspace_snapshot_from_db(&state.db, registry_entry.focused_root.as_deref())
+        .and_then(|saved| workspace_registry_entry_matches_snapshot(&registry_entry, &saved))
+        .map_err(|err| {
+            ploke_error::Error::Domain(DomainError::Ui {
+                message: format!(
+                    "Workspace '{}' was not saved, since it could not be loaded again: {err}",
+                    registry_entry.workspace_name
+                ),
+            })
+        })?;
     let mut registry = load_workspace_registry()?;
 
     registry_entry.snapshot_file = registry
@@ -757,17 +798,6 @@ async fn persist_current_workspace_snapshot(
         })?;
     }
 
-    if registry_entry.snapshot_file.exists() {
-        std::fs::remove_file(&registry_entry.snapshot_file).map_err(|err| {
-            ploke_error::Error::Domain(DomainError::Ui {
-                message: format!(
-                    "Failed to replace previous workspace snapshot '{}': {err}",
-                    registry_entry.snapshot_file.display()
-                ),
-            })
-        })?;
-    }
-
     if let Ok(active_set) = state.db.with_active_set(|set| set.clone()) {
         state
             .db
@@ -775,17 +805,14 @@ async fn persist_current_workspace_snapshot(
             .map_err(ploke_error::Error::from)?;
     }
 
-    state
-        .db
-        .backup_db(registry_entry.snapshot_file.clone())
-        .map_err(|err| {
-            ploke_error::Error::Domain(DomainError::Ui {
-                message: format!(
-                    "Failed to persist workspace snapshot '{}': {err}",
-                    registry_entry.snapshot_file.display()
-                ),
-            })
-        })?;
+    write_snapshot(&state.db, &registry_entry.snapshot_file).map_err(|err| {
+        ploke_error::Error::Domain(DomainError::Ui {
+            message: format!(
+                "Failed to persist workspace snapshot '{}': {err}",
+                registry_entry.snapshot_file.display()
+            ),
+        })
+    })?;
 
     registry.upsert(registry_entry.clone());
     save_workspace_registry(&registry)?;
@@ -912,10 +939,7 @@ fn load_staging_snapshot_from_registry_entry(
         }));
     }
 
-    let staging_db = ploke_db::Database::init_with_schema().map_err(ploke_error::Error::from)?;
-    staging_db
-        .import_backup_with_embeddings(&valid_file)
-        .map_err(ploke_error::Error::from)?;
+    let staging_db = ploke_db::Database::open_backup(&valid_file)?;
     let restored_snapshot =
         restored_workspace_snapshot_from_db(&staging_db, entry.focused_root.as_deref())?;
     workspace_registry_entry_matches_snapshot(entry, &restored_snapshot)?;
@@ -954,67 +978,38 @@ pub(super) async fn save_db(state: &Arc<AppState>, event_bus: &Arc<EventBus>) {
     }
 }
 
-/// Loads a previously saved database backup into the application.
+/// Replaces the open workspace with a saved one, and sends `LoadDb` with the result.
 ///
-/// This function searches the default configuration directory for a database backup file
-/// created by the `SaveDb` command. The backup file follows a naming convention where it
-/// begins with the human-readable crate name, followed by an underscore and a v5 UUID hash
-/// obtained from `state.db.get_crate_name_id`.
-///
-/// # Process
-/// 1. Locates the backup file in the default configuration directory
-/// 2. Imports the backup into the current database using CozoDB's restore functionality
-/// 3. Validates the restored database has content
-/// 4. Updates application state to reflect the loaded crate
-/// 5. Emits appropriate success/failure events
-///
-/// # Arguments
-/// * `state` - Reference to the application state containing the database
-/// * `event_bus` - Event bus for sending status updates
-/// * `crate_name` - Name of the crate to load from backup
-///
-/// # Returns
-/// Returns `Ok(())` if the database was successfully loaded, or an appropriate error
-/// if the backup file was not found or the restore operation failed.
-///
-/// # Notes
-/// The CozoDB restore operation must be performed on an empty database. If the current
-/// database contains data, it will be replaced by the backup. The function handles
-/// the full lifecycle of locating, validating, and restoring the database state.
+/// The saved database is opened and checked as a database of its own, then its tables take the place of the open ones
+/// in one step. An error up to that step leaves the open workspace as it was.
 pub(super) async fn load_db(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
     workspace_ref: String,
 ) -> Result<(), ploke_error::Error> {
-    let registry = load_workspace_registry().inspect_err(|e| {
-        event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-            workspace_ref: workspace_ref.clone(),
-            file_dir: None,
-            root_path: None,
-            is_success: false,
-            error: Some(e.to_string()),
-        }));
-    })?;
-    let entry = resolve_workspace_registry_entry(&registry, &workspace_ref).inspect_err(|e| {
-        event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-            workspace_ref: workspace_ref.clone(),
-            file_dir: None,
-            root_path: None,
-            is_success: false,
-            error: Some(e.to_string()),
-        }));
-    })?;
-    let valid_file = entry.snapshot_file.clone();
-    let (staging_db, restored_snapshot) = load_staging_snapshot_from_registry_entry(entry)
-        .inspect_err(|e| {
-            event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-                workspace_ref: workspace_ref.clone(),
-                file_dir: Some(Arc::new(valid_file.clone())),
-                root_path: None,
-                is_success: false,
-                error: Some(e.to_string()),
-            }));
-        })?;
+    let mut file = None;
+    let loaded = load_snapshot(state, event_bus, &workspace_ref, &mut file).await;
+    event_bus.send(AppEvent::System(SystemEvent::LoadDb {
+        workspace_ref,
+        file_dir: file.map(Arc::new),
+        root_path: loaded.as_ref().ok().cloned().map(Arc::new),
+        is_success: loaded.is_ok(),
+        error: loaded.as_ref().err().map(ToString::to_string),
+    }));
+    loaded.map(|_| ())
+}
+
+/// Gives the root of the workspace. `file` is set once the saved database is known.
+async fn load_snapshot(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    workspace_ref: &str,
+    file: &mut Option<PathBuf>,
+) -> Result<PathBuf, ploke_error::Error> {
+    let registry = load_workspace_registry()?;
+    let entry = resolve_workspace_registry_entry(&registry, workspace_ref)?;
+    *file = Some(entry.snapshot_file.clone());
+    let (staging_db, restored_snapshot) = load_staging_snapshot_from_registry_entry(entry)?;
 
     let staged_selection = staging_db
         .restore_embedding_set(&entry.workspace_id)
@@ -1057,26 +1052,17 @@ pub(super) async fn load_db(
         }
     };
 
-    state.db.clear_hnsw_idx().await?;
-    state.db.clear_relations().await?;
-    state
-        .db
-        .import_backup_with_embeddings(&valid_file)
-        .map_err(ploke_error::Error::from)?;
+    state.db.replace_tables(&staging_db).await?;
+    drop(staging_db);
+    // From here the saved workspace is the open one, whatever happens to its search. A save writes to the file of the
+    // workspace that is set here.
+    publish_loaded_workspace_snapshot(state, &restored_snapshot).await;
 
     if let Some(set) = restored_set {
-        let selection = state
+        state
             .db
-            .restore_embedding_set(&entry.workspace_id)
+            .set_active_set(set.clone())
             .map_err(ploke_error::Error::from)?;
-        let Some((set, RestoredEmbeddingSet::FromMetadata)) = selection else {
-            return Err(ploke_error::Error::Domain(DomainError::Ui {
-                message: format!(
-                    "Workspace snapshot '{}' failed to restore the active embedding set from authoritative metadata on the live database.",
-                    entry.workspace_name
-                ),
-            }));
-        };
 
         let reason_text = format!(
             "Restored embedding set '{}' from workspace snapshot metadata.",
@@ -1165,7 +1151,7 @@ pub(super) async fn load_db(
             }
         }
 
-        ploke_db::create_index_for_set(&state.db, &set)?;
+        make_vector_index(state, event_bus, &set).await;
     } else {
         let msg = "Workspace snapshot restored without an active embedding set; embedding searches will be unavailable until a set is selected or rebuilt.";
         warn!("{msg}");
@@ -1179,59 +1165,10 @@ pub(super) async fn load_db(
         .await;
     }
 
-    handlers::chat::add_msg_immediate(
-        state,
-        event_bus,
-        Uuid::new_v4(),
-        "BM25 search availability was not restored from the workspace snapshot; rebuild BM25 before relying on sparse or hybrid search.".to_string(),
-        chat_history::MessageKind::SysInfo,
-    )
-    .await;
+    // The keyword index is in memory only, and still that of the workspace that was open before.
+    crate::rag::search::bm25_rebuild(state, event_bus).await;
 
-    // get count for sanity and user feedback
-    match state.db.count_relations().await {
-        Ok(count) if count > 0 => {
-            let root_path = restored_snapshot.workspace.root_path.clone();
-            let policy = state
-                .with_system_txn(|txn| {
-                    txn.set_loaded_workspace(
-                        root_path.clone(),
-                        restored_snapshot.member_roots.clone(),
-                        restored_snapshot.focused_root.clone(),
-                    );
-                    // Also update IoManager roots for IO-level enforcement
-                    debug!(load_db_crate_focus = ?root_path);
-                    txn.derive_path_policy(&[])
-                })
-                .await
-                .result;
-            if let Some(policy) = policy {
-                state
-                    .io_handle
-                    .update_roots(Some(policy.roots), Some(policy.symlink_policy))
-                    .await;
-            }
-            event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-                workspace_ref,
-                file_dir: Some(Arc::new(valid_file)),
-                root_path: Some(Arc::new(root_path)),
-                is_success: true,
-                error: None,
-            }));
-            Ok(())
-        }
-        Ok(_count) => {
-            event_bus.send(AppEvent::System(SystemEvent::LoadDb {
-                workspace_ref,
-                file_dir: Some(Arc::new(valid_file)),
-                root_path: None,
-                is_success: false,
-                error: Some("Database backed up from file, but 0 relations found.".to_string()),
-            }));
-            Ok(())
-        }
-        Err(e) => Err(e),
-    }
+    Ok(restored_snapshot.workspace.root_path)
 }
 
 #[cfg(feature = "test_harness")]
@@ -1334,10 +1271,12 @@ pub async fn load_workspace_crates_for_test(
     load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await
 }
 
+/// `must_read`: also if no file of the package changed.
 async fn scan_for_change_target(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
     target: &LoadedCrateScanTarget,
+    must_read: bool,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
     let crate_path = target.root_path.clone();
@@ -1351,12 +1290,13 @@ async fn scan_for_change_target(
         crate_path = %crate_path.display(),
         "scan_for_change_target_start"
     );
-    let is_current = is_crate_current(&state.db, &crate_path).inspect_err(|err| {
-        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
-            message: format!("Failed to look for changes in {crate_name}: {err}"),
-            severity: crate::error::ErrorSeverity::Error,
-        }));
-    })?;
+    let is_current = !must_read
+        && is_crate_current(&state.db, &crate_path).inspect_err(|err| {
+            event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+                message: format!("Failed to look for changes in {crate_name}: {err}"),
+                severity: crate::error::ErrorSeverity::Error,
+            }));
+        })?;
     if is_current {
         state
             .with_system_txn(|txn| txn.record_crate_current(&crate_path))
@@ -1481,7 +1421,68 @@ pub(super) async fn scan_for_change(
     Ok(())
 }
 
+/// The packages to scan. After the given ones come those that use a macro which changed with them.
+struct ScanQueue {
+    targets: VecDeque<LoadedCrateScanTarget>,
+    /// The folders of the packages that changed since the last look for users.
+    changed: Vec<PathBuf>,
+    /// Each is read once, so that this ends.
+    users: HashSet<CrateId>,
+}
+
+impl ScanQueue {
+    fn new(targets: Vec<LoadedCrateScanTarget>) -> Self {
+        Self {
+            targets: targets.into(),
+            changed: Vec::new(),
+            users: HashSet::new(),
+        }
+    }
+
+    /// The next package, and whether it must be read though its own files may be unchanged.
+    async fn next(
+        &mut self,
+        state: &Arc<AppState>,
+    ) -> Result<Option<(LoadedCrateScanTarget, bool)>, ploke_error::Error> {
+        if self.targets.is_empty() {
+            let changed = std::mem::take(&mut self.changed);
+            let users = ploke_db::macro_calls::users_to_read_again(&state.db, &changed)?;
+            if !users.is_empty() {
+                let (_, loaded) = loaded_crate_targets(state).await?;
+                let loaded = loaded.into_iter();
+                let found = loaded.filter(|one| users.contains(&one.root_path.normalize()));
+                self.targets
+                    .extend(found.filter(|one| self.users.insert(one.crate_id)));
+            }
+        }
+        let next = self.targets.pop_front();
+        Ok(next.map(|target| {
+            let is_user = self.users.contains(&target.crate_id);
+            (target, is_user)
+        }))
+    }
+}
+
+/// Tells the user of macro calls that made items before `before` and do not now.
+async fn warn_of_broken_calls(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    before: i64,
+) -> Result<(), ploke_error::Error> {
+    let changes = ploke_db::macro_calls::made_changes(&state.db, before)?;
+    let (root, _) = loaded_crate_targets(state).await?;
+    let root = root.unwrap_or_default();
+    if let Some(message) = broken_calls_note(&state.io_handle, &changes, &root).await? {
+        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+            message,
+            severity: crate::error::ErrorSeverity::Warning,
+        }));
+    }
+    Ok(())
+}
+
 /// Scans each of `targets` and returns the changed files, or `None` if there are none.
+/// Then come the packages that use a macro which changed with that.
 /// What changed is embedded again, once for all of them. If one cannot be scanned, the others are still, and the first
 /// error is returned; each is sent as an event.
 async fn scan_targets(
@@ -1492,15 +1493,20 @@ async fn scan_targets(
     let mut changed_paths = Vec::new();
     let mut changed_crates = Vec::new();
     let mut failed = None;
-    for target in targets {
+    let before = chrono::Utc::now().timestamp_micros();
+    let mut queue = ScanQueue::new(targets);
+    while let Some((target, is_user)) = queue.next(state).await? {
         let (target_tx, target_rx) = oneshot::channel();
-        if let Err(error) = scan_for_change_target(state, event_bus, &target, target_tx).await {
+        if let Err(error) =
+            scan_for_change_target(state, event_bus, &target, is_user, target_tx).await
+        {
             failed.get_or_insert(error);
             continue;
         }
         match target_rx.await {
             Ok(Some(paths)) => {
                 changed_crates.push(target.crate_id);
+                queue.changed.push(target.root_path.clone());
                 for path in paths {
                     if !changed_paths.contains(&path) {
                         changed_paths.push(path);
@@ -1514,6 +1520,9 @@ async fn scan_targets(
                 }));
             }
         }
+    }
+    if !changed_crates.is_empty() {
+        warn_of_broken_calls(state, event_bus, before).await?;
     }
     // Each target goes through the whole workspace, so one is enough
     let changed = match changed_crates.as_slice() {
@@ -1615,10 +1624,13 @@ pub(super) async fn workspace_update(
         return Ok(());
     }
 
-    for target in &stale_targets {
+    let mut queue = ScanQueue::new(stale_targets);
+    while let Some((target, is_user)) = queue.next(state).await? {
         let (scan_tx, scan_rx) = oneshot::channel();
-        scan_for_change_target(state, event_bus, target, scan_tx).await?;
-        let _ = scan_rx.await;
+        scan_for_change_target(state, event_bus, &target, is_user, scan_tx).await?;
+        if let Ok(Some(_)) = scan_rx.await {
+            queue.changed.push(target.root_path);
+        }
     }
 
     crate::app_state::handlers::indexing::index_target(
@@ -1639,6 +1651,25 @@ pub(super) async fn workspace_update(
     )
     .await;
     Ok(())
+}
+
+/// Makes the vector index from the embeddings of `set`, and tells the user if that fails.
+async fn make_vector_index(state: &Arc<AppState>, event_bus: &Arc<EventBus>, set: &EmbeddingSet) {
+    if let Err(e) = ploke_db::create_index_for_set(&state.db, set) {
+        let msg = format!(
+            "The vector index for '{}' could not be built: {e}. Search by meaning finds nothing until the workspace is indexed again.",
+            set.rel_name()
+        );
+        warn!("{msg}");
+        handlers::chat::add_msg_immediate(
+            state,
+            event_bus,
+            Uuid::new_v4(),
+            msg,
+            chat_history::MessageKind::SysInfo,
+        )
+        .await;
+    }
 }
 
 pub(super) async fn load_workspace_crates(
@@ -1718,10 +1749,15 @@ pub(super) async fn load_workspace_crates(
             state,
             event_bus,
             Uuid::new_v4(),
-            "Workspace subset mutation invalidated active search state; rebuild embeddings or BM25 before relying on code search.".to_string(),
+            "Workspace subset mutation invalidated active search state; its indices are made again now.".to_string(),
             chat_history::MessageKind::SysInfo,
         )
         .await;
+        if hnsw_invalidated {
+            let set = state.db.with_active_set(|set| set.clone())?;
+            make_vector_index(state, event_bus, &set).await;
+        }
+        crate::rag::search::bm25_rebuild(state, event_bus).await;
     }
 
     handlers::chat::add_msg_immediate(
@@ -1815,10 +1851,15 @@ pub(super) async fn workspace_remove(
             state,
             event_bus,
             Uuid::new_v4(),
-            "Workspace subset mutation invalidated active search state; rebuild embeddings or BM25 before relying on code search.".to_string(),
+            "Workspace subset mutation invalidated active search state; its indices are made again now.".to_string(),
             chat_history::MessageKind::SysInfo,
         )
         .await;
+        if hnsw_invalidated {
+            let set = state.db.with_active_set(|set| set.clone())?;
+            make_vector_index(state, event_bus, &set).await;
+        }
+        crate::rag::search::bm25_rebuild(state, event_bus).await;
     }
 
     handlers::chat::add_msg_immediate(
@@ -1902,7 +1943,6 @@ mod tests {
     use ploke_transform::schema::crate_node::CrateContextSchema;
     use tempfile::TempDir;
 
-    const HNSW_SUFFIX: &str = ":hnsw_idx";
     use crate::test_support::config_home_lock;
     use crate::user_config::PLOKE_WORKSPACE_REGISTRY_PATH_ENV;
 
@@ -2143,10 +2183,10 @@ mod tests {
             1
         );
 
-        let hnsw_rel = format!("{}{}", target_set.rel_name(), HNSW_SUFFIX);
+        let hnsw_rel = target_set.hnsw_rel_name();
         let rels = fresh_state.db.relations_vec().expect("relations");
         assert!(
-            rels.iter().any(|r| r == &hnsw_rel),
+            rels.iter().any(|r| r == hnsw_rel.as_ref()),
             "HNSW index for restored set should exist"
         );
 

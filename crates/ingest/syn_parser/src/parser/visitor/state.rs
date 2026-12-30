@@ -10,8 +10,8 @@ use crate::parser::nodes::{
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
     AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallForm, CallGap, CallOutcome,
-    DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, UnreadCause,
-    UnreadItem,
+    DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile,
+    UnreadCause, UnreadItem,
 };
 use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
@@ -19,6 +19,7 @@ use crate::parser::types::{
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
+use ploke_core::file_hash::FileHash;
 use ploke_core::{ItemKind, PackagePath};
 use ploke_mbe::{BuiltinDerive, DeriveInput, DeriveItem, DerivePath, ModelledDerive};
 use proc_macro2::TokenStream;
@@ -71,6 +72,8 @@ pub struct VisitorState {
 
     /// The text that is visited.
     pub(crate) source: Source,
+    /// Its path in the package, and what it was read as.
+    file: Arc<ReadFile>,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,
@@ -115,6 +118,10 @@ impl VisitorState {
         active_cfg: Arc<ActiveCfg>,
         text: Arc<str>,
     ) -> Self {
+        let file = Arc::new(ReadFile {
+            path: current_file_path.as_path().to_path_buf(),
+            hash: FileHash::from_bytes(text.as_bytes()),
+        });
         Self {
             code_graph: CodeGraph {
                 functions: Vec::new(),
@@ -148,6 +155,7 @@ impl VisitorState {
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             source: Source::File(text),
+            file,
             entries: Vec::new(),
             restated: RestatedItems::default(),
             blocks: 0,
@@ -255,6 +263,7 @@ impl VisitorState {
             package: None,
             modelled_on: None,
             made_text: None,
+            written: Vec::new(),
             outcome: CallOutcome::Gap(CallGap::TurnedOff),
         });
     }
@@ -361,6 +370,7 @@ impl VisitorState {
                 path: path.names,
                 owner,
                 form: CallForm::Derive(on),
+                written: Vec::new(),
                 span,
                 cfgs: cfgs.clone(),
                 outer,
@@ -447,6 +457,7 @@ impl VisitorState {
         &mut self,
         id: MacroNodeId,
         name: &str,
+        hash: TrackingHash,
         rules: Range<usize>,
         cfgs: &[String],
         marks: Marks,
@@ -454,6 +465,8 @@ impl VisitorState {
         self.entries.push(Entry::Step(Step::Define(Definition::new(
             id,
             name,
+            hash,
+            Arc::clone(&self.file),
             self.source.clone(),
             rules,
             self.active_cfg.builds(cfgs),

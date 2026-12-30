@@ -14,6 +14,8 @@ pub enum DefinitionError {
     NoSuchFragment { name: String, kind: String },
     #[error("`${name}` is bound twice in one rule")]
     BoundTwice { name: String },
+    #[error("a repetition can match nothing, so it would never end")]
+    RepeatsNothing,
     /// Syntax that rustc does not know either, or only where it stands in another place.
     #[error("`{0}` in a definition is not supported")]
     Unsupported(String),
