@@ -1,6 +1,6 @@
 # A source file that is used in several places
 
-2026-12-30, lane `shared`. The design, before the code. Results are added at the end.
+2026-12-30, lane `shared`. The design, before the code. [What came out](#what-came-out) is at the end.
 
 ## The fault
 
@@ -79,6 +79,47 @@ The last but one is the price of leaving IDs of files with one place alone: an i
 - **Search** can return the same text several times. Hits with the same place in a file are shown once.
 - **Links and users** stay apart for each copy: that is the point.
 
-## Left out
+## Two targets with the same root file
 
-Two targets with the *same root file*. Their trees are equal line by line, so no call is hidden. They keep one set of items.
+The first version of this text said that nothing can differ. That was wrong. Checked with rustc 1.101:
+
+- **Another edition for one target:** with a module `foo` and a dependency `foo`, `::foo::run()` is the module in edition 2015 and the dependency in 2021. Both compile.
+- **A library called like a crate of the standard library:** in the program, `core::mem::size_of` is that of the package's own library `core`; in the library, that of the standard library. Both compile.
+- A `dev-dependency` with such a name does the same between a program and a test [A].
+- No difference: `required-features` (only says whether the target is built), `proc-macro = true` (without it, `proc_macro::` does not compile), and `package_name::..` (does not compile in the library itself).
+
+They still have one set of items. The target that is not read is listed with the ones that are left out (`SynParserError::SameRoot`), so it is told after each scan. Cargo warns about such a file too. In 938 packages: `ahash` in 3 versions, 2 benches each; none in ploke.
+
+## What came out
+
+Before is `86b450a5d`, after `c4d0d484c`. All stored rows compared, by text.
+
+| | 938 downloaded packages | ploke, 27 packages |
+|---|---|---|
+| Packages with other rows | 68, the ones with such files | `xtask`, `ploke-tui`, `ploke-embed` |
+| IDs of items, types or calls that are gone or differ | **0** | **0** |
+| Files | 15,859 to 16,483 | 909 to 935 |
+| Rows of all tables | 13.37 to 14.02 million (+4.9%) | 737,740 to 770,213 (+4.4%) |
+| Functions and methods | +5.1% | +4.1% |
+
+In the 68 packages, the rows that differ for old IDs are links: the `mod` line, the imports and the types of the second place now lead to its own items. For example, 69 types of the program of `xtask` led to items of the library.
+
+Parse and store on one machine with 4 threads, best of 5, and the peak of memory:
+
+| | Before | After |
+|---|---|---|
+| `xtask` (24 files twice) | 840 ms, 114 MB | 1,030 ms, 151 MB |
+| `syn` 2.0.100 (one file in 23 programs) | 1,044 ms, 184 MB | 2,992 ms, 456 MB |
+| `tokio` 1.47.1 | 507 ms, 111 MB | 532 ms, 111 MB |
+| `anyhow` 1.0.100 (`tests/drop/mod.rs` in 4) | 82 ms, 37 MB | 85 ms, 38 MB |
+
+**`syn` is the price of the usual case at its worst:** the tests of one package with a large helper file. It is read and stored once for each of 23 programs.
+
+**Tests:** `syn_parser/tests/uuid_phase3_resolution/shared_files.rs` (modules, macros, IDs), `ploke-db/tests/unit/shared_files.rs` (the example above with real calls: who calls `delete_all` leads to `risky::inner::run` and not to `safe::inner::run`; the takeover of IDs leaves no row, link, user or vector of the old owner), `ploke-tui/tests/integration/shared_files.rs` (read, edit, find once; links for each target).
+
+**The same text and the model:** in one run each text is asked for once, also for two modules of one file. If a second place appears *later*, its items are asked for again although their text has a vector. Changing that means changing how vectors are stored, which is parked.
+
+**Open:**
+- Search takes its best hits first and puts equal texts together after that, so copies can push other results out.
+- The list of users in the tools does not say in which target a user is. Two programs with the same file at the same path show the same name twice.
+- A database from before has no copies, and a scan of an unchanged package does not add them. So the data format has to change. The fingerprint does not notice, since its package has no such file.

@@ -270,3 +270,58 @@ fn the_next_place_takes_over_the_ids_and_nothing_is_left() {
     let (again_a, again_b) = of_a(ids("help"));
     assert_eq!((again_a, again_b), (a, b));
 }
+
+/// The code of `run` is one text: `super::save()`. Only in `risky` that deletes something.
+#[cfg(feature = "body_uses")]
+#[test]
+fn who_calls_an_item_is_told_for_each_place_of_the_file() {
+    use ploke_core::Answer;
+    use ploke_db::code_uses::{Target, uses_of};
+
+    let package = package(&[
+        (
+            "src/lib.rs",
+            "pub fn delete_all() {}\n\
+             pub mod safe { pub fn save() {} #[path = \"../twice.rs\"] pub mod inner; }\n\
+             pub mod risky { pub fn save() { crate::delete_all() } #[path = \"../twice.rs\"] pub mod inner; }\n\
+             pub mod renamed { pub use crate::delete_all as save; #[path = \"../twice.rs\"] pub mod inner; }\n",
+        ),
+        ("src/twice.rs", "pub fn run() { super::save() }\n"),
+    ]);
+    let db = database();
+    store(&db, package.path());
+    let id_of = |file: &str, module: &str, name: &str| {
+        let found = find(&db, &package.path().join(file), "function", module, name);
+        found[0].text().id()
+    };
+    let callers = |item: Uuid| {
+        let users = ploke_db::code_uses::users_of(&db, item).expect("the users");
+        let Answer::All(users) = users else {
+            panic!("{users:?}")
+        };
+        let ids = users.iter().map(|user| user.id).collect();
+        let addresses = addresses_of(&db, &ids).expect("addresses").into_iter();
+        let mut paths: Vec<_> = addresses
+            .map(|one| format!("{}::{}", one.module_path.join("::"), one.name))
+            .collect();
+        paths.sort();
+        paths
+    };
+    let delete = id_of("src/lib.rs", "crate", "delete_all");
+    assert_eq!(
+        callers(delete),
+        ["crate::renamed::inner::run", "crate::risky::save"]
+    );
+    let save = id_of("src/lib.rs", "crate::risky", "save");
+    assert_eq!(callers(save), ["crate::risky::inner::run"]);
+    let save = id_of("src/lib.rs", "crate::safe", "save");
+    assert_eq!(callers(save), ["crate::safe::inner::run"]);
+
+    let run = id_of("src/twice.rs", "crate::safe::inner", "run");
+    let uses = uses_of(&db, run).expect("the uses");
+    let Answer::All(uses) = uses else {
+        panic!("{uses:?}")
+    };
+    let targets: Vec<_> = uses.iter().map(|one| one.target.clone()).collect();
+    assert_eq!(targets, [Target::Item(save)]);
+}
