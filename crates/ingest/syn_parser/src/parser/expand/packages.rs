@@ -148,7 +148,7 @@ impl Packages {
     }
 
     pub(super) fn folder(&self, number: Number) -> PathBuf {
-        self.get(number).folder.clone()
+        self.get(number).source.folder.clone()
     }
 
     pub(super) fn label(&self, number: Number) -> String {

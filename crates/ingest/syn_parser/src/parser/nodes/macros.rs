@@ -146,6 +146,10 @@ impl CallGap {
             "OtherPackage" => Self::OtherPackage(package?),
             "NotOnDisk" => Self::NotOnDisk(package?),
             "NotInPackage" => Self::NotInPackage(package?),
+            "Unreadable" => Self::Unreadable {
+                package: package?,
+                error: detail?,
+            },
             "Procedural" => Self::Procedural {
                 package: package?,
                 name: detail?,
@@ -325,6 +329,10 @@ mod tests {
             CallGap::OtherPackage(text()),
             CallGap::NotOnDisk(text()),
             CallGap::NotInPackage(text()),
+            CallGap::Unreadable {
+                package: text(),
+                error: "an error".to_string(),
+            },
             CallGap::Procedural {
                 package: text(),
                 name: "a name".to_string(),
