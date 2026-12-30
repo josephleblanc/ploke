@@ -54,3 +54,10 @@ Read, not changed:
    caller.
 3. The comment above made code (`show_items` in `ploke-io`) and the refusal of an edit say "`Clone!`" for what `derive(Clone)` made.
 4. `request_code_context` can show a module whose text has a call that is not expanded, and does not say so.
+
+## Checks
+
+- App check D15.12 (`tools/app-checks`) was wrong in all four versions and is right now. D15.4 is still wrong: vectors of the old text (lane
+  `vectors`). To build the checks, `type_context_degraded` in `parts/driver.rs` has to become `type_context_gap`.
+- The full suites ran before lane `deps` was merged in. After it: the tests of rows and links in `ploke-db`, `lookup_cost`, and 51
+  integration tests of `ploke-tui`.
