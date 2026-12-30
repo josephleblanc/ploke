@@ -170,7 +170,15 @@ impl Tokens {
         Ok(tokens)
     }
 
-    /// The tokens of a text that no file has, such as the impl of a derive, or that `include!` brings from another file.
+    /// A text of which nobody asks for single tokens: the impl of a derive. No file has it, and it has no calls.
+    pub fn unread(text: String) -> Self {
+        Self {
+            text,
+            ..Self::default()
+        }
+    }
+
+    /// The tokens of a text that no file has, or that `include!` brings from another file.
     pub fn made(text: &str) -> Result<Self, LexError> {
         let mut tokens = Self::written(text.parse()?, text);
         for token in &mut tokens.table {

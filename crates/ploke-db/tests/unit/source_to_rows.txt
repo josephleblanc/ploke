@@ -209,7 +209,6 @@ type_contains: child_type_id=Self is_tilde_const=false kind="Argument" parent_ty
 type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
 type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
 type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
-type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&Self position=-1
 type_contains: child_type_id=Self is_tilde_const=false kind="Referenced" parent_type_id=&mut Self position=-1
 type_contains: child_type_id=T is_tilde_const=false kind="Element" parent_type_id=[T; N] position=-1
 type_contains: child_type_id=[u8] is_tilde_const=false kind="Pointee" parent_type_id=*mut [u8] position=-1
@@ -235,7 +234,6 @@ type_relation: relation_kind="Ordinary" source_id=Lamp<'a, 'b> source_kind="Name
 type_relation: relation_kind="Ordinary" source_id=Lamp<'a, 'b> source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=S source_kind="NamedTypeId" target_id=sell@lib:39.S target_kind="GenericParam"
 type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId" target_id=Bits@lib:30 target_kind="Union"
-type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=Self source_kind="NamedTypeId" target_id=Lamp@lib:9 target_kind="Struct"
 type_relation: relation_kind="Ordinary" source_id=Self::Unit source_kind="NamedTypeId" target_id=Unit@lib:25 target_kind="AssocType"
 type_relation: relation_kind="Ordinary" source_id=Self::Unit source_kind="NamedTypeId" target_id=Unit@shapes:4 target_kind="AssocType"
@@ -369,8 +367,6 @@ union: id=Bits@lib:30 module_id=crate@lib:1 name="Bits" span="pub union Bits {" 
 variant: discriminant="3" id=Mode@lib:28.Off index=0 name="Off" owner_id=Mode@lib:28
 variant: id=Mode@lib:28.Bright index=2 name="Bright" owner_id=Mode@lib:28
 variant: id=Mode@lib:28.Dim index=1 name="Dim" owner_id=Mode@lib:28
-attribute: index=0 name="automatically_derived" owner_id=impl@lib:10
-attribute: index=0 name="automatically_derived" owner_id=impl@lib:10
 generic_const: id=impl@lib:10.N kind="Const" name="N" owner_id=impl@lib:10 param_index=3 type_id=usize
 generic_const: id=impl@lib:10.N kind="Const" name="N" owner_id=impl@lib:10 param_index=3 type_id=usize
 generic_lifetime: bounds=["a"] id=impl@lib:10.b kind="Lifetime" name="b" owner_id=impl@lib:10 param_index=1
@@ -381,12 +377,12 @@ generic_type: bounds=[::core::cmp::PartialEq, Clone, Send] id=impl@lib:10.T kind
 generic_type: bounds=[::core::fmt::Debug, Clone, Send] id=impl@lib:10.T kind="Type" name="T" owner_id=impl@lib:10 param_index=2
 impl: cfgs=["not (feature = \"dim\")"] id=impl@lib:10 is_negative=false is_unsafe=false methods=[eq@lib:10] module_id=crate@lib:1 self_type=Lamp<'a, 'b, T, N> trait_type=::core::cmp::PartialEq
 impl: cfgs=["not (feature = \"dim\")"] id=impl@lib:10 is_negative=false is_unsafe=false methods=[fmt@lib:10] module_id=crate@lib:1 self_type=Lamp<'a, 'b, T, N> trait_type=::core::fmt::Debug
-item_of_call: call_id=Debug@lib:10 item_id=fmt@lib:10 made_span=[140, 234]
-item_of_call: call_id=Debug@lib:10 item_id=impl@lib:10 made_span=[0, 236]
-item_of_call: call_id=PartialEq@lib:10 item_id=eq@lib:10 made_span=[148, 208]
-item_of_call: call_id=PartialEq@lib:10 item_id=impl@lib:10 made_span=[0, 210]
-macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=Debug@lib:10 item_ids=[fmt@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::fmt::Debug + Clone + Send, const N: usize> ::core::fmt::Debug for Lamp<'a, 'b, T, N> { fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="Debug" place="Items" span="Debug"
-macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=PartialEq@lib:10 item_ids=[eq@lib:10, impl@lib:10] made_text="#[automatically_derived] impl<'a, 'b: 'a, T: ::core::cmp::PartialEq + Clone + Send, const N: usize> ::core::cmp::PartialEq for Lamp<'a, 'b, T, N> { fn eq(&self, other: &Self) -> bool { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="PartialEq" place="Items" span="PartialEq"
+item_of_call: call_id=Debug@lib:10 item_id=fmt@lib:10 made_span=[115, 209]
+item_of_call: call_id=Debug@lib:10 item_id=impl@lib:10 made_span=[0, 211]
+item_of_call: call_id=PartialEq@lib:10 item_id=eq@lib:10 made_span=[123, 183]
+item_of_call: call_id=PartialEq@lib:10 item_id=impl@lib:10 made_span=[0, 185]
+macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=Debug@lib:10 item_ids=[fmt@lib:10, impl@lib:10] made_text="impl<'a, 'b: 'a, T: ::core::fmt::Debug + Clone + Send, const N: usize> ::core::fmt::Debug for Lamp<'a, 'b, T, N> { fn fmt(&self, f: &mut ::core::fmt::Formatter) -> ::core::fmt::Result { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="Debug" place="Items" span="Debug"
+macro_call: cfgs=["not (feature = \"dim\")"] derives_on=Lamp@lib:9 id=PartialEq@lib:10 item_ids=[eq@lib:10, impl@lib:10] made_text="impl<'a, 'b: 'a, T: ::core::cmp::PartialEq + Clone + Send, const N: usize> ::core::cmp::PartialEq for Lamp<'a, 'b, T, N> { fn eq(&self, other: &Self) -> bool { /* by the compiler */ } }" outcome="Expanded" owner_id=crate@lib:1 path="PartialEq" place="Items" span="PartialEq"
 macro_call: id=byte@place:4 macro_id=byte@place:3 made_text="u8" outcome="Expanded" owner_id=Byte@place:4 path="byte" place="Type" span="byte!()" type_id=u8
 method: id=eq@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="eq" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"
 method: id=fmt@lib:10 is_async=false is_const=false is_extern=false is_unsafe=false is_variadic=false name="fmt" owner_id=impl@lib:10 tracking_hash=some vis_kind="inherited"

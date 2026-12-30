@@ -537,7 +537,9 @@ impl VisitorState {
         let place = TypePlace {
             crate_namespace: self.crate_namespace,
             file: &self.current_file_path,
-            owner: owner
+            owner: self
+                .type_owner
+                .or(owner)
                 .expect("the module of the file is always a scope")
                 .base_id(),
         };
