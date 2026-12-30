@@ -707,6 +707,7 @@ fn open_file_syn1(
     crate_namespace: Uuid,
     logical_module_path: Vec<String>,
     crate_context: &crate::discovery::CrateContext,
+    only_names: bool,
 ) -> Result<OpenFile, syn::Error> {
     use super::nodes::ModuleKind;
 
@@ -722,6 +723,9 @@ fn open_file_syn1(
     let mut file = parse(&file_content)?;
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
         file = parse(&blanked)?;
+    }
+    if only_names {
+        expand::keep_names_syn1(&mut file, &file_content);
     }
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
@@ -1031,6 +1035,7 @@ fn open_file(
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
     crate_context: &crate::discovery::CrateContext,
+    only_names: bool, // Of a dependency, see `expand::keep_names`
 ) -> Result<OpenFile, syn::Error> {
     // Consider a more specific Phase2Error later
 
@@ -1059,6 +1064,7 @@ fn open_file(
             crate_namespace,
             logical_module_path,
             crate_context,
+            only_names,
         );
     }
 
@@ -1068,6 +1074,9 @@ fn open_file(
     if let Some(blanked) = blank_cut_prefix(&file_content, file.shebang.as_deref()) {
         (file, legacy_rewrite) =
             try_parse_file_with_legacy_keyword_fallback(&blanked, crate_context)?;
+    }
+    if only_names {
+        expand::keep_names(&mut file, &file_content);
     }
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
@@ -1241,6 +1250,7 @@ pub fn analyze_file_phase2(
         crate_namespace,
         logical_module_path,
         crate_context,
+        false,
     );
     file.map(OpenFile::close)
 }
@@ -1658,13 +1668,16 @@ fn open_package(
     let paths = inputs.iter().map(|input| input.file_path.normalize());
     let mut known: HashSet<PathBuf> = paths.collect();
     let package = crate_context.root_path.normalize();
+    let only_names = expansion
+        .as_ref()
+        .is_some_and(|expansion| expansion.is_of_dependency());
     let mut found = Vec::new();
     let mut errors = Vec::new();
     let mut open: Vec<OpenFile> = Vec::new();
     while !inputs.is_empty() {
         let round: Vec<_> = inputs
             .into_par_iter()
-            .map(|input| with_texts(|| parse_input(crate_context, input)))
+            .map(|input| with_texts(|| parse_input(crate_context, input, only_names)))
             .collect();
         let first = open.len();
         for file in round {
@@ -1735,6 +1748,7 @@ fn open_package(
 fn parse_input(
     crate_context: &CrateContext,
     input: ParseInput,
+    only_names: bool,
 ) -> Result<OpenFile, SynParserError> {
     let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
     open_file(
@@ -1744,6 +1758,7 @@ fn parse_input(
         input.logical_path,
         #[cfg(feature = "cfg_eval")]
         crate_context,
+        only_names,
     )
     .map_err(|error| {
         let error = SynParserError::syn_parse_in_file(input.file_path.clone(), error);

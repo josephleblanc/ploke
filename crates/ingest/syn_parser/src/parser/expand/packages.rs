@@ -116,9 +116,9 @@ impl Scan<'_> {
             return packages.clone();
         }
         let kept = self.known.take(&lock_file).and_then(Packages::still_valid);
-        let packages = Arc::new(kept.unwrap_or_else(|| {
-            Packages::new(lock_file, self.known.cargo_home.clone())
-        }));
+        let packages = Arc::new(
+            kept.unwrap_or_else(|| Packages::new(lock_file, self.known.cargo_home.clone())),
+        );
         open.push(packages.clone());
         packages
     }
@@ -240,7 +240,9 @@ pub(super) struct Dependent<'a> {
 impl Packages {
     /// For a package, and others with the same [`Self::lock_file_of`].
     fn new(lock_file: Option<PathBuf>, cargo_home: Option<PathBuf>) -> Self {
-        let manifest = lock_file.as_ref().map(|file| file.with_file_name("Cargo.toml"));
+        let manifest = lock_file
+            .as_ref()
+            .map(|file| file.with_file_name("Cargo.toml"));
         let mut deciding: Vec<_> = lock_file.iter().cloned().chain(manifest).collect();
         for place in ["registry/src", "git/checkouts"] {
             let place = cargo_home.as_ref().map(|home| home.join(place));

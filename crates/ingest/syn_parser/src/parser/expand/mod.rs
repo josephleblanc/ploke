@@ -40,6 +40,7 @@ use crate::resolve::module_files::Place;
 use crate::resolve::module_tree::PathNormalize as _;
 
 mod names;
+mod names_only;
 mod packages;
 mod scope;
 mod version;
@@ -47,8 +48,9 @@ mod words;
 
 use names::{Answer, Elsewhere, Meant, Module, Named, Question};
 pub(crate) use names::{Home, Names};
-use packages::Needed;
+pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
+use packages::Needed;
 pub(crate) use packages::{AsDependency, Packages, Scan};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope};
@@ -561,6 +563,10 @@ impl<'a> Expansion<'a> {
             has_waited: HashSet::new(),
             words: HashMap::new(),
         }
+    }
+
+    pub(crate) fn is_of_dependency(&self) -> bool {
+        self.rules.as_dependency.is_some()
     }
 
     /// Expands what can be expanded with the files that are open. `open` only grows from call to call.
