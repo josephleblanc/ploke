@@ -111,7 +111,7 @@ impl Drop for TerminalModeGuard {
                 DisableMouseCapture,
             );
         }
-        // ratatui::restore is called by the outer try_main panic hook as an extra safety net
+        // The hook that `try_main` sets does this too for a panic of this thread, before its text is printed
     }
 }
 
@@ -222,7 +222,7 @@ impl App {
         self.tool_verbosity = verbosity;
         let state = self.state.clone();
         let cmd_tx = self.cmd_tx.clone();
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The change of the tool verbosity", async move {
             {
                 let mut cfg = state.config.write().await;
                 cfg.tool_verbosity = verbosity;
@@ -255,7 +255,7 @@ impl App {
     ) {
         let state = self.state.clone();
         let cmd_tx = self.cmd_tx.clone();
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The change of the message verbosity", async move {
             {
                 let mut cfg = state.config.write().await;
                 cfg.default_verbosity = profile;
@@ -275,7 +275,7 @@ impl App {
     fn cycle_context_mode(&mut self) {
         let state = self.state.clone();
         let cmd_tx = self.cmd_tx.clone();
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The change of the context mode", async move {
             let next = {
                 let mut cfg = state.config.write().await;
                 let next = match cfg.context_management.mode {
@@ -1591,7 +1591,7 @@ impl App {
         let filter = st.filter;
         let state = Arc::clone(&self.state);
         let cmd_tx = self.cmd_tx.clone();
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The answer to a proposal", async move {
             // Build unified item list asynchronously to avoid blocking UI thread
             let items = filtered_items(&state, filter);
             if let Some(ApprovalListItem { kind, id, .. }) = items.get(sel_index).cloned() {
@@ -1622,7 +1622,7 @@ impl App {
         let filter = st.filter;
         let state = Arc::clone(&self.state);
         let cmd_tx = self.cmd_tx.clone();
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The start of the editor", async move {
             // Build unified ordering to match overlay
             let items = filtered_items(&state, filter);
             if let Some(ApprovalListItem { kind, id, .. }) = items.get(sel_index).cloned() {
@@ -2044,7 +2044,7 @@ impl App {
     }
 
     fn request_model_endpoints(&self, model_id: ModelId) {
-        tokio::spawn(async move {
+        crate::panics::spawn_told("The request for model endpoints", async move {
             let router = RouterVariants::OpenRouter(OpenRouter);
             emit_app_event(
                 LlmEvent::Endpoint(endpoint::Event::Request {

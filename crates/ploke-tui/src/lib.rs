@@ -19,6 +19,7 @@ pub mod error;
 pub mod event_bus;
 pub mod file_man;
 pub mod observability;
+pub mod panics;
 pub mod parser;
 pub mod tracing_setup;
 pub mod utils;
@@ -59,6 +60,7 @@ use app_state::{
 };
 use error::{ErrorExt, ErrorSeverity, ResultExt};
 use file_man::FileManager;
+use panics::spawn_told;
 use parser::run_parse;
 use ploke_db::{
     bm25_index::{self, Bm25Indexer, bm25_service::Bm25Cmd},
@@ -128,17 +130,6 @@ fn build_rag_config(rag: &crate::user_config::RagUserConfig) -> RagConfig {
 }
 pub async fn try_main() -> color_eyre::Result<()> {
     dotenvy::dotenv().ok();
-
-    // Global panic hook to restore terminal state on unexpected panics
-    std::panic::set_hook(Box::new(|_info| {
-        ratatui::restore();
-        let _ = crossterm::execute!(
-            std::io::stdout(),
-            DisableBracketedPaste,
-            DisableFocusChange,
-            DisableMouseCapture,
-        );
-    }));
 
     let config = config::Config::builder()
         .add_source(
@@ -259,15 +250,13 @@ pub async fn try_main() -> color_eyre::Result<()> {
         pwd.clone(),
     );
 
-    tokio::spawn(file_manager.run());
+    spawn_told("The file manager", file_manager.run());
 
     // Spawn state manager first
-    tokio::spawn(state_manager(
-        state.clone(),
-        cmd_rx,
-        event_bus.clone(),
-        rag_event_tx,
-    ));
+    spawn_told(
+        "The command loop",
+        state_manager(state.clone(), cmd_rx, event_bus.clone(), rag_event_tx),
+    );
 
     // Set global event bus for error handling
     set_global_event_bus(event_bus.clone()).await;
@@ -275,21 +264,39 @@ pub async fn try_main() -> color_eyre::Result<()> {
     // Spawn subsystems with backpressure-aware command sender
     let command_style = config.command_style;
     let (cancel_tx, cancel_rx) = watch::channel(CancelChatToken::KeepOpen);
-    tokio::spawn(llm::manager::llm_manager(
-        event_bus.subscribe(EventPriority::Realtime),
-        event_bus.subscribe(EventPriority::Background),
-        state.clone(),
-        cmd_tx.clone(), // Clone for each subsystem
-        event_bus.clone(),
-        cancel_rx,
-    ));
-    tokio::spawn(run_event_bus(Arc::clone(&event_bus)));
-    tokio::spawn(observability::run_observability(
-        event_bus.clone(),
-        state.clone(),
-    ));
+    spawn_told(
+        "The manager of the language model",
+        llm::manager::llm_manager(
+            event_bus.subscribe(EventPriority::Realtime),
+            event_bus.subscribe(EventPriority::Background),
+            state.clone(),
+            cmd_tx.clone(), // Clone for each subsystem
+            event_bus.clone(),
+            cancel_rx,
+        ),
+    );
+    spawn_told("The event bus", run_event_bus(Arc::clone(&event_bus)));
+    spawn_told(
+        "The record of the conversation",
+        observability::run_observability(event_bus.clone(), state.clone()),
+    );
 
+    let print = std::panic::take_hook();
     let terminal = ratatui::init();
+    // In place of the one that `init` sets, which puts the terminal back for a panic of any thread
+    std::panic::set_hook(Box::new(panics::hook(
+        std::thread::current().id(),
+        || {
+            ratatui::restore();
+            let _ = crossterm::execute!(
+                std::io::stdout(),
+                DisableBracketedPaste,
+                DisableFocusChange,
+                DisableMouseCapture,
+            );
+        },
+        print,
+    )));
     let app = App::new(
         command_style,
         state,

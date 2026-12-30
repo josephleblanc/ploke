@@ -1438,20 +1438,8 @@ async fn scan_for_change_target(
             "scan_for_change_target_parse_start"
         );
         let parse_started = Instant::now();
-        let parse_result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path)
-        }))
-        .unwrap_or_else(|payload| {
-            let detail = payload
-                .downcast_ref::<&str>()
-                .copied()
-                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
-                .unwrap_or("non-string panic payload");
-            Err(SynParserError::InternalState(format!(
-                "Parser invariant panic while refreshing {crate_name}: {detail}"
-            ))
-            .into())
-        });
+        let parse_result =
+            parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path);
         let change = match parse_result {
             Ok(change) => {
                 info!(
