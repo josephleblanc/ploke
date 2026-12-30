@@ -78,17 +78,33 @@ look at and a set of those that were seen, so that `Option<Box<Node>>` in `Node`
 - A type of another package: a gap, and its arguments as well.
 - `T`, `impl Shape`, `dyn Shape`, a future: `open`. For `dyn Shape` later: only the types that have `Shape`.
 
-**Given to code outside.** By the same thought as for `drops`: `sort` of `std` can run an impl of ours only if the type is in
-what it is given, and only for a trait that is not ours, since it cannot name ours. So: for each type in the value, also in
-what its impls give (`Iterator::Item`), all methods in impls of traits from outside, and the closures and functions in it.
-This takes `Display` for a `sort` too. When the bounds of functions of `std` are known (lane `std`), the question can name
-the traits and gets shorter; nothing has to be built again for this.
+**Given to code outside.** Code of `std` can run an impl of ours only where it is generic, and only of a trait that is not ours,
+since it cannot name ours. What it is generic over shows in the call, but not always in a value that is given: `text.parse::<Lamp>()`
+runs our `from_str`, `iter.collect::<Shelf>()` our `from_iter`, `x.into()` our `from`, `mem::take(&mut lamp)` our `default`. So the
+question takes the receiver, all arguments, the type arguments, written or inferred, **and the result**, as a struct with a field
+for each, so that none can be forgotten. An open one is a gap. (Corrected by the orchestrator: the first text had only the values.)
+
+For each type in these, also in what its impls give (`Iterator::Item`): all methods in impls of traits from outside whose header names
+the type, on either side: `impl From<Lamp> for String` too. That is every impl that can fit. Rust refuses `impl<T: Ours> Display for T`
+(E0210): an impl of a trait from outside has to name a type of the package. `dyn Shape` counts as such a type (`impl Display for dyn
+Shape`), and `T`, `impl Shape` and `dyn Shape` have the traits of their bounds, whose impls are open.
+
+This takes `Display` for a `sort` too. An impl in `std_items.rs` says what it asks: `Option<T>: PartialEq` asks `T: PartialEq`, so only our `eq`
+can run. There the answer is exact. When lane `std` has the bounds of functions as well, they go the same way.
 
 It is also what a default method of `std` needs: `a != b` runs `ne` of `std`, which runs our `eq`; `a < b` runs our
 `partial_cmp`; `&a == &b`, `Some(a) == Some(b)` run ours by an impl of `std`.
 
 **Where a value is dropped** (`rustc_mir_build::scope`, `elaborate_drops`). For the check: in this body, some time, also
-while a panic goes up. Each local, parameter and value that nobody keeps counts, with its type. Left out is only what is sure
+while a panic goes up. These count, each with its type:
+- each local, parameter and value that nobody keeps;
+- the old value of `to = new`, also for `self.lamp = new`, `*place = new` and `slot[i] = new`, which is in no local of this body;
+- `base` in `Struct { a, ..base }`, if it is a value made there: what is left of it is dropped;
+- a `const` that is named: each use makes a value, so `let _ = GUARD;` drops one. A `static` is never dropped, but the value in
+  `thread_local!` is, at the end of the thread: it counts where the static is made;
+- what is given to code outside, which can drop it at any time, with the types from the paragraph before.
+
+Left out is only what is sure
 to be moved out: the value that the code gives. An argument that is made before another one that can panic is dropped here if
 it does.
 
@@ -129,6 +145,13 @@ takes unknown types as `None`, which is right for an editor and wrong for this c
 | `#[pin_project]` or a derive that nobody read | can add fields and `Drop` |
 | `Box<dyn FnOnce()>`, `io::Error`, `Command`, `Waker` | hold values whose types are gone |
 | `HashMap<Lamp, u8>` when it is dropped | drops, but runs no `Hash` |
+| `text.parse::<Lamp>()`, `collect::<Shelf>()`, `x.into()`, `unwrap_or_default()`, `mem::take` | our type is only in the result or the type arguments |
+| `impl Display for dyn Shape`, `impl From<Lamp> for String` | the header names our type, but not as a struct, or on the other side |
+| `self.lamp = new`, `*place = new`, `slot[i] = new`, `..base` | the old value is in no local |
+| `let _ = GUARD;` for a `const` and for a `static`; `thread_local!` | the first and last are dropped, the second never |
+| `spawn(work())` for an `async fn work` | no `.await`, and the code runs. The call of an `async fn` counts as running it |
+| a closure in a field, called elsewhere | the caller has `Open` for `Fn`, which is never complete |
+| `Arc<dyn Shape>`, dropped by another function | there it is `open`; if code outside holds it, giving it away counts |
 
 ## Judges
 
@@ -144,4 +167,6 @@ takes unknown types as `None`, which is right for an editor and wrong for this c
 - What `std` itself does, such as closing a file: lane `std`.
 - `T` is decided by the caller. Answers for one function hold for all its callers, so `T` stays open there. Answers for each
   `f::<Lamp>`, as `rustc_monomorphize` makes them, would be a design of their own.
-- No independent design was made (rule 12): this lane may not start agents.
+- The independent design (rule 12) is made by an agent that the orchestrator starts, mostly as an attack on the drops. Until then
+  only the operators are built.
+- An allocator of the package (`#[global_allocator]`) would run wherever `std` takes or frees memory. Nothing here says so.
