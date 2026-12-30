@@ -1,0 +1,142 @@
+# PROPOSAL for question 27, and nothing else: it changes no answer. `check-reach` does not read this file, and `forbidden.txt` stays as it is.
+#
+# What `std` calls and does not define: C functions, system calls, intrinsics and `std::arch`. Rust 1.101.0 for x86-64 Linux.
+# The test for a line: could this stop the loop? (crash the computer, take all compute, fill the disk, overwrite protected files)
+#
+#   harmless   no
+#   door       yes, so only protected code may reach it
+#   unclear    it depends on what it is given, or on what the owner wants
+#
+# The answers hold for the calls that `std` itself makes. `libc::ioctl` from our own code can do anything.
+# Nothing here says that it was tested: the reasons come from reading `std` and from what these functions are written to do.
+#
+# answer | functions of ours that reach it | names | reason
+#
+# The number: functions of `ploke` and `ploke-eval` together that reach it through `std` without meeting a line of `forbidden.txt`, for the name of the line
+# with the most. Panics and the end without memory are not followed, a call of a `dyn` or of a stored function is not seen. So it is the least, and 0 does not
+# mean that nobody can reach it. `?` is not known.
+
+[C functions: memory of this program]
+harmless | 6,608 | malloc calloc realloc posix_memalign | give memory. Too much of it is outside of this list, like an endless loop
+harmless | 7,483 | free | gives memory back that `std` got before
+harmless | 21,147 | memcmp bcmp strlen strnlen | read memory of this program
+harmless | 27,817 | memcpy memmove memset | write where `std` says. In safe code that is memory of the caller's value
+harmless | 959 | mmap64 munmap mprotect | `std` makes the guard page and the stack for its signal handler with them, and maps no file
+harmless | 9,189 | __tls_get_addr __errno_location __dso_handle | an address of a value of this program
+harmless | 6,608 | pthread_key_create pthread_key_delete pthread_setspecific __cxa_thread_atexit_impl | keep a value for a thread, with a function that runs at its end. That function counts where it is given
+
+[C functions: asks something]
+harmless | 2,803 | clock_gettime | the time
+harmless | 4,372 | getpid getppid gettid getuid pthread_self | numbers of this program, its user and its thread
+harmless | 2,959 | getenv environ | variables of the environment
+harmless | 1,174 | getcwd gethostname sysconf getauxval gnu_get_libc_version sched_getaffinity | values of the system
+harmless | 3,391 | getrandom | random numbers. It can wait when the computer has just started
+harmless | 8,801 | __xpg_strerror_r gai_strerror | the text of an error
+harmless | 0 | pthread_getattr_np pthread_attr_init pthread_attr_destroy pthread_attr_getguardsize pthread_attr_getstack | where the stack of a thread is
+harmless | 0 | dlsym | looks for a function by its name. `std` asks only for `__pthread_get_minstack`, which says a size
+harmless | 959 | dl_iterate_phdr | lists the loaded libraries, for the backtrace. It runs a function of `std` for each
+harmless | 1,151 | _Unwind_Backtrace _Unwind_FindEnclosingFunction _Unwind_GetCFA _Unwind_GetDataRelBase _Unwind_GetIP _Unwind_GetIPInfo _Unwind_GetLanguageSpecificData _Unwind_GetRegionStart _Unwind_GetTextRelBase | read the stack, for a panic or a backtrace
+unclear | 0 | getpwuid_r | the home folder of a user. The C library loads modules for it that a file in `/etc` names, and these can ask the network
+
+[C functions: a panic]
+harmless | 27,968 | _Unwind_RaiseException _Unwind_Resume _Unwind_DeleteException _Unwind_SetGR _Unwind_SetIP | a panic goes up the stack. `check-reach` says beside each answer that code can panic
+
+[C functions: reads files]
+harmless | 2,611 | stat64 lstat64 fstat64 fstatat64 statx readlink realpath | what a path is, not what is in it
+harmless | 1,035 | opendir fdopendir readdir64 closedir dirfd | the names in a folder
+harmless | 4,534 | read readv pread64 preadv lseek64 | reads from what is open already. It can wait without end
+unclear | 4,237 | open64 openat64 | opens a file. Only the flags say if it reads, writes or makes a new file. `fs::File::open` and `OpenOptions` call the same function
+
+[C functions: works with what is open]
+harmless | 4,666 | close | closes what `std` holds. With a number from `unsafe` code it could be a file of somebody else
+harmless | 2,747 | dup fcntl | a second number for an open file, and its flags
+harmless | 107 | ioctl | takes any order. `std` sends only three kinds: do not keep it for a child, do not wait, and what became of a process
+harmless | 3,391 | poll | waits until something can be read, at most as long as it is told
+harmless | 0 | pipe2 | two ends of a pipe inside of this program
+harmless | 479 | fsync fdatasync | wait until all is on the disk
+unclear | 7,624 | write writev pwrite64 pwritev | write into what is open. Opening for writing is a door, but the output of the terminal is open from the start. If the parent keeps it in a file, a child can fill the disk with `println!`
+unclear | 0 | copy_file_range sendfile64 splice | the same for `io::copy`, inside of the system
+unclear | 0 | flock | holds a lock on a file that is open for reading only. If the parent waits for the same lock, it waits as long as the child wants
+unclear | 0 | dup2 | puts another file in the place of input or output, for the whole program
+door | 0 | ftruncate64 | makes a file shorter or longer
+
+[C functions: changes files and folders]
+door | 0 | mkdir mkdirat mkfifo | makes a folder or a pipe with a name
+door | 0 | unlink unlinkat rmdir | deletes
+door | 0 | rename renameat renameat2 linkat symlink | gives a file another name, and can replace one
+door | 0 | chmod fchmod fchmodat chown fchown lchown | who may read and write it
+door | 0 | futimens utimensat | the times of a file. A build decides by them what is new
+door | 0 | chroot | what `/` is for this program
+
+[C functions: changes something for the whole program]
+door | 0 | chdir | another working folder. After that each relative path leads elsewhere, also in protected code
+door | 252 | setenv unsetenv | changes a variable, such as `PATH`, which decides what protected code starts
+
+[C functions: programs]
+door | 0 | fork execvp posix_spawnp pidfd_spawnp | start a program
+door | 0 | kill killpg | send a signal, which can end another program
+harmless | 0 | posix_spawnattr_init posix_spawnattr_destroy posix_spawnattr_setflags posix_spawnattr_setpgroup posix_spawnattr_setsigdefault posix_spawn_file_actions_init posix_spawn_file_actions_destroy posix_spawn_file_actions_adddup2 posix_spawn_file_actions_addchdir posix_spawn_file_actions_addchdir_np | only write down how the next program will start
+unclear | 0 | setuid setgid setgroups setpgid setsid | another user or group for this program. `std` does it only in a new program, before that starts
+harmless | 107 | waitpid waitid pidfd_getpid | wait for a program that was started, or ask for its number. The start is the door
+harmless | 0 | sigemptyset sigaddset | write a set of signals into memory
+unclear | 0 | sigaction signal | say which function runs at a signal. `std` sets its own at the start, and one for a full stack
+harmless | 0 | sigaltstack | says where the function for a signal has its stack
+door | 0 | exit _exit abort | end this program
+
+[C functions: threads]
+door | 0 | pthread_create | starts a thread
+harmless | 2,074 | pthread_attr_setstacksize pthread_setname_np pthread_detach | size, name and end of a thread that `std` starts. The start is the door
+harmless | 2,361 | pthread_join clock_nanosleep pause sched_yield | wait, some without end
+
+[C functions: network]
+door | 0 | socket connect bind listen accept4 | open a connection, or wait for one
+door | 790 | getaddrinfo | asks the network for the address of a name. The C library loads modules for it, as for `getpwuid_r`
+harmless | 790 | freeaddrinfo __res_init | give memory back, and read the settings for names again
+harmless | 0 | getpeername getsockname getsockopt | ask an open connection
+unclear | 0 | send sendto sendmsg recv recvfrom recvmsg shutdown setsockopt | use a connection that is open already. Opening is the door, but a program can also get one from its parent
+harmless | 0 | socketpair | two ends of a connection inside of this program
+
+[C functions: by number]
+unclear | 6,908 | syscall | any system call. `std` gives it only the numbers in the next part
+
+[C functions: calculate]
+harmless | 9,467 | __extendhfsf2 __powidf2 __truncsfhf2 __udivti3 acos acosf acosh acoshf asin asinf asinh asinhf atan atan2 atanf ceil cos cosf cosh coshf exp exp2 exp2f expf floor fma fmaf fmod fmodf log log10 log10f log1p log1pf log2 log2f logf pow powf round roundf sin sinf sinh sinhf tan tanf tanh tanhf trunc truncf | calculate on values, without a pointer
+harmless | 1,170 | isatty | whether an open file is a terminal
+
+[System calls by number, behind `syscall`]
+# How many of our functions reach each number is not known, only that 6,908 reach `syscall`. `std` takes 202 for each lock that has to wait.
+harmless | ? | 202 futex | waits for a lock, and wakes who waits. It can wait without end
+harmless | ? | 434 pidfd_open | a number for a running program
+door | ? | 424 pidfd_send_signal | sends a signal, which can end another program
+harmless | ? | 186 gettid, 318 getrandom, 332 statx, 295 preadv | the same as the C functions with these names
+door | ? | 316 renameat2 | as `rename`
+unclear | ? | 326 copy_file_range, 275 splice, 296 pwritev | as the C functions with these names
+
+[Names that `std` looks up with `dlsym`]
+harmless | 0 | __pthread_get_minstack | says a size
+
+[Intrinsics]
+# They leave no call in machine code, so nobody can count who reaches them there. `unsafe` in our code is a gap of its own in `check-reach`.
+harmless | ? | select_unpredictable sqrt powi sin cos powf exp exp2 log log10 log2 fma fmuladd floor ceil trunc round_ties_even round fadd_algebraic fsub_algebraic fmul_algebraic fdiv_algebraic frem_algebraic integer_min integer_max ctpop ctlz cttz bswap bitreverse three_way_compare add_with_overflow sub_with_overflow mul_with_overflow carrying_mul_add rotate_left rotate_right wrapping_add wrapping_sub wrapping_mul saturating_add saturating_sub carryless_mul discriminant_value black_box minimum_number_nsz_f16 minimum_number_nsz_f32 minimum_number_nsz_f64 minimum_number_nsz_f128 minimumf16 minimumf32 minimumf64 minimumf128 maximum_number_nsz_f16 maximum_number_nsz_f32 maximum_number_nsz_f64 maximum_number_nsz_f128 maximumf16 maximumf32 maximumf64 maximumf128 fabs copysignf16 copysignf32 copysignf64 copysignf128 simd_insert simd_extract simd_splat simd_add simd_sub simd_mul simd_carryless_mul simd_and simd_or simd_xor simd_as simd_neg simd_fabs simd_minimum_number_nsz simd_maximum_number_nsz simd_eq simd_ne simd_lt simd_le simd_gt simd_ge simd_shuffle simd_saturating_add simd_saturating_sub simd_reduce_add_ordered simd_reduce_add_unordered simd_reduce_mul_ordered simd_reduce_mul_unordered simd_reduce_all simd_reduce_any simd_reduce_max simd_reduce_min simd_reduce_and simd_reduce_or simd_reduce_xor simd_bitmask simd_select simd_select_bitmask simd_bswap simd_bitreverse simd_ctlz simd_ctpop simd_cttz simd_ceil simd_floor simd_round simd_round_ties_even simd_trunc simd_fsqrt simd_fma simd_relaxed_fma simd_fsin simd_fcos simd_fexp simd_fexp2 simd_flog10 simd_flog2 simd_flog | only calculate on values (124)
+unclear | ? | unreachable assume fadd_fast fsub_fast fmul_fast fdiv_fast frem_fast float_to_int_unchecked ctlz_nonzero cttz_nonzero disjoint_bitor exact_div unchecked_div unchecked_rem unchecked_shl unchecked_shr unchecked_add unchecked_sub unchecked_mul unchecked_funnel_shl unchecked_funnel_shr simd_insert_dyn simd_extract_dyn simd_div simd_rem simd_shl simd_shr simd_funnel_shl simd_funnel_shr simd_cast | calculate on values, but with a wrong value anything may happen. They need `unsafe` (30)
+harmless | ? | assert_inhabited assert_zero_valid assert_mem_uninitialized_valid caller_location needs_drop ptr_guaranteed_cmp is_val_statically_known ub_checks overflow_checks size_of align_of offset_of field_offset variant_count type_name field_representing_type_actual_type_id field_representing_type_name field_representing_type_offset type_id type_id_type_of type_id_eq type_id_vtable type_id_is_signed type_id_array_len type_id_element_ty type_id_size_of type_id_variants type_id_variant_name type_id_variant_non_exhaustive type_id_fields type_id_non_exhaustive type_id_generics type_id_field_representing_type type_id_points_to type_id_points_mutably type_id_function_ptr | say something about a type, or about how the program was built (36)
+harmless | ? | atomic_fence atomic_singlethreadfence prefetch_read_data prefetch_write_data prefetch_read_instruction prefetch_write_instruction codeview_annotation cold_path forget return_address | hints and fences for the processor, and `forget`, which leaves a drop out (10)
+harmless | ? | offset arith_offset slice_get_unchecked ptr_mask ptr_offset_from ptr_offset_from_unsigned aggregate_raw_ptr ptr_metadata simd_arith_offset simd_cast_ptr simd_expose_provenance | make a pointer from another one, and do not follow it. The harm comes where it is read or written (11)
+unclear | ? | simd_with_exposed_provenance | makes pointers from numbers (1)
+unclear | ? | atomic_load volatile_load unaligned_volatile_load read_via_copy raw_eq compare_bytes vtable_size vtable_align size_of_val align_of_val va_arg va_copy va_end simd_gather simd_masked_load | read through a pointer (15)
+unclear | ? | atomic_cxchg atomic_cxchgweak atomic_store atomic_xchg atomic_xadd atomic_xsub atomic_and atomic_nand atomic_or atomic_xor atomic_max atomic_min atomic_umin atomic_umax volatile_copy_nonoverlapping_memory volatile_copy_memory volatile_set_memory volatile_store unaligned_volatile_store write_via_move nontemporal_store typed_swap_nonoverlapping copy_nonoverlapping copy write_bytes simd_scatter simd_masked_store write_box_via_move | write through a pointer. With a wrong one any value of this program can change, also a function pointer. As safe `std` calls them they write where the types allow it (28)
+unclear | ? | catch_unwind const_eval_select contract_check_requires contract_check_ensures autodiff offload | run a function that they are given. It counts where it is given (6)
+door | ? | transmute transmute_unchecked | change the type of a value, so also make a function pointer from a number. `mem::transmute` is on `forbidden.txt` (2)
+door | ? | breakpoint resumable_breakpoint abort_immediate | end this program (`breakpoint` too, when nobody debugs it) (3)
+harmless | ? | rustc_peek const_allocate const_deallocate const_make_global | only while compiling, or in tests of the compiler (4)
+unclear | ? | offload_get_num_devices gpu_launch_sized_workgroup_mem amdgpu_dispatch_ptr sve_tuple_create2 sve_tuple_create3 sve_tuple_create4 sve_tuple_get sve_tuple_set | for other processors than ours (graphics, ARM). Not looked at (8)
+
+[`std::arch`]
+# The first number is how many functions the group has for x86-64. Our functions reach 119 names of `std::arch`.
+harmless | 11,980 | value | 5,653 functions that only calculate on values, without a pointer (`_mm_add_epi8`, `_pext_u64`), and the methods of their vector types
+harmless | 5,816 | asks | `__cpuid` `__cpuid_count` `__get_cpuid_max` `_xgetbv` `_rdtsc` `__rdtscp`: ask the processor what it can do, or for its clock
+harmless | 0 | cache | 8 hints for the cache and fences (`_mm_prefetch`, `_mm_clflush`, `_mm_sfence`). They change no value
+harmless | 0 | random | 6 functions for random numbers of the processor (`_rdrand64_step`), which write one number to where the caller says
+unclear | 11,231 | reads | 271 functions that read through a pointer (`_mm_loadu_si128`). The pointer needs `unsafe`. A wrong one ends the program, or reads other memory of this program
+unclear | 8,736 | writes | 273 functions that write through a pointer (`_mm_storeu_si128`). A wrong pointer can change any value of this program, also a function pointer. Harmless only as far as `unsafe` around it is trusted
+unclear | 0 | state | 102 functions that change or save how the processor works: rounding (`_mm_setcsr`), all registers (`_xrstor`), flags, keys, transactions, matrix tiles. None of them is reached

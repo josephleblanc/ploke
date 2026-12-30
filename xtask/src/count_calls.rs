@@ -17,7 +17,9 @@ use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::Meant;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::code::Expanded;
-use syn_parser::resolve::type_resolution_v2::bodies::{CodeUse, LeadTo, resolve_types_and_bodies};
+use syn_parser::resolve::type_resolution_v2::bodies::{
+    BodyCause, BodyReport, CodeUse, LeadTo, TypeGap, resolve_types_and_bodies,
+};
 use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use crate::XtaskError;
@@ -37,6 +39,8 @@ enum Outcome {
 type Counts = BTreeMap<(&'static str, Outcome, String), usize>;
 
 const CALLS: &str = "calls";
+/// The causes that are listed.
+const MOST_CAUSES: usize = 60;
 const VALUES: &str = "functions that are named and not called";
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
@@ -57,6 +61,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
 
     let mut counts = Counts::new();
     let mut lines = Vec::new();
+    let mut types = Types::default();
     let mut expanded: BTreeMap<String, usize> = BTreeMap::new();
     for package in &parsed.crates {
         let output = &package.parser_output;
@@ -77,6 +82,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         let (_, code) = resolve_types_and_bodies(graph, &output.module_trees)
             .map_err(|e| failed(&package.crate_context.name, e))?;
+        code.bodies.iter().for_each(|body| types.add(body));
         if uses.is_some() {
             for body in &code.bodies {
                 let owner = body.owner;
@@ -138,6 +144,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             println!("  {outcome:?} {sum} ({share:.1}%): {}", causes.format(", "));
         }
     }
+    types.print();
     let made: usize = expanded.values().sum();
     println!("macro calls in code, with those that calls make: {made}");
     for (why, count) in expanded
@@ -149,6 +156,75 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     println!("macro calls in code that are not expanded, by item: {macros}");
 
     Ok(())
+}
+
+/// The words before the first path, so that `type uuid::Uuid` and `type cozo::Db` count as one cause.
+fn without_names(text: &str) -> String {
+    let words = text.split_whitespace();
+    let words = words.take_while(|word| !word.contains("::"));
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// What is known of the types of expressions, and of each `x.name()` because of them.
+#[derive(Default)]
+struct Types {
+    /// By what is known, or why it is not.
+    methods: BTreeMap<String, usize>,
+    exprs: BTreeMap<&'static str, usize>,
+}
+
+impl Types {
+    fn add(&mut self, body: &BodyReport<'_>) {
+        for (id, _) in body.code.exprs.iter() {
+            let cause = match body.types.expr(body.code, id) {
+                Answer::All(_) => "known",
+                Answer::AtLeast(more) => more.gaps()[0].label(),
+            };
+            *self.exprs.entry(cause).or_default() += 1;
+        }
+        let methods = body.uses.iter();
+        for one in methods.filter(|one| one.kind == UseKind::MethodCall) {
+            let cause = match &one.leads {
+                Answer::All(found) => match &found[..] {
+                    [_] => "known".to_string(),
+                    _ => "one of a list".to_string(),
+                },
+                Answer::AtLeast(more) => match &more.gaps()[0] {
+                    BodyCause::NoType(gap) => match &**gap {
+                        TypeGap::Name(cause) => format!("name: {}", cause.label()),
+                        TypeGap::Macro(why) => format!("macro call: {why:?}"),
+                        TypeGap::Doubt(text) => format!("doubt: {}", without_names(text)),
+                        gap => gap.label().to_string(),
+                    },
+                    BodyCause::Doubt(text) => {
+                        format!("doubt about the method: {}", without_names(text))
+                    }
+                    cause => cause.label().to_string(),
+                },
+            };
+            *self.methods.entry(cause).or_default() += 1;
+        }
+    }
+
+    fn print(&self) {
+        let print = |name: &str, all: Vec<(&str, usize)>| {
+            let total: usize = all.iter().map(|(_, count)| count).sum();
+            println!("{name}: {total}");
+            let sorted = all.iter().sorted_by_key(|(_, count)| usize::MAX - *count);
+            for (cause, count) in sorted.take(MOST_CAUSES) {
+                let share = 100.0 * *count as f64 / total as f64;
+                println!("  {count:>7} {share:5.1}%  {cause}");
+            }
+        };
+        let exprs = self.exprs.iter().map(|(cause, count)| (*cause, *count));
+        print("types of expressions, by the first cause", exprs.collect());
+        let methods = self.methods.iter();
+        let methods = methods.map(|(cause, count)| (&cause[..], *count));
+        print(
+            "`x.name()`, by the cause where its type is not known",
+            methods.collect(),
+        );
+    }
 }
 
 fn functions(db: &Database) -> Result<BTreeSet<Target>, DbError> {

@@ -88,6 +88,8 @@ impl PieceKind {
 pub struct Step {
     pub to: Target,
     pub line: usize,
+    /// Whether it is this one. If not, it is one of several that it can be.
+    pub is_sure: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -169,6 +171,7 @@ reasons! {
         BuildScript "build-script" "a build script, or code that it made"
     }
     Graph {
+        MayReach "may-reach" "one of several functions that it can be is on the list, or leads there"
         DoubtfulLink "doubtful-link" "a link that the graph can have wrong"
         SharedFile "shared-file" "a file of several targets: what a name means in one can be missing"
         NameUnknown "name" "a name that the graph could not follow"

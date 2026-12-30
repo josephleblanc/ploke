@@ -183,6 +183,12 @@ impl Code {
         list.find(id).map(|at| &list.all[at])
     }
 
+    /// The place of the part among all of its kind, for tables beside the tree.
+    pub fn number_of<I: Part>(&self, id: I) -> usize {
+        let at = I::list(self).find(id);
+        at.unwrap_or_else(|| self.has_no(id))
+    }
+
     pub fn place_of<I: Part>(&self, id: I) -> I::Place {
         let list = I::list(self);
         let at = list.find(id);
@@ -662,10 +668,22 @@ pub enum Statement {
         /// `else { .. }`
         other: Option<ExprId>,
     },
-    /// `is_value`: the value of the block, as the last one without `;`.
-    Expr { code: ExprId, is_value: bool },
+    Expr {
+        code: ExprId,
+        end: StatementEnd,
+    },
     /// `macro_rules! name { .. }`
     Macro(MacroRulesId),
+}
+
+/// How an expression ends that is a statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatementEnd {
+    /// The last one, without a `;`: the value of the block.
+    Value,
+    /// Something comes after it without a `;`: `if a { b(); }`. rustc takes only `()` there.
+    Block,
+    Semicolon,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

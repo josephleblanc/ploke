@@ -263,15 +263,19 @@ fn questions(
         let of_traits = graph.traits().iter().flat_map(|node| &node.methods);
         names.extend(methods.chain(of_traits).map(|method| &method.name[..]));
 
+        // A test can read a file of the library again (`tests/test_precedence.rs` of `syn`), and that is another item.
+        let parents = parents(tree);
         let asked = graph.defined_types().iter();
+        let asked = asked.filter(|node| parents.contains_key(&node.any_id()));
         let asked = asked.filter(|node| node.name().starts_with("PlokeAsk"));
+        let asked = asked.collect_vec();
         // One of so many, and for each type other ones
-        let step = (asked.count() * names.len()).div_ceil(MOST_LOOKUPS);
+        let step = (asked.len() * names.len()).div_ceil(MOST_LOOKUPS);
         let mut found = Vec::new();
         let mut rest = Vec::new();
         let start = Instant::now();
         let mut slowest = Vec::new();
-        for node in graph.defined_types() {
+        for node in asked {
             let TypeDefNode::Struct(node) = node else {
                 continue;
             };

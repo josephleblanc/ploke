@@ -78,3 +78,13 @@ quiet_future_not_polled	-	a; main; start
 quiet_dyn_never_boxed	-	main; main::is::<L>; start
 quiet_generic_with_other_type	-	<L as std::ops::Drop>::drop; door; keep::<L>; keep::<u8>; main; start
 quiet_not_send	-	<L as std::any::Any>::type_id; <L as std::ops::Drop>::drop; door; main; start
+argument_of_trait	door	<Bad as Show>::show; <Out as std::convert::From<Bad>>::from; door; main; start; turn::<Out, Bad>
+argument_of_method	door	apply::<std::array::IntoIter<i32, 1>, {closure@src/main.rs:2:112: 2:115}>; door; main; start; start::{closure#0}
+made_closure_handed_out	door	door; made::closure; made::closure::{closure#0}; main; start
+made_value_dropped	door	<made::Falls as std::ops::Drop>::drop; door; made::falls; main; start
+made_type_shown	door	<made::Shows as std::fmt::Display>::fmt; <made::Shows as std::string::SpecToString>::spec_to_string; <made::Shows as std::string::ToString>::to_string; door; main; start
+made_hook_in_static	door	door; made::set; main; start
+made_callback_kept_by_package	door	ext::keep::<fn() {made::door}>; made::door; made::register; main; start
+made_type_of_package_given	door	ext::run::<ext::Bad>; main; start
+made_value_of_package_dropped	door	main; start
+made_pointer_in_static_of_package	door	main; start

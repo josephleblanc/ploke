@@ -9,9 +9,11 @@
 //!
 //! `xtask/reach/cut.txt` loosens the judge. A new line there needs a reason, and a second person or agent who has checked it.
 
+mod bottom;
 mod cases;
 mod cut;
 mod doors;
+mod drops;
 mod names;
 mod program;
 
@@ -25,6 +27,7 @@ use itertools::Itertools;
 
 use self::cut::Cuts;
 use self::doors::Doors;
+use self::drops::Below;
 use self::names::Name;
 use self::program::{Entry, Program};
 use super::facts::{Facts, Piece, PieceKind};
@@ -45,6 +48,10 @@ const SHOWN: usize = 25;
 
 pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     let cut = Cuts::read(Path::new("."))?;
+    let (asked, args) = match args {
+        [first, rest @ ..] if ["--drops", "--bottom"].contains(&&first[..]) => (&first[..], rest),
+        _ => ("", args),
+    };
     match args {
         [] => return Err(XtaskError::new(super::USAGE)),
         [one] if one == "--programs" => return cases::run(forbidden, &cut),
@@ -58,6 +65,9 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         .iter()
         .map(|piece| piece.package.replace('-', "_"));
     let ours: HashSet<_> = ours.collect();
+    if asked == "--bottom" {
+        return bottom::print(&files, &doors, &cut, &ours);
+    }
     // Each is a minute of `objdump`.
     let read = |file: &PathBuf| Program::read(file, &doors, &cut, &ours);
     let programs: Vec<_> = std::thread::scope(|scope| {
@@ -68,6 +78,10 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         let ends = running.into_iter().map(|one| one.join().expect("no panic"));
         ends.collect::<Result<_, _>>()
     })?;
+    if asked == "--drops" {
+        drops::print(&programs, &Below::read(Path::new("."))?, &ours);
+        return Ok(());
+    }
     let compared = compare(&facts, forbidden, &programs);
     println!("{}", compared.text(&files, &doors));
     match compared.holes.len() + compared.by_arch.len() {

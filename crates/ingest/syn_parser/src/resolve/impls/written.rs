@@ -24,6 +24,9 @@ impl<'a> Impls<'a> {
         missing: Missing,
     ) -> Result<Ty, SynParserError> {
         let node = self.links.def(id)?;
+        if self.links.by_script.contains(&id) {
+            return Ok(Ty::Open(None));
+        }
         let inside = self.links.in_def(id)?;
         let args = args.into_iter().map(Some).collect();
         let params = params_of(node);
