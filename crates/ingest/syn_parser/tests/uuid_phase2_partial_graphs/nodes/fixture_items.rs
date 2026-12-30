@@ -369,6 +369,8 @@ pub fn function_row(
     text: ItemText,
 ) -> ExpectedFunctionNode {
     ExpectedFunctionNode {
+        header: plain_header(),
+        variadic: None,
         name,
         visibility: Public,
         parameters,
@@ -386,6 +388,10 @@ pub fn function_row(
 item_rows! {
     FUNCTIONS: FunctionNode, as_function;
     function_const: function("src/const_static.rs", CONSTS, "five") => ExpectedFunctionNode {
+        header: ExpectedFnHeader {
+            is_const: true,
+            ..plain_header()
+        },
         visibility: Inherited,
         return_type_is_some: true,
         ..function_row("five", vec![], text("const fn five() -> i32 {", "\n}"))
@@ -450,6 +456,8 @@ pub fn trait_row(
     first: &'static str,
 ) -> ExpectedTraitNode {
     ExpectedTraitNode {
+        is_unsafe: false,
+        is_auto: false,
         super_lifetimes: vec![],
         name,
         visibility,

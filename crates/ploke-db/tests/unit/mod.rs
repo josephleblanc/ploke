@@ -1,15 +1,22 @@
 pub mod database_tests;
 pub mod debug_cozo;
 pub mod index_test;
+mod links_between_packages;
 mod links_of_items;
 mod made_items;
 pub mod method_embeddable;
 #[cfg(feature = "typed_type_graph")]
 mod nodes_as_rows;
 #[cfg(feature = "typed_type_graph")]
+mod rows_as_items;
+#[cfg(feature = "typed_type_graph")]
 mod source_to_rows;
 #[cfg(feature = "type_bearing_ids")]
 pub mod test_queries;
+#[cfg(feature = "typed_type_graph")]
+mod truth;
+#[cfg(feature = "typed_type_graph")]
+mod type_facts;
 #[cfg(feature = "typed_type_graph")]
 pub mod type_graph_queries;
 #[cfg(feature = "typed_type_graph")]
