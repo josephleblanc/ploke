@@ -93,5 +93,5 @@ Not on the machine, so not counted: 207 packages of ploke's lock file and 101 of
 ## Decisions for the owner
 
 1. **Two versions of one package.** The namespace comes from the name alone, so both versions would have the same IDs. Proposal: for packages that are not members, put the version in the namespace. IDs of members stay. Without this only one version of a package can be stored. Of the packages of ploke's lock file that are on the machine, 118 are there in several versions.
-2. **Features of members.** Proposal: read a member with the features that the other members ask for, as `cargo build --workspace` does. More items appear, and `cfg(not(feature))` items disappear. This touches the parked question of build targets, so nothing was changed. Built on `wren/m-build-features`, waits for the answer.
+2. **Features of members.** Proposal: read a member with the features that the other members ask for, as `cargo build --workspace` does. More items appear, and `cfg(not(feature))` items disappear. This touches the parked question of build targets, so nothing was changed. Built on `wren/m-build-features`, the owner said yes on 2026-12-30.
 3. **Outside packages:** direct ones on demand, as proposed, or not at all for now?

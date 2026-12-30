@@ -114,7 +114,7 @@ with Cargo. Where it is not sure (`Enabled::is_sure`), the name has to stay "may
 
 ## Features: a member is read as `cargo build --workspace` compiles it
 
-Branch `wren/m-build-features`. It changes which configuration ploke reads, so it waits for the owner (question 26).
+Branch `wren/m-build-features`. The owner said yes on 2026-12-30 (question 26): ploke reads what Cargo builds.
 
 `discovery/mod.rs` took the default features of the member alone, and Cargo builds it once with all that the others ask for. Now
 discovery asks `Build` (`parser/expand/features.rs`), which already worked these features out for the macros of dependencies.
@@ -129,13 +129,27 @@ discovery asks `Build` (`parser/expand/features.rs`), which already worked these
 | | Before | Now |
 |---|---:|---:|
 | Members with features that were on and not read | 8 | 0 |
-| Items in the graph: functions, methods, impls | | +185, +723, +811 |
+| Items in the graph: functions, methods, impls (on `4eab1161e`) | | +185, +723, +811 |
 | structs, enums, modules, others | | +108, +29, +36, +10 |
 | Items gone | | 1: `try_parse_file_with_legacy_keyword_fallback` for `not(feature = "convert_keyword_2015")` |
-| `check-reach`, written code without tests: clear, of all | 1,308 of 34,177 | 1,977 of 34,359 |
-| forbidden, can't tell | 1,290, 31,579 | 1,292, 31,090 |
+| Items of the libraries that rustc has and ploke lacks (`--members`, macros of our own below) | 560 | 184 |
+| `check-reach`, written code without tests: clear, of all | 1,793 of 37,076 | 2,567 of 37,269 |
+| ... of these functions, methods and closures | 411 | 761 |
+| forbidden, can't tell | 1,345, 33,938 | 1,347, 33,355 |
+| Pieces with the reason "package read without the features of the build" | in 8 packages | 0 |
+| First index of ploke, two runs | 26.6, 27.4 s; 1,737 MB | 28.7, 29.4 s; 1,752 MB |
+| One new line in `ploke-core`, six edits | 2.6 to 2.9 s | 2.9 to 3.1 s |
+| One new line in `ploke-tui`, six edits | 4.0 to 4.4 s | 4.3 to 4.6 s |
+| A scan without a change | 31 to 57 ms | 50 to 93 ms |
 
-The IDs of all other items are the same.
+Measured on `9b069e8e7` (before) and `9001317ae`, release, 4 cores. The IDs of all other items are the same. No piece went from
+"forbidden" to "clear" or from "clear" to anything else. The time goes into the items that were missing, and into asking for the features of
+all members at each scan.
+
+`check-reach --binary ploke-tui ploke-eval`: 463 clear functions compared, none reaches the list. It still ends with an error for two groups of
+closures, in `Impls::at_place` and `Impls::fits`: the judge has one name for all closures of a function, and one of the group is clear (only a
+`matches!`: #4 and #1), while another one uses a `HashMap` (#5 and #0). Before, no closure there was clear. The judge can tell them
+apart by the number that rustc gives them.
 
 **Compared with rustc:** `cargo xtask compare-rustc --members` checks the workspace and takes what rustc makes of each member. For
 all 27 members with a library, ploke reads with the features that rustc was called with. No item is missing or extra because of a
