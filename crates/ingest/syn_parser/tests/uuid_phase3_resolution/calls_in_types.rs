@@ -340,3 +340,50 @@ fn a_dependency_can_have_the_macro_of_a_type() {
         );
     }
 }
+
+/// The impl of a derive repeats the parameters and bounds of the item. A call that is not expanded in the item stays
+/// one in the impl. `byte!(1)` would become a `u8` if its argument got lost on the way.
+#[test]
+fn a_call_that_a_derived_impl_repeats_is_not_expanded_either() {
+    let items = [
+        "#[derive(Clone)] pub struct S<T: Into<@>>(T);",
+        "#[derive(Clone)] pub struct S<T>(T) where Box<@>: Into<T>;",
+        "#[derive(Clone)] pub struct S<T, const N: @>(T);",
+        "wrap! { #[derive(Clone)] pub enum S<T: Into<@>> { A(T) } }",
+    ];
+    for edition in ["2015", "2021"] {
+        for item in items {
+            for call in ["absent!(u8)", "byte!(1)", "list!(byte!(1))"] {
+                let text = format!("{RULES}{}\n", item.replace('@', call));
+                let graph = parse(edition, &[("lib.rs", &text)]).expect("parses");
+                let calls = graph.macro_calls();
+                let derive = calls.iter().find(|it| it.derives_on.is_some());
+                let derive = derive.expect("the derive");
+                assert_eq!(derive.outcome, CallOutcome::Expanded, "{text}");
+                assert_eq!(graph.impls().len(), 1, "{text}");
+                let mut repeated = calls.iter().filter(|it| it.outer == Some(derive.id));
+                let only = repeated.next().expect("the call in the impl");
+                assert!(matches!(only.outcome, CallOutcome::Gap(_)), "{text}");
+                assert_eq!(repeated.count(), 0, "{text}");
+            }
+        }
+    }
+}
+
+/// The derive sees the type that a call in a field made, with the parameters in it.
+#[test]
+fn a_parameter_in_a_call_reaches_the_bounds_of_a_derive() {
+    let made = |ty: &str| {
+        let text = format!("{RULES}#[derive(Clone)] pub struct S<T: Get<u8>>({ty});\n");
+        let graph = parse("2021", &[("lib.rs", &text)]).expect("parses");
+        let mut calls = graph.macro_calls().iter();
+        let derive = calls.find(|it| it.derives_on.is_some());
+        derive.and_then(|it| it.made_text.clone()).expect("an impl")
+    };
+    let written = made("Vec<T::Out>");
+    assert!(
+        written.contains("T :: Out: ::core::clone::Clone"),
+        "{written}"
+    );
+    assert_eq!(made("list!(T::Out)"), written);
+}
