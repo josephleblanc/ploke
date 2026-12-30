@@ -111,6 +111,7 @@ user[owner] := crate[id], *body_outside_user{ crate_id: id, target_id: $id, owne
 ";
 const FOUND_OF_USERS: &str = "
 crate[id] := *crate_context{ id @ 'NOW' }
+user[owner] := *body_user{ target_id: $id, owner_id: owner @ 'NOW' }
 user[owner] := crate[id], *body_outside_user{ crate_id: id, target_id: $id, owner_id: owner @ 'NOW' }
 ?[owner, links, in_std, gaps, unmeant] := user[owner], *body_outside{ owner_id: owner, links, in_std, gaps, unmeant @ 'NOW' }
 ";

@@ -195,12 +195,12 @@ fn given_as(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
 }
 
 /// The method with nothing in it that only this question knows.
-fn without_vars(mut method: Method) -> Method {
+pub(super) fn without_vars(mut method: Method) -> Method {
     method.output = method.output.without_vars();
     method
 }
 
-fn opened<T>(answer: Answer<T, Doubt>) -> (T, Vec<Doubt>) {
+pub(super) fn opened<T>(answer: Answer<T, Doubt>) -> (T, Vec<Doubt>) {
     match answer {
         Answer::All(found) => (found, Vec::new()),
         Answer::AtLeast(more) => {

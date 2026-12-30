@@ -51,7 +51,7 @@ pub struct Names {
     pub taken: HashSet<String>,
     /// All aliases, as each can stand for a reference.
     pub aliases: HashSet<String>,
-    /// For each `cfg` that is certain: the features that are on.
+    /// The features that some package can have. A package is not named here, so only the others are certain, as off.
     pub features: HashSet<String>,
 }
 
@@ -364,7 +364,7 @@ fn condition(meta: &syn::Meta, names: &Names) -> Option<bool> {
             };
             let text = text.value();
             if value.path.is_ident("feature") {
-                Some(names.features.contains(&text))
+                (!names.features.contains(&text)).then_some(false)
             } else if value.path.is_ident("target_os") {
                 Some(text == std::env::consts::OS)
             } else if value.path.is_ident("target_arch") {
@@ -1620,4 +1620,34 @@ pub fn functions(text: &str) -> syn::Result<Vec<InFile>> {
     let mut found = Vec::new();
     walk(&file.items, has(&file.attrs), &mut found);
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `Names` has the features of all packages together, so one that is on in some package can be off in the one with the
+    /// condition, and the other way round.
+    #[test]
+    fn only_a_feature_that_no_package_can_have_is_off_for_sure() {
+        let names = Names {
+            features: HashSet::from(["loud".to_string()]),
+            ..Names::default()
+        };
+        let is_off = |condition: &str| {
+            let item: syn::ItemFn = syn::parse_str(&format!("#[cfg({condition})] fn f() {{}}"))
+                .expect("a function");
+            is_off(&item.attrs, &names)
+        };
+        assert!(is_off("feature = \"nobody\""));
+        assert!(is_off("all(feature = \"loud\", feature = \"nobody\")"));
+        for condition in [
+            "feature = \"loud\"",
+            "not(feature = \"loud\")",
+            "not(feature = \"nobody\")",
+            "any(feature = \"loud\", feature = \"nobody\")",
+        ] {
+            assert!(!is_off(condition), "{condition}");
+        }
+    }
 }

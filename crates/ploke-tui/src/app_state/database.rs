@@ -575,7 +575,7 @@ async fn freshness_for_target(
     state: &Arc<AppState>,
     target: &LoadedCrateScanTarget,
 ) -> Result<WorkspaceFreshness, ploke_error::Error> {
-    if is_crate_current(&state.db, &target.root_path)? {
+    if is_crate_current(&state.db, state.system.known_packages(), &target.root_path)? {
         Ok(WorkspaceFreshness::Fresh)
     } else {
         Ok(WorkspaceFreshness::Stale)
@@ -1412,12 +1412,14 @@ async fn scan_for_change_target(
         return Err(ploke_error::Error::Domain(DomainError::Ui { message }));
     }
     let is_current = !must_read
-        && is_crate_current(&state.db, &crate_path).inspect_err(|err| {
-            event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
-                message: format!("Failed to look for changes in {crate_name}: {err}"),
-                severity: crate::error::ErrorSeverity::Error,
-            }));
-        })?;
+        && is_crate_current(&state.db, state.system.known_packages(), &crate_path).inspect_err(
+            |err| {
+                event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+                    message: format!("Failed to look for changes in {crate_name}: {err}"),
+                    severity: crate::error::ErrorSeverity::Error,
+                }));
+            },
+        )?;
     if is_current {
         state
             .with_system_txn(|txn| txn.record_crate_current(&crate_path))

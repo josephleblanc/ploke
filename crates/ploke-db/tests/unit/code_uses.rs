@@ -216,6 +216,10 @@ fn users_are_found_in_all_members() {
     let address = &addresses_of(&db, &BTreeSet::from([by_import])).expect("addresses")[&by_import];
     assert!(address.file_path.ends_with("app/src/lib.rs"));
 
+    // A user in the package of the item, whose code also names something of another package
+    let (known, _) = parts(users_of(&db, id(&db, "function", "run")));
+    assert_eq!(users(&db, &known), ["as_value Call 1"]);
+
     // The type of `lamp` is not known, only the name of the method
     let (known, gaps) = parts(users_of(&db, id(&db, "method", "glow")));
     assert_eq!(known, []);

@@ -25,7 +25,7 @@ const MAX_DEPTH: usize = 48;
 const MAX_WORK: usize = 20_000;
 
 /// How many types can be in a type. What an associated type stands for can have that type in it again.
-const MAX_SIZE: usize = 400;
+pub(super) const MAX_SIZE: usize = 400;
 
 /// The longest tuple for which `std` has impls such as that of `Debug`.
 const MAX_TUPLE: usize = 12;
@@ -349,7 +349,13 @@ impl<'s, 'a> Solver<'s, 'a> {
     fn unify(&mut self, a: &Ty, b: &Ty) -> Solved<bool> {
         let (a, b) = (self.head(a), self.head(b));
         Ok(match (&a, &b) {
-            (Ty::Var(a), Ty::Var(b)) if a == b => true,
+            (Ty::Var(a), Ty::Var(b)) => {
+                // The newer one is the older one, so that a question keeps its unknowns.
+                if a != b {
+                    self.set(*a.max(b), Arg::Type(Ty::Var(*a.min(b))));
+                }
+                true
+            }
             (Ty::Var(var), other) | (other, Ty::Var(var)) => {
                 let other = self.resolve(other);
                 if other.any(&mut |ty| *ty == Ty::Var(*var)) {
@@ -476,7 +482,12 @@ impl<'s, 'a> Solver<'s, 'a> {
     fn unify_consts(&mut self, a: &Const, b: &Const) -> bool {
         let (a, b) = (self.head_const(a), self.head_const(b));
         match (&a, &b) {
-            (Const::Var(a), Const::Var(b)) if a == b => true,
+            (Const::Var(a), Const::Var(b)) => {
+                if a != b {
+                    self.set(*a.max(b), Arg::Const(Const::Var(*a.min(b))));
+                }
+                true
+            }
             (Const::Var(var), other) | (other, Const::Var(var)) => {
                 self.set(*var, Arg::Const(other.clone()));
                 true
@@ -588,8 +599,11 @@ impl<'s, 'a> Solver<'s, 'a> {
             let mut has_asked = false;
             let mut left = Vec::new();
             for (goal, last) in waiting {
-                let of_vars = self.of_vars.iter().map(|own| self.resolve_goal(own));
-                let now = (self.resolve_goal(&goal), of_vars.collect::<Vec<_>>());
+                // Another name for an unknown is no news.
+                let mut vars = Vec::new();
+                let now = std::iter::once(&goal).chain(&self.of_vars);
+                let now = now.map(|goal| numbered(&self.resolve_goal(goal), &mut vars));
+                let now: Vec<_> = now.collect();
                 let last = match last {
                     Some((then, doubts)) if then == now => (then, doubts),
                     _ => {

@@ -315,6 +315,32 @@ async fn the_package_was_renamed() {
     .await;
 }
 
+/// Only the manifest of `house` changes, and with it what the build turns on in `lamps_pkg`.
+#[tokio::test]
+async fn another_member_asks_for_other_features() {
+    let bright = "[features]\nbright = []\n";
+    let house = "[dependencies]\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
+    let members = [
+        ("lamps_pkg", bright, "pub fn glow() {}\n"),
+        ("house", house, "pub fn door() {}\n"),
+    ];
+    let indexed = Indexed::members(&members).await;
+    let root = indexed.source_file.ancestors().nth(3);
+    let manifest = root.expect("the workspace").join("house/Cargo.toml");
+    let before = std::fs::read_to_string(&manifest).expect("the manifest");
+    let after = before.replace(" }", ", features = [\"bright\"] }");
+    assert_ne!(before, after);
+    for (label, text) in [("switched on", &after), ("switched off", &before)] {
+        std::fs::write(&manifest, text).expect("write");
+        let (tx, _rx) = tokio::sync::oneshot::channel();
+        let scan = scan_for_change_for_test(&indexed.state, &indexed.event_bus, tx);
+        scan.await.expect("scan");
+        let fresh = indexed.with_new_state();
+        fresh.index(true).await;
+        assert_same_rows(label, &indexed.state.db, &fresh.state.db);
+    }
+}
+
 /// Both scans want what is known of `lamps_pkg`, and both read `house` for the macro that it uses.
 #[test]
 fn two_scans_at_the_same_time_end_and_leave_the_rows_of_a_fresh_index() {
