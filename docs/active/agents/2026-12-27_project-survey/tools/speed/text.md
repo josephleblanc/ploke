@@ -99,23 +99,26 @@ only takes modules, `use` lines, macro definitions and macro calls. (3) Import t
 
 ### d. What merged adds to that
 
-Found by comparing nomon with `36d9916a0`, `5f04faa39`, `b1b8e59d9` and with `515700b61`, which is `b1b8e59d9` with the lanes `cache` and `pace` (column `fast`). The packages with many derives lose, `ploke` and `ash`.
+Found by comparing nomon with `36d9916a0`, `5f04faa39`, `b1b8e59d9` and with `515700b61`, which is `b1b8e59d9` with the lanes `cache` and `pace`. The packages with many derives lose, `ploke` and `ash`.
 
-| `ploke` | nomon | wren | `36d9916a0` | `5f04faa39` | `b1b8e59d9` | `515700b61` |
-|---|---|---|---|---|---|---|
-| First index without vectors, s | 5.4 | 9.4 | 12.3 | 13.7 | 13.6 | 8.8 |
-| Scan of the largest crate, s | 2.8 | 3.4 | 4.7 | 6.5 | 6.0 | 4.9 |
-| Scan of a small crate, ms | 15 | 312 | 17 | 498 | 491 | 507 |
-| Edges of an item, ms | 13 | 634 | 13 | 622 | 548 | 568 |
-| Peak memory, MB | 463 | 455 | 703 | 771 | 768 | 781 |
-| Graph in memory, MB | 141 | 155 | 220 | 238 | 238 | 248 |
+| `ploke` | nomon | wren | `36d9916a0` | `5f04faa39` | `b1b8e59d9` | `515700b61` | `c4226c064` | `dc8c8cab8` |
+|---|---|---|---|---|---|---|---|---|
+| First index without vectors, s | 4.8 | 8.8 | 12.3 | 13.7 | 13.6 | 8.8 | 9.6 | 7.1 |
+| Scan of the largest crate, s | 2.7 | 3.2 | 4.7 | 6.5 | 6.0 | 4.9 | 4.9 | 3.5 |
+| Scan of a small crate, ms | 14 | 299 | 17 | 498 | 491 | 507 | 89 | 78 |
+| Edges of an item, ms | 11 | 592 | 13 | 622 | 548 | 568 | 557 | 45 |
+| Peak memory, MB | 460 | 455 | 703 | 771 | 768 | 781 | 795 | 651 |
+| Graph in memory, MB | 141 | 155 | 220 | 238 | 238 | 248 | 251 | 236 |
+
+The values of nomon and wren are from the run with `dc8c8cab8`. Each version was measured in turns with them, but in different runs, which differ by about 10%.
 
 **Parsing, repaired in `515700b61`.** The name of a derive is looked up in the dependencies, as that of a macro is, and each crate of a workspace did that for itself. Counted with a line of output in a copy, for one index of `ploke`: nomon
 read a dependency 20 times (504 files), `36d9916a0` 123 times (2,566 files), of these `serde_core`, `serde` and `serde_derive` 16 times each. Parsing and merging the files took 3.2 s in nomon's version, 8.1 s in `b1b8e59d9`, 3.3 s in `515700b61`.
 In `objc2-quartz-core` the scan after an edit went from 4.7 to 2.2 s. What is left there is the expansion of its own 8,473 calls (1.7 s).
 
-**Gaps, open.** `macro_calls::gaps` reads all macro calls that are not expanded, 4,172 in `ploke`, in 0.41 to 0.44 s. The tool for edges calls it for each question (three quarters of its 0.55 s), and each scan does so once in `users_to_read_again` (0.40 of 0.5 s for a small crate). `ash` has almost none, and its
+**Gaps, repaired.** In `515700b61`: `macro_calls::gaps` reads all macro calls that are not expanded, 4,172 in `ploke`, in 0.41 to 0.44 s. The tool for edges calls it for each question (three quarters of its 0.55 s), and each scan does so once in `users_to_read_again` (0.40 of 0.5 s for a small crate). `ash` has almost none, and its
 edges take 13 ms. Proposal: `gaps_in` starts from the item and goes down; `users_to_read_again` asks only for the causes `NotInPackage` and `Unreadable`, since it skips the others after loading them.
+Since then: `cf8356668` for the scan (507 to 89 ms), and the tool for edges no longer asks for all gaps (557 to 45 ms in `dc8c8cab8`). Nomon's version needs 11 ms for edges; what the other 34 ms are was not looked at.
 
 **More rows.** `ploke` has 1,058,486 rows in `b1b8e59d9`, nomon's version 608,053 (1.74 times). Impls: 3,621 to 18,100, nearly all from derives. Mean of 3 runs of a copy with timers, `ploke`, ms:
 
@@ -155,6 +158,9 @@ end of this one, so it has what is worked out for the row. Whole step: 1,085 to 
 
 In the scan of the largest crate (536 to 1,279 ms) the order is the same: `put_type_users` 283 ms, `type_use` +65, `named_type` +46, `macro_call` +42.
 
+In `dc8c8cab8` making the rows takes 2,058 ms in the first index and 887 ms in the scan of the largest crate. Less, in ms: `type_use` 284 to 153, `syntax_edge` 166 to 95, `type_contains` 110 to 48, `named_type` 153 to 95, `type_relation` 74 to 33,
+`attribute` 57 to 21. `put_type_users` went from 481 to 381 ms and is the largest step above nomon; `dependency` is at 158 ms still.
+
 - `put_type_users` goes over all of `type_use` twice, and follows the types down from each root both times: once for the items of the crate, once for names from outside. The second time makes 10,345 rows in 147 ms.
   Proposal: go down once with both maps of names.
 - `dependency` takes 5.8 ms for each of 29 crates, since `outside::dependencies_of` makes a new `KnownPackages`, which reads `Cargo.lock` of the workspace again. Proposal: give it the packages that the scan has read already.
@@ -176,6 +182,10 @@ In the scan of the largest crate (536 to 1,279 ms) the order is the same: `put_t
 
 So `written`, `item_ids`, `inner_ids` and `derives_on` are 2.9 MB of 14.8 in `ploke`, and 3.8 of 14.1 in `objc2-quartz-core`, nearly all of it `written`: each piece is a list of four numbers, and the lists have a size of their own.
 `item_ids` says again what `item_of_call` says, and `inner_ids` what `outer_id` says. The rest of the table, about a fifth, is the row itself.
+
+**Keyword index of `ash`, open: 1.5 to 3.5 s.** Since `6648d8cde` the docs of files and impls are in the keyword index. `item_docs::all_docs` makes the name of each impl by itself: two small queries (132 ms for the 734 impls with docs), then `type_label`,
+a query of 14 rules, for each type (1,468 times, 819 ms). `get_all_snippet_nodes` and `collect_rebuild_sources` both call it, so 1.9 of the 2.0 s more. The row of the file is not the cause: with and without it 65 and 30 ms. `ploke` has 10 such impls.
+Proposal: ask for the types of all impls in one query, or make the list once. Measured with the mode `docs` of the driver.
 
 **`type_user`** (14 MB in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).
 

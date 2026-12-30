@@ -1,1 +1,1 @@
-**State:** start `69c448be0`, nomon `796c51eca` and wren `789265879` are filled. The first run of merged is not in yet.
+**State:** start `69c448be0`, nomon `796c51eca` and wren `789265879` are filled. Merged is `dc8c8cab8`, and only `ploke` and `ash` without vectors so far. The full table comes with the version that has the lanes `attrs` and `tools`.
