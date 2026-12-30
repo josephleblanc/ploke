@@ -10,6 +10,7 @@ use ploke_embed::config::CozoConfig;
 use ploke_embed::indexer::{CozoBackend, EmbeddingProcessor, EmbeddingSource, IndexStatus};
 use ploke_tui::app_state::IndexTargetDir;
 use ploke_tui::app_state::handlers::indexing::{cancel, index_workspace, pause, resume};
+use ploke_tui::{AppEvent, EventPriority};
 use tokio::task::JoinHandle;
 
 use crate::search_after_indexing::Indexed;
@@ -86,6 +87,42 @@ async fn a_paused_run_waits_until_it_is_resumed() {
 
     resume(&indexed.state, &indexed.event_bus).await;
     run.await.expect("no panic");
+    assert_eq!(left(&indexed), 0);
+}
+
+/// The run keeps its turn, so that the next one does not embed the same items beside it.
+#[tokio::test]
+async fn a_run_without_end_is_told_and_goes_on() {
+    let mut indexed = Indexed::new().await.with_new_state();
+    let state = Arc::get_mut(&mut indexed.state).expect("nobody else has the state");
+    let task = state.indexer_task.as_mut().expect("an indexer");
+    let task = Arc::get_mut(task).expect("nobody else has the indexer");
+    task.watch_limit = Duration::from_millis(200);
+    let task = Arc::clone(state.indexer_task.as_ref().expect("an indexer"));
+    // As the app does: a run that nobody listens to ends with an error.
+    let _reports = indexed.event_bus.index_subscriber();
+    let mut events = indexed.event_bus.subscribe(EventPriority::Background);
+    let turn = task.turn.lock().await;
+    let run = start(&indexed).await;
+    pause(&indexed.state, &indexed.event_bus).await;
+    drop(turn);
+    let ended = tokio::time::timeout(Duration::from_secs(20), run).await;
+    ended.expect("it is watched no longer").expect("no panic");
+
+    let mut told = Vec::new();
+    while let Ok(event) = events.try_recv() {
+        if let AppEvent::Error(error) = event {
+            told.push(error.message);
+        }
+    }
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("The run itself goes on"), "{told:?}");
+    assert!(task.turn.try_lock().is_err());
+    assert!(left(&indexed) > 0);
+
+    resume(&indexed.state, &indexed.event_bus).await;
+    let next = tokio::time::timeout(Duration::from_secs(20), task.turn.lock()).await;
+    next.expect("the run ends");
     assert_eq!(left(&indexed), 0);
 }
 

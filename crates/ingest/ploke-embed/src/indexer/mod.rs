@@ -20,7 +20,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 use std::vec;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::time::{self, Instant};
 use tracing::{field, info_span, instrument};
@@ -274,8 +274,10 @@ pub struct IndexerTask {
     pub bm25_tx: Option<mpsc::Sender<bm25_service::Bm25Cmd>>,
     pub total_processed: AtomicUsize,
     /// Held during a run. Two at once would embed the same items, and each would take the reports of the other for its
-    /// own.
-    pub turn: Mutex<()>,
+    /// own. A run keeps it to its end, also if nobody watches it any more.
+    pub turn: Arc<Mutex<()>>,
+    /// How long a run is watched, see [`EmbedError::NoEnd`].
+    pub watch_limit: Duration,
 }
 
 /// The texts that a run embedded, each with an item that has its vector.
@@ -364,7 +366,8 @@ impl IndexerTask {
             batch_size_override,
             bm25_tx: None,
             total_processed: AtomicUsize::new(0),
-            turn: Mutex::new(()),
+            turn: Arc::default(),
+            watch_limit: Duration::from_secs(20 * 60),
         }
     }
 
@@ -408,6 +411,7 @@ impl IndexerTask {
         >,
         counter: Arc<AtomicUsize>,
         shutdown: crossbeam_channel::Sender<()>,
+        turn: OwnedMutexGuard<()>,
     ) -> Result<(), ploke_error::Error> {
         // let (cancellation_token, cancel_handle) = CancellationToken::new();
         tracing::info!("Starting index_workspace: {}", &workspace_dir);
@@ -415,7 +419,14 @@ impl IndexerTask {
         ploke_db::create_index_primary(&db_clone)?;
         let total_count_not_indexed = db_clone.count_unembedded_nonfiles()?;
 
-        let mut idx_handle = tokio::spawn(async move { task.run(progress_tx, control_rx).await });
+        let limit = task.watch_limit;
+        // Over when both the run and this are done
+        let _turn = Arc::new(turn);
+        let turn = Arc::clone(&_turn);
+        let mut idx_handle = tokio::spawn(async move {
+            let _turn = turn;
+            task.run(progress_tx, control_rx).await
+        });
 
         let received_completed = AtomicBool::new(false);
         let start = Instant::now();
@@ -517,8 +528,12 @@ impl IndexerTask {
                     tracing::info!("Ticking with time: {:.2}", x.duration_since(start).as_secs_f32());
                 }
 
-                // To look at `db_callbacks` again
-                _ = tokio::time::sleep(Duration::from_millis(100)) => {}
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                    if start.elapsed() > limit {
+                        shutdown_callback_manager(&shutdown);
+                        return Err(EmbedError::NoEnd { limit }.into());
+                    }
+                }
             }
         }
         if idx_handle.is_finished() {

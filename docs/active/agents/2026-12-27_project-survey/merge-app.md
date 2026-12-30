@@ -23,15 +23,15 @@ Repaired, each with a test in the suites:
 | D31.1 | A member added to the workspace was passed over without a word until `/workspace status` | Told once, at the next message |
 | D34.5 | A save whose folder is gone was loaded as a success | A warning with the way out |
 
-Found by reading, repaired with these: a run of more than 20 minutes panicked with `Test timed out` (no test); a paused run would have skipped items; a cancelled run counted as completed if an earlier run of the session had done enough items.
+Found by reading, repaired with these: a paused run would have skipped items; a cancelled run counted as completed if an earlier run of the session had done enough items.
 
-### Errors of before that are none now: for the owner
+### Errors of before: two stay, one is told otherwise
 
-| Before | Now | What is no longer seen | To go back |
-|---|---|---|---|
-| The task that watches a run of the indexer panicked after 20 minutes, with `Test timed out without completion signal`. The run itself went on | No limit | That a run hangs. The progress bar stands still then, and `/index cancel` works only between two batches | The branch of the `sleep` in `IndexerTask::index_workspace` |
-| A run that found fewer items than it counted at its start ended as cancelled, shown as `Indexing failed`, without a keyword index. Only in the first run of a session, since the items of all runs were added up | Completed | That items were deleted during the run | The end of `IndexerTask::run` |
-| A cancelled run was shown as `Indexing failed` | `Indexing cancelled`, with the number of items left | Nothing | `run_event_bus` |
+| Before | Now | For the owner, on `wren/m-leftapp-owner` |
+|---|---|---|
+| The task that watches a run of the indexer panicked after 20 minutes, with `Test timed out without completion signal`. The run itself went on | The same limit. The user gets an error: `Indexing has no end after 20 minutes. The run itself goes on: ..`. The run keeps its turn, so the next `/index` waits for it | An error only if there was no progress for some minutes |
+| A run that found fewer items than it counted at its start ended as cancelled, shown as `Indexing failed`. Only in the first run of a session, since the items of all runs were added up | Failed, in each run: `` N items were deleted while indexing ran; run `/index` again `` | Completed, with a note |
+| A cancelled run was shown as `Indexing failed` | `Indexing cancelled`, with the number of items left | |
 
 Left, the worst first:
 

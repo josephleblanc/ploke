@@ -4,6 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use itertools::Itertools as _;
+use ploke_embed::error::EmbedError;
 use ploke_embed::indexer::{IndexStatus, IndexerCommand, IndexingStatus};
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -50,6 +51,16 @@ fn emit_indexing_failed_status(
         current_file,
         errors: vec![detail],
     });
+}
+
+/// The message for a run that goes on though nobody watches it any more. The others report their end themselves.
+fn no_end(error: &ploke_error::Error) -> Option<String> {
+    let ploke_error::Error::Internal(ploke_error::InternalError::EmbedderError(error)) = error
+    else {
+        return None;
+    };
+    let error = error.downcast_ref::<EmbedError>()?;
+    matches!(error, EmbedError::NoEnd { .. }).then(|| error.to_string())
 }
 
 /// What a new run is to do: the same as those that go on or wait, unless they were cancelled.
@@ -250,14 +261,14 @@ pub async fn index_workspace(
     let Some(indexer_task) = state.indexer_task.as_ref().map(Arc::clone) else {
         return;
     };
-    let _turn = match indexer_task.turn.try_lock() {
+    let turn = match Arc::clone(&indexer_task.turn).try_lock_owned() {
         Ok(turn) => turn,
         Err(_) => {
             // The run before this one may take long, and what changed is to be found by its words until then.
             if let Err(error) = indexer_task.rebuild_keywords().await {
                 tracing::warn!("Word search does not have the last changes yet: {error}");
             }
-            indexer_task.turn.lock().await
+            Arc::clone(&indexer_task.turn).lock_owned().await
         }
     };
     // From here on, so that the reports of the run before are not taken for those of this one
@@ -268,6 +279,7 @@ pub async fn index_workspace(
         let counter = callback_manager.clone_counter();
         let callback_handler = std::thread::spawn(move || callback_manager.run());
         let indexer_task = Arc::clone(&indexer_task);
+        let watcher_bus = Arc::clone(event_bus);
         let res = tokio::spawn(async move {
             let indexing_result = ploke_embed::indexer::IndexerTask::index_workspace(
                 indexer_task,
@@ -279,6 +291,7 @@ pub async fn index_workspace(
                 db_callbacks,
                 counter,
                 shutdown,
+                turn,
             )
             .await;
             tracing::info!("Indexer task returned");
@@ -289,6 +302,12 @@ pub async fn index_workspace(
                 }
                 Err(e) => {
                     tracing::warn!("Indexer finished with error: {}", e);
+                    if let Some(message) = no_end(&e) {
+                        watcher_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
+                            message,
+                            severity: crate::error::ErrorSeverity::Error,
+                        }));
+                    }
                     // SSoT: Do not emit AppEvent here; run_event_bus will forward IndexingStatus::Cancelled/Failed
                 }
             }
