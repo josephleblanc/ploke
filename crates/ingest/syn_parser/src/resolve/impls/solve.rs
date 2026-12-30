@@ -955,10 +955,14 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         let mut doubts = Vec::new();
         // Bounds come first, as in rustc: `T: Shape` counts more than `impl<T> Shape for T`.
-        let bounds = self.bounds_about(ty)?;
-        let bounds = bounds.iter().chain(self.known);
+        let own = self.bounds_about(ty)?;
+        let of_object = match ty {
+            Ty::Object(_) => own.len(),
+            _ => 0,
+        };
+        let bounds = own.iter().chain(self.known).enumerate();
         let mut fitting = Vec::new();
-        for goal in bounds {
+        for (at, goal) in bounds {
             let Goal::Has(subject, bound) = goal else {
                 continue;
             };
@@ -971,8 +975,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             let more = self.doubts[mark.doubts..].to_vec();
             self.undo(mark);
             match (is_same, is_exact) {
-                (true, true) if !has_changes => return Ok(by_language(By::Bound, Vec::new())),
-                (true, true) => fitting.push((subject, bound)),
+                (true, true) if !has_changes => {
+                    let more = match at < of_object {
+                        true => self.asked_of_object(ty, bound, &own)?,
+                        false => Vec::new(),
+                    };
+                    return Ok(by_language(By::Bound, more));
+                }
+                (true, true) => fitting.push((at, subject, bound)),
                 (true, false) => add_doubts(&mut doubts, more),
                 (false, _) => {}
             }
@@ -982,10 +992,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
         }
         match &fitting[..] {
-            [(subject, bound)] if doubts.is_empty() => {
+            [(at, subject, bound)] if doubts.is_empty() => {
                 self.unify(subject, ty)?;
                 self.unify_traits(bound, of_trait)?;
-                return Ok(by_language(By::Bound, Vec::new()));
+                let more = match *at < of_object {
+                    true => self.asked_of_object(ty, bound, &own)?,
+                    false => Vec::new(),
+                };
+                return Ok(by_language(By::Bound, more));
             }
             [] => {}
             _ => return Ok(Choice::Maybe(vec![Doubt::Several])),
@@ -1001,6 +1015,20 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
         }
         self.among_impls(ty, of_trait, doubts)
+    }
+
+    /// `dyn Shape<Unit = str>` is no `Shape` if a `Unit` has to be more than a `str` is, or the same is wrong further up
+    /// (`confirm_object_candidate` of rustc).
+    fn asked_of_object(&self, ty: &Ty, of_trait: &TraitRef, own: &[Goal]) -> Solved<Vec<Goal>> {
+        let mut goals = self.impls.links.supertraits(of_trait, ty)?;
+        for goal in own {
+            if let Goal::Equal(of, _) = goal
+                && of.of_trait == *of_trait
+            {
+                goals.extend(self.impls.links.assoc_bounds(of)?);
+            }
+        }
+        Ok(goals)
     }
 
     fn among_impls(

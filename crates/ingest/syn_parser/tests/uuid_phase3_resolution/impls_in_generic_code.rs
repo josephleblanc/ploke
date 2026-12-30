@@ -388,6 +388,32 @@ pub trait Sup<T> { type Assoc; } pub trait Foo<A, B>: Sup<A, Assoc = A> + Sup<B,
     );
 }
 
+/// `dyn Iterator<Item = str>` can be written, but it is no iterator.
+#[test]
+fn objects_that_break_a_promise() {
+    compare(
+        "pub trait Tr {} impl Tr for u8 {} pub trait Of { type Out: Tr; } pub trait Low: Of + Above<u8> {} pub trait Above<X> {}
+pub trait Sized2 { type Out; } pub trait Loose { type Out: ?Sized; } pub trait Same { type Out: Of<Out = Self::Two>; type Two; }",
+        "T, U",
+        "T: Tr",
+        &[
+            "dyn Of<Out = u8>: Of",
+            "dyn Of<Out = u16>: Of",
+            "dyn Of<Out = T>: Of",
+            "dyn Of<Out = U>: Of",
+            "dyn Low<Out = u8>: Low",
+            "dyn Low<Out = u16>: Low",
+            "dyn Low<Out = u16>: Above<u8>",
+            "dyn Low<Out = u16>: Of",
+            "dyn Loose<Out = str>: Loose",
+            "dyn Sized2<Out = Vec<U>>: Sized2",
+            "dyn Iterator<Item = T>: Iterator",
+            "Box<dyn Iterator<Item = T>>: Iterator<Item = T>",
+            "dyn Same<Out = dyn Of<Out = u8>, Two = u8>: Same",
+        ],
+    );
+}
+
 /// rustc takes "yes" in a circle only for `Send` and the like. `only-one-coinductive-step-needed.rs`,
 /// `manual-auto-trait-impl-recursion-162850-small.rs`.
 #[test]
