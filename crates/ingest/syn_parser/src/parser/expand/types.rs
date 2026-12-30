@@ -200,7 +200,6 @@ impl VisitorState {
             outer,
             definition: None,
             package: None,
-            modelled_on: None,
             included: None,
             made_text: None,
             outcome: CallOutcome::Gap(CallGap::TurnedOff),

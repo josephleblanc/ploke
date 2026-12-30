@@ -1,9 +1,12 @@
 //! The impls that the built-in derives make are in the graph. A derive of a package is a gap with its name.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
-use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, ItemSpan, MacroCall};
+use syn_parser::parser::nodes::{
+    AnyTypeId, AsAnyNodeId, CallGap, CallOutcome, ItemSpan, MacroCall,
+};
+use syn_parser::parser::types::TypeNode;
 
 use super::dependency_macros::parse as parse_packages;
 use super::macro_calls::{names, outcomes, parse};
@@ -39,9 +42,7 @@ fn impls(graph: &ParsedCodeGraph) -> BTreeSet<String> {
             assert_eq!(call_of(graph, method.span).0.id, call.id);
         }
         let methods: Vec<_> = node.methods.iter().map(|it| it.name.as_str()).collect();
-        let text = text
-            .strip_prefix("#[automatically_derived] impl")
-            .expect("an impl");
+        let text = text.strip_prefix("impl").expect("an impl");
         let head = text.split_once('{').expect("a body").0.trim();
         let (path, methods) = (call.path.join("::"), methods.join(" "));
         found.insert(format!(
@@ -272,15 +273,17 @@ mod other { #[derive(rival::Serialize)] #[serde(brand_new)] struct Far; }
 
     let models = graph.macro_calls().iter().filter_map(|call| {
         assert!(call.place.attribute_on().is_none(), "{call:?}");
-        let model = call.modelled_on.as_deref()?;
-        let package = call.package.as_deref().expect("the package that was read");
+        let package = call.package.as_deref()?;
+        if matches!(call.outcome, CallOutcome::Gap(_)) {
+            return None;
+        }
         assert_eq!(call.outcome, CallOutcome::Expanded);
-        Some(format!("{}: {package} by {model}", call.path.join("::")))
+        Some(format!("{}: {package}", call.path.join("::")))
     });
     let expected = [
-        "Serialize: serde_derive 1.0.228 by serde_derive 1.0.230",
-        "De: serde_derive 1.0.228 by serde_derive 1.0.230",
-        "fault::Error: thiserror-impl 2.0.18 by thiserror-impl 2.0.18",
+        "Serialize: serde_derive 1.0.228",
+        "De: serde_derive 1.0.228",
+        "fault::Error: thiserror-impl 2.0.18",
     ];
     assert_eq!(models.collect::<BTreeSet<_>>(), names(&expected));
 
@@ -360,6 +363,129 @@ fn a_version_that_was_not_compared_has_no_impls() {
         let [call] = graph.macro_calls() else {
             panic!("one call");
         };
-        assert_eq!(call.modelled_on.is_some(), is_known);
+        let package = is_known.then(|| format!("serde_derive {version}"));
+        assert_eq!(call.package, package);
+}
+
+/// How a type is written, for the few kinds that a derive makes.
+fn written(types: &BTreeMap<AnyTypeId, &TypeNode>, id: AnyTypeId) -> String {
+    let inner = types[&id].child_type_ids().into_iter();
+    let inner: Vec<_> = inner.map(|id| written(types, id)).collect();
+    let names = |path: &[String]| match inner.as_slice() {
+        [] => path.join("::"),
+        inner => format!("{}<{}>", path.join("::"), inner.join(", ")),
+    };
+    match types[&id] {
+        TypeNode::Named(node) => names(&node.path),
+        TypeNode::TraitRef(node) => names(&node.path),
+        TypeNode::Reference(_) => format!("&{}", inner.concat()),
+        node => panic!("{node:?}"),
     }
+}
+
+/// The types in the headers and parameters of all impls, and how often each is used. Two with the same text are two
+/// types.
+fn uses_in_impls(graph: &ParsedCodeGraph) -> Vec<(String, usize)> {
+    let types = graph.type_graph().iter();
+    let types: BTreeMap<_, _> = types.map(|node| (node.id(), node)).collect();
+    let mut uses = BTreeMap::<AnyTypeId, usize>::new();
+    for node in graph.impls() {
+        let params = node.methods.iter().flat_map(|method| &method.parameters);
+        let params = params.map(|param| AnyTypeId::from(param.type_id));
+        let header = [
+                node.self_type.into(),
+                node.trait_type.expect("a trait").into(),
+            ];
+        for id in params.chain(header) {
+            *uses.entry(id).or_default() += 1;
+        }
+    }
+    let uses = uses.into_iter();
+    let mut uses: Vec<_> = uses
+        .map(|(id, count)| (written(&types, id), count))
+        .collect();
+    uses.sort();
+    uses
+}
+
+/// An item often has eight derives, and all of them have a `&Self`.
+#[test]
+fn derived_impls_share_the_types_that_mean_the_same() {
+    let lib = "#[derive(Clone, PartialEq)] struct A;\n\
+        #[derive(Clone, PartialEq)] struct B<T>(T);\n\
+        #[derive(Hash)] struct C;\n#[derive(Hash)] struct D;\n";
+    for edition in ["2015", "2021"] {
+        let graph = parse(edition, &[("lib.rs", lib)]).expect("parses");
+        let uses = uses_in_impls(&graph);
+        let expected = [
+            // `T` belongs to one impl, so each has its own `B<T>`.
+            ("&Self", 1),
+            ("&Self", 1),
+            ("&Self", 3),
+            ("&Self", 3),
+            // `__H` belongs to one method.
+            ("&__H", 1),
+            ("&__H", 1),
+            ("::core::clone::Clone", 2),
+            ("::core::cmp::PartialEq", 2),
+            ("::core::hash::Hash", 2),
+            ("A", 2),
+            ("B<T>", 1),
+            ("B<T>", 1),
+            ("C", 1),
+            ("D", 1),
+        ];
+        let expected = expected.map(|(text, count)| (text.to_string(), count));
+        assert_eq!(uses, expected, "{edition}");
+    }
+}
+
+/// The parameters that serde adds belong to one impl as well. They count also if the item cannot be read for the
+/// built-in derives, here because of the call of an unknown macro.
+#[test]
+fn a_parameter_of_a_modelled_derive_belongs_to_its_impl() {
+    let lib = "use serde::{Deserialize, Serialize};\n\
+        #[derive(Serialize, Deserialize)] struct A;\n\
+        #[derive(Serialize, Deserialize)] struct B;\n\
+        #[derive(Serialize, Deserialize)] struct G<T> { all: nowhere!(T), one: T }\n";
+    let uses = uses_in_impls(&with_known_packages(lib));
+    let expected = [
+        ("&Self", 1),
+        ("&Self", 1),
+        ("&Self", 1),
+        ("::serde::Deserialize", 1),
+        ("::serde::Deserialize", 1),
+        ("::serde::Deserialize", 1),
+        ("::serde::Serialize", 3),
+        ("A", 2),
+        ("B", 2),
+        ("G<T>", 1),
+        ("G<T>", 1),
+        ("__D", 1),
+        ("__D", 1),
+        ("__D", 1),
+        ("__S", 1),
+        ("__S", 1),
+        ("__S", 1),
+    ];
+    assert_eq!(uses, expected.map(|(text, count)| (text.to_string(), count)));
+}
+
+/// `#[from]` writes the type of the field into the header of an impl, so a call there has to be expanded again.
+#[test]
+fn a_call_in_the_header_of_a_modelled_impl_is_expanded() {
+    let lib = "macro_rules! list { ($t:ty) => { Vec<$t> }; }\n\
+        #[derive(fault::Error)] #[error(\"no\")] struct Fault(#[from] list!(u8));\n";
+    let graph = with_known_packages(lib);
+    let types: BTreeMap<_, _> = graph.type_graph().iter().map(|it| (it.id(), it)).collect();
+    let traits = graph.impls().iter().filter_map(|node| node.trait_type);
+    let traits: BTreeSet<_> = traits.map(|id| written(&types, id.into())).collect();
+    let expected = [
+        "::core::convert::From<Vec<u8>>",
+        "::core::error::Error",
+        "::core::fmt::Display",
+    ];
+    assert_eq!(traits, names(&expected));
+    let gaps = outcomes(&graph).into_iter().filter_map(|(_, gap)| gap);
+    assert_eq!(gaps.count(), 0);
 }

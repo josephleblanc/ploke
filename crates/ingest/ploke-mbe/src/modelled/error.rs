@@ -242,12 +242,10 @@ fn shown(format: &str, named: &[String], fields: &[Field]) -> BTreeSet<(usize, F
     found
 }
 
-/// `is_first`: of version 1, where an argument with the name of a field hides it only from the text. `is_marked`: with
-/// `#[automatically_derived]`.
+/// `is_first`: of version 1, where an argument with the name of a field hides it only from the text.
 pub(super) fn expand(
     item: &syn::DeriveInput,
     is_first: bool,
-    is_marked: bool,
 ) -> Result<String, DeriveError> {
     let generics = Generics::new(&item.generics);
     let own = message(&item.attrs)?;
@@ -323,13 +321,7 @@ pub(super) fn expand(
         errors.add("Self".to_string(), DISPLAY);
     }
     let start = |trait_name: &str, predicates: &[String]| {
-        let header = generics.header(&format!("{trait_name} for "), &item.ident, predicates);
-        let mark = if is_marked {
-            "#[automatically_derived]"
-        } else {
-            ""
-        };
-        format!("{mark} {header}")
+        generics.header(&format!("{trait_name} for "), &item.ident, predicates)
     };
     let written = &generics.predicates;
     let mut made = format!("{} {{ ", start(ERROR, &errors.after(written)));

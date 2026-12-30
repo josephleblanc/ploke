@@ -51,9 +51,6 @@ pub struct MacroCall {
     /// The package that has the definition, if it is another one, with the version that was read:
     /// `bitflags 2.9.1`.
     pub package: Option<String>,
-    /// If ploke knows what a procedural macro makes by rules of its own: the package and version whose source they were
-    /// taken from, such as `serde_derive 1.0.230`. The version in `package` can differ.
-    pub modelled_on: Option<String>,
     /// The file that the call brings in, if it is an `include!`.
     pub included: Option<IncludedFile>,
     /// What the call made: always for a type, and for items if some of it is not in the file.

@@ -22,9 +22,8 @@ define_schema!(MacroCallSchema {
     // The definition that the name means here.
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
+    // With `place = "Derive"` it is that of a procedural macro whose impls ploke makes by rules, without running it.
     macro_package: "String?",
-    // Whose rules ploke followed, if it did not run a procedural macro but knows it: `serde_derive 1.0.230`.
-    modelled_on: "String?",
     // The file that the call brings in, if it is an `include!`. `included_file` has its hash.
     included_path: "String?",
     span: "[Int; 2]?",

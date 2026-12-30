@@ -504,11 +504,9 @@ impl<'a> Container<'a> {
     }
 }
 
-const MARK: &str = "#[automatically_derived]";
 const BODY: &str = "{ /* by serde_derive */ }";
 
-/// `is_marked`: also the impl for `#[serde(remote)]`.
-pub(super) fn serialize(item: &syn::DeriveInput, is_marked: bool) -> Result<String, DeriveError> {
+pub(super) fn serialize(item: &syn::DeriveInput) -> Result<String, DeriveError> {
     let container = Container::read(item)?;
     let (package, generics) = (container.package(), &container.generics);
     let made = format!("{package}::Serialize");
@@ -518,23 +516,22 @@ pub(super) fn serialize(item: &syn::DeriveInput, is_marked: bool) -> Result<Stri
     );
     Ok(match container.remote() {
         Some(remote) => {
-            let mark = if is_marked { MARK } else { "" };
             let (header, vis) = (
                 generics.header("", &item.ident, &predicates),
                 text(&item.vis),
             );
             format!(
-                "{mark} {header} {{ {vis} fn serialize<__S>(__self: &{remote}, __serializer: __S) {rest} }}"
+                "{header} {{ {vis} fn serialize<__S>(__self: &{remote}, __serializer: __S) {rest} }}"
             )
         }
         None => {
             let header = generics.header(&format!("{made} for "), &item.ident, &predicates);
-            format!("{MARK} {header} {{ fn serialize<__S>(&self, __serializer: __S) {rest} }}")
+            format!("{header} {{ fn serialize<__S>(&self, __serializer: __S) {rest} }}")
         }
     })
 }
 
-pub(super) fn deserialize(item: &syn::DeriveInput, is_marked: bool) -> Result<String, DeriveError> {
+pub(super) fn deserialize(item: &syn::DeriveInput) -> Result<String, DeriveError> {
     let mut container = Container::read(item)?;
     let borrowed = container.borrowed();
     let lifetime = if borrowed.is_some() { "'de" } else { "'static" };
@@ -572,16 +569,15 @@ pub(super) fn deserialize(item: &syn::DeriveInput, is_marked: bool) -> Result<St
     };
     Ok(match container.remote() {
         Some(remote) => {
-            let mark = if is_marked { MARK } else { "" };
             let header = generics.header("", &item.ident, &predicates);
             format!(
-                "{mark} {header} {{ {} }}",
+                "{header} {{ {} }}",
                 method(&text(&item.vis), &remote)
             )
         }
         None => {
             let header = generics.header(&format!("{made} for "), &item.ident, &predicates);
-            format!("{MARK} {header} {{ {} }}", method("", "Self"))
+            format!("{header} {{ {} }}", method("", "Self"))
         }
     })
 }

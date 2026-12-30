@@ -87,10 +87,6 @@ pub(super) fn transform_macro_calls(
             ),
             (schema.included_path().to_string(), text_or_null(&included)),
             (
-                schema.modelled_on().to_string(),
-                text_or_null(&call.modelled_on),
-            ),
-            (
                 schema.made_text().to_string(),
                 text_or_null(&call.made_text),
             ),

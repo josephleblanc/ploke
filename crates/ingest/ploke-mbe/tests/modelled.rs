@@ -1,11 +1,13 @@
 //! What this crate makes for the derives of `serde` and `thiserror` against what those packages make, for the types in
 //! `rustc/modelled.rs` and `rustc/modelled_first.rs`. `rustc/make.sh` has saved that, without the bodies.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
-use ploke_mbe::{BuiltinDerive, DeriveFault, DeriveInput, DerivePath, ModelledDerive};
+use ploke_mbe::{
+    BuiltinDerive, DeriveFault, DeriveInput, DeriveItem, DerivePath, ModelledDerive,
+};
 use quote::ToTokens;
-use syn::{Attribute, Item, ItemImpl};
+use syn::{Item, ItemImpl};
 
 fn read(name: &str) -> String {
     let path = format!("{}/tests/rustc/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -67,8 +69,8 @@ type Impls = BTreeMap<String, Vec<String>>;
 fn add(impls: &mut Impls, mut item: ItemImpl, serde: &str) {
     let name = item.self_ty.to_token_stream().to_string().replace("r#", "");
     let name = name.split(' ').next().expect("a name").to_string();
-    let is_mark = |it: &Attribute| it.path().is_ident("automatically_derived");
-    item.attrs.retain(is_mark);
+    // `#[automatically_derived]`: some versions leave it away, and the graph does not have it.
+    item.attrs.clear();
     for part in &mut item.items {
         let syn::ImplItem::Fn(method) = part else {
             panic!("a derive makes only methods");
@@ -332,4 +334,48 @@ fn save_the_versions_with_the_same_impls() {
     let text: String = lines.into_iter().map(|(.., line)| line).collect();
     let saved = format!("{}/tests/rustc/versions.txt", env!("CARGO_MANIFEST_DIR"));
     std::fs::write(saved, text).expect("saved");
+}
+
+/// Types with a parameter are not shared between impls. One that is not in the list would be, without any error.
+#[test]
+fn all_parameters_of_the_made_impls_are_listed() {
+    let mut added = BTreeSet::new();
+    for (file, versions) in [
+        ("modelled", Versions::MODELLED),
+        ("modelled_first", Versions::FIRST),
+        ("derives", Versions::MODELLED),
+    ] {
+        let items = syn::parse_file(&read(&format!("{file}.rs"))).expect("Rust").items;
+        for (item, input) in items.iter().filter_map(|item| Some((item, input(item)?))) {
+            let built_in = DeriveItem::read(input, &|_| true).expect("an item");
+            let paths = DerivePath::all(input.attributes()).expect("a list");
+            let names = paths.iter().filter_map(|path| path.names.last());
+            let derives = names.filter_map(|name| BuiltinDerive::from_name(name));
+            let mut made: Vec<_> = derives.filter_map(|it| built_in.expand(it).ok()).collect();
+            made.extend(derive(item, versions).into_iter().map(|text| text.expect("impls")));
+            let listed = input.names_of_params();
+            for made in syn::parse_file(&made.concat()).expect("impls").items {
+                let Item::Impl(made) = made else {
+                    panic!("only impls");
+                };
+                let methods = made.items.iter().map(|part| match part {
+                    syn::ImplItem::Fn(method) => &method.sig.generics,
+                    _ => panic!("a derive makes only methods"),
+                });
+                for param in methods.chain([&made.generics]).flat_map(|it| &it.params) {
+                    let name = match param {
+                        syn::GenericParam::Lifetime(param) => param.lifetime.to_string(),
+                        syn::GenericParam::Type(param) => param.ident.to_string(),
+                        syn::GenericParam::Const(param) => param.ident.to_string(),
+                    };
+                    assert!(listed.contains(&name), "{name}: {}", made.to_token_stream());
+                    if name.starts_with("__") || name == "'de" {
+                        added.insert(name);
+                    }
+                }
+            }
+        }
+    }
+    let expected = ["'de", "__D", "__H", "__S"].map(str::to_string);
+    assert_eq!(added, BTreeSet::from(expected), "the files have all of them");
 }

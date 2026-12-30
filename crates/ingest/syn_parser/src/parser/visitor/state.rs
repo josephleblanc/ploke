@@ -94,6 +94,8 @@ pub struct VisitorState {
 
     /// The types in `code_graph`.
     pub(crate) type_ids: FxHashSet<AnyTypeId>,
+    /// The owner of the type that is read, if it is not the scope around it. See `with_type_owner`.
+    pub(crate) type_owner: Option<AnyNodeId>,
     /// What the parsed text is missing. Only `code_visitor_syn1.rs` has such words.
     pub(super) new_words: NewWords,
 }
@@ -187,6 +189,7 @@ impl VisitorState {
             linked: Default::default(),
             repeats: FxHashMap::default(),
             type_ids: FxHashSet::default(),
+            type_owner: None,
             new_words: NewWords::default(),
         }
     }
@@ -287,7 +290,6 @@ impl VisitorState {
             outer,
             definition: None,
             package: None,
-            modelled_on: None,
             included: None,
             made_text: None,
             written: Vec::new(),
@@ -346,6 +348,7 @@ impl VisitorState {
                 let has_other = paths.iter().any(is_other);
                 // A procedural macro gets a call in a type as it is written. Serde then gives `T` in `call!(T)` no bound.
                 let text = has_other.then(|| ModelledDerive::text_of(item, &is_active));
+                let params = item.names_of_params().into();
                 let item = match self.types.has_some() {
                     true => self.read_with_types(item),
                     false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
@@ -357,6 +360,7 @@ impl VisitorState {
                 let builds = &self.code_graph.macro_calls[calls.clone()];
                 let builds = builds.first().map_or(&[][..], |call| &call.cfgs);
                 self.entries.push(Entry::Derives(Derives {
+                    params,
                     item,
                     text,
                     builds: self.active_cfg.builds(builds),
@@ -438,7 +442,6 @@ impl VisitorState {
                 outer,
                 definition: None,
                 package: None,
-                modelled_on: None,
                 included: None,
                 made_text: None,
                 outcome: outcome.clone(),
