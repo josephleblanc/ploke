@@ -2,11 +2,13 @@
 //!
 //! rustc says it in two of its outputs. `-Zunpretty=hir-tree` has the paths that names decide. `Lamp::new` is not among
 //! them, since rustc needs types for it: that is in `-Zunpretty=thir-tree`, which also has the method of each call `x.glow()`.
-//! Both are text for people, so only the few lines that are needed are read. Only code that no macro made is compared.
+//! Both are text for people, so only the few lines that are needed are read. Only what stands in a file is compared, also in the
+//! brackets of a macro call. For what macros make see [`super::made`].
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::io::BufRead;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
@@ -16,7 +18,7 @@ use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyTargetId, Lead, LeadTo, resolve_types_and_bodies,
+    BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
 };
 
 use super::failed;
@@ -350,6 +352,7 @@ pub struct Code {
     pub places: usize,
     /// Links in code that a macro made. It is in no file, so these are not compared.
     pub made: usize,
+    pub functions: Vec<Function>,
 }
 
 pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
@@ -475,6 +478,12 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         let last = point(&file, start + place.end as usize)?;
         Some((name_of(&file)?, format!("{first}-{last}")))
     };
+    let functions = graph.functions().iter();
+    let functions = functions.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
+    let methods = graph.impls().iter().flat_map(|node| &node.methods);
+    let methods = methods.chain(graph.traits().iter().flat_map(|node| &node.methods));
+    let methods = methods.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
+    let function_names: HashMap<_, _> = functions.chain(methods).collect();
     let found = resolve_types_and_bodies(&graph, &trees);
     let (_, code) = found.map_err(|e| failed(&package, e))?;
     // rustc was asked about the library only
@@ -523,7 +532,11 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
             let name = body.text(call.name).to_string();
             (body.sign(id.expr()), vec![name])
         });
-        for (place, names) in paths.chain(calls) {
+        let made = places_of_calls(body);
+        let written = paths
+            .chain(calls)
+            .filter(|(place, _)| !made.contains(place));
+        for (place, names) in written {
             let range = start + place.start as usize..start + place.end as usize;
             let found = text.and_then(|text| text.get(range));
             code.places += 1;
@@ -533,7 +546,36 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         }
     }
     for report in reports {
+        let made = places_of_calls(report.code);
+        let calls = made.iter().filter_map(|call| place_of(report.owner, *call));
+        code.calls.extend(calls);
+        let whole = spans.get(&report.owner.into());
+        let whole = whole.and_then(|span| span.written());
+        let whole = whole.map(|span| BodyPlace {
+            start: 0,
+            end: (span.end - span.start) as u32,
+        });
+        if let Some((file, place)) = whole.and_then(|whole| place_of(report.owner, whole))
+            && let Some((first, last)) = ends(&place)
+            && let Some(name) = function_names.get(&report.owner.into())
+        {
+            code.functions.push(Function {
+                file,
+                lines: first.0..=last.0,
+                name: name.clone(),
+                uses: report
+                    .uses
+                    .iter()
+                    .filter_map(|one| named(one, &made))
+                    .collect(),
+            });
+        }
         for one in report.uses {
+            if made.contains(&one.place) {
+                let is_link = matches!(&one.leads, Answer::All(found) if only_item(found).is_ok());
+                code.made += usize::from(is_link);
+                continue;
+            }
             let label = match (one.kind, &one.leads) {
                 // The types of other code are not compared, and rustc has no path for an operator.
                 (UseKind::Type | UseKind::Impl | UseKind::Operator, _) => continue,
@@ -547,7 +589,6 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
             };
             let place = place_of(report.owner, one.place);
             if one.kind == UseKind::MacroCall {
-                code.calls.extend(place);
                 continue;
             }
             let said = match label {
@@ -565,6 +606,56 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         }
     }
     Ok(code)
+}
+
+/// Those of the macro calls that are written in the code. What a macro makes has the place of its call.
+fn places_of_calls(code: &syn_parser::parser::code::Code) -> HashSet<BodyPlace> {
+    let calls = code.macro_calls.iter();
+    calls.map(|(id, _)| code.place_of(id)).collect()
+}
+
+fn named(one: &CodeUse<'_>, calls: &HashSet<BodyPlace>) -> Option<Named> {
+    if matches!(
+        one.kind,
+        UseKind::Type | UseKind::Impl | UseKind::Literal | UseKind::Pattern
+    ) {
+        return None;
+    }
+    let is_inside = |call: &BodyPlace| call.start <= one.place.start && one.place.end <= call.end;
+    let found = match &one.leads {
+        Answer::All(found) => &found[..],
+        Answer::AtLeast(more) => &more.found[..],
+    };
+    let outside = found.iter().filter_map(|lead| match &lead.to {
+        LeadTo::Outside(path) => Some(path.join("::")),
+        LeadTo::Std(path) => Some(path.to_string()),
+        _ => None,
+    });
+    Some(Named {
+        kind: one.kind,
+        written: one.path.join("::"),
+        is_known: matches!(one.leads, Answer::All(_)),
+        outside: outside.collect(),
+        in_macro: calls.iter().any(is_inside),
+    })
+}
+
+/// A function with what its code uses.
+pub struct Function {
+    pub file: String,
+    /// With its attributes.
+    pub lines: RangeInclusive<usize>,
+    pub name: String,
+    pub uses: Vec<Named>,
+}
+
+pub struct Named {
+    pub kind: UseKind,
+    pub written: String,
+    pub is_known: bool,
+    /// The paths in other packages that it leads to.
+    pub outside: Vec<String>,
+    pub in_macro: bool,
 }
 
 /// The one item of the package that is meant, or what there is instead.
