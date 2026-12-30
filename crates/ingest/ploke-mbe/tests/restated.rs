@@ -170,7 +170,10 @@ fn the_pieces_from_the_call_are_known() {
         .iter()
         .map(|piece| (&made.text()[piece.made.clone()], &file[piece.file.clone()]))
         .collect();
-    let written: Vec<_> = texts.iter().map(|(_, written)| written.trim_end()).collect();
+    let written: Vec<_> = texts
+        .iter()
+        .map(|(_, written)| written.trim_end())
+        .collect();
     assert_eq!(written, ["/// One.", "a", "1 + 2"], "{texts:?}");
     let ends = pieces
         .windows(2)

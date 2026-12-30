@@ -1337,10 +1337,12 @@ pub async fn load_workspace_crates_for_test(
     load_workspace_crates(state, event_bus, workspace_ref, crate_ref).await
 }
 
+/// `must_read`: also if no file of the package changed.
 async fn scan_for_change_target(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
     target: &LoadedCrateScanTarget,
+    must_read: bool,
     scan_tx: oneshot::Sender<Option<Vec<std::path::PathBuf>>>,
 ) -> Result<(), ploke_error::Error> {
     let crate_path = target.root_path.clone();
@@ -1354,12 +1356,13 @@ async fn scan_for_change_target(
         crate_path = %crate_path.display(),
         "scan_for_change_target_start"
     );
-    let is_current = is_crate_current(&state.db, &crate_path).inspect_err(|err| {
-        event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
-            message: format!("Failed to look for changes in {crate_name}: {err}"),
-            severity: crate::error::ErrorSeverity::Error,
-        }));
-    })?;
+    let is_current = !must_read
+        && is_crate_current(&state.db, &crate_path).inspect_err(|err| {
+            event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
+                message: format!("Failed to look for changes in {crate_name}: {err}"),
+                severity: crate::error::ErrorSeverity::Error,
+            }));
+        })?;
     if is_current {
         state
             .with_system_txn(|txn| txn.record_crate_current(&crate_path))
@@ -1484,17 +1487,18 @@ pub(super) async fn scan_for_change(
     Ok(())
 }
 
-/// The loaded packages whose macro calls used a macro of another loaded package that is different now. Their own files
-/// did not change.
+/// The loaded packages whose macro calls use a macro that changed with the packages in `changed`. Their own files did
+/// not change.
 async fn users_of_changed_macros(
     state: &Arc<AppState>,
+    changed: &[PathBuf],
 ) -> Result<Vec<LoadedCrateScanTarget>, ploke_error::Error> {
-    let outdated = ploke_db::macro_calls::outdated_users(&state.db)?;
-    if outdated.is_empty() {
+    let users = ploke_db::macro_calls::users_to_read_again(&state.db, changed)?;
+    if users.is_empty() {
         return Ok(Vec::new());
     }
     let (_, mut targets) = loaded_crate_targets(state).await?;
-    targets.retain(|target| outdated.contains(&target.root_path.normalize()));
+    targets.retain(|target| users.contains(&target.root_path.normalize()));
     Ok(targets)
 }
 
@@ -1511,25 +1515,31 @@ async fn scan_targets(
     let mut changed_crates = Vec::new();
     let mut failed = None;
     let mut targets = VecDeque::from(targets);
+    let mut changed_roots = Vec::new();
     let mut users = HashSet::new();
     loop {
         let Some(target) = targets.pop_front() else {
             // Each package once, so that this ends
-            let found = users_of_changed_macros(state).await?.into_iter();
+            let changed = std::mem::take(&mut changed_roots);
+            let found = users_of_changed_macros(state, &changed).await?.into_iter();
             targets.extend(found.filter(|user| users.insert(user.crate_id)));
             if targets.is_empty() {
                 break;
             }
             continue;
         };
+        let is_user = users.contains(&target.crate_id);
         let (target_tx, target_rx) = oneshot::channel();
-        if let Err(error) = scan_for_change_target(state, event_bus, &target, target_tx).await {
+        if let Err(error) =
+            scan_for_change_target(state, event_bus, &target, is_user, target_tx).await
+        {
             failed.get_or_insert(error);
             continue;
         }
         match target_rx.await {
             Ok(Some(paths)) => {
                 changed_crates.push(target.crate_id);
+                changed_roots.push(target.root_path.clone());
                 for path in paths {
                     if !changed_paths.contains(&path) {
                         changed_paths.push(path);

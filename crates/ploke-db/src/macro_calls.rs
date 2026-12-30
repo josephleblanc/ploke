@@ -462,54 +462,111 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
     Ok(shown)
 }
 
-/// The folders of the loaded packages that used a macro of another loaded one which is different now, or gone, or
-/// which was missing and is there now. Their own files can be unchanged, and still what their calls make is not.
-pub fn outdated_users(db: &Database) -> Result<Vec<PathBuf>, DbError> {
-    let now = Moment::now(db);
-    let crates = stored_crates(now)?;
-    let owner_at = |root: &str| {
-        let root = Path::new(root).normalize();
-        let owner = crates.iter().find(|known| known.root == root);
-        owner.map(|known| known.namespace)
-    };
-    let script = r#"
+/// What the loaded packages know of each other's macros.
+struct SharedMacros {
+    crates: Vec<StoredCrate>,
+    /// Only uses from another package.
+    used: Vec<UseRow>,
+    /// The hash of each used macro as it is stored now.
+    current: BTreeMap<Uuid, Uuid>,
+}
+
+impl SharedMacros {
+    fn read(now: Moment) -> Result<Self, DbError> {
+        let crates = stored_crates(now)?;
+        let owner_at = |root: &str| {
+            let root = Path::new(root).normalize();
+            let owner = crates.iter().find(|known| known.root == root);
+            owner.map(|known| known.namespace)
+        };
+        let script = r#"
 ?[user, macro_id, root, hash] := *crate_context{ namespace: user @ 'NOW' },
     *used_macro{ namespace: user, macro_id, package_root: root, macro_hash: hash @ 'NOW' }
 "#;
-    let mut used = Vec::new();
-    for row in now.rows(script, BTreeMap::new())? {
-        let user = to_uuid(&row[0])?;
-        let owner = owner_at(&to_string(&row[2])?);
-        if let Some(owner) = owner.filter(|owner| *owner != user) {
-            used.push(UseRow {
-                user,
-                macro_id: to_uuid(&row[1])?,
-                hash: to_uuid(&row[3])?,
-                owner,
-            });
+        let mut used = Vec::new();
+        for row in now.rows(script, BTreeMap::new())? {
+            let user = to_uuid(&row[0])?;
+            let owner = owner_at(&to_string(&row[2])?);
+            if let Some(owner) = owner.filter(|owner| *owner != user) {
+                used.push(UseRow {
+                    user,
+                    macro_id: to_uuid(&row[1])?,
+                    hash: to_uuid(&row[3])?,
+                    owner,
+                });
+            }
         }
-    }
-    let script = r#"
+        let script = r#"
 wanted[id] <- $ids
 ?[id, hash] := wanted[id], *macro{ id, tracking_hash: hash @ 'NOW' }
 "#;
-    let ids = used.iter().map(|row| row.macro_id).collect();
-    let mut current = BTreeMap::new();
-    for row in now.rows(script, Database::ids_param(&ids))? {
-        current.insert(to_uuid(&row[0])?, to_uuid(&row[1])?);
+        let ids = used.iter().map(|row| row.macro_id).collect();
+        let mut current = BTreeMap::new();
+        for row in now.rows(script, Database::ids_param(&ids))? {
+            current.insert(to_uuid(&row[0])?, to_uuid(&row[1])?);
+        }
+        Ok(Self {
+            crates,
+            used,
+            current,
+        })
     }
-    let changed = used
-        .iter()
-        .filter(|row| row.owner != row.user && current.get(&row.macro_id) != Some(&row.hash));
-    let mut outdated: BTreeSet<_> = changed.map(|row| row.user).collect();
 
-    // A macro that was missing in a package and is there now
-    for gap in gaps_of(now, None)? {
+    fn roots(self, users: &BTreeSet<Uuid>) -> Vec<PathBuf> {
+        let crates = self.crates.into_iter();
+        let found = crates.filter(|known| users.contains(&known.namespace));
+        found.map(|known| known.root).collect()
+    }
+}
+
+/// The folders of the loaded packages that used a macro of another loaded one which is different now. Their own files
+/// can be unchanged, and still what their calls make is not.
+///
+/// A macro that is not stored does not count: with other features the package can have it. See [`users_to_read_again`].
+pub fn outdated_users(db: &Database) -> Result<Vec<PathBuf>, DbError> {
+    let shared = SharedMacros::read(Moment::now(db))?;
+    let is_other = |row: &&UseRow| {
+        let hash = shared.current.get(&row.macro_id);
+        hash.is_some_and(|hash| *hash != row.hash)
+    };
+    let users = shared.used.iter().filter(is_other).map(|row| row.user);
+    let users = users.collect();
+    Ok(shared.roots(&users))
+}
+
+/// After a change of the packages in the folders `changed`: those of [`outdated_users`], and the ones whose calls used
+/// a macro that is gone from there, or missed one that is there now.
+///
+/// Reading a package again need not take it off this list, so do that once for each change.
+pub fn users_to_read_again(db: &Database, changed: &[PathBuf]) -> Result<Vec<PathBuf>, DbError> {
+    let now = Moment::now(db);
+    let shared = SharedMacros::read(now)?;
+    let changed: BTreeSet<_> = changed.iter().map(|root| root.normalize()).collect();
+    let owners = shared.crates.iter();
+    let owners: Vec<_> = owners
+        .filter(|known| changed.contains(&known.root))
+        .collect();
+    let is_owner = |id: Uuid| owners.iter().any(|known| known.namespace == id);
+    let mut users = BTreeSet::new();
+    for row in &shared.used {
+        let is_affected = match shared.current.get(&row.macro_id) {
+            Some(hash) => *hash != row.hash,
+            None => is_owner(row.owner),
+        };
+        if is_affected {
+            users.insert(row.user);
+        }
+    }
+    let gaps = match owners.is_empty() {
+        true => Vec::new(),
+        false => gaps_of(now, None)?,
+    };
+    for gap in gaps {
         let CallGap::NotInPackage(package) = &gap.cause else {
             continue;
         };
         let user = gap.site.namespace;
-        let owner = crates.iter().find(|known| known.label == *package);
+        let owner = owners.iter().find(|known| known.label == *package);
         let Some(owner) = owner.filter(|owner| owner.namespace != user) else {
             continue;
         };
@@ -523,13 +580,10 @@ wanted[id] <- $ids
             ("name".to_string(), name.trim_start_matches("r#").into()),
         ]);
         if !now.rows(script, params)?.is_empty() {
-            outdated.insert(user);
+            users.insert(user);
         }
     }
-    let users = crates
-        .into_iter()
-        .filter(|known| outdated.contains(&known.namespace));
-    Ok(users.map(|known| known.root).collect())
+    Ok(shared.roots(&users))
 }
 
 /// What macro calls make now and did not at `time`, in microseconds since 1970, and the other way round.
