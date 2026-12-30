@@ -31,6 +31,7 @@ does not grow; Wren's has exact type links, safe saving, no outdated vectors, an
 10. Names have at most three parts (`AGENTS.md`). Plain English in comments and commits. End each commit message with:
     `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>` and `Claude-Session: https://claude.ai/code/session_017rkJH2egNMVFArxQgsmQ65`.
 11. **Report, at most 300 words:** branch and commits; before, after, unchanged with one small example; tests added and suites run with counts; changed tables or IDs; what is left; anything the owner has to decide. Longer material goes into a file in this folder, named `merge-<lane>.md`, only if someone will need it.
+12. **Design first** (added 2026-12-30, after the call graph was built without it). For new tables, a new pass or a new way of looking things up, "Before building anything beyond a small fix" in `RUN.md` holds: two real alternatives and why they lose, how rustc and rust-analyzer do it with file and function, and a design by an agent that does not know yours. This stands in the design document before the code. The orchestrator does not merge such a part without it.
 
 ## Lanes
 
