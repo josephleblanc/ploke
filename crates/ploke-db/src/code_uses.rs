@@ -401,11 +401,14 @@ impl Body {
             };
             let (kind, how) = (read_kind(kind)?, read_how(how)?);
             let (path, places) = (to_string_list(path)?, read_places(places)?);
+            let end = ends.0.remove(&position);
             if STANDARD_LIBRARY.contains(&&path[0][..]) {
-                add(Target::Std(path), kind, how, places);
+                if !matches!(end, Some(End::Unmeant)) {
+                    add(Target::Std(path), kind, how, places);
+                }
                 continue;
             }
-            match ends.0.remove(&position) {
+            match end {
                 Some(End::Targets(targets)) => {
                     let how = match targets.len() {
                         1 => how,
@@ -447,15 +450,32 @@ impl Body {
                 places: read_places(places)?,
             });
         }
-        let uses = uses.into_iter().map(|((target, kind, how), mut places)| {
-            places.sort_unstable_by_key(|place| (place.start, place.end));
-            CodeUse {
-                target,
-                kind,
-                how,
-                places,
+        // One of several is meant for sure if the others turned out to be nowhere.
+        let mut others: HashMap<_, usize> = HashMap::new();
+        let all_uses = uses.iter().map(|((_, kind, _), places)| (*kind, places));
+        let open = all_gaps
+            .iter()
+            .filter_map(|gap| Some((gap.kind?, &gap.places)));
+        for (kind, places) in all_uses.chain(open) {
+            for place in places {
+                *others.entry((kind, place.clone())).or_default() += 1;
             }
-        });
+        }
+        let uses = uses
+            .into_iter()
+            .map(|((target, kind, mut how), mut places)| {
+                let is_alone = |place: &Range<usize>| others[&(kind, place.clone())] == 1;
+                if how == Meant::OneOf && places.iter().all(is_alone) {
+                    how = Meant::One;
+                }
+                places.sort_unstable_by_key(|place| (place.start, place.end));
+                CodeUse {
+                    target,
+                    kind,
+                    how,
+                    places,
+                }
+            });
         Ok(Self {
             owner,
             uses: uses.collect(),

@@ -553,13 +553,20 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Some(param) = self.param_named(&path[0], of.is_empty(), namespace) {
             return Ok(after(End::Param(param), &path[1..]));
         }
-        let is_built_in = |name: &str| BUILTIN_TYPES.contains(&name);
-        if path.len() == 1
-            && namespace == Namespace::Type
-            && is_built_in(name)
-            && user.lookup(name, namespace, user, None)?.is_empty()
+        let can_be_built_in = !of.is_empty() || namespace == Namespace::Type;
+        if can_be_built_in
+            && BUILTIN_TYPES.contains(&&path[0][..])
+            && user
+                .lookup(&path[0], Namespace::Type, user, None)?
+                .is_empty()
         {
-            return Ok(End::Builtin(name.clone()));
+            // What `use other::*` brings in comes before the built-in type.
+            let names = &self.names.names.names;
+            let paths = names.all_outside(user, path, &[namespace])?;
+            return Ok(match paths.is_empty() {
+                true => built_in(path),
+                false => End::Either(vec![End::Outside(paths), built_in(path)]),
+            });
         }
         if let Some(place) = self.module_named(of)? {
             let mut found: Vec<Importable> = Vec::new();
@@ -1185,10 +1192,15 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let mut leads = Leads::default();
                 let mut has_other = false;
                 for end in all {
+                    // Whoever finds that no other package has the name needs to know what is left.
+                    if let End::Builtin(name) = end {
+                        let path = ["std", "primitive", &name].map(str::to_string);
+                        leads = leads.or(Leads::one(LeadTo::Outside(path.to_vec())));
+                        continue;
+                    }
                     match self.leads_of_end(end, kind, args)? {
                         Some(more) => leads = leads.or(more),
                         None if kind == UseKind::Call => leads.gaps.push(BodyCause::OfValue),
-                        // A built-in type needs no link, but the others are not sure then.
                         None => has_other = true,
                     }
                 }
