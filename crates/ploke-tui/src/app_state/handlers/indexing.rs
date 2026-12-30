@@ -141,6 +141,32 @@ pub async fn index_workspace(
                 return;
             }
         }
+        // This workspace is the open one from here on, in place of what was open before.
+        let closed = state
+            .db
+            .keep_only_workspace(&resolved.workspace_root, &resolved.member_roots)
+            .await;
+        match closed {
+            Ok(closed) if closed.is_empty() => {}
+            Ok(closed) => {
+                let names = closed.join(", ");
+                add_msg_shortcut(&format!(
+                    "Closed {names}. If saved before, `/load workspace` opens it again."
+                ))
+                .await;
+            }
+            Err(err) => {
+                let msg = format!("What was open before could not be closed: {err}");
+                state
+                    .with_system_txn(|txn| {
+                        txn.record_parse_failure(resolved.requested_path.clone(), msg.clone());
+                    })
+                    .await;
+                add_msg_shortcut(&msg).await;
+                emit_indexing_failed_status(event_bus, msg, None);
+                return;
+            }
+        }
     }
 
     let outcome = state

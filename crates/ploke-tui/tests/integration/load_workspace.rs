@@ -221,6 +221,15 @@ async fn words(indexed: &Indexed, word: &str) -> Vec<String> {
     indexed.keyword_hits(word, everywhere).await
 }
 
+/// The items that have a vector.
+fn vectors(indexed: &Indexed) -> BTreeSet<String> {
+    let db = &indexed.state.db;
+    let set = db.with_active_set(|set| set.clone()).expect("a set");
+    let script = format!("?[id] := *{} {{ node_id: id @ 'NOW' }}", set.rel_name);
+    let found = db.raw_query(&script).expect("vectors").rows;
+    found.iter().map(|row| format!("{row:?}")).collect()
+}
+
 fn has_vector_index(indexed: &Indexed) -> bool {
     let db = &indexed.state.db;
     let set = db.with_active_set(|set| set.clone()).expect("a set");
@@ -423,9 +432,9 @@ async fn a_save_that_fails_keeps_the_last_one() {
     assert!(after == before, "the saved database changed");
 }
 
-/// Two packages that are no workspace, indexed one after the other, are both in the database.
+/// To index another package closes the open one, as to load it does.
 #[tokio::test]
-async fn a_package_is_saved_without_the_one_indexed_before() {
+async fn a_package_is_searched_and_saved_without_the_one_indexed_before() {
     let registry = Registry::new().await;
     let lamps = Indexed::new().await;
     let kettles = Indexed::with_files(&[("lib.rs", OTHER_SOURCE)]).await;
@@ -441,10 +450,14 @@ async fn a_package_is_saved_without_the_one_indexed_before() {
         let rows = indexed.state.db.list_crate_context_rows().expect("crates");
         BTreeSet::from_iter(rows.into_iter().map(|row| row.name))
     };
-    let both = BTreeSet::from(["lamps".to_string(), "kettles".to_string()]);
-    assert_eq!(crates(&session), both);
+    assert_eq!(crates(&session), BTreeSet::from(["kettles".to_string()]));
+    assert_eq!(words(&session, "samovar").await, ["boil"]);
+    assert!(words(&session, "tungsten").await.is_empty());
+    assert!(method(&lamps, "Lamp", "glow").await.is_err());
+    assert!(!vectors(&alone).is_empty());
+    assert_eq!(vectors(&session), vectors(&alone));
+    assert_same_rows("indexed", &session.state.db, &alone.state.db);
     let entry = registry.save(&session).await;
-    assert_eq!(crates(&session), both, "the save changed the session");
 
     let loaded = kettles.with_new_state();
     let seen = load(&loaded, &entry).await;
@@ -456,6 +469,10 @@ async fn a_package_is_saved_without_the_one_indexed_before() {
 
     // Back to the first package in the same session.
     lamps.index(true).await;
+    let fresh = lamps.with_new_state();
+    fresh.index(true).await;
+    assert_eq!(vectors(&lamps), vectors(&fresh));
+    assert_same_rows("back again", &lamps.state.db, &fresh.state.db);
     let entry = registry.save(&lamps).await;
     let loaded = lamps.with_new_state();
     let seen = load(&loaded, &entry).await;
@@ -487,9 +504,9 @@ async fn what_could_not_be_loaded_is_not_saved() {
     assert!(after == good, "the saved database changed");
 }
 
-/// Members are unloaded and loaded again while the database also holds a package that was indexed before.
+/// Members are unloaded and loaded again in a session that had another package open before.
 #[tokio::test]
-async fn members_come_and_go_beside_another_package() {
+async fn members_come_and_go_after_another_package() {
     let registry = Registry::new().await;
     let lamps = Indexed::new().await;
     let workspace = Indexed::with_files(&[]).await;

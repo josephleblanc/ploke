@@ -3,7 +3,6 @@
 //! The same is asked of the whole app, and of older versions, by the checks in
 //! `docs/active/agents/2026-12-27_project-survey/tools/app-checks`.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use ploke_core::RetrievalScope;
@@ -33,11 +32,6 @@ fn made(name: &str, bulb: &str, word: &str) -> String {
 }
 
 impl Indexed {
-    fn root(&self) -> &Path {
-        let source = self.source_file.parent().expect("src");
-        source.parent().expect("the package")
-    }
-
     /// Writes a file of `src`, then does what the app does when it sees the change.
     async fn edit(&self, name: &str, text: &str) {
         let file = self.root().join("src").join(name);

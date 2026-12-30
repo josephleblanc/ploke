@@ -764,13 +764,7 @@ async fn persist_current_workspace_snapshot(
     state: &Arc<AppState>,
 ) -> Result<WorkspaceRegistryEntry, ploke_error::Error> {
     let mut registry_entry = current_workspace_registry_entry(state).await?;
-    // What was indexed before in this session stays in its database, but belongs to another workspace.
-    let alone = state
-        .db
-        .copy_of_workspace(&registry_entry.workspace_root, &registry_entry.member_roots)
-        .await?;
-    let saved_db = alone.as_ref().unwrap_or(&state.db);
-    restored_workspace_snapshot_from_db(saved_db, registry_entry.focused_root.as_deref())
+    restored_workspace_snapshot_from_db(&state.db, registry_entry.focused_root.as_deref())
         .and_then(|saved| workspace_registry_entry_matches_snapshot(&registry_entry, &saved))
         .map_err(|err| {
             ploke_error::Error::Domain(DomainError::Ui {
@@ -801,12 +795,13 @@ async fn persist_current_workspace_snapshot(
     }
 
     if let Ok(active_set) = state.db.with_active_set(|set| set.clone()) {
-        saved_db
+        state
+            .db
             .put_active_embedding_set_meta(&registry_entry.workspace_id, &active_set)
             .map_err(ploke_error::Error::from)?;
     }
 
-    write_snapshot(saved_db, &registry_entry.snapshot_file).map_err(|err| {
+    write_snapshot(&state.db, &registry_entry.snapshot_file).map_err(|err| {
         ploke_error::Error::Domain(DomainError::Ui {
             message: format!(
                 "Failed to persist workspace snapshot '{}': {err}",
@@ -1599,14 +1594,8 @@ pub(super) async fn load_workspace_crates(
     workspace_ref: String,
     crate_ref: String,
 ) -> Result<(), ploke_error::Error> {
-    let (loaded_workspace_root, mut member_roots, focused_root) = state
-        .with_system_read(|sys| {
-            (
-                sys.loaded_workspace_root(),
-                sys.loaded_workspace_member_roots(),
-                sys.focused_crate_root(),
-            )
-        })
+    let (loaded_workspace_root, focused_root) = state
+        .with_system_read(|sys| (sys.loaded_workspace_root(), sys.focused_crate_root()))
         .await;
     let Some(loaded_workspace_root) = loaded_workspace_root else {
         return Err(ploke_error::Error::Domain(DomainError::Ui {
@@ -1654,12 +1643,8 @@ pub(super) async fn load_workspace_crates(
         .await
         .map_err(|err| namespace_import_error_to_ui(&workspace_ref, &crate_ref, err))?;
 
-    member_roots.push(PathBuf::from(source_target.root_path));
-    let restored_snapshot = RestoredWorkspaceSnapshot {
-        workspace: WorkspaceInfo::from_root_path(loaded_workspace_root),
-        focused_root,
-        member_roots,
-    };
+    let restored_snapshot =
+        restored_workspace_snapshot_from_db(&state.db, focused_root.as_deref())?;
     publish_loaded_workspace_snapshot(state, &restored_snapshot).await;
     let registry_entry = persist_current_workspace_snapshot(state).await?;
 
@@ -1755,14 +1740,8 @@ pub(super) async fn workspace_remove(
         .await
         .map_err(ploke_error::Error::from)?;
 
-    let restored_snapshot = RestoredWorkspaceSnapshot {
-        workspace: WorkspaceInfo::from_root_path(workspace_root.clone()),
-        focused_root: preferred_focus,
-        member_roots: member_roots
-            .into_iter()
-            .filter(|root| *root != target_root)
-            .collect(),
-    };
+    let restored_snapshot =
+        restored_workspace_snapshot_from_db(&state.db, preferred_focus.as_deref())?;
     publish_loaded_workspace_snapshot(state, &restored_snapshot).await;
     let registry_entry = persist_current_workspace_snapshot(state).await?;
 
