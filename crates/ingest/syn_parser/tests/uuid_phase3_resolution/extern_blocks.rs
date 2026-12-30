@@ -216,7 +216,8 @@ fn a_macro_call_has_the_conditions_of_its_block() {
 /// `syn` 1 reads it as a parameter with the name `self`.
 #[test]
 fn self_with_a_type_is_a_receiver() {
-    let text = "pub struct S;\nimpl S { fn a(self: Box<Self>, b: u8) {} fn c(self: &mut Self) {} }\n";
+    let text =
+        "pub struct S;\nimpl S { fn a(self: Box<Self>, b: u8) {} fn c(self: &mut Self) {} }\n";
     for edition in ["2015", "2021"] {
         let output = parse(edition, text).expect("the package parses");
         let graph = output.merged_graph.as_ref().expect("a graph");
