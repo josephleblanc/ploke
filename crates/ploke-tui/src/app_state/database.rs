@@ -33,7 +33,7 @@ use crate::{
     tools::macro_info::broken_calls_note,
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
     utils::parse_errors::{
-        extract_nested_parser_diagnostics, format_parse_failure, format_skipped_target,
+        extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
     },
 };
 
@@ -1439,9 +1439,9 @@ async fn scan_for_change_target(
                 return Err(ploke_error::Error::Domain(DomainError::Ui { message: msg }));
             }
         };
-        for target in &change.skipped_targets {
+        for message in format_left_out(&change) {
             event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {
-                message: format_skipped_target(target),
+                message,
                 severity: crate::error::ErrorSeverity::Warning,
             }));
         }
