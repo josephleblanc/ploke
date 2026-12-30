@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
 
+use super::{BuildScript, ScriptGap};
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -636,6 +637,8 @@ pub struct CrateContext {
     /// The configuration that decides which items exist.
     #[serde(serialize_with = "ActiveCfg::write_shared")]
     pub cfg: Arc<ActiveCfg>,
+    /// `None` if the package has none.
+    pub build_script: Option<BuildScript>,
     /// Hash of the files this crate is parsed from, taken before parsing them. `None` if this did not come
     /// from discovery or a file could not be read: then nothing is known about whether they changed.
     #[serde(skip)]
@@ -643,6 +646,22 @@ pub struct CrateContext {
 }
 
 impl CrateContext {
+    /// What `env!` gives in the package, as far as it is known. `None` if nothing says that there is such a
+    /// variable.
+    pub(crate) fn variable(&self, name: &str) -> Result<Option<String>, &ScriptGap> {
+        if name == "CARGO_MANIFEST_DIR" {
+            return Ok(Some(self.root_path.display().to_string()));
+        }
+        match &self.build_script {
+            None => Ok(None),
+            Some(BuildScript::Gap(gap)) => Err(gap),
+            Some(BuildScript::Ran(run)) if name == "OUT_DIR" => {
+                Ok(Some(run.out_dir.display().to_string()))
+            }
+            Some(BuildScript::Ran(run)) => Ok(run.variables.get(name).cloned()),
+        }
+    }
+
     /// The root files of the library and the programs.
     pub fn product_roots(&self) -> impl Iterator<Item = &Path> {
         let products = self

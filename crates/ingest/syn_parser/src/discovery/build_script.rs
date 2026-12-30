@@ -1,0 +1,653 @@
+//! What the build script of a package told Cargo when it last ran.
+//!
+//! ploke never runs a build script. Cargo keeps what one printed, and the files that it wrote, in the build
+//! folder of the workspace. Three ways to get at that were compared:
+//!
+//! - `cargo check --message-format=json` names the output of each package, and rust-analyzer uses it. But it runs
+//!   every script whose output is not fresh, so it is not for us.
+//! - The newest folder with the name of the package. A build folder has many of them: that of ploke has six
+//!   outputs for `rustix`, of two versions and with five sets of features. The folder names do not say which is
+//!   which, so this can take a wrong one and nobody would see it.
+//! - Cargo's own records beside the output, which is what is done here. An output names the build of the script
+//!   that wrote it by a number. The record of that build has the features, and its list of files (`.d`) has the
+//!   path of the script, so the version too.
+//!
+//! The records are not a public format. If one cannot be read, that is a [`ScriptGap`] and not a guess. The tests
+//! run the Cargo that is installed, so a change of the format is seen there.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use serde::{Deserialize, Serialize};
+use walkdir::WalkDir;
+
+use crate::resolve::module_tree::PathNormalize as _;
+
+/// The folder of the dev profile, the one that ploke reads packages for.
+const PROFILE: &str = "debug";
+
+/// What is known about the build script of a package.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum BuildScript {
+    Ran(ScriptRun),
+    Gap(ScriptGap),
+}
+
+/// The saved result of a build script.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ScriptRun {
+    pub settings: BTreeSet<Setting>,
+    /// `cargo::rustc-env`
+    pub variables: BTreeMap<String, String>,
+    /// `OUT_DIR`
+    pub out_dir: PathBuf,
+    /// The file with what the script printed.
+    pub output: PathBuf,
+    pub doubt: Option<ScriptDoubt>,
+}
+
+/// `cargo::rustc-cfg=name` or `cargo::rustc-cfg=name="value"`
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct Setting {
+    pub name: String,
+    pub value: Option<String>,
+}
+
+/// Why a saved result may not be what the script would give now. It is used all the same: it is what the last
+/// build had, and without it every edit of the script would take the items away until the next build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+pub enum ScriptDoubt {
+    #[error("the build script has changed since it ran (`{}`)", .0.display())]
+    ScriptChanged(PathBuf),
+    #[error("a file that the build script reads has changed since it ran (`{}`)", .0.display())]
+    InputChanged(PathBuf),
+    #[error("the build script gave other results in an earlier build with the same features")]
+    Disagrees,
+}
+
+/// Why the result of a build script is not known, and what the user can do about it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+#[error("{cause}. To get it, run `{command}` in `{}`", folder.display())]
+pub struct ScriptGap {
+    pub cause: GapCause,
+    pub command: String,
+    pub folder: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, thiserror::Error)]
+pub enum GapCause {
+    #[error("no result of the build script is saved in `{}`", .0.display())]
+    NotSaved(PathBuf),
+    #[error(
+        "the saved results of the build script are for other features ({}) than those that count here ({})",
+        built.join("; "), wanted.join(", ")
+    )]
+    OtherFeatures {
+        built: Vec<String>,
+        wanted: Vec<String>,
+    },
+    #[error("the records of Cargo about the build script cannot be read: {0}")]
+    Records(String),
+    #[error("`{0}` in the settings of Cargo has a part that ploke cannot fill in")]
+    BuildFolder(String),
+}
+
+impl GapCause {
+    fn kind_str(&self) -> &'static str {
+        match self {
+            Self::NotSaved(_) => "NotSaved",
+            Self::OtherFeatures { .. } => "OtherFeatures",
+            Self::Records(_) => "Records",
+            Self::BuildFolder(_) => "BuildFolder",
+        }
+    }
+}
+
+impl BuildScript {
+    pub fn run(&self) -> Option<&ScriptRun> {
+        match self {
+            Self::Ran(run) => Some(run),
+            Self::Gap(_) => None,
+        }
+    }
+
+    /// `Read`, or the kind of the doubt or the gap.
+    pub fn kind_str(&self) -> &'static str {
+        match self {
+            Self::Ran(run) => match run.doubt {
+                None => "Read",
+                Some(ScriptDoubt::ScriptChanged(_)) => "ScriptChanged",
+                Some(ScriptDoubt::InputChanged(_)) => "InputChanged",
+                Some(ScriptDoubt::Disagrees) => "Disagrees",
+            },
+            Self::Gap(gap) => gap.cause.kind_str(),
+        }
+    }
+
+    /// The doubt or the gap in words.
+    pub fn problem(&self) -> Option<String> {
+        match self {
+            Self::Ran(run) => run.doubt.as_ref().map(ToString::to_string),
+            Self::Gap(gap) => Some(gap.to_string()),
+        }
+    }
+
+    /// The saved files that decide which items the package has.
+    pub(crate) fn inputs(&self) -> Vec<PathBuf> {
+        let Some(run) = self.run() else {
+            return Vec::new();
+        };
+        let written = WalkDir::new(&run.out_dir).sort_by_file_name().into_iter();
+        let written = written.flatten().map(|entry| entry.into_path());
+        let sources = written.filter(|path| path.extension().is_some_and(|ext| ext == "rs"));
+        std::iter::once(run.output.clone()).chain(sources).collect()
+    }
+}
+
+/// A build script whose result is wanted, and for which build of its package.
+pub(crate) struct Wanted<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) version: &'a str,
+    /// The folder of the package.
+    pub(crate) root: &'a Path,
+    /// `build.rs`
+    pub(crate) script: &'a Path,
+    pub(crate) features: BTreeSet<&'a str>,
+    pub(crate) triple: &'a str,
+}
+
+impl Wanted<'_> {
+    /// `workspace`: the folder with the `Cargo.lock` that the package is built with.
+    pub(crate) fn find(&self, workspace: &Path) -> BuildScript {
+        self.find_with(workspace, &CargoSettings::of_process())
+    }
+
+    fn find_with(&self, workspace: &Path, settings: &CargoSettings) -> BuildScript {
+        let mut command = format!("cargo check -p {}@{}", self.name, self.version);
+        let found = settings.folders(workspace).and_then(|folders| {
+            let host = folders.host();
+            if host.as_ref().is_some_and(|host| host != self.triple) {
+                command += &format!(" --target {}", self.triple);
+            }
+            self.choose(workspace, &folders, host.as_deref())
+        });
+        found.map_or_else(
+            |cause| {
+                BuildScript::Gap(ScriptGap {
+                    cause,
+                    command,
+                    folder: workspace.to_path_buf(),
+                })
+            },
+            BuildScript::Ran,
+        )
+    }
+
+    fn choose(
+        &self,
+        workspace: &Path,
+        folders: &Folders,
+        host: Option<&str>,
+    ) -> Result<ScriptRun, GapCause> {
+        let for_target = folders.build.join(self.triple).join(PROFILE);
+        let for_host = folders.build.join(PROFILE);
+        let mut units = units_in(&for_target, self.name);
+        let host_units = units_in(&for_host, self.name);
+        match host {
+            Some(host) if host == self.triple => units.extend(host_units),
+            None if !host_units.is_empty() => {
+                let error = "`.rustc_info.json` does not name the platform";
+                return Err(GapCause::Records(error.to_string()));
+            }
+            _ => {}
+        }
+
+        let script = real_path(self.script);
+        let is_this = |build: &ScriptBuild| {
+            let first = build.files.first();
+            first.is_some_and(|file| real_path(&workspace.join(file)) == script)
+        };
+        let mut builds = HashMap::new();
+        for unit in &units {
+            if let Some(build) = unit.build().map_err(GapCause::Records)? {
+                builds.insert(build.number, build);
+            }
+        }
+        let mut runs = Vec::new();
+        let mut is_unknown = false;
+        for unit in units.iter().filter(|unit| unit.output.is_file()) {
+            let numbers = unit.built_by().map_err(GapCause::Records)?;
+            match numbers.iter().find_map(|number| builds.get(number)) {
+                Some(build) if is_this(build) => runs.push((unit, build)),
+                Some(_) => {}
+                None => is_unknown = true,
+            }
+        }
+        if runs.is_empty() {
+            return Err(match is_unknown {
+                true => GapCause::Records("an output does not say which script it is of".into()),
+                false => GapCause::NotSaved(folders.build.clone()),
+            });
+        }
+
+        let texts = |build: &ScriptBuild| -> Vec<String> {
+            let files = build.files.iter().map(|file| workspace.join(file));
+            files
+                .filter_map(|file| std::fs::read_to_string(file).ok())
+                .collect()
+        };
+        let fits = |build: &ScriptBuild| {
+            let built = build.features.iter().map(String::as_str).collect();
+            let mut differing = self.features.symmetric_difference(&built).peekable();
+            if differing.peek().is_none() {
+                return true;
+            }
+            let texts = texts(build);
+            !differing.any(|feature| texts.iter().any(|text| reads_feature(text, feature)))
+        };
+        let (fitting, others): (Vec<_>, Vec<_>) =
+            runs.into_iter().partition(|(_, build)| fits(build));
+        let mut read = Vec::new();
+        for (unit, build) in fitting {
+            let run = unit.read().map_err(GapCause::Records)?;
+            read.push((run, build));
+        }
+        // After an update of rustc, the outputs for the last one stay. The newest is of the last build.
+        read.sort_by_key(|(run, _)| run.when);
+        let Some((newest, build)) = read.pop() else {
+            let built: BTreeSet<_> = others.iter().map(|(_, build)| &build.features).collect();
+            let list = |features: &BTreeSet<String>| features.iter().cloned().collect::<Vec<_>>();
+            return Err(GapCause::OtherFeatures {
+                built: built.into_iter().map(|one| list(one).join(", ")).collect(),
+                wanted: self.features.iter().map(ToString::to_string).collect(),
+            });
+        };
+        let files = build.files.iter().map(|file| workspace.join(file));
+        let changed = |mut files: Box<dyn Iterator<Item = PathBuf> + '_>| {
+            files.find(|file| changed_at(file).is_some_and(|time| time > newest.when))
+        };
+        let inputs = newest.printed.inputs.iter().flat_map(|input| {
+            let all = WalkDir::new(self.root.join(input)).into_iter();
+            let all = all.filter_entry(|entry| !entry.path().starts_with(&folders.build));
+            all.flatten()
+                .filter(|entry| entry.file_type().is_file())
+                .map(|entry| entry.into_path())
+        });
+        let disagrees = || read.iter().any(|(other, _)| !other.says_the_same(&newest));
+        let doubt = if let Some(file) = changed(Box::new(files)) {
+            Some(ScriptDoubt::ScriptChanged(file))
+        } else if let Some(file) = changed(Box::new(inputs)) {
+            Some(ScriptDoubt::InputChanged(file))
+        } else {
+            disagrees().then_some(ScriptDoubt::Disagrees)
+        };
+        Ok(ScriptRun {
+            settings: newest.printed.settings,
+            variables: newest.printed.variables,
+            out_dir: newest.out_dir,
+            output: newest.output,
+            doubt,
+        })
+    }
+}
+
+fn real_path(path: &Path) -> PathBuf {
+    path.canonicalize().unwrap_or_else(|_| path.normalize())
+}
+
+fn changed_at(file: &Path) -> Option<SystemTime> {
+    std::fs::metadata(file).ok()?.modified().ok()
+}
+
+/// Whether a build script with this text can find out if a feature is turned on: by its variable, or by its
+/// name in a `cfg`. A text that puts the name of the variable together, or lists all features, can ask for any.
+///
+/// Not seen: a crate that the script calls and that asks by itself.
+fn reads_feature(text: &str, feature: &str) -> bool {
+    const PREFIX: &str = "CARGO_FEATURE_";
+    let variable = feature.to_uppercase().replace('-', "_");
+    let is_part = |c: char| c == '_' || c.is_ascii_alphanumeric();
+    let mut asked = text.match_indices(PREFIX).map(|(at, _)| {
+        let rest = &text[at + PREFIX.len()..];
+        &rest[..rest.find(|c| !is_part(c)).unwrap_or(rest.len())]
+    });
+    asked.any(|name| name.is_empty() || name.ends_with('_') || name == variable)
+        || text.contains(&format!("\"{feature}\""))
+        || text.contains("CARGO_CFG_FEATURE")
+}
+
+/// What a build script printed for Cargo.
+#[derive(Debug, Default)]
+struct Printed {
+    settings: BTreeSet<Setting>,
+    variables: BTreeMap<String, String>,
+    /// `cargo::rerun-if-changed`
+    inputs: Vec<String>,
+}
+
+impl Printed {
+    fn read(text: &str) -> Self {
+        let mut printed = Self::default();
+        for line in text.lines() {
+            // `cargo:` is the form from before Rust 1.77.
+            let line = line
+                .strip_prefix("cargo::")
+                .or_else(|| line.strip_prefix("cargo:"));
+            let Some((key, value)) = line.and_then(|line| line.split_once('=')) else {
+                continue;
+            };
+            let value = value.trim_end();
+            match key {
+                "rustc-cfg" => {
+                    printed.settings.insert(Setting::read(value));
+                }
+                "rustc-env" => {
+                    if let Some((name, value)) = value.split_once('=') {
+                        let (name, value) = (name.to_string(), value.to_string());
+                        printed.variables.insert(name, value);
+                    }
+                }
+                "rerun-if-changed" => printed.inputs.push(value.to_string()),
+                _ => {}
+            }
+        }
+        printed
+    }
+}
+
+impl Setting {
+    /// The argument of `--cfg`.
+    fn read(text: &str) -> Self {
+        let (name, value) = match text.split_once('=') {
+            Some((name, value)) => (name, Some(value.trim().trim_matches('"').to_string())),
+            None => (text, None),
+        };
+        let name = name.trim().to_string();
+        Self { name, value }
+    }
+}
+
+/// An output with what is needed to choose between several.
+struct SavedRun {
+    printed: Printed,
+    out_dir: PathBuf,
+    output: PathBuf,
+    /// Cargo gives the output the time when the script started.
+    when: SystemTime,
+}
+
+impl SavedRun {
+    /// Whether the rest of the build gets the same from both. The folder is always another one.
+    fn says_the_same(&self, other: &Self) -> bool {
+        let variables = |run: &Self| -> BTreeMap<String, String> {
+            let folder = run.out_dir.to_string_lossy();
+            let variables = run.printed.variables.iter();
+            variables
+                .map(|(name, value)| (name.clone(), value.replace(&*folder, "")))
+                .collect()
+        };
+        self.printed.settings == other.printed.settings && variables(self) == variables(other)
+    }
+}
+
+/// The build of a build script.
+struct ScriptBuild {
+    number: u64,
+    features: BTreeSet<String>,
+    /// The script, then its modules. From the folder of the workspace, if they are inside of it.
+    files: Vec<PathBuf>,
+}
+
+/// One thing that Cargo has built or run for a package.
+struct Unit {
+    /// The folder with the records.
+    records: PathBuf,
+    /// The folder with the list of files, if this is the build of a script.
+    files: PathBuf,
+    /// What the script printed, if this is a run of one.
+    output: PathBuf,
+    out_dir: PathBuf,
+    /// The path that `out_dir` had then. The build folder can have been moved.
+    first_out_dir: PathBuf,
+}
+
+/// All units of the packages with this name.
+fn units_in(profile: &Path, name: &str) -> Vec<Unit> {
+    let folders = |folder: PathBuf| std::fs::read_dir(folder).into_iter().flatten().flatten();
+    // `build/<name>/<number>/`, with all that belongs to a unit
+    let units = folders(profile.join("build").join(name)).map(|unit| {
+        let unit = unit.path();
+        Unit {
+            records: unit.join("fingerprint"),
+            files: unit.join("out"),
+            output: unit.join("run/stdout"),
+            out_dir: unit.join("out"),
+            first_out_dir: unit.join("run/root-output"),
+        }
+    });
+    // Before 2026: `.fingerprint/<name>-<number>/` and `build/<name>-<number>/`
+    let older = folders(profile.join(".fingerprint")).filter_map(|unit| {
+        let folder = unit.file_name();
+        let number = folder.to_str()?.strip_prefix(name)?.strip_prefix('-')?;
+        let is_number = number.len() == 16 && number.bytes().all(|byte| byte.is_ascii_hexdigit());
+        let build = is_number.then(|| profile.join("build").join(&folder))?;
+        Some(Unit {
+            records: unit.path(),
+            output: build.join("output"),
+            out_dir: build.join("out"),
+            first_out_dir: build.join("root-output"),
+            files: build,
+        })
+    });
+    units.chain(older).collect()
+}
+
+/// A record of Cargo, as far as it is needed here.
+#[derive(Deserialize)]
+struct Record {
+    /// A list in the form of `{:?}`, which is one of JSON too.
+    features: String,
+    /// What this was built with: the package, the name, whether it is public, and the number.
+    deps: Vec<(u64, String, bool, u64)>,
+}
+
+fn read_text(file: &Path) -> Result<String, String> {
+    std::fs::read_to_string(file).map_err(|error| format!("`{}`: {error}", file.display()))
+}
+
+impl Unit {
+    /// The record whose name starts like this, and its file.
+    fn record(&self, start: &str) -> Result<Option<(Record, PathBuf)>, String> {
+        let files = std::fs::read_dir(&self.records).into_iter().flatten();
+        let mut files = files.flatten().map(|file| file.path());
+        let file = files.find(|file| {
+            let name = file.file_name().and_then(|name| name.to_str());
+            name.is_some_and(|name| name.starts_with(start) && name.ends_with(".json"))
+        });
+        let Some(file) = file else {
+            return Ok(None);
+        };
+        let record = serde_json::from_str(&read_text(&file)?);
+        let record = record.map_err(|error| format!("`{}`: {error}", file.display()))?;
+        Ok(Some((record, file)))
+    }
+
+    /// `None` if this is not the build of a build script.
+    fn build(&self) -> Result<Option<ScriptBuild>, String> {
+        let Some((record, file)) = self.record("build-script-")? else {
+            return Ok(None);
+        };
+        let number = file.with_extension("");
+        let text = read_text(&number)?;
+        // Its bytes, the lowest one first
+        let number = u64::from_str_radix(text.trim(), 16)
+            .map_err(|error| format!("`{}`: {error}", number.display()))?
+            .swap_bytes();
+        let features = serde_json::from_str(&record.features)
+            .map_err(|error| format!("`{}`: {error}", file.display()))?;
+        let lists = std::fs::read_dir(&self.files).into_iter().flatten();
+        let mut lists = lists.flatten().map(|list| list.path());
+        let list = lists.find(|list| list.extension().is_some_and(|ext| ext == "d"));
+        // The build has failed or was stopped.
+        let Some(list) = list else {
+            return Ok(None);
+        };
+        Ok(Some(ScriptBuild {
+            number,
+            features,
+            files: files_of(&read_text(&list)?),
+        }))
+    }
+
+    /// The numbers of what a run of a script was built with. One is the build of the script.
+    fn built_by(&self) -> Result<Vec<u64>, String> {
+        let record = self.record("run-build-script-")?;
+        let deps = record.map(|(record, _)| record.deps).unwrap_or_default();
+        Ok(deps.into_iter().map(|(.., number)| number).collect())
+    }
+
+    fn read(&self) -> Result<SavedRun, String> {
+        let mut text = read_text(&self.output)?;
+        let now = self.out_dir.to_string_lossy();
+        if let Ok(then) = std::fs::read_to_string(&self.first_out_dir)
+            && !then.is_empty()
+            && then != now
+        {
+            text = text.replace(&then, &now);
+        }
+        let when = std::fs::metadata(&self.output).and_then(|data| data.modified());
+        Ok(SavedRun {
+            printed: Printed::read(&text),
+            out_dir: self.out_dir.clone(),
+            output: self.output.clone(),
+            when: when.map_err(|error| format!("`{}`: {error}", self.output.display()))?,
+        })
+    }
+}
+
+/// The files in the first line of a list that rustc wrote: `target: file file`, with `\ ` for a space.
+fn files_of(list: &str) -> Vec<PathBuf> {
+    let line = list.lines().next().unwrap_or_default();
+    let Some((_, files)) = line.split_once(": ") else {
+        return Vec::new();
+    };
+    let files = files.replace("\\ ", "\0");
+    let files = files.split_whitespace().map(|file| file.replace('\0', " "));
+    files.map(PathBuf::from).collect()
+}
+
+/// Where Cargo keeps what it builds.
+struct Folders {
+    /// `build.build-dir`, which is `build.target-dir` if it is not set.
+    build: PathBuf,
+    target: PathBuf,
+}
+
+impl Folders {
+    /// The platform of the compiler. Without `--target`, everything is built for it.
+    fn host(&self) -> Option<String> {
+        #[derive(Deserialize)]
+        struct Info {
+            outputs: HashMap<String, Output>,
+        }
+        #[derive(Deserialize)]
+        struct Output {
+            stdout: String,
+        }
+        [&self.build, &self.target].into_iter().find_map(|folder| {
+            let text = std::fs::read_to_string(folder.join(".rustc_info.json")).ok()?;
+            let info: Info = serde_json::from_str(&text).ok()?;
+            let mut outputs = info.outputs.values();
+            outputs.find_map(|output| {
+                let mut lines = output.stdout.lines();
+                Some(lines.find_map(|line| line.strip_prefix("host: "))?.into())
+            })
+        })
+    }
+}
+
+/// `$CARGO_HOME`, or `.cargo` in the home folder.
+pub(crate) fn cargo_home() -> Option<PathBuf> {
+    let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
+    home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")))
+}
+
+/// The settings that say where Cargo builds.
+struct CargoSettings {
+    home: Option<PathBuf>,
+    /// `CARGO_TARGET_DIR`
+    target: Option<OsString>,
+    /// `CARGO_BUILD_BUILD_DIR`
+    build: Option<OsString>,
+}
+
+/// `.cargo/config.toml`
+#[derive(Default, Deserialize)]
+struct ConfigFile {
+    #[serde(default)]
+    build: ConfigOfBuild,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+struct ConfigOfBuild {
+    target_dir: Option<String>,
+    build_dir: Option<String>,
+}
+
+impl CargoSettings {
+    fn of_process() -> Self {
+        let variable = |name| std::env::var_os(name).filter(|value| !value.is_empty());
+        Self {
+            home: cargo_home(),
+            target: variable("CARGO_TARGET_DIR").or_else(|| variable("CARGO_BUILD_TARGET_DIR")),
+            build: variable("CARGO_BUILD_BUILD_DIR"),
+        }
+    }
+
+    /// Variables come before files, and a file nearer to the workspace before one further up.
+    fn folders(&self, workspace: &Path) -> Result<Folders, GapCause> {
+        let mut target = self.target.as_ref().map(|path| workspace.join(path));
+        let mut build = self.build.as_ref().map(|path| workspace.join(path));
+        let places = workspace.ancestors().map(|folder| folder.join(".cargo"));
+        for place in places.chain(self.home.clone()) {
+            // The first one counts if both are there.
+            let files = ["config", "config.toml"].map(|name| place.join(name));
+            let Some(file) = files.into_iter().find(|file| file.is_file()) else {
+                continue;
+            };
+            let text = read_text(&file).map_err(GapCause::Records)?;
+            let config: ConfigFile = toml::from_str(&text)
+                .map_err(|error| GapCause::Records(format!("`{}`: {error}", file.display())))?;
+            // Paths start at the folder that has `.cargo`.
+            let base = place.parent().unwrap_or(&place);
+            let path = |path: Option<String>| path.map(|path| base.join(path));
+            target = target.or_else(|| path(config.build.target_dir));
+            build = build.or_else(|| path(config.build.build_dir));
+        }
+        let target = target.unwrap_or_else(|| workspace.join("target"));
+        let build = match build {
+            Some(build) => self.filled_in(&build, workspace)?,
+            None => target.clone(),
+        };
+        Ok(Folders { build, target })
+    }
+
+    /// `build.build-dir` can have names of other folders in it.
+    fn filled_in(&self, path: &Path, workspace: &Path) -> Result<PathBuf, GapCause> {
+        let text = path.to_string_lossy();
+        // `base.join("{workspace-root}/x")` has the base in front.
+        let start = text.find('{').filter(|_| text.contains("/{"));
+        let mut filled = start.map_or(&*text, |start| &text[start..]).to_string();
+        filled = filled.replace("{workspace-root}", &workspace.to_string_lossy());
+        if let Some(home) = &self.home {
+            filled = filled.replace("{cargo-cache-home}", &home.to_string_lossy());
+        }
+        match filled.contains('{') {
+            true => Err(GapCause::BuildFolder(text.into_owned())),
+            false => Ok(PathBuf::from(filled)),
+        }
+    }
+}

@@ -17,6 +17,7 @@ use super::names::{Answer, Line, Names, Way};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
+use crate::discovery::build_script::cargo_home;
 use crate::discovery::{CrateContext, DependencySpec, library_context};
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
@@ -108,10 +109,8 @@ pub(super) struct Dependent<'a> {
 impl Packages {
     /// For a package, and others with the same [`Self::lock_file_of`].
     pub(crate) fn new(lock_file: Option<PathBuf>) -> Self {
-        let home = std::env::var_os("CARGO_HOME").map(PathBuf::from);
-        let home = home.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cargo")));
         Self {
-            cargo_home: home,
+            cargo_home: cargo_home(),
             lock_file,
             lock: OnceLock::new(),
             on_disk: OnceLock::new(),
@@ -165,7 +164,7 @@ impl Packages {
             return Some(number as Number);
         }
         drop(known);
-        let context = library_context(&folder, &asked).ok()?;
+        let context = library_context(&folder, &asked, self.builds_in(dependent.folder)).ok()?;
         let mut known = self.known.write().expect("no thread stops in between");
         // Another thread may have been faster.
         let number = known.iter().position(is_same).unwrap_or_else(|| {
@@ -210,6 +209,12 @@ impl Packages {
         let versions = self.on_disk().get(name)?.iter();
         let highest = versions.filter(|(version, _)| takes(version)).max()?;
         Some(highest.1.clone())
+    }
+
+    /// The workspace that all of them are built in. `package`: if there is no lock file.
+    fn builds_in<'p>(&'p self, package: &'p Path) -> &'p Path {
+        let lock_file = self.lock_file.as_deref();
+        lock_file.and_then(Path::parent).unwrap_or(package)
     }
 
     fn lock(&self) -> &Lock {
@@ -350,7 +355,11 @@ impl Packages {
         };
         let mut context = context.clone();
         if reading == Reading::AllFeatures
-            && let Ok(Some(all)) = library_context(&package.folder, &AskedFeatures::All)
+            && let Ok(Some(all)) = library_context(
+                &package.folder,
+                &AskedFeatures::All,
+                self.builds_in(&package.folder),
+            )
         {
             context.cfg = all.cfg;
         }

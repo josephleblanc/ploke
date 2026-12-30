@@ -163,6 +163,15 @@ impl Tokens {
         Ok(tokens)
     }
 
+    /// The tokens of a file that `include!` puts in the place of a call. To the file with the call they are made.
+    pub fn of_included(file: &str) -> Result<Self, LexError> {
+        let mut tokens = Self::lex(file, 0..file.len())?;
+        for token in &mut tokens.table {
+            token.origin = Origin::MADE;
+        }
+        Ok(tokens)
+    }
+
     /// Where these bytes of a made text stand in the file, if `call` has them word for word in one piece.
     /// `call` is what stands in the brackets of the outermost call.
     ///

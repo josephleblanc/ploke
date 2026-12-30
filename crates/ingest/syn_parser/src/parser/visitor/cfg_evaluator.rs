@@ -3,8 +3,9 @@
 //! The configuration is one platform, the package's default features and the dev profile, which is
 //! what `cargo build` uses. Items under `cfg(test)` are always kept as well (ADR-021).
 //!
-//! A build script can set further conditions, and only running it would reveal them. ploke does not
-//! run it: those conditions count as unset, and [`ActiveCfg::undecided`] names them.
+//! A build script can set further conditions. ploke does not run it, but reads what it printed when Cargo last
+//! ran it, see [`BuildScript`]. If that is not there, those conditions count as unset, and
+//! [`ActiveCfg::undecided`] names them.
 
 use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
@@ -15,7 +16,7 @@ use cfg_expr::{Expression, Predicate};
 use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
 use serde::{Serialize, Serializer};
 
-use crate::discovery::{Dependencies, DependencyMap as _, Features};
+use crate::discovery::{BuildScript, Dependencies, DependencyMap as _, Features, Setting};
 use crate::parser::expand::Builds;
 
 const BARE_ATOMIC: &str = "target_has_atomic";
@@ -66,8 +67,25 @@ pub struct ActiveCfg {
     #[serde(serialize_with = "write_triple")]
     target: &'static TargetInfo,
     debug_assertions: bool,
-    /// Whether the package has a build script, which can set conditions ploke cannot see.
-    build_script: bool,
+    script: ScriptSettings,
+}
+
+/// The conditions that the build script of the package sets.
+#[derive(Debug, Clone, Serialize)]
+enum ScriptSettings {
+    /// These, or none if there is no script.
+    Known(BTreeSet<Setting>),
+    Unknown,
+}
+
+impl ScriptSettings {
+    fn has(&self, name: &str, value: Option<&str>) -> Option<bool> {
+        let Self::Known(settings) = self else {
+            return None;
+        };
+        let is_it = |set: &Setting| set.name == name && set.value.as_deref() == value;
+        Some(settings.iter().any(is_it))
+    }
 }
 
 fn write_triple<S: Serializer>(target: &TargetInfo, out: S) -> Result<S::Ok, S::Error> {
@@ -83,14 +101,13 @@ impl ActiveCfg {
     pub(crate) fn of_package(
         features: &Features,
         dependencies: &Dependencies,
-        build_script: bool,
     ) -> Result<Self, UnknownTriple> {
         let triple = std::env::var("TARGET").unwrap_or_else(|_| DEFAULT_TRIPLE.to_string());
         Ok(Self {
             features: enabled_features(features, dependencies, &AskedFeatures::default()),
             target: target_info(&triple)?,
             debug_assertions: true,
-            build_script,
+            script: ScriptSettings::Known(BTreeSet::new()),
         })
     }
 
@@ -98,12 +115,34 @@ impl ActiveCfg {
     pub(crate) fn of_dependency(
         features: &Features,
         dependencies: &Dependencies,
-        build_script: bool,
         asked: &AskedFeatures,
     ) -> Result<Self, UnknownTriple> {
-        let own = Self::of_package(features, dependencies, build_script)?;
+        let own = Self::of_package(features, dependencies)?;
         let features = enabled_features(features, dependencies, asked);
         Ok(Self { features, ..own })
+    }
+
+    /// With what the build script of the package sets.
+    pub(crate) fn with_script(mut self, script: &BuildScript) -> Self {
+        self.script = match script.run() {
+            Some(run) => ScriptSettings::Known(run.settings.clone()),
+            None => ScriptSettings::Unknown,
+        };
+        self
+    }
+
+    /// With the conditions that the build script sets in `other`, which is of the same package.
+    pub fn with_script_of(mut self, other: &Self) -> Self {
+        self.script = other.script.clone();
+        self
+    }
+
+    pub(crate) fn features(&self) -> BTreeSet<&str> {
+        self.features.iter().map(String::as_str).collect()
+    }
+
+    pub(crate) fn triple(&self) -> &str {
+        self.target.triple.as_str()
     }
 
     /// The features that this package turns on in one that it depends on, by the entries `name/feature` of its
@@ -123,7 +162,8 @@ impl ActiveCfg {
         })
     }
 
-    /// The features, platform and profile of a stored compilation unit.
+    /// The features, platform and profile of a stored compilation unit. What a build script sets is not in the
+    /// key, see [`Self::with_script_of`].
     pub fn from_compilation_unit_key(
         key: &crate::compilation_unit::CompilationUnitKey,
     ) -> Result<Self, UnknownTriple> {
@@ -131,7 +171,7 @@ impl ActiveCfg {
             features: key.normalized_features().into_iter().collect(),
             target: target_info(&key.target_triple)?,
             debug_assertions: key.profile != "release",
-            build_script: false,
+            script: ScriptSettings::Known(BTreeSet::new()),
         })
     }
 
@@ -197,22 +237,25 @@ impl ActiveCfg {
     /// Whether one name or `key = "value"` pair is set. `unknown` is the answer for a name that only
     /// the build script could set.
     fn holds(&self, predicate: &Predicate<'_>, test: bool, unknown: Option<bool>) -> Option<bool> {
+        let by_script = |name: &str, value: Option<&str>| self.script.has(name, value).or(unknown);
         match predicate {
             Predicate::Target(target) => Some(target.matches(self.target)),
             Predicate::Test => Some(test),
             Predicate::DebugAssertions => Some(self.debug_assertions),
-            Predicate::Feature(name) => Some(self.features.contains(*name)),
+            // A script can turn on a feature too.
+            Predicate::Feature(name) => {
+                let is_on = self.features.contains(*name);
+                Some(is_on || self.script.has("feature", Some(*name)) == Some(true))
+            }
             Predicate::TargetFeature(name) => Some(self.baseline_features().contains(name)),
             Predicate::Flag("true") => Some(true),
             Predicate::Flag("false") => Some(false),
-            Predicate::Flag(name) if TOOL_FLAGS.contains(name) => Some(false),
-            Predicate::ProcMacro | Predicate::Flag(_) | Predicate::KeyValue { .. } => {
-                if self.build_script {
-                    unknown
-                } else {
-                    Some(false)
-                }
+            Predicate::Flag(name) if TOOL_FLAGS.contains(name) => {
+                Some(self.script.has(name, None) == Some(true))
             }
+            Predicate::ProcMacro => by_script("proc_macro", None),
+            Predicate::Flag(name) => by_script(name, None),
+            Predicate::KeyValue { key, val } => by_script(key, Some(*val)),
         }
     }
 

@@ -1,3 +1,4 @@
+pub(crate) mod build_script;
 pub mod error;
 pub mod single_crate;
 pub mod workspace;
@@ -8,6 +9,8 @@ use std::{
     sync::Arc,
 };
 
+use build_script::Wanted;
+pub use build_script::{BuildScript, GapCause, ScriptDoubt, ScriptGap, ScriptRun, Setting};
 use cargo_toml::Manifest;
 pub use error::*;
 use ploke_core::{CrateId, file_hash::InputsHash};
@@ -102,7 +105,10 @@ pub fn run_discovery_phase_with_target(
             dev_dependencies,
             build_script,
         } = Tables::of(&manifest, package, crate_root_path);
-        let cfg = ActiveCfg::of_package(&features, &dependencies, build_script)?;
+        let cfg = ActiveCfg::of_package(&features, &dependencies)?;
+        let builds_in = workspace_root.unwrap_or_else(|| build_folder_of(crate_root_path));
+        let (cfg, build_script) =
+            with_script(cfg, build_script, package, crate_root_path, builds_in);
 
         let src_path = crate_root_path.join("src");
         let tests_path = crate_root_path.join("tests");
@@ -226,6 +232,7 @@ pub fn run_discovery_phase_with_target(
 
         // Everything the parse reads. Cargo looks for the workspace in the parent folders.
         let build_file = crate_root_path.join("build.rs");
+        let saved = build_script.as_ref().map(BuildScript::inputs);
         let manifests = crate_root_path
             .ancestors()
             .map(|dir| dir.join("Cargo.toml"));
@@ -233,6 +240,7 @@ pub fn run_discovery_phase_with_target(
             .chain([build_file])
             .filter(|path| path.is_file())
             .chain(files.iter().cloned())
+            .chain(saved.into_iter().flatten())
             .collect_vec();
         // An unreadable file makes the parse fail, and that reports it.
         let inputs_hash = InputsHash::of_files(inputs.iter().map(PathBuf::as_path)).ok();
@@ -252,6 +260,7 @@ pub fn run_discovery_phase_with_target(
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
             cfg: Arc::new(cfg),
+            build_script,
             inputs_hash,
         };
 
@@ -305,15 +314,16 @@ struct Tables {
     features: Features,
     dependencies: Dependencies,
     dev_dependencies: DevDependencies,
-    build_script: bool,
+    /// The file.
+    build_script: Option<PathBuf>,
 }
 
 impl Tables {
     fn of(manifest: &Manifest, package: &cargo_toml::Package, root: &Path) -> Self {
         let build_script = match &package.build {
-            Some(cargo_toml::OptionalFile::Flag(false)) => false,
-            Some(cargo_toml::OptionalFile::Path(_)) => true,
-            _ => root.join("build.rs").exists(),
+            Some(cargo_toml::OptionalFile::Flag(false)) => None,
+            Some(cargo_toml::OptionalFile::Path(path)) => Some(root.join(path)),
+            _ => Some(root.join("build.rs")).filter(|path| path.exists()),
         };
         // With those of `[target.'cfg(..)'.dependencies]`: code behind the same `cfg` names them.
         let (mut normal, mut dev) = (
@@ -333,11 +343,44 @@ impl Tables {
     }
 }
 
+/// The folder of the nearest `Cargo.lock`, which is that of the workspace, or the package if there is none.
+fn build_folder_of(package: &Path) -> &Path {
+    let mut folders = package.ancestors();
+    let found = folders.find(|folder| folder.join("Cargo.lock").is_file());
+    found.unwrap_or(package)
+}
+
+/// Reads the saved result of a build script, if there is a script. `builds_in`: the workspace that the package
+/// is built in.
+fn with_script(
+    cfg: ActiveCfg,
+    script: Option<PathBuf>,
+    package: &cargo_toml::Package,
+    root: &Path,
+    builds_in: &Path,
+) -> (ActiveCfg, Option<BuildScript>) {
+    let Some(script) = script else {
+        return (cfg, None);
+    };
+    let wanted = Wanted {
+        name: package.name(),
+        version: package.version(),
+        root,
+        script: &script,
+        features: cfg.features(),
+        triple: cfg.triple(),
+    };
+    let found = wanted.find(builds_in);
+    (cfg.with_script(&found), Some(found))
+}
+
 /// The library of a package that another one depends on, with the features that it is asked for. `files` has
 /// only the root of the library, and nothing says whether the package has changed. `None` if it has no library.
+/// `builds_in`: the workspace of the other one.
 pub(crate) fn library_context(
     root: &Path,
     asked: &AskedFeatures,
+    builds_in: &Path,
 ) -> Result<Option<CrateContext>, DiscoveryError> {
     let manifest_path = root.join("Cargo.toml");
     let manifest = Manifest::from_path(&manifest_path).map_err(|error| {
@@ -365,7 +408,8 @@ pub(crate) fn library_context(
         dev_dependencies,
         build_script,
     } = Tables::of(&manifest, package, root);
-    let cfg = ActiveCfg::of_dependency(&features, &dependencies, build_script, asked)?;
+    let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
+    let (cfg, build_script) = with_script(cfg, build_script, package, root, builds_in);
     Ok(Some(CrateContext {
         id: CrateId::from_root_path(root),
         name: package.name().to_string(),
@@ -380,6 +424,7 @@ pub(crate) fn library_context(
         dev_dependencies,
         edition: package.edition(),
         cfg: Arc::new(cfg),
+        build_script,
         inputs_hash: None,
     }))
 }

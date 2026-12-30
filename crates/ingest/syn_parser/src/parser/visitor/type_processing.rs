@@ -289,7 +289,7 @@ mod typed_tests {
     fn test_state() -> VisitorState {
         let namespace = Uuid::new_v4();
         let root = PathBuf::from("/tmp/typed-type-graph-test");
-        let cfg = ActiveCfg::of_package(&Features::default(), &Dependencies::default(), false);
+        let cfg = ActiveCfg::of_package(&Features::default(), &Dependencies::default());
         let lib = PackagePath::new(&root, &root.join("src/lib.rs")).expect("a path in the package");
         let mut state = VisitorState::new(
             namespace,
