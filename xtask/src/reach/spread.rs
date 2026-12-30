@@ -575,8 +575,8 @@ mod tests {
         assert_eq!(
             found,
             [
-                CannotTell, Forbidden, Clear, Clear, CannotTell, CannotTell, Forbidden,
-                CannotTell, CannotTell, CannotTell
+                CannotTell, Forbidden, Clear, Clear, CannotTell, CannotTell, Forbidden, CannotTell,
+                CannotTell, CannotTell
             ]
         );
         let gaps = |number: usize| -> Vec<&str> {
