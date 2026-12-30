@@ -170,7 +170,8 @@ impl Tokens {
         Ok(tokens)
     }
 
-    /// A text of which nobody asks for single tokens: the impl of a derive. No file has it, and it has no calls.
+    /// A text of which nobody asks for single tokens: the impl of a derive. No file has it. A call in it is one that is
+    /// not expanded in the item either, so nobody asks for its argument.
     pub fn unread(text: String) -> Self {
         Self {
             text,
