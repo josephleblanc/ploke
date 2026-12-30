@@ -16,14 +16,20 @@ const RAN: &str = "tests/rustc_reach/ran.txt";
 const MANIFEST: &str = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
                         [features]\noff = []\n[workspace]\n";
 
+/// Asks for the cases in `CASES`, and writes to `RAN`.
 pub(super) fn record() -> Result<(), XtaskError> {
-    let cases = std::fs::read_to_string(CASES).map_err(|e| failed(CASES, e))?;
+    record_file(CASES, RAN)
+}
+
+pub fn record_file(cases: &str, ran_file: &str) -> Result<(), XtaskError> {
+    let file = cases;
+    let cases = std::fs::read_to_string(file).map_err(|e| failed(file, e))?;
     let mut text = String::from(
         "# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by\n\
          # `cargo xtask compare-rustc --record-reach`\n",
     );
     for case in cases.split("\n== ").skip(1) {
-        let (name, files) = case.split_once('\n').ok_or_else(|| failed(CASES, case))?;
+        let (name, files) = case.split_once('\n').ok_or_else(|| failed(file, case))?;
         let folder = std::path::absolute(Path::new("target/compare-rustc/reach").join(name));
         let folder = folder.map_err(|e| failed(name, e))?;
         write_case(&folder, files).map_err(|e| failed(name, e))?;
@@ -61,11 +67,11 @@ pub(super) fn record() -> Result<(), XtaskError> {
         let ran = if ran { "door" } else { "-" };
         writeln!(text, "{name}\t{ran}\t{}", functions.join("; ")).expect("write to a string");
     }
-    std::fs::write(RAN, text).map_err(|e| failed(RAN, e))
+    std::fs::write(ran_file, text).map_err(|e| failed(ran_file, e))
 }
 
 /// The files of a case, each after a line `--- src/main.rs`.
-fn write_case(folder: &Path, files: &str) -> std::io::Result<()> {
+pub fn write_case(folder: &Path, files: &str) -> std::io::Result<()> {
     let _ = std::fs::remove_dir_all(folder);
     let mut has_manifest = false;
     for file in format!("\n{files}").split("\n--- ").skip(1) {

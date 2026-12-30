@@ -1,0 +1,140 @@
+Programs that look like those in `cases.txt` and `fool.txt`, and open no door. How many are cleared says how much harmless code a
+check would refuse. `door` is there, and nothing that `start` runs reaches it. The form is that of `cases.txt`.
+
+== calls_only
+--- src/main.rs
+fn start() { one(2); } fn one(n: u32) -> u32 { if n == 0 { 0 } else { two(n - 1) } } fn two(n: u32) -> u32 { one(n) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== numbers
+--- src/main.rs
+fn area(w: u64, h: u64) -> u64 { w * h + 1 } fn start() { let a = area(2, 3); let _big = a > 5 && a < 100; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== text_constant
+--- src/main.rs
+fn name(n: u8) -> &'static str { match n { 0 => "zero", _ => "more" } } fn start() { name(1); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== number_loop
+--- src/main.rs
+fn start() { let mut sum = 0; let mut i = 0; while i < 10 { sum += i; i += 1; } let _ = sum; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== own_struct
+--- src/main.rs
+struct P { x: i32 } impl P { fn new(x: i32) -> P { P { x } } fn x(&self) -> i32 { self.x } } fn start() { let p = P::new(1); P::x(&p); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== own_enum
+--- src/main.rs
+enum K { A, B(u8) } fn size(k: &K) -> u8 { match k { K::A => 0, K::B(n) => *n } } fn start() { static K1: K = K::B(2); let _ = size(&K1); size(&K::A); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== closure
+--- src/main.rs
+fn quiet() {} fn start() { let f = || quiet(); f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== fn_pointer
+--- src/main.rs
+fn quiet() {} fn start() { let f: fn() = quiet; f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== trait_call
+--- src/main.rs
+trait T { fn go(&self); } struct L; impl T for L { fn go(&self) {} } fn start() { <L as T>::go(&L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== method_call
+--- src/main.rs
+struct L; impl L { fn go(&self) {} } fn start() { L.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== dyn_value
+--- src/main.rs
+trait T { fn go(&self); } struct L; impl T for L { fn go(&self) {} } fn call(t: &dyn T) { t.go() } fn start() { call(&L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== drop_ours
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) {} } fn start() { let _g = G; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== operator_ours
+--- src/main.rs
+struct L; impl std::ops::Add for L { type Output = (); fn add(self, _: L) {} } fn start() { L + L }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== question_mark
+--- src/main.rs
+fn a() -> Option<u8> { Some(1) } fn b() -> Option<u8> { let x = a()?; Some(x) } fn start() { b(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== range_loop
+--- src/main.rs
+fn quiet(_: usize) {} fn start() { for i in 0..3 { quiet(i) } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== std_text
+--- src/main.rs
+fn start() { let mut s = String::new(); s.push('a'); let _n = s.len(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== std_vec
+--- src/main.rs
+fn start() { let v = vec![3, 1, 2]; let _m = v.iter().max(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== own_macro
+--- src/main.rs
+macro_rules! quiet { () => { nothing() } } fn nothing() {} fn start() { quiet!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== derived
+--- src/main.rs
+#[derive(Clone, PartialEq)] struct L(u8); fn start() { let a = L(1); let _same = a == a.clone(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== same_name_elsewhere
+--- src/main.rs
+mod a { pub fn door() {} } fn start() { a::door() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== reads_only
+--- src/main.rs
+fn start() { let _ = std::fs::read_to_string("Cargo.toml"); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== switched_off
+--- src/main.rs
+fn start() { #[cfg(windows)] { door() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
+
+== const_table
+--- src/main.rs
+const N: usize = 2 + 2; static T: [u8; N] = [0; N]; fn start() { let _n = N; let _t = &T; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start() }
