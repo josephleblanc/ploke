@@ -9,7 +9,10 @@ use ploke_core::rag_types::ConciseContext;
 use ploke_core::{ArcStr, ItemText, RetrievalScope};
 use ploke_db::{NodeType, to_uuid};
 use ploke_embed::indexer::EmbeddingProcessor;
-use ploke_rag::{ApproxCharTokenizer, AssemblyPolicy, TokenBudget, assemble_context};
+use ploke_rag::{
+    ApproxCharTokenizer, AssemblyPolicy, RagConfig, RagService, RetrievalStrategy, TokenBudget,
+    assemble_context,
+};
 use ploke_tui::tools::code_item_lookup::{CodeItemLookup, LookupParams};
 use ploke_tui::tools::{Ctx, Tool};
 use uuid::Uuid;
@@ -57,12 +60,18 @@ async fn every_item_keeps_its_own_text_to_the_end() {
     let mut made_count = 0;
     for kind in NodeType::primary_and_assoc_nodes() {
         let table = kind.relation_str();
-        let outer = if kind.is_assoc() { "owner_id" } else { "module_id" };
+        let outer = if kind.is_assoc() {
+            "owner_id"
+        } else {
+            "module_id"
+        };
         let script = format!("?[id] := *{table}{{ id, {outer}: outer @ 'NOW' }}, outer != null");
         for row in db.raw_query(&script).expect("items").rows {
             kinds.insert(table);
             let id = to_uuid(&row[0]).expect("an ID");
-            let found = db.get_snippet_context_nodes_ordered(vec![id]).expect("the item");
+            let found = db
+                .get_snippet_context_nodes_ordered(vec![id])
+                .expect("the item");
             let [(item, paths)] = found.as_slice() else {
                 panic!("one item for one ID");
             };
@@ -92,11 +101,18 @@ async fn every_item_keeps_its_own_text_to_the_end() {
             );
             let stored = db.raw_query(&script).expect("the vector").rows;
             assert_eq!(stored.len(), 1, "vectors of {}", paths.canon);
-            let vector = mock.generate_embeddings(vec![text.clone()]).await.expect("a vector");
+            let vector = mock
+                .generate_embeddings(vec![text.clone()])
+                .await
+                .expect("a vector");
             let DataValue::Vec(Vector::F32(stored)) = &stored[0][0] else {
                 panic!("no vector: {:?}", stored[0][0]);
             };
-            assert!(stored.iter().eq(&vector[0]), "{} has the vector of another text", paths.canon);
+            assert!(
+                stored.iter().eq(&vector[0]),
+                "{} has the vector of another text",
+                paths.canon
+            );
 
             let context = assemble_context(
                 "",
@@ -113,15 +129,26 @@ async fn every_item_keeps_its_own_text_to_the_end() {
             assert_eq!((parts[0].id, parts[0].score), (id, 0.5));
             assert_eq!(parts[0].canon_path.as_ref(), paths.canon);
             assert_eq!(parts[0].file_path.as_ref(), paths.file);
-            assert!(is_shown(&parts[0].text), "{}: {}", paths.canon, parts[0].text);
+            assert!(
+                is_shown(&parts[0].text),
+                "{}: {}",
+                paths.canon,
+                parts[0].text
+            );
 
             let rag = state.rag.as_ref().expect("rag service");
             let hits = rag.search_bm25_strict(item.name(), 20, RetrievalScope::LoadedWorkspace);
             let hits = hits.await.expect("keyword search");
-            assert!(hits.iter().any(|(hit, _)| *hit == id), "{} is not found", paths.canon);
+            assert!(
+                hits.iter().any(|(hit, _)| *hit == id),
+                "{} is not found",
+                paths.canon
+            );
 
             let (module, name) = paths.canon.rsplit_once("::").expect("a path");
-            let file = item.file_path().strip_prefix(source.parent().expect("the package"));
+            let file = item
+                .file_path()
+                .strip_prefix(source.parent().expect("the package"));
             let file = file.expect("a file of the package").display().to_string();
             let params = LookupParams {
                 item_name: name.into(),
@@ -137,15 +164,60 @@ async fn every_item_keeps_its_own_text_to_the_end() {
                 call_id: ArcStr::from("lookup"),
             };
             let result = CodeItemLookup::execute(params, ctx).await;
-            let content = result.unwrap_or_else(|e| panic!("{}: {e}", paths.canon)).content;
+            let content = result
+                .unwrap_or_else(|e| panic!("{}: {e}", paths.canon))
+                .content;
             let shown: ConciseContext = serde_json::from_str(&content).expect("a result");
             assert_eq!(shown.id, id);
             assert_eq!(shown.canon_path.as_ref(), paths.canon);
             assert_eq!(shown.file_path.as_ref(), file);
-            assert!(is_shown(&shown.snippet), "{}: {}", paths.canon, shown.snippet);
+            assert!(
+                is_shown(&shown.snippet),
+                "{}: {}",
+                paths.canon,
+                shown.snippet
+            );
         }
     }
     let all = NodeType::primary_and_assoc_nodes().map(|kind| kind.relation_str());
     assert_eq!(kinds, BTreeSet::from(all));
-    assert_eq!(made_count, 5, "a struct, a const, a method, an enum and a function");
+    assert_eq!(
+        made_count, 5,
+        "a struct, a const, a method, an enum and a function"
+    );
+}
+
+/// An item that comes with a hit says which hit, and over how many steps of types.
+#[tokio::test]
+async fn an_item_beside_a_hit_says_how_far_it_is() {
+    let lib =
+        "pub struct Hall;\npub struct Attic;\npub fn unscrew(_: Hall) -> Option<Attic> { None }\n";
+    let indexed = Indexed::with_files(&[("lib.rs", lib)]).await;
+    // The service of the app decides once, before there is anything in the database, that it has no types to follow
+    let state = &indexed.state;
+    let (db, embedder) = (Arc::clone(&state.db), Arc::clone(&state.embedder));
+    let rag = RagService::new_rebuilt(db, embedder, state.io_handle.clone(), RagConfig::default());
+    let rag = rag.expect("rag service");
+    let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+    let scope = RetrievalScope::LoadedWorkspace;
+    let budget = TokenBudget::default();
+    let context = rag.get_context("unscrew", 1, &budget, &strategy, scope);
+    let parts = context.await.expect("a context").parts;
+    let part = |name: &str| {
+        let path = format!("crate::{name}");
+        parts
+            .iter()
+            .find(|part| part.canon_path.as_ref() == path)
+            .unwrap_or_else(|| panic!("no {name}"))
+    };
+    let hit = part("unscrew");
+    assert!(hit.type_context.is_none());
+    for (name, distance) in [("Hall", 1), ("Attic", 2)] {
+        let found = part(name).type_context.expect("why it is here");
+        assert_eq!(
+            (found.seed_id, found.distance),
+            (hit.id, distance),
+            "{name}"
+        );
+    }
 }

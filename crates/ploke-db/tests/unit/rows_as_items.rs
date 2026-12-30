@@ -7,12 +7,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use cozo::DataValue;
+use ploke_core::CompilationUnitTargetKind;
 use ploke_core::file_hash::FileHash;
 use ploke_core::{CallPlace, EmbeddingData, ItemText, MadeItem};
 use ploke_db::helpers::find_item_texts;
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::{Database, NodeType, to_uuid};
-use ploke_core::CompilationUnitTargetKind;
 use ploke_transform::transform::insert_structural_compilation_unit_slice;
 use syn_parser::compilation_unit::{CompilationUnitKey, StructuralCompilationUnitSlice};
 use syn_parser::try_run_phases_and_merge;
@@ -77,7 +77,9 @@ pub mod rooms {
 "#;
 
 fn made(items: &str) -> String {
-    format!("macro_rules! make {{ () => {{ {items} }}; }}\nmacro_rules! again {{ () => {{ make!(); }}; }}\n\nagain!();\n")
+    format!(
+        "macro_rules! make {{ () => {{ {items} }}; }}\nmacro_rules! again {{ () => {{ make!(); }}; }}\n\nagain!();\n"
+    )
 }
 
 struct Stored {
@@ -122,7 +124,9 @@ fn text(value: &DataValue) -> String {
 
 fn ends(value: &DataValue) -> (usize, usize) {
     let ends = value.get_slice().expect("two numbers").iter();
-    let ends: Vec<_> = ends.map(|end| end.get_int().expect("a number") as usize).collect();
+    let ends: Vec<_> = ends
+        .map(|end| end.get_int().expect("a number") as usize)
+        .collect();
     (ends[0], ends[1])
 }
 
@@ -237,7 +241,9 @@ fn printed(item: &ItemText) -> String {
 
 fn check(db: &Database, all: &[Expected]) {
     for kind in NodeType::primary_and_assoc_nodes() {
-        let page = db.get_rel_with_cursor(kind, 10_000, Uuid::nil()).expect("a page");
+        let page = db
+            .get_rel_with_cursor(kind, 10_000, Uuid::nil())
+            .expect("a page");
         let mut found: Vec<_> = page.into_items().collect();
         // Files are items of the index too. Their text is not asked for one by one
         found.retain(|item| all.iter().any(|expected| expected.item.id() == item.id()));
@@ -248,8 +254,14 @@ fn check(db: &Database, all: &[Expected]) {
         assert_eq!(found, expected, "to embed, {kind:?}");
     }
     // Backwards, so that an order of the query's own is noticed
-    let ids: Vec<_> = all.iter().rev().map(|expected| expected.item.id()).collect();
-    let found = db.get_snippet_context_nodes_ordered(ids).expect("the items");
+    let ids: Vec<_> = all
+        .iter()
+        .rev()
+        .map(|expected| expected.item.id())
+        .collect();
+    let found = db
+        .get_snippet_context_nodes_ordered(ids)
+        .expect("the items");
     assert_eq!(found.len(), all.len());
     for ((item, paths), expected) in found.iter().zip(all.iter().rev()) {
         assert_eq!(printed(item), printed(&expected.item), "found by search");
@@ -258,9 +270,19 @@ fn check(db: &Database, all: &[Expected]) {
     }
     for expected in all {
         let (table, item) = (expected.kind.relation_str(), &expected.item);
-        let found = find_item_texts(db, table, Some(item.file_path()), &expected.module, item.name());
+        let found = find_item_texts(
+            db,
+            table,
+            Some(item.file_path()),
+            &expected.module,
+            item.name(),
+        );
         let found: Vec<_> = found.expect("the lookup").iter().map(printed).collect();
-        assert!(found.contains(&printed(item)), "looked up: {} in {found:?}", printed(item));
+        assert!(
+            found.contains(&printed(item)),
+            "looked up: {} in {found:?}",
+            printed(item)
+        );
     }
 }
 
@@ -271,7 +293,9 @@ fn queries_give_the_values_of_the_rows() {
             let package = stored(edition, &source);
             let all = expected(&Tables::read(&package.db));
             let kinds = NodeType::primary_and_assoc_nodes().into_iter();
-            let missing: Vec<_> = kinds.filter(|kind| all.iter().all(|item| item.kind != *kind)).collect();
+            let missing: Vec<_> = kinds
+                .filter(|kind| all.iter().all(|item| item.kind != *kind))
+                .collect();
             // A macro cannot stand inside the macro that makes the items
             let macros = match source == ITEMS {
                 true => vec![NodeType::Macro],
@@ -304,7 +328,9 @@ fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
                 };
                 !is_id && !column.ends_with("span")
             });
-            let shown: Vec<_> = shown.map(|(column, value)| format!("{column}={value}")).collect();
+            let shown: Vec<_> = shown
+                .map(|(column, value)| format!("{column}={value}"))
+                .collect();
             let line: String = shown.join(";").split_whitespace().collect();
             lines.push(format!("{table}: {line}"));
         }
@@ -316,19 +342,32 @@ fn values(tables: &Tables, skipped: &[&str]) -> Vec<String> {
 #[test]
 fn a_made_item_has_the_values_of_a_written_one() {
     // What only the package with the macros has
-    let skipped = ["crate_ids", "macro", "macro_call", "item_of_call", "macro_gap", "crate_context", "file_mod", "syntax_edge"];
+    let skipped = [
+        "crate_ids",
+        "macro",
+        "macro_call",
+        "item_of_call",
+        "macro_gap",
+        "crate_context",
+        "file_mod",
+        "syntax_edge",
+    ];
     for edition in ["2015", "2021"] {
         let written = Tables::read(&stored(edition, ITEMS).db);
         let made = Tables::read(&stored(edition, &made(ITEMS)).db);
         let (written, made) = (values(&written, &skipped), values(&made, &skipped));
         let only = |left: &[String], right: &[String]| -> Vec<String> {
-            let count = |all: &[String], line: &String| all.iter().filter(|other| *other == line).count();
+            let count =
+                |all: &[String], line: &String| all.iter().filter(|other| *other == line).count();
             let mut only = left.to_vec();
             only.retain(|line| count(left, line) != count(right, line));
             only
         };
         let (lost, new) = (only(&written, &made), only(&made, &written));
-        assert!(lost.is_empty() && new.is_empty(), "{edition}\nwritten: {lost:#?}\nmade: {new:#?}");
+        assert!(
+            lost.is_empty() && new.is_empty(),
+            "{edition}\nwritten: {lost:#?}\nmade: {new:#?}"
+        );
     }
 }
 
@@ -339,10 +378,29 @@ fn the_values_of_a_package_are_stored() {
     let [row] = tables.of("crate_context") else {
         panic!("one package");
     };
-    assert_eq!((text(&row["name"]), text(&row["version"])), ("lamps".into(), "0.3.1".into()));
+    assert_eq!(
+        (text(&row["name"]), text(&row["version"])),
+        ("lamps".into(), "0.3.1".into())
+    );
     let root = PathBuf::from(text(&row["root_path"]));
-    let files: Vec<_> = row["files"].get_slice().expect("files").iter().map(text).collect();
+    let files: Vec<_> = row["files"]
+        .get_slice()
+        .expect("files")
+        .iter()
+        .map(text)
+        .collect();
     assert_eq!(files, [root.join("src/lib.rs").to_str().expect("path")]);
+
+    let files = package.db.get_crate_files("lamps").expect("the files");
+    let files: Vec<_> = files
+        .into_iter()
+        .map(|file| (file.file_path, file.file_hash, file.namespace))
+        .collect();
+    let hash = FileHash::from_bytes(ITEMS.as_bytes());
+    assert_eq!(
+        files,
+        [(root.join("src/lib.rs"), hash, id(row, "namespace"))]
+    );
 }
 
 /// A build unit is stored with the values of its key.
@@ -372,11 +430,31 @@ fn the_values_of_a_build_unit_are_stored() {
     let is_ours = |row: &&Row| to_uuid(&row["id"]).ok() == Some(slice.cu_id);
     let row = rows.find(is_ours).expect("a row of the unit");
     assert_eq!(to_uuid(&row["namespace"]).expect("an id"), key.namespace);
-    let names = ["target_kind", "target_name", "target_root", "target_triple", "profile"];
+    let names = [
+        "target_kind",
+        "target_name",
+        "target_root",
+        "target_triple",
+        "profile",
+    ];
     let values = names.map(|name| text(&row[name]));
-    let wanted = ["test", "glow", "tests/glow.rs", "wasm32-unknown-unknown", "release"];
+    let wanted = [
+        "test",
+        "glow",
+        "tests/glow.rs",
+        "wasm32-unknown-unknown",
+        "release",
+    ];
     assert_eq!(values, wanted);
-    let features: Vec<_> = row["features"].get_slice().expect("features").iter().map(text).collect();
+    let features: Vec<_> = row["features"]
+        .get_slice()
+        .expect("features")
+        .iter()
+        .map(text)
+        .collect();
     assert_eq!(features, ["bright", "dim"]);
-    assert_eq!(to_uuid(&row["features_hash"]).expect("an id"), key.features_hash());
+    assert_eq!(
+        to_uuid(&row["features_hash"]).expect("an id"),
+        key.features_hash()
+    );
 }
