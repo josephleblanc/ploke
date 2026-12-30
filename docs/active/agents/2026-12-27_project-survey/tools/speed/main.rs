@@ -73,8 +73,8 @@ unsafe impl GlobalAlloc for Counting {
 // ---- spans ---------------------------------------------------------------------------------
 /// name -> (count, total ns from opening to closing, first opened, last closed)
 static SPANS: StdMutex<BTreeMap<&'static str, (u64, u64, u64, u64)>> = StdMutex::new(BTreeMap::new());
-const NAMES: [&str; 14] = [
-    "Indexer::run", "process_batch", "try_run_phases_and_merge_with_target", "run_discovery_phase_with_target",
+const NAMES: [&str; 15] = [
+    "Indexer::run", "process_batch", "embed_batch", "try_run_phases_and_merge_with_target", "run_discovery_phase_with_target",
     "analyze_files_parallel", "merge_targets", "resolve_types_of_trees", "transform_parsed_graph",
     "transform_parsed_workspace", "run_parse_resolved", "partition_by_selected_roots",
     "build_tree_and_prune_for_root_path", "try_run_phases_and_resolve_with_target", "next_batch",
@@ -391,6 +391,12 @@ impl App {
                 }
                 Err(e) => out[label] = json!({"error": e}),
             }
+        }
+        // Edges and scans read these, whichever item they are about.
+        #[cfg(feature = "gaps")]
+        {
+            let (cost, all) = ask(repeats, async || ploke_db::macro_calls::gaps(&self.state.db).map(|g| g.len()).map_err(|e| e.to_string())).await;
+            out["all_gaps"] = cost; out["all_gaps"]["n"] = json!(all);
         }
         let (cost, hits) = ask(repeats, async || self.hits(plan.terms, 12).await).await;
         out["keyword"] = cost; out["keyword"]["hits"] = json!(self.names(&hits));

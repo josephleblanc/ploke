@@ -11,6 +11,7 @@ echo "$commit" > "$drv/commit"
 batch=; grep -rq 'fn expand_type_contexts' "$to/$name/crates/ploke-db/src" && batch='"batch"'
 # `causes` takes apart how nomon lists items, which later versions no longer do.
 causes=; [ "$name" = nomon ] && causes=1
+gaps=; grep -qs "pub fn gaps(" "$to/$name/crates/ploke-db/src/macro_calls.rs" && gaps=1
 cp "$to/$name/Cargo.lock" "$drv/Cargo.lock"
 cat > "$drv/Cargo.toml" <<T
 [package]
@@ -24,7 +25,8 @@ publish = false
 [features]
 batch = []
 causes = []
-default = [$batch]
+gaps = []
+default = [$(IFS=,; list=($batch ${causes:+\"causes\"} ${gaps:+\"gaps\"}); echo "${list[*]}")]
 
 [[bin]]
 name = "cmp-$name"
@@ -50,5 +52,4 @@ uuid = "1"
 [patch.crates-io]
 graph_builder = { git = "https://github.com/josephleblanc/graph", package = "graph_builder" }
 T
-[ -n "$causes" ] && sed -i "s|^default = .*|default = [${batch:+$batch, }\"causes\"]|" "$drv/Cargo.toml"
-echo "$name $commit batch=[$batch] causes=[$causes]"
+echo "$name $commit batch=[$batch] causes=[$causes] gaps=[$gaps]"
