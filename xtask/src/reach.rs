@@ -34,7 +34,7 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
        cargo xtask check-reach --programs [--ask-rustc]
        cargo xtask check-reach --mir <package>...
        cargo xtask check-reach --limits <package>...
-       cargo xtask check-reach --binary <package>... | --programs
+       cargo xtask check-reach --binary [--drops] <package>... | --programs
 
   dir           a package or workspace, `.` if it is left out. Runs with no protected code, then with the list
   --json        writes all numbers, to compare two runs
@@ -44,7 +44,8 @@ const USAGE: &str = "Usage: cargo xtask check-reach [dir] [--json <file>] [--pie
   --ask-rustc   first lets rustc say again what the small programs run
   --mir         compares packages of this workspace with the calls that rustc sees
   --limits      counts how many functions of these packages each kind of work could settle at most
-  --binary      judges the answers by the machine code of the programs of these packages. Needs `objdump`";
+  --binary      judges the answers by the machine code of the programs of these packages. Needs `objdump`
+  --drops       lists instead what the `Drop` impls of outside packages reach there";
 
 struct Args {
     dir: PathBuf,

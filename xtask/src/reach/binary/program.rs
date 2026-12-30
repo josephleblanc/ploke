@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 
 use super::cut::{Cut, Cuts};
 use super::doors::{Door, Doors};
+use super::drops::Below;
 use super::names::{Name, around, is_std};
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -73,6 +74,13 @@ impl Function {
             && is_std(self.name.package())
             && brackets <= own
             && !self.text.contains("{closure")
+    }
+
+    /// The package that it is of, or that of the value for `core::ptr::drop_glue::<a::B>`.
+    fn works_for(&self) -> String {
+        let glue = self.text.strip_prefix("core::ptr::drop_glue::<");
+        let name = glue.map(|of| Name::read(of.trim_start_matches(['[', '('])));
+        name.as_ref().unwrap_or(&self.name).package().to_string()
     }
 
     fn is_rust(&self) -> bool {
@@ -145,6 +153,39 @@ impl Program {
         let numbers = 0..self.entries.len();
         let there = numbers.filter(|number| bits[number / 64] >> (number % 64) & 1 == 1);
         there.map(|number| self.entries[number].clone()).collect()
+    }
+
+    /// Each `Drop` impl of an outside package with its package, its type, and what it reaches without the types of others.
+    pub fn drops(
+        &self,
+        below: &Below,
+        ours: &HashSet<String>,
+    ) -> Vec<(String, String, BTreeSet<Entry>)> {
+        let mut found = Vec::new();
+        for (at, function) in self.functions.iter().enumerate() {
+            let package = function.name.package();
+            let of = function.name.path.strip_suffix("::drop");
+            let is_drop = function.name.of_trait.as_deref() == Some("core::ops::drop::Drop");
+            let is_outside = !is_std(package) && !ours.contains(package);
+            let (Some(of), true) = (of, is_drop && is_outside) else {
+                continue;
+            };
+            let mut seen = HashSet::from([at]);
+            let mut next = vec![at];
+            let mut reached = BTreeSet::new();
+            while let Some(at) = next.pop() {
+                reached.extend(self.direct[at].iter().copied());
+                for to in &self.calls[at] {
+                    let to = *to as usize;
+                    if below.has(package, &self.functions[to].works_for()) && seen.insert(to) {
+                        next.push(to);
+                    }
+                }
+            }
+            let reached = reached.into_iter().map(|entry| self.entries[entry].clone());
+            found.push((package.to_string(), of.to_string(), reached.collect()));
+        }
+        found
     }
 
     /// The shortest way from a function to an entry.

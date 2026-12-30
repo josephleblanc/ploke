@@ -12,6 +12,7 @@
 mod cases;
 mod cut;
 mod doors;
+mod drops;
 mod names;
 mod program;
 
@@ -25,6 +26,7 @@ use itertools::Itertools;
 
 use self::cut::Cuts;
 use self::doors::Doors;
+use self::drops::Below;
 use self::names::Name;
 use self::program::{Entry, Program};
 use super::facts::{Facts, Piece, PieceKind};
@@ -45,6 +47,10 @@ const SHOWN: usize = 25;
 
 pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
     let cut = Cuts::read(Path::new("."))?;
+    let (asks_drops, args) = match args {
+        [first, rest @ ..] if first == "--drops" => (true, rest),
+        _ => (false, args),
+    };
     match args {
         [] => return Err(XtaskError::new(super::USAGE)),
         [one] if one == "--programs" => return cases::run(forbidden, &cut),
@@ -68,6 +74,10 @@ pub fn run(args: &[String], forbidden: &Forbidden) -> Result<(), XtaskError> {
         let ends = running.into_iter().map(|one| one.join().expect("no panic"));
         ends.collect::<Result<_, _>>()
     })?;
+    if asks_drops {
+        drops::print(&programs, &Below::read(Path::new("."))?, &ours);
+        return Ok(());
+    }
     let compared = compare(&facts, forbidden, &programs);
     println!("{}", compared.text(&files, &doors));
     match compared.holes.len() + compared.by_arch.len() {
