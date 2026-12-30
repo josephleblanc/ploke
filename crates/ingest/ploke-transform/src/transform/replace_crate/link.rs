@@ -210,7 +210,10 @@ fn link_crate(
 
 /// Where the names of a stored crate lead, for questions about its impls and those of the members that it uses.
 pub fn outside_links(db: &Db<MemStorage>, user: Uuid) -> Result<OutsideLinks, TransformError> {
-    let [links, gaps] = LINK_TABLES;
+    let (links, gaps) = (
+        OutsideLinkSchema::SCHEMA.relation,
+        OutsideGapSchema::SCHEMA.relation,
+    );
     let stored = StoredCrates::read_tables(db, user, &[links, gaps])?;
     let mut found = OutsideLinks::default();
     for key in stored.rows(db, table_named(links)?)?.into_keys() {
