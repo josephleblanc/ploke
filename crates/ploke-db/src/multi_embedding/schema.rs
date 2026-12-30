@@ -9,7 +9,7 @@ use ploke_core::embeddings::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{DbError, database::HNSW_SUFFIX};
+use crate::{DbError, database::HNSW_SUFFIX, multi_embedding::vector_index::DISTINCT_SUFFIX};
 
 /// An embedding vector stored as a single row in the cozo database, containing minimal information
 /// of the:
@@ -130,10 +130,11 @@ pub trait EmbeddingSetExt {
     fn shape(&self) -> EmbeddingShape;
     fn hash_id(&self) -> EmbeddingSetId;
     fn rel_name(&self) -> &EmbRelName;
+    /// The vector index. It is over the different vectors, not over the table of embeddings: see `vector_index.rs`.
     fn hnsw_rel_name(&self) -> HnswRelName {
         let rel_name = self.rel_name();
         let hnsw_suffix = HNSW_SUFFIX;
-        let hnsw_string = format!("{rel_name}{hnsw_suffix}");
+        let hnsw_string = format!("{rel_name}{DISTINCT_SUFFIX}{hnsw_suffix}");
         HnswRelName::new_from_str(&hnsw_string)
     }
 
@@ -187,6 +188,8 @@ pub trait CozoEmbeddingSetExt: EmbeddingSetExt {
         )
     }
 
+    /// Only [`EmbeddingExt::update_embeddings_batch`](super::db_ext::EmbeddingExt::update_embeddings_batch) keeps the
+    /// vector index in step. With an index, items that are written by this script alone are not found.
     fn script_put_vector_with_param_batch(&self) -> String {
         let vector_fields = EmbeddingVector::script_fields();
 

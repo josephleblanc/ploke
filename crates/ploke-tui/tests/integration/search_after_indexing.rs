@@ -89,6 +89,36 @@ impl Indexed {
         indexed
     }
 
+    /// Indexes a workspace with the packages `lamps_pkg` and `house`, which depends on it.
+    pub(crate) async fn workspace(lamps: &str, house: &str) -> Self {
+        let folder = tempfile::tempdir().expect("temp workspace");
+        let root = std::fs::canonicalize(folder.path()).expect("canonical root");
+        let manifest = |name: &str| {
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n")
+        };
+        let members = "[workspace]\nresolver = \"2\"\nmembers = [\"house\", \"lamps_pkg\"]\n";
+        let needs = "[dependencies]\nlamps_pkg = { path = \"../lamps_pkg\" }\n";
+        for (file, text) in [
+            ("Cargo.toml", members.to_string()),
+            ("lamps_pkg/Cargo.toml", manifest("lamps_pkg")),
+            ("lamps_pkg/src/lib.rs", lamps.to_string()),
+            ("house/Cargo.toml", manifest("house") + needs),
+            ("house/src/lib.rs", house.to_string()),
+        ] {
+            let file = root.join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+            std::fs::write(file, text).expect("write file");
+        }
+        let indexed = Self {
+            state: build_state(),
+            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            source_file: root.join("lamps_pkg/src/lib.rs"),
+            package: Arc::new(folder),
+        };
+        indexed.index(true).await;
+        indexed
+    }
+
     /// The same package with an empty database.
     pub(crate) fn with_new_state(&self) -> Self {
         Self {
@@ -99,9 +129,12 @@ impl Indexed {
         }
     }
 
+    pub(crate) fn root(&self) -> PathBuf {
+        std::fs::canonicalize(self.package.path()).expect("canonical root")
+    }
+
     pub(crate) async fn index(&self, needs_parse: bool) {
-        let root = std::fs::canonicalize(self.package.path()).expect("canonical root");
-        let target = Some(IndexTargetDir::new(root));
+        let target = Some(IndexTargetDir::new(self.root()));
         index_workspace(&self.state, &self.event_bus, target, needs_parse).await;
     }
 

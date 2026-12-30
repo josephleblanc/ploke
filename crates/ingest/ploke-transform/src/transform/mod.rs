@@ -3,7 +3,7 @@
 // -- external
 use cozo::{DataValue, Db, MemStorage, Num};
 
-use crate_context::transform_crate_context;
+use crate_context::{transform_build_script, transform_crate_context};
 pub use workspace::{store_parsed_workspace, transform_parsed_workspace};
 // -- from workspace
 use syn_parser::ParsedCodeGraph;
@@ -29,7 +29,7 @@ use edges::transform_type_relations;
 use enums::transform_enums;
 use impls::transform_impls;
 use imports::transform_imports;
-use macro_calls::{transform_item_of_call, transform_macro_calls};
+use macro_calls::{ItemsOfCalls, transform_item_of_call, transform_macro_calls};
 use macros::transform_macros;
 use module::transform_modules;
 use packages::{OutsideNames, transform_dependencies, transform_exports};
@@ -168,11 +168,13 @@ pub fn compare_parsed_graph(
     trees: &[ModuleTree],
 ) -> Result<CrateUpdate, TransformError> {
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
+    let build_script_problem = parsed_graph.build_script_problem();
     let unread_items = parsed_graph.graph.unread_items.clone();
     let parsed = ParsedRows::new()?;
     write_graph(&parsed, parsed_graph, trees)?;
     let mut update = compare_crate(db, parsed)?;
     update.change.skipped_targets = skipped_targets;
+    update.change.build_script_problem = build_script_problem;
     update.change.unread_items = unread_items;
     Ok(update)
 }
@@ -232,19 +234,26 @@ fn write_graph(
         code_graph.unread_items.len(),
     );
 
+    let mut items_of_calls = ItemsOfCalls::new();
     // First, so that an error about another row can name the package.
     let namespace = crate_context.namespace;
     tracing::trace!("{}: Starting", "crate_context".log_step());
+    transform_build_script(db, &crate_context, &parsed_graph.undecided_cfgs)?;
     transform_crate_context(db, crate_context.clone())?;
 
     code_graph.try_for_each_span(|item, span| match item {
         // A call that another one made has that in its own row
         Some(AnyNodeId::MacroCall(_)) | None => Ok(()),
-        Some(item) => transform_item_of_call(db, item, *span),
+        Some(item) => {
+            if let Some(call) = span.call() {
+                items_of_calls.entry(call).or_default().push(item);
+            }
+            transform_item_of_call(db, item, *span)
+        }
     })?;
     tracing::trace!("{}: Starting", "type_graph_edges".log_step());
     transform_type_graph_edges(db, &code_graph, &type_relations)?;
-    transform_macro_calls(db, code_graph.macro_calls)?;
+    transform_macro_calls(db, code_graph.macro_calls, items_of_calls, namespace)?;
     transform_unread_items(db, &code_graph.unread_items)?;
     tracing::trace!("{}: Starting", "types".log_step());
     transform_types(db, code_graph.type_graph)?;
