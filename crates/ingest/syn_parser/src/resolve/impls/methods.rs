@@ -59,9 +59,28 @@ pub struct CodeSite<'a> {
     traits: Vec<TraitKey>,
     /// Names in scope from other packages. Each may be a trait, and nobody knows the methods of these.
     unread: Vec<Doubt>,
+    /// Each `impl Shape` in the parameters of the function: a type parameter in other words.
+    arguments: Vec<OpaqueId>,
 }
 
 impl<'a> CodeSite<'a> {
+    /// Whether `ty` has the methods of its bounds without a `use` of the trait. As in rustc, `T` has them, and `T::Out`, a
+    /// returned `impl Shape` or a `Vec<T>` with bounds of its own do not.
+    fn has_bounds_of(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Param(_) | Ty::Object(_) => true,
+            Ty::Opaque(id, _) => self.arguments.contains(id),
+            _ => false,
+        }
+    }
+
+    /// Whether the name of this trait of another package is in scope.
+    fn has_name_of(&self, of_trait: &TraitKey) -> bool {
+        self.unread.iter().any(|doubt| match (doubt, of_trait) {
+            (Doubt::Names(name), TraitKey::Outside { path, .. }) => name == path,
+            _ => false,
+        })
+    }
     pub(super) fn place(&self) -> &Place<'a> {
         &self.place
     }
@@ -561,12 +580,21 @@ impl<'a> Impls<'a> {
             known.push(own.clone().has(of_trait.clone()));
         }
         let mut site = CodeSite {
-            place,
             module,
             known: self.with_supertraits(known)?,
             traits: self.links.known.prelude_traits(self.scopes.edition()),
             unread: Vec::new(),
+            arguments: self.arguments_of(owner, &place)?,
+            place,
         };
+        // In `impl fmt::Display for Lamp`, `Display` is in scope, also if only `fmt` has a name.
+        match site.place.of_trait.as_ref().map(|of| &of.key) {
+            Some(TraitKey::Outside { path, .. }) => {
+                site.unread.push(Doubt::Names(path.clone()));
+            }
+            Some(key) => site.traits.push(key.clone()),
+            None => {}
+        }
         let own = scope.own.iter().map(|id| TraitKey::Own(*id));
         self.add_to_site(
             &mut site,
@@ -575,6 +603,24 @@ impl<'a> Impls<'a> {
             scope.globs.iter().map(|(_, path)| path),
         );
         Ok(site)
+    }
+
+    fn arguments_of(&self, owner: CodeOwner, place: &Place<'a>) -> Found<Vec<OpaqueId>> {
+        let params = match owner {
+            CodeOwner::Function(id) => self.functions.get(&id).map(|node| &node.parameters[..]),
+            CodeOwner::Method(id) => Some(&self.method_node(id)?.parameters[..]),
+            CodeOwner::AssocConst(_) | CodeOwner::Item(_) | CodeOwner::Inside(_) => None,
+        };
+        let mut found = Vec::new();
+        for param in params.into_iter().flatten() {
+            self.links.lower(param.type_id, place)?.any(&mut |part| {
+                if let Ty::Opaque(id, _) = part {
+                    found.push(id.clone());
+                }
+                false
+            });
+        }
+        Ok(found)
     }
 
     /// `site` inside of a block with `use` lines: the traits of the package that they bring, and the paths that lead to
@@ -1249,11 +1295,20 @@ impl<'a> Impls<'a> {
                     found.push(candidate);
                 }
             }
+            let has_bounds = site.has_bounds_of(step);
             let mut bounds = solver.bounds_about(step)?;
+            // One of ours or of `std` that is in scope comes below.
+            bounds.retain(|goal| match goal {
+                Goal::Has(_, of_trait) => has_bounds || site.has_name_of(&of_trait.key),
+                Goal::Equal(..) | Goal::Unknown(_) => false,
+            });
             bounds.extend(
                 site.known
                     .iter()
-                    .filter(|goal| matches!(goal, Goal::Has(ty, _) if is_same_type(ty, step)))
+                    .filter(|goal| {
+                        matches!(goal, Goal::Has(ty, of) if is_same_type(ty, step)
+                            && (has_bounds || site.has_name_of(&of.key)))
+                    })
                     .cloned(),
             );
             let mut seen: Vec<TraitRef> = Vec::new();

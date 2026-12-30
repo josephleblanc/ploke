@@ -971,3 +971,87 @@ pub fn ask(x: impl fmt::Debug, y: impl fmt::Display + Clone, z: impl inner::Shap
         }
     }
 }
+
+/// Each `x.area()` is asked of ploke in the site of its function. rustc judges: it refuses the functions in `refused`, since
+/// the trait is not in scope there.
+#[test]
+fn a_trait_has_to_be_in_scope() {
+    let lib = "pub mod inner {
+    pub trait Shape { fn area(&self) -> u8 { 0 } }
+    pub trait Lamp { type Out: Shape; }
+    pub trait Two: Shape { fn two(&self) {} }
+    impl Shape for super::Low {} impl Two for super::Low {}
+    pub fn make() -> impl Shape { super::Low }
+}
+pub struct Dim; pub struct Low;
+pub fn param<T: inner::Shape>(x: T) { x.area(); }
+pub fn part<T: inner::Lamp>(x: T::Out) { x.area(); }
+pub fn argument(x: impl inner::Shape) { x.area(); }
+pub fn behind<T: inner::Lamp>(x: &T::Out) { x.area(); }
+pub fn list<T>(x: Vec<T>) where Vec<T>: inner::Shape { x.area(); }
+pub fn object(x: &dyn inner::Shape) { x.area(); }
+pub fn over<T: Iterator>(x: T::Item) where T::Item: inner::Two { x.area(); }
+pub fn equal<T: Iterator<Item = U>, U: inner::Shape>(x: T::Item) { x.area(); }
+impl inner::Shape for Dim { fn area(&self) -> u8 { let x = Low; x.area() } }
+impl inner::Two for Dim { fn two(&self) { let x = Low; x.area(); } }
+impl std::fmt::Display for Low { #[allow(unconditional_recursion)] fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { let x = Low; x.fmt(f) } }
+impl Low { pub fn own(&self) { let x = Low; x.area(); } }";
+    let refused = ["part", "behind", "list", "over", "two", "own"];
+
+    let (graph, trees) = parse(lib);
+    let mut impls = impls_of_trees(&graph, &trees).expect("impls");
+    let impls = impls.remove(0);
+    let mut wrong = Vec::new();
+    let mut check = |name: &str, site, ty: Ty, method: &str| {
+        let found = impls.method(&site, &ty, method, &[]).expect("an answer");
+        let is_there = match &found {
+            // The list of `std` does not have all methods of `Vec`, so it can be one of these.
+            Answer::All(all) if name == "list" => all.one().is_some(),
+            Answer::All(all) => all.one().is_some() || all.outside.is_some(),
+            Answer::AtLeast(some) => {
+                assert_eq!(some.gaps(), [Doubt::NothingFits], "{name}: {found:?}");
+                false
+            }
+        };
+        if is_there == refused.contains(&name) {
+            wrong.push(format!("{name}: {found:?}"));
+        }
+    };
+    for node in graph.functions() {
+        if node.name == "make" {
+            continue;
+        }
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        check(&node.name, site, ty.expect("a type"), "area");
+    }
+    let methods = || graph.impls().iter().flat_map(|node| &node.methods);
+    let own = methods().find(|node| node.name == "own").expect("`own`");
+    let own = impls.site(CodeOwner::Method(own.id)).expect("a site");
+    let low = impls.self_type(&own).expect("`Low`");
+    for node in methods() {
+        let site = impls.site(CodeOwner::Method(node.id)).expect("a site");
+        let method = if node.name == "fmt" { "fmt" } else { "area" };
+        check(&node.name, site, low.clone(), method);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let file = dir.path().join("lib.rs");
+    std::fs::write(&file, lib).expect("source");
+    let output = Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+        .arg("--out-dir")
+        .args([dir.path(), &file])
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    for (at, line) in lib.lines().enumerate() {
+        let Some(name) = line.split("fn ").nth(1).filter(|_| !line.starts_with(' ')) else {
+            continue;
+        };
+        let name = name.split(['<', '(']).next().expect("a name");
+        let is_refused = errors.contains(&format!("lib.rs:{}:", at + 1));
+        assert_eq!(is_refused, refused.contains(&name), "{line}\n{errors}");
+    }
+}
