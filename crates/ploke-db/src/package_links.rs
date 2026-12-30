@@ -356,15 +356,23 @@ pub fn users_of(db: &Database, item: Uuid) -> Result<Users, DbError> {
         if owner.is_some_and(|owner| own.contains(&owner)) {
             continue;
         }
-        users.entry(package.clone()).or_default().items.insert(id, kinds);
+        users
+            .entry(package.clone())
+            .or_default()
+            .items
+            .insert(id, kinds);
     }
     for id in imports {
-        let Place { package, module, .. } = place(&id)?;
+        let Place {
+            package, module, ..
+        } = place(&id)?;
         let of_package = users.entry(package.clone()).or_default();
         of_package.imports.insert(module.clone());
     }
     for id in globs {
-        let Place { package, module, .. } = place(&id)?;
+        let Place {
+            package, module, ..
+        } = place(&id)?;
         let of_package = users.entry(package.clone()).or_default();
         of_package.globs.insert(module.clone());
     }

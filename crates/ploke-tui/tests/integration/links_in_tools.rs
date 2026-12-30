@@ -1,9 +1,12 @@
 //! What an agent is told of links between packages: what an item uses of others, who uses it, and what a package
 //! depends on. Asked through `code_item_edges`, also after a member was scanned again.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use ploke_core::ArcStr;
+use ploke_core::rag_types::TypeContextKind;
+use ploke_core::{ArcStr, CrateId, RetrievalScope};
+use ploke_rag::{RetrievalStrategy, TokenBudget};
 use ploke_tui::app_state::scan_for_change_for_test;
 use ploke_tui::tools::get_code_edges::{CodeItemEdges, NeighborGroup, NodeEdgeInfo};
 use ploke_tui::tools::link_info::{LinkInfo, UsersInPackage};
@@ -271,4 +274,37 @@ async fn a_root_module_says_what_its_package_depends_on() {
     )
     .await;
     assert_eq!(night.package, None);
+}
+
+/// A search that finds `buy` also shows the type of another package that it takes, but not who else uses that type.
+#[tokio::test]
+async fn a_search_shows_the_types_of_other_packages_that_a_hit_names() {
+    let indexed = street().await;
+    let rag = indexed.state.rag.as_ref().expect("search");
+    let found = async |scope| {
+        let strategy = RetrievalStrategy::Sparse { strict: Some(true) };
+        let context = rag
+            .get_context("buy", 1, &TokenBudget::default(), &strategy, scope)
+            .await;
+        let parts = context.expect("a context").parts;
+        let shown = parts.iter().map(|part| {
+            let relation = part.type_context.as_ref().map(|how| how.relation);
+            (part.canon_path.as_ref().to_string(), relation)
+        });
+        shown.collect::<BTreeMap<_, _>>()
+    };
+    let hit = ("crate::buy".to_string(), None);
+    let lamp = "crate::light::Lamp".to_string();
+    let lamp = (lamp, Some(TypeContextKind::UsesTypeNested));
+    assert_eq!(
+        found(RetrievalScope::LoadedWorkspace).await,
+        BTreeMap::from([hit.clone(), lamp])
+    );
+    let crates = indexed.state.db.list_crate_context_rows().expect("crates");
+    let house = crates
+        .iter()
+        .find(|found| found.name == "house")
+        .expect("house");
+    let house = RetrievalScope::SpecificCrate(CrateId::new(house.namespace));
+    assert_eq!(found(house).await, BTreeMap::from([hit]));
 }

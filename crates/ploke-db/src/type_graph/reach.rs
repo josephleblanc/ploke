@@ -39,8 +39,10 @@ valid[source, target, kind] := linked[source, target, kind], kind = "Trait",
     *trait_ref_type{type_id: source @ 'NOW'}, *trait{id: target @ 'NOW'}
 valid[source, target, kind] := linked[source, target, kind], kind = "Trait",
     *named_type{type_id: source @ 'NOW'}, *trait{id: target @ 'NOW'}
-?[use, owner, top, source, target, kind, depth, role] := root[owner, use, top, role], inside[top, source, depth],
-    valid[source, target, kind]
+?[use, owner, top, source, target, kind, depth, role, outside] := root[owner, use, top, role], inside[top, source, depth],
+    valid[source, target, kind], outside = false
+?[use, owner, top, source, target, kind, depth, role, outside] := root[owner, use, top, role], inside[top, source, depth],
+    *outside_link{source_id: source, target_id: target, source_kind: kind @ 'NOW'}, outside = true
 "#;
 
 /// Only a trait can be used as a trait, so the kind of a link is that of its target.
@@ -58,6 +60,8 @@ kind_of[id, kind] := wanted[id], not is_trait[id], kind = "Ordinary"
 pub(super) struct OwnerTarget {
     pub path: TypeTargetPath,
     pub role: TypeUseRole,
+    /// The target is in another package.
+    pub is_outside: bool,
 }
 
 /// The nearest use of an item by an owner in one role.
@@ -88,7 +92,7 @@ impl<'db> TypeReach<'db> {
         }
     }
 
-    /// What the types of an owner lead to.
+    /// What the types of an owner lead to, in all packages.
     pub fn targets(&mut self, owner: Uuid) -> Result<Vec<OwnerTarget>, DbError> {
         self.load_targets([owner])?;
         Ok(self.targets[&owner].clone())
@@ -118,7 +122,11 @@ impl<'db> TypeReach<'db> {
             };
             let role = role_of(&row[7])?;
             let of_owner = self.targets.entry(path.owner_id).or_default();
-            of_owner.push(OwnerTarget { path, role });
+            of_owner.push(OwnerTarget {
+                path,
+                role,
+                is_outside: row[8] == DataValue::from(true),
+            });
         }
         Ok(())
     }

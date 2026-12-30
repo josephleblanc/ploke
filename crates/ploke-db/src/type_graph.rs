@@ -183,6 +183,9 @@ pub struct TypeContextOptions {
     pub include_nested: bool,
     pub include_impls: bool,
     pub include_traits: bool,
+    /// The items of other packages that the seed names in its types. Others that use those are never included: a type
+    /// that all packages share has hundreds of users, and they have little to do with each other.
+    pub include_outside: bool,
     pub max_distance: u32,
 }
 
@@ -192,6 +195,7 @@ impl Default for TypeContextOptions {
             include_nested: true,
             include_impls: true,
             include_traits: true,
+            include_outside: true,
             max_distance: 8,
         }
     }
@@ -490,6 +494,7 @@ impl Database {
 
     /// Returns resolved definition targets reachable through an owner's root
     /// type uses, structural containment closure, and terminal type relations.
+    /// They can be in other packages.
     pub fn type_targets_reachable_from_owner(
         &self,
         owner_id: Uuid,
@@ -593,7 +598,8 @@ impl Database {
         let mut used = targets.clone();
         for owner in owners {
             let targets = reach.targets(owner)?;
-            used.extend(targets.iter().map(|target| target.path.target_id));
+            let targets = targets.iter().filter(|target| !target.is_outside);
+            used.extend(targets.map(|target| target.path.target_id));
         }
         reach.load_users(used)?;
 
@@ -669,7 +675,15 @@ impl Database {
             );
         }
 
-        for OwnerTarget { path: target, role } in reach.targets(owner_id)? {
+        for OwnerTarget {
+            path: target,
+            role,
+            is_outside,
+        } in reach.targets(owner_id)?
+        {
+            if is_outside && !options.include_outside {
+                continue;
+            }
             // What an alias stands for, and not its bounds.
             let relation = if role == TypeUseRole::TypeAliasTarget {
                 if self.is_const_generic_alias(owner_id)? {
@@ -801,7 +815,15 @@ impl Database {
                 );
             }
 
-            for OwnerTarget { path: target, .. } in reach.targets(part.id)? {
+            for OwnerTarget {
+                path: target,
+                is_outside,
+                ..
+            } in reach.targets(part.id)?
+            {
+                if is_outside && !options.include_outside {
+                    continue;
+                }
                 self.insert_type_context_candidate(
                     candidates,
                     target.target_id,
@@ -838,8 +860,13 @@ impl Database {
                 options,
             );
 
-            for OwnerTarget { path: target, .. } in reach.targets(user.owner_id)? {
-                if target.relation_kind == TypeRelationKind::Ordinary {
+            for OwnerTarget {
+                path: target,
+                is_outside,
+                ..
+            } in reach.targets(user.owner_id)?
+            {
+                if target.relation_kind == TypeRelationKind::Ordinary && !is_outside {
                     self.insert_type_context_candidate(
                         candidates,
                         target.target_id,
@@ -952,7 +979,7 @@ impl Database {
 fn related_owners(reach: &mut TypeReach, owner_id: Uuid) -> Result<Vec<TypeRelatedOwner>, DbError> {
     let targets = reach.targets(owner_id)?;
     let mut related = BTreeSet::new();
-    for OwnerTarget { path: target, .. } in &targets {
+    for OwnerTarget { path: target, .. } in targets.iter().filter(|target| !target.is_outside) {
         for other in reach.users(target.target_id)? {
             if other.owner_id != owner_id {
                 related.insert((

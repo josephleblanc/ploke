@@ -16,6 +16,7 @@ use ploke_db::helpers::{
 };
 use ploke_db::macro_calls::{gaps_at, made_by, outdated_users, uses_of};
 use ploke_db::neighbors::neighbors;
+use ploke_db::package_links::{users_of, uses_of as uses_of_others};
 use syn_parser::try_run_phases_and_merge;
 
 struct Counting;
@@ -114,6 +115,13 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
         });
         count(format!("edges {name}"), &mut || {
             graph_resolve_edges(&db, table, &file, &path, name).expect("edges");
+        });
+        count(format!("users {name}"), &mut || {
+            let users = users_of(&db, found[0].id).expect("users");
+            assert_eq!(users.len(), usize::from(name == "Wanted"));
+        });
+        count(format!("uses of others {name}"), &mut || {
+            uses_of_others(&db, found[0].id).expect("uses");
         });
         match table {
             "method" => count("owner".to_string(), &mut || {

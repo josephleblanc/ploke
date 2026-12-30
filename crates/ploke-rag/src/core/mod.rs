@@ -694,6 +694,7 @@ impl RagService {
     fn expand_hits_with_type_context(
         &self,
         hits: &[(Uuid, f32)],
+        scope: RetrievalScope,
     ) -> Result<(Vec<(Uuid, f32)>, HashMap<Uuid, TypeContextInfo>), RagError> {
         let cfg = self.cfg.type_context;
         if !cfg.enabled || cfg.max_seed_hits == 0 || cfg.max_expanded_hits == 0 || hits.is_empty() {
@@ -728,7 +729,9 @@ impl RagService {
             .iter()
             .map(|id| [TypeContextSeed::Owner(*id), TypeContextSeed::Target(*id)]);
         let seeds: Vec<_> = seeds.flatten().collect();
-        let found = self.db.expand_type_contexts(&seeds, cfg.options)?;
+        let mut options = cfg.options;
+        options.include_outside &= matches!(scope, RetrievalScope::LoadedWorkspace);
+        let found = self.db.expand_type_contexts(&seeds, options)?;
         // A field or a parameter has no code of its own, so its item is shown.
         let parts = found.iter().flatten().map(|candidate| candidate.node_id);
         let items = self.db.items_of_parts(&parts.collect())?;
@@ -815,6 +818,7 @@ impl RagService {
     fn expand_hits_with_type_context(
         &self,
         hits: &[(Uuid, f32)],
+        _scope: RetrievalScope,
     ) -> Result<(Vec<(Uuid, f32)>, HashMap<Uuid, TypeContextInfo>), RagError> {
         Ok((hits.to_vec(), HashMap::new()))
     }
@@ -864,7 +868,7 @@ impl RagService {
             }
         };
 
-        let (hits, type_context) = self.expand_hits_with_type_context(&hits)?;
+        let (hits, type_context) = self.expand_hits_with_type_context(&hits, scope)?;
 
         // Optional reranker: requires IoManager to fetch texts
         let final_hits: Vec<(Uuid, f32)> = if let Some(rr) = &self.cfg.reranker {

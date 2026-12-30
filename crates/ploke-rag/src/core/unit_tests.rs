@@ -1699,7 +1699,8 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
 
         let rag = init_test_rag(Arc::clone(&db));
 
-        let (expanded, type_context) = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+        let (expanded, type_context) =
+            rag.expand_hits_with_type_context(&[(seed, 1.0)], LOADED_WORKSPACE_SCOPE)?;
         let expanded_ids = expanded.iter().map(|(id, _)| *id).collect::<Vec<_>>();
 
         assert!(
@@ -1728,7 +1729,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         )?));
         let seed = unique_id_by_name(&db, "trait", "GenericSuperTrait")?;
         let rag = init_test_rag_mock(Arc::clone(&db));
-        let bare = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+        let bare = rag.expand_hits_with_type_context(&[(seed, 1.0)], LOADED_WORKSPACE_SCOPE)?;
         assert!(bare.0.len() > 1, "nothing related to the seed");
 
         let embedding_set = db.with_active_set(|set| set.clone())?;
@@ -1740,7 +1741,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             Ok((id, vec![0.5; dims]))
         });
         db.update_embeddings_batch(vectors.collect::<Result<_, Error>>()?)?;
-        let embedded = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+        let embedded = rag.expand_hits_with_type_context(&[(seed, 1.0)], LOADED_WORKSPACE_SCOPE)?;
         assert_eq!(bare, embedded);
         Ok(())
     }
@@ -1767,7 +1768,8 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         let mut rag = init_test_rag_mock(db);
         let mut shown = |limit| {
             rag.cfg.type_context.max_expanded_hits = limit;
-            let (hits, context) = rag.expand_hits_with_type_context(&[(seed, 1.0)])?;
+            let (hits, context) =
+                rag.expand_hits_with_type_context(&[(seed, 1.0)], LOADED_WORKSPACE_SCOPE)?;
             assert_eq!(
                 hits.len(),
                 context.len() + 1,
@@ -1813,7 +1815,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             if covers(case, ShapePipelineCoverage::TuiTool) {
                 let rag = init_test_rag_mock(Arc::clone(&db));
                 let (expanded, type_context) = rag
-                    .expand_hits_with_type_context(&[(owner_id, 1.0)])
+                    .expand_hits_with_type_context(&[(owner_id, 1.0)], LOADED_WORKSPACE_SCOPE)
                     .map_err(Error::from)?;
                 assert!(
                     expanded.iter().any(|(id, _)| *id == target_id),
@@ -1860,7 +1862,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
 
         let rag = init_test_rag_mock(Arc::clone(&db));
         let (expanded, type_context) = rag
-            .expand_hits_with_type_context(&[(seed_id, 1.0)])
+            .expand_hits_with_type_context(&[(seed_id, 1.0)], LOADED_WORKSPACE_SCOPE)
             .map_err(Error::from)?;
 
         assert!(
@@ -1904,7 +1906,7 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
             .search_bm25_strict("BoxedIntoRoute struct", 1, LOADED_WORKSPACE_SCOPE)
             .await?;
         let (expanded_hits, expanded_type_context) =
-            rag.expand_hits_with_type_context(&sparse_hits)?;
+            rag.expand_hits_with_type_context(&sparse_hits, LOADED_WORKSPACE_SCOPE)?;
         let expanded_labels = expanded_hits
             .iter()
             .map(|(id, score)| (*id, *score, context_label(&db, *id)))
@@ -1950,7 +1952,8 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
         let target_id = unique_id_by_name(&db, "enum", "Weekday")?;
 
         let rag = init_test_rag_mock(Arc::clone(&db));
-        let (expanded, type_context) = rag.expand_hits_with_type_context(&[(seed_id, 1.0)])?;
+        let (expanded, type_context) =
+            rag.expand_hits_with_type_context(&[(seed_id, 1.0)], LOADED_WORKSPACE_SCOPE)?;
 
         assert!(
             expanded.iter().any(|(id, _)| *id == target_id),
@@ -2018,7 +2021,8 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
                 .map_err(Error::from)?;
 
         let rag = init_test_rag_mock(Arc::clone(&db));
-        let (expanded, type_context) = rag.expand_hits_with_type_context(&[(seed_id, 1.0)])?;
+        let (expanded, type_context) =
+            rag.expand_hits_with_type_context(&[(seed_id, 1.0)], LOADED_WORKSPACE_SCOPE)?;
 
         assert!(
             expanded.iter().any(|(id, _)| *id == trait_id),
