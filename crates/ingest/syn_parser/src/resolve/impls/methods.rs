@@ -1386,6 +1386,12 @@ impl<'a> Impls<'a> {
                     Eval::No => return Ok(None),
                     Eval::Maybe(more) => doubts.extend(more),
                 }
+                let output = output.replace(&put);
+                if matches!(candidate, Candidate::Inherent(..))
+                    && self.has_no_output(solver, &output)?
+                {
+                    return Ok(None);
+                }
                 let method = Method {
                     declared: match candidate {
                         Candidate::Foreign(_, _, key) => {
@@ -1396,7 +1402,7 @@ impl<'a> Impls<'a> {
                     of_std: None,
                     runs: Runs::One(node.id()),
                     by: by.to_vec(),
-                    output: self.closed(solver, &output.replace(&put))?,
+                    output: self.closed(solver, &output)?,
                 };
                 Ok(Some(Fit { method, doubts }))
             }

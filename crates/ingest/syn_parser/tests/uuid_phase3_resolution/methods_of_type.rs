@@ -932,3 +932,19 @@ struct Lamp; impl Future for Lamp { type Output = u8; fn poll(self: std::pin::Pi
     // For a trait of ours without an impl there is no value, so nothing runs.
     assert_eq!(reach(3, "a"), Answer::All(Vec::new()));
 }
+
+/// As rustc looks for a method, one in no trait does not count if a part of what it gives has no value here.
+#[test]
+fn a_method_without_an_output_in_generic_code() {
+    let lib = "pub struct Lamp<I>(I); pub struct Desk; pub trait Below { fn name(&self) -> u16; } impl<I> Below for Lamp<I> { fn name(&self) -> u16 { 0 } }
+impl<I: Iterator> Iterator for Lamp<I> where I::Item: Clone { type Item = u8; fn next(&mut self) -> Option<u8> { None } }
+impl<I: Iterator> Lamp<I> { fn name(&self) -> <Self as Iterator>::Item where I::Item: Clone { todo!() } fn other(&self) -> <Self as Iterator>::Item where I::Item: Clone { todo!() } }";
+    check(
+        &format!("{lib}\nfn ask() {{}}"),
+        &[
+            "Lamp<std::vec::IntoIter<u8>>.name = u8",
+            "Lamp<std::vec::IntoIter<Desk>>.name = u16",
+            "Lamp<std::vec::IntoIter<Desk>>.other = none",
+        ],
+    );
+}
