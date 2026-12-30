@@ -1,7 +1,9 @@
-//! `cargo xtask count-calls [dir]`: what is known of each call that is written in a package or workspace.
+//! `cargo xtask count-calls [dir] [--uses <file>]`: what is known of each call that is written in a package or workspace.
 //!
 //! What may run has to be known for every call before code can be kept away from a function, so a call that is not known
 //! counts as one that may reach anything. Calls that nobody writes, such as `Drop` and operators, are not counted.
+//!
+//! `--uses` writes one line for each use in code, to compare two versions of ploke.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -15,7 +17,7 @@ use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::Meant;
 use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
-use syn_parser::resolve::type_resolution_v2::bodies::{LeadTo, resolve_types_and_bodies};
+use syn_parser::resolve::type_resolution_v2::bodies::{CodeUse, LeadTo, resolve_types_and_bodies};
 
 use crate::XtaskError;
 use crate::compare_rustc::failed;
@@ -36,11 +38,21 @@ const CALLS: &str = "calls";
 const VALUES: &str = "functions that are named and not called";
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
-    let dir = args.first().map_or(".", String::as_str);
+    let (dir, uses) = match &args[..] {
+        [] => (".", None),
+        [dir] => (&dir[..], None),
+        [dir, option, file] if option == "--uses" => (&dir[..], Some(file)),
+        _ => {
+            return Err(XtaskError::new(
+                "Usage: cargo xtask count-calls [dir] [--uses <file>]",
+            ));
+        }
+    };
     let root = Path::new(dir).canonicalize().map_err(|e| failed(dir, e))?;
     let parsed = parse_workspace(&root, None).map_err(|e| failed(dir, e))?;
 
     let mut counts = Counts::new();
+    let mut lines = Vec::new();
     for package in &parsed.crates {
         let output = &package.parser_output;
         let Some(graph) = &output.merged_graph else {
@@ -48,6 +60,26 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         };
         let (_, code) = resolve_types_and_bodies(graph, &output.module_trees)
             .map_err(|e| failed(&package.crate_context.name, e))?;
+        if uses.is_some() {
+            for body in &code.bodies {
+                let owner = body.owner;
+                let line = |one: &CodeUse<'_>| {
+                    let CodeUse {
+                        place,
+                        kind,
+                        path,
+                        leads,
+                    } = one;
+                    format!(
+                        "{owner:?} {}..{} {kind:?} {} {leads:?}",
+                        place.start,
+                        place.end,
+                        path.join("::")
+                    )
+                };
+                lines.extend(body.uses.iter().map(line));
+            }
+        }
         // These have no row: what such an item does belongs to the function around it.
         let uses = code.bodies.iter().flat_map(|body| &body.uses);
         let inner = uses.filter(|one| match &one.leads {
@@ -60,6 +92,11 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         });
         let key = (CALLS, Outcome::One, "in the code itself".to_string());
         *counts.entry(key).or_default() += inner.count();
+    }
+
+    if let Some(file) = uses {
+        lines.sort_unstable();
+        std::fs::write(file, lines.join("\n") + "\n").map_err(|e| failed(file, e))?;
     }
 
     let db = Database::init_with_schema().map_err(|e| failed("the database", e))?;
