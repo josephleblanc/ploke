@@ -73,7 +73,8 @@ fn linking_changes_only_names_of_modules_and_leaves_out_unnamed_files() {
             }
         }
         let unread = std::mem::take(&mut merged.graph.unread_items).into_iter();
-        let (missing, unread) = unread.partition(|item| item.cause == UnreadCause::NoFile);
+        let (missing, unread) =
+            unread.partition(|item| matches!(item.cause, UnreadCause::NoFile(_)));
         merged.graph.unread_items = unread;
         let missing: Vec<UnreadItem> = missing;
         without_file.extend(missing.into_iter().map(|item| (name.clone(), item.text)));

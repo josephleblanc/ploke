@@ -4,14 +4,18 @@
 //! (ADR-005). The real path depends on the declarations that lead to the file. This follows
 //! `mod_file_path` in rustc's `rustc_expand::module`.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::cell::OnceCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use super::{ModuleTreeError, module_tree::PathNormalize};
 use crate::parser::{
     ParsedCodeGraph,
     graph::{CodeGraph, GraphAccess},
-    nodes::{AsAnyNodeId, ModuleNode, ModuleNodeId, NodePath, extract_path_attr_from_node},
+    nodes::{
+        AsAnyNodeId, MacroCall, MacroCallNodeId, ModuleNode, ModuleNodeId, NodePath,
+        extract_path_attr_from_node,
+    },
     relations::SyntacticRelation,
 };
 
@@ -22,7 +26,13 @@ pub(crate) struct ModuleFiles {
     paths: HashMap<ModuleNodeId, Vec<String>>,
     /// From each `mod name;` to its file.
     links: Vec<SyntacticRelation>,
+    missing: MissingFiles,
+    /// Files that do not parse.
+    unparsed: BTreeSet<PathBuf>,
 }
+
+/// For each `mod name;` without a file, those that it can stand for.
+pub(crate) type MissingFiles = BTreeMap<ModuleNodeId, Vec<PathBuf>>;
 
 /// Where the files of the modules declared in a module are.
 #[derive(Clone)]
@@ -30,6 +40,8 @@ pub(crate) struct Place {
     dir: PathBuf,
     /// `a` for the file `a.rs`: `mod b;` in it is `a/b.rs`, but a `#[path]` starts at `dir`.
     folder: Option<String>,
+    /// The `include!` whose file this is, or is in.
+    include: Option<MacroCallNodeId>,
 }
 
 impl Place {
@@ -40,7 +52,26 @@ impl Place {
         Ok(Self {
             dir: dir.to_path_buf(),
             folder,
+            include: None,
         })
+    }
+
+    /// The place that counts for `module`, which is declared here. In a file that `include!` brings, rustc looks
+    /// beside that file, as if it were a `mod.rs`.
+    pub(crate) fn for_module<'a>(
+        &self,
+        module: &ModuleNode,
+        call_of: impl Fn(MacroCallNodeId) -> Option<&'a MacroCall>,
+    ) -> Result<Self, ModuleTreeError> {
+        let call = module.span.call().and_then(&call_of);
+        let mut around = std::iter::successors(call, |call| call.outer.and_then(&call_of));
+        match around.find_map(|call| Some((call.id, call.included.as_ref()?))) {
+            Some((id, file)) if self.include != Some(id) => Ok(Self {
+                include: Some(id),
+                ..Self::of_file(&file.normalize(), None)?
+            }),
+            _ => Ok(self.clone()),
+        }
     }
 
     fn inside(&self) -> PathBuf {
@@ -56,7 +87,11 @@ impl Place {
             Some(attr) => self.dir.join(attr),
             None => self.inside().join(file_stem(module)),
         };
-        Self { dir, folder: None }
+        Self {
+            dir,
+            folder: None,
+            include: self.include,
+        }
     }
 
     /// The files that `mod name;` can stand for, each with the place of the modules declared in it: the
@@ -83,7 +118,9 @@ fn file_stem(module: &ModuleNode) -> &str {
     module.name.trim_start_matches("r#")
 }
 
-fn children_of(graph: &impl GraphAccess) -> HashMap<ModuleNodeId, Vec<&ModuleNode>> {
+type Children<'a> = HashMap<ModuleNodeId, Vec<&'a ModuleNode>>;
+
+fn children_of(graph: &impl GraphAccess) -> Children<'_> {
     let modules = graph.modules().iter();
     let by_id: HashMap<_, _> = modules.map(|module| (module.id, module)).collect();
     let mut children: HashMap<_, Vec<_>> = HashMap::new();
@@ -116,9 +153,11 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
         (root.id, Place::of_file(path, None)?),
         (root.id, Place::of_file(path, stem)?),
     ];
+    let call_of = |id| file.macro_calls().iter().find(|call| call.id == id);
     let mut files = Vec::new();
     while let Some((parent, place)) = open.pop() {
         for child in children.get(&parent).into_iter().flatten() {
+            let place = place.for_module(child, call_of)?;
             if child.is_inline() {
                 open.push((child.id, place.of_inline(child)));
             } else {
@@ -129,18 +168,86 @@ pub(crate) fn declared_files(file: &CodeGraph) -> Result<Vec<PathBuf>, ModuleTre
     Ok(files)
 }
 
+/// The modules of some files, and what they declare.
+struct ModuleLines<'a> {
+    by_file: HashMap<PathBuf, &'a ModuleNode>,
+    children: Children<'a>,
+    files: Vec<&'a ParsedCodeGraph>,
+    /// Made when the first module that a macro made is met: few packages have one.
+    calls: OnceCell<HashMap<MacroCallNodeId, &'a MacroCall>>,
+}
+
+impl<'a> ModuleLines<'a> {
+    fn of(files: impl IntoIterator<Item = &'a ParsedCodeGraph>) -> Self {
+        let mut lines = Self {
+            by_file: HashMap::new(),
+            children: HashMap::new(),
+            files: files.into_iter().collect(),
+            calls: OnceCell::new(),
+        };
+        for file in lines.files.iter().copied() {
+            let modules = file.modules().iter();
+            let modules =
+                modules.filter_map(|module| Some((module.file_path()?.normalize(), module)));
+            lines.by_file.extend(modules);
+            // A link between a module and one in it does not leave the file.
+            lines.children.extend(children_of(file));
+        }
+        lines
+    }
+
+    fn call(&self, id: MacroCallNodeId) -> Option<&'a MacroCall> {
+        let calls = self.calls.get_or_init(|| {
+            let calls = self.files.iter().flat_map(|file| file.macro_calls());
+            calls.map(|call| (call.id, call)).collect()
+        });
+        calls.get(&id).copied()
+    }
+}
+
 impl ModuleFiles {
+    /// Fails if the root leads to a file that does not parse.
     pub(crate) fn find(
         root: &ModuleNode,
         graph: &ParsedCodeGraph,
     ) -> Result<Self, ModuleTreeError> {
-        let modules = graph.modules();
-        let by_file: HashMap<PathBuf, &ModuleNode> = modules
-            .iter()
-            .filter_map(|module| Some((module.file_path()?.normalize(), module)))
-            .collect();
-        let children = children_of(graph);
+        let unparsed = &graph.unparsed_files;
+        let found = Self::walk(root, &ModuleLines::of([graph]), |file| {
+            unparsed.contains_key(file)
+        })?;
+        match found.unparsed.first() {
+            Some(file) => Err(ModuleTreeError::SynParserError(Box::new(
+                unparsed[file].clone(),
+            ))),
+            None => Ok(found),
+        }
+    }
 
+    /// The files that do not parse and that one of the roots leads to. `is_unparsed`: for a path without `..`.
+    pub(crate) fn find_unparsed(
+        roots: &HashSet<&Path>,
+        files: &[ParsedCodeGraph],
+        is_unparsed: impl Fn(&Path) -> bool,
+    ) -> Result<BTreeSet<PathBuf>, ModuleTreeError> {
+        let lines = ModuleLines::of(files);
+        let mut found = BTreeSet::new();
+        for root in roots {
+            // A root that does not parse is an error of its own.
+            if let Some(root) = lines.by_file.get(&root.normalize()) {
+                found.extend(Self::walk(root, &lines, &is_unparsed)?.unparsed);
+            }
+        }
+        Ok(found)
+    }
+
+    fn walk(
+        root: &ModuleNode,
+        lines: &ModuleLines,
+        is_unparsed: impl Fn(&Path) -> bool,
+    ) -> Result<Self, ModuleTreeError> {
+        let ModuleLines {
+            by_file, children, ..
+        } = lines;
         let root_file = &root
             .file_path()
             .ok_or(ModuleTreeError::RootModuleNotFileBased(root.id))?
@@ -151,6 +258,7 @@ impl ModuleFiles {
         let mut queue = VecDeque::from([(root.id, Place::of_file(root_file, None)?)]);
         while let Some((parent, place)) = queue.pop_front() {
             for child in children.get(&parent).into_iter().flatten() {
+                let place = place.for_module(child, |id| lines.call(id))?;
                 let mut path = found.paths[&parent].clone();
                 path.push(child.name.clone());
                 found.paths.insert(child.id, path.clone());
@@ -162,9 +270,11 @@ impl ModuleFiles {
 
                 let attr = extract_path_attr_from_node(*child);
                 let mut file = None;
+                let mut missing = Vec::new();
                 for (candidate, place) in place.files_of(child)? {
-                    if let Some(error) = graph.unparsed_files.get(&candidate) {
-                        return Err(ModuleTreeError::SynParserError(Box::new(error.clone())));
+                    if is_unparsed(&candidate) {
+                        found.unparsed.insert(candidate);
+                        continue;
                     }
                     match (by_file.get(&candidate), file.take()) {
                         (Some(second), Some((first, _))) => {
@@ -176,14 +286,15 @@ impl ModuleFiles {
                             });
                         }
                         (Some(found), None) => file = Some((*found, place)),
-                        (None, _) if attr.is_some() => {
-                            missing_path_attr(child, &candidate, root_file)?;
+                        (None, found) => {
+                            file = found;
+                            missing.push(candidate);
                         }
-                        (None, found) => file = found,
                     }
                 }
                 let Some((file, place)) = file else {
                     // `ParsedCodeGraph::merge_targets` lists it.
+                    found.missing.insert(child.id, missing);
                     continue;
                 };
                 found.links.push(match attr {
@@ -221,28 +332,11 @@ impl ModuleFiles {
         &self.links
     }
 
+    pub(crate) fn into_missing(self) -> MissingFiles {
+        self.missing
+    }
+
     pub(crate) fn reached(&self) -> HashSet<ModuleNodeId> {
         self.paths.keys().copied().collect()
     }
-}
-
-/// Files outside the package are not read, and published packages can lack those outside the folder of the
-/// root file, so only a file inside that folder must exist.
-fn missing_path_attr(
-    module: &ModuleNode,
-    file: &Path,
-    root_file: &Path,
-) -> Result<(), ModuleTreeError> {
-    if root_file
-        .parent()
-        .is_some_and(|source| file.starts_with(source))
-    {
-        return Err(ModuleTreeError::ModuleKindinitionNotFound(format!(
-            "`{}` of `mod {};` ({})",
-            file.display(),
-            module.name,
-            module.id
-        )));
-    }
-    Ok(())
 }

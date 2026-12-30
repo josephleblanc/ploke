@@ -50,6 +50,8 @@ pub struct MacroCall {
     /// The package that has the definition, if it is another one, with the version that was read:
     /// `bitflags 2.9.1`.
     pub package: Option<String>,
+    /// The file whose items these are, if the call is an `include!`.
+    pub included: Option<PathBuf>,
     /// What the call made, if some of it is not in the file.
     pub made_text: Option<String>,
     /// Which pieces of `made_text` stand in the call that is written in the file.

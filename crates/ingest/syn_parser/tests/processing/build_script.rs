@@ -443,10 +443,14 @@ fn include_brings_the_items_of_a_file_beside_the_one_with_the_call() {
                 _ => None,
             });
         let gaps: Vec<_> = gaps.sorted().collect();
-        let [deep, missing, unknown, value] = &gaps[..] else {
+        let [missing, unknown, value] = &gaps[..] else {
             panic!("{edition}: {gaps:?}");
         };
-        assert!(deep.contains("has `mod beside;`"), "{deep}");
+        let [beside] = graph.unread_items() else {
+            panic!("{edition}: {:?}", graph.unread_items());
+        };
+        let cause = beside.cause.to_string();
+        assert!(cause.contains("(`outer/beside.rs` or"), "{cause}");
         assert!(missing.contains("parts/none.rs"), "{missing}");
         assert!(
             unknown.contains("cannot work out `env ! (\"NOBODY\")`"),

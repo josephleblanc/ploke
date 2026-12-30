@@ -254,7 +254,8 @@ pub fn run_discovery_phase_with_target(
             .chain(files.iter().cloned())
             .chain(saved.into_iter().flatten())
             .collect_vec();
-        // An unreadable file makes the parse fail, and that reports it.
+        // An unreadable file makes the parse fail, and that reports it. If the package does not use the file, it is
+        // parsed at each scan.
         let inputs_hash = InputsHash::of_files(inputs.iter().map(PathBuf::as_path)).ok();
 
         // --- Combine into CrateContext (Always created, might have empty files) ---

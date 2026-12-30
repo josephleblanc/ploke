@@ -1,4 +1,4 @@
-use ploke_core::file_hash::ParsedHash;
+use ploke_core::file_hash::{InputsHash, ParsedHash};
 use std::path::PathBuf;
 use tracing::instrument;
 
@@ -26,12 +26,9 @@ fn process_crate_context(
 ) -> Result<BTreeMap<String, DataValue>, TransformError> {
     let root_file = cozo_file(&ctx.root_path)?;
 
-    let files = ctx.files.iter().map(cozo_file);
-    let mut cozo_files: Vec<DataValue> = Vec::new();
-    for file in files {
-        let f = file?;
-        cozo_files.push(DataValue::from(f));
-    }
+    // A name that is no text can only be one that no `mod` line has. `is_crate_current` then finds no such file.
+    let files = ctx.files.iter().map(|file| file.to_string_lossy());
+    let cozo_files = files.map(|file| DataValue::from(&*file)).collect();
 
     let ctx_params = BTreeMap::from([
         (
@@ -51,7 +48,7 @@ fn process_crate_context(
         (schema.files().to_string(), DataValue::List(cozo_files)),
         (
             schema.inputs_hash().to_string(),
-            stored_inputs_hash(ctx)
+            stored_inputs_hash(ctx.inputs_hash)
                 .map_or(DataValue::Null, |hash| DataValue::Bytes(hash.0.to_vec())),
         ),
     ]);
@@ -101,8 +98,8 @@ pub(super) fn transform_build_script(
 }
 
 /// The hash stored with a crate: of its files, and of the code that turned them into rows.
-pub fn stored_inputs_hash(ctx: &CrateContext) -> Option<ParsedHash> {
-    let hash = ctx.inputs_hash?;
+pub fn stored_inputs_hash(inputs: Option<InputsHash>) -> Option<ParsedHash> {
+    let hash = inputs?;
     Some(hash.read_by(env!("INGEST_CODE_HASH")))
 }
 

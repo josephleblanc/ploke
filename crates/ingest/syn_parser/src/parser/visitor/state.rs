@@ -251,6 +251,7 @@ impl VisitorState {
             outer,
             definition: None,
             package: None,
+            included: None,
             made_text: None,
             written: Vec::new(),
             outcome: CallOutcome::Gap(gap),
@@ -340,6 +341,7 @@ impl VisitorState {
                 outer,
                 definition: None,
                 package: None,
+                included: None,
                 made_text: None,
                 outcome: outcome.clone(),
             });

@@ -44,6 +44,7 @@ pub fn compare_union_crate_and_structural_masks(
     let skipped_targets = std::mem::take(&mut merged.skipped_targets);
     let build_script_problem = merged.build_script_problem();
     let unread_items = merged.graph.unread_items.clone();
+    let unused_files = merged.unused_files();
     let parsed = ParsedRows::new()?;
     write_graph(&parsed, merged, &trees)?;
 
@@ -100,6 +101,7 @@ pub fn compare_union_crate_and_structural_masks(
     update.change.skipped_targets = skipped_targets;
     update.change.build_script_problem = build_script_problem;
     update.change.unread_items = unread_items;
+    update.change.unused_files = unused_files;
     Ok(update)
 }
 

@@ -7,7 +7,7 @@ use crate::{
     parser::nodes::{AnyTypeId, CallGap, CallOutcome, MacroCall},
     resolve::{
         PruningResult, TreeRelation,
-        module_files::ModuleFiles,
+        module_files::{MissingFiles, ModuleFiles},
         module_tree::{ModuleTree, PathNormalize},
         unresolved::{GraphIndex, ModuleNames},
     },
@@ -65,7 +65,7 @@ pub struct SkippedTarget {
     pub error: SynParserError,
 }
 
-/// A file that does not parse, and that the library and the programs may not need.
+/// A file that does not parse, and that the library and the programs do not need, as far as is known.
 #[derive(Debug, Clone)]
 pub struct UnparsedFile {
     pub path: PathBuf,
@@ -76,7 +76,7 @@ pub struct UnparsedFile {
 #[derive(Debug, Clone, Default)]
 pub struct ParsedFiles {
     pub graphs: Vec<ParsedCodeGraph>,
-    /// Only [`ParsedCodeGraph::merge_targets`] can tell which targets use these.
+    /// From [`Self::collect`]: neither the library nor a program leads to these.
     pub unparsed: Vec<UnparsedFile>,
 }
 
@@ -89,7 +89,9 @@ impl From<Vec<ParsedCodeGraph>> for ParsedFiles {
 }
 
 impl ParsedFiles {
-    /// Fails if a file does not parse that is not [optional](SynParserError::OptionalFile).
+    /// Fails if a file does not parse that is not [optional](SynParserError::OptionalFile), or that the `mod` lines of
+    /// the library or a program lead to. As in rustc, a file is not part of the package because of its folder: one
+    /// that `include!` reads as a value, or a template, stays in [`Self::unparsed`].
     pub fn collect(
         results: Vec<Result<ParsedCodeGraph, SynParserError>>,
     ) -> Result<Self, SynParserError> {
@@ -102,6 +104,7 @@ impl ParsedFiles {
                 Err(error) => errors.push(error),
             }
         }
+        errors.extend(files.take_needed()?);
         if errors.is_empty() || !files.graphs.is_empty() {
             files.context()?;
         }
@@ -113,6 +116,26 @@ impl ParsedFiles {
                 errors,
             }),
         }
+    }
+
+    /// Takes out the errors of the files that the library or a program leads to.
+    fn take_needed(&mut self) -> Result<Vec<SynParserError>, SynParserError> {
+        let mut contexts = self
+            .graphs
+            .iter()
+            .filter_map(ParsedCodeGraph::crate_context);
+        let (Some(context), false) = (contexts.next(), self.unparsed.is_empty()) else {
+            return Ok(Vec::new());
+        };
+        let paths = self.unparsed.iter().map(|file| file.path.normalize());
+        let paths: HashSet<PathBuf> = paths.collect();
+        let roots = context.product_roots().collect();
+        let needed = ModuleFiles::find_unparsed(&roots, &self.graphs, |path| paths.contains(path))?;
+        let unparsed = std::mem::take(&mut self.unparsed).into_iter();
+        let (needed, others) = unparsed.partition(|file| needed.contains(&file.path.normalize()));
+        self.unparsed = others;
+        let needed: Vec<UnparsedFile> = needed;
+        Ok(needed.into_iter().map(|file| file.error).collect())
     }
 
     /// The graphs, if every file parses.
@@ -234,6 +257,23 @@ impl ParsedCodeGraph {
                 _ => None,
             },
         }
+    }
+
+    /// The files in `src` that do not parse and that no `mod` line of the library or a program leads to. They are not
+    /// part of the package, but the user may have thought so.
+    pub fn unused_files(&self) -> Vec<UnparsedFile> {
+        let context = self.crate_context.as_ref();
+        let Some(source) = context.map(|context| context.root_path.join("src").normalize()) else {
+            return Vec::new();
+        };
+        let files = self.unparsed_files.iter();
+        let files = files.filter(|(path, _)| path.starts_with(&source));
+        files
+            .map(|(path, error)| UnparsedFile {
+                path: path.clone(),
+                error: error.clone(),
+            })
+            .collect()
     }
 
     /// Returns a set of dependency names declared in the crate's Cargo.toml.
@@ -365,9 +405,13 @@ impl ParsedCodeGraph {
             .collect();
 
         let mut trees = Vec::with_capacity(roots.len());
+        let mut missing = BTreeMap::new();
         for root in roots {
             match merged.tree_of_target(&root, &graphs) {
-                Ok(tree) => trees.push(tree),
+                Ok((tree, files)) => {
+                    trees.push(tree);
+                    missing.extend(files);
+                }
                 Err(error) if products.contains(&root) => return Err(error),
                 Err(error) => merged.skipped_targets.push(SkippedTarget { root, error }),
             }
@@ -390,7 +434,7 @@ impl ParsedCodeGraph {
         let types = &mut merged.graph.type_graph;
         types.retain(|node| !unnamed_types.contains(&node.id()));
         merged.take_module_paths(&trees);
-        merged.list_modules_without_file(&trees)?;
+        merged.list_modules_without_file(missing, &trees)?;
         unique::check_unique(&merged)?;
 
         let index = GraphIndex::new(&merged);
@@ -417,12 +461,18 @@ impl ParsedCodeGraph {
     /// Builds the tree of one target from the files that it uses, out of all `files` of the package.
     ///
     /// With all files for each target, a package with many tests would take their number times its size.
-    fn tree_of_target(&self, root: &Path, files: &[Self]) -> Result<ModuleTree, SynParserError> {
+    /// Also gives the `mod name;` lines without a file.
+    fn tree_of_target(
+        &self,
+        root: &Path,
+        files: &[Self],
+    ) -> Result<(ModuleTree, MissingFiles), SynParserError> {
         if let Some(error) = self.unparsed_files.get(&root.normalize()) {
             return Err(error.clone());
         }
         let root_module = self.find_module_by_file_path_checked(root)?;
-        let reached = ModuleFiles::find(root_module, self)?.reached();
+        let found = ModuleFiles::find(root_module, self)?;
+        let reached = found.reached();
         let paths: HashSet<&Path> = self
             .modules()
             .iter()
@@ -437,7 +487,7 @@ impl ParsedCodeGraph {
         let used = Self::merge_union_all_roots(used)?;
         let (tree, _) = used.build_module_tree_for_root_path(root)?;
         unique::check_unique(&used)?;
-        Ok(tree)
+        Ok((tree, found.into_missing()))
     }
 
     /// The tree of the package's library, which the other targets can name.
@@ -462,7 +512,11 @@ impl ParsedCodeGraph {
     }
 
     /// rustc stops at a `mod name;` that has no file. Here the rest of the package counts, and the module is listed.
-    fn list_modules_without_file(&mut self, trees: &[ModuleTree]) -> Result<(), SynParserError> {
+    fn list_modules_without_file(
+        &mut self,
+        mut missing: MissingFiles,
+        trees: &[ModuleTree],
+    ) -> Result<(), SynParserError> {
         let links = trees.iter().flat_map(|tree| tree.tree_relations());
         let with_file: HashSet<_> = links
             .filter_map(|link| match *link.rel() {
@@ -486,7 +540,11 @@ impl ParsedCodeGraph {
             .root_path;
         let mut items = Vec::new();
         for module in self.modules() {
-            if module.is_file_based() || module.is_inline() || with_file.contains(&module.id) {
+            let Some(files) = missing.remove(&module.id) else {
+                continue;
+            };
+            // It has one in another target.
+            if with_file.contains(&module.id) {
                 continue;
             }
             let around = |id: ModuleNodeId| parents.get(&id.to_pid()).copied();
@@ -498,13 +556,18 @@ impl ParsedCodeGraph {
                     module.name, module.id
                 )));
             };
+            let files = files.iter().map(|file| {
+                let file = PackagePath::new(package, file)?;
+                Ok(file.as_path().to_path_buf())
+            });
+            let files = files.collect::<Result<_, SynParserError>>()?;
             items.push(UnreadItem {
                 text: format!("mod {} ;", module.name),
                 file: PackagePath::new(package, file)?.as_path().to_path_buf(),
                 owner: MacroCallOwner::Module(owner),
                 span: module.span,
                 cfgs: module.cfgs.clone(),
-                cause: UnreadCause::NoFile,
+                cause: UnreadCause::NoFile(files),
             });
         }
         self.graph.unread_items.extend(items);

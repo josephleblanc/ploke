@@ -1247,6 +1247,12 @@ impl Walk {
         Ok(gained)
     }
 
+    fn place_for(&self, module: &ModuleNode, file: &OpenFile) -> Result<Place, ModuleTreeError> {
+        let calls = &file.state.code_graph.macro_calls;
+        self.place
+            .for_module(module, |id| calls.iter().find(|call| call.id == id))
+    }
+
     /// Takes one step.
     fn pass(
         &mut self,
@@ -1273,7 +1279,8 @@ impl Walk {
             Step::Enter(entered) => {
                 self.around.push((self.scope.clone(), self.place.clone()));
                 if let Entered::Module { module, .. } = entered {
-                    self.place = self.place.of_inline(module_of(file, *module));
+                    let module = module_of(file, *module);
+                    self.place = self.place_for(module, file)?.of_inline(module);
                 }
             }
             Step::Use(line) => {
@@ -1301,7 +1308,7 @@ impl Walk {
                 }
                 let module = module_of(file, *module);
                 let mount = Mount {
-                    files: self.place.files_of(module)?,
+                    files: self.place_for(module, file)?.files_of(module)?,
                     module: self.module.child(&module.name),
                     scope: self.scope.clone(),
                     builds: self.builds.and(*builds),
@@ -1535,8 +1542,10 @@ impl Walk {
         file: &mut OpenFile,
         rules: &Rules,
     ) -> Result<(), CallGap> {
-        let id = file.state.code_graph.macro_calls[call.index].id;
+        let recorded = &mut file.state.code_graph.macro_calls[call.index];
+        let id = recorded.id;
         let mut included = made.included;
+        recorded.included = included.clone();
         let (outer, outermost, level) = match call.source {
             Source::File(_) => {
                 self.made = 0;

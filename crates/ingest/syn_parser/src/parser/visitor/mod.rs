@@ -30,6 +30,7 @@ mod type_processing;
 mod type_processing_syn1;
 #[cfg(test)]
 mod type_round_trip;
+mod unnamed_params;
 
 pub use code_visitor::CodeVisitor;
 use new_words::NewWords;
@@ -57,7 +58,10 @@ use std::path::{Component, Path, PathBuf}; // Add Path and Component
 ///
 /// `syn::parse_file` and `syn1::parse_file` cut both off before parsing and return the `shebang`, so
 /// their spans are too small by that length. Spans from parsing this text count every byte.
-fn blank_cut_prefix(file_content: &str, shebang: Option<&str>) -> Option<String> {
+pub(in crate::parser) fn blank_cut_prefix(
+    file_content: &str,
+    shebang: Option<&str>,
+) -> Option<String> {
     let mark = if file_content.starts_with('\u{feff}') {
         '\u{feff}'.len_utf8()
     } else {
@@ -65,6 +69,15 @@ fn blank_cut_prefix(file_content: &str, shebang: Option<&str>) -> Option<String>
     };
     let cut = mark + shebang.map_or(0, str::len);
     (cut > 0).then(|| " ".repeat(cut) + &file_content[cut..])
+}
+
+/// The `#!` line of a file that is not parsed as a file. `#![` starts an attribute.
+pub(in crate::parser) fn shebang_of(file_content: &str) -> Option<&str> {
+    let text = file_content
+        .strip_prefix('\u{feff}')
+        .unwrap_or(file_content);
+    let rest = text.strip_prefix("#!")?;
+    (!rest.trim_start().starts_with('[')).then(|| text.lines().next())?
 }
 
 #[cfg(feature = "convert_keyword_2015")]
@@ -711,15 +724,20 @@ fn undecided_names(
 /// Also returns the words that `syn` 1 does not know, which are not in the file.
 fn parse_file_syn1(content: &str) -> Result<(syn1::File, NewWords), syn::Error> {
     let parse = |content: &str| {
-        syn1::parse_file(content).map_err(|e| {
-            syn::Error::new(
-                proc_macro2::Span::call_site(),
-                format!("syn1 parse error: {}", e),
-            )
-        })
+        syn1::parse_file(content)
+            .map_err(|e| syn::Error::new(e.span(), format!("syn1 parse error: {}", e)))
     };
     let (known, new_words) = NewWords::blank(content, false);
-    let file = parse(&known)?;
+    let file = match parse(&known) {
+        Ok(file) => file,
+        Err(error) => {
+            let text = blank_cut_prefix(&known, shebang_of(&known));
+            let tokens = text.as_deref().unwrap_or(&known).parse().ok();
+            let named = tokens.and_then(unnamed_params::name_them);
+            let file = named.and_then(|tokens| syn1::parse2(tokens).ok());
+            return Ok((file.ok_or(error)?, new_words));
+        }
+    };
     let file = match blank_cut_prefix(&known, file.shebang.as_deref()) {
         Some(blanked) => parse(&blanked)?,
         None => file,
@@ -1652,8 +1670,11 @@ fn parse_package(
     }
 
     let mut context = crate_context.clone();
-    context.files.extend(found);
-    context.files.sort();
+    let calls = files
+        .iter()
+        .flat_map(|file| &file.state.code_graph.macro_calls);
+    let included = calls.filter_map(|call| Some(call.included.as_ref()?.normalize()));
+    context.read_also(found.into_iter().chain(included.collect::<Vec<_>>()));
     let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();
     parsed.extend(files.into_iter().map(|file| Ok(file.close())));
     let roots: HashSet<&Path> = context.targets.iter().map(|target| &*target.root).collect();
@@ -1806,7 +1827,7 @@ struct ParseInput {
     file_path: PathBuf,
     logical_path: Vec<String>,
     /// Whether an error in this file concerns only the targets that use it. Folders such as `tests/ui` hold
-    /// files that are wrong on purpose and that no target uses.
+    /// files that are wrong on purpose and that no target uses, and `include!` can read one in `src` as a value.
     is_optional: bool,
 }
 
@@ -1839,7 +1860,7 @@ fn build_parse_inputs(crate_context: &crate::discovery::CrateContext) -> Vec<Par
         parse_inputs.push(ParseInput {
             file_path: file_path.clone(),
             logical_path: guessed_module_path(root_path, file_path),
-            is_optional: !in_src,
+            is_optional: true,
         });
     }
     parse_inputs

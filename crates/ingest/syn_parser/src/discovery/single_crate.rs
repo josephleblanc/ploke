@@ -16,7 +16,7 @@
 use ploke_core::{CrateId, PROJECT_NAMESPACE_UUID, file_hash::InputsHash};
 use serde::Deserialize;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -613,7 +613,8 @@ pub struct CrateContext {
     pub namespace: Uuid,
     /// The absolute path to the crate's root directory (containing Cargo.toml).
     pub root_path: PathBuf,
-    /// List of all `.rs` files found within the crate's source directories.
+    /// List of all `.rs` files found within the crate's source directories. In a parsed graph also the files that
+    /// `mod` lines name elsewhere, and those that `include!` reads.
     pub files: Vec<PathBuf>,
     /// Enumerated Cargo target roots discovered for this crate.
     pub targets: Vec<TargetSpec>,
@@ -646,6 +647,31 @@ pub struct CrateContext {
 }
 
 impl CrateContext {
+    /// Adds files that discovery does not list.
+    pub(crate) fn read_also(&mut self, files: impl IntoIterator<Item = PathBuf>) {
+        let mut files: Vec<_> = files.into_iter().collect();
+        files.retain(|file| self.files.binary_search(file).is_err());
+        self.inputs_hash = self.inputs_hash_with(files.iter().map(PathBuf::as_path));
+        self.files.extend(files);
+        self.files.sort();
+        self.files.dedup();
+    }
+
+    /// The hash of all that was read, if `parsed` are the files of an earlier parse, or a part of them. `None` if one of
+    /// them is gone.
+    pub fn inputs_hash_with<'a>(
+        &self,
+        parsed: impl IntoIterator<Item = &'a Path>,
+    ) -> Option<InputsHash> {
+        let listed: BTreeSet<&Path> = self.files.iter().map(PathBuf::as_path).collect();
+        let others = parsed.into_iter().filter(|file| !listed.contains(file));
+        let others: BTreeSet<&Path> = others.collect();
+        match others.is_empty() {
+            true => self.inputs_hash,
+            false => self.inputs_hash?.with_files(others).ok(),
+        }
+    }
+
     /// What `env!` gives in the package, as far as it is known. `None` if nothing says that there is such a
     /// variable.
     pub(crate) fn variable(&self, name: &str) -> Result<Option<String>, &ScriptGap> {

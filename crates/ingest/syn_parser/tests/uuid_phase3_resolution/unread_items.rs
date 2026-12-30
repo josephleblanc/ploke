@@ -226,7 +226,11 @@ fn a_module_without_a_file_is_listed() {
         let [item] = graph.unread_items() else {
             panic!("edition {edition}: {:#?}", graph.unread_items());
         };
-        assert_eq!(item.cause, UnreadCause::NoFile);
+        let files = ["src/shared/deep/lost.rs", "src/shared/deep/lost/mod.rs"];
+        assert_eq!(
+            item.cause,
+            UnreadCause::NoFile(files.map(Into::into).into())
+        );
         assert_eq!(
             (&item.text[..], &item.cfgs[..]),
             ("mod lost ;", &["unix".to_string()][..])
