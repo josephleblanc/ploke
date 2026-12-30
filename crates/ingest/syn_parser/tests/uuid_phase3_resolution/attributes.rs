@@ -3,7 +3,7 @@
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
 use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, CallForm, CallGap, CallOutcome, CallPlace, MacroCallOwner,
+    AnyNodeId, AsAnyNodeId, CallGap, CallOutcome, CallPlace, MacroCallOwner,
 };
 
 use super::dependency_macros::parse;
@@ -70,7 +70,7 @@ fn name_of(graph: &ParsedCodeGraph, id: AnyNodeId) -> String {
 /// Each attribute macro: the item, the text and why its output is not known.
 fn attributes(graph: &ParsedCodeGraph, lib: &str) -> Vec<String> {
     let calls = graph.macro_calls().iter().filter_map(|call| {
-        let CallForm::Attribute(on) = call.form else {
+        let CallPlace::Attribute { on, .. } = call.place else {
             return None;
         };
         let on = on.map_or("nothing".to_string(), |on| name_of(graph, on.into()));
@@ -127,7 +127,14 @@ make! {}
         assert_eq!(attributes(&graph, lib), expected, "{edition}");
         let mut calls = graph.macro_calls().iter();
         let glow = calls.find(|call| {
-            call.path == ["wrap"] && matches!(call.place, CallPlace::Items(MacroCallOwner::Impl(_)))
+            call.path == ["wrap"]
+                && matches!(
+                    call.place,
+                    CallPlace::Attribute {
+                        owner: MacroCallOwner::Impl(_),
+                        ..
+                    }
+                )
         });
         assert!(
             glow.is_some(),
@@ -184,7 +191,7 @@ fn an_attribute_macro_changes_no_id() {
         let calls = graph
             .macro_calls()
             .iter()
-            .filter(|call| call.form == CallForm::Bang);
+            .filter(|call| matches!(call.place, CallPlace::Items(_) | CallPlace::Type { .. }));
         let calls = calls.map(|call| AnyNodeId::from(call.id));
         functions
             .chain(impls)
@@ -231,7 +238,7 @@ fn an_item_with_a_call_in_its_types_has_its_attributes() {
             #[test] fn check() -> number!() { 0 }\n";
         let graph = app(edition, lib);
         let found = graph.macro_calls().iter().filter_map(|call| {
-            let on = call.form.attribute_on()?;
+            let on = call.place.attribute_on()?;
             let name = name_of(&graph, on.as_any());
             Some((name, call.path.join("::"), call.outcome.clone()))
         });
@@ -247,7 +254,8 @@ fn an_item_with_a_call_in_its_types_has_its_attributes() {
         assert_eq!(found.kind_str(), gap.kind_str());
         // The calls in the types are done
         let types = graph.macro_calls().iter();
-        let types = types.filter(|call| call.form == CallForm::Bang);
+        let types =
+            types.filter(|call| matches!(call.place, CallPlace::Items(_) | CallPlace::Type { .. }));
         assert!(
             types
                 .clone()

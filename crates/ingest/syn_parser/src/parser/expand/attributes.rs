@@ -63,7 +63,7 @@ enum Verdict {
 /// The items with a derive whose attributes are not known, since its package cannot be read.
 fn unread_derives(calls: &[MacroCall]) -> HashSet<AnyNodeId> {
     let unread = calls.iter().filter_map(|call| {
-        let on = call.form.derives_on()?;
+        let on = call.place.derives_on()?;
         let is_unread = match &call.outcome {
             CallOutcome::Gap(CallGap::Procedural { .. }) => false,
             // A built-in one, unless the list of derives itself could not be read.
@@ -107,7 +107,7 @@ impl Expansion<'_> {
             let calls = &file.state.code_graph.macro_calls;
             let verdicts = asked.into_iter().map(|(question, call)| {
                 let recorded = &calls[call.index];
-                let verdict = match (&found[&question], recorded.form.attribute_on()) {
+                let verdict = match (&found[&question], recorded.place.attribute_on()) {
                     (_, Some(on)) if helpers.has(on.into(), &recorded.path) => Verdict::Known,
                     (Some(Meant::Elsewhere(Elsewhere::Standard(_))), Some(_)) => Verdict::Known,
                     (Some(Meant::Elsewhere(found)), _) => Verdict::Macro(found.clone().into()),
@@ -132,7 +132,7 @@ impl Expansion<'_> {
             let mut macros: HashMap<AnyNodeId, usize> = HashMap::new();
             for (call, verdict) in &verdicts {
                 if let (Verdict::Macro(_), Some(on)) =
-                    (verdict, calls[call.index].form.attribute_on())
+                    (verdict, calls[call.index].place.attribute_on())
                 {
                     let first = macros.entry(on.into()).or_insert(call.index);
                     *first = call.index.min(*first);
@@ -140,7 +140,7 @@ impl Expansion<'_> {
             }
             let unread = unread_derives(calls);
             for (call, verdict) in verdicts {
-                let on = calls[call.index].form.attribute_on().map(AnyNodeId::from);
+                let on = calls[call.index].place.attribute_on().map(AnyNodeId::from);
                 let has_owner = || {
                     let is_before = |on| macros.get(on).is_some_and(|first| *first < call.index);
                     let mut around = call.scopes.iter().map(|scope| AnyNodeId::from(*scope));

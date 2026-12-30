@@ -894,33 +894,20 @@ impl OpenFile {
             let MacroKind::ProcedureMacro { kind } = &node.kind else {
                 return None;
             };
-            let named = |kind| Procedural {
-                name: node.name.clone(),
-                kind,
-                helpers: Vec::new(),
-            };
-            match kind {
-                ProcMacroKind::Function => Some(named(NameKind::Bang)),
-                ProcMacroKind::Attribute => Some(named(NameKind::Attribute)),
-                // `#[proc_macro_derive(Name, attributes(..))]`: others do not see the name of the function.
+            let mut helpers = Vec::new();
+            let kind = match kind {
+                ProcMacroKind::Function => NameKind::Bang,
+                ProcMacroKind::Attribute => NameKind::Attribute,
                 ProcMacroKind::Derive => {
-                    let mut attributes = node.attributes.iter();
-                    let attribute = attributes.find(|it| it.name == "proc_macro_derive")?;
-                    let (name, others) = attribute.args.split_first()?;
-                    let helpers = others.iter().filter_map(|other| {
-                        let names = other.strip_prefix("attributes")?.trim();
-                        names.strip_prefix('(')?.strip_suffix(')')
-                    });
-                    let helpers = helpers.flat_map(|names| names.split(','));
-                    let helpers =
-                        helpers.map(|name| name.trim().trim_start_matches("r#").to_string());
-                    Some(Procedural {
-                        name: name.clone(),
-                        kind: NameKind::Derive,
-                        helpers: helpers.filter(|name| !name.is_empty()).collect(),
-                    })
+                    helpers = node.derive_helpers();
+                    NameKind::Derive
                 }
-            }
+            };
+            Some(Procedural {
+                name: node.name_for_users()?.to_string(),
+                kind,
+                helpers,
+            })
         })
     }
 
@@ -935,7 +922,7 @@ impl OpenFile {
     /// See [`attribute_processing::is_standard_macro`].
     pub(in crate::parser) fn is_standard_attribute(&self, call: usize) -> bool {
         let call = &self.state.code_graph.macro_calls[call];
-        call.form.attribute_on().is_some() && attribute_processing::is_standard_macro(&call.path)
+        call.place.attribute_on().is_some() && attribute_processing::is_standard_macro(&call.path)
     }
 
     /// Takes these out of the list, by their place in it.

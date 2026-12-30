@@ -22,8 +22,8 @@ use quote::ToTokens as _;
 use super::{Call, Entry, MadeText, Site, Source, pieces_of};
 use crate::discovery::CrateContext;
 use crate::parser::nodes::{
-    AnyNodeId, CallForm, CallGap, CallOutcome, CallPlace, MacroCall, MacroCallNodeId,
-    OrdinaryTypeUseId, PrimaryNodeId, TypeOwner,
+    AnyNodeId, CallGap, CallOutcome, CallPlace, MacroCall, MacroCallNodeId, OrdinaryTypeUseId,
+    PrimaryNodeId, TypeOwner,
 };
 use crate::parser::visitor::type_calls::{self, TypeCall};
 use crate::parser::visitor::{
@@ -195,7 +195,6 @@ impl VisitorState {
             id,
             path,
             place: CallPlace::Type { owner, made: None },
-            form: CallForm::Bang,
             written: Vec::new(),
             span,
             cfgs,
@@ -203,6 +202,7 @@ impl VisitorState {
             definition: None,
             package: None,
             modelled_on: None,
+            included: None,
             made_text: None,
             outcome: CallOutcome::Gap(CallGap::TurnedOff),
         });

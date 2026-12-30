@@ -1,6 +1,6 @@
 use super::*;
 use crate::schema::macro_calls::{
-    ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
+    IncludedFileSchema, ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema,
 };
 
 fn cozo_id(id: impl Into<AnyNodeId>) -> DataValue {
@@ -24,6 +24,7 @@ pub(super) fn transform_macro_calls(
     namespace: uuid::Uuid,
 ) -> Result<(), TransformError> {
     transform_used_macros(db, &calls, namespace)?;
+    transform_included_files(db, &calls, namespace)?;
     let mut inner = BTreeMap::<_, Vec<_>>::new();
     for call in &calls {
         if let Some(outer) = call.outer {
@@ -38,25 +39,25 @@ pub(super) fn transform_macro_calls(
         let owner = cozo_id(call.owner());
         let cfgs = call.cfgs.into_iter().map(DataValue::from).collect();
         let outer = call.outer.map(cozo_id);
-        let derives_on = call.form.derives_on().map(cozo_id);
-        let attribute_on = call.form.attribute_on().map(cozo_id);
+        let derives_on = call.place.derives_on().map(cozo_id);
+        let attribute_on = call.place.attribute_on().map(cozo_id);
         let definition = call.definition.map(|used| cozo_id(used.id));
         let written = call.written.iter().map(|piece| {
             let WrittenPiece { made, file } = piece;
             let bytes = [made.start, made.end, file.start, file.end];
             DataValue::List(bytes.map(|byte| (byte as i64).into()).to_vec())
         });
-        let (place, made_type) = match call.place {
-            CallPlace::Items(_) => ("Items", None),
-            CallPlace::Type { made, .. } => ("Type", made),
+        let included = call.included.map(|file| file.path.display().to_string());
+        let made_type = match call.place {
+            CallPlace::Type { made, .. } => made,
+            CallPlace::Items(_) | CallPlace::Derive { .. } | CallPlace::Attribute { .. } => None,
         };
         let made_type = made_type.map(|id| id.to_cozo_uuid());
         let row = BTreeMap::from([
             (schema.id().to_string(), cozo_id(call.id)),
             (schema.path().to_string(), call.path.join("::").into()),
-            (schema.form().to_string(), call.form.kind_str().into()),
             (schema.owner_id().to_string(), owner),
-            (schema.place().to_string(), place.into()),
+            (schema.place().to_string(), call.place.kind_str().into()),
             (
                 schema.type_id().to_string(),
                 made_type.unwrap_or(DataValue::Null),
@@ -84,6 +85,7 @@ pub(super) fn transform_macro_calls(
                 schema.macro_package().to_string(),
                 text_or_null(&call.package),
             ),
+            (schema.included_path().to_string(), text_or_null(&included)),
             (
                 schema.modelled_on().to_string(),
                 text_or_null(&call.modelled_on),
@@ -166,6 +168,35 @@ fn transform_used_macros(
                 DataValue::Bytes(file.hash.0.to_vec()),
             ),
             (schema.call_ids().to_string(), cozo_ids(calls)),
+        ]);
+        db.put_row(schema.relation, row)?;
+    }
+    Ok(())
+}
+
+/// One row for each file, also if several calls include it.
+fn transform_included_files(
+    db: &impl PutRow,
+    calls: &[MacroCall],
+    namespace: uuid::Uuid,
+) -> Result<(), TransformError> {
+    let files = calls.iter().filter_map(|call| call.included.as_ref());
+    let files: BTreeMap<_, _> = files.map(|file| (&file.path, file.hash)).collect();
+    let schema = &IncludedFileSchema::SCHEMA;
+    for (path, hash) in files {
+        let row = BTreeMap::from([
+            (
+                schema.namespace().to_string(),
+                DataValue::Uuid(cozo::UuidWrapper(namespace)),
+            ),
+            (
+                schema.file_path().to_string(),
+                path.display().to_string().into(),
+            ),
+            (
+                schema.file_hash().to_string(),
+                hash.map_or(DataValue::Null, |hash| DataValue::Bytes(hash.0.to_vec())),
+            ),
         ]);
         db.put_row(schema.relation, row)?;
     }

@@ -146,12 +146,16 @@ const _: () = { #[wasm_bindgen] extern "C" { fn js(); } };
             .iter()
             .map(|call| {
                 let owner = match call.place {
-                    CallPlace::Items(MacroCallOwner::Module(id)) => {
-                        graph.get_module_checked(id).unwrap().name.as_str()
-                    }
-                    CallPlace::Items(MacroCallOwner::Impl(_)) => "impl",
-                    CallPlace::Items(MacroCallOwner::Trait(_)) => "trait",
-                    CallPlace::Items(MacroCallOwner::Initializer(_)) => "const",
+                    CallPlace::Items(owner)
+                    | CallPlace::Derive { owner, .. }
+                    | CallPlace::Attribute { owner, .. } => match owner {
+                        MacroCallOwner::Module(id) => {
+                            graph.get_module_checked(id).unwrap().name.as_str()
+                        }
+                        MacroCallOwner::Impl(_) => "impl",
+                        MacroCallOwner::Trait(_) => "trait",
+                        MacroCallOwner::Initializer(_) => "const",
+                    },
                     CallPlace::Type { .. } => "type",
                 };
                 format!("{} in {owner}", call.path.join("::"))
@@ -417,4 +421,23 @@ fn a_glob_reads_a_module_mounted_with_a_path_attribute() {
     let (graph, tree) = parse("2021", &files);
     assert_eq!(through_glob(&graph, &tree, "imp"), ["P"]);
     assert_eq!(causes(&graph, &tree), BTreeMap::new());
+}
+
+/// Else no wrong name in a module with an `#[instrument]` would be told. A block that is not in the graph is an excuse.
+#[test]
+fn an_attribute_on_a_known_item_excuses_no_name() {
+    let lib = r#"
+mod plain { #[other_crate::wrap] pub fn act() {} pub struct Real; }
+mod block { #[other_crate::wrap] extern "C" { fn act(); } }
+use plain::{Real, Absent};
+use block::Hidden;
+"#;
+    let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
+    assert_eq!(graph.macro_calls().len(), 2);
+    let expected = [
+        ("use block::Hidden", "macro?"),
+        ("use plain::Absent", "not found"),
+    ];
+    let expected = expected.map(|(path, cause)| (path.to_string(), cause));
+    assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));
 }

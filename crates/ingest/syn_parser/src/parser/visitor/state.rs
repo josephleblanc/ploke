@@ -9,7 +9,7 @@ use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallForm, CallGap, CallOutcome, CallPlace,
+    AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
     DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile,
     UnreadCause, UnreadItem,
 };
@@ -236,11 +236,11 @@ impl VisitorState {
             Source::File(_) => None,
             Source::Made(made) => Some(made.call),
         };
-        let (path_start, form, parent) = match &kind {
-            CallKind::Rules { path_start, .. } => (*path_start, CallForm::Bang, None),
+        let (path_start, place, parent) = match &kind {
+            CallKind::Rules { path_start, .. } => (*path_start, CallPlace::Items(owner), None),
             CallKind::Attribute { path_start, on } => (
                 *path_start,
-                CallForm::Attribute(*on),
+                CallPlace::Attribute { owner, on: *on },
                 on.map(AnyNodeId::from),
             ),
         };
@@ -281,14 +281,14 @@ impl VisitorState {
         self.code_graph.macro_calls.push(MacroCall {
             id,
             path,
-            place: CallPlace::Items(owner),
-            form,
+            place,
             span,
             cfgs,
             outer,
             definition: None,
             package: None,
             modelled_on: None,
+            included: None,
             made_text: None,
             written: Vec::new(),
             outcome: CallOutcome::Gap(CallGap::TurnedOff),
@@ -431,8 +431,7 @@ impl VisitorState {
             self.code_graph.macro_calls.push(MacroCall {
                 id,
                 path: path.names,
-                place: CallPlace::Items(owner),
-                form: CallForm::Derive(on),
+                place: CallPlace::Derive { owner, on },
                 written: Vec::new(),
                 span,
                 cfgs: cfgs.clone(),
@@ -440,6 +439,7 @@ impl VisitorState {
                 definition: None,
                 package: None,
                 modelled_on: None,
+                included: None,
                 made_text: None,
                 outcome: outcome.clone(),
             });

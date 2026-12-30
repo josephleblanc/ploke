@@ -40,7 +40,75 @@ Both keys need a table for the other direction, as in [design-item-lookup.md](de
 - *Several `cfg` builds* are parked. A row belongs to an impl and has its `cfg` there, so one more key would do.
 - *Other packages.* Lane `deps` links names of members to each other. With the impls of dependencies stored as those of the workspace are, the keys are the same IDs and nothing here changes. Until then a type of another package is compared by name, and different names are a doubt: `std::io::Error` can be imported as `IoError`. The orphan rule limits what can be missed: an impl of a foreign trait for our type is in our workspace, or it is a blanket impl of that trait's package.
 
-**Method calls** (for the call graph): the steps of rustc above, over these rows, in the function's own list of traits in scope. A doubtful candidate stops the search with "not known" and the candidate, since taking the next one is how a wrong edge would be made.
+**Method calls** (for the call graph): the steps of rustc above, over these rows, in the function's own list of traits in scope. The interface is below. A doubtful candidate stops the search with "not known" and the candidate, since taking the next one is how a wrong edge would be made.
+
+## The interface for method calls
+
+For lane `calls`, before it is built. Nothing below exists yet except `Ty` and `Doubt`; both get more variants. One value for each target of a package, made once and only read afterwards, so bodies can be done in parallel.
+
+```rust
+impl Impls<'_> {
+    /// A type as it is meant where it is written: `Self`, parameters, aliases.
+    fn type_at(&self, site: &CodeSite, id: OrdinaryTypeUseId) -> Result<Ty, SynParserError>;
+    /// `T`, then `*T`, and so on. Also for `x.field`, which takes the first step that has the field.
+    fn steps(&self, site: &CodeSite, ty: &Ty) -> Result<Steps, SynParserError>;
+    /// What `x.name()` means for an `x` of type `ty`.
+    fn method(&self, site: &CodeSite, ty: &Ty, name: &str) -> Result<Lookup, SynParserError>;
+    /// Whether `ty` has the trait there.
+    fn holds(&self, site: &CodeSite, ty: &Ty, of_trait: &TraitRef) -> Result<Answer, SynParserError>;
+}
+
+/// Where the code stands. The owner gives the module, its imports, `Self`, and the bounds that count.
+struct CodeSite {
+    owner: BodyOwnerId,
+    /// Traits that `use` lines in the code bring in. These lines have no nodes, so the caller resolves them.
+    traits: Vec<TraitNodeId>,
+    /// Such lines that lead out of the package. Each may be a trait.
+    outside: Vec<OutsidePath>,
+}
+
+enum Lookup {
+    One(Method),
+    /// One of these, and nothing else can be meant.
+    OneOf { methods: Vec<Method>, because: Vec<Doubt> },
+    /// Something that is not listed can be meant too: a method of `std`, or one that a macro makes.
+    Unknown { methods: Vec<Method>, because: Vec<Doubt> },
+    /// Everything is known and nothing fits. The compiler would refuse this, so the type or ploke is wrong.
+    None,
+}
+
+struct Method {
+    /// The method that rustc names (`thir-tree`): for a trait, the one in the trait.
+    declared: MethodNodeId,
+    /// The one that runs: that of the impl, or the default. `None` for `T: Shape` and `dyn Shape`.
+    runs: Option<MethodNodeId>,
+    /// `*`, then `&` or `&mut`, or an array taken as a slice.
+    by: Vec<Adjust>,
+    /// The return type, with the parameters of impl and trait replaced, for `x.a().b()`.
+    output: Ty,
+}
+
+enum Answer { Yes(Proof), No, Undecided(Vec<Doubt>) }   // Proof: an impl, a bound, or built in
+
+struct Steps { types: Vec<Ty>, end: Option<Doubt> }     // `end`: why the list may go on
+```
+
+The caller gives a type with `Ty::Open` in the places it does not know. `Vec<_>` is enough for some lookups; a type that is wholly open gives `Unknown`. A number without a suffix is open too.
+
+**The order**, tried with rustc 1.101. These are the first tests:
+
+| `Lamp` has | Call | rustc takes |
+|---|---|---|
+| `fn a(&self)`, and a trait `fn a(self)` | `Lamp.a()` | the trait: by value comes before `&` |
+| the same | `(&Lamp).a()` | the inherent one: its `&self` is by value here |
+| `fn b(&self)`, and a trait `fn b(&self)` | `Lamp.b()` | the inherent one |
+| a trait for `&Lamp` and for `&mut Lamp` | `Lamp.d()` | the one for `&Lamp` |
+| `Wrap` derefs to `Lamp` with `fn c(&self)`, a trait gives `c` to `Wrap` | `Wrap.c()` | the trait: an earlier step wins |
+| a private `fn g(&self)`, and a trait with `g` | `P.g()` | the trait: what cannot be named here does not count |
+| `impl<T: Copy> A for Gen<T>`, `impl B for Gen<String>`, both with `e` | `Gen(String::new()).e()` | `B`: a condition that fails removes the candidate |
+| `fn rc(self: Rc<Self>)` | `Rc::new(Lamp).rc()` | that one: the type of `self` is compared, not the type of the impl |
+
+So a candidate is compared by the type of its `self`, and the candidates of all steps are collected first. A doubtful candidate ends the search at its step: what comes later is listed, not chosen.
 
 ## Alternatives, and why they lose
 

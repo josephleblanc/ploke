@@ -22,7 +22,7 @@ use super::source_to_rows::Tables;
 use super::types_as_rows;
 
 /// The tables whose rows come from the nodes themselves. `syntax_edge` is compared too. `types_as_rows` has the tables of types.
-const TABLES: [&str; 28] = [
+const TABLES: [&str; 29] = [
     "function",
     "method",
     "assoc_const",
@@ -50,6 +50,7 @@ const TABLES: [&str; 28] = [
     "macro_gap",
     "item_of_call",
     "used_macro",
+    "included_file",
     "unread_item",
 ];
 const OTHER_GENERICS: [&str; 2] = ["generic_const", "generic_lifetime"];
@@ -785,6 +786,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         all.row("import", values);
         all.attributes(*id, attributes);
     }
+    let mut included_files = BTreeMap::new();
     let mut used = BTreeMap::<_, (_, Vec<_>)>::new();
     for call in macro_calls {
         if let Some(UsedMacro {
@@ -801,17 +803,25 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             id,
             path,
             place: made_place,
-            form,
             span: place,
             cfgs,
             outer,
             definition,
             package,
             modelled_on,
+            included,
             made_text,
             written,
             outcome,
         } = call;
+        let included_path = included
+            .as_ref()
+            .map(|file| file.path.display().to_string());
+        if let Some(IncludedFile { path, hash }) = included {
+            let hash = hash.map(|hash| DataValue::Bytes(hash.0.to_vec()));
+            let row = [uuid(namespace), hash.unwrap_or(DataValue::Null)];
+            included_files.insert(path.display().to_string(), row);
+        }
         let (outcome, gap) = match outcome {
             CallOutcome::Expanded => ("Expanded", None),
             CallOutcome::ExpandedForFirstMount => ("ExpandedForFirstMount", None),
@@ -841,6 +851,8 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
         }
         let (stands_for, owner, made) = match *made_place {
             CallPlace::Items(owner) => ("Items", AnyNodeId::from(owner), DataValue::Null),
+            CallPlace::Derive { owner, .. } => ("Derive", owner.into(), DataValue::Null),
+            CallPlace::Attribute { owner, .. } => ("Attribute", owner.into(), DataValue::Null),
             CallPlace::Type { owner, made } => {
                 let made = made.map_or(DataValue::Null, |id| id.to_cozo_uuid());
                 ("Type", owner.into(), made)
@@ -857,14 +869,13 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("place", string(stands_for)),
             ("owner_id", node(owner)),
             ("type_id", made),
-            ("form", string(form.kind_str())),
             (
                 "derives_on",
-                form.derives_on().map_or(DataValue::Null, node),
+                made_place.derives_on().map_or(DataValue::Null, node),
             ),
             (
                 "attribute_on",
-                form.attribute_on().map_or(DataValue::Null, node),
+                made_place.attribute_on().map_or(DataValue::Null, node),
             ),
             ("outer_id", outer.map_or(DataValue::Null, node)),
             (
@@ -878,6 +889,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("outcome", string(outcome)),
             ("macro_package", maybe(package)),
             ("modelled_on", maybe(modelled_on)),
+            ("included_path", maybe(&included_path)),
             ("made_text", maybe(made_text)),
             ("written", DataValue::List(written.collect())),
         ];
@@ -898,6 +910,14 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ),
         ];
         all.row("used_macro", values);
+    }
+    for (path, [namespace, hash]) in included_files {
+        let values = vec![
+            ("namespace", namespace),
+            ("file_path", string(&path)),
+            ("file_hash", hash),
+        ];
+        all.row("included_file", values);
     }
     let mut counts = HashMap::<AnyNodeId, usize>::new();
     for item in unread_items {

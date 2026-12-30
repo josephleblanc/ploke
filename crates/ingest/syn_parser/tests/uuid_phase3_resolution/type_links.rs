@@ -626,6 +626,44 @@ mod associated_types {
     }
 
     #[test]
+    fn of_self_as_the_trait_of_the_impl() {
+        let one = "pub trait Tr<A = u8> { type Out; }\npub trait No { fn f(); }\npub struct S;\n";
+        for (text, expected) in [
+            (
+                "impl Tr for S { type Out = u8; const C: Option<<Self as Tr>::Out> = None; }",
+                "Out of impl",
+            ),
+            (
+                "impl Tr<&'static [u8]> for S { type Out = u8; const C: Option<<Self as Tr<&[u8]>>::Out> = None; }",
+                "Out of impl",
+            ),
+            // Another impl gives this one.
+            (
+                "impl Tr<u8> for S { type Out = u8; const C: Option<<Self as Tr<u16>>::Out> = None; }",
+                "Out of trait Tr",
+            ),
+            (
+                "impl Tr<u8> for S { type Out = u8; const C: Option<<S as Tr<u8>>::Out> = None; }",
+                "Out of trait Tr",
+            ),
+            (
+                "impl No for S { fn f() { } const C: Option<<Self as Tr>::Out> = None; }",
+                "Out of trait Tr",
+            ),
+            (
+                "impl std::ops::Add for S { type Out = u8; const C: Option<<Self as std::ops::Add>::Out> = None; }",
+                "Out of impl",
+            ),
+            (
+                "impl std::ops::Add for S { type Out = u8; const C: Option<<Self as std::ops::Sub>::Out> = None; }",
+                "-trait without link",
+            ),
+        ] {
+            check(&[(&format!("{one}{text}"), expected)]);
+        }
+    }
+
+    #[test]
     fn without_a_link() {
         check(&[
             // `Iterator` and `Clone` are in `std`.

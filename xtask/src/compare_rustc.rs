@@ -998,7 +998,7 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
         }
     }
     let derives = graph.macro_calls().iter();
-    let derives = derives.filter(|call| call.form.derives_on().is_some());
+    let derives = derives.filter(|call| call.place.derives_on().is_some());
     let derives: HashSet<_> = derives.map(|call| call.id).collect();
     for node in graph.impls() {
         let Some(path) = place(node.id.as_any(), &node.cfgs) else {

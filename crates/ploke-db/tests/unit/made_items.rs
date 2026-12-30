@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use ploke_core::{EmbeddingData, ItemText, MadeItem};
 use ploke_db::helpers::{find_item_texts, graph_resolve_exact};
+use ploke_db::macro_calls::Place;
 use ploke_db::multi_embedding::hnsw_ext::HnswExt;
 use ploke_db::{Database, DbError, NodeType};
 use syn_parser::try_run_phases_and_merge;
@@ -207,7 +208,7 @@ fn a_call_in_a_type_hides_no_item() {
     let (_folder, db, file) = stored_from(source);
     let found = ploke_db::macro_calls::gaps(&db).expect("gaps");
     assert_eq!(found.len(), 1);
-    assert!(found[0].is_type);
+    assert!(found[0].place == Place::Type);
     let module = ["crate".to_string()];
     let at = ploke_db::macro_calls::gaps_at(&db, &file, &module).expect("gaps");
     assert_eq!(at, []);

@@ -6,9 +6,7 @@ define_schema!(MacroCallSchema {
     id: "Uuid",
     // As written: `name` or `a::name`.
     path: "String",
-    // How the macro is called: "Bang" for `name!`, "Derive" or "Attribute".
-    form: "String",
-    // What the call stands for: "Items" or "Type".
+    // What the call stands for: "Items" or "Type" for `name!`, else "Derive" or "Attribute".
     place: "String",
     // The module, impl, trait, const or static that the made items belong to. For a type, the item that has it.
     owner_id: "Uuid",
@@ -27,6 +25,8 @@ define_schema!(MacroCallSchema {
     macro_package: "String?",
     // Whose rules ploke followed, if it did not run a procedural macro but knows it: `serde_derive 1.0.230`.
     modelled_on: "String?",
+    // The file that the call brings in, if it is an `include!`. `included_file` has its hash.
+    included_path: "String?",
     span: "[Int; 2]?",
     cfgs: "[String]",
     outcome: "String",
@@ -72,4 +72,14 @@ define_schema!(UsedMacroSchema {
     file_path: "String",
     file_hash: "Bytes",
     call_ids: "[Uuid]",
+});
+
+// The files that `include!` brought into a crate, and their hashes. The crate comes first, as in `used_macro`. Discovery
+// does not find them, as their paths are known only when the calls are expanded.
+define_schema!(IncludedFileSchema {
+    "included_file" keyed_by [namespace, file_path],
+    namespace: "Uuid",
+    file_path: "String",
+    // Null if there was no such file.
+    file_hash: "Bytes?",
 });

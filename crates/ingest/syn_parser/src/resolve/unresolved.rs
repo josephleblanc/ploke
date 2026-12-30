@@ -177,7 +177,7 @@ impl Namespace {
 
 /// What an import can bring in: an item, or a variant, which only its enum contains.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
-pub(super) enum Importable {
+pub enum Importable {
     Item(PrimaryNodeId),
     Variant(VariantNodeId),
 }
@@ -213,7 +213,7 @@ impl Importable {
         }
     }
 
-    pub(super) fn as_any(self) -> AnyNodeId {
+    pub fn as_any(self) -> AnyNodeId {
         match self {
             Self::Item(id) => id.as_any(),
             Self::Variant(id) => id.into(),
@@ -322,14 +322,19 @@ impl<'a> GraphIndex<'a> {
                 _ => false,
             })
             .filter_map(|call| match call.place {
-                CallPlace::Items(MacroCallOwner::Module(module)) => Some(module),
-                // Only the block sees what is defined there, and a type defines nothing.
-                CallPlace::Items(
+                // The item is there as it is written. That would excuse each wrong name beside an `#[instrument]`.
+                CallPlace::Attribute { on: Some(_), .. } => None,
+                CallPlace::Items(owner)
+                | CallPlace::Derive { owner, .. }
+                | CallPlace::Attribute { owner, on: None } => match owner {
+                    MacroCallOwner::Module(module) => Some(module),
+                    // Only the block sees what is defined there.
                     MacroCallOwner::Impl(_)
                     | MacroCallOwner::Trait(_)
-                    | MacroCallOwner::Initializer(_),
-                )
-                | CallPlace::Type { .. } => None,
+                    | MacroCallOwner::Initializer(_) => None,
+                },
+                // It defines nothing.
+                CallPlace::Type { .. } => None,
             })
             .collect();
         let generics = generics_of_owners(graph);
@@ -1020,7 +1025,18 @@ impl<'a> Place<'a> {
         user: Place<'a>,
         skip: Option<ImportNodeId>,
     ) -> Result<Vec<Binding<'a>>, SynParserError> {
-        let mut seen = skip.into_iter().collect();
+        self.lookup_beside(name, namespace, user, &skip.into_iter().collect())
+    }
+
+    /// [`Self::lookup`] without the imports in `open`.
+    fn lookup_beside(
+        self,
+        name: &str,
+        namespace: Namespace,
+        user: Place<'a>,
+        open: &FxHashSet<ImportNodeId>,
+    ) -> Result<Vec<Binding<'a>>, SynParserError> {
+        let mut seen = open.clone();
         let mut place = self;
         loop {
             let found = place.lookup_once(name, namespace, &[user], &mut seen)?;

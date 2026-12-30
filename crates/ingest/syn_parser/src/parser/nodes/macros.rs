@@ -40,7 +40,6 @@ pub struct MacroCall {
     /// The macro, as written: `["std", "thread_local"]`.
     pub path: Vec<String>,
     pub place: CallPlace,
-    pub form: CallForm,
     /// The whole call. Of a derive its name, and of an attribute what is in its brackets. An attribute without a node
     /// has the item with it.
     pub span: ItemSpan,
@@ -55,6 +54,8 @@ pub struct MacroCall {
     /// If ploke knows what a procedural macro makes by rules of its own: the package and version whose source they were
     /// taken from, such as `serde_derive 1.0.230`. The version in `package` can differ.
     pub modelled_on: Option<String>,
+    /// The file that the call brings in, if it is an `include!`.
+    pub included: Option<IncludedFile>,
     /// What the call made: always for a type, and for items if some of it is not in the file.
     pub made_text: Option<String>,
     /// Which pieces of `made_text` stand in the call that is written in the file.
@@ -62,56 +63,58 @@ pub struct MacroCall {
     pub outcome: CallOutcome,
 }
 
-/// How a macro is called.
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CallForm {
-    /// `name! { .. }`
-    Bang,
-    /// An entry of the `#[derive(..)]` on this item. The impl that it makes follows from the item.
-    Derive(DeriveInputId),
-    /// `#[name(..)]` on this item. The macro replaces the item, and nobody but the macro knows with what. The node is
-    /// the item as it is written. `None`: there is no node. That is so for an `extern` block, for another
-    /// macro call, and for an item whose name occurs twice until the macro gives it another one.
-    Attribute(Option<AttributeInputId>),
+/// What a macro call stands for.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+pub enum CallPlace {
+    /// `name!`: items that belong to this.
+    Items(MacroCallOwner),
+    /// `name!`: a type.
+    Type {
+        owner: TypeOwner,
+        /// The type that the call makes. `None` if the call is not expanded: the type is then the call itself.
+        made: Option<OrdinaryTypeUseId>,
+    },
+    /// An entry of `#[derive(..)]`: impls beside the item.
+    Derive {
+        owner: MacroCallOwner,
+        /// The item that it is on. The impls follow from it.
+        on: DeriveInputId,
+    },
+    /// `#[name(..)]`: what replaces the item. Nobody but the macro knows what that is, and the node is the item as it is
+    /// written.
+    Attribute {
+        owner: MacroCallOwner,
+        /// `None`: there is no node. That is so for an `extern` block, for another macro call, and for an item whose
+        /// name occurs twice until the macro gives it another one.
+        on: Option<AttributeInputId>,
+    },
 }
 
-impl CallForm {
+impl CallPlace {
     pub fn kind_str(&self) -> &'static str {
         match self {
-            Self::Bang => "Bang",
-            Self::Derive(_) => "Derive",
-            Self::Attribute(_) => "Attribute",
+            Self::Items(_) => "Items",
+            Self::Type { .. } => "Type",
+            Self::Derive { .. } => "Derive",
+            Self::Attribute { .. } => "Attribute",
         }
     }
 
     /// The item that has the derive.
     pub fn derives_on(self) -> Option<DeriveInputId> {
         match self {
-            Self::Derive(on) => Some(on),
-            Self::Bang | Self::Attribute(_) => None,
+            Self::Derive { on, .. } => Some(on),
+            Self::Items(_) | Self::Type { .. } | Self::Attribute { .. } => None,
         }
     }
 
     /// The item that has the attribute.
     pub fn attribute_on(self) -> Option<AttributeInputId> {
         match self {
-            Self::Attribute(on) => on,
-            Self::Bang | Self::Derive(_) => None,
+            Self::Attribute { on, .. } => on,
+            Self::Items(_) | Self::Type { .. } | Self::Derive { .. } => None,
         }
     }
-}
-
-/// What a macro call stands for.
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
-pub enum CallPlace {
-    /// Items that belong to this.
-    Items(MacroCallOwner),
-    /// A type.
-    Type {
-        owner: TypeOwner,
-        /// The type that the call makes. `None` if the call is not expanded: the type is then the call itself.
-        made: Option<OrdinaryTypeUseId>,
-    },
 }
 
 /// The narrowest item that has a type: not the field or the parameter.
@@ -135,7 +138,9 @@ impl MacroCall {
     /// What the made items belong to, or the item that has the type.
     pub fn owner(&self) -> AnyNodeId {
         match self.place {
-            CallPlace::Items(owner) => owner.into(),
+            CallPlace::Items(owner)
+            | CallPlace::Derive { owner, .. }
+            | CallPlace::Attribute { owner, .. } => owner.into(),
             CallPlace::Type { owner, .. } => owner.into(),
         }
     }
@@ -158,6 +163,14 @@ pub struct UsedMacro {
 pub struct ReadFile {
     pub path: PathBuf,
     pub hash: FileHash,
+}
+
+/// The file of an `include!`, as it was when the call was expanded.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct IncludedFile {
+    pub path: PathBuf,
+    /// `None` if there was no such file.
+    pub hash: Option<FileHash>,
 }
 
 /// Bytes of a made text, and those of the file that they come from.
@@ -377,6 +390,34 @@ impl MacroNode {
     /// Whether this is a `macro_rules!` with `#[macro_export]`, which makes it an item of the root of its crate.
     pub fn is_exported(&self) -> bool {
         self.kind == MacroKind::DeclarativeMacro && self.visibility == VisibilityKind::Public
+    }
+
+    /// The name by which other crates use the macro. For a derive that is `Name` in `#[proc_macro_derive(Name, ..)]`, and
+    /// not the name of its function. `None` if the attribute has no name, which rustc refuses.
+    pub fn name_for_users(&self) -> Option<&str> {
+        let MacroKind::ProcedureMacro {
+            kind: ProcMacroKind::Derive,
+        } = self.kind
+        else {
+            return Some(&self.name);
+        };
+        let mut attributes = self.attributes.iter();
+        let derive = attributes.find(|attribute| attribute.name == "proc_macro_derive")?;
+        derive.args.first().map(String::as_str)
+    }
+
+    /// Of a derive: the attributes that it reads, from `#[proc_macro_derive(Name, attributes(..))]`.
+    pub fn derive_helpers(&self) -> Vec<String> {
+        let attributes = self.attributes.iter();
+        let derives = attributes.filter(|attribute| attribute.name == "proc_macro_derive");
+        let lists = derives.flat_map(|derive| derive.args.iter().skip(1));
+        let lists = lists.filter_map(|list| {
+            let names = list.strip_prefix("attributes")?.trim();
+            names.strip_prefix('(')?.strip_suffix(')')
+        });
+        let names = lists.flat_map(|names| names.split(','));
+        let names = names.map(|name| name.trim().trim_start_matches("r#").to_string());
+        names.filter(|name| !name.is_empty()).collect()
     }
 }
 
