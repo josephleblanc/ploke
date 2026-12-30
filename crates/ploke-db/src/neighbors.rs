@@ -159,7 +159,7 @@ fn read_address(
 }
 
 /// `Shape for Lamp`, or `Lamp` for an impl without a trait.
-fn impl_label(moment: Moment, id: Uuid) -> Result<String, DbError> {
+pub(crate) fn impl_label(moment: Moment, id: Uuid) -> Result<String, DbError> {
     let script = "?[self_type, trait_type] := id = $id, *impl{id, self_type, trait_type @ 'NOW'}";
     let rows = moment.rows(script, one_id(id))?;
     let [row] = rows.as_slice() else {

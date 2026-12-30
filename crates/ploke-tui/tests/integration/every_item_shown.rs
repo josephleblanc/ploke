@@ -87,6 +87,9 @@ async fn every_item_keeps_its_own_text_to_the_end() {
                     let note = format!("// Made by `make!` in line {line} of this file.");
                     (item.text.clone(), Some(note))
                 }
+                ItemText::Docs(item) => {
+                    panic!("no item of these kinds is found by its docs alone: {item:?}")
+                }
             };
             assert!(text.contains(item.name()), "{}: {text}", paths.canon);
             // A made text comes with a note above it

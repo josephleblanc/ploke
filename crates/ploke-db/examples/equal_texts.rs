@@ -91,21 +91,23 @@ fn items(db: &Database) -> Vec<Item> {
     let nodes = db.get_all_snippet_nodes().expect("items");
     nodes
         .into_iter()
-        .map(|node| match node {
-            ItemText::Made(item) => Item {
+        .filter_map(|node| match node {
+            // These have no vector
+            ItemText::Docs(_) => None,
+            ItemText::Made(item) => Some(Item {
                 id: item.id,
                 text: item.text,
                 made: true,
-            },
+            }),
             ItemText::InFile(item) => {
                 let read = || std::fs::read(&item.file_path).expect("a source file");
                 let file = files.entry(item.file_path.clone()).or_insert_with(read);
                 let text = &file[item.start_byte..item.end_byte];
-                Item {
+                Some(Item {
                     id: item.id,
                     text: String::from_utf8(text.to_vec()).expect("text"),
                     made: false,
-                }
+                })
             }
         })
         .collect()

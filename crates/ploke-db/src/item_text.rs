@@ -5,7 +5,8 @@ use std::path::PathBuf;
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability, UuidWrapper};
 use ploke_core::{
-    CallDoubt, CallPlace, EmbeddingData, ItemText, MadeItem, TrackingHash, file_hash::FileHash,
+    CallDoubt, CallPlace, EmbeddingData, ItemDocs, ItemText, MadeItem, TrackingHash,
+    file_hash::FileHash,
 };
 use uuid::Uuid;
 
@@ -55,7 +56,14 @@ pub fn place_in_file(item: ItemText) -> Result<EmbeddingData, DbError> {
             call: item.call.path,
             file: item.call.file_path,
         }),
+        ItemText::Docs(item) => Err(only_docs(&item)),
     }
+}
+
+fn only_docs(item: &ItemDocs) -> DbError {
+    let file = item.file_path.display();
+    let name = &item.name;
+    DbError::QueryExecution(format!("search has only the docs of `{name}` in {file}"))
 }
 
 pub(crate) fn items_of_type(
@@ -70,6 +78,7 @@ pub(crate) fn items_of_type(
         match item {
             ItemText::InFile(item) => v.push(item),
             ItemText::Made(item) => made.push(item),
+            ItemText::Docs(item) => return Err(only_docs(&item)),
         }
     }
     Ok(TypedEmbedData {

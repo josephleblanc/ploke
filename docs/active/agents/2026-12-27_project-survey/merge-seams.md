@@ -72,7 +72,7 @@ commit, so that each can be taken back alone.
 
 ## Can each part be built on?
 
-By reading the code and by tests that use several parts at once (`parts_together.rs` in `ploke-db` and `ploke-tui`): a
+By reading the code, and by tests that use several parts at once (`parts_together.rs` in `ploke-db` and `ploke-tui`): a
 workspace with macros, derives, `include!` and a build script in one member and their users in others, edited several times,
 saved and loaded. After each edit its rows, words and vectors equal those of a new index.
 
@@ -82,9 +82,11 @@ saved and loaded. After each edit its rows, words and vectors equal those of a n
 | traits | yes | `T::Out`, where the trait is in another package, has no link, only a cause: 148 times in ploke |
 | typecalls | yes | |
 | cache | yes | |
-| pace | yes | By reading. The last check for IDs that are there twice stays |
-| save | yes | Two checks were loosened in `18b777e39`; they are back since `5a533aa91` |
-| vectors | yes | Each search compares with every vector, so nothing is lost. The index is still made and held, though no search reads it: a question to the owner |
+| pace | yes | By reading, and all suites. Rows are laid out once and sorted; two rows with one key are still an error before anything is written |
+| save | yes | |
+| strict | yes | Each point is an error with a test. Two tests that expect an update beside an unloaded member are ignored until the owner decides (F124) |
+| onefile, first part | yes | One gap to the macros was left and is closed: parameters without a name in a trait that a macro or `include!` makes |
+| vectors | yes | Each search compares with every vector, so no item is lost. The time grows with the number of items: 125 ms for ploke with 384 numbers, 242 ms with 1,536. The index is still made and held, though no search reads it: a question to the owner |
 
 ## What to change first
 

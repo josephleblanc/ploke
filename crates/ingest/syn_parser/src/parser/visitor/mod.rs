@@ -1026,6 +1026,21 @@ fn made_file(text: &str, place: MadePlace) -> syn::Result<syn::File> {
 
 /// As [`made_file`], for edition 2015.
 fn made_file_syn1(text: &str, place: MadePlace) -> syn1::Result<syn1::File> {
+    let tokens: proc_macro2::TokenStream = text.parse()?;
+    around_made_syn1(tokens.clone(), place).or_else(|error| {
+        let named = match place.owner {
+            MacroCallOwner::Trait(_) => unnamed_params::name_in_trait(tokens),
+            _ => unnamed_params::name_them(tokens),
+        };
+        let file = named.and_then(|tokens| around_made_syn1(tokens, place).ok());
+        file.ok_or(error)
+    })
+}
+
+fn around_made_syn1(
+    tokens: proc_macro2::TokenStream,
+    place: MadePlace,
+) -> syn1::Result<syn1::File> {
     use syn1::parse::Parser as _;
     fn all<T: syn1::parse::Parse>(input: syn1::parse::ParseStream) -> syn1::Result<Vec<T>> {
         let mut parts = Vec::new();
@@ -1039,25 +1054,25 @@ fn made_file_syn1(text: &str, place: MadePlace) -> syn1::Result<syn1::File> {
             let mut around: syn1::ItemForeignMod = syn1::parse_quote!(
                 extern "C" {}
             );
-            around.items = all.parse_str(text)?;
+            around.items = all.parse2(tokens)?;
             syn1::Item::ForeignMod(around)
         }
-        MacroCallOwner::Module(_) => return syn1::parse_file(text),
+        MacroCallOwner::Module(_) => return syn1::parse2(tokens),
         MacroCallOwner::Impl(_) => {
             let mut around: syn1::ItemImpl = syn1::parse_quote!(impl Around {});
-            around.items = all.parse_str(text)?;
+            around.items = all.parse2(tokens)?;
             syn1::Item::Impl(around)
         }
         MacroCallOwner::Trait(_) => {
             let mut around: syn1::ItemTrait = syn1::parse_quote!(
                 trait Around {}
             );
-            around.items = all.parse_str(text)?;
+            around.items = all.parse2(tokens)?;
             syn1::Item::Trait(around)
         }
         MacroCallOwner::Initializer(_) => {
             let mut block: syn1::ExprBlock = syn1::parse_quote!({});
-            block.block.stmts = syn1::Block::parse_within.parse_str(text)?;
+            block.block.stmts = syn1::Block::parse_within.parse2(tokens)?;
             let mut around: syn1::ItemConst = syn1::parse_quote!(
                 const _: () = {};
             );
