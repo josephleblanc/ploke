@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use ploke_mbe::DerivePath;
 use proc_macro2::{Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use syn::spanned::Spanned as _;
@@ -1220,7 +1221,7 @@ impl<'a> Lowering<'a> {
     fn derives(&mut self, attributes: &[syn::Attribute]) -> Box<[PathId]> {
         let mut derives = Vec::new();
         for attribute in attributes {
-            if attribute.path().is_ident("derive") {
+            if DerivePath::has_some(std::slice::from_ref(attribute)) {
                 let parser =
                     syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated;
                 match attribute.parse_args_with(parser) {
