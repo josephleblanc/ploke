@@ -602,6 +602,18 @@ impl Database {
             .collect())
     }
 
+    /// The row of the open workspace. More than one is an error; only [`Self::keep_only_workspace`] may meet several.
+    fn only_workspace_row(&self) -> Result<Option<WorkspaceRow>, DbError> {
+        let mut rows = self.workspace_rows()?;
+        if rows.len() > 1 {
+            return Err(DbError::QueryExecution(format!(
+                "expected at most one workspace_metadata row, found {}",
+                rows.len()
+            )));
+        }
+        Ok(rows.pop())
+    }
+
     /// `at` is `ASSERT` or `RETRACT`.
     fn put_workspace_row(&self, row: WorkspaceRow, at: &str) -> Result<(), DbError> {
         let table = WorkspaceRow::table(vec![row]);
@@ -809,17 +821,20 @@ impl Database {
             return Ok(false);
         };
         let exported = WorkspaceRow::from_values(exported.clone());
-        let root = exported.root()?;
-        for mut row in self.workspace_rows()? {
-            if row.root()? == root {
-                for member in exported.roots_in(WorkspaceRow::MEMBERS)? {
-                    row.move_to(WorkspaceRow::MEMBERS, &member)?;
-                }
-                self.put_workspace_row(row, "ASSERT")?;
-                return Ok(true);
-            }
+        let Some(mut row) = self.only_workspace_row()? else {
+            self.put_workspace_row(exported, "ASSERT")?;
+            return Ok(true);
+        };
+        let members = exported.roots_in(WorkspaceRow::MEMBERS)?;
+        if members.is_empty() {
+            return Err(DbError::QueryExecution(
+                "exported workspace metadata had no member".into(),
+            ));
         }
-        self.put_workspace_row(exported, "ASSERT")?;
+        for member in members {
+            row.move_to(WorkspaceRow::MEMBERS, &member)?;
+        }
+        self.put_workspace_row(row, "ASSERT")?;
         Ok(true)
     }
 
@@ -883,21 +898,20 @@ impl Database {
         &self,
         removed_root_path: &str,
     ) -> Result<bool, DbError> {
-        let mut was_member = false;
-        for mut row in self.workspace_rows()? {
-            let members = row.roots_in(WorkspaceRow::MEMBERS)?;
-            if !members.contains(removed_root_path) {
-                continue;
-            }
-            was_member = true;
-            if members.len() == 1 {
-                self.put_workspace_row(row, "RETRACT")?;
-            } else {
-                row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
-                self.put_workspace_row(row, "ASSERT")?;
-            }
+        let Some(mut row) = self.only_workspace_row()? else {
+            return Ok(false);
+        };
+        let members = row.roots_in(WorkspaceRow::MEMBERS)?;
+        if !members.contains(removed_root_path) {
+            return Ok(false);
         }
-        Ok(was_member)
+        if members.len() == 1 {
+            self.put_workspace_row(row, "RETRACT")?;
+        } else {
+            row.move_to(WorkspaceRow::LEFT_OUT, removed_root_path)?;
+            self.put_workspace_row(row, "ASSERT")?;
+        }
+        Ok(true)
     }
 
     /// Read-only access via closure (keeps lock scope tiny).
@@ -1899,16 +1913,17 @@ impl Database {
         root: &Path,
         members: &[PathBuf],
     ) -> Result<Vec<String>, DbError> {
+        // Before the crates, since none is removed while there are several workspaces.
+        for row in self.workspace_rows()? {
+            if Path::new(&row.root()?) != root {
+                self.put_workspace_row(row, "RETRACT")?;
+            }
+        }
         let mut removed = Vec::new();
         for row in self.list_crate_context_rows()? {
             if !members.iter().any(|member| *member == *row.root_path) {
                 self.remove_namespace(row.namespace).await?;
                 removed.push(row.name);
-            }
-        }
-        for row in self.workspace_rows()? {
-            if Path::new(&row.root()?) != root {
-                self.put_workspace_row(row, "RETRACT")?;
             }
         }
         Ok(removed)
