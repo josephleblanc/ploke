@@ -5,17 +5,17 @@
 //! - The items of an `impl` belong to its type, or to the module if the type is not an item here.
 
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     path::PathBuf,
 };
 
-use cozo::{DataValue, ScriptMutability, UuidWrapper};
+use cozo::{DataValue, UuidWrapper};
 use uuid::Uuid;
 
 use crate::{
     Database, DbError, NodeType,
-    database::{to_string, to_uuid},
-    helpers::owner_label,
+    database::{to_string, to_string_list, to_uuid},
+    helpers::{Moment, owner_label, type_label},
     multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE, outer_rules},
 };
 
@@ -87,63 +87,141 @@ near[role, id] := parent[outer], inside[outer, id], not focus[id], role = 'sibli
 near[role, id] := focus[outer], inside[outer, id], role = 'child'
 
 wanted[id] := near[role, id]
+?[role, id, kind, name, path, file, owner] := near[role, id], address[id, kind, name, path, file, owner]
+"#
+);
+
+/// `address[id, kind, name, path, file, owner]` of each `wanted[id]` that `item[id, kind, name]` names, after
+/// [`ABOVE_WANTED_RULES`]. `owner` is its impl or trait.
+const ADDRESS_RULES: &str = r#"
 # For a module, its own path and file; otherwise those of the module around it
 is_module[id] := climbed[id], *module{id @ 'NOW'}
 module_of[id, module, owner] := wanted[id], is_module[id], module = id, owner = null
 module_of[id, module, owner] := wanted[id], not is_module[id], outer_of[id, module], is_module[module], owner = null
 module_of[id, module, owner] := wanted[id], outer_of[id, owner], not is_module[owner], outer_of[owner, module]
 file_of[id, path] := climbed[id], *file_mod{owner_id: id, file_path: path @ 'NOW'}
-
-?[role, id, kind, name, path, file, owner] := near[role, id], item[id, kind, name],
-  module_of[id, module, owner], *module{id: module, path @ 'NOW'}, in_file[id, file]
 in_file[id, path] := wanted[id], file_of[id, path]
 in_file[id, path] := above[id, file], file_of[file, path]
-"#
-);
+address[id, kind, name, path, file, owner] := item[id, kind, name],
+  module_of[id, module, owner], *module{id: module, path @ 'NOW'}, in_file[id, file]
+"#;
 
-/// The neighbors of an item, given its id. Imports are left out: a lookup cannot name them.
-pub fn neighbors(db: &Database, id: Uuid) -> Result<Neighbors, DbError> {
-    let kinds = NodeType::primary_and_assoc_nodes();
-    let items = kinds.map(|kind| {
+/// `item[id, kind, name]`: the kind and name of each `wanted[id]`.
+fn item_rules() -> String {
+    let items = NodeType::primary_and_assoc_nodes().map(|kind| {
         let table = kind.relation_str();
         format!(
             "item[id, kind, name] := wanted[id], *{table}{{id, name @ 'NOW'}}, kind = '{table}'\n"
         )
     });
-    let script = items.concat() + ABOVE_WANTED_RULES + RULES + COMPUTE_ONCE;
-    let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(id)))]);
-    let rows = db
-        .run_script(&script, params, ScriptMutability::Immutable)
-        .map_err(|e| DbError::Cozo(e.to_string()))?
-        .rows;
+    items.concat()
+}
+
+/// The names of impls and traits that were read before.
+type Labels = BTreeMap<Uuid, String>;
+
+/// Reads the columns of `address`.
+fn read_address(
+    moment: Moment,
+    row: &[DataValue],
+    labels: &mut Labels,
+) -> Result<(Uuid, ItemAddress), DbError> {
+    let [id, kind, name, path, file, owner] = row else {
+        unreachable!("an address has six columns")
+    };
+    let id = to_uuid(id)?;
+    let kind = to_string(kind)?;
+    let kinds = NodeType::primary_and_assoc_nodes().into_iter();
+    let mut kinds = kinds.chain([NodeType::Impl]);
+    let kind = kinds
+        .find(|known| known.relation_str() == kind)
+        .expect("the query takes its kinds from this list");
+    let mut module_path = to_string_list(path)?;
+    if *owner != DataValue::Null {
+        let owner = to_uuid(owner)?;
+        let label = match labels.entry(owner) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(new) => new.insert(owner_label(moment, owner)?),
+        };
+        module_path.push(label.clone());
+    }
+    let name = match kind {
+        NodeType::Impl => impl_label(moment, id)?,
+        _ => to_string(name)?,
+    };
+    let address = ItemAddress {
+        module_path,
+        name,
+        kind: kind.relation_str(),
+        file_path: PathBuf::from(to_string(file)?),
+    };
+    Ok((id, address))
+}
+
+/// `Shape for Lamp`, or `Lamp` for an impl without a trait.
+fn impl_label(moment: Moment, id: Uuid) -> Result<String, DbError> {
+    let script = "?[self_type, trait_type] := id = $id, *impl{id, self_type, trait_type @ 'NOW'}";
+    let rows = moment.rows(script, one_id(id))?;
+    let [row] = rows.as_slice() else {
+        return Err(DbError::NotFound);
+    };
+    let self_type = type_label(moment, to_uuid(&row[0])?)?;
+    Ok(match &row[1] {
+        DataValue::Null => self_type,
+        found => format!("{} for {self_type}", type_label(moment, to_uuid(found)?)?),
+    })
+}
+
+fn one_id(id: Uuid) -> BTreeMap<String, DataValue> {
+    BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(id)))])
+}
+
+/// The addresses of these items at that time. Imports have none, and items that were not there have none.
+pub(crate) fn addresses(
+    moment: Moment,
+    ids: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, ItemAddress>, DbError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let script = [
+        "wanted[id] <- $ids\n",
+        &item_rules(),
+        "item[id, kind, name] := wanted[id], *impl{id @ 'NOW'}, kind = 'impl', name = ''\n",
+        ABOVE_WANTED_RULES,
+        ADDRESS_RULES,
+        "?[id, kind, name, path, file, owner] := address[id, kind, name, path, file, owner]\n",
+        COMPUTE_ONCE,
+    ]
+    .concat();
+    let mut labels = Labels::new();
+    let rows = moment.rows(&script, Database::ids_param(ids))?;
+    rows.iter()
+        .map(|row| read_address(moment, row, &mut labels))
+        .collect()
+}
+
+/// The neighbors of an item, given its id. Imports are left out: a lookup cannot name them.
+pub fn neighbors(db: &Database, id: Uuid) -> Result<Neighbors, DbError> {
+    let script = [
+        &item_rules(),
+        ABOVE_WANTED_RULES,
+        ADDRESS_RULES,
+        RULES,
+        COMPUTE_ONCE,
+    ]
+    .concat();
+    let params = one_id(id);
+    let now = Moment::now(db);
+    let rows = now.rows(&script, params)?;
 
     let mut found = Neighbors::default();
-    let mut labels: BTreeMap<Uuid, String> = BTreeMap::new();
+    let mut labels = Labels::new();
     for row in rows {
-        let [role, _, kind, name, path, file, owner] = row.as_slice() else {
+        let [role, address @ ..] = row.as_slice() else {
             unreachable!("the query has seven columns")
         };
-        let kind = to_string(kind)?;
-        let kind = kinds
-            .into_iter()
-            .find(|known| known.relation_str() == kind)
-            .expect("the query takes its kinds from this list");
-        let segments = path.get_slice().unwrap_or(&[]).iter();
-        let mut module_path = segments.map(to_string).collect::<Result<Vec<_>, _>>()?;
-        if *owner != DataValue::Null {
-            let owner = to_uuid(owner)?;
-            let label = match labels.entry(owner) {
-                Entry::Occupied(known) => known.into_mut(),
-                Entry::Vacant(new) => new.insert(owner_label(db, owner)?),
-            };
-            module_path.push(label.clone());
-        }
-        let address = ItemAddress {
-            module_path,
-            name: to_string(name)?,
-            kind: kind.relation_str(),
-            file_path: PathBuf::from(to_string(file)?),
-        };
+        let (_, address) = read_address(now, address, &mut labels)?;
         match to_string(role)?.as_str() {
             "parent" => found.parents.push(address),
             "sibling" => found.siblings.push(address),

@@ -494,8 +494,16 @@ impl Database {
     pub fn type_link_gap(&self) -> Result<Option<TypeLinkGap>, DbError> {
         let stored = self.raw_query("::relations")?.rows;
         let stored: BTreeSet<_> = stored.iter().filter_map(|row| row[0].get_str()).collect();
-        let needed = ["type_use", "type_contains", "type_relation"];
-        let needed = needed.into_iter().chain([TypeUserSchema::RELATION]);
+        let needed = [
+            "type_use",
+            "type_contains",
+            "type_relation",
+            TypeUserSchema::RELATION,
+            "outside_link",
+            "outside_source",
+            "outside_user",
+        ];
+        let needed = needed.into_iter();
         let missing: Vec<_> = needed.filter(|table| !stored.contains(table)).collect();
         if !missing.is_empty() {
             return Ok(Some(TypeLinkGap::NoTables(missing)));

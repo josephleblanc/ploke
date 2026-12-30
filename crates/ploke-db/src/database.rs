@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, RwLock};
 use std::{ops::Deref, panic::Location, path::Path};
 
@@ -10,10 +10,12 @@ use crate::get_by_id::NodePaths;
 use crate::helpers::assoc_owner;
 use crate::item_text::{items_of_type, items_with_texts, place_in_file};
 use crate::multi_embedding::db_ext::{
-    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, METHOD_NODE_ANCESTOR_RULE,
+    ABOVE_WANTED_RULES, COMPUTE_ONCE, EmbeddingExt, FILE_CONTENTS_RULES, METHOD_NODE_ANCESTOR_RULE,
+    PendingItem,
 };
 use crate::multi_embedding::hnsw_ext::HnswExt;
 use crate::multi_embedding::schema::{EmbeddingSetExt as _, EmbeddingVector};
+use crate::multi_embedding::vector_index::{VectorIndex, is_index_table};
 use crate::result::get_pos;
 use cozo::{DataValue, Db, MemStorage, NamedRows, ScriptMutability, UuidWrapper, Vector};
 use itertools::Itertools;
@@ -367,6 +369,21 @@ impl Database {
         ids: &BTreeSet<Uuid>,
     ) -> Result<BTreeMap<String, NamedRows>, DbError> {
         Ok(Self::rows_to_write(&self.search_rows_of(ids)?, "RETRACT"))
+    }
+
+    /// Takes items whose vectors are retracted out of the vector index of each model, where they would take the
+    /// places of current ones. The tables of embeddings keep the vectors as history.
+    pub(crate) fn leave_index(&self, items: &BTreeSet<Uuid>) -> Result<(), DbError> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        for table in self.list_embedding_vector_relations()? {
+            let index = VectorIndex::of(self, &table);
+            if index.exists()? {
+                index.leave(items)?;
+            }
+        }
+        Ok(())
     }
 
     /// Writes rows of several tables in one transaction.
@@ -831,9 +848,7 @@ impl Database {
             return Ok(false);
         }
 
-        let script = format!("::hnsw drop {}", active_set.hnsw_rel_name());
-        self.run_script(&script, BTreeMap::new(), cozo::ScriptMutability::Mutable)
-            .map_err(DbError::from)?;
+        VectorIndex::of(self, active_set.rel_name.as_ref()).remove()?;
         Ok(true)
     }
 
@@ -1149,7 +1164,7 @@ impl Database {
         Ok(self
             .relations_vec()?
             .into_iter()
-            .filter(|r| !r.starts_with("compilation_unit"))
+            .filter(|r| !r.starts_with("compilation_unit") && !is_index_table(r))
             .collect())
     }
 
@@ -2306,6 +2321,8 @@ desc[id] := parent_of[id, parent], desc[parent]
             self.update_workspace_metadata_after_namespace_removal(&removed_root_path)?;
 
         let hnsw_invalidated = self.invalidate_active_hnsw_index()?;
+        // The indices of other models are still there
+        self.leave_index(&change.removed)?;
 
         Ok(NamespaceRemovalResult {
             removed_namespace: inventory.crate_context.namespace,
@@ -2644,6 +2661,31 @@ desc[id] := parent_of[id, parent], desc[parent]
             .get_nodes_ordered_for_set(nodes, &active_embedding_set)
     }
 
+    /// The vectors that these items have now in the active set. Items without one are left out.
+    pub fn current_vectors(
+        &self,
+        items: &BTreeSet<Uuid>,
+    ) -> Result<HashMap<Uuid, Vec<f32>>, DbError> {
+        if items.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let set = self.with_active_set(|set| set.clone())?;
+        let script = format!(
+            "wanted[node_id] <- $ids
+             ?[node_id, vector] := wanted[node_id], *{}{{ node_id, vector @ 'NOW' }}",
+            set.rel_name
+        );
+        let found =
+            self.run_script(&script, Self::ids_param(items), ScriptMutability::Immutable)?;
+        let of_row = |row: &Vec<DataValue>| match &row[1] {
+            DataValue::Vec(Vector::F32(parts)) => Ok((to_uuid(&row[0])?, parts.to_vec())),
+            other => Err(DbError::QueryExecution(format!(
+                "expected a vector of `F32`, found {other:?}"
+            ))),
+        };
+        found.rows.iter().map(of_row).collect()
+    }
+
     /// Retrieves ordered node metadata suitable for snippet reads without requiring embeddings.
     ///
     /// Search backends already return node ids. Dense search proves those ids through the active
@@ -2666,9 +2708,38 @@ desc[id] := parent_of[id, parent], desc[parent]
 
     /// Retrieves what is needed to read the code of every item that search covers, except whole files.
     pub fn get_all_snippet_nodes(&self) -> Result<Vec<ItemText>, PlokeError> {
-        let common = self.get_common_nodes()?;
-        let ids = common.rows.iter().map(|row| to_uuid(&row[0]));
-        self.get_item_texts_ordered(ids.collect::<Result<_, _>>()?)
+        Ok(items_with_texts(self, &self.all_items()?)?)
+    }
+
+    /// The row of every item that search covers, except whole files, as [`items_with_texts`] takes it.
+    pub(crate) fn all_items(&self) -> Result<QueryResult, DbError> {
+        self.raw_query(&Self::all_items_script())
+    }
+
+    fn all_items_script() -> String {
+        let item_rules = NodeType::primary_and_assoc_nodes()
+            .iter()
+            .map(|ty| {
+                let rows = ty.embeddable_rows("id, name, tracking_hash: hash, span");
+                format!("item[id, name, hash, span] := {rows}")
+            })
+            .join("\n");
+        // The row of a file lists all that is in it, so it is read once and not again for each item.
+        format!(
+            r#"
+{item_rules}
+wanted_file[file] := *file_mod{{owner_id: file @ 'NOW'}}
+{FILE_CONTENTS_RULES}
+file_row[file, file_path, file_hash, namespace] :=
+    *file_mod{{owner_id: file, file_path, file_hash, namespace @ 'NOW'}}
+?[id, name, file_path, file_hash, hash, span, namespace] :=
+    item[id, name, hash, span],
+    in_file[id, file],
+    id != file,
+    file_row[file, file_path, file_hash, namespace]
+{COMPUTE_ONCE}
+"#
+        )
     }
 
     /// Retrieves ordered snippet metadata, and for each item its file and its path. The path of a
@@ -2846,6 +2917,18 @@ batch[id, name, file_path, file_hash, hash, span, namespace, canon_path, orderin
         let less_flat_row = query_result.rows.first();
         tracing::info!("== \nmore_flat: {more_flat_row:?}\nless_flat: {less_flat_row:?}\n ==");
         Ok(items_of_type(self, &query_result.into(), node_type)?)
+    }
+
+    /// [`EmbeddingExt::list_pending`] for the active embedding set.
+    pub fn list_pending(&self) -> Result<Vec<PendingItem>, PlokeError> {
+        let active_set = self.with_active_set(|set| set.clone())?;
+        self.deref().list_pending(&active_set)
+    }
+
+    /// [`EmbeddingExt::read_pending`] for the active embedding set.
+    pub fn read_pending(&self, items: &[PendingItem]) -> Result<Vec<TypedEmbedData>, PlokeError> {
+        let active_set = self.with_active_set(|set| set.clone())?;
+        self.deref().read_pending(items, &active_set)
     }
 
     // TODO:migrate-multi-embed-full
@@ -3114,6 +3197,38 @@ batch[id, name, target_file, file_hash, hash, span, namespace, string_id] :=
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeSet, HashSet};
+
+    /// The row of a file lists all that is in the file. Until 2026-12-29 it was read again for each of these items,
+    /// so that the time grew with the square of the length of a file: 7 s for `ash`.
+    #[test]
+    fn the_row_of_a_file_is_read_once_for_all_its_items() -> Result<(), PlokeError> {
+        let db = Database::init_with_schema()?;
+        let plan = db.raw_query(&format!("::explain {{ {} }}", Database::all_items_script()))?;
+        let column = |name: &str| {
+            let found = plan.headers.iter().position(|head| head == name);
+            found.unwrap_or_else(|| panic!("no {name} in {:?}", plan.headers))
+        };
+        let (op, table) = (column("op"), column("ref"));
+        let rule_of = |row: &[DataValue]| {
+            (
+                row[column("stratum")].clone(),
+                row[column("rule_idx")].clone(),
+            )
+        };
+        let of_files = plan
+            .rows
+            .iter()
+            .filter(|row| row[table].get_str() == Some(":file_mod"));
+        let rules: Vec<_> = of_files.map(|row| rule_of(row)).collect();
+        assert_eq!(rules.len(), 2, "one rule for the IDs, one for the rest");
+        // A rule that joins the table with others reads a row again for each row that it is joined with.
+        let steps = plan.rows.iter().filter(|row| rules.contains(&rule_of(row)));
+        let joins: Vec<_> = steps
+            .filter(|row| row[op].get_str().is_some_and(|op| op.ends_with("join")))
+            .collect();
+        assert!(joins.is_empty(), "{joins:?}");
+        Ok(())
+    }
 
     use super::*;
     use crate::Database;

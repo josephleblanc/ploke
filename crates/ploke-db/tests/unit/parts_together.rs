@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ploke_db::macro_calls::users_to_read_again;
 use ploke_db::{Database, TypeContextSeed, to_uuid};
 use tempfile::TempDir;
 use uuid::Uuid;
@@ -32,9 +33,12 @@ macro_rules! lamp {
         impl $crate::parts::Shine for $name { fn shine(&self) {} }
     };
 }
-#[macro_export]
-macro_rules! offer { () => { pub use $crate::parts::deep::Wire; }; }
+mod offer;
 "#;
+
+/// In a file of its own, so that an edit of it leaves the file of `lamp!` as it was.
+const OFFER: &str =
+    "#[macro_export]\nmacro_rules! offer { () => { pub use $crate::parts::deep::Wire; }; }\n";
 
 const LAMPS: &str = r#"
 tools::lamp!(Lamp);
@@ -75,6 +79,7 @@ fn workspace() -> TempDir {
         write(root, &format!("{name}/Cargo.toml"), &manifest);
         write(root, &format!("{name}/src/lib.rs"), source);
     }
+    write(root, "tools/src/offer.rs", OFFER);
     folder
 }
 
@@ -163,6 +168,21 @@ fn turn(outcomes: &mut Outcomes, from: &str, old: &str, new: &str) {
     }));
 }
 
+/// Stores `tools`, and then each member that a rescan would read again for it.
+fn edited_macro(db: &Database, root: &Path) -> Vec<String> {
+    let tools = root.join("tools");
+    store(db, &tools);
+    let users = users_to_read_again(db, &[tools]).expect("users");
+    let users = users.iter().map(|user| {
+        store(db, user);
+        let name = user.file_name().expect("a folder");
+        name.to_string_lossy().into_owned()
+    });
+    let mut users: Vec<_> = users.collect();
+    users.sort();
+    users
+}
+
 /// One database follows all edits. After each it has the rows of a new one, though only the members that Cargo would build
 /// again for their own text or macros are stored again. The links of the others have to follow by themselves.
 #[test]
@@ -204,9 +224,7 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
         "pub switch: $crate::Switch",
         "pub wire: $crate::parts::deep::Wire",
     );
-    for member in ["tools", "lamps", "room"] {
-        store(&db, &root.join(member));
-    }
+    assert_eq!(edited_macro(&db, root), ["lamps", "room"]);
     let switch = (
         "tools::Switch".into(),
         "Ordinary".into(),
@@ -227,15 +245,9 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
     assert_eq!(impls(&db, "lamps"), made);
 
     // The macro passes on another struct by the same name. `room` sees that through `lamps`, and is not stored.
-    edit(
-        root,
-        "tools",
-        "pub use $crate::parts::deep::Wire;",
-        "pub use $crate::parts::deep::Rope as Wire;",
-    );
-    for member in ["tools", "lamps"] {
-        store(&db, &root.join(member));
-    }
+    let offer = OFFER.replace("deep::Wire", "deep::Rope as Wire");
+    write(root, "tools/src/offer.rs", &offer);
+    assert_eq!(edited_macro(&db, root), ["lamps"]);
     let rope = "struct crate::deep::Rope";
     assert!(lamps.remove(&(
         "tools::parts::deep::Wire".into(),
@@ -320,6 +332,25 @@ fn a_library_with_a_name_of_its_own_is_linked() {
         ("kit::parts::Shine", "Trait", "trait crate::Shine"),
     ]);
     assert_same(outcomes_of(&index(root), "lamps"), expected);
+}
+
+/// `room` calls `lamp!`, which stays as it was in a file that changes. Its items are right, so nothing reads it again.
+#[test]
+#[ignore = "`used_macro.file_hash` of `room` stays old: if `tools` is unloaded later, `room` is read again for nothing"]
+fn an_edit_beside_a_macro_leaves_the_rows_of_a_new_database() {
+    let folder = workspace();
+    let root = folder.path();
+    let db = index(root);
+    edit(
+        root,
+        "tools",
+        "pub struct Switch;",
+        "pub struct Switch; pub struct Plug;",
+    );
+    store(&db, &root.join("tools"));
+    let users = users_to_read_again(&db, &[root.join("tools")]).expect("users");
+    assert_eq!(users, [] as [std::path::PathBuf; 0]);
+    assert_like_new(&db, root);
 }
 
 /// As in `serde`: one name is a trait, and a derive that comes from another member under the name of its attribute.

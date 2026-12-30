@@ -55,11 +55,11 @@ use compilation_unit::{
     CompilationUnitEnabledNodeSchema, CompilationUnitMetaSchema, CompilationUnitSchema,
 };
 use cozo::{Db, MemStorage, ScriptMutability};
-use crate_node::{CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
+use crate_node::{BuildScriptSchema, CrateContextSchema, CrateIds, WorkspaceMetadataSchema};
 use edges::SyntacticRelationSchema;
 use edges::{TypeContainsSchema, TypeRelationSchema, TypeUseSchema, TypeUserSchema};
 use itertools::Itertools;
-use macro_calls::{ItemOfCallSchema, MacroCallSchema, MacroGapSchema};
+use macro_calls::{ItemOfCallSchema, MacroCallSchema, MacroGapSchema, UsedMacroSchema};
 use meta::Bm25MetaSchema;
 use secondary_nodes::*;
 use std::collections::BTreeMap;
@@ -111,6 +111,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     MacroCallSchema::create_and_insert_schema(db)?;
     MacroGapSchema::create_and_insert_schema(db)?;
     ItemOfCallSchema::create_and_insert_schema(db)?;
+    UsedMacroSchema::create_and_insert_schema(db)?;
     UnreadItemSchema::create_and_insert_schema(db)?;
     ModuleNodeSchema::create_and_insert_schema(db)?;
     StaticNodeSchema::create_and_insert_schema(db)?;
@@ -142,6 +143,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
 
     // -- crate_context --
     CrateContextSchema::create_and_insert_schema(db)?;
+    BuildScriptSchema::create_and_insert_schema(db)?;
     CrateIds::create(db)?;
     WorkspaceMetadataSchema::create_and_insert_schema(db)?;
 
