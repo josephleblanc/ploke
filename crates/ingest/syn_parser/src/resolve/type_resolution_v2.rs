@@ -458,7 +458,8 @@ impl<'a> TypeRelationResolver<'a> {
         if self.param_at_start(context, path).is_some() {
             return Ok(Cause::NeedsTypes);
         }
-        if self.is_primitive(path, self.user(context, module))? {
+        let user = self.user(context, module);
+        if self.is_primitive(path, user)? || self.is_beside_module(path, user)? {
             return Ok(Cause::Builtin);
         }
         if let Some(id) = self.const_param(context, path) {
@@ -609,6 +610,33 @@ impl<'a> TypeRelationResolver<'a> {
                 .iter()
                 .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
         }))
+    }
+
+    /// The same where the import of the module leads to the standard library through others:
+    /// `extern crate alloc as heap; use heap::str;`. Only for a whole type: `str::from_utf8` starts in the module.
+    fn is_beside_module(&self, path: &[String], user: Place<'_>) -> Result<bool, SynParserError> {
+        let [name] = path else {
+            return Ok(false);
+        };
+        if !BUILTIN_TYPES.contains(&name.as_str()) {
+            return Ok(false);
+        }
+        for binding in user.lookup(name, Namespace::Type, user, None)? {
+            let (true, Some(PrimaryNodeId::Import(id))) =
+                (binding.items.is_empty(), binding.id.item())
+            else {
+                return Ok(false);
+            };
+            let ends = self.names.ends_of_import(id)?;
+            let is_std = |path: &Vec<String>| match path.first() {
+                Some(root) => ["std", "core", "alloc"].contains(&root.as_str()),
+                None => false,
+            };
+            if ends.is_empty() || !ends.iter().all(is_std) {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
 
     /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in

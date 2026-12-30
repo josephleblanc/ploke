@@ -25,6 +25,7 @@ deref	door	<L as std::ops::Deref>::deref; door; main; start
 index	door	<L as std::ops::Index<u8>>::index; door; main; start
 macro_in_body	door	door; main; start
 macro_makes_fn_in_body	door	door; main; start; start::run
+macro_not_expanded	door	<! as std::sys::thread_local::native::lazy::DestroyedState>::register_dtor::<()>; door; main; start; start::A::__rust_std_internal_init_fn; start::A::{constant#0}::{closure#1}; start::A::{constant#0}::{closure#1}::{closure#0}; start::{closure#0}
 path_attr	door	door; main; other::go; start
 cfg_pair	door	door; go; main; start
 cfg_off_statement	-	main; start

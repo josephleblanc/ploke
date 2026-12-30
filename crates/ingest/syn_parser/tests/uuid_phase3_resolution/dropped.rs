@@ -252,10 +252,10 @@ fn what_a_closure_takes() {
             "&a | a",
         ),
         ("fn ask(a: String) { let _ = || { made!(a) }; }", " ?"),
-        // The macro means the `a` before it. Once calls in code are expanded, this has to be `a`.
+        // The macro means the `a` before it.
         (
             "fn ask(a: String) { macro_rules! own { () => { drop(a) } } let _ = || { own!() }; }",
-            " ?",
+            "a",
         ),
         // It is another `a` in the closure. The scopes are not looked at, so this says too much.
         (

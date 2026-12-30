@@ -1,12 +1,13 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
+use super::known::StdItem;
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
 
 /// An item of the standard library that ploke knows, by its place in [`super::known`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct StdId(pub(super) u16);
+pub struct StdId(pub(super) u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeKey {
@@ -30,7 +31,7 @@ pub enum TraitKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ParamKey {
     Own(GenericParamNodeId),
-    Std(u16),
+    Std(u32),
     /// `Self` in this trait.
     SelfOf(Box<TraitKey>),
     /// The type behind `dyn Shape`, in the bounds of [`Ty::Object`].
@@ -83,6 +84,8 @@ pub enum OpaqueId {
     Written(AnyTypeId),
     /// What an `async fn` gives before `.await`.
     Async(AnyNodeId),
+    /// `impl Shape` in the standard library.
+    Std(u32),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -156,6 +159,8 @@ pub enum Doubt {
     /// What runs if a value of this type is dropped. The type does not say it: only the caller, the value or another package
     /// does.
     Dropped(Ty),
+    /// What this function of `std` takes. The hand-written list does not say it.
+    Signature(StdItem),
     /// The question leads to the same one about another type that is still looked for.
     Circle,
     /// Everything is known, and there is no such method or field. The code compiles, so ploke has a fault here, or was asked
@@ -443,6 +448,14 @@ impl Goal {
             Goal::Equal(of, ty) => Goal::Equal(of.rebuild(parts), (parts.ty)(ty)),
             Goal::Unknown(doubt) => Goal::Unknown(doubt.clone()),
         }
+    }
+
+    /// The goal with each type directly in it changed.
+    pub(super) fn each(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
+        self.rebuild(&Parts {
+            ty: change,
+            value: &Const::clone,
+        })
     }
 
     pub(super) fn replace(&self, put: PutIn<'_>) -> Goal {

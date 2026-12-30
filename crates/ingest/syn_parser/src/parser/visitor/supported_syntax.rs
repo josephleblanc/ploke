@@ -9,14 +9,17 @@ use quote::ToTokens;
 use syn::Token;
 use syn::parse::{ParseStream, Parser};
 
-use super::cfg_evaluator::parse_condition;
+use super::cfg_evaluator::{ActiveCfg, parse_condition};
+use crate::parser::std_source::effect_of;
 use crate::parser::utils::{convert_attribute_syn1_to_syn2, unread, variadic_name, variadic_param};
 
 const UNSTABLE_CONST: &str = "`~const` is unstable";
 
 /// Keeps the first error found, and the conditions of `cfg` and `cfg_attr` on items.
 #[derive(Default)]
-struct Check {
+struct Check<'c> {
+    /// `None` if only the syntax counts.
+    active_cfg: Option<&'c ActiveCfg>,
     error: Option<syn::Error>,
     conditions: Vec<Expression>,
     block_depth: usize,
@@ -32,7 +35,11 @@ pub(in crate::parser) struct Checked {
     pub(super) has_type_calls: bool,
 }
 
-impl Check {
+impl Check<'_> {
+    fn is_std(&self) -> bool {
+        self.active_cfg.is_some_and(ActiveCfg::is_std)
+    }
+
     fn reject(&mut self, tokens: impl ToTokens, reason: &str) {
         self.error.get_or_insert_with(|| {
             let source = tokens.to_token_stream().to_string();
@@ -60,10 +67,21 @@ impl Check {
     }
 
     fn check_cfg(&mut self, attribute: &syn::Attribute) {
+        if self.is_std() {
+            let names = attribute.path().segments.iter();
+            let names: Vec<_> = names.map(|name| name.ident.to_string()).collect();
+            if effect_of(&names).is_none() {
+                return self.reject(attribute, "unknown attribute");
+            }
+        }
         let has_attributes = attribute.path().is_ident("cfg_attr");
         if !attribute.path().is_ident("cfg") && !has_attributes {
             return;
         }
+        let read = |condition: &str| match self.active_cfg {
+            Some(active_cfg) => active_cfg.read(condition),
+            None => parse_condition(condition).map(Some),
+        };
         let parsed = match &attribute.meta {
             syn::Meta::List(list) => {
                 let is_end = |token: &TokenTree| {
@@ -72,15 +90,27 @@ impl Check {
                 };
                 let tokens = list.tokens.clone().into_iter();
                 let condition: TokenStream = tokens.take_while(|token| !is_end(token)).collect();
-                parse_condition(&condition.to_string())
+                read(&condition.to_string())
             }
             _ => Err("expected `(...)`".to_string()),
         };
         match parsed {
-            Ok(condition) if self.block_depth == 0 => self.conditions.push(condition),
+            Ok(condition) if self.block_depth == 0 => self.conditions.extend(condition),
             Ok(_) => {}
             Err(reason) => self.reject(attribute, &format!("unsupported condition ({reason})")),
         }
+    }
+
+    /// Whether this version of the standard library does not have an item with these attributes.
+    fn is_left_out(&self, attributes: &[syn::Attribute]) -> bool {
+        let Some(active_cfg) = self.active_cfg.filter(|active_cfg| active_cfg.is_std()) else {
+            return false;
+        };
+        let mut conditions = attributes.iter().filter_map(|attribute| {
+            let list = attribute.meta.require_list().ok()?;
+            list.path.is_ident("cfg").then(|| list.tokens.to_string())
+        });
+        conditions.any(|condition| matches!(active_cfg.decide(&condition, false), Ok((false, _))))
     }
 
     fn finish(self) -> Result<Checked, syn::Error> {
@@ -93,8 +123,23 @@ impl Check {
 }
 
 /// Checks a file parsed for edition 2018 or later.
+#[cfg(any(test, not(feature = "cfg_eval")))]
 pub(in crate::parser) fn check_file(file: &syn::File) -> Result<Checked, syn::Error> {
     let mut check = Check::default();
+    syn::visit::Visit::visit_file(&mut check, file);
+    check.finish()
+}
+
+/// The same, with the names in conditions. In the standard library nothing may be left that `syn` returns as plain
+/// tokens: ploke would not see it.
+pub(super) fn check_file_for(
+    active_cfg: &ActiveCfg,
+    file: &syn::File,
+) -> Result<Checked, syn::Error> {
+    let mut check = Check {
+        active_cfg: Some(active_cfg),
+        ..Check::default()
+    };
     syn::visit::Visit::visit_file(&mut check, file);
     check.finish()
 }
@@ -153,7 +198,86 @@ pub(in crate::parser) fn known_foreign_item(
     }
 }
 
-/// The same for edition 2015.
+/// What `syn` returns as plain tokens, and only the standard library has.
+pub(super) enum StdItem {
+    Macro(MacroItem),
+    /// `#[rustc_intrinsic] fn name();`: the compiler has the body. The one here is empty. That it is none is only said
+    /// by the attribute, which is required.
+    Intrinsic(Box<syn::ItemFn>),
+}
+
+impl StdItem {
+    pub fn read(item: &TokenStream) -> Option<Self> {
+        if let Some(definition) = MacroItem::read(item) {
+            return Some(Self::Macro(definition));
+        }
+        let parse = |input: ParseStream| {
+            let attrs = input.call(syn::Attribute::parse_outer)?;
+            let (vis, sig) = (input.parse()?, input.parse()?);
+            let end: Token![;] = input.parse()?;
+            let mut braces =
+                proc_macro2::Group::new(proc_macro2::Delimiter::Brace, TokenStream::new());
+            braces.set_span(end.span);
+            let block = Box::new(syn::parse2(TokenTree::from(braces).into())?);
+            Ok(syn::ItemFn {
+                attrs,
+                vis,
+                sig,
+                block,
+            })
+        };
+        let function = parse.parse2(item.clone()).ok()?;
+        let mut paths = function.attrs.iter().map(syn::Attribute::path);
+        let is_intrinsic = paths.any(|path| path.is_ident("rustc_intrinsic"));
+        is_intrinsic.then(|| Self::Intrinsic(Box::new(function)))
+    }
+}
+
+/// `macro name(..) { .. }`, or `macro name { (..) => { .. } .. }`. Only the standard library has them. `syn` returns
+/// them as plain tokens.
+pub(super) struct MacroItem {
+    pub attrs: Vec<syn::Attribute>,
+    pub vis: syn::Visibility,
+    pub name: syn::Ident,
+    /// What stands after the name.
+    pub body: String,
+    /// The matcher and the body of the only rule, or what stands in the brackets around several, by its bytes.
+    pub rules: std::ops::Range<usize>,
+}
+
+impl MacroItem {
+    pub fn read(item: &TokenStream) -> Option<Self> {
+        let parse = |input: ParseStream| {
+            let attrs = input.call(syn::Attribute::parse_outer)?;
+            let vis = input.parse()?;
+            input.parse::<Token![macro]>()?;
+            let name = input.parse()?;
+            let first: proc_macro2::Group = input.parse()?;
+            let (open, close) = (first.span_open(), first.span_close());
+            let (body, rules) = match input.is_empty() {
+                true => {
+                    let rules = open.byte_range().end..close.byte_range().start;
+                    (first.to_string(), rules)
+                }
+                false => {
+                    let second: proc_macro2::Group = input.parse()?;
+                    let end = second.span_close().byte_range().end;
+                    (format!("{first} {second}"), open.byte_range().start..end)
+                }
+            };
+            Ok(Self {
+                attrs,
+                vis,
+                name,
+                body,
+                rules,
+            })
+        };
+        parse.parse2(item.clone()).ok()
+    }
+}
+
+/// As [`known_foreign_item`], for edition 2015.
 pub(super) fn known_foreign_item_syn1(item: &syn1::ForeignItem) -> Option<syn1::ForeignItem> {
     use syn1::ForeignItem::*;
     matches!(item, Fn(_) | Static(_) | Type(_) | Macro(_)).then(|| item.clone())
@@ -204,11 +328,40 @@ pub(super) fn is_without_body_syn1(method: &syn1::ImplItemMethod) -> bool {
     matches!(last, Some(TokenTree::Punct(_)))
 }
 
-impl<'ast> syn::visit::Visit<'ast> for Check {
+impl<'ast> syn::visit::Visit<'ast> for Check<'_> {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        match item {
+            syn::Item::Verbatim(tokens) if self.is_std() => match StdItem::read(tokens) {
+                Some(StdItem::Macro(definition)) => {
+                    for attribute in &definition.attrs {
+                        self.visit_attribute(attribute);
+                    }
+                }
+                Some(StdItem::Intrinsic(function)) => self.visit_item_fn(&function),
+                None => self.reject(item, "unsupported item"),
+            },
+            // rustc does not look at the conditions in there either. Those of the tests are declared nowhere.
+            syn::Item::Mod(module) if self.is_left_out(&module.attrs) => {}
+            _ => syn::visit::visit_item(self, item),
+        }
+    }
+
+    fn visit_trait_item(&mut self, item: &'ast syn::TraitItem) {
+        match item {
+            syn::TraitItem::Verbatim(_) if self.is_std() => {
+                self.reject(item, "unsupported item in a trait")
+            }
+            _ => syn::visit::visit_trait_item(self, item),
+        }
+    }
+
     fn visit_impl_item(&mut self, item: &'ast syn::ImplItem) {
         let syn::ImplItem::Verbatim(tokens) = item else {
             return syn::visit::visit_impl_item(self, item);
         };
+        if self.is_std() {
+            return self.reject(item, "unsupported item in an impl");
+        }
         if let Some(method) = BareMethod::read(tokens) {
             for attribute in &method.attrs {
                 self.visit_attribute(attribute);
@@ -280,7 +433,7 @@ impl<'ast> syn::visit::Visit<'ast> for Check {
     }
 }
 
-impl<'ast> syn1::visit::Visit<'ast> for Check {
+impl<'ast> syn1::visit::Visit<'ast> for Check<'_> {
     fn visit_foreign_item(&mut self, item: &'ast syn1::ForeignItem) {
         match known_foreign_item_syn1(item) {
             Some(_) => syn1::visit::visit_foreign_item(self, item),

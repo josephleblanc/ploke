@@ -394,6 +394,16 @@ fn what_is_not_read() {
             "{code}"
         );
     }
+    // rustc refuses `Copy` if a field has none.
+    let copied = "#[derive(Clone, Copy)] pub struct Lamp<T>(other::Gas, T);";
+    assert_eq!(
+        answer(&format!("{copied} pub fn ask(x: Lamp<u8>) {{}}")),
+        ""
+    );
+    assert_eq!(
+        answer(&format!("{copied} pub fn ask(x: Lamp<String>) {{}}")),
+        format!(" | {gas}")
+    );
     for (code, expected) in [
         // There is only one `Drop`, so no macro call can make another.
         ("pub struct Lamp; other::make!(Lamp);", "Lamp"),
