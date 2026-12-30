@@ -288,27 +288,10 @@ for a more fuzzy search."#
             &params.item_name,
         )?;
         resolved_edges.retain(|edge| edge.source_id == resolved_item_id);
-        let tool_results = ctx
-            .state
-            .io_handle
-            .show_items(found.nodes)
-            .await
-            .map_err(|e| {
-                ploke_error::Error::Internal(InternalError::CompilerError(format!(
-                    "io channel error: {e}"
-                )))
-            })?;
-        let mut tool_results_iter = tool_results.into_iter();
-        let snippet_result = tool_results_iter.next().ok_or_else(|| {
-            ploke_error::Error::Internal(InternalError::CompilerError(
-                "show_items returned no results".to_string(),
-            ))
+        let item = found.nodes.into_iter().next().ok_or_else(|| {
+            ploke_error::Error::Internal(InternalError::CompilerError("no item".to_string()))
         })?;
-        let snippet = snippet_result.map_err(|e| {
-            ploke_error::Error::Internal(InternalError::CompilerError(format!(
-                "failed to read snippet: {e}"
-            )))
-        })?;
+        let snippet = lookup_support::show_item(&ctx.state.io_handle, item).await?;
         let concise_context = ConciseContext {
             id: resolved_item_id,
             file_path: NodeFilepath::new(rel_path.display().to_string()),

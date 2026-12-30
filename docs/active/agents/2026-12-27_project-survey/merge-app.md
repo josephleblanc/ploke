@@ -9,7 +9,7 @@ Lane `app` of [the merge](MERGE.md). Checks type commands into the real app, wit
 
 ## Lane `leftapp`, 2026-12-30
 
-320 of 323 are right on `70f8d5639`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`). D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
+319 of 323 are right on `c035397b0`. Wrong: D4 (3 checks, needs a dependency for globs: none that does this is in `Cargo.lock`), and D28.3: a run during which a file is saved fails, see below. D18.2 is right since the repair of lane `vectors` is merged; it depended on chance before, and was run once here. D5.2 was changed: `/workspace update` beside an unloaded member is refused again (lane `strict`), so the check wants that (D5.8), and that the scan before the next message reads the edit. In `results.tsv`, the older versions have `-` for D26 to D36, which were not run there. D1.11 was not run again (its data is not in git) and is not counted.
 
 Repaired, each with a test in the suites:
 
@@ -33,15 +33,18 @@ Found by reading, repaired with these: a paused run would have skipped items; a 
 | A run that found fewer items than it counted at its start ended as cancelled, shown as `Indexing failed`. Only in the first run of a session, since the items of all runs were added up | Failed, in each run: `` N items were deleted while indexing ran; run `/index` again `` | Completed, with a note |
 | A cancelled run was shown as `Indexing failed` | `Indexing cancelled`, with the number of items left | |
 
-Left, the worst first:
+Repaired after that, from the list of what was left:
 
-1. `code_item_lookup` gives an item whole, whatever its size: 409,060 bytes for a table of 60,000 numbers (D33.3), so about 100,000 tokens to the model. Search cuts its parts, `read_file` stops at 32 KiB.
-2. A member that was deleted: each message repeats the parse error of it, with the advice to run `cargo check`. What helps is `/index`; the warning of D31.1 says so once.
-3. A package that did not parse when it was first indexed, and is repaired then: the next message does not read it, and nothing says that `/index` is needed (D32.6).
-4. Without a package, the search tool answers with an error about a missing table of vectors (D35.8).
-5. `/index crate <name>` where there is none says `Internal state error` (D35.7).
-6. A failed run says `Temporary stopgap; fix the underlying setup issue before the next release`, also if only the embedding service is down (D36.1).
-7. `#![doc = include_str!(..)]` is not read, and docs of `use` items are stored and not searched.
+| Checks | Before | After |
+|---|---|---|
+| D33.3 | `code_item_lookup` and `code_item_edges` gave an item whole: 409,060 bytes for a table of 60,000 numbers | Cut at 32 KiB, as `read_file` is, at the end of a line. The last line says how much is shown and with which `start_line` `read_file` goes on. For an item that a macro made, that no file has the rest |
+| D32.6 | A package that did not parse when it was indexed was not read by later messages, and nothing said so | The next message says it once, with the command |
+| D31.4 | A deleted member repeated a parse error with the advice to run `cargo check` | Still an error at each message: the package is not there any more, and `/index` reads the workspace without it |
+| D35.7 | `/index crate <name>` said `Internal state error` | No such crate is loaded, and there is no such folder |
+| D36.1 | `Temporary stopgap; fix the underlying setup issue before the next release` | `Indexing failed: <cause>`. The old text is still in the log. The test that wanted its words compares the whole message now |
+| D35.8 | The search tool without a package named a missing table | `No workspace is loaded.` (by the merge, not by this lane) |
+
+Left: `#![doc = include_str!(..)]` is not read, and docs of `use` items are stored and not searched.
 
 ## Merged at `2fe536c83`, 2026-12-30 02:12
 
