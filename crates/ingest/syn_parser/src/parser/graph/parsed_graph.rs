@@ -885,7 +885,7 @@ impl ParsedCodeGraph {
             .collect();
 
         self.graph.macro_calls.retain(|call| {
-            let is_pruned = |ids: &HashSet<AnyNodeId>| ids.contains(&call.owner());
+            let is_pruned = |ids: &FxHashSet<AnyNodeId>| ids.contains(&call.owner());
             !is_pruned(&pruned_item_ids) && !is_pruned(&pruned_items.pruned_item_ids)
         });
         self.graph
