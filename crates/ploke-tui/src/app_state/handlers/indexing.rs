@@ -3,8 +3,8 @@ use std::sync::Arc;
 #[cfg(feature = "test_harness")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use ploke_embed::indexer::{IndexStatus, IndexingStatus};
-use tokio::sync::mpsc;
+use ploke_embed::indexer::{IndexStatus, IndexerCommand, IndexingStatus};
+use tokio::sync::watch;
 use uuid::Uuid;
 
 use crate::EventBus;
@@ -51,6 +51,20 @@ fn emit_indexing_failed_status(
     });
 }
 
+/// What a new run is to do: the same as those that go on or wait, unless they were cancelled.
+async fn join_runs(state: &AppState) -> watch::Receiver<IndexerCommand> {
+    let mut control = state.indexing_control.lock().await;
+    let runs = control.as_ref().filter(|control| {
+        control.receiver_count() > 0 && *control.borrow() != IndexerCommand::Cancel
+    });
+    if let Some(runs) = runs {
+        return runs.subscribe();
+    }
+    let (sender, receiver) = watch::channel(IndexerCommand::Resume);
+    *control = Some(sender);
+    receiver
+}
+
 pub async fn index_workspace(
     state: &Arc<AppState>,
     event_bus: &Arc<EventBus>,
@@ -66,7 +80,7 @@ pub async fn index_workspace(
             MessageKind::SysInfo,
         )
     };
-    let (control_tx, control_rx) = tokio::sync::mpsc::channel(4);
+    let control_rx = join_runs(state).await;
 
     let stopgap_pathbuf = target_dir.clone().map(|p| p.as_path().to_path_buf());
 
@@ -227,15 +241,28 @@ pub async fn index_workspace(
 
     let event_bus_clone = event_bus.clone();
     let progress_tx = Arc::clone(&event_bus.index_tx);
-    let progress_rx = event_bus.index_subscriber();
 
-    let state_arc = state.indexer_task.as_ref().map(Arc::clone);
-    if let Some(indexer_task) = state_arc
-        && let Ok((callback_manager, db_callbacks, unreg_codes_arc, shutdown)) =
-            ploke_db::CallbackManager::new_bounded(Arc::clone(&indexer_task.db), 1000)
+    let Some(indexer_task) = state.indexer_task.as_ref().map(Arc::clone) else {
+        return;
+    };
+    let _turn = match indexer_task.turn.try_lock() {
+        Ok(turn) => turn,
+        Err(_) => {
+            // The run before this one may take long, and what changed is to be found by its words until then.
+            if let Err(error) = indexer_task.rebuild_keywords().await {
+                tracing::warn!("Word search does not have the last changes yet: {error}");
+            }
+            indexer_task.turn.lock().await
+        }
+    };
+    // From here on, so that the reports of the run before are not taken for those of this one
+    let progress_rx = event_bus.index_subscriber();
+    if let Ok((callback_manager, db_callbacks, unreg_codes_arc, shutdown)) =
+        ploke_db::CallbackManager::new_bounded(Arc::clone(&indexer_task.db), 1000)
     {
         let counter = callback_manager.clone_counter();
         let callback_handler = std::thread::spawn(move || callback_manager.run());
+        let indexer_task = Arc::clone(&indexer_task);
         let res = tokio::spawn(async move {
             let indexing_result = ploke_embed::indexer::IndexerTask::index_workspace(
                 indexer_task,
@@ -479,24 +506,38 @@ mod tests {
     }
 }
 
-pub async fn pause(state: &Arc<AppState>) {
-    if let Some(ctrl) = &mut *state.indexing_control.lock().await {
-        let _ = ctrl.send(ploke_embed::indexer::IndexerCommand::Pause).await;
-    }
+pub async fn pause(state: &Arc<AppState>, event_bus: &Arc<EventBus>) {
+    tell_runs(state, event_bus, IndexerCommand::Pause).await;
 }
 
-pub async fn resume(state: &Arc<AppState>) {
-    if let Some(ctrl) = &mut *state.indexing_control.lock().await {
-        let _ = ctrl
-            .send(ploke_embed::indexer::IndexerCommand::Resume)
-            .await;
-    }
+pub async fn resume(state: &Arc<AppState>, event_bus: &Arc<EventBus>) {
+    tell_runs(state, event_bus, IndexerCommand::Resume).await;
 }
 
-pub async fn cancel(state: &Arc<AppState>) {
-    if let Some(ctrl) = &mut *state.indexing_control.lock().await {
-        let _ = ctrl
-            .send(ploke_embed::indexer::IndexerCommand::Cancel)
-            .await;
+pub async fn cancel(state: &Arc<AppState>, event_bus: &Arc<EventBus>) {
+    tell_runs(state, event_bus, IndexerCommand::Cancel).await;
+}
+
+/// Tells the run that goes on, and those that wait for it, what to do. A run looks at this before each batch.
+/// Those that were cancelled stay so.
+async fn tell_runs(state: &Arc<AppState>, event_bus: &Arc<EventBus>, command: IndexerCommand) {
+    let control = state.indexing_control.lock().await;
+    let runs = control
+        .as_ref()
+        .filter(|control| control.receiver_count() > 0);
+    if let Some(runs) = runs {
+        runs.send_if_modified(|current| {
+            let is_new = *current != IndexerCommand::Cancel && *current != command;
+            if is_new {
+                *current = command;
+            }
+            is_new
+        });
+    }
+    let told = runs.is_some();
+    drop(control);
+    if !told {
+        let text = "Nothing is being indexed.".to_string();
+        add_msg_immediate(state, event_bus, Uuid::new_v4(), text, MessageKind::SysInfo).await;
     }
 }

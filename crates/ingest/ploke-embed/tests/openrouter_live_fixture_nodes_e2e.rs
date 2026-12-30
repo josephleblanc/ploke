@@ -23,7 +23,7 @@ use ploke_embed::{
 };
 use ploke_io::IoManagerHandle;
 use serde::Serialize;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, watch};
 
 fn require_live_gate() {
     let key_ok = std::env::var("OPENROUTER_API_KEY")
@@ -213,7 +213,7 @@ async fn live_openrouter_fixture_nodes_index_e2e() -> Result<(), Box<dyn std::er
 
     let (progress_tx, mut progress_rx) = broadcast::channel(64);
     let progress_tx = std::sync::Arc::new(progress_tx);
-    let (_control_tx, control_rx) = mpsc::channel::<IndexerCommand>(1);
+    let (_control_tx, control_rx) = watch::channel(IndexerCommand::Resume);
 
     let handle = tokio::spawn(async move { idx.run(progress_tx, control_rx).await });
 

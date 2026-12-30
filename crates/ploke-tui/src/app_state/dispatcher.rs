@@ -208,9 +208,9 @@ pub async fn state_manager(
             } => {
                 spawn_index_workspace(&state, &event_bus, target_dir, needs_parse);
             }
-            StateCommand::PauseIndexing => handlers::indexing::pause(&state).await,
-            StateCommand::ResumeIndexing => handlers::indexing::resume(&state).await,
-            StateCommand::CancelIndexing => handlers::indexing::cancel(&state).await,
+            StateCommand::PauseIndexing => handlers::indexing::pause(&state, &event_bus).await,
+            StateCommand::ResumeIndexing => handlers::indexing::resume(&state, &event_bus).await,
+            StateCommand::CancelIndexing => handlers::indexing::cancel(&state, &event_bus).await,
 
             StateCommand::SaveState => {
                 handlers::session::save_state(&state, &event_bus).await;

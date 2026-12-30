@@ -361,6 +361,8 @@ pub enum AppEvent {
     IndexingStarted,
     IndexingCompleted,
     IndexingFailed,
+    /// By the user. The status says how far the run came.
+    IndexingCancelled(indexer::IndexingStatus),
     EventBusStarted,
     GenerateContext(Uuid),
 }
@@ -400,6 +402,7 @@ impl AppEvent {
             AppEvent::IndexingStarted => EventPriority::Background,
             AppEvent::IndexingCompleted => EventPriority::Realtime,
             AppEvent::IndexingFailed => EventPriority::Realtime,
+            AppEvent::IndexingCancelled(_) => EventPriority::Realtime,
             AppEvent::Rag(_) => EventPriority::Background,
             AppEvent::ContextPlanSnapshot(_) => EventPriority::Realtime,
             AppEvent::EventBusStarted => EventPriority::Realtime,

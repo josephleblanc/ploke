@@ -146,6 +146,9 @@ mod tokens_estimate_accuracy;
 #[path = "integration/tool_call_event_ordering.rs"]
 mod tool_call_event_ordering;
 
+#[path = "integration/indexing_control.rs"]
+mod indexing_control;
+
 #[path = "integration/tool_io_roundtrip.rs"]
 mod tool_io_roundtrip;
 

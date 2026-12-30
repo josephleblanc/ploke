@@ -10,11 +10,12 @@ use ploke_db::multi_embedding::db_ext::EmbeddingExt;
 use ploke_db::{Database, NodeType, TypedEmbedData};
 use ploke_io::IoManagerHandle;
 use ploke_test_utils::{setup_db_full_crate, setup_db_full_multi_embedding};
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
 use super::{
-    CozoBackend, EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerTask, read_all_snippets,
+    CozoBackend, EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerCommand, IndexerTask,
+    read_all_snippets,
 };
 use crate::cancel_token::CancellationToken;
 use crate::error::EmbedError;
@@ -47,7 +48,7 @@ fn failing() -> EmbeddingProcessor {
 /// Runs the indexer. Returns its result and the last status it reported.
 async fn run(task: &IndexerTask) -> (Result<(), EmbedError>, IndexStatus) {
     let (progress, mut reports) = broadcast::channel(1000);
-    let (_control, commands) = mpsc::channel(1);
+    let (_control, commands) = watch::channel(IndexerCommand::Resume);
     let result = task.run(Arc::new(progress), commands).await;
     let mut last = IndexStatus::Idle;
     while let Ok(report) = reports.try_recv() {
@@ -222,5 +223,84 @@ async fn a_run_after_a_failed_one_embeds_what_failed() {
     let (result, status) = run(&task).await;
     result.expect("the second run ends");
     assert_eq!(status, IndexStatus::Completed);
+    assert_eq!(left(&task.db), BTreeSet::new());
+}
+
+/// Starts a run of `task` that is told to pause before its first batch, and waits until it does.
+async fn paused(
+    task: &Arc<IndexerTask>,
+) -> (
+    watch::Sender<IndexerCommand>,
+    tokio::task::JoinHandle<Result<(), EmbedError>>,
+    broadcast::Receiver<super::IndexingStatus>,
+) {
+    let (progress, mut reports) = broadcast::channel(1000);
+    let (control, commands) = watch::channel(IndexerCommand::Pause);
+    let task = Arc::clone(task);
+    let run = tokio::spawn(async move { task.run(Arc::new(progress), commands).await });
+    while reports.recv().await.expect("a report").status != IndexStatus::Paused {}
+    (control, run, reports)
+}
+
+async fn last(mut reports: broadcast::Receiver<super::IndexingStatus>) -> IndexStatus {
+    let mut last = IndexStatus::Idle;
+    while let Ok(report) = reports.recv().await {
+        last = report.status;
+    }
+    last
+}
+
+#[tokio::test]
+async fn a_paused_run_leaves_nothing_out_when_it_goes_on() {
+    let task = Arc::new(task(fixture(), EmbeddingProcessor::new_mock()));
+    let all = left(&task.db);
+    let (control, run, reports) = paused(&task).await;
+    assert_eq!(left(&task.db), all);
+    control
+        .send(IndexerCommand::Resume)
+        .expect("the run hears it");
+    run.await.expect("no panic").expect("the run ends");
+    assert_eq!(last(reports).await, IndexStatus::Completed);
+    assert_eq!(left(&task.db), BTreeSet::new());
+}
+
+/// The items of all runs were counted together, so that a later run which was cancelled counted as completed.
+#[tokio::test]
+async fn a_cancelled_run_is_reported_as_cancelled_also_after_another() {
+    let task = Arc::new(task(fixture(), EmbeddingProcessor::new_mock()));
+    run(&task).await.0.expect("the first run ends");
+    let set = task.db.with_active_set(|set| set.clone()).expect("a set");
+    let drop_vectors = format!("::remove {}", set.rel_name);
+    let dropped = task.db.raw_query_mut(&drop_vectors);
+    dropped.expect("the vectors are deleted");
+    let made = task.db.ensure_vector_embedding_relation(&set);
+    made.expect("an empty table");
+    let all = left(&task.db);
+    assert!(!all.is_empty());
+
+    let (control, run, reports) = paused(&task).await;
+    control
+        .send(IndexerCommand::Cancel)
+        .expect("the run hears it");
+    run.await.expect("no panic").expect("the run ends");
+    assert_eq!(last(reports).await, IndexStatus::Cancelled);
+    assert_eq!(left(&task.db), all);
+}
+
+/// A run that found fewer items than it counted at the start was reported as cancelled, and made no keyword index.
+#[tokio::test]
+async fn a_run_completes_though_items_are_deleted_during_it() {
+    let task = Arc::new(task(fixture(), EmbeddingProcessor::new_mock()));
+    let (control, run, reports) = paused(&task).await;
+    let before = left(&task.db).len();
+    let script = "?[id, at] := *function { id, at } :rm function { id, at }";
+    let deleted = task.db.raw_query_mut(script);
+    deleted.expect("the functions are deleted");
+    assert!(left(&task.db).len() < before);
+    control
+        .send(IndexerCommand::Resume)
+        .expect("the run hears it");
+    run.await.expect("no panic").expect("the run ends");
+    assert_eq!(last(reports).await, IndexStatus::Completed);
     assert_eq!(left(&task.db), BTreeSet::new());
 }

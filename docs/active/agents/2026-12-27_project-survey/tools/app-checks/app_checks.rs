@@ -2,6 +2,8 @@
 //! Each test wants a process of its own (one registry file, one global event bus): start them with `run.sh`.
 #![allow(dead_code)]
 
+#[path = "app_checks_parts/day.rs"]
+mod day;
 #[path = "app_checks_parts/driver.rs"]
 mod driver;
 #[path = "app_checks_parts/lookup.rs"]
