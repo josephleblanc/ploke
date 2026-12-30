@@ -1,6 +1,6 @@
 # Design: macro calls inside function bodies
 
-2026-12-30, branch `wren/m-bodymacros`. Adds to [design-call-graph](design-call-graph.md) (the tree of a body) and [design-macros-wren](design-macros-wren.md) (calls in the place of items). Derives, attribute macros and procedural macros are not part of it.
+2026-12-30, branch `wren/m-bodymacros`, built. Adds to [design-call-graph](design-call-graph.md) (the tree of a body) and [design-macros-wren](design-macros-wren.md) (calls in the place of items). Derives, attribute macros and procedural macros are not part of it.
 
 ## What is there
 
@@ -19,17 +19,17 @@
 
 **1. When.** A body is lowered while its file is parsed, before it is known what a macro name means. So each call in a body leaves a *pending call*: its ID, its place, the range of its argument, its path. The body as a whole becomes an entry of the walk that expands a module, beside the entries for derives, and remembers the module, the textual scope and the build at that place. At the end, when all names are known, the bodies are expanded side by side, and calls within results go through the same queue. Packages that a name needs are read in rounds, as for derives.
 
-**2. Where the result goes.** `MacroCall` gets a result. An expression, pattern or type hangs below the ID of the call. Statements are put into the block after the call, since a made `let` holds for what follows; made items and imports go into the block's lists. A call without a result keeps a cause. `Block::made_names` ("a macro here may make this name") is empty once every call of the block is expanded.
+**2. Where the result goes.** `MacroCall` gets a result. An expression, pattern or type hangs below the ID of the call. `$e:expr` goes in as one expression, so `$e * 2` with `1 + 2` is `(1 + 2) * 2`. Statements are put into the block after the call, since a made `let` holds for what follows; made items and imports go into the block's lists. A made block stays a block, since its end decides when a value is dropped. A call without a result keeps a cause (`NotExpanded`). `Block::made_names` ("a macro here may make this name") is empty once every call of the block is expanded.
 
 **3. IDs and places.** Made parts get IDs from the ID of their call, so no ID of a written part changes. A token of the argument keeps its place in the file, as a span of rustc does. A made token has the place of the call. Several parts can share a place then, so whoever joins by place also compares kind and name, and takes no answer if two fit.
 
-**4. Hygiene.** Each token has a *context*: the calls that made it. A `macro_rules!` hides only local names and labels, so only those get a `Name` of their own: same text, other ID. Items, types, fields, methods and imports do not. A lookup compares locals by ID. If it passes the definition of the macro that made the name, going outwards, the mark comes off: so a macro defined in the body sees the locals before it, and one of a module sees none. This is `resolve_ident_in_lexical_scope` of rustc, with `MacroRulesNormalizedIdent` for locals.
+**4. Hygiene.** Each token has a *context*: the calls that made it. A `macro_rules!` hides only local names and labels, so only those get a `Name` of their own: same text, other ID. Items, types, fields, methods and imports do not. A lookup compares locals by ID. If it passes the definition of the macro that made the name, going outwards, the mark comes off: so a macro defined in the body sees the locals before it, and one of a module sees none. This is `resolve_ident_in_lexical_scope` of rustc, with `MacroRulesNormalizedIdent` for locals. The code of a function that a macro has made follows the same rule; there only words that both the macro and its caller have written get another ID.
 
 **5. Definitions in the body** hold from their statement to the end of the block, textually, and hide those of the module. If a call before it was not expanded and has that name among its words, the name is not sure, and the later call is a gap.
 
 **6. `$crate`** is the package of the definition: `crate`, or the name under which the caller knows it. If the caller does not know it, or means another package by that name, the path is a gap that says so. It is never a link to another item.
 
-**7. Macros of `std`.** Their rules are copied for the 25 that are called (Rust 1.101.0) and go through the same engine. `panic!` and `unreachable!` follow the edition of the caller. The source of `std` takes their place once it is read.
+**7. Macros of `std`.** Their rules are copied for the 25 that are called and go through the same engine. `panic!` and `unreachable!` follow the edition of the caller. The copies are those of Rust 1.101.0: if the last build of the project had another compiler, or there was none, each call is a gap (`target/.rustc_info.json` says it). What they make has the full path, such as `::std::io::_eprint`, so the list of forbidden functions can name it. The source of `std` takes their place once it is read; all copies are in `ploke-mbe/src/standard`.
 
 **8. Built into the compiler**
 
@@ -64,4 +64,11 @@
 
 ## How it is judged
 
-rustc's expanded output (names and calls in it, by function), and its MIR (`check-reach --mir`): a call in the MIR of a function whose macros are all expanded has to be in the tree. Small programs for each point of the list above, run by rustc.
+`compare-rustc --made`: each known call inside a macro call has to be a call in the MIR of that function, and each call of the MIR has to have a name in the tree. Only the last name of a path is compared, in functions that both have, in 13 packages: 994 are there and 25 are not. 18 of these are `write_box_via_move`, which rustc replaces before the MIR, and 7 are texts that rustc puts together at compile time. The other way 1,074 of 18,094 calls have no name here. Those looked at are run by types (`Deref`, `.await`, `a..=b`), or stand in `asm!`, which is a gap. `compare-rustc --bodies`: none wrong, before and after.
+
+## What is open
+
+- **No bound for nesting.** A macro can put any number of brackets around its argument, up to the limit of 2,000,000 tokens for one call. A level takes about 15 KB of stack in a debug build, and the threads have 64 MB. The deepest code in ploke has 150 levels, in six packages at most 33. Beyond about 4,000 the program would end with a stack overflow; a refusal with the place would be right.
+- **`check-reach` still counts each macro call as open.** It reads the text of a function by itself, for the operators and drops that no table has, and does not see those in made code. It has to read the tree.
+- **Gaps by cause:** the version of a package is a guess, `include!`, `thread_local!`, `asm!`, `compile_error!`, procedural macros, calls in a `mod` inside of a body, and names of modules that a block declares.
+- **Not told:** a macro that another macro has defined, both outside of functions, does not tell the words of the two apart. If a call in the place of items is not expanded, it could define a macro with the name of one of `std`.
