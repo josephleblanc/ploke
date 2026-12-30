@@ -50,6 +50,9 @@ mod editor_command;
 #[path = "integration/eval_embedding_selection_live.rs"]
 mod eval_embedding_selection_live;
 
+#[path = "integration/every_item_shown.rs"]
+mod every_item_shown;
+
 #[path = "integration/file_changed_outside.rs"]
 mod file_changed_outside;
 #[path = "integration/rescan_equals_index.rs"]
@@ -88,6 +91,8 @@ mod input_keymap_normal;
 
 #[path = "integration/load_db_crate_focus.rs"]
 mod load_db_crate_focus;
+#[path = "integration/made_items.rs"]
+mod made_items;
 
 #[path = "integration/no_workspace_fallback.rs"]
 mod no_workspace_fallback;

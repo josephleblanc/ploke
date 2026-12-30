@@ -1,8 +1,13 @@
 use std::path::Path;
 
 use ploke_error::DiagnosticInfo;
+use ploke_transform::transform::CrateChange;
 use serde::{Deserialize, Serialize};
-use syn_parser::{SkippedTarget, error::SynParserError};
+use syn_parser::{
+    SkippedTarget,
+    error::SynParserError,
+    parser::nodes::{ItemSpan, UnreadCause, UnreadItem},
+};
 
 const PARSE_NEXT_STEPS: &str = "Next steps:\n\
 - Run the `cargo` tool call in the crate root (e.g., `cargo check`) to surface syntax or manifest issues.\n\
@@ -19,8 +24,32 @@ pub fn format_parse_failure(target_dir: &Path, err: &SynParserError) -> String {
     )
 }
 
+/// What to tell the user about the parts of a crate that are not in the database.
+pub fn format_left_out(change: &CrateChange) -> Vec<String> {
+    let targets = change.skipped_targets.iter().map(format_skipped_target);
+    let items = change.unread_items.iter().map(format_unread_item);
+    targets.chain(items).collect()
+}
+
+fn format_unread_item(item: &UnreadItem) -> String {
+    let origin = match item.span {
+        ItemSpan::Written { .. } => "",
+        ItemSpan::Made { .. } => " that a macro call makes",
+    };
+    let lost = match item.cause {
+        UnreadCause::Syntax => "It",
+        UnreadCause::NoFile => "What should be in it",
+    };
+    format!(
+        "Left out an item{origin} in {file}, because {cause}: {text}\n{lost} cannot be found or edited by name. The rest of the crate is up to date.",
+        file = item.file.display(),
+        cause = item.cause,
+        text = item.text,
+    )
+}
+
 /// What to tell the user about a test, example or bench that is not in the database.
-pub fn format_skipped_target(target: &SkippedTarget) -> String {
+fn format_skipped_target(target: &SkippedTarget) -> String {
     format!(
         "Left out {root}\nReason: {error}\nIts items cannot be found or edited by name until this is solved. The rest of the crate is up to date.",
         root = target.root.display(),
@@ -118,5 +147,60 @@ fn flatten_parser_diagnostics(
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod left_out_tests {
+    use ploke_db::Database;
+
+    use super::format_left_out;
+    use crate::parser::parse_and_store_crate;
+
+    const LIB: &str = "pub struct Bus;
+impl Bus {
+    /// Docs.
+    #[given(later)]
+    const LIMIT: u8;
+}
+macro_rules! short { ($name:ident) => { trait $name = Send; } }
+short!(Quick);
+mod lost;
+";
+
+    #[test]
+    fn the_user_is_told_what_is_not_stored() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let manifest = "[package]\nname = \"signals\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        let files = [
+            ("Cargo.toml", manifest),
+            ("src/lib.rs", LIB),
+            ("tests/bad.rs", "fn broken( {}\n"),
+        ];
+        for (file, text) in files {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+            std::fs::write(file, text).expect("a file");
+        }
+        let db = Database::init_with_schema().expect("a database");
+        let change = parse_and_store_crate(&db, &Default::default(), folder.path())
+            .expect("the package is stored");
+        let messages = format_left_out(&change);
+        assert_eq!(messages.len(), 4, "{messages:#?}");
+        let bad = folder.path().join("tests/bad.rs");
+        let target = format!("Left out {}\n", bad.display());
+        assert!(messages[0].starts_with(&target), "{}", messages[0]);
+        let expected = [
+            "Left out an item in src/lib.rs, because its syntax is not known: \
+             # [given (later)] const LIMIT : u8 ;",
+            "Left out an item that a macro call makes in src/lib.rs, because its syntax is not known: \
+             trait Quick = Send ;",
+            "Left out an item in src/lib.rs, because the package has no file for it: mod lost ;",
+        ];
+        let lost = ["It", "It", "What should be in it"];
+        for ((message, first), lost) in messages[1..].iter().zip(expected).zip(lost) {
+            let rest = "cannot be found or edited by name. The rest of the crate is up to date.";
+            assert_eq!(*message, format!("{first}\n{lost} {rest}"));
+        }
     }
 }

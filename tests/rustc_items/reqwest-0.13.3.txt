@@ -1,958 +1,990 @@
 # Library of reqwest-0.13.3, default features, expanded by rustc 1.101.0 (4fe83d837 2026-12-22)
-1 assoc const crate::tls::<Version>::TLS_1_0
-1 assoc const crate::tls::<Version>::TLS_1_1
-1 assoc const crate::tls::<Version>::TLS_1_2
-1 assoc const crate::tls::<Version>::TLS_1_3
-1 assoc type crate::async_impl::body::<Body for IntoBytesBody>::Data
-1 assoc type crate::async_impl::body::<Body for IntoBytesBody>::Error
-1 assoc type crate::async_impl::body::<Body for ReadTimeoutBody>::Data
-1 assoc type crate::async_impl::body::<Body for ReadTimeoutBody>::Error
-1 assoc type crate::async_impl::body::<Body for TotalTimeoutBody>::Data
-1 assoc type crate::async_impl::body::<Body for TotalTimeoutBody>::Error
-1 assoc type crate::async_impl::body::<HttpBody for Body>::Data
-1 assoc type crate::async_impl::body::<HttpBody for Body>::Error
-1 assoc type crate::async_impl::client::<Future for Pending>::Output
-1 assoc type crate::async_impl::client::<Future for PendingRequest>::Output
-1 assoc type crate::async_impl::client::<Service for &Client>::Error
-1 assoc type crate::async_impl::client::<Service for &Client>::Future
-1 assoc type crate::async_impl::client::<Service for &Client>::Response
-1 assoc type crate::async_impl::client::<Service for Client>::Error
-1 assoc type crate::async_impl::client::<Service for Client>::Future
-1 assoc type crate::async_impl::client::<Service for Client>::Response
-1 assoc type crate::async_impl::client::<Service for HyperService>::Error
-1 assoc type crate::async_impl::client::<Service for HyperService>::Future
-1 assoc type crate::async_impl::client::<Service for HyperService>::Response
-1 assoc type crate::async_impl::request::<TryFrom for HttpRequest>::Error
-1 assoc type crate::async_impl::request::<TryFrom for Request>::Error
-1 assoc type crate::config::<RequestConfigValue for TotalTimeout>::Value
-1 assoc type crate::config::RequestConfigValue::Value
-1 assoc type crate::connect::<Service for Connector>::Error
-1 assoc type crate::connect::<Service for Connector>::Future
-1 assoc type crate::connect::<Service for Connector>::Response
-1 assoc type crate::connect::<Service for ConnectorService>::Error
-1 assoc type crate::connect::<Service for ConnectorService>::Future
-1 assoc type crate::connect::<Service for ConnectorService>::Response
-1 assoc type crate::dns::resolve::<FromStr for Name>::Err
-1 assoc type crate::dns::resolve::<Service for DynResolver>::Error
-1 assoc type crate::dns::resolve::<Service for DynResolver>::Future
-1 assoc type crate::dns::resolve::<Service for DynResolver>::Response
-1 assoc type crate::retry::<Policy for Policy>::Future
-3 const crate::async_impl::body::_
-2 const crate::async_impl::client::_
-1 const crate::connect::rustls_tls_conn::_
-1 const crate::connect::sealed::_
-1 const crate::connect::verbose::OFF
-1 enum crate::async_impl::body::Inner
-1 enum crate::async_impl::client::HttpVersionPref
-1 enum crate::async_impl::client::PendingInner
-1 enum crate::async_impl::client::ResponseFuture
-1 enum crate::connect::Connector
-1 enum crate::connect::Inner
-1 enum crate::error::Kind
-1 enum crate::proxy::Intercept
-1 enum crate::proxy::Matcher_
-1 enum crate::redirect::ActionKind
-1 enum crate::redirect::PolicyKind
-1 enum crate::retry::classify::Action
-1 enum crate::retry::classify::Classifier
-1 enum crate::retry::scope::Scoped
-1 enum crate::tls::Cert
-1 enum crate::tls::ClientCert
-1 enum crate::tls::InnerVersion
-1 enum crate::tls::TlsBackend
+1 assoc const crate::tls::<Version>::TLS_1_0	type=Version	vis=pub
+1 assoc const crate::tls::<Version>::TLS_1_1	type=Version	vis=pub
+1 assoc const crate::tls::<Version>::TLS_1_2	type=Version	vis=pub
+1 assoc const crate::tls::<Version>::TLS_1_3	type=Version	vis=pub
+1 assoc type crate::async_impl::body::<Body for IntoBytesBody>::Data	type=Bytes
+1 assoc type crate::async_impl::body::<Body for IntoBytesBody>::Error	type=B::Error
+1 assoc type crate::async_impl::body::<Body for ReadTimeoutBody>::Data	type=B::Data
+1 assoc type crate::async_impl::body::<Body for ReadTimeoutBody>::Error	type=crate::Error
+1 assoc type crate::async_impl::body::<Body for TotalTimeoutBody>::Data	type=B::Data
+1 assoc type crate::async_impl::body::<Body for TotalTimeoutBody>::Error	type=crate::Error
+1 assoc type crate::async_impl::body::<HttpBody for Body>::Data	type=Bytes
+1 assoc type crate::async_impl::body::<HttpBody for Body>::Error	type=crate::Error
+1 assoc type crate::async_impl::client::<Future for Pending>::Output	type=Result<Response,crate::Error>
+1 assoc type crate::async_impl::client::<Future for PendingRequest>::Output	type=Result<Response,crate::Error>
+1 assoc type crate::async_impl::client::<Service for &Client>::Error	type=crate::Error
+1 assoc type crate::async_impl::client::<Service for &Client>::Future	type=Pending
+1 assoc type crate::async_impl::client::<Service for &Client>::Response	type=Response
+1 assoc type crate::async_impl::client::<Service for Client>::Error	type=crate::Error
+1 assoc type crate::async_impl::client::<Service for Client>::Future	type=Pending
+1 assoc type crate::async_impl::client::<Service for Client>::Response	type=Response
+1 assoc type crate::async_impl::client::<Service for HyperService>::Error	type=crate::Error
+1 assoc type crate::async_impl::client::<Service for HyperService>::Future	type=Pin<Box<dyn Future<Output=Result<Self::Response,Self::Error>>+Send+Sync>>
+1 assoc type crate::async_impl::client::<Service for HyperService>::Response	type=http::Response<hyper::body::Incoming>
+1 assoc type crate::async_impl::request::<TryFrom for HttpRequest>::Error	type=crate::Error
+1 assoc type crate::async_impl::request::<TryFrom for Request>::Error	type=crate::Error
+1 assoc type crate::config::<RequestConfigValue for TotalTimeout>::Value	type=Duration
+1 assoc type crate::config::RequestConfigValue::Value	bounds=Clone+Debug+Send+Sync+'static	vis=pub(crate)
+1 assoc type crate::connect::<Service for Connector>::Error	type=BoxError
+1 assoc type crate::connect::<Service for Connector>::Future	type=Connecting
+1 assoc type crate::connect::<Service for Connector>::Response	type=Conn
+1 assoc type crate::connect::<Service for ConnectorService>::Error	type=BoxError
+1 assoc type crate::connect::<Service for ConnectorService>::Future	type=Connecting
+1 assoc type crate::connect::<Service for ConnectorService>::Response	type=Conn
+1 assoc type crate::dns::resolve::<FromStr for Name>::Err	type=sealed::InvalidNameError
+1 assoc type crate::dns::resolve::<Service for DynResolver>::Error	type=BoxError
+1 assoc type crate::dns::resolve::<Service for DynResolver>::Future	type=Resolving
+1 assoc type crate::dns::resolve::<Service for DynResolver>::Response	type=Addrs
+1 assoc type crate::retry::<Policy for Policy>::Future	type=std::future::Ready<()>
+3 const crate::async_impl::body::_	type=()
+2 const crate::async_impl::client::_	type=()
+1 const crate::connect::rustls_tls_conn::_	type=()
+1 const crate::connect::sealed::_	type=()
+1 const crate::connect::verbose::OFF	type=Wrapper	vis=pub(super)
+1 enum crate::async_impl::body::Inner	variants=Reusable(Bytes),Streaming(BoxBody<Bytes,Box<dyn std::error::Error+Send+Sync>>)
+1 enum crate::async_impl::client::HttpVersionPref	variants=Http1,Http2,All
+1 enum crate::async_impl::client::PendingInner	variants=Request(Pin<Box<PendingRequest>>),Error(Option<crate::Error>)
+1 enum crate::async_impl::client::ResponseFuture	variants=Default(LayeredFuture<HyperService>)
+1 enum crate::connect::Connector	variants=Simple(ConnectorService),WithLayers(BoxCloneSyncService<Unnameable,Conn,BoxError>)	vis=pub(crate)
+1 enum crate::connect::Inner	variants=RustlsTls{http:HttpConnector,tls:Arc<rustls::ClientConfig>,tls_proxy:Arc<rustls::ClientConfig>}
+1 enum crate::error::Kind	variants=Builder,Request,Redirect,Status(StatusCode,Option<hyper::ext::ReasonPhrase>),Body,Decode,Upgrade	vis=pub(crate)
+1 enum crate::proxy::Intercept	variants=All(Url),Http(Url),Https(Url),Custom(Custom)
+1 enum crate::proxy::Matcher_	variants=Util(matcher::Matcher),Custom(Custom)
+1 enum crate::redirect::ActionKind	variants=Follow,Stop,Error(Box<dyn StdError+Send+Sync>)	vis=pub(crate)
+1 enum crate::redirect::PolicyKind	variants=Custom(Box<dyn Fn(Attempt)->Action+Send+Sync+'static>),Limit(usize),None
+1 enum crate::retry::classify::Action	variants=Success,Retryable	vis=pub
+1 enum crate::retry::classify::Classifier	variants=Never,ProtocolNacks,Dyn(std::sync::Arc<dyn Classify>)	vis=pub(super)
+1 enum crate::retry::scope::Scoped	variants=Unscoped,Dyn(std::sync::Arc<dyn Scope>)	vis=pub(super)
+1 enum crate::tls::Cert	variants=Der(Vec<u8>),Pem(Vec<u8>)
+1 enum crate::tls::ClientCert	variants=Pem{key:rustls_pki_types::PrivateKeyDer<'static>,certs:Vec<rustls_pki_types::CertificateDer<'static>>}
+1 enum crate::tls::InnerVersion	variants=Tls1_0,Tls1_1,Tls1_2,Tls1_3
+1 enum crate::tls::TlsBackend	variants=Rustls,BuiltRustls(rustls::ClientConfig),UnknownPreconfigured	vis=pub(crate)
 1 fn crate::_assert_impls
-3 fn crate::async_impl::body::__assert_not_repr_packed
-1 fn crate::async_impl::body::box_err
-1 fn crate::async_impl::body::boxed
-1 fn crate::async_impl::body::response
-1 fn crate::async_impl::body::total_timeout
-1 fn crate::async_impl::body::with_read_timeout
-2 fn crate::async_impl::client::__assert_not_repr_packed
-1 fn crate::async_impl::client::default_rustls_crypto_provider
-1 fn crate::async_impl::request::extract_authority
-1 fn crate::async_impl::request::fmt_request_fields
-1 fn crate::connect::rustls_tls_conn::__assert_not_repr_packed
-1 fn crate::connect::sealed::__assert_not_repr_packed
-1 fn crate::connect::with_timeout
-1 fn crate::error::body
-1 fn crate::error::builder
-1 fn crate::error::cast_to_internal_error
-1 fn crate::error::decode
-1 fn crate::error::decode_io
-1 fn crate::error::redirect
-1 fn crate::error::request
-1 fn crate::error::status_code
-1 fn crate::error::upgrade
-1 fn crate::error::url_bad_scheme
-1 fn crate::error::url_invalid_uri
-1 fn crate::get
-1 fn crate::into_url::try_uri
+1 fn crate::async_impl::body::__assert_not_repr_packed	params=this:&IntoBytesBody<B>	generics=B:
+1 fn crate::async_impl::body::__assert_not_repr_packed	params=this:&ReadTimeoutBody<B>	generics=B:
+1 fn crate::async_impl::body::__assert_not_repr_packed	params=this:&TotalTimeoutBody<B>	generics=B:
+1 fn crate::async_impl::body::box_err	params=err:E	return=Box<dyn std::error::Error+Send+Sync>	generics=E:	where=E:Into<Box<dyn std::error::Error+Send+Sync>>
+1 fn crate::async_impl::body::boxed	params=body:B	return=ResponseBody	vis=pub(crate)	generics=B:	where=B:hyper::body::Body<Data=Bytes>+Send+Sync+'static,B::Error:Into<Box<dyn std::error::Error+Send+Sync>>
+1 fn crate::async_impl::body::response	params=body:B,deadline:Option<Pin<Box<Sleep>>>,read_timeout:Option<Duration>	return=ResponseBody	vis=pub(crate)	generics=B:	where=B:hyper::body::Body<Data=Bytes>+Send+Sync+'static,B::Error:Into<Box<dyn std::error::Error+Send+Sync>>
+1 fn crate::async_impl::body::total_timeout	params=body:B,timeout:Pin<Box<Sleep>>	return=TotalTimeoutBody<B>	vis=pub(crate)	generics=B:
+1 fn crate::async_impl::body::with_read_timeout	params=body:B,timeout:Duration	return=ReadTimeoutBody<B>	vis=pub(crate)	generics=B:
+1 fn crate::async_impl::client::__assert_not_repr_packed	params=this:&Pending<>
+1 fn crate::async_impl::client::__assert_not_repr_packed	params=this:&PendingRequest<>
+1 fn crate::async_impl::client::default_rustls_crypto_provider	return=Arc<rustls::crypto::CryptoProvider>
+1 fn crate::async_impl::request::extract_authority	params=url:&mut Url	return=Option<(String,Option<String>)>	vis=pub(crate)
+1 fn crate::async_impl::request::fmt_request_fields	params=f:&'a mut fmt::DebugStruct<'a,'b>,req:&Request	return=&'a mut fmt::DebugStruct<'a,'b>	generics='a:,'b:
+1 fn crate::connect::rustls_tls_conn::__assert_not_repr_packed	params=this:&RustlsTlsConn<T>	generics=T:
+1 fn crate::connect::sealed::__assert_not_repr_packed	params=this:&Conn<>
+1 fn crate::connect::with_timeout	words=async	params=f:F,timeout:Option<Duration>	return=Result<T,BoxError>	generics=T:,F:	where=F:Future<Output=Result<T,BoxError>>
+1 fn crate::error::body	params=e:E	return=Error	vis=pub(crate)	generics=E:Into<BoxError>
+1 fn crate::error::builder	params=e:E	return=Error	vis=pub(crate)	generics=E:Into<BoxError>
+1 fn crate::error::cast_to_internal_error	params=error:BoxError	return=BoxError	vis=pub(crate)
+1 fn crate::error::decode	params=e:E	return=Error	vis=pub(crate)	generics=E:Into<BoxError>
+1 fn crate::error::decode_io	params=e:io::Error	return=Error	vis=pub(crate)
+1 fn crate::error::redirect	params=e:E,url:Url	return=Error	vis=pub(crate)	generics=E:Into<BoxError>
+1 fn crate::error::request	params=e:E	return=Error	vis=pub(crate)	generics=E:Into<BoxError>
+1 fn crate::error::status_code	params=url:Url,status:StatusCode,reason:Option<hyper::ext::ReasonPhrase>	return=Error	vis=pub(crate)
+1 fn crate::error::upgrade	params=e:E	return=Error	vis=pub(crate)	generics=E:Into<BoxError>
+1 fn crate::error::url_bad_scheme	params=url:Url	return=Error	vis=pub(crate)
+1 fn crate::error::url_invalid_uri	params=url:Url	return=Error	vis=pub(crate)
+1 fn crate::get	words=async	params=url:T	return=crate::Result<Response>	vis=pub	generics=T:IntoUrl
+1 fn crate::into_url::try_uri	params=url:&Url	return=crate::Result<http::Uri>	vis=pub(crate)
 1 fn crate::proxy::_implied_bounds
-1 fn crate::proxy::cache_maybe_has_http_auth
-1 fn crate::proxy::cache_maybe_has_http_custom_headers
-1 fn crate::proxy::encode_basic_auth
-1 fn crate::proxy::url_auth
-1 fn crate::redirect::make_referer
-1 fn crate::redirect::remove_sensitive_headers
-1 fn crate::retry::for_host
-1 fn crate::retry::is_retryable_error
-1 fn crate::retry::never
-1 fn crate::retry::scoped
-1 fn crate::tls::rustls_der
-1 fn crate::tls::rustls_store
-1 fn crate::util::basic_auth
-1 fn crate::util::fast_random
-1 fn crate::util::replace_headers
-1 impl crate::async_impl::body::<Body for IntoBytesBody>
-1 impl crate::async_impl::body::<Body for ReadTimeoutBody>
-1 impl crate::async_impl::body::<Body for TotalTimeoutBody>
-1 impl crate::async_impl::body::<Body>
-1 impl crate::async_impl::body::<Debug for Body>
-1 impl crate::async_impl::body::<Default for Body>
-5 impl crate::async_impl::body::<From for Body>
-1 impl crate::async_impl::body::<HttpBody for Body>
-1 impl crate::async_impl::body::<IntoBytesBody>
-1 impl crate::async_impl::body::<MustNotImplDrop for IntoBytesBody>
-1 impl crate::async_impl::body::<MustNotImplDrop for ReadTimeoutBody>
-3 impl crate::async_impl::body::<MustNotImplDrop for T>
-1 impl crate::async_impl::body::<MustNotImplDrop for TotalTimeoutBody>
-1 impl crate::async_impl::body::<ReadTimeoutBody>
-1 impl crate::async_impl::body::<TotalTimeoutBody>
-1 impl crate::async_impl::body::<Unpin for IntoBytesBody>
-1 impl crate::async_impl::body::<Unpin for ReadTimeoutBody>
-1 impl crate::async_impl::body::<Unpin for TotalTimeoutBody>
-1 impl crate::async_impl::client::<Client>
-2 impl crate::async_impl::client::<ClientBuilder>
-1 impl crate::async_impl::client::<ClientRef>
-1 impl crate::async_impl::client::<Clone for Accepts> (derived)
-1 impl crate::async_impl::client::<Clone for Client> (derived)
-1 impl crate::async_impl::client::<Clone for HyperService> (derived)
-1 impl crate::async_impl::client::<Config>
-1 impl crate::async_impl::client::<Copy for Accepts> (derived)
-1 impl crate::async_impl::client::<Debug for Accepts> (derived)
-1 impl crate::async_impl::client::<Debug for Client>
-1 impl crate::async_impl::client::<Debug for ClientBuilder>
-1 impl crate::async_impl::client::<Debug for Pending>
-1 impl crate::async_impl::client::<Default for Accepts>
-1 impl crate::async_impl::client::<Default for Client>
-1 impl crate::async_impl::client::<Default for ClientBuilder>
-1 impl crate::async_impl::client::<Future for Pending>
-1 impl crate::async_impl::client::<Future for PendingRequest>
-1 impl crate::async_impl::client::<MustNotImplDrop for Pending>
-1 impl crate::async_impl::client::<MustNotImplDrop for PendingRequest>
-2 impl crate::async_impl::client::<MustNotImplDrop for T>
-2 impl crate::async_impl::client::<Pending>
-2 impl crate::async_impl::client::<PendingRequest>
-1 impl crate::async_impl::client::<Service for &Client>
-1 impl crate::async_impl::client::<Service for Client>
-1 impl crate::async_impl::client::<Service for HyperService>
-1 impl crate::async_impl::client::<TrivialClone for Accepts> (derived)
-1 impl crate::async_impl::client::<Unpin for Pending>
-1 impl crate::async_impl::client::<Unpin for PendingRequest>
-1 impl crate::async_impl::request::<Debug for Request>
-1 impl crate::async_impl::request::<Debug for RequestBuilder>
-1 impl crate::async_impl::request::<Request>
-1 impl crate::async_impl::request::<RequestBuilder>
-1 impl crate::async_impl::request::<TryFrom for HttpRequest>
-1 impl crate::async_impl::request::<TryFrom for Request>
-1 impl crate::async_impl::response::<Debug for Response>
-1 impl crate::async_impl::response::<From for Body>
-2 impl crate::async_impl::response::<From for Response>
-1 impl crate::async_impl::response::<Response>
-1 impl crate::async_impl::upgrade::<AsyncRead for Upgraded>
-1 impl crate::async_impl::upgrade::<AsyncWrite for Upgraded>
-1 impl crate::async_impl::upgrade::<Debug for Upgraded>
-1 impl crate::async_impl::upgrade::<From for Upgraded>
-1 impl crate::async_impl::upgrade::<Response>
-1 impl crate::config::<Clone for RequestConfig> (derived)
-1 impl crate::config::<Clone for TotalTimeout> (derived)
-1 impl crate::config::<Copy for RequestConfig> (derived)
-1 impl crate::config::<Copy for TotalTimeout> (derived)
-1 impl crate::config::<Default for RequestConfig>
-1 impl crate::config::<RequestConfig>
-1 impl crate::config::<RequestConfigValue for TotalTimeout>
-1 impl crate::config::<TrivialClone for TotalTimeout> (derived)
-1 impl crate::connect::<AsyncConn for T>
-1 impl crate::connect::<AsyncConnWithInfo for T>
-1 impl crate::connect::<Clone for Connector> (derived)
-1 impl crate::connect::<Clone for ConnectorService> (derived)
-1 impl crate::connect::<Clone for Inner> (derived)
-1 impl crate::connect::<ConnectorBuilder>
-1 impl crate::connect::<ConnectorService>
-1 impl crate::connect::<Inner>
-1 impl crate::connect::<Service for Connector>
-1 impl crate::connect::<Service for ConnectorService>
-2 impl crate::connect::<TlsInfoFactory for MaybeHttpsStream>
-1 impl crate::connect::<TlsInfoFactory for TcpStream>
-4 impl crate::connect::<TlsInfoFactory for TlsStream>
-1 impl crate::connect::<TlsInfoFactory for TokioIo>
-1 impl crate::connect::<TlsInfoFactory for UnixStream>
-4 impl crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>
-1 impl crate::connect::rustls_tls_conn::<MustNotImplDrop for RustlsTlsConn>
-1 impl crate::connect::rustls_tls_conn::<MustNotImplDrop for T>
-1 impl crate::connect::rustls_tls_conn::<Read for RustlsTlsConn>
-1 impl crate::connect::rustls_tls_conn::<RustlsTlsConn>
-1 impl crate::connect::rustls_tls_conn::<TlsInfoFactory for RustlsTlsConn>
-1 impl crate::connect::rustls_tls_conn::<Unpin for RustlsTlsConn>
-1 impl crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>
-1 impl crate::connect::sealed::<Conn>
-1 impl crate::connect::sealed::<Connection for Conn>
-1 impl crate::connect::sealed::<Debug for Unnameable> (derived)
-1 impl crate::connect::sealed::<MustNotImplDrop for Conn>
-1 impl crate::connect::sealed::<MustNotImplDrop for T>
-1 impl crate::connect::sealed::<Read for Conn>
-1 impl crate::connect::sealed::<Unpin for Conn>
-1 impl crate::connect::sealed::<Write for Conn>
-1 impl crate::connect::uds::<UnixSocketProvider for &Path>
-1 impl crate::connect::uds::<UnixSocketProvider for &str>
-1 impl crate::connect::uds::<UnixSocketProvider for Arc>
-1 impl crate::connect::uds::<UnixSocketProvider for PathBuf>
-1 impl crate::connect::uds::<UnixSocketProvider for String>
-1 impl crate::connect::verbose::<Clone for Wrapper> (derived)
-1 impl crate::connect::verbose::<Connection for Verbose>
-1 impl crate::connect::verbose::<Copy for Wrapper> (derived)
-1 impl crate::connect::verbose::<Debug for Vectored>
-1 impl crate::connect::verbose::<Read for Verbose>
-1 impl crate::connect::verbose::<TlsInfoFactory for Verbose>
-1 impl crate::connect::verbose::<TrivialClone for Wrapper> (derived)
-1 impl crate::connect::verbose::<Wrapper>
-1 impl crate::connect::verbose::<Write for Verbose>
-1 impl crate::dns::gai::<Debug for GaiResolver> (derived)
-1 impl crate::dns::gai::<Default for GaiResolver>
-1 impl crate::dns::gai::<GaiResolver>
-1 impl crate::dns::gai::<Resolve for GaiResolver>
-1 impl crate::dns::resolve::<Clone for DynResolver> (derived)
-1 impl crate::dns::resolve::<Debug for Name> (derived)
-1 impl crate::dns::resolve::<DnsResolverWithOverrides>
-1 impl crate::dns::resolve::<DynResolver>
-1 impl crate::dns::resolve::<FromStr for Name>
-2 impl crate::dns::resolve::<IntoResolve for Arc>
-1 impl crate::dns::resolve::<IntoResolve for R>
-1 impl crate::dns::resolve::<Name>
-1 impl crate::dns::resolve::<Resolve for DnsResolverWithOverrides>
-1 impl crate::dns::resolve::<Service for DynResolver>
-1 impl crate::dns::resolve::sealed::<Debug for InvalidNameError> (derived)
-1 impl crate::dns::resolve::sealed::<Display for InvalidNameError>
-1 impl crate::dns::resolve::sealed::<Error for InvalidNameError>
-1 impl crate::error::<Debug for BadScheme> (derived)
-1 impl crate::error::<Debug for Error>
-1 impl crate::error::<Debug for Kind> (derived)
-1 impl crate::error::<Debug for TimedOut> (derived)
-1 impl crate::error::<Display for BadScheme>
-1 impl crate::error::<Display for Error>
-1 impl crate::error::<Display for TimedOut>
-1 impl crate::error::<Error>
-1 impl crate::error::<StdError for BadScheme>
-1 impl crate::error::<StdError for Error>
-1 impl crate::error::<StdError for TimedOut>
-1 impl crate::into_url::<IntoUrl for &String>
-1 impl crate::into_url::<IntoUrl for &str>
-1 impl crate::into_url::<IntoUrl for String>
-1 impl crate::into_url::<IntoUrl for Url>
-1 impl crate::into_url::<IntoUrlSealed for &String>
-1 impl crate::into_url::<IntoUrlSealed for &str>
-1 impl crate::into_url::<IntoUrlSealed for String>
-1 impl crate::into_url::<IntoUrlSealed for Url>
-1 impl crate::proxy::<Clone for Custom> (derived)
-1 impl crate::proxy::<Clone for Extra> (derived)
-1 impl crate::proxy::<Clone for Intercept> (derived)
-1 impl crate::proxy::<Clone for NoProxy> (derived)
-1 impl crate::proxy::<Clone for Proxy> (derived)
-1 impl crate::proxy::<Custom>
-1 impl crate::proxy::<Debug for Custom>
-1 impl crate::proxy::<Debug for Intercept> (derived)
-1 impl crate::proxy::<Debug for Intercepted>
-1 impl crate::proxy::<Debug for Matcher>
-1 impl crate::proxy::<Debug for NoProxy> (derived)
-1 impl crate::proxy::<Debug for Proxy>
-1 impl crate::proxy::<Default for NoProxy> (derived)
-1 impl crate::proxy::<Intercepted>
-1 impl crate::proxy::<IntoProxy for S>
-1 impl crate::proxy::<Matcher>
-1 impl crate::proxy::<NoProxy>
-1 impl crate::proxy::<Proxy>
-1 impl crate::redirect::<Attempt>
-1 impl crate::redirect::<Clone for TowerRedirectPolicy> (derived)
-1 impl crate::redirect::<Debug for Action> (derived)
-1 impl crate::redirect::<Debug for ActionKind> (derived)
-1 impl crate::redirect::<Debug for Attempt> (derived)
-1 impl crate::redirect::<Debug for Policy>
-1 impl crate::redirect::<Debug for PolicyKind>
-1 impl crate::redirect::<Debug for TooManyRedirects> (derived)
-1 impl crate::redirect::<Default for Policy>
-1 impl crate::redirect::<Display for TooManyRedirects>
-1 impl crate::redirect::<Policy>
-1 impl crate::redirect::<StdError for TooManyRedirects>
-1 impl crate::redirect::<TowerPolicy for TowerRedirectPolicy>
-1 impl crate::redirect::<TowerRedirectPolicy>
-1 impl crate::response::<Clone for ResponseUrl> (derived)
-1 impl crate::response::<Debug for ResponseUrl> (derived)
-1 impl crate::response::<PartialEq for ResponseUrl> (derived)
-1 impl crate::response::<ResponseBuilderExt for Builder>
-1 impl crate::response::<StructuralPartialEq for ResponseUrl> (derived)
-1 impl crate::retry::<Builder>
-1 impl crate::retry::<Clone for Policy> (derived)
-1 impl crate::retry::<Debug for Builder> (derived)
-1 impl crate::retry::<Debug for Policy> (derived)
-1 impl crate::retry::<Policy for Policy>
-1 impl crate::retry::classify::<Classifier>
-1 impl crate::retry::classify::<Classify for ClassifyFn>
-1 impl crate::retry::classify::<Clone for Classifier> (derived)
-1 impl crate::retry::classify::<Debug for Action> (derived)
-1 impl crate::retry::classify::<Debug for Classifier>
-1 impl crate::retry::classify::<Debug for ReqRep> (derived)
-1 impl crate::retry::classify::<ReqRep>
-1 impl crate::retry::scope::<Clone for Scoped> (derived)
-1 impl crate::retry::scope::<Debug for Scoped>
-1 impl crate::retry::scope::<Scope for ScopeFn>
-1 impl crate::retry::scope::<Scoped>
-1 impl crate::tls::<Certificate>
-1 impl crate::tls::<CertificateRevocationList>
-1 impl crate::tls::<Clone for Cert> (derived)
-1 impl crate::tls::<Clone for Certificate> (derived)
-1 impl crate::tls::<Clone for ClientCert>
-1 impl crate::tls::<Clone for Identity> (derived)
-1 impl crate::tls::<Clone for InnerVersion> (derived)
-1 impl crate::tls::<Clone for TlsInfo> (derived)
-1 impl crate::tls::<Clone for Version> (derived)
-1 impl crate::tls::<Copy for InnerVersion> (derived)
-1 impl crate::tls::<Copy for Version> (derived)
-1 impl crate::tls::<Debug for Certificate>
-1 impl crate::tls::<Debug for CertificateRevocationList>
-1 impl crate::tls::<Debug for Identity>
-1 impl crate::tls::<Debug for IgnoreHostname> (derived)
-1 impl crate::tls::<Debug for InnerVersion> (derived)
-1 impl crate::tls::<Debug for NoVerifier> (derived)
-1 impl crate::tls::<Debug for TlsBackend>
-1 impl crate::tls::<Debug for TlsInfo>
-1 impl crate::tls::<Debug for Version> (derived)
-1 impl crate::tls::<Default for TlsBackend>
-1 impl crate::tls::<Eq for InnerVersion> (derived)
-1 impl crate::tls::<Eq for Version> (derived)
-1 impl crate::tls::<Identity>
-1 impl crate::tls::<IgnoreHostname>
-1 impl crate::tls::<Ord for InnerVersion> (derived)
-1 impl crate::tls::<Ord for Version> (derived)
-1 impl crate::tls::<PartialEq for InnerVersion> (derived)
-1 impl crate::tls::<PartialEq for Version> (derived)
-1 impl crate::tls::<PartialOrd for InnerVersion> (derived)
-1 impl crate::tls::<PartialOrd for Version> (derived)
-1 impl crate::tls::<ServerCertVerifier for IgnoreHostname>
-1 impl crate::tls::<ServerCertVerifier for NoVerifier>
-1 impl crate::tls::<StructuralPartialEq for InnerVersion> (derived)
-1 impl crate::tls::<StructuralPartialEq for Version> (derived)
-1 impl crate::tls::<TlsInfo>
-1 impl crate::tls::<TrivialClone for InnerVersion> (derived)
-1 impl crate::tls::<TrivialClone for Version> (derived)
-1 impl crate::tls::<Version>
-1 impl crate::util::<Debug for Escape>
-1 impl crate::util::<Display for Escape>
-1 impl crate::util::<Escape>
+1 fn crate::proxy::cache_maybe_has_http_auth	params=url:&Url,extra:&Option<HeaderValue>	return=bool
+1 fn crate::proxy::cache_maybe_has_http_custom_headers	params=url:&Url,extra:&Option<HeaderMap>	return=bool
+1 fn crate::proxy::encode_basic_auth	params=username:&str,password:&str	return=HeaderValue	vis=pub(crate)
+1 fn crate::proxy::url_auth	params=url:&mut Url,username:&str,password:&str
+1 fn crate::redirect::make_referer	params=next:&Url,previous:&Url	return=Option<HeaderValue>
+1 fn crate::redirect::remove_sensitive_headers	params=headers:&mut HeaderMap,next:&Url,previous:&[Url]	vis=pub(crate)
+1 fn crate::retry::for_host	params=host:S	return=Builder	vis=pub	generics=S:	where=S:for<'a>PartialEq<&'a str>+Send+Sync+'static
+1 fn crate::retry::is_retryable_error	params=err:&crate::Error	return=bool
+1 fn crate::retry::never	return=Builder	vis=pub
+1 fn crate::retry::scoped	params=func:F	return=Builder	generics=F:	where=F:Fn(&Req)->bool+Send+Sync+'static
+1 fn crate::tls::rustls_der	params=certs:Vec<Certificate>	return=crate::Result<Vec<rustls_pki_types::CertificateDer<'static>>>	vis=pub(crate)
+1 fn crate::tls::rustls_store	params=certs:Vec<Certificate>	return=crate::Result<RootCertStore>	vis=pub(crate)
+1 fn crate::util::basic_auth	params=username:U,password:Option<P>	return=HeaderValue	vis=pub	generics=U:,P:	where=U:fmt::Display,P:fmt::Display
+1 fn crate::util::fast_random	return=u64	vis=pub(crate)
+1 fn crate::util::replace_headers	params=dst:&mut HeaderMap,src:HeaderMap	vis=pub(crate)
+1 impl crate::async_impl::body::<Body for IntoBytesBody>	trait=hyper::body::Body	type=IntoBytesBody<B>	generics=B:	where=B:hyper::body::Body,B::Data:Into<Bytes>
+1 impl crate::async_impl::body::<Body for ReadTimeoutBody>	trait=hyper::body::Body	type=ReadTimeoutBody<B>	generics=B:	where=B:hyper::body::Body,B::Error:Into<Box<dyn std::error::Error+Send+Sync>>
+1 impl crate::async_impl::body::<Body for TotalTimeoutBody>	trait=hyper::body::Body	type=TotalTimeoutBody<B>	generics=B:	where=B:hyper::body::Body,B::Error:Into<Box<dyn std::error::Error+Send+Sync>>
+1 impl crate::async_impl::body::<Body>	type=Body
+1 impl crate::async_impl::body::<Debug for Body>	trait=fmt::Debug	type=Body
+1 impl crate::async_impl::body::<Default for Body>	trait=Default	type=Body
+1 impl crate::async_impl::body::<From for Body>	trait=From<&'static str>	type=Body
+1 impl crate::async_impl::body::<From for Body>	trait=From<&'static[u8]>	type=Body
+1 impl crate::async_impl::body::<From for Body>	trait=From<Bytes>	type=Body
+1 impl crate::async_impl::body::<From for Body>	trait=From<String>	type=Body
+1 impl crate::async_impl::body::<From for Body>	trait=From<Vec<u8>>	type=Body
+1 impl crate::async_impl::body::<HttpBody for Body>	trait=HttpBody	type=Body
+1 impl crate::async_impl::body::<IntoBytesBody>	type=IntoBytesBody<B>	generics=B:
+1 impl crate::async_impl::body::<MustNotImplDrop for IntoBytesBody>	trait=MustNotImplDrop	type=IntoBytesBody<B>	generics=B:
+1 impl crate::async_impl::body::<MustNotImplDrop for ReadTimeoutBody>	trait=MustNotImplDrop	type=ReadTimeoutBody<B>	generics=B:
+3 impl crate::async_impl::body::<MustNotImplDrop for T>	trait=MustNotImplDrop	type=T	generics=T:?pin_project_lite::__private::Sized+pin_project_lite::__private::Drop
+1 impl crate::async_impl::body::<MustNotImplDrop for TotalTimeoutBody>	trait=MustNotImplDrop	type=TotalTimeoutBody<B>	generics=B:
+1 impl crate::async_impl::body::<ReadTimeoutBody>	type=ReadTimeoutBody<B>	generics=B:
+1 impl crate::async_impl::body::<TotalTimeoutBody>	type=TotalTimeoutBody<B>	generics=B:
+1 impl crate::async_impl::body::<Unpin for IntoBytesBody>	trait=pin_project_lite::__private::Unpin	type=IntoBytesBody<B>	generics='__pin:,B:	where=pin_project_lite::__private::PinnedFieldsOf<__Origin<'__pin,B>>:pin_project_lite::__private::Unpin
+1 impl crate::async_impl::body::<Unpin for ReadTimeoutBody>	trait=pin_project_lite::__private::Unpin	type=ReadTimeoutBody<B>	generics='__pin:,B:	where=pin_project_lite::__private::PinnedFieldsOf<__Origin<'__pin,B>>:pin_project_lite::__private::Unpin
+1 impl crate::async_impl::body::<Unpin for TotalTimeoutBody>	trait=pin_project_lite::__private::Unpin	type=TotalTimeoutBody<B>	generics='__pin:,B:	where=pin_project_lite::__private::PinnedFieldsOf<__Origin<'__pin,B>>:pin_project_lite::__private::Unpin
+1 impl crate::async_impl::client::<Client>	type=Client
+2 impl crate::async_impl::client::<ClientBuilder>	type=ClientBuilder
+1 impl crate::async_impl::client::<ClientRef>	type=ClientRef
+1 impl crate::async_impl::client::<Clone for Accepts> (derived)	trait=core::clone::Clone	type=Accepts
+1 impl crate::async_impl::client::<Clone for Client> (derived)	trait=core::clone::Clone	type=Client
+1 impl crate::async_impl::client::<Clone for HyperService> (derived)	trait=core::clone::Clone	type=HyperService
+1 impl crate::async_impl::client::<Config>	type=Config
+1 impl crate::async_impl::client::<Copy for Accepts> (derived)	trait=core::marker::Copy	type=Accepts
+1 impl crate::async_impl::client::<Debug for Accepts> (derived)	trait=core::fmt::Debug	type=Accepts
+1 impl crate::async_impl::client::<Debug for Client>	trait=fmt::Debug	type=Client
+1 impl crate::async_impl::client::<Debug for ClientBuilder>	trait=fmt::Debug	type=ClientBuilder
+1 impl crate::async_impl::client::<Debug for Pending>	trait=fmt::Debug	type=Pending
+1 impl crate::async_impl::client::<Default for Accepts>	trait=Default	type=Accepts
+1 impl crate::async_impl::client::<Default for Client>	trait=Default	type=Client
+1 impl crate::async_impl::client::<Default for ClientBuilder>	trait=Default	type=ClientBuilder
+1 impl crate::async_impl::client::<Future for Pending>	trait=Future	type=Pending
+1 impl crate::async_impl::client::<Future for PendingRequest>	trait=Future	type=PendingRequest
+1 impl crate::async_impl::client::<MustNotImplDrop for Pending>	trait=MustNotImplDrop	type=Pending<>
+1 impl crate::async_impl::client::<MustNotImplDrop for PendingRequest>	trait=MustNotImplDrop	type=PendingRequest<>
+2 impl crate::async_impl::client::<MustNotImplDrop for T>	trait=MustNotImplDrop	type=T	generics=T:?pin_project_lite::__private::Sized+pin_project_lite::__private::Drop
+1 impl crate::async_impl::client::<Pending>	type=Pending
+1 impl crate::async_impl::client::<Pending>	type=Pending<>
+1 impl crate::async_impl::client::<PendingRequest>	type=PendingRequest
+1 impl crate::async_impl::client::<PendingRequest>	type=PendingRequest<>
+1 impl crate::async_impl::client::<Service for &Client>	trait=tower_service::Service<Request>	type=&'_ Client
+1 impl crate::async_impl::client::<Service for Client>	trait=tower_service::Service<Request>	type=Client
+1 impl crate::async_impl::client::<Service for HyperService>	trait=Service<hyper::Request<crate::async_impl::body::Body>>	type=HyperService
+1 impl crate::async_impl::client::<TrivialClone for Accepts> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Accepts
+1 impl crate::async_impl::client::<Unpin for Pending>	trait=pin_project_lite::__private::Unpin	type=Pending<>	generics='__pin:	where=pin_project_lite::__private::PinnedFieldsOf<__Origin<'__pin>>:pin_project_lite::__private::Unpin
+1 impl crate::async_impl::client::<Unpin for PendingRequest>	trait=pin_project_lite::__private::Unpin	type=PendingRequest<>	generics='__pin:	where=pin_project_lite::__private::PinnedFieldsOf<__Origin<'__pin>>:pin_project_lite::__private::Unpin
+1 impl crate::async_impl::request::<Debug for Request>	trait=fmt::Debug	type=Request
+1 impl crate::async_impl::request::<Debug for RequestBuilder>	trait=fmt::Debug	type=RequestBuilder
+1 impl crate::async_impl::request::<Request>	type=Request
+1 impl crate::async_impl::request::<RequestBuilder>	type=RequestBuilder
+1 impl crate::async_impl::request::<TryFrom for HttpRequest>	trait=TryFrom<Request>	type=HttpRequest<Body>
+1 impl crate::async_impl::request::<TryFrom for Request>	trait=TryFrom<HttpRequest<T>>	type=Request	generics=T:	where=T:Into<Body>
+1 impl crate::async_impl::response::<Debug for Response>	trait=fmt::Debug	type=Response
+1 impl crate::async_impl::response::<From for Body>	trait=From<Response>	type=Body
+1 impl crate::async_impl::response::<From for Response>	trait=From<Response>	type=http::Response<Body>
+1 impl crate::async_impl::response::<From for Response>	trait=From<http::Response<T>>	type=Response	generics=T:Into<Body>
+1 impl crate::async_impl::response::<Response>	type=Response
+1 impl crate::async_impl::upgrade::<AsyncRead for Upgraded>	trait=AsyncRead	type=Upgraded
+1 impl crate::async_impl::upgrade::<AsyncWrite for Upgraded>	trait=AsyncWrite	type=Upgraded
+1 impl crate::async_impl::upgrade::<Debug for Upgraded>	trait=fmt::Debug	type=Upgraded
+1 impl crate::async_impl::upgrade::<From for Upgraded>	trait=From<hyper::upgrade::Upgraded>	type=Upgraded
+1 impl crate::async_impl::upgrade::<Response>	type=super::response::Response
+1 impl crate::config::<Clone for RequestConfig> (derived)	trait=core::clone::Clone	type=RequestConfig<T>	generics=T:core::clone::Clone+RequestConfigValue	where=T::Value:core::clone::Clone
+1 impl crate::config::<Clone for TotalTimeout> (derived)	trait=core::clone::Clone	type=TotalTimeout
+1 impl crate::config::<Copy for RequestConfig> (derived)	trait=core::marker::Copy	type=RequestConfig<T>	generics=T:core::marker::Copy+RequestConfigValue	where=T::Value:core::marker::Copy
+1 impl crate::config::<Copy for TotalTimeout> (derived)	trait=core::marker::Copy	type=TotalTimeout
+1 impl crate::config::<Default for RequestConfig>	trait=Default	type=RequestConfig<T>	generics=T:RequestConfigValue
+1 impl crate::config::<RequestConfig>	type=RequestConfig<T>	generics=T:	where=T:RequestConfigValue
+1 impl crate::config::<RequestConfigValue for TotalTimeout>	trait=RequestConfigValue	type=TotalTimeout
+1 impl crate::config::<TrivialClone for TotalTimeout> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=TotalTimeout
+1 impl crate::connect::<AsyncConn for T>	trait=AsyncConn	type=T	generics=T:Read+Write+Connection+Send+Sync+Unpin+'static
+1 impl crate::connect::<AsyncConnWithInfo for T>	trait=AsyncConnWithInfo	type=T	generics=T:AsyncConn+TlsInfoFactory
+1 impl crate::connect::<Clone for Connector> (derived)	trait=core::clone::Clone	type=Connector
+1 impl crate::connect::<Clone for ConnectorService> (derived)	trait=core::clone::Clone	type=ConnectorService
+1 impl crate::connect::<Clone for Inner> (derived)	trait=core::clone::Clone	type=Inner
+1 impl crate::connect::<ConnectorBuilder>	type=ConnectorBuilder
+1 impl crate::connect::<ConnectorService>	type=ConnectorService
+1 impl crate::connect::<Inner>	type=Inner
+1 impl crate::connect::<Service for Connector>	trait=Service<Uri>	type=Connector
+1 impl crate::connect::<Service for ConnectorService>	trait=Service<Uri>	type=ConnectorService
+1 impl crate::connect::<TlsInfoFactory for MaybeHttpsStream>	trait=TlsInfoFactory	type=hyper_rustls::MaybeHttpsStream<TokioIo<tokio::net::TcpStream>>
+1 impl crate::connect::<TlsInfoFactory for MaybeHttpsStream>	trait=TlsInfoFactory	type=hyper_rustls::MaybeHttpsStream<TokioIo<tokio::net::UnixStream>>
+1 impl crate::connect::<TlsInfoFactory for TcpStream>	trait=TlsInfoFactory	type=tokio::net::TcpStream
+1 impl crate::connect::<TlsInfoFactory for TlsStream>	trait=TlsInfoFactory	type=tokio_rustls::client::TlsStream<TokioIo<TokioIo<tokio::net::TcpStream>>>
+1 impl crate::connect::<TlsInfoFactory for TlsStream>	trait=TlsInfoFactory	type=tokio_rustls::client::TlsStream<TokioIo<TokioIo<tokio::net::UnixStream>>>
+1 impl crate::connect::<TlsInfoFactory for TlsStream>	trait=TlsInfoFactory	type=tokio_rustls::client::TlsStream<TokioIo<hyper_rustls::MaybeHttpsStream<TokioIo<tokio::net::TcpStream>>>>
+1 impl crate::connect::<TlsInfoFactory for TlsStream>	trait=TlsInfoFactory	type=tokio_rustls::client::TlsStream<TokioIo<hyper_rustls::MaybeHttpsStream<TokioIo<tokio::net::UnixStream>>>>
+1 impl crate::connect::<TlsInfoFactory for TokioIo>	trait=TlsInfoFactory	type=TokioIo<T>	generics=T:TlsInfoFactory
+1 impl crate::connect::<TlsInfoFactory for UnixStream>	trait=TlsInfoFactory	type=tokio::net::UnixStream
+1 impl crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>	trait=Connection	type=RustlsTlsConn<TokioIo<MaybeHttpsStream<TokioIo<TcpStream>>>>
+1 impl crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>	trait=Connection	type=RustlsTlsConn<TokioIo<MaybeHttpsStream<TokioIo<tokio::net::UnixStream>>>>
+1 impl crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>	trait=Connection	type=RustlsTlsConn<TokioIo<TokioIo<TcpStream>>>
+1 impl crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>	trait=Connection	type=RustlsTlsConn<TokioIo<TokioIo<tokio::net::UnixStream>>>
+1 impl crate::connect::rustls_tls_conn::<MustNotImplDrop for RustlsTlsConn>	trait=MustNotImplDrop	type=RustlsTlsConn<T>	generics=T:
+1 impl crate::connect::rustls_tls_conn::<MustNotImplDrop for T>	trait=MustNotImplDrop	type=T	generics=T:?pin_project_lite::__private::Sized+pin_project_lite::__private::Drop
+1 impl crate::connect::rustls_tls_conn::<Read for RustlsTlsConn>	trait=Read	type=RustlsTlsConn<T>	generics=T:AsyncRead+AsyncWrite+Unpin
+1 impl crate::connect::rustls_tls_conn::<RustlsTlsConn>	type=RustlsTlsConn<T>	generics=T:
+1 impl crate::connect::rustls_tls_conn::<TlsInfoFactory for RustlsTlsConn>	trait=TlsInfoFactory	type=RustlsTlsConn<T>	generics=T:	where=TokioIo<TlsStream<T>>:TlsInfoFactory
+1 impl crate::connect::rustls_tls_conn::<Unpin for RustlsTlsConn>	trait=pin_project_lite::__private::Unpin	type=RustlsTlsConn<T>	generics='__pin:,T:	where=pin_project_lite::__private::PinnedFieldsOf<__Origin<'__pin,T>>:pin_project_lite::__private::Unpin
+1 impl crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>	trait=Write	type=RustlsTlsConn<T>	generics=T:AsyncRead+AsyncWrite+Unpin
+1 impl crate::connect::sealed::<Conn>	type=Conn<>
+1 impl crate::connect::sealed::<Connection for Conn>	trait=Connection	type=Conn
+1 impl crate::connect::sealed::<Debug for Unnameable> (derived)	trait=core::fmt::Debug	type=Unnameable
+1 impl crate::connect::sealed::<MustNotImplDrop for Conn>	trait=MustNotImplDrop	type=Conn<>
+1 impl crate::connect::sealed::<MustNotImplDrop for T>	trait=MustNotImplDrop	type=T	generics=T:?pin_project_lite::__private::Sized+pin_project_lite::__private::Drop
+1 impl crate::connect::sealed::<Read for Conn>	trait=Read	type=Conn
+1 impl crate::connect::sealed::<Unpin for Conn>	trait=pin_project_lite::__private::Unpin	type=Conn<>	generics='__pin:	where=pin_project_lite::__private::PinnedFieldsOf<__Origin<'__pin>>:pin_project_lite::__private::Unpin
+1 impl crate::connect::sealed::<Write for Conn>	trait=Write	type=Conn
+1 impl crate::connect::uds::<UnixSocketProvider for &Path>	trait=UnixSocketProvider	type=&'_ Path
+1 impl crate::connect::uds::<UnixSocketProvider for &str>	trait=UnixSocketProvider	type=&'_ str
+1 impl crate::connect::uds::<UnixSocketProvider for Arc>	trait=UnixSocketProvider	type=std::sync::Arc<Path>
+1 impl crate::connect::uds::<UnixSocketProvider for PathBuf>	trait=UnixSocketProvider	type=std::path::PathBuf
+1 impl crate::connect::uds::<UnixSocketProvider for String>	trait=UnixSocketProvider	type=String
+1 impl crate::connect::verbose::<Clone for Wrapper> (derived)	trait=core::clone::Clone	type=Wrapper
+1 impl crate::connect::verbose::<Connection for Verbose>	trait=Connection	type=Verbose<T>	generics=T:Connection+Read+Write+Unpin
+1 impl crate::connect::verbose::<Copy for Wrapper> (derived)	trait=core::marker::Copy	type=Wrapper
+1 impl crate::connect::verbose::<Debug for Vectored>	trait=fmt::Debug	type=Vectored<'_,'_>
+1 impl crate::connect::verbose::<Read for Verbose>	trait=Read	type=Verbose<T>	generics=T:Read+Write+Unpin
+1 impl crate::connect::verbose::<TlsInfoFactory for Verbose>	trait=super::TlsInfoFactory	type=Verbose<T>	generics=T:super::TlsInfoFactory
+1 impl crate::connect::verbose::<TrivialClone for Wrapper> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Wrapper
+1 impl crate::connect::verbose::<Wrapper>	type=Wrapper
+1 impl crate::connect::verbose::<Write for Verbose>	trait=Write	type=Verbose<T>	generics=T:Read+Write+Unpin
+1 impl crate::dns::gai::<Debug for GaiResolver> (derived)	trait=core::fmt::Debug	type=GaiResolver
+1 impl crate::dns::gai::<Default for GaiResolver>	trait=Default	type=GaiResolver
+1 impl crate::dns::gai::<GaiResolver>	type=GaiResolver
+1 impl crate::dns::gai::<Resolve for GaiResolver>	trait=Resolve	type=GaiResolver
+1 impl crate::dns::resolve::<Clone for DynResolver> (derived)	trait=core::clone::Clone	type=DynResolver
+1 impl crate::dns::resolve::<Debug for Name> (derived)	trait=core::fmt::Debug	type=Name
+1 impl crate::dns::resolve::<DnsResolverWithOverrides>	type=DnsResolverWithOverrides
+1 impl crate::dns::resolve::<DynResolver>	type=DynResolver
+1 impl crate::dns::resolve::<FromStr for Name>	trait=FromStr	type=Name
+1 impl crate::dns::resolve::<IntoResolve for Arc>	trait=IntoResolve	type=Arc<R>	generics=R:	where=R:Resolve+'static
+1 impl crate::dns::resolve::<IntoResolve for Arc>	trait=IntoResolve	type=Arc<dyn Resolve>
+1 impl crate::dns::resolve::<IntoResolve for R>	trait=IntoResolve	type=R	generics=R:	where=R:Resolve+'static
+1 impl crate::dns::resolve::<Name>	type=Name
+1 impl crate::dns::resolve::<Resolve for DnsResolverWithOverrides>	trait=Resolve	type=DnsResolverWithOverrides
+1 impl crate::dns::resolve::<Service for DynResolver>	trait=Service<HyperName>	type=DynResolver
+1 impl crate::dns::resolve::sealed::<Debug for InvalidNameError> (derived)	trait=core::fmt::Debug	type=InvalidNameError
+1 impl crate::dns::resolve::sealed::<Display for InvalidNameError>	trait=fmt::Display	type=InvalidNameError
+1 impl crate::dns::resolve::sealed::<Error for InvalidNameError>	trait=std::error::Error	type=InvalidNameError
+1 impl crate::error::<Debug for BadScheme> (derived)	trait=core::fmt::Debug	type=BadScheme
+1 impl crate::error::<Debug for Error>	trait=fmt::Debug	type=Error
+1 impl crate::error::<Debug for Kind> (derived)	trait=core::fmt::Debug	type=Kind
+1 impl crate::error::<Debug for TimedOut> (derived)	trait=core::fmt::Debug	type=TimedOut
+1 impl crate::error::<Display for BadScheme>	trait=fmt::Display	type=BadScheme
+1 impl crate::error::<Display for Error>	trait=fmt::Display	type=Error
+1 impl crate::error::<Display for TimedOut>	trait=fmt::Display	type=TimedOut
+1 impl crate::error::<Error>	type=Error
+1 impl crate::error::<StdError for BadScheme>	trait=StdError	type=BadScheme
+1 impl crate::error::<StdError for Error>	trait=StdError	type=Error
+1 impl crate::error::<StdError for TimedOut>	trait=StdError	type=TimedOut
+1 impl crate::into_url::<IntoUrl for &String>	trait=IntoUrl	type=&'a String	generics='a:
+1 impl crate::into_url::<IntoUrl for &str>	trait=IntoUrl	type=&'a str	generics='a:
+1 impl crate::into_url::<IntoUrl for String>	trait=IntoUrl	type=String
+1 impl crate::into_url::<IntoUrl for Url>	trait=IntoUrl	type=Url
+1 impl crate::into_url::<IntoUrlSealed for &String>	trait=IntoUrlSealed	type=&'a String	generics='a:
+1 impl crate::into_url::<IntoUrlSealed for &str>	trait=IntoUrlSealed	type=&'a str	generics='a:
+1 impl crate::into_url::<IntoUrlSealed for String>	trait=IntoUrlSealed	type=String
+1 impl crate::into_url::<IntoUrlSealed for Url>	trait=IntoUrlSealed	type=Url
+1 impl crate::proxy::<Clone for Custom> (derived)	trait=core::clone::Clone	type=Custom
+1 impl crate::proxy::<Clone for Extra> (derived)	trait=core::clone::Clone	type=Extra
+1 impl crate::proxy::<Clone for Intercept> (derived)	trait=core::clone::Clone	type=Intercept
+1 impl crate::proxy::<Clone for NoProxy> (derived)	trait=core::clone::Clone	type=NoProxy
+1 impl crate::proxy::<Clone for Proxy> (derived)	trait=core::clone::Clone	type=Proxy
+1 impl crate::proxy::<Custom>	type=Custom
+1 impl crate::proxy::<Debug for Custom>	trait=fmt::Debug	type=Custom
+1 impl crate::proxy::<Debug for Intercept> (derived)	trait=core::fmt::Debug	type=Intercept
+1 impl crate::proxy::<Debug for Intercepted>	trait=fmt::Debug	type=Intercepted
+1 impl crate::proxy::<Debug for Matcher>	trait=fmt::Debug	type=Matcher
+1 impl crate::proxy::<Debug for NoProxy> (derived)	trait=core::fmt::Debug	type=NoProxy
+1 impl crate::proxy::<Debug for Proxy>	trait=fmt::Debug	type=Proxy
+1 impl crate::proxy::<Default for NoProxy> (derived)	trait=core::default::Default	type=NoProxy
+1 impl crate::proxy::<Intercepted>	type=Intercepted
+1 impl crate::proxy::<IntoProxy for S>	trait=IntoProxy	type=S	generics=S:IntoUrl
+1 impl crate::proxy::<Matcher>	type=Matcher
+1 impl crate::proxy::<NoProxy>	type=NoProxy
+1 impl crate::proxy::<Proxy>	type=Proxy
+1 impl crate::redirect::<Attempt>	type=Attempt<'a>	generics='a:
+1 impl crate::redirect::<Clone for TowerRedirectPolicy> (derived)	trait=core::clone::Clone	type=TowerRedirectPolicy
+1 impl crate::redirect::<Debug for Action> (derived)	trait=core::fmt::Debug	type=Action
+1 impl crate::redirect::<Debug for ActionKind> (derived)	trait=core::fmt::Debug	type=ActionKind
+1 impl crate::redirect::<Debug for Attempt> (derived)	trait=core::fmt::Debug	type=Attempt<'a>	generics='a:
+1 impl crate::redirect::<Debug for Policy>	trait=fmt::Debug	type=Policy
+1 impl crate::redirect::<Debug for PolicyKind>	trait=fmt::Debug	type=PolicyKind
+1 impl crate::redirect::<Debug for TooManyRedirects> (derived)	trait=core::fmt::Debug	type=TooManyRedirects
+1 impl crate::redirect::<Default for Policy>	trait=Default	type=Policy
+1 impl crate::redirect::<Display for TooManyRedirects>	trait=fmt::Display	type=TooManyRedirects
+1 impl crate::redirect::<Policy>	type=Policy
+1 impl crate::redirect::<StdError for TooManyRedirects>	trait=StdError	type=TooManyRedirects
+1 impl crate::redirect::<TowerPolicy for TowerRedirectPolicy>	trait=TowerPolicy<async_impl::body::Body,crate::Error>	type=TowerRedirectPolicy
+1 impl crate::redirect::<TowerRedirectPolicy>	type=TowerRedirectPolicy
+1 impl crate::response::<Clone for ResponseUrl> (derived)	trait=core::clone::Clone	type=ResponseUrl
+1 impl crate::response::<Debug for ResponseUrl> (derived)	trait=core::fmt::Debug	type=ResponseUrl
+1 impl crate::response::<PartialEq for ResponseUrl> (derived)	trait=core::cmp::PartialEq	type=ResponseUrl
+1 impl crate::response::<ResponseBuilderExt for Builder>	trait=ResponseBuilderExt	type=http::response::Builder
+1 impl crate::response::<StructuralPartialEq for ResponseUrl> (derived)	trait=core::marker::StructuralPartialEq	type=ResponseUrl
+1 impl crate::retry::<Builder>	type=Builder
+1 impl crate::retry::<Clone for Policy> (derived)	trait=core::clone::Clone	type=Policy
+1 impl crate::retry::<Debug for Builder> (derived)	trait=core::fmt::Debug	type=Builder
+1 impl crate::retry::<Debug for Policy> (derived)	trait=core::fmt::Debug	type=Policy
+1 impl crate::retry::<Policy for Policy>	trait=tower::retry::Policy<Req,http::Response<B>,crate::Error>	type=Policy	generics=B:
+1 impl crate::retry::classify::<Classifier>	type=Classifier
+1 impl crate::retry::classify::<Classify for ClassifyFn>	trait=Classify	type=ClassifyFn<F>	generics=F:	where=F:Fn(ReqRep<'_>)->Action+Send+Sync+'static
+1 impl crate::retry::classify::<Clone for Classifier> (derived)	trait=core::clone::Clone	type=Classifier
+1 impl crate::retry::classify::<Debug for Action> (derived)	trait=core::fmt::Debug	type=Action
+1 impl crate::retry::classify::<Debug for Classifier>	trait=std::fmt::Debug	type=Classifier
+1 impl crate::retry::classify::<Debug for ReqRep> (derived)	trait=core::fmt::Debug	type=ReqRep<'a>	generics='a:
+1 impl crate::retry::classify::<ReqRep>	type=ReqRep<'_>
+1 impl crate::retry::scope::<Clone for Scoped> (derived)	trait=core::clone::Clone	type=Scoped
+1 impl crate::retry::scope::<Debug for Scoped>	trait=std::fmt::Debug	type=Scoped
+1 impl crate::retry::scope::<Scope for ScopeFn>	trait=Scope	type=ScopeFn<F>	generics=F:	where=F:Fn(&super::Req)->bool+Send+Sync+'static
+1 impl crate::retry::scope::<Scoped>	type=Scoped
+1 impl crate::tls::<Certificate>	type=Certificate
+1 impl crate::tls::<CertificateRevocationList>	type=CertificateRevocationList
+1 impl crate::tls::<Clone for Cert> (derived)	trait=core::clone::Clone	type=Cert
+1 impl crate::tls::<Clone for Certificate> (derived)	trait=core::clone::Clone	type=Certificate
+1 impl crate::tls::<Clone for ClientCert>	trait=Clone	type=ClientCert
+1 impl crate::tls::<Clone for Identity> (derived)	trait=core::clone::Clone	type=Identity
+1 impl crate::tls::<Clone for InnerVersion> (derived)	trait=core::clone::Clone	type=InnerVersion
+1 impl crate::tls::<Clone for TlsInfo> (derived)	trait=core::clone::Clone	type=TlsInfo
+1 impl crate::tls::<Clone for Version> (derived)	trait=core::clone::Clone	type=Version
+1 impl crate::tls::<Copy for InnerVersion> (derived)	trait=core::marker::Copy	type=InnerVersion
+1 impl crate::tls::<Copy for Version> (derived)	trait=core::marker::Copy	type=Version
+1 impl crate::tls::<Debug for Certificate>	trait=fmt::Debug	type=Certificate
+1 impl crate::tls::<Debug for CertificateRevocationList>	trait=fmt::Debug	type=CertificateRevocationList
+1 impl crate::tls::<Debug for Identity>	trait=fmt::Debug	type=Identity
+1 impl crate::tls::<Debug for IgnoreHostname> (derived)	trait=core::fmt::Debug	type=IgnoreHostname
+1 impl crate::tls::<Debug for InnerVersion> (derived)	trait=core::fmt::Debug	type=InnerVersion
+1 impl crate::tls::<Debug for NoVerifier> (derived)	trait=core::fmt::Debug	type=NoVerifier
+1 impl crate::tls::<Debug for TlsBackend>	trait=fmt::Debug	type=TlsBackend
+1 impl crate::tls::<Debug for TlsInfo>	trait=std::fmt::Debug	type=TlsInfo
+1 impl crate::tls::<Debug for Version> (derived)	trait=core::fmt::Debug	type=Version
+1 impl crate::tls::<Default for TlsBackend>	trait=Default	type=TlsBackend
+1 impl crate::tls::<Eq for InnerVersion> (derived)	trait=core::cmp::Eq	type=InnerVersion
+1 impl crate::tls::<Eq for Version> (derived)	trait=core::cmp::Eq	type=Version
+1 impl crate::tls::<Identity>	type=Identity
+1 impl crate::tls::<IgnoreHostname>	type=IgnoreHostname
+1 impl crate::tls::<Ord for InnerVersion> (derived)	trait=core::cmp::Ord	type=InnerVersion
+1 impl crate::tls::<Ord for Version> (derived)	trait=core::cmp::Ord	type=Version
+1 impl crate::tls::<PartialEq for InnerVersion> (derived)	trait=core::cmp::PartialEq	type=InnerVersion
+1 impl crate::tls::<PartialEq for Version> (derived)	trait=core::cmp::PartialEq	type=Version
+1 impl crate::tls::<PartialOrd for InnerVersion> (derived)	trait=core::cmp::PartialOrd	type=InnerVersion
+1 impl crate::tls::<PartialOrd for Version> (derived)	trait=core::cmp::PartialOrd	type=Version
+1 impl crate::tls::<ServerCertVerifier for IgnoreHostname>	trait=ServerCertVerifier	type=IgnoreHostname
+1 impl crate::tls::<ServerCertVerifier for NoVerifier>	trait=ServerCertVerifier	type=NoVerifier
+1 impl crate::tls::<StructuralPartialEq for InnerVersion> (derived)	trait=core::marker::StructuralPartialEq	type=InnerVersion
+1 impl crate::tls::<StructuralPartialEq for Version> (derived)	trait=core::marker::StructuralPartialEq	type=Version
+1 impl crate::tls::<TlsInfo>	type=TlsInfo
+1 impl crate::tls::<TrivialClone for InnerVersion> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=InnerVersion
+1 impl crate::tls::<TrivialClone for Version> (derived)	words=unsafe	trait=core::clone::TrivialClone	type=Version
+1 impl crate::tls::<Version>	type=Version
+1 impl crate::util::<Debug for Escape>	trait=fmt::Debug	type=Escape<'_>
+1 impl crate::util::<Display for Escape>	trait=fmt::Display	type=Escape<'_>
+1 impl crate::util::<Escape>	type=Escape<'a>	generics='a:
 1 macro crate::connect::uds::as_path
 1 macro crate::if_hyper
 1 macro crate::if_wasm
-1 method crate::async_impl::body::<Body for IntoBytesBody>::is_end_stream
-1 method crate::async_impl::body::<Body for IntoBytesBody>::poll_frame
-1 method crate::async_impl::body::<Body for IntoBytesBody>::size_hint
-1 method crate::async_impl::body::<Body for ReadTimeoutBody>::is_end_stream
-1 method crate::async_impl::body::<Body for ReadTimeoutBody>::poll_frame
-1 method crate::async_impl::body::<Body for ReadTimeoutBody>::size_hint
-1 method crate::async_impl::body::<Body for TotalTimeoutBody>::is_end_stream
-1 method crate::async_impl::body::<Body for TotalTimeoutBody>::poll_frame
-1 method crate::async_impl::body::<Body for TotalTimeoutBody>::size_hint
-1 method crate::async_impl::body::<Body>::as_bytes
-1 method crate::async_impl::body::<Body>::empty
-1 method crate::async_impl::body::<Body>::reusable
-1 method crate::async_impl::body::<Body>::try_clone
-1 method crate::async_impl::body::<Body>::wrap
-1 method crate::async_impl::body::<Debug for Body>::fmt
-1 method crate::async_impl::body::<Default for Body>::default
-5 method crate::async_impl::body::<From for Body>::from
-1 method crate::async_impl::body::<HttpBody for Body>::is_end_stream
-1 method crate::async_impl::body::<HttpBody for Body>::poll_frame
-1 method crate::async_impl::body::<HttpBody for Body>::size_hint
-1 method crate::async_impl::body::<IntoBytesBody>::project
-1 method crate::async_impl::body::<IntoBytesBody>::project_ref
-1 method crate::async_impl::body::<ReadTimeoutBody>::project
-1 method crate::async_impl::body::<ReadTimeoutBody>::project_ref
-1 method crate::async_impl::body::<TotalTimeoutBody>::project
-1 method crate::async_impl::body::<TotalTimeoutBody>::project_ref
-1 method crate::async_impl::client::<Client>::builder
-1 method crate::async_impl::client::<Client>::delete
-1 method crate::async_impl::client::<Client>::execute
-1 method crate::async_impl::client::<Client>::execute_request
-1 method crate::async_impl::client::<Client>::get
-1 method crate::async_impl::client::<Client>::head
-1 method crate::async_impl::client::<Client>::new
-1 method crate::async_impl::client::<Client>::patch
-1 method crate::async_impl::client::<Client>::post
-1 method crate::async_impl::client::<Client>::proxy_auth
-1 method crate::async_impl::client::<Client>::proxy_custom_headers
-1 method crate::async_impl::client::<Client>::put
-1 method crate::async_impl::client::<Client>::request
-1 method crate::async_impl::client::<ClientBuilder>::add_crl
-1 method crate::async_impl::client::<ClientBuilder>::add_crls
-1 method crate::async_impl::client::<ClientBuilder>::add_root_certificate
-1 method crate::async_impl::client::<ClientBuilder>::build
-1 method crate::async_impl::client::<ClientBuilder>::connect_timeout
-1 method crate::async_impl::client::<ClientBuilder>::connection_verbose
-1 method crate::async_impl::client::<ClientBuilder>::connector_layer
-1 method crate::async_impl::client::<ClientBuilder>::danger_accept_invalid_certs
-1 method crate::async_impl::client::<ClientBuilder>::danger_accept_invalid_hostnames
-1 method crate::async_impl::client::<ClientBuilder>::default_headers
-1 method crate::async_impl::client::<ClientBuilder>::dns_resolver
-1 method crate::async_impl::client::<ClientBuilder>::http09_responses
-1 method crate::async_impl::client::<ClientBuilder>::http1_allow_obsolete_multiline_headers_in_responses
-1 method crate::async_impl::client::<ClientBuilder>::http1_allow_spaces_after_header_name_in_responses
-1 method crate::async_impl::client::<ClientBuilder>::http1_ignore_invalid_headers_in_responses
-1 method crate::async_impl::client::<ClientBuilder>::http1_only
-1 method crate::async_impl::client::<ClientBuilder>::http1_title_case_headers
-1 method crate::async_impl::client::<ClientBuilder>::http2_adaptive_window
-1 method crate::async_impl::client::<ClientBuilder>::http2_initial_connection_window_size
-1 method crate::async_impl::client::<ClientBuilder>::http2_initial_stream_window_size
-1 method crate::async_impl::client::<ClientBuilder>::http2_keep_alive_interval
-1 method crate::async_impl::client::<ClientBuilder>::http2_keep_alive_timeout
-1 method crate::async_impl::client::<ClientBuilder>::http2_keep_alive_while_idle
-1 method crate::async_impl::client::<ClientBuilder>::http2_max_frame_size
-1 method crate::async_impl::client::<ClientBuilder>::http2_max_header_list_size
-1 method crate::async_impl::client::<ClientBuilder>::http2_prior_knowledge
-1 method crate::async_impl::client::<ClientBuilder>::https_only
-1 method crate::async_impl::client::<ClientBuilder>::identity
-1 method crate::async_impl::client::<ClientBuilder>::interface
-1 method crate::async_impl::client::<ClientBuilder>::local_address
-1 method crate::async_impl::client::<ClientBuilder>::max_tls_version
-1 method crate::async_impl::client::<ClientBuilder>::min_tls_version
-1 method crate::async_impl::client::<ClientBuilder>::new
-1 method crate::async_impl::client::<ClientBuilder>::no_brotli
-1 method crate::async_impl::client::<ClientBuilder>::no_deflate
-1 method crate::async_impl::client::<ClientBuilder>::no_gzip
-1 method crate::async_impl::client::<ClientBuilder>::no_hickory_dns
-1 method crate::async_impl::client::<ClientBuilder>::no_proxy
-1 method crate::async_impl::client::<ClientBuilder>::no_zstd
-1 method crate::async_impl::client::<ClientBuilder>::pool_idle_timeout
-1 method crate::async_impl::client::<ClientBuilder>::pool_max_idle_per_host
-1 method crate::async_impl::client::<ClientBuilder>::proxy
-1 method crate::async_impl::client::<ClientBuilder>::read_timeout
-1 method crate::async_impl::client::<ClientBuilder>::redirect
-1 method crate::async_impl::client::<ClientBuilder>::referer
-1 method crate::async_impl::client::<ClientBuilder>::resolve
-1 method crate::async_impl::client::<ClientBuilder>::resolve_to_addrs
-1 method crate::async_impl::client::<ClientBuilder>::retry
-1 method crate::async_impl::client::<ClientBuilder>::tcp_keepalive
-1 method crate::async_impl::client::<ClientBuilder>::tcp_keepalive_interval
-1 method crate::async_impl::client::<ClientBuilder>::tcp_keepalive_retries
-1 method crate::async_impl::client::<ClientBuilder>::tcp_nodelay
-1 method crate::async_impl::client::<ClientBuilder>::tcp_user_timeout
-1 method crate::async_impl::client::<ClientBuilder>::timeout
-1 method crate::async_impl::client::<ClientBuilder>::tls_backend_preconfigured
-1 method crate::async_impl::client::<ClientBuilder>::tls_backend_rustls
-1 method crate::async_impl::client::<ClientBuilder>::tls_certs_merge
-1 method crate::async_impl::client::<ClientBuilder>::tls_certs_only
-1 method crate::async_impl::client::<ClientBuilder>::tls_crls_only
-1 method crate::async_impl::client::<ClientBuilder>::tls_danger_accept_invalid_certs
-1 method crate::async_impl::client::<ClientBuilder>::tls_danger_accept_invalid_hostnames
-1 method crate::async_impl::client::<ClientBuilder>::tls_info
-1 method crate::async_impl::client::<ClientBuilder>::tls_sni
-1 method crate::async_impl::client::<ClientBuilder>::tls_version_max
-1 method crate::async_impl::client::<ClientBuilder>::tls_version_min
-1 method crate::async_impl::client::<ClientBuilder>::unix_socket
-1 method crate::async_impl::client::<ClientBuilder>::use_preconfigured_tls
-1 method crate::async_impl::client::<ClientBuilder>::use_rustls_tls
-1 method crate::async_impl::client::<ClientBuilder>::user_agent
-1 method crate::async_impl::client::<ClientRef>::fmt_fields
-1 method crate::async_impl::client::<Clone for Accepts>::clone (derived)
-1 method crate::async_impl::client::<Clone for Client>::clone (derived)
-1 method crate::async_impl::client::<Clone for HyperService>::clone (derived)
-1 method crate::async_impl::client::<Config>::fmt_fields
-1 method crate::async_impl::client::<Debug for Accepts>::fmt (derived)
-1 method crate::async_impl::client::<Debug for Client>::fmt
-1 method crate::async_impl::client::<Debug for ClientBuilder>::fmt
-1 method crate::async_impl::client::<Debug for Pending>::fmt
-1 method crate::async_impl::client::<Default for Accepts>::default
-1 method crate::async_impl::client::<Default for Client>::default
-1 method crate::async_impl::client::<Default for ClientBuilder>::default
-1 method crate::async_impl::client::<Future for Pending>::poll
-1 method crate::async_impl::client::<Future for PendingRequest>::poll
-1 method crate::async_impl::client::<Pending>::inner
-1 method crate::async_impl::client::<Pending>::new_err
-1 method crate::async_impl::client::<Pending>::project
-1 method crate::async_impl::client::<Pending>::project_ref
-1 method crate::async_impl::client::<PendingRequest>::in_flight
-1 method crate::async_impl::client::<PendingRequest>::project
-1 method crate::async_impl::client::<PendingRequest>::project_ref
-1 method crate::async_impl::client::<PendingRequest>::read_timeout
-1 method crate::async_impl::client::<PendingRequest>::total_timeout
-1 method crate::async_impl::client::<Service for &Client>::call
-1 method crate::async_impl::client::<Service for &Client>::poll_ready
-1 method crate::async_impl::client::<Service for Client>::call
-1 method crate::async_impl::client::<Service for Client>::poll_ready
-1 method crate::async_impl::client::<Service for HyperService>::call
-1 method crate::async_impl::client::<Service for HyperService>::poll_ready
-1 method crate::async_impl::request::<Debug for Request>::fmt
-1 method crate::async_impl::request::<Debug for RequestBuilder>::fmt
-1 method crate::async_impl::request::<Request>::body
-1 method crate::async_impl::request::<Request>::body_mut
-1 method crate::async_impl::request::<Request>::extensions
-1 method crate::async_impl::request::<Request>::extensions_mut
-1 method crate::async_impl::request::<Request>::headers
-1 method crate::async_impl::request::<Request>::headers_mut
-1 method crate::async_impl::request::<Request>::method
-1 method crate::async_impl::request::<Request>::method_mut
-1 method crate::async_impl::request::<Request>::new
-1 method crate::async_impl::request::<Request>::pieces
-1 method crate::async_impl::request::<Request>::timeout
-1 method crate::async_impl::request::<Request>::timeout_mut
-1 method crate::async_impl::request::<Request>::try_clone
-1 method crate::async_impl::request::<Request>::url
-1 method crate::async_impl::request::<Request>::url_mut
-1 method crate::async_impl::request::<Request>::version
-1 method crate::async_impl::request::<Request>::version_mut
-1 method crate::async_impl::request::<RequestBuilder>::basic_auth
-1 method crate::async_impl::request::<RequestBuilder>::bearer_auth
-1 method crate::async_impl::request::<RequestBuilder>::body
-1 method crate::async_impl::request::<RequestBuilder>::build
-1 method crate::async_impl::request::<RequestBuilder>::build_split
-1 method crate::async_impl::request::<RequestBuilder>::from_parts
-1 method crate::async_impl::request::<RequestBuilder>::header
-1 method crate::async_impl::request::<RequestBuilder>::header_sensitive
-1 method crate::async_impl::request::<RequestBuilder>::headers
-1 method crate::async_impl::request::<RequestBuilder>::new
-1 method crate::async_impl::request::<RequestBuilder>::send
-1 method crate::async_impl::request::<RequestBuilder>::timeout
-1 method crate::async_impl::request::<RequestBuilder>::try_clone
-1 method crate::async_impl::request::<RequestBuilder>::version
-1 method crate::async_impl::request::<TryFrom for HttpRequest>::try_from
-1 method crate::async_impl::request::<TryFrom for Request>::try_from
-1 method crate::async_impl::response::<Debug for Response>::fmt
-1 method crate::async_impl::response::<From for Body>::from
-2 method crate::async_impl::response::<From for Response>::from
-1 method crate::async_impl::response::<Response>::bytes
-1 method crate::async_impl::response::<Response>::chunk
-1 method crate::async_impl::response::<Response>::content_length
-1 method crate::async_impl::response::<Response>::error_for_status
-1 method crate::async_impl::response::<Response>::error_for_status_ref
-1 method crate::async_impl::response::<Response>::extensions
-1 method crate::async_impl::response::<Response>::extensions_mut
-1 method crate::async_impl::response::<Response>::headers
-1 method crate::async_impl::response::<Response>::headers_mut
-1 method crate::async_impl::response::<Response>::new
-1 method crate::async_impl::response::<Response>::remote_addr
-1 method crate::async_impl::response::<Response>::status
-1 method crate::async_impl::response::<Response>::text
-1 method crate::async_impl::response::<Response>::text_with_charset
-1 method crate::async_impl::response::<Response>::url
-1 method crate::async_impl::response::<Response>::version
-1 method crate::async_impl::upgrade::<AsyncRead for Upgraded>::poll_read
-1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::is_write_vectored
-1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_flush
-1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_shutdown
-1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_write
-1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_write_vectored
-1 method crate::async_impl::upgrade::<Debug for Upgraded>::fmt
-1 method crate::async_impl::upgrade::<From for Upgraded>::from
-1 method crate::async_impl::upgrade::<Response>::upgrade
-1 method crate::config::<Clone for RequestConfig>::clone (derived)
-1 method crate::config::<Clone for TotalTimeout>::clone (derived)
-1 method crate::config::<Default for RequestConfig>::default
-1 method crate::config::<RequestConfig>::fetch
-1 method crate::config::<RequestConfig>::fmt_as_field
-1 method crate::config::<RequestConfig>::get
-1 method crate::config::<RequestConfig>::get_mut
-1 method crate::config::<RequestConfig>::new
-1 method crate::connect::<Clone for Connector>::clone (derived)
-1 method crate::connect::<Clone for ConnectorService>::clone (derived)
-1 method crate::connect::<Clone for Inner>::clone (derived)
-1 method crate::connect::<ConnectorBuilder>::build
-1 method crate::connect::<ConnectorBuilder>::new_rustls_tls
-1 method crate::connect::<ConnectorBuilder>::set_keepalive
-1 method crate::connect::<ConnectorBuilder>::set_keepalive_interval
-1 method crate::connect::<ConnectorBuilder>::set_keepalive_retries
-1 method crate::connect::<ConnectorBuilder>::set_tcp_user_timeout
-1 method crate::connect::<ConnectorBuilder>::set_timeout
-1 method crate::connect::<ConnectorBuilder>::set_unix_socket
-1 method crate::connect::<ConnectorBuilder>::set_verbose
-1 method crate::connect::<ConnectorService>::connect_local_transport
-1 method crate::connect::<ConnectorService>::connect_via_proxy
-1 method crate::connect::<ConnectorService>::connect_with_maybe_proxy
-1 method crate::connect::<ConnectorService>::should_use_local_transport
-1 method crate::connect::<Service for Connector>::call
-1 method crate::connect::<Service for Connector>::poll_ready
-1 method crate::connect::<Service for ConnectorService>::call
-1 method crate::connect::<Service for ConnectorService>::poll_ready
-2 method crate::connect::<TlsInfoFactory for MaybeHttpsStream>::tls_info
-1 method crate::connect::<TlsInfoFactory for TcpStream>::tls_info
-4 method crate::connect::<TlsInfoFactory for TlsStream>::tls_info
-1 method crate::connect::<TlsInfoFactory for TokioIo>::tls_info
-1 method crate::connect::<TlsInfoFactory for UnixStream>::tls_info
-1 method crate::connect::TlsInfoFactory::tls_info
-4 method crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>::connected
-1 method crate::connect::rustls_tls_conn::<Read for RustlsTlsConn>::poll_read
-1 method crate::connect::rustls_tls_conn::<RustlsTlsConn>::project
-1 method crate::connect::rustls_tls_conn::<RustlsTlsConn>::project_ref
-1 method crate::connect::rustls_tls_conn::<TlsInfoFactory for RustlsTlsConn>::tls_info
-1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::is_write_vectored
-1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_flush
-1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_shutdown
-1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_write
-1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_write_vectored
-1 method crate::connect::sealed::<Conn>::project
-1 method crate::connect::sealed::<Conn>::project_ref
-1 method crate::connect::sealed::<Connection for Conn>::connected
-1 method crate::connect::sealed::<Debug for Unnameable>::fmt (derived)
-1 method crate::connect::sealed::<Read for Conn>::poll_read
-1 method crate::connect::sealed::<Write for Conn>::is_write_vectored
-1 method crate::connect::sealed::<Write for Conn>::poll_flush
-1 method crate::connect::sealed::<Write for Conn>::poll_shutdown
-1 method crate::connect::sealed::<Write for Conn>::poll_write
-1 method crate::connect::sealed::<Write for Conn>::poll_write_vectored
-1 method crate::connect::uds::<UnixSocketProvider for &Path>::reqwest_uds_path
-1 method crate::connect::uds::<UnixSocketProvider for &str>::reqwest_uds_path
-1 method crate::connect::uds::<UnixSocketProvider for Arc>::reqwest_uds_path
-1 method crate::connect::uds::<UnixSocketProvider for PathBuf>::reqwest_uds_path
-1 method crate::connect::uds::<UnixSocketProvider for String>::reqwest_uds_path
-1 method crate::connect::uds::UnixSocketProvider::reqwest_uds_path
-1 method crate::connect::verbose::<Clone for Wrapper>::clone (derived)
-1 method crate::connect::verbose::<Connection for Verbose>::connected
-1 method crate::connect::verbose::<Debug for Vectored>::fmt
-1 method crate::connect::verbose::<Read for Verbose>::poll_read
-1 method crate::connect::verbose::<TlsInfoFactory for Verbose>::tls_info
-1 method crate::connect::verbose::<Wrapper>::wrap
-1 method crate::connect::verbose::<Write for Verbose>::is_write_vectored
-1 method crate::connect::verbose::<Write for Verbose>::poll_flush
-1 method crate::connect::verbose::<Write for Verbose>::poll_shutdown
-1 method crate::connect::verbose::<Write for Verbose>::poll_write
-1 method crate::connect::verbose::<Write for Verbose>::poll_write_vectored
-1 method crate::dns::gai::<Debug for GaiResolver>::fmt (derived)
-1 method crate::dns::gai::<Default for GaiResolver>::default
-1 method crate::dns::gai::<GaiResolver>::new
-1 method crate::dns::gai::<Resolve for GaiResolver>::resolve
-1 method crate::dns::resolve::<Clone for DynResolver>::clone (derived)
-1 method crate::dns::resolve::<Debug for Name>::fmt (derived)
-1 method crate::dns::resolve::<DnsResolverWithOverrides>::new
-1 method crate::dns::resolve::<DynResolver>::new
-1 method crate::dns::resolve::<FromStr for Name>::from_str
-2 method crate::dns::resolve::<IntoResolve for Arc>::into_resolve
-1 method crate::dns::resolve::<IntoResolve for R>::into_resolve
-1 method crate::dns::resolve::<Name>::as_str
-1 method crate::dns::resolve::<Resolve for DnsResolverWithOverrides>::resolve
-1 method crate::dns::resolve::<Service for DynResolver>::call
-1 method crate::dns::resolve::<Service for DynResolver>::poll_ready
-1 method crate::dns::resolve::IntoResolve::into_resolve
-1 method crate::dns::resolve::Resolve::resolve
-1 method crate::dns::resolve::sealed::<Debug for InvalidNameError>::fmt (derived)
-1 method crate::dns::resolve::sealed::<Display for InvalidNameError>::fmt
-1 method crate::error::<Debug for BadScheme>::fmt (derived)
-1 method crate::error::<Debug for Error>::fmt
-1 method crate::error::<Debug for Kind>::fmt (derived)
-1 method crate::error::<Debug for TimedOut>::fmt (derived)
-1 method crate::error::<Display for BadScheme>::fmt
-1 method crate::error::<Display for Error>::fmt
-1 method crate::error::<Display for TimedOut>::fmt
-1 method crate::error::<Error>::if_no_url
-1 method crate::error::<Error>::into_io
-1 method crate::error::<Error>::is_body
-1 method crate::error::<Error>::is_builder
-1 method crate::error::<Error>::is_connect
-1 method crate::error::<Error>::is_decode
-1 method crate::error::<Error>::is_redirect
-1 method crate::error::<Error>::is_request
-1 method crate::error::<Error>::is_status
-1 method crate::error::<Error>::is_timeout
-1 method crate::error::<Error>::is_upgrade
-1 method crate::error::<Error>::new
-1 method crate::error::<Error>::status
-1 method crate::error::<Error>::url
-1 method crate::error::<Error>::url_mut
-1 method crate::error::<Error>::with_url
-1 method crate::error::<Error>::without_url
-1 method crate::error::<StdError for Error>::source
-1 method crate::into_url::<IntoUrlSealed for &String>::as_str
-1 method crate::into_url::<IntoUrlSealed for &String>::into_url
-1 method crate::into_url::<IntoUrlSealed for &str>::as_str
-1 method crate::into_url::<IntoUrlSealed for &str>::into_url
-1 method crate::into_url::<IntoUrlSealed for String>::as_str
-1 method crate::into_url::<IntoUrlSealed for String>::into_url
-1 method crate::into_url::<IntoUrlSealed for Url>::as_str
-1 method crate::into_url::<IntoUrlSealed for Url>::into_url
-1 method crate::into_url::IntoUrlSealed::as_str
-1 method crate::into_url::IntoUrlSealed::into_url
-1 method crate::proxy::<Clone for Custom>::clone (derived)
-1 method crate::proxy::<Clone for Extra>::clone (derived)
-1 method crate::proxy::<Clone for Intercept>::clone (derived)
-1 method crate::proxy::<Clone for NoProxy>::clone (derived)
-1 method crate::proxy::<Clone for Proxy>::clone (derived)
-1 method crate::proxy::<Custom>::call
-1 method crate::proxy::<Debug for Custom>::fmt
-1 method crate::proxy::<Debug for Intercept>::fmt (derived)
-1 method crate::proxy::<Debug for Intercepted>::fmt
-1 method crate::proxy::<Debug for Matcher>::fmt
-1 method crate::proxy::<Debug for NoProxy>::fmt (derived)
-1 method crate::proxy::<Debug for Proxy>::fmt
-1 method crate::proxy::<Default for NoProxy>::default (derived)
-1 method crate::proxy::<Intercepted>::basic_auth
-1 method crate::proxy::<Intercepted>::custom_headers
-1 method crate::proxy::<Intercepted>::uri
-1 method crate::proxy::<IntoProxy for S>::into_proxy
-1 method crate::proxy::<Matcher>::http_non_tunnel_basic_auth
-1 method crate::proxy::<Matcher>::http_non_tunnel_custom_headers
-1 method crate::proxy::<Matcher>::intercept
-1 method crate::proxy::<Matcher>::maybe_has_http_auth
-1 method crate::proxy::<Matcher>::maybe_has_http_custom_headers
-1 method crate::proxy::<Matcher>::system
-1 method crate::proxy::<NoProxy>::from_env
-1 method crate::proxy::<NoProxy>::from_string
-1 method crate::proxy::<Proxy>::all
-1 method crate::proxy::<Proxy>::basic_auth
-1 method crate::proxy::<Proxy>::custom
-1 method crate::proxy::<Proxy>::custom_http_auth
-1 method crate::proxy::<Proxy>::headers
-1 method crate::proxy::<Proxy>::http
-1 method crate::proxy::<Proxy>::https
-1 method crate::proxy::<Proxy>::into_matcher
-1 method crate::proxy::<Proxy>::new
-1 method crate::proxy::<Proxy>::no_proxy
-1 method crate::proxy::IntoProxy::into_proxy
-1 method crate::redirect::<Attempt>::error
-1 method crate::redirect::<Attempt>::follow
-1 method crate::redirect::<Attempt>::previous
-1 method crate::redirect::<Attempt>::status
-1 method crate::redirect::<Attempt>::stop
-1 method crate::redirect::<Attempt>::url
-1 method crate::redirect::<Clone for TowerRedirectPolicy>::clone (derived)
-1 method crate::redirect::<Debug for Action>::fmt (derived)
-1 method crate::redirect::<Debug for ActionKind>::fmt (derived)
-1 method crate::redirect::<Debug for Attempt>::fmt (derived)
-1 method crate::redirect::<Debug for Policy>::fmt
-1 method crate::redirect::<Debug for PolicyKind>::fmt
-1 method crate::redirect::<Debug for TooManyRedirects>::fmt (derived)
-1 method crate::redirect::<Default for Policy>::default
-1 method crate::redirect::<Display for TooManyRedirects>::fmt
-1 method crate::redirect::<Policy>::check
-1 method crate::redirect::<Policy>::custom
-1 method crate::redirect::<Policy>::is_default
-1 method crate::redirect::<Policy>::limited
-1 method crate::redirect::<Policy>::none
-1 method crate::redirect::<Policy>::redirect
-1 method crate::redirect::<TowerPolicy for TowerRedirectPolicy>::clone_body
-1 method crate::redirect::<TowerPolicy for TowerRedirectPolicy>::on_request
-1 method crate::redirect::<TowerPolicy for TowerRedirectPolicy>::redirect
-1 method crate::redirect::<TowerRedirectPolicy>::new
-1 method crate::redirect::<TowerRedirectPolicy>::with_https_only
-1 method crate::redirect::<TowerRedirectPolicy>::with_referer
-1 method crate::response::<Clone for ResponseUrl>::clone (derived)
-1 method crate::response::<Debug for ResponseUrl>::fmt (derived)
-1 method crate::response::<PartialEq for ResponseUrl>::eq (derived)
-1 method crate::response::<ResponseBuilderExt for Builder>::url
-1 method crate::response::ResponseBuilderExt::url
-1 method crate::retry::<Builder>::classify
-1 method crate::retry::<Builder>::classify_fn
-1 method crate::retry::<Builder>::default
-1 method crate::retry::<Builder>::into_policy
-1 method crate::retry::<Builder>::max_extra_load
-1 method crate::retry::<Builder>::max_retries_per_request
-1 method crate::retry::<Builder>::no_budget
-1 method crate::retry::<Builder>::scoped
-1 method crate::retry::<Clone for Policy>::clone (derived)
-1 method crate::retry::<Debug for Builder>::fmt (derived)
-1 method crate::retry::<Debug for Policy>::fmt (derived)
-1 method crate::retry::<Policy for Policy>::clone_request
-1 method crate::retry::<Policy for Policy>::retry
-1 method crate::retry::classify::<Classifier>::classify
-1 method crate::retry::classify::<Classify for ClassifyFn>::classify
-1 method crate::retry::classify::<Clone for Classifier>::clone (derived)
-1 method crate::retry::classify::<Debug for Action>::fmt (derived)
-1 method crate::retry::classify::<Debug for Classifier>::fmt
-1 method crate::retry::classify::<Debug for ReqRep>::fmt (derived)
-1 method crate::retry::classify::<ReqRep>::error
-1 method crate::retry::classify::<ReqRep>::is_protocol_nack
-1 method crate::retry::classify::<ReqRep>::method
-1 method crate::retry::classify::<ReqRep>::retryable
-1 method crate::retry::classify::<ReqRep>::status
-1 method crate::retry::classify::<ReqRep>::success
-1 method crate::retry::classify::<ReqRep>::uri
-1 method crate::retry::classify::Classify::classify
-1 method crate::retry::scope::<Clone for Scoped>::clone (derived)
-1 method crate::retry::scope::<Debug for Scoped>::fmt
-1 method crate::retry::scope::<Scope for ScopeFn>::applies_to
-1 method crate::retry::scope::<Scoped>::applies_to
-1 method crate::retry::scope::Scope::applies_to
-1 method crate::tls::<Certificate>::add_to_rustls
-1 method crate::tls::<Certificate>::from_der
-1 method crate::tls::<Certificate>::from_pem
-1 method crate::tls::<Certificate>::from_pem_bundle
-1 method crate::tls::<Certificate>::read_pem_certs
-1 method crate::tls::<CertificateRevocationList>::as_rustls_crl
-1 method crate::tls::<CertificateRevocationList>::from_pem
-1 method crate::tls::<CertificateRevocationList>::from_pem_bundle
-1 method crate::tls::<Clone for Cert>::clone (derived)
-1 method crate::tls::<Clone for Certificate>::clone (derived)
-1 method crate::tls::<Clone for ClientCert>::clone
-1 method crate::tls::<Clone for Identity>::clone (derived)
-1 method crate::tls::<Clone for InnerVersion>::clone (derived)
-1 method crate::tls::<Clone for TlsInfo>::clone (derived)
-1 method crate::tls::<Clone for Version>::clone (derived)
-1 method crate::tls::<Debug for Certificate>::fmt
-1 method crate::tls::<Debug for CertificateRevocationList>::fmt
-1 method crate::tls::<Debug for Identity>::fmt
-1 method crate::tls::<Debug for IgnoreHostname>::fmt (derived)
-1 method crate::tls::<Debug for InnerVersion>::fmt (derived)
-1 method crate::tls::<Debug for NoVerifier>::fmt (derived)
-1 method crate::tls::<Debug for TlsBackend>::fmt
-1 method crate::tls::<Debug for TlsInfo>::fmt
-1 method crate::tls::<Debug for Version>::fmt (derived)
-1 method crate::tls::<Default for TlsBackend>::default
-1 method crate::tls::<Eq for Version>::assert_fields_are_eq (derived)
-1 method crate::tls::<Identity>::add_to_rustls
-1 method crate::tls::<Identity>::from_pem
-1 method crate::tls::<IgnoreHostname>::new
-1 method crate::tls::<Ord for InnerVersion>::cmp (derived)
-1 method crate::tls::<Ord for Version>::cmp (derived)
-1 method crate::tls::<PartialEq for InnerVersion>::eq (derived)
-1 method crate::tls::<PartialEq for Version>::eq (derived)
-1 method crate::tls::<PartialOrd for InnerVersion>::partial_cmp (derived)
-1 method crate::tls::<PartialOrd for Version>::partial_cmp (derived)
-1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::supported_verify_schemes
-1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::verify_server_cert
-1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::verify_tls12_signature
-1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::verify_tls13_signature
-1 method crate::tls::<ServerCertVerifier for NoVerifier>::supported_verify_schemes
-1 method crate::tls::<ServerCertVerifier for NoVerifier>::verify_server_cert
-1 method crate::tls::<ServerCertVerifier for NoVerifier>::verify_tls12_signature
-1 method crate::tls::<ServerCertVerifier for NoVerifier>::verify_tls13_signature
-1 method crate::tls::<TlsInfo>::peer_certificate
-1 method crate::tls::<Version>::from_rustls
-1 method crate::util::<Debug for Escape>::fmt
-1 method crate::util::<Display for Escape>::fmt
-1 method crate::util::<Escape>::new
+1 method crate::async_impl::body::<Body for IntoBytesBody>::is_end_stream	params=self:&Self	return=bool
+1 method crate::async_impl::body::<Body for IntoBytesBody>::poll_frame	params=self:Pin<&mut Self>,cx:&mut Context	return=Poll<Option<Result<hyper::body::Frame<Self::Data>,Self::Error>>>
+1 method crate::async_impl::body::<Body for IntoBytesBody>::size_hint	params=self:&Self	return=http_body::SizeHint
+1 method crate::async_impl::body::<Body for ReadTimeoutBody>::is_end_stream	params=self:&Self	return=bool
+1 method crate::async_impl::body::<Body for ReadTimeoutBody>::poll_frame	params=self:Pin<&mut Self>,cx:&mut Context	return=Poll<Option<Result<hyper::body::Frame<Self::Data>,Self::Error>>>
+1 method crate::async_impl::body::<Body for ReadTimeoutBody>::size_hint	params=self:&Self	return=http_body::SizeHint
+1 method crate::async_impl::body::<Body for TotalTimeoutBody>::is_end_stream	params=self:&Self	return=bool
+1 method crate::async_impl::body::<Body for TotalTimeoutBody>::poll_frame	params=self:Pin<&mut Self>,cx:&mut Context	return=Poll<Option<Result<hyper::body::Frame<Self::Data>,Self::Error>>>
+1 method crate::async_impl::body::<Body for TotalTimeoutBody>::size_hint	params=self:&Self	return=http_body::SizeHint
+1 method crate::async_impl::body::<Body>::as_bytes	params=self:&Self	return=Option<&[u8]>	vis=pub
+1 method crate::async_impl::body::<Body>::empty	return=Body	vis=pub(crate)
+1 method crate::async_impl::body::<Body>::reusable	params=chunk:Bytes	return=Body	vis=pub(crate)
+1 method crate::async_impl::body::<Body>::try_clone	params=self:&Self	return=Option<Body>	vis=pub(crate)
+1 method crate::async_impl::body::<Body>::wrap	params=inner:B	return=Body	vis=pub	generics=B:	where=B:HttpBody+Send+Sync+'static,B::Data:Into<Bytes>,B::Error:Into<Box<dyn std::error::Error+Send+Sync>>
+1 method crate::async_impl::body::<Debug for Body>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::async_impl::body::<Default for Body>::default	return=Body
+1 method crate::async_impl::body::<From for Body>::from	params=bytes:Bytes	return=Body
+1 method crate::async_impl::body::<From for Body>::from	params=s:&'static str	return=Body
+1 method crate::async_impl::body::<From for Body>::from	params=s:&'static[u8]	return=Body
+1 method crate::async_impl::body::<From for Body>::from	params=s:String	return=Body
+1 method crate::async_impl::body::<From for Body>::from	params=vec:Vec<u8>	return=Body
+1 method crate::async_impl::body::<HttpBody for Body>::is_end_stream	params=self:&Self	return=bool
+1 method crate::async_impl::body::<HttpBody for Body>::poll_frame	params=mut self:Pin<&mut Self>,cx:&mut Context	return=Poll<Option<Result<hyper::body::Frame<Self::Data>,Self::Error>>>
+1 method crate::async_impl::body::<HttpBody for Body>::size_hint	params=self:&Self	return=http_body::SizeHint
+1 method crate::async_impl::body::<IntoBytesBody>::project	params=self:pin_project_lite::__private::Pin<&'__pin mut Self>	return=Projection<'__pin,B>	generics='__pin:
+1 method crate::async_impl::body::<IntoBytesBody>::project_ref	params=self:pin_project_lite::__private::Pin<&'__pin Self>	return=ProjectionRef<'__pin,B>	generics='__pin:
+1 method crate::async_impl::body::<ReadTimeoutBody>::project	params=self:pin_project_lite::__private::Pin<&'__pin mut Self>	return=Projection<'__pin,B>	vis=pub(crate)	generics='__pin:
+1 method crate::async_impl::body::<ReadTimeoutBody>::project_ref	params=self:pin_project_lite::__private::Pin<&'__pin Self>	return=ProjectionRef<'__pin,B>	vis=pub(crate)	generics='__pin:
+1 method crate::async_impl::body::<TotalTimeoutBody>::project	params=self:pin_project_lite::__private::Pin<&'__pin mut Self>	return=Projection<'__pin,B>	vis=pub(crate)	generics='__pin:
+1 method crate::async_impl::body::<TotalTimeoutBody>::project_ref	params=self:pin_project_lite::__private::Pin<&'__pin Self>	return=ProjectionRef<'__pin,B>	vis=pub(crate)	generics='__pin:
+1 method crate::async_impl::client::<Client>::builder	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<Client>::delete	params=self:&Self,url:U	return=RequestBuilder	vis=pub	generics=U:IntoUrl
+1 method crate::async_impl::client::<Client>::execute	params=self:&Self,request:Request	return=impl Future<Output=Result<Response,crate::Error>>	vis=pub
+1 method crate::async_impl::client::<Client>::execute_request	params=self:&Self,req:Request	return=Pending	vis=pub(super)
+1 method crate::async_impl::client::<Client>::get	params=self:&Self,url:U	return=RequestBuilder	vis=pub	generics=U:IntoUrl
+1 method crate::async_impl::client::<Client>::head	params=self:&Self,url:U	return=RequestBuilder	vis=pub	generics=U:IntoUrl
+1 method crate::async_impl::client::<Client>::new	return=Client	vis=pub
+1 method crate::async_impl::client::<Client>::patch	params=self:&Self,url:U	return=RequestBuilder	vis=pub	generics=U:IntoUrl
+1 method crate::async_impl::client::<Client>::post	params=self:&Self,url:U	return=RequestBuilder	vis=pub	generics=U:IntoUrl
+1 method crate::async_impl::client::<Client>::proxy_auth	params=self:&Self,dst:&Uri,headers:&mut HeaderMap
+1 method crate::async_impl::client::<Client>::proxy_custom_headers	params=self:&Self,dst:&Uri,headers:&mut HeaderMap
+1 method crate::async_impl::client::<Client>::put	params=self:&Self,url:U	return=RequestBuilder	vis=pub	generics=U:IntoUrl
+1 method crate::async_impl::client::<Client>::request	params=self:&Self,method:Method,url:U	return=RequestBuilder	vis=pub	generics=U:IntoUrl
+1 method crate::async_impl::client::<ClientBuilder>::add_crl	params=mut self:Self,crl:CertificateRevocationList	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::add_crls	params=mut self:Self,crls:impl IntoIterator<Item=CertificateRevocationList>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::add_root_certificate	params=mut self:Self,cert:Certificate	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::build	params=self:Self	return=crate::Result<Client>	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::connect_timeout	params=mut self:Self,timeout:Duration	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::connection_verbose	params=mut self:Self,verbose:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::connector_layer	params=mut self:Self,layer:L	return=ClientBuilder	vis=pub	generics=L:	where=L:Layer<BoxedConnectorService>+Clone+Send+Sync+'static,L::Service:Service<Unnameable,Response=Conn,Error=BoxError>+Clone+Send+Sync+'static,<L::Service as Service<Unnameable>>::Future:Send+'static
+1 method crate::async_impl::client::<ClientBuilder>::danger_accept_invalid_certs	params=self:Self,accept_invalid_certs:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::danger_accept_invalid_hostnames	params=self:Self,accept_invalid_hostname:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::default_headers	params=mut self:Self,headers:HeaderMap	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::dns_resolver	params=mut self:Self,resolver:R	return=ClientBuilder	vis=pub	generics=R:	where=R:crate::dns::resolve::IntoResolve
+1 method crate::async_impl::client::<ClientBuilder>::http09_responses	params=mut self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http1_allow_obsolete_multiline_headers_in_responses	params=mut self:Self,value:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http1_allow_spaces_after_header_name_in_responses	params=mut self:Self,value:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http1_ignore_invalid_headers_in_responses	params=mut self:Self,value:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http1_only	params=mut self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http1_title_case_headers	params=mut self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_adaptive_window	params=mut self:Self,enabled:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_initial_connection_window_size	params=mut self:Self,sz:impl Into<Option<u32>>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_initial_stream_window_size	params=mut self:Self,sz:impl Into<Option<u32>>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_keep_alive_interval	params=mut self:Self,interval:impl Into<Option<Duration>>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_keep_alive_timeout	params=mut self:Self,timeout:Duration	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_keep_alive_while_idle	params=mut self:Self,enabled:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_max_frame_size	params=mut self:Self,sz:impl Into<Option<u32>>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_max_header_list_size	params=mut self:Self,max_header_size_bytes:u32	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::http2_prior_knowledge	params=mut self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::https_only	params=mut self:Self,enabled:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::identity	params=mut self:Self,identity:Identity	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::interface	params=mut self:Self,interface:&str	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::local_address	params=mut self:Self,addr:T	return=ClientBuilder	vis=pub	generics=T:	where=T:Into<Option<IpAddr>>
+1 method crate::async_impl::client::<ClientBuilder>::max_tls_version	params=self:Self,version:tls::Version	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::min_tls_version	params=self:Self,version:tls::Version	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::new	return=Self	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::no_brotli	params=self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::no_deflate	params=self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::no_gzip	params=self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::no_hickory_dns	params=self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::no_proxy	params=mut self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::no_zstd	params=self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::pool_idle_timeout	params=mut self:Self,val:D	return=ClientBuilder	vis=pub	generics=D:	where=D:Into<Option<Duration>>
+1 method crate::async_impl::client::<ClientBuilder>::pool_max_idle_per_host	params=mut self:Self,max:usize	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::proxy	params=mut self:Self,proxy:Proxy	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::read_timeout	params=mut self:Self,timeout:Duration	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::redirect	params=mut self:Self,policy:redirect::Policy	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::referer	params=mut self:Self,enable:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::resolve	params=self:Self,domain:&str,addr:SocketAddr	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::resolve_to_addrs	params=mut self:Self,domain:&str,addrs:&[SocketAddr]	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::retry	params=mut self:Self,policy:crate::retry::Builder	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tcp_keepalive	params=mut self:Self,val:D	return=ClientBuilder	vis=pub	generics=D:	where=D:Into<Option<Duration>>
+1 method crate::async_impl::client::<ClientBuilder>::tcp_keepalive_interval	params=mut self:Self,val:D	return=ClientBuilder	vis=pub	generics=D:	where=D:Into<Option<Duration>>
+1 method crate::async_impl::client::<ClientBuilder>::tcp_keepalive_retries	params=mut self:Self,retries:C	return=ClientBuilder	vis=pub	generics=C:	where=C:Into<Option<u32>>
+1 method crate::async_impl::client::<ClientBuilder>::tcp_nodelay	params=mut self:Self,enabled:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tcp_user_timeout	params=mut self:Self,val:D	return=ClientBuilder	vis=pub	generics=D:	where=D:Into<Option<Duration>>
+1 method crate::async_impl::client::<ClientBuilder>::timeout	params=mut self:Self,timeout:Duration	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_backend_preconfigured	params=mut self:Self,tls:impl Any	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_backend_rustls	params=mut self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_certs_merge	params=mut self:Self,certs:impl IntoIterator<Item=Certificate>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_certs_only	params=mut self:Self,certs:impl IntoIterator<Item=Certificate>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_crls_only	params=mut self:Self,crls:impl IntoIterator<Item=CertificateRevocationList>	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_danger_accept_invalid_certs	params=mut self:Self,accept_invalid_certs:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_danger_accept_invalid_hostnames	params=mut self:Self,accept_invalid_hostname:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_info	params=mut self:Self,tls_info:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_sni	params=mut self:Self,tls_sni:bool	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_version_max	params=mut self:Self,version:tls::Version	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::tls_version_min	params=mut self:Self,version:tls::Version	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::unix_socket	params=mut self:Self,path:impl UnixSocketProvider	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::use_preconfigured_tls	params=self:Self,tls:impl Any	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::use_rustls_tls	params=self:Self	return=ClientBuilder	vis=pub
+1 method crate::async_impl::client::<ClientBuilder>::user_agent	params=mut self:Self,value:V	return=ClientBuilder	vis=pub	generics=V:	where=V:TryInto<HeaderValue>,V::Error:Into<http::Error>
+1 method crate::async_impl::client::<ClientRef>::fmt_fields	params=self:&Self,f:&mut fmt::DebugStruct<'_,'_>
+1 method crate::async_impl::client::<Clone for Accepts>::clone (derived)	params=self:&Self	return=Self
+1 method crate::async_impl::client::<Clone for Client>::clone (derived)	params=self:&Self	return=Self
+1 method crate::async_impl::client::<Clone for HyperService>::clone (derived)	params=self:&Self	return=Self
+1 method crate::async_impl::client::<Config>::fmt_fields	params=self:&Self,f:&mut fmt::DebugStruct<'_,'_>
+1 method crate::async_impl::client::<Debug for Accepts>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::async_impl::client::<Debug for Client>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::async_impl::client::<Debug for ClientBuilder>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::async_impl::client::<Debug for Pending>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::async_impl::client::<Default for Accepts>::default	return=Accepts
+1 method crate::async_impl::client::<Default for Client>::default	return=Self
+1 method crate::async_impl::client::<Default for ClientBuilder>::default	return=Self
+1 method crate::async_impl::client::<Future for Pending>::poll	params=self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<Self::Output>
+1 method crate::async_impl::client::<Future for PendingRequest>::poll	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>	return=Poll<Self::Output>
+1 method crate::async_impl::client::<Pending>::inner	params=self:Pin<&mut Self>	return=Pin<&mut PendingInner>
+1 method crate::async_impl::client::<Pending>::new_err	params=err:crate::Error	return=Pending	vis=pub(super)
+1 method crate::async_impl::client::<Pending>::project	params=self:pin_project_lite::__private::Pin<&'__pin mut Self>	return=Projection<'__pin>	vis=pub(crate)	generics='__pin:
+1 method crate::async_impl::client::<Pending>::project_ref	params=self:pin_project_lite::__private::Pin<&'__pin Self>	return=ProjectionRef<'__pin>	vis=pub(crate)	generics='__pin:
+1 method crate::async_impl::client::<PendingRequest>::in_flight	params=self:Pin<&mut Self>	return=Pin<&mut ResponseFuture>
+1 method crate::async_impl::client::<PendingRequest>::project	params=self:pin_project_lite::__private::Pin<&'__pin mut Self>	return=Projection<'__pin>	generics='__pin:
+1 method crate::async_impl::client::<PendingRequest>::project_ref	params=self:pin_project_lite::__private::Pin<&'__pin Self>	return=ProjectionRef<'__pin>	generics='__pin:
+1 method crate::async_impl::client::<PendingRequest>::read_timeout	params=self:Pin<&mut Self>	return=Pin<&mut Option<Pin<Box<Sleep>>>>
+1 method crate::async_impl::client::<PendingRequest>::total_timeout	params=self:Pin<&mut Self>	return=Pin<&mut Option<Pin<Box<Sleep>>>>
+1 method crate::async_impl::client::<Service for &Client>::call	params=mut self:&mut Self,req:Request	return=Self::Future
+1 method crate::async_impl::client::<Service for &Client>::poll_ready	params=mut self:&mut Self,_cx:&mut Context<'_>	return=Poll<Result<(),Self::Error>>
+1 method crate::async_impl::client::<Service for Client>::call	params=mut self:&mut Self,req:Request	return=Self::Future
+1 method crate::async_impl::client::<Service for Client>::poll_ready	params=mut self:&mut Self,_cx:&mut Context<'_>	return=Poll<Result<(),Self::Error>>
+1 method crate::async_impl::client::<Service for HyperService>::call	params=mut self:&mut Self,req:hyper::Request<crate::async_impl::body::Body>	return=Self::Future
+1 method crate::async_impl::client::<Service for HyperService>::poll_ready	params=mut self:&mut Self,cx:&mut Context<'_>	return=Poll<Result<(),Self::Error>>
+1 method crate::async_impl::request::<Debug for Request>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::async_impl::request::<Debug for RequestBuilder>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::async_impl::request::<Request>::body	params=self:&Self	return=Option<&Body>	vis=pub
+1 method crate::async_impl::request::<Request>::body_mut	params=mut self:&mut Self	return=&mut Option<Body>	vis=pub
+1 method crate::async_impl::request::<Request>::extensions	params=self:&Self	return=&Extensions	vis=pub(crate)
+1 method crate::async_impl::request::<Request>::extensions_mut	params=mut self:&mut Self	return=&mut Extensions	vis=pub(crate)
+1 method crate::async_impl::request::<Request>::headers	params=self:&Self	return=&HeaderMap	vis=pub
+1 method crate::async_impl::request::<Request>::headers_mut	params=mut self:&mut Self	return=&mut HeaderMap	vis=pub
+1 method crate::async_impl::request::<Request>::method	params=self:&Self	return=&Method	vis=pub
+1 method crate::async_impl::request::<Request>::method_mut	params=mut self:&mut Self	return=&mut Method	vis=pub
+1 method crate::async_impl::request::<Request>::new	params=method:Method,url:Url	return=Self	vis=pub
+1 method crate::async_impl::request::<Request>::pieces	params=self:Self	return=(Method,Url,HeaderMap,Option<Body>,Version,Extensions)	vis=pub(super)
+1 method crate::async_impl::request::<Request>::timeout	params=self:&Self	return=Option<&Duration>	vis=pub
+1 method crate::async_impl::request::<Request>::timeout_mut	params=mut self:&mut Self	return=&mut Option<Duration>	vis=pub
+1 method crate::async_impl::request::<Request>::try_clone	params=self:&Self	return=Option<Request>	vis=pub
+1 method crate::async_impl::request::<Request>::url	params=self:&Self	return=&Url	vis=pub
+1 method crate::async_impl::request::<Request>::url_mut	params=mut self:&mut Self	return=&mut Url	vis=pub
+1 method crate::async_impl::request::<Request>::version	params=self:&Self	return=Version	vis=pub
+1 method crate::async_impl::request::<Request>::version_mut	params=mut self:&mut Self	return=&mut Version	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::basic_auth	params=self:Self,username:U,password:Option<P>	return=RequestBuilder	vis=pub	generics=U:,P:	where=U:fmt::Display,P:fmt::Display
+1 method crate::async_impl::request::<RequestBuilder>::bearer_auth	params=self:Self,token:T	return=RequestBuilder	vis=pub	generics=T:	where=T:fmt::Display
+1 method crate::async_impl::request::<RequestBuilder>::body	params=mut self:Self,body:T	return=RequestBuilder	vis=pub	generics=T:Into<Body>
+1 method crate::async_impl::request::<RequestBuilder>::build	params=self:Self	return=crate::Result<Request>	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::build_split	params=self:Self	return=(Client,crate::Result<Request>)	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::from_parts	params=client:Client,request:Request	return=RequestBuilder	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::header	params=self:Self,key:K,value:V	return=RequestBuilder	vis=pub	generics=K:,V:	where=HeaderName:TryFrom<K>,<HeaderName as TryFrom<K>>::Error:Into<http::Error>,HeaderValue:TryFrom<V>,<HeaderValue as TryFrom<V>>::Error:Into<http::Error>
+1 method crate::async_impl::request::<RequestBuilder>::header_sensitive	params=mut self:Self,key:K,value:V,sensitive:bool	return=RequestBuilder	generics=K:,V:	where=HeaderName:TryFrom<K>,<HeaderName as TryFrom<K>>::Error:Into<http::Error>,HeaderValue:TryFrom<V>,<HeaderValue as TryFrom<V>>::Error:Into<http::Error>
+1 method crate::async_impl::request::<RequestBuilder>::headers	params=mut self:Self,headers:crate::header::HeaderMap	return=RequestBuilder	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::new	params=client:Client,request:crate::Result<Request>	return=RequestBuilder	vis=pub(super)
+1 method crate::async_impl::request::<RequestBuilder>::send	params=self:Self	return=impl Future<Output=Result<Response,crate::Error>>	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::timeout	params=mut self:Self,timeout:Duration	return=RequestBuilder	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::try_clone	params=self:&Self	return=Option<RequestBuilder>	vis=pub
+1 method crate::async_impl::request::<RequestBuilder>::version	params=mut self:Self,version:Version	return=RequestBuilder	vis=pub
+1 method crate::async_impl::request::<TryFrom for HttpRequest>::try_from	params=req:Request	return=crate::Result<Self>
+1 method crate::async_impl::request::<TryFrom for Request>::try_from	params=req:HttpRequest<T>	return=crate::Result<Self>
+1 method crate::async_impl::response::<Debug for Response>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::async_impl::response::<From for Body>::from	params=r:Response	return=Body
+1 method crate::async_impl::response::<From for Response>::from	params=r:Response	return=http::Response<Body>
+1 method crate::async_impl::response::<From for Response>::from	params=r:http::Response<T>	return=Response
+1 method crate::async_impl::response::<Response>::bytes	words=async	params=self:Self	return=crate::Result<Bytes>	vis=pub
+1 method crate::async_impl::response::<Response>::chunk	words=async	params=mut self:&mut Self	return=crate::Result<Option<Bytes>>	vis=pub
+1 method crate::async_impl::response::<Response>::content_length	params=self:&Self	return=Option<u64>	vis=pub
+1 method crate::async_impl::response::<Response>::error_for_status	params=self:Self	return=crate::Result<Self>	vis=pub
+1 method crate::async_impl::response::<Response>::error_for_status_ref	params=self:&Self	return=crate::Result<&Self>	vis=pub
+1 method crate::async_impl::response::<Response>::extensions	params=self:&Self	return=&http::Extensions	vis=pub
+1 method crate::async_impl::response::<Response>::extensions_mut	params=mut self:&mut Self	return=&mut http::Extensions	vis=pub
+1 method crate::async_impl::response::<Response>::headers	params=self:&Self	return=&HeaderMap	vis=pub
+1 method crate::async_impl::response::<Response>::headers_mut	params=mut self:&mut Self	return=&mut HeaderMap	vis=pub
+1 method crate::async_impl::response::<Response>::new	params=res:hyper::Response<ResponseBody>,url:Url,total_timeout:Option<Pin<Box<Sleep>>>,read_timeout:Option<Duration>	return=Response	vis=pub(super)
+1 method crate::async_impl::response::<Response>::remote_addr	params=self:&Self	return=Option<SocketAddr>	vis=pub
+1 method crate::async_impl::response::<Response>::status	params=self:&Self	return=StatusCode	vis=pub
+1 method crate::async_impl::response::<Response>::text	words=async	params=self:Self	return=crate::Result<String>	vis=pub
+1 method crate::async_impl::response::<Response>::text_with_charset	words=async	params=self:Self,default_encoding:&str	return=crate::Result<String>	vis=pub
+1 method crate::async_impl::response::<Response>::url	params=self:&Self	return=&Url	vis=pub
+1 method crate::async_impl::response::<Response>::version	params=self:&Self	return=Version	vis=pub
+1 method crate::async_impl::upgrade::<AsyncRead for Upgraded>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut task::Context<'_>,buf:&mut ReadBuf<'_>	return=Poll<io::Result<()>>
+1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut task::Context<'_>	return=Poll<io::Result<()>>
+1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut task::Context<'_>	return=Poll<io::Result<()>>
+1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut task::Context<'_>,buf:&[u8]	return=Poll<io::Result<usize>>
+1 method crate::async_impl::upgrade::<AsyncWrite for Upgraded>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut task::Context<'_>,bufs:&[io::IoSlice<'_>]	return=Poll<io::Result<usize>>
+1 method crate::async_impl::upgrade::<Debug for Upgraded>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::async_impl::upgrade::<From for Upgraded>::from	params=inner:hyper::upgrade::Upgraded	return=Self
+1 method crate::async_impl::upgrade::<Response>::upgrade	words=async	params=self:Self	return=crate::Result<Upgraded>	vis=pub
+1 method crate::config::<Clone for RequestConfig>::clone (derived)	params=self:&Self	return=Self
+1 method crate::config::<Clone for TotalTimeout>::clone (derived)	params=self:&Self	return=Self
+1 method crate::config::<Default for RequestConfig>::default	return=Self
+1 method crate::config::<RequestConfig>::fetch	params=self:&'client Self,ext:&'request Extensions	return=Option<&'request T::Value>	vis=pub(crate)	generics='client:,'request:	where='client:'request
+1 method crate::config::<RequestConfig>::fmt_as_field	params=self:&Self,f:&mut std::fmt::DebugStruct<'_,'_>	vis=pub(crate)
+1 method crate::config::<RequestConfig>::get	params=ext:&Extensions	return=Option<&T::Value>	vis=pub(crate)
+1 method crate::config::<RequestConfig>::get_mut	params=ext:&mut Extensions	return=&mut Option<T::Value>	vis=pub(crate)
+1 method crate::config::<RequestConfig>::new	params=v:Option<T::Value>	return=Self	vis=pub(crate)
+1 method crate::connect::<Clone for Connector>::clone (derived)	params=self:&Self	return=Self
+1 method crate::connect::<Clone for ConnectorService>::clone (derived)	params=self:&Self	return=Self
+1 method crate::connect::<Clone for Inner>::clone (derived)	params=self:&Self	return=Self
+1 method crate::connect::<ConnectorBuilder>::build	params=self:Self,layers:Vec<BoxedConnectorLayer>	return=Connector	vis=pub(crate)
+1 method crate::connect::<ConnectorBuilder>::new_rustls_tls	params=mut http:HttpConnector,tls:rustls::ClientConfig,proxies:Arc<Vec<ProxyMatcher>>,user_agent:Option<HeaderValue>,local_addr:T,interface:Option<&str>,nodelay:bool,tls_info:bool	return=ConnectorBuilder	vis=pub(crate)	generics=T:	where=T:Into<Option<IpAddr>>
+1 method crate::connect::<ConnectorBuilder>::set_keepalive	params=mut self:&mut Self,dur:Option<Duration>	vis=pub(crate)
+1 method crate::connect::<ConnectorBuilder>::set_keepalive_interval	params=mut self:&mut Self,dur:Option<Duration>	vis=pub(crate)
+1 method crate::connect::<ConnectorBuilder>::set_keepalive_retries	params=mut self:&mut Self,retries:Option<u32>	vis=pub(crate)
+1 method crate::connect::<ConnectorBuilder>::set_tcp_user_timeout	params=mut self:&mut Self,dur:Option<Duration>	vis=pub(crate)
+1 method crate::connect::<ConnectorBuilder>::set_timeout	params=mut self:&mut Self,timeout:Option<Duration>	vis=pub(crate)
+1 method crate::connect::<ConnectorBuilder>::set_unix_socket	params=mut self:&mut Self,path:Option<Arc<std::path::Path>>	vis=pub(crate)
+1 method crate::connect::<ConnectorBuilder>::set_verbose	params=mut self:&mut Self,enabled:bool	vis=pub(crate)
+1 method crate::connect::<ConnectorService>::connect_local_transport	words=async	params=self:Self,dst:Uri	return=Result<Conn,BoxError>
+1 method crate::connect::<ConnectorService>::connect_via_proxy	words=async	params=self:Self,dst:Uri,proxy:Intercepted	return=Result<Conn,BoxError>
+1 method crate::connect::<ConnectorService>::connect_with_maybe_proxy	words=async	params=self:Self,dst:Uri,is_proxy:bool	return=Result<Conn,BoxError>
+1 method crate::connect::<ConnectorService>::should_use_local_transport	params=self:&Self	return=bool
+1 method crate::connect::<Service for Connector>::call	params=mut self:&mut Self,dst:Uri	return=Self::Future
+1 method crate::connect::<Service for Connector>::poll_ready	params=mut self:&mut Self,cx:&mut Context<'_>	return=Poll<Result<(),Self::Error>>
+1 method crate::connect::<Service for ConnectorService>::call	params=mut self:&mut Self,dst:Uri	return=Self::Future
+1 method crate::connect::<Service for ConnectorService>::poll_ready	params=mut self:&mut Self,_cx:&mut Context<'_>	return=Poll<Result<(),Self::Error>>
+2 method crate::connect::<TlsInfoFactory for MaybeHttpsStream>::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+1 method crate::connect::<TlsInfoFactory for TcpStream>::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+4 method crate::connect::<TlsInfoFactory for TlsStream>::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+1 method crate::connect::<TlsInfoFactory for TokioIo>::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+1 method crate::connect::<TlsInfoFactory for UnixStream>::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+1 method crate::connect::TlsInfoFactory::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+4 method crate::connect::rustls_tls_conn::<Connection for RustlsTlsConn>::connected	params=self:&Self	return=Connected
+1 method crate::connect::rustls_tls_conn::<Read for RustlsTlsConn>::poll_read	params=self:Pin<&mut Self>,cx:&mut Context,buf:ReadBufCursor<'_>	return=Poll<tokio::io::Result<()>>
+1 method crate::connect::rustls_tls_conn::<RustlsTlsConn>::project	params=self:pin_project_lite::__private::Pin<&'__pin mut Self>	return=Projection<'__pin,T>	vis=pub(super)	generics='__pin:
+1 method crate::connect::rustls_tls_conn::<RustlsTlsConn>::project_ref	params=self:pin_project_lite::__private::Pin<&'__pin Self>	return=ProjectionRef<'__pin,T>	vis=pub(super)	generics='__pin:
+1 method crate::connect::rustls_tls_conn::<TlsInfoFactory for RustlsTlsConn>::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_flush	params=self:Pin<&mut Self>,cx:&mut Context	return=Poll<Result<(),tokio::io::Error>>
+1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_shutdown	params=self:Pin<&mut Self>,cx:&mut Context	return=Poll<Result<(),tokio::io::Error>>
+1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_write	params=self:Pin<&mut Self>,cx:&mut Context,buf:&[u8]	return=Poll<Result<usize,tokio::io::Error>>
+1 method crate::connect::rustls_tls_conn::<Write for RustlsTlsConn>::poll_write_vectored	params=self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<Result<usize,io::Error>>
+1 method crate::connect::sealed::<Conn>::project	params=self:pin_project_lite::__private::Pin<&'__pin mut Self>	return=Projection<'__pin>	vis=pub(crate)	generics='__pin:
+1 method crate::connect::sealed::<Conn>::project_ref	params=self:pin_project_lite::__private::Pin<&'__pin Self>	return=ProjectionRef<'__pin>	vis=pub(crate)	generics='__pin:
+1 method crate::connect::sealed::<Connection for Conn>::connected	params=self:&Self	return=Connected
+1 method crate::connect::sealed::<Debug for Unnameable>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::connect::sealed::<Read for Conn>::poll_read	params=self:Pin<&mut Self>,cx:&mut Context,buf:ReadBufCursor<'_>	return=Poll<io::Result<()>>
+1 method crate::connect::sealed::<Write for Conn>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::connect::sealed::<Write for Conn>::poll_flush	params=self:Pin<&mut Self>,cx:&mut Context	return=Poll<Result<(),io::Error>>
+1 method crate::connect::sealed::<Write for Conn>::poll_shutdown	params=self:Pin<&mut Self>,cx:&mut Context	return=Poll<Result<(),io::Error>>
+1 method crate::connect::sealed::<Write for Conn>::poll_write	params=self:Pin<&mut Self>,cx:&mut Context,buf:&[u8]	return=Poll<Result<usize,io::Error>>
+1 method crate::connect::sealed::<Write for Conn>::poll_write_vectored	params=self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<Result<usize,io::Error>>
+1 method crate::connect::uds::<UnixSocketProvider for &Path>::reqwest_uds_path	params=self:&Self,_:Internal	return=&Path
+1 method crate::connect::uds::<UnixSocketProvider for &str>::reqwest_uds_path	params=self:&Self,_:Internal	return=&Path
+1 method crate::connect::uds::<UnixSocketProvider for Arc>::reqwest_uds_path	params=self:&Self,_:Internal	return=&Path
+1 method crate::connect::uds::<UnixSocketProvider for PathBuf>::reqwest_uds_path	params=self:&Self,_:Internal	return=&Path
+1 method crate::connect::uds::<UnixSocketProvider for String>::reqwest_uds_path	params=self:&Self,_:Internal	return=&Path
+1 method crate::connect::uds::UnixSocketProvider::reqwest_uds_path	params=self:&Self,_:Internal	return=&Path	vis=pub
+1 method crate::connect::verbose::<Clone for Wrapper>::clone (derived)	params=self:&Self	return=Self
+1 method crate::connect::verbose::<Connection for Verbose>::connected	params=self:&Self	return=Connected
+1 method crate::connect::verbose::<Debug for Vectored>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::connect::verbose::<Read for Verbose>::poll_read	params=mut self:Pin<&mut Self>,cx:&mut Context,mut buf:ReadBufCursor<'_>	return=Poll<std::io::Result<()>>
+1 method crate::connect::verbose::<TlsInfoFactory for Verbose>::tls_info	params=self:&Self	return=Option<crate::tls::TlsInfo>
+1 method crate::connect::verbose::<Wrapper>::wrap	params=self:&Self,conn:T	return=super::BoxConn	vis=pub(super)	generics=T:super::AsyncConnWithInfo
+1 method crate::connect::verbose::<Write for Verbose>::is_write_vectored	params=self:&Self	return=bool
+1 method crate::connect::verbose::<Write for Verbose>::poll_flush	params=mut self:Pin<&mut Self>,cx:&mut Context	return=Poll<Result<(),std::io::Error>>
+1 method crate::connect::verbose::<Write for Verbose>::poll_shutdown	params=mut self:Pin<&mut Self>,cx:&mut Context	return=Poll<Result<(),std::io::Error>>
+1 method crate::connect::verbose::<Write for Verbose>::poll_write	params=mut self:Pin<&mut Self>,cx:&mut Context,buf:&[u8]	return=Poll<Result<usize,std::io::Error>>
+1 method crate::connect::verbose::<Write for Verbose>::poll_write_vectored	params=mut self:Pin<&mut Self>,cx:&mut Context<'_>,bufs:&[IoSlice<'_>]	return=Poll<Result<usize,io::Error>>
+1 method crate::dns::gai::<Debug for GaiResolver>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::dns::gai::<Default for GaiResolver>::default	return=Self
+1 method crate::dns::gai::<GaiResolver>::new	return=Self	vis=pub
+1 method crate::dns::gai::<Resolve for GaiResolver>::resolve	params=self:&Self,name:Name	return=Resolving
+1 method crate::dns::resolve::<Clone for DynResolver>::clone (derived)	params=self:&Self	return=Self
+1 method crate::dns::resolve::<Debug for Name>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::dns::resolve::<DnsResolverWithOverrides>::new	params=dns_resolver:Arc<dyn Resolve>,overrides:HashMap<String,Vec<SocketAddr>>	return=Self	vis=pub(crate)
+1 method crate::dns::resolve::<DynResolver>::new	params=resolver:Arc<dyn Resolve>	return=Self	vis=pub(crate)
+1 method crate::dns::resolve::<FromStr for Name>::from_str	params=host:&str	return=Result<Self,Self::Err>
+2 method crate::dns::resolve::<IntoResolve for Arc>::into_resolve	params=self:Self	return=Arc<dyn Resolve>
+1 method crate::dns::resolve::<IntoResolve for R>::into_resolve	params=self:Self	return=Arc<dyn Resolve>
+1 method crate::dns::resolve::<Name>::as_str	params=self:&Self	return=&str	vis=pub
+1 method crate::dns::resolve::<Resolve for DnsResolverWithOverrides>::resolve	params=self:&Self,name:Name	return=Resolving
+1 method crate::dns::resolve::<Service for DynResolver>::call	params=mut self:&mut Self,name:HyperName	return=Self::Future
+1 method crate::dns::resolve::<Service for DynResolver>::poll_ready	params=mut self:&mut Self,_:&mut Context<'_>	return=Poll<Result<(),Self::Error>>
+1 method crate::dns::resolve::IntoResolve::into_resolve	params=self:Self	return=Arc<dyn Resolve>	vis=pub
+1 method crate::dns::resolve::Resolve::resolve	params=self:&Self,name:Name	return=Resolving	vis=pub
+1 method crate::dns::resolve::sealed::<Debug for InvalidNameError>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::dns::resolve::sealed::<Display for InvalidNameError>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::error::<Debug for BadScheme>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::error::<Debug for Error>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Debug for Kind>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::error::<Debug for TimedOut>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::error::<Display for BadScheme>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Display for Error>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Display for TimedOut>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::error::<Error>::if_no_url	params=mut self:Self,f:impl FnOnce()->Url	return=Self	vis=pub(crate)
+1 method crate::error::<Error>::into_io	params=self:Self	return=io::Error	vis=pub(crate)
+1 method crate::error::<Error>::is_body	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_builder	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_connect	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_decode	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_redirect	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_request	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_status	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_timeout	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::is_upgrade	params=self:&Self	return=bool	vis=pub
+1 method crate::error::<Error>::new	params=kind:Kind,source:Option<E>	return=Error	vis=pub(crate)	generics=E:	where=E:Into<BoxError>
+1 method crate::error::<Error>::status	params=self:&Self	return=Option<StatusCode>	vis=pub
+1 method crate::error::<Error>::url	params=self:&Self	return=Option<&Url>	vis=pub
+1 method crate::error::<Error>::url_mut	params=mut self:&mut Self	return=Option<&mut Url>	vis=pub
+1 method crate::error::<Error>::with_url	params=mut self:Self,url:Url	return=Self	vis=pub
+1 method crate::error::<Error>::without_url	params=mut self:Self	return=Self	vis=pub
+1 method crate::error::<StdError for Error>::source	params=self:&Self	return=Option<&(dyn StdError+'static)>
+1 method crate::into_url::<IntoUrlSealed for &String>::as_str	params=self:&Self	return=&str
+1 method crate::into_url::<IntoUrlSealed for &String>::into_url	params=self:Self	return=crate::Result<Url>
+1 method crate::into_url::<IntoUrlSealed for &str>::as_str	params=self:&Self	return=&str
+1 method crate::into_url::<IntoUrlSealed for &str>::into_url	params=self:Self	return=crate::Result<Url>
+1 method crate::into_url::<IntoUrlSealed for String>::as_str	params=self:&Self	return=&str
+1 method crate::into_url::<IntoUrlSealed for String>::into_url	params=self:Self	return=crate::Result<Url>
+1 method crate::into_url::<IntoUrlSealed for Url>::as_str	params=self:&Self	return=&str
+1 method crate::into_url::<IntoUrlSealed for Url>::into_url	params=self:Self	return=crate::Result<Url>
+1 method crate::into_url::IntoUrlSealed::as_str	params=self:&Self	return=&str	vis=pub
+1 method crate::into_url::IntoUrlSealed::into_url	params=self:Self	return=crate::Result<Url>	vis=pub
+1 method crate::proxy::<Clone for Custom>::clone (derived)	params=self:&Self	return=Self
+1 method crate::proxy::<Clone for Extra>::clone (derived)	params=self:&Self	return=Self
+1 method crate::proxy::<Clone for Intercept>::clone (derived)	params=self:&Self	return=Self
+1 method crate::proxy::<Clone for NoProxy>::clone (derived)	params=self:&Self	return=Self
+1 method crate::proxy::<Clone for Proxy>::clone (derived)	params=self:&Self	return=Self
+1 method crate::proxy::<Custom>::call	params=self:&Self,uri:&http::Uri	return=Option<matcher::Intercept>
+1 method crate::proxy::<Debug for Custom>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::proxy::<Debug for Intercept>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::proxy::<Debug for Intercepted>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::proxy::<Debug for Matcher>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::proxy::<Debug for NoProxy>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::proxy::<Debug for Proxy>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::proxy::<Default for NoProxy>::default (derived)	return=Self
+1 method crate::proxy::<Intercepted>::basic_auth	params=self:&Self	return=Option<&HeaderValue>	vis=pub(crate)
+1 method crate::proxy::<Intercepted>::custom_headers	params=self:&Self	return=Option<&HeaderMap>	vis=pub(crate)
+1 method crate::proxy::<Intercepted>::uri	params=self:&Self	return=&http::Uri	vis=pub(crate)
+1 method crate::proxy::<IntoProxy for S>::into_proxy	params=self:Self	return=crate::Result<Url>
+1 method crate::proxy::<Matcher>::http_non_tunnel_basic_auth	params=self:&Self,dst:&Uri	return=Option<HeaderValue>	vis=pub(crate)
+1 method crate::proxy::<Matcher>::http_non_tunnel_custom_headers	params=self:&Self,dst:&Uri	return=Option<HeaderMap>	vis=pub(crate)
+1 method crate::proxy::<Matcher>::intercept	params=self:&Self,dst:&Uri	return=Option<Intercepted>	vis=pub(crate)
+1 method crate::proxy::<Matcher>::maybe_has_http_auth	params=self:&Self	return=bool	vis=pub(crate)
+1 method crate::proxy::<Matcher>::maybe_has_http_custom_headers	params=self:&Self	return=bool	vis=pub(crate)
+1 method crate::proxy::<Matcher>::system	return=Self	vis=pub(crate)
+1 method crate::proxy::<NoProxy>::from_env	return=Option<NoProxy>	vis=pub
+1 method crate::proxy::<NoProxy>::from_string	params=no_proxy_list:&str	return=Option<Self>	vis=pub
+1 method crate::proxy::<Proxy>::all	params=proxy_scheme:U	return=crate::Result<Proxy>	vis=pub	generics=U:IntoProxy
+1 method crate::proxy::<Proxy>::basic_auth	params=mut self:Self,username:&str,password:&str	return=Proxy	vis=pub
+1 method crate::proxy::<Proxy>::custom	params=fun:F	return=Proxy	vis=pub	generics=F:,U:IntoProxy	where=F:Fn(&Url)->Option<U>+Send+Sync+'static
+1 method crate::proxy::<Proxy>::custom_http_auth	params=mut self:Self,header_value:HeaderValue	return=Proxy	vis=pub
+1 method crate::proxy::<Proxy>::headers	params=mut self:Self,headers:HeaderMap	return=Proxy	vis=pub
+1 method crate::proxy::<Proxy>::http	params=proxy_scheme:U	return=crate::Result<Proxy>	vis=pub	generics=U:IntoProxy
+1 method crate::proxy::<Proxy>::https	params=proxy_scheme:U	return=crate::Result<Proxy>	vis=pub	generics=U:IntoProxy
+1 method crate::proxy::<Proxy>::into_matcher	params=self:Self	return=Matcher	vis=pub(crate)
+1 method crate::proxy::<Proxy>::new	params=intercept:Intercept	return=Proxy
+1 method crate::proxy::<Proxy>::no_proxy	params=mut self:Self,no_proxy:Option<NoProxy>	return=Proxy	vis=pub
+1 method crate::proxy::IntoProxy::into_proxy	params=self:Self	return=crate::Result<Url>	vis=pub
+1 method crate::redirect::<Attempt>::error	params=self:Self,error:E	return=Action	vis=pub	generics=E:Into<Box<dyn StdError+Send+Sync>>
+1 method crate::redirect::<Attempt>::follow	params=self:Self	return=Action	vis=pub
+1 method crate::redirect::<Attempt>::previous	params=self:&Self	return=&[Url]	vis=pub
+1 method crate::redirect::<Attempt>::status	params=self:&Self	return=StatusCode	vis=pub
+1 method crate::redirect::<Attempt>::stop	params=self:Self	return=Action	vis=pub
+1 method crate::redirect::<Attempt>::url	params=self:&Self	return=&Url	vis=pub
+1 method crate::redirect::<Clone for TowerRedirectPolicy>::clone (derived)	params=self:&Self	return=Self
+1 method crate::redirect::<Debug for Action>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::redirect::<Debug for ActionKind>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::redirect::<Debug for Attempt>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::redirect::<Debug for Policy>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::redirect::<Debug for PolicyKind>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::redirect::<Debug for TooManyRedirects>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::redirect::<Default for Policy>::default	return=Policy
+1 method crate::redirect::<Display for TooManyRedirects>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::redirect::<Policy>::check	params=self:&Self,status:StatusCode,next:&Url,previous:&[Url]	return=ActionKind	vis=pub(crate)
+1 method crate::redirect::<Policy>::custom	params=policy:T	return=Self	vis=pub	generics=T:	where=T:Fn(Attempt)->Action+Send+Sync+'static
+1 method crate::redirect::<Policy>::is_default	params=self:&Self	return=bool	vis=pub(crate)
+1 method crate::redirect::<Policy>::limited	params=max:usize	return=Self	vis=pub
+1 method crate::redirect::<Policy>::none	return=Self	vis=pub
+1 method crate::redirect::<Policy>::redirect	params=self:&Self,attempt:Attempt	return=Action	vis=pub
+1 method crate::redirect::<TowerPolicy for TowerRedirectPolicy>::clone_body	params=self:&Self,body:&async_impl::body::Body	return=Option<async_impl::body::Body>
+1 method crate::redirect::<TowerPolicy for TowerRedirectPolicy>::on_request	params=mut self:&mut Self,req:&mut http::Request<async_impl::body::Body>
+1 method crate::redirect::<TowerPolicy for TowerRedirectPolicy>::redirect	params=mut self:&mut Self,attempt:&TowerAttempt<'_>	return=Result<TowerAction,crate::Error>
+1 method crate::redirect::<TowerRedirectPolicy>::new	params=policy:Policy	return=Self	vis=pub(crate)
+1 method crate::redirect::<TowerRedirectPolicy>::with_https_only	params=mut self:&mut Self,https_only:bool	return=&mut Self	vis=pub(crate)
+1 method crate::redirect::<TowerRedirectPolicy>::with_referer	params=mut self:&mut Self,referer:bool	return=&mut Self	vis=pub(crate)
+1 method crate::response::<Clone for ResponseUrl>::clone (derived)	params=self:&Self	return=Self
+1 method crate::response::<Debug for ResponseUrl>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::response::<PartialEq for ResponseUrl>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::response::<ResponseBuilderExt for Builder>::url	params=self:Self,url:Url	return=Self
+1 method crate::response::ResponseBuilderExt::url	params=self:Self,url:Url	return=Self	vis=pub
+1 method crate::retry::<Builder>::classify	params=mut self:Self,classifier:impl classify::Classify	return=Self	vis=pub
+1 method crate::retry::<Builder>::classify_fn	params=self:Self,func:F	return=Self	vis=pub	generics=F:	where=F:Fn(classify::ReqRep<'_>)->classify::Action+Send+Sync+'static
+1 method crate::retry::<Builder>::default	return=Builder	vis=pub(crate)
+1 method crate::retry::<Builder>::into_policy	params=self:Self	return=Policy	vis=pub(crate)
+1 method crate::retry::<Builder>::max_extra_load	params=mut self:Self,extra_percent:f32	return=Self	vis=pub
+1 method crate::retry::<Builder>::max_retries_per_request	params=mut self:Self,max:u32	return=Self	vis=pub
+1 method crate::retry::<Builder>::no_budget	params=mut self:Self	return=Self	vis=pub
+1 method crate::retry::<Builder>::scoped	params=scope:impl scope::Scope	return=Self	vis=pub
+1 method crate::retry::<Clone for Policy>::clone (derived)	params=self:&Self	return=Self
+1 method crate::retry::<Debug for Builder>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::retry::<Debug for Policy>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::retry::<Policy for Policy>::clone_request	params=mut self:&mut Self,req:&Req	return=Option<Req>
+1 method crate::retry::<Policy for Policy>::retry	params=mut self:&mut Self,req:&mut Req,result:&mut crate::Result<http::Response<B>>	return=Option<Self::Future>
+1 method crate::retry::classify::<Classifier>::classify	params=self:&Self,req:&super::Req,res:&Result<http::Response<B>,crate::Error>	return=Action	vis=pub(super)	generics=B:
+1 method crate::retry::classify::<Classify for ClassifyFn>::classify	params=self:&Self,req_rep:ReqRep<'_>	return=Action
+1 method crate::retry::classify::<Clone for Classifier>::clone (derived)	params=self:&Self	return=Self
+1 method crate::retry::classify::<Debug for Action>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::retry::classify::<Debug for Classifier>::fmt	params=self:&Self,f:&mut std::fmt::Formatter<'_>	return=std::fmt::Result
+1 method crate::retry::classify::<Debug for ReqRep>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::retry::classify::<ReqRep>::error	params=self:&Self	return=Option<&(dyn std::error::Error+'static)>	vis=pub
+1 method crate::retry::classify::<ReqRep>::is_protocol_nack	params=self:&Self	return=bool
+1 method crate::retry::classify::<ReqRep>::method	params=self:&Self	return=&http::Method	vis=pub
+1 method crate::retry::classify::<ReqRep>::retryable	params=self:Self	return=Action	vis=pub
+1 method crate::retry::classify::<ReqRep>::status	params=self:&Self	return=Option<http::StatusCode>	vis=pub
+1 method crate::retry::classify::<ReqRep>::success	params=self:Self	return=Action	vis=pub
+1 method crate::retry::classify::<ReqRep>::uri	params=self:&Self	return=&http::Uri	vis=pub
+1 method crate::retry::classify::Classify::classify	params=self:&Self,req_rep:ReqRep<'_>	return=Action	vis=pub
+1 method crate::retry::scope::<Clone for Scoped>::clone (derived)	params=self:&Self	return=Self
+1 method crate::retry::scope::<Debug for Scoped>::fmt	params=self:&Self,f:&mut std::fmt::Formatter<'_>	return=std::fmt::Result
+1 method crate::retry::scope::<Scope for ScopeFn>::applies_to	params=self:&Self,req:&super::Req	return=bool
+1 method crate::retry::scope::<Scoped>::applies_to	params=self:&Self,req:&super::Req	return=bool	vis=pub(super)
+1 method crate::retry::scope::Scope::applies_to	params=self:&Self,req:&super::Req	return=bool	vis=pub
+1 method crate::tls::<Certificate>::add_to_rustls	params=self:Self,root_cert_store:&mut rustls::RootCertStore	return=crate::Result<()>	vis=pub(crate)
+1 method crate::tls::<Certificate>::from_der	params=der:&[u8]	return=crate::Result<Certificate>	vis=pub
+1 method crate::tls::<Certificate>::from_pem	params=pem:&[u8]	return=crate::Result<Certificate>	vis=pub
+1 method crate::tls::<Certificate>::from_pem_bundle	params=pem_bundle:&[u8]	return=crate::Result<Vec<Certificate>>	vis=pub
+1 method crate::tls::<Certificate>::read_pem_certs	params=reader:&mut impl BufRead	return=crate::Result<Vec<Vec<u8>>>
+1 method crate::tls::<CertificateRevocationList>::as_rustls_crl	params=self:&Self	return=rustls_pki_types::CertificateRevocationListDer<'a>	vis=pub(crate)	generics='a:
+1 method crate::tls::<CertificateRevocationList>::from_pem	params=pem:&[u8]	return=crate::Result<CertificateRevocationList>	vis=pub
+1 method crate::tls::<CertificateRevocationList>::from_pem_bundle	params=pem_bundle:&[u8]	return=crate::Result<Vec<CertificateRevocationList>>	vis=pub
+1 method crate::tls::<Clone for Cert>::clone (derived)	params=self:&Self	return=Self
+1 method crate::tls::<Clone for Certificate>::clone (derived)	params=self:&Self	return=Self
+1 method crate::tls::<Clone for ClientCert>::clone	params=self:&Self	return=Self
+1 method crate::tls::<Clone for Identity>::clone (derived)	params=self:&Self	return=Self
+1 method crate::tls::<Clone for InnerVersion>::clone (derived)	params=self:&Self	return=Self
+1 method crate::tls::<Clone for TlsInfo>::clone (derived)	params=self:&Self	return=Self
+1 method crate::tls::<Clone for Version>::clone (derived)	params=self:&Self	return=Self
+1 method crate::tls::<Debug for Certificate>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::tls::<Debug for CertificateRevocationList>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::tls::<Debug for Identity>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::tls::<Debug for IgnoreHostname>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::tls::<Debug for InnerVersion>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::tls::<Debug for NoVerifier>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::tls::<Debug for TlsBackend>::fmt	params=self:&Self,f:&mut fmt::Formatter	return=fmt::Result
+1 method crate::tls::<Debug for TlsInfo>::fmt	params=self:&Self,f:&mut std::fmt::Formatter	return=std::fmt::Result
+1 method crate::tls::<Debug for Version>::fmt (derived)	params=self:&Self,f:&mut core::fmt::Formatter	return=core::fmt::Result
+1 method crate::tls::<Default for TlsBackend>::default	return=TlsBackend
+1 method crate::tls::<Eq for Version>::assert_fields_are_eq (derived)	params=self:&Self
+1 method crate::tls::<Identity>::add_to_rustls	params=self:Self,config_builder:rustls::ConfigBuilder<rustls::ClientConfig,rustls::client::WantsClientCert>	return=crate::Result<rustls::ClientConfig>	vis=pub(crate)
+1 method crate::tls::<Identity>::from_pem	params=buf:&[u8]	return=crate::Result<Identity>	vis=pub
+1 method crate::tls::<IgnoreHostname>::new	params=roots:RootCertStore,signature_algorithms:WebPkiSupportedAlgorithms	return=Self	vis=pub(crate)
+1 method crate::tls::<Ord for InnerVersion>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::tls::<Ord for Version>::cmp (derived)	params=self:&Self,other:&Self	return=core::cmp::Ordering
+1 method crate::tls::<PartialEq for InnerVersion>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::tls::<PartialEq for Version>::eq (derived)	params=self:&Self,other:&Self	return=bool
+1 method crate::tls::<PartialOrd for InnerVersion>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::tls::<PartialOrd for Version>::partial_cmp (derived)	params=self:&Self,other:&Self	return=core::option::Option<core::cmp::Ordering>
+1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::supported_verify_schemes	params=self:&Self	return=Vec<SignatureScheme>
+1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::verify_server_cert	params=self:&Self,end_entity:&rustls_pki_types::CertificateDer<'_>,intermediates:&[rustls_pki_types::CertificateDer<'_>],_server_name:&ServerName<'_>,_ocsp_response:&[u8],now:UnixTime	return=Result<ServerCertVerified,TLSError>
+1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::verify_tls12_signature	params=self:&Self,message:&[u8],cert:&rustls_pki_types::CertificateDer<'_>,dss:&DigitallySignedStruct	return=Result<HandshakeSignatureValid,TLSError>
+1 method crate::tls::<ServerCertVerifier for IgnoreHostname>::verify_tls13_signature	params=self:&Self,message:&[u8],cert:&rustls_pki_types::CertificateDer<'_>,dss:&DigitallySignedStruct	return=Result<HandshakeSignatureValid,TLSError>
+1 method crate::tls::<ServerCertVerifier for NoVerifier>::supported_verify_schemes	params=self:&Self	return=Vec<SignatureScheme>
+1 method crate::tls::<ServerCertVerifier for NoVerifier>::verify_server_cert	params=self:&Self,_end_entity:&rustls_pki_types::CertificateDer,_intermediates:&[rustls_pki_types::CertificateDer],_server_name:&ServerName,_ocsp_response:&[u8],_now:UnixTime	return=Result<ServerCertVerified,TLSError>
+1 method crate::tls::<ServerCertVerifier for NoVerifier>::verify_tls12_signature	params=self:&Self,_message:&[u8],_cert:&rustls_pki_types::CertificateDer,_dss:&DigitallySignedStruct	return=Result<HandshakeSignatureValid,TLSError>
+1 method crate::tls::<ServerCertVerifier for NoVerifier>::verify_tls13_signature	params=self:&Self,_message:&[u8],_cert:&rustls_pki_types::CertificateDer,_dss:&DigitallySignedStruct	return=Result<HandshakeSignatureValid,TLSError>
+1 method crate::tls::<TlsInfo>::peer_certificate	params=self:&Self	return=Option<&[u8]>	vis=pub
+1 method crate::tls::<Version>::from_rustls	params=version:rustls::ProtocolVersion	return=Option<Self>	vis=pub(crate)
+1 method crate::util::<Debug for Escape>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::util::<Display for Escape>::fmt	params=self:&Self,f:&mut fmt::Formatter<'_>	return=fmt::Result
+1 method crate::util::<Escape>::new	params=bytes:&'a[u8]	return=Self	vis=pub(crate)
 1 mod crate::async_impl
-1 mod crate::async_impl::body
-1 mod crate::async_impl::client
-1 mod crate::async_impl::request
+1 mod crate::async_impl::body	vis=pub
+1 mod crate::async_impl::client	vis=pub
+1 mod crate::async_impl::request	vis=pub(crate)
 1 mod crate::async_impl::response
 1 mod crate::async_impl::upgrade
 1 mod crate::config
 1 mod crate::connect
 1 mod crate::connect::rustls_tls_conn
-1 mod crate::connect::sealed
-1 mod crate::connect::uds
+1 mod crate::connect::sealed	vis=pub(crate)
+1 mod crate::connect::uds	vis=pub(crate)
 1 mod crate::connect::verbose
-1 mod crate::dns
-1 mod crate::dns::gai
-1 mod crate::dns::resolve
+1 mod crate::dns	vis=pub
+1 mod crate::dns::gai	vis=pub(crate)
+1 mod crate::dns::resolve	vis=pub(crate)
 1 mod crate::dns::resolve::sealed
 1 mod crate::error
 1 mod crate::into_url
 1 mod crate::proxy
-1 mod crate::redirect
+1 mod crate::redirect	vis=pub
 1 mod crate::response
-1 mod crate::retry
+1 mod crate::retry	vis=pub
 1 mod crate::retry::classify
 1 mod crate::retry::scope
-1 mod crate::tls
+1 mod crate::tls	vis=pub
 1 mod crate::util
-1 struct crate::async_impl::body::Body
-1 struct crate::async_impl::body::IntoBytesBody
-3 struct crate::async_impl::body::Projection
-3 struct crate::async_impl::body::ProjectionRef
-1 struct crate::async_impl::body::ReadTimeoutBody
-1 struct crate::async_impl::body::TotalTimeoutBody
-3 struct crate::async_impl::body::__Origin
+1 struct crate::async_impl::body::Body	fields={inner:Inner}	vis=pub
+1 struct crate::async_impl::body::IntoBytesBody	fields={inner:B}	generics=B:
+1 struct crate::async_impl::body::Projection	fields={inner:pin_project_lite::__private::Pin<&'__pin mut(B)>,sleep:pin_project_lite::__private::Pin<&'__pin mut(Option<Sleep>)>,timeout:&'__pin mut(Duration)}	vis=pub(crate)	generics='__pin:,B:	where=ReadTimeoutBody<B>:'__pin
+1 struct crate::async_impl::body::Projection	fields={inner:pin_project_lite::__private::Pin<&'__pin mut(B)>,timeout:&'__pin mut(Pin<Box<Sleep>>)}	vis=pub(crate)	generics='__pin:,B:	where=TotalTimeoutBody<B>:'__pin
+1 struct crate::async_impl::body::Projection	fields={inner:pin_project_lite::__private::Pin<&'__pin mut(B)>}	generics='__pin:,B:	where=IntoBytesBody<B>:'__pin
+1 struct crate::async_impl::body::ProjectionRef	fields={inner:pin_project_lite::__private::Pin<&'__pin(B)>,sleep:pin_project_lite::__private::Pin<&'__pin(Option<Sleep>)>,timeout:&'__pin(Duration)}	vis=pub(crate)	generics='__pin:,B:	where=ReadTimeoutBody<B>:'__pin
+1 struct crate::async_impl::body::ProjectionRef	fields={inner:pin_project_lite::__private::Pin<&'__pin(B)>,timeout:&'__pin(Pin<Box<Sleep>>)}	vis=pub(crate)	generics='__pin:,B:	where=TotalTimeoutBody<B>:'__pin
+1 struct crate::async_impl::body::ProjectionRef	fields={inner:pin_project_lite::__private::Pin<&'__pin(B)>}	generics='__pin:,B:	where=IntoBytesBody<B>:'__pin
+1 struct crate::async_impl::body::ReadTimeoutBody	fields={inner:B,sleep:Option<Sleep>,timeout:Duration}	vis=pub(crate)	generics=B:
+1 struct crate::async_impl::body::TotalTimeoutBody	fields={inner:B,timeout:Pin<Box<Sleep>>}	vis=pub(crate)	generics=B:
+1 struct crate::async_impl::body::__Origin	fields={__dummy_lifetime:pin_project_lite::__private::PhantomData<&'__pin()>,inner:B,sleep:Option<Sleep>,timeout:pin_project_lite::__private::AlwaysUnpin<Duration>}	vis=pub(crate)	generics='__pin:,B:
+1 struct crate::async_impl::body::__Origin	fields={__dummy_lifetime:pin_project_lite::__private::PhantomData<&'__pin()>,inner:B,timeout:pin_project_lite::__private::AlwaysUnpin<Pin<Box<Sleep>>>}	vis=pub(crate)	generics='__pin:,B:
+1 struct crate::async_impl::body::__Origin	fields={__dummy_lifetime:pin_project_lite::__private::PhantomData<&'__pin()>,inner:B}	generics='__pin:,B:
 1 struct crate::async_impl::client::Accepts
-1 struct crate::async_impl::client::Client
-1 struct crate::async_impl::client::ClientBuilder
-1 struct crate::async_impl::client::ClientRef
-1 struct crate::async_impl::client::Config
-1 struct crate::async_impl::client::HyperService
-1 struct crate::async_impl::client::Pending
-1 struct crate::async_impl::client::PendingRequest
-2 struct crate::async_impl::client::Projection
-2 struct crate::async_impl::client::ProjectionRef
-2 struct crate::async_impl::client::__Origin
-1 struct crate::async_impl::request::Request
-1 struct crate::async_impl::request::RequestBuilder
-1 struct crate::async_impl::response::Response
-1 struct crate::async_impl::upgrade::Upgraded
-1 struct crate::config::RequestConfig
-1 struct crate::config::TotalTimeout
-1 struct crate::connect::ConnectorBuilder
-1 struct crate::connect::ConnectorService
-1 struct crate::connect::rustls_tls_conn::Projection
-1 struct crate::connect::rustls_tls_conn::ProjectionRef
-1 struct crate::connect::rustls_tls_conn::RustlsTlsConn
-1 struct crate::connect::rustls_tls_conn::__Origin
-1 struct crate::connect::sealed::Conn
-1 struct crate::connect::sealed::Projection
-1 struct crate::connect::sealed::ProjectionRef
-1 struct crate::connect::sealed::Unnameable
-1 struct crate::connect::sealed::__Origin
-1 struct crate::connect::uds::Internal
-1 struct crate::connect::verbose::Vectored
-1 struct crate::connect::verbose::Verbose
-1 struct crate::connect::verbose::Wrapper
-1 struct crate::dns::gai::GaiResolver
-1 struct crate::dns::resolve::DnsResolverWithOverrides
-1 struct crate::dns::resolve::DynResolver
-1 struct crate::dns::resolve::Name
-1 struct crate::dns::resolve::sealed::InvalidNameError
-1 struct crate::error::BadScheme
-1 struct crate::error::Error
-1 struct crate::error::Inner
-1 struct crate::error::TimedOut
-1 struct crate::proxy::Custom
-1 struct crate::proxy::Extra
-1 struct crate::proxy::Intercepted
-1 struct crate::proxy::Matcher
-1 struct crate::proxy::NoProxy
-1 struct crate::proxy::Proxy
-1 struct crate::redirect::Action
-1 struct crate::redirect::Attempt
-1 struct crate::redirect::Policy
+1 struct crate::async_impl::client::Client	fields={inner:Arc<ClientRef>}	vis=pub
+1 struct crate::async_impl::client::ClientBuilder	fields={config:Config}	vis=pub
+1 struct crate::async_impl::client::ClientRef	fields={accepts:Accepts,headers:HeaderMap,hyper:LayeredService<HyperService>,referer:bool,total_timeout:RequestConfig<TotalTimeout>,read_timeout:Option<Duration>,proxies:Arc<Vec<ProxyMatcher>>,proxies_maybe_http_auth:bool,proxies_maybe_http_custom_headers:bool,https_only:bool,redirect_policy_desc:Option<String>}
+1 struct crate::async_impl::client::Config	fields={accepts:Accepts,headers:HeaderMap,hostname_verification:bool,certs_verification:bool,tls_sni:bool,connect_timeout:Option<Duration>,connection_verbose:bool,pool_idle_timeout:Option<Duration>,pool_max_idle_per_host:usize,tcp_keepalive:Option<Duration>,tcp_keepalive_interval:Option<Duration>,tcp_keepalive_retries:Option<u32>,tcp_user_timeout:Option<Duration>,identity:Option<Identity>,proxies:Vec<ProxyMatcher>,auto_sys_proxy:bool,redirect_policy:redirect::Policy,retry_policy:crate::retry::Builder,referer:bool,read_timeout:Option<Duration>,timeout:Option<Duration>,root_certs:Vec<Certificate>,tls_certs_only:bool,crls:Vec<CertificateRevocationList>,min_tls_version:Option<tls::Version>,max_tls_version:Option<tls::Version>,tls_info:bool,tls:TlsBackend,connector_layers:Vec<BoxedConnectorLayer>,http_version_pref:HttpVersionPref,http09_responses:bool,http1_title_case_headers:bool,http1_allow_obsolete_multiline_headers_in_responses:bool,http1_ignore_invalid_headers_in_responses:bool,http1_allow_spaces_after_header_name_in_responses:bool,http2_initial_stream_window_size:Option<u32>,http2_initial_connection_window_size:Option<u32>,http2_adaptive_window:bool,http2_max_frame_size:Option<u32>,http2_max_header_list_size:Option<u32>,http2_keep_alive_interval:Option<Duration>,http2_keep_alive_timeout:Option<Duration>,http2_keep_alive_while_idle:bool,local_address:Option<IpAddr>,interface:Option<String>,nodelay:bool,hickory_dns:bool,error:Option<crate::Error>,https_only:bool,dns_overrides:HashMap<String,Vec<SocketAddr>>,dns_resolver:Option<Arc<dyn Resolve>>,unix_socket:Option<Arc<std::path::Path>>}
+1 struct crate::async_impl::client::HyperService	fields={hyper:HyperClient}
+1 struct crate::async_impl::client::Pending	fields={inner:PendingInner}	vis=pub
+1 struct crate::async_impl::client::PendingRequest	fields={method:Method,url:Url,headers:HeaderMap,client:Arc<ClientRef>,in_flight:ResponseFuture,total_timeout:Option<Pin<Box<Sleep>>>,read_timeout_fut:Option<Pin<Box<Sleep>>>,read_timeout:Option<Duration>}
+1 struct crate::async_impl::client::Projection	fields={inner:pin_project_lite::__private::Pin<&'__pin mut(PendingInner)>}	vis=pub(crate)	generics='__pin:	where=Pending<>:'__pin
+1 struct crate::async_impl::client::Projection	fields={method:&'__pin mut(Method),url:&'__pin mut(Url),headers:&'__pin mut(HeaderMap),client:&'__pin mut(Arc<ClientRef>),in_flight:pin_project_lite::__private::Pin<&'__pin mut(ResponseFuture)>,total_timeout:pin_project_lite::__private::Pin<&'__pin mut(Option<Pin<Box<Sleep>>>)>,read_timeout_fut:pin_project_lite::__private::Pin<&'__pin mut(Option<Pin<Box<Sleep>>>)>,read_timeout:&'__pin mut(Option<Duration>)}	generics='__pin:	where=PendingRequest<>:'__pin
+1 struct crate::async_impl::client::ProjectionRef	fields={inner:pin_project_lite::__private::Pin<&'__pin(PendingInner)>}	vis=pub(crate)	generics='__pin:	where=Pending<>:'__pin
+1 struct crate::async_impl::client::ProjectionRef	fields={method:&'__pin(Method),url:&'__pin(Url),headers:&'__pin(HeaderMap),client:&'__pin(Arc<ClientRef>),in_flight:pin_project_lite::__private::Pin<&'__pin(ResponseFuture)>,total_timeout:pin_project_lite::__private::Pin<&'__pin(Option<Pin<Box<Sleep>>>)>,read_timeout_fut:pin_project_lite::__private::Pin<&'__pin(Option<Pin<Box<Sleep>>>)>,read_timeout:&'__pin(Option<Duration>)}	generics='__pin:	where=PendingRequest<>:'__pin
+1 struct crate::async_impl::client::__Origin	fields={__dummy_lifetime:pin_project_lite::__private::PhantomData<&'__pin()>,inner:PendingInner}	vis=pub	generics='__pin:
+1 struct crate::async_impl::client::__Origin	fields={__dummy_lifetime:pin_project_lite::__private::PhantomData<&'__pin()>,method:pin_project_lite::__private::AlwaysUnpin<Method>,url:pin_project_lite::__private::AlwaysUnpin<Url>,headers:pin_project_lite::__private::AlwaysUnpin<HeaderMap>,client:pin_project_lite::__private::AlwaysUnpin<Arc<ClientRef>>,in_flight:ResponseFuture,total_timeout:Option<Pin<Box<Sleep>>>,read_timeout_fut:Option<Pin<Box<Sleep>>>,read_timeout:pin_project_lite::__private::AlwaysUnpin<Option<Duration>>}	generics='__pin:
+1 struct crate::async_impl::request::Request	fields={method:Method,url:Url,headers:HeaderMap,body:Option<Body>,version:Version,extensions:Extensions}	vis=pub
+1 struct crate::async_impl::request::RequestBuilder	fields={client:Client,request:crate::Result<Request>}	vis=pub
+1 struct crate::async_impl::response::Response	fields={pub(super)res:hyper::Response<ResponseBody>,url:Box<Url>}	vis=pub
+1 struct crate::async_impl::upgrade::Upgraded	fields={inner:TokioIo<hyper::upgrade::Upgraded>}	vis=pub
+1 struct crate::config::RequestConfig	fields=(Option<T::Value>)	vis=pub(crate)	generics=T:RequestConfigValue
+1 struct crate::config::TotalTimeout	vis=pub(crate)
+1 struct crate::connect::ConnectorBuilder	fields={inner:Inner,proxies:Arc<Vec<ProxyMatcher>>,verbose:verbose::Wrapper,timeout:Option<Duration>,nodelay:bool,tls_info:bool,user_agent:Option<HeaderValue>,unix_socket:Option<Arc<std::path::Path>>}	vis=pub(crate)
+1 struct crate::connect::ConnectorService	fields={inner:Inner,proxies:Arc<Vec<ProxyMatcher>>,verbose:verbose::Wrapper,simple_timeout:Option<Duration>,nodelay:bool,tls_info:bool,user_agent:Option<HeaderValue>,unix_socket:Option<Arc<std::path::Path>>}	vis=pub(crate)
+1 struct crate::connect::rustls_tls_conn::Projection	fields={pub(super)inner:pin_project_lite::__private::Pin<&'__pin mut(TokioIo<TlsStream<T>>)>}	vis=pub(super)	generics='__pin:,T:	where=RustlsTlsConn<T>:'__pin
+1 struct crate::connect::rustls_tls_conn::ProjectionRef	fields={pub(super)inner:pin_project_lite::__private::Pin<&'__pin(TokioIo<TlsStream<T>>)>}	vis=pub(super)	generics='__pin:,T:	where=RustlsTlsConn<T>:'__pin
+1 struct crate::connect::rustls_tls_conn::RustlsTlsConn	fields={pub(super)inner:TokioIo<TlsStream<T>>}	vis=pub(super)	generics=T:
+1 struct crate::connect::rustls_tls_conn::__Origin	fields={__dummy_lifetime:pin_project_lite::__private::PhantomData<&'__pin()>,inner:TokioIo<TlsStream<T>>}	vis=pub(super)	generics='__pin:,T:
+1 struct crate::connect::sealed::Conn	fields={pub(super)inner:BoxConn,pub(super)is_proxy:bool,pub(super)tls_info:bool}	vis=pub
+1 struct crate::connect::sealed::Projection	fields={pub(super)inner:pin_project_lite::__private::Pin<&'__pin mut(BoxConn)>,pub(super)is_proxy:&'__pin mut(bool),pub(super)tls_info:&'__pin mut(bool)}	vis=pub(crate)	generics='__pin:	where=Conn<>:'__pin
+1 struct crate::connect::sealed::ProjectionRef	fields={pub(super)inner:pin_project_lite::__private::Pin<&'__pin(BoxConn)>,pub(super)is_proxy:&'__pin(bool),pub(super)tls_info:&'__pin(bool)}	vis=pub(crate)	generics='__pin:	where=Conn<>:'__pin
+1 struct crate::connect::sealed::Unnameable	fields=(pub(super)Uri)	vis=pub
+1 struct crate::connect::sealed::__Origin	fields={__dummy_lifetime:pin_project_lite::__private::PhantomData<&'__pin()>,inner:BoxConn,is_proxy:pin_project_lite::__private::AlwaysUnpin<bool>,tls_info:pin_project_lite::__private::AlwaysUnpin<bool>}	vis=pub	generics='__pin:
+1 struct crate::connect::uds::Internal	vis=pub
+1 struct crate::connect::verbose::Vectored	fields={bufs:&'a[IoSlice<'b>],nwritten:usize}	generics='a:,'b:
+1 struct crate::connect::verbose::Verbose	fields={id:u32,inner:T}	generics=T:
+1 struct crate::connect::verbose::Wrapper	fields=(pub(super)bool)	vis=pub(super)
+1 struct crate::dns::gai::GaiResolver	fields=(HyperGaiResolver)	vis=pub
+1 struct crate::dns::resolve::DnsResolverWithOverrides	fields={dns_resolver:Arc<dyn Resolve>,overrides:Arc<HashMap<String,Vec<SocketAddr>>>}	vis=pub(crate)
+1 struct crate::dns::resolve::DynResolver	fields={resolver:Arc<dyn Resolve>}	vis=pub(crate)
+1 struct crate::dns::resolve::Name	fields=(pub(super)HyperName)	vis=pub
+1 struct crate::dns::resolve::sealed::InvalidNameError	fields={pub(super)_ext:()}	vis=pub
+1 struct crate::error::BadScheme	vis=pub(crate)
+1 struct crate::error::Error	fields={inner:Box<Inner>}	vis=pub
+1 struct crate::error::Inner	fields={kind:Kind,source:Option<BoxError>,url:Option<Url>}
+1 struct crate::error::TimedOut	vis=pub(crate)
+1 struct crate::proxy::Custom	fields={func:Arc<dyn Fn(&Url)->Option<crate::Result<Url>>+Send+Sync+'static>,no_proxy:Option<NoProxy>}
+1 struct crate::proxy::Extra	fields={auth:Option<HeaderValue>,misc:Option<HeaderMap>}
+1 struct crate::proxy::Intercepted	fields={inner:matcher::Intercept,extra:Extra}	vis=pub(crate)
+1 struct crate::proxy::Matcher	fields={inner:Matcher_,extra:Extra,maybe_has_http_auth:bool,maybe_has_http_custom_headers:bool}	vis=pub(crate)
+1 struct crate::proxy::NoProxy	fields={inner:String}	vis=pub
+1 struct crate::proxy::Proxy	fields={extra:Extra,intercept:Intercept,no_proxy:Option<NoProxy>}	vis=pub
+1 struct crate::redirect::Action	fields={inner:ActionKind}	vis=pub
+1 struct crate::redirect::Attempt	fields={status:StatusCode,next:&'a Url,previous:&'a[Url]}	vis=pub	generics='a:
+1 struct crate::redirect::Policy	fields={inner:PolicyKind}	vis=pub
 1 struct crate::redirect::TooManyRedirects
-1 struct crate::redirect::TowerRedirectPolicy
-1 struct crate::response::ResponseUrl
-1 struct crate::retry::Builder
-1 struct crate::retry::Policy
-1 struct crate::retry::classify::ClassifyFn
-1 struct crate::retry::classify::ReqRep
-1 struct crate::retry::scope::ScopeFn
-1 struct crate::tls::Certificate
-1 struct crate::tls::CertificateRevocationList
-1 struct crate::tls::Identity
-1 struct crate::tls::IgnoreHostname
-1 struct crate::tls::NoVerifier
-1 struct crate::tls::TlsInfo
-1 struct crate::tls::Version
-1 struct crate::util::Escape
+1 struct crate::redirect::TowerRedirectPolicy	fields={policy:Arc<Policy>,referer:bool,urls:Vec<Url>,https_only:bool}	vis=pub(crate)
+1 struct crate::response::ResponseUrl	fields=(pub Url)	vis=pub(crate)
+1 struct crate::retry::Builder	fields={budget:Option<f32>,classifier:classify::Classifier,max_retries_per_request:u32,scope:scope::Scoped}	vis=pub
+1 struct crate::retry::Policy	fields={budget:Option<Arc<Budget>>,classifier:classify::Classifier,max_retries_per_request:u32,retry_cnt:u32,scope:scope::Scoped}	vis=pub(crate)
+1 struct crate::retry::classify::ClassifyFn	fields=(pub(super)F)	vis=pub	generics=F:
+1 struct crate::retry::classify::ReqRep	fields=(&'a super::Req,Result<http::StatusCode,&'a crate::Error>)	vis=pub	generics='a:
+1 struct crate::retry::scope::ScopeFn	fields=(pub(super)F)	vis=pub	generics=F:
+1 struct crate::tls::Certificate	fields={original:Cert}	vis=pub
+1 struct crate::tls::CertificateRevocationList	fields={inner:rustls_pki_types::CertificateRevocationListDer<'static>}	vis=pub
+1 struct crate::tls::Identity	fields={inner:ClientCert}	vis=pub
+1 struct crate::tls::IgnoreHostname	fields={roots:RootCertStore,signature_algorithms:WebPkiSupportedAlgorithms}	vis=pub(crate)
+1 struct crate::tls::NoVerifier	vis=pub(crate)
+1 struct crate::tls::TlsInfo	fields={pub(crate)peer_certificate:Option<Vec<u8>>}	vis=pub
+1 struct crate::tls::Version	fields=(InnerVersion)	vis=pub
+1 struct crate::util::Escape	fields=(&'a[u8])	vis=pub(crate)	generics='a:
 3 trait crate::async_impl::body::MustNotImplDrop
 2 trait crate::async_impl::client::MustNotImplDrop
-1 trait crate::config::RequestConfigValue
-1 trait crate::connect::AsyncConn
-1 trait crate::connect::AsyncConnWithInfo
+1 trait crate::config::RequestConfigValue	supers=Copy+Clone+'static	vis=pub(crate)
+1 trait crate::connect::AsyncConn	supers=Read+Write+Connection+Send+Sync+Unpin+'static	vis=pub(crate)
+1 trait crate::connect::AsyncConnWithInfo	supers=AsyncConn+TlsInfoFactory
 1 trait crate::connect::TlsInfoFactory
 1 trait crate::connect::rustls_tls_conn::MustNotImplDrop
 1 trait crate::connect::sealed::MustNotImplDrop
-1 trait crate::connect::uds::UnixSocketProvider
-1 trait crate::dns::resolve::IntoResolve
-1 trait crate::dns::resolve::Resolve
-1 trait crate::into_url::IntoUrl
-1 trait crate::into_url::IntoUrlSealed
-1 trait crate::proxy::IntoProxy
-1 trait crate::response::ResponseBuilderExt
-1 trait crate::retry::classify::Classify
-1 trait crate::retry::scope::Scope
-1 type crate::async_impl::body::ResponseBody
-1 type crate::async_impl::client::HyperClient
-1 type crate::async_impl::client::LayeredFuture
-1 type crate::async_impl::client::LayeredService
-1 type crate::async_impl::client::MaybeCookieService
-1 type crate::async_impl::client::MaybeDecompression
-1 type crate::connect::BoxConn
-1 type crate::connect::BoxedConnectorLayer
-1 type crate::connect::BoxedConnectorService
-1 type crate::connect::Connecting
-1 type crate::connect::HttpConnector
-1 type crate::dns::resolve::Addrs
-1 type crate::dns::resolve::Resolving
-1 type crate::error::BoxError
-1 type crate::error::Result
-1 type crate::retry::Req
+1 trait crate::connect::uds::UnixSocketProvider	vis=pub
+1 trait crate::dns::resolve::IntoResolve	vis=pub
+1 trait crate::dns::resolve::Resolve	supers=Send+Sync	vis=pub
+1 trait crate::into_url::IntoUrl	supers=IntoUrlSealed	vis=pub
+1 trait crate::into_url::IntoUrlSealed	vis=pub
+1 trait crate::proxy::IntoProxy	vis=pub
+1 trait crate::response::ResponseBuilderExt	vis=pub
+1 trait crate::retry::classify::Classify	supers=Send+Sync+'static	vis=pub
+1 trait crate::retry::scope::Scope	supers=Send+Sync+'static	vis=pub
+1 type crate::async_impl::body::ResponseBody	type=http_body_util::combinators::BoxBody<Bytes,Box<dyn std::error::Error+Send+Sync>>	vis=pub(crate)
+1 type crate::async_impl::client::HyperClient	type=hyper_util::client::legacy::Client<Connector,super::Body>
+1 type crate::async_impl::client::LayeredFuture	type=<LayeredService<T>as Service<http::Request<Body>>>::Future	generics=T:
+1 type crate::async_impl::client::LayeredService	type=MaybeDecompression<FollowRedirect<MaybeCookieService<tower::retry::Retry<crate::retry::Policy,T>>,TowerRedirectPolicy>>	generics=T:
+1 type crate::async_impl::client::MaybeCookieService	type=T	generics=T:
+1 type crate::async_impl::client::MaybeDecompression	type=T	generics=T:
+1 type crate::connect::BoxConn	type=Box<dyn AsyncConnWithInfo>
+1 type crate::connect::BoxedConnectorLayer	type=BoxCloneSyncServiceLayer<BoxedConnectorService,Unnameable,Conn,BoxError>	vis=pub(crate)
+1 type crate::connect::BoxedConnectorService	type=BoxCloneSyncService<Unnameable,Conn,BoxError>	vis=pub(crate)
+1 type crate::connect::Connecting	type=Pin<Box<dyn Future<Output=Result<Conn,BoxError>>+Send>>	vis=pub(crate)
+1 type crate::connect::HttpConnector	type=hyper_util::client::legacy::connect::HttpConnector<DynResolver>	vis=pub(crate)
+1 type crate::dns::resolve::Addrs	type=Box<dyn Iterator<Item=SocketAddr>+Send>	vis=pub
+1 type crate::dns::resolve::Resolving	type=Pin<Box<dyn Future<Output=Result<Addrs,BoxError>>+Send>>	vis=pub
+1 type crate::error::BoxError	type=Box<dyn StdError+Send+Sync>	vis=pub(crate)
+1 type crate::error::Result	type=std::result::Result<T,Error>	vis=pub	generics=T:
+1 type crate::retry::Req	type=http::Request<crate::async_impl::body::Body>

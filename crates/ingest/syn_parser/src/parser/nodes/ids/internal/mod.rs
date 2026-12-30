@@ -195,7 +195,7 @@
 //!
 //! ```text
 //! OrdinaryTypeRelation ⊆ OrdinaryTypeSourceId × OrdinaryTypeTargetId
-//! TraitTypeRelation    ⊆ TraitRefId           × TraitTypeTargetId
+//! TraitTypeRelation    ⊆ TypeSourceId         × TraitTypeTargetId
 //! ```
 //!
 //! This is the foundation for correct-by-construction graph primitives:
