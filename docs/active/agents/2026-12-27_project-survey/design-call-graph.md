@@ -87,6 +87,42 @@ unknown, not harmless.
 The target written in June (`6114c8bd1:docs/workflow/evalnomicon/drafts/formal/detached-process-callgraph-proof-target.md`) says that every process ends with the runtime that started it. The call graph can show where processes are started and from where that is reached. It cannot show that they are
 waited for. That needs a check of the code at those places, or a wrapper type through which every process must be started, which is simpler.
 
+## Remarks on the interface for method lookup
+
+On "The interface for method calls" in `design-trait-resolution.md` (`33bd663c1`, lane `traits`), read as its caller, 2026-12-30. The order, the comparison by the type of `self`, and stopping at a doubtful candidate fit. `One` against `Unknown` is the right split.
+
+**What stands before the dot in ploke** (130,271 method calls outside macro calls, a rough count by syntax, tests included):
+
+| Receiver | Share | What gives its type |
+|---|---|---|
+| result of a method call, also through a `let` or `?` | about 36% | `Method::output` of the call before |
+| result of `f()` or `Lamp::new()`, the same | about 18% | the link that the body has, then the return type |
+| parameter, `self`, and fields of these | about 19% | `type_at`, then the field |
+| part of a pattern, `for`, closure parameter | about 13% | the type that is taken apart, `Item`, the bounds of the function called |
+| literal | 6% | built in |
+| `let` with a written type | 1.4% | a type in code, which has no node |
+
+Of 134,218 method calls stored as gaps, 56,815 (42%) have a name that **no method in the workspace has**.
+
+**Missing, the most important first:**
+
+1. **"Not one of ours" as an answer.** Most calls lead to `std`. `Unknown` for `text.len()` cannot be told from a real doubt. Proposed: `Lookup::Outside { because }` if no method of that name in the workspace can be meant. By name alone this settles up to the 42%, without a type; the doubt left there is an item from a macro call that is not expanded.
+2. **`declared` cannot be filled for traits of other packages.** `lamp.clone()` with a derived `Clone` runs a method of ours, declared in `std`. Proposed: `declared: Declared`, with `Here(MethodNodeId)` or `Outside(path)`.
+3. **The type of what a link leads to.** Bodies have a `BodyTargetId` (function, method, struct, variant, const, static), not a type use. Needed: `type_of(site, target, arguments: &[Ty]) -> Ty`, with parameters of the item and its impl replaced by the written arguments or left `Open`. For functions it is the return type, for a struct or variant the type it makes. `async fn` has to give a future, so that only `.await` gives the inside, and `impl Tr` has to stay a type with only the bounds of `Tr`.
+4. **Fields.** `steps` finds where to look, but not the type of the field with the arguments of the type put in: `field(site, ty, name or number) -> Lookup-like`, also for the fields of a variant. Patterns need it too.
+5. **Types written in code** (`let x: Vec<Lamp>`, `as`, `::<..>`, closure parameters) have no `OrdinaryTypeUseId`, and a `use` or item in the block can change what their names mean. Proposed: `Ty` can be built from outside, with names that the caller has resolved. The caller also has to read it (`Result<T, _>` for `?`).
+6. **Arguments of the call.** `x.collect::<Vec<Lamp>>()` decides `output`. `method` needs `arguments: &[Ty]`.
+7. **`Lamp::glow(&lamp)`, `T::new()`, `<T as Tr>::f`.** The same candidates without the steps, constants included: 1,949 gaps "of a trait" and 85 "needs types" in ploke. `item(site, ty, name)`.
+8. **Impls inside functions count everywhere** in rustc, and have no nodes. Bodies can list them with the method names; `Impls` should take such a list as a source of doubts. Otherwise `None` or a wrong `One` can follow. A case for the table: `fn main() { impl Lamp { fn x(&self) {} } }` and `Lamp.x()` elsewhere.
+
+**Smaller:**
+
+- `CodeSite.traits` holds for a scope, not for an owner, so a body needs several sites. `use a::*` in code brings traits that only a list of a module's names can give. A trait that is itself declared in the block has no `TraitNodeId`; it can be passed as a doubt with its method names.
+- Inside an `impl` or generic function in code, `Self` and parameters are not those of the owner. Bodies know this and will not ask.
+- **A trait of another package in scope is a doubt for every lookup**, if its method names are not known: a blanket impl there can take `self` by value and win. `use anyhow::Context` would then make each call in the file `Unknown`. The names of its methods are enough to remove that. The traits of the prelude need a fixed list.
+- `runs` for a call through a bound is `None`; the impls it can reach are a second question, `impls_of(trait)`, wanted for "what can this reach".
+- **Cost.** 134,218 calls in ploke. All of `body_uses` must stay below 10% of about 9 s, and names use most of that. A cache by type, name and traits in scope is worth planning.
+
 ## How to know that it is right
 
 As for items: rustc is the judge, from saved lists. rustc can print the MIR of a crate. Tried on a small file: every call is there with its path, also those that nobody writes (`Deref`, `Drop`, `for`, `?`), and calls through a function pointer show as such. `-Ztrim-diagnostic-paths=no`
