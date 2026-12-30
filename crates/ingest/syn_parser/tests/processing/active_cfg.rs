@@ -60,6 +60,15 @@ fn names_a_build_script_may_set_are_reported() {
     assert_eq!(undecided, ["has_probe"]);
 }
 
+#[test]
+fn a_condition_of_cfg_select_can_need_the_build_script() {
+    let lib = "cfg_select! { has_probe => { pub fn probe() {} } unix => { pub fn plain() {} } any(unix, has_more) => {} }\n";
+    let files = [("src/lib.rs", lib), ("build.rs", "fn main() {}\n")];
+    let (kept, undecided) = kept_and_undecided("2021", &files);
+    assert_eq!(kept, ["plain"]);
+    assert_eq!(undecided, ["has_probe"]);
+}
+
 const BY_VERSION: &str = r#"
 #[rustversion::before(1.34)]
 fn try_from_str() -> u8 { 0 }

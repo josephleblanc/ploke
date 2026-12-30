@@ -911,6 +911,10 @@ impl OpenFile {
         self.state.text_start = 0;
     }
 
+    pub(in crate::parser) fn add_undecided(&mut self, names: impl IntoIterator<Item = String>) {
+        self.undecided_cfgs.extend(names);
+    }
+
     pub(in crate::parser) fn settle_places(&mut self) {
         let restated = std::mem::take(&mut self.state.restated);
         restated.settle(&mut self.state.code_graph);

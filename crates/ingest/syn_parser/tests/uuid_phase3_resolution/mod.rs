@@ -13,6 +13,7 @@ mod attributes;
 #[cfg(feature = "expand_macros")]
 mod calls_in_types;
 pub mod canon_resolver;
+mod cfg_select;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod dependency_macros;
