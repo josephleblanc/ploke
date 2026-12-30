@@ -173,7 +173,7 @@ fn program(
     opens_door: bool,
     forbidden: &Forbidden,
 ) -> Result<Program, XtaskError> {
-    let facts = super::facts_of(folder)?;
+    let facts = super::facts_of(folder, forbidden)?;
     let guard = Guard::none(&facts);
     let spread = spread(&facts, forbidden, &guard);
     // `main` stands for a program without `start`.
@@ -212,6 +212,16 @@ mod tests {
         "quiet_future_not_polled",
     ];
 
+    /// Their doors are only on the list, and name no program: without their lines the answer would be
+    /// `can't tell`, which counts as not missed.
+    const ONLY_ON_THE_LIST: [&str; 5] = [
+        "changes_the_folder",
+        "changes_the_environment",
+        "changes_the_panic_hook",
+        "takes_the_signal",
+        "asks_a_name_server",
+    ];
+
     /// The one thing that this check must not do is to clear a program that opens the door.
     #[test]
     fn no_hidden_door_is_missed() {
@@ -220,7 +230,9 @@ mod tests {
         let mut wrong = Vec::new();
         for (cases, ran, _) in FILES {
             for one in in_file(&root, cases, ran, &forbidden).expect("the programs are read") {
-                if matches!(one.result(), "MISSED" | "WRONGLY FORBIDDEN") {
+                let is_found = one.result() == "found";
+                let is_missed = ONLY_ON_THE_LIST.contains(&&one.name[..]) && !is_found;
+                if is_missed || matches!(one.result(), "MISSED" | "WRONGLY FORBIDDEN") {
                     wrong.push(format!("{}: {}", one.name, one.result()));
                 }
             }

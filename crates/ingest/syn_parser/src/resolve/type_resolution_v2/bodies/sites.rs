@@ -528,6 +528,7 @@ impl Walk<'_, '_> {
             self.ty(*of);
             self.path(*of_trait);
         }
+        self.all(&generics.without_traits, Self::ty);
         let around = Around {
             is_const: false,
             ..self.around

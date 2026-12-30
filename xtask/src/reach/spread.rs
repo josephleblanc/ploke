@@ -453,6 +453,7 @@ mod tests {
                 file: "f".into(),
                 line: 1,
                 is_test: false,
+                closure: None,
                 can_panic: name(line) == "f",
                 runs: Answer::new(steps, gaps),
             }
@@ -460,6 +461,7 @@ mod tests {
         Facts {
             pieces: pieces.collect(),
             switched_off: 0,
+            list_notes: Vec::new(),
         }
     }
 
