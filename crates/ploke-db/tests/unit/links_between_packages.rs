@@ -23,6 +23,9 @@ pub mod light {
 mod hidden { pub struct Shade; pub struct Cord; }
 pub use hidden::Shade;
 pub use light::Lamp as Lantern;
+pub enum Mode { Off, Dim(u8) }
+pub use Mode::Off;
+pub mod modes { pub use crate::Mode::*; }
 pub mod prelude { pub use crate::light::*; pub use crate::hidden::Cord; }
 #[macro_export]
 macro_rules! light { () => {}; }
@@ -53,6 +56,8 @@ use core_lib::light::Absent;
 use renamed::other::Unknown;
 use renamed::all::Extra;
 use serde::Serialize;
+use core_lib::Off;
+use renamed::core_lib::modes::Dim;
 mod inner { pub use core_lib::Shade; }
 use inner::Shade;
 pub struct Desk {
@@ -134,6 +139,12 @@ fn places(db: &Database) -> BTreeMap<Uuid, String> {
             places.insert(to_uuid(&row[0]).expect("an ID"), place);
         }
     }
+    let script = "?[id, path, of, name] := *variant { id, name, owner_id @ 'NOW' },
+        *enum { id: owner_id, name: of, module_id @ 'NOW' }, *module { id: module_id, path @ 'NOW' }";
+    for row in db.raw_query(script).expect("variants").rows {
+        let names = [text(&row[1]), text(&row[2]), text(&row[3])];
+        places.insert(to_uuid(&row[0]).expect("an ID"), format!("variant {}", names.join("::")));
+    }
     for table in ["module", "macro"] {
         let column = if table == "module" { "path" } else { "name" };
         let script = format!("?[id, {column}] := *{table} {{ id, {column} @ 'NOW' }}");
@@ -186,6 +197,8 @@ fn expected() -> BTreeSet<(String, String, String)> {
         ("core_lib::prelude", "Import", "module crate::prelude"),
         ("renamed::Hue", "Import", "enum crate::light::Color"),
         ("renamed::all::Cord", "Import", "struct crate::hidden::Cord"),
+        ("core_lib::Off", "Import", "variant crate::Mode::Off"),
+        ("renamed::core_lib::modes::Dim", "Import", "variant crate::Mode::Dim"),
         // A module and a macro have the same name.
         ("core_lib::light", "Import", "macro light"),
         (
