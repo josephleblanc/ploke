@@ -700,6 +700,60 @@ async fn main() {
             out["stored_after"] = app.stored();
             out["notes"] = json!(app.notes.lock().unwrap().clone());
         }
+        // Where the time for the docs of files and impls in the keyword index goes: finding them, the row of the file of each, and their names.
+        #[cfg(feature = "docs")]
+        "docs" => {
+            use ploke_db::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
+            let app = App::new(&root, false);
+            app.index().await;
+            let db = &app.state.db;
+            let ms = |from: Instant| from.elapsed().as_secs_f64() * 1e3;
+            let wanted = "wanted[id] := *impl{id, docstring @ 'NOW'}, docstring != null\n";
+            let above = format!("{wanted}{ABOVE_WANTED_RULES}");
+            // `helpers::type_label` asks this for one type at a time, `helpers::owner_label` and `neighbors::impl_label` the two below.
+            let label = r#"
+?[kind, value] := type_id = $id, *named_type{type_id, path: value @ 'NOW'}, kind = 'named'
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == false, kind = '&'
+?[kind, value] := type_id = $id, *reference_type{type_id, is_mutable, references_type: value @ 'NOW'}, is_mutable == true, kind = '&mut '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == false, kind = '*const '
+?[kind, value] := type_id = $id, *raw_pointer_type{type_id, is_mutable, points_to: value @ 'NOW'}, is_mutable == true, kind = '*mut '
+?[kind, value] := type_id = $id, *paren_type{type_id, inner_type: value @ 'NOW'}, kind = ''
+?[kind, value] := type_id = $id, *slice_type{type_id, element_type: value @ 'NOW'}, kind = 'slice'
+?[kind, value] := type_id = $id, *array_type{type_id, element_type: value @ 'NOW'}, kind = 'array'
+?[kind, value] := type_id = $id, *tuple_type{type_id, element_types: value @ 'NOW'}, kind = 'tuple'
+?[kind, value] := type_id = $id, *trait_object_type{type_id, trait_bounds: value @ 'NOW'}, kind = 'dyn'
+?[kind, value] := type_id = $id, *trait_ref_type{type_id, path: value @ 'NOW'}, kind = 'named'
+?[kind, value] := type_id = $id, *function_type{type_id @ 'NOW'}, kind = 'fn', value = null
+?[kind, value] := type_id = $id, *never_type{type_id @ 'NOW'}, kind = 'never', value = null
+?[kind, value] := type_id = $id, *macro_type{type_id, name: value @ 'NOW'}, kind = 'macro'
+"#;
+            let owner = "?[kind, value] := id = $id, *trait{id, name: value @ 'NOW'}, kind = 'trait'\n?[kind, value] := id = $id, *impl{id, self_type: value @ 'NOW'}, kind = 'impl'";
+            let of_impl = "?[self_type, trait_type] := id = $id, *impl{id, self_type, trait_type @ 'NOW'}";
+            let impls = db.raw_query("?[id, self_type, trait_type] := *impl{id, docstring, self_type, trait_type @ 'NOW'}, docstring != null").expect("impls").rows;
+            let one = |script: &str, id: &DataValue| db.raw_query_params(script, BTreeMap::from([("id".to_string(), id.clone())])).expect("a label").rows.len();
+            let from = Instant::now();
+            let asked: usize = impls.iter().map(|row| one(owner, &row[0]) + one(of_impl, &row[0])).sum();
+            out["owner_and_impl"] = json!({"ms": ms(from), "rows": asked});
+            let from = Instant::now();
+            let types = impls.iter().flat_map(|row| [&row[1], &row[1], &row[2]]).filter(|id| !matches!(id, DataValue::Null));
+            out["type_label"] = json!({"rows": types.map(|id| one(label, id)).sum::<usize>(), "ms": ms(from)});
+            let asked = [
+                ("impls", format!("{wanted}?[id] := wanted[id]")),
+                ("with_modules_above", format!("{above}?[id, file] := wanted[id], above[id, file], *module{{id: file @ 'NOW'}}\n{COMPUTE_ONCE}")),
+                ("with_file_row", format!("{above}?[id, file, file_path, file_hash] := wanted[id], above[id, file], *file_mod{{owner_id: file, file_path, file_hash @ 'NOW'}}\n{COMPUTE_ONCE}")),
+                ("file_row_once", format!("{above}files[file, file_path, file_hash] := *file_mod{{owner_id: file, file_path, file_hash @ 'NOW'}}\n?[id, file, file_path, file_hash] := wanted[id], above[id, file], files[file, file_path, file_hash]\n{COMPUTE_ONCE}")),
+            ];
+            for _ in 0..3 {
+                for (name, script) in &asked {
+                    let from = Instant::now();
+                    let rows = db.raw_query(script).expect("docs").rows.len();
+                    out[*name] = json!({"ms": ms(from), "rows": rows});
+                }
+                let from = Instant::now();
+                let nodes = db.get_all_snippet_nodes().expect("nodes");
+                out["all_nodes"] = json!({"ms": ms(from), "rows": nodes.len()});
+            }
+        }
         // Where the time for collecting items and for the keyword index goes.
         #[cfg(feature = "causes")]
         "causes" => {
