@@ -7,7 +7,7 @@ use crate::{
     KnownPackages, ParsedCodeGraph,
     discovery::run_discovery_phase,
     parse_crate_with_packages,
-    parser::{Lost, std_source::StdRecords},
+    parser::{Lost, bodies::UseKind, std_source::StdRecords},
     resolve::type_resolution_v2::bodies::{How, Lead, LeadTo, resolve_types_and_bodies},
 };
 
@@ -35,7 +35,7 @@ fn built_with(folder: &Path, commit: &str) {
 fn package() -> tempfile::TempDir {
     let folder = tempfile::tempdir().expect("a folder");
     std::fs::create_dir(folder.path().join("src")).expect("a folder");
-    let manifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    let manifest = "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nother = \"1\"\n";
     std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
     std::fs::write(folder.path().join("src/lib.rs"), CODE).expect("a file");
     built_with(folder.path(), "abc");
@@ -149,31 +149,75 @@ fn a_damaged_record_is_not_used_and_is_named() {
 /// `Command`, so it can be either.
 #[test]
 fn a_record_says_whose_function_it_is() {
+    let [by_hand, with_record] = calls_in(CODE);
+    assert_eq!(by_hand, ["Command::new: open", "Command::fly: open"]);
+    assert_eq!(
+        with_record,
+        [
+            "Command::new: std::process::Command::new",
+            "Command::fly: of the trait"
+        ]
+    );
+}
+
+/// What `Gate` is, nobody has read. It can be another name of a type of `std`, but `Gate::new` is that function then too. So
+/// the record adds nothing, and not each `new` of `std`.
+#[test]
+fn a_record_adds_nothing_to_a_path_into_another_package() {
+    let code = "pub trait Make { fn new() -> Self; } pub struct Lamp; impl Make for Lamp { fn new() -> Self { Lamp } }
+        use other::Tool; type Door = other::Gate;
+        pub fn go() { other::Gate::new(); Door::new(); }";
+    // `Tool` can be a trait.
+    let expected = [
+        "other::Gate::new: other::Gate::new",
+        "Door::new: one of other::Gate::new, other::Tool::new",
+    ];
+    assert_eq!(calls_in(code), [expected, expected]);
+}
+
+/// What the calls in `code` lead to without a record and with one.
+fn calls_in(code: &str) -> [Vec<String>; 2] {
     let (app, records) = (package(), tempfile::tempdir().expect("a folder"));
+    std::fs::write(app.path().join("src/lib.rs"), code).expect("a file");
     let known = known(records.path());
     let answers = || {
         let (graph, trees) = read(app.path(), &known);
         let (_, code) = resolve_types_and_bodies(&graph, &trees).expect("the bodies");
         let uses = code.bodies.iter().flat_map(|body| &body.uses);
-        let calls = uses.filter(|one| one.path.first() == Some(&"Command"));
+        let calls = uses.filter(|one| one.kind == UseKind::Call);
         let calls = calls.map(|one| {
-            let is_own = |lead: &Lead| matches!(lead.to, LeadTo::Item(_));
             let text = match &one.leads {
                 Answer::All(all) => match &all[..] {
-                    [lead] if lead.how == How::One && is_own(lead) => "of the trait",
-                    [lead] if lead.how == How::One => "of `Command`",
-                    _ => "several",
+                    [Lead { how: How::One, to }] => match to {
+                        LeadTo::Item(_) => "of the trait".to_string(),
+                        LeadTo::Outside(path) => path.join("::"),
+                        _ => format!("{to:?}"),
+                    },
+                    _ => {
+                        let paths = all.iter().map(|lead| match &lead.to {
+                            LeadTo::Outside(path) => path.join("::"),
+                            to => format!("{to:?}"),
+                        });
+                        format!("one of {}", paths.collect::<Vec<_>>().join(", "))
+                    }
                 },
-                Answer::AtLeast(_) => "open",
+                Answer::AtLeast(_) => "open".to_string(),
             };
             format!("{}: {text}", one.path.join("::"))
         });
         calls.collect::<Vec<_>>()
     };
-    assert_eq!(answers(), ["Command::new: open", "Command::fly: open"]);
+    let by_hand = answers();
     make_record(records.path(), &read(app.path(), &known).0);
-    assert_eq!(
-        answers(),
-        ["Command::new: of `Command`", "Command::fly: of the trait"]
-    );
+    [by_hand, answers()]
+}
+
+/// Another package can pass on a trait of `std` under another name, and ploke has not read it. Then our impl can be meant.
+#[test]
+fn a_path_into_another_package_can_be_a_trait_that_we_implement() {
+    let code = "pub struct Lamp;
+        impl Clone for Lamp { fn clone(&self) -> Lamp { Lamp } }
+        pub fn go(lamp: &Lamp) { other::Fork::clone(lamp); }";
+    let expected = ["other::Fork::clone: open"];
+    assert_eq!(calls_in(code), [expected, expected]);
 }

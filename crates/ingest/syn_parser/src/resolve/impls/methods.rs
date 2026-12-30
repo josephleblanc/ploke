@@ -151,6 +151,18 @@ pub struct Method {
     pub output: Ty,
 }
 
+impl Method {
+    /// Whether this package has it or declares it.
+    pub fn is_ours(&self) -> bool {
+        matches!(self.runs, Runs::One(_)) || matches!(self.declared, Declared::Here(_))
+    }
+
+    /// Whether a type of `std` has it without a trait.
+    pub fn is_of_std_type(&self) -> bool {
+        matches!(self.of_std, Some(StdItem::OfImpl(..) | StdItem::ConstOfImpl(..)))
+    }
+}
+
 /// The method that runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Runs {
@@ -234,7 +246,7 @@ impl Candidates {
     }
 }
 
-type Meant = Answer<Candidates, Doubt>;
+pub(super) type Meant = Answer<Candidates, Doubt>;
 
 fn nothing_fits() -> Meant {
     Answer::new(Candidates::default(), vec![Doubt::NothingFits])
@@ -327,6 +339,11 @@ impl<'a> Methods<'a> {
                 same.push((node.id, own, of_trait.clone()));
             }
         }
+    }
+
+    /// Whether an impl of the package has it for a trait of another one, or for one that ploke does not know.
+    pub(super) fn has_foreign(&self, name: &str) -> bool {
+        self.foreign.contains_key(name)
     }
 
     /// Whether the impl of a trait can have it. The traits themselves count, for what they give to every type.
@@ -983,7 +1000,15 @@ impl<'a> Impls<'a> {
         };
         Ok(match of_trait {
             Some(of) => in_trait(found, of),
-            None => self.with_names(found, &site, &steps, &candidates),
+            None => {
+                // Such a type can be another name of any type of `std`. Its own name says it all.
+                let is_unread = matches!(ty, Ty::Outside { .. });
+                let found = match is_unread && self.is_elsewhere(&found, &ty, name) {
+                    true => Answer::All(Candidates::outside()),
+                    false => found,
+                };
+                self.with_names(found, &site, &steps, &candidates)
+            }
         })
     }
 
@@ -996,7 +1021,7 @@ impl<'a> Impls<'a> {
         }
 
         search.unread = self.unread.calls.first().map(|call| Doubt::Macro(*call));
-        search.can_be_foreign = self.methods.foreign.contains_key(name);
+        search.can_be_foreign = self.methods.has_foreign(name);
         // Which one of `std` it is, only the type says.
         if self.methods.has(name) || search.can_be_foreign || self.links.known.is_whole() {
             return None;

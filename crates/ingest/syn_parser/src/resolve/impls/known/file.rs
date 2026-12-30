@@ -41,7 +41,8 @@ impl StdVersion {
         format!("ploke std {FORM}\n{release}\n{commit}\n{target}\n")
     }
 
-    fn file_in(&self, folder: &Path) -> PathBuf {
+    /// The file with the record in `folder`.
+    pub fn file_in(&self, folder: &Path) -> PathBuf {
         let Self {
             release,
             commit,

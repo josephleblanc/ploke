@@ -1341,7 +1341,7 @@ impl Known {
         methods.position(|method| method.name == name)
     }
 
-    fn declares_item(&self, id: StdId, name: &str) -> bool {
+    pub(super) fn declares_item(&self, id: StdId, name: &str) -> bool {
         let mut consts = self.traits[id.0 as usize].consts.iter();
         self.method(id, name).is_some() || consts.any(|own| own.name == name)
     }
