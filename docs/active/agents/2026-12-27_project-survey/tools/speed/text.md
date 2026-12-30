@@ -35,8 +35,7 @@ with 4 cores. Embeddings are a local hash, so no network. "Ready" and "current" 
 "Live memory" is what the allocator has given out; "peak memory" and "at rest" are the resident size of the process. For `ploke` and `ash` "without vectors", an edit is the scan and a
 rebuild of the keyword index. "unseen": the version does not have the edited file in its graph.
 
-- 1 to 6 runs for each time; other agents used the same host, and single runs differed by up to 2 times (`tokio`, first round, left out and measured again). Differences below about 15% say nothing.
-- `ash` with vectors was measured once in the morning's comparison: start 978 s, nomon at `eb1cc37e7` 532 s, at `233496a5d` 763 s, wren 446 s. Not repeated for `796c51eca`.
+- 3 to 5 runs for each time, except where the text says one; other agents used the same host, and single runs differed by up to 2 times (`tokio`, first round, left out and measured again). Differences below about 15% say nothing.
 - Equal hash vectors mean equal texts. Real embeddings of nearly equal items lie closer together, which was not measured.
 
 ## Causes of what is slow or large in nomon's version
@@ -183,11 +182,29 @@ In `dc8c8cab8` making the rows takes 2,058 ms in the first index and 887 ms in t
 So `written`, `item_ids`, `inner_ids` and `derives_on` are 2.9 MB of 14.8 in `ploke`, and 3.8 of 14.1 in `objc2-quartz-core`, nearly all of it `written`: each piece is a list of four numbers, and the lists have a size of their own.
 `item_ids` says again what `item_of_call` says, and `inner_ids` what `outer_id` says. The rest of the table, about a fifth, is the row itself.
 
-**Keyword index of `ash`, open: 1.5 to 3.5 s.** Since `6648d8cde` the docs of files and impls are in the keyword index. `item_docs::all_docs` makes the name of each impl by itself: two small queries (132 ms for the 734 impls with docs), then `type_label`,
+**Keyword index of `ash`, repaired in `92a71a51e` (3.3 to 1.3 s).** Since `6648d8cde` the docs of files and impls are in the keyword index. `item_docs::all_docs` makes the name of each impl by itself: two small queries (132 ms for the 734 impls with docs), then `type_label`,
 a query of 14 rules, for each type (1,468 times, 819 ms). `get_all_snippet_nodes` and `collect_rebuild_sources` both call it, so 1.9 of the 2.0 s more. The row of the file is not the cause: with and without it 65 and 30 ms. `ploke` has 10 such impls.
-Proposal: ask for the types of all impls in one query, or make the list once. Measured with the mode `docs` of the driver.
+Measured with the mode `docs` of the driver.
 
-**`type_user`** (14 MB in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).
+**Collecting the texts for vectors, open: 5.5 s in `ploke`, 0.8 in wren's version.** At `e9e872e54`, one run of a copy with timers. Of 909 queries for batches 776 have a made item, about 4,700 items in all, and each of those runs
+all of `made_texts` in `item_text.rs`:
+
+| Step | runs | s | brought by |
+|---|---|---|---|
+| Read the items of a batch | 909 | 1.0 | as in wren's version |
+| Find the calls that made them | 776 | 1.1 | `7ac601484` (nomon) |
+| Read the text of the calls | 776 | 0.2 | `7ac601484` |
+| `included_texts`: go up from call to call, to see whether the item is from an `include!` file | 5,423 | 0.9 | `e57235e76` |
+| `included_files`: read the lines and the package of that file | 468 | 1.4 | `e57235e76` |
+
+The two steps for `include!` are the growth from 3.2 s in `c4226c064` to 5.6 s in `1f03a4cec`. Proposal: look the made items up once for the whole run. The keyword index asks for all 5,071 made items in one call, and that takes 0.28 s. The price is to
+hold the made texts during the run. Or `list_pending` puts the made items together at the end: about 150 lookups instead of 776. An item that was deleted or changed between the lookup and its batch must not get a vector of the old text.
+
+**A lookup that finds nothing:** 1.2 ms in nomon's version, 9 in merged for `ploke`. Merged then asks which macro calls there are not expanded (`missing_note`, `gaps_at`), and says in the answer that the item may come from one of them. Read in the code, not timed by itself.
+
+**Keyword index of `ploke`, repaired in `e9e872e54`:** 3.8 to 2.2 s with the list of items, wren's version 2.4. The dependencies' `Cargo.lock` (above) is read once for a workspace since the same commit.
+
+**`type_user`** (14 MB at `c4226c064`, 21.5 at `1f03a4cec` in `ploke`) is the price of the fast question about related types: 42 s in nomon's version, 22 ms in wren's, 8.5 ms in merged. It is smaller than the three mirror tables of wren's version together (25 MB).
 
 ### e. What the vector index costs
 

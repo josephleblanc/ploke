@@ -1,5 +1,6 @@
 # table.pl <jsonl>... : the table in Markdown, medians of all runs. The last column: how much more merged needs
-# than the better of nomon and wren. ONLY with another name of `prepare.sh` adds a column for it. SPREAD=1 adds the lowest and highest value, SUMMARY=1 the main lines only, ONLY="nomon merged" those versions.
+# than the better of nomon and wren. ONLY with another name of `prepare.sh` adds a column for it. SPREAD=1 adds the lowest and highest value, SUMMARY=1 the main lines only, ONLY="nomon merged" those versions,
+# MARK="semver syn" puts a star at packages where the times of merged are from an earlier commit.
 use JSON::PP; use strict; use warnings; no warnings 'uninitialized'; my (%d, @order, %seen, %rows, %bytes, %groups, %repeats);
 my @V = split " ",$ENV{ONLY}||"start nomon wren merged"; my @W = grep{!/^(start|nomon|wren)$/}@V; my @to = map{"$_ to the better"}@W;
 sub put { my ($p,$k,$v,$x)=@_; return unless defined $x; push @order,[$p,$k] unless $seen{$p}{$k}++; push @{$d{$p}{$k}{$v}},$x }
@@ -46,11 +47,12 @@ sub better { my $x=shift; my ($low)=sort{$a<=>$b}grep{defined&&$_ ne 'unseen'&&$
   map{my $m=med($x->{$_}); !defined $m||$m eq 'unseen'||!$low?'-':sprintf('%+.0f%%',100*($m/$low-1))}@W }
 sub num { my $n=shift; return '-' unless defined $n; return $n if $n eq 'unseen'; abs($n)>=1000?do{my$t=sprintf('%.0f',$n);1 while $t=~s/^(-?\d+)(\d{3})/$1,$2/;$t}:abs($n)>=100?sprintf('%.0f',$n):abs($n)>=1?sprintf('%.1f',$n):sprintf('%.3f',$n) }
 sub cell { my $x=shift; my $m=num(med($x)); return $m unless $ENV{SPREAD}&&@{$x||[]}>1&&$m ne 'unseen'; my @s=sort{$a<=>$b}@$x; "$m (".num($s[0])."-".num($s[-1]).")" }
+my %mark=map{$_=>" *"}split " ",$ENV{MARK}||"";
 my %plans=map{$_=>1}map{$_->[0]}@order; my @all=map{my $n=$_; grep{/^\Q$n\E(,|$)/}sort keys %plans}qw(semver petgraph syn tokio serde serde_core anstream toml_edit objc2-quartz-core ash ploke);
 if ($ENV{SUMMARY}) { for my $m (["index until search ready, ms","index without vectors, ms"],["edit until search is current, ms"],["index: peak memory, MB"],["index: memory at rest, MB"],["space: graph in memory, MB"],["space: graph in a file, MB"],["space: code items"]) {
     print "\n**$m->[0]**\n\n| ".join(" | ","",@V,@to)." |\n|---".("|---"x(@V+@W))."|\n";
-    for my $p (grep{$plans{$_}}@all) { my ($k)=grep{$d{$p}{$_}}@$m or next; my $x=$d{$p}{$k}; my @c=better($x); print "| `$p`",($k=~/without/?" without vectors":"")," | ",join(" | ",(map{cell($x->{$_})}@V),@c)," |\n" } } exit }
-for my $p (grep{$plans{$_}}@all) { print "\n### `$p`\n\n| ".join(" | ","",@V,@to)." |\n|---".("|---"x(@V+@W))."|\n";
+    for my $p (grep{$plans{$_}}@all) { my ($k)=grep{$d{$p}{$_}}@$m or next; my $x=$d{$p}{$k}; my @c=better($x); print "| `$p`",($k=~/^space/?"":$mark{$p}),($k=~/without/?" without vectors":"")," | ",join(" | ",(map{cell($x->{$_})}@V),@c)," |\n" } } exit }
+for my $p (grep{$plans{$_}}@all) { print "\n### `$p`$mark{$p}\n\n| ".join(" | ","",@V,@to)." |\n|---".("|---"x(@V+@W))."|\n";
   for (grep{$_->[0] eq $p}@order) { my $k=$_->[1]; my $x=$d{$p}{$k}; my $cmp=join " | ",better($x);
     print "| $k | ",join(' | ',(map{cell($x->{$_})}@V),$cmp)," |\n" }
   if (my $t=$bytes{$p}) { my %all; for my $v (keys %$t) { $all{$_}{$v}=$t->{$v}{$_} for grep{$t->{$v}{$_}[1]=~/^-?\d+$/}keys %{$t->{$v}} }
