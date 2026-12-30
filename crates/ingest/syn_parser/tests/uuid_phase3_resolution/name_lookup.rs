@@ -274,3 +274,95 @@ fn self_in_braces_from_another_crate_is_a_module() {
     assert_eq!(parameter_of_go(text), None);
     assert_eq!(import_named(&parse(text), "show"), ["Function", "Import"]);
 }
+
+/// What each import is linked to: the item and the variants, sorted. An import says where it is.
+fn names_through(output: &ParserOutput) -> std::collections::BTreeMap<String, Vec<String>> {
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let mut names = std::collections::HashMap::new();
+    for node in graph.defined_types() {
+        names.insert(node.any_id(), node.name().to_string());
+        if let TypeDefNode::Enum(node) = node {
+            let variants = node.variants.iter();
+            names.extend(variants.map(|v| (v.id.into(), format!("{}::{}", node.name, v.name))));
+        }
+    }
+    let home = |id| {
+        let mut modules = graph.modules().iter();
+        let home = modules.find(|module| module.items().is_some_and(|items| items.contains(&id)));
+        home.expect("a module").path.join("::")
+    };
+    for node in graph.use_statements() {
+        let name = format!(
+            "{} in {}",
+            node.source_path().join("::"),
+            home(node.id.into())
+        );
+        names.insert(node.id.as_any(), name);
+    }
+    let mut found = std::collections::BTreeMap::new();
+    for link in output.module_trees[0].tree_relations() {
+        let (source, target) = match link.rel() {
+            SyntacticRelation::ImportedBy { source, target } => (source.as_any(), target),
+            SyntacticRelation::VariantImportedBy { source, target } => ((*source).into(), target),
+            _ => continue,
+        };
+        let links: &mut Vec<_> = found.entry(names[&target.as_any()].clone()).or_default();
+        links.push(names[&source].clone());
+        links.sort();
+    }
+    found
+}
+
+#[test]
+fn an_import_of_a_variant_leads_to_the_variant() {
+    let output = parse(
+        "pub enum Mode { Off, Dim { level: u8 } }\n\
+         pub mod a { pub use crate::Mode::Off; }\n\
+         pub mod b { use crate::a::Off as Dark; }\n\
+         pub mod c { pub use crate::Mode; }\n\
+         pub mod d { use crate::c::Mode::{self, Dim}; use crate::Mode::Missing; }",
+    );
+    let found = names_through(&output);
+    let expected = [
+        ("crate::Mode in crate::c", "Mode"),
+        ("crate::Mode::Off in crate::a", "Mode::Off"),
+        ("crate::a::Off in crate::b", "crate::Mode::Off in crate::a"),
+        ("crate::c::Mode in crate::d", "crate::Mode in crate::c"),
+        ("crate::c::Mode::Dim in crate::d", "Mode::Dim"),
+    ];
+    let expected = expected.map(|(name, link)| (name.to_string(), vec![link.to_string()]));
+    assert_eq!(found, expected.into());
+    let unresolved = output.module_trees[0].unresolved_imports();
+    let causes: Vec<_> = unresolved
+        .iter()
+        .map(|import| import.cause.label())
+        .collect();
+    assert_eq!(causes, ["inside item"], "`Missing`");
+}
+
+#[test]
+fn a_glob_import_of_an_enum_brings_in_its_variants() {
+    let output = parse(
+        "pub enum Mode { Off, Dim(u8) }\n\
+         pub mod a { pub use crate::Mode::*; }\n\
+         pub mod b { use crate::a::Off; }",
+    );
+    let found = names_through(&output);
+    assert_eq!(
+        found["crate::Mode in crate::a"],
+        ["Mode", "Mode::Dim", "Mode::Off"]
+    );
+    assert_eq!(found["crate::a::Off in crate::b"], ["Mode::Off"]);
+}
+
+// A variant is a type to the lookup, though it cannot stand in place of one.
+#[test]
+fn an_imported_variant_hides_a_glob_struct_of_its_name() {
+    let text = "pub enum Mode { Off(u8) }\npub mod x {\n/// glob\npub struct Off; }\n\
+                pub mod a { use crate::Mode::Off; use crate::x::*; pub fn go(_: Off) {} }";
+    assert_eq!(
+        parameter_of_go(text),
+        None,
+        "an error in rustc: `Off` is no type"
+    );
+}

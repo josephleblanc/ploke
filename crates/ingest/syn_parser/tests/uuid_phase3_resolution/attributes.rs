@@ -3,7 +3,7 @@
 
 use syn_parser::parser::graph::{GraphAccess, GraphNode, ParsedCodeGraph};
 use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, CallForm, CallGap, CallOutcome, MacroCallOwner,
+    AnyNodeId, AsAnyNodeId, CallForm, CallGap, CallOutcome, CallPlace, MacroCallOwner,
 };
 
 use super::dependency_macros::parse;
@@ -126,8 +126,9 @@ make! {}
         ];
         assert_eq!(attributes(&graph, lib), expected, "{edition}");
         let mut calls = graph.macro_calls().iter();
-        let glow = calls
-            .find(|call| call.path == ["wrap"] && matches!(call.owner, MacroCallOwner::Impl(_)));
+        let glow = calls.find(|call| {
+            call.path == ["wrap"] && matches!(call.place, CallPlace::Items(MacroCallOwner::Impl(_)))
+        });
         assert!(
             glow.is_some(),
             "an attribute on a method belongs to the impl"
@@ -219,4 +220,39 @@ fn the_tests_of_a_package_call_its_own_macros() {
     let outcome = &derive.expect("the derive is recorded").outcome;
     let is_found = matches!(outcome, CallOutcome::Gap(CallGap::Procedural { .. }));
     assert!(is_found, "{outcome:?}");
+}
+
+/// Such an item is visited later than the others, and its attributes with it.
+#[test]
+fn an_item_with_a_call_in_its_types_has_its_attributes() {
+    for edition in ["2015", "2021"] {
+        let lib = "macro_rules! number { () => { u8 }; }\n\
+            #[run::wrap] pub fn count() -> number!() { 0 }\n\
+            #[test] fn check() -> number!() { 0 }\n";
+        let graph = app(edition, lib);
+        let found = graph.macro_calls().iter().filter_map(|call| {
+            let on = call.form.attribute_on()?;
+            let name = name_of(&graph, on.as_any());
+            Some((name, call.path.join("::"), call.outcome.clone()))
+        });
+        let gap = CallGap::Procedural {
+            package: "run-macros 2021".to_string(),
+            name: "wrap".to_string(),
+        };
+        let found: Vec<_> = found.collect();
+        let [(name, path, CallOutcome::Gap(found))] = &found[..] else {
+            panic!("{edition}: {found:?}");
+        };
+        assert_eq!((&name[..], &path[..]), ("count", "run::wrap"));
+        assert_eq!(found.kind_str(), gap.kind_str());
+        // The calls in the types are done
+        let types = graph.macro_calls().iter();
+        let types = types.filter(|call| call.form == CallForm::Bang);
+        assert!(
+            types
+                .clone()
+                .all(|call| call.outcome == CallOutcome::Expanded)
+        );
+        assert!(types.count() > 0);
+    }
 }

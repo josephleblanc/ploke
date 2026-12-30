@@ -300,6 +300,29 @@ mod other { #[derive(rival::Serialize)] #[serde(brand_new)] struct Far; }
     assert_eq!(gaps, expected);
 }
 
+/// Checked with `rustc -Zunpretty=expanded`: serde sees the call and not the type, so `T` of `Calls` has no bound.
+#[test]
+fn a_procedural_derive_sees_a_call_in_a_type_as_it_is_written() {
+    let lib = r#"
+macro_rules! list { ($t:ty) => { Vec<$t> }; }
+#[derive(serde::Serialize)] pub struct Calls<T> { all: list!(T) }
+#[derive(serde::Serialize)] pub struct Written<T> { all: Vec<T> }
+"#;
+    let graph = with_known_packages(lib);
+    let expected = [
+        "crate Calls serde::Serialize: <T> ::serde::Serialize for Calls<T> [serialize] []",
+        "crate Written serde::Serialize: <T> ::serde::Serialize for Written<T> where T: ::serde::Serialize [serialize] []",
+    ];
+    let made = impls(&graph);
+    let made: BTreeSet<_> = made.iter().map(|text| without_spaces(text)).collect();
+    let expected: BTreeSet<_> = expected.iter().map(|text| without_spaces(text)).collect();
+    assert_eq!(made, expected);
+    let gaps = outcomes(&graph)
+        .into_iter()
+        .filter(|(_, gap)| gap.is_some());
+    assert_eq!(gaps.count(), 0);
+}
+
 fn without_spaces(text: &str) -> String {
     text.split_whitespace().collect()
 }

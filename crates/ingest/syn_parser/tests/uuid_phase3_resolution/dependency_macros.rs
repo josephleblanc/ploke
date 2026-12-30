@@ -1,6 +1,7 @@
 //! Macros of other packages. Each test writes `app` and the packages it depends on.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use ploke_core::IdTrait;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
@@ -8,7 +9,9 @@ use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, TypeDefNode};
 use syn_parser::parser::relations::TypeRelation;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
-use syn_parser::{ParserOutput, try_run_phases_and_merge};
+use syn_parser::{
+    KnownPackages, ParserOutput, parse_crate_with_packages, try_run_phases_and_merge,
+};
 
 use super::macro_calls::{functions, makes, names, outcomes};
 
@@ -16,11 +19,16 @@ use super::macro_calls::{functions, makes, names, outcomes};
 /// package.
 fn output(files: &[(&str, &str)]) -> ParserOutput {
     let dir = tempfile::tempdir().expect("a folder");
+    write_files(dir.path(), files);
+    try_run_phases_and_merge(&dir.path().join("app")).expect("parses")
+}
+
+fn write_files(folder: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
         let place = match *path {
             // Not in the short form of a package
-            "root.toml" => dir.path().join("Cargo.toml"),
-            path => dir.path().join(path),
+            "root.toml" => folder.join("Cargo.toml"),
+            path => folder.join(path),
         };
         std::fs::create_dir_all(place.parent().expect("a folder")).expect("folder");
         let text = if path.ends_with("Cargo.toml") {
@@ -35,7 +43,6 @@ fn output(files: &[(&str, &str)]) -> ParserOutput {
         };
         std::fs::write(place, text).expect("a file");
     }
-    try_run_phases_and_merge(&dir.path().join("app")).expect("parses")
 }
 
 pub(super) fn parse(files: &[(&str, &str)]) -> ParsedCodeGraph {
@@ -430,11 +437,8 @@ fn with_feature(manifest: &str, others: &[(&str, &str)]) -> ParsedCodeGraph {
     parse(&files)
 }
 
-/// Cargo builds `tools` once, with what all packages of the build ask for. Only the features that `app` asks for
-/// are known here, so the wrong macro is taken, and nothing says so. It needs the features of the whole build, by
-/// the rules of the `resolver` in the workspace.
+/// Cargo builds `tools` once, with what all packages of the build ask for.
 #[test]
-#[ignore = "features that another package asks for are not known"]
 fn features_of_the_whole_build_count() {
     let graph = with_feature(
         "app 2021\n[dependencies]\ntools = { path = \"../tools\" }\nother = { path = \"../other\" }\n",
@@ -512,6 +516,71 @@ fn the_lock_file_of_a_member_does_not_count() {
     assert_eq!(member, CallOutcome::Expanded);
     let excluded = package("[workspace]\nexclude = [\"app\"]\n");
     assert_eq!(excluded, CallOutcome::ExpandedVersionGuess);
+}
+
+/// With `far` in the lock file and not on disk, nobody knows what it asks `load` for.
+#[test]
+fn a_package_that_is_not_on_disk_can_ask_for_more() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let locked = |name: &str, needs: &str| {
+        format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n\
+             source = \"registry+https://github.com/rust-lang/crates.io-index\"\ndependencies = [{needs}]\n"
+        )
+    };
+    let app = |needs: &str| {
+        format!("[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [{needs}]\n")
+    };
+    let outcome = |manifest: &str, lock: String| {
+        write_files(
+            dir.path(),
+            &[
+                ("app/Cargo.toml", manifest),
+                ("app/Cargo.lock", &lock),
+                ("app/src/lib.rs", "load::load! {}\n"),
+                ("home/registry/src/index/load-0.1.0/Cargo.toml", "load 2021"),
+                (
+                    "home/registry/src/index/load-0.1.0/src/lib.rs",
+                    &exported("load", "loaded"),
+                ),
+            ],
+        );
+        let known = KnownPackages::in_home(dir.path().join("home"));
+        let output = parse_crate_with_packages(&dir.path().join("app"), &known);
+        let graph = output.expect("parses").extract_merged_graph();
+        let graph = graph.expect("a graph");
+        assert_eq!(functions(&graph), names(&["lib.rs crate::loaded"]));
+        graph.macro_calls()[0].outcome.clone()
+    };
+    let load = "app 2021\n[dependencies]\nload = \"0.1\"\n";
+    let lock = [app("\"load\""), locked("load", "")].concat();
+    assert_eq!(outcome(load, lock), CallOutcome::Expanded);
+    let far = format!("{load}far = \"0.1\"\n");
+    let needs = [
+        app("\"load\", \"far\""),
+        locked("far", "\"load\""),
+        locked("load", ""),
+    ];
+    assert_eq!(
+        outcome(&far, needs.concat()),
+        CallOutcome::ExpandedVersionGuess
+    );
+    // The lock file is older than the manifest.
+    let old = [app("\"load\""), locked("load", "")].concat();
+    assert_eq!(outcome(&far, old), CallOutcome::ExpandedVersionGuess);
+    // For another platform, it is no part of the build.
+    let there = format!("{load}[target.'cfg(windows)'.dependencies]\nfar = \"0.1\"\n");
+    assert_eq!(outcome(&there, needs.concat()), CallOutcome::Expanded);
+    // It is on disk, and its manifest cannot be read.
+    let manifest = (
+        "home/registry/src/index/far-0.1.0/Cargo.toml",
+        "far 2021\n[",
+    );
+    write_files(dir.path(), &[manifest]);
+    assert_eq!(
+        outcome(&far, needs.concat()),
+        CallOutcome::ExpandedVersionGuess
+    );
 }
 
 /// The graph has one set of nodes for a file, those of its first `mod` line. The call says so with
@@ -797,4 +866,156 @@ fn an_item_says_which_crate_a_macro_means() {
         .collect();
     let expected = ["::light::with", "app::own", "later", "light::lamp", "own"];
     assert_eq!(paths, names(&expected));
+}
+
+/// A download does not change, but its build script can say something else in the next build.
+#[test]
+fn a_scan_that_knows_packages_sees_a_new_build() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let root = dir.path().canonicalize().expect("a folder");
+    let load = "home/registry/src/index/load-0.1.0";
+    let config = format!(
+        "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n",
+        root.join("home/registry/src/index").display()
+    );
+    let script = "fn main() {\n println!(\"cargo:rerun-if-env-changed=LOAD_KIND\");\n\
+                  println!(\"cargo:rustc-cfg={}\", std::env::var(\"LOAD_KIND\").unwrap());\n}\n";
+    let library = format!(
+        "#[cfg(first)]\n{}#[cfg(second)]\n{}",
+        exported("load", "in_first"),
+        exported("load", "in_second")
+    );
+    write_files(
+        &root,
+        &[
+            ("app/.cargo/config.toml", &config),
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nload = \"0.1\"\n",
+            ),
+            ("app/src/lib.rs", "load::load! {}\n"),
+            (&format!("{load}/Cargo.toml"), "load 2021"),
+            (&format!("{load}/build.rs"), script),
+            (&format!("{load}/src/lib.rs"), &library),
+            (&format!("{load}/.cargo-ok"), ""),
+            (&format!("{load}/.cargo-checksum.json"), "{\"files\":{}}"),
+        ],
+    );
+    let known = KnownPackages::in_home(root.join("home"));
+    for (kind, made) in [("first", "in_first"), ("second", "in_second")] {
+        let mut cargo = std::process::Command::new("cargo");
+        cargo.args(["check", "--offline"]).env("LOAD_KIND", kind);
+        cargo.env_remove("RUSTFLAGS").current_dir(root.join("app"));
+        let done = cargo.output().expect("cargo runs");
+        let error = String::from_utf8_lossy(&done.stderr);
+        assert!(done.status.success(), "{error}");
+        // The second time, what the first scan has read is still right.
+        for _ in 0..2 {
+            let output = parse_crate_with_packages(&root.join("app"), &known);
+            let graph = output.expect("parses").extract_merged_graph();
+            let graph = graph.expect("a graph");
+            assert_eq!(gaps(&graph), []);
+            let made = format!("lib.rs crate::{made}");
+            assert_eq!(functions(&graph), names(&[&made]));
+        }
+    }
+}
+
+/// `app` calls a macro of a download, one of a package with a `path`, and one that a download makes with the macro of
+/// a patched package. Each scan gives what one without any knowledge gives, whatever has changed.
+#[test]
+fn a_scan_that_knows_packages_gives_the_same() {
+    let dir = tempfile::tempdir().expect("a folder");
+    let registry = |package: &str| format!("home/registry/src/index/{package}-0.1.0");
+    let locked = |name: &str, source: bool, needs: &str| {
+        let source = match source {
+            true => "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",
+            false => "",
+        };
+        format!(
+            "[[package]]\nname = \"{name}\"\nversion = \"0.1.0\"\n{source}dependencies = [{needs}]\n"
+        )
+    };
+    let lock = [
+        locked("app", false, "\"load\", \"top\", \"mine\""),
+        locked("load", true, ""),
+        locked("top", true, "\"low\""),
+        locked("low", false, ""),
+        locked("mine", false, ""),
+    ];
+    let manifest = "app 2021\n[dependencies]\nload = \"0.1\"\ntop = \"0.1\"\nmine = { path = \"../mine\" }\n\
+                    [patch.crates-io]\nlow = { path = \"../low\" }\n";
+    let top =
+        "low::define! {}\n#[macro_export]\nmacro_rules! top { () => { $crate::defined! {} } }\n";
+    let define = |name: &str| {
+        format!(
+            "#[macro_export]\nmacro_rules! define {{ () => {{\n\
+             #[macro_export] macro_rules! defined {{ () => {{ fn {name}() {{}} }} }} }} }}\n"
+        )
+    };
+    let (load, top_folder) = (registry("load"), registry("top"));
+    let write = |files: &[(String, String)]| {
+        let files: Vec<_> = files
+            .iter()
+            .map(|(path, text)| (&**path, &**text))
+            .collect();
+        write_files(dir.path(), &files);
+    };
+    let one = |path: &str, text: String| write(&[(path.to_string(), text)]);
+    write(&[
+        ("app/Cargo.toml".into(), manifest.into()),
+        (
+            "app/src/lib.rs".into(),
+            "load::load! {}\ntop::top! {}\nmine::mine! {}\n".into(),
+        ),
+        ("app/Cargo.lock".into(), lock.concat()),
+        ("mine/Cargo.toml".into(), "mine 2021".into()),
+        ("mine/src/lib.rs".into(), exported("mine", "mine_1")),
+        ("low/Cargo.toml".into(), "low 2021".into()),
+        ("low/src/lib.rs".into(), define("low_1")),
+        (format!("{load}/Cargo.toml"), "load 2021".into()),
+        (format!("{load}/src/lib.rs"), exported("load", "load_1")),
+        (format!("{load}/.cargo-ok"), String::new()),
+        (
+            format!("{top_folder}/Cargo.toml"),
+            "top 2021\n[dependencies]\nlow = \"0.1\"\n".into(),
+        ),
+        (format!("{top_folder}/src/lib.rs"), top.into()),
+        (format!("{top_folder}/.cargo-ok"), String::new()),
+    ]);
+
+    let known = KnownPackages::in_home(dir.path().join("home"));
+    let scan = |known: &KnownPackages| {
+        let output = parse_crate_with_packages(&dir.path().join("app"), known);
+        let graph = output.expect("parses").extract_merged_graph();
+        graph.expect("a graph")
+    };
+    let check = |made: [&str; 3]| {
+        let graph = scan(&known);
+        assert_eq!(gaps(&graph), []);
+        let made = made.map(|name| format!("lib.rs crate::{name}"));
+        let made: Vec<_> = made.iter().map(String::as_str).collect();
+        assert_eq!(functions(&graph), names(&made));
+        graph
+    };
+    let same_as_new = |graph: &ParsedCodeGraph| {
+        let new = scan(&KnownPackages::in_home(dir.path().join("home")));
+        assert_eq!(format!("{:?}", graph.graph), format!("{:?}", new.graph));
+    };
+    same_as_new(&check(["load_1", "low_1", "mine_1"]));
+    same_as_new(&check(["load_1", "low_1", "mine_1"]));
+    one("mine/src/lib.rs", exported("mine", "mine_2"));
+    same_as_new(&check(["load_1", "low_1", "mine_2"]));
+    one("low/src/lib.rs", define("low_2"));
+    same_as_new(&check(["load_1", "low_2", "mine_2"]));
+
+    // Nobody writes into a download. If one did, this would show that it is not read again.
+    one(&format!("{load}/src/lib.rs"), exported("load", "load_2"));
+    check(["load_1", "low_2", "mine_2"]);
+    // Another package is there now, so all names are looked up again.
+    one(
+        &format!("{}/Cargo.toml", registry("new")),
+        "new 2021".to_string(),
+    );
+    same_as_new(&check(["load_2", "low_2", "mine_2"]));
 }

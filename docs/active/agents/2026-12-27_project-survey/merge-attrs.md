@@ -67,5 +67,8 @@ that does something else, which the major version covers only by convention.
 ## 4. What changed in storage
 
 New columns of `macro_call`: `form` (`Bang`, `Derive`, `Attribute`), `attribute_on`, `modelled_on`. IDs of written nodes are as before. The rows of the same source are different, so
-`FORMATS` in `ploke-transform/src/schema/data_format.rs` has a new line, and `STARTING_DB_CACHE_VERSION` in `ploke-eval` is 6: a database saved before is refused until its code is indexed again.
-A lane that also changes rows meets this line as a conflict. Then the fingerprint of the merged code has to be taken from the test, neither side's is right.
+`FORMATS` in `ploke-transform/src/schema/data_format.rs` has a new line: a database saved before is refused until its code is indexed again.
+The test of the format also asks to raise `STARTING_DB_CACHE_VERSION` in `ploke-eval`. That is not done: it is still 5, and the owner decides.
+The line was taken from the merged code, with the columns `place` and `type_id` of lane `typecalls`.
+
+**Together with calls in types:** an attribute of an item that waits for its types is recorded when the item is. A procedural derive gets `list!(T)` in a field as it is written, so serde gives `T` no bound there; rustc does the same (checked).

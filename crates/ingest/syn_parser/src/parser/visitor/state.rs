@@ -1,15 +1,15 @@
 // TODO: Go through the #needslinking tags in comments to make real links to other doc comments.
 
 use crate::parser::expand::{
-    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, RestatedItems,
-    Site, Source, Step, Use,
+    AttributeCall, Call, CallKind, Definition, Derives, Entered, Entry, Home, Marks, Reserved,
+    RestatedItems, Site, Source, Step, TypesOfCalls, Use,
 };
 use crate::parser::graph::CodeGraph;
 use crate::parser::nodes::{
     AnyNodeId, AnyNodeIdConversionError, GeneratesAnyNodeId, GenericParamNodeId, SecondaryNodeId,
 }; // Import AnyNodeIdConversionError, GenericParamNodeId
 use crate::parser::nodes::{
-    AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallForm, CallGap, CallOutcome,
+    AnyTypeId, AssociatedItemNodeId, AttributeInputId, CallForm, CallGap, CallOutcome, CallPlace,
     DeriveInputId, ItemSpan, MacroCall, MacroCallOwner, MacroNodeId, PrimaryNodeId, ReadFile,
     UnreadCause, UnreadItem,
 };
@@ -35,8 +35,8 @@ use super::type_processing::{as_written, for_lifetimes, get_or_create_type, spli
 
 use {
     crate::parser::nodes::ParamData,
+    fxhash::{FxHashMap, FxHashSet},
     ploke_core::TrackingHash,
-    std::collections::{HashMap, HashSet},
     std::ops::Range,
     std::sync::Arc,
     uuid::Uuid,
@@ -72,6 +72,11 @@ pub struct VisitorState {
 
     /// The text that is visited.
     pub(crate) source: Source,
+    /// Where the piece that was parsed starts in it. The visitor counts from there.
+    pub(crate) text_start: usize,
+    pub(crate) types: TypesOfCalls,
+    /// For the item that is visited, see [`Self::repeatable_node_id`].
+    pub(crate) reserved: Option<Reserved>,
     /// Its path in the package, and what it was read as.
     file: Arc<ReadFile>,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
@@ -82,13 +87,13 @@ pub struct VisitorState {
 
     /// The targets of the first links in `code_graph`, and how many links that is. See
     /// [`Self::is_named_again`].
-    linked: (HashSet<AnyNodeId>, usize),
+    linked: (FxHashSet<AnyNodeId>, usize),
 
     /// How often each ID of something repeatable was asked for. See [`Self::repeatable_node_id`].
-    pub(crate) repeats: HashMap<AnyNodeId, usize>,
+    pub(crate) repeats: FxHashMap<AnyNodeId, usize>,
 
     /// The types in `code_graph`.
-    pub(crate) type_ids: HashSet<AnyTypeId>,
+    pub(crate) type_ids: FxHashSet<AnyTypeId>,
     /// What the parsed text is missing. Only `code_visitor_syn1.rs` has such words.
     pub(super) new_words: NewWords,
 }
@@ -104,12 +109,29 @@ impl VisitorState {
         cfg_bytes: Option<&[u8]>,
     ) -> AnyNodeId {
         let first = self.generate_synthetic_node_id(name, kind, cfg_bytes);
+        if let Some(reserved) = self.reserved.take_if(|reserved| reserved.first == first) {
+            return reserved.id;
+        }
         let count = self.repeats.entry(first).or_insert(0);
         *count += 1;
         match *count - 1 {
             0 => first,
             number => self.generate_synthetic_node_id(&format!("{name}#{number}"), kind, cfg_bytes),
         }
+    }
+
+    /// Takes the ID that a repeatable item would get now, for when it is visited later.
+    pub(crate) fn reserve_node_id(
+        &mut self,
+        name: &str,
+        kind: ItemKind,
+        own_cfgs: Vec<String>,
+    ) -> Reserved {
+        let cfgs = [&self.current_scope_cfgs[..], &self.with_call_cfgs(own_cfgs)].concat();
+        let cfg_bytes = calculate_cfg_hash_bytes(&cfgs);
+        let first = self.generate_synthetic_node_id(name, kind, cfg_bytes.as_deref());
+        let id = self.repeatable_node_id(name, kind, cfg_bytes.as_deref());
+        Reserved { first, id }
     }
 
     pub(crate) fn new(
@@ -155,19 +177,28 @@ impl VisitorState {
             #[cfg(feature = "cfg_eval")]
             active_cfg,
             source: Source::File(text),
+            text_start: 0,
+            types: TypesOfCalls::default(),
+            reserved: None,
             file,
             entries: Vec::new(),
             restated: RestatedItems::default(),
             blocks: 0,
             linked: Default::default(),
-            repeats: HashMap::new(),
-            type_ids: HashSet::new(),
+            repeats: FxHashMap::default(),
+            type_ids: FxHashSet::default(),
             new_words: NewWords::default(),
         }
     }
 
+    /// Bytes of the piece that was parsed as bytes of the whole text.
+    pub(crate) fn in_source(&self, range: Range<usize>) -> Range<usize> {
+        range.start + self.text_start..range.end + self.text_start
+    }
+
     /// Where the text of an item is, from its place in the text that is being visited.
     pub(crate) fn item_span(&mut self, range: Range<usize>) -> ItemSpan {
+        let range = self.in_source(range);
         match &self.source {
             Source::File(_) => ItemSpan::in_file(range),
             Source::Made(made) => self.restated.span_of(made, range),
@@ -188,7 +219,7 @@ impl VisitorState {
     /// part of the graph.
     pub(crate) fn record_macro_call(
         &mut self,
-        mut path: Vec<String>,
+        path: Vec<String>,
         own_cfgs: Vec<String>,
         range: Range<usize>,
         kind: CallKind,
@@ -213,12 +244,7 @@ impl VisitorState {
                 on.map(AnyNodeId::from),
             ),
         };
-        let home = self.crate_at(path_start);
-        // The text has `crate` or the name of the crate for it.
-        if home.is_some() && path.len() > 1 {
-            path.retain(|name| !name.is_empty());
-            path[0] = "$crate".to_string();
-        }
+        let (path, home) = self.macro_path(path, path_start);
         let parent = parent.or(outer.map(AnyNodeId::from));
         let id = self.macro_call_id(&path.join("::"), parent, &cfgs);
         let index = self.code_graph.macro_calls.len();
@@ -231,10 +257,11 @@ impl VisitorState {
             } => Entry::Call(Call {
                 index,
                 source: self.source.clone(),
-                range,
-                argument,
+                range: self.in_source(range),
+                argument: self.in_source(argument),
                 home,
                 in_extern_block,
+                is_type: false,
                 site: Site {
                     owner,
                     module_path: self.current_module_path.clone(),
@@ -254,7 +281,7 @@ impl VisitorState {
         self.code_graph.macro_calls.push(MacroCall {
             id,
             path,
-            owner,
+            place: CallPlace::Items(owner),
             form,
             span,
             cfgs,
@@ -286,6 +313,21 @@ impl VisitorState {
         }
     }
 
+    /// The path of a macro that is called, and the crate that `$crate` means if the path starts with it there.
+    pub(crate) fn macro_path(
+        &self,
+        mut path: Vec<String>,
+        start: usize,
+    ) -> (Vec<String>, Option<Home>) {
+        let home = self.crate_at(start);
+        // The text has `crate` or the name of the crate for it.
+        if home.is_some() && path.len() > 1 {
+            path.retain(|name| !name.is_empty());
+            path[0] = "$crate".to_string();
+        }
+        (path, home)
+    }
+
     /// Records each entry of the `#[derive(..)]` on an item. The scope has to be the one around the item.
     pub(crate) fn record_derives(&mut self, on: DeriveInputId, item: DeriveInput) {
         let attributes = item.attributes();
@@ -302,9 +344,12 @@ impl VisitorState {
                     BuiltinDerive::from_name(name).is_none()
                 };
                 let has_other = paths.iter().any(is_other);
+                // A procedural macro gets a call in a type as it is written. Serde then gives `T` in `call!(T)` no bound.
                 let text = has_other.then(|| ModelledDerive::text_of(item, &is_active));
-                let item = DeriveItem::read(item, &is_active);
-                let item = item.map_err(|error| error.to_string());
+                let item = match self.types.has_some() {
+                    true => self.read_with_types(item),
+                    false => DeriveItem::read(item, &is_active).map_err(|error| error.to_string()),
+                };
                 let outcome = CallOutcome::Gap(CallGap::TurnedOff);
                 let Some((calls, site)) = self.push_derives(on, own_cfgs, paths, outcome) else {
                     return;
@@ -331,6 +376,24 @@ impl VisitorState {
                 self.record_unread_derive(on, own_cfgs, bytes, error.to_string());
             }
         }
+    }
+
+    /// Reads what derives need of an item with the types that the calls in it made.
+    fn read_with_types(&self, item: DeriveInput) -> Result<DeriveItem, String> {
+        let is_active = |attributes: &[_]| should_include_item(attributes, &self.active_cfg);
+        let tokens = match item {
+            DeriveInput::Struct(item) => self.with_types(item),
+            DeriveInput::Enum(item) => self.with_types(item),
+            DeriveInput::Union(item) => self.with_types(item),
+        };
+        let item = syn::parse2(tokens).map_err(|error| error.to_string())?;
+        let item = match &item {
+            syn::Item::Struct(item) => DeriveInput::Struct(item),
+            syn::Item::Enum(item) => DeriveInput::Enum(item),
+            syn::Item::Union(item) => DeriveInput::Union(item),
+            _ => unreachable!("only types change"),
+        };
+        DeriveItem::read(item, &is_active).map_err(|error| error.to_string())
     }
 
     /// Records a `#[derive(..)]` whose entries or whose item cannot be read.
@@ -368,7 +431,7 @@ impl VisitorState {
             self.code_graph.macro_calls.push(MacroCall {
                 id,
                 path: path.names,
-                owner,
+                place: CallPlace::Items(owner),
                 form: CallForm::Derive(on),
                 written: Vec::new(),
                 span,
@@ -468,7 +531,7 @@ impl VisitorState {
             hash,
             Arc::clone(&self.file),
             self.source.clone(),
-            rules,
+            self.in_source(rules),
             self.active_cfg.builds(cfgs),
             marks,
         ))));
@@ -495,11 +558,11 @@ impl VisitorState {
         }
     }
 
-    /// The crate that `$crate` means, if it stands at this byte of the text.
+    /// The crate that `$crate` means, if it stands at this byte of the piece that was parsed.
     pub(crate) fn crate_at(&self, byte: usize) -> Option<Home> {
         match &self.source {
             Source::File(_) => None,
-            Source::Made(made) => made.crate_at(byte),
+            Source::Made(made) => made.crate_at(byte + self.text_start),
         }
     }
 
@@ -515,6 +578,11 @@ impl VisitorState {
     /// The code of a body or value.
     pub(super) fn source_text(&self, code: impl ToTokens) -> String {
         self.new_words.restore(code.to_token_stream()).to_string()
+    }
+
+    /// The same from the text of the tokens.
+    pub(crate) fn tracking_hash_of(&self, text: &str) -> TrackingHash {
+        TrackingHash::of_text(self.crate_namespace, &self.current_file_path, text)
     }
 
     // --- End Conditional Methods ---

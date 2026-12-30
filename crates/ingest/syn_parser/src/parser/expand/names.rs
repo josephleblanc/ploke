@@ -489,7 +489,8 @@ struct Dependency {
     spec: DependencySpec,
     asked: AskedFeatures,
     is_renamed: bool,
-    found: OnceLock<Result<Number, Elsewhere>>,
+    /// Without tests, and in them.
+    found: [OnceLock<Result<Number, Elsewhere>>; 2],
 }
 
 /// The names in all modules of the package, by target.
@@ -558,7 +559,7 @@ impl Names {
                             default: has_default,
                         },
                         is_renamed: spec.package().is_some(),
-                        found: OnceLock::new(),
+                        found: Default::default(),
                     });
                 }
             }
@@ -893,19 +894,28 @@ impl Names {
         search.answer(found.filter(|way| !matches!(way, Way::Closed(Elsewhere::NotAsked))))
     }
 
-    /// The package that a name in the text means.
-    fn way_to(&self, dependency: &Dependency, packages: &Packages) -> Way {
+    /// The packages that a name here was found to lead to.
+    pub(super) fn found_packages(&self) -> impl Iterator<Item = Number> {
+        let dependencies = self.dependencies.values();
+        let found = dependencies.flat_map(|dependency| &dependency.found);
+        found.filter_map(|found| found.get()?.as_ref().ok().copied())
+    }
+
+    /// The package that a name in the text means, for something that these builds have.
+    fn way_to(&self, dependency: &Dependency, packages: &Packages, builds: Builds) -> Way {
         if !self.asks_others {
             return Way::Closed(Elsewhere::NotAsked);
         }
-        let found = dependency.found.get_or_init(|| {
+        let in_tests = builds.test && !builds.normal;
+        let found = dependency.found[in_tests as usize].get_or_init(|| {
             let dependent = Dependent {
                 name: &self.package,
                 version: &self.version_of_package,
                 folder: &self.folder,
             };
             let Dependency { package, spec, .. } = dependency;
-            packages.find(package, spec, dependency.asked.clone(), &dependent)
+            let part = packages.part(self.as_dependency.as_ref(), &self.folder, in_tests);
+            packages.find(package, spec, &dependency.asked, (&dependent, part))
         });
         match found {
             Ok(number) => Way::Package(*number, Vec::new()),
@@ -1278,7 +1288,7 @@ impl<'a> Search<'a> {
         }
         let dependencies = &self.names.dependencies;
         if let Some(dependency) = dependencies.get(name) {
-            return Some(self.names.way_to(dependency, self.packages));
+            return Some(self.names.way_to(dependency, self.packages, self.builds));
         }
         if BUILT_IN.contains(&name) {
             return Some(Way::Closed(Elsewhere::Standard(name.to_string())));
@@ -1286,7 +1296,7 @@ impl<'a> Search<'a> {
         // A library can have another name than its package.
         let mut others = dependencies.values().filter(|other| !other.is_renamed);
         others.find_map(|dependency| {
-            let way = self.names.way_to(dependency, self.packages);
+            let way = self.names.way_to(dependency, self.packages, self.builds);
             match way {
                 Way::Package(number, _) => (self.packages.library(number)? == name).then_some(way),
                 _ => None,

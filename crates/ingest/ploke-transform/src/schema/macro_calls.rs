@@ -8,8 +8,12 @@ define_schema!(MacroCallSchema {
     path: "String",
     // How the macro is called: "Bang" for `name!`, "Derive" or "Attribute".
     form: "String",
-    // The module, impl, trait, const or static that the made items belong to.
+    // What the call stands for: "Items" or "Type".
+    place: "String",
+    // The module, impl, trait, const or static that the made items belong to. For a type, the item that has it.
     owner_id: "Uuid",
+    // The type that the call makes. Null for items, and if the call is not expanded.
+    type_id: "Uuid?",
     // Of a derive: the struct, enum or union that it is on.
     derives_on: "Uuid?",
     // Of an attribute: the item that it is on. That is stored as it is written, and the macro may change it or add others.
@@ -26,7 +30,7 @@ define_schema!(MacroCallSchema {
     span: "[Int; 2]?",
     cfgs: "[String]",
     outcome: "String",
-    // What the call made, if some of it is not in the file.
+    // What the call made: always for a type, and for items if some of it is not in the file.
     made_text: "String?",
     // Which bytes of `made_text` stand in the call that is written in the file: `[made, made, file, file]`.
     written: "[[Int; 4]]",
@@ -35,7 +39,7 @@ define_schema!(MacroCallSchema {
     inner_ids: "[Uuid]",
 });
 
-// Why the items of a call are not in the graph. A call with `outcome` "Gap" has one row, the others none.
+// Why what a call makes is not in the graph. A call with `outcome` "Gap" has one row, the others none.
 define_schema!(MacroGapSchema {
     "macro_gap" keyed_by [call_id],
     call_id: "Uuid",

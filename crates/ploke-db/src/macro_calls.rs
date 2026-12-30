@@ -120,6 +120,16 @@ pub struct Gap {
     /// The item that has the derive or attribute, if it is one and the item is in the graph. All of it that is
     /// written is there. What is missing are impls, methods and what else belongs to it.
     pub on: Option<Uuid>,
+    /// It stands for a type, so no item is missing: the type of one is not known.
+    pub is_type: bool,
+}
+
+impl Gap {
+    /// Whether an item with a name, other than a method of a type, is likely to be missing because of it. An attribute
+    /// can make one, but too many do not, such as `#[tokio::test]`.
+    pub fn hides_items(&self) -> bool {
+        self.on.is_none() && !self.is_type
+    }
 }
 
 /// One place in a file where a macro is used.
@@ -378,10 +388,10 @@ pub fn gaps_at(db: &Database, file: &Path, path: &[String]) -> Result<Vec<Gap>, 
         }
         last -= 1;
     }
-    // A derive or attribute makes methods of a type, which is on the path like a module. A derive makes no item of a
-    // module. An attribute can, but too many do not, such as `#[tokio::test]`.
+    // A derive or a type makes no item of a module, and it can be why a type lacks a method. A type is on the path like
+    // a module
     let is_in_type = path.len() > last;
-    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.on.is_none()));
+    gaps.retain(|gap| gap.module_path.len() == last && (is_in_type || gap.hides_items()));
     Ok(gaps)
 }
 
@@ -416,7 +426,8 @@ is_module[id] := climbed[id], *module{{ id @ 'NOW' }}
 module_of[id, module] := owner_of[id, module], is_module[module]
 module_of[id, module] := owner_of[id, owner], not is_module[owner], outer_of[owner, module]
 all_around[id, collect(outer)] := around[id, outer]
-?[id, name, cause, package, detail, path, outer, form, derives_on, attribute_on] := gap[id], *macro_call{{ id, path: name, form, derives_on, attribute_on @ 'NOW' }},
+?[id, name, cause, package, detail, path, outer, form, derives_on, attribute_on, place] := gap[id],
+    *macro_call{{ id, path: name, form, derives_on, attribute_on, place @ 'NOW' }},
     *macro_gap{{ call_id: id, cause, package, detail @ 'NOW' }},
     module_of[id, module], *module{{ id: module, path @ 'NOW' }}, all_around[id, outer]
 {COMPUTE_ONCE}
@@ -442,6 +453,7 @@ all_around[id, collect(outer)] := around[id, outer]
                 (DataValue::Null, DataValue::Null) => None,
                 (DataValue::Null, id) | (id, _) => Some(to_uuid(id)?),
             },
+            is_type: row[10].get_str() == Some("Type"),
         });
     }
     gaps.sort_by(|a, b| place_of(&a.site).cmp(&place_of(&b.site)));
