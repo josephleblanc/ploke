@@ -1,0 +1,105 @@
+# What the protection does not cover yet
+
+Started 2026-12-30 at the owner's request. A living list: every step that closes, shrinks or finds a gap changes it here.
+
+**First rule (the owner):** if a hypervisor could catch it, we should be catching it first.
+
+## The aim
+
+Some parts of the code are protected. Low-level functions, such as those that start processes or write files, may be present in or reachable from those parts only. This is checked before a child is compiled. Everything else may be edited by the
+loop, over many generations, without a person watching. First with static analysis, then with proofs (Verus) where that ends.
+
+This continues the target of June, `6114c8bd1:docs/workflow/evalnomicon/drafts/formal/detached-process-callgraph-proof-target.md` (not on this branch): no process outlives the runtime that started it, except through an admitted handoff.
+
+A finished claim has this form: **"No child that passes the check can do X, provided that the things under 'Always trusted' work."** A child about which that cannot be shown is refused. So a limit of the check costs harmless edits, and lets nothing dangerous through.
+
+**Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
+
+## How to read the tables
+
+- **End:** how small the gap can become. *Closed*: nothing left. *Refused*: a child with it is not accepted. *Limited*: it can happen, and the core ends it. *Trusted*: named, not checked.
+- A gap leaves the list only with a test or a proof that would fail if it came back.
+
+## 1. What the code can reach
+
+| # | Gap | Today | How it closes | End |
+|---|---|---|---|---|
+| R1 | **Method calls.** Which `x.run()` is meant depends on the type of `x` | About 60% of ploke's written calls. In work (`wren/m-calls`, `wren/m-traits`) | Types of expressions, trait resolution | Closed or refused |
+| R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded | Added from the types, compared with rustc's MIR | Closed |
+| R3 | **Function values:** function pointers, closures, `dyn Trait` | Not followed | Each function whose value is taken, and each impl of the trait, counts as called | Closed, with some harmless code refused |
+| R4 | **Code of dependencies.** A harmless looking function of a crate can start a process | Items are read for links; bodies are not followed | A record for each dependency: which of its functions reach which door. Made once for each version | Closed for Rust, see U2 for C |
+| R5 | **Macros that ploke cannot expand** | Each call is recorded with its reason | Procedural macros run in a closed-off process, or their output is read from the build | Closed or refused |
+| R6 | **Other build settings.** Features, targets and `cfg` change which code exists | One setting is stored | Check exactly the setting that is built | Closed |
+| R7 | **Code that runs without a call:** functions placed in a start-up section (`link_section`), exported names (`no_mangle`) that replace others | Not looked at | Refused outside protected code | Refused |
+| R8 | **ploke misreads the code** | Compared with rustc for 12 packages: 6 items missing, 94 extra, 19 signatures differ | More packages, and the callees as well as the items | As small as measured, never zero by itself |
+
+## 2. Code that runs while a child is built
+
+A check of the finished program is too late for these.
+
+| # | Gap | Today | How it closes | End |
+|---|---|---|---|---|
+| B1 | **`build.rs`** | 2 of our own; at least 101 of the locked packages have one | Same check as for other code, before it runs. It gets one folder to write to | Closed, still editable |
+| B2 | **Procedural macros** | 4 packages of our own; at least 59 locked | The same | Closed, still editable |
+| B3 | **Settings that name programs to run:** `.cargo/config.toml` (linker, wrapper, runner), `rust-toolchain.toml` | Not looked at | Protected | Protected |
+| B4 | **`Cargo.toml` and `Cargo.lock`:** a new dependency brings all of the above | Not looked at | Protected at first; later a new dependency passes R4, B1 and B2 like our own code | Closed |
+
+## 3. Ways around Rust's rules
+
+| # | Gap | Today | How it closes | End |
+|---|---|---|---|---|
+| U1 | **`unsafe`.** Wrong `unsafe` code can break every other statement here, since memory is no longer what the code says | About 60 places in our `src` folders; `forbid(unsafe_code)` in one file | None in editable code, `forbid` checked by rustc. In the core: a proof for each place | Closed for ours |
+| U2 | **C code and other foreign code.** `Cargo.lock` names SQLite, OpenSSL, aws-lc, ring and onig, among others | Trusted without being named | Fewer of them; the rest in a process of its own with few rights | Limited or trusted, by name |
+| U3 | **Inline assembly** | Not looked at | Refused outside the core | Refused |
+| U4 | **Safe functions that break the rules:** writing to `/proc/self/mem` changes memory from safe Rust | Not looked at | Paths are part of the check, see E2 | Closed |
+
+## 4. Too much of something allowed
+
+No single call is wrong here, so a deny list does not help.
+
+| # | Gap | Today | How it closes | End |
+|---|---|---|---|---|
+| Q1 | **Endless loops, waiting forever** | Single time limits | Proof that a loop ends where possible; a time limit by the core elsewhere | Limited |
+| Q2 | **Memory** | No limit | An allocator of our own with a limit | Limited |
+| Q3 | **Stack overflow** ends the process at once and cannot be caught | Not looked at | Recursion that the graph shows gets a limit of depth | Closed or limited |
+| Q4 | **Number of processes, threads, open files** | No common limit | Protected entry points that count and refuse | Closed for processes, else limited |
+| Q5 | **Disk space** | No limit | Writes through protected entry points with a budget | Closed |
+
+## 5. Harm through an allowed door
+
+| # | Gap | Today | How it closes | End |
+|---|---|---|---|---|
+| E1 | **A program we may start can do anything.** `git` and `cargo` run hooks, scripts and other programs | Called in several crates | Entry points with fixed programs and typed arguments, no free command lines | Closed for the call, the program is trusted |
+| E2 | **Writing a file that something else runs or trusts:** git hooks, settings, the checker, another child's sources | 1,049 lines in 17 crates touch files (tests in `src` included) | Entry points with a folder for each purpose | Closed |
+| E3 | **Network:** sending keys or data out, fetching code | Not looked at | Entry points for each service | Closed for the target, not for the content |
+
+## 6. The check itself
+
+| # | Gap | Today | How it closes | End |
+|---|---|---|---|---|
+| C1 | **A child changes the checker, the rules or the list of protected code** | Paths are protected by a policy in `ploke-eval` (by its documents, not checked for this list) | They are protected code. The parent's version checks, never the child's | Closed |
+| C2 | **What is checked is not what is built** | Not looked at | Build from the checked content, compared by hash | Closed |
+| C3 | **The checker has a fault** | Tests | Planted violations it has to find; comparison with rustc; later proofs for its rules | As small as measured |
+| C4 | **The core has a fault:** starting, limiting, ending and rolling back children | No separate core yet | Small, and proven with Verus | Closed, apart from what is trusted |
+
+## Always trusted
+
+These stay, whatever we do: rustc and LLVM, Verus and its solver Z3, the descriptions of `std` that proofs assume, the kernel, the hardware, and whoever runs the machine.
+
+A limit set from outside (processes, memory, disk) is an **alarm and not a protection**. If it goes off, a gap was missing here: the child is ended, the gap is added, and the check gets a test for it.
+
+## The numbers to watch
+
+| | Now | Aim |
+|---|---|---|
+| Calls in ploke whose target is known, listed completely, or named outside | About 40% by a rough count; exact count in work | All, or the function counts as "not shown" |
+| Functions shown to reach no door | None yet | As many as possible: this is the surface open to edits |
+| Times an outer limit went off | Not measured | 0 |
+
+## Order
+
+1. R1 to R3, with the count above.
+2. The list of doors, and a first check on ploke itself: who mentions them, `unsafe`, new dependencies.
+3. R4, then entry points for processes and files (Q4, Q5, E1, E2).
+4. B1, B2 and R5.
+5. The core, with `ploke-eval`'s rewrite, and proofs for it.
