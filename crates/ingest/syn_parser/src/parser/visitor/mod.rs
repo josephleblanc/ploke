@@ -26,14 +26,18 @@ mod new_words;
 mod signatures;
 mod state;
 mod supported_syntax;
+pub(crate) mod type_calls;
 mod type_processing;
 mod type_processing_syn1;
 #[cfg(test)]
 mod type_round_trip;
+mod written;
 
 pub use code_visitor::CodeVisitor;
 use new_words::NewWords;
 pub use state::VisitorState;
+pub(super) use supported_syntax::check_type;
+pub(super) use type_processing::get_or_create_type;
 
 #[cfg(feature = "validate")]
 use crate::parser::{diagnostics::emit_json_diagnostic, graph::GraphAccess};
@@ -44,7 +48,7 @@ use crate::{
         diagnostics::TRACE_TARGET_INVARIANTS,
         expand,
         graph::UnparsedFile,
-        nodes::{CallOutcome, MacroCallOwner, ModuleNodeInfo, PrimaryNodeId},
+        nodes::{CallGap, CallOutcome, MacroCallOwner, ModuleNodeInfo, PrimaryNodeId},
         relations::SyntacticRelation,
     },
     resolve::{module_files::declared_files, module_tree::PathNormalize},
@@ -736,13 +740,17 @@ fn open_file_syn1(
     crate_namespace: Uuid,
     logical_module_path: Vec<String>,
     crate_context: &crate::discovery::CrateContext,
+    only_names: bool,
 ) -> Result<OpenFile, syn::Error> {
     use super::nodes::ModuleKind;
 
+    if only_names {
+        expand::keep_names_syn1(&mut file, &file_content);
+    }
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn1_file::add_active_attributes(&mut file, &active_cfg)?;
-    let conditions = supported_syntax::check_file_syn1(&file)?;
-    let undecided_cfgs = undecided_names(&active_cfg, &conditions);
+    let checked = supported_syntax::check_file_syn1(&file)?;
+    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions);
 
     // Create VisitorState
     let mut state = state::VisitorState::new(
@@ -753,6 +761,7 @@ fn open_file_syn1(
     );
     state.new_words = new_words;
     state.current_module_path = logical_module_path.clone();
+    state.types.are_here = checked.has_type_calls;
 
     // Extract CFG strings using syn1
     let file_cfgs = attribute_processing_syn1::extract_cfg_strings(&file.attrs);
@@ -866,6 +875,7 @@ impl OpenFile {
     /// A text is only needed while it is visited. Calls and definitions in it keep it for themselves.
     pub(in crate::parser) fn release_text(&mut self) {
         self.state.source = expand::Source::File("".into());
+        self.state.text_start = 0;
     }
 
     pub(in crate::parser) fn settle_places(&mut self) {
@@ -902,7 +912,9 @@ impl OpenFile {
         self.state.code_graph.macro_calls[call].outcome = outcome;
     }
 
-    fn close(self) -> ParsedCodeGraph {
+    fn close(mut self, package: &CrateContext) -> ParsedCodeGraph {
+        let left = self.take_entries().into_iter().rev().collect();
+        self.visit_rest(left, package, &CallGap::TurnedOff);
         let graph = self.state.code_graph;
         let mut parsed = ParsedCodeGraph::new(self.path, self.state.crate_namespace, graph);
         parsed.undecided_cfgs = self.undecided_cfgs;
@@ -1014,7 +1026,7 @@ fn made_file_syn1(text: &str, place: MadePlace) -> syn1::Result<syn1::File> {
     })
 }
 
-/// Visits what a macro call made. The state of `file` has to stand at the call.
+/// Visits what a macro call made, or a piece of a text that has waited. The state of `file` has to stand at the call.
 #[cfg(feature = "cfg_eval")]
 pub(crate) fn visit_made_items(
     file: &mut OpenFile,
@@ -1038,21 +1050,23 @@ pub(crate) fn visit_made_items(
         }
         _ => None,
     };
-    let conditions = if let Some((mut made, new_words)) = made_syn1 {
+    let checked = if let Some((mut made, new_words)) = made_syn1 {
         cfg_attr::syn1_file::add_active_attributes(&mut made, &active_cfg)?;
-        let conditions = supported_syntax::check_file_syn1(&made)?;
+        let checked = supported_syntax::check_file_syn1(&made)?;
+        state.types.are_here = checked.has_type_calls;
         state.new_words = new_words;
         let mut visitor = code_visitor_syn1::CodeVisitor::new(state);
-        visitor.visit_made(&made, place.owner);
-        conditions
+        visitor.visit_made(&made, place);
+        checked
     } else {
         let mut made = made_file(text, place)?;
         cfg_attr::syn2_file::add_active_attributes(&mut made, &active_cfg)?;
-        let conditions = supported_syntax::check_file(&made)?;
-        code_visitor::CodeVisitor::new(state).visit_made(&made, place.owner);
-        conditions
+        let checked = supported_syntax::check_file(&made)?;
+        state.types.are_here = checked.has_type_calls;
+        code_visitor::CodeVisitor::new(state).visit_made(&made, place);
+        checked
     };
-    let undecided = undecided_names(&active_cfg, &conditions);
+    let undecided = undecided_names(&active_cfg, &checked.conditions);
     file.undecided_cfgs.extend(undecided);
     Ok(())
 }
@@ -1067,6 +1081,7 @@ fn open_file(
     crate_namespace: Uuid,            // Context passed from caller
     logical_module_path: Vec<String>, // NEW: The derived logical path for this file
     crate_context: &crate::discovery::CrateContext,
+    only_names: bool, // Of a dependency, see `expand::keep_names`
 ) -> Result<OpenFile, syn::Error> {
     // Consider a more specific Phase2Error later
 
@@ -1100,6 +1115,7 @@ fn open_file(
                     crate_namespace,
                     logical_module_path,
                     crate_context,
+                    only_names,
                 );
             }
         }
@@ -1112,12 +1128,15 @@ fn open_file(
         (file, legacy_rewrite) =
             try_parse_file_with_legacy_keyword_fallback(&blanked, crate_context)?;
     }
+    if only_names {
+        expand::keep_names(&mut file, &file_content);
+    }
     #[cfg(not(feature = "convert_keyword_2015"))]
     let _ = &legacy_rewrite;
     let active_cfg = Arc::clone(&crate_context.cfg);
     cfg_attr::syn2_file::add_active_attributes(&mut file, &active_cfg)?;
-    let conditions = supported_syntax::check_file(&file)?;
-    let undecided_cfgs = undecided_names(&active_cfg, &conditions);
+    let checked = supported_syntax::check_file(&file)?;
+    let undecided_cfgs = undecided_names(&active_cfg, &checked.conditions);
 
     // 1. Create VisitorState with the provided context
     let mut state = state::VisitorState::new(
@@ -1128,6 +1147,8 @@ fn open_file(
     );
     // Set the correct initial module path for the visitor
     state.current_module_path = logical_module_path.clone();
+    // Not in a text that was rewritten: the places of the calls are not those in the file.
+    state.types.are_here = checked.has_type_calls && legacy_rewrite.is_none();
 
     // Extract raw file-level CFG strings (#![cfg(...)])
     let file_cfgs = extract_cfg_strings(&file.attrs);
@@ -1284,8 +1305,9 @@ pub fn analyze_file_phase2(
         crate_namespace,
         logical_module_path,
         crate_context,
+        false,
     );
-    file.map(OpenFile::close)
+    file.map(|file| file.close(crate_context))
 }
 
 /// Analyze a single file for Phase 2 (UUID Path) - The Worker Function
@@ -1578,6 +1600,16 @@ pub fn analyze_files_parallel(
     discovery_output: &DiscoveryOutput, // Takes output from Phase 1
     _num_workers: usize, // May not be directly used if relying on rayon's default pool size
 ) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
+    let known = expand::KnownPackages::default();
+    let scan = known.scan();
+    analyze_files(discovery_output, &scan)
+}
+
+/// [`analyze_files_parallel`] as a part of a scan that can know packages already.
+pub(crate) fn analyze_files(
+    discovery_output: &DiscoveryOutput,
+    scan: &expand::Scan,
+) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
     // Adjust error type if needed
 
     log::debug!(target: "crate_context",
@@ -1594,18 +1626,9 @@ pub fn analyze_files_parallel(
         }
     };
     let contexts = &discovery_output.crate_contexts;
-    // The packages of one workspace have the same versions of others.
-    let packages: HashMap<_, _> = contexts
-        .values()
-        .map(expand::Packages::lock_file_of)
-        .map(|file| (file.clone(), expand::Packages::new(file)))
-        .collect();
     let parsed_results: Vec<Result<ParsedCodeGraph, SynParserError>> = threads.install(|| {
         let contexts = contexts.values().par_bridge();
-        let parse = |context| {
-            let lock_file = expand::Packages::lock_file_of(context);
-            parse_package(context, &packages[&lock_file])
-        };
+        let parse = |context| parse_package(context, &scan.packages_of(context));
         contexts.flat_map(parse).collect()
     });
 
@@ -1651,7 +1674,7 @@ fn parse_package(
     context.files.extend(found);
     context.files.sort();
     let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();
-    parsed.extend(files.into_iter().map(|file| Ok(file.close())));
+    parsed.extend(files.into_iter().map(|file| Ok(file.close(crate_context))));
     let roots: HashSet<&Path> = context.targets.iter().map(|target| &*target.root).collect();
     for file in parsed.iter_mut().flatten() {
         if roots.contains(file.file_path.as_path()) {
@@ -1700,13 +1723,16 @@ fn open_package(
     let paths = inputs.iter().map(|input| input.file_path.normalize());
     let mut known: HashSet<PathBuf> = paths.collect();
     let package = crate_context.root_path.normalize();
+    let only_names = expansion
+        .as_ref()
+        .is_some_and(|expansion| expansion.is_of_dependency());
     let mut found = Vec::new();
     let mut errors = Vec::new();
     let mut open: Vec<OpenFile> = Vec::new();
     while !inputs.is_empty() {
         let round: Vec<_> = inputs
             .into_par_iter()
-            .map(|input| with_texts(|| parse_input(crate_context, input)))
+            .map(|input| with_texts(|| parse_input(crate_context, input, only_names)))
             .collect();
         let first = open.len();
         for file in round {
@@ -1714,7 +1740,8 @@ fn open_package(
                 Ok(mut file) => {
                     file.release_text();
                     if expansion.is_none() {
-                        file.take_entries();
+                        let left = file.take_entries().into_iter().rev().collect();
+                        file.visit_rest(left, crate_context, &CallGap::TurnedOff);
                     }
                     open.push(file)
                 }
@@ -1777,6 +1804,7 @@ fn open_package(
 fn parse_input(
     crate_context: &CrateContext,
     input: ParseInput,
+    only_names: bool,
 ) -> Result<OpenFile, SynParserError> {
     let package_path = PackagePath::new(&crate_context.root_path, &input.file_path)?;
     open_file(
@@ -1786,6 +1814,7 @@ fn parse_input(
         input.logical_path,
         #[cfg(feature = "cfg_eval")]
         crate_context,
+        only_names,
     )
     .map_err(|error| {
         let error = SynParserError::syn_parse_in_file(input.file_path.clone(), error);

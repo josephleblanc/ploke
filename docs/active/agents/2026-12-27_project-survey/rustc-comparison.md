@@ -94,3 +94,8 @@ What is left is `StructuralPartialEq`, `TrivialClone` and the hidden method in `
 
 `semver` has no differences apart from derived code. In no crate did an item that is written plainly in an active file go missing for another reason that I found, but I read the lists of the large
 crates only in part.
+
+## With calls in types, 2026-12-30
+
+`itertools-0.14.0` loses its 106 missing and 106 extra items: rustc and ploke both have `(A, A)` now. No other count of the 12 packages changed by this.
+Signatures that differ (`--signatures`): `syn` 71 → 0, `reqwest` 28 → 7 (another version of `pin-project-lite` in the saved list), `itertools` 11 → 12, all `count_ident!(..)` in the length of an array. The twelfth is in an impl that had another name before.
