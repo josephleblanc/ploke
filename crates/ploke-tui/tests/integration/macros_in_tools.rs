@@ -14,6 +14,7 @@ use ploke_tui::rag::tools::apply_code_edit_tool;
 use ploke_tui::rag::utils::{ApplyCodeEditRequest, Edit, ToolCallParams};
 use ploke_tui::tools::code_item_lookup::CodeItemLookup;
 use ploke_tui::tools::get_code_edges::{CodeItemEdges, NeighborGroup, NodeEdgeInfo};
+use ploke_tui::tools::insert_rust_item::InsertRustItem;
 use ploke_tui::tools::macro_info::{ItemList, MacroEffects, MacroInfo, MissingInfo};
 use ploke_tui::tools::request_code_context::RequestCodeContextGat;
 use ploke_tui::tools::{Ctx, Tool};
@@ -510,11 +511,11 @@ async fn derives_are_told_apart_from_calls() {
     let file = "src/lib.rs";
     let made = macros(&indexed, "method", file, "crate::Desk", "clone").await;
     let made = made.expect("macros").made_by.expect("a derive");
-    assert_eq!(made.call, "derive(Clone) src/lib.rs:1");
+    assert_eq!(made.call, "#[derive(Clone)] src/lib.rs:1");
     assert!(made.edit.starts_with("A derive made it"), "{}", made.edit);
     let missing = macros(&indexed, "struct", file, "crate", "Desk").await;
     let missing = missing.expect("macros").missing.expect("a gap");
-    let expected = "derive(Nowhere) src/lib.rs:1: no `macro_rules!` with this name is in scope";
+    let expected = "#[derive(Nowhere)] src/lib.rs:1: no `macro_rules!` with this name is in scope";
     assert_eq!(reasons(&missing), set(&[expected]));
 
     let ask = async |kind, module, name| {
@@ -529,4 +530,181 @@ async fn derives_are_told_apart_from_calls() {
         error.contains(proof) && error.contains("derive(Nowhere)"),
         "{error}"
     );
+}
+
+async fn insert(indexed: &Indexed, kind: &str, canon: &str, code: &str) -> Result<String, String> {
+    let arguments = serde_json::json!({
+        "file": "src/lib.rs", "container_kind": kind, "container_canon": canon,
+        "item_kind": "function", "code": code,
+    })
+    .to_string();
+    let mut ctx = ctx(indexed);
+    ctx.call_id = ArcStr::from(Uuid::new_v4().to_string());
+    let params = InsertRustItem::deserialize_params(&arguments).expect("valid arguments");
+    let result = InsertRustItem::execute(params, ctx).await;
+    result
+        .map(|found| found.content)
+        .map_err(|error| InsertRustItem::adapt_error(error.into()).to_string())
+}
+
+/// The text of the file has no such container, so the reason is in the graph.
+#[tokio::test]
+async fn an_insert_into_what_a_macro_made_names_the_macro() {
+    let source = format!(
+        "{LAMPS}as_is! {{ pub struct Stool; impl Stool {{ pub fn sit(&self) {{}} }} pub mod shed {{}} }}\n"
+    );
+    let indexed = Indexed::with_files(&[("lib.rs", &source)]).await;
+    let code = "pub fn added() {}";
+    let refused = async |kind, canon| {
+        insert(&indexed, kind, canon, code)
+            .await
+            .expect_err("not in the file")
+    };
+    let error = refused("impl", "crate::room::Wall").await;
+    let expected =
+        "lamps! src/lib.rs:24 made it. Edit that call or the macro, or insert an impl block";
+    assert!(error.contains(expected), "{error}");
+    // Nothing made it, but a call that is not expanded could
+    let error = refused("impl", "crate::room::Hidden").await;
+    assert!(
+        error.contains("`Hidden` stands in the call absent!"),
+        "{error}"
+    );
+    let error = refused("trait", "crate::full::Nowhere").await;
+    assert!(!error.contains("does not prove"), "{error}");
+
+    // These stand in a call word for word, so they are edited like others
+    for (kind, canon) in [("impl", "crate::Stool"), ("module", "crate::shed")] {
+        insert(&indexed, kind, canon, code).await.expect(canon);
+    }
+    let proposals = indexed.state.proposals.read().await;
+    let texts: Vec<_> = proposals
+        .values()
+        .map(|proposal| format!("{:?}", proposal.preview))
+        .collect();
+    let has = |text: &str| texts.iter().any(|shown| shown.contains(text));
+    assert_eq!(texts.len(), 2);
+    assert!(
+        has("pub fn sit(&self) {}") && has("pub fn added() {}"),
+        "{texts:?}"
+    );
+}
+
+/// Edits of what a derive or a call made are refused with what to do instead.
+#[tokio::test]
+async fn made_text_says_how_to_change_it() {
+    let source = "#[derive(Clone)]\npub struct Desk { pub lamp: u8 }\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let arguments = arguments("method", "src/lib.rs", "crate::Desk", "clone");
+    let shown = lookup(&indexed, &arguments).await.expect("the method");
+    let expected = "Made by `#[derive(Clone)]` in line 1 of this file. To change it, write the impl by hand and take `Clone` out of the derive.";
+    assert!(shown.contains(expected), "{shown}");
+}
+
+/// A gap is told of if it is in a found item or has a name of the search, and else not.
+#[tokio::test]
+async fn a_search_with_results_tells_only_of_gaps_that_matter() {
+    let source = "pub struct Lantern;\nimpl Lantern { pub fn glow(&self) {} gone::legs!(four); }\n\
+        pub fn veranda_door() {}\nabsent! { veranda_door light }\npub fn cellar_door() {}\n";
+    let indexed = Indexed::with_files(&[("lib.rs", source)]).await;
+    let ask = async |term: &str| {
+        let arguments = serde_json::json!({ "search_term": term }).to_string();
+        let params = RequestCodeContextGat::deserialize_params(&arguments).expect("arguments");
+        let result = RequestCodeContextGat::execute(params, ctx(&indexed)).await;
+        let content = result.expect("an answer").content;
+        let found = serde_json::from_str::<RequestCodeContextResult>(&content).expect("a result");
+        assert!(!found.context.is_empty(), "{term}");
+        found.note.unwrap_or_default()
+    };
+    let note = ask("veranda_door").await;
+    assert!(
+        note.contains("absent! src/lib.rs:4") && !note.contains("legs"),
+        "{note}"
+    );
+    let note = ask("Lantern").await;
+    assert!(
+        note.contains("gone::legs! src/lib.rs:2") && !note.contains("absent"),
+        "{note}"
+    );
+    let note = ask("cellar_door").await;
+    assert!(!note.contains("not expanded"), "{note}");
+}
+
+const PARTS: &str = "// A comment.\n/// Docs.\npub fn brought() {}\nlamps! { Shelf \"cellar\" }\n\
+    absent! { Pantry }\n#[macro_export]\nmacro_rules! hook { ($name:ident) => { pub fn $name() {} }; }\n";
+
+/// What `include!` brings is told of with its own file and line, not with those of the `include!`.
+#[tokio::test]
+async fn an_included_item_is_told_of_with_its_own_file() {
+    let source = format!("{LAMPS}include!(\"parts.rs\");\nhook!(coat);\n");
+    let files = [("lib.rs", &*source), ("parts.rs", PARTS)];
+    let indexed = Indexed::with_files(&files).await;
+    let file = "src/lib.rs";
+    let found = macros(&indexed, "function", file, "crate", "brought").await;
+    let made = found.expect("macros").made_by.expect("a call");
+    assert_eq!(made.call, "include! src/lib.rs:31");
+    let expected = "The text of the item is in src/parts.rs:2. Edit that file.";
+    assert_eq!(made.edit, expected);
+    let missing = made.missing.expect("a gap");
+    let absent = "absent! src/parts.rs:5: no `macro_rules!` with this name is in scope";
+    assert_eq!(reasons(&missing), set(&[absent]));
+
+    let found = macros(&indexed, "struct", file, "crate", "Shelf").await;
+    let made = found.expect("macros").made_by.expect("a call");
+    let expected = "`lamps!` in src/parts.rs:4 made it. Edit that file.";
+    assert_eq!(made.edit, expected);
+    let found = macros(&indexed, "macro", file, "crate", "lamps").await;
+    let used = found.expect("macros").used_by.expect("uses");
+    let of_parts = used
+        .files
+        .iter()
+        .find(|file| file.file_path == "src/parts.rs");
+    assert_eq!(of_parts.expect("a use").lines, [4]);
+
+    let arguments = arguments("function", file, "crate", "brought");
+    let shown = lookup(&indexed, &arguments).await.expect("the function");
+    assert!(
+        shown.contains("It comes from line 2 of") && shown.contains("src/parts.rs`"),
+        "{shown}"
+    );
+    let arguments = self::arguments("struct", file, "crate", "Pantry");
+    let error = lookup(&indexed, &arguments).await.expect_err("not there");
+    assert!(
+        error.contains("`Pantry` stands in the call absent! src/parts.rs:5"),
+        "{error}"
+    );
+
+    // The file with the macro is the one to compare when the package is not loaded
+    let rows = indexed
+        .state
+        .db
+        .raw_query("?[file_path] := *used_macro{ file_path @ 'NOW' }");
+    let rows = rows.expect("the macros").rows;
+    let files: BTreeSet<_> = rows
+        .iter()
+        .map(|row| {
+            let path = row[0].get_str().expect("a path");
+            path.rsplit('/').next().expect("a name").to_string()
+        })
+        .collect();
+    assert_eq!(files, set(&["lib.rs", "parts.rs"]));
+}
+
+/// An edit of a file that the build script wrote is lost.
+#[tokio::test]
+async fn an_item_of_a_build_script_leads_to_the_script() {
+    let source = "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\"));\npub fn kept() {}\n";
+    let indexed = Indexed::with_build_script(source, "\npub fn made_by_script() {}\n").await;
+    let file = "src/lib.rs";
+    let found = macros(&indexed, "function", file, "crate", "made_by_script").await;
+    let made = found.expect("macros").made_by.expect("a call");
+    assert!(
+        made.edit.contains("/out/made.rs:2 (written by build.rs)"),
+        "{}",
+        made.edit
+    );
+    assert!(made.edit.contains("edit `build.rs`"), "{}", made.edit);
+    let arguments = arguments("function", file, "crate", "made_by_script");
+    let shown = lookup(&indexed, &arguments).await.expect("the function");
+    assert!(shown.contains("which the build script wrote"), "{shown}");
 }

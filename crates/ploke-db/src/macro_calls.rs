@@ -13,8 +13,9 @@ use syn_parser::resolve::module_tree::PathNormalize as _;
 use uuid::Uuid;
 
 use crate::database::{to_string, to_string_list, to_usize, to_uuid};
-use crate::helpers::Moment;
-use crate::item_text::two_numbers;
+use crate::helpers::{Moment, inside_rules, owner_label};
+pub use crate::item_text::IncludedText;
+use crate::item_text::{included_texts, two_numbers};
 use crate::multi_embedding::db_ext::{ABOVE_WANTED_RULES, COMPUTE_ONCE};
 use crate::neighbors::{ItemAddress, addresses};
 use crate::{Database, DbError};
@@ -31,6 +32,8 @@ pub struct CallSite {
     pub bytes: Range<usize>,
     /// It is a name in `#[derive(..)]`, not a call with `!`.
     pub is_derive: bool,
+    /// The call that is meant, if it is in a file that this one brings by `include!`.
+    pub included: Option<IncludedText>,
 }
 
 /// Items that calls made.
@@ -58,6 +61,8 @@ const NAMED: usize = 100;
 pub struct MadeBy {
     /// The call in the file. It can have made the call that made the item.
     pub site: CallSite,
+    /// Where the item is, or the call that made it, if that is in a file that `site` brings by `include!`.
+    pub included: Option<IncludedText>,
     /// The macro whose definition has the rest of the text of the item.
     pub from: UsedMacro,
     pub text: TextOrigin,
@@ -79,6 +84,7 @@ pub enum TextOrigin {
 pub struct UsedMacro {
     /// As written in the call.
     pub path: String,
+    pub is_derive: bool,
     /// Another package that has the definition: `bitflags 2.9.1`.
     pub package: Option<String>,
     /// `None` if that package is not loaded.
@@ -92,6 +98,8 @@ pub struct Gap {
     /// The call in the file. It is another one if that made this one.
     pub site: CallSite,
     pub cause: CallGap,
+    /// The call itself, which `site` can have made.
+    call: Uuid,
     pub module_path: Vec<String>,
     /// The modules around it, up to the crate, and the impl or trait that it is in.
     around: BTreeSet<Uuid>,
@@ -135,9 +143,9 @@ tree[root, inner] := tree[root, call], *macro_call{ id: call, inner_ids @ 'NOW' 
 pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     let now = Moment::now(db);
     let script = r#"
-?[call, made_span, path, macro_id, package, written] := id = $id,
+?[call, made_span, path, macro_id, package, written, derives_on] := id = $id,
     *item_of_call{ item_id: id, call_id: call, made_span @ 'NOW' },
-    *macro_call{ id: call, path, macro_id, macro_package: package, written @ 'NOW' }
+    *macro_call{ id: call, path, macro_id, macro_package: package, written, derives_on @ 'NOW' }
 "#;
     let params = BTreeMap::from([("id".to_string(), DataValue::Uuid(UuidWrapper(item)))]);
     let rows = now.rows(script, params)?;
@@ -159,17 +167,26 @@ pub fn made_by(db: &Database, item: Uuid) -> Result<Option<MadeBy>, DbError> {
     };
     let from = UsedMacro {
         path: to_string(&row[2])?,
+        is_derive: row[6] != DataValue::Null,
         package,
         definition,
     };
-    let site = sites(now, &[call].into())?.remove(&call);
-    let site = site.ok_or_else(|| no_site(call))?;
+    let mut site = sites(now, &[call].into())?.remove(&call);
+    let included = match &row[1] {
+        DataValue::Null => None,
+        span => {
+            let (start, end) = two_numbers(span)?;
+            included_texts(db, [(item, (call, start..end))].into())?.remove(&item)
+        }
+    };
+    let site = site.take().ok_or_else(|| no_site(call))?;
     let root = BTreeSet::from([site.id]);
     let made = made_items(now, &root)?.remove(&site.id).unwrap_or_default();
     let others = made.into_iter().filter(|other| *other != item).collect();
     let gaps = gaps_of(now, Some(&calls_in(now, &root)?))?;
     Ok(Some(MadeBy {
         site,
+        included,
         from,
         text,
         others: show(&Named::find(now, &others)?, &others),
@@ -234,6 +251,7 @@ file_of[owner, file] := above[owner, file], *file_mod{{ owner_id: file @ 'NOW' }
 {COMPUTE_ONCE}
 "#
     );
+    let mut included = included_calls(moment, calls)?;
     let rows = moment.rows(&script, Database::ids_param(calls))?;
     let rows = rows.iter().map(|row| {
         let (start, end) = two_numbers(&row[3])?;
@@ -250,16 +268,44 @@ file_of[owner, file] := above[owner, file], *file_mod{{ owner_id: file @ 'NOW' }
             namespace: to_uuid(&row[6])?,
             bytes: start..end,
             is_derive: row[7] != DataValue::Null,
+            included: included.remove(&to_uuid(&row[0])?),
         };
         Ok((to_uuid(&row[0])?, site))
     });
     rows.collect()
 }
 
+/// Those of the calls that are in a file that `include!` brings.
+fn included_calls(
+    moment: Moment,
+    calls: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, IncludedText>, DbError> {
+    let script = "asked[id] <- $ids\n\
+        ?[id, outer_id, outer_span] := asked[id], *macro_call{ id, outer_id, outer_span @ 'NOW' }, !is_null(outer_span)";
+    let rows = moment.rows(script, Database::ids_param(calls))?;
+    let places = rows.iter().map(|row| {
+        let (start, end) = two_numbers(&row[2])?;
+        Ok((to_uuid(&row[0])?, (to_uuid(&row[1])?, start..end)))
+    });
+    included_texts(moment.db(), places.collect::<Result<_, DbError>>()?)
+}
+
 fn calls_in(moment: Moment, roots: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>, DbError> {
-    let script = format!("wanted[id] <- $ids\n{TREE_RULES}\n?[call] := tree[root, call]");
-    let rows = moment.rows(&script, Database::ids_param(roots))?;
-    rows.iter().map(|row| to_uuid(&row[0])).collect()
+    Ok(trees(moment, roots)?.into_values().flatten().collect())
+}
+
+/// Each of these calls with those that it made, and itself.
+fn trees(
+    moment: Moment,
+    roots: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, BTreeSet<Uuid>>, DbError> {
+    let script = format!("wanted[id] <- $ids\n{TREE_RULES}\n?[root, call] := tree[root, call]");
+    let mut trees = BTreeMap::<_, BTreeSet<_>>::new();
+    for row in moment.rows(&script, Database::ids_param(roots))? {
+        let calls = trees.entry(to_uuid(&row[0])?).or_default();
+        calls.insert(to_uuid(&row[1])?);
+    }
+    Ok(trees)
 }
 
 /// The items that each of these calls made, with those of the calls that it made.
@@ -317,15 +363,108 @@ pub fn gaps_in(db: &Database, item: Uuid) -> Result<Vec<Gap>, DbError> {
     if gaps.is_empty() {
         return Ok(gaps);
     }
-    let script =
-        "?[id] := *type_user{ target_id: $id, role: 'ImplSelf', owner_id: id, depth: 0 @ 'NOW' }";
-    let params = BTreeMap::from([("id".to_string(), uuid_value(item))]);
-    let mut inside = BTreeSet::from([item]);
-    for row in Moment::now(db).rows(script, params)? {
-        inside.insert(to_uuid(&row[0])?);
-    }
+    let inside = with_impls(Moment::now(db), &[item].into())?;
     gaps.retain(|gap| !gap.around.is_disjoint(&inside) || gap.derives_on == Some(item));
     Ok(gaps)
+}
+
+/// These items, without the modules, and the impls of the types among them. They can be compared with
+/// [`Gap::is_in`].
+pub fn without_modules(db: &Database, items: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>, DbError> {
+    let now = Moment::now(db);
+    let mut inside = with_impls(now, items)?;
+    let script = "wanted[id] <- $ids\n?[id] := wanted[id], *module{ id @ 'NOW' }";
+    for row in now.rows(script, Database::ids_param(items))? {
+        inside.remove(&to_uuid(&row[0])?);
+    }
+    Ok(inside)
+}
+
+fn with_impls(moment: Moment, items: &BTreeSet<Uuid>) -> Result<BTreeSet<Uuid>, DbError> {
+    let script = "wanted[item] <- $ids\n\
+        ?[id] := wanted[item], *type_user{ target_id: item, role: 'ImplSelf', owner_id: id, depth: 0 @ 'NOW' }";
+    let mut inside = items.clone();
+    for row in moment.rows(script, Database::ids_param(items))? {
+        inside.insert(to_uuid(&row[0])?);
+    }
+    Ok(inside)
+}
+
+impl Gap {
+    /// Whether it is in one of these items, at any depth.
+    pub fn is_in(&self, items: &BTreeSet<Uuid>) -> bool {
+        !self.around.is_disjoint(items)
+    }
+}
+
+/// A module, trait or impl that came through a macro call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MadeContainer {
+    pub site: CallSite,
+    /// Its bytes in the file of the call, if that has it word for word.
+    pub bytes: Option<Range<usize>>,
+}
+
+/// What names a [`MadeContainer`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ContainerName<'a> {
+    /// By its own path.
+    Module,
+    Trait(&'a str),
+    /// An impl without a trait, by the name of its type.
+    Impl(&'a str),
+}
+
+/// The containers that came through macro calls in a file. `path`: the module that has them, or for a module its own.
+pub fn made_containers(
+    db: &Database,
+    file: &Path,
+    path: &[String],
+    name: ContainerName,
+) -> Result<Vec<MadeContainer>, DbError> {
+    let now = Moment::now(db);
+    let (item, own_name) = match name {
+        ContainerName::Module => {
+            let path = serde_json::json!(path);
+            let item = format!("*module{{ id, path, span @ 'NOW' }}, path == {path}");
+            (item, None)
+        }
+        ContainerName::Trait(name) => {
+            let name = serde_json::json!(name);
+            let item = format!("*trait{{ id, name, span @ 'NOW' }}, name == {name}");
+            (item, None)
+        }
+        ContainerName::Impl(name) => {
+            let item = "*impl{ id, trait_type, span @ 'NOW' }, is_null(trait_type)".to_string();
+            (item, Some(name))
+        }
+    };
+    let script = format!(
+        "{}\n?[id, span, call] := inside[id, _], {item}, *item_of_call{{ item_id: id, call_id: call @ 'NOW' }}\n{COMPUTE_ONCE}",
+        inside_rules(Some(file), path)
+    );
+    let mut found = Vec::new();
+    for row in now.rows(&script, BTreeMap::new())? {
+        if let Some(name) = own_name
+            && owner_label(now, to_uuid(&row[0])?)? != name
+        {
+            continue;
+        }
+        let call = to_uuid(&row[2])?;
+        let site = sites(now, &[call].into())?.remove(&call);
+        let bytes = match &row[1] {
+            DataValue::Null => None,
+            span => {
+                let (start, end) = two_numbers(span)?;
+                Some(start..end)
+            }
+        };
+        found.push(MadeContainer {
+            site: site.ok_or_else(|| no_site(call))?,
+            bytes,
+        });
+    }
+    Ok(found)
 }
 
 /// The calls that are not expanded and could make what is asked for at this path, in the package that has `file`.
@@ -408,6 +547,7 @@ all_around[id, collect(outer)] := around[id, outer]
         let cause = CallGap::from_parts(&cause, row[3].get_str(), row[4].get_str());
         let around = row[6].get_slice().unwrap_or_default().iter().map(to_uuid);
         gaps.push(Gap {
+            call: id,
             path: to_string(&row[1])?,
             site: sites.get(&id).cloned().ok_or_else(|| no_site(id))?,
             cause: cause.ok_or_else(|| DbError::Cozo(format!("no gap: {row:?}")))?,
@@ -490,12 +630,31 @@ pub fn uses_of(db: &Database, macro_id: Uuid) -> Result<Vec<MacroUse>, DbError> 
         items.extend(made.get(&call).into_iter().flatten());
         calls.insert(call);
     }
+    // Of all calls at once: a macro can have a hundred of them
+    let inside = trees(
+        now,
+        &uses
+            .values()
+            .flat_map(|(_, _, calls)| calls)
+            .copied()
+            .collect(),
+    )?;
+    let gaps = gaps_of(now, Some(&inside.values().flatten().copied().collect()))?;
     let mut shown = Vec::new();
     for (site, items, calls) in uses.into_values() {
+        let inside: BTreeSet<_> = calls
+            .iter()
+            .filter_map(|call| inside.get(call))
+            .flatten()
+            .collect();
         shown.push(MacroUse {
             site,
             made: show(&known, &items),
-            gaps: gaps_of(now, Some(&calls_in(now, &calls)?))?,
+            gaps: gaps
+                .iter()
+                .filter(|gap| inside.contains(&gap.call))
+                .cloned()
+                .collect(),
         });
     }
     shown.sort_by(|a, b| place_of(&a.site).cmp(&place_of(&b.site)));

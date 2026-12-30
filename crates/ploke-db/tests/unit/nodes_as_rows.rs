@@ -809,6 +809,7 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             package,
             made_text,
             written,
+            included,
             outcome,
         } = call;
         let (outcome, gap) = match outcome {
@@ -860,6 +861,27 @@ fn expected(graph: &CodeGraph, trees: &[ModuleTree], namespace: Uuid) -> Vec<Str
             ("macro_package", maybe(package)),
             ("made_text", maybe(made_text)),
             ("written", DataValue::List(written.collect())),
+            ("outer_span", through_call(*place).1),
+            (
+                "included_file",
+                included.as_ref().map_or(DataValue::Null, |found| {
+                    string(&found.file.path.display().to_string())
+                }),
+            ),
+            (
+                "included_lines",
+                DataValue::List(
+                    included
+                        .iter()
+                        .flat_map(|found| &found.lines)
+                        .map(|(made, line)| DataValue::List(vec![int(*made), int(*line)]))
+                        .collect(),
+                ),
+            ),
+            (
+                "is_built",
+                included.as_ref().is_some_and(|found| found.is_built).into(),
+            ),
         ];
         all.row("macro_call", values);
     }
@@ -1119,6 +1141,7 @@ macro_rules! as_is { ($($item:item)*) => { $($item)* }; }
 lamps!(Desk Floor);
 as_is! { fn written() {} }
 tools::light!();
+include!("parts.rs");
 absent!();
 gone::lamp!();
 as_is!(1);
@@ -1126,6 +1149,10 @@ as_is!(1);
     for (path, text) in [
         ("Cargo.toml", manifest),
         ("src/lib.rs", source),
+        (
+            "src/parts.rs",
+            "// A comment\n\nstruct Part;\nstruct Other { }",
+        ),
         ("../tools/Cargo.toml", tools),
         ("../tools/src/lib.rs", lamps),
     ] {
@@ -1144,6 +1171,7 @@ as_is!(1);
         "as_is",
         "as_is",
         "gone::lamp",
+        "include",
         "lamp",
         "lamp",
         "lamps",
@@ -1175,6 +1203,33 @@ as_is!(1);
         let items = tables.of("item_of_call").iter();
         assert_eq!(items.filter(|row| row["call_id"] == call["id"]).count(), 3);
     }
+    let brought = calls
+        .iter()
+        .filter(|call| call["included_file"] != DataValue::Null);
+    let brought = brought.map(|call| {
+        [
+            "path",
+            "included_file",
+            "made_text",
+            "is_built",
+            "included_lines",
+        ]
+        .map(|name| call[name].clone())
+    });
+    let file = root.join("src/parts.rs").display().to_string();
+    let expected = [
+        string("include"),
+        string(&file),
+        string("struct Part;\nstruct Other { }"),
+        false.into(),
+        DataValue::List(
+            vec![[0, 3], [13, 4]]
+                .into_iter()
+                .map(|line| DataValue::List(line.map(int).to_vec()))
+                .collect(),
+        ),
+    ];
+    assert_eq!(brought.collect_vec(), [expected]);
     let written = tables.of("function").iter();
     let written = written.map(|row| &row["id"]).next().expect("`written`");
     let of_call = tables.of("item_of_call").iter();

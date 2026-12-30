@@ -94,11 +94,10 @@ fn an_item_that_a_call_only_repeats_is_in_the_file() {
 fn a_made_item_is_no_place_in_a_file() {
     let (_folder, db, file) = stored();
     match graph_resolve_exact(&db, "function", &file, &["crate".to_string()], "floor") {
-        Err(DbError::MadeByMacro {
-            name,
-            call,
-            file: at,
-        }) => assert_eq!((name.as_str(), call.as_str(), at), ("floor", "lamps", file)),
+        Err(DbError::MadeByMacro { name, call }) => {
+            let found = (name.as_str(), call.shown(), call.file_path);
+            assert_eq!(found, ("floor", "lamps!".to_string(), file));
+        }
         other => panic!("expected the reason, got {other:?}"),
     }
 }

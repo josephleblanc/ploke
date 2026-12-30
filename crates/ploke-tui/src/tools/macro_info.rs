@@ -3,17 +3,20 @@
 //! The lists are cut short, since a model reads them. The counts never are.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
-use ploke_core::ItemText;
+use ploke_core::file_hash::FileHash;
+use ploke_core::{IncludedPlace, ItemText, shown_call};
 use ploke_db::macro_calls::{
-    CallSite, Gap, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin, gaps, gaps_at, gaps_in,
-    made_by, uses_of,
+    CallSite, ContainerName, Gap, MacroUse, MadeBy, MadeChanges, MadeItems, TextOrigin, gaps,
+    gaps_at, gaps_in, made_by, made_containers, uses_of, without_modules,
 };
 use ploke_db::neighbors::ItemAddress;
 use ploke_error::{DomainError, Error, InternalError};
 use ploke_io::IoManagerHandle;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use super::get_code_edges::{NeighborGroup, group};
 use crate::app_state::AppState;
@@ -150,26 +153,41 @@ impl<'a> Texts<'a> {
             .to_string()
     }
 
-    fn text(&self, site: &CallSite) -> Option<&str> {
+    fn text<'b>(&'b self, site: &'b CallSite) -> Option<&'b str> {
+        if let Some(included) = &site.included {
+            return Some(&included.text);
+        }
         self.files.get(&site.file_path)?.get(site.bytes.clone())
     }
 
     fn line(&self, site: &CallSite) -> Option<usize> {
+        if let Some(included) = &site.included {
+            return Some(included.place.line);
+        }
+        self.line_of_call(site)
+    }
+
+    /// Of the call that is written in a file of the package.
+    fn line_of_call(&self, site: &CallSite) -> Option<usize> {
         let before = self.files.get(&site.file_path)?.get(..site.bytes.start)?;
         Some(before.matches('\n').count() + 1)
     }
 
-    /// `lamps! src/lib.rs:13` or `derive(Clone) src/lib.rs:13`
+    /// `lamps! src/lib.rs:13` or `#[derive(Clone)] src/lib.rs:13`
     fn place(&self, site: &CallSite) -> String {
         let name = shown_call(&site.path, site.is_derive);
         let file = self.relative(&site.file_path);
-        match self.line(site) {
+        match self.line_of_call(site) {
             Some(line) => format!("{name} {file}:{line}"),
             None => format!("{name} {file} (changed since it was indexed)"),
         }
     }
 
     fn gap_place(&self, gap: &Gap) -> String {
+        if let Some(included) = &gap.site.included {
+            let name = shown_call(&gap.path, gap.derives_on.is_some());
+            return format!("{name} {}", self.included(&included.place));
+        }
         let place = self.place(&gap.site);
         match gap.path == gap.site.path {
             true => place,
@@ -178,6 +196,19 @@ impl<'a> Texts<'a> {
                 format!("{name} inside {place}")
             }
         }
+    }
+
+    /// `src/parts.rs:3`, and if an edit there is lost, why.
+    fn included(&self, place: &IncludedPlace) -> String {
+        let written = match place.is_built {
+            true => " (written by build.rs)",
+            false => "",
+        };
+        format!(
+            "{}:{}{written}",
+            self.relative(&place.file_path),
+            place.line
+        )
     }
 
     fn missing(&self, gaps: &[Gap]) -> Option<MissingInfo> {
@@ -207,13 +238,6 @@ impl<'a> Texts<'a> {
             reasons: shown.collect(),
             reasons_not_shown,
         })
-    }
-}
-
-fn shown_call(path: &str, is_derive: bool) -> String {
-    match is_derive {
-        true => format!("derive({path})"),
-        false => format!("{path}!"),
     }
 }
 
@@ -275,6 +299,7 @@ fn sites(gaps: &[Gap]) -> Vec<CallSite> {
 fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
     let MadeBy {
         site,
+        included,
         from,
         text,
         others: MadeItems { items, unnamed, .. },
@@ -290,8 +315,21 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
     };
     let mut from_call = Vec::new();
     let edit = match text {
-        _ if site.is_derive && from.path == site.path => format!(
-            "A derive made it from the type. Change the type, or write the impl instead of `derive({name})`."
+        _ if let Some(included) = &included => {
+            let place = texts.included(&included.place);
+            let what = match from.path == site.path {
+                true => format!("The text of the item is in {place}."),
+                false => format!("`{}` in {place} made it.", shown_call(name, from.is_derive)),
+            };
+            match included.place.is_built {
+                true => {
+                    format!("{what} An edit there is lost: edit `build.rs` or what that reads.")
+                }
+                false => format!("{what} Edit that file."),
+            }
+        }
+        _ if from.is_derive => format!(
+            "A derive made it from the type. To change it, change the type, or write the impl by hand and take `{name}` out of the derive."
         ),
         TextOrigin::InCall => {
             "The item stands word for word in the call. Edit it like any other.".to_string()
@@ -330,8 +368,9 @@ fn made_by_info(made: MadeBy, texts: &Texts) -> MadeByInfo {
 fn used_by_info(uses: &[MacroUse], texts: &Texts) -> UsedByInfo {
     let mut by_file = BTreeMap::<_, Vec<&MacroUse>>::new();
     for found in uses {
+        let included = found.site.included.as_ref();
         by_file
-            .entry(&found.site.file_path)
+            .entry(included.map_or(&found.site.file_path, |text| &text.place.file_path))
             .or_default()
             .push(found);
     }
@@ -472,6 +511,92 @@ pub(super) async fn search_note(
         found => format!(" Words of the search are in:{}", reasons(found)),
     };
     Ok(Some(note))
+}
+
+/// For a search that finds something: the calls that are not expanded and are in a found item, or have a name of the
+/// search. An ordinary word stands in too many calls to say something.
+pub(super) async fn found_note(
+    state: &AppState,
+    root: &Path,
+    search: &str,
+    found: &BTreeSet<Uuid>,
+) -> Result<Option<String>, Error> {
+    let mut gaps = gaps(&state.db)?;
+    gaps.retain(|gap| gap.derives_on.is_none());
+    if gaps.is_empty() {
+        return Ok(None);
+    }
+    let inside = without_modules(&state.db, found)?;
+    let texts = Texts::read(&state.io_handle, root, sites(&gaps)).await?;
+    let words = search.split(|c: char| !c.is_alphanumeric() && c != '_');
+    let words: Vec<_> = words.filter(|word| word.len() > 2).collect();
+    let is_name = |word: &str| word.contains('_') || word.contains(char::is_uppercase);
+    let names = words
+        .iter()
+        .filter(|word| is_name(word) || words.len() == 1);
+    let names: Vec<_> = names.collect();
+    gaps.retain(|gap| {
+        let text = texts.text(&gap.site);
+        gap.is_in(&inside) || text.is_some_and(|text| names.iter().any(|name| has_word(text, name)))
+    });
+    Ok(texts.missing(&gaps).map(|missing| {
+        format!(
+            "More can exist: {} macro calls that bear on this search are not expanded.{}",
+            gaps.len(),
+            reasons(Some(missing))
+        )
+    }))
+}
+
+/// The bytes of a module, trait or impl that the text of the file does not show, since it stands in a macro call.
+/// `path`: the module that has it, or for a module its own.
+pub(super) async fn container_in_call(
+    state: &AppState,
+    root: &Path,
+    file: (&Path, FileHash),
+    path: &[String],
+    name: ContainerName<'_>,
+) -> Result<InCall, Error> {
+    let (file, hash) = file;
+    let found = made_containers(&state.db, file, path, name)?;
+    let shown = match name {
+        ContainerName::Module => path.last().map_or("", String::as_str),
+        ContainerName::Trait(name) | ContainerName::Impl(name) => name,
+    };
+    let Some(first) = found.first() else {
+        let around = match name {
+            ContainerName::Module => &path[..path.len() - 1],
+            _ => path,
+        };
+        return Ok(InCall::Nowhere(
+            missing_note(state, root, file, around, shown).await?,
+        ));
+    };
+    let written: Vec<_> = found.iter().filter_map(|one| one.bytes.clone()).collect();
+    if !written.is_empty() {
+        return Ok(match first.site.file_hash == hash {
+            true => InCall::Written(written),
+            false => InCall::Made("it stands in a macro call, and the file changed since it was indexed. Try again when it is indexed.".to_string()),
+        });
+    }
+    let texts = Texts::read(&state.io_handle, root, vec![first.site.clone()]).await?;
+    let instead = match name {
+        ContainerName::Impl(_) => ", or insert an impl block of your own into the file",
+        _ => "",
+    };
+    Ok(InCall::Made(format!(
+        "no file has its text: {} made it. Edit that call or the macro{instead}.",
+        texts.place(&first.site)
+    )))
+}
+
+/// Where a container is that is not among the items of a file.
+pub(super) enum InCall {
+    Written(Vec<Range<usize>>),
+    /// No file has it, and why.
+    Made(String),
+    /// What could make it and is not expanded, if there is something.
+    Nowhere(String),
 }
 
 /// What an edit did to the items that macros make.

@@ -89,6 +89,44 @@ impl Indexed {
         indexed
     }
 
+    /// Indexes a package whose build script writes `made` to the file `made.rs`. Cargo runs it, since ploke does not.
+    pub(crate) async fn with_build_script(library: &str, made: &str) -> Self {
+        let package = tempfile::tempdir().expect("temp package");
+        let root = std::fs::canonicalize(package.path()).expect("canonical root");
+        let script = format!(
+            "fn main() {{ let out = std::env::var(\"OUT_DIR\").unwrap(); \
+             std::fs::write(out + \"/made.rs\", {made:?}).unwrap(); }}"
+        );
+        let manifest = "[package]\nname = \"lamps\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        std::fs::create_dir(root.join("src")).expect("create src");
+        for (file, text) in [
+            ("Cargo.toml", manifest),
+            ("build.rs", &script),
+            ("src/lib.rs", library),
+        ] {
+            std::fs::write(root.join(file), text).expect("write file");
+        }
+        let mut cargo = std::process::Command::new("cargo");
+        let done = cargo
+            .arg("check")
+            .current_dir(&root)
+            .output()
+            .expect("cargo runs");
+        assert!(
+            done.status.success(),
+            "{}",
+            String::from_utf8_lossy(&done.stderr)
+        );
+        let indexed = Self {
+            state: build_state(),
+            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            source_file: root.join("src/lib.rs"),
+            package: Arc::new(package),
+        };
+        indexed.index(true).await;
+        indexed
+    }
+
     /// Indexes a workspace with the packages `lamps_pkg` and `house`, which depends on it.
     pub(crate) async fn workspace(lamps: &str, house: &str) -> Self {
         let folder = tempfile::tempdir().expect("temp workspace");

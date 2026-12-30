@@ -12,6 +12,8 @@ define_schema!(MacroCallSchema {
     derives_on: "Uuid?",
     // The call that made this one.
     outer_id: "Uuid?",
+    // Its bytes in the `made_text` of that call. Null if it is written in the file.
+    outer_span: "[Int; 2]?",
     // The definition that the name means here.
     macro_id: "Uuid?",
     // The package that has the definition, if it is another one: `bitflags 2.9.1`.
@@ -23,6 +25,12 @@ define_schema!(MacroCallSchema {
     made_text: "String?",
     // Which bytes of `made_text` stand in the call that is written in the file: `[made, made, file, file]`.
     written: "[[Int; 4]]",
+    // The file that an `include!` brings: `made_text` is its text. Null for every other call.
+    included_file: "String?",
+    // Whether the build script wrote that file. An edit of it would be lost.
+    is_built: "Bool",
+    // The first byte in `made_text` of each line of that file, and the number of the line: `[made, line]`.
+    included_lines: "[[Int; 2]]",
     // The items in `item_of_call` with this call, and the calls with it as `outer_id`.
     item_ids: "[Uuid]",
     inner_ids: "[Uuid]",

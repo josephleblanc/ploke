@@ -10,7 +10,7 @@ use crate::{
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{EmbeddingData, ItemText};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
 };
 use uuid::Uuid;
@@ -23,8 +23,19 @@ fn item_rules(
     module_path: &[String],
     item_name: &str,
 ) -> String {
-    // JSON literals escape the values
+    let inside = inside_rules(file_path, module_path);
     let name = serde_json::json!(item_name);
+    format!(
+        r#"{inside}
+item[id, name, hash, span, file] := inside[id, file],
+  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name == {name}
+"#
+    )
+}
+
+/// `inside[id, file]`: the module with this path, and what is in it.
+pub(crate) fn inside_rules(file_path: Option<&Path>, module_path: &[String]) -> String {
+    // JSON literals escape the values
     let path = serde_json::json!(module_path);
     let in_file = file_path.map_or(String::new(), |file| {
         let file = serde_json::json!(file.to_string_lossy());
@@ -40,8 +51,6 @@ inside[id, file] := within[id, file], *file_mod{{ owner_id: file, file_path @ 'N
 inside[id, file] := inside[outer, file],
   *syntax_edge{{ source_id: outer, target_id: id, relation_kind @ 'NOW' }},
   relation_kind in ["Contains", "ImplAssociatedItem", "TraitAssociatedItem"]
-item[id, name, hash, span, file] := inside[id, file],
-  *{relation}{{ id, name, tracking_hash: hash, span @ 'NOW' }}, name == {name}
 "#
     )
 }
@@ -104,6 +113,10 @@ impl<'a> Moment<'a> {
     }
 
     /// The rows at this time. The script says `@ 'NOW'` for each table.
+    pub fn db(&self) -> &'a Database {
+        self.db
+    }
+
     pub fn rows(
         self,
         script: &str,
@@ -204,6 +217,30 @@ pub fn keep_modules_at<T: HasItemId>(
     let ids = ids.collect::<Result<Vec<_>, _>>()?;
     items.retain(|item| ids.contains(&item.item_id()));
     Ok(items)
+}
+
+/// [`type_label`] of many types. Those with a name are read at once.
+pub(crate) fn type_labels(
+    moment: Moment,
+    ids: &BTreeSet<Uuid>,
+) -> Result<BTreeMap<Uuid, String>, DbError> {
+    let script = r#"
+wanted[id] <- $ids
+?[id, path] := wanted[id], *named_type{type_id: id, path @ 'NOW'}
+?[id, path] := wanted[id], *trait_ref_type{type_id: id, path @ 'NOW'}
+"#;
+    let mut labels = BTreeMap::new();
+    for row in moment.rows(script, Database::ids_param(ids))? {
+        if let Some(name) = row[1].get_slice().and_then(|path| path.last()) {
+            labels.insert(to_uuid(&row[0])?, to_string(name)?);
+        }
+    }
+    for id in ids {
+        if !labels.contains_key(id) {
+            labels.insert(*id, type_label(moment, *id)?);
+        }
+    }
+    Ok(labels)
 }
 
 /// A type as text, without lifetimes, generic arguments or the path in front of its name.

@@ -203,6 +203,8 @@ fn expected(tables: &Tables) -> Vec<Expected> {
                     call: CallPlace {
                         id: id(call, "id"),
                         path: text(&call["path"]),
+                        is_derive: call["derives_on"] != DataValue::Null,
+                        included: None,
                         file_path,
                         file_hash,
                         start_byte: place.0,

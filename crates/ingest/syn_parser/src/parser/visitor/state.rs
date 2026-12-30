@@ -72,7 +72,7 @@ pub struct VisitorState {
     /// The text that is visited.
     pub(crate) source: Source,
     /// Its path in the package, and what it was read as.
-    file: Arc<ReadFile>,
+    pub(in crate::parser) file: Arc<ReadFile>,
     /// Definitions of macros, calls and `mod` lines, in the order of the text.
     pub(crate) entries: Vec<Entry>,
     pub(crate) restated: RestatedItems,
@@ -252,6 +252,7 @@ impl VisitorState {
             definition: None,
             package: None,
             made_text: None,
+            included: None,
             written: Vec::new(),
             outcome: CallOutcome::Gap(gap),
         });
@@ -341,6 +342,7 @@ impl VisitorState {
                 definition: None,
                 package: None,
                 made_text: None,
+                included: None,
                 outcome: outcome.clone(),
             });
         }

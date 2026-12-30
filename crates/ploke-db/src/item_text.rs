@@ -1,11 +1,13 @@
 //! From rows of items to their texts.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::ops::Range;
 use std::path::PathBuf;
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability, UuidWrapper};
 use ploke_core::{
-    CallDoubt, CallPlace, EmbeddingData, ItemText, MadeItem, TrackingHash, file_hash::FileHash,
+    CallDoubt, CallPlace, EmbeddingData, IncludedPlace, ItemText, MadeItem, TrackingHash,
+    file_hash::FileHash,
 };
 use uuid::Uuid;
 
@@ -52,8 +54,7 @@ pub fn place_in_file(item: ItemText) -> Result<EmbeddingData, DbError> {
         ItemText::InFile(item) => Ok(item),
         ItemText::Made(item) => Err(DbError::MadeByMacro {
             name: item.name,
-            call: item.call.path,
-            file: item.call.file_path,
+            call: Box::new(item.call),
         }),
     }
 }
@@ -108,6 +109,8 @@ fn made_item(row: &Row<'_>, made: &mut HashMap<Uuid, MadeText>) -> Result<MadeIt
         call: CallPlace {
             id: found.call,
             path: found.path,
+            is_derive: found.is_derive,
+            included: found.included,
             file_path: PathBuf::from(row.get::<String>("file_path")?),
             file_hash: row.get::<FileHash>("file_hash")?,
             start_byte: found.place.0,
@@ -123,6 +126,8 @@ struct MadeText {
     text: String,
     call: Uuid,
     path: String,
+    is_derive: bool,
+    included: Option<IncludedPlace>,
     place: (usize, usize),
     doubt: Option<CallDoubt>,
 }
@@ -149,8 +154,8 @@ from[call, outer] := from[call, inner],
 # Each call on this way can be in doubt
 outcomes_of[call, unique(outcome)] := from[call, other], *macro_call{ id: other, outcome @ 'NOW' }
 
-?[item, call, made_span, written, path, span, outcomes] := made[item, call, made_span],
-    from[call, written], *macro_call{ id: written, path, span @ 'NOW' }, !is_null(span),
+?[item, call, made_span, written, path, span, outcomes, derives_on] := made[item, call, made_span],
+    from[call, written], *macro_call{ id: written, path, span, derives_on @ 'NOW' }, !is_null(span),
     outcomes_of[call, outcomes]
 "#,
         items.iter().copied(),
@@ -169,6 +174,12 @@ wanted[id] <- $ids
     let texts = texts.iter().map(|row| Ok((to_uuid(&row[0])?, &row[1])));
     let texts = texts.collect::<Result<HashMap<_, _>, DbError>>()?;
 
+    let starts = places.iter().map(|row| {
+        let (start, end) = two_numbers(&row[2])?;
+        Ok((to_uuid(&row[0])?, (to_uuid(&row[1])?, start..end)))
+    });
+    let mut included = included_texts(db, starts.collect::<Result<_, DbError>>()?)?;
+
     let found = places.iter().map(|row| {
         let (start, end) = two_numbers(&row[2])?;
         let text = texts
@@ -181,12 +192,86 @@ wanted[id] <- $ids
             text: text.to_string(),
             call: to_uuid(&row[3])?,
             path: row[4].get_str().unwrap_or_default().to_string(),
+            is_derive: row[7] != DataValue::Null,
+            included: included.remove(&to_uuid(&row[0])?).map(|text| text.place),
             place: two_numbers(&row[5])?,
             doubt: doubt_of(&row[6])?,
         };
         Ok((to_uuid(&row[0])?, made))
     });
     found.collect()
+}
+
+/// A text that stands in a file that `include!` has brought.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IncludedText {
+    pub place: IncludedPlace,
+    pub text: String,
+}
+
+/// What a file that is brought has at some places of made texts. A place is given as a call and bytes in what
+/// it made. If a call in the file made that text, it is this call.
+pub(crate) fn included_texts(
+    db: &Db<MemStorage>,
+    mut places: BTreeMap<Uuid, (Uuid, Range<usize>)>,
+) -> Result<BTreeMap<Uuid, IncludedText>, DbError> {
+    let mut found = BTreeMap::new();
+    // From call to call up to the file: `outer_span` is where a call stands in the text that `outer_id` made
+    while !places.is_empty() {
+        let calls: BTreeSet<_> = places.values().map(|(call, _)| *call).collect();
+        let rows = rows_of(
+            db,
+            r#"
+wanted[id] <- $ids
+?[id, outer_id, outer_span, included_file, is_built, made_text, lines] := wanted[id],
+    *macro_call{ id, outer_id, outer_span, included_file, is_built, made_text: text, included_lines: lines @ 'NOW' },
+    made_text = if(is_null(included_file), null, text)
+"#,
+            calls.into_iter(),
+        )?;
+        let rows = rows.iter().map(|row| Ok((to_uuid(&row[0])?, row)));
+        let rows = rows.collect::<Result<HashMap<_, _>, DbError>>()?;
+        let mut above = BTreeMap::new();
+        for (item, (call, bytes)) in places {
+            let row = rows
+                .get(&call)
+                .ok_or_else(|| DbError::QueryExecution(format!("there is no macro call {call}")))?;
+            if let Some(file) = row[3].get_str() {
+                let all = row[5].get_str().unwrap_or_default();
+                let line = line_at(&row[6], bytes.start)?;
+                let (Some(line), Some(text)) = (line, all.get(bytes.clone())) else {
+                    return Err(DbError::QueryExecution(format!(
+                        "`{file}` has no bytes {bytes:?}"
+                    )));
+                };
+                let place = IncludedPlace {
+                    file_path: PathBuf::from(file),
+                    line,
+                    is_built: row[4].get_bool().unwrap_or_default(),
+                };
+                let text = text.to_string();
+                found.insert(item, IncludedText { place, text });
+            } else if row[1] != DataValue::Null {
+                let (start, end) = two_numbers(&row[2])?;
+                above.insert(item, (to_uuid(&row[1])?, start..end));
+            }
+        }
+        places = above;
+    }
+    Ok(found)
+}
+
+/// The line of the file that a byte of the made text is from. `lines` is `macro_call.included_lines`.
+fn line_at(lines: &DataValue, byte: usize) -> Result<Option<usize>, DbError> {
+    let mut found = None;
+    for line in lines.get_slice().unwrap_or_default() {
+        let (made, line) = two_numbers(line)?;
+        if made > byte {
+            break;
+        }
+        found = Some(line);
+    }
+    Ok(found)
 }
 
 fn doubt_of(outcomes: &DataValue) -> Result<Option<CallDoubt>, DbError> {

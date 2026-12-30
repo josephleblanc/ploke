@@ -5,6 +5,7 @@
 use std::panic::Location;
 use std::path::PathBuf;
 
+use ploke_core::CallPlace;
 use ploke_core::embeddings::{EmbRelName, HnswRelName};
 use ploke_error::PrettyDebug;
 use serde::Serialize;
@@ -49,15 +50,10 @@ pub enum DbError {
     QueryConstruction(String),
 
     #[error(
-        "The macro call `{call}!` in {} made `{name}`, so no file has its text. \
-         Read or change the call, or the definition of the macro.",
-        file.display()
+        "`{}` in {} made `{name}`, so no file has its text. {}",
+        call.shown(), call.file_path.display(), call.advice()
     )]
-    MadeByMacro {
-        name: String,
-        call: String,
-        file: PathBuf,
-    },
+    MadeByMacro { name: String, call: Box<CallPlace> },
 
     #[error("Item not found")]
     NotFound,

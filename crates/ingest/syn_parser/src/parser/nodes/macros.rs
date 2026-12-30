@@ -54,6 +54,8 @@ pub struct MacroCall {
     pub made_text: Option<String>,
     /// Which pieces of `made_text` stand in the call that is written in the file.
     pub written: Vec<WrittenPiece>,
+    /// The file that it brings, if it is an `include!`. Its text is the `made_text`.
+    pub included: Option<IncludedFile>,
     pub outcome: CallOutcome,
 }
 
@@ -74,6 +76,17 @@ pub struct UsedMacro {
 pub struct ReadFile {
     pub path: PathBuf,
     pub hash: FileHash,
+}
+
+/// A file that `include!` brings.
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+pub struct IncludedFile {
+    pub file: ReadFile,
+    /// The build script wrote it, so an edit of it is lost.
+    pub is_built: bool,
+    /// Which line of the file each byte of the `made_text` is from: the first byte of each line that has some, and
+    /// the number of the line, from 1. The text has the tokens of the file, not its spaces and comments.
+    pub lines: Vec<(usize, usize)>,
 }
 
 /// Bytes of a made text, and those of the file that they come from.

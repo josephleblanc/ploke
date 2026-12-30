@@ -44,6 +44,12 @@ pub(super) fn transform_macro_calls(
             DataValue::List(bytes.map(|byte| (byte as i64).into()).to_vec())
         });
         let derives_on = call.derives_on.map(cozo_id);
+        let outer_span = cozo_made_span(call.span);
+        let included = call.included.as_ref();
+        let lines = included.into_iter().flat_map(|found| &found.lines);
+        let lines = lines.map(|(made, line)| {
+            DataValue::List(vec![(*made as i64).into(), (*line as i64).into()])
+        });
         let row = BTreeMap::from([
             (schema.id().to_string(), cozo_id(call.id)),
             (schema.path().to_string(), call.path.join("::").into()),
@@ -61,6 +67,21 @@ pub(super) fn transform_macro_calls(
                 definition.unwrap_or(DataValue::Null),
             ),
             (schema.span().to_string(), cozo_span(call.span)),
+            (schema.outer_span().to_string(), outer_span),
+            (
+                schema.included_file().to_string(),
+                included.map_or(DataValue::Null, |found| {
+                    found.file.path.display().to_string().into()
+                }),
+            ),
+            (
+                schema.included_lines().to_string(),
+                DataValue::List(lines.collect()),
+            ),
+            (
+                schema.is_built().to_string(),
+                included.is_some_and(|found| found.is_built).into(),
+            ),
             (schema.cfgs().to_string(), DataValue::List(cfgs)),
             (schema.outcome().to_string(), call.outcome.kind_str().into()),
             (

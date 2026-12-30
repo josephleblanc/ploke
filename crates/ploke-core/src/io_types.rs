@@ -41,17 +41,72 @@ pub struct MadeItem {
 }
 
 /// The macro call that stands in a file for what it makes. If that made further calls, it is still this one.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CallPlace {
     pub id: Uuid,
     /// The macro as written, such as `if_rt` or `a::if_rt`.
     pub path: String,
+    /// It is a name in `#[derive(..)]`, not a call with `!`.
+    pub is_derive: bool,
+    /// Where the text of the item is, if `include!` has brought it. It is not the text of the call then.
+    pub included: Option<IncludedPlace>,
     pub file_path: PathBuf,
     pub file_hash: FileHash,
     pub start_byte: usize,
     pub end_byte: usize,
     pub namespace: Uuid,
     pub doubt: Option<CallDoubt>,
+}
+
+impl CallPlace {
+    pub fn shown(&self) -> String {
+        shown_call(&self.path, self.is_derive)
+    }
+
+    /// What to edit to change an item that the call made.
+    pub fn advice(&self) -> String {
+        match (&self.included, self.is_derive) {
+            (Some(included), _) => included.advice(),
+            (None, true) => format!(
+                "To change it, write the impl by hand and take `{}` out of the derive.",
+                self.path
+            ),
+            (None, false) => "To change it, edit that call or the macro.".to_string(),
+        }
+    }
+}
+
+/// A place in a file that `include!` has brought.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncludedPlace {
+    pub file_path: PathBuf,
+    /// Counted from 1.
+    pub line: usize,
+    /// The build script wrote the file, so an edit of it is lost.
+    pub is_built: bool,
+}
+
+impl IncludedPlace {
+    pub fn advice(&self) -> String {
+        let (line, file) = (self.line, self.file_path.display());
+        match self.is_built {
+            true => format!(
+                "It comes from line {line} of `{file}`, which the build script wrote. \
+                 To change it, edit `build.rs` or what that reads."
+            ),
+            false => {
+                format!("It comes from line {line} of `{file}`. To change it, edit that file.")
+            }
+        }
+    }
+}
+
+/// A macro call as a reader knows it: `lamps!` or `#[derive(Clone)]`.
+pub fn shown_call(path: &str, is_derive: bool) -> String {
+    match is_derive {
+        true => format!("#[derive({path})]"),
+        false => format!("{path}!"),
+    }
 }
 
 /// Why the items can be others than the compiler makes.
