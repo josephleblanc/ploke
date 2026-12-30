@@ -17,7 +17,8 @@ define_schema!(BodyLinkSchema {
     places: "[[Int; 2]]",
 });
 
-// The names in the code of one owner that have no link in any build, each once. Without a row all have one.
+// The names in the code of one owner that have no link in any build, each once. Without a row all have one, or are in
+// `body_outside`.
 define_schema!(BodyGapSchema {
     "body_gap",
     owner_id: "Uuid",
@@ -26,8 +27,75 @@ define_schema!(BodyGapSchema {
     methods: "[String]",
     // Macros that are called and not expanded, as written.
     macros: "[String]",
-    // Paths, as written, that lead to other packages.
+    // Paths, as written, that lead to the standard library.
     outside: "[String]",
     // The cause, such as "of a trait", and the path, which is empty for "unread code": that cannot be read at all.
     others: "[[String]]",
 });
+
+// A name in code that leads to a dependency. One row has all places where the owner uses it in the same way.
+define_schema!(BodyOutsideSchema {
+    "body_outside" keyed_by [position],
+    owner_id: "Uuid",
+    position: "Int",
+    owner_kind: "String",
+    // As in `body_link`.
+    kind: "String",
+    // Written in full, as in `outside_name`. There are several only if more than one glob import can give the name.
+    paths: "[[String]]",
+    places: "[[Int; 2]]",
+});
+
+// The item of another package that a row of `body_outside` leads to. Made when packages are linked.
+define_schema!(BodyOutsideLinkSchema {
+    "body_outside_link" keyed_by [position],
+    owner_id: "Uuid",
+    target_id: "Uuid",
+    position: "Int",
+    // As in `body_link`.
+    target_kind: "String",
+});
+
+// Why a row of `body_outside` has no link. The columns are those of `outside_gap`.
+define_schema!(BodyOutsideGapSchema {
+    "body_outside_gap" keyed_by [position],
+    owner_id: "Uuid",
+    position: "Int",
+    cause: "String",
+    detail: "String?",
+    reached_id: "Uuid?",
+});
+
+// The `pub` items of the types and traits in `exported_name`: what `Lamp::name` can mean in other packages. There are
+// several of a name if impls for different arguments have it.
+define_schema!(ExportedMemberSchema {
+    "exported_member" keyed_by [name, position],
+    // The struct, enum, union or trait, or an alias that leads to it.
+    owner_id: "Uuid",
+    name: "String",
+    position: "Int",
+    item_id: "Uuid",
+    // The table that has the item.
+    item_table: "String",
+});
+
+/// The tables with the items that a name in code can lead to, each with its name in `target_kind`.
+pub const TARGET_TABLES: [(&str, &str); 8] = [
+    (FunctionNodeSchema::SCHEMA.relation, "Function"),
+    (MethodNodeSchema::SCHEMA.relation, "Method"),
+    (ConstNodeSchema::SCHEMA.relation, "Const"),
+    (AssocConstNodeSchema::SCHEMA.relation, "AssocConst"),
+    (StaticNodeSchema::SCHEMA.relation, "Static"),
+    (StructNodeSchema::SCHEMA.relation, "Struct"),
+    (UnionNodeSchema::SCHEMA.relation, "Union"),
+    (VariantNodeSchema::SCHEMA.relation, "Variant"),
+];
+
+pub(super) fn create_body_tables(db: &Db<MemStorage>) -> Result<(), TransformError> {
+    BodyLinkSchema::create_and_insert_schema(db)?;
+    BodyGapSchema::create_and_insert_schema(db)?;
+    BodyOutsideSchema::create_and_insert_schema(db)?;
+    BodyOutsideLinkSchema::create_and_insert_schema(db)?;
+    BodyOutsideGapSchema::create_and_insert_schema(db)?;
+    ExportedMemberSchema::create_and_insert_schema(db)
+}

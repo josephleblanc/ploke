@@ -22,7 +22,7 @@ fn parse_in(edition: &str, text: &str) -> ParserOutput {
 fn reports(output: &ParserOutput) -> Vec<BodyReport<'_>> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let found = resolve_types_and_bodies(graph, &output.module_trees);
-    found.expect("bodies").1
+    found.expect("bodies").1.bodies
 }
 
 /// The byte at which each item starts.

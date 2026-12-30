@@ -469,7 +469,8 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         Some((name_of(&file)?, format!("{first}-{last}")))
     };
     let found = resolve_types_and_bodies(&graph, std::slice::from_ref(tree));
-    let (_, reports) = found.map_err(|e| failed(&package, e))?;
+    let (_, code) = found.map_err(|e| failed(&package, e))?;
+    let reports = code.bodies;
     // Also the files of tests and examples
     let modules: HashMap<_, _> = graph.modules().iter().map(|node| (node.id, node)).collect();
     let links = trees.iter().flat_map(|tree| tree.tree_relations());

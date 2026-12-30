@@ -146,10 +146,7 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     TypeContainsSchema::create_and_insert_schema(db)?;
 
     #[cfg(feature = "body_uses")]
-    {
-        body_uses::BodyLinkSchema::create_and_insert_schema(db)?;
-        body_uses::BodyGapSchema::create_and_insert_schema(db)?;
-    }
+    body_uses::create_body_tables(db)?;
 
     // -- between packages --
     packages::create_package_tables(db)?;

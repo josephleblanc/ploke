@@ -4,15 +4,17 @@
 //! with that cause. `Lamp::new` is the one item `new` of the impls of `Lamp` without a trait, as in rustc, where these
 //! come before the items of traits. With none, a trait must have it, and which one is not decided here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use super::super::unresolved::outside::OutsidePath;
 use super::*;
 use crate::parser::bodies::{Body, BodyOwnerId, BodyPlace, BodyUse, PathStart, UseKind, Wanted};
 use crate::parser::nodes::{
     EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MethodNodeId, StructNodeId, TraitNode,
     TraitNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
 };
+use crate::parser::types::VisibilityKind;
 
 /// An alias of an alias, and so on. rustc refuses one that leads to itself.
 const MAX_ALIASES: usize = 64;
@@ -80,6 +82,9 @@ pub struct BodyGap<'g> {
 pub enum BodyCause {
     /// The same as for a type or an import.
     Name(Cause),
+    /// It leads to a dependency, or may do so through a glob import. These are all that it can mean, each in full, as in
+    /// `outside_name`. What is there is looked up when both packages are stored.
+    Dependency(Vec<OutsidePath>),
     /// `x.glow()`, `T::new()` or `<[u8]>::len`.
     NeedsTypes,
     /// The type has no such item of its own, so it is one of a trait.
@@ -97,6 +102,7 @@ impl BodyCause {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Name(cause) => cause.label(),
+            Self::Dependency(_) => "dependency",
             Self::NeedsTypes => "needs types",
             Self::OfTrait => "of a trait",
             Self::Several(_) => "several",
@@ -155,6 +161,22 @@ impl From<BodyTargetId> for AnyNodeId {
 }
 
 type Found = Result<BodyTargetId, BodyCause>;
+
+/// A `pub` item of a type or trait of the library: what `Lamp::name` can mean in other packages.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Member {
+    /// The type or trait, or an alias that leads to it.
+    pub of: PrimaryNodeId,
+    pub name: String,
+    pub target: BodyTargetId,
+}
+
+/// What the code of a package names, and what it has for the code of others.
+pub struct CodeReport<'g> {
+    pub bodies: Vec<BodyReport<'g>>,
+    /// Sorted by type and name. A name has several if impls for different arguments have it.
+    pub members: Vec<Member>,
+}
 
 /// A type or trait with items of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -421,6 +443,31 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
         })
     }
 
+    /// Adds to `cause`, for which `path` has no link in the package, where it leads in dependencies.
+    fn may_be_outside(
+        &self,
+        site: &Site<'r>,
+        path: &[String],
+        namespace: Namespace,
+        cause: BodyCause,
+    ) -> Result<BodyCause, SynParserError> {
+        let may_be_outside = matches!(
+            cause,
+            BodyCause::Name(
+                Cause::OtherCrate(_) | Cause::ThroughImport(_) | Cause::MaybeFromGlob { .. }
+            )
+        );
+        if !may_be_outside {
+            return Ok(cause);
+        }
+        let names = &self.names.names;
+        let paths = names.outside(site.user, path, None, &[namespace])?;
+        Ok(match paths.is_empty() {
+            true => cause,
+            false => BodyCause::Dependency(paths),
+        })
+    }
+
     /// What `path` means outside the scopes of the code.
     fn item_named(
         &self,
@@ -452,13 +499,19 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
                     });
                 }
             }
-            return Ok(match only_one(found) {
-                Some(found) if !is_outside => found,
-                _ => Err(self.explain(site, path)),
-            });
+            return match only_one(found) {
+                Some(found) if !is_outside => Ok(found),
+                _ => {
+                    let cause = self.explain(site, path);
+                    self.may_be_outside(site, path, namespace, cause).map(Err)
+                }
+            };
         }
-        let of = self.type_named(site, of)?;
-        Ok(match of.and_then(|of| self.follow(of)) {
+        let of = match self.type_named(site, of)? {
+            Ok(of) => of,
+            Err(cause) => return self.may_be_outside(site, path, namespace, cause).map(Err),
+        };
+        Ok(match self.follow(of) {
             Ok(of) => self.member(of, name).unwrap_or(Err(BodyCause::OfTrait)),
             Err(cause) => Err(cause),
         })
@@ -673,6 +726,57 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
         Ok((!makes_name).then_some(found))
     }
 
+    /// What `member` finds, of all types and traits. As in rustc, an item that others cannot see is as if it were not there.
+    fn members(&self) -> Vec<Member> {
+        let mut own: HashMap<Holder, Vec<(&str, BodyTargetId)>> = HashMap::new();
+        for node in self.items.traits.values() {
+            let members = members_of(&node.methods, &node.assoc_consts);
+            own.insert(Holder::Trait(node.id), members.collect());
+        }
+        for node in self.items.enums.values() {
+            let variants = node.variants.iter();
+            let variants = variants.map(|node| (&node.name[..], BodyTargetId::Variant(node.id)));
+            own.insert(Holder::Enum(node.id), variants.collect());
+        }
+        for node in self.names.graph.impls() {
+            let (Some(Ok(holder)), None) = (self.own.headers.get(&node.id), node.trait_type) else {
+                continue;
+            };
+            let methods = node.methods.iter();
+            let methods = methods.filter(|node| node.visibility == VisibilityKind::Public);
+            let methods = methods.map(|node| (&node.name[..], BodyTargetId::Method(node.id)));
+            let consts = node.assoc_consts.iter();
+            let consts = consts.filter(|node| node.visibility == VisibilityKind::Public);
+            let consts = consts.map(|node| (&node.name[..], BodyTargetId::AssocConst(node.id)));
+            own.entry(*holder)
+                .or_default()
+                .extend(methods.chain(consts));
+        }
+        // A variant hides an item of the same name
+        for (holder, members) in &mut own {
+            if let Holder::Enum(_) = holder {
+                let is_variant = |id: &BodyTargetId| matches!(id, BodyTargetId::Variant(_));
+                let variants = members.iter().filter(|(_, id)| is_variant(id));
+                let variants: HashSet<_> = variants.map(|(name, _)| *name).collect();
+                members.retain(|(name, id)| is_variant(id) || !variants.contains(name));
+            }
+        }
+        let aliases = self.own.aliases.iter();
+        let aliases = aliases.filter_map(|(id, end)| Some(((*id).into(), *end.as_ref().ok()?)));
+        let holders = own.keys().map(|holder| ((*holder).into(), *holder));
+        let mut members = Vec::new();
+        for (of, holder) in aliases.chain(holders) {
+            let own = own.get(&holder).into_iter().flatten();
+            members.extend(own.map(|(name, target)| Member {
+                of,
+                name: name.to_string(),
+                target: *target,
+            }));
+        }
+        members.sort_unstable();
+        members
+    }
+
     /// One report for each of `bodies`, in the same order. `None` for code that is not in this target.
     fn report<'g>(
         &self,
@@ -716,6 +820,17 @@ impl<'r, 'a> BodyResolver<'r, 'a> {
     }
 }
 
+impl From<Holder> for PrimaryNodeId {
+    fn from(id: Holder) -> Self {
+        match id {
+            Holder::Struct(id) => id.into(),
+            Holder::Enum(id) => id.into(),
+            Holder::Union(id) => id.into(),
+            Holder::Trait(id) => id.into(),
+        }
+    }
+}
+
 fn holder(id: PrimaryNodeId) -> Option<Holder> {
     Some(match id {
         PrimaryNodeId::Struct(id) => Holder::Struct(id),
@@ -730,7 +845,7 @@ fn holder(id: PrimaryNodeId) -> Option<Holder> {
 pub fn resolve_types_and_bodies<'g>(
     graph: &'g ParsedCodeGraph,
     trees: &[ModuleTree],
-) -> Result<(Vec<TypeRelationReport>, Vec<BodyReport<'g>>), SynParserError> {
+) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
     let index = GraphIndex::new(graph);
     let mut items = ItemIndex {
         enums: HashMap::new(),
@@ -770,5 +885,9 @@ pub fn resolve_types_and_bodies<'g>(
             }
         }
     }
-    Ok((types, all.into_iter().flatten().collect()))
+    let code = CodeReport {
+        bodies: all.into_iter().flatten().collect(),
+        members: library_items.map_or_else(Vec::new, |library| library.members()),
+    };
+    Ok((types, code))
 }

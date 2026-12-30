@@ -203,7 +203,7 @@ fn write_graph(
         TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
     })?;
     #[cfg(feature = "body_uses")]
-    let (reports, bodies) = reports;
+    let (reports, code) = reports;
     for (tree, report) in trees.iter().zip(reports) {
         outside.add(tree, &report);
         for unresolved in tree.unresolved_imports() {
@@ -216,11 +216,11 @@ fn write_graph(
     }
     type_relations.sort_unstable();
     type_relations.dedup();
-    #[cfg(feature = "body_uses")]
-    body_uses::transform_body_uses(db, bodies)?;
     let exports = exports_of_library(&parsed_graph, trees).map_err(|err| {
         TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
     })?;
+    #[cfg(feature = "body_uses")]
+    body_uses::transform_code(db, code, exports.as_ref())?;
 
     let mut code_graph = parsed_graph.graph;
     // The links that only the trees have: from `mod name;` to its file, and from items to imports.
