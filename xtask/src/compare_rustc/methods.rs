@@ -269,10 +269,7 @@ pub(super) fn with_graph<T>(
     read: impl FnOnce(&ParsedCodeGraph, &[ModuleTree], &ModuleTree) -> Result<T, XtaskError>,
 ) -> Result<T, XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
-    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| error(&e))?;
-    let trees = output.extract_module_trees();
-    let graph = output.extract_merged_graph();
-    let graph = graph.ok_or_else(|| error(&"no graph"))?;
+    let (graph, trees) = super::asked::graph_of(copy)?;
     let tree = graph.library_tree(&trees);
     read(&graph, &trees, tree.ok_or_else(|| error(&"no library"))?)
 }

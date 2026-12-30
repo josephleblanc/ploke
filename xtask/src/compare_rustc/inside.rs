@@ -180,6 +180,8 @@ fn without_self(text: &str, own: &str, of_trait: Option<&str>) -> String {
         all += &match (is_path, of_trait) {
             (true, Some(of_trait)) if !is_name => format!("<{own} as {of_trait}>"),
             (true, None) if !is_name => format!("<{own}>"),
+            // `&(dyn Shape + Send)`
+            _ if own.starts_with("dyn") && own.contains('+') => format!("({own})"),
             _ => own.to_string(),
         };
     }
@@ -495,7 +497,15 @@ impl Own {
         for ty in written {
             types.push(ty.clone());
             if dice.one_in(3) {
-                types.push(dice.pick(&FORMS).replace("{}", ty));
+                // `&(dyn Shape + Send)`
+                let has_plus =
+                    ty.contains('+') && (ty.starts_with("dyn") || ty.starts_with("impl"));
+                let inner = if has_plus {
+                    format!("({ty})")
+                } else {
+                    ty.clone()
+                };
+                types.push(dice.pick(&FORMS).replace("{}", &inner));
             }
         }
         // In another order, so that the first few are not those with the same name.

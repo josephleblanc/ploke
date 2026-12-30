@@ -661,9 +661,20 @@ fn judge(
     Ok(verdicts)
 }
 
-fn graph_of(copy: &Path) -> Result<(ParsedCodeGraph, Vec<ModuleTree>), XtaskError> {
+pub(super) fn graph_of(copy: &Path) -> Result<(ParsedCodeGraph, Vec<ModuleTree>), XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
-    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| error(&e))?;
+    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| {
+        // The line is one of our questions, and is gone when somebody reads this.
+        let text = e.to_string();
+        let place = text.rsplit_once("(file: ").and_then(|(_, place)| {
+            let (file, line) = place.trim_end().trim_end_matches(')').rsplit_once(':')?;
+            Some((std::fs::read_to_string(file).ok()?, line.parse().ok()?))
+        });
+        let line = place.and_then(|(code, line): (String, usize)| {
+            code.lines().nth(line - 1).map(str::to_string)
+        });
+        error(&format!("{text}\n{}", line.unwrap_or_default()))
+    })?;
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph();
     Ok((graph.ok_or_else(|| error(&"no graph"))?, trees))
@@ -949,6 +960,14 @@ impl<'q, 'a> Asker<'q, 'a> {
                 Answer::Yes(_) => {}
                 Answer::No => return Ok(Said::Lacks),
                 Answer::Undecided(doubts) => return Ok(self.open(impls, &doubts)),
+            }
+            // The type alone does not say whether it has no value or whether that is not known.
+            let is_itself = Goal::Equal((**of).clone(), value.clone());
+            if let Err(doubts) = impls.hold(known, &[is_itself])? {
+                return Ok(self.open(impls, &doubts));
+            }
+            if impls.normal(known, &value)? != value {
+                return Ok(Said::Open("too deep".to_string()));
             }
         }
         let text = self.text(impls, &node.generic_params, &value);
