@@ -16,16 +16,20 @@ use super::{
     ImplDef, ImplKey, Missing,
     ty::{Arg, AssocOf, Const, Goal, Leaf, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
-use crate::{error::SynParserError, resolve::unresolved::BUILTIN_TYPES};
+use crate::resolve::unresolved::BUILTIN_TYPES;
 
+mod file;
 mod index;
 mod make;
 mod names;
+mod stored;
 #[cfg(test)]
 mod tests;
 mod tree;
 
+pub use file::Unfit;
 use index::Index;
+use stored::List;
 use tree::{NamedItem, Tree};
 
 /// Names of the prelude that are declared in a module.
@@ -129,8 +133,8 @@ impl Param {
 }
 
 /// A function or method.
-struct KnownFn {
-    name: String,
+pub(super) struct KnownFn {
+    pub(super) name: String,
     params: Vec<Param>,
     asks: Vec<Goal>,
     /// The type of `self`. `None` for a function such as `default`.
@@ -186,8 +190,8 @@ struct KnownConst {
 
 /// What an impl has besides its header.
 #[derive(Default)]
-struct Items {
-    methods: Vec<KnownFn>,
+pub(super) struct Items {
+    pub(super) methods: Vec<KnownFn>,
     consts: Vec<KnownConst>,
 }
 
@@ -202,7 +206,7 @@ pub(super) struct KnownTrait {
     pub(super) home: Home,
     params: Vec<Param>,
     above: Vec<Goal>,
-    methods: Vec<KnownFn>,
+    pub(super) methods: Vec<KnownFn>,
     consts: Vec<KnownConst>,
     assoc: HashMap<String, AssocType>,
     /// Types for which `x.name()` does not find its methods before edition 2021 or 2024.
@@ -219,14 +223,14 @@ pub(super) struct Known {
     /// Whether it is made from the source, so that what is not in it is not in `std`.
     is_whole: bool,
     index: Index,
-    pub(super) types: Vec<KnownType>,
-    pub(super) traits: Vec<KnownTrait>,
-    pub(super) impls: Vec<ImplDef>,
+    pub(super) types: List<KnownType>,
+    pub(super) traits: List<KnownTrait>,
+    pub(super) impls: List<ImplDef>,
     /// Those of each impl, in the same order. The file does not have them.
-    items: Vec<Items>,
-    functions: Vec<(Home, String, KnownFn)>,
+    pub(super) items: List<Items>,
+    functions: List<(Home, String, KnownFn)>,
     /// Consts and statics.
-    consts: Vec<(Home, String, KnownConst)>,
+    consts: List<(Home, String, KnownConst)>,
     type_paths: HashMap<String, StdId>,
     trait_paths: HashMap<String, StdId>,
     /// The names in each module. The file has none.
@@ -234,7 +238,7 @@ pub(super) struct Known {
     /// What could not be read, with how often.
     open: BTreeMap<String, usize>,
     /// The name of each parameter, by the number in [`ParamKey::Std`].
-    params: Vec<String>,
+    params: List<String>,
 }
 
 pub(super) fn known() -> &'static Known {
@@ -245,12 +249,7 @@ pub(super) fn known() -> &'static Known {
 pub struct StdRecord(pub(super) Known);
 
 impl StdRecord {
-    /// `sources`: `core`, `alloc` and `std`, or others in their place. Each can use those before it.
-    pub fn of(sources: &[make::Source<'_>]) -> Result<Self, SynParserError> {
-        make::record_of(sources).map(Self)
-    }
-
-    /// What it has, for whoever checks it.
+    /// What it has, for whoever checks it. That reads all of it.
     pub fn counts(&self) -> Vec<(&'static str, usize)> {
         let known = &self.0;
         let methods = known.items.iter().map(|items| items.methods.len());
@@ -501,7 +500,7 @@ impl Known {
                 known.add_impl(node);
             }
         }
-        known.index = Index::of(&known.impls, &[]);
+        known.index = Index::of(&known.impls, known.traits.len());
         known
     }
 

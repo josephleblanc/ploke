@@ -1,6 +1,6 @@
 //! Where an impl or a method of the standard library can be. There are thousands of them, and almost none fits.
 
-use std::collections::{BTreeMap, HashMap};
+use std::{collections::BTreeMap, sync::Arc};
 
 use super::{
     super::{
@@ -8,6 +8,7 @@ use super::{
         ty::{StdId, TraitKey, TraitRef, Ty, TypeKey},
     },
     Items, StdItem,
+    stored::{Bytes, In, List, Out, Stored, stored},
 };
 
 /// The outermost layer of a type. Two types with different ones are never the same.
@@ -55,7 +56,21 @@ impl Head {
     }
 }
 
-struct ByHead<T> {
+stored!(enum Head {
+    0 = Item(id),
+    1 = Builtin(name),
+    2 = Reference(is_mutable),
+    3 = Pointer(is_mutable),
+    4 = Slice,
+    5 = Array,
+    6 = Tuple(len),
+    7 = Function,
+    8 = Never,
+    9 = Object,
+    10 = Other,
+});
+
+pub(super) struct ByHead<T> {
     of_any: Vec<T>,
     by_head: BTreeMap<Head, Vec<T>>,
 }
@@ -65,6 +80,21 @@ impl<T> Default for ByHead<T> {
         Self {
             of_any: Vec::new(),
             by_head: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T: Stored> Stored for ByHead<T> {
+    fn put(&self, to: &mut Out) {
+        let Self { of_any, by_head } = self;
+        of_any.put(to);
+        by_head.put(to);
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        Self {
+            of_any: Stored::take(from),
+            by_head: Stored::take(from),
         }
     }
 }
@@ -91,26 +121,42 @@ impl<T: Copy + Ord> ByHead<T> {
 
 #[derive(Default)]
 pub(super) struct Index {
-    /// The impls of each trait.
-    impls: HashMap<StdId, ByHead<u32>>,
-    /// What impls without a trait have, by its name.
-    items: HashMap<String, ByHead<StdItem>>,
+    /// The impls of each trait, by its number.
+    pub(super) impls: List<ByHead<u32>>,
+    /// What impls without a trait have, by the number of its name in the bytes.
+    pub(super) items: List<ByHead<StdItem>>,
+    /// Those of a stored record. The hand-written table has no such items.
+    pub(super) names: Option<Arc<Bytes>>,
 }
 
 impl Index {
-    pub(super) fn of(impls: &[ImplDef], items: &[Items]) -> Self {
-        let mut index = Self::default();
+    /// Without the items, which have a place only by the numbers of their names.
+    pub(super) fn of(impls: &List<ImplDef>, traits: usize) -> Self {
+        let mut by_trait: Vec<ByHead<u32>> = (0..traits).map(|_| ByHead::default()).collect();
         for (def, at) in impls.iter().zip(0..) {
-            if let Some(TraitRef { key, .. }) = &def.of_trait {
-                if let TraitKey::Std(id) = key {
-                    let same = index.impls.entry(*id).or_default();
-                    same.add(&def.self_type, at);
-                }
+            if let Some(TraitRef { key, .. }) = &def.of_trait
+                && let TraitKey::Std(StdId(id)) = key
+            {
+                by_trait[*id as usize].add(&def.self_type, at);
+            }
+        }
+        Self {
+            impls: by_trait.into(),
+            ..Self::default()
+        }
+    }
+
+    /// What impls without a trait have, for each of `names`, which are sorted.
+    pub(super) fn items_by(
+        names: &[String],
+        impls: &List<ImplDef>,
+        items: &List<Items>,
+    ) -> List<ByHead<StdItem>> {
+        let mut by_name: Vec<ByHead<StdItem>> = names.iter().map(|_| ByHead::default()).collect();
+        for ((def, own), at) in impls.iter().zip(items.iter()).zip(0..) {
+            if def.of_trait.is_some() {
                 continue;
             }
-            let Some(own) = items.get(at as usize) else {
-                continue;
-            };
             let methods = own.methods.iter().zip(0..);
             let methods = methods.filter(|(own, _)| own.is_public);
             let methods = methods.map(|(own, of)| (&own.name, StdItem::OfImpl(at, of)));
@@ -118,22 +164,23 @@ impl Index {
             let consts = consts.filter(|(own, _)| own.is_public);
             let consts = consts.map(|(own, of)| (&own.name, StdItem::ConstOfImpl(at, of)));
             for (name, item) in methods.chain(consts) {
-                let same = index.items.entry(name.clone()).or_default();
-                same.add(&def.self_type, item);
+                // The first time, the names are not known yet.
+                if let Ok(number) = names.binary_search(name) {
+                    by_name[number].add(&def.self_type, item);
+                }
             }
         }
-        index
+        by_name.into()
     }
 
     /// The impls of the trait that can be about `ty`, or all of them.
     pub(super) fn impls(&self, id: StdId, ty: Option<&Ty>) -> Vec<u32> {
-        self.impls.get(&id).map_or(Vec::new(), |of| of.about(ty))
+        self.impls[id.0 as usize].about(ty)
     }
 
     /// What impls without a trait can give `ty` as `name`.
     pub(super) fn items(&self, ty: &Ty, name: &str) -> Vec<StdItem> {
-        self.items
-            .get(name)
-            .map_or(Vec::new(), |of| of.about(Some(ty)))
+        let number = self.names.as_ref().and_then(|names| names.number_of(name));
+        number.map_or(Vec::new(), |at| self.items[at].about(Some(ty)))
     }
 }

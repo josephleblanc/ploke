@@ -228,6 +228,13 @@ impl<'a> Impls<'a> {
 }
 
 impl StdRecord {
+    /// The names of all methods, some of them several times. That reads all of it.
+    pub fn method_names(&self) -> impl Iterator<Item = &str> {
+        let of_impls = self.0.items.iter().flat_map(|items| &items.methods);
+        let of_traits = self.0.traits.iter().flat_map(|of| &of.methods);
+        of_impls.chain(of_traits).map(|own| &own.name[..])
+    }
+
     /// The path of each public trait, how many parameters it has, and the names of its associated types.
     pub fn traits(&self) -> impl Iterator<Item = (String, usize, Vec<&str>)> {
         let traits = self.0.traits.iter();

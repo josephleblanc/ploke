@@ -9,17 +9,25 @@ use super::super::{
     CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
     solve::Solver,
 };
+use super::{Known, Unfit, stored::VERSION};
 use crate::{
-    parser::{graph::GraphAccess, std_source::tests::small},
+    parser::{
+        graph::GraphAccess,
+        std_source::{StdSource, StdVersion, md5::md5, tests::small},
+    },
     try_run_phases_and_merge,
 };
 
-static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
-    let (_folder, source) = small(&[
+fn small_source() -> (tempfile::TempDir, StdSource) {
+    small(&[
         ("core", include_str!("small/core.rs")),
         ("alloc", include_str!("small/alloc.rs")),
         ("std", include_str!("small/std.rs")),
-    ]);
+    ])
+}
+
+static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
+    let (_folder, source) = small_source();
     let packages = ["core", "alloc", "std"].map(|name| {
         let package = source.read(name);
         package.unwrap_or_else(|error| panic!("{error}")).output
@@ -321,6 +329,73 @@ fn traits_with_impls_of_the_compiler_stay_open() {
             holds("tells")
         );
     });
+}
+
+/// If this fails, the record of the same source has another content or form than before. Then files that were made before
+/// must not be used any more: increase `VERSION` in `stored.rs`, and put the new sum here.
+#[test]
+fn a_record_of_another_form_has_another_version() {
+    let bytes = SMALL.0.to_bytes().expect("only items of `std`");
+    let sum: String = md5(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!((VERSION, &sum[..]), (1, "3a9cff0ca721eb8369d93b47d88a7a73"));
+}
+
+#[test]
+fn a_record_is_the_same_after_it_was_a_file() {
+    let bytes = SMALL.0.to_bytes().expect("only items of `std`");
+    let again = Known::from_bytes(bytes.clone());
+    assert!(again.to_bytes().expect("only items of `std`") == bytes);
+}
+
+#[test]
+fn a_file_that_does_not_fit_is_not_used() {
+    let (folder, source) = small_source();
+    let cache = folder.path().join("cache");
+    let version = StdVersion {
+        release: "1.2.3".to_string(),
+        commit: "abc".to_string(),
+        target: "x86".to_string(),
+    };
+    let load = |version: &StdVersion| StdRecord::load(&cache, version).expect("a folder");
+    assert!(matches!(load(&version), Err(Unfit::Missing)));
+    let made = StdRecord::load_or_make(&cache, &version, || Ok(source.clone()));
+    made.unwrap_or_else(|error| panic!("{error}"));
+    assert!(load(&version).is_ok());
+    let again = StdRecord::load_or_make(&cache, &version, || panic!("it is there"));
+    assert!(again.is_ok());
+
+    // One bit, a part that is missing, and the file of another version under this name
+    let path = cache.join(format!("1.2.3-abc-x86-{VERSION}"));
+    let good = std::fs::read(&path).expect("the file");
+    let mut changed = good.clone();
+    *changed.last_mut().expect("a byte") ^= 1;
+    let other = String::from_utf8_lossy(&good[..20]).replace("1.2.3", "1.2.4");
+    let other = [other.as_bytes(), &good[20..]].concat();
+    for bad in [
+        &changed[..],
+        &good[..good.len() - 1],
+        &good[..9],
+        &other[..],
+        b"",
+    ] {
+        std::fs::write(&path, bad).expect("the file");
+        assert!(matches!(load(&version), Err(Unfit::Other(_))));
+    }
+    let again = StdRecord::load_or_make(&cache, &version, || Ok(source.clone()));
+    assert!(again.is_ok() && load(&version).is_ok());
+
+    // The source of another rustc
+    let later = StdVersion {
+        commit: "abd".to_string(),
+        ..version
+    };
+    let wrong = StdRecord::load_or_make(&cache, &later, || Ok(source));
+    let error = wrong.err().expect("another commit").to_string();
+    assert_eq!(error, "the source is that of rustc abc, and not of abd");
+    assert!(matches!(load(&later), Err(Unfit::Missing)));
 }
 
 /// Items of each of the three packages, with all that is declared of them.

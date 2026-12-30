@@ -287,8 +287,8 @@ impl<'i, 'a> Maker<'i, 'a> {
             }
         }
         known.is_whole = true;
-        known.index = Index::of(&known.impls, &known.items);
-        known.params = self.param_names()?;
+        known.index = Index::of(&known.impls, known.traits.len());
+        known.params = self.param_names()?.into();
         known.open = self.open.into_inner();
         Ok(known)
     }

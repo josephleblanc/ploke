@@ -8,7 +8,7 @@ mod attributes;
 mod forms;
 mod gaps;
 mod library;
-mod md5;
+pub(crate) mod md5;
 mod names;
 
 use std::collections::BTreeSet;
@@ -50,12 +50,60 @@ pub enum StdError {
     Compiler(String),
     #[error("the compiled library is not made from what was read: {}", .0.join("\n"))]
     OtherSource(Vec<String>),
+    #[error("the source is that of rustc {found}, and not of {expected}")]
+    OtherVersion { expected: String, found: String },
     #[error("`{0}` is no package with a library")]
     NoLibrary(PathBuf),
     #[error(transparent)]
     Package(#[from] Box<DiscoveryError>),
     #[error(transparent)]
     Parse(#[from] Box<SynParserError>),
+}
+
+impl StdError {
+    pub(crate) fn at(path: &Path, error: impl std::fmt::Display) -> Self {
+        Self::File {
+            path: path.to_path_buf(),
+            error: error.to_string(),
+        }
+    }
+}
+
+/// The toolchain and target that a standard library belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StdVersion {
+    /// `1.101.0`
+    pub release: String,
+    /// The commit of Rust's repository. A nightly rustc has the same release for weeks.
+    pub commit: String,
+    pub target: String,
+}
+
+impl StdVersion {
+    /// Runs `rustc -vV`. Without a `target` it is the system that rustc runs on.
+    pub fn ask(rustc: &Path, target: Option<&str>) -> Result<Self, StdError> {
+        let error = |error: String| StdError::Compiler(error);
+        let done = Command::new(rustc).arg("-vV").stdin(Stdio::null()).output();
+        let done = done.map_err(|e| error(e.to_string()))?;
+        let text = String::from_utf8_lossy(&done.stdout);
+        let value = |name: &str| text.lines().find_map(|line| line.strip_prefix(name));
+        // The parts become the name of a file. A rustc that is built by hand can have the commit `unknown`.
+        let plain = |name: &str, value: Option<&str>| {
+            let is_plain = |value: &&str| {
+                let mut signs = value.chars();
+                *value != "unknown"
+                    && !value.is_empty()
+                    && signs.all(|sign| sign.is_ascii_alphanumeric() || "-_.".contains(sign))
+            };
+            let plain = value.filter(is_plain).map(str::to_string);
+            plain.ok_or_else(|| error(format!("{name} {value:?} in {text:?}")))
+        };
+        Ok(Self {
+            release: plain("release", value("release: "))?,
+            commit: plain("commit", value("commit-hash: "))?,
+            target: plain("target", target.or_else(|| value("host: ")))?,
+        })
+    }
 }
 
 /// The rustc that the source belongs to, as it answers for one target.
@@ -133,6 +181,8 @@ pub struct StdPackage {
     pub output: ParserOutput,
     /// The files that it is made of, from the root of Rust's repository: `library/core/src/lib.rs`.
     pub files: BTreeSet<String>,
+    /// The commit of Rust's repository that the compiled library was made from.
+    pub commit: String,
 }
 
 /// The source of the standard library.
@@ -180,18 +230,19 @@ impl StdSource {
             format!("library/{}", parts.join("/"))
         });
         let names: BTreeSet<String> = names.collect();
-        self.check_files(name, &names)?;
+        let commit = self.check_files(name, &names)?;
         let output = crate::merge_parsed_files(files).map_err(Box::new)?;
         let graph = output.merged_graph.as_ref();
         gaps::check(graph.expect("the files are merged"))?;
         Ok(StdPackage {
             output,
             files: names,
+            commit,
         })
     }
 
-    /// Whether the compiled library names these files, with their content, and no others.
-    fn check_files(&self, name: &str, files: &BTreeSet<String>) -> Result<(), StdError> {
+    /// The commit of the compiled library, if it names these files, with their content, and no others.
+    fn check_files(&self, name: &str, files: &BTreeSet<String>) -> Result<String, StdError> {
         let error = |path: &Path, error: String| StdError::File {
             path: path.to_path_buf(),
             error,
@@ -208,7 +259,10 @@ impl StdSource {
             return Err(error(&self.libraries, text));
         };
         let bytes = std::fs::read(&library).map_err(|e| error(&library, e.to_string()))?;
-        let known = LibraryFiles::of(&bytes)?.sums;
+        let LibraryFiles {
+            commit,
+            sums: known,
+        } = LibraryFiles::of(&bytes)?;
         let mut wrong = Vec::new();
         for file in files {
             let path = self.folder.join(file.trim_start_matches("library/"));
@@ -222,7 +276,7 @@ impl StdSource {
         let missing = known.keys().filter(|file| !files.contains(*file));
         wrong.extend(missing.map(|file| format!("`{file}` was not read")));
         match wrong.is_empty() {
-            true => Ok(()),
+            true => Ok(commit),
             false => Err(StdError::OtherSource(wrong)),
         }
     }
@@ -391,7 +445,10 @@ pub(crate) mod tests {
         let wrong = |files: &[&str]| {
             let files = files.iter().map(|file| file.to_string()).collect();
             match source.check_files("x", &files) {
-                Ok(()) => Vec::new(),
+                Ok(commit) => {
+                    assert_eq!(commit, "abc");
+                    Vec::new()
+                }
                 Err(StdError::OtherSource(wrong)) => wrong,
                 Err(error) => panic!("{error}"),
             }

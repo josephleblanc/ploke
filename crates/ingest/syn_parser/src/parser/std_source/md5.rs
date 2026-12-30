@@ -8,7 +8,7 @@ const SHIFTS: [[u32; 4]; 4] = [
     [6, 10, 15, 21],
 ];
 
-pub(super) fn md5(text: &[u8]) -> [u8; 16] {
+pub(crate) fn md5(text: &[u8]) -> [u8; 16] {
     let mut state = [0x6745_2301_u32, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476];
     let mut whole = text.chunks_exact(64);
     for block in &mut whole {

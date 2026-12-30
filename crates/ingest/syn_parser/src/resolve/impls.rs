@@ -76,7 +76,7 @@ mod text;
 mod ty;
 mod written;
 
-pub use known::{StdItem, StdRecord};
+pub use known::{StdItem, StdRecord, Unfit};
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,

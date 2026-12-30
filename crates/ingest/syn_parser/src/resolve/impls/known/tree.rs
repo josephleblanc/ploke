@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use cargo_toml::Edition;
 
-use super::StdId;
+use super::{StdId, stored::List};
 
 /// The prelude that has all names of the others.
 pub(super) const LAST_PRELUDE: &str = "rust_2024";
@@ -23,7 +23,7 @@ pub(super) fn prelude_of(edition: Edition) -> &'static str {
 #[derive(Default)]
 pub(super) struct Tree {
     pub(super) roots: BTreeMap<String, u32>,
-    pub(super) modules: Vec<BTreeMap<String, Vec<NamedItem>>>,
+    pub(super) modules: List<BTreeMap<String, Vec<NamedItem>>>,
 }
 
 /// An item with the name that a module gives it. A name can stand for one in each namespace.
