@@ -1,10 +1,14 @@
-//! After any change, a rescan and a full index each leave the rows that a fresh index would.
+//! After any change, a rescan and a full index each leave the rows that a fresh index would, and keyword search
+//! then finds the same with the same scores.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use ploke_core::RetrievalScope;
 use ploke_db::Database;
 use ploke_tui::app_state::scan_paths_for_change_for_test;
+
+use uuid::Uuid;
 
 use super::search_after_indexing::Indexed;
 
@@ -93,6 +97,25 @@ fn assert_same_rows(label: &str, db: &Database, fresh: &Database) {
     }
 }
 
+/// What keyword search finds for some words, with the bits of the scores. Equal scores come in any order.
+async fn hits(indexed: &Indexed) -> Vec<BTreeSet<(Uuid, u32)>> {
+    let rag = indexed.state.rag.as_ref().expect("rag service");
+    let mut all = Vec::new();
+    for query in [
+        "lamp",
+        "glow",
+        "doomed",
+        "pub fn other",
+        "const u8",
+        "added helper",
+    ] {
+        let hits = rag.search_bm25_strict(query, 1000, RetrievalScope::LoadedWorkspace);
+        let hits = hits.await.expect("keyword search").into_iter();
+        all.push(hits.map(|(id, score)| (id, score.to_bits())).collect());
+    }
+    all
+}
+
 /// Indexes a package, changes it, then compares a rescan and a full index with a fresh index.
 async fn check(label: &str, change: impl Fn(&Path)) {
     let files = [("lib.rs", LIB), ("other.rs", OTHER), ("doomed.rs", DOOMED)];
@@ -115,6 +138,11 @@ async fn check(label: &str, change: impl Fn(&Path)) {
         &rescanned.state.db,
         &fresh.state.db,
     );
+    let expected = hits(&fresh).await;
+    assert!(expected.iter().any(|found| !found.is_empty()), "{label}");
+    // As the app does after a scan.
+    rescanned.index(false).await;
+    assert_eq!(hits(&rescanned).await, expected, "{label}, rescan");
 
     reindexed.index(true).await;
     assert_same_rows(
@@ -122,6 +150,7 @@ async fn check(label: &str, change: impl Fn(&Path)) {
         &reindexed.state.db,
         &fresh.state.db,
     );
+    assert_eq!(hits(&reindexed).await, expected, "{label}, full index");
 }
 
 fn write(root: &Path, file: &str, text: &str) {

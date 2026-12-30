@@ -119,3 +119,39 @@ fn pages_have_made_and_written_items() {
         assert_eq!(names, ["desk", "floor", "wall", "written"], "{size}");
     }
 }
+
+/// The indexer lists all items once, and then reads each batch by its IDs.
+#[test]
+fn made_items_wait_for_an_embedding_with_their_text() {
+    let (_folder, db, _file) = stored();
+    let set = db.with_active_set(|set| set.clone()).expect("the set");
+    db.ensure_embedding_relation(&set).expect("embedding table");
+    let pending = db.list_pending().expect("listed");
+    let batch = db.read_pending(&pending).expect("read").into_iter();
+    let functions = batch.filter(|part| part.ty == NodeType::Function);
+    let mut texts: Vec<(String, String)> = functions
+        .flat_map(|part| part.into_items())
+        .map(|item| match item {
+            ItemText::Made(item) => (item.name, item.text.split_whitespace().collect()),
+            ItemText::InFile(item) => (item.name, String::new()),
+        })
+        .collect();
+    texts.sort();
+    let made = |name: &str| format!("pubfn{name}(){{glow(stringify!({name}))}}");
+    let expected = [
+        ("desk", made("desk")),
+        ("floor", made("floor")),
+        ("wall", made("wall")),
+        // A file has its text
+        ("written", String::new()),
+    ];
+    assert_eq!(texts, expected.map(|(name, text)| (name.to_string(), text)));
+
+    let vector = vec![0.5; set.dims() as usize];
+    let vectors = pending.iter().map(|item| (item.id, vector.clone()));
+    db.update_embeddings_batch(vectors.collect())
+        .expect("embedded");
+    assert_eq!(db.list_pending().expect("listed"), []);
+    let left = db.read_pending(&pending).expect("read");
+    assert!(left.is_empty(), "embedded since they were listed: {left:?}");
+}
