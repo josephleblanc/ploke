@@ -27,6 +27,7 @@ use crate::discovery::build_script::{BuildScript, cargo_home};
 use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
+use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
 
@@ -233,11 +234,13 @@ fn is_same((path, mark): &(PathBuf, Option<Mark>)) -> bool {
     Mark::of(path) == *mark
 }
 
-/// What a build script told Cargo, and what is in the files that it wrote. Cargo can run it again.
+/// What a build script told Cargo, and what is in the files that it wrote. Cargo can run it again. With another compiler,
+/// other conditions of `rustversion` hold.
 #[derive(PartialEq, Eq)]
 struct Script {
     told: Option<BuildScript>,
     written: Vec<(PathBuf, Option<Mark>)>,
+    versions: Option<Versions>,
 }
 
 impl Script {
@@ -247,6 +250,7 @@ impl Script {
         Self {
             written: written.into_iter().map(marked).collect(),
             told,
+            versions: context.and_then(|context| context.cfg.versions().cloned()),
         }
     }
 }
@@ -301,11 +305,12 @@ impl Trail {
 }
 
 impl Package {
-    /// Whether the build script has told Cargo nothing new since this was read. `root`: where Cargo builds.
+    /// Whether the build script has told Cargo nothing new since this was read, and the compiler is the same. `root`: where Cargo builds.
     fn has_same_script(&self, root: &Path) -> bool {
         let is_same = |known: &Script, asked: &AskedFeatures| {
             let now = || library_context(&self.source.folder, asked, root).ok();
-            known.told.is_none() || *known == Script::of(now().flatten().as_ref())
+            let is_fixed = known.told.is_none() && known.versions.is_none();
+            is_fixed || *known == Script::of(now().flatten().as_ref())
         };
         let mut full = self.full_script.get().into_iter();
         is_same(&self.script, &self.asked) && full.all(|full| is_same(full, &AskedFeatures::All))

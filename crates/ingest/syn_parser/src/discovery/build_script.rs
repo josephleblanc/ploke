@@ -560,6 +560,11 @@ struct Folders {
 impl Folders {
     /// The platform of the compiler. Without `--target`, everything is built for it.
     fn host(&self) -> Option<String> {
+        self.of_compiler("host: ")
+    }
+
+    /// The rest of a line that `rustc -vV` printed when Cargo last asked it.
+    fn of_compiler(&self, start: &str) -> Option<String> {
         #[derive(Deserialize)]
         struct Info {
             outputs: HashMap<String, Output>,
@@ -574,10 +579,16 @@ impl Folders {
             let mut outputs = info.outputs.values();
             outputs.find_map(|output| {
                 let mut lines = output.stdout.lines();
-                Some(lines.find_map(|line| line.strip_prefix("host: "))?.into())
+                Some(lines.find_map(|line| line.strip_prefix(start))?.into())
             })
         })
     }
+}
+
+/// What `rustc --version` printed for the last build in `workspace`, without the `rustc` in front.
+pub(crate) fn compiler_of(workspace: &Path) -> Option<String> {
+    let folders = CargoSettings::of_process().folders(&absolute(workspace));
+    folders.ok()?.of_compiler("rustc ")
 }
 
 /// `$CARGO_HOME`, or `.cargo` in the home folder.

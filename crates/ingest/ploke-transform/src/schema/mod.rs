@@ -37,6 +37,8 @@ pub mod assoc_nodes {
 
 // --- end conditional build items ---
 
+#[cfg(feature = "body_uses")]
+pub mod body_uses;
 pub mod compilation_unit;
 pub mod crate_node;
 pub mod data_format;
@@ -145,6 +147,9 @@ pub fn create_schema_all(db: &Db<MemStorage>) -> Result<(), crate::error::Transf
     TypeUseSchema::create_and_insert_schema(db)?;
     TypeUserSchema::create_and_insert_schema(db)?;
     TypeContainsSchema::create_and_insert_schema(db)?;
+
+    #[cfg(feature = "body_uses")]
+    body_uses::create_body_tables(db)?;
 
     // -- between packages --
     packages::create_package_tables(db)?;

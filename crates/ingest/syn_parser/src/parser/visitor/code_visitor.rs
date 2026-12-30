@@ -73,6 +73,7 @@ struct FunctionItem<'a> {
     vis: &'a syn::Visibility,
     sig: &'a syn::Signature,
     body: Option<String>,
+    code: Option<&'a syn::Block>,
     span: ItemSpan,
     /// The whole item as `TokenStream` prints it.
     text: String,
@@ -152,7 +153,7 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.types.are_here {
             return false;
         }
-        let calls = super::type_calls::in_item(item, &self.state.active_cfg);
+        let calls = super::type_calls::in_item(item, &self.state.active_cfg, &self.state.decided);
         if self.state.has_types_of(&calls) {
             return false;
         }
@@ -266,6 +267,11 @@ impl<'a> CodeVisitor<'a> {
         // Pop the method's ID from the scope stack AFTER processing its types/generics
         // Use helper function for logging
         self.pop_assoc_scope(&method_name);
+        if let Some(code) = item.code {
+            let inputs = &item.sig.inputs;
+            self.state
+                .read_body(method_typed_id, item.span, inputs, code);
+        }
 
         let method_node = MethodNode {
             id: method_typed_id,
@@ -318,6 +324,7 @@ impl<'a> CodeVisitor<'a> {
                             sig: &method.sig,
                             body: (!self.state.source.is_derived())
                                 .then(|| written.body(&method.block, has_inner)),
+                            code: Some(&method.block),
                             span,
                             text: written.text,
                             block: None,
@@ -338,6 +345,7 @@ impl<'a> CodeVisitor<'a> {
                             vis: &method.vis,
                             sig: &method.sig,
                             body: None,
+                            code: None,
                             span,
                             text: method.to_token_stream().to_string(),
                             block: None,
@@ -350,6 +358,7 @@ impl<'a> CodeVisitor<'a> {
                     let common = self.assoc_item(&item.ident, &item.attrs, visibility, item);
                     let value = Some(item.expr.to_token_stream().to_string());
                     let node = self.state.assoc_const(common, &item.ty, value);
+                    self.state.read_value(node.id, node.span, &item.expr);
                     self.record_attributes(node.id, &item.attrs, &[]);
                     assoc_consts.push(node);
                 }
@@ -479,6 +488,11 @@ impl<'a> CodeVisitor<'a> {
                         tracking_hash: Some(self.state.tracking_hash_of(&written.text)),
                         cfgs: method_item_cfgs,
                     };
+                    if let Some(block) = &method.default {
+                        let inputs = &method.sig.inputs;
+                        self.state
+                            .read_body(method_node.id, method_node.span, inputs, block);
+                    }
                     methods.push(method_node);
                     self.record_attributes(method_node_id, &method.attrs, &[]);
                     // ANCHOR_END: method_from_trait_node
@@ -489,6 +503,9 @@ impl<'a> CodeVisitor<'a> {
                     let value = item.default.as_ref().map(|(_, value)| value);
                     let value = value.map(|value| value.to_token_stream().to_string());
                     let node = self.state.assoc_const(common, &item.ty, value);
+                    if let Some((_, value)) = &item.default {
+                        self.state.read_value(node.id, node.span, value);
+                    }
                     self.record_attributes(node.id, &item.attrs, &[]);
                     assoc_consts.push(node);
                 }
@@ -562,6 +579,10 @@ impl<'a> CodeVisitor<'a> {
         // Pop the function's ID from the scope stack AFTER processing types/generics
         // Use helper function for logging
         self.pop_primary_scope(&fn_name);
+        if let Some(code) = item.code {
+            let inputs = &item.sig.inputs;
+            self.state.read_body(fn_typed_id, item.span, inputs, code);
+        }
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(item.attrs);
@@ -1068,7 +1089,7 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
             return false;
         }
-        let Some(attribute) = unclear_attribute(attributes) else {
+        let Some(attribute) = unclear_attribute(attributes, &self.state.decided) else {
             return false;
         };
         if !matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union) {
@@ -1123,11 +1144,11 @@ impl<'a> CodeVisitor<'a> {
             in_extern_block: block.is_some(),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
-        if refused_derive(attrs).is_some() {
+        if refused_derive(attrs, &self.state.decided).is_some() {
             return self.refuse_derive(attrs, block.unwrap_or_default());
         }
         // An attribute macro gets the call, not what it makes.
-        let (path, kind) = match unclear_attribute(attrs) {
+        let (path, kind) = match unclear_attribute(attrs, &self.state.decided) {
             Some(attribute) => {
                 let (path_start, index) = (attribute.bytes.start, attribute.index);
                 let on = None;
@@ -1343,7 +1364,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         if let Some((kind, name, attributes)) = named_item(item)
-            && unclear_attribute(attributes).is_some()
+            && unclear_attribute(attributes, &self.state.decided).is_some()
             && super::attribute_processing::should_include_item(attributes, &self.state.active_cfg)
         {
             if self.is_renamed(kind, name, attributes, &[], item) {
@@ -1435,6 +1456,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 cfgs: item_cfgs,
             };
             let typed_macro_id = macro_node.macro_id();
+            let inputs = &func.sig.inputs;
+            self.state
+                .read_body(typed_macro_id, span, inputs, &func.block);
             self.state.code_graph.macros.push(macro_node);
             self.record_attributes(typed_macro_id, &func.attrs, &[]);
             let relation = SyntacticRelation::Contains {
@@ -1452,6 +1476,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 vis: &func.vis,
                 sig: &func.sig,
                 body: Some(body),
+                code: Some(&func.block),
                 span,
                 text: written.text,
                 block: None,
@@ -1468,11 +1493,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
         let abi = Abi::from(Some(&block.abi));
-        if refused_derive(&block.attrs).is_some() {
+        if refused_derive(&block.attrs, &self.state.decided).is_some() {
             return self.refuse_derive(&block.attrs, &[]);
         }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
-        if let Some(attribute) = unclear_attribute(&block.attrs) {
+        if let Some(attribute) = unclear_attribute(&block.attrs, &self.state.decided) {
             let range = block.span().byte_range();
             let kind = CallKind::Attribute {
                 path_start: attribute.bytes.start,
@@ -1502,6 +1527,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         vis: &item.vis,
                         sig: &item.sig,
                         body: None,
+                        code: None,
                         span,
                         text: written.text,
                         block: Some(ExternBlock {
@@ -3099,6 +3125,8 @@ use statement ident: {:?}
 
         // Convert const ID
         let typed_const_id: crate::parser::nodes::ConstNodeId = const_any_id.try_into().unwrap();
+        self.state
+            .read_value(typed_const_id, span, &item_const.expr);
 
         // Construct ConstNode directly
         let const_node = ConstNode {
@@ -3164,6 +3192,7 @@ use statement ident: {:?}
         let Some((static_id, cfgs)) = added else {
             return;
         };
+        self.state.read_value(static_id, span, &item_static.expr);
 
         // Nested items inside static initializers must hash against the static scope for the same
         // reason as consts.
@@ -3293,7 +3322,7 @@ use statement ident: {:?}
             rules,
             &provisional_effective_cfgs,
             Marks {
-                is_sure: unclear_attribute(&item_macro.attrs).is_none(),
+                is_sure: unclear_attribute(&item_macro.attrs, &self.state.decided).is_none(),
                 is_exported,
                 calls_own,
             },

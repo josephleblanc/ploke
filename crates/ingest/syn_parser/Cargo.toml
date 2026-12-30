@@ -41,6 +41,8 @@ syn_parser_macros = { path = "../../../proc_macros/syn_parser/syn_parser_macros"
 toml = { workspace = true }
 cargo_toml = { workspace = true }
 walkdir = { version = "2.4" }
+# Members of a workspace, found as Cargo finds them.
+glob = "0.3.3"
 
 # cfg handling
 parse_cfg = "4.1.1"
@@ -91,6 +93,7 @@ default = [
     "reexport",
     "not_wip_marker",
     "cfg_eval",
+    "body_uses",
     # turn off for release
     # "validate",
 ]
@@ -114,3 +117,5 @@ cfg_eval = []
 convert_keyword_2015 = []
 # Macro calls in the place of items are expanded, and what they make is in the graph.
 expand_macros = []
+# What the code of functions, consts and statics names is read, for the call graph.
+body_uses = []

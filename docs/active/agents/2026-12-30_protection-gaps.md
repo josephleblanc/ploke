@@ -19,7 +19,7 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 
 **Forbidden depends on the place** (the owner, 2026-12-30): inside the protected part of the graph, reaching a low-level function is allowed. Where it cannot be told there what is reached, nothing is refused, but the owner sees it.
 
-**Today no such claim can be made.** The graph has no check of this kind. The call graph is on a branch, switched off, and knows calls by name only.
+**Today no such claim can be made.** A first check measures how far away it is (`check-reach`, below) and blocks nothing. The call graph is on a branch, switched off, and knows calls by name only.
 
 ## How to read the tables
 
@@ -30,15 +30,16 @@ A finished claim has this form: **"No child that passes the check can do X, prov
 
 | # | Gap | Today | How it closes | End |
 |---|---|---|---|---|
-| R1 | **Method calls.** Which `x.run()` is meant depends on the type of `x` | 138,458 of 221,626 written calls in ploke with its tests (62.5%). In work (`wren/m-calls`, `wren/m-traits`) | Types of expressions, trait resolution | Closed or refused |
-| R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded | Added from the types, compared with rustc's MIR | Closed |
+| R1 | **Method calls.** Which `x.run()` is meant depends on the type of `x` | 144,289 of 230,056 written calls in ploke with its tests (62.7%). In work (`wren/m-calls`, `wren/m-traits`) | Types of expressions, trait resolution | Closed or refused |
+| R2 | **Calls nobody writes:** `Drop`, `Deref`, operators, `?`, `for`, `.await` | Not recorded. By a text search in ploke, tests included: 11,600 `?`, 4,600 `.await`, 3,700 `for`; they can run 262 `From`, 44 `Drop`, 32 `Deref`, 51 iterators, 147 operators of ours | Added from the types, compared with rustc's MIR | Closed |
 | R3 | **Function values:** function pointers, closures, `dyn Trait` | Not followed | Each function whose value is taken, and each impl of the trait, counts as called | Closed, with some harmless code refused |
 | R4 | **Code of dependencies.** A harmless looking function of a crate can start a process, also through a trait or a closure we hand over | Not read by the app. Links to them stop at the name | Every package that is compiled in is read, indirect ones too, with the features and target of the build. "Only when needed" is for search, not for this check: a package that was not read counts as "may reach anything". A record of its calls is made once for each version, set of features and target | Closed for Rust, see U2 for C |
 | R5 | **Macros that ploke cannot expand** | In ploke, by its own count: 1,748 of 24,782 functions reach code of a procedural attribute or `select!`, 11,747 with the derives of serde, thiserror, `clap` and our own (rough). Five macros and three families of derives are nearly all of it. No code from build scripts, but 15 of 560 packages include some. **How to know what they make is answered** ([research](2026-12-30_generated-code.md)): ask each macro once in a cage, check the answer like written code, and build from the recorded answers only. Tried on ploke with stand-ins in all 63 macro packages: 18,205 calls, none without an answer, no difference in the code of our packages. Not tried: a foreign macro in the cage, the check of the recorded code. Each call is recorded with its reason. Without a `Cargo.lock`, or if its version is not on disk, ploke takes the highest version that fits and marks the call. For the check such a call counts as not expanded | The record. Reading the output of a build is not enough: a macro can answer differently the next time, and a planted one did | Closed or refused |
 | R6 | **Other build settings.** Features, targets and `cfg` change which code exists | One setting is stored | Check exactly the setting that is built | Closed |
 | R7 | **Code that runs without a call:** functions placed in a start-up section (`link_section`), exported names (`no_mangle`) that replace others | Not looked at | Refused outside protected code | Refused |
-| R9 | **Code outside that calls ours back:** `vec.sort()` runs our `cmp`, `to_string()` our `fmt`, and closures are handed over | "Outside" does not say that | The impls and closures that are handed over count as called | Closed, with some harmless code refused |
+| R9 | **Code outside that calls ours back:** `vec.sort()` runs our `cmp`, `to_string()` our `fmt`, and closures are handed over | "Outside" does not say that. Values put into a static and those that a caller hands over are open | The impls and closures that are handed over count as called | Closed, with some harmless code refused |
 | R10 | **Panics.** Any `v[i]` or `unwrap` can panic; the default hook prints a backtrace, which opens files. Followed blindly, 1,539 of 3,352 compiled functions of `std` reach a process, a thread, an open or an unlink | Found 2026-12-30 by the independent design for `std` | Panic hook, allocator and allocation error are edges that a program has once, each checked once with every closure given to `set_hook`. Then 78 functions (2%) are left | Closed |
+| R11 | **Code for tests only.** A method under `#[cfg(test)]` is in the graph as any other | Calls outside of tests can be led to it | As R6 | Closed |
 | R8 | **ploke misreads the code** | Compared with rustc for 12 packages: 6 items missing, 94 extra, 19 signatures differ | More packages, and the callees as well as the items | As small as measured, never zero by itself |
 
 ## 2. Code that runs while a child is built
@@ -100,8 +101,8 @@ A limit set from outside (processes, memory, disk) is an **alarm and not a prote
 
 | | Now | Aim |
 |---|---|---|
-| Calls in ploke whose target is known, listed completely, or named outside | 34.7% of 221,626 (one of ours 18.8%, outside with full path 15.9%), without calls inside 36,334 macro calls; 2026-12-30, branch `wren/m-calls` | All, or the function counts as "not shown" |
-| Functions shown to reach no door | None yet | As many as possible: this is the surface open to edits |
+| Calls in ploke whose target is known, listed completely, or named outside | 33.3% of 230,056 (exactly one of ours 18.4%, one of a list 0.6%, outside with full path 14.3%), without calls inside 37,492 macro calls; 2026-12-30, branch `wren/m-calls`. It was 34.7% while a call with a doubt still counted as known | All, or the function counts as "not shown" |
+| Pieces of ploke's code without tests (functions, closures, consts and so on) shown to reach no forbidden function | 1,866 of 32,247, of them 644 functions, methods and closures. 1,206 reach one, 584 of these from outside of the provisional protected places. 29,175 cannot be told; types would settle at most 16,572 of them. 2026-12-30, `cargo xtask check-reach` on branch `wren/m-check` | As many as possible: this is the surface open to edits |
 | Times an outer limit went off | Not measured | 0 |
 
 ## Order

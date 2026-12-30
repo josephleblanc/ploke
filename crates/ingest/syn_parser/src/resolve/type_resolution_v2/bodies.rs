@@ -1,0 +1,488 @@
+//! What the names in the code of functions, consts and statics lead to.
+//!
+//! The second step of `design-call-graph.md`: what follows from names and from the types that are written. `x.glow()` needs
+//! the type of `x`, and is listed with that cause. Each use has all that it can lead to as far as that is known, and
+//! [`Answer`] says whether something is missing.
+
+mod names;
+mod walk;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use ploke_core::Answer;
+
+use super::super::impls::{
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, Ty, TypeKey,
+};
+use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
+use super::*;
+use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
+use crate::parser::code::Code;
+use crate::parser::nodes::{
+    EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind, MethodNodeId,
+    OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId, VariantNodeId,
+};
+use names::{Names, Site};
+
+/// What the code of one owner names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BodyReport<'g> {
+    pub owner: BodyOwnerId,
+    /// In the order of the text.
+    pub uses: Vec<CodeUse<'g>>,
+    /// The code itself. What `syn` does not read in it, and attributes that can change it, are in no use.
+    pub code: &'g Code,
+}
+
+/// A place in the code that leads to other code, or names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeUse<'g> {
+    pub place: BodyPlace,
+    pub kind: UseKind,
+    /// As it is written, with an empty name in front for `::a`. Of a call of a value only the name of a field.
+    pub path: Vec<&'g str>,
+    pub leads: Answer<Vec<Lead>, BodyCause>,
+}
+
+/// Something that a use leads to. All of those with [`How::One`] and [`How::AnyImpl`] are meant, and one of those with
+/// [`How::OneOf`].
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Lead {
+    pub how: How,
+    pub to: LeadTo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum How {
+    One,
+    OneOf,
+    /// This item of a trait, or that of any impl.
+    AnyImpl,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LeadTo {
+    Item(BodyTargetId),
+    /// An item of another package, as in `outside_name`. What is there is looked up when both packages are stored.
+    Outside(OutsidePath),
+    /// The same for what an operator calls.
+    Std(&'static str),
+    /// An item in the code itself. The graph has no node for it, and its code counts for the owner.
+    InCode,
+    /// A function in an `extern` block in the code.
+    Foreign(String),
+}
+
+/// Why a use can lead to more than what is known.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum BodyCause {
+    /// The same as for a type or an import.
+    Name(Cause),
+    /// A call of what a value holds, such as `run()` for a parameter `run`.
+    OfValue,
+    /// `x.glow()`, or `<fn()>::new`.
+    NeedsTypes,
+    /// The type or trait has no such item, which rustc would refuse.
+    NoSuchItem,
+    /// Something about an item or generic parameter in the code itself that is not looked up.
+    InBody,
+    /// A macro call in the same block can make an item of this name.
+    MaybeMade,
+    /// Macro calls in code are not expanded.
+    MacroCall,
+    /// What the lookup of the item of a type does not know, in words.
+    Doubt(String),
+}
+
+impl BodyCause {
+    /// A short name, for counting.
+    pub fn label(&self) -> &'static str {
+        match self {
+            Self::Name(cause) => cause.label(),
+            Self::OfValue => "a value",
+            Self::NeedsTypes => "needs types",
+            Self::NoSuchItem => "no such item",
+            Self::InBody => "in the body",
+            Self::MaybeMade => "macro in the body?",
+            Self::MacroCall => "macro call",
+            Self::Doubt(_) => "doubt",
+        }
+    }
+}
+
+macro_rules! targets {
+    ($($kind:ident: $id:ty),+ $(,)?) => {
+        /// What a name in code can be linked to.
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum BodyTargetId {
+            $($kind($id),)+
+        }
+
+        impl BodyTargetId {
+            pub fn kind_str(self) -> &'static str {
+                match self {
+                    $(Self::$kind(_) => stringify!($kind),)+
+                }
+            }
+        }
+
+        impl From<BodyTargetId> for AnyNodeId {
+            fn from(id: BodyTargetId) -> Self {
+                match id {
+                    $(BodyTargetId::$kind(id) => id.into(),)+
+                }
+            }
+        }
+    };
+}
+targets! {
+    Function: FunctionNodeId,
+    Method: MethodNodeId,
+    Const: ConstNodeId,
+    AssocConst: AssocConstNodeId,
+    Static: StaticNodeId,
+    Struct: StructNodeId,
+    Union: UnionNodeId,
+    Variant: VariantNodeId,
+    Enum: EnumNodeId,
+    Trait: TraitNodeId,
+    TypeAlias: TypeAliasNodeId,
+}
+
+impl From<OrdinaryTypeDefId> for BodyTargetId {
+    fn from(id: OrdinaryTypeDefId) -> Self {
+        match id {
+            OrdinaryTypeDefId::Struct(id) => Self::Struct(id),
+            OrdinaryTypeDefId::Enum(id) => Self::Enum(id),
+            OrdinaryTypeDefId::Union(id) => Self::Union(id),
+            OrdinaryTypeDefId::TypeAlias(id) => Self::TypeAlias(id),
+        }
+    }
+}
+
+impl From<AssocId> for BodyTargetId {
+    fn from(id: AssocId) -> Self {
+        match id {
+            AssocId::Method(id) => Self::Method(id),
+            AssocId::Const(id) => Self::AssocConst(id),
+        }
+    }
+}
+
+/// A `pub` item of a type or trait of the library: what `Lamp::name` can mean in other packages.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Member {
+    /// The type or trait, or an alias that leads to it.
+    pub of: PrimaryNodeId,
+    pub name: String,
+    pub target: BodyTargetId,
+}
+
+/// Why an item that can have code has none that ploke reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoCode {
+    /// Its code is in another language, or in another program.
+    Foreign,
+    /// The compiler makes the code of `#[derive(Clone)]`.
+    Derived,
+    /// An item of a trait that each impl has to give.
+    Declared,
+}
+
+/// What the code of a package names, and what it has for the code of others.
+pub struct CodeReport<'g> {
+    pub bodies: Vec<BodyReport<'g>>,
+    /// All others that can have code.
+    pub without: Vec<(BodyOwnerId, NoCode)>,
+
+    /// Sorted by type and name. A name has several if impls for different arguments have it.
+    pub members: Vec<Member>,
+}
+
+/// What the same place means in both of two builds. Each of them can run.
+fn in_both(own: CodeUse<'_>, other: CodeUse<'_>) -> Answer<Vec<Lead>, BodyCause> {
+    if own.leads == other.leads {
+        return own.leads;
+    }
+    let (mut found, mut gaps) = (Vec::new(), Vec::new());
+    for leads in [own.leads, other.leads] {
+        match leads {
+            Answer::All(more) => found.extend(more),
+            Answer::AtLeast(more) => {
+                gaps.extend_from_slice(more.gaps());
+                found.extend(more.found);
+            }
+        }
+    }
+    found.sort_unstable();
+    found.dedup();
+    gaps.sort_unstable();
+    gaps.dedup();
+    Answer::new(found, gaps)
+}
+
+impl<'g> BodyReport<'g> {
+    /// Adds what the same code means in another build.
+    fn add_build(&mut self, other: Vec<CodeUse<'g>>) {
+        let own = std::mem::take(&mut self.uses);
+        let key = |one: &CodeUse<'g>| (one.place, one.kind);
+        let both = own
+            .into_iter()
+            .merge_join_by(other, |a, b| key(a).cmp(&key(b)));
+        self.uses = both
+            .map(|one| match one {
+                itertools::EitherOrBoth::Both(own, other) => CodeUse {
+                    place: own.place,
+                    kind: own.kind,
+                    path: own.path.clone(),
+                    leads: in_both(own, other),
+                },
+                itertools::EitherOrBoth::Left(one) | itertools::EitherOrBoth::Right(one) => one,
+            })
+            .collect();
+    }
+}
+
+impl<'r> Site<'r> {
+    /// `None` if the owner is not in this target.
+    fn of<'a>(names: &'r TypeRelationResolver<'a>, code: &Code) -> Option<Self> {
+        let inside = |id: InitializerId| match code.root {
+            crate::parser::code::Root::ItemsInGraph(_) => Some(id),
+            _ => None,
+        };
+        let item = |id: PrimaryNodeId, block: Option<InitializerId>| {
+            let owner = block.map_or(CodeOwner::Item(id), CodeOwner::Inside);
+            (owner, block)
+        };
+        let ((owner, block), scope) = match code.owner {
+            BodyOwnerId::Function(id) => {
+                let scope = GenericParamOwnerId::from(id).into();
+                ((CodeOwner::Function(id), None), Some(scope))
+            }
+            BodyOwnerId::Method(id) => {
+                let scope = GenericParamOwnerId::from(id).into();
+                ((CodeOwner::Method(id), None), Some(scope))
+            }
+            BodyOwnerId::AssocConst(id) => ((CodeOwner::AssocConst(id), None), Some(id.into())),
+            BodyOwnerId::Const(id) => (item(id.into(), inside(id.into())), Some(id.into())),
+            BodyOwnerId::Static(id) => (item(id.into(), inside(id.into())), Some(id.into())),
+            BodyOwnerId::Macro(id) => (item(id.into(), None), None),
+        };
+        let module = names.containing_module(code.owner.into())?;
+        let context = scope.map(|owner| ResolutionContext {
+            resolution_context_owner: owner,
+            containing_module: Some(module),
+        });
+        let user = match (block, context, code.owner) {
+            (Some(block), ..) => names.names.inside(block, module),
+            (None, Some(context), _) => names.user(context, module),
+            (None, None, BodyOwnerId::Macro(id)) => names.names.around(id.into(), module),
+            (None, None, _) => names.names.at(module),
+        };
+        Some(Self {
+            owner,
+            context,
+            module,
+            user,
+        })
+    }
+}
+
+/// The items that can have code and are not in `codes`.
+fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, SynParserError> {
+    let codes = graph.graph.codes.iter();
+    let known: HashSet<BodyOwnerId> = codes.map(|code| code.owner).collect();
+    let mut found = Vec::new();
+    // `has_text`: its code was there, so it is lost.
+    let mut add = |id: BodyOwnerId, has_text: bool, why: Option<NoCode>| match why {
+        _ if known.contains(&id) => Ok(()),
+        Some(why) if !has_text => {
+            found.push((id, why));
+            Ok(())
+        }
+        _ => Err(SynParserError::InternalState(format!(
+            "the code of {id:?} was not read, and nothing says why"
+        ))),
+    };
+    for node in graph.functions() {
+        add(node.id.into(), node.body.is_some(), Some(NoCode::Foreign))?;
+    }
+    for node in graph.statics() {
+        add(node.id.into(), node.value.is_some(), Some(NoCode::Foreign))?;
+    }
+    for node in graph.consts() {
+        add(node.id.into(), true, None)?;
+    }
+    for node in &graph.graph.macros {
+        if let MacroKind::ProcedureMacro { .. } = node.kind {
+            add(node.id.into(), true, None)?;
+        }
+    }
+    let impls = graph.impls().iter();
+    let impls = impls.map(|node| (&node.methods, &node.assoc_consts, NoCode::Derived));
+    let traits = graph.traits().iter();
+    let traits = traits.map(|node| (&node.methods, &node.assoc_consts, NoCode::Declared));
+    for (methods, consts, why) in impls.chain(traits) {
+        for node in methods {
+            add(node.id.into(), node.body.is_some(), Some(why))?;
+        }
+        for node in consts {
+            add(node.id.into(), node.value.is_some(), Some(why))?;
+        }
+    }
+    Ok(found)
+}
+
+/// The uses of each of `codes`, in the same order. `None` for code that is not in this target.
+fn uses_in_target<'g>(
+    names: &Names<'_, '_>,
+    codes: &'g [Arc<Code>],
+) -> Result<Vec<Option<Vec<CodeUse<'g>>>>, SynParserError> {
+    let codes = codes.par_iter();
+    let uses = codes.map(|code| {
+        let site = Site::of(names.names, code);
+        site.map(|site| walk::uses_in(names, site, code))
+            .transpose()
+    });
+    uses.collect()
+}
+
+/// What other packages can name of the types and traits of the library. As in rustc, an item that they cannot see is as if it
+/// were not there.
+fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>, SynParserError> {
+    let mut members = Vec::new();
+    let mut add = |of: PrimaryNodeId, name: &str, target: BodyTargetId| {
+        let name = name.to_string();
+        members.push(Member { of, name, target });
+    };
+    for node in graph.traits() {
+        for item in &node.methods {
+            add(node.id.into(), &item.name, BodyTargetId::Method(item.id));
+        }
+        for item in &node.assoc_consts {
+            add(
+                node.id.into(),
+                &item.name,
+                BodyTargetId::AssocConst(item.id),
+            );
+        }
+    }
+    // Each type with the aliases that lead to it
+    let mut names: HashMap<OrdinaryTypeDefId, Vec<PrimaryNodeId>> = HashMap::new();
+    let mut variants: HashMap<OrdinaryTypeDefId, &EnumNode> = HashMap::new();
+    for node in graph.defined_types() {
+        let (id, own) = match node {
+            TypeDefNode::Struct(node) => (node.id.into(), node.id.into()),
+            TypeDefNode::Union(node) => (node.id.into(), node.id.into()),
+            TypeDefNode::Enum(node) => {
+                variants.insert(node.id.into(), node);
+                (node.id.into(), node.id.into())
+            }
+            TypeDefNode::TypeAlias(node) => match impls.type_of(node.id.into())? {
+                Ty::Item(TypeKey::Own(id), _) => (id, node.id.into()),
+                _ => continue,
+            },
+        };
+        names.entry(id).or_default().push(own);
+    }
+    for (id, node) in &variants {
+        for of in &names[id] {
+            for variant in &node.variants {
+                add(*of, &variant.name, BodyTargetId::Variant(variant.id));
+            }
+        }
+    }
+    for (id, name, target) in impls.offered() {
+        // A variant hides an item of the same name
+        let mut hiding = variants
+            .get(&id)
+            .into_iter()
+            .flat_map(|node| &node.variants);
+        if hiding.all(|variant| variant.name != name) {
+            for of in names.get(&id).into_iter().flatten() {
+                add(*of, name, target.into());
+            }
+        }
+    }
+    members.sort_unstable();
+    members.dedup();
+    Ok(members)
+}
+
+/// As [`resolve_types_of_trees`], and what the code names, over all targets together. Both need the same tables of names.
+pub fn resolve_types_and_bodies<'g>(
+    graph: &'g ParsedCodeGraph,
+    trees: &'g [ModuleTree],
+) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
+    let types = resolve_types_of_trees(graph, trees)?;
+    let index = GraphIndex::new(graph);
+    let package = Package::read(graph, trees, OutsideLinks::default())?;
+    let impls = package.impls(&[])?;
+    let library = graph.library_tree(trees);
+    let library = library.and_then(|own| trees.iter().position(|tree| tree.root() == own.root()));
+    let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));
+    let mut enums = HashMap::new();
+    let mut small = HashSet::new();
+    for node in graph.defined_types() {
+        match node {
+            TypeDefNode::Enum(node) => {
+                enums.insert(node.id, node);
+            }
+            TypeDefNode::Struct(node) => {
+                small.insert(&node.name[..]);
+            }
+            TypeDefNode::Union(_) | TypeDefNode::TypeAlias(_) => {}
+        }
+    }
+    small.extend(graph.consts().iter().map(|node| &node.name[..]));
+    small.extend(graph.statics().iter().map(|node| &node.name[..]));
+    small.retain(|name| !name.starts_with(char::is_uppercase));
+
+    let codes = &graph.graph.codes;
+    let mut all: Vec<Option<BodyReport>> = vec![None; codes.len()];
+    for (at, tree) in trees.iter().enumerate() {
+        let other;
+        let names = match &resolver {
+            Some(own) if library == Some(at) => own,
+            library => {
+                other = TypeRelationResolver::new(&index, tree, library.as_ref());
+                &other
+            }
+        };
+        let names = Names {
+            names,
+            impls: &impls[at],
+            enums: &enums,
+            small: &small,
+        };
+        let found = uses_in_target(&names, codes)?;
+        for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
+            match (known, found) {
+                (Some(known), Some(found)) => known.add_build(found),
+                (known, Some(uses)) => {
+                    *known = Some(BodyReport {
+                        owner: code.owner,
+                        uses,
+                        code,
+                    })
+                }
+                (_, None) => {}
+            }
+        }
+    }
+    let members = library.map(|at| members_of(graph, &impls[at]));
+    let bodies = all.into_iter().zip(codes).map(|(found, code)| {
+        found.ok_or_else(|| {
+            SynParserError::InternalState(format!("{:?} is in no target", code.owner))
+        })
+    });
+    let code = CodeReport {
+        bodies: bodies.collect::<Result<_, _>>()?,
+
+        without: without_code(graph)?,
+
+        members: members.transpose()?.unwrap_or_default(),
+    };
+    Ok((types, code))
+}

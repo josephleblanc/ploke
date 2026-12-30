@@ -1,0 +1,836 @@
+# Under each file: where a path in code is, and its definition. See `xtask/src/compare_rustc/bodies.rs`
+@src/backtrace.rs
+409:5-409:24 crate::backtrace::_assert_send_sync::assert
+@src/chain.rs
+26:10-26:19 crate::Chain (type)
+28:55-28:59 Self (type)
+29:9-29:14 crate::Chain (type)
+30:20-30:38 crate::chain::ChainState::Linked (type)
+30:47-30:51 core
+35:23-35:32 crate::Chain (type)
+38:18-38:22 Self (type)
+38:34-38:38 Self (type)
+40:13-40:19 crate::chain::ChainState::Linked (type)
+42:31-42:37 core
+43:17-43:21 core
+46:13-46:21 crate::chain::ChainState::Buffered (type)
+46:39-46:43 core
+50:19-50:23 Self (type)
+51:24-51:27 core
+52:15-52:19 core
+57:30-57:39 crate::Chain (type)
+58:23-58:27 Self (type)
+58:39-58:43 Self (type)
+60:13-60:19 crate::chain::ChainState::Linked (type)
+61:32-61:40 alloc
+62:27-62:31 core
+63:34-63:40 core
+64:26-64:30 alloc
+66:37-66:46 core
+67:33-67:42 core
+68:30-68:38 crate::chain::ChainState::Buffered (type)
+71:13-71:21 crate::chain::ChainState::Buffered (type)
+71:39-71:48 core
+76:28-76:37 crate::Chain (type)
+77:13-77:17 Self (type)
+79:13-79:19 crate::chain::ChainState::Linked (type)
+81:27-81:31 core
+82:34-82:40 core
+88:13-88:21 crate::chain::ChainState::Buffered (type)
+88:39-88:42 core
+94:18-94:27 crate::Chain (type)
+95:21-95:25 Self (type)
+96:9-96:14 crate::Chain (type)
+97:20-97:40 crate::chain::ChainState::Buffered (type)
+98:23-98:31 alloc
+98:34-98:43 core
+@src/context.rs
+103:27-103:31 Self (type)
+103:58-103:63 crate::Error (type)
+109:13-109:17 core
+109:25-109:27 core
+110:13-110:17 core
+110:21-110:24 core
+110:25-110:30 crate::Error (type)
+110:25-110:54 src/error.rs:241:6
+110:55-110:62 core
+115:22-115:40 crate::error::ContextError (type)
+120:13-120:17 Self (type)
+121:11-121:23 core
+122:14-122:19 core
+122:32-122:38 crate::context::Quoted
+123:14-123:19 core
+124:14-124:20 core
+128:24-128:42 crate::error::ContextError (type)
+132:13-132:17 Self (type)
+133:9-133:21 core
+137:25-137:43 crate::error::ContextError (type)
+13:48-13:53 crate::Error (type)
+142:16-142:20 Self (type)
+143:9-143:13 core
+152:22-152:44 crate::error::ContextError (type)
+152:38-152:43 crate::Error (type)
+156:16-156:20 Self (type)
+157:23-157:39 crate::error::ErrorImpl (type)
+157:23-157:46 src/error.rs:1095:6
+157:64-157:70 src/ptr.rs:53:6
+157:9-157:13 core
+168:19-168:28 crate::context::Quoted (type)
+172:13-172:17 Self (type)
+173:19-173:29 core
+174:33-174:42 core
+174:9-174:15 crate::context::Quoted
+175:19-175:29 core
+176:9-176:11 core
+180:16-180:47 crate::context::Quoted (type)
+181:23-181:27 Self (type)
+182:25-182:37 core
+182:9-182:21 core
+191:16-191:22 crate::context::private::Sealed (type)
+191:49-191:62 crate::context::ext::StdError (type)
+192:13-192:19 crate::context::private::Sealed (type)
+19:13-19:21 crate::context::ext::StdError (type)
+23:27-23:31 Self (type)
+23:48-23:53 crate::Error (type)
+28:13-28:18 crate::Error (type)
+28:13-28:42 src/error.rs:278:6
+32:10-32:18 crate::context::ext::StdError (type)
+32:23-32:28 crate::Error (type)
+33:27-33:31 Self (type)
+33:48-33:53 crate::Error (type)
+37:18-37:25 src/error.rs:432:6
+42:12-42:25 crate::Context (type)
+44:8-44:21 crate::context::ext::StdError (type)
+46:19-46:23 Self (type)
+46:50-46:55 crate::Error (type)
+53:13-53:15 core
+53:23-53:25 core
+54:13-54:16 core
+54:27-54:30 core
+54:37-54:48 crate::context::ext::StdError::ext_context
+58:27-58:31 Self (type)
+58:58-58:63 crate::Error (type)
+64:13-64:15 core
+64:23-64:25 core
+65:13-65:16 core
+65:27-65:30 core
+65:37-65:48 crate::context::ext::StdError::ext_context
+65:49-65:56 core
+90:9-90:31 crate::Context (type)
+91:19-91:23 Self (type)
+91:50-91:55 crate::Error (type)
+98:13-98:17 core
+98:25-98:27 core
+99:13-99:17 core
+99:21-99:24 core
+99:25-99:30 crate::Error (type)
+99:25-99:54 src/error.rs:241:6
+@src/ensure.rs
+100:5-100:10 crate::Error (type)
+100:5-100:15 src/error.rs:86:6
+11:54-11:59 crate::Error (type)
+14:12-14:21 crate::ensure::BothDebug (type)
+19:26-19:30 Self (type)
+19:54-19:59 crate::Error (type)
+20:9-20:15 crate::ensure::render
+26:54-26:59 crate::Error (type)
+29:12-29:24 crate::ensure::NotBothDebug (type)
+30:26-30:30 Self (type)
+30:54-30:59 crate::Error (type)
+31:9-31:14 crate::Error (type)
+31:9-31:19 src/error.rs:86:6
+40:6-40:9 crate::ensure::Buf (type)
+41:17-41:21 Self (type)
+42:9-42:12 crate::ensure::Buf (type)
+43:21-43:40 core
+48:16-48:20 Self (type)
+50:13-50:37 core
+50:38-50:59 core
+51:28-51:34 core
+51:37-51:41 core
+58:16-58:19 crate::ensure::Buf (type)
+59:23-59:27 Self (type)
+60:14-60:19 core
+60:22-60:25 core
+61:20-61:23 core
+61:24-61:34 core
+64:36-64:39 core
+65:14-65:17 core
+66:20-66:23 core
+66:24-66:34 core
+70:13-70:37 core
+71:19-71:25 core
+72:28-72:38 core
+72:41-72:44 core
+72:59-72:63 core
+73:19-73:22 core
+76:27-76:30 core
+77:9-77:11 core
+81:67-81:72 crate::Error (type)
+82:23-82:26 crate::ensure::Buf (type)
+82:23-82:31 src/ensure.rs:46:6
+83:60-83:65 core
+83:8-83:18 core
+84:27-84:30 crate::ensure::Buf (type)
+84:27-84:35 src/ensure.rs:46:6
+85:12-85:22 core
+85:64-85:69 core
+86:35-86:41 src/ensure.rs:55:6
+87:35-87:41 src/ensure.rs:55:6
+89:27-89:30 core
+89:47-89:50 core
+89:67-89:70 core
+90:30-90:51 alloc
+91:20-91:28 alloc
+92:20-92:28 alloc
+93:20-93:28 alloc
+94:20-94:28 alloc
+95:20-95:28 alloc
+96:20-96:24 alloc
+97:20-97:25 crate::Error (type)
+97:20-97:30 src/error.rs:86:6
+@src/error.rs
+1016:41-1016:55 crate::ptr::Own (type)
+1016:45-1016:54 crate::error::ErrorImpl (type)
+1022:8-1022:23 core
+1022:8-1022:35 core
+1023:30-1023:34 src/ptr.rs:42:6
+1023:37-1023:84 crate::error::ErrorImpl (type)
+1023:47-1023:83 crate::error::ContextError (type)
+1023:77-1023:82 crate::Error (type)
+1025:36-1025:41 src/ptr.rs:46:6
+1025:9-1025:13 core
+1027:30-1027:34 src/ptr.rs:42:6
+1027:37-1027:84 crate::error::ErrorImpl (type)
+1027:47-1027:83 crate::error::ContextError (type)
+1027:76-1027:81 crate::Error (type)
+1028:46-1028:51 src/ptr.rs:46:6
+1030:21-1030:49 core
+1031:9-1031:13 core
+1032:31-1032:37 crate::error::vtable
+1044:35-1044:49 crate::ptr::Ref (type)
+1044:39-1044:48 crate::error::ErrorImpl (type)
+1048:26-1048:30 src/ptr.rs:107:6
+1048:33-1048:66 crate::error::ErrorImpl (type)
+1048:43-1048:65 crate::error::ContextError (type)
+1048:59-1048:64 crate::Error (type)
+1049:42-1049:47 src/ptr.rs:124:6
+1050:30-1050:39 crate::error::ErrorImpl (type)
+1050:30-1050:50 src/error.rs:1128:6
+1050:80-1050:86 src/ptr.rs:53:6
+1051:5-1051:9 core
+1059:22-1059:33 crate::error::ErrorVTable (type)
+1068:29-1068:38 crate::error::ErrorImpl (type)
+1068:53-1068:64 crate::error::ErrorVTable (type)
+1070:18-1070:24 core
+1070:46-1070:57 crate::error::ErrorVTable (type)
+1081:9-1081:21 crate::error::ErrorImpl (type)
+1082:15-1082:19 Self (type)
+1082:24-1082:38 crate::ptr::Ref (type)
+1082:28-1082:37 crate::error::ErrorImpl (type)
+1086:24-1086:28 src/ptr.rs:107:6
+1086:31-1086:40 crate::error::ErrorImpl (type)
+1086:9-1086:12 crate::ptr::Ref (type)
+1086:9-1086:17 src/ptr.rs:92:6
+1090:6-1090:15 crate::error::ErrorImpl (type)
+1091:38-1091:47 crate::ptr::Ref (type)
+1091:42-1091:46 Self (type)
+1094:19-1094:25 crate::error::vtable
+1094:54-1094:59 src/ptr.rs:124:6
+1098:42-1098:51 crate::ptr::Mut (type)
+1098:46-1098:50 Self (type)
+1104:14-1104:20 crate::error::vtable
+1104:48-1104:54 src/ptr.rs:172:6
+1105:18-1105:24 src/ptr.rs:115:6
+1106:18-1106:27 src/ptr.rs:183:6
+1114:42-1114:51 crate::ptr::Ref (type)
+1114:46-1114:50 Self (type)
+1118:23-1118:28 src/ptr.rs:124:6
+1120:14-1120:20 core
+1121:14-1121:21 core
+1125:34-1125:40 crate::error::vtable
+1127:14-1127:20 core
+1139:38-1139:47 crate::ptr::Ref (type)
+1139:42-1139:46 Self (type)
+1139:52-1139:57 crate::Chain (type)
+1140:29-1140:33 Self (type)
+1140:29-1140:40 src/error.rs:1095:6
+1140:9-1140:14 crate::Chain (type)
+1140:9-1140:19 src/chain.rs:32:6
+1144:22-1144:34 crate::error::ErrorImpl (type)
+1148:16-1148:20 Self (type)
+1149:18-1149:27 crate::error::ErrorImpl (type)
+1149:18-1149:34 src/error.rs:1095:6
+1149:40-1149:45 src/error.rs:1087:6
+1149:49-1149:55 core
+1158:19-1158:31 crate::error::ErrorImpl (type)
+1162:13-1162:17 Self (type)
+1163:18-1163:27 crate::error::ErrorImpl (type)
+1163:18-1163:34 src/fmt.rs:66:6
+1163:40-1163:45 src/error.rs:1087:6
+1167:21-1167:33 crate::error::ErrorImpl (type)
+1171:13-1171:17 Self (type)
+1172:18-1172:30 core
+1172:31-1172:40 crate::error::ErrorImpl (type)
+1172:31-1172:47 src/error.rs:1095:6
+1172:53-1172:58 src/error.rs:1087:6
+1177:11-1177:16 crate::Error (type)
+1179:20-1179:25 crate::Error (type)
+1179:30-1179:34 Self (type)
+1180:15-1180:35 src/error.rs:671:6
+1185:11-1185:16 crate::Error (type)
+1187:20-1187:25 crate::Error (type)
+1187:30-1187:34 Self (type)
+1188:15-1188:35 src/error.rs:671:6
+1193:11-1193:16 crate::Error (type)
+1195:20-1195:25 crate::Error (type)
+1195:30-1195:34 Self (type)
+1196:15-1196:35 src/error.rs:671:6
+1201:44-1201:49 crate::Error (type)
+1202:16-1202:20 Self (type)
+1203:10-1203:16 core
+1208:30-1208:35 crate::Error (type)
+1209:16-1209:20 Self (type)
+1210:10-1210:16 core
+1215:21-1215:26 crate::Error (type)
+1218:24-1218:29 crate::Error (type)
+144:82-144:86 Self (type)
+146:9-146:14 crate::Error (type)
+146:9-146:36 src/error.rs:311:6
+151:84-151:88 Self (type)
+155:23-155:34 crate::error::ErrorVTable (type)
+156:26-156:42 crate::error::object_drop
+157:25-157:40 crate::error::object_ref
+161:27-161:44 crate::error::object_boxed
+163:38-163:66 crate::error::object_reallocate_boxed
+164:30-164:50 crate::error::object_downcast
+167:31-167:53 crate::error::object_drop_front
+172:31-172:43 crate::error::no_backtrace
+176:18-176:23 crate::Error (type)
+176:18-176:34 src/error.rs:340:6
+180:88-180:92 Self (type)
+185:20-185:35 crate::wrapper::MessageError (type)
+185:38-185:50 crate::wrapper::MessageError
+186:23-186:34 crate::error::ErrorVTable (type)
+187:26-187:56 crate::error::object_drop
+187:40-187:55 crate::wrapper::MessageError (type)
+188:25-188:54 crate::error::object_ref
+188:38-188:53 crate::wrapper::MessageError (type)
+192:27-192:58 crate::error::object_boxed
+192:42-192:57 crate::wrapper::MessageError (type)
+194:38-194:80 crate::error::object_reallocate_boxed
+194:64-194:79 crate::wrapper::MessageError (type)
+195:30-195:50 crate::error::object_downcast
+198:31-198:53 crate::error::object_drop_front
+203:31-203:43 crate::error::no_backtrace
+208:18-208:23 crate::Error (type)
+208:18-208:34 src/error.rs:340:6
+212:90-212:94 Self (type)
+217:20-217:35 crate::wrapper::DisplayError (type)
+217:38-217:50 crate::wrapper::DisplayError
+218:23-218:34 crate::error::ErrorVTable (type)
+219:26-219:56 crate::error::object_drop
+219:40-219:55 crate::wrapper::DisplayError (type)
+220:25-220:54 crate::error::object_ref
+220:38-220:53 crate::wrapper::DisplayError (type)
+224:27-224:58 crate::error::object_boxed
+224:42-224:57 crate::wrapper::DisplayError (type)
+226:38-226:80 crate::error::object_reallocate_boxed
+226:64-226:79 crate::wrapper::DisplayError (type)
+227:30-227:50 crate::error::object_downcast
+230:31-230:53 crate::error::object_drop_front
+235:31-235:43 crate::error::no_backtrace
+23:6-23:11 crate::Error (type)
+240:18-240:23 crate::Error (type)
+240:18-240:34 src/error.rs:340:6
+249:10-249:14 Self (type)
+254:20-254:38 crate::error::ContextError (type)
+254:41-254:53 crate::error::ContextError (type)
+256:23-256:34 crate::error::ErrorVTable (type)
+257:26-257:59 crate::error::object_drop
+257:40-257:58 crate::error::ContextError (type)
+258:25-258:57 crate::error::object_ref
+258:38-258:56 crate::error::ContextError (type)
+262:27-262:61 crate::error::object_boxed
+262:42-262:60 crate::error::ContextError (type)
+264:38-264:83 crate::error::object_reallocate_boxed
+264:64-264:82 crate::error::ContextError (type)
+265:30-265:54 crate::error::context_downcast
+268:31-268:56 crate::error::context_drop_rest
+273:31-273:43 crate::error::no_backtrace
+277:18-277:23 crate::Error (type)
+277:18-277:34 src/error.rs:340:6
+285:10-285:14 Self (type)
+287:21-287:31 crate::wrapper::BoxedError
+288:23-288:34 crate::error::ErrorVTable (type)
+289:26-289:51 crate::error::object_drop
+289:40-289:50 crate::wrapper::BoxedError (type)
+290:25-290:49 crate::error::object_ref
+290:38-290:48 crate::wrapper::BoxedError (type)
+294:27-294:53 crate::error::object_boxed
+294:42-294:52 crate::wrapper::BoxedError (type)
+296:38-296:75 crate::error::object_reallocate_boxed
+296:64-296:74 crate::wrapper::BoxedError (type)
+297:30-297:80 crate::error::object_downcast
+300:31-300:83 crate::error::object_drop_front
+305:31-305:43 crate::error::no_backtrace
+310:18-310:23 crate::Error (type)
+310:18-310:34 src/error.rs:340:6
+321:26-321:37 crate::error::ErrorVTable (type)
+323:10-323:14 Self (type)
+327:24-327:36 crate::error::ErrorImpl (type)
+327:40-327:48 alloc
+327:49-327:58 crate::error::ErrorImpl (type)
+338:21-338:24 crate::ptr::Own (type)
+338:21-338:29 src/ptr.rs:36:6
+338:37-338:41 src/ptr.rs:42:6
+338:44-338:53 crate::error::ErrorImpl (type)
+339:9-339:14 crate::Error (type)
+34:32-34:36 Self (type)
+398:23-398:27 Self (type)
+398:44-398:48 Self (type)
+39:9-39:14 crate::Error (type)
+39:9-39:34 src/error.rs:177:6
+402:20-402:42 crate::error::ContextError (type)
+402:36-402:41 crate::Error (type)
+402:45-402:57 crate::error::ContextError (type)
+407:23-407:34 crate::error::ErrorVTable (type)
+408:26-408:63 crate::error::object_drop
+408:40-408:62 crate::error::ContextError (type)
+408:56-408:61 crate::Error (type)
+409:25-409:61 crate::error::object_ref
+409:38-409:60 crate::error::ContextError (type)
+409:54-409:59 crate::Error (type)
+413:27-413:65 crate::error::object_boxed
+413:42-413:64 crate::error::ContextError (type)
+413:58-413:63 crate::Error (type)
+415:38-415:87 crate::error::object_reallocate_boxed
+415:64-415:86 crate::error::ContextError (type)
+415:80-415:85 crate::Error (type)
+416:30-416:57 crate::error::context_chain_downcast
+419:31-419:59 crate::error::context_chain_drop_rest
+424:31-424:53 crate::error::context_backtrace
+428:25-428:29 core
+431:18-431:23 crate::Error (type)
+431:18-431:34 src/error.rs:340:6
+462:23-462:27 Self (type)
+463:18-463:27 crate::error::ErrorImpl (type)
+463:18-463:38 src/error.rs:1128:6
+463:50-463:56 src/ptr.rs:53:6
+489:19-489:23 Self (type)
+489:28-489:33 crate::Chain (type)
+490:18-490:27 crate::error::ErrorImpl (type)
+490:18-490:34 src/error.rs:1141:6
+490:46-490:52 src/ptr.rs:53:6
+500:24-500:28 Self (type)
+501:14-501:19 src/error.rs:491:6
+501:22-501:26 core
+501:29-501:35 core
+512:19-512:23 Self (type)
+516:14-516:26 src/error.rs:601:6
+516:34-516:41 core
+520:28-520:32 Self (type)
+520:47-520:51 Self (type)
+524:22-524:37 core
+525:32-525:38 src/ptr.rs:60:6
+530:31-530:37 crate::error::vtable
+530:72-530:78 src/ptr.rs:172:6
+531:17-531:21 core
+531:36-531:42 src/ptr.rs:115:6
+531:45-531:51 src/ptr.rs:179:6
+532:17-532:21 core
+532:32-532:35 core
+542:25-542:42 core
+545:30-545:34 src/ptr.rs:164:6
+545:42-545:46 src/ptr.rs:189:6
+548:14-548:20 crate::error::vtable
+548:21-548:32 core
+548:56-548:67 core
+550:13-550:15 core
+590:29-590:33 Self (type)
+594:22-594:37 core
+598:25-598:31 crate::error::vtable
+598:76-598:82 src/ptr.rs:53:6
+599:13-599:17 core
+599:23-599:27 src/ptr.rs:107:6
+599:35-599:40 src/ptr.rs:124:6
+604:33-604:37 Self (type)
+608:22-608:37 core
+615:18-615:24 crate::error::vtable
+615:69-615:75 src/ptr.rs:53:6
+615:88-615:94 src/ptr.rs:115:6
+620:13-620:17 core
+620:23-620:27 src/ptr.rs:164:6
+620:35-620:44 src/ptr.rs:183:6
+664:33-664:37 Self (type)
+665:21-665:38 core
+669:14-669:20 crate::error::vtable
+669:21-669:32 core
+669:52-669:63 core
+706:9-706:13 Self (type)
+708:21-708:38 core
+712:14-712:20 crate::error::vtable
+712:21-712:32 core
+712:63-712:74 core
+734:21-734:26 crate::Error (type)
+739:26-739:30 Self (type)
+741:9-741:14 crate::Error (type)
+741:9-741:34 src/error.rs:177:6
+746:16-746:21 crate::Error (type)
+749:15-749:19 Self (type)
+749:25-749:29 Self (type)
+750:18-750:27 crate::error::ErrorImpl (type)
+750:18-750:34 src/error.rs:1095:6
+750:46-750:52 src/ptr.rs:53:6
+755:19-755:24 crate::Error (type)
+756:23-756:27 Self (type)
+756:37-756:41 Self (type)
+757:18-757:27 crate::error::ErrorImpl (type)
+757:18-757:38 src/error.rs:1111:6
+757:50-757:56 src/ptr.rs:60:6
+761:18-761:23 crate::Error (type)
+762:13-762:17 Self (type)
+763:18-763:27 crate::error::ErrorImpl (type)
+763:18-763:36 src/fmt.rs:18:6
+763:48-763:54 src/ptr.rs:53:6
+767:16-767:21 crate::Error (type)
+768:13-768:17 Self (type)
+769:18-769:27 crate::error::ErrorImpl (type)
+769:18-769:34 src/fmt.rs:66:6
+769:46-769:52 src/ptr.rs:53:6
+773:15-773:20 crate::Error (type)
+774:18-774:22 Self (type)
+777:14-777:20 crate::error::vtable
+783:28-783:42 crate::ptr::Own (type)
+783:32-783:41 crate::error::ErrorImpl (type)
+784:27-784:41 crate::ptr::Ref (type)
+784:31-784:40 crate::error::ErrorImpl (type)
+784:46-784:87 crate::ptr::Ref (type)
+788:29-788:43 crate::ptr::Own (type)
+788:33-788:42 crate::error::ErrorImpl (type)
+790:40-790:54 crate::ptr::Own (type)
+790:44-790:53 crate::error::ErrorImpl (type)
+791:32-791:46 crate::ptr::Ref (type)
+791:36-791:45 crate::error::ErrorImpl (type)
+791:66-791:73 crate::ptr::Ref (type)
+794:33-794:47 crate::ptr::Own (type)
+794:37-794:46 crate::error::ErrorImpl (type)
+799:33-799:47 crate::ptr::Ref (type)
+799:37-799:46 crate::error::ErrorImpl (type)
+803:29-803:43 crate::ptr::Own (type)
+803:33-803:42 crate::error::ErrorImpl (type)
+806:26-806:30 src/ptr.rs:42:6
+806:33-806:45 crate::error::ErrorImpl (type)
+807:32-807:37 src/ptr.rs:46:6
+807:5-807:9 core
+811:35-811:49 crate::ptr::Own (type)
+811:39-811:48 crate::error::ErrorImpl (type)
+816:26-816:30 src/ptr.rs:42:6
+816:33-816:59 crate::error::ErrorImpl (type)
+817:32-817:37 src/ptr.rs:46:6
+817:5-817:9 core
+81:34-81:38 Self (type)
+821:28-821:42 crate::ptr::Ref (type)
+821:32-821:41 crate::error::ErrorImpl (type)
+821:47-821:88 crate::ptr::Ref (type)
+827:26-827:30 src/ptr.rs:107:6
+827:33-827:45 crate::error::ErrorImpl (type)
+830:12-830:15 crate::ptr::Ref (type)
+830:12-830:25 src/ptr.rs:100:6
+831:61-831:67 src/ptr.rs:120:6
+831:9-831:31 core
+852:30-852:44 crate::ptr::Own (type)
+852:34-852:43 crate::error::ErrorImpl (type)
+857:26-857:30 src/ptr.rs:42:6
+857:33-857:45 crate::error::ErrorImpl (type)
+858:27-858:32 src/ptr.rs:46:6
+85:9-85:14 crate::Error (type)
+85:9-85:36 src/error.rs:209:6
+863:41-863:55 crate::ptr::Own (type)
+863:45-863:54 crate::error::ErrorImpl (type)
+868:26-868:30 src/ptr.rs:42:6
+868:33-868:45 crate::error::ErrorImpl (type)
+869:36-869:41 src/ptr.rs:46:6
+869:5-869:13 alloc
+873:33-873:47 crate::ptr::Ref (type)
+873:37-873:46 crate::error::ErrorImpl (type)
+873:75-873:82 crate::ptr::Ref (type)
+877:8-877:23 core
+877:8-877:35 core
+881:30-881:34 src/ptr.rs:107:6
+881:37-881:49 crate::error::ErrorImpl (type)
+884:16-884:20 core
+885:13-885:16 crate::ptr::Ref (type)
+885:13-885:26 src/ptr.rs:100:6
+886:17-886:39 core
+886:69-886:75 src/ptr.rs:120:6
+888:14-888:18 src/ptr.rs:107:6
+894:9-894:13 core
+919:20-919:34 crate::ptr::Ref (type)
+919:24-919:33 crate::error::ErrorImpl (type)
+921:5-921:9 core
+926:37-926:51 crate::ptr::Ref (type)
+926:41-926:50 crate::error::ErrorImpl (type)
+926:79-926:86 crate::ptr::Ref (type)
+931:8-931:23 core
+931:8-931:35 core
+932:30-932:34 src/ptr.rs:107:6
+932:37-932:66 crate::error::ErrorImpl (type)
+932:47-932:65 crate::error::ContextError (type)
+933:46-933:51 src/ptr.rs:124:6
+934:14-934:17 crate::ptr::Ref (type)
+934:14-934:22 src/ptr.rs:92:6
+934:50-934:54 src/ptr.rs:107:6
+934:9-934:13 core
+935:15-935:30 core
+935:15-935:42 core
+936:30-936:34 src/ptr.rs:107:6
+936:37-936:66 crate::error::ErrorImpl (type)
+936:47-936:65 crate::error::ContextError (type)
+937:46-937:51 src/ptr.rs:124:6
+938:14-938:17 crate::ptr::Ref (type)
+938:14-938:22 src/ptr.rs:92:6
+938:48-938:52 src/ptr.rs:107:6
+938:9-938:13 core
+940:9-940:13 core
+966:38-966:52 crate::ptr::Own (type)
+966:42-966:51 crate::error::ErrorImpl (type)
+973:8-973:23 core
+973:8-973:35 core
+974:30-974:34 src/ptr.rs:42:6
+974:37-974:80 crate::error::ErrorImpl (type)
+974:47-974:79 crate::error::ContextError (type)
+975:36-975:41 src/ptr.rs:46:6
+975:9-975:13 core
+977:30-977:34 src/ptr.rs:42:6
+977:37-977:80 crate::error::ErrorImpl (type)
+977:47-977:79 crate::error::ContextError (type)
+978:36-978:41 src/ptr.rs:46:6
+978:9-978:13 core
+983:40-983:54 crate::ptr::Ref (type)
+983:44-983:53 crate::error::ErrorImpl (type)
+983:82-983:89 crate::ptr::Ref (type)
+987:26-987:30 src/ptr.rs:107:6
+987:33-987:66 crate::error::ErrorImpl (type)
+987:43-987:65 crate::error::ContextError (type)
+987:59-987:64 crate::Error (type)
+988:42-988:47 src/ptr.rs:124:6
+989:8-989:23 core
+989:8-989:35 core
+990:14-990:17 crate::ptr::Ref (type)
+990:14-990:22 src/ptr.rs:92:6
+990:50-990:54 src/ptr.rs:107:6
+990:9-990:13 core
+994:19-994:25 crate::error::vtable
+994:74-994:80 src/ptr.rs:53:6
+@src/fmt.rs
+10:14-10:23 core
+11:34-11:38 Self (type)
+11:34-11:45 src/error.rs:1141:6
+12:32-12:36 core
+17:9-17:11 core
+20:38-20:47 crate::ptr::Ref (type)
+20:42-20:46 Self (type)
+21:30-21:34 Self (type)
+21:30-21:41 src/error.rs:1095:6
+23:14-23:23 core
+24:20-24:30 core
+29:16-29:20 core
+29:36-29:42 core
+31:34-31:40 core
+31:43-31:50 core
+32:31-32:36 crate::Chain (type)
+32:31-32:41 src/chain.rs:32:6
+32:49-32:58 core
+34:36-34:44 crate::fmt::Indented (type)
+36:43-36:47 core
+36:60-36:64 core
+48:38-48:42 Self (type)
+48:38-48:53 src/error.rs:1128:6
+49:20-49:45 std
+49:58-49:64 std
+50:47-50:56 alloc
+52:20-52:61 core
+52:30-52:41 core
+54:31-54:44 alloc
+60:27-60:35 alloc
+60:36-60:56 core
+60:46-60:54 core
+60:57-60:60 core
+65:9-65:11 core
+6:6-6:15 crate::error::ErrorImpl (type)
+75:19-75:34 crate::fmt::Indented (type)
+79:23-79:27 Self (type)
+7:40-7:49 crate::ptr::Ref (type)
+7:44-7:48 Self (type)
+80:28-80:33 core
+80:40-80:49 core
+84:21-84:25 core
+85:21-85:25 core
+85:40-85:49 core
+88:28-88:38 core
+89:32-89:39 core
+8:34-8:38 Self (type)
+8:34-8:45 src/error.rs:1095:6
+90:32-90:41 core
+92:32-92:41 core
+96:24-96:33 core
+99:9-99:11 core
+@src/kind.rs
+106:30-106:35 crate::kind::Boxed (type)
+107:9-107:14 crate::kind::Boxed
+112:6-112:15 crate::kind::BoxedKind (type)
+115:6-115:11 crate::kind::Boxed (type)
+117:16-117:20 Self (type)
+117:65-117:70 crate::Error (type)
+119:9-119:14 crate::Error (type)
+119:9-119:36 src/error.rs:311:6
+60:30-60:35 crate::kind::Adhoc (type)
+61:9-61:14 crate::kind::Adhoc
+65:9-65:18 crate::kind::AdhocKind (type)
+67:6-67:11 crate::kind::Adhoc (type)
+69:19-69:23 Self (type)
+69:40-69:45 crate::Error (type)
+73:9-73:14 crate::Error (type)
+73:9-73:36 src/error.rs:209:6
+82:30-82:35 crate::kind::Trait (type)
+83:9-83:14 crate::kind::Trait
+87:39-87:44 crate::Error (type)
+87:9-87:18 crate::kind::TraitKind (type)
+89:6-89:11 crate::kind::Trait (type)
+91:19-91:23 Self (type)
+91:38-91:43 crate::Error (type)
+93:17-93:22 crate::Error (type)
+95:15-95:19 core
+@src/lib.rs
+395:12-395:26 crate::ptr::Own (type)
+395:16-395:25 crate::error::ErrorImpl (type)
+420:12-420:40 crate::chain::ChainState (type)
+472:24-472:29 crate::Error (type)
+620:26-620:50 crate::context::private::Sealed (type)
+622:40-622:56 crate::Result (alias)
+622:50-622:55 crate::Error (type)
+628:42-628:58 crate::Result (alias)
+628:52-628:57 crate::Error (type)
+653:27-653:36 crate::Result (alias)
+654:5-654:11 crate::Result (alias)
+687:43-687:48 crate::Error (type)
+691:41-691:47 core
+693:16-693:20 core
+695:13-695:18 crate::Error (type)
+695:13-695:23 src/error.rs:86:6
+698:13-698:18 crate::Error (type)
+698:13-698:23 src/error.rs:86:6
+698:24-698:35 alloc
+706:28-706:33 crate::Error (type)
+706:38-706:43 crate::Error (type)
+712:27-712:31 crate::__private::not::Bool (type)
+713:14-713:17 crate::__private::not::Bool::not
+722:14-722:18 crate::__private::not::Bool (type)
+724:20-724:24 Self (type)
+729:14-729:18 crate::__private::not::Bool (type)
+731:20-731:24 Self (type)
+@src/ptr.rs
+102:20-102:26 crate::ptr::CastTo (type)
+102:28-102:32 Self (type)
+102:37-102:55 crate::ptr::Ref (type)
+103:9-103:12 crate::ptr::Ref (type)
+104:27-104:31 core
+105:23-105:34 core
+110:19-110:23 Self (type)
+110:28-110:38 crate::ptr::Mut (type)
+111:9-111:12 crate::ptr::Mut (type)
+113:23-113:34 core
+118:19-118:23 Self (type)
+119:18-119:24 core
+122:25-122:29 Self (type)
+123:29-123:35 core
+136:22-136:32 crate::ptr::Mut (type)
+138:23-138:33 crate::ptr::Mut (type)
+13:25-13:31 crate::ptr::Own (type)
+142:15-142:19 Self (type)
+142:24-142:28 Self (type)
+147:13-147:23 crate::ptr::Mut (type)
+159:20-159:26 crate::ptr::CastTo (type)
+159:28-159:32 Self (type)
+159:37-159:55 crate::ptr::Mut (type)
+15:25-15:31 crate::ptr::Own (type)
+160:9-160:12 crate::ptr::Mut (type)
+161:27-161:31 core
+162:23-162:34 core
+167:19-167:23 Self (type)
+167:28-167:38 crate::ptr::Ref (type)
+168:9-168:12 crate::ptr::Ref (type)
+170:23-170:34 core
+174:23-174:27 Self (type)
+174:32-174:42 crate::ptr::Mut (type)
+175:9-175:12 crate::ptr::Mut (type)
+177:23-177:34 core
+17:18-17:24 crate::ptr::Own (type)
+181:29-181:33 Self (type)
+182:33-182:39 core
+186:13-186:23 crate::ptr::Mut (type)
+187:24-187:28 Self (type)
+188:27-188:33 core
+188:36-188:40 core
+197:9-197:15 crate::ptr::CastTo (type)
+19:19-19:25 crate::ptr::Own (type)
+23:15-23:19 Self (type)
+23:24-23:28 Self (type)
+28:9-28:15 crate::ptr::Own (type)
+32:32-32:36 Self (type)
+33:9-33:12 crate::ptr::Own (type)
+34:27-34:49 core
+34:50-34:63 alloc
+38:20-38:26 crate::ptr::CastTo (type)
+38:28-38:32 Self (type)
+38:37-38:51 crate::ptr::Own (type)
+39:9-39:12 crate::ptr::Own (type)
+40:27-40:31 core
+44:25-44:29 Self (type)
+45:18-45:31 alloc
+45:41-45:47 core
+48:20-48:24 Self (type)
+48:29-48:35 crate::ptr::Ref (type)
+49:9-49:12 crate::ptr::Ref (type)
+51:23-51:34 core
+55:24-55:28 Self (type)
+55:33-55:39 crate::ptr::Mut (type)
+56:9-56:12 crate::ptr::Mut (type)
+58:23-58:34 core
+72:22-72:32 crate::ptr::Ref (type)
+74:23-74:33 crate::ptr::Ref (type)
+78:15-78:19 Self (type)
+78:24-78:28 Self (type)
+83:13-83:23 crate::ptr::Ref (type)
+87:31-87:35 Self (type)
+88:9-88:12 crate::ptr::Ref (type)
+89:18-89:31 core
+90:23-90:34 core
+95:41-95:45 Self (type)
+96:9-96:12 crate::ptr::Ref (type)
+98:23-98:34 core
+@src/wrapper.rs
+13:19-13:34 crate::wrapper::MessageError (type)
+17:13-17:17 Self (type)
+18:9-18:19 core
+22:21-22:36 crate::wrapper::MessageError (type)
+26:13-26:17 Self (type)
+27:9-27:21 core
+31:22-31:37 crate::wrapper::MessageError (type)
+36:19-36:34 crate::wrapper::DisplayError (type)
+40:13-40:17 Self (type)
+41:9-41:21 core
+45:21-45:36 crate::wrapper::DisplayError (type)
+49:13-49:17 Self (type)
+50:9-50:21 core
+54:22-54:37 crate::wrapper::DisplayError (type)
+61:16-61:26 crate::wrapper::BoxedError (type)
+62:13-62:17 Self (type)
+63:9-63:19 core
+68:18-68:28 crate::wrapper::BoxedError (type)
+69:13-69:17 Self (type)
+70:9-70:21 core
+75:19-75:29 crate::wrapper::BoxedError (type)
+76:16-76:20 Self (type)
+77:16-77:22 core

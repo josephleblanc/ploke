@@ -17,6 +17,7 @@ use crate::parser::types::{
     GenericParamKind, GenericParamNode, TypeWherePredicate, VisibilityKind, WherePredicate,
 };
 use crate::parser::visitor::cfg_evaluator::ActiveCfg;
+use crate::parser::visitor::rustversion::Decided;
 use crate::utils::logging::LogErrorConversion; // Import the new logging trait
 use log::error;
 use ploke_core::file_hash::FileHash;
@@ -29,7 +30,8 @@ use syn::spanned::Spanned as _;
 use syn::{Attribute, FnArg, Generics, Pat, PatIdent, PatType, TypeParam, Visibility};
 
 use super::attribute_processing::{
-    extract_cfg_strings, is_unclear, possible_macros, refused_derive, should_include_item,
+    decided_attributes, extract_cfg_strings, is_unclear, possible_macros, refused_derive,
+    should_include_item,
 };
 use super::calculate_cfg_hash_bytes;
 use super::new_words::NewWords;
@@ -100,6 +102,10 @@ pub struct VisitorState {
     pub(crate) type_owner: Option<AnyNodeId>,
     /// What the parsed text is missing. Only `code_visitor_syn1.rs` has such words.
     pub(super) new_words: NewWords,
+    /// What the conditions of `rustversion` in the text say.
+    pub(super) decided: Decided,
+    /// The attributes that it leaves on an item, by their place among those of the item.
+    pub(crate) inert: Vec<(AnyNodeId, usize)>,
 }
 
 impl VisitorState {
@@ -164,6 +170,7 @@ impl VisitorState {
                 macro_calls: Vec::new(),
                 foreign_types: Vec::new(),
                 unread_items: Vec::new(),
+                codes: Vec::new(),
             },
             // New values needed for Uuid generation of Synthetic NodeId/TypeId variants
             crate_namespace,
@@ -193,6 +200,8 @@ impl VisitorState {
             type_ids: FxHashSet::default(),
             type_owner: None,
             new_words: NewWords::default(),
+            decided: Decided::default(),
+            inert: Vec::new(),
         }
     }
 
@@ -324,7 +333,10 @@ impl VisitorState {
             self.refuse_derive(Some(on), attributes, block);
         }
         let cfgs = [block, &extract_cfg_strings(attributes)].concat();
-        for path in possible_macros(attributes) {
+        let inert = decided_attributes(attributes, &self.decided).into_iter();
+        self.inert.extend(inert.map(|index| (on.into(), index)));
+        let paths: Vec<_> = possible_macros(attributes, &self.decided).collect();
+        for path in paths {
             let kind = CallKind::Attribute {
                 path_start: path.bytes.start,
                 on: Some(on),
@@ -341,7 +353,7 @@ impl VisitorState {
         attributes: &[syn::Attribute],
         block: &[String],
     ) {
-        let Some(place) = refused_derive(attributes) else {
+        let Some(place) = refused_derive(attributes, &self.decided) else {
             return;
         };
         let cfgs = [block, &extract_cfg_strings(attributes)].concat();

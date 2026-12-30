@@ -44,6 +44,12 @@ pub enum DbError {
     BackupLacksTable { path: PathBuf, relation: String },
 
     #[error(
+        "Saved database '{}' has tables that this version of ploke does not know: {}. \
+         Index the code again to replace it.", .path.display(), .tables.join(", ")
+    )]
+    BackupUnknownTables { path: PathBuf, tables: Vec<String> },
+
+    #[error(
         "Saved database '{}' is damaged: {reason}. Index the code again to replace it.", .path.display()
     )]
     BackupDamaged { path: PathBuf, reason: String },
@@ -62,6 +68,9 @@ pub enum DbError {
         ploke_transform::schema::data_format::DATA_FORMAT
     )]
     BackupFormat { path: PathBuf, saved: Option<i64> },
+
+    #[error("The package in '{0}' cannot be exported: no stored workspace lists it.")]
+    PackageWithoutWorkspace(String),
 
     #[error("Query execution error: {0}")]
     QueryExecution(String),

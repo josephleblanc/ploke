@@ -940,6 +940,13 @@ impl ParsedCodeGraph {
         self.graph
             .unread_items
             .retain(|item| !pruned_item_ids.contains(&item.owner.into()));
+        // With the methods, which are not in the list above
+        let is_kept = |owner| {
+            !pruned_items
+                .pruned_item_ids
+                .contains(&AnyNodeId::from(owner))
+        };
+        self.graph.codes.retain(|code| is_kept(code.owner));
 
         let mut removed = FxHashSet::default();
         let mut keep = |id: AnyNodeId| {

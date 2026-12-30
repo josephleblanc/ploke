@@ -437,8 +437,14 @@ fn every_row_of_a_package() {
         .map(|line| line.replace(root, "ROOT"))
         .collect();
     let mut missing = Vec::new();
+    // `level` has no row, since this name is local. `price(1)` is a gap: it runs what the caller hands over.
+    let of_code = match cfg!(feature = "body_uses") {
+        true => include_str!("source_to_rows_body_uses.txt"),
+        false => "",
+    };
+    let expected = include_str!("source_to_rows.txt").lines();
     // One by one, so that a row stored twice is noticed.
-    for line in include_str!("source_to_rows.txt").lines() {
+    for line in expected.chain(of_code.lines()) {
         // After `//`: the finding, if the parser or the schema gives a wrong or incomplete value.
         let line = line.split("  // ").next().unwrap_or(line);
         match extra.iter().position(|found| found == line) {
@@ -750,6 +756,8 @@ fn fingerprint() -> String {
 
 /// Saved databases of another format are refused. The rows of a table can change their meaning while its columns
 /// stay, and then only the number of the format tells.
+// Without `body_uses`, code has no rows, and `every_row_of_a_package` shows that the others are the same.
+#[cfg(feature = "body_uses")]
 #[test]
 fn the_data_format_is_known() {
     let found = fingerprint();

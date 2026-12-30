@@ -155,6 +155,8 @@ mod cli;
 mod commands;
 mod compare_rustc;
 mod context;
+#[cfg(feature = "body_uses")]
+mod count_calls;
 mod error;
 mod executor;
 mod measure;
@@ -219,6 +221,8 @@ fn dispatch() -> Result<(), DispatchError> {
         "google-direct-rpm-limits" => google_direct_rpm_limits(tail).map_err(DispatchError::Xtask),
         "extract-tokens-log" => extract_tokens_log(tail).map_err(DispatchError::Xtask),
         "compare-rustc" => compare_rustc::run(tail).map_err(DispatchError::Xtask),
+        #[cfg(feature = "body_uses")]
+        "count-calls" => count_calls::run(tail).map_err(DispatchError::Xtask),
         "unresolved" => unresolved::run(tail).map_err(DispatchError::Xtask),
         "measure" => measure::run(tail).map_err(DispatchError::Xtask),
         "profile-ingest" => profile_ingest::parse_profile_ingest_args(tail)

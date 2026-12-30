@@ -106,6 +106,7 @@ struct FunctionItem<'a> {
     vis: &'a syn1::Visibility,
     sig: &'a syn1::Signature,
     body: Option<String>,
+    code: Option<&'a syn1::Block>,
     span: ItemSpan,
     tokens: proc_macro2::TokenStream,
     block: Option<ExternBlock<'a>>,
@@ -662,7 +663,8 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.types.are_here {
             return false;
         }
-        let calls = super::type_calls::in_item_syn1(item, &self.state.active_cfg);
+        let calls =
+            super::type_calls::in_item_syn1(item, &self.state.active_cfg, &self.state.decided);
         if self.state.has_types_of(&calls) {
             return false;
         }
@@ -840,6 +842,11 @@ impl<'a> CodeVisitor<'a> {
                     ),
                     cfgs: method_item_cfgs,
                 };
+                if has_body {
+                    let (id, span) = (method_node.id, method_node.span);
+                    self.state
+                        .read_body_syn1(id, span, &method.sig, &method.block);
+                }
                 methods.push(method_node);
                 self.record_attributes(method_node_id, &method.attrs, &[]);
                 // ANCHOR_END: method_from_impl_node
@@ -856,6 +863,7 @@ impl<'a> CodeVisitor<'a> {
                 let ty = convert_type_syn1_to_syn2(&item.ty);
                 let value = Some(self.state.source_text(&item.expr));
                 let node = self.state.assoc_const(common, &ty, value);
+                self.state.read_value_syn1(node.id, node.span, &item.expr);
                 self.record_attributes(node.id, &item.attrs, &[]);
                 assoc_consts.push(node);
             }
@@ -982,6 +990,10 @@ impl<'a> CodeVisitor<'a> {
                     ),
                     cfgs: method_item_cfgs,
                 };
+                if let Some(block) = &method.default {
+                    let (id, span) = (method_node.id, method_node.span);
+                    self.state.read_body_syn1(id, span, &method.sig, block);
+                }
                 methods.push(method_node);
                 self.record_attributes(method_node_id, &method.attrs, &[]);
                 // ANCHOR_END: method_from_trait_node
@@ -999,6 +1011,9 @@ impl<'a> CodeVisitor<'a> {
                 let value = item.default.as_ref().map(|(_, value)| value);
                 let value = value.map(|value| self.state.source_text(value));
                 let node = self.state.assoc_const(common, &ty, value);
+                if let Some((_, value)) = &item.default {
+                    self.state.read_value_syn1(node.id, node.span, value);
+                }
                 self.record_attributes(node.id, &item.attrs, &[]);
                 assoc_consts.push(node);
             }
@@ -1069,6 +1084,10 @@ impl<'a> CodeVisitor<'a> {
         // Pop the function's ID from the scope stack AFTER processing types/generics
         // Use helper function for logging
         self.pop_primary_scope(&fn_name);
+        if let Some(code) = item.code {
+            self.state
+                .read_body_syn1(fn_typed_id, item.span, item.sig, code);
+        }
 
         // Extract doc comments and other attributes
         let docstring = extract_docstring(item.attrs);
@@ -1207,7 +1226,7 @@ impl<'a> CodeVisitor<'a> {
         if !self.state.is_named_again(kind, &name.to_string(), &cfgs) {
             return false;
         }
-        let Some(attribute) = unclear_attribute(attributes) else {
+        let Some(attribute) = unclear_attribute(attributes, &self.state.decided) else {
             return false;
         };
         if !matches!(kind, ItemKind::Struct | ItemKind::Enum | ItemKind::Union) {
@@ -1295,11 +1314,11 @@ impl<'a> CodeVisitor<'a> {
             in_extern_block: block.is_some(),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
-        if refused_derive(attrs).is_some() {
+        if refused_derive(attrs, &self.state.decided).is_some() {
             return self.refuse_derive(attrs, block.unwrap_or_default());
         }
         // An attribute macro gets the call, not what it makes.
-        let (path, kind) = match unclear_attribute(attrs) {
+        let (path, kind) = match unclear_attribute(attrs, &self.state.decided) {
             Some(attribute) => {
                 let (path_start, index) = (attribute.bytes.start, attribute.index);
                 let on = None;
@@ -1515,7 +1534,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
             return;
         }
         if let Some((kind, name, attributes)) = named_item(item)
-            && unclear_attribute(attributes).is_some()
+            && unclear_attribute(attributes, &self.state.decided).is_some()
             && super::attribute_processing_syn1::should_include_item(
                 attributes,
                 &self.state.active_cfg,
@@ -1610,6 +1629,8 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 cfgs: item_cfgs,
             };
             let typed_macro_id = macro_node.macro_id();
+            self.state
+                .read_body_syn1(typed_macro_id, span, &func.sig, &func.block);
             self.state.code_graph.macros.push(macro_node);
             self.record_attributes(typed_macro_id, &func.attrs, &[]);
             let relation = SyntacticRelation::Contains {
@@ -1625,6 +1646,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 vis: &func.vis,
                 sig: &func.sig,
                 body: Some(self.state.source_text(&func.block)),
+                code: Some(&func.block),
                 span,
                 tokens: func.to_token_stream(),
                 block: None,
@@ -1641,11 +1663,11 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         }
         let block_cfgs = extract_cfg_strings(&block.attrs);
         let abi = Abi::from(Some(&convert_abi_syn1_to_syn2(&block.abi)));
-        if refused_derive(&block.attrs).is_some() {
+        if refused_derive(&block.attrs, &self.state.decided).is_some() {
             return self.refuse_derive(&block.attrs, &[]);
         }
         // An attribute macro replaces the block. `#[wasm_bindgen]` makes methods of functions in it.
-        if let Some(attribute) = unclear_attribute(&block.attrs) {
+        if let Some(attribute) = unclear_attribute(&block.attrs, &self.state.decided) {
             let range = block.span().byte_range();
             let kind = CallKind::Attribute {
                 path_start: attribute.bytes.start,
@@ -1676,6 +1698,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                         vis: &item.vis,
                         sig: &item.sig,
                         body: None,
+                        code: None,
                         span,
                         tokens,
                         block: Some(ExternBlock {
@@ -3281,6 +3304,8 @@ use statement ident: {:?}
 
         // Convert const ID
         let typed_const_id: crate::parser::nodes::ConstNodeId = const_any_id.try_into().unwrap();
+        self.state
+            .read_value_syn1(typed_const_id, span, &item_const.expr);
 
         // Construct ConstNode directly
         let const_node = ConstNode {
@@ -3348,6 +3373,8 @@ use statement ident: {:?}
         let Some((static_id, cfgs)) = added else {
             return;
         };
+        self.state
+            .read_value_syn1(static_id, span, &item_static.expr);
 
         // Nested items inside static initializers must hash against the static scope for the same
         // reason as consts.
@@ -3478,7 +3505,7 @@ use statement ident: {:?}
             rules,
             &provisional_effective_cfgs,
             Marks {
-                is_sure: unclear_attribute(&item_macro.attrs).is_none(),
+                is_sure: unclear_attribute(&item_macro.attrs, &self.state.decided).is_none(),
                 is_exported,
                 calls_own,
             },

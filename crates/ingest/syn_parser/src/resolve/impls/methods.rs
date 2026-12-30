@@ -1,0 +1,1733 @@
+//! What `x.name()` means: the method lookup of rustc (`rustc_hir_typeck::method::probe`).
+//!
+//! The type of `x` gives a list of steps: `T`, then `*T`, and so on. At each step rustc tries a value, then `&`, then
+//! `&mut`, and looks for a method whose `self` has just that type: first among those of the type itself and those that
+//! a bound promises, then among the traits in scope. The first place with a method decides.
+//!
+//! What ploke cannot read, such as the methods of a trait of another package, can stand in an earlier place than what is
+//! found. Then the answer is [`Answer::AtLeast`], with what was found and why it is not sure.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, RwLock};
+
+use ploke_core::Answer;
+
+use super::{
+    By, Choice, ImplKey, Impls,
+    known::Known,
+    lower::{Asks, Place, internal, own_args},
+    solve::{Eval, Solver},
+    ty::{
+        self, Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
+        TypeKey,
+    },
+};
+use crate::{
+    error::SynParserError,
+    parser::{
+        graph::GraphNode,
+        nodes::{
+            AnyNodeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, FunctionNodeId, ImplNode,
+            ImplNodeId, InitializerId, MethodNode, MethodNodeId, ModuleNodeId, OrdinaryTypeUseId,
+            PrimaryNodeId, TraitNode, TraitNodeId, TypeDefNode,
+        },
+        types::{GenericParamNode, VisibilityKind},
+    },
+};
+
+/// How often `x` can be taken apart by `*`. rustc stops at 128.
+const MAX_STEPS: usize = 32;
+
+/// The item that has the code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CodeOwner {
+    Function(FunctionNodeId),
+    Method(MethodNodeId),
+    AssocConst(AssocConstNodeId),
+    /// A const, static or anything else without parameters.
+    Item(PrimaryNodeId),
+    /// The block that is the value of this const or static, whose items are in the graph.
+    Inside(InitializerId),
+}
+
+/// Where code stands: what its names mean, which bounds count and which traits are in scope.
+#[derive(Clone)]
+pub struct CodeSite<'a> {
+    place: Place<'a>,
+    module: ModuleNodeId,
+    known: Vec<Goal>,
+    traits: Vec<TraitKey>,
+    /// Names in scope from other packages. Each may be a trait, and nobody knows the methods of these.
+    unread: Vec<Doubt>,
+}
+
+impl<'a> CodeSite<'a> {
+    pub(super) fn place(&self) -> &Place<'a> {
+        &self.place
+    }
+}
+
+/// What happens to `x` before the call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Adjust {
+    Deref,
+    Reference {
+        is_mutable: bool,
+    },
+    /// `[T; 3]` taken as `[T]`.
+    Slice,
+}
+
+/// What an impl or a trait has as a value with a name of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum AssocId {
+    Method(MethodNodeId),
+    /// Only a path can mean one, such as `Lamp::SIZE`.
+    Const(AssocConstNodeId),
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum AssocNode<'a> {
+    Method(&'a MethodNode),
+    Const(&'a AssocConstNode),
+}
+
+impl<'a> AssocNode<'a> {
+    fn of_impl(node: &'a ImplNode) -> impl Iterator<Item = Self> {
+        let consts = node.assoc_consts.iter().map(Self::Const);
+        node.methods.iter().map(Self::Method).chain(consts)
+    }
+
+    pub(super) fn id(self) -> AssocId {
+        match self {
+            Self::Method(node) => AssocId::Method(node.id),
+            Self::Const(node) => AssocId::Const(node.id),
+        }
+    }
+
+    pub(super) fn name(self) -> &'a str {
+        match self {
+            Self::Method(node) => &node.name,
+            Self::Const(node) => &node.name,
+        }
+    }
+
+    fn visibility(self) -> &'a VisibilityKind {
+        match self {
+            Self::Method(node) => &node.visibility,
+            Self::Const(node) => &node.visibility,
+        }
+    }
+
+    /// In a trait: whether an impl can leave it out.
+    fn has_default(self) -> bool {
+        match self {
+            Self::Method(node) => node.body.is_some(),
+            Self::Const(node) => node.value.is_some(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Declared {
+    /// For a trait, the method in the trait.
+    Here(AssocId),
+    /// A method of a trait of another package, such as `std::clone::Clone::clone`.
+    Outside(Vec<String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Method {
+    pub declared: Declared,
+    pub runs: Runs,
+    pub by: Vec<Adjust>,
+    /// What the call gives. Parts that only the arguments of the call decide are open.
+    pub output: Ty,
+}
+
+/// The method that runs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Runs {
+    /// That of the impl, or the default in the trait.
+    One(AssocId),
+    /// One of `std` or of another package. It can call ours in turn: `vec.sort()` calls `Lamp::cmp`.
+    Outside,
+    /// That of some impl of this trait, as for `T: Shape` and `dyn Shape`. `Impls::reach` lists them.
+    Open(TraitKey),
+}
+
+/// A method that the package does not have: one of one of these.
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutsideMethod {
+    /// Types that can have it themselves: that of `x`, and what `*` makes of it. `std::process::Command`, `str`, `slice`.
+    /// A type of a package other than `std` can have more names than this one.
+    pub types: Vec<Vec<String>>,
+    /// Traits that can declare it. Of a name from another package, ploke does not know whether it is a trait.
+    pub traits: Vec<Vec<String>>,
+    /// The impl of the trait can be of any package, as for `T: Clone` and `dyn Write`.
+    pub is_any_impl: bool,
+}
+
+/// Why a call can run more than `Impls::reach` lists.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unlisted {
+    /// Something of this package, or of those that it uses, cannot be read.
+    Doubt(Doubt),
+    /// One of `std` or of another package.
+    Outside,
+    /// An impl in a package that uses this one. Who knows all of these can ask them as well.
+    Above,
+    /// The code of an `async` block, a closure or a function, of any package: these have `Future` and `Fn` without an impl.
+    WithoutImpl,
+}
+
+/// What a written call or path can mean. One of `methods`, or the one outside. It is never empty in an [`Answer::All`]: the
+/// code compiles, so it means something. If nothing fits, that is the gap [`Doubt::NothingFits`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Candidates {
+    /// First what rustc would take if none of the doubts holds.
+    pub methods: Vec<Method>,
+    /// One that this package neither declares nor has.
+    pub outside: Option<OutsideMethod>,
+    /// What decides which of these it is. Nothing else can be meant because of it.
+    pub undecided: Vec<Doubt>,
+}
+
+impl Candidates {
+    /// The only one.
+    pub fn one(&self) -> Option<&Method> {
+        match (&self.methods[..], &self.outside) {
+            ([method], None) => Some(method),
+            _ => None,
+        }
+    }
+
+    fn of(methods: Vec<Method>) -> Self {
+        Self {
+            methods,
+            ..Self::default()
+        }
+    }
+
+    /// `with_names` fills it.
+    fn outside() -> Self {
+        Self::by_trait(Vec::new())
+    }
+
+    fn by_trait(traits: Vec<Vec<String>>) -> Self {
+        Self {
+            outside: Some(OutsideMethod {
+                traits,
+                ..OutsideMethod::default()
+            }),
+            ..Self::default()
+        }
+    }
+}
+
+type Meant = Answer<Candidates, Doubt>;
+
+fn nothing_fits() -> Meant {
+    Answer::new(Candidates::default(), vec![Doubt::NothingFits])
+}
+
+/// The type of `x.field`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldLookup {
+    One {
+        ty: Ty,
+        by: Vec<Adjust>,
+    },
+    /// With at least one doubt.
+    Unknown(Vec<Doubt>),
+}
+
+/// `T`, `*T` and so on.
+struct Steps {
+    types: Vec<Ty>,
+    /// Why the list may go on.
+    end: Vec<Doubt>,
+}
+
+/// The methods and consts in the impls and traits of a package, by their names.
+#[derive(Default)]
+pub(super) struct Methods<'a> {
+    /// Those of impls without a trait.
+    inherent: HashMap<&'a str, Vec<(ImplNodeId, AssocNode<'a>)>>,
+    /// Those that traits declare.
+    of_traits: HashMap<&'a str, Vec<(TraitNodeId, AssocNode<'a>)>>,
+    owners: HashMap<AssocId, Home>,
+    /// Those of impls of traits that are not in the package. `std_items.rs` has most methods of `std`, and these not.
+    foreign: HashMap<&'a str, Vec<(ImplNodeId, AssocNode<'a>, TraitKey)>>,
+    /// What a method takes as `self` and gives, as it is written. For a const, its type.
+    signatures: RwLock<HashMap<AssocId, Arc<(Option<Ty>, Ty)>>>,
+    nodes: HashMap<AssocId, AssocNode<'a>>,
+    /// The names in impls of traits.
+    given: HashSet<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+enum Home {
+    Impl(ImplNodeId),
+    Trait(TraitNodeId),
+}
+
+impl Home {
+    fn item(self) -> AnyNodeId {
+        match self {
+            Self::Impl(id) => id.into(),
+            Self::Trait(id) => id.into(),
+        }
+    }
+}
+
+impl<'a> Methods<'a> {
+    pub(super) fn add_impl(&mut self, node: &'a ImplNode) {
+        for own in AssocNode::of_impl(node) {
+            self.owners.insert(own.id(), Home::Impl(node.id));
+            self.nodes.insert(own.id(), own);
+            if node.trait_type.is_none() {
+                let same = self.inherent.entry(own.name()).or_default();
+                same.push((node.id, own));
+            } else {
+                self.given.insert(own.name());
+            }
+        }
+    }
+
+    pub(super) fn add_trait(&mut self, node: &'a TraitNode) {
+        let consts = node.assoc_consts.iter().map(AssocNode::Const);
+        for own in node.methods.iter().map(AssocNode::Method).chain(consts) {
+            self.owners.insert(own.id(), Home::Trait(node.id));
+            self.nodes.insert(own.id(), own);
+            let same = self.of_traits.entry(own.name()).or_default();
+            same.push((node.id, own));
+        }
+    }
+
+    /// Those that a trait without a node, or without such a method in `std_items.rs`, has only as this impl says.
+    pub(super) fn add_foreign(&mut self, node: &'a ImplNode, of_trait: &TraitKey, known: &Known) {
+        for own in AssocNode::of_impl(node) {
+            let is_known = match of_trait {
+                TraitKey::Own(_) => true,
+                TraitKey::Std(id) => known.method(*id, own.name()).is_some(),
+                TraitKey::Outside { .. } => false,
+            };
+            if !is_known {
+                let same = self.foreign.entry(own.name()).or_default();
+                same.push((node.id, own, of_trait.clone()));
+            }
+        }
+    }
+
+    /// Whether the impl of a trait can have it. The traits themselves count, for what they give to every type.
+    pub(super) fn is_given(&self, name: &str) -> bool {
+        self.of_traits.contains_key(name) || self.given.contains(name)
+    }
+
+    pub(super) fn declared_in(&self, id: TraitNodeId, name: &str) -> Option<AssocId> {
+        let mut same = self.of_traits.get(name)?.iter();
+        same.find(|(own, _)| *own == id).map(|(_, node)| node.id())
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.inherent.contains_key(name)
+            || self.of_traits.contains_key(name)
+            || self.given.contains(name)
+    }
+}
+
+type Found<T> = Result<T, SynParserError>;
+
+/// A method that can be meant.
+#[derive(Clone)]
+enum Candidate<'a> {
+    Inherent(ImplNodeId, AssocNode<'a>),
+    /// `T: Shape`, `dyn Shape`: the trait as the bound asks it, of this type.
+    Bound(Ty, TraitRef, TraitMethod<'a>),
+    /// A trait in scope, with unknowns for its parameters, or one that is named.
+    Trait(TraitRef, TraitMethod<'a>),
+    /// A method in an impl of a trait of another package.
+    Foreign(ImplNodeId, AssocNode<'a>, TraitKey),
+    /// `T: Serialize`: such a trait as a bound of this type.
+    ForeignBound(Ty, ImplNodeId, AssocNode<'a>, TraitKey),
+}
+
+#[derive(Clone, Copy)]
+enum TraitMethod<'a> {
+    Own(TraitNodeId, AssocNode<'a>),
+    Std(StdId, usize),
+}
+
+impl Candidate<'_> {
+    /// Whether it comes before the traits in scope.
+    fn is_first(&self) -> bool {
+        !matches!(self, Candidate::Trait(..) | Candidate::Foreign(..))
+    }
+}
+
+/// A name that is looked for, and what was found that is not sure.
+struct Search<'q> {
+    name: &'q str,
+    args: &'q [Arg],
+    /// `Lamp::name` in place of `lamp.name()`
+    is_path: bool,
+    /// `<Lamp as Shape>::name`
+    has_trait: bool,
+    /// Whether an impl of the package for a trait of another one has such a method, and the trait may be in scope under
+    /// another name.
+    can_be_foreign: bool,
+    /// A macro call that can make a method.
+    unread: Option<Doubt>,
+    has_std_types: bool,
+    maybe: Vec<Method>,
+    because: Vec<Doubt>,
+}
+
+impl<'q> Search<'q> {
+    fn new(name: &'q str, args: &'q [Arg], is_path: bool) -> Self {
+        Self {
+            name,
+            args,
+            is_path,
+            has_trait: false,
+            can_be_foreign: false,
+            unread: None,
+            has_std_types: false,
+            maybe: Vec::new(),
+            because: Vec::new(),
+        }
+    }
+
+    fn has_all_foreign(&mut self, candidates: &[Candidate<'_>], impls: &Impls<'_>) {
+        let known = candidates
+            .iter()
+            .filter(|of| matches!(of, Candidate::Foreign(..)));
+        let all = impls.methods.foreign.get(self.name).map_or(0, Vec::len);
+        self.can_be_foreign = known.count() < all;
+    }
+
+    fn add(&mut self, doubt: Doubt) {
+        if !self.because.contains(&doubt) {
+            self.because.push(doubt);
+        }
+    }
+}
+
+/// `path` as in `std_items.rs`.
+fn path_in_std(path: &str) -> Vec<String> {
+    let names = std::iter::once("std").chain(path.split("::"));
+    names.map(str::to_string).collect()
+}
+
+fn with_name(mut path: Vec<String>, name: &str) -> Vec<String> {
+    path.push(name.to_string());
+    path
+}
+
+/// Whether a value of this type, or behind this reference, has no other type. Not so for `T`, `impl Shape` and `dyn Shape`.
+fn is_concrete(own: &Ty) -> bool {
+    match own {
+        Ty::Reference(_, inner) => is_concrete(inner),
+        Ty::Param(_) | Ty::Var(_) | Ty::Object(_) | Ty::Opaque(..) | Ty::Assoc(_) | Ty::Open(_) => {
+            false
+        }
+        Ty::Item(..)
+        | Ty::Builtin(_)
+        | Ty::Outside { .. }
+        | Ty::Pointer(..)
+        | Ty::Slice(_)
+        | Ty::Array(..)
+        | Ty::Tuple(_)
+        | Ty::Function { .. }
+        | Ty::Never => true,
+    }
+}
+
+/// Traits that some types have without an impl, and whose methods run code of the package then. Of the others that rustc
+/// gives (`rustc_trait_selection::traits::select::candidate_assembly`), `Clone` of a closure or tuple runs the `clone` of
+/// its parts, which are listed, and the rest has no methods: `Copy`, `Sized`, `Send`, `Sync`, `Unpin`, `Freeze` and the like.
+const WITHOUT_IMPL: [&str; 7] = [
+    "Future",
+    "Fn",
+    "FnMut",
+    "FnOnce",
+    "AsyncFn",
+    "AsyncFnMut",
+    "AsyncFnOnce",
+];
+
+/// Whether both are the same trait of another package. The key also has the place that names it.
+fn is_one_path(a: &TraitKey, b: &TraitKey) -> bool {
+    match (a, b) {
+        (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
+            a == b && !a.is_empty()
+        }
+        _ => a == b,
+    }
+}
+
+/// Whether the package can have an impl without a trait whose methods take this as `self`.
+fn can_be_ours(own: &Ty) -> bool {
+    match own {
+        Ty::Item(TypeKey::Own(_), _) | Ty::Object(_) | Ty::Open(_) => true,
+        // `self: Rc<Self>`
+        Ty::Item(TypeKey::Std(_), args) => {
+            matches!(args.first(), Some(Arg::Type(inner)) if can_be_ours(inner))
+        }
+        Ty::Reference(_, inner) => can_be_ours(inner),
+        _ => false,
+    }
+}
+
+/// A candidate that fits at some place.
+struct Fit {
+    method: Method,
+    doubts: Vec<Doubt>,
+}
+
+/// The items of an impl that other packages can name.
+pub(super) fn offered_by(node: &ImplNode) -> impl Iterator<Item = (&str, AssocId)> {
+    let items = AssocNode::of_impl(node);
+    let items = items.filter(|own| *own.visibility() == VisibilityKind::Public);
+    items.map(|own| (own.name(), own.id()))
+}
+
+impl<'a> Impls<'a> {
+    /// The place of the code of `owner`.
+    pub fn site(&self, owner: CodeOwner) -> Found<CodeSite<'a>> {
+        let (place, item) = match owner {
+            CodeOwner::Function(id) => {
+                let node = self.functions.get(&id).copied();
+                let node = node.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
+                let place = Place::of(&node.generic_params, &node.where_predicates);
+                (place, AnyNodeId::from(id))
+            }
+            CodeOwner::Method(id) => {
+                let node = self.method_node(id)?;
+                let home = self.methods.owners[&AssocId::Method(id)];
+                (self.in_method(home, node)?, home.item())
+            }
+            CodeOwner::AssocConst(id) => {
+                let home = self.methods.owners.get(&AssocId::Const(id)).copied();
+                let home = home.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
+                (self.in_home(home)?, home.item())
+            }
+            CodeOwner::Item(id) => (Place::of(&[], &[]), id.as_any()),
+            CodeOwner::Inside(id) => (Place::of(&[], &[]), PrimaryNodeId::from(id).as_any()),
+        };
+        let (module, scope) = match owner {
+            CodeOwner::Inside(id) => self.scopes.inside(id)?,
+            _ => self.scopes.of(item)?,
+        };
+        let mut known = self.links.asked_in(&place)?;
+        if let (Some(own @ Ty::Param(_)), Some(of_trait)) = (&place.self_type, &place.of_trait) {
+            known.push(own.clone().has(of_trait.clone()));
+        }
+        let mut site = CodeSite {
+            place,
+            module,
+            known: self.with_supertraits(known)?,
+            traits: self.links.known.prelude_traits().collect(),
+            unread: Vec::new(),
+        };
+        let own = scope.own.iter().map(|id| TraitKey::Own(*id));
+        self.add_to_site(
+            &mut site,
+            own,
+            scope.outside.iter().map(|(_, path)| path),
+            scope.globs.iter().map(|(_, path)| path),
+        );
+        Ok(site)
+    }
+
+    /// `site` inside of a block with `use` lines: the traits of the package that they bring, and the paths that lead to
+    /// other packages.
+    pub fn site_with(
+        &self,
+        site: &CodeSite<'a>,
+        traits: &[TraitNodeId],
+        outside: &[Vec<String>],
+        globs: &[Vec<String>],
+    ) -> CodeSite<'a> {
+        let mut site = site.clone();
+        let own = traits.iter().map(|id| TraitKey::Own(*id));
+        self.add_to_site(&mut site, own, outside.iter(), globs.iter());
+        site
+    }
+
+    fn add_to_site<'p>(
+        &self,
+        site: &mut CodeSite<'a>,
+        own: impl Iterator<Item = TraitKey>,
+        outside: impl Iterator<Item = &'p Vec<String>>,
+        globs: impl Iterator<Item = &'p Vec<String>>,
+    ) {
+        let known = self.links.known;
+        site.traits.extend(own);
+        for path in outside {
+            if let Some(id) = known.trait_at(path) {
+                site.traits.push(TraitKey::Std(id));
+            } else if known.type_at(path).is_none()
+                && !known.is_no_trait(path)
+                && !self.links.types_outside.contains(path)
+            {
+                site.unread.push(Doubt::Names(path.clone()));
+            }
+        }
+        for path in globs {
+            match known.traits_in(path) {
+                Some(traits) => site.traits.extend(traits),
+                None => site.unread.push(Doubt::Names(path.clone())),
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        site.traits.retain(|key| seen.insert(key.clone()));
+    }
+
+    /// The type written as `id` in the signature or the header around the code.
+    pub fn type_at(&self, site: &CodeSite<'a>, id: OrdinaryTypeUseId) -> Found<Ty> {
+        self.links.lower(id, &site.place)
+    }
+
+    /// `Self`.
+    pub fn self_type<'s>(&self, site: &'s CodeSite<'a>) -> Option<&'s Ty> {
+        site.place.self_type.as_ref()
+    }
+
+    fn path_of(&self, key: &TraitKey) -> Vec<String> {
+        match key {
+            TraitKey::Outside { path, .. } => path.clone(),
+            TraitKey::Std(id) => path_in_std(&self.links.known.trait_of(*id).path),
+            TraitKey::Own(id) => vec![id.to_string()],
+        }
+    }
+
+    fn method_node(&self, id: MethodNodeId) -> Found<&'a MethodNode> {
+        match self.methods.nodes.get(&AssocId::Method(id)) {
+            Some(AssocNode::Method(node)) => Ok(node),
+            _ => Err(internal(format!("{id} is not in the graph"))),
+        }
+    }
+
+    fn in_home(&self, home: Home) -> Found<Place<'a>> {
+        match home {
+            Home::Impl(id) => self.links.in_impl(self.links.impl_nodes[&id]),
+            Home::Trait(id) => self.links.in_trait(id),
+        }
+    }
+
+    fn in_method(&self, home: Home, node: &'a MethodNode) -> Found<Place<'a>> {
+        let mut place = self.in_home(home)?;
+        let asks = Asks {
+            params: &node.generic_params,
+            predicates: &node.where_predicates,
+        };
+        place.asks.insert(0, asks);
+        Ok(place)
+    }
+
+    /// `ty`, `*ty` and so on. The last one can be a slice instead of an array, which no `*` makes.
+    pub fn steps(&self, site: &CodeSite<'a>, ty: &Ty) -> Found<Answer<Vec<Ty>, Doubt>> {
+        let mut solver = Solver::new(self, &site.known);
+        let Steps { types, end } = self.steps_in(&mut solver, ty)?;
+        Ok(Answer::new(types, end))
+    }
+
+    fn steps_in(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Steps> {
+        let mut types: Vec<Ty> = Vec::new();
+        let mut end = Vec::new();
+        let mut next = Some(ty.clone());
+        while let Some(ty) = next.take() {
+            let ty = solver.normal(&ty)?;
+            if types.contains(&ty) {
+                break;
+            }
+            if types.len() == MAX_STEPS {
+                end = vec![Doubt::TooDeep];
+                break;
+            }
+            next = match &ty {
+                Ty::Reference(_, inner) => Some((**inner).clone()),
+                Ty::Open(id) => {
+                    end = vec![Doubt::Type(*id)];
+                    None
+                }
+                _ => {
+                    let deref = self.links.known.trait_named("ops::Deref");
+                    let of = AssocOf {
+                        subject: ty.clone(),
+                        of_trait: TraitRef::plain(TraitKey::Std(deref)),
+                        name: "Target".to_string(),
+                    };
+                    match solver.value_of(&of)? {
+                        super::solve::AssocValue::Known(ty) => Some(ty),
+                        super::solve::AssocValue::Fixed => Some(Ty::Assoc(Box::new(of))),
+                        super::solve::AssocValue::None => None,
+                        super::solve::AssocValue::Unknown(doubts) => {
+                            end = doubts;
+                            None
+                        }
+                    }
+                }
+            };
+            types.push(ty);
+        }
+        if let Some(Ty::Array(inner, _)) = types.last() {
+            types.push(Ty::Slice(inner.clone()));
+        }
+        Ok(Steps { types, end })
+    }
+
+    /// What `x.name(..)` means for an `x` of type `ty`. `args` are those of `x.name::<..>(..)`, if they are written.
+    pub fn method(
+        &self,
+        site: &CodeSite<'a>,
+        ty: &Ty,
+        name: &str,
+        args: &[Arg],
+    ) -> Found<Answer<Candidates, Doubt>> {
+        let mut search = Search::new(name, args, false);
+        let by_name = self.by_name(site, &mut search);
+        if let Some(found @ Answer::AtLeast(_)) = by_name {
+            return Ok(found);
+        }
+        let mut solver = Solver::new(self, &site.known);
+        let steps = self.steps_in(&mut solver, ty)?;
+        if let Some(found) = by_name {
+            return Ok(self.with_names(found, site, &steps, &[]));
+        }
+
+        let candidates = self.candidates(site, &mut solver, &steps.types, &mut search)?;
+        search.has_all_foreign(&candidates, self);
+        for (at, step) in steps.types.iter().enumerate() {
+            let mut by: Vec<Adjust> = vec![Adjust::Deref; at];
+            if at > 0
+                && matches!(step, Ty::Slice(_))
+                && matches!(steps.types[at - 1], Ty::Array(..))
+            {
+                by[at - 1] = Adjust::Slice;
+            }
+            for reference in [None, Some(false), Some(true)] {
+                let mut by = by.clone();
+                let own = match reference {
+                    None => step.clone(),
+                    Some(is_mutable) => {
+                        by.push(Adjust::Reference { is_mutable });
+                        Ty::Reference(is_mutable, Box::new(step.clone()))
+                    }
+                };
+                let place = (&own, &by[..]);
+                if let Some(found) =
+                    self.at_place(site, &mut solver, &candidates, place, &mut search)?
+                {
+                    return Ok(self.with_names(found, site, &steps, &candidates));
+                }
+            }
+        }
+        let found = self.at_end(search, steps.end.clone());
+        Ok(self.with_names(found, site, &steps, &candidates))
+    }
+
+    /// What is known of a method outside.
+    fn with_names(
+        &self,
+        found: Meant,
+        site: &CodeSite<'a>,
+        steps: &Steps,
+        candidates: &[Candidate<'a>],
+    ) -> Meant {
+        // Where something is missing already, it says why.
+        let Answer::All(mut found) = found else {
+            return found;
+        };
+        // The one trait may be known already.
+        let Some(of) = found.outside.as_mut().filter(|of| of.traits.is_empty()) else {
+            return Answer::All(found);
+        };
+        let mut gaps = Vec::new();
+
+        let mut add = |to_types: bool, path: Vec<String>| {
+            let list = match to_types {
+                true => &mut of.types,
+                false => &mut of.traits,
+            };
+            if !list.contains(&path) {
+                list.push(path);
+            }
+        };
+        for step in &steps.types {
+            match step {
+                Ty::Item(TypeKey::Std(id), _) => {
+                    add(true, path_in_std(&self.links.known.type_of(*id).path));
+                }
+                Ty::Outside { path, .. } => add(true, path.clone()),
+                Ty::Builtin(name) => add(true, vec![name.to_string()]),
+                Ty::Slice(_) => add(true, vec!["slice".to_string()]),
+                Ty::Array(..) => add(true, vec!["array".to_string()]),
+                Ty::Pointer(..) => add(true, vec!["pointer".to_string()]),
+                // `dyn Any` has methods without a trait.
+                Ty::Object(goals) => {
+                    for goal in goals {
+                        if let Goal::Has(_, TraitRef { key, .. }) = goal
+                            && !matches!(key, TraitKey::Own(_))
+                        {
+                            add(true, self.path_of(key));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for candidate in candidates {
+            let key = match candidate {
+                Candidate::Bound(_, of, _) | Candidate::Trait(of, _) => &of.key,
+                Candidate::Foreign(_, _, key) | Candidate::ForeignBound(_, _, _, key) => key,
+                Candidate::Inherent(..) => continue,
+            };
+            if !matches!(key, TraitKey::Own(_)) {
+                add(false, self.path_of(key));
+            }
+        }
+        let bounds = site.known.iter().filter_map(|goal| match goal {
+            Goal::Has(_, TraitRef { key, .. }) => Some(key),
+            _ => None,
+        });
+        for key in bounds.filter(|key| matches!(key, TraitKey::Outside { .. })) {
+            add(false, self.path_of(key));
+        }
+        for doubt in &site.unread {
+            match doubt {
+                Doubt::Names(path) => add(false, path.clone()),
+                doubt => gaps.push(doubt.clone()),
+            }
+        }
+        gaps.extend(steps.end.iter().cloned());
+        of.is_any_impl = !steps.types.iter().all(is_concrete);
+        if of.types.is_empty() && of.traits.is_empty() {
+            found.outside = None;
+            if found.methods.is_empty() && gaps.is_empty() {
+                return nothing_fits();
+            }
+        }
+        Answer::new(found, gaps)
+    }
+
+    /// What the function or const `Lamp::name` or, with `of_trait`, `<Lamp as Shape>::name` is. Variants are not looked for
+    /// here. Arguments that are open can be anything, as in `Lamp::new()` for a `Lamp<T>`.
+    pub fn item(
+        &self,
+        site: &CodeSite<'a>,
+        ty: &Ty,
+        of_trait: Option<&TraitRef>,
+        name: &str,
+        args: &[Arg],
+    ) -> Found<Answer<Candidates, Doubt>> {
+        let mut search = Search::new(name, args, true);
+
+        let by_name = self.by_name(site, &mut search);
+        let mut solver = Solver::new(self, &site.known);
+        let ty = solver.open_as_vars(ty);
+        let ty = solver.normal(&ty)?;
+        let mut site = site.clone();
+        let steps = Steps {
+            end: match ty {
+                Ty::Open(id) => vec![Doubt::Type(id)],
+                _ => Vec::new(),
+            },
+            types: vec![ty.clone()],
+        };
+        // Of a named trait, the method outside is known.
+        let in_trait = |found: Meant, of: &TraitRef| match found {
+            Answer::All(mut found) if found.outside.is_some() => {
+                found.outside = Some(OutsideMethod {
+                    traits: vec![self.path_of(&of.key)],
+                    is_any_impl: !is_concrete(&ty),
+                    ..OutsideMethod::default()
+                });
+                Answer::All(found)
+            }
+            found => found,
+        };
+        if let Some(found) = by_name {
+            return Ok(match of_trait {
+                Some(of) if !matches!(of.key, TraitKey::Own(_)) => in_trait(found, of),
+                _ => self.with_names(found, &site, &steps, &[]),
+            });
+        }
+
+        let candidates = match of_trait {
+            None => self.candidates(&site, &mut solver, std::slice::from_ref(&ty), &mut search)?,
+            Some(of_trait) => {
+                site.unread.clear();
+                search.has_trait = true;
+                match self.trait_method(&of_trait.key, name) {
+                    Some(method) => vec![Candidate::Trait(of_trait.clone(), method)],
+                    None => self.foreign_methods(name, |key| is_one_path(key, &of_trait.key)),
+                }
+            }
+        };
+        search.has_all_foreign(&candidates, self);
+        let found = self.at_place(&site, &mut solver, &candidates, (&ty, &[]), &mut search)?;
+        let found = match found {
+            Some(found) => found,
+            None => {
+                if let Some(TraitRef { key, .. }) = of_trait
+                    && let TraitKey::Outside { path, .. } = key
+                {
+                    // The code compiles, so the type has the trait. For `T` one of our impls can be meant.
+                    let is_one = matches!(ty, Ty::Item(..) | Ty::Builtin(_));
+                    let same = self.foreign_methods(name, |own| self.can_be_same(own, key));
+                    search.can_be_foreign = !is_one && !same.is_empty();
+                    search.add(Doubt::Names(path.clone()));
+                }
+                self.at_end(search, Vec::new())
+            }
+        };
+        Ok(match of_trait {
+            Some(of) => in_trait(found, of),
+            None => self.with_names(found, &site, &steps, &candidates),
+        })
+    }
+
+    /// The answer if the name alone gives it.
+    fn by_name(&self, site: &CodeSite<'a>, search: &mut Search<'_>) -> Option<Meant> {
+        let name = search.name;
+        if self.local_methods.contains(name) {
+            let doubt = Doubt::Local(name.to_string());
+            return Some(Answer::new(Candidates::default(), vec![doubt]));
+        }
+
+        search.unread = self.unread.calls.first().map(|call| Doubt::Macro(*call));
+        search.can_be_foreign = self.methods.foreign.contains_key(name);
+        if self.methods.has(name) || search.can_be_foreign {
+            return None;
+        }
+        // The impl of a trait of `std` can be ours: `lamp.clone()`.
+        let known = self.links.known;
+        let has_it =
+            |key: &TraitKey| matches!(key, TraitKey::Std(id) if known.method(*id, name).is_some());
+        let of_bounds = |goal: &Goal| matches!(goal, Goal::Has(_, of) if has_it(&of.key));
+        if site.traits.iter().any(has_it) || site.known.iter().any(of_bounds) {
+            return None;
+        }
+        Some(match &search.unread {
+            Some(doubt) => Answer::new(Candidates::default(), vec![doubt.clone()]),
+            None => Answer::All(Candidates::outside()),
+        })
+    }
+
+    /// The methods that fit where `x`, with what stands in front of it, has the type `own`. For a path, `own` is the type
+    /// of the impl.
+    fn at_place(
+        &self,
+        site: &CodeSite<'a>,
+        solver: &mut Solver<'_, 'a>,
+        candidates: &[Candidate<'a>],
+        (own, by): (&Ty, &[Adjust]),
+        search: &mut Search<'_>,
+    ) -> Found<Option<Meant>> {
+        let known = self.links.known;
+
+        // A method of `std` that the table does not have can be in this place.
+        let of_std = match search.is_path {
+            true => known.with_own_functions(own),
+            false => known.with_own_self(own, search.name),
+        };
+        search.has_std_types |= of_std.is_some();
+        for is_first in [true, false] {
+            let mut sure: Vec<Method> = Vec::new();
+            let mut has_maybe = false;
+            for candidate in candidates.iter().filter(|of| of.is_first() == is_first) {
+                let fit = self.fits(solver, candidate, own, by, search)?;
+                let Some(Fit { method, doubts }) = fit else {
+                    continue;
+                };
+                if doubts.is_empty() {
+                    if !sure.contains(&method) {
+                        sure.push(method);
+                    }
+                    continue;
+                }
+                has_maybe = true;
+                doubts.into_iter().for_each(|doubt| search.add(doubt));
+                if !search.maybe.contains(&method) {
+                    search.maybe.push(method);
+                }
+            }
+            if !is_first {
+                for doubt in &site.unread {
+                    if !self.settles(solver, candidates, doubt, own, by, search)? {
+                        search.add(doubt.clone());
+                    }
+                }
+            }
+            if sure.is_empty() {
+                // An impl from a macro call, or one of `std`, comes before the traits.
+                if is_first && !search.has_trait {
+                    if let Some(path) = of_std {
+                        search.add(Doubt::Partial(path.to_string()));
+                    }
+                    if can_be_ours(own) {
+                        search
+                            .unread
+                            .clone()
+                            .into_iter()
+                            .for_each(|doubt| search.add(doubt));
+                    }
+                } else {
+                    search
+                        .unread
+                        .clone()
+                        .into_iter()
+                        .for_each(|doubt| search.add(doubt));
+                }
+                continue;
+            }
+            let is_one = sure.len() == 1 && !has_maybe && search.maybe.is_empty();
+            if search.because.is_empty() && is_one {
+                let method = sure.remove(0);
+                return Ok(Some(Answer::All(match method.declared {
+                    Declared::Outside(ref path) if self.is_outside(&method, own) => {
+                        Candidates::by_trait(vec![path[..path.len() - 1].to_vec()])
+                    }
+                    _ => Candidates::of(vec![method]),
+                })));
+            }
+
+            // Whichever it is, it is not ours.
+            let is_guess = |doubt: &Doubt| {
+                matches!(
+                    doubt,
+                    Doubt::Names(_) | Doubt::Partial(_) | Doubt::ForeignTrait(_)
+                )
+            };
+            let mut found = sure.iter().chain(&search.maybe);
+            if !search.can_be_foreign
+                && found.all(|method| self.is_outside(method, own))
+                && search.because.iter().all(is_guess)
+            {
+                return Ok(Some(Answer::All(Candidates::outside())));
+            }
+            let are_listed = !search.because.iter().any(|doubt| {
+                matches!(doubt, Doubt::Names(_) | Doubt::Partial(_) | Doubt::Macro(_))
+            });
+            sure.append(&mut search.maybe);
+            let mut found = Candidates::of(sure);
+            let because = std::mem::take(&mut search.because);
+            return Ok(Some(match are_listed {
+                true => {
+                    found.undecided = because;
+                    Answer::All(found)
+                }
+                false => Answer::new(found, because),
+            }));
+        }
+
+        Ok(None)
+    }
+
+    /// Whether our impls say enough of the trait that `doubt` names: it cannot have a method at this place, or it is one
+    /// of ours.
+    fn settles(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        candidates: &[Candidate<'a>],
+        doubt: &Doubt,
+        own: &Ty,
+        by: &[Adjust],
+        search: &Search<'_>,
+    ) -> Found<bool> {
+        let Doubt::Names(path) = doubt else {
+            return Ok(false);
+        };
+        let mut can_take = None;
+        for candidate in candidates {
+            let Candidate::Foreign(id, node, TraitKey::Outside { path: of_trait, .. }) = candidate
+            else {
+                continue;
+            };
+            if of_trait != path {
+                continue;
+            }
+            // Each impl has the kind of `self` that the trait has.
+            let (receiver, _) = self.signature(solver, Home::Impl(*id), *node, search.args)?;
+            let self_type = &self.def(ImplKey::Own(*id)).self_type;
+            can_take = Some(
+                search.is_path
+                    || match &receiver {
+                        Some(Ty::Reference(is_mutable, inner)) if **inner == *self_type => {
+                            matches!(own, Ty::Reference(own, _) if own == is_mutable)
+                        }
+                        Some(_) => true,
+                        None => false,
+                    },
+            );
+            if self.fits(solver, candidate, own, by, search)?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(can_take == Some(false))
+    }
+
+    /// The answer if no place has a method for sure.
+    fn at_end(&self, mut search: Search<'_>, end: Vec<Doubt>) -> Meant {
+        end.into_iter().for_each(|doubt| search.add(doubt));
+        let is_outside = |doubt: &Doubt| {
+            matches!(
+                doubt,
+                Doubt::Names(_) | Doubt::Partial(_) | Doubt::ForeignType(_)
+            )
+        };
+        let Search { maybe, because, .. } = search;
+        let is_ours = search.can_be_foreign || !because.iter().all(is_outside);
+        match (maybe.is_empty(), because.is_empty()) {
+            (true, true) if !search.has_std_types => nothing_fits(),
+            (true, _) if because.is_empty() || !is_ours => Answer::All(Candidates::outside()),
+            _ => Answer::new(Candidates::of(maybe), because),
+        }
+    }
+
+    /// Every method `name` that an `x` with these steps can have.
+    fn candidates(
+        &self,
+        site: &CodeSite<'a>,
+        solver: &mut Solver<'_, 'a>,
+        steps: &[Ty],
+        search: &mut Search<'_>,
+    ) -> Found<Vec<Candidate<'a>>> {
+        let name = search.name;
+        let mut found = Vec::new();
+        let same = self.methods.inherent.get(name).into_iter().flatten();
+        for &(id, node) in same {
+            if self.places.contains_key(&id) && self.can_use(site, id, node)? {
+                found.push(Candidate::Inherent(id, node));
+            }
+        }
+        for step in steps {
+            let mut bounds = solver.bounds_about(step)?;
+            bounds.extend(
+                site.known
+                    .iter()
+                    .filter(|goal| matches!(goal, Goal::Has(ty, _) if ty == step))
+                    .cloned(),
+            );
+            let mut seen: Vec<TraitRef> = Vec::new();
+            for goal in bounds {
+                let Goal::Has(ty, of_trait) = goal else {
+                    continue;
+                };
+                if ty == *step
+                    && !seen.contains(&of_trait)
+                    && let Some(method) = self.trait_method(&of_trait.key, name)
+                {
+                    seen.push(of_trait.clone());
+                    found.push(Candidate::Bound(ty, of_trait, method));
+                } else if ty == *step && !seen.contains(&of_trait) {
+                    let same = self.foreign_methods(name, |key| is_one_path(key, &of_trait.key));
+                    if let Some(Candidate::Foreign(id, node, key)) = same.into_iter().next() {
+                        found.push(Candidate::ForeignBound(ty, id, node, key));
+                    } else if let TraitKey::Outside { path, .. } = &of_trait.key {
+                        search.add(Doubt::Names(path.clone()));
+                    }
+                    seen.push(of_trait);
+                }
+            }
+        }
+        for key in &site.traits {
+            if let Some(method) = self.trait_method(key, name) {
+                let params = match key {
+                    TraitKey::Own(id) => own_args(&self.links.trait_node(*id)?.generic_params),
+                    TraitKey::Std(id) => self.links.known.params_of_trait(*id),
+                    TraitKey::Outside { .. } => continue,
+                };
+                let of_trait = TraitRef {
+                    key: key.clone(),
+                    args: params
+                        .iter()
+                        .map(|param| solver.new_var_for(param))
+                        .collect(),
+                };
+                found.push(Candidate::Trait(of_trait, method));
+            }
+        }
+        found.extend(self.foreign_methods(name, |key| match key {
+            TraitKey::Outside { path, .. } => site.unread.contains(&Doubt::Names(path.clone())),
+            key => site.traits.contains(key),
+        }));
+        Ok(found)
+    }
+
+    /// The methods `name` in impls of traits that are not in the package, for which only the impl says that the trait has
+    /// such a method.
+    fn foreign_methods(
+        &self,
+        name: &str,
+        is_asked: impl Fn(&TraitKey) -> bool,
+    ) -> Vec<Candidate<'a>> {
+        let same = self.methods.foreign.get(name).into_iter().flatten();
+        let same = same.filter(|(_, _, key)| is_asked(key));
+        same.map(|(id, node, key)| Candidate::Foreign(*id, *node, key.clone()))
+            .collect()
+    }
+
+    fn trait_method(&self, key: &TraitKey, name: &str) -> Option<TraitMethod<'a>> {
+        match key {
+            TraitKey::Own(id) => {
+                let same = self.methods.of_traits.get(name)?;
+                let (_, node) = same.iter().find(|(own, _)| own == id)?;
+                Some(TraitMethod::Own(*id, *node))
+            }
+            TraitKey::Std(id) => Some(TraitMethod::Std(*id, self.links.known.method(*id, name)?)),
+            TraitKey::Outside { .. } => None,
+        }
+    }
+
+    /// Whether the code may name this item of the impl.
+    fn can_use(&self, site: &CodeSite<'a>, id: ImplNodeId, node: AssocNode<'_>) -> Found<bool> {
+        let (home, _) = self.scopes.of(id.into())?;
+        self.scopes.is_visible(node.visibility(), home, site.module)
+    }
+
+    /// Whether the `self` of the candidate has the type `own`, and what the impl asks holds.
+    fn fits(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        candidate: &Candidate<'a>,
+        own: &Ty,
+        by: &[Adjust],
+        search: &Search<'_>,
+    ) -> Found<Option<Fit>> {
+        let mark = solver.mark();
+        let mut found = self.fits_in(solver, candidate, own, by, search)?;
+        solver.undo(mark);
+        // As in rustc, a condition that waits for a type which the rest of the code decides does not count against it.
+        if let Some(fit) = &mut found {
+            let is_known = |doubt: &Doubt| !matches!(doubt, Doubt::If(_) | Doubt::Several);
+            fit.doubts.retain(is_known);
+        }
+        Ok(found)
+    }
+
+    fn fits_in(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        candidate: &Candidate<'a>,
+        own: &Ty,
+        by: &[Adjust],
+        search: &Search<'_>,
+    ) -> Found<Option<Fit>> {
+        match candidate {
+            Candidate::Inherent(id, node) | Candidate::Foreign(id, node, _) => {
+                let def = self.def(ImplKey::Own(*id));
+                let values = solver.with_vars(def);
+                let put = |leaf: Leaf<'_>| match leaf {
+                    Leaf::Param(key) => values.get(key).cloned(),
+                    Leaf::Var(_) => None,
+                };
+                let (receiver, output) =
+                    self.signature(solver, Home::Impl(*id), *node, search.args)?;
+                let receiver = match search.is_path {
+                    true => &def.self_type,
+                    false => match &receiver {
+                        Some(receiver) => receiver,
+                        None => return Ok(None),
+                    },
+                };
+                let Some(mut doubts) = solver.equate(&receiver.replace(&put), own)? else {
+                    return Ok(None);
+                };
+                let asks = def.asks.iter().map(|goal| goal.replace(&put)).collect();
+                match solver.prove(asks)? {
+                    Eval::Yes => {}
+                    Eval::No => return Ok(None),
+                    Eval::Maybe(more) => doubts.extend(more),
+                }
+                let method = Method {
+                    declared: match candidate {
+                        Candidate::Foreign(_, _, key) => {
+                            Declared::Outside(with_name(self.path_of(key), node.name()))
+                        }
+                        _ => Declared::Here(node.id()),
+                    },
+                    runs: Runs::One(node.id()),
+                    by: by.to_vec(),
+                    output: self.closed(solver, &output.replace(&put))?,
+                };
+                Ok(Some(Fit { method, doubts }))
+            }
+            Candidate::ForeignBound(subject, id, node, key) => {
+                // Each impl has the kind of `self` that the trait has.
+                let (receiver, _) = self.signature(solver, Home::Impl(*id), *node, search.args)?;
+                let self_type = &self.def(ImplKey::Own(*id)).self_type;
+                let mut doubts = Vec::new();
+                let receiver = match receiver {
+                    _ if search.is_path => subject.clone(),
+                    None => return Ok(None),
+                    Some(Ty::Reference(is_mutable, inner)) if *inner == *self_type => {
+                        Ty::Reference(is_mutable, Box::new(subject.clone()))
+                    }
+                    Some(ty) if ty == *self_type => subject.clone(),
+                    Some(_) => {
+                        doubts.push(Doubt::ForeignTrait(key.clone()));
+                        own.clone()
+                    }
+                };
+                let Some(more) = solver.equate(&receiver, own)? else {
+                    return Ok(None);
+                };
+                doubts.extend(more);
+                let method = Method {
+                    declared: Declared::Outside(with_name(self.path_of(key), node.name())),
+                    runs: Runs::Open(key.clone()),
+                    by: by.to_vec(),
+                    output: Ty::Open(None),
+                };
+                Ok(Some(Fit { method, doubts }))
+            }
+            Candidate::Bound(subject, of_trait, method) => self.fits_trait(
+                solver,
+                (subject.clone(), of_trait.clone()),
+                *method,
+                (own, by),
+                search,
+                true,
+            ),
+            Candidate::Trait(of_trait, method) => {
+                let subject = Arg::Type(Ty::Param(ParamKey::Object));
+                let Arg::Type(subject) = solver.new_var_for(&subject) else {
+                    unreachable!("a type gives a type");
+                };
+                self.fits_trait(
+                    solver,
+                    (subject, of_trait.clone()),
+                    *method,
+                    (own, by),
+                    search,
+                    false,
+                )
+            }
+        }
+    }
+
+    fn fits_trait(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        (subject, of_trait): (Ty, TraitRef),
+        method: TraitMethod<'a>,
+        (own, by): (&Ty, &[Adjust]),
+        search: &Search<'_>,
+        is_bound: bool,
+    ) -> Found<Option<Fit>> {
+        let (receiver, output, declared) = match method {
+            TraitMethod::Own(id, node) => {
+                let home = Home::Trait(id);
+                let (receiver, output) = self.signature(solver, home, node, search.args)?;
+                let put = self.links.trait_values(id, &of_trait.args, &subject)?;
+                (
+                    receiver.map(|receiver| receiver.replace(&put)),
+                    output.replace(&put),
+                    Declared::Here(node.id()),
+                )
+            }
+            TraitMethod::Std(id, at) => {
+                let known = self.links.known;
+                let (path, receiver, output) = known.method_with(id, at, &of_trait.args, &subject);
+                (receiver, output, Declared::Outside(path_in_std(&path)))
+            }
+        };
+        let receiver = match (search.is_path, receiver) {
+            (true, _) => subject.clone(),
+            (false, Some(receiver)) => receiver,
+            (false, None) => return Ok(None),
+        };
+        let Some(mut doubts) = solver.equate(&receiver, own)? else {
+            return Ok(None);
+        };
+        let subject = solver.normal(&subject)?;
+        let mut runs = Runs::Open(of_trait.key.clone());
+        if !is_bound {
+            match solver.prove(vec![subject.clone().has(of_trait.clone())])? {
+                Eval::Yes => {}
+                Eval::No => return Ok(None),
+                Eval::Maybe(more) => doubts.extend(more),
+            }
+            if let Choice::Found { by, .. } = solver.choose(&subject, &of_trait)? {
+                let (name, default) = match method {
+                    TraitMethod::Own(_, node) => {
+                        let default = node.has_default().then_some(Runs::One(node.id()));
+                        (node.name(), default)
+                    }
+                    TraitMethod::Std(id, at) => {
+                        (self.links.known.method_name(id, at), Some(Runs::Outside))
+                    }
+                };
+                let known = match by {
+                    By::Impl(ImplKey::Own(id)) => match self.given_by(id, name) {
+                        Some(given) => Some(Runs::One(given)),
+                        None if self.unread.in_impls.contains_key(&id) => None,
+                        None => default,
+                    },
+                    By::Impl(ImplKey::Std(_)) | By::Language => Some(Runs::Outside),
+                    By::Bound => None,
+                };
+                runs = known.unwrap_or(runs);
+            }
+        }
+        let method = Method {
+            declared,
+            runs,
+            by: by.to_vec(),
+            output: self.closed(solver, &output)?,
+        };
+        Ok(Some(Fit { method, doubts }))
+    }
+
+    fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
+        let mut given = AssocNode::of_impl(self.links.impl_nodes[&id]);
+        given.find(|own| own.name() == name).map(AssocNode::id)
+    }
+
+    /// The methods with code that a call of this one can run. An empty [`Answer::All`] is right for a trait without impls:
+    /// then no value has it, and the call never runs.
+    pub fn reach(&self, method: &Method) -> Answer<Vec<AssocId>, Unlisted> {
+        let key = match &method.runs {
+            Runs::One(id) => return Answer::All(vec![*id]),
+            Runs::Outside => return Answer::new(Vec::new(), vec![Unlisted::Outside]),
+            Runs::Open(key) => key,
+        };
+        let mut methods = Vec::new();
+        let mut gaps = Vec::new();
+
+        let (name, default) = match &method.declared {
+            Declared::Here(id) => {
+                let node = self.methods.nodes[id];
+                (node.name(), node.has_default().then_some(*id))
+            }
+            Declared::Outside(path) => (path.last().map_or("", |name| name), None),
+        };
+        let mut add = |doubt: Doubt| {
+            let gap = Unlisted::Doubt(doubt);
+            if !gaps.contains(&gap) {
+                gaps.push(gap);
+            }
+        };
+
+        for def in self.of_trait(key) {
+            let (ImplKey::Own(id), Some(of_trait), false) =
+                (def.key, &def.of_trait, def.is_negative)
+            else {
+                continue;
+            };
+            if !is_one_path(&of_trait.key, key) {
+                if !self.can_be_same(&of_trait.key, key) {
+                    continue;
+                }
+                add(Doubt::ForeignTrait(of_trait.key.clone()));
+            }
+            let given = self.given_by(id, name);
+            if given.is_none()
+                && let Some(call) = self.unread.in_impls.get(&id)
+            {
+                add(Doubt::Macro(*call));
+            }
+            if let Some(runs) = given.or(default)
+                && !methods.contains(&runs)
+            {
+                methods.push(runs);
+            }
+        }
+        // An attribute on another trait does not count.
+        let is_about = |item: &AnyNodeId| match (item, key) {
+            (AnyNodeId::Trait(id), TraitKey::Own(own)) => id == own,
+            (AnyNodeId::Trait(_), _) => false,
+            _ => true,
+        };
+        let derives = self.unread.on_items.iter();
+        let derives = derives.filter(|(item, _)| is_about(item));
+        let derives = derives.flat_map(|(_, calls)| calls);
+        let calls = self.unread.calls.iter().chain(derives).min();
+        calls.copied().map(Doubt::Macro).into_iter().for_each(add);
+        let (is_offered, last) = match key {
+            TraitKey::Own(id) => {
+                let node = self.links.trait_nodes[id];
+                (node.visibility == VisibilityKind::Public, None)
+            }
+            TraitKey::Std(id) => {
+                let path = &self.links.known.trait_of(*id).path;
+                (true, path.rsplit("::").next())
+            }
+            // Without a path it can be any trait.
+            TraitKey::Outside { path, .. } => {
+                (true, Some(path.last().map_or("Fn", |name| name.as_str())))
+            }
+        };
+        if let Some(last) = last {
+            gaps.push(Unlisted::Outside);
+            if WITHOUT_IMPL.contains(&last) {
+                gaps.push(Unlisted::WithoutImpl);
+            }
+        }
+        if self.has_users && is_offered {
+            gaps.push(Unlisted::Above);
+        }
+        Answer::new(methods, gaps)
+    }
+
+    /// Whether two names can be the same trait, as in `Solver::is_same_trait`.
+    fn can_be_same(&self, a: &TraitKey, b: &TraitKey) -> bool {
+        match (a, b) {
+            (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
+                a.is_empty() || b.is_empty() || a.last() == b.last()
+            }
+            (TraitKey::Outside { path, .. }, TraitKey::Std(id))
+            | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
+                let known = &self.links.known.trait_of(*id).path;
+                path.last()
+                    .is_none_or(|last| known.rsplit("::").next() == Some(last))
+            }
+            (TraitKey::Outside { path, .. }, _) | (_, TraitKey::Outside { path, .. }) => {
+                path.is_empty()
+            }
+            _ => a == b,
+        }
+    }
+
+    /// Whether no method of the package can run for this `x`, nor is declared here.
+    fn is_outside(&self, method: &Method, own: &Ty) -> bool {
+        if let Declared::Here(_) = method.declared {
+            return false;
+        }
+        match self.reach(method) {
+            Answer::All(all) => all.is_empty(),
+            // For `T` it is the impl of whoever calls.
+            Answer::AtLeast(_) if matches!(method.runs, Runs::Open(_)) && !is_concrete(own) => {
+                false
+            }
+            Answer::AtLeast(some) => {
+                let mut gaps = some.gaps().iter();
+                some.found.is_empty()
+                    && gaps.all(|gap| matches!(gap, Unlisted::Outside | Unlisted::Above))
+            }
+        }
+    }
+
+    /// The type of `self` and what the method gives, with an unknown for each parameter of the method that `args` does
+    /// not give. There is no type of `self` for a function without it.
+    fn signature(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        home: Home,
+        node: AssocNode<'a>,
+        args: &[Arg],
+    ) -> Found<(Option<Ty>, Ty)> {
+        let signatures = &self.methods.signatures;
+        let known = signatures
+            .read()
+            .expect("no panic")
+            .get(&node.id())
+            .cloned();
+        let signature = match known {
+            Some(known) => known,
+            None => {
+                let signature = Arc::new(self.written_signature(home, node)?);
+                let mut all = signatures.write().expect("no panic");
+                all.insert(node.id(), signature.clone());
+                signature
+            }
+        };
+        let (receiver, output) = &*signature;
+        let params = match node {
+            AssocNode::Method(node) => &node.generic_params[..],
+            AssocNode::Const(_) => &[],
+        };
+        if params.is_empty() {
+            return Ok((receiver.clone(), output.clone()));
+        }
+        let (names, values) = self.arguments(solver, params, args);
+        let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
+        let receiver = receiver.as_ref().map(|receiver| receiver.replace(&put));
+        Ok((receiver, output.replace(&put)))
+    }
+
+    fn written_signature(&self, home: Home, node: AssocNode<'a>) -> Found<(Option<Ty>, Ty)> {
+        let node = match node {
+            AssocNode::Method(node) => node,
+            AssocNode::Const(node) => {
+                let ty = self.links.lower(node.type_id, &self.in_home(home)?)?;
+                return Ok((None, ty));
+            }
+        };
+        let place = self.in_method(home, node)?;
+        let receiver = node.parameters.iter().find(|param| param.is_self);
+        let receiver = receiver.map(|param| self.links.lower(param.type_id, &place));
+        let (output, is_async) = (node.return_type, node.header.is_async);
+        let output = self.output_of(node.id.into(), &place, output, is_async)?;
+        Ok((receiver.transpose()?, output))
+    }
+
+    /// The parameters in `params`, and what each stands for.
+    fn arguments(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        params: &'a [GenericParamNode],
+        args: &[Arg],
+    ) -> (Vec<Arg>, Vec<Arg>) {
+        let names = own_args(params);
+        // `x.collect::<Vec<_>>()`: all or none of them are written.
+        let values = names.iter().enumerate();
+        let values = values.map(|(at, name)| match args.get(at) {
+            Some(arg) => arg.clone(),
+            None => solver.new_var_for(name),
+        });
+        let values = values.collect();
+        (names, values)
+    }
+
+    fn output_of(
+        &self,
+        owner: AnyNodeId,
+        place: &Place<'a>,
+        output: Option<OrdinaryTypeUseId>,
+        is_async: bool,
+    ) -> Found<Ty> {
+        let ty = match output {
+            Some(id) => self.links.lower(id, place)?,
+            None => Ty::unit(),
+        };
+        if !is_async {
+            return Ok(ty);
+        }
+        // Some type of which only `Future<Output = ..>` is known
+        let future = TraitRef::plain(TraitKey::Std(
+            self.links.known.trait_named("future::Future"),
+        ));
+        let own = Ty::Opaque(OpaqueId::Async(owner), Vec::new());
+        let of = AssocOf {
+            subject: own.clone(),
+            of_trait: future.clone(),
+            name: "Output".to_string(),
+        };
+        let sized = TraitRef::plain(TraitKey::Std(self.links.known.sized()));
+        let goals = vec![own.clone().has(future), Goal::Equal(of, ty), own.has(sized)];
+        Ok(Ty::Opaque(OpaqueId::Async(owner), goals))
+    }
+
+    /// `ty` with everything put in that is known, and nothing left that only this question knows.
+    fn closed(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Ty> {
+        let ty = solver.normal(ty)?;
+        Ok(ty.without_vars())
+    }
+
+    /// What the function `Lamp::new` or `Shape::unit` with these arguments gives: `subject` is `Lamp<u8>`, and `args`
+    /// are those of the function. What is not known is open.
+    pub fn method_output(&self, id: MethodNodeId, subject: Option<&Ty>, args: &[Arg]) -> Found<Ty> {
+        let node = self.method_node(id)?;
+        let home = self.methods.owners[&AssocId::Method(id)];
+        let place = self.in_method(home, node)?;
+        let output = self.output_of(
+            node.id.into(),
+            &place,
+            node.return_type,
+            node.header.is_async,
+        )?;
+        let mut solver = Solver::new(self, &[]);
+        let (names, values) = self.arguments(&mut solver, &node.generic_params, args);
+        let output = output.replace(&|leaf| ty::put_for(&names, &values, &leaf));
+        match home {
+            Home::Impl(id) => {
+                let def = self.def(ImplKey::Own(id));
+                let values = solver.with_vars(def);
+                let put = |leaf: Leaf<'_>| match leaf {
+                    Leaf::Param(key) => values.get(key).cloned(),
+                    Leaf::Var(_) => None,
+                };
+                if let Some(subject) = subject {
+                    // A doubt leaves the parameters open.
+                    solver.equate(&def.self_type.replace(&put), subject)?;
+                }
+                self.closed(&mut solver, &output.replace(&put))
+            }
+            Home::Trait(id) => {
+                let own = own_args(&self.links.trait_node(id)?.generic_params);
+                let own: Vec<_> = own.iter().map(|param| solver.new_var_for(param)).collect();
+                let subject = subject.cloned().unwrap_or(Ty::Open(None));
+                let put = self.links.trait_values(id, &own, &subject)?;
+                self.closed(&mut solver, &output.replace(&put))
+            }
+        }
+    }
+
+    /// What `f::<args>()` gives.
+    pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
+        let node = self.functions.get(&id).copied();
+        let node = node.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
+        let place = Place::of(&node.generic_params, &node.where_predicates);
+        let output = self.output_of(
+            node.id.into(),
+            &place,
+            node.return_type,
+            node.header.is_async,
+        )?;
+        let mut solver = Solver::new(self, &[]);
+        let (names, values) = self.arguments(&mut solver, &node.generic_params, args);
+        let output = output.replace(&|leaf| ty::put_for(&names, &values, &leaf));
+        self.closed(&mut solver, &output)
+    }
+
+    /// The type of `x.name` for an `x` of type `ty`. `name` is a number for `x.0`.
+    pub fn field(&self, site: &CodeSite<'a>, ty: &Ty, name: &str) -> Found<FieldLookup> {
+        let mut solver = Solver::new(self, &site.known);
+        let steps = self.steps_in(&mut solver, ty)?;
+        for (at, step) in steps.types.iter().enumerate() {
+            let found = match step {
+                Ty::Tuple(parts) => {
+                    let at = name.parse::<usize>().ok();
+                    at.and_then(|at| parts.get(at)).cloned()
+                }
+                Ty::Item(TypeKey::Own(id), args) => {
+                    let fields = match self.links.def(*id)? {
+                        TypeDefNode::Struct(node) => &node.fields[..],
+                        TypeDefNode::Union(node) => &node.fields[..],
+                        _ => &[],
+                    };
+                    let number = name.parse::<usize>().ok();
+                    let mut fields = fields.iter().enumerate();
+                    let found = fields.find(|(at, field)| match &field.name {
+                        Some(own) => own == name,
+                        None => Some(*at) == number,
+                    });
+                    match found {
+                        Some((at, field)) => {
+                            let (home, _) = self.scopes.of(self.links.def(*id)?.any_id())?;
+                            let is_visible =
+                                self.scopes
+                                    .is_visible(&field.visibility, home, site.module)?;
+                            let parts = self.parts_of(*id, args)?;
+                            is_visible.then(|| parts[at].clone())
+                        }
+                        None => None,
+                    }
+                }
+                // The fields of a type of `std` or another package are not known.
+                Ty::Item(TypeKey::Std(id), _) if self.links.known.has_fields(*id) => {
+                    let path = self.links.known.type_of(*id).path.clone();
+                    return Ok(FieldLookup::Unknown(vec![Doubt::Partial(path)]));
+                }
+                _ => None,
+            };
+            if let Some(ty) = found {
+                let ty = self.closed(&mut solver, &ty)?;
+                return Ok(FieldLookup::One {
+                    ty,
+                    by: vec![Adjust::Deref; at],
+                });
+            }
+        }
+        Ok(FieldLookup::Unknown(match steps.end.is_empty() {
+            true => vec![Doubt::NothingFits],
+            false => steps.end,
+        }))
+    }
+}

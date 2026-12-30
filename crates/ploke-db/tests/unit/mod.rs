@@ -1,7 +1,12 @@
+#[cfg(feature = "body_uses")]
+mod body_uses;
+#[cfg(feature = "body_uses")]
+mod code_uses;
 pub mod database_tests;
 pub mod debug_cozo;
 #[cfg(feature = "typed_type_graph")]
 mod gaps_of_items;
+mod impls_between_packages;
 mod impls_of_types;
 pub mod index_test;
 mod item_docs;
@@ -28,3 +33,5 @@ mod type_facts;
 pub mod type_graph_queries;
 #[cfg(feature = "typed_type_graph")]
 mod types_as_rows;
+#[cfg(feature = "body_uses")]
+mod what_start_reaches;

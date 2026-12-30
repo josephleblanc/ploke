@@ -1,0 +1,521 @@
+//! Whose code names an item, and what the code of an item names, also in other members of a workspace.
+
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use ploke_core::Answer;
+use ploke_db::code_uses::{
+    Cause, CodeGap, CodeUse, Target, User, UserGap, addresses_of, users_of, users_of_path, uses_of,
+};
+use ploke_db::{Database, DbError, to_uuid};
+use ploke_transform::schema::body_uses::Meant;
+use tempfile::TempDir;
+use uuid::Uuid;
+
+use super::links_between_packages::{assert_like_new, index, store, write};
+
+const CORE: &str = "\
+pub mod light {
+    pub struct Lamp { pub on: bool }
+    impl Lamp {
+        pub fn new() -> Self { Lamp { on: true } }
+        pub fn glow(&self) {}
+    }
+    impl Default for Lamp { fn default() -> Self { Self::new() } }
+    pub struct Cord(pub u8);
+    pub enum Mode { Off, Dim(u8) }
+    impl Mode { pub const TOP: u8 = 1; }
+    pub type Lantern = Lamp;
+    pub trait Shine { fn shine(&self) {} }
+    pub const MAX: u8 = 1;
+    pub fn glow() {}
+}
+pub mod prelude { pub use crate::light::*; }
+pub fn here() { light::glow(); }
+";
+
+const MIDDLE: &str = "\
+pub use core_lib;
+pub use core_lib::light::glow as shine_on;
+";
+
+const APP: &str = "\
+use core_lib::light::{self, glow, Lamp, Mode, Shine};
+use core_lib::light::glow as other;
+use renamed::shine_on;
+pub fn by_import() { glow(); glow(); }
+pub fn by_rename() { other(); }
+pub fn by_path() { core_lib::light::glow(); light::glow(); }
+pub fn by_middle() { shine_on(); renamed::core_lib::light::glow(); }
+pub fn as_value() { run(glow); }
+pub fn run(call: fn()) { call() }
+pub fn in_code() { use core_lib::light::glow as inner; inner(); }
+pub fn local() { let glow = || (); glow(); }
+pub fn method(lamp: Lamp) { lamp.glow(); }
+pub fn of_types(mode: Mode) -> u8 {
+    Lamp::new(); light::Lantern::new(); light::Cord(1); Lamp { on: true };
+    Shine::shine(&1);
+    match mode { Mode::Off => light::MAX, Mode::Dim(at) => Mode::TOP }
+}
+pub fn unknown() { Lamp::default(); serde::call(); std::mem::drop(1); println!(); }
+mod globs {
+    use core_lib::prelude::*;
+    pub fn by_glob() { glow(); let mode = Mode::Dim(MAX); drop(mode); }
+}
+";
+
+fn write_member(root: &Path, folder: &str, text: &str) {
+    write(root, &format!("{folder}/src/lib.rs"), text);
+}
+
+fn workspace() -> TempDir {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let shared = "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"core\", \"middle\"]\n";
+    write(root, "Cargo.toml", shared);
+    let core = "core-lib = { path = \"../core\" }\n";
+    let app = "core-lib = { path = \"../core\" }\nserde = \"1\"\n\
+               renamed = { package = \"middle\", path = \"../middle\" }\n";
+    for (folder, name, dependencies, text) in [
+        ("core", "core-lib", "", CORE),
+        ("middle", "middle", core, MIDDLE),
+        ("app", "app", app, APP),
+    ] {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{dependencies}"
+        );
+        write(root, &format!("{folder}/Cargo.toml"), &manifest);
+        write_member(root, folder, text);
+    }
+    folder
+}
+
+fn id(db: &Database, table: &str, name: &str) -> Uuid {
+    let script = format!("?[id] := *{table}{{ id, name: '{name}' @ 'NOW' }}");
+    let rows = db.raw_query(&script).expect("items").rows;
+    let [row] = &rows[..] else {
+        panic!("{} items `{name}` in `{table}`", rows.len())
+    };
+    to_uuid(&row[0]).expect("an ID")
+}
+
+/// What is found, and what is missing. It must not say that there is nothing else if there is a gap.
+fn parts<T, G>(answer: Result<Answer<Vec<T>, G>, DbError>) -> (Vec<T>, Vec<G>)
+where
+    G: Clone,
+{
+    match answer.expect("an answer") {
+        Answer::All(found) => (found, Vec::new()),
+        Answer::AtLeast(more) => {
+            let gaps = more.gaps().to_vec();
+            (more.found, gaps)
+        }
+    }
+}
+
+fn name_of(db: &Database, id: Uuid) -> String {
+    let found = addresses_of(db, &BTreeSet::from([id])).expect("an address");
+    found[&id].name.clone()
+}
+
+fn sorted(lines: impl Iterator<Item = String>) -> Vec<String> {
+    let mut lines: Vec<_> = lines.collect();
+    lines.sort();
+    lines
+}
+
+fn how(how: Meant) -> &'static str {
+    match how {
+        Meant::One => "",
+        Meant::OneOf => " one of",
+        Meant::AnyImpl => " any impl",
+    }
+}
+
+/// `new Call 2`, or `std::mem::drop Call 1`
+fn used(db: &Database, uses: &[CodeUse]) -> Vec<String> {
+    sorted(uses.iter().map(|one| {
+        let name = match &one.target {
+            Target::Item(id) => name_of(db, *id),
+            Target::Std(path) => path.join("::"),
+        };
+        let (kind, how) = (one.kind.as_str(), how(one.how));
+        format!("{name} {kind}{how} {}", one.places.len())
+    }))
+}
+
+/// `by_import Call 2`
+fn users(db: &Database, users: &[User]) -> Vec<String> {
+    sorted(users.iter().map(|one| {
+        let (name, kind) = (name_of(db, one.id), one.kind.as_str());
+        format!("{name} {kind}{} {}", how(one.how), one.places.len())
+    }))
+}
+
+/// `NeedsTypes lamp.glow`
+fn missing(gaps: &[CodeGap]) -> Vec<String> {
+    sorted(
+        gaps.iter()
+            .map(|gap| format!("{} {}", cause(&gap.cause), gap.path)),
+    )
+}
+
+fn cause(cause: &Cause) -> String {
+    match cause {
+        Cause::Inside(cause, None) => cause.as_str().to_string(),
+        Cause::Inside(cause, Some(more)) => format!("{} ({more})", cause.as_str()),
+        Cause::Outside(gap) => format!("{gap:?}"),
+        Cause::OfTrait => "OfTrait".to_string(),
+        Cause::ThroughAlias => "ThroughAlias".to_string(),
+    }
+}
+
+/// Who else can use it.
+fn hidden(db: &Database, gaps: &[UserGap]) -> Vec<String> {
+    sorted(gaps.iter().map(|gap| match gap {
+        UserGap::SameName { id, gap } => {
+            format!(
+                "{} may: {} {}",
+                name_of(db, *id),
+                cause(&gap.cause),
+                gap.path
+            )
+        }
+        UserGap::Anything { cause: why, items } => format!("{} in {items}", cause(why)),
+        UserGap::ThroughTrait(user) => format!("by the trait: {}", name_of(db, user.id)),
+        UserGap::TraitOutside => "a trait outside".to_string(),
+    }))
+}
+
+const USERS_OF_GLOW: [&str; 8] = [
+    "as_value Value 1",
+    "by_glob Call 1",
+    "by_import Call 2",
+    "by_middle Call 2",
+    "by_path Call 2",
+    "by_rename Call 1",
+    "here Call 1",
+    "in_code Call 1",
+];
+
+#[test]
+fn users_are_found_in_all_members() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let (known, gaps) = parts(users_of(&db, id(&db, "function", "glow")));
+    assert_eq!(users(&db, &known), USERS_OF_GLOW);
+    // `println!()`, and a package that could export `glow` by another name.
+    let anywhere = ["MacroCall in 1", "NotLoaded(\"serde\") in 1"];
+    assert_eq!(hidden(&db, &gaps), anywhere);
+    let by_import = id(&db, "function", "by_import");
+    let user = known.iter().find(|one| one.id == by_import);
+    let text = "pub fn by_import() { glow(); glow(); }";
+    let names = user.expect("a user").places.iter();
+    let names = names.map(|place| &text[place.clone()]);
+    assert_eq!(names.collect::<Vec<_>>(), ["glow", "glow"]);
+    let address = &addresses_of(&db, &BTreeSet::from([by_import])).expect("addresses")[&by_import];
+    assert!(address.file_path.ends_with("app/src/lib.rs"));
+
+    // The type of `lamp` is not known, only the name of the method
+    let (known, gaps) = parts(users_of(&db, id(&db, "method", "glow")));
+    assert_eq!(known, []);
+    let gaps = hidden(&db, &gaps);
+    assert_eq!(gaps[..2], anywhere);
+    assert_eq!(gaps[2..], ["method may: NeedsTypes glow"]);
+}
+
+#[test]
+fn uses_of_code_are_found_in_all_members() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let of = |name: &str| parts(uses_of(&db, id(&db, "function", name)));
+    let (types, gaps) = of("of_types");
+
+    let wanted = [
+        "Cord Call 1",
+        "Dim Pattern 1",
+        "Lamp Literal 1",
+        "MAX Value 1",
+        "Off Pattern 1",
+        "TOP Value 1",
+        "new Call 2",
+        "shine Call 1",
+    ];
+    assert_eq!(used(&db, &types), wanted);
+    assert_eq!(gaps, []);
+    let dim = id(&db, "variant", "Dim");
+    let dim = &addresses_of(&db, &BTreeSet::from([dim])).expect("addresses")[&dim];
+    assert_eq!(dim.module_path, ["crate", "light", "Mode"]);
+    assert_eq!(dim.kind, "variant");
+
+    let (globs, gaps) = of("by_glob");
+    let wanted = [
+        "Dim Call 1",
+        "MAX Value 1",
+        "glow Call 1",
+        // Another package could have had one, and has none.
+        "std::prelude::v1::drop Call one of 1",
+    ];
+    assert_eq!(used(&db, &globs), wanted);
+
+    assert_eq!(gaps, []);
+    let (known, gaps) = of("unknown");
+    assert_eq!(used(&db, &known), ["std::mem::drop Call 1"]);
+    let wanted = [
+        "MacroCall println",
+        "NotLoaded(\"serde\") serde::call",
+        "OfTrait core_lib::light::Lamp::default",
+    ];
+    assert_eq!(missing(&gaps), wanted);
+    assert_eq!(missing(&of("run").1), ["OfValue call"]);
+    assert_eq!(missing(&of("local").1), ["OfValue glow"]);
+    let of_path = |path: &[&str]| parts(users_of_path(&db, path));
+    let (known, gaps) = of_path(&["std", "mem", "drop"]);
+    assert_eq!(users(&db, &known), ["unknown Call 1"]);
+    let wanted = [
+        "MacroCall in 1",
+        "NeedsTypes in 1",
+        "NotLoaded(\"serde\") in 1",
+        "OfTrait in 1",
+    ];
+    assert_eq!(hidden(&db, &gaps), wanted);
+    let known = users(&db, &of_path(&["std"]).0);
+    assert_eq!(known, ["by_glob Call one of 1", "unknown Call 1"]);
+    assert_eq!(of_path(&["std", "me"]).0, []);
+
+    let of_struct = uses_of(&db, id(&db, "struct", "Lamp")).expect_err("a struct has no code");
+    assert!(
+        of_struct.to_string().contains("`Lamp` is a struct"),
+        "{of_struct}"
+    );
+}
+
+#[test]
+fn links_follow_changes_of_either_member() {
+    let folder = workspace();
+    let root = folder.path();
+    let db = index(root);
+    let glow = id(&db, "function", "glow");
+    let new = id(&db, "method", "new");
+    let of = |item| users(&db, &parts(users_of(&db, item)).0);
+    assert_eq!(of(new), ["default Call 1", "of_types Call 2"]);
+
+    // Another item takes the name, and the one before is gone
+    write_member(
+        root,
+        "core",
+        &CORE.replace("pub fn glow() {}", "pub fn beam() {}"),
+    );
+    store(&db, &root.join("core"));
+    let (known, gaps) = parts(uses_of(&db, id(&db, "function", "by_path")));
+    assert_eq!(known, []);
+    assert_eq!(missing(&gaps), ["NotPublic core_lib::light::glow"]);
+
+    write_member(root, "core", CORE);
+    store(&db, &root.join("core"));
+    assert_eq!(of(glow), USERS_OF_GLOW);
+
+    // Others cannot see it any more
+    write_member(root, "core", &CORE.replace("pub fn new", "fn new"));
+    store(&db, &root.join("core"));
+    assert_eq!(of(new), ["default Call 1"]);
+
+    write_member(root, "core", CORE);
+    store(&db, &root.join("core"));
+    write_member(root, "app", &APP.replace("other();", ""));
+    store(&db, &root.join("app"));
+    let left = of(glow);
+    assert!(!left.contains(&"by_rename Call 1".to_string()));
+    assert_eq!(left.len(), USERS_OF_GLOW.len() - 1);
+}
+
+/// A member that uses `core`. Its edits are followed by the database, which is compared with a new one.
+struct Edited {
+    folder: TempDir,
+    db: Database,
+}
+
+impl Edited {
+    fn new(text: &str) -> Self {
+        let folder = workspace();
+        write_member(folder.path(), "app", text);
+        let db = index(folder.path());
+        Self { folder, db }
+    }
+
+    fn write(&self, text: &str) {
+        let root = self.folder.path();
+        write_member(root, "app", text);
+        store(&self.db, &root.join("app"));
+        assert_like_new(&self.db, root);
+    }
+
+    /// What the function `go` names, with the module and kind.
+    fn of_go(&self) -> Vec<String> {
+        let (uses, gaps) = parts(uses_of(&self.db, id(&self.db, "function", "go")));
+        assert_eq!(gaps, []);
+        sorted(uses.iter().map(|one| {
+            let Target::Item(id) = one.target else {
+                panic!("not of this package: {one:?}")
+            };
+            let address = &addresses_of(&self.db, &BTreeSet::from([id])).expect("addresses")[&id];
+            let (module, kind) = (address.module_path.join("::"), one.kind.as_str());
+            format!("{module}::{} {kind} {:?}", address.name, one.places)
+        }))
+    }
+}
+
+/// The text of `go` stays, so its tree and the IDs in it could stay too. What its names lead to cannot.
+#[test]
+fn an_edited_import_leads_unchanged_code_to_another_function() {
+    let source = "\
+mod disk { pub fn save(_: u8) {} }
+mod network { pub fn save(_: u8) {} }
+use disk::save;
+pub fn go(file: u8) { save(file) }
+";
+    let one = Edited::new(source);
+    let hash = || {
+        let script = "?[tracking_hash] := *function{ name: 'go', tracking_hash @ 'NOW' }";
+        one.db.raw_query(script).expect("the function").rows
+    };
+    let before = hash();
+    assert_eq!(before.len(), 1);
+    assert_eq!(one.of_go(), ["crate::disk::save Call [22..26]"]);
+    one.write(&source.replace("use disk::", "use network::"));
+    assert_eq!(hash(), before);
+    assert_eq!(one.of_go(), ["crate::network::save Call [22..26]"]);
+}
+
+#[test]
+fn no_row_leads_to_a_function_that_the_code_no_longer_calls() {
+    let source = "\
+pub fn send(_: u8) {}
+pub fn receive(_: u8) {}
+pub fn go(blah: u8) { send(blah); send(blah) }
+";
+    let one = Edited::new(source);
+    let send = id(&one.db, "function", "send");
+    assert_eq!(one.of_go(), ["crate::send Call [22..26, 34..38]"]);
+    one.write(&source.replacen("send(blah)", "receive(blah)", 1));
+    assert_eq!(
+        one.of_go(),
+        ["crate::receive Call [22..29]", "crate::send Call [37..41]"]
+    );
+    one.write(&source.replace("send(blah)", "receive(blah)"));
+    assert_eq!(one.of_go(), ["crate::receive Call [22..29, 37..44]"]);
+    assert_eq!(parts(users_of(&one.db, send)).0, []);
+}
+
+/// Everything below is a gap in what is known of a package, and an answer that is called complete would be wrong.
+#[test]
+fn an_answer_says_what_is_missing() {
+    let one = Edited::new(
+        "\
+unsafe extern \"C\" { pub fn abs(x: i32) -> i32; }
+#[derive(Clone)] pub struct Lamp;
+pub trait Glow { fn glow(&self); fn dim() {} }
+impl Glow for Lamp { fn glow(&self) {} }
+impl std::ops::Neg for Lamp { type Output = u8; fn neg(self) -> u8 { 1 } }
+pub fn by_trait<T: Glow>(lamp: T) { T::glow(&lamp) }
+pub fn complete() { by_trait(Lamp) }
+pub fn foreign() { unsafe { abs(1) }; }
+",
+    );
+    let of = |table: &str, name: &str| parts(uses_of(&one.db, id(&one.db, table, name)));
+    let (known, gaps) = of("function", "complete");
+    assert_eq!(used(&one.db, &known), ["Lamp Value 1", "by_trait Call 1"]);
+    assert_eq!(gaps, []);
+    assert_eq!(missing(&of("function", "abs").1), ["Foreign "]);
+    assert_eq!(missing(&of("method", "clone").1), ["Derived "]);
+    // The code of `T::glow` is that of an impl
+    let (known, gaps) = of("function", "by_trait");
+    assert_eq!(used(&one.db, &known), ["glow Call any impl 1"]);
+    assert_eq!(gaps, []);
+    let hidden_of = |method: &str| {
+        let script = format!(
+            "?[id] := *impl{{ id: owner, trait_type: of @ 'NOW' }}, of != null,
+                *method{{ id, owner_id: owner, name: '{method}' @ 'NOW' }}"
+        );
+        let rows = one.db.raw_query(&script).expect("methods").rows;
+        let [row] = &rows[..] else {
+            panic!("{} methods `{method}`", rows.len())
+        };
+        let (known, gaps) = parts(users_of(&one.db, to_uuid(&row[0]).expect("an ID")));
+        assert_eq!(known, []);
+        hidden(&one.db, &gaps)
+    };
+    assert_eq!(
+        hidden_of("glow"),
+        ["Derived in 1", "by the trait: by_trait"]
+    );
+    assert_eq!(hidden_of("neg"), ["Derived in 1", "a trait outside"]);
+}
+
+/// `ploke-db` must see a path into the standard library also if another package has a name of its own for it.
+#[test]
+fn a_door_behind_another_package_keeps_its_path() {
+    let folder = workspace();
+    let root = folder.path();
+    let doors = "pub mod doors { pub use std::process::Command; pub use std::thread::*; pub use std::io::*; }\n";
+    write_member(root, "core", &format!("{CORE}{doors}"));
+    write_member(
+        root,
+        "app",
+        "pub fn go() { core_lib::doors::Command::new(\"true\"); core_lib::doors::spawn(run); }\nfn run() {}",
+    );
+    let db = index(root);
+    let (known, gaps) = parts(uses_of(&db, id(&db, "function", "go")));
+    let wanted = [
+        "run Value 1",
+        "std::io::spawn Call one of 1",
+        "std::process::Command::new Call 1",
+        "std::thread::spawn Call one of 1",
+    ];
+    assert_eq!(used(&db, &known), wanted);
+    assert_eq!(gaps, []);
+    let (known, _) = parts(users_of_path(&db, &["std", "process"]));
+    assert_eq!(users(&db, &known), ["go Call 1"]);
+}
+
+/// Old rows, or a fault in the linking, must not look like a name without a gap.
+#[test]
+fn a_path_that_was_not_looked_up_is_an_error() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let go = id(&db, "function", "by_import");
+    let script = format!(
+        "?[owner_id, at, links, in_std, gaps, unmeant] := owner_id = to_uuid('{go}'), at = 'RETRACT',
+            *body_outside{{ owner_id, links, in_std, gaps, unmeant @ 'NOW' }}
+        :put body_outside {{ owner_id, at => links, in_std, gaps, unmeant }}"
+    );
+    db.run_script(&script, Default::default(), cozo::ScriptMutability::Mutable)
+        .expect("removed");
+    let error = uses_of(&db, go).expect_err("nothing says where `glow` leads");
+    assert!(error.to_string().contains("never looked up"), "{error}");
+}
+
+/// `create_new_backup_default` opens a file of any format, and `ploke-eval` keeps its starting databases with it. One from
+/// before these tables must not answer that code names nothing.
+#[test]
+fn a_database_without_these_tables_is_an_error() {
+    let folder = workspace();
+    let db = index(folder.path());
+    let (go, glow) = (
+        id(&db, "function", "by_import"),
+        id(&db, "function", "glow"),
+    );
+    for (table, is_way_back) in [("body_user", true), ("body", false)] {
+        db.run_script(
+            &format!("::remove {table}"),
+            Default::default(),
+            cozo::ScriptMutability::Mutable,
+        )
+        .expect("removed");
+        let error = match is_way_back {
+            true => users_of(&db, glow).expect_err("no table for users"),
+            false => uses_of(&db, go).expect_err("no table for code"),
+        };
+        assert!(error.to_string().contains(table), "{error}");
+    }
+}

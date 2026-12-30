@@ -1,6 +1,69 @@
 # Design: which impls apply to a type
 
-Task 6 in [RUN.md](RUN.md), 2026-12-30, lane `traits`. The [call graph](design-call-graph.md) waits for it. Built so far: links for `T::Out` (`resolve/assoc_types.rs`), and a prototype of step 1 below (`resolve/impls.rs`) that nothing uses yet.
+Task 6 in [RUN.md](RUN.md), 2026-12-30, lane `traits`. The [call graph](design-call-graph.md) uses it. Built: links for `T::Out` (`resolve/assoc_types.rs`), and in `resolve/impls` the conditions and the method lookup. The part "State and results" is current; the design below it is as planned, with what became different marked.
+
+## State and results, 2026-12-30
+
+Steps 2, 5 and 6 are built, step 7 for members of the workspace and for auto traits. Nothing is stored, no ID changed, and nothing in ploke uses it yet. It is measured on 13 packages.
+
+**Conditions**, as rustc solves them: bounds before impls, the parameters of an impl as unknowns, several fitting impls decided by their conditions, a circle is "yes" for auto traits and "no" otherwise. For `std` there is a table written by hand, `std_items.rs`, with a mark `#[partial]` where it does not have everything. rustc 1.101 judges it.
+
+`cargo xtask compare-rustc --impls` asks "has this type this trait" for the types and traits of each package, at most 3,000 times for each. ploke's answer becomes a constant in a copy of the package that only compiles if the answer is right.
+
+| | yes | no | undecided | wrong | refused by rustc, left out |
+|---|---|---|---|---|---|
+| 13 packages | 3,631 | 20,096 | 2,438 (9%) | 0 | 8,436 |
+| `std` alone | 1,468 | 4,313 | 4,682 (45%) | 0 | 3,037 |
+
+Of the 2,438, 1,416 are in `reqwest`, where one macro of another package (`doctest!`) is not expanded and could make an impl. With a table of the language's own traits only, 71% were undecided on 12 packages; that count includes the questions that rustc refuses.
+
+`cargo xtask compare-rustc --methods` asks `x.name()` for each type, also behind `&`, `&mut`, `Box`, `Rc` and in `Vec`, with names from the package and `std`. A call with 40 arguments makes rustc say where the method is that it takes.
+
+| 13 packages | |
+|---|---|
+| a method of the package, the right one | 3,244 |
+| not one of the package, right | 4,357 |
+| no such method, right | 10,298 |
+| not sure (22%), and what rustc takes was seen first | 2,744 |
+| not sure, and it was not, or rustc refuses the call | 2,305 |
+| **wrong** | **0** |
+| left out: refused for another reason, such as a private type | 10,066 |
+
+**What this does not show.** The questions are made up from types and names; they are not the calls in the code, so 22% is not the share of ploke's calls. It checks which method is named, for types without parameters. It does not check which impl runs, `reach`, the names in `Outside`, or what a call gives: for these there are only the tests.
+Methods under `#[cfg(test)]` are left out, since rustc's library does not have them. That is a real gap: **code outside of tests can be led to a method that is only there for tests.**
+
+**Why not sure**, methods, of 5,049:
+
+| Cause | Questions |
+|---|---|
+| a name in scope from another package that may be a trait with such a method | 2,180 |
+| `std` has more than the table | 1,416 |
+| a macro call that is not expanded | 1,129 |
+| types and traits of other packages | 324 |
+
+So the source of `std` can settle at most 1,416 of 22,948 questions (6%), and the signatures of dependencies about 2,500 (11%). The table can also grow without the source, with rustc as the judge.
+
+**Assumed**, each a way in which an answer can be wrong:
+- An attribute or derive that is not expanded is about its item only. One on a function or method is not looked at.
+- A package that re-exports a trait of `std` keeps its name.
+- Lifetimes do not count: `&'a T: Any` is "yes" though it needs `'static`.
+- Impls inside of functions are not seen. `with_local_methods` takes the names of their methods as doubts.
+- `std` is that of rustc 1.101. A newer one can have more impls.
+- `std_items.rs` has every `Deref` of the types in it. rustc is asked for each of them; seven were missing when that was first checked.
+
+**Speed**, release: 10 to 166 us for each method question, 40 on average. Making the index is too slow to switch on as it is:
+
+| | Targets | Names again | All indexes |
+|---|---|---|---|
+| `petgraph` | 52 | 25 ms | 469 ms |
+| `tokio` | 170 | 22 ms | 260 ms |
+| `syn` | 30 | 55 ms | 226 ms |
+| `ploke-eval` | 4 | 152 ms | 259 ms |
+| `ploke-db` | 11 | 16 ms | 46 ms |
+
+Each target (test, bench, example) gets an index of its own that has the impls of the library again. The library's part can be shared, and the names were already looked up when the package was parsed.
+
+**Cost of a table.** Two rows for each impl. With the 150 bytes that Cozo needs for a row that is about 3 MB for the 9,809 impls of `ploke-eval`; this is an estimate, writing it was not measured. A table would save making the index only where the parsed package is not in memory. None is proposed: sharing the library's part comes first.
 
 ## Questions and how exact the answers can be
 
@@ -21,7 +84,7 @@ Every answer is one of three: applies, applies under conditions, never applies. 
 
 ## Design
 
-**Stored: one row for each impl**, made with its other rows, so an edit of a file changes only the rows of its impls.
+**Stored: one row for each impl** (not built, see "Cost of a table"), made with its other rows, so an edit of a file changes only the rows of its impls.
 
     impl_head { impl_id, at => self_key, trait_key, is_negative }
 
@@ -44,56 +107,79 @@ Both keys need a table for the other direction, as in [design-item-lookup.md](de
 
 ## The interface for method calls
 
-For lane `calls`, before it is built. Nothing below exists yet except `Ty` and `Doubt`; both get more variants. One value for each target of a package, made once and only read afterwards, so bodies can be done in parallel.
+Built, in `resolve/impls/methods.rs`, and agreed with lane `calls`: there is no second type for the answer. The numbers in brackets are the points in [design-call-graph.md](design-call-graph.md), "Remarks on the interface".
 
 ```rust
-impl Impls<'_> {
-    /// A type as it is meant where it is written: `Self`, parameters, aliases.
-    fn type_at(&self, site: &CodeSite, id: OrdinaryTypeUseId) -> Result<Ty, SynParserError>;
-    /// `T`, then `*T`, and so on. Also for `x.field`, which takes the first step that has the field.
-    fn steps(&self, site: &CodeSite, ty: &Ty) -> Result<Steps, SynParserError>;
-    /// What `x.name()` means for an `x` of type `ty`.
-    fn method(&self, site: &CodeSite, ty: &Ty, name: &str) -> Result<Lookup, SynParserError>;
-    /// Whether `ty` has the trait there.
-    fn holds(&self, site: &CodeSite, ty: &Ty, of_trait: &TraitRef) -> Result<Answer, SynParserError>;
+// One for each target of a package, made once and only read afterwards. `Member` lets other members of the workspace count.
+fn impls_of_trees(graph, trees) -> Vec<Impls>
+Member::read(graph, trees, OutsideLinks) -> Member          // links: `ploke_transform::transform::outside_links(db, crate)`
+Member::impls(&self, others: &[&Member]) -> Vec<Impls>
+
+impl Impls {
+    fn site(&self, owner: CodeOwner) -> CodeSite            // module, `Self`, bounds, traits in scope
+    fn site_with(&self, site, traits, outside) -> CodeSite  // the same inside of a block with `use` lines
+    fn type_at(&self, site, id) -> Ty                       // a type in a signature or header
+    fn self_type(&self, site) -> Option<&Ty>
+    fn steps(&self, site, ty) -> Answer<Vec<Ty>, Doubt>     // `T`, `*T`, ..
+    fn method(&self, site, ty, name, args) -> Answer<Candidates, Doubt>         // `x.name::<args>()` [6]
+    fn item(&self, site, ty, of_trait, name, args) -> Answer<Candidates, Doubt> // `Lamp::name`, `T::name`, `<T as Tr>::name` [7]
+    fn reach(&self, method: &Method) -> Answer<Vec<AssocId>, Unlisted>          // all that a call of it can run
+
+    fn field(&self, site, ty, name) -> FieldLookup          // `x.name`, `x.0` [4]
+    fn function_output(&self, id, args) -> Ty               // [3]
+    fn method_output(&self, id, subject, args) -> Ty        // [3]
+    fn with_local_methods(self, names) -> Impls             // names of methods in impls inside of functions [8]
+    fn hold(&self, known, goals) / holds(&self, known, ty, of_trait)
 }
 
-/// Where the code stands. The owner gives the module, its imports, `Self`, and the bounds that count.
-struct CodeSite {
-    owner: BodyOwnerId,
-    /// Traits that `use` lines in the code bring in. These lines have no nodes, so the caller resolves them.
-    traits: Vec<TraitNodeId>,
-    /// Such lines that lead out of the package. Each may be a trait.
-    outside: Vec<OutsidePath>,
+struct Candidates {                 // one of these is meant. `Answer::All`: nothing else can be, and it is never empty
+    methods: Vec<Method>,
+    outside: Option<OutsideMethod>, // one that this package neither declares nor has [1]
+    undecided: Vec<Doubt>,          // what decides which of them it is
 }
-
-enum Lookup {
-    One(Method),
-    /// One of these, and nothing else can be meant.
-    OneOf { methods: Vec<Method>, because: Vec<Doubt> },
-    /// Something that is not listed can be meant too: a method of `std`, or one that a macro makes.
-    Unknown { methods: Vec<Method>, because: Vec<Doubt> },
-    /// Everything is known and nothing fits. The compiler would refuse this, so the type or ploke is wrong.
-    None,
-}
+// The gap `Doubt::NothingFits`: the compiler would refuse it, so the type that was given, or ploke, is wrong
 
 struct Method {
-    /// The method that rustc names (`thir-tree`): for a trait, the one in the trait.
-    declared: MethodNodeId,
-    /// The one that runs: that of the impl, or the default. `None` for `T: Shape` and `dyn Shape`.
-    runs: Option<MethodNodeId>,
-    /// `*`, then `&` or `&mut`, or an array taken as a slice.
-    by: Vec<Adjust>,
-    /// The return type, with the parameters of impl and trait replaced, for `x.a().b()`.
-    output: Ty,
+    declared: Declared,             // Here(MethodNodeId) or Outside(["std", "clone", "Clone", "clone"]) [2]
+    runs: Runs,                     // One(MethodNodeId), Outside, or Open(trait) for `T: Shape` and `dyn Shape`
+    by: Vec<Adjust>,                // Deref, Reference { is_mutable }, Slice
+    output: Ty,                     // with everything put in that is known; `Ty::Open(None)` for what only the arguments decide
 }
-
-enum Answer { Yes(Proof), No, Undecided(Vec<Doubt>) }   // Proof: an impl, a bound, or built in
-
-struct Steps { types: Vec<Ty>, end: Option<Doubt> }     // `end`: why the list may go on
+enum Unlisted {                     // why `reach` is not complete
+    Doubt(Doubt), Outside,          // something cannot be read; one of `std` or of another package
+    Above,                          // an impl in a package that uses this one: ask those members as well
+    WithoutImpl,                    // `Future` and `Fn` of `async` blocks, closures and functions
+}
+struct OutsideMethod { types, traits, is_any_impl }                 // `Box<Command>.spawn`: std::boxed::Box, std::process::Command
 ```
 
-The caller gives a type with `Ty::Open` in the places it does not know. `Vec<_>` is enough for some lookups; a type that is wholly open gives `Unknown`. A number without a suffix is open too.
+
+**For the check of protected code**, no answer is a likely one:
+- `Candidates` says which method is *named*. What *runs* is `reach`.
+- A list of forbidden functions is compared with `types` and `traits` of `OutsideMethod`.
+- `x.poll()` and `x()` for `x: T`, `impl` or `dyn` can run an `async` block or closure of ours, which no impl lists. Until lane `calls` lists those, `reach` is never complete there.
+
+
+**Before `reach`, one answer was wrong**, found while it was written: `x.clone()` for `x: T, T: Clone` was "none of ours runs", although `impl Clone for Lamp` can. The same for `dyn std::fmt::Write`, for bounds with a trait of another package, and for a default method where a macro call in the impl can make another. The comparison with rustc asks about types without parameters, so it did not see this. The tests `what_can_run` and `paths_with_foreign_traits` do.
+
+**Missing, for a complete graph of calls:**
+
+| What | Rough count in ploke, by text | Our code that it can run |
+|---|---|---|
+| `?` | 11,600 | 262 `impl From` |
+| `.await` | 4,600 | 4 `impl Future`, and each `async fn` |
+| `for` | 3,700 | 20 `impl Iterator`, 31 `impl IntoIterator` |
+| end of a scope | everywhere | 44 `impl Drop` |
+| `*x`, and `x.name()` through it | not counted | 32 `impl Deref` and `DerefMut` |
+| `==`, `<`, `+`, `x[i]` and so on | not counted | 147 impls of these traits, and 2,622 derived `PartialEq` |
+| code outside that calls ours back: `vec.sort()`, `x.to_string()`, `x.into()`, closures | not counted | every impl of a trait of another package |
+| calls through a value: `f()`, `fn` pointers, `Box<dyn Fn()>` | lane `calls` | |
+
+The counts are from a text search over `crates`, `proc_macros` and `xtask`, tests included. `Method::by` has the `Deref` steps of a method call, so those can be made into calls.
+
+- `Ty` can be built from outside, for types that are written in code [5]. `Ty::Open(None)` is a type that the caller does not know. An `async fn` gives a type of which only `Future<Output = ..>` is known, and `-> impl Tr` one with the bounds of `Tr`.
+- **Left:** consts (`Lamp::MAX`) and variants in `item`, and fields of a variant.
+- A cache by type, name and site belongs to the caller: it knows which sites are the same.
 
 **The order**, tried with rustc 1.101. These are the first tests:
 

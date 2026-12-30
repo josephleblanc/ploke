@@ -26,6 +26,7 @@ use crate::parser::{
 use super::{RelationIndexer, module_tree::ModuleTree};
 
 pub mod outside;
+pub(super) mod traits_here;
 use outside::OutsidePath;
 
 const MAX_IMPORT_CHAIN_DEPTH: usize = 100;
@@ -56,7 +57,7 @@ pub enum UnresolvedTypeSource {
     Macro(MacroTypeId),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Cause {
     /// A type of the language itself, such as `u8`.
     Builtin,
@@ -540,6 +541,14 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
+    /// The block that is the value of `item`, a const or static in `module`.
+    pub(super) fn inside(&'a self, item: InitializerId, module: ModuleNodeId) -> Place<'a> {
+        Place {
+            block: Some(item),
+            ..self.at(module)
+        }
+    }
+
     /// The `macro_rules!` that `import`, whose path is only `name`, gets from the order of the text: the last one
     /// before it that reaches a module or block around it.
     pub(super) fn macro_before(&self, import: &ImportNode, name: &str) -> Option<PrimaryNodeId> {
@@ -921,6 +930,28 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
+    /// Whether all is known that `module` takes in with `*`: modules and enums of this package, with no macro calls left.
+    pub(super) fn knows_globs(&self, module: ModuleNodeId) -> bool {
+        let mut seen = FxHashSet::default();
+        let mut open = vec![self.at(module).definition()];
+        while let Some(place) = open.pop() {
+            if place.names.index.with_macros.contains(&place.module) {
+                return false;
+            }
+            for &glob in place.globs() {
+                match place.names.read_by(glob) {
+                    _ if !seen.insert(glob) => {}
+                    Some(inner) => open.push(inner.definition()),
+                    None if place.names.target_of(glob).sources_of(glob).is_empty() => {
+                        return false;
+                    }
+                    None => {}
+                }
+            }
+        }
+        true
+    }
+
     fn explain_import(&self, import: &ImportNode) -> Cause {
         if let Some(cause) = self.target_of(import.id).failed_imports.get(&import.id) {
             return (*cause).clone();
@@ -1170,6 +1201,19 @@ impl<'a> Place<'a> {
 pub(super) const BUILTIN_TYPES: [&str; 19] = [
     "bool", "char", "str", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64",
     "u128", "usize", "f16", "f32", "f64", "f128",
+];
+
+/// The functions, constants and constructors of the prelude.
+pub(super) const PRELUDE_VALUES: [&str; 9] = [
+    "Some",
+    "None",
+    "Ok",
+    "Err",
+    "drop",
+    "size_of",
+    "size_of_val",
+    "align_of",
+    "align_of_val",
 ];
 
 /// The types and traits of `std::prelude`, all editions.

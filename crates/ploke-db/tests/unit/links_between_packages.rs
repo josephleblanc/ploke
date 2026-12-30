@@ -850,6 +850,20 @@ async fn no_link_leads_to_a_removed_member() {
     assert_eq!(self::outcomes(&db), before, "the links are back");
 }
 
+#[tokio::test]
+async fn a_package_that_no_workspace_lists_is_not_exported() {
+    let folder = workspace();
+    let root = std::fs::canonicalize(folder.path()).expect("the root");
+    let db = Database::init_with_schema().expect("database");
+    store(&db, &root.join("middle"));
+    let crates = db.list_crate_context_rows().expect("crates");
+    let refused = db.export_namespace(crates[0].namespace);
+    let refused = refused.expect_err("no workspace").to_string();
+    let folder = root.join("middle").display().to_string();
+    assert!(refused.contains("no stored workspace lists"), "{refused}");
+    assert!(refused.contains(&folder), "{refused}");
+}
+
 /// A workspace of one package. Its row stands beside the one of the open workspace until that is closed.
 fn store_other_workspace(db: &Database) -> TempDir {
     let folder = tempfile::tempdir().expect("a folder");

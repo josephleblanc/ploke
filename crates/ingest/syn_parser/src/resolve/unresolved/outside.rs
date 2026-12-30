@@ -64,12 +64,37 @@ impl<'a> ModuleNames<'a> {
         skip: Option<ImportNodeId>,
         namespaces: &[Namespace],
     ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let found = self.outside_or_std(user, path, skip, namespaces)?;
+        let mut names = found.iter().map(|path| &path[0]);
+        match names.any(|name| self.index.graph.is_dependency(name)) {
+            true => Ok(found),
+            false => Ok(Vec::new()),
+        }
+    }
+
+    /// The same, with paths that lead to the standard library.
+    pub(in crate::resolve) fn outside_or_std(
+        &'a self,
+        user: Place<'a>,
+        path: &[String],
+        skip: Option<ImportNodeId>,
+        namespaces: &[Namespace],
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
         let mut open = skip.into_iter().collect();
         let mut found = self.outside_paths(user, path, namespaces, &mut open)?;
-        let mut names = found.iter().map(|path| &path[0]);
-        if !names.any(|name| self.index.graph.is_dependency(name)) {
-            return Ok(Vec::new());
-        }
+        found.sort_unstable();
+        found.dedup();
+        Ok(found)
+    }
+
+    /// As [`Self::outside`], also for a path that leads to the standard library.
+    pub(in crate::resolve) fn all_outside(
+        &'a self,
+        user: Place<'a>,
+        path: &[String],
+        namespaces: &[Namespace],
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        let mut found = self.outside_paths(user, path, namespaces, &mut FxHashSet::default())?;
         found.sort_unstable();
         found.dedup();
         Ok(found)
@@ -169,7 +194,10 @@ impl<'a> ModuleNames<'a> {
                     path
                 }));
                 // Without such a name in a glob import, it is that of the prelude.
-                if is_first && PRELUDE.contains(&name.as_str()) {
+                let is_value = is_last
+                    && namespaces.contains(&Namespace::Value)
+                    && PRELUDE_VALUES.contains(&name.as_str());
+                if is_first && (is_value || PRELUDE.contains(&name.as_str())) {
                     found.push(["std", "prelude", "v1", name].map(str::to_string).to_vec());
                 }
             }
@@ -182,6 +210,13 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// Where the import `id`, which leads to no item of the package, ends in others.
+    pub(in crate::resolve) fn ends_of_import(
+        &'a self,
+        id: ImportNodeId,
+    ) -> Result<Vec<OutsidePath>, SynParserError> {
+        self.ends_of(id, &mut FxHashSet::default())
+    }
+
     fn ends_of(
         &'a self,
         id: ImportNodeId,

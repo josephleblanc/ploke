@@ -10,10 +10,15 @@ pub mod odd_files;
 #[cfg(feature = "expand_macros")]
 mod attributes;
 #[cfg(feature = "typed_type_graph")]
+#[cfg(feature = "body_uses")]
+mod body_names;
+#[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod calls_in_types;
 pub mod canon_resolver;
 mod cfg_select;
+#[cfg(feature = "body_uses")]
+mod code_trees;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "expand_macros")]
 mod dependency_macros;
@@ -34,6 +39,7 @@ mod macro_scope;
 #[cfg(feature = "expand_macros")]
 mod made_links;
 pub mod merge_changes;
+mod methods_of_type;
 
 pub mod backlink_imports;
 pub mod backlink_imports_spp;

@@ -62,7 +62,7 @@ pub enum LinkGap {
 }
 
 impl LinkGap {
-    fn read(cause: &str, detail: Option<&str>) -> Result<Self, DbError> {
+    pub(crate) fn read(cause: &str, detail: Option<&str>) -> Result<Self, DbError> {
         let package = || detail.unwrap_or_default().to_string();
         Ok(match cause {
             "NotStored" => Self::NotLoaded(package()),
@@ -158,7 +158,7 @@ pub type Users = BTreeMap<Package, PackageUsers>;
 /// Why an item can have users that were not found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UserGap {
-    /// Calls and paths in bodies are not recorded.
+    /// What code names is not part of this answer. `code_uses::users_of` has that, with gaps of its own.
     Bodies,
     /// These name something that is called like the item, and it is not known what that is. One that is known to use the
     /// item in another place is not here.
@@ -187,7 +187,9 @@ impl fmt::Display for UserGap {
             packages.collect::<Vec<_>>().join(", ")
         };
         match self {
-            Self::Bodies => f.write_str("calls and paths in bodies are not recorded"),
+            Self::Bodies => f.write_str(
+                "what the code of functions and constants names is not part of this answer",
+            ),
             Self::Names { cause, users } => {
                 let count = |users: &PackageUsers| users.items.len() + users.imports.len();
                 let count: usize = users.values().map(count).sum();
