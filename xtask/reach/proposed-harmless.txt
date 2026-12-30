@@ -36,7 +36,7 @@ harmless | 0 | pthread_getattr_np pthread_attr_init pthread_attr_destroy pthread
 harmless | 0 | dlsym | looks for a function by its name. `std` asks only for `__pthread_get_minstack`, which says a size
 harmless | 959 | dl_iterate_phdr | lists the loaded libraries, for the backtrace. It runs a function of `std` for each
 harmless | 1,151 | _Unwind_Backtrace _Unwind_FindEnclosingFunction _Unwind_GetCFA _Unwind_GetDataRelBase _Unwind_GetIP _Unwind_GetIPInfo _Unwind_GetLanguageSpecificData _Unwind_GetRegionStart _Unwind_GetTextRelBase | read the stack, for a panic or a backtrace
-unclear | 0 | getpwuid_r | the home folder of a user. The C library loads modules for it that a file in `/etc` names, and these can ask the network
+unclear | 0 | getpwuid_r | the home folder of a user. The C library loads modules for it that a file in `/etc` names, and these can ask the network. Behind `env::home_dir`, `fs::HomeDirs` and `fs::MediaDirs`, which have no line in `forbidden.txt`
 
 [C functions: a panic]
 harmless | 27,968 | _Unwind_RaiseException _Unwind_Resume _Unwind_DeleteException _Unwind_SetGR _Unwind_SetIP | a panic goes up the stack. `check-reach` says beside each answer that code can panic
@@ -56,8 +56,8 @@ harmless | 0 | pipe2 | two ends of a pipe inside of this program
 harmless | 479 | fsync fdatasync | wait until all is on the disk
 unclear | 7,624 | write writev pwrite64 pwritev | write into what is open. Opening for writing is a door, but the output of the terminal is open from the start. If the parent keeps it in a file, a child can fill the disk with `println!`
 unclear | 0 | copy_file_range sendfile64 splice | the same for `io::copy`, inside of the system
-unclear | 0 | flock | holds a lock on a file that is open for reading only. If the parent waits for the same lock, it waits as long as the child wants
-unclear | 0 | dup2 | puts another file in the place of input or output, for the whole program
+unclear | 0 | flock | holds a lock on a file that is open for reading only. If the parent waits for the same lock, it waits as long as the child wants. Behind `File::lock`, `lock_shared`, `try_lock`, `try_lock_shared` and `unlock`, which have no line in `forbidden.txt`
+unclear | 0 | dup2 | puts another file in the place of input or output, for the whole program. Behind `os::unix::io::StdioExt` (`take_fd` and what sets it, through `replace_stdio_fd`), which has no line in `forbidden.txt`
 door | 0 | ftruncate64 | makes a file shorter or longer
 
 [C functions: changes files and folders]
