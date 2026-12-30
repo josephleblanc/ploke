@@ -3,6 +3,7 @@
 //! The scopes of the code come first, from the inside out, as the ribs of `rustc_resolve::late`. Then those of the module,
 //! with the same lookup as for types. `Lamp::name` is a question about the type `Lamp`, for [`Impls::item`].
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
@@ -219,6 +220,40 @@ fn target_of(id: AssocId) -> LeadTo {
     })
 }
 
+/// Where a path starts that has `self` or `super` in front.
+enum Start<'p, 'g> {
+    /// In the module of the owner, or anywhere if it has neither.
+    Owner(Cow<'p, [String]>),
+    /// In a module in the code, whose block is the last scope. The rest of the path follows.
+    Code(&'p [Rib<'g>], &'p [String]),
+}
+
+/// `super` in a module that stands in a function is the module of the function, as blocks do not count.
+fn start_in<'p, 'g>(ribs: &'p [Rib<'g>], path: &'p [String]) -> Start<'p, 'g> {
+    let mut rest = path;
+    let mut end = ribs.len();
+    loop {
+        let module = ribs[..end]
+            .iter()
+            .rposition(|rib| matches!(rib, Rib::Module));
+        let Some(module) = module else {
+            break;
+        };
+        match rest.split_first() {
+            Some((word, more)) if word == "super" => (rest, end) = (more, module),
+            // Its block comes right after it
+            Some((word, more)) if word == "self" => return Start::Code(&ribs[..module + 2], more),
+            _ if rest.len() < path.len() => return Start::Code(&ribs[..module + 2], rest),
+            _ => return Start::Owner(path.into()),
+        }
+    }
+    if rest.len() == path.len() {
+        return Start::Owner(path.into());
+    }
+    let own = std::iter::once("self".to_string());
+    Start::Owner(own.chain(rest.iter().cloned()).collect::<Vec<_>>().into())
+}
+
 impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     pub(super) fn new(names: &'w Names<'r, 'a>, site: Site<'r>, code: &'g Code) -> Self {
         Self {
@@ -258,7 +293,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             "self" => path.len() == 1 && namespace == Namespace::Value,
             _ => true,
         };
-        if is_name && let Some(end) = self.in_code(ribs, (path, namespace), first, open)? {
+        if !is_name {
+            return match start_in(ribs, path) {
+                Start::Owner(path) => self.in_modules(&path, namespace),
+                Start::Code(_, []) => Ok(End::Gap(BodyCause::InBody)),
+                Start::Code(ribs, path) => self.find(ribs, (path, namespace), None, open),
+            };
+        }
+        if let Some(end) = self.in_code(ribs, (path, namespace), first, open)? {
             return Ok(end);
         }
         self.in_modules(path, namespace)
@@ -355,7 +397,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         return self.in_modules(&path, namespace).map(Some);
                     }
                     if is_in(item, namespace_here) {
-                        return self.after_item(item, (rest, namespace), open).map(Some);
+                        let ribs = &ribs[..=at];
+                        return self
+                            .after_item(item, ribs, (rest, namespace), open)
+                            .map(Some);
                     }
                 }
                 if let ItemKind::Foreign(names) = &item.kind
@@ -425,12 +470,13 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn after_item(
         &self,
         item: &'g Item,
+        ribs: &[Rib<'g>],
         (rest, namespace): (&[String], Namespace),
         open: &mut Vec<(BlockId, usize)>,
     ) -> Known<End<'g>> {
         match &item.kind {
             ItemKind::Module(block) if !rest.is_empty() => {
-                let ribs = [Rib::Module, Rib::Block(*block)];
+                let ribs = [ribs, &[Rib::Module, Rib::Block(*block)]].concat();
                 self.find(&ribs, (rest, namespace), None, open)
             }
             _ => Ok(after(End::Code(item), rest)),
@@ -591,7 +637,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let (mut own, mut outside, mut globs) = (Vec::new(), Vec::new(), Vec::new());
         for (number, import) in self.code[block].imports.iter().enumerate() {
             let path = self.path_of(import);
-            if import.brings == Brings::All {
+            if import.brings == Brings::All
+                && let Start::Owner(path) = start_in(&ribs[..=at], &path)
+            {
                 if let Some(place) = self.module_named(&path)? {
                     let here = self.names.names.names.traits_at(place)?;
                     own.extend(here.own);
