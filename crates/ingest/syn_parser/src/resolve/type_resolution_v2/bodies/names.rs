@@ -605,7 +605,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn module_named(&self, modules: &[String]) -> Known<Option<Place<'r>>> {
         let names = self.names.names;
         let user = self.site.user;
-        let Some((start, mut place)) = names.start_of_path(modules, user, None)? else {
+        let start = match names.start_of_path(modules, user, None)? {
+            Some(start) => Some(start),
+            None => self.library_at_start(modules)?.map(|root| (1, root)),
+        };
+        let Some((start, mut place)) = start else {
             return Ok(None);
         };
         for name in &modules[start..] {
@@ -615,6 +619,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
         }
         Ok(Some(place))
+    }
+
+    /// The root of the crate of this package with which `path` starts, if no glob import of another package brings that name.
+    fn library_at_start(&self, path: &[String]) -> Known<Option<Place<'r>>> {
+        let names = &self.names.names.names;
+        let user = self.site.user;
+        let Some(name) = path.first() else {
+            return Ok(None);
+        };
+        let Some(root) = names.crate_root(name) else {
+            return Ok(None);
+        };
+        let globs = names.brought_from_outside(user, user)?;
+        let is_absent = |mut path: OutsidePath| {
+            path.push(name.clone());
+            self.names.elsewhere.is_absent(&path)
+        };
+        let is_sure = globs.is_some_and(|globs| globs.into_iter().all(is_absent));
+        Ok(is_sure.then_some(root))
     }
 
     /// What `path` means outside the scopes of the code.
@@ -743,6 +766,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if may_be_outside {
             let names = &self.names.names.names;
             let paths = names.all_outside(self.site.user, path, &[namespace])?;
+            if paths.len() > 1
+                && let Some(end) = self.there(End::Outside(paths.clone()))
+            {
+                return Ok(end);
+            }
             if !paths.is_empty() {
                 return Ok(End::Outside(paths));
             }

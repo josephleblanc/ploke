@@ -896,6 +896,37 @@ impl<'a> ModuleNames<'a> {
         (self.index.own_library.as_deref() == Some(name)).then(|| library.at(library.tree.root()))
     }
 
+    /// What `name`, the first word of a path in `user`, stands for. `is_global`: after `::`.
+    ///
+    /// As in rustc, the names of the module come first, also those of its glob imports, and then the packages. After `::` it is
+    /// a package, in edition 2015 first a name of the root. What a glob import of another package brings is not known here, so it
+    /// can be such a name. Not in `use` (`skip` is the import): rustc refuses a name there that a glob import and a package have
+    /// (E0659).
+    pub(super) fn first_word(
+        &'a self,
+        user: Place<'a>,
+        name: &str,
+        is_global: bool,
+        skip: Option<ImportNodeId>,
+    ) -> Result<FirstWord<'a>, SynParserError> {
+        let place = match is_global {
+            true if !self.tree.paths_from_root() => None,
+            true => Some(self.at(self.tree.root())),
+            false => Some(user),
+        };
+        let root = self.crate_root(name);
+        if let Some(place) = place {
+            let is_crate = root.is_some() || self.is_crate_name(name);
+            if !is_crate || !place.lookup(name, Namespace::Type, user, skip)?.is_empty() {
+                return Ok(FirstWord::Here(place));
+            }
+            if skip.is_none() && self.has_outside_globs(place, user)? {
+                return Ok(FirstWord::Elsewhere);
+            }
+        }
+        Ok(root.map_or(FirstWord::Elsewhere, FirstWord::Crate))
+    }
+
     /// What an import was linked to.
     fn sources_of(&self, import: ImportNodeId) -> Vec<Importable> {
         let id = import.as_any();
@@ -1318,12 +1349,14 @@ impl<'a> ModuleNames<'a> {
         let mut names = path.iter().map(String::as_str).peekable();
         if names.next_if(|name| name.is_empty()).is_some() {
             // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
-            match names.peek() {
-                Some(name) if self.crate_root(name).is_some() => {}
-                Some(name) if !self.tree.paths_from_root() || self.is_crate_name(name) => {
-                    return Ok(Cause::OtherCrate(name.to_string()));
+            place = self.at(self.tree.root());
+            if !self.tree.paths_from_root()
+                && let Some(name) = names.next()
+            {
+                match self.crate_root(name) {
+                    Some(root) => place = root,
+                    None => return Ok(Cause::OtherCrate(name.to_string())),
                 }
-                _ => place = self.at(self.tree.root()),
             }
         }
         let mut relative = true;
@@ -1378,6 +1411,7 @@ impl<'a> ModuleNames<'a> {
             if first
                 && found.is_empty()
                 && let Some(root) = self.crate_root(name)
+                && (skip.is_some() || !self.has_outside_globs(place, user)?)
             {
                 place = root;
                 continue;
@@ -1493,6 +1527,16 @@ pub(super) fn has_own_names(id: PrimaryNodeId) -> bool {
         id,
         PrimaryNodeId::Module(_) | PrimaryNodeId::Enum(_) | PrimaryNodeId::Trait(_)
     )
+}
+
+/// Where a path starts to be looked up. See [`ModuleNames::first_word`].
+pub(super) enum FirstWord<'a> {
+    /// Its first word is a name in this place, or nothing that is known.
+    Here(Place<'a>),
+    /// The first word is a crate of this package, with this root.
+    Crate(Place<'a>),
+    /// The first word leads to another package, or can.
+    Elsewhere,
 }
 
 /// A module as one target sees it. A file can belong to two targets, so the module alone does not say in

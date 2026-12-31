@@ -81,7 +81,8 @@ impl<'a> ModuleNames<'a> {
         namespaces: &[Namespace],
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let mut open = skip.into_iter().collect();
-        let mut found = self.outside_paths(user, path, namespaces, &mut open)?;
+        let asked = (path, skip.is_some());
+        let mut found = self.outside_paths(user, asked, namespaces, &mut open)?;
         found.sort_unstable();
         found.dedup();
         Ok(found)
@@ -94,7 +95,8 @@ impl<'a> ModuleNames<'a> {
         path: &[String],
         namespaces: &[Namespace],
     ) -> Result<Vec<OutsidePath>, SynParserError> {
-        let mut found = self.outside_paths(user, path, namespaces, &mut FxHashSet::default())?;
+        let mut found =
+            self.outside_paths(user, (path, false), namespaces, &mut FxHashSet::default())?;
         found.sort_unstable();
         found.dedup();
         Ok(found)
@@ -126,29 +128,32 @@ impl<'a> ModuleNames<'a> {
         Ok(found)
     }
 
-    /// `open` has the imports whose own paths are being followed.
+    /// `open` has the imports whose own paths are being followed. `is_use`: it is the path of an import. The order is that of
+    /// [`Self::first_word`].
     fn outside_paths(
         &'a self,
         user: Place<'a>,
-        path: &[String],
+        (path, is_use): (&[String], bool),
         namespaces: &[Namespace],
         open: &mut FxHashSet<ImportNodeId>,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let mut place = user;
         let mut rest = path;
+        let mut is_first = true;
         if let [first, after @ ..] = rest
             && first.is_empty()
         {
-            match after.first() {
-                Some(name) if self.crate_root(name).is_some() => {}
-                Some(name) if !self.tree.paths_from_root() || self.is_crate_name(name) => {
-                    return Ok(vec![without_self(after)]);
-                }
-                _ => place = self.at(self.tree.root()),
-            }
+            place = self.at(self.tree.root());
             rest = after;
+            if !self.tree.paths_from_root()
+                && let Some((name, inside)) = after.split_first()
+            {
+                match self.crate_root(name) {
+                    Some(root) => (place, rest, is_first) = (root, inside, false),
+                    None => return Ok(vec![without_self(after)]),
+                }
+            }
         }
-        let mut is_first = true;
         while let [keyword, after @ ..] = rest
             && matches!(keyword.as_str(), "crate" | "self" | "super")
         {
@@ -203,12 +208,9 @@ impl<'a> ModuleNames<'a> {
                 return Ok(found);
             }
             let is_first = std::mem::take(&mut is_first);
-            if found.is_empty() && is_first {
-                if let Some(root) = self.crate_root(name) {
-                    place = root;
-                    rest = after;
-                    continue;
-                }
+            let mut packages = Vec::new();
+            let root = self.crate_root(name).filter(|_| is_first);
+            if found.is_empty() && is_first && root.is_none() {
                 let declared = self.at(self.tree.root()).named(name, user);
                 let mut declared = declared.filter_map(|id| match id {
                     PrimaryNodeId::Import(id) => self.import(id),
@@ -216,12 +218,13 @@ impl<'a> ModuleNames<'a> {
                 });
                 // Known in the whole package, as in rustc.
                 if let Some(line) = declared.find(|import| import.is_extern_crate()) {
-                    found.push(line.source_path().to_vec());
+                    packages.push(line.source_path().to_vec());
                 } else if self.is_crate_name(name) {
-                    found.push(vec![name.clone()]);
+                    packages.push(vec![name.clone()]);
                 }
             }
-            if found.is_empty() {
+            let is_package = root.is_some() || !packages.is_empty();
+            if found.is_empty() && !(is_use && is_package) {
                 let mut globs = Vec::new();
                 let mut seen = FxHashSet::default();
                 if !self.outside_globs(place, &[user], &mut seen, open, &mut globs)? {
@@ -235,10 +238,25 @@ impl<'a> ModuleNames<'a> {
                 let is_value = is_last
                     && namespaces.contains(&Namespace::Value)
                     && PRELUDE_VALUES.contains(&name.as_str());
-                if is_first && (is_value || PRELUDE.contains(&name.as_str())) {
+                let is_prelude = is_value || PRELUDE.contains(&name.as_str());
+                if is_first && !is_package && is_prelude {
                     found.push(["std", "prelude", "v1", name].map(str::to_string).to_vec());
                 }
             }
+            if let Some(root) = root {
+                if found.is_empty() {
+                    place = root;
+                    rest = after;
+                    continue;
+                }
+                // The other packages know the library by its name. For this crate itself there is no such path.
+                let library = self.index.own_library.iter();
+                match library.filter(|_| !root.is_in(self)).next() {
+                    Some(library) => packages.push(vec![library.clone()]),
+                    None => return Ok(Vec::new()),
+                }
+            }
+            found.append(&mut packages);
             for path in &mut found {
                 path.extend(without_self(after));
             }
@@ -290,7 +308,7 @@ impl<'a> ModuleNames<'a> {
             return Ok(vec![import.source_path().to_vec()]);
         }
         let base = self.base_of(*home, import);
-        self.outside_paths(base, import.source_path(), &Namespace::ALL, open)
+        self.outside_paths(base, (import.source_path(), true), &Namespace::ALL, open)
     }
 
     /// Where the path of `import`, written in `module`, starts to be looked up.
@@ -303,6 +321,30 @@ impl<'a> ModuleNames<'a> {
             true => self.at(self.tree.import_base(module, import)),
             false => self.around(import.id.into(), module),
         }
+    }
+
+    /// The modules of other packages of which a glob import brings `user` names in `place`, or in what is around that block. `None`
+    /// if one of the glob imports is perhaps not there.
+    pub(in crate::resolve) fn brought_from_outside(
+        &'a self,
+        place: Place<'a>,
+        user: Place<'a>,
+    ) -> Result<Option<Vec<OutsidePath>>, SynParserError> {
+        let (mut seen, mut open) = (FxHashSet::default(), FxHashSet::default());
+        let mut found = Vec::new();
+        let place = place.definition();
+        let is_sure = self.outside_globs(place, &[user], &mut seen, &mut open, &mut found)?;
+        Ok(is_sure.then_some(found))
+    }
+
+    /// Whether there can be such names.
+    pub(super) fn has_outside_globs(
+        &'a self,
+        place: Place<'a>,
+        user: Place<'a>,
+    ) -> Result<bool, SynParserError> {
+        let found = self.brought_from_outside(place, user)?;
+        Ok(found.is_none_or(|found| !found.is_empty()))
     }
 
     /// The modules of dependencies whose names are also names of `place`. `false` if one of them is perhaps not there.

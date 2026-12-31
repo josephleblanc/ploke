@@ -238,15 +238,10 @@ mod tests {
         "derive_that_hides_a_trait_elsewhere",
     ];
 
-    /// The same for a name that means another item than ploke takes (R20 in `protection-gaps.md`): names of
-    /// packages, a file outside of the package, and what an import really offers. Steps 2 to 6 of `design-names.md` empty this
-    /// list. None may be added.
-    const OTHER_NAMES: [&str; 7] = [
-        "import_called_like_the_own_library",
-        "enum_called_like_the_own_library",
-        "root_module_called_like_the_own_library_2015",
-        "module_from_a_glob_called_like_a_package",
-        "module_from_a_glob_called_like_the_own_library",
+    /// The same for a name that means another item than ploke takes (R20 in `protection-gaps.md`): in a package that
+    /// only makes macros, and in a file outside of the package. Steps 5 and 6 of `design-names.md` empty this list. None may be
+    /// added.
+    const OTHER_NAMES: [&str; 2] = [
         "function_only_in_a_macro_package",
         "function_in_a_file_outside_of_the_package",
     ];

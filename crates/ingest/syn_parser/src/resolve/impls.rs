@@ -548,10 +548,21 @@ impl<'a> Links<'a> {
                 missed
                     .outside
                     .retain(|path| others.can_be(source.uuid(), path, all));
+                // By the name of its own library the item is none of another package, and which one it is is not known here.
+                let is_own = |path: &Vec<String>| Some(&path[0][..]) == others.library;
+                if missed.outside.iter().any(is_own) {
+                    missed.outside = all.clone();
+                    return missed;
+                }
                 // `use other::*` brings no type that `other` does not have.
                 let known = self.known;
-                if !missed.outside.iter().all(|path| known.has_no_type(path)) {
-                    missed.outside.retain(|path| !known.has_no_type(path));
+                let is_absent = |path: &Vec<String>| {
+                    // The other path says the same without the glob import.
+                    let is_named = |meant| all.iter().any(|path| path == meant);
+                    known.has_no_type(path) || known.behind_macro(path).is_some_and(is_named)
+                };
+                if !missed.outside.iter().all(is_absent) {
+                    missed.outside.retain(|path| !is_absent(path));
                 }
                 if missed
                     .outside
@@ -594,6 +605,8 @@ struct Others<'m, 'a> {
     links: &'m OutsideLinks,
     items: &'m HashMap<Uuid, AnyNodeId>,
     members: &'m [&'m Member<'a>],
+    /// The name of the library of the member itself.
+    library: Option<&'m str>,
 }
 
 impl Others<'_, '_> {
@@ -927,10 +940,13 @@ impl<'a> Impls<'a> {
         // The library of a package is in the same graph as its other targets.
         let mut graphs: Vec<&'a ParsedCodeGraph> = Vec::new();
         for (member, target) in parts {
+            let exports = member.exports.as_ref();
+            let library = exports.and_then(|exports| exports.library.as_ref());
             let others = Others {
                 links: &member.links,
                 items,
                 members,
+                library: library.map(|(name, _)| &name[..]),
             };
             scopes.add(&target.scopes, &others);
             links.add_links(&target.report, &others)?;

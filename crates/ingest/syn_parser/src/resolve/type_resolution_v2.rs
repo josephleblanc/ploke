@@ -51,8 +51,8 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace, Namespaces,
-        Place, UnresolvedType, UnresolvedTypeSource, has_own_names,
+        BUILTIN_TYPES, Binding, Cause, FirstWord, GraphIndex, Importable, ModuleNames, Namespace,
+        Namespaces, Place, UnresolvedType, UnresolvedTypeSource, has_own_names,
         outside::{Exports, OutsidePath},
         traits_here::TraitsHere,
     },
@@ -693,20 +693,14 @@ impl<'a> TypeRelationResolver<'a> {
     ) -> Result<Option<(usize, Place<'n>)>, SynParserError> {
         let is_global = path.first().is_some_and(String::is_empty);
         let first = usize::from(is_global);
-        // The name of the package's library or a name for this crate. A name declared in the module comes
-        // before that of a crate, except after `::`.
         if let Some(name) = path.get(first)
-            && let Some(root) = self.names.crate_root(name)
+            && !matches!(name.as_str(), "crate" | "self" | "super")
         {
-            let own = match is_global {
-                true => Inner::None,
-                false => self.resolve_module(user, name, user, skip)?,
-            };
-            match own {
-                Inner::None => return Ok(Some((first + 1, root))),
-                Inner::Several => return Ok(None),
-                Inner::One(_) => {}
-            }
+            return Ok(match self.names.first_word(user, name, is_global, skip)? {
+                FirstWord::Here(place) => Some((first, place)),
+                FirstWord::Crate(root) => Some((first + 1, root)),
+                FirstWord::Elsewhere => None,
+            });
         }
         if is_global && !self.tree.paths_from_root() {
             return Ok(None);

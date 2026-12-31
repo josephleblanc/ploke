@@ -473,7 +473,8 @@ pub mod hidden { use super::*; other_crate::make!(); pub fn made(_: std::fmt::Wr
             ("Same", "other crate", 0),
             ("fmt::Error", "other crate", 0),
             ("fmt::Result", "other crate", 0),
-            ("std::fmt::Write", "other crate", 0),
+            // `other_crate` can have a `std` too, and what a glob import brings comes before the names of packages.
+            ("std::fmt::Write", "other crate", 2),
         ];
         let expected = expected.map(|(name, cause, outside)| (name.to_string(), cause, outside));
         assert_eq!(found, expected, "{edition}");

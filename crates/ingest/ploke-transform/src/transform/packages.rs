@@ -224,6 +224,9 @@ impl OutsideNames {
     pub(super) fn transform(self, db: &impl PutRow) -> Result<(), TransformError> {
         let schema = &OutsideNameSchema::SCHEMA;
         for ((source, kind), paths) in self.0 {
+            // The first one is shown. That is the path as written, before those through a glob import.
+            let mut paths: Vec<_> = paths.into_iter().collect();
+            paths.sort_by_key(Vec::len);
             for (position, path) in paths.iter().enumerate() {
                 let row = BTreeMap::from([
                     (schema.source_id().to_string(), cozo_uuid(source)),

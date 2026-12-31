@@ -74,7 +74,7 @@ define_schema!(ExportedMoreSchema {
 });
 
 // A path that leads to a dependency, written in full: `Error` below `use serde::de::Error` is `serde::de::Error`. There
-// are several only if more than one glob import can give the name.
+// are several only if a glob import can give the name, or its first word. The path as written is the first one.
 define_schema!(OutsideNameSchema {
     "outside_name" keyed_by [position],
     // An import, or a type or trait in the place where it is written.

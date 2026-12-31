@@ -359,6 +359,29 @@ std::fs::write();
     }
 }
 
+// As in rustc: what a glob import brings comes before the names of packages, but not after `::`. Nobody has read `itoa` here, so
+// it can have a module `serde`.
+#[test]
+fn a_glob_import_can_bring_a_module_called_like_a_package() {
+    let text = "\
+use itoa::*;
+fn go() {
+serde::to();
+::serde::to();
+}";
+    let more = |folder: &Path| {
+        let manifest = folder.join("Cargo.toml");
+        let known = std::fs::read_to_string(&manifest).expect("manifest");
+        std::fs::write(manifest, known + "itoa = \"1\"\n").expect("manifest");
+    };
+    let output = parse_with("2021", text, more);
+    let wanted = [
+        "serde::to Call or itoa::serde::to, or serde::to",
+        "::serde::to Call serde::to",
+    ];
+    assert_eq!(uses_of_parsed(&output, text, |_| true), wanted);
+}
+
 #[test]
 fn a_local_name_holds_only_from_its_place_to_the_end_of_the_block() {
     let found = below_items("fn go() { helper(); let helper = helper; { let helper = 1; } }");

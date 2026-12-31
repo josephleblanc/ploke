@@ -1,7 +1,7 @@
 # Which code is there, and what a name means
 
 2026-12-31. Covers **A1** (read all files and modules of our packages, with the settings of the build) and **A2** (follow names and imports, also into other packages).
-**Built:** both. This page states their rule in one place and compares it with rustc. **Not built:** the repairs in section 8. Section 7 lists 13 places where ploke does something else than rustc. Nine of them give a wrong "clear" today.
+**Built:** both. This page states their rule in one place and compares it with rustc. **Not built:** the repairs in section 8. Section 7 lists 13 places where ploke does something else than rustc. Two of them (rows 10 and 11) still give a wrong "clear".
 
 **How far to trust this page.** The programs of rows 1 to 11 in section 7 are in `tests/rustc_reach/fool.txt`. rustc 1.101.0 ran each one, and each opens the door. `check-reach` judged each one too, so what the table says of ploke was seen, not only read. Rows 12 and 13 were read in the code.
 
@@ -157,9 +157,9 @@ Steps 2 to 7 change the same thing: who asks, in which order, and what comes bac
 | 1 | Section 1; also `#[non_exhaustive] pub struct Open(pub u8)` of another package beside a glob with `fn Open` | The function | *Repaired (step 2).* `is_visible` asked for the struct only, and took the constructor. The check is silent about constructors (`link` in `xtask/src/reach/stored.rs`) | No. It was **yes** |
 | 2 | `mod a { pub struct Lamp {} }`, `mod b { pub fn Lamp() {..} }`, `use a::Lamp; use b::*; Lamp()` | The function | *Repaired (step 2).* `Namespaces::of_struct` gave a value to all without *named fields*, so also to `{}` | No. It was **yes** |
 | 3 | `enum Shape { Circle { r: u8 } } impl Shape { fn Circle(_: u8) {..} } Shape::Circle(1)` | The method | *Repaired (step 2).* `variant_of` took the variant, of any form | No. It was **yes** |
-| 4 | Own library `mylib`; in the program `use other as mylib; mylib::run()`; or an own `enum mylib {}` with a `fn run` | `other::run`; the enum's | `start_of_path` looks for a *module* of that name, then takes the library | **Yes** |
-| 5 | Edition 2015, `mod mylib { pub fn run() {..} }` in the program, `::mylib::run()` | The module | Takes the library, as in 2018 | **Yes** |
-| 6 | `use dep::*; quiet::run()`, where `dep` has `pub mod quiet` and `quiet` is a package too | The module from the glob | `outside_paths` takes the package before it looks at globs of other packages | **Yes** |
+| 4 | Own library `mylib`; in the program `use other as mylib; mylib::run()`; or an own `enum mylib {}` with a `fn run` | `other::run`; the enum's | *Repaired (step 3).* `start_of_path` looked for a *module* of that name, then took the library | No. It was **yes** |
+| 5 | Edition 2015, `mod mylib { pub fn run() {..} }` in the program, `::mylib::run()` | The module | *Repaired (step 3).* Took the library, as in 2018 | No. It was **yes** |
+| 6 | `use dep::*; quiet::run()`, where `dep` has `pub mod quiet` and `quiet` is a package too | The module from the glob | *Repaired (step 3).* `outside_paths` took the package before it looked at globs of other packages | No. It was **yes** |
 | 7 | `fn run() {}`; in `m`: `#[cfg(test)] pub fn run() {}` and `#[cfg(not(test))] pub fn run() {..}`; `fn start() { use m::*; run() }` | `m::run` | *Repaired (step 1).* Two found gave `OtherKind`, `is_nothing` counted that as nothing, and the outer `run` was taken. Now both are found, and the answer is open | No. It was **yes** with `use crate::m::*` |
 | 8 | `#![no_implicit_prelude]`, own trait with `into_iter(&self)`, `Row` also has `IntoIterator`; `Row.into_iter()` | The own trait | The attribute is known by name and has no effect. The call leads to `IntoIterator`, without a doubt | Not today, by luck |
 | 9 | `#![no_std]`, own trait with `to_string(self: &&Self)`, `Lamp` has `Display`; `(&Lamp).to_string()` | The own trait: `ToString` is not in the prelude of `core` | `prelude_traits` takes the prelude of `std`, and the call leads to `ToString` | Not today, by luck |
@@ -178,13 +178,13 @@ Rows 1 to 3 are one fault: **the constructor is not a name of its own.** Rows 4 
 
 ## 8. Steps
 
-The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 27 in all, and 7 of them are "clear" (16 before steps 1 and 2). These are listed by name in the test `no_hidden_door_is_missed` (`OTHER_NAMES`), which fails for each new one and for each that is repaired and still listed. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
+The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 27 in all, and 2 of them are "clear" (16 before steps 1 to 3). These are listed by name in the test `no_hidden_door_is_missed` (`OTHER_NAMES`), which fails for each new one and for each that is repaired and still listed. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
 
 | # | Step | Fails first | Judge |
 |---|---|---|---|
 | 1 | **Done.** "Several" is its own answer (`Cause::Several`), and `is_nothing` is true only for "certainly empty". Also for two imports, for the middle of a path, for a name that an import passes on, and for globs through such a name | 7, and 14 programs `*_for_two_builds*` and others | rustc runs each program |
 | 2 | **Done for links.** The constructor as its own name: `has_braces` on structs and variants, and a visibility for each namespace as in rustc (`ModuleNames::sight_of`). An import brings only what its own module may see. **Left:** `has_braces` is in memory only. A column for it needs new test databases | 1, 2, 3 | `compare-rustc`: the value names of each module, with visibility |
-| 3 | One function for the order of scopes, used by paths, imports and bodies: package names after all globs, `::` by edition | 4, 5, 6 | `compare-rustc` on imports, with a package of edition 2015 |
+| 3 | **Done** for the first word of a path (`ModuleNames::first_word`): package names after all globs, `::` by edition. In a `use` path a package can be taken beside a glob, as rustc refuses code where both have the name (E0659). A glob of a package that is not read leaves the first word open: 0.1% of the expressions of ploke, which reading the packages gives back. `outside_paths` still states the same order a second time | 4, 5, 6 | `compare-rustc` on imports, with a package of edition 2015 |
 | 4 | The prelude is a property of the module: edition, `no_std`, `no_core`, `no_implicit_prelude` (inherited by inner modules) | 8, 9: the link of the call | The names that rustc compiles into each program |
 | 5 | Settings from `rustc --print cfg` for target, profile and crate type; flags read or refused | 10, 12 | Our set equals rustc's, for a library and a macro package |
 | 6 | A file that is not read is a doubt for all impls and globs of its package (decided, section 10) | 11 (first open) | `compare-rustc`: no file missing |

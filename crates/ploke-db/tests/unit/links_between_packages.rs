@@ -331,6 +331,27 @@ fn expected() -> BTreeSet<(String, String, String)> {
         ("std::prelude::v1::Vec", "Ordinary", "StandardLibrary"),
         ("core_lib::prelude::Option", "Ordinary", "StandardLibrary"),
         ("std::prelude::v1::Option", "Ordinary", "StandardLibrary"),
+        // And a module called like each of these packages. It has none, so the package is meant.
+        (
+            "core_lib::prelude::core_lib::light::Shine",
+            "Trait",
+            "trait crate::light::Shine",
+        ),
+        (
+            "core_lib::prelude::renamed::Alias",
+            "Ordinary",
+            "type_alias crate::Alias",
+        ),
+        (
+            "core_lib::prelude::renamed::core_lib::Lantern",
+            "Ordinary",
+            "struct crate::light::Lamp",
+        ),
+        (
+            "core_lib::prelude::serde::Value",
+            "Ordinary",
+            "NotStored serde",
+        ),
     ];
     let expected = expected.into_iter();
     expected

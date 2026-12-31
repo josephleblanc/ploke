@@ -186,6 +186,20 @@ impl Known {
         }
     }
 
+    /// What `path` means if a name before its last one is at most that of a macro: nothing is inside of a macro, so the name is
+    /// that of a package. See [`Self::follow`].
+    pub(in crate::resolve::impls) fn behind_macro<'p>(
+        &self,
+        path: &'p [String],
+    ) -> Option<&'p [String]> {
+        let is_macro = |at: &usize| match self.there(&path[..*at]) {
+            There::Items(items) => items.iter().all(|item| *item == NamedItem::Macro),
+            There::Nothing | There::Unknown => false,
+        };
+        let at = (2..path.len()).find(is_macro)?;
+        Some(&path[at - 1..])
+    }
+
     /// The type or trait at `path`, whatever the path.
     pub(in crate::resolve::impls) fn named_by(&self, path: &[String]) -> Option<NamedItem> {
         let mut items = self.at(path).into_iter();

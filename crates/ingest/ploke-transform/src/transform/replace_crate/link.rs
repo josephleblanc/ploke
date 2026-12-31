@@ -609,6 +609,8 @@ pub fn stored_dependencies(
 #[derive(Default)]
 struct Offers {
     root: Option<Uuid>,
+    /// The name by which others know it.
+    library: Option<String>,
     names: HashMap<Uuid, HashMap<String, Vec<Offer>>>,
     /// The paths of `pub use other::*`, and `None` for a macro call that is not expanded.
     more: HashMap<Uuid, Vec<Option<Vec<String>>>>,
@@ -672,6 +674,7 @@ impl Offers {
             if owner == namespace {
                 if let Offer::Item { item, .. } = offer {
                     offers.root = Some(item.id);
+                    offers.library = Some(name.to_string());
                 }
                 continue;
             }
@@ -856,6 +859,11 @@ impl Lookup<'_> {
         if let Some(found) = found {
             return Ok(Ok(found));
         }
+        // Where it is surely not, it needs no reason, if it can be elsewhere.
+        let is_nowhere = |gap: &Gap| matches!(gap, Gap::NotExported(_));
+        if !gaps.iter().all(is_nowhere) {
+            gaps.retain(|gap| !is_nowhere(gap));
+        }
         if let [gap] = &gaps[..] {
             return Ok(Err(gap.clone()));
         }
@@ -912,9 +920,22 @@ impl Lookup<'_> {
                 let path = BTreeSet::from([path.to_vec()]);
                 return Ok(Err(Gap::StandardLibrary(path)));
             }
-            Err(gap) => return Ok(Err(gap)),
+            // Its tests and programs name the library of the package like another one.
+            Err(gap) => match self.offers_of(user)?.library.as_ref() == Some(name) {
+                true => user,
+                false => return Ok(Err(gap)),
+            },
         };
         self.within(package, path)
+    }
+
+    fn offers_of(&mut self, package: Uuid) -> Result<&Offers, TransformError> {
+        Ok(match self.offers.entry(package) {
+            std::collections::hash_map::Entry::Occupied(known) => known.into_mut(),
+            std::collections::hash_map::Entry::Vacant(free) => {
+                free.insert(Offers::read(self.db, package)?)
+            }
+        })
     }
 
     /// The items at `path`, which starts with a name of `package`.
@@ -922,10 +943,7 @@ impl Lookup<'_> {
         let [name, names @ ..] = path else {
             return Ok(Err(Gap::NotExported(String::new())));
         };
-        if let std::collections::hash_map::Entry::Vacant(free) = self.offers.entry(package) {
-            free.insert(Offers::read(self.db, package)?);
-        }
-        let Some(mut module) = self.offers[&package].root else {
+        let Some(mut module) = self.offers_of(package)?.root else {
             return Ok(Err(Gap::NoLibrary(name.clone())));
         };
         for (at, name) in names.iter().enumerate() {

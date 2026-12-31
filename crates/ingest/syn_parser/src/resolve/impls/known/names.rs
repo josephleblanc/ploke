@@ -260,8 +260,12 @@ impl<'e> Shelf<'e> {
         let Some((_, around)) = path.split_last() else {
             return false;
         };
-        let around = self.at(around);
-        let is_known = around.iter().any(|named| match named {
+        let named = self.at(around);
+        if named.is_empty() {
+            // Nothing is in a module that is not there.
+            return around.len() > 1 && self.has_no_type(around);
+        }
+        let is_known = named.iter().any(|named| match named {
             Named::Type(PrimaryNodeId::Module(id)) => !self.unlisted(*id).0,
             _ => false,
         });
