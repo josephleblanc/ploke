@@ -500,7 +500,7 @@ impl<'a> Impls<'a> {
                 // Where one of our impls does not have it, the default runs, as below.
                 let is_left_out = self.own_of_trait(&of_trait.key).any(|def| match def.key {
                     ImplKey::Own(id) => {
-                        let own = &self.links.impl_nodes[&id].methods;
+                        let own = &self.links.node_of_impl(id).methods;
                         !own.iter().any(|own| own.name == name)
                     }
                     ImplKey::Std(_) => false,
@@ -510,7 +510,7 @@ impl<'a> Impls<'a> {
             }
             By::Impl(ImplKey::Std(_)) | By::Language => more,
             By::Impl(ImplKey::Own(id)) => {
-                let mut own = self.links.impl_nodes[id].methods.iter();
+                let mut own = self.links.node_of_impl(*id).methods.iter();
                 match own.find(|own| own.name == name) {
                     Some(own) => {
                         method.runs = Runs::One(AssocId::Method(own.id));

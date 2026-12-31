@@ -85,7 +85,7 @@ fn make(sources: &[Source<'_>], known: &Known, package: PackageId) -> Made<Recor
     let library = last.library.ok_or_else(|| internal("no library"))?;
     let others: Vec<_> = others.iter().collect();
     // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
-    let impls = last.impls_among(&others, known)?;
+    let impls = last.impls_known(&others, known)?;
     let impls = impls
         .into_iter()
         .nth(library)
@@ -321,7 +321,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             let ImplKey::Own(id) = def.key else {
                 continue;
             };
-            let node = self.impls.links.impl_nodes[&id];
+            let node = self.impls.links.node_of_impl(id);
             let place = self.impls.links.in_impl(node)?;
             let mut items = Items::default();
             for own in &node.methods {

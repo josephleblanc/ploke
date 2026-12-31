@@ -143,7 +143,7 @@ impl<'a> Impls<'a> {
             let is_open = !matches!(of_trait, Some(TraitKey::Std(_)));
             // `other::Release` can be another name of `Drop`, but only if it has that method.
             let has_drop = || {
-                let mut methods = self.links.impl_nodes[&of].methods.iter();
+                let mut methods = self.links.node_of_impl(of).methods.iter();
                 methods.any(|method| method.name == "drop")
                     || self.unread.in_impls.contains_key(&of)
             };

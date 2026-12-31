@@ -36,7 +36,7 @@ impl<'a> Impls<'a> {
         missing: Missing,
     ) -> Result<Ty, SynParserError> {
         let node = self.links.def(id)?;
-        if self.links.by_script.contains(&id) {
+        if self.links.is_there_by_script(id) {
             return Ok(Ty::UNREAD);
         }
         let inside = self.links.in_def(id)?;
@@ -155,7 +155,7 @@ impl<'a> Impls<'a> {
                 _ => None,
             };
             id.into_iter().flat_map(|(own, id)| {
-                let items = methods::offered_by(self.links.impl_nodes[&own]);
+                let items = methods::offered_by(self.links.node_of_impl(own));
                 items.map(move |(name, item)| (id, name, item))
             })
         })

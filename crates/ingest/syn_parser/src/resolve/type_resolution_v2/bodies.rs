@@ -519,6 +519,7 @@ pub fn resolve_with<'g>(
     let package = Package::read(graph, trees, OutsideLinks::default())?;
     let around = Around {
         members: &[],
+        libraries: &[],
         lookup: &|_| None,
         known,
     };
@@ -537,7 +538,7 @@ pub fn resolve_bodies<'g: 'm, 'm>(
     let package: &Package<'m> = package;
     let impls = match around.known {
         Some(known) => package.impls_with(around.members, known)?,
-        None => package.impls(around.members)?,
+        None => package.impls_beside(around.members, around.libraries)?,
     };
     let elsewhere = Elsewhere::new(around);
     let others = around.members.iter().map(|member| member.graph());
