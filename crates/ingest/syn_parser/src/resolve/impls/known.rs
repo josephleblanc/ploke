@@ -1836,9 +1836,15 @@ impl Known {
         methods.position(|method| method.name == name)
     }
 
-    pub(super) fn declares_item(&self, id: StdId, name: &str) -> bool {
-        let mut consts = self.trait_of(id).consts.iter();
-        self.method(id, name).is_some() || consts.any(|own| own.name == name)
+    fn declares_item(&self, id: StdId, name: &str) -> bool {
+        self.items_declared(id).any(|own| own == name)
+    }
+
+    /// The names of the methods and consts of a trait.
+    pub(super) fn items_declared(&self, id: StdId) -> impl Iterator<Item = &str> {
+        let of = self.trait_of(id);
+        let methods = of.methods.iter().map(|own| &own.name[..]);
+        methods.chain(of.consts.iter().map(|own| &own.name[..]))
     }
 
     pub(super) fn method_name(&self, id: StdId, at: usize) -> &str {

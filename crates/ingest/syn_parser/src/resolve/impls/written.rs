@@ -173,12 +173,9 @@ impl<'a> Impls<'a> {
             Meant::All(all) => (all, &[][..]),
             Meant::AtLeast(some) => (&some.found, some.gaps()),
         };
-        let known = self.links.known;
-        let mut traits = self.own.iter().flat_map(|def| &def.of_trait);
         let is_given = self.methods.has_foreign(name)
             // What nobody has read can also be a trait of `std`. Then an impl of that trait can be meant.
-            || !matches!(ty, Ty::Item(..))
-                && traits.any(|of| matches!(of.key, TraitKey::Std(id) if known.declares_item(id, name)));
+            || !matches!(ty, Ty::Item(..)) && self.items_of_std().contains(name);
         let can_hide = |gap: &Doubt| match gap {
             Doubt::NothingFits => false,
             // `Paths` is about one of the candidates. The others are about traits of other packages.
@@ -189,5 +186,20 @@ impl<'a> Impls<'a> {
         };
         !all.methods.iter().any(Method::can_be_ours)
             && (all.outside.is_some() || !gaps.iter().any(can_hide))
+    }
+
+    fn items_of_std(&self) -> &HashSet<String> {
+        self.items_of_std.get_or_init(|| {
+            let traits = self.own.iter().flat_map(|def| &def.of_trait);
+            let traits: HashSet<_> = traits
+                .filter_map(|of| match of.key {
+                    TraitKey::Std(id) => Some(id),
+                    _ => None,
+                })
+                .collect();
+            let known = self.links.known;
+            let items = traits.into_iter().flat_map(|id| known.items_declared(id));
+            items.map(str::to_string).collect()
+        })
     }
 }

@@ -10,6 +10,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
+    sync::{Arc, OnceLock, PoisonError, RwLock},
 };
 
 use itertools::Itertools as _;
@@ -239,6 +240,10 @@ pub struct Impls<'a> {
     by_trait: HashMap<TraitKey, ByType>,
     /// Those of traits of other packages.
     outside: ByType,
+    /// Of these, the ones that can be of a trait of `std`. See [`Self::has_items_of`].
+    outside_of_std: RwLock<HashMap<ty::StdId, Arc<ByType>>>,
+    /// The names of the items in the traits of `std` that this package has impls of.
+    items_of_std: OnceLock<HashSet<String>>,
     places: HashMap<ImplNodeId, usize>,
     /// The impls whose header can be about other types in another build, see [`Links::if_there`].
     if_there: HashMap<ImplNodeId, Vec<IfThere>>,
@@ -302,6 +307,20 @@ impl ByType {
 
     fn all(&self) -> impl Iterator<Item = ImplKey> {
         self.of_item.values().flatten().chain(&self.more).copied()
+    }
+
+    /// In the same order.
+    fn only(&self, is_wanted: impl Fn(ImplKey) -> bool) -> Self {
+        let filtered = |keys: &[ImplKey]| -> Vec<_> {
+            let keys = keys.iter().copied();
+            keys.filter(|key| is_wanted(*key)).collect()
+        };
+        let of_item = self.of_item.iter();
+        let of_item = of_item.map(|(id, keys)| (*id, filtered(keys)));
+        Self {
+            of_item: of_item.filter(|(_, keys)| !keys.is_empty()).collect(),
+            more: filtered(&self.more),
+        }
     }
 }
 
@@ -920,6 +939,8 @@ impl<'a> Impls<'a> {
             own: Vec::new(),
             by_trait: HashMap::new(),
             outside: ByType::default(),
+            outside_of_std: RwLock::default(),
+            items_of_std: OnceLock::new(),
             places: HashMap::new(),
             if_there: HashMap::new(),
             unread: Unread::default(),
@@ -1123,7 +1144,11 @@ impl<'a> Impls<'a> {
     /// The impls of this package whose trait can be this one.
     fn own_of_trait(&self, key: &TraitKey) -> impl Iterator<Item = &ImplDef> {
         let own = self.by_trait.get(key).into_iter().flat_map(ByType::all);
-        self.of_one_trait(own, self.outside.all(), key)
+        let outside: Vec<_> = match key {
+            TraitKey::Std(id) => self.outside_of_std(*id).all().collect(),
+            _ => self.outside.all().collect(),
+        };
+        own.chain(outside).map(|key| self.def(key))
     }
 
     /// The impls that can be the one of `key` for `ty`.
@@ -1134,24 +1159,27 @@ impl<'a> Impls<'a> {
         };
         let own = self.by_trait.get(key).into_iter();
         let own = own.flat_map(|own| own.about(ty));
-        let own = self.of_one_trait(own, self.outside.about(ty), key);
+        let outside: Vec<_> = match key {
+            TraitKey::Std(id) => self.outside_of_std(*id).about(ty).collect(),
+            _ => self.outside.about(ty).collect(),
+        };
+        let own = own.chain(outside).map(|key| self.def(key));
         own.chain(of_std.into_iter().flatten())
     }
 
-    /// `own`, and those of `outside`, which have traits of other packages, that can be of `key`.
-    fn of_one_trait(
-        &self,
-        own: impl Iterator<Item = ImplKey>,
-        outside: impl Iterator<Item = ImplKey>,
-        key: &TraitKey,
-    ) -> impl Iterator<Item = &ImplDef> {
-        let of_std = match key {
-            TraitKey::Std(id) => Some(self.links.known.trait_of(*id)),
-            _ => None,
-        };
-        let outside = outside.map(|key| self.def(key));
-        let outside = outside.filter(move |def| of_std.is_none_or(|of| self.has_items_of(def, of)));
-        own.map(|key| self.def(key)).chain(outside)
+    /// Those of [`Self::outside`] that can be of this trait. Each trait is looked at once: it is asked about again and again.
+    fn outside_of_std(&self, id: ty::StdId) -> Arc<ByType> {
+        let known = self.outside_of_std.read();
+        if let Some(found) = known.unwrap_or_else(PoisonError::into_inner).get(&id) {
+            return found.clone();
+        }
+        let of = self.links.known.trait_of(id);
+        let found = self
+            .outside
+            .only(|key| self.has_items_of(self.def(key), of));
+        let all = self.outside_of_std.write();
+        let mut all = all.unwrap_or_else(PoisonError::into_inner);
+        all.entry(id).or_insert_with(|| Arc::new(found)).clone()
     }
 
     /// Whether the impl can be of the trait `of` of `std`, which another package can pass on with a new name, as
