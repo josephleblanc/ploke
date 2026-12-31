@@ -1022,3 +1022,18 @@ fn go() { let at = inside::at(); let own = at as usize; let new: usize = 1; let 
     ];
     assert_eq!(with_types(text), wanted);
 }
+
+/// A block whose value never comes gives what is asked for, or what the other arms give (`check_expr_block` in
+/// `rustc_hir_typeck/src/fn_ctxt/checks.rs`). One that has no value is `!`.
+#[test]
+fn a_block_that_ends_with_a_way_out_has_the_type_of_its_place() {
+    let text = "\
+fn go(all: Option<u8>) -> Result<(), u8> {
+    let own = match all { Some(at) => at, _ => { return Err(1) } };
+    let new = if own > 1 { own } else { return Err(2); };
+    Ok(())
+}";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "{ return Err(1) }"), ["u8"]);
+    assert_eq!(types_of(&output, text, "{ return Err(2); }"), ["!"]);
+}

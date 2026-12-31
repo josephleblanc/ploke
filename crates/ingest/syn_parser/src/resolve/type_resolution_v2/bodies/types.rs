@@ -1600,7 +1600,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                             self.expr_as(*code, ty)?;
                             ty
                         }
-                        None => self.expr(*code, expected)?,
+                        None => match self.expr(*code, expected)? {
+                            ty if ty == self.basic.never => self.never_comes(),
+                            ty => ty,
+                        },
                     });
                 }
                 // `macro_rules!`
