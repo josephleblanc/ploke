@@ -356,7 +356,7 @@ fn questions(
                 .map_err(|e| error(&e))?;
             for name in names.iter().skip(number % step).step_by(step) {
                 let one = Instant::now();
-                let answer = impls.method(&site, &ty, name, &[]).map_err(|e| error(&e))?;
+                let answer = impls.method(&site, &ty, *name, &[]).map_err(|e| error(&e))?;
                 slowest.push((one.elapsed(), number, *name));
                 counts.asked += 1;
                 let (all, gaps) = match &answer {
