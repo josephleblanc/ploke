@@ -507,7 +507,7 @@ fn can_make_impl(code: &Code, call: &MacroCall) -> bool {
     let is_of_select = why == NotExpanded::Procedural
         && matches!(names[..], [package, name]
             if code.text(package) == "tokio" && OF_SELECT.contains(&code.text(name)));
-    // No macro of `std` makes an impl that is not in its brackets.
+    // No macro of `std` but `include!` makes an impl that is not in its brackets.
     call.has_impl || !(why == NotExpanded::Standard || is_of_select)
 }
 

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 
 use super::super::impls::{
-    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty, TypeKey,
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, StdRecord, TraitRef, Ty, TypeKey,
 };
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
@@ -488,10 +488,22 @@ pub fn resolve_types_and_bodies<'g>(
     graph: &'g ParsedCodeGraph,
     trees: &'g [ModuleTree],
 ) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
+    resolve_with(graph, trees, None)
+}
+
+/// The same with a record of the packages that the code uses.
+pub fn resolve_with<'g>(
+    graph: &'g ParsedCodeGraph,
+    trees: &'g [ModuleTree],
+    known: Option<&StdRecord>,
+) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
     let types = resolve_types_of_trees(graph, trees)?;
     let index = GraphIndex::new(graph);
     let package = Package::read(graph, trees, OutsideLinks::default())?;
-    let impls = package.impls(&[])?;
+    let impls = match known {
+        Some(known) => package.impls_with(&[], known)?,
+        None => package.impls(&[])?,
+    };
     let library = graph.library_tree(trees);
     let library = library.and_then(|own| trees.iter().position(|tree| tree.root() == own.root()));
     let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));

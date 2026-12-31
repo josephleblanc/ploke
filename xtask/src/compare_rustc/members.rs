@@ -31,9 +31,9 @@ file="$(dirname "$0")/$CARGO_PKG_NAME-$unit.rs"
 "#;
 
 /// The library of a member as rustc has it, with these features.
-struct Expanded {
-    features: BTreeSet<String>,
-    text: String,
+pub(super) struct Expanded {
+    pub(super) features: BTreeSet<String>,
+    pub(super) text: String,
 }
 
 impl Expanded {
@@ -45,16 +45,23 @@ impl Expanded {
     }
 }
 
-fn check_workspace() -> Result<PathBuf, XtaskError> {
-    let folder = Path::new("target/compare-rustc/members");
-    let folder = std::path::absolute(folder).map_err(|e| failed(folder.display(), e))?;
+/// Has Cargo check the workspace, with `script` for each call of rustc. What that writes is in the folder. `more` stands
+/// behind `cargo check --workspace`.
+pub(super) fn check_workspace(
+    name: &str,
+    script: &str,
+    more: &[&str],
+) -> Result<PathBuf, XtaskError> {
+    let folder = Path::new("target/compare-rustc").join(name);
+    let folder = std::path::absolute(&folder).map_err(|e| failed(folder.display(), e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
     let wrapper = folder.join("rustc");
-    std::fs::write(&wrapper, WRAPPER).map_err(|e| failed(wrapper.display(), e))?;
+    std::fs::write(&wrapper, script).map_err(|e| failed(wrapper.display(), e))?;
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755))
         .map_err(|e| failed(wrapper.display(), e))?;
     let checked = Command::new("cargo")
         .args(["check", "--workspace"])
+        .args(more)
         .env("RUSTC_WORKSPACE_WRAPPER", &wrapper)
         .env_remove("RUSTC_BOOTSTRAP")
         .status();
@@ -65,13 +72,15 @@ fn check_workspace() -> Result<PathBuf, XtaskError> {
 }
 
 /// What rustc made of the package `name`, once for each set of features.
-fn expanded(folder: &Path, name: &str) -> Result<Vec<Expanded>, XtaskError> {
+pub(super) fn expanded(folder: &Path, name: &str) -> Result<Vec<Expanded>, XtaskError> {
     let mut all = Vec::new();
     for entry in std::fs::read_dir(folder).map_err(|e| failed(folder.display(), e))? {
         let path = entry.map_err(|e| failed(folder.display(), e))?.path();
         let file = path.file_stem().and_then(|file| file.to_str());
         let of = file.and_then(|file| file.rsplit_once('-'));
-        if of.is_none_or(|(package, _)| package != name) || path.extension().is_none() {
+        if of.is_none_or(|(package, _)| package != name)
+            || path.extension().is_none_or(|end| end != "rs")
+        {
             continue;
         }
         let text = std::fs::read_to_string(&path).map_err(|e| failed(path.display(), e))?;
@@ -86,15 +95,12 @@ fn expanded(folder: &Path, name: &str) -> Result<Vec<Expanded>, XtaskError> {
     Ok(all)
 }
 
-pub(super) fn compare() -> Result<(), XtaskError> {
-    let folder = check_workspace()?;
-    let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
-    let (_, manifest) = locate_workspace_manifest(&root).map_err(|e| failed(root.display(), e))?;
+/// The members of the workspace in `root`, each with its name.
+pub(super) fn members(root: &Path) -> Result<Vec<(PathBuf, String)>, XtaskError> {
+    let (_, manifest) = locate_workspace_manifest(root).map_err(|e| failed(root.display(), e))?;
     let members = manifest.workspace.map(|found| found.members);
     let members = members.ok_or_else(|| failed(root.display(), "no workspace"))?;
-    let known = KnownPackages::default();
-    let mut lines = Vec::new();
-    for member in members {
+    let named = members.into_iter().map(|member| {
         let manifest = member.join("Cargo.toml");
         let text = std::fs::read_to_string(&manifest).map_err(|e| failed(manifest.display(), e))?;
         let text: toml::Table = toml::from_str(&text).map_err(|e| failed(manifest.display(), e))?;
@@ -102,6 +108,18 @@ pub(super) fn compare() -> Result<(), XtaskError> {
             .get("package")
             .and_then(|one| one.get("name")?.as_str());
         let name = name.ok_or_else(|| failed(manifest.display(), "no name"))?;
+        Ok((member, name.to_string()))
+    });
+    named.collect()
+}
+
+pub(super) fn compare() -> Result<(), XtaskError> {
+    let folder = check_workspace("members", WRAPPER, &[])?;
+    let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
+    let known = KnownPackages::default();
+    let mut lines = Vec::new();
+    for (member, name) in members(&root)? {
+        let name = &name[..];
         let rustc = expanded(&folder, name)?;
         if rustc.is_empty() {
             lines.push(format!("{name:<20} no library"));

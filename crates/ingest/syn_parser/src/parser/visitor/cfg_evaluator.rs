@@ -155,6 +155,11 @@ impl ActiveCfg {
         self.std.as_ref()
     }
 
+    /// Whether it is that of a package that another one depends on.
+    pub(super) fn is_dependency(&self) -> bool {
+        !self.has_tests
+    }
+
     pub(in crate::parser) fn is_std(&self) -> bool {
         self.std.is_some()
     }

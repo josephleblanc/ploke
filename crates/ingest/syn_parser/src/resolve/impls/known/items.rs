@@ -6,7 +6,7 @@ impl StdRecord {
     /// A line for each trait, type, impl, function and const, with the names in it, for a comparison with another reader.
     /// Of a path only the last name is there, as the other reader can have it from somewhere else.
     pub fn items(&self) -> Vec<String> {
-        let known = &self.0;
+        let known = self.0.std();
         let last = |path: &str| path.rsplit("::").next().expect("a name").to_string();
         let mut lines = Vec::new();
         for of in known.traits.iter() {
@@ -21,7 +21,7 @@ impl StdRecord {
         }
         for (def, items) in known.impls.iter().zip(known.items.iter()) {
             let of_trait = def.of_trait.as_ref().map(|of| match &of.key {
-                TraitKey::Std(id) => last(&known.trait_of(*id).path),
+                TraitKey::Std(id) => last(&self.0.trait_of(*id).path),
                 TraitKey::Outside { path, .. } => path.last().cloned().unwrap_or_default(),
                 TraitKey::Own(_) => unreachable!("a record has no items of a package"),
             });

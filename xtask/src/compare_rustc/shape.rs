@@ -422,7 +422,8 @@ impl<'t> Reader<'t> {
 /// Whether two paths can mean the same. rustc writes the shortest public one, `std::vec::Vec` for `alloc::vec::Vec` and
 /// `std::str::Chars` for `core::str::iter::Chars`.
 fn is_same_path(rustc: &str, ploke: &str) -> bool {
-    let without = |path: &str| path.trim_start_matches("crate::").to_string();
+    // `const _: () = { .. }` is no part of a path for ploke
+    let without = |path: &str| path.trim_start_matches("crate::").replace("::_::", "::");
     let (rustc, ploke) = (without(rustc), without(ploke));
     if rustc == ploke {
         return true;
@@ -486,6 +487,21 @@ impl Shape {
         reader.text.is_empty().then_some(shape)
     }
 
+    /// The first type in the arguments that rustc writes behind an item.
+    pub fn first_of(args: &str) -> Option<Self> {
+        Reader { text: args }.shape()
+    }
+
+    /// Whether both are the same kind of type, or have the same name. Arguments are not compared.
+    pub fn is_alike(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Named(a, _) | Self::Outside(a, _), Self::Named(b, _) | Self::Outside(b, _)) => {
+                last(a) == last(b)
+            }
+            _ => std::mem::discriminant(self) == std::mem::discriminant(other),
+        }
+    }
+
     pub fn has_hole(&self) -> bool {
         self.to_string()
             .split(|c: char| !c.is_alphanumeric() && c != '_')
@@ -493,6 +509,34 @@ impl Shape {
     }
 
     /// `self` is the one of rustc.
+    /// Gives each path that leads out of the package another name, if `called` has one. An item can have several paths.
+    pub fn rename(&mut self, called: &dyn Fn(&str) -> Option<String>) {
+        match self {
+            Self::Named(name, parts) | Self::Outside(name, parts) => {
+                if !name.starts_with("crate")
+                    && name.contains("::")
+                    && let Some(new) = called(name)
+                {
+                    *name = new;
+                }
+                parts.iter_mut().for_each(|part| part.rename(called));
+            }
+            Self::Reference(_, of) | Self::Pointer(_, of) | Self::Slice(of) => of.rename(called),
+            Self::Array(of, other) | Self::Assoc(of, other, _) => {
+                of.rename(called);
+                other.rename(called);
+            }
+            Self::Tuple(parts) | Self::Object(parts) => {
+                parts.iter_mut().for_each(|part| part.rename(called));
+            }
+            Self::Function(params, output) => {
+                params.iter_mut().for_each(|part| part.rename(called));
+                output.rename(called);
+            }
+            Self::Never | Self::Hidden(..) | Self::Hole => {}
+        }
+    }
+
     pub fn fit(&self, ploke: &Self) -> Fit {
         let one = |own: &Self, other: &Self| own.fit(other);
         let all = |own: &[Self], other: &[Self]| {
@@ -517,7 +561,9 @@ impl Shape {
         match (self, ploke) {
             (_, Self::Hole) => Fit::Partly,
             // Which impl gives it is not known, so it can be anything
-            (_, Self::Assoc(of, ..)) if of.has_hole() => Fit::Partly,
+            (_, Self::Assoc(of, of_trait, _)) if of.has_hole() || of_trait.has_hole() => {
+                Fit::Partly
+            }
             (Self::Named(name, own), Self::Named(other, args)) => {
                 when(is_same_path(name, other), all(own, args))
             }

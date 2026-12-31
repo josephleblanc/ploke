@@ -196,7 +196,7 @@ impl<'a> Impls<'a> {
                 Ty::Outside { .. } | Ty::Open(_) | Ty::Var(_) => return true,
                 Ty::Item(TypeKey::Std(id), args) => {
                     let of = known.type_of(id);
-                    if of.path == CELL || !known.is_whole() {
+                    if of.std_path() == CELL || !known.is_whole() {
                         return true;
                     }
                     next.extend(of.parts_with(&args));

@@ -41,19 +41,53 @@ pub(in crate::parser) struct Lowering<'a> {
 }
 
 /// Whether `impl` or a macro call stands in the tokens.
-fn can_have_impl(tokens: TokenStream) -> bool {
-    let mut is_name = false;
-    tokens.into_iter().any(|token| {
-        let was_name = std::mem::replace(&mut is_name, matches!(token, TokenTree::Ident(_)));
+pub(in crate::parser) fn can_have_impl(tokens: TokenStream) -> bool {
+    calls_without_impl(tokens).is_none_or(|calls| !calls.is_empty())
+}
+
+/// The path of each macro call in the tokens, at any depth, and the byte where it starts. `::name!` has an empty name in front.
+/// `None` if `impl` stands there.
+pub(in crate::parser) fn calls_without_impl(
+    tokens: TokenStream,
+) -> Option<Vec<(Vec<String>, usize)>> {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    let sign = |at: usize| match &tokens[at] {
+        TokenTree::Punct(sign) => Some((sign.as_char(), sign.spacing())),
+        _ => None,
+    };
+    let mut calls = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
         match token {
-            TokenTree::Ident(name) => name == "impl",
-            TokenTree::Group(group) => can_have_impl(group.stream()),
-            TokenTree::Punct(sign) => {
-                was_name && sign.as_char() == '!' && sign.spacing() == Spacing::Alone
+            TokenTree::Ident(name) if name == "impl" => return None,
+            TokenTree::Group(group) => calls.extend(calls_without_impl(group.stream())?),
+            TokenTree::Punct(_) if sign(at) == Some(('!', Spacing::Alone)) => {
+                let mut path = Vec::new();
+                let mut start = at;
+                while start > 0
+                    && let TokenTree::Ident(name) = &tokens[start - 1]
+                {
+                    path.insert(0, name.to_string());
+                    start -= 1;
+                    let is_below = start > 1
+                        && matches!(sign(start - 1), Some((':', _)))
+                        && sign(start - 2) == Some((':', Spacing::Joint));
+                    if !is_below {
+                        break;
+                    }
+                    start -= 2;
+                    if start == 0 || !matches!(tokens[start - 1], TokenTree::Ident(_)) {
+                        path.insert(0, String::new());
+                        break;
+                    }
+                }
+                if !path.is_empty() {
+                    calls.push((path, tokens[start].span().byte_range().start));
+                }
             }
-            TokenTree::Literal(_) => false,
+            _ => {}
         }
-    })
+    }
+    Some(calls)
 }
 
 impl<'a> Lowering<'a> {

@@ -133,7 +133,7 @@ pub fn compare(package: &str) -> Result<(Counts, methods::Counts), XtaskError> {
             ty,
         }));
     }
-    let methods = methods::judge(package, &copy, &some_of(subjects, MOST_SUBJECTS))?;
+    let methods = methods::judge(package, &copy, &some_of(subjects, MOST_SUBJECTS), None)?;
     std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
     Ok((counts, methods))
 }

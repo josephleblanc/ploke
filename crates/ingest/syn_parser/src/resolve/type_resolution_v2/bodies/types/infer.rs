@@ -375,7 +375,9 @@ impl<'a> Typing<'_, 'a, '_> {
             Hole::Type(Ty::Open(Some(OpenId::Code(_)))) => None,
             Hole::Type(Ty::Open(id)) => {
                 let gap = match id {
-                    Some(OpenId::Written(_)) => TypeGap::doubted(self.impls, &[Doubt::Type(*id)]),
+                    Some(OpenId::Written(_) | OpenId::Std(_)) => {
+                        TypeGap::doubted(self.impls, &[Doubt::Type(*id)])
+                    }
                     _ => TypeGap::Written,
                 };
                 numbered(self.add_unknown(State::Withheld, VarKind::Any, gap))

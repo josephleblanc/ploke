@@ -28,7 +28,7 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
         ..TraitsHere::default()
     };
     for (id, path) in &here.outside {
-        if !others.can_be(AnyNodeId::from(*id).uuid(), path) {
+        if !others.can_be(AnyNodeId::from(*id).uuid(), path, &[]) {
             continue;
         }
         match others.target(AnyNodeId::from(*id).uuid()) {

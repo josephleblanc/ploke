@@ -953,8 +953,8 @@ impl<'a> Links<'a> {
                 })
             }),
             TraitKey::Std(id) => {
-                let path = &self.known.trait_of(*id).path;
-                matches!(&path[..], "marker::PointeeSized" | "marker::MetaSized")
+                let path = self.known.trait_of(*id).std_path();
+                matches!(path, "marker::PointeeSized" | "marker::MetaSized")
             }
             TraitKey::Outside { .. } => false,
         };

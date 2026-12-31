@@ -48,7 +48,7 @@ impl<'a> Impls<'a> {
         let mut self_type = None;
         match item {
             StdItem::OfImpl(at, _) | StdItem::ConstOfImpl(at, _) => {
-                let def = &known.impls[at as usize];
+                let def = known.impl_of(at);
                 names.extend(def.params.iter().cloned());
                 self_type = Some(def.self_type.clone());
                 goals.extend(def.asks.iter().cloned());

@@ -195,6 +195,19 @@ pub trait Gg { fn g(&self) -> Out2; } impl Gg for inner::P { fn g(&self) -> Out2
     );
 }
 
+/// `<u8 as Unit>::Of` has no value, so rustc goes on to the trait.
+#[test]
+fn a_method_without_an_output_is_passed() {
+    let lib =
+        "pub struct Gen<T>(T); pub trait Unit { type Of; } impl Unit for bool { type Of = Out1; }
+impl<T> Gen<T> { pub fn h(&self) -> T::Of where T: Unit { todo!() } }
+pub trait Hh { fn h(&self) -> Out2; } impl<T> Hh for Gen<T> { fn h(&self) -> Out2 { Out2 } }";
+    check(
+        &format!("{OUTPUTS}{lib}"),
+        &["Gen<bool>.h = Out1", "Gen<u8>.h = Out2"],
+    );
+}
+
 /// `T: Shape` counts as if the type had the method, also without the trait in scope. Another trait in scope comes after.
 #[test]
 fn bounds_and_objects() {

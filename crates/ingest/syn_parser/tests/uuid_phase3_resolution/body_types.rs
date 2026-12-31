@@ -580,6 +580,29 @@ fn a_shift_does_not_say_what_the_other_number_is() {
     assert_eq!(types_of(&output, text, "3"), ["usize"]);
 }
 
+/// `make!` can hide `impl Index<Own> for &[u8]`. As that says nothing of ranges, `*all` has the index, and not `all`.
+#[test]
+fn an_impl_in_doubt_does_not_take_the_index() {
+    let text = "\
+fn other() { http::make!(); }
+fn go(all: &[u8], text: &str, size: usize) { let a = &all[..size]; let b = &text[size..]; }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "all[..size]"), ["[u8]"]);
+    assert_eq!(types_of(&output, text, "text[size..]"), ["str"]);
+}
+
+/// `impl Iterator<Item = ..>` in the place of a parameter is one without a name.
+#[test]
+fn a_parameter_without_a_name_has_its_items() {
+    let text = "\
+fn go(mut a: impl Iterator<Item = Result<u8, String>>) { let c = a.next(); }";
+    let output = parse_in("2021", text);
+    assert_eq!(
+        types_of(&output, text, "a.next()"),
+        ["Option<Result<u8, String>>"]
+    );
+}
+
 /// The caller sees `impl Iterator`, and the code itself gives the real type.
 #[test]
 fn a_function_knows_the_type_behind_its_own_impl_trait() {

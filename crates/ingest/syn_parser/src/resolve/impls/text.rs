@@ -24,11 +24,6 @@ fn in_brackets(parts: Vec<String>) -> String {
     }
 }
 
-fn full(home: &Home, path: &str) -> String {
-    let (Home::Public(library) | Home::Private(library)) = home;
-    format!("{library}::{path}")
-}
-
 fn mutable(is_mutable: bool) -> &'static str {
     if is_mutable { "mut " } else { "" }
 }
@@ -48,7 +43,7 @@ impl Text<'_> {
             Ty::Item(TypeKey::Std(id), args) => {
                 let of = self.known.type_of(*id);
                 let args = in_brackets(self.args(args));
-                format!("{}{args}", full(&of.home, &of.path))
+                format!("{}{args}", of.home_path())
             }
             Ty::Param(key) => self.param(key),
             Ty::Var(_) | Ty::Open(_) => "_".to_string(),
@@ -154,10 +149,7 @@ impl Text<'_> {
     fn path_of(&self, key: &TraitKey) -> String {
         match key {
             TraitKey::Own(id) => (self.own)((*id).into()),
-            TraitKey::Std(id) => {
-                let of = self.known.trait_of(*id);
-                full(&of.home, &of.path)
-            }
+            TraitKey::Std(id) => self.known.trait_of(*id).home_path(),
             TraitKey::Outside { path, .. } => path.join("::"),
         }
     }
@@ -244,17 +236,17 @@ impl<'a> Impls<'a> {
 impl StdRecord {
     /// The names of all methods, some of them several times. That reads all of it.
     pub fn method_names(&self) -> impl Iterator<Item = &str> {
-        let of_impls = self.0.items.iter().flat_map(|items| &items.methods);
-        let of_traits = self.0.traits.iter().flat_map(|of| &of.methods);
+        let of_impls = self.0.std().items.iter().flat_map(|items| &items.methods);
+        let of_traits = self.0.std().traits.iter().flat_map(|of| &of.methods);
         of_impls.chain(of_traits).map(|own| &own.name[..])
     }
 
     /// The path of each public trait, how many parameters it has, and the names of its associated types.
     pub fn traits(&self) -> impl Iterator<Item = (String, usize, Vec<&str>)> {
-        let traits = self.0.traits.iter();
+        let traits = self.0.std().traits.iter();
         let traits = traits.filter(|of| matches!(of.home, Home::Public(_)));
         traits.map(|of| {
-            let path = full(&of.home, &of.path);
+            let path = of.home_path();
             (path, of.params_len(), of.assoc_names().collect())
         })
     }

@@ -680,6 +680,9 @@ impl<'a> Body<'a> {
     ) -> Result<Found, Stop> {
         match StandardMacro::find(package, name, edition) {
             _ if BuiltIn::from_name(name) == Some(BuiltIn::CfgSelect) => Ok(Found::Select),
+            _ if BuiltIn::from_name(name) == Some(BuiltIn::Include) => {
+                Err(NotExpanded::Include.into())
+            }
             None if is_standard(name) => Err(NotExpanded::Standard.into()),
             None => Err(NotExpanded::NotFound.into()),
             Some(_) if self.packages.known_rustc().is_none() => Err(NotExpanded::Standard.into()),
@@ -750,7 +753,7 @@ impl<'a> Body<'a> {
                     },
                 }),
                 Some(Meant::BuiltIn(BuiltIn::CfgSelect)) => Some(Meaning::Select),
-                Some(Meant::BuiltIn(BuiltIn::Include)) => Some(Meaning::Not(NotExpanded::Standard)),
+                Some(Meant::BuiltIn(BuiltIn::Include)) => Some(Meaning::Not(NotExpanded::Include)),
                 Some(Meant::Elsewhere(elsewhere)) => Some(match elsewhere {
                     Elsewhere::StandardMacro { package, name } => {
                         match StandardCrate::named(&package) {

@@ -102,9 +102,9 @@ impl<'a> Impls<'a> {
         let Ty::Item(TypeKey::Std(id), _) = &of else {
             return None;
         };
-        let home = &known.type_of(*id).path[..];
+        let home = known.type_of(*id).std_path();
         let is_own =
-            known.is_whole() || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant));
+            known.has_all_of(&of) || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant));
         is_own.then(|| (of, variant.to_string()))
     }
 
@@ -127,7 +127,7 @@ impl<'a> Impls<'a> {
             Ty::Item(TypeKey::Std(id), args) => {
                 let known = self.links.known;
                 let found = known.fields_with(*id, args, variant).or_else(|| {
-                    let path = &known.type_of(*id).path[..];
+                    let path = known.type_of(*id).std_path();
                     let mut variants = VARIANTS.iter();
                     let is_own = |of: &&(&str, &str, _)| of.0 == path && Some(of.1) == variant;
                     match variants.find(is_own)?.2 {

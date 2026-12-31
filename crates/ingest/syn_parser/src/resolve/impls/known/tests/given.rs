@@ -197,7 +197,7 @@ const CALLS: &[(&str, &str, &str)] = &[
     (
         "std::collections::HashMap::insert",
         "(a: &mut HashMap<Lamp, u8>, b: Lamp, c: u8) -> Option<u8> { a.insert(b, c) }",
-        "Drop::drop, Hash::hash, PartialEq::eq ? type hashbrown::hash_map::HashMap ? what is dropped is not in the type",
+        "Drop::drop, Hash::hash, PartialEq::eq",
     ),
     (
         "std::collections::BTreeMap::insert",
@@ -499,6 +499,6 @@ fn what_std_runs_of_what_it_is_given() {
         let (whole, more): (Vec<_>, Vec<_>) =
             named.into_iter().partition(|(_, is_whole)| *is_whole);
         println!("more: {more:?}, open: {open:?}");
-        assert_eq!([whole.len(), more.len(), open.len(), quiet], [32, 1, 3, 19]);
+        assert_eq!([whole.len(), more.len(), open.len(), quiet], [33, 0, 3, 19]);
     });
 }

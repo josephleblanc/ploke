@@ -674,8 +674,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             (TraitKey::Outside { path, .. }, TraitKey::Std(id))
             | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
                 let known = self.impls.links.known.trait_of(*id);
-                let known: Vec<_> = known.path.split("::").map(str::to_string).collect();
-                self.doubt(Doubt::Paths(path.clone(), known))
+                self.doubt(Doubt::Paths(path.clone(), known.shown_path()))
             }
             (TraitKey::Outside { path, .. }, TraitKey::Own(_))
             | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => {
@@ -1351,7 +1350,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 };
                 bounds.iter().map(|goal| goal.replace(&put)).collect()
             }
-            Ty::Opaque(_, bounds) => bounds.clone(),
+            Ty::Opaque(..) => goals_of_opaque(ty),
             Ty::Assoc(of) => {
                 let mut goals = self.impls.links.assoc_bounds(of)?;
                 // `type Inner: Iterator<Item: Shape>` says something of `<T::Inner as Iterator>::Item`
@@ -1361,9 +1360,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     goals.extend(self.impls.links.assoc_bounds(of)?);
                     inner = &of.subject;
                 }
-                if let Ty::Opaque(_, bounds) = inner {
-                    goals.extend(bounds.iter().cloned());
-                }
+                goals.extend(goals_of_opaque(inner));
                 goals
             }
             _ => return Ok(Vec::new()),
@@ -1384,14 +1381,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             Some(by_language(By::Language, goals.collect()))
         };
         if let Ty::Var(_) = ty
-            && (of.is_auto || NUMBER_TRAITS.contains(&of.path.as_str()))
+            && (of.is_auto || NUMBER_TRAITS.contains(&of.std_path()))
         {
             return Ok(all_have(&[]));
         }
         if of.is_auto {
             return self.by_parts(ty, of_trait).map(Some);
         }
-        Ok(match (of.path.as_str(), ty) {
+        Ok(match (of.std_path(), ty) {
             ("marker::Sized", _) => Some(self.sized(ty, of_trait)?),
             // All types have these but one that is declared in `extern`, which has no node.
             ("marker::Destruct" | "marker::PointeeSized" | "marker::MetaSized", _) => all_have(&[]),
@@ -1544,7 +1541,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             Ty::Item(TypeKey::Std(id), args) => match impls.links.known.type_of(*id) {
                 // It has no field, but counts as one of its parameter.
-                of if of.path == "marker::PhantomData" => {
+                of if of.std_path() == "marker::PhantomData" => {
                     let types = args.iter().filter_map(|arg| match arg {
                         Arg::Type(ty) => Some(ty.clone()),
                         Arg::Const(_) => None,
@@ -1928,6 +1925,17 @@ fn by_language(by: By, more: Vec<Goal>) -> Choice {
         more,
         eval: None,
     }
+}
+
+/// What `impl Shape` promises, about the type with its bounds. In these it stands without them, and nothing is known of that:
+/// an unknown must not become it.
+fn goals_of_opaque(ty: &Ty) -> Vec<Goal> {
+    let Ty::Opaque(id, bounds) = ty else {
+        return Vec::new();
+    };
+    let whole = |part: &Ty| swap_hidden(part, *id, ty);
+    let goals = bounds.iter().cloned();
+    goals.map(|goal| goal.with_types(&whole)).collect()
 }
 
 /// `ty` with `new` in every place of `old`.
