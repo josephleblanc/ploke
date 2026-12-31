@@ -2,15 +2,18 @@
 //! has to know the line, whatever the path was that somebody wrote.
 //!
 //! A line that leads to nothing is an error: it would protect nothing, and nobody would see it. It is only told, and no error, if
-//! something that was not read can have it, or a feature that is off in the build. `reach/binary/doors.rs` asks rustc about each
+//! something that was not read can have it, or if it is behind a feature that is off in the build. The packages are read again with
+//! their features on to know that: see [`Listed::read`]. `reach/binary/doors.rs` asks rustc about each
 //! line, also of packages that are not read.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 
 use itertools::Itertools;
 use ploke_db::Database;
 use ploke_transform::schema::impls::IMPLS_OF_TYPES;
 use ploke_transform::transform::{NamedItems, items_named};
+use syn_parser::ParseWorkspaceConfig;
 
 use super::lists::{Forbidden, is_below};
 use super::stored::{Id, Rows, id, text};
@@ -44,6 +47,21 @@ pub struct Listed {
     pub notes: Vec<String>,
 }
 
+/// Features that packages were read without, by the name and the folder of each.
+type Off = Vec<((String, PathBuf), Vec<String>)>;
+
+/// Where lines of the list lead, in one graph.
+#[derive(Default)]
+pub struct Ends<'l> {
+    items: HashMap<Id, String>,
+    /// Each line about a package that was read, if it leads somewhere: `None`, or why it is not known where.
+    found: BTreeMap<&'l str, Option<String>>,
+    nowhere: Vec<&'l str>,
+    /// About packages that were not read.
+    unread: usize,
+    unused: BTreeSet<String>,
+}
+
 /// The longer of two lines says what it is, as for paths.
 fn put(lines: &mut HashMap<Id, String>, item: Id, line: &str) {
     let known = lines.entry(item).or_default();
@@ -52,15 +70,15 @@ fn put(lines: &mut HashMap<Id, String>, item: Id, line: &str) {
     }
 }
 
-impl Listed {
+impl<'l> Ends<'l> {
     /// `owners` are the items with code, with their paths as pieces have them. `path_of` is that of a module.
-    pub fn read(
+    pub fn of(
         db: &Database,
-        forbidden: &Forbidden,
+        lines: &[&'l str],
         owners: &[(Id, String)],
         path_of: impl Fn(Id) -> String,
     ) -> Result<Self, XtaskError> {
-        let mut listed = Self::default();
+        let mut ends = Self::default();
         let read: HashSet<_> = owners.iter().map(|(_, path)| package_of(path)).collect();
         let used = Rows(db).of("?[name] := *dependency{ name @ 'NOW' }")?;
         let used: BTreeSet<_> = used.iter().map(|row| text(&row[0])).collect();
@@ -68,43 +86,33 @@ impl Listed {
         let mut types: BTreeMap<Id, Vec<(&str, Option<&str>)>> = BTreeMap::new();
         // Each line that leads to a module, by the path of that, and each other one by its own.
         let mut above = Vec::new();
-        let mut missing = BTreeMap::new();
-        // An item under a feature that is off in the build is not in the graph. Its line protects as soon as someone turns it on.
-        let script = "?[package, name] := *crate_feature{ owner_id: id, name, is_on: false, in_tests: false @ 'NOW' },
-            *crate_context{ id, name: package @ 'NOW' }";
-        let off = Rows(db).of(script)?;
-        let off = off
-            .iter()
-            .map(|row| (text(&row[0]).replace('-', "_"), text(&row[1])));
-        let off = off.into_group_map();
-        let (mut unread, mut unused) = (0, BTreeSet::new());
-        for (_, line) in forbidden.entries() {
+        for line in lines.iter().copied() {
             let path: Vec<_> = line.split("::").map(str::to_string).collect();
             if path[0] == "std" {
                 continue;
             }
-            let ends = items_named(db, &path).map_err(|e| failed(line, e))?;
-            if ends.is_empty() && !read.contains(&path[0][..]) {
+            let named = items_named(db, &path).map_err(|e| failed(line, e))?;
+            if named.is_empty() && !read.contains(&path[0][..]) {
                 match used.contains(&path[0]) {
-                    true => unread += 1,
-                    false => _ = unused.insert(path[0].clone()),
+                    true => ends.unread += 1,
+                    false => _ = ends.unused.insert(path[0].clone()),
                 }
                 continue;
             }
             // Code of the package itself can name what others cannot.
             above.push((line.to_string(), line));
-            for end in ends {
+            for end in named {
                 match end {
                     NamedItems::Found { items, modules } => {
                         for item in items {
-                            put(&mut listed.lines, *item.as_bytes(), line);
+                            put(&mut ends.items, *item.as_bytes(), line);
                             types
                                 .entry(*item.as_bytes())
                                 .or_default()
                                 .push((line, None));
                         }
                         above.extend(modules.iter().map(|id| (path_of(*id.as_bytes()), line)));
-                        missing.insert(line, None);
+                        ends.found.insert(line, None);
                     }
                     NamedItems::InsideItem(item) => {
                         let name = line.rsplit("::").next();
@@ -114,61 +122,153 @@ impl Listed {
                             .push((line, name));
                     }
                     NamedItems::Maybe(why) => {
-                        missing.entry(line).or_insert(Some(why));
+                        ends.found.entry(line).or_insert(Some(why));
                     }
-                    NamedItems::Nowhere(_) => {
-                        if let Some(features) = off.get(&path[0]) {
-                            let why = format!("features are off: {}", features.iter().join(", "));
-                            missing.entry(line).or_insert(Some(why));
-                        }
-                    }
+                    NamedItems::Nowhere(_) => {}
                 }
             }
         }
         for (part, name, of) in parts(db, types.keys())? {
             for (line, wanted) in &types[&of] {
                 if wanted.is_none_or(|wanted| wanted == name) {
-                    put(&mut listed.lines, part, line);
-                    missing.insert(line, None);
+                    put(&mut ends.items, part, line);
+                    ends.found.insert(line, None);
                 }
             }
         }
         for (owner, path) in owners.iter().filter(|_| !above.is_empty()) {
             for (_, line) in above.iter().filter(|(above, _)| is_below(path, above)) {
-                put(&mut listed.lines, *owner, line);
-                missing.insert(line, None);
+                put(&mut ends.items, *owner, line);
+                ends.found.insert(line, None);
             }
         }
         let own = above.iter().map(|(_, line)| *line).unique();
-        let nowhere = own.filter(|line| !missing.contains_key(line)).collect_vec();
-        if !nowhere.is_empty() {
-            let text = "the package was read and has no such item, so this line of the list protects nothing";
-            return Err(failed(nowhere.iter().format(", "), text));
-        }
-        let open = missing
-            .iter()
-            .filter_map(|(line, why)| Some((line, why.as_ref()?)));
-        listed.notes = open
+        ends.nowhere = own.filter(|line| !ends.found.contains_key(line)).collect();
+        Ok(ends)
+    }
+}
+
+impl Listed {
+    /// `again` reads the packages another time, and says where the lines lead then.
+    ///
+    /// A line that leads to nothing is only told if it leads to an item once features are on that are off in the build: it
+    /// protects as soon as someone turns them on. In all other cases it is an error, also if that cannot be decided.
+    pub fn read<'l>(
+        db: &Database,
+        ends: Ends<'l>,
+        again: impl Fn(&ParseWorkspaceConfig, &[&'l str]) -> Result<Ends<'l>, XtaskError>,
+    ) -> Result<Self, XtaskError> {
+        let open = ends.found.iter();
+        let open = open.filter_map(|(line, why)| Some((line, why.as_ref()?)));
+        let mut notes: Vec<_> = open
             .map(|(line, why)| format!("  {line}: not found, and may be there, as {why}"))
             .collect();
-        if unread > 0 {
-            listed.notes.push(format!(
-                "  {unread} lines are about packages that were not read: compared with the paths in the code"
+        if !ends.nowhere.is_empty() {
+            let off = features_off(db)?;
+            for (line, features) in behind(&ends.nowhere, &off, again)? {
+                notes.push(format!("  {line}: not there, as it is behind {features}"));
+            }
+        }
+        if ends.unread > 0 {
+            notes.push(format!(
+                "  {} lines are about packages that were not read: compared with the paths in the code",
+                ends.unread
             ));
         }
-        if !unused.is_empty() {
-            listed.notes.push(format!(
+        if !ends.unused.is_empty() {
+            notes.push(format!(
                 "  No package here depends directly on {}",
-                unused.iter().format(", ")
+                ends.unused.iter().format(", ")
             ));
         }
-        Ok(listed)
+        Ok(Self {
+            lines: ends.items,
+            notes,
+        })
     }
 
     /// The line that this item is, or is below.
     pub fn line_of(&self, item: &Id) -> Option<&str> {
         self.lines.get(item).map(String::as_str)
     }
+}
+
+/// The features that the packages were read without. That an optional dependency is one has no row if it is off.
+fn features_off(db: &Database) -> Result<Off, XtaskError> {
+    let script = "off[id, name] := *crate_feature{ owner_id: id, name, is_on: false, in_tests: false @ 'NOW' }
+        off[id, name] := *dependency{ owner_id: id, name: key, is_optional: true @ 'NOW' }, name = key
+        ?[package, root, name] := off[id, name], *crate_context{ id, name: package, root_path: root @ 'NOW' }";
+    let rows = Rows(db).of(script)?;
+    let rows = rows.iter().map(|row| {
+        let package = text(&row[0]).replace('-', "_");
+        ((package, PathBuf::from(text(&row[1]))), text(&row[2]))
+    });
+    Ok(rows.into_group_map().into_iter().sorted().collect())
+}
+
+/// The features that each of these lines is behind. All of them have to be.
+fn behind<'l>(
+    lines: &[&'l str],
+    off: &Off,
+    again: impl Fn(&ParseWorkspaceConfig, &[&'l str]) -> Result<Ends<'l>, XtaskError>,
+) -> Result<BTreeMap<&'l str, String>, XtaskError> {
+    let refused = |lines: &[&&str], why: &str| {
+        let text = format!(
+            "the package was read and has no such item{why}, so this line of the list protects nothing"
+        );
+        Err(failed(lines.iter().format(", "), text))
+    };
+    if off.is_empty() {
+        return refused(&lines.iter().collect_vec(), "");
+    }
+    let all = off
+        .iter()
+        .map(|((_, folder), names)| (folder.clone(), names.clone()));
+    let config = ParseWorkspaceConfig {
+        more_features: &all.collect_vec(),
+        ..Default::default()
+    };
+    let with_all = again(&config, lines)?;
+    let is_there = |line: &&&str| matches!(with_all.found.get(**line), Some(None));
+    let wrong: Vec<_> = lines.iter().filter(|line| !is_there(line)).collect();
+    if !wrong.is_empty() {
+        let open = wrong
+            .iter()
+            .find_map(|line| with_all.found.get(**line)?.as_ref());
+        let open = open.map(|why| format!(", and that cannot be decided for all, as {why}"));
+        let why = format!(
+            ", also with all of its features{}",
+            open.unwrap_or_default()
+        );
+        return refused(&wrong, &why);
+    }
+    // To name the features, only the package of the line is read, once with each.
+    let mut enough: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for ((package, folder), names) in off {
+        let own = lines.iter().copied();
+        let own = own.filter(|line| line.split("::").next() == Some(package));
+        let own = own.collect_vec();
+        for name in names.iter().filter(|_| !own.is_empty()) {
+            let config = ParseWorkspaceConfig {
+                selected_crates: Some(&[folder]),
+                more_features: &[(folder.clone(), vec![name.clone()])],
+                ..Default::default()
+            };
+            for (line, why) in again(&config, &own)?.found {
+                if why.is_none() {
+                    enough.entry(line).or_default().insert(name);
+                }
+            }
+        }
+    }
+    let named = lines.iter().map(|line| {
+        let features = match enough.get(line) {
+            Some(names) => format!("a feature that is off: {}", names.iter().join(" or ")),
+            None => "several features that are off, or one of another package".to_string(),
+        };
+        (*line, features)
+    });
+    Ok(named.collect())
 }
 
 fn package_of(path: &str) -> &str {
@@ -203,6 +303,7 @@ fn parts<'i>(
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::reach::facts::Facts;
     use crate::reach::lists::Guard;
     use crate::reach::spread::{Verdict, spread};
 
@@ -213,6 +314,19 @@ pub mod tests {
         packages: &[(&str, &str, &str)],
         app: &str,
     ) -> Result<BTreeMap<String, Verdict>, String> {
+        let (facts, forbidden) = facts(list, packages, app)?;
+        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        let all = facts.pieces.iter().zip(&spread.reach);
+        Ok(all
+            .map(|(piece, reach)| (piece.path.clone(), reach.verdict))
+            .collect())
+    }
+
+    pub fn facts(
+        list: &str,
+        packages: &[(&str, &str, &str)],
+        app: &str,
+    ) -> Result<(Facts, Forbidden), String> {
         let folder = tempfile::tempdir().expect("a folder");
         let write = |file: String, text: String| {
             let file = folder.path().join(file);
@@ -239,11 +353,7 @@ pub mod tests {
         let forbidden = Forbidden::parse(list).expect("a list");
         let facts = crate::reach::facts_of(folder.path(), &forbidden);
         let facts = facts.map_err(|e| format!("{e:?}"))?;
-        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
-        let all = facts.pieces.iter().zip(&spread.reach);
-        Ok(all
-            .map(|(piece, reach)| (piece.path.clone(), reach.verdict))
-            .collect())
+        Ok((facts, forbidden))
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.
@@ -352,9 +462,94 @@ pub mod tests {
                 assert!(error.contains(&own), "{error}");
             }
         }
-        // The package can have it with its feature. A line about a package that is not here is only counted.
-        let far = ("far", "[features]\nmore = []\n", far.2);
-        let list = "[tasks]\nfar::spawn\nfar::more\nelsewhere::go";
-        assert!(verdicts(list, &[far], app).is_ok());
+        // A line about a package that is not here is only counted.
+        assert!(verdicts("[tasks]\nfar::spawn\nelsewhere::go", &[far], app).is_ok());
+    }
+
+    /// The notes about these lines of the list, or the error.
+    fn notes(lines: &str, packages: &[(&str, &str, &str)]) -> Result<Vec<String>, String> {
+        let app = "fn quiet() {}";
+        Ok(facts(&format!("[tasks]\n{lines}"), packages, app)?
+            .0
+            .list_notes)
+    }
+
+    #[test]
+    fn a_feature_that_is_off_excuses_only_what_is_behind_it() {
+        let code = "pub fn spawn() {} #[cfg(feature = \"more\")] mod own { pub fn hidden() {} }
+            #[cfg(feature = \"more\")] pub mod task { pub fn start() {} pub struct Pool; impl Pool { pub fn go() {} } }
+            #[cfg(all(feature = \"more\", feature = \"loud\"))] pub fn both() {}";
+        let far = "[features]\nmore = []\nloud = []\nfull = [\"more\"]\n";
+        let packages = [("far", far, code)];
+        for behind in [
+            "task",
+            "task::start",
+            "task::Pool",
+            "task::Pool::go",
+            "own::hidden",
+        ] {
+            let notes = notes(&format!("far::{behind}"), &packages).expect(behind);
+            let wanted = format!(
+                "  far::{behind}: not there, as it is behind a feature that is off: full or more"
+            );
+            assert_eq!(notes, [wanted]);
+        }
+        let both = notes("far::both", &packages).expect("it is there with both");
+        let wanted = "  far::both: not there, as it is behind several features that are off, or one of another package";
+        assert_eq!(both, [wanted]);
+        for wrong in [
+            "spwan",
+            "more",
+            "task::strat",
+            "task::Pool::og",
+            "spawn::deep",
+        ] {
+            let error = notes(&format!("far::{wrong}"), &packages).expect_err(wrong);
+            assert!(error.contains(&format!("far::{wrong}: ")), "{error}");
+            assert!(error.contains("also with all of its features"), "{error}");
+        }
+    }
+
+    /// `deep` is not on this machine. With `more`, all of its names are in `far`, and nobody knows which these are.
+    #[test]
+    fn a_line_that_cannot_be_decided_is_an_error() {
+        let far = "#[cfg(feature = \"more\")] pub use deep::*;";
+        let needs = "[dependencies]\ndeep = \"1\"\n[features]\nmore = []\n";
+        let error = notes("far::start", &[("far", needs, far)]).expect_err("nobody knows");
+        assert!(error.contains("far::start: "), "{error}");
+        assert!(error.contains("cannot be decided"), "{error}");
+    }
+
+    /// `dep:deep` takes away the feature with the name of the dependency, so nothing turns it on.
+    #[test]
+    fn a_dependency_that_is_no_feature_excuses_nothing() {
+        let far = "#[cfg(feature = \"deep\")] pub fn start() {}";
+        let needs = "[dependencies]\ndeep = { version = \"1\", optional = true }\n[features]\n";
+        let is_one = format!("{needs}more = [\"deep\"]\n");
+        let told = notes("far::start", &[("far", &is_one, far)]).expect("it is a feature");
+        assert!(
+            told[0].ends_with("a feature that is off: deep or more"),
+            "{told:?}"
+        );
+        let is_none = format!("{needs}more = [\"dep:deep\"]\n");
+        assert!(notes("far::start", &[("far", &is_none, far)]).is_err());
+    }
+
+    /// The feature of the package behind it decides.
+    #[test]
+    fn an_item_of_another_package_can_be_behind_a_feature() {
+        let deep = "pub mod task { #[cfg(feature = \"more\")] pub fn start() {} }";
+        let needs = "[dependencies]\ndeep = { path = \"../deep\" }\n";
+        let packages = [
+            ("deep", "[features]\nmore = []\n", deep),
+            ("far", needs, "pub use deep::task;"),
+        ];
+        assert_eq!(
+            notes("far::task::start", &packages)
+                .expect("it is there")
+                .len(),
+            1
+        );
+        assert!(notes("far::task::strat", &packages).is_err());
     }
 }

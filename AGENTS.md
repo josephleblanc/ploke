@@ -98,8 +98,8 @@ When the user asks you to "check the logs", "read the logs", "look into the logs
 - If the fixture review date in [docs/testing/BACKUP_DB_FIXTURES.md](docs/testing/BACKUP_DB_FIXTURES.md) is more than 7 days old, remind the user and ask whether they want to start a fixture review now before making more backup-fixture changes.
 
 ## Test Execution
-- When running tests, use a sub-agent to execute the test command and report the output back to the main agent.
-- Use follow-up sub-agent test runs for retries or narrowed repros when needed, so the main thread keeps only the summarized result and next action.
+- Run tests yourself. Give a whole suite or another long run to a sub-agent only if you have independent work to do meanwhile.
+- Keep long output out of the conversation, but never filter so that a failure disappears: `rg E0` shows only compiler errors, and a failed test then looks like a passed one. For a large run, write the output to a file and print the lines with `FAILED`, `panicked`, `error` and `test result`.
 
 ### Fail-until-impl (strict tests)
 - Do not use tautological assertions (`is_ok() || is_err()`, match arms that accept both outcomes with no further checks).
@@ -113,10 +113,10 @@ This is a Rust workspace. User-facing application code is in `crates/ploke-tui`,
 ## Build, Test, and Development Commands
 - `cargo build` builds the default member, currently `ploke-tui`.
 - `cargo run -p ploke-tui` runs the terminal UI locally.
-- `cargo check --workspace 2>&1 | rg -A 8 E0*` checks all workspace crates quickly.
-- `cargo test --workspace 2>&1 | rg -A 8 E0` runs the full workspace test suite.
-- `cargo test -p ploke-tui 2>&1 | rg -A 8 E0` runs focused TUI tests.
-- `./target/debug/xtask verify-fixtures 2>&1 | rg -A 8 E0` verifies required local test assets before costly fixture-backed tests.
+- `cargo check --workspace --message-format=short` checks all workspace crates quickly.
+- `cargo test --workspace --no-fail-fast` runs the full workspace test suite.
+- `cargo test -p ploke-tui` runs focused TUI tests.
+- `cargo xtask verify-fixtures` verifies required local test assets before costly fixture-backed tests.
 - `cargo fmt --all` formats all Rust code.
 - `cargo clippy --all-targets -- -D warnings 2>&1 | tail -n 40`
 
