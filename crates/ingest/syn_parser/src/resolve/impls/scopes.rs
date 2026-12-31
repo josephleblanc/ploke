@@ -1,6 +1,7 @@
 //! In which module each item stands, and which traits are in scope there.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use cargo_toml::Edition;
 
@@ -60,15 +61,21 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
     found
 }
 
+/// Those of one target, or of a target and the library of its package.
 #[derive(Default)]
-pub(super) struct Scopes<'a> {
+pub(super) struct ScopeTables<'a> {
     /// The target, and the library if that is another one.
     pub(super) trees: Vec<&'a ModuleTree>,
     homes: HashMap<AnyNodeId, Scope>,
     traits: HashMap<Scope, TraitsHere>,
 }
 
-impl<'a> Scopes<'a> {
+/// Those of all packages that are asked about, in the order of `Links::parts`.
+pub(super) struct Scopes<'a> {
+    pub(super) parts: Vec<Arc<ScopeTables<'a>>>,
+}
+
+impl<'a> ScopeTables<'a> {
     pub(super) fn read(
         tree: &'a ModuleTree,
         resolver: &TypeRelationResolver<'_>,
@@ -110,14 +117,38 @@ impl<'a> Scopes<'a> {
         }
     }
 
+    /// The names from other packages that can be those of traits, by the import that has them.
+    pub(super) fn names_outside(&self) -> impl Iterator<Item = (ImportNodeId, &Vec<String>)> {
+        let all = self.traits.values();
+        let all = all.flat_map(|here| here.outside.iter().chain(&here.globs));
+        all.map(|(id, path)| (*id, path))
+    }
+}
+
+impl<'a> Scopes<'a> {
+    fn trees(&self) -> impl Iterator<Item = &'a ModuleTree> {
+        self.parts
+            .iter()
+            .flat_map(|part| part.trees.iter().copied())
+    }
+
+    fn traits_at(&self, scope: &Scope) -> Option<&TraitsHere> {
+        self.parts.iter().find_map(|part| part.traits.get(scope))
+    }
+
+    /// The target that is asked about.
+    fn target(&self) -> &'a ModuleTree {
+        self.parts[0].trees[0]
+    }
+
     /// The edition of the target.
     pub(super) fn edition(&self) -> Edition {
-        self.trees[0].edition()
+        self.target().edition()
     }
 
     /// Whether the target has `#![feature(name)]`.
     pub(super) fn has_feature(&self, name: &str) -> bool {
-        let tree = self.trees[0];
+        let tree = self.target();
         let root = tree.modules().get(&tree.root());
         let attributes = root.and_then(|root| root.file_attrs()).unwrap_or_default();
         attributes.iter().any(|own| {
@@ -126,21 +157,17 @@ impl<'a> Scopes<'a> {
         })
     }
 
-    /// The names from other packages that can be those of traits, by the import that has them.
-    pub(super) fn names_outside(&self) -> impl Iterator<Item = (ImportNodeId, &Vec<String>)> {
-        let all = self.traits.values();
-        let all = all.flat_map(|here| here.outside.iter().chain(&here.globs));
-        all.map(|(id, path)| (*id, path))
-    }
-
     /// The module of an item, and the traits in scope there. For a module, those inside of it.
     pub(super) fn of(
         &self,
         item: AnyNodeId,
     ) -> Result<(ModuleNodeId, &TraitsHere), SynParserError> {
-        let scope = self.homes.get(&item);
+        let scope = self.parts.iter().find_map(|part| part.homes.get(&item));
         let scope = scope.ok_or_else(|| internal(format!("{item} is in no module")))?;
-        Ok((scope.0, &self.traits[scope]))
+        let traits = self.traits_at(scope);
+        let traits =
+            traits.ok_or_else(|| internal(format!("no traits are known around {item}")))?;
+        Ok((scope.0, traits))
     }
 
     /// The same inside of the block that is the value of a const or static.
@@ -150,7 +177,7 @@ impl<'a> Scopes<'a> {
     ) -> Result<(ModuleNodeId, &TraitsHere), SynParserError> {
         let (module, around) = self.of(PrimaryNodeId::from(id).into())?;
         // Without items in the block, the traits are those around it.
-        let own = self.traits.get(&(module, Some(id)));
+        let own = self.traits_at(&(module, Some(id)));
         Ok((module, own.unwrap_or(around)))
     }
 
@@ -161,8 +188,8 @@ impl<'a> Scopes<'a> {
         home: ModuleNodeId,
         user: ModuleNodeId,
     ) -> Result<bool, SynParserError> {
-        let mut trees = self.trees.iter();
-        let has = |tree: &&&ModuleTree, id: &ModuleNodeId| tree.modules().contains_key(id);
+        let mut trees = self.trees();
+        let has = |tree: &&ModuleTree, id: &ModuleNodeId| tree.modules().contains_key(id);
         let tree = trees.find(|tree| has(tree, &home) && has(tree, &user));
         Ok(match tree {
             Some(tree) => tree.is_in_scope(visibility, home, user)?,

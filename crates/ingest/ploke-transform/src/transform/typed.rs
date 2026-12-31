@@ -9,9 +9,10 @@ use {
     super::replace_crate::{Linked, link_packages},
     crate::schema::create_schema_all,
     cozo::{Db, MemStorage},
+    std::sync::{Arc, Mutex, PoisonError},
     syn_parser::discovery::CrateContext,
     syn_parser::error::SynParserError,
-    syn_parser::resolve::impls::{Impls, Member as Package, OutsideLinks},
+    syn_parser::resolve::impls::{Impls, Library, Member as Package, OutsideLinks, libraries},
     syn_parser::resolve::type_resolution_v2::bodies::{Around, CodeReport, resolve_bodies},
     uuid::Uuid,
 };
@@ -98,6 +99,9 @@ pub fn read_together(crates: &[Parsed], beside: &[Parsed]) -> Result<Vec<Typed>,
     typed.collect()
 }
 
+#[cfg(feature = "body_uses")]
+type Libraries<'g> = Vec<Arc<Library<'g>>>;
+
 /// The packages of one run, with what their signatures mean in each other.
 #[cfg(feature = "body_uses")]
 pub struct Together<'g> {
@@ -106,6 +110,8 @@ pub struct Together<'g> {
     crates: Vec<Parsed<'g>>,
     /// In the same order.
     packages: Vec<Package<'g>>,
+    /// Those of all packages, once for each record of the standard library that a package is read with.
+    libraries: Mutex<Vec<Libraries<'g>>>,
 }
 
 #[cfg(feature = "body_uses")]
@@ -129,6 +135,7 @@ impl<'g> Together<'g> {
         });
         Ok(Self {
             packages: packages.collect::<Result<_, _>>()?,
+            libraries: Mutex::default(),
             crates: crates.to_vec(),
             linked,
         })
@@ -143,19 +150,48 @@ impl<'g> Together<'g> {
 
     /// The packages of [`Self::used_by`].
     fn members_of(&self, at: usize) -> Result<Vec<&Package<'g>>, TransformError> {
+        let places = self.places_of(at)?.into_iter();
+        Ok(places.map(|at| &self.packages[at]).collect())
+    }
+
+    /// Where they are in this run.
+    fn places_of(&self, at: usize) -> Result<Vec<usize>, TransformError> {
         let used = self.used_by(at)?;
-        let mut members = Vec::new();
-        for package in &self.packages {
+        let mut places = Vec::new();
+        for (at, package) in self.packages.iter().enumerate() {
             if used.contains(&context_of(package.graph())?.namespace) {
-                members.push(package);
+                places.push(at);
             }
         }
-        Ok(members)
+        Ok(places)
+    }
+
+    /// The libraries of [`Self::members_of`].
+    fn libraries_of(&self, at: usize) -> Result<Libraries<'g>, TransformError> {
+        let user = &self.packages[at];
+        let places = self.places_of(at)?;
+        let mut all = self
+            .libraries
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let is_for = |own: &&Libraries<'g>| own.iter().all(|own| own.is_for(user));
+        let known = match all.iter().find(is_for) {
+            Some(known) => known,
+            None => {
+                let members = self.packages.iter().enumerate();
+                let members = members.map(|(at, own)| Ok((own, self.places_of(at)?)));
+                let members = members.collect::<Result<Vec<_>, TransformError>>()?;
+                all.push(libraries(user, &members).map_err(unresolved)?);
+                all.last().expect("just added")
+            }
+        };
+        Ok(places.into_iter().map(|at| known[at].clone()).collect())
     }
 
     /// The impls that each target of the package at this position can use, in the order of the trees.
     pub fn impls_of(&self, at: usize) -> Result<Vec<Impls<'g>>, TransformError> {
-        let impls = self.packages[at].impls(&self.members_of(at)?);
+        let libraries = self.libraries_of(at)?;
+        let impls = self.packages[at].impls_beside(&self.members_of(at)?, &libraries);
         impls.map_err(unresolved)
     }
 
@@ -165,15 +201,18 @@ impl<'g> Together<'g> {
         let Some(linked) = &self.linked else {
             let around = Around {
                 members: &[],
+                libraries: &[],
                 lookup: &|_| None,
                 known: None,
             };
             return resolve_bodies(package, trees, around).map_err(unresolved);
         };
         let members = self.members_of(at)?;
+        let libraries = self.libraries_of(at)?;
         let names = linked.names_in(context_of(package.graph())?.namespace);
         let around = Around {
             members: &members,
+            libraries: &libraries,
             lookup: &|paths| names.lead_to(paths),
             known: None,
         };

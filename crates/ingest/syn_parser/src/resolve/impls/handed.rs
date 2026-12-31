@@ -197,7 +197,7 @@ impl<'a> Impls<'a> {
         // The list has the methods of `std` that code uses, and an impl can have others.
         for def in self.own_of_trait(&key) {
             if let ImplKey::Own(id) = def.key {
-                let methods = self.links.impl_nodes[&id].methods.iter();
+                let methods = self.links.node_of_impl(id).methods.iter();
                 names.extend(methods.map(|method| method.name.as_str()));
             }
         }
@@ -214,7 +214,7 @@ impl<'a> Impls<'a> {
 
     /// Adds all methods of this impl of the trait at `path`, which is in another package.
     pub(super) fn all_of(&self, id: ImplNodeId, path: &[String], running: &mut Running) {
-        let methods = self.links.impl_nodes[&id].methods.iter();
+        let methods = self.links.node_of_impl(id).methods.iter();
         running.add(methods.map(|method| {
             let runs = Runs::One(AssocId::Method(method.id));
             method_outside(path.to_vec(), &method.name, runs)

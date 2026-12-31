@@ -88,14 +88,19 @@ impl Run<'_> {
         // For a macro or a feature a package is read once: that need not take it off the list.
         let mut again = BTreeSet::new();
         while !wanted.is_empty() {
+            eprintln!("round: {} wanted", wanted.len());
             let changed = self.store_all(&wanted)?;
+            let start = std::time::Instant::now();
             wanted = self.with_old_types()?;
+            eprintln!("  old types: {} ms", start.elapsed().as_millis());
+            let start = std::time::Instant::now();
             if !changed.is_empty() {
                 let mut users = users_to_read_again(self.db, &changed)?;
                 users.extend(self.db.crates_with_other_features(self.known)?);
                 let users = users.into_iter().filter(|root| again.insert(root.clone()));
                 wanted.extend(users);
             }
+            eprintln!("  users: {} ms", start.elapsed().as_millis());
             wanted.retain(|root| !self.failed.contains(root));
         }
         Ok(self.found)
@@ -106,6 +111,7 @@ impl Run<'_> {
     fn store_all(&mut self, wanted: &BTreeSet<PathBuf>) -> Result<Vec<PathBuf>, TransformError> {
         let (mut roots, mut beside) = (Vec::new(), Vec::new());
         let mut stored_before = BTreeSet::new();
+        let start = std::time::Instant::now();
         for root in self.with_used(wanted)? {
             let (graph, _) = &self.parsed[&root];
             let context = context_of(graph)?;
@@ -117,6 +123,9 @@ impl Run<'_> {
                 beside.push(root);
             }
         }
+        eprintln!("  read and current: {} ms, {} to store, {} beside", start.elapsed().as_millis(), roots.len(), beside.len());
+        let start = std::time::Instant::now();
+        let (mut comparing, mut writing) = (0, 0);
         let of = |roots: &[PathBuf]| -> Vec<_> {
             let parsed = roots.iter().map(|root| &self.parsed[root]);
             parsed.map(|(graph, trees)| (graph, &trees[..])).collect()
@@ -125,13 +134,18 @@ impl Run<'_> {
         let mut stored = Vec::new();
         match read_together(&of(&roots), &of(&beside)) {
             Ok(typed) => {
+                eprintln!("  types of all: {} ms", start.elapsed().as_millis());
                 for (root, typed) in roots.into_iter().zip(typed) {
                     let (graph, trees) = &self.parsed[&root];
+                    let start = std::time::Instant::now();
                     let update = compare_typed_graph(self.db, graph.clone(), trees, typed);
+                    comparing += start.elapsed().as_millis();
+                    let start = std::time::Instant::now();
                     let change = update.and_then(|update| {
                         self.db
                             .write_update(update, |update| update.write_unlinked(self.db))
                     });
+                    writing += start.elapsed().as_millis();
                     match change {
                         Ok(change) => {
                             stored.push(root);
@@ -148,7 +162,10 @@ impl Run<'_> {
                 }
             }
         }
+        eprintln!("  rows made and compared: {comparing} ms, written: {writing} ms");
+        let start = std::time::Instant::now();
         link_packages(self.db, &changes, &stored_before)?;
+        eprintln!("  linked: {} ms", start.elapsed().as_millis());
         for (root, change) in stored.iter().zip(changes) {
             self.add(root.clone(), change);
         }

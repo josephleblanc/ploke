@@ -765,7 +765,7 @@ impl<'a> Impls<'a> {
                 site.traits.push(TraitKey::Std(id));
             } else if known.type_at(path).is_none()
                 && !known.is_no_trait(path)
-                && !self.links.types_outside.contains(path)
+                && !self.links.is_type_outside(path)
             {
                 site.unread.push(Doubt::Names(path.clone()));
             }
@@ -823,7 +823,7 @@ impl<'a> Impls<'a> {
 
     pub(super) fn in_home(&self, home: Home) -> Found<Place<'a>> {
         match home {
-            Home::Impl(id) => self.links.in_impl(self.links.impl_nodes[&id]),
+            Home::Impl(id) => self.links.in_impl(self.links.node_of_impl(id)),
             Home::Trait(id) => self.links.in_trait(id),
         }
     }
@@ -2044,7 +2044,7 @@ impl<'a> Impls<'a> {
     }
 
     fn given_by(&self, id: ImplNodeId, name: &str) -> Option<AssocId> {
-        let mut given = AssocNode::of_impl(self.links.impl_nodes[&id]);
+        let mut given = AssocNode::of_impl(self.links.node_of_impl(id));
         given.find(|own| own.name() == name).map(AssocNode::id)
     }
 
@@ -2117,7 +2117,8 @@ impl<'a> Impls<'a> {
         calls.chain(self.listed_in_code(key)).for_each(add);
         let (is_offered, last) = match key {
             TraitKey::Own(id) => {
-                let node = self.links.trait_nodes[id];
+                let node = self.links.trait_of(*id);
+                let node = node.expect("the packages that are asked about have the trait");
                 (node.visibility == VisibilityKind::Public, None)
             }
             TraitKey::Std(id) => (true, Some(self.links.known.trait_of(*id).name())),
@@ -2410,7 +2411,7 @@ impl<'a> Impls<'a> {
                     let at = name.parse::<usize>().ok();
                     at.and_then(|at| parts.get(at)).cloned()
                 }
-                Ty::Item(TypeKey::Own(id), _) if self.links.by_script.contains(id) => {
+                Ty::Item(TypeKey::Own(id), _) if self.links.is_there_by_script(*id) => {
                     return Ok(FieldLookup::Unknown(vec![Doubt::Type(None)]));
                 }
                 Ty::Item(TypeKey::Own(id), args) => {

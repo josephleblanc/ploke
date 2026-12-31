@@ -100,8 +100,8 @@ impl<'a> Impls<'a> {
 
     /// The type of the const or static `of`, written as `id`, for who uses it.
     pub fn type_of_value(&self, of: PrimaryNodeId, id: OrdinaryTypeUseId) -> Found<Ty> {
-        match self.links.changed.get(&of.as_any()) {
-            Some(call) => Ok(Ty::Open(Some(OpenId::Macro(*call)))),
+        match self.links.changed(of.as_any()) {
+            Some(call) => Ok(Ty::Open(Some(OpenId::Macro(call)))),
             None => self.plain_type(id),
         }
     }

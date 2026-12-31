@@ -223,13 +223,13 @@ impl<'a> Impls<'a> {
     }
 
     fn name_of(&self, id: AnyNodeId) -> Option<String> {
-        let defs = self.links.defs.values();
+        let defs = self.links.parts.iter().flat_map(|part| part.defs.values());
         let mut names = defs.filter(|node| node.any_id() == id);
         if let Some(node) = names.next() {
             return Some(node.name().to_string());
         }
         if let AnyNodeId::Trait(id) = id {
-            return Some(self.links.trait_nodes.get(&id)?.name.clone());
+            return Some(self.links.trait_of(id)?.name.clone());
         }
         None
     }

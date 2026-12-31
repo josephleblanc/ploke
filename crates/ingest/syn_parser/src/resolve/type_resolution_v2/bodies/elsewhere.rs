@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::super::super::impls::ModuleTraits;
+use super::super::super::impls::{Library, ModuleTraits};
 use super::*;
 
 /// The other members, as the caller has them.
@@ -10,6 +10,8 @@ use super::*;
 pub struct Around<'m, 'g> {
     /// Those that the package depends on, also through others.
     pub members: &'m [&'m Package<'g>],
+    /// Their libraries, in the same order. See [`libraries`](crate::resolve::impls::libraries).
+    pub libraries: &'m [Arc<Library<'g>>],
     /// The items of other packages at these paths, which are all that a name in the code can mean. `None` if one of the paths
     /// can lead to something that is not known.
     pub lookup: &'m (dyn Fn(&[OutsidePath]) -> Option<Vec<Uuid>> + Sync),

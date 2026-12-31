@@ -144,7 +144,9 @@ pub(super) enum AssocHome {
 }
 
 /// The links of one target, and the nodes that they lead to.
-pub(super) struct Links<'a> {
+/// Those of some targets of one package.
+#[derive(Default)]
+pub(super) struct LinkTables<'a> {
     pub(super) types: HashMap<AnyTypeId, &'a TypeNode>,
     pub(super) targets: HashMap<OrdinaryTypeSourceId, OrdinaryTypeTargetId>,
     pub(super) traits: HashMap<AnyTypeId, TraitNodeId>,
@@ -153,8 +155,8 @@ pub(super) struct Links<'a> {
     pub(super) trait_nodes: HashMap<TraitNodeId, &'a TraitNode>,
     pub(super) impl_nodes: HashMap<ImplNodeId, &'a ImplNode>,
     pub(super) assoc_homes: HashMap<AssocTypeNodeId, (AssocHome, &'a str)>,
-    /// The package of each type and trait: its place among those that are asked about. The own package is the first.
-    pub(super) packages: HashMap<crate::parser::nodes::AnyNodeId, usize>,
+    /// The types and traits of the package.
+    pub(super) of_package: HashSet<AnyNodeId>,
     /// Types that only the build script says are there, if nobody knows what it said.
     pub(super) by_script: HashSet<OrdinaryTypeDefId>,
     /// What attribute macros get, with all that is in it. rustc hands the macro the tokens of the item and forgets them
@@ -162,6 +164,12 @@ pub(super) struct Links<'a> {
     pub(super) changed: HashMap<AnyNodeId, MacroCallNodeId>,
     /// Paths in other packages that are used as types.
     pub(super) types_outside: HashSet<Vec<String>>,
+}
+
+/// Those of all packages that are asked about. The own package is the first. The others are shared with whoever uses them.
+/// An item is in the tables of its own package only.
+pub(super) struct Links<'a> {
+    pub(super) parts: Vec<Arc<LinkTables<'a>>>,
     pub(super) known: &'a Known,
 }
 
@@ -244,25 +252,80 @@ fn const_named(text: &str, place: &Place<'_>) -> Const {
 }
 
 impl<'a> Links<'a> {
+    fn find<'s, T>(&'s self, of: impl Fn(&'s LinkTables<'a>) -> Option<T>) -> Option<T> {
+        self.parts.iter().find_map(|part| of(part))
+    }
+
+    pub(super) fn is_there_by_script(&self, id: OrdinaryTypeDefId) -> bool {
+        self.parts.iter().any(|part| part.by_script.contains(&id))
+    }
+
+    /// See [`LinkTables::types_outside`].
+    pub(super) fn is_type_outside(&self, path: &[String]) -> bool {
+        self.parts
+            .iter()
+            .any(|part| part.types_outside.contains(path))
+    }
+
+    pub(super) fn node_of_impl(&self, id: ImplNodeId) -> &'a ImplNode {
+        let node = self.find(|part| part.impl_nodes.get(&id).copied());
+        node.expect("the packages that are asked about have the impl")
+    }
+
+    pub(super) fn trait_of(&self, id: TraitNodeId) -> Option<&'a TraitNode> {
+        self.find(|part| part.trait_nodes.get(&id).copied())
+    }
+
+    pub(super) fn type_of(&self, id: AnyTypeId) -> Option<&'a TypeNode> {
+        self.find(|part| part.types.get(&id).copied())
+    }
+
+    pub(super) fn unlinked(&self, id: AnyTypeId) -> Option<&UnresolvedType> {
+        self.find(|part| part.unlinked.get(&id))
+    }
+
+    pub(super) fn changed(&self, id: AnyNodeId) -> Option<MacroCallNodeId> {
+        self.find(|part| part.changed.get(&id).copied())
+    }
+
+    /// The number of the package that has this type or trait.
+    pub(super) fn package_of(&self, id: AnyNodeId) -> Option<usize> {
+        let mut parts = self.parts.iter();
+        parts.position(|part| part.of_package.contains(&id))
+    }
+
+    fn trait_at(&self, id: AnyTypeId) -> Option<TraitNodeId> {
+        self.find(|part| part.traits.get(&id).copied())
+    }
+
+    fn home_of(&self, id: AssocTypeNodeId) -> Lowered<(AssocHome, &'a str)> {
+        let home = self.find(|part| part.assoc_homes.get(&id).copied());
+        home.ok_or_else(|| internal(format!("{id} is in no trait or impl")))
+    }
+
+    fn target(&self, source: OrdinaryTypeSourceId) -> Option<OrdinaryTypeTargetId> {
+        self.find(|part| part.targets.get(&source).copied())
+    }
+
     pub(super) fn def(&self, id: OrdinaryTypeDefId) -> Lowered<&'a TypeDefNode> {
-        let node = self.defs.get(&id).copied();
+        let node = self.find(|part| part.defs.get(&id).copied());
         node.ok_or_else(|| internal(format!("{id} is not in the graph")))
     }
 
     pub(super) fn trait_node(&self, id: TraitNodeId) -> Lowered<&'a TraitNode> {
-        let node = self.trait_nodes.get(&id).copied();
+        let node = self.trait_of(id);
         node.ok_or_else(|| internal(format!("{id} is not in the graph")))
     }
 
     pub(super) fn node(&self, id: impl Into<AnyTypeId>) -> Lowered<&'a TypeNode> {
         let id = id.into();
-        let node = self.types.get(&id).copied();
+        let node = self.type_of(id);
         node.ok_or_else(|| internal(format!("type {id} is not in the graph")))
     }
 
     /// Whether an `impl Trait` is in this type.
     pub(super) fn has_opaque(&self, id: AnyTypeId) -> bool {
-        let Some(node) = self.types.get(&id) else {
+        let Some(node) = self.type_of(id) else {
             return false;
         };
         let mut inner = node.child_type_ids().into_iter();
@@ -276,7 +339,7 @@ impl<'a> Links<'a> {
             place.self_type = Some(Ty::Item(TypeKey::Own(id), own_args(params_of(node))));
             place.has_lives = has_lifetime(params_of(node));
         }
-        place.changed = self.changed.get(&super::node_id(id)).copied();
+        place.changed = self.changed(super::node_id(id));
         Ok(place)
     }
 
@@ -293,7 +356,7 @@ impl<'a> Links<'a> {
                 false => Lives::NONE,
             },
         });
-        place.changed = self.changed.get(&id.into()).copied();
+        place.changed = self.changed(id.into());
         Ok(place)
     }
 
@@ -319,13 +382,13 @@ impl<'a> Links<'a> {
             .are_there
             .retain(|id| open.iter().all(|(other, _)| id != other));
         // Not so for the header: what leads to an item of the impl leads to the call of the macro too.
-        place.changed = self.changed.get(&node.id.into()).copied();
+        place.changed = self.changed(node.id.into());
         Ok(place)
     }
 
     pub(super) fn in_function(&self, node: &'a FunctionNode) -> Place<'a> {
         let mut place = Place::of(&node.generic_params, &node.where_predicates);
-        place.changed = self.changed.get(&node.id.into()).copied();
+        place.changed = self.changed(node.id.into());
         place
     }
 
@@ -339,7 +402,7 @@ impl<'a> Links<'a> {
 
     /// `home` is the place in the impl or trait around the item.
     pub(super) fn in_item(&self, home: Place<'a>, id: impl Into<AnyNodeId>) -> Place<'a> {
-        let changed = self.changed.get(&id.into()).copied();
+        let changed = self.changed(id.into());
         Place { changed, ..home }
     }
 
@@ -347,20 +410,20 @@ impl<'a> Links<'a> {
     /// own, so whatever is said of this one cannot be wrong where there is another one instead.
     fn by_script_in(&self, node: &ImplNode) -> Vec<IfThere> {
         let mut found: Vec<IfThere> = Vec::new();
-        if self.by_script.is_empty() {
+        if self.parts.iter().all(|part| part.by_script.is_empty()) {
             return found;
         }
         let mut next = vec![AnyTypeId::from(node.self_type)];
         next.extend(node.trait_type.map(AnyTypeId::from));
         while let Some(any) = next.pop() {
-            let Some(node) = self.types.get(&any) else {
+            let Some(node) = self.type_of(any) else {
                 continue;
             };
             next.extend(node.child_type_ids());
             if let TypeNode::Named(node) = node
                 && let Some(id) = self.def_at(node.id().into())
                 && !matches!(id, OrdinaryTypeDefId::TypeAlias(_))
-                && self.by_script.contains(&id)
+                && self.is_there_by_script(id)
                 && found.iter().all(|(other, _)| *other != id)
             {
                 found.push((id, any));
@@ -482,15 +545,15 @@ impl<'a> Links<'a> {
             return Ok(Ty::Open(Some(any.into())));
         }
         let item = |id| self.lower_item(node, place, id);
-        match self.targets.get(&source) {
+        match self.target(source) {
             Some(OrdinaryTypeTargetId::GenericParam(id)) => {
-                Ok(Ty::Param(ParamKey::Own(GenericParamNodeId::from(*id))))
+                Ok(Ty::Param(ParamKey::Own(GenericParamNodeId::from(id))))
             }
-            Some(OrdinaryTypeTargetId::Struct(id)) => item((*id).into()),
-            Some(OrdinaryTypeTargetId::Enum(id)) => item((*id).into()),
-            Some(OrdinaryTypeTargetId::Union(id)) => item((*id).into()),
+            Some(OrdinaryTypeTargetId::Struct(id)) => item(id.into()),
+            Some(OrdinaryTypeTargetId::Enum(id)) => item(id.into()),
+            Some(OrdinaryTypeTargetId::Union(id)) => item(id.into()),
             Some(OrdinaryTypeTargetId::TypeAlias(id)) => {
-                let id = OrdinaryTypeDefId::from(*id);
+                let id = OrdinaryTypeDefId::from(id);
                 let TypeDefNode::TypeAlias(def) = self.def(id)? else {
                     return Err(internal(format!("{id} is not a type alias")));
                 };
@@ -507,13 +570,13 @@ impl<'a> Links<'a> {
                 Ok(of_alias.replace(&|leaf| known_in(&args, leaf)))
             }
             Some(OrdinaryTypeTargetId::AssocType(id)) => {
-                let (home, name) = self.assoc_homes[id];
+                let (home, name) = self.home_of(id)?;
                 match home {
                     AssocHome::Impl(id) => self.lower_given(any, id, name, place),
                     AssocHome::Trait => self.lower_assoc(any, node, place),
                 }
             }
-            None if self.traits.contains_key(&any) => {
+            None if self.trait_at(any).is_some() => {
                 // `Box<Shape>` for `Box<dyn Shape>`, before edition 2021
                 let object = Ty::Param(ParamKey::Object);
                 let lives = self.lives_of_args(&node.args, place)?;
@@ -529,11 +592,11 @@ impl<'a> Links<'a> {
 
     /// The type of the package that the name leads to.
     pub(super) fn def_at(&self, source: OrdinaryTypeSourceId) -> Option<OrdinaryTypeDefId> {
-        Some(match self.targets.get(&source)? {
-            OrdinaryTypeTargetId::Struct(id) => (*id).into(),
-            OrdinaryTypeTargetId::Enum(id) => (*id).into(),
-            OrdinaryTypeTargetId::Union(id) => (*id).into(),
-            OrdinaryTypeTargetId::TypeAlias(id) => (*id).into(),
+        Some(match self.target(source)? {
+            OrdinaryTypeTargetId::Struct(id) => id.into(),
+            OrdinaryTypeTargetId::Enum(id) => id.into(),
+            OrdinaryTypeTargetId::Union(id) => id.into(),
+            OrdinaryTypeTargetId::TypeAlias(id) => id.into(),
             OrdinaryTypeTargetId::GenericParam(_) | OrdinaryTypeTargetId::AssocType(_) => {
                 return None;
             }
@@ -543,7 +606,7 @@ impl<'a> Links<'a> {
     /// Whether the name leads to one of [`Self::by_script`]. There can be another type with this name.
     pub(super) fn is_by_script(&self, source: OrdinaryTypeSourceId) -> bool {
         let id = self.def_at(source);
-        id.is_some_and(|id| self.by_script.contains(&id))
+        id.is_some_and(|id| self.is_there_by_script(id))
     }
 
     /// `Lamp<u8>` for the item `Lamp`, which is no alias.
@@ -564,7 +627,7 @@ impl<'a> Links<'a> {
         let Some(OpenId::Written(id)) = id else {
             return false;
         };
-        match self.types.get(&id) {
+        match self.type_of(id) {
             Some(TypeNode::Named(node)) => self.is_by_script(node.id().into()),
             _ => false,
         }
@@ -578,7 +641,7 @@ impl<'a> Links<'a> {
         name: &str,
         place: &Place<'a>,
     ) -> Lowered<Ty> {
-        let node = self.impl_nodes[&id];
+        let node = self.node_of_impl(id);
         let given = node.assoc_types.iter().find(|given| given.name == name);
         let asked = place.asked.with(Question::Given(id, name.to_string()));
         match (given, asked) {
@@ -606,7 +669,7 @@ impl<'a> Links<'a> {
                 return Ok(found);
             }
         }
-        let Some(missed) = self.unlinked.get(&any) else {
+        let Some(missed) = self.unlinked(any) else {
             return Ok(Ty::Open(Some(any.into())));
         };
         let is_built_in = match (&missed.cause, &missed.outside[..]) {
@@ -757,9 +820,9 @@ impl<'a> Links<'a> {
             return Ok(place.self_type.as_ref() == Some(subject));
         }
         let source = OrdinaryTypeSourceId::from(node.id());
-        Ok(match self.targets.get(&source) {
+        Ok(match self.target(source) {
             Some(OrdinaryTypeTargetId::GenericParam(id)) => {
-                *subject == Ty::Param(ParamKey::Own(GenericParamNodeId::from(*id)))
+                *subject == Ty::Param(ParamKey::Own(GenericParamNodeId::from(id)))
             }
             _ => false,
         })
@@ -967,10 +1030,10 @@ impl<'a> Links<'a> {
 
     /// The trait that is written as `any`.
     fn key_of(&self, any: AnyTypeId) -> TraitKey {
-        if let Some(id) = self.traits.get(&any) {
-            return TraitKey::Own(*id);
+        if let Some(id) = self.trait_at(any) {
+            return TraitKey::Own(id);
         }
-        let Some([path]) = self.unlinked.get(&any).map(|missed| &missed.outside[..]) else {
+        let Some([path]) = self.unlinked(any).map(|missed| &missed.outside[..]) else {
             return TraitKey::Unnamed(Some(any));
         };
         match self.known.trait_at(path) {
@@ -1125,7 +1188,7 @@ impl<'a> Links<'a> {
     /// `T: PointeeSized` takes the implied `Sized` away as `?Sized` does, and so does `T: MetaSized`.
     fn drop_sized(&self, goals: &mut Vec<Goal>) {
         let is_wider = |key: &TraitKey| match key {
-            TraitKey::Own(id) => self.trait_nodes.get(id).is_some_and(|node| {
+            TraitKey::Own(id) => self.trait_of(*id).is_some_and(|node| {
                 let mut names = node.attributes.iter().filter(|own| own.name == "lang");
                 names.any(|own| {
                     let name = own.value.as_deref().unwrap_or_default();
