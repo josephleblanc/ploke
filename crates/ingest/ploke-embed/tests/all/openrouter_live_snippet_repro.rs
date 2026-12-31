@@ -67,7 +67,7 @@ fn openrouter_cfg(model: &str, dims: u32) -> OpenRouterConfig {
 /// Live repro for the failing `GraphAccess` snippet from `syn_parser`.
 ///
 /// Enable explicitly with:
-/// `cargo test -p ploke-embed --test openrouter_live_snippet_repro -- --ignored --nocapture --test-threads=1`
+/// `cargo test -p ploke-embed --test all openrouter_live_snippet_repro -- --ignored --nocapture --test-threads=1`
 #[tokio::test]
 #[ignore = "hits live OpenRouter embeddings; requires OPENROUTER_API_KEY"]
 async fn live_openrouter_snippet_repro() {

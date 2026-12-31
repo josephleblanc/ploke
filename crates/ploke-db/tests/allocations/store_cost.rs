@@ -1,32 +1,12 @@
 //! What storing one crate costs must not grow with the crates stored beside it.
-//!
-//! In a file of its own and with one test, since it counts all allocations of the program.
 
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use ploke_db::Database;
 use syn_parser::try_run_phases_and_merge;
 
-struct Counting;
-
-static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-// SAFETY: every call goes to the system allocator unchanged.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        CALLS.fetch_add(1, Relaxed);
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(block, layout) }
-    }
-}
+use super::{alone, calls};
 
 const SOURCE: &str = "
 /// Gives light.
@@ -48,9 +28,9 @@ fn write_crate(root: &Path, name: &str, source: &str) {
 fn store(db: &Database, root: &Path) -> usize {
     let mut parsed = try_run_phases_and_merge(root).expect("the crate parses");
     let (graph, trees) = (parsed.extract_merged_graph(), parsed.extract_module_trees());
-    let before = CALLS.load(Relaxed);
+    let before = calls();
     let change = db.store_crate(graph.expect("a graph"), &trees);
-    let calls = CALLS.load(Relaxed) - before;
+    let calls = calls() - before;
     assert!(change.expect("the crate is stored").rows > 0);
     calls
 }
@@ -73,6 +53,7 @@ fn costs_beside(others: usize) -> [usize; 2] {
 
 #[test]
 fn storing_a_crate_does_not_cost_more_beside_others() {
+    let _alone = alone();
     let (few, many) = (costs_beside(10), costs_beside(40));
     for (index, step) in ["first storing", "after a comment"].iter().enumerate() {
         let (few, many) = (few[index], many[index]);

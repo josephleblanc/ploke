@@ -9,11 +9,9 @@
 //! Note: When creating relations in tests that may be run multiple times,
 //! we use `:replace` instead of `:create` to avoid "relation already exists" errors.
 
-use crate::test_helpers::setup_test_db;
+use super::test_helpers::{self, setup_test_db};
 use cozo::{DataValue, ScriptMutability};
 use std::collections::BTreeMap;
-
-mod test_helpers;
 
 #[test]
 fn test_basic_vector_functionality() {
