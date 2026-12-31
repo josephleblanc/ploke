@@ -708,6 +708,11 @@ impl<'a> Typing<'_, 'a, '_> {
                 return Same::No;
             }
         }
+        // What can say the one that is withheld can say each part of it (R1).
+        if self.unknowns.all[number as usize].state == State::Withheld {
+            let gap = self.unknowns.all[number as usize].gap.clone();
+            self.withhold(ty, &gap);
+        }
         self.set(number, Part::Type(ty));
         Same::Yes
     }
@@ -1529,8 +1534,14 @@ impl<'a> Typing<'_, 'a, '_> {
 
     // ---- The end ----
 
-    /// No number in a goal that waits for something else is chosen (R6).
+    /// No number in a goal that waits for something else is chosen (R6). Such a goal can say each unknown in it, and so
+    /// what another goal waits for.
     fn withhold_numbers(&mut self) {
+        while self.withhold_waiting() {}
+    }
+
+    /// Says whether something new is withheld.
+    fn withhold_waiting(&mut self) -> bool {
         let mut stopped = Vec::new();
         let waiting = std::mem::take(&mut self.unknowns.waiting);
         for own in &waiting {
@@ -1552,14 +1563,14 @@ impl<'a> Typing<'_, 'a, '_> {
             }
         }
         self.unknowns.waiting = waiting;
+        let mut has_new = false;
         for (all, gap) in stopped {
             for number in all {
-                let kind = self.unknowns.all[number as usize].kind;
-                if matches!(kind, VarKind::Int | VarKind::Float) {
-                    self.withhold_one(number, &gap);
-                }
+                has_new |= self.unknowns.all[number as usize].state == State::Open;
+                self.withhold_one(number, &gap);
             }
         }
+        has_new
     }
 
     /// Nothing more comes for the unknowns of this code.
