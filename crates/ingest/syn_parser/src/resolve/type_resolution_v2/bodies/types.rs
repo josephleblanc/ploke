@@ -384,6 +384,8 @@ struct Typing<'w, 'a, 'g> {
     rule: Rule,
     /// `x as T`, looked at in the end.
     casts: Vec<(TyAt, TyAt)>,
+    /// The structs around the last field that is converted now.
+    inside: Vec<(TyAt, TyAt)>,
 }
 
 /// The lookup of an `x.name()`.
@@ -427,6 +429,7 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         unknowns: Unknowns::default(),
         rule: Rule::Equal,
         casts: Vec::new(),
+        inside: Vec::new(),
     };
     for start in &meant.roots {
         typing.start(start)?;
@@ -743,13 +746,13 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 unit
             }
             Expr::Ref { is_mut, is_raw, of } => {
-                let around = self.shape(expected.any())?;
+                let around = self.shape(expected.is())?;
                 let inner = match around.map(|ty| self.kind(ty)) {
                     Some(Kind::Reference(_) | Kind::Pointer(_)) => {
                         let inner = self.inner(around.expect("it has a kind"));
-                        match self.is_unsized(inner) && !self.is_place(*of) {
-                            true => Expected::Hint(inner),
-                            false => Expected::Is(inner),
+                        match self.is_place(*of) || self.has_size(inner)? {
+                            true => Expected::Is(inner),
+                            false => Expected::Hint(inner),
                         }
                     }
                     Some(Kind::Unknown(_)) => {
@@ -885,15 +888,6 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let length = self.table.add_const(&Const::Written(length));
         self.table
             .make(Kind::Array, &[Part::Type(of), Part::Const(length)])
-    }
-
-    /// `str`, `[u8]` and `dyn Shape`.
-    fn is_unsized(&self, ty: TyAt) -> bool {
-        match self.kind(ty) {
-            Kind::Slice | Kind::Builtin("str") => true,
-            Kind::Other(rest) => matches!(self.table.rest(rest), Ty::Object(_)),
-            _ => false,
-        }
     }
 
     /// What a macro call in the place of a value is that makes none.
@@ -1149,6 +1143,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// (`FnCtxt::check_argument_types`).
     fn args(&mut self, args: &[ExprId], callee: &Callee, expected: Expected) -> Found<()> {
         let around = self.shape(expected.is())?;
+        let is_hint = |typing: &mut Self, ty| {
+            let place = around.expect("it said what `ty` is");
+            Ok::<_, SynParserError>(
+                !typing.has_size(ty)? && typing.can_be_unsized(ty, place)? != Some(false),
+            )
+        };
         let inputs = match &callee.inputs {
             Some(inputs) if inputs.len() == args.len() => inputs.clone(),
             _ if args.is_empty() => return Ok(()),
@@ -1172,7 +1172,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.withhold(callee.output, &gap);
                 None
             }
-            Some(around) => self.tried(callee.output, around, &inputs),
+            Some(around) => self.tried(callee.output, around, &inputs).map(|wanted| {
+                let pairs = inputs.iter().zip(wanted);
+                pairs
+                    .map(|(ty, wanted)| self.changed(*ty, wanted))
+                    .collect::<Vec<_>>()
+            }),
             None => None,
         };
         // What closures take is often said by the other arguments.
@@ -1183,7 +1188,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 }
                 match &wanted {
                     // `Box::new(Lamp)` for a `Box<dyn Shape>` takes a `Lamp`.
-                    Some(wanted) if self.is_unsized(wanted[at]) => {
+                    Some(wanted) if is_hint(self, wanted[at])? => {
                         let own = self.expr(*arg, Expected::Hint(wanted[at]))?;
                         self.coerce(own, inputs[at])?;
                     }
@@ -1647,8 +1652,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                             self.expr_as(*code, ty)?;
                             ty
                         }
+                        // It is converted to what the block is, and that is not said yet (`check_expr_block`,
+                        // `rustc_hir_typeck/src/fn_ctxt/checks.rs`).
                         None => match self.expr(*code, expected)? {
-                            ty if ty == self.basic.never => self.never_comes(),
+                            ty if self.kind(ty) == Kind::Never => self.never_comes(),
                             ty => ty,
                         },
                     });

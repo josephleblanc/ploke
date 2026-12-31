@@ -11,6 +11,8 @@ use crate::resolve::impls::{Declares, Goal, Holds, Hole, Scheme, VarKind};
 
 /// How often one goal is asked. Each time one more of its unknowns is known, and there can always be new ones.
 const MAX_ASKED: usize = 64;
+/// How deep the last field of a struct is looked for in its last field.
+const MAX_INSIDE: usize = 32;
 
 /// What said the type of an unknown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -79,7 +81,7 @@ struct Waiting<'a> {
     /// Its unknowns are [`OpenId::Code`] and [`Const::Var`], with the numbers of the body.
     goal: Goal,
     /// Those in it that were not known when it was asked last, and what they were then.
-    about: Vec<(u32, State)>,
+    about: Vec<(u32, (State, VarKind))>,
     asked: usize,
     /// Whether it has to hold. If not, only a whole answer counts.
     is_sure: bool,
@@ -107,6 +109,14 @@ pub(super) struct Unknowns<'a> {
     pub(super) fault: Option<String>,
     /// The first one of the code that is read now. The earlier ones are done.
     first: usize,
+}
+
+impl Unknowns<'_> {
+    /// What can be learned of an unknown. That it is a number can decide which impl fits.
+    fn known_of(&self, number: u32) -> (State, VarKind) {
+        let own = &self.all[number as usize];
+        (own.state, own.kind)
+    }
 }
 
 /// Whether two types are the same.
@@ -492,6 +502,34 @@ impl<'a> Typing<'_, 'a, '_> {
         (same == Same::Yes).then_some(types)
     }
 
+    /// `found`, but with the unknowns of `ty` where it has only other ones for them (`only_keep_structural_changes`,
+    /// `rustc_hir_typeck/src/fn_ctxt/checks.rs`).
+    pub(super) fn changed(&mut self, ty: TyAt, found: TyAt) -> TyAt {
+        let ty = self.head(ty);
+        if ty == found {
+            return ty;
+        }
+        if let (Some(own), Some(other)) = (self.open_kind(ty), self.open_kind(found)) {
+            return match own == other {
+                true => ty,
+                false => found,
+            };
+        }
+        let (own, other) = (
+            self.table.parts(ty).clone(),
+            self.table.parts(found).clone(),
+        );
+        if self.table.kind(ty) != self.table.kind(found) || own.len() != other.len() {
+            return found;
+        }
+        let parts = own.iter().zip(other.iter()).map(|pair| match pair {
+            (Part::Type(own), Part::Type(other)) => Part::Type(self.changed(*own, *other)),
+            (_, other) => *other,
+        });
+        let parts: Vec<_> = parts.collect();
+        self.table.make(self.table.kind(found), &parts)
+    }
+
     fn go_back(&mut self) {
         let before = self.unknowns.before.take().unwrap_or_default();
         for (number, own) in before.into_iter().rev() {
@@ -712,21 +750,57 @@ impl<'a> Typing<'_, 'a, '_> {
                 self.convert_inner(from, to, false)
             }
             (Kind::Item(own), Kind::Item(other)) if own == other && self.is_convertible(from) => {
-                let types = |ty| self.table.types(ty).collect::<Vec<_>>();
-                let (own, wanted) = (types(from), types(to));
-                if let ([own, more @ ..], [wanted, others @ ..]) = (&own[..], &wanted[..])
-                    && self.head(*own) != self.head(*wanted)
-                    && let Some(same) = self.unsize(*own, *wanted)?
-                {
-                    let mut same = same;
-                    for (own, wanted) in more.iter().zip(others) {
-                        same = same.max(self.converted_as(*own, *wanted));
-                    }
-                    return Ok(same);
+                match self.convert_item(from, to)? {
+                    Some(same) => Ok(same),
+                    None => Ok(self.converted_as(from, to)),
                 }
-                Ok(self.converted_as(from, to))
             }
             _ => Ok(self.converted_as(from, to)),
+        }
+    }
+
+    /// `Box<Lamp>` to `Box<dyn Shape>`, and `Pin<Box<Lamp>>` to `Pin<Box<dyn Shape>>`: an impl of `CoerceUnsized` asks this of
+    /// the first argument, and the others are the same. `None` if it is not such a conversion.
+    fn convert_item(&mut self, from: TyAt, to: TyAt) -> Found<Option<Same>> {
+        let types = |ty| self.table.types(ty).collect::<Vec<_>>();
+        let (own, wanted) = (types(from), types(to));
+        let ([own, more @ ..], [wanted, others @ ..]) = (&own[..], &wanted[..]) else {
+            return Ok(None);
+        };
+        if self.head(*own) == self.head(*wanted) {
+            return Ok(None);
+        }
+        let tree = self.tree(from);
+        let same = match self.impls.is_around_pointer(&tree) {
+            true => self.convert_pointer(*own, *wanted)?,
+            false => self.unsize(*own, *wanted)?,
+        };
+        let Some(mut same) = same else {
+            return Ok(None);
+        };
+        for (own, wanted) in more.iter().zip(others) {
+            same = same.max(self.converted_as(*own, *wanted));
+        }
+        Ok(Some(same))
+    }
+
+    /// The same for the pointer in a `Pin`.
+    fn convert_pointer(&mut self, own: TyAt, wanted: TyAt) -> Found<Option<Same>> {
+        let (own, wanted) = (self.known(own)?, self.known(wanted)?);
+        if self.is_withheld(own) {
+            return Ok(Some(self.unclear(own, wanted)));
+        }
+        if self.is_withheld(wanted) && self.is_convertible(own) {
+            return Ok(Some(self.unclear(wanted, own)));
+        }
+        match (self.table.kind(own), self.table.kind(wanted)) {
+            (Kind::Reference(_) | Kind::Pointer(_), Kind::Reference(_) | Kind::Pointer(_)) => {
+                self.unsize(self.inner(own), self.inner(wanted))
+            }
+            (Kind::Item(a), Kind::Item(b)) if a == b && self.is_convertible(own) => {
+                self.convert_item(own, wanted)
+            }
+            _ => Ok(None),
         }
     }
 
@@ -796,7 +870,99 @@ impl<'a> Typing<'_, 'a, '_> {
             let (own, wanted) = (self.inner(own), self.inner(wanted));
             return Ok(Some(self.converted_as(own, wanted)));
         }
-        Ok((self.is_object(wanted) && !self.is_object(own)).then_some(Same::Yes))
+        if self.is_object(wanted) {
+            return Ok((!self.is_object(own)).then_some(Same::Yes));
+        }
+        match (self.table.kind(own), self.table.kind(wanted)) {
+            (Kind::Item(a), Kind::Item(b)) if a == b => self.unsize_struct(own, wanted),
+            _ => Ok(None),
+        }
+    }
+
+    /// `RefCell<Lamp>` to `RefCell<dyn Shape>`: the last field is converted, and the arguments that are not in it are the same
+    /// (`consider_builtin_struct_unsize`, `rustc_next_trait_solver/src/solve/trait_goals.rs`).
+    fn unsize_struct(&mut self, own: TyAt, wanted: TyAt) -> Found<Option<Same>> {
+        let trees = (self.tree(own), self.tree(wanted));
+        let (Some(last), Some(other)) = (
+            self.impls.last_field(&trees.0)?,
+            self.impls.last_field(&trees.1)?,
+        ) else {
+            return Ok(None);
+        };
+        // `Some(x)`: what is in an `Option` always has a size.
+        let takes = self.impls.takes_unsized(&trees.0)?;
+        if !takes
+            .iter()
+            .zip(&last.has)
+            .any(|(takes, has)| *takes && *has)
+        {
+            return Ok(None);
+        }
+        let gap = TypeGap::Written;
+        let (last_own, last_wanted) = (self.take(&last.ty, &gap), self.take(&other.ty, &gap));
+        if last_own == last_wanted {
+            return Ok(None);
+        }
+        // It leads to itself, as in [`Self::has_size`].
+        if self.inside.contains(&(own, wanted)) {
+            return Ok(None);
+        }
+        if self.inside.len() == MAX_INSIDE {
+            self.withhold_both(own, wanted);
+            return Ok(Some(Same::Maybe));
+        }
+        self.inside.push((own, wanted));
+        let found = self.unsize(last_own, last_wanted);
+        self.inside.pop();
+        let Some(mut same) = found? else {
+            return Ok(None);
+        };
+        let parts = (
+            self.table.parts(own).clone(),
+            self.table.parts(wanted).clone(),
+        );
+        for (pair, is_in_field) in parts.0.iter().zip(parts.1.iter()).zip(last.has) {
+            same = same.max(match pair {
+                (Part::Type(own), Part::Type(wanted)) if !is_in_field => {
+                    self.converted_as(*own, *wanted)
+                }
+                _ => Same::Yes,
+            });
+        }
+        Ok(Some(same))
+    }
+
+    /// Whether a value can have this type, as far as it says so: not `str`, `[u8]`, `dyn Shape` or a struct that ends in one
+    /// (`Expectation::rvalue_hint`, `rustc_hir_typeck/src/expectation.rs`). Also not if ploke does not know the end.
+    pub(super) fn has_size(&mut self, ty: TyAt) -> Found<bool> {
+        let mut ty = self.head(ty);
+        let mut seen = Vec::new();
+        // In the list of `std` in ploke, what a `Vec` holds stands for a field of it. Such a type can lead to itself, and what is
+        // behind a pointer does not count.
+        while !seen.contains(&ty) && seen.len() < MAX_INSIDE {
+            seen.push(ty);
+            let next = match self.kind(ty) {
+                Kind::Slice | Kind::Builtin("str") => return Ok(false),
+                Kind::Unknown(_) if self.is_withheld(ty) => return Ok(false),
+                Kind::Other(rest) => {
+                    let is_vague = |ty: &Ty| matches!(ty, Ty::Outside { .. } | Ty::Open(_));
+                    let rest = self.table.rest(rest);
+                    return Ok(!matches!(rest, Ty::Object(_)) && !is_vague(rest));
+                }
+                Kind::Tuple => self.table.types(ty).last(),
+                Kind::Item(_) => {
+                    let tree = self.tree(ty);
+                    let last = self.impls.last_field(&tree)?;
+                    last.map(|last| self.take(&last.ty, &TypeGap::Written))
+                }
+                _ => None,
+            };
+            match next {
+                Some(next) => ty = self.head(next),
+                None => return Ok(true),
+            }
+        }
+        Ok(seen.len() < MAX_INSIDE)
     }
 
     fn is_object(&self, ty: TyAt) -> bool {
@@ -860,6 +1026,42 @@ impl<'a> Typing<'_, 'a, '_> {
         ty
     }
 
+    /// Whether `ty` can have no known size where it is in `around`: behind a pointer, or where the parameter says `?Sized`.
+    /// `None` if it is not in it.
+    pub(super) fn can_be_unsized(&mut self, ty: TyAt, around: TyAt) -> Found<Option<bool>> {
+        let around = self.head(around);
+        let parts = self.table.parts(around).clone();
+        let kind = self.kind(around);
+        let takes = match kind {
+            Kind::Item(_) => {
+                let tree = self.tree(around);
+                self.impls.takes_unsized(&tree)?
+            }
+            _ => Vec::new(),
+        };
+        let mut found = None;
+        for (at, part) in parts.iter().enumerate() {
+            let Part::Type(part) = part else {
+                continue;
+            };
+            let own = match self.head(*part) == self.head(ty) {
+                true => Some(match kind {
+                    Kind::Item(_) => takes.get(at).copied().unwrap_or(true),
+                    Kind::Tuple | Kind::Array | Kind::Slice => false,
+                    _ => true,
+                }),
+                false => self.can_be_unsized(ty, *part)?,
+            };
+            // One place that needs a size is enough.
+            found = match (found, own) {
+                (Some(false), _) | (_, Some(false)) => return Ok(Some(false)),
+                (None, own) => own,
+                (found, _) => found,
+            };
+        }
+        Ok(found)
+    }
+
     // ---- Goals ----
 
     pub(super) fn add_goal(&mut self, goal: Goal) {
@@ -921,9 +1123,11 @@ impl<'a> Typing<'_, 'a, '_> {
             asked,
             is_sure,
         } = waiting;
-        let is_other =
-            |(number, before): &(u32, State)| self.unknowns.all[*number as usize].state != *before;
-        if asked > 0 && !about.iter().any(is_other) {
+        if asked > 0
+            && about
+                .iter()
+                .all(|(number, before)| self.unknowns.known_of(*number) == *before)
+        {
             return Ok(Asks::Again(Waiting {
                 site,
                 goal,
@@ -995,7 +1199,7 @@ impl<'a> Typing<'_, 'a, '_> {
             }
         }
         let about = self.unknowns_of(&goal).into_iter();
-        let about = about.map(|number| (number, self.unknowns.all[number as usize].state));
+        let about = about.map(|number| (number, self.unknowns.known_of(number)));
         let about: Vec<_> = about.collect();
         match reply.holds {
             Holds::Yes => return Ok(Asks::Holds),

@@ -283,8 +283,10 @@ mod lost;
         let known = KnownPackages::default().with_std(StdRecords::in_folder(records.path().into()));
 
         let db = Database::init_with_schema().expect("a database");
-        let change = parse_and_store_crate(&db, &known, folder.path()).expect("stored");
-        let messages = format_left_out(&change);
+        let mut stored =
+            parse_and_store_crate(&db, &known, folder.path()).expect("the package is read");
+        let (_, change) = stored.packages.pop().expect("the package");
+        let messages = format_left_out(&change.expect("the package is stored"));
         let start = format!("Cannot read {}: it is damaged", file.display());
         assert_eq!(messages.len(), 1, "{messages:#?}");
         assert!(messages[0].starts_with(&start), "{}", messages[0]);
