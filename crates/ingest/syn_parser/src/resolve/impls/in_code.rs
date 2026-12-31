@@ -9,8 +9,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use ploke_mbe::{Edition, is_reserved};
-
 use super::{
     Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
     lower::internal,
@@ -23,7 +21,7 @@ use crate::{
         bodies::BodyOwnerId,
         code::{
             Block, BlockId, Code, Expanded, Item, ItemKind, MacroCall, NotExpanded, Path,
-            PathStart, Root, TypeRef, TypeRefId,
+            PathStart, Root, TypeRef, TypeRefId, lower::calls_without_impl,
         },
         graph::GraphAccess,
         nodes::{AnyNodeId, AsAnyNodeId, ImplNode, ImplNodeId, TypeDefNode},
@@ -88,6 +86,9 @@ pub(super) struct InCode {
     hidden: Vec<Hidden>,
     /// Where any impl can be, as nobody knows what is there, with the number of the package.
     unread: Vec<(usize, Within)>,
+    /// Code with an attribute that is not read, on an item or a part of one. It can make a trait for this code, or give one more
+    /// items.
+    open_traits: Vec<(usize, Within)>,
     packages: usize,
 }
 
@@ -109,6 +110,7 @@ impl InCode {
             in_impls: HashSet::new(),
             hidden: Vec::new(),
             unread: Vec::new(),
+            open_traits: Vec::new(),
             packages: graphs.len(),
         };
         for (package, graph) in graphs.iter().enumerate() {
@@ -144,6 +146,10 @@ impl InCode {
             || items.any(|item| matches!(item.kind, ItemKind::Unread))
         {
             self.unread.push((package, Within::Code(code.owner)));
+        }
+        if code.attributes.iter().any(|one| one.is_open) {
+            let within = Within::Code(code.owner);
+            self.open_traits.push((package, within));
         }
         let names = |items: &[Item]| {
             let names = items.iter().filter_map(|item| item.name);
@@ -267,7 +273,8 @@ impl InCode {
         let hidden = hidden
             .map(|hidden| format!("{:?} {:?} {}", hidden.of, hidden.names, hidden.has_unread));
         names.extend(hidden);
-        names.extend(self.unread.iter().map(|unread| format!("{unread:?}")));
+        let unread = self.unread.iter().chain(&self.open_traits);
+        names.extend(unread.map(|unread| format!("{unread:?}")));
         names
     }
 
@@ -296,7 +303,8 @@ impl InCode {
     /// Why there can be a trait that the code of `owner` has in scope. One that is made in a function is only in scope there,
     /// but in the block of a const there can be functions too.
     pub(super) fn unread_beside(&self, owner: CodeOwner) -> Option<Doubt> {
-        let unread = self.unread.iter().filter(|(package, _)| *package == 0);
+        let unread = self.unread.iter().chain(&self.open_traits);
+        let unread = unread.filter(|(package, _)| *package == 0);
         let beside = unread
             .map(|(_, within)| within)
             .find(|within| match within {
@@ -572,34 +580,22 @@ fn can_make_impl(code: &Code, call: &MacroCall) -> bool {
 /// Whether an expression, as it is written, can have an impl in it: in a block, or in what a macro makes. Of a macro of the
 /// package, its rules tell.
 fn can_have_impl(text: &str, graph: &ParsedCodeGraph) -> bool {
-    let has_impl = |text: &str| words_in(text).any(|(word, _)| word == "impl");
-    let calls = |text| words_in(text).filter(|(_, is_called)| *is_called);
-    has_impl(text)
-        || calls(text).any(|(name, _)| {
-            let same = graph.macros().iter().filter(|node| node.name == name);
-            let mut rules = same.map(|node| node.body.as_deref()).peekable();
+    // The last name of each call, or `None` if there can be an impl beside them.
+    let calls = |text: &str| {
+        let calls = calls_without_impl(text.parse().ok()?)?.into_iter();
+        let names: Option<Vec<_>> = calls.map(|(mut path, _)| path.pop()).collect();
+        names
+    };
+    calls(text).is_none_or(|names| {
+        names.iter().any(|name| {
+            let same = graph.macros().iter().filter(|node| node.name == *name);
+            let mut rules = same
+                .map(|node| node.body.as_deref().and_then(calls))
+                .peekable();
             rules.peek().is_none()
-                || rules.any(|rules| {
-                    rules.is_none_or(|rules| {
-                        has_impl(rules) || calls(rules).any(|(other, _)| other != name)
-                    })
-                })
+                || rules
+                    .any(|others| others.is_none_or(|others| others.iter().any(|own| own != name)))
         })
-}
-
-/// Each word with whether a `!` for a macro call stands after it. In `if !a` it is for no call, but in `r#if!(a)` it is.
-fn words_in(text: &str) -> impl Iterator<Item = (&str, bool)> {
-    let is_part = |c: char| c.is_alphanumeric() || c == '_';
-    let words = text.split(move |c: char| !is_part(c));
-    words.filter(|word| !word.is_empty()).map(|word| {
-        // Both are parts of the same text.
-        let start = word.as_ptr() as usize - text.as_ptr() as usize;
-        let after = text[start + word.len()..].trim_start();
-        let is_name = text[..start].ends_with("r#") || !is_reserved(word, Edition::E2015);
-        (
-            word,
-            is_name && after.starts_with('!') && !after.starts_with("!="),
-        )
     })
 }
 

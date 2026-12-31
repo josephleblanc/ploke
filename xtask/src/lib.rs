@@ -56,6 +56,30 @@ pub mod error;
 /// Minimal command trait shared by clap subcommands.
 pub mod executor;
 
+// The other commands, which `main.rs` starts
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod clean_target;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod compare_rustc;
+#[cfg(feature = "body_uses")]
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod count_calls;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod google_rpm;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod measure;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod profile_ingest;
+#[cfg(feature = "body_uses")]
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod reach;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod read_packages;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod std_record;
+#[allow(missing_docs, elided_lifetimes_in_paths)]
+pub mod unresolved;
+
 // Re-export commonly used types for tests and consumers.
 pub use context::CommandContext;
 pub use error::PARSE_FAILURE_DIAGNOSTIC_HINT;

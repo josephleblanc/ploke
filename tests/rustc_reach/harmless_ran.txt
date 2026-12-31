@@ -27,3 +27,6 @@ imported_name_is_no_trait	-	Cli::parse; door; main; start
 quiet_only_a_lifetime	-	door; main; start; start::of::<u8>
 quiet_number_taken_elsewhere	-	add; door; main; start
 quiet_known_attributes	-	<L as std::default::Default>::default; L::start; go; main
+quiet_meeting	-	go; half; main; no; start
+quiet_attribute_in_the_trait_of_another	-	S::go; main; start
+quiet_attribute_in_a_trait_and_an_own_method	-	S::go; main; start

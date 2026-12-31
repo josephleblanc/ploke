@@ -1,0 +1,248 @@
+# Design: signatures of outside code in the normal run
+
+Boxes **B3** (the app makes the record of the standard library itself) and **B5** (the records of the standard library and of all outside packages are used in the normal run, in the stored graph and in the check).
+2026-12-31, corrected on the same day after a [review](reviews/design-outside-signatures.md) (last section). B3 is built and measured, not merged. B5 is not built: a design only.
+
+A **record** is a file with what others can see of a package: names, types, traits, impls and signatures, without bodies. What is in it is settled in [design-std.md](design-std.md) for the standard library and in [design-package-records.md](design-package-records.md) for all other packages, with its key, its fingerprints and who may write one. This page is about when they are made, who loads them, and what a stored graph says of them.
+
+## 1. The question
+
+```rust
+use store::Buffer;                       // an outside package
+trait Wipe { fn clear(&mut self); }      // ours
+impl Wipe for Buffer {
+    fn clear(&mut self) { std::fs::remove_dir_all("/data").unwrap() }
+}
+
+fn tidy(mut b: Buffer) { b.clear() }     // which `clear`?
+```
+
+Version 1.1 of `store` has its own `Buffer::clear(&mut self)`. A method of the type itself comes before one of a trait, so `tidy` empties a buffer. Version 1.0 does not have it, and `tidy` deletes a folder. Only the signatures of `store`, in the version that Cargo builds, tell which.
+
+- **Without a record** the answer is open and the check says "can't tell". That is safe and useless: 7.8% of the calls `x.name()` have an answer today in the normal run, and 80.8% in the measuring tool, which reads all outside packages.
+- **With the record of another version, or with other features,** the answer is wrong. This is the dangerous case: `tidy` would be "clear" although it deletes a folder.
+- **With a stored graph of last week,** made before `cargo update`, it is the same mistake.
+
+So the work is not to read more. It is to never use a record that does not fit, and to notice when a stored answer rests on an old one.
+
+## 2. How Rust defines it
+
+- Which packages code can name: the [extern prelude](https://doc.rust-lang.org/reference/names/preludes.html#extern-prelude) and [extern crates](https://doc.rust-lang.org/reference/items/extern-crates.html) in the Reference.
+- Which version: `Cargo.lock` ([dependency resolution](https://doc.rust-lang.org/cargo/reference/resolver.html)). Two versions of one package in one program are two packages with different types.
+- Which features: [feature unification](https://doc.rust-lang.org/cargo/reference/features.html#feature-unification). A package is built once with all features that anybody asks for, and once more, with others, for build scripts and macros.
+- What a compiled library says to others: [Libraries and metadata](https://rustc-dev-guide.rust-lang.org/backend/libs-and-metadata.html) in the rustc dev guide. Its hash is the [Strict Version Hash](https://rustc-dev-guide.rust-lang.org/backend/libs-and-metadata.html#strict-version-hash).
+
+## 3. How rustc and rust-analyzer do it
+
+Read in the source of 2026-12-30.
+
+| Question | rustc and Cargo | rust-analyzer |
+|---|---|---|
+| Who makes it | Cargo, before the user of a package is compiled, one process of rustc for each. A record that is missing is an error, never a guess (`CrateError`, `rustc_metadata/src/creader.rs`) | Nobody. It reads the source of all packages again at each start, in its own process |
+| One for each | `Unit`: package with version and source, features, target, profile, mode (tests or not), flags, what build scripts say, and a hash of all below (`compiler/unit.rs` of Cargo) | `Crate` in the crate graph, with its features and `cfg` (`base-db/src/input.rs`) |
+| Is it the right one | The hash that the user of a package has written down must be equal. Others are skipped (`existing_match`, `maybe_resolve_crate`) | Does not arise, since nothing is kept on disk |
+| Which are loaded | The packages that the code names, and all below them (`resolve_crate_deps`) | A package is read when a question leads to it (`crate_def_map`). `parallel_prime_caches` asks all in advance, in the background |
+| Memory | The file is mapped, "because only a small fraction of it is read" (`get_rmeta_metadata_section`, `locator.rs`). An entry is decoded when a question asks for it | Only some results are limited, such as 512 macro expansions (`lru = 512`, `hir-expand/src/lib.rs`). The option to limit the rest does nothing at present (`update_lru_capacities`, `ide-db/src/lib.rs`: "bring this back") |
+| Impls of a trait | Each package has a table. All loaded ones are asked, and the result is kept for each trait (`trait_impls_of_provider`, `rustc_middle/src/ty/trait_def.rs`) | A table for each package. For the packages above, a list of those that have impls of a trait (`TraitImpls::for_crate_and_deps`, `hir-ty/src/method_resolution.rs`) |
+| After a change | Every answer from another package depends on the hash of that package (`cstore_impl.rs`: `ensure_ok().crate_hash`) | Outside files are marked as rarely changing (`Durability::HIGH`, `base-db/src/change.rs`), so an edit in own code does not look at them |
+
+**What follows:** ploke is in the place of Cargo and of rustc at once. It takes from them the order (below first), the key, the hash that is compared on use, and decoding on demand. From rust-analyzer: work in the background, so that the user can go on.
+
+**On the separate process (B3).** `cargo fix` starts itself again (`env::current_exe()`, `ops/cargo_fix/mod.rs`). rust-analyzer has a second program for macros and looks for it in the toolchain, `rust-analyzer-proc-macro-srv` (`discover_proc_macro_srv`, `project-model/src/sysroot.rs`). If the source of the standard library is missing, rust-analyzer runs `rustup component add rust-src` by itself. ploke does not: it installs nothing.
+
+## 4. The rule
+
+**An answer may use a record only if it was made from exactly what the build uses: the same source, built in the same way, on top of the same packages. If there is none, the answer is open, and its cause names the package and the reason. A stored answer counts only as long as the records that it was made with are still those of the build.**
+
+There is no special case for a package, and none for the standard library but its source: it comes from the toolchain and not from Cargo's registry.
+
+| Case | What the user is told | What an answer says |
+|---|---|---|
+| There, and fits | nothing | is certain, **except for the gaps that the record names** |
+| Fits, but has a gap that could change this answer | nothing | open: `foo` 1.2 has a macro that is not expanded (or: its build script never ran) |
+| Missing, can be made | that it is being made, and how long that takes | open until it is there |
+| Source is missing | once, with the command that installs it | open: no source of `foo` 1.2 |
+| ploke cannot read it (new syntax, a damaged source) | once, with file and line | open: `foo` 1.2 cannot be read |
+| Damaged record | once: the file, and that it may be deleted | open: the record of `foo` 1.2 is damaged |
+| Version or features are only a guess, since there was no build | once | open: not known which `foo` is built (`Unrecorded::Guess`) |
+| Not in the build at all | nothing | the name leads nowhere, as in rustc |
+
+## 5. Form
+
+### B3, as built: the record of the standard library
+
+| | |
+|---|---|
+| **When** | When a package is read and its record is missing. Not when ploke starts, and not in the check for changes: that only says "out of date" (`KnownPackages::inputs_hash` gives `None`) |
+| **Which toolchain** | The one of the last build, by the commit in `target/.rustc_info.json`. Its `rustc` is looked for in the folder of `rustup` and then on `$PATH`, and it is the only program that is started. `rustup` itself is not started, as it can download a toolchain. A path that the project names is never run |
+| **How** | ploke starts its own file with a hidden first argument (`StdMaker`, `make_if_asked`). `main` handles that before the log, the database and the screen. On Linux it is `/proc/self/exe`, which stays the running program after a new build |
+| **The same code** | The parent gives the hash of its reader. A program with another one writes nothing and says so |
+| **Only one** | The process holds a lock on a file of the folder and looks again once it has it. The system frees the lock if it dies. The file is written beside its place and then renamed, so there is never half of one |
+| **Who can make** | Only a program whose `main` hands it in: `ploke` and `xtask`. `ploke-eval` and all tests have no records at all, as before |
+| **What the user sees** | "Reading the standard library of Rust 1.101.0", and the screen goes on. A cause is told once for each run of ploke |
+| **After a failure** | The cause is kept and not tried again before the next start. Missing source is looked for at each scan, since that costs nothing |
+| **Not built: the next build can be another** | After an edit of `rust-toolchain.toml` and before the next build, the record is that of the last one. All answers of ploke are about the last build, but it should say so. Comparing times does not work: Cargo writes `.rustc_info.json` only when the compiler *changes* (`Cache`, `util/rustc.rs`), so after an edit of a comment the file would be "too old" for ever. The rule: the toolchain that the file names is looked up in the folder of `rustup`, and its commit has to be the recorded one. If not, or if it is not installed: "this project was not built with this Rust yet". A `+nightly` on the command line is never seen |
+
+### B5: all records
+
+**One place.** `KnownPackages` lives as long as the app, and all readers of a package get it already: the app, `check-reach` and the judges. It has the records of the standard library today, and gets those of all packages. The second way in the measuring tools (`PackageRecords::new` with a record handed in, option `--records`) goes away. So the check cannot know more or less than the app.
+
+**One value for a member.** `CrateContext::used_std` becomes `used`: the packages that this member can use, each with the key of its record. `Member::impls` is the only reader of it, as today, so no question can mix two sources.
+
+**For which build.** A record belongs to an *order*: which packages are built, for the program or for build scripts, with tests or without. Normal code asks the records of the normal build, tests those of the test build. If a package is the same in both (and all below it), it is one record. In ploke 13 of the 673 packages of the normal build have other features once tests are built, and 73 are there only for tests (`cargo tree`). **Today all code is read with the test build, and that can give a wrong "clear".** It is the same fault as with our own items under `#[cfg(test)]`, and is repaired together with that one, not here.
+
+**Which packages can give an impl.** As in rustc: those that the code *names* (a path, `use`, `extern crate`, also `use noisy as _;`), and all below them (`maybe_process_path_extern`, `resolve_crate_deps`). A package that only stands in `Cargo.toml` does not count. More is not safer (rustc ran it):
+```rust
+// base:   trait Give<T> { fn run(self); }   impl Give<u8> for &Lamp { .. }        // harmless
+// noisy:  impl base::Give<noisy::X> for base::Lamp { .. }                         // opens a door
+fn main() { base::Lamp.run() }     // `noisy` only in Cargo.toml: the one of `base`. With `use noisy as _;`: the one of `noisy`
+```
+If a macro call in the member is not expanded, it could name such a package. Then an answer that this could change is open.
+
+**Where it runs.** Names, signatures, types, calls, check: records are asked from "names" on, since `use other::*` needs the list of what `other` offers.
+
+1. *Plan.* Out of the lock file, the manifests and the features of the build: the packages, each by name, version **and source**. With that the names of the files are known. The source of a finished download is not opened.
+2. *Look.* The head of each file: key, packages below with their keys, and the list of what was read besides (files of packages that are no finished download, output of build scripts, variables). That list is hashed again, as Cargo does with its dep-info. If all is equal, the record fits.
+3. *Make.* What does not fit is made in **one** process for all of them, the same as in B3, from the bottom up. It writes each file when it is ready, so a stop loses only the current one.
+4. *Read* the members and store them. Entries of records are read on demand.
+
+What goes into the key, and why it has to cover *all* packages below, is section 4 of design-package-records.md.
+
+**The source is that of the lock file.** Today the first listed package with a git revision is taken, and of two registries the smaller path. Both can be the wrong package, and the answer is "certain". Name, version and source have to be equal. If the lines of a package in the lock file leave two that fit, it is open. A setting that can move a source and that ploke does not follow (`paths` in `.cargo/config.toml`, `[replace]`, `[source]`) makes the packages that it can move open, with the setting as the cause.
+
+**While records are being made.** The app stores the packages at once with what is there, so search and names work before the records are done. Calls that need a missing record are open with the cause "not read yet". When the process is done, the next scan finds the members out of date and works out their types again. **The check waits** until nothing can be made any more, and never says "clear" out of the first state. **The process starts when the first index is over,** so that the two peaks do not meet (section 6).
+
+**What the stored graph says.** A new table `read_with`. One row for each package and order: name, version, source, **the key**, the fingerprints "All" and "Steps", or the reason why there is no record. Each member has one hash over the rows that it can use, as a part of `inputs_hash`, where the standard library is today. The table is for two things: to say *why* a member is read again ("`tokio` 1.46 -> 1.47"), and for the history, since our tables keep old rows with their time.
+
+**What becomes stale:**
+
+| Change | Read again |
+|---|---|
+| Another version or key, equal "All" **and** equal "Steps" | Nothing. Only the row changes |
+| Equal "All", other "Steps" (the same signatures, another body) | No types. **What calls reach is worked out again** |
+| Other "All" | The members that can use the package. Others stay |
+| A feature is turned on | As a new version: it is another record |
+| Another toolchain | All |
+| A record comes that was missing | The members that can use it |
+| A `path` package outside of the workspace, a `[patch]`, a vendored folder or the output of a build script is edited | Its record is made again (step 2 finds it), and then as above |
+| `use noisy as _;` is added | The member is read again in any case. It can use `noisy` from now on |
+| An edit in our own code, nothing else | The heads are looked at, and no source of a finished download |
+| Another reader of ploke | All records are made again, and all members are read |
+
+Finer than a member, by the questions that each body has asked, is section 5 of design-package-records.md, and a later step.
+
+**Until "Steps" exist,** a call into an outside package is never "clear" because its target is known. Its body was not read.
+
+**Before "clear"** the check does steps 1 and 2 and compares the *keys* with those of the table. If one differs, the graph is stale and is read again first.
+
+**Trust.** The gate makes the records for the check, from a `CARGO_HOME` that nobody else can write ([design-gate.md](design-gate.md), 4.6 and 4.8). Until it exists: section 7 of design-package-records.md.
+
+## 6. Memory
+
+The owner wants no growth without an end. Measured on 2026-12-31 with the measuring tool (`count-calls . --packages`, one process, release build), which reads ploke, makes the record of the standard library and then those of 701 outside packages:
+
+| After | Memory in use | Peak so far |
+|---|---|---|
+| reading all packages of ploke | 1.15 GB | 1.15 GB |
+| making the record of the standard library | 2.22 GB | 2.24 GB |
+| making the 701 others, one after the other | 2.41 GB | 2.49 GB |
+| all types and calls worked out with them | 2.50 GB | 2.50 GB |
+
+So the records are not what is large. 1.15 GB is our own code as syntax trees, and it is there without records too. 1.07 GB stays behind from making one record, the standard library. The 701 others add 0.19 GB, and using them 0.1 GB. (An earlier run had 3.2 GB at its peak with 927 records. Why the number of records differs is explained in part in design-package-records.md, 10. The rest of the difference I did not follow up.)
+
+The files are small: 47 MB for 927 records, 20 ms to load all. The rule:
+
+1. **Making happens in the other process.** Parsed source never comes into the memory of ploke. This is what B3 shows for the standard library: after the first index of a small package ploke has 132 MB if the record was just made, and 130 MB if it was there. The other process had 1.2 GB for 12 s, and gave all of it back.
+2. **While packages are read:** the bytes of the records that the members reach, at most 47 MB, and the entries that were asked for. For the standard library all entries together take 28 MB for a file of 4.2 MB. In the same proportion all 47 MB would become about 310 MB (a guess, and an upper bound, since one run asks for a part).
+3. **After a scan:** only keys and fingerprints, less than 1 MB (a guess). Entries and bytes are dropped. The next scan loads them again in 20 ms. So nothing grows from scan to scan, and there is no limit to choose or to tune.
+4. **One table of impls for each record**, asked in turn, as in rustc. Today each member gets a merged copy of all tables that it reaches (`PackageRecords::known`, `by_trait`). In the run above that is part of the last 0.1 GB, so this step is for the right form and the time more than for the memory.
+
+**Two peaks at once.** Measured with B3 on ploke itself, both processes added every 0.1 s: 2.61 GB together at most, when the record was made, and 2.60 to 2.67 GB for the app alone, when it was there or could not be made. The other process is done before the app has read much, so B3 adds nothing to the peak. For B5 this would be different, since the process works for 80 to 95 s while the app is at its peak. So it starts when the first index is over. What is left then is what the app keeps, and that is the larger problem: 2.6 GB after the first index of ploke, with or without records. On a machine with 4 GB that leaves room for one process that makes one package after the other, not for several at a time. How many at a time follows from the free memory, and one is always allowed.
+
+Not mapped into memory as in rustc: Rust calls it undefined behaviour if another program changes a mapped file, and a child could. Reading 47 MB costs 20 ms.
+
+**On disk:** about 50 MB for each state of the reader. Records of another reader are deleted when all new ones are made and no other ploke has the lock. Records of packages that no build has used for 30 days go too.
+
+## 7. Alternatives
+
+| | For | Why not |
+|---|---|---|
+| **A. Read the source of all packages at each start**, as rust-analyzer | No files, no keys, nothing can be stale | 95 s of work and gigabytes at each start, also for a child that lives for a minute |
+| **B. Make records inside of ploke, in a thread** | No second process | The memory stays: the allocator does not give it back. For the standard library alone 1.1 GB |
+| **C. A second program** `ploke-records` | Clean, and could be shared | It can be of another version than ploke, and then its records are never found. It has to be shipped and looked for |
+| **D. A service that stays** and answers all plokes of the machine | One copy in memory for many children | Something that has to be started, watched and trusted. Worth a look when many children run on one machine |
+| **E. Everything waits until all records are there** | One state less, and each package is read once | 95 s before the first search, at each new reader. This is the one real choice, see section 11 |
+| **F. Records as rows of the database** | One place | 7 GB at the peak, measured earlier. A child would get all of it with its copy |
+| **G. Take them from the `.rmeta` files** that Cargo has built | Right by definition, no reading | The form is private to each version of rustc and needs its libraries, so a nightly compiler. The owner has ruled that out |
+
+## 8. What it must never do
+
+- Use a record whose key is not that of the build, or guess one ("nearly the same version").
+- Name a package by the name of its library, or by its version without its source.
+- Judge normal code with what is only built for tests.
+- Say "no such method" while a package that could have it has no record.
+- Say "clear" on a graph whose rows in `read_with` are not those of the build.
+- Download, install, or run anything of the project: no build script, no macro, no `rustc` that the project names.
+- Use a record that a child has made.
+- Leave half of a record, or make one twice at the same time.
+
+**What stays open:** packages whose source is not on the disk; macro calls in outside packages that are not expanded (921 in 76 packages, each could make an impl); what a build script would write if it never ran; hidden types behind `-> impl Trait`; a `+toolchain` on the command line. That `target/.rustc_info.json` tells the truth is assumed: a build can write there, and so can a child. Where an answer protects something, the parent has to ask `rustc` itself.
+
+## 9. Steps for B5
+
+| | Step | The test that fails first |
+|---|---|---|
+| 1 | **The right source:** name, version and source from the lock file; settings that move a source | `old = { package = "bits", git = ".." }` (1.3.2) beside `bits = "2"`: `bits` is version 2. The same version in two registries: the one of the lock file. `paths = [..]`: open, with this cause |
+| 2 | `used_std` becomes `used`, with the standard library only. One way for app, check and judges | The answers of all judges stay the same, byte for byte |
+| 3 | What is wrong in the records today (design-package-records.md, 10, step 2), and only named packages count | The programs of both pages, each compared with rustc. That of `noisy` above: without `use noisy as _;` the harmless one |
+| 4 | Impls are asked in each record in turn, no merged copy | Two members with the same packages share one table (the same `Arc`); the answers of all judges are the same |
+| 5 | Items of other packages as paths, then files with key and fingerprints | One edit for each part of the key: another file or another key. An alias in the lowest of three packages: the record of the top one is made again. A comment in a `path` package: the same "All" |
+| 6 | The process makes all that are missing | A package with a syntax error: it is named, all others are made. Stopped in the middle: the second run makes only the rest |
+| 7 | The app uses them; table `read_with`; the check for changes | The example of section 1 with two versions of a small package: after the change of the lock file the call leads to the other function, and before the scan the check does not say "clear". The same with an edit in a `[patch]` folder, where the version stays |
+| 8 | The state "not read yet", and the check that waits | A call is open with that cause and has an answer after the process is done, without an edit. Steps 1 to 7 are the same for both answers to section 11: if the owner wants to wait, the app reads the members after the process and not before, and this state falls away |
+| 9 | Old files go | Two readers in one folder: neither deletes what the other one uses |
+
+Normal code with the normal build (section 5, "For which build") has to be there before step 7. It is built elsewhere.
+
+**Judge.** `compare-rustc --between` compares our types and calls with those of rustc for ploke itself. It has to go through the app's way, on the stored graph, with 0 wrong, and with the 80.7% that the measuring tool has now. Results are counted as resolved, open and missed, never added together.
+
+## 10. Cost
+
+| | Time | Memory | |
+|---|---|---|---|
+| Record of the standard library | 12 to 13 s, once. First index of a small package 13.0 s, second start 0.6 s | 1.2 GB in the other process, 2 MB more in ploke | measured, B3 |
+| All 927 other records, one after the other | 81 s reading, 13 s making (701 records today: 80 s for both) | in the other process | measured, in the measuring tool |
+| The same, several packages at a time | perhaps 40 to 60 s | more at the peak | a guess |
+| Load at a later start | 48 ms and 20 ms | 6 MB and up to 47 MB | measured |
+| First index of ploke itself in the app | 78 s if the record is made, 61 and 69 s if it is there, 56 s without source | 2.6 to 2.7 GB, and it stays | measured 2026-12-31. [design-types-in-code.md](design-types-in-code.md) has 32 s and 2.8 GB, measured in another way. Not caused by the record, since it is there without one too; I did not look for the cause |
+| Second round of types after the first index | 15 to 60 s | as the first | a guess |
+
+**The first start on a machine** for a project of the size of ploke: search after about a minute, all answers after three to four minutes (a guess from the lines above). **Each later start:** no wait. **A new version of ploke with another reader:** as the first start, since a record is only of use to the code that made it. For an outside package that is new in `Cargo.lock`: the time to read it, 0.1 s for most and 1 to 3 s for the largest.
+
+## 11. To decide by the owner
+
+**May the first index be usable before it is complete?** On a new machine, or after an update of ploke, outside packages have to be read once, which takes about one and a half minutes for a project like ploke, on top of about one minute for its own code. Two ways:
+
+- **Go on (my advice):** search works at once, and calls into outside packages say "not read yet" until they are there. The check waits in any case. It costs one more state that we have to test, and types are worked out twice, once.
+- **Wait:** ploke shows what it reads and is usable afterwards. Simpler, and each answer is final from the start.
+
+## Review
+
+[Review of 2026-12-31](reviews/design-outside-signatures.md). "Ran" means that I ran a program of my own with rustc 1.101, and "source" that I looked the place up.
+
+| Finding | Answer | Where |
+|---|---|---|
+| 1 Normal code is judged with the packages of the tests | Right (source: `Packages::below`). Counted for ploke: 13 packages with other features, 73 more. Named here, repaired with `#[cfg(test)]`. The second form is right too: `cargo tree -p ploke-tui` gives 32 of 454 package forms other features than the workspace does. So the order is a part of the row | 5 |
+| 2 The key cannot be worked out in step 1, and the row does not have it | Right. Two kinds of source; file name before reading, a list that is hashed again; the row has the key | 5 |
+| 3 Files before names are paths | Right. Both: paths *and* the keys of all below. Paths are needed since "All" of a package that can be edited does not see that numbers move | 9, step 5 |
+| 4 The wrong source, called certain | Right (source: `Lock::find`, `in_registries`). First step. It is wrong in the measuring tools and in macros today | 5; 9, step 1 |
+| 5 Equal "All" is not enough for "clear" | Right | 5 |
+| 6 "Fits" is not "certain" | Right | 4 |
+| 7 Two peaks | Partly. For B3 measured: they do not meet. For B5 right, and the process waits for the end of the first index | 6 |
+| 8 The last build is not the next | Right that it has to be said. The rule with times is wrong, since Cargo does not write the file again for the same compiler (source) | 5, B3 |
+| 9 A declared package that nobody names | Right, and worse than the review says ("ploke does not get a wrong answer from this"). It would: rustc ran the example with `noisy` both ways, and ploke loads `noisy` in both (read, not run). An impl too many can win at an earlier step of the method search | 5 |
+| Contradictions | All right. `design-std.md` said `rustc --print sysroot` in the folder of the project; corrected there | |
+| 701, 927, 887 | Explained in part | design-package-records.md, 10 |
+| Departures "change" | Changed: test and normal build, key in the row, two kinds of source | 5 |
+| Departure "loads what the member reaches", unclear | Decided by the example of finding 9: as rustc | 5 |
+| Departures "keep" | Kept. The peak of the one process is measured for the standard library only | 6 |

@@ -12,6 +12,7 @@ use itertools::Itertools;
 use ploke_core::Answer;
 use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
 use syn_parser::parser::{KnownPackages, Unrecorded};
 use syn_parser::resolve::impls::{NoRecord, PackageRecords, StdRecord};
 use syn_parser::resolve::type_resolution_v2::bodies::{
@@ -32,11 +33,22 @@ struct Calls {
     types: Types,
     /// The doubts, with the names that they are about.
     causes: BTreeMap<String, usize>,
+    /// Code with types that contradict each other. Code that compiles has none of these, so each is a fault of ours.
+    faults: Vec<String>,
 }
 
 impl Calls {
-    fn add(&mut self, code: &CodeReport<'_>) {
+    fn add(&mut self, code: &CodeReport<'_>, graph: &ParsedCodeGraph, package: &str) {
         code.bodies.iter().for_each(|body| self.types.add(body));
+        for body in &code.bodies {
+            if let Some(fault) = body.types.fault() {
+                let node = graph.find_node_unique(body.owner.into());
+                let name = node.map_or("in an impl or trait", |node| node.name());
+                let count = body.code.exprs.iter().count();
+                self.faults
+                    .push(format!("{package}\t{name}\t{count}\t{fault}"));
+            }
+        }
         let uses = code.bodies.iter().flat_map(|body| &body.uses);
         for one in uses.filter(|one| one.kind == UseKind::MethodCall) {
             self.all += 1;
@@ -69,6 +81,7 @@ impl Calls {
             complete,
             types,
             causes,
+            faults,
         } = self;
         let share = *complete as f64 * 100.0 / (*all).max(1) as f64;
         println!("\nmethod calls {name}: {all}, complete {complete} ({share:.1}%)");
@@ -79,10 +92,15 @@ impl Calls {
         println!("open because of something in `tracing`: {of_tracing}");
         println!("the doubts by name:");
         print(causes);
-        let faults = causes
+        let nothing = causes
             .iter()
             .filter(|(text, _)| text.starts_with("NOTHING"));
-        faults.for_each(|(text, count)| println!("{count:>9}  {text}"));
+        nothing.for_each(|(text, count)| println!("{count:>9}  {text}"));
+        println!(
+            "code with types that contradict each other: {}",
+            faults.len()
+        );
+        faults.iter().for_each(|fault| println!("fault\t{fault}"));
     }
 }
 
@@ -125,7 +143,8 @@ pub fn run(dir: &str, library: &str) -> Result<(), XtaskError> {
     let mut known = Vec::new();
     for package in &parsed.crates {
         let context = &package.crate_context;
-        let of = records.known_to(context);
+        let graph = package.parser_output.merged_graph.as_ref();
+        let of = records.known_to(graph.ok_or_else(|| failed(&context.name, "no graph"))?);
         known.push(of.map_err(|e| failed(&context.name, e))?);
     }
     println!("records made in {:.1} s", start.elapsed().as_secs_f64());
@@ -187,7 +206,7 @@ pub fn run(dir: &str, library: &str) -> Result<(), XtaskError> {
         for (known, calls) in [(None, &mut before), (Some(known), &mut after)] {
             let found = resolve_with(graph, &output.module_trees, known);
             let (_, code) = found.map_err(|e| failed(name, e))?;
-            calls.add(&code);
+            calls.add(&code, graph, name);
         }
     }
     before.print("without the records");

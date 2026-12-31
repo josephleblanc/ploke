@@ -75,7 +75,7 @@ missed them, which caused F61.
 - `Contains` stops at a `mod foo;` line and does not continue into the file. About 15 queries in `ploke-db` climb `Contains` until
   they reach a file, and rely on this. The link from the line to its file is a different relation.
 - A trait's `type Item;` without a default has a node without a type. Its bounds are kept on the trait, with the position and name of the item.
-- Items inside executable code are not modelled: function bodies, closures, and blocks deeper in the value of a const or static (ADR-024). Items directly in the block that is the value are.
+- Items inside executable code have no nodes: function bodies, closures, and blocks deeper in the value of a const or static (ADR-024). Items directly in the block that is the value are.
 - A `use` line counts in a module and in the block of a const or static. Elsewhere it is ignored, since what is around it is not modelled either (archived phase 2 note 9).
 
 ### IDs
@@ -180,12 +180,12 @@ Rules 4, 5, 10, 11 and 12 can become tests that run on any crate. I would start 
 Reasons are in the Claude doc of this guide, under "Deliberate choices".
 
 - Each file is parsed alone, in parallel.
-- Function bodies are not modelled (ADR-024).
+- Function bodies have no nodes (ADR-024). What their code names and calls is stored since 2026-12-30, one row for each item with code (`body`).
 - Items under `cfg(test)` are always kept (ADR-021).
 - All targets share one graph, with a module tree each. By default the database does not record which target has which item.
 - Impls with the same header are numbered (KL-001, F51). Your note prefers a logical impl that joins several blocks and keeps each distinct.
 - `Self`, primitives, built-in and external types are never link targets.
-- Dependencies are not linked (ADR-003).
+- Dependencies from outside are not linked (ADR-003). Members of one workspace are, since 2026-12-30.
 - Macro expansion is a later pass, not part of the visitors.
 
 ## 7. Unconfirmed

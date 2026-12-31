@@ -6,7 +6,7 @@
 //! work. Before Cargo compiles anything, it logs the folder of every unit, whether that has to be compiled again or not.
 //! So this takes seconds, also right after an edit.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fs::{self, File, TryLockError};
 use std::io;
@@ -138,6 +138,19 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         let (count, size) = (folders.len(), bytes / 1_000_000);
         println!("{done} {count} folders of {what}, {size} MB");
     }
+    let programs = old_programs(&profiles, &folders, since)?;
+    let mut bytes = 0;
+    for program in &programs {
+        bytes += fs::metadata(program)?.len();
+        if !dry {
+            fs::remove_file(program)?;
+        }
+    }
+    println!(
+        "{done} {} programs, {} MB",
+        programs.len(),
+        bytes / 1_000_000
+    );
     println!("kept {} folders of build", kept.len());
     fs::write(reserve, vec![0; RESERVE.1])?;
     Ok(())
@@ -241,6 +254,44 @@ fn units(profile: &Path) -> Result<Vec<Unit>, XtaskError> {
         }
     }
     Ok(units)
+}
+
+/// Finished programs and libraries in `target/debug` and `target/debug/examples` whose unit is deleted.
+///
+/// Cargo gives them this second name after the build, and gives it again when it is missing. As long as one name is left, the file
+/// takes its space. So what has no name besides this one belongs to no unit any more.
+fn old_programs(
+    profiles: &[PathBuf],
+    old: &[PathBuf],
+    since: SystemTime,
+) -> Result<Vec<PathBuf>, XtaskError> {
+    // In a dry run the folders are still there, with a name for each file
+    let mut going = BTreeMap::new();
+    for folder in old.iter().filter(|folder| folder.exists()) {
+        for file in files(folder)? {
+            *going.entry(fs::symlink_metadata(file)?.ino()).or_insert(0) += 1;
+        }
+    }
+    let own = env::current_exe()?;
+    let mut found = Vec::new();
+    for folder in profiles
+        .iter()
+        .flat_map(|it| [it.clone(), it.join("examples")])
+    {
+        if !folder.is_dir() {
+            continue;
+        }
+        for entry in fs::read_dir(&folder)? {
+            let (path, about) = entry.and_then(|it| Ok((it.path(), it.metadata()?)))?;
+            let library = path.extension().is_some_and(|ending| ending == "rlib");
+            let built = about.is_file() && (library || about.mode() & 0o111 != 0);
+            let left = about.nlink() - going.get(&about.ino()).copied().unwrap_or(0);
+            if built && left == 1 && about.modified()? <= since && path != own {
+                found.push(path);
+            }
+        }
+    }
+    Ok(found)
 }
 
 /// The folders of incremental files that belong to no unit that is kept.

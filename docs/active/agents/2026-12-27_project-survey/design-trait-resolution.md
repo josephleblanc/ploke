@@ -4,9 +4,9 @@ Task 6 in [RUN.md](RUN.md), 2026-12-30, lane `traits`. The [call graph](design-c
 
 ## State and results, 2026-12-30
 
-Steps 2, 5 and 6 are built, step 7 for members of the workspace and for auto traits. Nothing is stored, no ID changed, and nothing in ploke uses it yet. It is measured on 13 packages.
+Steps 2, 5 and 6 are built, step 7 for members of the workspace, for `std` and other packages that have a record, and for auto traits. No impl is stored and no ID changed. The types of expressions and the stored calls use it. It is measured on 13 packages.
 
-**Conditions**, as rustc solves them: bounds before impls, the parameters of an impl as unknowns, several fitting impls decided by their conditions, a circle is "yes" for auto traits and "no" otherwise. For `std` there is a table written by hand, `std_items.rs`, with a mark `#[partial]` where it does not have everything. rustc 1.101 judges it.
+**Conditions**, as rustc solves them: bounds before impls, the parameters of an impl as unknowns, several fitting impls decided by their conditions, a circle is "yes" for auto traits and "no" otherwise. For `std` its record is asked if there is one ([design-std.md](design-std.md)), and otherwise a table written by hand, `std_items.rs`, with a mark `#[partial]` where it does not have everything. rustc 1.101 judges it.
 
 `cargo xtask compare-rustc --impls` asks "has this type this trait" for the types and traits of each package, at most 3,000 times for each. ploke's answer becomes a constant in a copy of the package that only compiles if the answer is right.
 
@@ -30,7 +30,7 @@ Of the 2,438, 1,416 are in `reqwest`, where one macro of another package (`docte
 | left out: refused for another reason, such as a private type | 10,066 |
 
 **What this does not show.** The questions are made up from types and names; they are not the calls in the code, so 22% is not the share of ploke's calls. It checks which method is named, for types without parameters. It does not check which impl runs, `reach`, the names in `Outside`, or what a call gives: for these there are only the tests.
-Methods under `#[cfg(test)]` are left out, since rustc's library does not have them. That is a real gap: **code outside of tests can be led to a method that is only there for tests.**
+Methods under `#[cfg(test)]` are left out, since rustc's library does not have them. Since then, what only a build of the tests has makes no impl in the library.
 
 **Why not sure**, methods, of 5,049:
 
@@ -44,9 +44,9 @@ Methods under `#[cfg(test)]` are left out, since rustc's library does not have t
 So the source of `std` can settle at most 1,416 of 22,948 questions (6%), and the signatures of dependencies about 2,500 (11%). The table can also grow without the source, with rustc as the judge.
 
 **Assumed**, each a way in which an answer can be wrong:
-- An attribute or derive that is not expanded makes impls only for its item. That is wrong, see R21 in [protection-gaps](../2026-12-30_protection-gaps.md). What an item under such an attribute says is open for everything outside of it (`Links::changed`).
-- A package that re-exports a trait of `std` keeps its name.
-- Lifetimes do not count: `&'a T: Any` is "yes" though it needs `'static`.
+- An attribute or derive that is not expanded makes impls only for its item. That is wrong, see R28 in [protection-gaps](../2026-12-30_protection-gaps.md). What an item under such an attribute says is open for everything outside of it (`Links::changed`).
+- A package that re-exports a trait of `std` can give it another name. An impl of a trait that nobody has read is a doubt where its items and its `unsafe` allow it to be the one that is asked for.
+- Lifetimes count only where something has to hold for every lifetime (`F: Fn(&u8)`, `for<'a> T: Shape<'a>`): what cannot be seen there is a doubt. Elsewhere they do not: `&'a T: Any` is "yes" though it needs `'static`. rustc takes the impl there too, and refuses the program later. See [design-traits-across-packages.md](design-traits-across-packages.md).
 - Impls inside of code have no node. `in_code.rs` reads where they are, and what they can change is a doubt.
 - `std` is that of rustc 1.101. A newer one can have more impls.
 - `std_items.rs` has every `Deref` of the types in it. rustc is asked for each of them; seven were missing when that was first checked.
@@ -97,11 +97,11 @@ Both keys need a table for the other direction, as in [design-item-lookup.md](de
 
 **Special cases.**
 - *Negative impls* have a row and answer "never". Without it, their trait would seem to be missing by accident.
-- *Auto traits* (`Send`, `Sync`, `Unpin`): asked by going through the fields. "Yes" needs every field known; a field of another package gives "not known". Not in the first steps.
+- *Auto traits* (`Send`, `Sync`, `Unpin`): asked by going through the fields. "Yes" needs every field known; a field of a package without a record gives "not known". Built. Unread and negative impls, closures and `async`: [design-traits-across-packages.md](design-traits-across-packages.md).
 - *Specialization* is not stable. Two impls that fit are both given, the narrower one first, and the answer is marked.
 - *`dyn Tr`* has `Tr` and its supertraits without an impl. An impl for `dyn Tr` is an ordinary row.
 - *Several `cfg` builds* are parked. A row belongs to an impl and has its `cfg` there, so one more key would do.
-- *Other packages.* Lane `deps` links names of members to each other. With the impls of dependencies stored as those of the workspace are, the keys are the same IDs and nothing here changes. Until then a type of another package is compared by name, and different names are a doubt: `std::io::Error` can be imported as `IoError`. The orphan rule limits what can be missed: an impl of a foreign trait for our type is in our workspace, or it is a blanket impl of that trait's package.
+- *Other packages.* Lane `deps` links names of members to each other. With the impls of dependencies stored as those of the workspace are, the keys are the same IDs and nothing here changes. Until then a type of another package is compared by name, and different names are a doubt: `std::io::Error` can be imported as `IoError`. The orphan rule limits what can be missed: an impl is in the package of the trait, or in that of a type in its header (also of an argument of the trait), if that package depends on the first. See [design-traits-across-packages.md](design-traits-across-packages.md).
 
 **Method calls** (for the call graph): the steps of rustc above, over these rows, in the function's own list of traits in scope. The interface is below. A doubtful candidate stops the search with "not known" and the candidate, since taking the next one is how a wrong edge would be made.
 

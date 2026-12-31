@@ -56,3 +56,5 @@ path = "src/lib.rs"
 [[bin]]
 name = "xtask"
 path = "src/main.rs"
+# All code and all tests are in the library
+test = false

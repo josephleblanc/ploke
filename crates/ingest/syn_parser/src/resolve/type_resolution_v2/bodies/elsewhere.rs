@@ -25,6 +25,8 @@ pub(super) struct Elsewhere<'m> {
     variants: HashMap<(EnumNodeId, &'m str), VariantNodeId>,
     /// Items of types and traits.
     parts: HashSet<AssocId>,
+    /// Whether it is for a target beside the library, which can also be named through other packages.
+    is_beside: bool,
 }
 
 impl<'m> Elsewhere<'m> {
@@ -54,8 +56,30 @@ impl<'m> Elsewhere<'m> {
         found
     }
 
-    /// The item at `paths`, if it is known that just one is meant.
+    pub(super) fn beside_library(self) -> Self {
+        Self {
+            is_beside: true,
+            ..self
+        }
+    }
+
+    /// The item at `paths`, if it is known that just one is meant. It is of another member, or of the library.
     pub(super) fn item(&self, paths: &[OutsidePath], namespace: Namespace) -> Option<Importable> {
+        self.item_of_library(paths, namespace)
+            .or_else(|| self.item_of_member(paths, namespace))
+    }
+
+    fn item_of_library(&self, paths: &[OutsidePath], namespace: Namespace) -> Option<Importable> {
+        let known = self.around?.known.filter(|_| self.is_beside)?;
+        let [path] = paths else { return None };
+        let items = known.items_of_library(path).into_iter();
+        let mut items = items.filter(|item| is_in(*item, namespace));
+        let first = items.next()?;
+        // A struct is there as a type and as what makes its value.
+        items.all(|item| item == first).then_some(first)
+    }
+
+    fn item_of_member(&self, paths: &[OutsidePath], namespace: Namespace) -> Option<Importable> {
         let lookup = self.around?.lookup;
         let ids = lookup(paths).unwrap_or_default();
         let items = ids.iter().filter_map(|id| self.items.get(id).copied());

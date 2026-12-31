@@ -75,10 +75,6 @@ const GOOGLE_MODEL_CATALOG_PATHS: &[&str] = &[
     GOOGLE_MODELS_JSON_PRICING,
 ];
 const GOOGLE_DIRECT_SERVICE: &str = "aiplatform.googleapis.com";
-const GOOGLE_DIRECT_RPM_METRICS: &[&str] = &[
-    "aiplatform.googleapis.com/generate_content_requests_per_minute_per_project_per_base_model",
-    "aiplatform.googleapis.com/global_generate_content_requests_per_minute_per_project_per_base_model",
-];
 const GOOGLE_DIRECT_DEFAULT_MODELS: &[&str] = &[
     "google/gemini-2.5-flash-lite",
     "google/gemini-2.5-flash",
@@ -150,23 +146,14 @@ const GITHUB_FIXTURES: &[GitHubFixture] = &[
     },
 ];
 
-// Library modules
-mod clean_target;
-mod cli;
-mod commands;
-mod compare_rustc;
-mod context;
+// Everything is in the library, so that it is compiled and tested once.
+use xtask::google_rpm::{RpmRow, flatten_google_rpm_rows};
+use xtask::{
+    XtaskError, clean_target, cli, compare_rustc, measure, profile_ingest, read_packages,
+    std_record, unresolved,
+};
 #[cfg(feature = "body_uses")]
-mod count_calls;
-mod error;
-mod executor;
-mod measure;
-mod profile_ingest;
-#[cfg(feature = "body_uses")]
-mod reach;
-mod read_packages;
-mod std_record;
-mod unresolved;
+use xtask::{count_calls, reach};
 
 enum DispatchError {
     Xtask(XtaskError),
@@ -255,9 +242,6 @@ fn dispatch() -> Result<(), DispatchError> {
     }
 }
 
-// Use XtaskError from the error module
-use error::XtaskError;
-
 fn print_combined_usage() {
     print_usage();
     eprintln!();
@@ -269,7 +253,7 @@ fn print_usage() {
     eprintln!(
         "xtask helpers\n\
          Usage: cargo xtask <command>\n\
-         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  clean-target            Delete from `target` what no build of ours uses any more\n  profile-ingest-help     Show detailed help for profile-ingest command"
+         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n  unresolved              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  clean-target            Delete from `target` what no build of ours uses any more\n  profile-ingest-help     Show detailed help for profile-ingest command"
     );
 }
 
@@ -2976,17 +2960,6 @@ struct RpmReport {
     rows: Vec<RpmRow>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-struct RpmRow {
-    model: String,
-    location: String,
-    effective_rpm: Option<String>,
-    default_rpm: Option<String>,
-    unit: Option<String>,
-    source_metric: Option<String>,
-    status: String,
-}
-
 fn google_direct_rpm_limits(args: Vec<String>) -> Result<(), XtaskError> {
     if args
         .iter()
@@ -3185,117 +3158,6 @@ fn gcloud_adc_token() -> Result<String, XtaskError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
-fn flatten_google_rpm_rows(
-    raw: &serde_json::Value,
-    models: &[String],
-) -> Result<Vec<RpmRow>, XtaskError> {
-    let wanted = models
-        .iter()
-        .map(|model| (google_base_model(model), model.clone()))
-        .collect::<BTreeMap<_, _>>();
-    let mut rows = Vec::new();
-
-    let metrics = raw.as_array().ok_or_else(|| {
-        XtaskError::new("Expected gcloud quota output to be a JSON array of metrics")
-    })?;
-    for metric in metrics {
-        let Some(limits) = metric
-            .get("consumerQuotaLimits")
-            .and_then(serde_json::Value::as_array)
-        else {
-            continue;
-        };
-        for limit in limits {
-            let Some(source) = limit.get("metric").and_then(serde_json::Value::as_str) else {
-                continue;
-            };
-            if !GOOGLE_DIRECT_RPM_METRICS.contains(&source) {
-                continue;
-            }
-            let unit = limit
-                .get("unit")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_string);
-            let Some(buckets) = limit
-                .get("quotaBuckets")
-                .and_then(serde_json::Value::as_array)
-            else {
-                continue;
-            };
-            for bucket in buckets {
-                let Some(dims) = bucket
-                    .get("dimensions")
-                    .and_then(serde_json::Value::as_object)
-                else {
-                    continue;
-                };
-                let Some(base) = dims.get("base_model").and_then(serde_json::Value::as_str) else {
-                    continue;
-                };
-                let Some(model) = wanted.get(base) else {
-                    continue;
-                };
-                let location = dims
-                    .get("region")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_else(|| {
-                        if source.starts_with("aiplatform.googleapis.com/global_") {
-                            "global"
-                        } else {
-                            "regional"
-                        }
-                    })
-                    .to_string();
-                rows.push(RpmRow {
-                    model: model.clone(),
-                    location,
-                    effective_rpm: quota_limit(bucket, "effectiveLimit"),
-                    default_rpm: quota_limit(bucket, "defaultLimit"),
-                    unit: unit.clone(),
-                    source_metric: Some(source.to_string()),
-                    status: "fixed_rpm_row".to_string(),
-                });
-            }
-        }
-    }
-
-    for model in models {
-        if !rows.iter().any(|row| row.model == *model) {
-            rows.push(RpmRow {
-                model: model.clone(),
-                location: "all".to_string(),
-                effective_rpm: None,
-                default_rpm: None,
-                unit: None,
-                source_metric: None,
-                status: "no_fixed_rpm_row".to_string(),
-            });
-        }
-    }
-
-    rows.sort_by(|left, right| {
-        left.model
-            .cmp(&right.model)
-            .then(left.location.cmp(&right.location))
-            .then(left.status.cmp(&right.status))
-    });
-    Ok(rows)
-}
-
-fn google_base_model(model: &str) -> String {
-    model
-        .rsplit_once('/')
-        .map(|(_, slug)| slug.to_string())
-        .unwrap_or_else(|| model.to_string())
-}
-
-fn quota_limit(bucket: &serde_json::Value, key: &str) -> Option<String> {
-    bucket
-        .get(key)
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_string)
-}
-
 fn print_google_rpm_report(report: &RpmReport) {
     println!(
         "Google direct RPM limits: project={} service={}",
@@ -3417,79 +3279,5 @@ fn display_relative(path: &Path, root: &Path) -> String {
     match path.strip_prefix(root) {
         Ok(rel) => rel.display().to_string(),
         Err(_) => path.display().to_string(),
-    }
-}
-
-#[cfg(test)]
-mod google_direct_rpm_tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn flatten_google_rpm_rows_matches_exact_base_model() {
-        let raw = json!([
-            {
-                "consumerQuotaLimits": [{
-                    "metric": "aiplatform.googleapis.com/generate_content_requests_per_minute_per_project_per_base_model",
-                    "unit": "1/min/{project}/{region}/{base_model}",
-                    "quotaBuckets": [
-                        {
-                            "dimensions": {
-                                "base_model": "gemini-1.5-flash",
-                                "region": "us-central1"
-                            },
-                            "defaultLimit": "5",
-                            "effectiveLimit": "5"
-                        },
-                        {
-                            "dimensions": {
-                                "base_model": "gemini-2.5-flash-lite-tts",
-                                "region": "us-central1"
-                            },
-                            "defaultLimit": "10",
-                            "effectiveLimit": "10"
-                        }
-                    ]
-                }]
-            },
-            {
-                "consumerQuotaLimits": [{
-                    "metric": "aiplatform.googleapis.com/global_generate_content_requests_per_minute_per_project_per_base_model",
-                    "unit": "1/min/{project}/{base_model}",
-                    "quotaBuckets": [{
-                        "dimensions": {
-                            "base_model": "gemini-2.5-flash"
-                        },
-                        "defaultLimit": "250",
-                        "effectiveLimit": "250"
-                    }]
-                }]
-            }
-        ]);
-        let models = vec![
-            "google/gemini-2.5-flash".to_string(),
-            "google/gemini-2.5-flash-lite".to_string(),
-        ];
-
-        let rows = flatten_google_rpm_rows(&raw, &models).expect("flatten rows");
-
-        assert!(rows.iter().any(|row| {
-            row.model == "google/gemini-2.5-flash"
-                && row.location == "global"
-                && row.effective_rpm.as_deref() == Some("250")
-                && row.status == "fixed_rpm_row"
-        }));
-        assert!(rows.iter().any(|row| {
-            row.model == "google/gemini-2.5-flash-lite"
-                && row.location == "all"
-                && row.effective_rpm.is_none()
-                && row.status == "no_fixed_rpm_row"
-        }));
-        assert!(
-            !rows
-                .iter()
-                .any(|row| row.model.contains("tts") || row.location == "us-central1"),
-            "text model RPM report must not absorb TTS quota rows"
-        );
     }
 }

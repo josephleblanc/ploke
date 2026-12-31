@@ -23,6 +23,7 @@ use super::{
     AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
     KnownType, Param, Record,
     names::{Named, Shelf},
+    stored::Ours,
     tree::{Module, NamedItem, Tree},
 };
 use crate::{
@@ -39,7 +40,10 @@ use crate::{
         type_nodes::TypeNode,
         types::{GenericParamKind, GenericParamNode, VisibilityKind, WherePredicate},
     },
-    resolve::{module_tree::ModuleTree, unresolved::BUILTIN_TYPES},
+    resolve::{
+        module_tree::ModuleTree,
+        unresolved::{BUILTIN_TYPES, Importable},
+    },
 };
 
 type Made<T> = Result<T, SynParserError>;
@@ -59,6 +63,57 @@ pub(super) fn record_of_package(
     package: PackageId,
 ) -> Made<Record> {
     make(&[source], known, package)
+}
+
+impl Ours {
+    /// Those of a package that is alone in its record.
+    pub(super) fn of(graph: &ParsedCodeGraph, package: PackageId) -> Self {
+        let numbers = Numbers::of_sources(&[(graph, &[])], package);
+        let mut items: HashMap<NamedItem, Importable> = HashMap::new();
+        for (id, at) in &numbers.types {
+            let id: PrimaryNodeId = match *id {
+                OrdinaryTypeDefId::Struct(id) => {
+                    items.insert(
+                        NamedItem::Constructor(*at, None),
+                        Importable::Item(id.into()),
+                    );
+                    id.into()
+                }
+                OrdinaryTypeDefId::Enum(id) => id.into(),
+                OrdinaryTypeDefId::Union(id) => id.into(),
+                OrdinaryTypeDefId::TypeAlias(id) => id.into(),
+            };
+            items.insert(NamedItem::Type(*at), id.into());
+        }
+        let variants = numbers.variants.iter();
+        items.extend(variants.map(|(id, (of, at))| {
+            (
+                NamedItem::Constructor(*of, Some(*at)),
+                Importable::Variant(*id),
+            )
+        }));
+        let functions = numbers.functions.iter();
+        items.extend(
+            functions.map(|(id, at)| (NamedItem::Function(*at), Importable::Item((*id).into()))),
+        );
+        let consts = numbers.consts.iter();
+        let consts = consts.map(|(id, at)| (*at, PrimaryNodeId::from(*id)));
+        let statics = numbers.statics.iter();
+        let values = consts.chain(statics.map(|(id, at)| (*at, PrimaryNodeId::from(*id))));
+        items.extend(values.map(|(at, id)| (NamedItem::Value(at), id.into())));
+        let traits = numbers.traits.iter();
+        items
+            .extend(traits.map(|(id, at)| (NamedItem::Trait(*at), Importable::Item((*id).into()))));
+        Self {
+            types: numbers.types.into_iter().map(|(id, at)| (at, id)).collect(),
+            traits: numbers
+                .traits
+                .into_iter()
+                .map(|(id, at)| (at, id))
+                .collect(),
+            items,
+        }
+    }
 }
 
 fn make(sources: &[Source<'_>], known: &Known, package: PackageId) -> Made<Record> {
@@ -287,7 +342,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             for node in graph.traits() {
                 let named = paths.of(node.id.into())?;
                 known.traits.push(KnownTrait {
-                    is_partial: unread.on_items.contains_key(&node.id.into()),
+                    is_partial: unread.in_traits.contains_key(&node.id),
                     ..self.trait_def(node, named)?
                 });
             }
@@ -335,9 +390,10 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .impls
                 .push(self.impl_def(def, self.numbers.at(known.impls.len()))?);
         }
-        for of in known.types.iter() {
+        for (of, at) in known.types.iter().zip(0..) {
             if let Home::Public(_) = of.home {
-                known.type_paths.insert(of.path.clone(), of.key);
+                let id = self.numbers.at(at);
+                known.type_paths.insert(of.path.clone(), id);
             }
         }
         for of in known.traits.iter() {
@@ -714,7 +770,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             TypeDefNode::TypeAlias(node) => alias = Some(self.written(node.type_id, &place)?),
         }
         Ok(KnownType {
-            key: self.numbers.types[&id],
+            key: TypeKey::Std(self.numbers.types[&id]),
             path,
             home,
             params: self.params(params, &place)?,
@@ -761,6 +817,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             assoc,
             hidden_for: hidden_for(&node.attributes)?,
             is_auto: node.is_auto,
+            is_unsafe: node.is_unsafe,
             is_partial: false,
             is_open: self.is_std() && is_open(node),
         })

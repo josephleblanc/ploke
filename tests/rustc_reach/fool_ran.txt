@@ -94,6 +94,31 @@ attribute_around_a_macro_by_text	door	door; main; start
 attribute_on_a_use_of_std	door	main; quiet; start
 attribute_on_a_use_of_a_macro	door	door; main; start
 attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start
+meet_if_typed	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_if	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_match	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_argument	door	<L as std::ops::Deref>::deref; door; main; no; start; take
+meet_the_first	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_label	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_a_return	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_a_return_later	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_assign	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_else_if	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_in_a_field	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_in_a_block	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_dropped	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_in_an_array	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_macro	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_two_of_ours	door	<L as std::ops::Deref>::deref; door; main; no; start
+label_gives_a_drop	door	<G as std::ops::Drop>::drop; door; main; start; yes
+label_drops_at_once	door	<G as std::ops::Drop>::drop; door; main; start; yes
+meet_closure_return	door	<L as std::ops::Deref>::deref; door; main; no; start; start::{closure#0}
+meet_closure_returns	door	<L as std::ops::Deref>::deref; door; main; no; start; start::{closure#0}
+meet_closure_end	door	<L as std::ops::Deref>::deref; door; main; no; start; start::{closure#0}
+meet_loop	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_array	door	<L as std::ops::Deref>::deref; door; main; start
+meet_array_first	door	<L as std::ops::Deref>::deref; door; main; start
+label_of_a_macro	door	<L as std::ops::Deref>::deref; door; main; no; start
 switched_off_same_method	door	door; main; on_unix::<impl Cup>::take; start
 switched_off_method_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
 switched_off_module_of_one_name	door	door; main; other::extra::go; start
@@ -124,3 +149,21 @@ derive_that_makes_its_drop	door	<S as std::ops::Drop>::drop; door; main; start
 derive_that_hides_a_trait_elsewhere	door	S::go; door; main; start
 attribute_on_an_extern_crate	door	main; start
 attribute_around_an_alias_of_the_library	door	main; start
+attribute_on_a_method_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_on_a_trait_that_gets_a_method	door	<S as Tr>::go; door; main; start
+attribute_on_a_const_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_on_a_type_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_in_a_trait_for_all	door	<S as Tr>::go; door; main; start
+attribute_in_a_trait_of_a_bound	door	<S as Tr>::go; door; main; run::<S>; start
+attribute_in_a_trait_above_a_bound	door	<S as Tr>::go; door; main; run::<S>; start
+attribute_in_a_trait_of_an_object	door	<S as Tr>::go; door; main; run; start
+attribute_in_a_trait_of_a_box	door	<S as Tr>::go; door; main; start
+attribute_in_a_trait_that_is_named	door	<S as Tr>::go; door; main; start
+attribute_that_takes_an_item_of_a_trait	door	<S as std::ops::Deref>::deref; L::go; door; main; start
+attribute_in_a_trait_of_a_library	door	<S as lib::Tr>::door; <S as lib::Tr>::go; door; main; start
+attribute_on_a_trait_of_a_library	door	<S as lib::Tr>::door; <S as lib::Tr>::go; door; main; start
+attribute_in_a_trait_in_code	door	<S as start::Tr>::go; door; main; start
+attribute_on_a_trait_in_code	door	<S as start::Tr>::go; door; main; start
+attribute_that_moves_a_method_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_on_a_trait_that_moves_a_method	door	<S as Tr>::go; door; main; start
+attribute_in_code_that_makes_a_trait	door	<S as start::Tr>::go; door; main; start

@@ -47,9 +47,9 @@ pub const FILES: [(&str, &str, &str); 6] = [
     ),
 ];
 
-/// What Cargo writes in a build with the rustc that said what the programs run. ploke knows the macros and derives of `std`
-/// for this one only.
-const BUILT: &str = r#"{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\nhost: x86_64-unknown-linux-gnu\n"}}}"#;
+/// What Cargo writes in a build with the rustc that said what the programs run: all of `rustc -vV`, which also says whose record
+/// of `std` it is. ploke knows the macros and derives of `std` for this one only.
+const BUILT: &str = r#"{"outputs":{"1":{"stdout":"rustc 1.101.0 (4fe83d837 2026-12-22)\nbinary: rustc\ncommit-hash: 4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25\ncommit-date: 2026-12-22\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0\nLLVM version: 23.1.8\n"}}}"#;
 
 struct Program {
     name: String,
@@ -229,7 +229,7 @@ mod tests {
     ];
 
     /// They open the door and are cleared, which is wrong. A derive or attribute of a package can make an impl for any type,
-    /// and that is not counted until ploke knows what the common ones make (R21 in `protection-gaps.md`). None may be added.
+    /// and that is not counted until ploke knows what the common ones make (R28 in `protection-gaps.md`). None may be added.
     const KNOWN_HOLES: [&str; 5] = [
         "attribute_on_a_method_that_hides_a_trait",
         "attribute_on_an_impl_that_hides_a_trait",

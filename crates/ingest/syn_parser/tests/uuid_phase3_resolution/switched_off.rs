@@ -234,3 +234,30 @@ fn a_condition_that_is_true_changes_nothing() {
         assert_eq!(found, ["on", "on"], "{condition}");
     }
 }
+
+// `sys` of `std`: its own `sync` goes before the one that `*` brings, and a module is no function or macro of that name.
+#[test]
+fn a_module_behind_a_glob_is_no_other_name() {
+    let own = "mod sys { pub use crate::*; pub mod sync { pub struct Lock; impl Lock { /// on\n pub fn new() -> Lock { Lock } /// on\n pub fn take(&self) {} } } }";
+    let off = [("sync.rs", "#![cfg(feature = \"absent\")] pub struct Lock;")];
+    for (line, ask) in [
+        (
+            "use crate::sys::sync as locks;",
+            "locks::Lock::new().take();",
+        ),
+        ("use crate::sys::sync;", "sync::Lock::new().take();"),
+        ("", "sys::sync::Lock::new().take();"),
+    ] {
+        let lib = format!(
+            "pub mod sync; {own} mod user {{ use crate::sys; {line} pub fn ask() {{ {ask} }} }}"
+        );
+        assert_eq!(calls(&lib, &off), ["on", "on"], "{line}");
+    }
+    // Without a `sync` of its own, `sys` can only have the other one. rustc refuses that (E0432).
+    let lib = "pub mod sync; mod sys { pub use crate::*; } mod user { use crate::sys::sync as locks; pub fn ask() { locks::take(); } }";
+    let off = [(
+        "sync.rs",
+        "#![cfg(feature = \"absent\")] /// off\n pub fn take() {}",
+    )];
+    assert_eq!(calls(lib, &off), ["?"]);
+}

@@ -134,7 +134,9 @@ impl Tree {
 /// Where a value goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Fate {
-    /// To the callee or into a larger value: who takes it answers for it. Also for what is surely `()` or `bool`.
+    /// Nowhere: the place needs a `()`.
+    Unit,
+    /// To the callee or into a larger value: who takes it answers for it. Also for what is surely `bool`.
     Moved,
     /// To the caller.
     Returned,
@@ -156,6 +158,8 @@ struct Reader<'a> {
     /// The same for local names, and whether it is declared with a `dyn`.
     locals: HashMap<LocalId, (Known, bool)>,
     own_self: Option<LocalId>,
+    /// The blocks with a name around this place, and what is known of the values that a `break` gives them.
+    labels: Vec<(&'a str, Option<Known>)>,
     /// Whether what is returned may be changed with `Deref`.
     returns_reference: bool,
     /// Whether `Self` can be a reference.
@@ -190,6 +194,7 @@ pub fn read(
         known: HashMap::new(),
         locals: HashMap::new(),
         own_self,
+        labels: Vec::new(),
         returns_reference: false,
         // An impl in the code has a `Self` of its own.
         of_self: around.of_self() || tree.has_impl(),
@@ -488,7 +493,7 @@ impl Reader<'_> {
                     StatementEnd::Value => result = self.expr(*code, fate),
                     // It is `()`
                     StatementEnd::Block => {
-                        self.expr(*code, Moved);
+                        self.expr(*code, Unit);
                     }
                     StatementEnd::Semicolon => {
                         self.expr(*code, Ends);
@@ -567,6 +572,39 @@ impl Reader<'_> {
         }
     }
 
+    /// Several values go to one place, and one of them is taken. rustc converts each to the type of the others, with or without a
+    /// written type, and also an earlier one when a later one is read (`CoerceMany` in `rustc_hir_typeck/src/coercion.rs`).
+    fn meet(&mut self, values: &[(ExprId, Known)], fate: Fate) -> Known {
+        // If one is surely no reference, the place has no type that a `Deref` leads to.
+        let is_value = values.iter().any(|(id, known)| self.is_value(*id, *known));
+        if self.is_asked_here(fate) && values.len() > 1 && !is_value {
+            for (id, known) in values {
+                self.adjusted(*id, *known);
+            }
+        }
+        let known = values.iter().map(|(_, known)| *known);
+        known.reduce(joined).unwrap_or(Plain)
+    }
+
+    /// Whether nobody has asked yet if a value is converted. What is returned was asked for itself.
+    fn is_asked_here(&self, fate: Fate) -> bool {
+        fate != Unit && !(fate == Returned && self.returns_reference)
+    }
+
+    /// Whether it is surely a value of its own, and no reference.
+    fn is_value(&self, id: ExprId, known: Known) -> bool {
+        known == Number
+            || matches!(
+                &self.code[self.behind(id)],
+                Expr::Tuple(_)
+                    | Expr::Array(_)
+                    | Expr::Repeat { .. }
+                    | Expr::Range { .. }
+                    | Expr::Struct { .. }
+                    | Expr::Closure(_)
+            )
+    }
+
     /// What a macro call stands for.
     fn behind(&self, id: ExprId) -> ExprId {
         match &self.code[id] {
@@ -620,8 +658,20 @@ impl Reader<'_> {
             },
             Expr::Path(path) => self.name(id, *path, fate),
             Expr::Block(kind, block) => match kind {
-                BlockKind::Plain | BlockKind::Labeled(_) | BlockKind::Unsafe => {
-                    self.block(*block, fate)
+                BlockKind::Plain | BlockKind::Unsafe => self.block(*block, fate),
+                BlockKind::Labeled(label) => {
+                    self.labels.push((code.text(*label), None));
+                    let end = self.block(*block, fate);
+                    let (_, given) = self.labels.pop().expect("it was put there above");
+                    let Some(given) = given else {
+                        return end;
+                    };
+                    // Each `break` was asked for itself.
+                    if self.is_asked_here(fate) {
+                        self.adjusted(id, end);
+                    }
+                    self.made(given, fate, id, "the value of a block");
+                    joined(given, end)
                 }
                 BlockKind::Const => {
                     self.block(*block, Moved);
@@ -647,12 +697,11 @@ impl Reader<'_> {
                 self.expr(*condition, Moved);
                 match other {
                     Some(other) => {
-                        let first = self.expr(*then, fate);
-                        joined(first, self.expr(*other, fate))
+                        let arms = [*then, *other].map(|arm| (arm, self.expr(arm, fate)));
+                        self.meet(&arms, fate)
                     }
-                    // Without `else` it is `()`
                     None => {
-                        self.expr(*then, Moved);
+                        self.expr(*then, Unit);
                         Plain
                     }
                 }
@@ -663,13 +712,14 @@ impl Reader<'_> {
                 Number
             }
             Expr::Loop { body, .. } => {
-                self.expr(*body, Moved);
+                self.expr(*body, Unit);
                 self.made(Other, fate, id, "the value of a loop")
             }
             Expr::While {
                 condition, body, ..
             } => {
-                self.all(&[*condition, *body], Moved);
+                self.expr(*condition, Moved);
+                self.expr(*body, Unit);
                 Plain
             }
             Expr::For(own) => {
@@ -683,19 +733,18 @@ impl Reader<'_> {
                     Other
                 };
                 self.pattern(own.pat, item);
-                self.expr(own.body, Moved);
+                self.expr(own.body, Unit);
                 Plain
             }
             Expr::Match { of, arms } => {
                 let of = self.expr(*of, Place);
-                let mut result = None;
+                let mut values = Vec::new();
                 for arm in arms {
                     self.pattern(arm.pat, of);
                     self.all(arm.guard.as_slice(), Moved);
-                    let one = self.expr(arm.body, fate);
-                    result = Some(result.map_or(one, |before| joined(before, one)));
+                    values.push((arm.body, self.expr(arm.body, fate)));
                 }
-                result.unwrap_or(Plain)
+                self.meet(&values, fate)
             }
             Expr::Call(call) => {
                 let call = &code[*call];
@@ -838,10 +887,17 @@ impl Reader<'_> {
                 self.all(value.as_slice(), Returned);
                 Plain
             }
-            Expr::Break { value, .. } => {
+            Expr::Break { label, value } => {
                 for value in value {
                     let known = self.expr(*value, Moved);
                     self.adjusted(*value, known);
+                    let label = label.map(|label| code.text(label));
+                    // A label of a macro is not that of the caller, also with the same text. Which one is meant is not known
+                    // here, so it counts for each.
+                    let labels = self.labels.iter_mut();
+                    for (_, given) in labels.filter(|(own, _)| Some(*own) == label) {
+                        *given = Some(given.map_or(known, |before| joined(before, known)));
+                    }
                 }
                 Plain
             }
@@ -1149,10 +1205,15 @@ impl Reader<'_> {
     }
 }
 
+/// What is known of a value that is one of two. Both are of one type or become it, so what is known of one counts: of a `!`
+/// (`Plain`) and a reference, that it is a reference. Of two references only that. Of what cannot meet in one place, nothing.
 fn joined(one: Known, other: Known) -> Known {
-    match one == other {
-        true => one,
-        false => plain_if(one != Other && other != Other),
+    match (one, other) {
+        _ if one == other => one,
+        (Other, _) | (_, Other) => Other,
+        (Plain, known) | (known, Plain) => known,
+        (Reference, NumberRef) | (NumberRef, Reference) => Reference,
+        _ => Other,
     }
 }
 

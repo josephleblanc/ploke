@@ -96,10 +96,17 @@ impl<T: Stored> Stored for ByHead<T> {
     }
 
     fn take(from: &mut In<'_>) -> Self {
-        Self {
-            of_any: Stored::take(from),
-            by_head: Stored::take(from),
+        let of_any = Stored::take(from);
+        let mut by_head: BTreeMap<Head, Vec<T>> = BTreeMap::new();
+        for (head, all) in Vec::<(Head, Vec<T>)>::take(from) {
+            // A type of the code itself is no other head than any more of them.
+            let head = match head {
+                Head::Item(id) if from.own_type(id).is_some() => Head::Other,
+                head => head,
+            };
+            by_head.entry(head).or_default().extend(all);
         }
+        Self { of_any, by_head }
     }
 }
 

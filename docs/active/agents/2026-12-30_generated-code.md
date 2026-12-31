@@ -1,6 +1,7 @@
 # Code made by macros and build scripts: how the check can know it
 
 Research, 2026-12-30, branch `wren/m-generated`. Nothing of ploke was changed. The tools are throwaway code in `2026-12-27_project-survey/tools/generated/`.
+How rustc, Cargo and rust-analyzer do it was added on 2026-12-31.
 "I measured" means: seen in a run on a build machine with rustc 1.101. "I expect" means: not tried.
 
 ## The answer
@@ -9,13 +10,13 @@ Research, 2026-12-30, branch `wren/m-generated`. Nothing of ploke was changed. T
 
 When a child is checked, both the macro and its input are fixed. So the check does not need to know everything a macro *could* make. It needs what the macro makes *here*, and a guarantee that nothing else gets into the build. That gives three steps:
 
-1. **Ask once, in a cage.** Each macro is called with its input and the answer is written down. The cage is WebAssembly without imports: such a module can compute and nothing else. Whether it has imports is read from the file, before it runs, without judgement.
+1. **Ask once, in a sandbox.** Each macro is called with its input and the answer is written down. The sandbox is WebAssembly without imports: such a module can compute and nothing else. Whether it has imports is read from the file, before it runs, without judgement.
 2. **Check the record.** The answer is Rust text. From here on it is read like code that somebody wrote.
 3. **Build from the record only.** In the build, each macro is replaced by a small stand-in of ours. It computes nothing: it looks the input up and gives back the recorded answer. An input without a record ends the build. Build scripts get the same treatment.
 
 Step 3 carries the safety. A macro may be hostile, may answer differently each time, and ploke may work out an input wrongly: code that was not checked still cannot get into this build. The worst result is a refused child. This holds as long as the stand-ins and the record are protected, and no code of ours starts another build beside it.
 
-**Steps 1 and 2 are not finished.** For step 1 I compiled the six most used foreign macros for the cage and looked at their imports (none), but ran none of them there. In the trial the record came from a normal build. For step 2 the checker is missing.
+**Steps 1 and 2 are not finished.** For step 1 I compiled the six most used foreign macros for the sandbox and looked at their imports (none), but ran none of them there. In the trial the record came from a normal build. For step 2 the checker is missing.
 
 **Tried on ploke itself**, with stable Rust:
 
@@ -40,7 +41,7 @@ Step 3 carries the safety. A macro may be hostile, may answer differently each t
 | Can it miss something? | Yes, unless every way to turn text into a name is followed, also through function values. My tool missed a planted one | The same, and shapes built piece by piece | No. A call without a record does not build | Yes, silently, with each new version, unless compared with way 3 |
 | Harmless code refused | Nearly all: each of the 11 macro packages that ploke's own code calls "could" write a forbidden word | Less: 397 of 421 paths are visible in a template | None because of the macro | None |
 | Works for macros the loop writes | Only for plain ones | Only for plain ones | Yes, any | No |
-| Nightly, rustc, rust-analyzer | None | None | No nightly. rustc compiles each macro once for the cage, as it compiles the child anyway | None |
+| Nightly, rustc, rust-analyzer | None | None | No nightly. rustc compiles each macro once for the sandbox, as it compiles the child anyway | None |
 | Runs foreign code | No | No | Yes, where it can only compute | No |
 | Needs | Following text through a whole program | The same, and a value analysis of `syn` and `quote` | A WebAssembly interpreter, about 100 lines of stand-ins, tables | Work for each macro and version |
 | Says something about all inputs | Yes | Yes | No, only about the inputs that occur | Yes |
@@ -94,6 +95,32 @@ Nine more of the 101 foreign scripts were not part of this build. Two of them, `
 
 By a search for words in the 101 sources, about 55 start other programs or use a helper that does (`rustc`, a C compiler, `pkg-config`). Those cannot run in WebAssembly.
 
+## How rustc, Cargo and rust-analyzer do it
+
+Read on 2026-12-31 in rust-lang/rust (30 December), rust-analyzer in the same tree, and Cargo. **None of the three protects the machine.** All of them take compiled code as trusted.
+
+| | Where it runs | What is restricted | What is kept | When it is asked again |
+|---|---|---|---|---|
+| **rustc**, macros | A library loaded into the compiler itself (`rustc_metadata/src/host_dylib.rs`, `libloading::Library::new`), in the same thread | Nothing: macros have "the same resources that the compiler has" ([Reference](https://doc.rust-lang.org/reference/procedural-macros.html)) | Nothing. With the unstable `-Zcache-proc-macros`, answers of derives; its help says "potentially unsound!" | At every compilation. With that flag: if the call, the input or the macro's own crate changed (`rustc_expand/src/proc_macro.rs`) |
+| **rust-analyzer**, macros | Separate server processes, two by default | Nothing: it "assumes that all code is trusted" (`docs/book/src/security.md`) | All answers, in memory, never dropped, since "non-determinism breaks salsa in a very, very, very bad way" (`hir-expand/src/lib.rs`, `expand_proc_macro`) | If the input or the macro's library changed |
+| **Cargo**, build scripts | An ordinary program (`compiler/custom_build.rs`) | Nothing. To write only into `OUT_DIR` is a request ([Cargo book](https://doc.rust-lang.org/cargo/reference/build-scripts.html)) | What it printed, and `OUT_DIR` | If the script, rustc or a file named by `rerun-if-changed` changed; if it names none, any file of the package |
+
+- **A macro without end** hangs rustc, and blocks one server of rust-analyzer. Neither has a time limit.
+- **Files and clock:** rustc's cache does not check whether a macro reads them; the source says it "can result in stale expansions".
+- **WebAssembly:** the compiler team accepted macros as WebAssembly in August 2026 ([proposal 1017](https://github.com/rust-lang/compiler-team/issues/1017)), for better caching and equal answers. "Make any security guarantees" is listed as not a goal. The flag `-Zwasm-proc-macros` exists; the interpreter is still two open drafts ([wasmtime](https://github.com/rust-lang/rust/pull/157590), [wasmi](https://github.com/rust-lang/rust/pull/157709)).
+- **Why they do not shut macros in:** some macros ask databases, and many build scripts start a C compiler, so a sandbox has to be a choice of the user ([rust-analyzer 14375](https://github.com/rust-lang/rust-analyzer/issues/14375), [project goal 108](https://github.com/rust-lang/rust-project-goals/issues/108)).
+
+**What this changes in the design here**
+
+1. **The key gets the hash of the compiled macro.** Name and folder are not enough: after an update of the macro, an old answer would still be found. It would have been checked, but it would be wrong. rustc has the same key (`crate_hash`).
+2. **No interpreter of our own.** `wasmi` or `wasmtime`, as in rustc's drafts. The rule "no imports" stays ours: theirs gives the macro an interface to the system.
+3. **Tokens go over as a flat tree with a table for the origin of each token,** as rust-analyzer sends them. That also carries the three marks of hygiene.
+4. **Never ask twice** for the same input, as rust-analyzer. What a macro may ask back (text, line, path of a token) belongs to the recorded input.
+5. **Build scripts do not fit into WebAssembly**, since they start other programs. They need a sandbox of the system or a machine of their own. `rerun-if-changed` is only a hint for us.
+6. **`.cargo/config.toml` and `rust-toolchain.toml` can replace rustc itself**, so they are protected files.
+
+"No record, no build" (step 3) exists in none of them. It is our own idea and has to be tested most.
+
 ## Way 1: names
 
 Every word in a macro's output comes from its input, from a template, or was made from text. So: all words in templates and strings of the source, plus the places that turn text into names.
@@ -131,7 +158,7 @@ An exact answer for every input is impossible in general: it would decide what a
 - So the made code in the build is a part of the record, and all of the record is checked. It does not matter how the record came about.
 - The key is the whole input, compared in full and not only by hash, with the name of the macro and the folder of the calling package.
 
-This is stronger than "run it in a cage and look", because a macro can behave in the cage and misbehave in the build. A real candidate is in our tree: `zbus-lockstep-macros` searches its files in the order of a `HashMap`, which is random. (I saw no different answers: 8,517 inputs in two builds.)
+This is stronger than "run it in a sandbox and look", because a macro can behave in the sandbox and misbehave in the build. A real candidate is in our tree: `zbus-lockstep-macros` searches its files in the order of a `HashMap`, which is random. (I saw no different answers: 8,517 inputs in two builds.)
 
 ### Hygiene has to be written down
 
@@ -150,10 +177,10 @@ Seven macros written to defeat the ways, `planted/evil`:
 | Harmless when asked first, starts a program when asked again | Word seen | Both answers seen | The normal build **was fooled**. With the stand-in the first answer stayed |
 | Two `run` with different hygiene | Not visible | Possible | Marks differ in the record |
 | Half of the name from the caller, joined by a `macro_rules!` | Words seen | Needs both macros | In the record; ploke has to expand the `macro_rules!` |
-| Starts a program while it runs | Not its question | Not its question | In the build it did not run. In the cage it could not |
+| Starts a program while it runs | Not its question | Not its question | In the build it did not run. In the sandbox it could not |
 | (Same macro, input that is not recorded) | - | - | Build refused |
 
-### The cage
+### The sandbox
 
 - **Measured:** `serde_derive`, `thiserror-impl` 2, `clap_derive`, `tokio-macros`, `tracing-attributes` and `async-trait` compile to WebAssembly on stable Rust, 1.1 to 1.7 MB each, with **0 imports**. They make 7,389 of ploke's own 7,481 calls. The planted macros also have 0 imports, although one calls `std::process::Command`: on this target `std` only returns an error. With a C function declared as an import, the import shows up, and the module is refused.
 - This is a static check and not an outer limit: it covers `unsafe` code too, and is decided before anything runs. That fits "if a hypervisor could catch it, we should be catching it first". What has to be trusted is the interpreter. Endless loops and memory end at a limit in it.
@@ -239,6 +266,6 @@ Compared with `-Zunpretty=expanded,hygiene` (`RUSTC_BOOTSTRAP=1`, as a judge onl
 
 ## Changes I suggest to the list of gaps
 
-- **R5, B2:** closed by the record, once the cage runs. "Their output is read from the build" is not enough: a macro can answer differently next time.
+- **R5, B2:** closed by the record, once the sandbox runs. "Their output is read from the build" is not enough: a macro can answer differently next time.
 - **B1:** the same, recorded outside the loop. "It gets one folder to write to" needs a limit from the system, for the scripts that start programs.
 - **C2:** the stand-ins are this gap's answer for made code.

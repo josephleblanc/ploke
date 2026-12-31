@@ -1,6 +1,6 @@
 # What runs because of a type
 
-Lane `runs`, 2026-12-30. Status: design, being built. Rules 12 and 13 of `MERGE.md`.
+Lane `runs`, 2026-12-30. Status: built (operators, conversions, drops, and what `std` runs of what it is given). The types of expressions use the operators and `x[i]`; for drops and `std` only tests ask so far. Rules 12 and 13 of `MERGE.md`.
 
 `a + b`, `*x`, `x[i]`, `x?`, `x.await`, `for`, the end of a scope and `v.sort()` can all run code of the package, and no
 name in the text says which. For the deny list this is the largest group of open cases: 16,572 of the 29,178 functions that
@@ -168,5 +168,5 @@ takes unknown types as `None`, which is right for an editor and wrong for this c
 - `T` is decided by the caller. Answers for one function hold for all its callers, so `T` stays open there. Answers for each
   `f::<Lamp>`, as `rustc_monomorphize` makes them, would be a design of their own.
 - The independent design (rule 12) is made by an agent that the orchestrator starts, mostly as an attack on the drops. Until then
-  only the operators are built.
+  only the operators were built. Now the drops are built too (`drops.rs`).
 - An allocator of the package (`#[global_allocator]`) would run wherever `std` takes or frees memory. Nothing here says so.

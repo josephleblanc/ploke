@@ -86,3 +86,31 @@ fn only_what_no_command_uses_is_deleted() {
     assert!(!build(root, &[]).contains("Compiling"));
     assert_eq!((count(&units), count(&sessions)), (1, 1));
 }
+
+/// Cargo gives a finished program a second name directly in `target/debug`. As long as it is there, deleting the unit frees nothing.
+#[test]
+fn finished_programs_of_no_command_are_deleted() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = &fs::canonicalize(folder.path()).expect("a folder");
+    fs::create_dir_all(root.join("examples")).expect("folder");
+    fs::create_dir(root.join("src")).expect("folder");
+    let manifest = "[package]\nname = \"lamp\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    fs::write(root.join("Cargo.toml"), manifest).expect("manifest");
+    fs::write(root.join("src/main.rs"), "fn main() {}\n").expect("source");
+    fs::write(root.join("examples/desk.rs"), "fn main() {}\n").expect("source");
+    let program = root.join("target/debug/lamp");
+    let example = root.join("target/debug/examples/desk");
+
+    build(root, &[]);
+    build(root, &["--example", "desk"]);
+    assert!(program.exists() && example.exists());
+
+    let (done, text) = clean(root, &["--dry-run"]);
+    assert!(done && text.contains("would delete 1 programs"), "{text}");
+    assert!(program.exists() && example.exists());
+
+    let (done, text) = clean(root, &[]);
+    assert!(done && text.contains("deleted 1 programs"), "{text}");
+    assert!(program.exists() && !example.exists());
+    assert!(!build(root, &[]).contains("Compiling"));
+}

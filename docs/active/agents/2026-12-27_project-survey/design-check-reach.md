@@ -10,9 +10,9 @@ macro, and also code that is known to exist and was not read (a macro call in th
 - a **step** is what the piece can run: another piece, or a path outside of what is stored;
 - a **gap** has a reason, the name as written and its place. `Answer::All` means that nothing is missing.
 
-Today `Facts` is made from two sources. The *database* says what a name leads to and which names have no link. The *source text* of the same piece is read again with `syn` and says
-what is written: each call, macro call, operator, `?`, `for`, `.await`, `*x`, `x[i]`, `unsafe`, and each value that is dropped. What the source has and the database does not mention is a gap of its own
-reason, "not in the graph". So the graph cannot look complete by being silent. Later the tree of each body fills `Facts` alone, and only that part is replaced.
+Today `Facts` is made from two sources. The *database* says what a name leads to and which names have no link. The *tree* of the same piece, with its macro calls expanded, says
+what is written: each call, macro call, operator, `?`, `for`, `.await`, `*x`, `x[i]`, `unsafe`, and each value that is dropped. What the tree has and the database does not mention is a gap of its own
+reason, "not in the graph". So the graph cannot look complete by being silent. Signatures, fields and headers are still read from the text (`source.rs`).
 
 A closure is a piece, and whoever writes it can run it. A link that is known to be unsafe in the [review](review-call-graph.md) (faults 1 to 3) is a gap, not a step.
 
@@ -57,4 +57,5 @@ rustc does it as the first way does, from the roots only (`rustc_monomorphize/sr
 ## How it is judged
 
 - **Small programs** with a known answer, since rustc ran them (`--programs`): those of the call graph review, others that aim at this tool, and harmless ones. A test fails if a program that opens the door is `clear`.
+  - **They do not show a wrong link.** Today every `x.name()` in code that runs has the reason `method`, whatever the call graph says, so a program stays "not cleared" even if the call graph names the wrong method with certainty. Of the 18 programs with a macro in or on a trait, 16 had a certain and wrong answer, and none of them was missed here. **As soon as `check-reach` uses the types, each program has to be judged by the call graph as well**: what the call that opens the door leads to must contain the function that rustc runs, or have a gap with its cause. A list of reasons alone is not enough then.
 - **rustc's MIR** (`--mir <package>...`), where every call and every drop is written down, also those that nobody wrote. Each of them in a `clear` function has to lead to code that is `clear` too. By induction nothing forbidden is reached then, which is stronger than to look for forbidden functions only.

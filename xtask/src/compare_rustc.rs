@@ -335,8 +335,8 @@ fn with_records(copy: &Path, std: Option<&StdRecord>) -> Result<bodies::Code, Xt
         std::fs::copy("Cargo.lock", copy.join("Cargo.lock"))
             .map_err(|e| failed(copy.display(), e))?;
     }
-    bodies::of_ploke(copy, |context| {
-        let known = std.map(|std| known_to(context, std.clone()));
+    bodies::of_ploke(copy, |graph, context| {
+        let known = std.map(|std| known_to(graph, context, std.clone()));
         known.transpose()
     })
 }
@@ -355,9 +355,13 @@ fn impls_of<'a>(
 }
 
 /// What is known of all that the package can use.
-fn known_to(context: &CrateContext, std: StdRecord) -> Result<StdRecord, XtaskError> {
+fn known_to(
+    graph: &ParsedCodeGraph,
+    context: &CrateContext,
+    std: StdRecord,
+) -> Result<StdRecord, XtaskError> {
     let mut records = PackageRecords::new(&KnownPackages::default(), context, Some(std));
-    let known = records.known_to(context);
+    let known = records.known_to(graph);
     known.map_err(|e| failed(&context.name, e))
 }
 
@@ -567,7 +571,7 @@ fn list_made(packages: &[&str]) -> Result<(), XtaskError> {
         let built = place.work.path().join("target");
         std::os::unix::fs::symlink(&built, place.copy.join("target"))
             .map_err(|e| failed(built.display(), e))?;
-        let ploke = bodies::of_ploke(&place.copy, |_| Ok(None))?;
+        let ploke = bodies::of_ploke(&place.copy, |_, _| Ok(None))?;
         let found = made::compare(&ploke.functions, &rustc);
         for (sign, all) in [("extra", &found.extra), ("missing", &found.missing)] {
             for (name, places) in all {

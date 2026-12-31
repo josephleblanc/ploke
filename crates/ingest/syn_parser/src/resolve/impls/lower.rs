@@ -91,6 +91,13 @@ pub(super) struct Place<'a> {
 /// A struct, enum or union of [`Links::by_script`], and where a header names it.
 pub(super) type IfThere = (OrdinaryTypeDefId, AnyTypeId);
 
+/// The types in a header that can be others in another build.
+pub(super) struct OtherBuild {
+    pub(super) all: Vec<IfThere>,
+    /// Those that can be a type of another package, see [`Links::if_there`].
+    pub(super) outside: Vec<IfThere>,
+}
+
 impl<'a> Place<'a> {
     pub(super) fn of(params: &'a [GenericParamNode], predicates: &'a [WherePredicate]) -> Self {
         Self {
@@ -153,7 +160,7 @@ pub(super) struct Links<'a> {
     pub(super) trait_nodes: HashMap<TraitNodeId, &'a TraitNode>,
     pub(super) impl_nodes: HashMap<ImplNodeId, &'a ImplNode>,
     pub(super) assoc_homes: HashMap<AssocTypeNodeId, (AssocHome, &'a str)>,
-    /// The package of each type and trait: its place among those that are asked about. The own package is the first.
+    /// The package of each type, trait and impl: its place among those that are asked about. The own package is the first.
     pub(super) packages: HashMap<crate::parser::nodes::AnyNodeId, usize>,
     /// Types that only the build script says are there, if nobody knows what it said.
     pub(super) by_script: HashSet<OrdinaryTypeDefId>,
@@ -345,7 +352,7 @@ impl<'a> Links<'a> {
 
     /// The types of [`Self::by_script`] that the header names, not through an alias. A struct with the name is a type of its
     /// own, so whatever is said of this one cannot be wrong where there is another one instead.
-    fn by_script_in(&self, node: &ImplNode) -> Vec<IfThere> {
+    pub(super) fn by_script_in(&self, node: &ImplNode) -> Vec<IfThere> {
         let mut found: Vec<IfThere> = Vec::new();
         if self.by_script.is_empty() {
             return found;
@@ -974,7 +981,7 @@ impl<'a> Links<'a> {
             return TraitKey::Unnamed(Some(any));
         };
         match self.known.trait_at(path) {
-            Some(id) => TraitKey::Std(id),
+            Some(id) => self.known.trait_key(id),
             None => TraitKey::Outside { path: path.clone() },
         }
     }

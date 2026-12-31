@@ -327,7 +327,7 @@ fn questions(
         let at = trees.iter().position(|other| other.root() == tree.root());
         let context = graph.crate_context.as_ref();
         let known = match (context, std) {
-            (Some(context), Some(std)) => Some(known_to(context, std.clone())?),
+            (Some(context), Some(std)) => Some(known_to(graph, context, std.clone())?),
             _ => None,
         };
         let impls = impls_of(graph, trees, known.as_ref()).map_err(|e| error(&e))?;

@@ -139,6 +139,8 @@ loom = []
 [[bin]]
 name = "ploke"
 path = "src/main.rs"
+# It has no unit tests
+test = false
 
 [[bench]]
 name = "ui_measure"
