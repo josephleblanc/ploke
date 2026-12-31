@@ -86,7 +86,6 @@ impl<'a> Impls<'a> {
             },
             None => TraitRef {
                 key: TraitKey::Outside {
-                    id: None,
                     path: path.to_vec(),
                 },
                 args,

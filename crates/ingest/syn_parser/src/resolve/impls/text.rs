@@ -158,7 +158,8 @@ impl Text<'_> {
                 let of = self.known.trait_of(*id);
                 full(&of.home, &of.path)
             }
-            TraitKey::Outside { path, .. } => path.join("::"),
+            TraitKey::Outside { path } => path.join("::"),
+            TraitKey::Unnamed(_) => "?".to_string(),
         }
     }
 

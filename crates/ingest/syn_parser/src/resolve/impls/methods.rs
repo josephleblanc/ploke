@@ -18,7 +18,7 @@ use super::{
     lower::{Asks, Place, internal, own_args},
     solve::{AssocValue, Eval, Solver, is_const_var},
     ty::{
-        self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, StdId, TraitKey,
+        self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
         TraitRef, Ty, TypeKey,
     },
 };
@@ -77,11 +77,9 @@ impl<'a> CodeSite<'a> {
 
     /// Whether the name of this trait of another package is in scope. The prelude always is.
     fn has_name_of(&self, of_trait: &TraitKey) -> bool {
-        let TraitKey::Outside { path, .. } = of_trait else {
-            return false;
-        };
-        let is_prelude = matches!(&path[..], [home, prelude, ..] if home == "std" && prelude == "prelude");
-        is_prelude || self.unread.contains(&Doubt::Names(path.clone()))
+        let is_prelude = matches!(of_trait, TraitKey::Outside { path } if path.starts_with(&["std".into(), "prelude".into()]));
+        let asked = of_trait.has_method();
+        is_prelude || asked.is_some_and(|asked| self.unread.contains(&asked))
     }
 
     pub(super) fn place(&self) -> &Place<'a> {
@@ -160,6 +158,8 @@ pub enum Declared {
     Here(AssocId),
     /// A method of a trait of another package, such as `std::clone::Clone::clone`.
     Outside(Vec<String>),
+    /// The method of this name in the trait of the impl that has it. Which trait that is, is not known.
+    Unnamed(String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -365,7 +365,7 @@ impl<'a> Methods<'a> {
             let is_known = match of_trait {
                 TraitKey::Own(_) => true,
                 TraitKey::Std(id) => known.method(*id, own.name()).is_some(),
-                TraitKey::Outside { .. } => false,
+                TraitKey::Outside { .. } | TraitKey::Unnamed(_) => false,
             };
             if !is_known {
                 let same = self.foreign.entry(own.name()).or_default();
@@ -554,14 +554,9 @@ fn is_same_type(a: &Ty, b: &Ty) -> bool {
     }
 }
 
-/// Whether both are the same trait of another package. The key also has the place that names it.
-fn is_one_path(a: &TraitKey, b: &TraitKey) -> bool {
-    match (a, b) {
-        (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
-            a == b && !a.is_empty()
-        }
-        _ => a == b,
-    }
+/// Whether both are the same trait for sure.
+fn is_one_trait(a: &TraitKey, b: &TraitKey) -> bool {
+    a == b && !matches!(a, TraitKey::Unnamed(_))
 }
 
 /// Whether two names can be the same trait. A package can pass on a trait with another name, but not one of a package
@@ -570,8 +565,7 @@ pub(super) fn can_be_same(a: &TraitKey, b: &TraitKey) -> bool {
     match (a, b) {
         (TraitKey::Outside { .. }, TraitKey::Outside { .. } | TraitKey::Std(_))
         | (TraitKey::Std(_), TraitKey::Outside { .. }) => true,
-        (TraitKey::Outside { path, .. }, TraitKey::Own(_))
-        | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => path.is_empty(),
+        (TraitKey::Unnamed(_), _) | (_, TraitKey::Unnamed(_)) => true,
         _ => a == b,
     }
 }
@@ -648,12 +642,11 @@ impl<'a> Impls<'a> {
             place,
         };
         // In `impl fmt::Display for Lamp`, `Display` is in scope, also if only `fmt` has a name.
-        match site.place.of_trait.as_ref().map(|of| &of.key) {
-            Some(TraitKey::Outside { path, .. }) => {
-                site.unread.push(Doubt::Names(path.clone()));
+        if let Some(of) = &site.place.of_trait {
+            match of.key.has_method() {
+                Some(doubt) => site.unread.push(doubt),
+                None => site.traits.push(of.key.clone()),
             }
-            Some(key) => site.traits.push(key.clone()),
-            None => {}
         }
         let own = scope.own.iter().map(|id| TraitKey::Own(*id));
         self.add_to_site(
@@ -743,11 +736,22 @@ impl<'a> Impls<'a> {
         site.place.self_type.as_ref()
     }
 
-    fn path_of(&self, key: &TraitKey) -> Vec<String> {
+    /// The path of a trait that is not ours. If it has none, nobody can look there for the method, and that is a gap.
+    fn path_of(&self, key: &TraitKey) -> Result<Option<Vec<String>>, Doubt> {
         match key {
-            TraitKey::Outside { path, .. } => path.clone(),
-            TraitKey::Std(id) => path_in_std(&self.links.known.trait_of(*id).path),
-            TraitKey::Own(id) => vec![id.to_string()],
+            TraitKey::Outside { path } => Ok(Some(path.clone())),
+            TraitKey::Unnamed(id) => Err(Doubt::Unnamed(*id)),
+            TraitKey::Std(id) => Ok(Some(path_in_std(&self.links.known.trait_of(*id).path))),
+            TraitKey::Own(_) => Ok(None),
+        }
+    }
+
+    /// What `node`, in an impl of a trait that is not ours, is in that trait.
+    fn declared_by(&self, key: &TraitKey, node: AssocNode<'_>) -> Declared {
+        match self.path_of(key) {
+            Ok(Some(path)) => Declared::Outside(with_name(path, node.name())),
+            Ok(None) => Declared::Here(node.id()),
+            Err(_) => Declared::Unnamed(node.name().to_string()),
         }
     }
 
@@ -942,8 +946,10 @@ impl<'a> Impls<'a> {
             && !self.can_name_ours(site, &mut solver, last)?
         {
             for doubt in &mut end {
-                if let Doubt::ForeignTrait(TraitKey::Outside { path, .. }) = doubt {
-                    *doubt = Doubt::Names(std::mem::take(path));
+                if let Doubt::ForeignTrait(key) = doubt
+                    && let Some(asked) = key.has_method()
+                {
+                    *doubt = asked;
                 }
             }
         }
@@ -961,7 +967,7 @@ impl<'a> Impls<'a> {
     ) -> Found<bool> {
         let bounds = solver.bounds_about(ty)?;
         let mut bounds = bounds.iter().chain(&site.known);
-        let is_outside = |of: &TraitRef| matches!(of.key, TraitKey::Outside { .. });
+        let is_outside = |of: &TraitRef| of.key.is_unread();
         Ok(bounds.any(|goal| match goal {
             Goal::Has(_, of_trait) => is_outside(of_trait) && !of_trait.args.is_empty(),
             Goal::Equal(of, _) => is_outside(&of.of_trait),
@@ -1005,10 +1011,11 @@ impl<'a> Impls<'a> {
                 // `dyn Any` has methods without a trait.
                 Ty::Object(goals) => {
                     for goal in goals {
-                        if let Goal::Has(_, TraitRef { key, .. }) = goal
-                            && !matches!(key, TraitKey::Own(_))
-                        {
-                            add(true, self.path_of(key));
+                        if let Goal::Has(_, TraitRef { key, .. }) = goal {
+                            match self.path_of(key) {
+                                Ok(path) => path.into_iter().for_each(|path| add(true, path)),
+                                Err(gap) => gaps.push(gap),
+                            }
                         }
                     }
                 }
@@ -1021,31 +1028,33 @@ impl<'a> Impls<'a> {
                 Candidate::Foreign(_, _, key) | Candidate::ForeignBound(_, _, _, key) => key,
                 Candidate::Inherent(..) | Candidate::OfStd(_) => continue,
             };
-            if !matches!(key, TraitKey::Own(_)) {
-                add(false, self.path_of(key));
+            match self.path_of(key) {
+                Ok(path) => path.into_iter().for_each(|path| add(false, path)),
+                Err(gap) => gaps.push(gap),
             }
         }
         let bounds = site.known.iter().filter_map(|goal| match goal {
             Goal::Has(_, TraitRef { key, .. }) => Some(key),
             _ => None,
         });
-        for key in bounds.filter(|key| matches!(key, TraitKey::Outside { .. })) {
-            add(false, self.path_of(key));
+        for doubt in bounds.filter_map(TraitKey::has_method) {
+            match doubt {
+                Doubt::Names(path) => add(false, path),
+                doubt => gaps.push(doubt),
+            }
         }
         // If nothing is known of a type, its end says more than all imported names that can be a trait.
         let is_open = steps.types.iter().any(is_anything);
         for doubt in &site.unread {
             match doubt {
-                Doubt::Names(_) if is_open => {}
+                Doubt::Names(_) | Doubt::Unnamed(_) if is_open => {}
                 Doubt::Names(path) => add(false, path.clone()),
                 doubt => gaps.push(doubt.clone()),
             }
         }
         gaps.extend(steps.end.iter().cloned());
-        // The name of a trait leads nowhere, so nobody can say which package has it.
-        if gaps.is_empty() && of.traits.iter().any(Vec::is_empty) {
-            gaps.push(Doubt::Names(Vec::new()));
-        }
+        let mut seen = std::collections::HashSet::new();
+        gaps.retain(|gap| seen.insert(gap.clone()));
         of.is_any_impl = !steps.types.iter().all(is_concrete);
         if of.types.is_empty() && of.traits.is_empty() {
             found.outside = None;
@@ -1107,8 +1116,14 @@ impl<'a> Impls<'a> {
         // Of a named trait, the method outside is known.
         let in_trait = |found: Meant, of: &TraitRef| match found {
             Answer::All(mut found) if found.outside.is_some() => {
-                found.outside = found.outside.map(|outside| OutsideMethod {
-                    traits: vec![self.path_of(&of.key)],
+                let outside = found.outside.take().expect("it is there");
+                let path = match self.path_of(&of.key) {
+                    Ok(Some(path)) => path,
+                    Ok(None) => return Answer::new(found, vec![Doubt::NothingFits]),
+                    Err(gap) => return Answer::new(found, vec![gap]),
+                };
+                found.outside = Some(OutsideMethod {
+                    traits: vec![path],
                     is_any_impl: !is_concrete(&ty),
                     types: Vec::new(),
                     one: outside.one,
@@ -1138,7 +1153,7 @@ impl<'a> Impls<'a> {
                 search.has_trait = true;
                 match self.trait_method(&of_trait.key, name) {
                     Some(method) => vec![Candidate::Trait(of_trait.clone(), method)],
-                    None => self.foreign_methods(name, |key| is_one_path(key, &of_trait.key)),
+                    None => self.foreign_methods(name, |key| is_one_trait(key, &of_trait.key)),
                 }
             }
         };
@@ -1148,13 +1163,13 @@ impl<'a> Impls<'a> {
             Some(found) => found,
             None => {
                 if let Some(TraitRef { key, .. }) = of_trait
-                    && let TraitKey::Outside { path, .. } = key
+                    && let Some(doubt) = key.has_method()
                 {
                     // The code compiles, so the type has the trait. For `T` one of our impls can be meant.
                     let is_one = matches!(ty, Ty::Item(..) | Ty::Builtin(_));
                     let same = self.foreign_methods(name, |own| can_be_same(own, key));
                     search.can_be_foreign = !is_one && !same.is_empty();
-                    search.add(Doubt::Names(path.clone()));
+                    search.add(doubt);
                 }
                 self.at_end(search, Vec::new())
             }
@@ -1370,11 +1385,10 @@ impl<'a> Impls<'a> {
             }
 
             // Whichever it is, it is not ours.
-            let is_guess = |doubt: &Doubt| {
-                matches!(
-                    doubt,
-                    Doubt::Names(_) | Doubt::Partial(_) | Doubt::ForeignTrait(_)
-                )
+            let is_guess = |doubt: &Doubt| match doubt {
+                Doubt::Names(_) | Doubt::Partial(_) => true,
+                Doubt::ForeignTrait(key) => !matches!(key, TraitKey::Unnamed(_)),
+                _ => false,
             };
             let mut found = sure.iter().chain(&search.maybe);
             if !known.is_whole()
@@ -1387,7 +1401,11 @@ impl<'a> Impls<'a> {
             let are_listed = !search.because.iter().any(|doubt| {
                 matches!(
                     doubt,
-                    Doubt::Names(_) | Doubt::Partial(_) | Doubt::Macro(_) | Doubt::Within(_)
+                    Doubt::Names(_)
+                        | Doubt::Unnamed(_)
+                        | Doubt::Partial(_)
+                        | Doubt::Macro(_)
+                        | Doubt::Within(_)
                 )
             });
             sure.append(&mut search.maybe);
@@ -1416,16 +1434,12 @@ impl<'a> Impls<'a> {
         by: &[Adjust],
         search: &Search<'_>,
     ) -> Found<bool> {
-        let Doubt::Names(path) = doubt else {
-            return Ok(false);
-        };
         let mut can_take = None;
         for candidate in candidates {
-            let Candidate::Foreign(id, node, TraitKey::Outside { path: of_trait, .. }) = candidate
-            else {
+            let Candidate::Foreign(id, node, key) = candidate else {
                 continue;
             };
-            if of_trait != path {
+            if key.has_method().as_ref() != Some(doubt) {
                 continue;
             }
             // Each impl has the kind of `self` that the trait has.
@@ -1455,6 +1469,7 @@ impl<'a> Impls<'a> {
         let named = search.because.clone();
         let is_after = |doubt: &Doubt| match doubt {
             Doubt::Paths(path, _) => named.contains(&Doubt::Names(path.clone())),
+            Doubt::Type(Some(OpenId::Written(id))) => named.contains(&Doubt::Unnamed(Some(*id))),
             _ => false,
         };
         let end = end.into_iter().filter(|doubt| !is_after(doubt));
@@ -1528,11 +1543,11 @@ impl<'a> Impls<'a> {
                     seen.push(of_trait.clone());
                     found.push(Candidate::Bound(ty, of_trait, method));
                 } else if is_same_type(&ty, step) && !seen.contains(&of_trait) {
-                    let same = self.foreign_methods(name, |key| is_one_path(key, &of_trait.key));
+                    let same = self.foreign_methods(name, |key| is_one_trait(key, &of_trait.key));
                     if let Some(Candidate::Foreign(id, node, key)) = same.into_iter().next() {
                         found.push(Candidate::ForeignBound(ty, id, node, key));
-                    } else if let TraitKey::Outside { path, .. } = &of_trait.key {
-                        search.add(Doubt::Names(path.clone()));
+                    } else if let Some(doubt) = of_trait.key.has_method() {
+                        search.add(doubt);
                     }
                     seen.push(of_trait);
                 }
@@ -1543,7 +1558,7 @@ impl<'a> Impls<'a> {
                 let params = match key {
                     TraitKey::Own(id) => own_args(&self.links.trait_node(*id)?.generic_params),
                     TraitKey::Std(id) => self.links.known.params_of_trait(*id),
-                    TraitKey::Outside { .. } => continue,
+                    TraitKey::Outside { .. } | TraitKey::Unnamed(_) => continue,
                 };
                 let of_trait = TraitRef {
                     key: key.clone(),
@@ -1556,7 +1571,12 @@ impl<'a> Impls<'a> {
             }
         }
         found.extend(self.foreign_methods(name, |key| match key {
-            TraitKey::Outside { path, .. } => site.unread.contains(&Doubt::Names(path.clone())),
+            // Two that are not known can be the same.
+            TraitKey::Unnamed(_) => {
+                let mut unread = site.unread.iter();
+                unread.any(|doubt| matches!(doubt, Doubt::Unnamed(_)))
+            }
+            TraitKey::Outside { .. } => site.has_name_of(key),
             key => site.traits.contains(key),
         }));
         Ok(found)
@@ -1583,7 +1603,7 @@ impl<'a> Impls<'a> {
                 Some(TraitMethod::Own(*id, *node))
             }
             TraitKey::Std(id) => Some(TraitMethod::Std(*id, self.links.known.method(*id, name)?)),
-            TraitKey::Outside { .. } => None,
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => None,
         }
     }
 
@@ -1672,9 +1692,7 @@ impl<'a> Impls<'a> {
                 }
                 let method = Method {
                     declared: match candidate {
-                        Candidate::Foreign(_, _, key) => {
-                            Declared::Outside(with_name(self.path_of(key), node.name()))
-                        }
+                        Candidate::Foreign(_, _, key) => self.declared_by(key, *node),
                         _ => Declared::Here(node.id()),
                     },
                     of_std: None,
@@ -1736,7 +1754,7 @@ impl<'a> Impls<'a> {
                 };
                 doubts.extend(more);
                 let method = Method {
-                    declared: Declared::Outside(with_name(self.path_of(key), node.name())),
+                    declared: self.declared_by(key, *node),
                     of_std: None,
                     runs: Runs::Open(key.clone()),
                     by: by.to_vec(),
@@ -1895,6 +1913,7 @@ impl<'a> Impls<'a> {
                 (node.name(), node.has_default().then_some(*id))
             }
             Declared::Outside(path) => (path.last().map_or("", |name| name), None),
+            Declared::Unnamed(name) => (&name[..], None),
         };
         let mut add = |doubt: Doubt| {
             let gap = Unlisted::Doubt(doubt);
@@ -1910,7 +1929,7 @@ impl<'a> Impls<'a> {
                 continue;
             };
             let given = self.given_by(id, name);
-            if !is_one_path(&of_trait.key, key) {
+            if !is_one_trait(&of_trait.key, key) {
                 // Without the method, it would be one that the trait outside gives.
                 let has_none =
                     given.or(default).is_none() && !self.unread.in_impls.contains_key(&id);
@@ -1952,10 +1971,9 @@ impl<'a> Impls<'a> {
                 let path = &self.links.known.trait_of(*id).path;
                 (true, path.rsplit("::").next())
             }
-            // Without a path it can be any trait.
-            TraitKey::Outside { path, .. } => {
-                (true, Some(path.last().map_or("Fn", |name| name.as_str())))
-            }
+            TraitKey::Outside { path } => (true, path.last().map(String::as_str)),
+            // It can be any trait.
+            TraitKey::Unnamed(_) => (true, Some("Fn")),
         };
         if let Some(last) = last {
             gaps.push(Unlisted::Outside);

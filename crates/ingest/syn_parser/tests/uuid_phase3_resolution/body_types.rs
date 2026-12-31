@@ -403,21 +403,49 @@ fn a_bound_from_another_package_can_have_the_method() {
     let code = "\
 pub trait Glow { fn glow(&self) {} }
 impl<T: ?Sized> Glow for T {}
-fn one(x: &impl other::Shape) { x.glow(); x.area(); }
-fn two<T: other::Shape>(x: &T) { x.glow(); x.area(); }
-fn three(x: &dyn other::Shape) { x.glow(); x.area(); }
-fn shape() -> impl other::Shape { other::shape() }
+fn one(x: &impl serde::Shape) { x.glow(); x.area(); }
+fn two<T: serde::Shape>(x: &T) { x.glow(); x.area(); }
+fn three(x: &dyn serde::Shape) { x.glow(); x.area(); }
+fn shape() -> impl serde::Shape { serde::shape() }
 fn four() { shape().glow(); }
 ";
     let output = parse_in("2021", code);
     let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
     let (glow, area) = (
         "glow MethodCall Method@1, ? doubt",
-        "area MethodCall any area, ? doubt",
+        "area MethodCall any serde::Shape::area, ? doubt",
     );
-    let of_dyn = "area MethodCall area, ? doubt, ? doubt";
+    let of_dyn = "area MethodCall serde::Shape::area, ? doubt";
     let sure = "glow MethodCall Method@1";
     assert_eq!(found, [glow, area, glow, area, glow, of_dyn, sure]);
+}
+
+/// Nobody can look into a trait whose path is not known, here because no dependency is called `other`. So it is a gap, and
+/// no answer that names an unknown trait as the one place to look.
+#[test]
+fn a_trait_without_a_path_leaves_its_methods_open() {
+    let code = "\
+pub struct Lamp;
+impl other::Shine for Lamp { fn glow(&self) -> u8 { self.level().max(1); let n = 3usize; n.level() } }
+impl other::Shine for usize { fn glow(&self) -> u8 { let n = 3usize; n.glow() } }
+fn bound<T: other::Shine>(x: T) { x.level().max(1); }
+fn object(x: &dyn other::Shine) { x.level().max(1); }
+";
+    let output = parse_in("2021", code);
+    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+    assert_eq!(
+        found,
+        [
+            "level MethodCall ? doubt",
+            "max MethodCall ? doubt about a type",
+            "level MethodCall std::primitive::usize::level, ? doubt",
+            "glow MethodCall Method@3, ? doubt",
+            "level MethodCall ? doubt, ? doubt",
+            "max MethodCall ? doubt about a type",
+            "level MethodCall ? doubt, ? doubt",
+            "max MethodCall ? doubt about a type",
+        ]
+    );
 }
 
 /// What ploke knows of `std` is for one release. What is written stays known, and what `std` has a part in is open.

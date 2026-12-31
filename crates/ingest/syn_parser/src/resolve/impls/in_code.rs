@@ -421,7 +421,7 @@ impl<'a> Impls<'a> {
     fn can_be_trait(&self, hidden: &Hidden, header: &Option<TraitRef>, asked: &TraitKey) -> bool {
         let has_members = self.in_code.has_members();
         match (header.as_ref().map(|header| &header.key), asked) {
-            (None | Some(TraitKey::Outside { .. }), TraitKey::Std(id)) => {
+            (None | Some(TraitKey::Outside { .. } | TraitKey::Unnamed(_)), TraitKey::Std(id)) => {
                 let of = self.links.known.trait_of(*id);
                 of.can_be_of(&hidden.names(), hidden.has_unread())
             }
@@ -475,11 +475,7 @@ impl<'a> Impls<'a> {
             || hidden.any(|hidden| {
                 let ty = match &hidden.of {
                     Of::Type(ty) => ty,
-                    Of::Trait(Some(header), ty)
-                        if matches!(header.key, TraitKey::Outside { .. }) =>
-                    {
-                        ty
-                    }
+                    Of::Trait(Some(header), ty) if header.key.is_unread() => ty,
                     Of::Trait(None, ty) => ty,
                     Of::Trait(..) | Of::TraitInCode => return false,
                 };

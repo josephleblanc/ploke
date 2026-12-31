@@ -658,7 +658,7 @@ impl<'a> Links<'a> {
         let id = match key {
             TraitKey::Own(id) => *id,
             TraitKey::Std(id) => return Ok(self.known.can_declare(*id, name)),
-            TraitKey::Outside { .. } => return Ok(false),
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(false),
         };
         if !seen.insert(id) {
             return Ok(false);
@@ -699,7 +699,7 @@ impl<'a> Links<'a> {
                 Some(node.assoc_types.iter().any(|own| own.name == name))
             }
             TraitKey::Std(id) => Some(self.known.declares(*id, name)),
-            TraitKey::Outside { .. } => None,
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => None,
         })
     }
 
@@ -717,7 +717,7 @@ impl<'a> Links<'a> {
         let id = match &of_trait.key {
             TraitKey::Own(id) => *id,
             TraitKey::Std(_) => return Ok(self.known.declaring(of_trait, subject, name)),
-            TraitKey::Outside { .. } => return Ok(None),
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(None),
         };
         let Some(asked) = asked.with(Question::Above(id, name.to_string())) else {
             return Ok(None);
@@ -735,7 +735,7 @@ impl<'a> Links<'a> {
         let id = match &of_trait.key {
             TraitKey::Own(id) => *id,
             TraitKey::Std(id) => return Ok(self.known.supertraits(*id, &of_trait.args, subject)),
-            TraitKey::Outside { .. } => return Ok(Vec::new()),
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(Vec::new()),
         };
         let place = self.in_trait(id)?;
         let own = place.self_type.clone().expect("a trait has a `Self`");
@@ -768,7 +768,7 @@ impl<'a> Links<'a> {
         let id = match &of.of_trait.key {
             TraitKey::Own(id) => *id,
             TraitKey::Std(id) => return Ok(self.known.assoc_bounds(*id, of)),
-            TraitKey::Outside { .. } => return Ok(Vec::new()),
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(Vec::new()),
         };
         let whole = Ty::Assoc(Box::new(of.clone()));
         let goals = self.bounds_of_assoc(id, &of.name)?;
@@ -814,16 +814,12 @@ impl<'a> Links<'a> {
         if let Some(id) = self.traits.get(&any) {
             return TraitKey::Own(*id);
         }
-        let path = match self.unlinked.get(&any).map(|missed| &missed.outside[..]) {
-            Some([path]) => path.clone(),
-            _ => Vec::new(),
+        let Some([path]) = self.unlinked.get(&any).map(|missed| &missed.outside[..]) else {
+            return TraitKey::Unnamed(Some(any));
         };
-        match self.known.trait_at(&path) {
+        match self.known.trait_at(path) {
             Some(id) => TraitKey::Std(id),
-            None => TraitKey::Outside {
-                id: path.is_empty().then_some(any),
-                path,
-            },
+            None => TraitKey::Outside { path: path.clone() },
         }
     }
 
@@ -842,7 +838,7 @@ impl<'a> Links<'a> {
                 let inside = self.in_trait(*id)?.asked_for(&place.asked);
                 self.args(any, params, angle(written), place, &inside, Some(subject))?
             }
-            TraitKey::Std(_) | TraitKey::Outside { .. } => {
+            TraitKey::Std(_) | TraitKey::Outside { .. } | TraitKey::Unnamed(_) => {
                 let args = angle(written).filter_map(|arg| self.lower_arg(arg, place).transpose());
                 args.collect::<Lowered<Vec<_>>>()?
             }
@@ -958,7 +954,7 @@ impl<'a> Links<'a> {
                 let path = &self.known.trait_of(*id).path;
                 matches!(&path[..], "marker::PointeeSized" | "marker::MetaSized")
             }
-            TraitKey::Outside { .. } => false,
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => false,
         };
         let wide = goals.iter().filter_map(|goal| match goal {
             Goal::Has(ty, of) if is_wider(&of.key) => Some(ty.clone()),
