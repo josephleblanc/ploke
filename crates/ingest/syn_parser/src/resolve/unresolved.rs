@@ -597,10 +597,7 @@ impl<'a> ModuleNames<'a> {
     /// Why `id` can be missing where the code of `user` is.
     fn undecided_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Option<Perhaps> {
         let module = self.in_doubt_for(id, user);
-        let unknown = module.map(|module| Perhaps {
-            module,
-            is_in_one: false,
-        });
+        let unknown = module.map(Perhaps::unknown);
         unknown.or_else(|| {
             // As with `undecided`, not while imports are linked.
             let is_open =
@@ -622,10 +619,7 @@ impl<'a> ModuleNames<'a> {
             return read.names.undecided_for(read.module.into(), user);
         }
         match self.target_of(glob).failed_imports.get(&glob) {
-            Some(Cause::Several { module }) => Some(Perhaps {
-                module: *module,
-                is_in_one: false,
-            }),
+            Some(Cause::Several { module }) => Some(Perhaps::unknown(*module)),
             _ => None,
         }
     }
@@ -906,7 +900,7 @@ impl<'a> ModuleNames<'a> {
         let names = self.target_of(import_id);
         // It leads to one of several things, and which one is not known.
         if let Some(Cause::Several { module }) = names.failed_imports.get(&import_id) {
-            return Ok(Some(Binding::if_there(*module)));
+            return Ok(Some(Binding::if_there(Perhaps::unknown(*module))));
         }
         let sources = names.sources_of(import_id);
         let is_linked = !sources.is_empty();
@@ -1293,6 +1287,13 @@ struct Perhaps {
 }
 
 impl Perhaps {
+    fn unknown(module: ModuleNodeId) -> Self {
+        Self {
+            module,
+            is_in_one: false,
+        }
+    }
+
     fn cause(self) -> Cause {
         let module = self.module;
         match self.is_in_one {
