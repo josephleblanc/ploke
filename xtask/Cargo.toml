@@ -48,6 +48,12 @@ cargo_metadata = "0.22"
 toml = "0.8"
 syn = { workspace = true }
 quote = { workspace = true }
+# Only for `compare-solvers`, a trial on this branch. The last two come with the first two and are named here for `Size` and
+# `DenseBitSet`.
+rustc_next_trait_solver = { package = "ra-ap-rustc_next_trait_solver", version = "=0.193.0", default-features = false }
+rustc_type_ir = { package = "ra-ap-rustc_type_ir", version = "=0.193.0", default-features = false }
+rustc_abi = { package = "ra-ap-rustc_abi", version = "=0.193.0", default-features = false }
+rustc_index = { package = "ra-ap-rustc_index", version = "=0.193.0", default-features = false }
 
 [lib]
 name = "xtask"

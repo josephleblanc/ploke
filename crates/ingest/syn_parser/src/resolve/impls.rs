@@ -79,6 +79,7 @@ mod solve;
 mod text;
 mod ty;
 mod values;
+pub mod view;
 mod written;
 
 pub use given::StdCall;

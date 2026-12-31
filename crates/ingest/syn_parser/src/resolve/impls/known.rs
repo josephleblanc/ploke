@@ -1613,3 +1613,38 @@ impl Names {
         params.find(|param| param.name == name).cloned()
     }
 }
+
+// For `Impls::program`.
+impl Known {
+    pub(super) fn type_views(&self) -> Vec<super::view::TypeView> {
+        let types = self.types.iter().filter(|of| !of.is_alias());
+        let views = types.map(|of| {
+            let params: Vec<_> = of.params.iter().map(Param::as_arg).collect();
+            super::view::TypeView {
+                key: TypeKey::Std(of.key),
+                path: of.path.clone(),
+                fields: of.parts_with(&params),
+                params,
+                is_struct: !of.is_union && of.variants.is_empty(),
+                is_partial: of.is_partial,
+            }
+        });
+        views.collect()
+    }
+
+    /// The key and path, the associated types, whether it is an auto trait, and whether types have it that are not listed.
+    pub(super) fn trait_view(&self, at: usize) -> (TraitKey, String, Vec<String>, bool, bool) {
+        let id = StdId(at as u32);
+        let of = self.trait_of(id);
+        let mut names: Vec<_> = of.assoc.keys().cloned().collect();
+        names.sort();
+        let is_partial = of.is_partial || of.is_open;
+        (
+            TraitKey::Std(id),
+            of.path.clone(),
+            names,
+            of.is_auto,
+            is_partial,
+        )
+    }
+}

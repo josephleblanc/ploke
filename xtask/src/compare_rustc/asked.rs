@@ -27,6 +27,7 @@ use super::impls::{
     ModulePlace, RustcError, check_with, parents, place_of, sources, with_std, write_questions,
 };
 use super::{XtaskError, failed};
+use crate::next_solver::{self, Newer, Times};
 
 /// The name of the associated type that says which impl it is.
 const WHICH: &str = "PlokeWhich";
@@ -385,7 +386,10 @@ fn save(
     rustc: &BTreeMap<usize, String>,
     which: &BTreeMap<usize, String>,
 ) -> Result<(), XtaskError> {
-    let folder = Path::new("target/compare-questions");
+    let folder = Path::new(match next_solver::is_on() {
+        true => "target/compare-questions-newer",
+        false => "target/compare-questions",
+    });
     std::fs::create_dir_all(folder).map_err(|e| failed(folder.display(), e))?;
     let path = folder.join(format!("{package}.jsonl"));
     let file = std::fs::File::create(&path).map_err(|e| failed(path.display(), e))?;
@@ -707,6 +711,9 @@ fn read(
     };
     let asker = Asker::new(&graph, &trees[at], questions);
     let count = questions.len();
+    if next_solver::is_on() {
+        return asker.with_newer(&new()?, counts);
+    }
     // Nothing is kept from question to question here.
     let mut impls = new()?;
     let mut alone = Vec::with_capacity(count);
@@ -878,6 +885,103 @@ impl<'q, 'a> Asker<'q, 'a> {
             }
             Ok(answers)
         })
+    }
+
+    /// The answers of rustc's newer solver, each without what it knows from those before.
+    fn with_newer(
+        &self,
+        impls: &Impls<'a>,
+        counts: &mut Counts,
+    ) -> Result<(Answers, Vec<Cost>, Unsteady), XtaskError> {
+        let error = |e: syn_parser::error::SynParserError| failed("the program", e);
+        let newer = Newer::new(impls, "PlokeAsk").map_err(error)?;
+        let all = |forget: bool| {
+            let mut answers = Answers::new();
+            let mut costs = Vec::new();
+            let mut translate = std::time::Duration::ZERO;
+            for at in 0..self.questions.len() {
+                if forget {
+                    newer.forget();
+                }
+                let (said, times) = self.one_newer(impls, &newer, at)?;
+                translate += times.translate;
+                answers.push(said);
+                costs.push(Cost {
+                    nanos: times.solve.as_nanos(),
+                    spent: Spent::default(),
+                });
+            }
+            Ok::<_, XtaskError>((answers, costs, translate))
+        };
+        let (alone, costs, translate) = all(true)?;
+        newer.forget();
+        let (forward, kept, _) = all(false)?;
+        let mut unsteady = Unsteady::new();
+        for (at, (own, other)) in alone.iter().zip(&forward).enumerate() {
+            if own != other {
+                let text = self.questions[at].text();
+                unsteady.push((at, format!("{text}\talone {own:?}\tthen {other:?}")));
+            }
+        }
+        counts.costs = costs_of(self.questions, &alone, &costs, &kept);
+        let asked = alone.iter().flatten().count().max(1);
+        counts.costs.push(format!(
+            "translation\tprogram {:.1} ms\ta question {:.1} us",
+            newer.made_in.as_secs_f64() * 1e3,
+            translate.as_secs_f64() * 1e6 / asked as f64,
+        ));
+        let lost = newer.lost().into_iter();
+        counts
+            .costs
+            .extend(lost.map(|line| format!("lost\t{line}")));
+        Ok((alone, costs, unsteady))
+    }
+
+    fn one_newer(
+        &self,
+        impls: &Impls<'a>,
+        newer: &Newer,
+        at: usize,
+    ) -> Result<(Option<Said>, Times), XtaskError> {
+        let error = |e: syn_parser::error::SynParserError| failed(self.questions[at].text(), e);
+        let Some(node) = self.nodes.get(&at).copied() else {
+            return Ok((None, Times::default()));
+        };
+        let params = next_solver::params_of(&node.generic_params);
+        let known = impls.bounds_in(node.id.into()).map_err(error)?;
+        let ty_of = |at: usize| impls.type_in(node.id.into(), node.fields[at].type_id);
+        let ty = ty_of(0).map_err(error)?;
+        if let Kind::Value(_) = self.questions[at].kind {
+            let (value, times) = newer.value(&params, &known, &ty);
+            let said = match value {
+                next_solver::Value::Lacks => Said::Lacks,
+                next_solver::Value::Open(cause) => Said::Open(cause),
+                next_solver::Value::Is(value) => {
+                    let text = self.text(impls, &node.generic_params, &value);
+                    let mut words = text.split(|char: char| !char.is_alphanumeric() && char != '_');
+                    match words.any(|word| word == "_") {
+                        true => Said::Open("a part that is not known".to_string()),
+                        false => Said::Value(text),
+                    }
+                }
+            };
+            return Ok((Some(said), times));
+        }
+        let Ty::Object(goals) = ty_of(1).map_err(error)? else {
+            return Ok((None, Times::default()));
+        };
+        let goals = goals.iter().map(|goal| goal.of_object(&ty)).collect_vec();
+        let (said, times) = newer.holds(&params, &known, &goals);
+        let has = |holds| Said::Has {
+            holds,
+            by: By::Other,
+        };
+        let said = match said {
+            next_solver::Said::Yes => has(true),
+            next_solver::Said::No => has(false),
+            next_solver::Said::Open(cause) => Said::Open(cause),
+        };
+        Ok((Some(said), times))
     }
 
     fn text(&self, impls: &Impls<'a>, params: &[GenericParamNode], ty: &Ty) -> String {
