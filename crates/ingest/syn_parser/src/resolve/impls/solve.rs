@@ -13,7 +13,6 @@ use itertools::Itertools;
 use super::{
     ImplDef, ImplKey, Impls,
     lives::Lives,
-    methods::is_same_type,
     ty::{
         Arg, AssocOf, Const, Doubt, Goal, Leaf, ParamKey, PutIn, TraitKey, TraitRef, Ty, TypeKey,
     },
@@ -1044,11 +1043,11 @@ impl<'s, 'a> Solver<'s, 'a> {
                 }
                 // `x: impl Shape<u8>` says it of its type, and the function says it again.
                 (true, true) => {
-                    let mut same = fitting.iter();
-                    if !same.any(|(_, own, other)| {
-                        is_same_type(own, subject)
-                            && (&other.key, &other.args) == (&bound.key, &bound.args)
-                    }) {
+                    let mut is_known = false;
+                    for (_, own, other) in &fitting {
+                        is_known |= self.is_same_bound((own, other), (subject, bound))?;
+                    }
+                    if !is_known {
                         fitting.push((at, subject, bound));
                     }
                 }
@@ -1084,6 +1083,18 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
         }
         self.among_impls(ty, of_trait, doubts)
+    }
+
+    /// Whether two bounds say the same: `Fn(<Lamp as Shape>::Unit)` and `Fn(u8)`. rustc puts in what is known of them before
+    /// it compares any (`normalize_param_env_or_error`).
+    fn is_same_bound(&mut self, a: (&Ty, &TraitRef), b: (&Ty, &TraitRef)) -> Solved<bool> {
+        let mark = self.mark();
+        let is_same = self.unify(a.0, b.0)?
+            && self.unify_traits(a.1, b.1)?
+            && self.changes.len() == mark.changes
+            && self.doubts.len() == mark.doubts;
+        self.undo(mark);
+        Ok(is_same)
     }
 
     /// `dyn Shape<Unit = str>` is no `Shape` if a `Unit` has to be more than a `str` is, or the same is wrong further up

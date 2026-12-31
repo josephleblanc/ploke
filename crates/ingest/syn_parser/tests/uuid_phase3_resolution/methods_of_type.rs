@@ -1376,3 +1376,18 @@ pub fn b2(x: fn(Box<dyn Small + '_>)) { x.boxed(); }";
     ];
     assert_eq!(calls_judged(lib, &refused), refused);
 }
+
+/// `x: impl Fn(<Low as Id>::Item) -> u8` says it of the type of `x`, and the function says it again, once with `u8` put in.
+#[test]
+fn a_bound_with_a_known_associated_type_is_one() {
+    let lib = "pub trait Id { type Item; } pub struct Low; impl Id for Low { type Item = u8; }
+pub struct Deep<I>(I); impl<I: Id> Id for Deep<I> { type Item = I::Item; }
+pub trait Go<A> { fn go(&mut self, by: A) {} } impl<F, A> Go<A> for F where F: Fn(A) -> String {}
+pub fn plain(mut x: impl Fn(<Low as Id>::Item) -> u8) { x.go(1u8); }
+pub fn deep<I: Id>(mut x: impl Fn(<Deep<I> as Id>::Item) -> u8, y: I::Item) { x.go(y); }
+pub fn param<F: Fn(<Low as Id>::Item) -> u8>(mut x: F) { x.go(1u8); }
+pub fn fits(mut x: impl Fn(<Low as Id>::Item) -> String) { x.go(1u8); }
+pub fn twice<F: Fn(<Low as Id>::Item) -> String + Fn(u8) -> String>(mut x: F) { x.go(1u8); }";
+    let refused = ["plain", "deep", "param"];
+    assert_eq!(calls_judged(lib, &refused), Vec::<String>::new());
+}
