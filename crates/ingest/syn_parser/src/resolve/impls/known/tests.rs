@@ -850,3 +850,32 @@ fn a_gap_in_a_record_has_its_cause() {
         assert_ne!(b.0, c.0);
     });
 }
+
+/// `x[i]` where nobody has read an impl. A conversion of `i` could make it fit that one, and rustc converts a struct only if
+/// it has `CoerceUnsized`, so for `std::range::Range` the way goes on to the slice.
+#[test]
+fn an_index_that_is_never_converted_does_not_fit_an_unread_impl() {
+    let library = "fn hides() { http::make!(Lamp); }";
+    let types = [
+        "&'static [u8]",
+        "std::ops::Range<usize>",
+        "std::range::Range<usize>",
+        "Box<u8>",
+        "&'static u8",
+    ];
+    with_types("2021", library, &types, |impls, types| {
+        let site = impls.functions.values().find(|node| node.name == "ask0");
+        let site = impls.site(CodeOwner::Function(site.expect("the question").id));
+        let site = site.expect("a site");
+        let ends = types[1..].iter().map(|at| {
+            let end = impls.index_step(&site, &types[0], (at, &[]));
+            match end.expect("an answer") {
+                Ok(end) => impls.text(&end),
+                Err(gaps) => gaps.iter().map(|gap| impls.reason(gap)).collect(),
+            }
+        });
+        let unread = "an impl can be inside of code";
+        let ends: Vec<_> = ends.collect();
+        assert_eq!(ends, ["[u8]", "[u8]", unread, unread]);
+    });
+}

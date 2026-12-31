@@ -8,7 +8,6 @@ use ploke_core::Answer;
 use super::{
     Adjust, AssocId, CodeSite, ImplKey, Impls, VarKind,
     handed::{Running, method_of_std},
-    known::Known,
     methods::{Method, Runs},
     solve::{AssocValue, By, Choice, Eval, Solver},
     ty::{Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
@@ -39,16 +38,6 @@ enum HasIndex {
     No,
     /// One that nobody has read can be there.
     Perhaps(Vec<Doubt>),
-}
-
-/// Whether a value of this type is never made another one where another one is needed (`Coerce::coerce` in
-/// `rustc_hir_typeck/src/coercion.rs`). False if it is not listed here.
-fn stays_as_it_is(known: &Known, ty: &Ty) -> bool {
-    match ty {
-        Ty::Builtin(_) | Ty::Tuple(_) => true,
-        Ty::Item(TypeKey::Std(id), _) => known.type_of(*id).std_path().starts_with("ops::Range"),
-        _ => false,
-    }
 }
 
 /// What is done with a value, and the types that it depends on besides that of the value.
@@ -642,7 +631,7 @@ impl<'a> Impls<'a> {
                 // Rule I1 of `design-trait-resolution.md`: as rustc takes the code, an impl that nobody has read and that
                 // does not fit is not there.
                 HasIndex::Perhaps(doubts) => {
-                    let is_fixed = is_number || stays_as_it_is(self.links.known, at);
+                    let is_fixed = is_number || !self.can_be_converted(at);
                     let exact = self.trait_for("ops::Index", Some(at), &of);
                     let mark = solver.mark();
                     let choice = solver.choose(&of, &exact)?;

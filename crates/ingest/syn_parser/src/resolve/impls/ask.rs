@@ -4,7 +4,7 @@
 use super::{
     methods::Found,
     solve::{Eval, Solver},
-    ty::{Arg, Const, Goal, TraitKey, Ty},
+    ty::{Arg, Const, Goal, TraitKey, Ty, TypeKey},
     *,
 };
 
@@ -83,8 +83,9 @@ impl<'a> Impls<'a> {
         Ok(Reply { holds, values })
     }
 
-    /// Whether a value of this type can be converted to another type because of what the type is itself. For `&`, pointers,
-    /// functions and `!` the language says it.
+    /// Whether a value of this type can be converted to another type because of what the type is itself (`Coerce::coerce` in
+    /// `rustc_hir_typeck/src/coercion.rs`). For `&`, pointers, functions and `!` the language says it, and of structs only
+    /// one with an impl of `CoerceUnsized`.
     pub fn can_be_converted(&self, ty: &Ty) -> bool {
         let known = self.links.known;
         match ty {
@@ -94,6 +95,10 @@ impl<'a> Impls<'a> {
                 let key = TraitKey::Std(known.trait_named(CONVERTED));
                 let mut impls = self.of_trait(&key, ty);
                 impls.any(|def| solve::is_same_head(&def.self_type, ty))
+            }
+            // The short list does not have those impls.
+            Ty::Item(TypeKey::Std(id), _) => {
+                !known.type_of(*id).std_path().starts_with("ops::Range")
             }
             _ => true,
         }

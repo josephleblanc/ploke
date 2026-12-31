@@ -17,6 +17,8 @@ pub mod boxed {
     impl<T, A: Allocator> Box<T, A> {
         pub fn into_inner(boxed: Self) -> T { loop {} }
     }
+    impl<T: ?Sized + core::marker::Unsize<U>, U: ?Sized, A: Allocator>
+        core::ops::CoerceUnsized<Box<U, A>> for Box<T, A> {}
     impl<I: Iterator + ?Sized, A: Allocator> Iterator for Box<I, A> {
         type Item = I::Item;
         fn next(&mut self) -> Option<I::Item> { None }
