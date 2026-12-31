@@ -3,6 +3,35 @@ name = "ploke-common"
 version = "0.1.0"
 edition = "2024"
 
+# See below.
+[lints.cargo]
+unused_dependencies = "allow"
+
+# The code of this crate uses none of these. They are here for their features, which `ploke-tui` or `xtask` turn on for packages
+# that `syn_parser` needs too. Cargo builds a package again for each set of features, and with it all that is above it. So without
+# this, `cargo test -p syn_parser` and `cargo test -p ploke-db` share little, up to a second `cozo`. This crate is below all
+# others that are large. `resolver.feature-unification` of Cargo does the same, and is not stable yet.
+#
+# To see what differs: `cargo tree -e features -p <crate> -i <package>`.
 [dependencies]
-thiserror = { workspace = true }
-syn = { workspace = true }
+bitflags = { version = "2", features = ["serde"] }
+bytemuck = { version = "1", features = ["extern_crate_alloc"] }
+chrono = { workspace = true, features = ["serde"] }
+crossbeam-channel = { workspace = true }
+dashmap = { workspace = true, features = ["raw-api"] }
+futures-core = "0.3"
+futures-sink = "0.3"
+getrandom = { version = "0.3", features = ["std"] }
+hashbrown = { version = "0.14", features = ["serde"] }
+miniz_oxide = { version = "0.8", features = ["simd", "with-alloc"] }
+mio = { version = "1", features = ["log"] }
+regex-automata = { version = "0.4", default-features = false, features = ["dfa-build", "dfa-search"] }
+serde_core = "1"
+serde_json = { workspace = true, features = ["unbounded_depth"] }
+simd-adler32 = "0.3"
+time = { version = "0.3", features = ["formatting", "parsing"] }
+tracing-core = "0.1"
+winnow = "0.7"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["event", "net", "stdio", "system", "termios"] }

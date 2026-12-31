@@ -2,13 +2,11 @@
 //!
 //! The same small module is looked at in a crate of 20 other files and in one of 80. The answers are equal, so
 //! the allocations have to be equal too, but for the names of the files: a lookup reads the row of the crate, which
-//! lists them. In a file of its own, since it counts all allocations of the program.
+//! lists them.
 
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use ploke_core::Answer;
 use ploke_db::Database;
@@ -20,23 +18,7 @@ use ploke_db::neighbors::neighbors;
 use ploke_db::package_links::{users_of, uses_of as uses_of_others};
 use syn_parser::try_run_phases_and_merge;
 
-struct Counting;
-
-static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-// SAFETY: every call goes to the system allocator unchanged.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        CALLS.fetch_add(1, Relaxed);
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(block, layout) }
-    }
-}
+use super::{alone, calls};
 
 const WANTED: &str = "
 pub struct Wanted { pub size: u32 }
@@ -101,9 +83,9 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
     let mut count = |what: String, work: &mut dyn FnMut()| {
         // The first run may fill caches
         work();
-        let before = CALLS.load(Relaxed);
+        let before = calls();
         work();
-        costs.insert(what, CALLS.load(Relaxed) - before);
+        costs.insert(what, calls() - before);
     };
     for (table, name) in [
         ("function", "find_me"),
@@ -169,6 +151,7 @@ fn costs(files: usize) -> BTreeMap<String, usize> {
 
 #[test]
 fn finding_an_item_costs_the_same_in_a_larger_crate() {
+    let _alone = alone();
     let small = costs(20);
     let large = costs(80);
     // `crate_context` is read twice for what packages share or use of each other. That is no search through the code: it

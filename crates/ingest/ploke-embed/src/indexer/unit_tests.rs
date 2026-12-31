@@ -40,7 +40,7 @@ use crate::{
         EmbeddingProcessor, EmbeddingSource, IndexStatus, IndexerCommand, IndexerTask,
         IndexingStatus,
     },
-    local::{EmbeddingConfig, EmbeddingError, LocalEmbedder},
+    local::EmbeddingConfig,
     runtime::EmbeddingRuntime,
 };
 
@@ -75,6 +75,20 @@ async fn mock_embedder_returns_vectors_without_provider() -> Result<(), EmbedErr
     assert_eq!(embeddings[1].len(), processor.dimensions());
     assert_ne!(embeddings[0], embeddings[1]);
     Ok(())
+}
+
+#[cfg(not(feature = "local_models"))]
+#[tokio::test]
+async fn without_local_models_only_embedding_is_an_error() {
+    let config = EmbeddingConfig::default;
+    let chosen = EmbeddingProcessor::local(config()).expect_err("no local models");
+    assert!(chosen.to_string().contains("`local_models`"), "{chosen}");
+
+    let unnamed = EmbeddingProcessor::unnamed(config()).expect("ploke starts");
+    assert_eq!(unnamed.dimensions(), 384);
+    let asked = unnamed.generate_embeddings(vec!["alpha".into()]).await;
+    let asked = asked.expect_err("nothing can embed");
+    assert!(matches!(asked, EmbedError::NoLocalModels), "{asked}");
 }
 
 pub fn init_test_tracing(
@@ -265,28 +279,33 @@ async fn test_full() -> Result<(), Error> {
 
 async fn setup_local_model_config(
     fixture: &'static str,
-) -> Result<LocalEmbedder, ploke_error::Error> {
+) -> Result<EmbeddingProcessor, ploke_error::Error> {
     let cozo_db = setup_db_full(fixture)?;
     let db = Arc::new(Database::new(cozo_db));
     let io = IoManagerHandle::new();
 
-    let model = LocalEmbedder::new(EmbeddingConfig::default())?;
-    Ok(model)
+    Ok(EmbeddingProcessor::local(EmbeddingConfig::default())?)
 }
 
 async fn setup_local_model_embedding_processor() -> Result<EmbeddingProcessor, ploke_error::Error> {
-    let model = setup_local_model_config("fixture_nodes").await?;
-    let source = EmbeddingSource::Local(model);
-    Ok(EmbeddingProcessor { source })
+    setup_local_model_config("fixture_nodes").await
 }
 
 #[tokio::test]
+#[cfg_attr(
+    not(feature = "local_models"),
+    ignore = "needs the feature `local_models`"
+)]
 async fn test_local_model_config() -> Result<(), ploke_error::Error> {
     setup_local_model_config("fixture_nodes").await?;
     Ok(())
 }
 
 #[tokio::test]
+#[cfg_attr(
+    not(feature = "local_models"),
+    ignore = "needs the feature `local_models`"
+)]
 async fn test_local_model_embedding_processor() -> Result<(), ploke_error::Error> {
     setup_local_model_embedding_processor().await?;
     Ok(())
@@ -296,8 +315,8 @@ async fn test_local_model_embedding_processor() -> Result<(), ploke_error::Error
 //  1. Initializes tracing for the test.
 //  2. Sets up a test database using `setup_db_full("fixture_nodes")`.
 //  3. Creates an `IoManagerHandle`.
-//  4. Creates a `LocalEmbedder` for embeddings.
-//  5. Creates an `EmbeddingProcessor` with the `LocalEmbedder`.
+//  4. Creates a local model for embeddings.
+//  5. Creates an `EmbeddingProcessor` with it.
 //  6. Creates a `CancellationToken` and its handle.
 //  7. Creates an `IndexerTask` with the database, I/O handle, embedding processor, cancellation token, and a batch size of 100.
 //  8. Creates a broadcast channel for progress and a watch channel for control commands.
@@ -313,11 +332,10 @@ async fn test_next_batch(fixture: &'static str) -> Result<(), ploke_error::Error
     let total_count = db.count_unembedded_nonfiles()?;
     let io = IoManagerHandle::new();
 
-    let model = LocalEmbedder::new(EmbeddingConfig::default())?;
-    let source = EmbeddingSource::Local(model);
+    let processor = EmbeddingProcessor::local(EmbeddingConfig::default())?;
     let embedding_runtime = Arc::new(EmbeddingRuntime::from_shared_set(
         Arc::clone(&db.active_embedding_set),
-        EmbeddingProcessor { source },
+        processor,
     ));
 
     let (cancellation_token, cancel_handle) = CancellationToken::new();
@@ -588,11 +606,10 @@ async fn test_next_batch_ss(target_crate: &'static str) -> Result<(), ploke_erro
     let total_count = db.count_unembedded_nonfiles()?;
     let io = IoManagerHandle::new();
 
-    let model = LocalEmbedder::new(EmbeddingConfig::default())?;
-    let source = EmbeddingSource::Local(model);
+    let processor = EmbeddingProcessor::local(EmbeddingConfig::default())?;
     let embedding_runtime = Arc::new(EmbeddingRuntime::from_shared_set(
         Arc::clone(&db.active_embedding_set),
-        EmbeddingProcessor { source },
+        processor,
     ));
 
     let (cancellation_token, cancel_handle) = CancellationToken::new();
