@@ -117,6 +117,29 @@ fn write_triple<S: Serializer>(target: &TargetInfo, out: S) -> Result<S::Ok, S::
 }
 
 impl ActiveCfg {
+    /// All of it, the same for equal ones.
+    pub(crate) fn key_text(&self) -> String {
+        let Self {
+            features,
+            test_features,
+            target,
+            debug_assertions,
+            has_tests,
+            script,
+            std,
+            versions,
+            makes_macros,
+        } = self;
+        let [features, test_features] =
+            [features, test_features].map(|all| all.iter().collect::<BTreeSet<_>>());
+        let target = target.triple.as_str();
+        let is_std = std.is_some();
+        format!(
+            "{features:?}\n{test_features:?}\n{target} {debug_assertions} {has_tests} {is_std} {makes_macros:?}\n\
+             {script:?}\n{versions:?}"
+        )
+    }
+
     pub(crate) fn write_shared<S: Serializer>(cfg: &Arc<Self>, out: S) -> Result<S::Ok, S::Error> {
         cfg.as_ref().serialize(out)
     }

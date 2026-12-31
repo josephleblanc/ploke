@@ -33,6 +33,7 @@ use crate::{
 mod given;
 mod in_folder;
 mod packages;
+mod process;
 pub(in crate::resolve) mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {

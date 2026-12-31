@@ -14,7 +14,9 @@ use std::sync::Arc;
 use super::toolchains::{Toolchain, Toolchains};
 use super::{StdError, StdSource, StdVersion};
 use crate::parser::{Lost, UnreadFile};
-use crate::resolve::impls::{READER, StdRecord};
+use crate::resolve::impls::{
+    ARGUMENT as OF_PACKAGES, READER, StdRecord, make_as_told as make_packages,
+};
 
 /// The first argument of the process.
 const ARGUMENT: &str = "make-std-record";
@@ -196,16 +198,27 @@ fn first_lines(text: &str) -> String {
     lines.join("\n")
 }
 
-/// Makes a record if this process was started for that, and says how the process has to end. Else `None`. For the first line of
+/// Makes records if this process was started for that, and says how the process has to end. Else `None`. For the first line of
 /// `main`: what a program does otherwise, such as opening its log, is not for this process.
 pub fn make_if_asked() -> Option<ExitCode> {
     let mut arguments = std::env::args_os().skip(1);
-    if arguments.next()? != ARGUMENT {
+    let first = arguments.next()?;
+    let is_of_packages = first == OF_PACKAGES;
+    if first != ARGUMENT && !is_of_packages {
         return None;
     }
     let arguments: Vec<_> = arguments.collect();
-    Some(match make_as_told(&arguments) {
-        Ok(()) => ExitCode::SUCCESS,
+    let made = match is_of_packages {
+        true => make_packages(&arguments).map_err(Box::from),
+        false => make_as_told(&arguments).map(|()| Vec::new()),
+    };
+    Some(match made {
+        Ok(missing) => {
+            for line in missing {
+                let _ = writeln!(std::io::stderr(), "{line}");
+            }
+            ExitCode::SUCCESS
+        }
         Err(error) => {
             // Nobody listens any more if the other process has ended.
             let _ = writeln!(std::io::stderr(), "{error}");

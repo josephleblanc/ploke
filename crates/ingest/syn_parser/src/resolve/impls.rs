@@ -96,12 +96,12 @@ pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::{Within, take_codes};
-pub(crate) use known::READER;
 #[cfg(test)]
 pub(in crate::resolve) use known::tests::{read_with, whole::WHOLE};
+pub(crate) use known::{ARGUMENT, READER, make_as_told};
 pub use known::{
-    Gap, NoRecord, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait,
-    items_of_std_traits,
+    Gap, NoRecord, PackageRecords, RecordFolders, StdItem, StdRecord, Unfit, is_beside_type,
+    is_in_std_trait, items_of_std_traits,
 };
 use lower::{AssocHome, IfThere, Links, OtherBuild, Place, internal, own_args, params_of};
 pub use methods::{

@@ -89,7 +89,7 @@ There is no special case for a package, and none for the standard library but it
 
 **One value for a member.** `CrateContext::used_std` becomes `used`: the packages that this member can use, each with the key of its record. `Member::impls` is the only reader of it, as today, so no question can mix two sources.
 
-**For which build.** A record belongs to an *order*: which packages are built, for the program or for build scripts, with tests or without. Normal code asks the records of the normal build, tests those of the test build. If a package is the same in both (and all below it), it is one record. In ploke 13 of the 673 packages of the normal build have other features once tests are built, and 73 are there only for tests (`cargo tree`). **Today all code is read with the test build, and that can give a wrong "clear".** It is the same fault as with our own items under `#[cfg(test)]`, and is repaired together with that one, not here.
+**For which build.** A record belongs to an *order*: which packages are built, for the program or for build scripts, with tests or without. Normal code asks the records of the normal build, tests those of the test build. If a package is the same in both (and all below it), it is one record. In ploke 13 of the 673 packages of the normal build have other features once tests are built, and 73 are there only for tests (`cargo tree`). **All code is read with the test build, and what differs in the normal one has to be open, or it can give a wrong "clear":** section 9, "Step 7, the two builds".
 
 **Which packages can give an impl.** As in rustc: those that the code *names* (a path, `use`, `extern crate`, also `use noisy as _;`), and all below them (`maybe_process_path_extern`, `resolve_crate_deps`). A package that only stands in `Cargo.toml` does not count. More is not safer (rustc ran it):
 ```rust
@@ -196,13 +196,13 @@ Not mapped into memory as in rustc: Rust calls it undefined behaviour if another
 | 2 | **Done, 31 Dec.** `used_std` becomes `used`, with the standard library only. One way for app, check and judges | The answers of all judges stay the same, byte for byte |
 | 3 | What is wrong in the records today (design-package-records.md, 10, step 2), and only named packages count | The programs of both pages, each compared with rustc. That of `noisy` above: without `use noisy as _;` the harmless one |
 | 4 | **Done, 31 Dec.** No merged copy of all impls: as in rustc (`trait_impls_of`), all records are gone through when something first asks about a trait, and who has the same packages shares the result | Two members with the same packages share one table (the same `Arc`); the answers are the same |
-| 5 | Files with key and fingerprints. Items of other packages stay numbers, see below | One edit for each part of the key: another file or another key. An alias in the lowest of three packages: the record of the top one is made again. A comment in a `path` package: the same "All" |
-| 6 | The process makes all that are missing | A package with a syntax error: it is named, all others are made. Stopped in the middle: the second run makes only the rest |
+| 5 | **Done, 31 Dec, but for the fingerprints (they are only needed for step 7).** Files with key. Items of other packages stay numbers, see below | One edit for each part of the key: another file or another key. An alias in the lowest of three packages: the record of the top one is made again. A comment in a `path` package: the same "All" |
+| 6 | **Done, 31 Dec.** The process makes all that are missing | A package with a syntax error: it is named, all others are made. Stopped in the middle: the second run makes only the rest |
 | 7 | The app uses them; table `read_with`; the check for changes | The example of section 1 with two versions of a small package: after the change of the lock file the call leads to the other function, and before the scan the check does not say "clear". The same with an edit in a `[patch]` folder, where the version stays |
 | 8 | The state "not read yet", and the check that waits | A call is open with that cause and has an answer after the process is done, without an edit. Steps 1 to 7 are the same for both answers to section 11: if the owner wants to wait, the app reads the members after the process and not before, and this state falls away |
 | 9 | Old files go | Two readers in one folder: neither deletes what the other one uses |
 
-Normal code with the normal build (section 5, "For which build") has to be there before step 7. It is built elsewhere.
+Normal code with the normal build (section 5, "For which build") has to be there before step 7: see "Step 7, the two builds" below.
 
 **What step 1 found.** `[source] replace-with` needs no doubt: Cargo demands the same content there, and the checksum of the lock file tells which folder is meant. `paths` and `include` in a file of Cargo's settings, and one that cannot be read, make every package open. `[replace]` and `[patch]` are followed, and are open where more than one fits. Left for step 7: `inputs_hash` of a member does not have Cargo's settings in it, so a change of only those is not seen by the check for changes.
 
@@ -213,7 +213,7 @@ Normal code with the normal build (section 5, "For which build") has to be there
 - *A name that a module has for itself* hides that of `pub use other::*` for others too. The list that a module offers says so (`Hidden`), by namespace, in the record and in the stored graph (`exported_name` without an item). Still open: behind a package or macro that is not read, such a name is "not known" and not a sure "no". A glob through two members of the workspace is not followed for traits, so four of the programs are "can't tell". In a block, a name does not hide that of a glob import of the same block.
 - *`$crate`* is the package of the macro. Only where the name of its library means another package, or the lock file has several versions, the made code gets a name with the version (`bits·1·0·0`), so only there IDs change. The path of a glob import behind another member (`["other"]`) is still looked up among the names of whoever asks: that goes with items as paths, step 5.
 - *Impls inside of functions*, and those that only some builds have, are in the record with header and names. Code that is not read makes the whole package open. **For `std` there is a closed list** (`std_source/gaps.rs`): four macros, each with the reason why it hides no impl, and the attributes of the compiler. Anything else there is an error.
-- *What acts without being named* (allocator, `link_section`, `no_mangle`) is left out for now: only the part of the check that knows where a program starts will read it, and until then such a program is "can't tell" (tried with an allocator in a package). It has to be in the record before files are written, step 5.
+- *What acts without being named* (allocator, `link_section`, `no_mangle`) is left out for now: only the part of the check that knows where a program starts will read it, and until then such a program is "can't tell" (tried with an allocator in a package). It can be added to the record at any time: the name of each file has the hash of the code that reads in it, so older files are not used then.
 - *Only named packages count* (`impls/named.rs`). For each target: the first words of its paths, imports and types, and with each package what that names itself. The impls of all others leave the lists and are a doubt wherever one could match, as those inside of code. So a name that ploke misses makes a doubt and never a wrong answer. In ploke itself 334 of 365 normal dependencies are named by a path in the library. Each record keeps what rustc loads with it (`Reach::loaded`); the file of step 5 needs it too. Not covered: a member of the workspace that is only in `Cargo.toml` still counts, as members are read as code and not from a record.
 - *Hidden impls are kept by trait*, for all packages. Before, only the packages of the names in a question were asked, and in `Lamp: Give<_>` the open argument can be a type of any package.
 
@@ -221,7 +221,34 @@ Normal code with the normal build (section 5, "For which build") has to be there
 
 **What step 4 gave.** `count-calls --packages`: every line the same, 1,969 MB became 1,799 MB, the time did not change.
 
+**What steps 5 and 6 gave.** Measured on ploke with `count-calls --packages`, release build. All answers are the same with and without the files.
+
+| | Records | Memory at the peak |
+|---|---|---|
+| No files, all made in the tool itself | 81.1 s | 1,999 MB |
+| All made by the process | 76.1 s, then 9.9 s to read them | process 788 MB, tool 1,787 MB |
+| All there | 9.9 s for the process, which finds nothing to make, and about as long to read them | process 606 MB, tool 1,812 MB |
+
+637 files, 33 MB. A record that is not for sure from a finished download has no file: a package that can be edited, and each one above it. These are made again each time. So are those that ploke cannot read, at each start of the process; the app needs a note for that (step 7). Where the 9.9 s go was not measured.
+
 **Why items of other packages stay numbers** (this changes section 3 of design-package-records.md, 31 Dec). Paths were chosen there so that a change below does not move the numbers in a record above. But the key covers all that the records below say, since an alias or a default of theirs is already filled in above (E0460 in rustc). So whenever a number below can move, the record above is made again in any case. Paths would save that work only if somebody reorders items and changes nothing else. The bytes of a record already have the other packages in a table beside them, and do not depend on the order in which packages were read. rustc does the same between crates.
+
+**Step 7, the two builds (decided 31 Dec, being built).** rustc compiles a member twice, each time with the packages of that build. ploke works out its types once. Two ways were compared:
+
+- *Twice, as rustc does.* Exact, but it needs a second run of type inference for every member, and two answers for each call in the graph.
+- *Once, with the form of the tests, and what differs is open.* The same rule as for our own items that only one build has (`resolve/builds.rs`). It loses the answers that touch a difference.
+
+Measured on ploke: 146 outside packages are there in two forms, and in two of them the records differ, `log` 0.4.29 and `similar` 2.7.0, by 195 items together. So the second way. What it does, for a package with a second form (`known/both_builds.rs`):
+
+| Differs | In the record |
+|---|---|
+| An impl that only the form of the tests has, or that says something else there | a hidden impl, so a doubt wherever it could match |
+| An impl, or code that is not read, that only the normal form has | the package has something that is not read |
+| A type | its fields and what an alias stands for are open |
+| A trait | the package has something that is not read |
+| A function, const or name in a module | the name is there, and what it stands for is not known |
+
+An impl about a type or trait that only the form of the tests has stays as it is. The key of the record has that of the other form in it. A package that only tests can reach counts as one that normal code does not name.
 
 **Judge.** `compare-rustc --between` compares our types and calls with those of rustc for ploke itself. It has to go through the app's way, on the stored graph, with 0 wrong, and with the 80.7% that the measuring tool has now. Results are counted as resolved, open and missed, never added together.
 

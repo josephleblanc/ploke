@@ -29,9 +29,11 @@ use crate::{
 mod file;
 mod index;
 mod items;
+mod kept;
 mod make;
 mod names;
 mod packages;
+mod process;
 mod shared;
 mod stored;
 #[cfg(test)]
@@ -42,6 +44,8 @@ pub(crate) use file::READER;
 pub use file::Unfit;
 use index::{ByHead, Index};
 pub use packages::{NoRecord, PackageRecords};
+pub use process::RecordFolders;
+pub(crate) use process::{ARGUMENT, make_as_told};
 use shared::Shared;
 use stored::{List, Ours};
 use tree::{NamedItem, Tree};

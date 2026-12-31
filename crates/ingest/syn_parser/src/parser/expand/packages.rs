@@ -652,6 +652,45 @@ impl Packages {
         })
     }
 
+    /// All that decides what is read as this package, but for the packages below it. `None` if it is no finished download:
+    /// then its files can change at any time.
+    pub(crate) fn key_text(&self, number: Number) -> Option<String> {
+        let package = self.get(number);
+        let Package {
+            source,
+            asked,
+            part,
+            is_sure,
+            context,
+            script,
+            // What is found in the source is no input.
+            full_script: _,
+            names: _,
+            declared: _,
+        } = &*package;
+        let context = context.as_ref().filter(|_| source.is_final)?;
+        // A macro is also looked for with all features: see [`Reading::AllFeatures`].
+        let full = self.context_of(&source.folder, &AskedFeatures::All).ok()?;
+        let full = Script::of(full.as_ref());
+        let mut text = format!(
+            "{source:?}\n{asked:?} {part:?} {is_sure}\n{:?} {}\n{}",
+            context.release,
+            self.known_rustc().is_some(),
+            context.cfg.key_text()
+        );
+        for script in [script, &full] {
+            let Script {
+                told,
+                written,
+                versions,
+            } = script;
+            let files = written.iter().map(|(path, _)| path.as_path());
+            let files = InputsHash::of_files(files).ok()?;
+            text += &format!("\n{told:?}\n{versions:?}\n{files:?}");
+        }
+        Some(text)
+    }
+
     /// Whether it is a finished download of Cargo.
     pub(crate) fn is_download(&self, number: Number) -> bool {
         self.get(number).source.is_final

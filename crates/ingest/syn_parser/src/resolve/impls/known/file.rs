@@ -123,22 +123,8 @@ impl StdRecord {
         let mut all = version.head_by(READER).into_bytes();
         all.extend(md5(&bytes));
         all.extend(&bytes);
-        std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
         let path = version.file_by(folder, READER);
-        // Whoever reads at the same time sees the old file or the new one, never a part.
-        let part = beside(&path, &format!("{PART}{}", std::process::id()));
-        let write = || -> std::io::Result<()> {
-            let mut file = File::create(&part)?;
-            file.write_all(&all)?;
-            // Else the name can be on disk before the content, if the machine stops.
-            file.sync_all()?;
-            std::fs::rename(&part, &path)
-        };
-        if let Err(error) = write() {
-            // On a full disk it would only be in the way.
-            let _ = std::fs::remove_file(&part);
-            return Err(StdError::at(&path, error));
-        }
+        write_whole(&path, &all).map_err(|error| StdError::at(&path, error))?;
         Ok(Self(of_std(bytes)))
     }
 
@@ -163,6 +149,25 @@ impl StdRecord {
     }
 }
 
+/// Whoever reads at the same time sees the old file or the new one, never a part.
+pub(super) fn write_whole(path: &Path, all: &[u8]) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let part = beside(path, &format!("{PART}{}", std::process::id()));
+    let write = || {
+        let mut file = File::create(&part)?;
+        file.write_all(all)?;
+        // Else the name can be on disk before the content, if the machine stops.
+        file.sync_all()?;
+        std::fs::rename(&part, path)
+    };
+    write().inspect_err(|_| {
+        // On a full disk it would only be in the way.
+        let _ = std::fs::remove_file(&part);
+    })
+}
+
 /// Follows the name of a record in that of a file which is not written to its end. The number of the process is behind it.
 const PART: &str = ".part";
 
@@ -174,7 +179,7 @@ fn beside(path: &Path, end: &str) -> PathBuf {
 
 /// Held until the file is closed, which the system does if the process is stopped. One for all records of the folder, so that
 /// no two gigabytes are used at a time.
-fn lock(folder: &Path) -> Result<File, StdError> {
+pub(super) fn lock(folder: &Path) -> Result<File, StdError> {
     std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
     let path = folder.join("lock");
     let file = File::options().create(true).append(true).open(&path);
@@ -187,7 +192,7 @@ fn lock(folder: &Path) -> Result<File, StdError> {
 }
 
 /// What processes have left that were stopped while they wrote. None writes now, as the caller has the lock.
-fn remove_parts(folder: &Path) -> Result<(), StdError> {
+pub(super) fn remove_parts(folder: &Path) -> Result<(), StdError> {
     let entries = std::fs::read_dir(folder).map_err(|error| StdError::at(folder, error))?;
     for entry in entries.flatten() {
         if entry.file_name().to_string_lossy().contains(PART) {

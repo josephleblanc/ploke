@@ -18,7 +18,7 @@ const CODE: &str =
     pub fn go() { Command::new(\"ls\"); Command::fly(); }";
 
 /// As Cargo leaves a package after a build with a rustc of this commit.
-fn built_with(folder: &Path, commit: &str) {
+pub(super) fn built_with(folder: &Path, commit: &str) {
     let said = format!(
         "rustc 1.101.0 (abc 2026-12-22)\\nbinary: rustc\\ncommit-hash: {commit}\\nhost: x86_64-unknown-linux-gnu\\nrelease: 1.101.0\\n"
     );

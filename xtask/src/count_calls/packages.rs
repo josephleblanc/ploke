@@ -11,8 +11,9 @@ use itertools::Itertools;
 use ploke_core::Answer;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
+use syn_parser::parser::std_source::StdRecords;
 use syn_parser::parser::{KnownPackages, Unrecorded};
-use syn_parser::resolve::impls::{NoRecord, PackageRecords};
+use syn_parser::resolve::impls::{NoRecord, PackageRecords, RecordFolders};
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, CodeReport, TypeGap, resolve_types_and_bodies,
 };
@@ -25,6 +26,9 @@ use crate::std_record::known_packages;
 
 /// The causes that are listed.
 const MOST_CAUSES: usize = 40;
+
+/// The folder that keeps the records of downloads. Without it, all are made each time.
+const FOLDER: &str = "PLOKE_XTASK_PACKAGES";
 
 #[derive(Default)]
 struct Calls {
@@ -152,6 +156,17 @@ pub fn run(dir: &str) -> Result<(), XtaskError> {
         .first()
         .ok_or_else(|| failed(dir, "no package"))?;
     let mut records = PackageRecords::new(&packages, &context.crate_context);
+    if let Some(folder) = std::env::var_os(FOLDER) {
+        let std = StdRecords::of_user().ok_or_else(|| failed("HOME", "not set"))?;
+        let folders = RecordFolders {
+            std: std.folder().to_path_buf(),
+            packages: folder.into(),
+        };
+        let this = std::env::current_exe().map_err(|e| failed("xtask", e))?;
+        folders.make_by(&this, &root).map_err(|e| failed(dir, e))?;
+        println!("process done in {:.1} s", start.elapsed().as_secs_f64());
+        records = records.with_files(folders.packages, &context.crate_context);
+    }
     for package in &mut parsed.crates {
         let name = &package.crate_context.name;
         let graph = package.parser_output.merged_graph.as_mut();

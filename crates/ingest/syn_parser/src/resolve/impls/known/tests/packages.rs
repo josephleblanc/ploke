@@ -1,6 +1,6 @@
 //! What code sees of the packages that it depends on.
 
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use super::{super::PackageRecords, *};
 use crate::parser::{KnownPackages, Unrecorded};
@@ -611,6 +611,133 @@ fn a_package_below_its_own_unit_tests_has_other_types() {
             assert_eq!(answer_of(impls, name), Ok(false), "{name}");
         }
     });
+}
+
+/// Writes a package as Cargo leaves a finished download.
+pub(super) fn download(home: &Path, name: &str, uses: &[&str], features: &str, text: &str) {
+    let uses: String = uses.iter().map(|line| format!("{line}\n")).collect();
+    let root = home.join(format!("registry/src/index.crates.io-1/{name}-1.0.0"));
+    std::fs::create_dir_all(root.join("src")).expect("a folder");
+    let manifest = format!(
+        "[package]\nname = \"{name}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\
+         [features]\n{features}\n[dependencies]\n{uses}"
+    );
+    std::fs::write(root.join("Cargo.toml"), manifest).expect("a file");
+    std::fs::write(root.join("src/lib.rs"), text).expect("a file");
+    std::fs::write(root.join(".cargo-ok"), "{\"v\":1}").expect("a file");
+}
+
+/// The lines of the lock file for a [`download`].
+pub(super) fn locked(name: &str, below: &str) -> String {
+    format!(
+        "[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\n\
+         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+         checksum = \"{name}\"\ndependencies = [{below}]\n"
+    )
+}
+
+/// The files of the records after `top` in `folder` was read with those in `kept`, and what it says of `ask`.
+fn kept_after(folder: &Path, kept: &Path, ask: &str) -> (BTreeSet<String>, Result<bool, String>) {
+    let mut output = try_run_phases_and_merge(&folder.join("top")).expect("a package");
+    let mut graph = output.extract_merged_graph().expect("a graph");
+    let trees = output.extract_module_trees();
+    read_with(&mut graph, &SMALL);
+    let context = graph.crate_context.as_ref().expect("a context");
+    let packages = KnownPackages::in_home(folder.join("cargo"));
+    let records = PackageRecords::new(&packages, context);
+    let mut records = records.with_files(kept.to_path_buf(), context);
+    records.add_to(&mut graph).expect("records");
+    let missing = records.missing().map(|one| format!("{one:?}"));
+    assert_eq!(missing.collect::<Vec<_>>(), Vec::<String>::new());
+    let files = std::fs::read_dir(kept).into_iter().flatten().flatten();
+    let files = files.map(|file| file.file_name().into_string().expect("a name"));
+    let files = files.collect();
+    let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+    let impls = member.impls(&[]).expect("impls").remove(0);
+    (files, answer_of(&impls, ask))
+}
+
+#[test]
+fn the_record_of_a_download_is_made_once() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let folder = folder.path();
+    let home = folder.join("cargo");
+    let kept = folder.join("kept");
+    let lowest = "pub struct Lamp; #[cfg(feature = \"glow\")] impl Clone for Lamp {}";
+    download(&home, "lowest", &[], "glow = []", lowest);
+    let between = |alias: &str| {
+        let uses = format!("{alias} = {{ package = \"lowest\", version = \"1\" }}");
+        let text = format!("pub use {alias}::Lamp as Light; pub use maker::*;");
+        download(&home, "between", &[&uses, "maker = \"1\""], "", &text);
+    };
+    let make = "#[proc_macro_derive(Make)] pub fn make() {}";
+    download(&home, "maker", &[], "", make);
+    let manifest = home.join("registry/src/index.crates.io-1/maker-1.0.0/Cargo.toml");
+    let text = std::fs::read_to_string(&manifest).expect("a file");
+    std::fs::write(manifest, text + "[lib]\nproc-macro = true\n").expect("a file");
+    between("lowest");
+    download(
+        &home,
+        "highest",
+        &["between = \"1\""],
+        "",
+        "pub use between::Light;",
+    );
+    let top = |more: &str| {
+        write(
+            folder,
+            "top",
+            &[],
+            "fn own() where highest::Light: Clone {}",
+        );
+        let manifest = format!(
+            "[package]\nname = \"top\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+             [dependencies]\nhighest = \"1\"\n{more}"
+        );
+        std::fs::write(folder.join("top/Cargo.toml"), manifest).expect("a file");
+        let own = if more.is_empty() {
+            "\"highest\""
+        } else {
+            "\"highest\", \"lowest\""
+        };
+        let lock = [
+            "version = 4\n".to_string(),
+            locked("between", "\"lowest\", \"maker\""),
+            locked("highest", "\"between\""),
+            locked("lowest", ""),
+            locked("maker", ""),
+            format!("[[package]]\nname = \"top\"\nversion = \"0.1.0\"\ndependencies = [{own}]\n"),
+        ];
+        std::fs::write(folder.join("top/Cargo.lock"), lock.concat()).expect("a file");
+    };
+    top("");
+    let read = || kept_after(folder, &kept, "own");
+    let (first, answer) = read();
+    assert_eq!(answer, Ok(false));
+    assert_eq!(first.len(), 3, "{first:?}");
+    let written = |name: &String| {
+        let file = std::fs::metadata(kept.join(name)).expect("the file");
+        file.modified().expect("a time")
+    };
+    let times: Vec<_> = first.iter().map(written).collect();
+
+    // Nothing is made again, and what comes from the files says the same.
+    assert_eq!(read(), (first.clone(), Ok(false)));
+    assert_eq!(first.iter().map(written).collect::<Vec<_>>(), times);
+
+    // Another feature of the lowest one: it is another build, and so are the two above.
+    top("lowest = { version = \"1\", features = [\"glow\"] }");
+    let (more, answer) = read();
+    assert_eq!(answer, Ok(true));
+    assert!(more.is_superset(&first));
+    assert_eq!(more.len(), 6, "{more:?}");
+
+    // The one in between calls the lowest by another name.
+    top("");
+    between("other");
+    let (named, answer) = read();
+    assert_eq!(answer, Ok(false));
+    assert_eq!(named.len(), 8, "{named:?}");
 }
 
 #[test]

@@ -15,6 +15,7 @@ use super::{
         ty::{PackageId, StdId},
     },
     Index, Known, Reach, Record, StdRecord,
+    kept::{Kept, Key, ReadOutside},
     make::record_of_package,
     shared::Shared,
     stored::Ours,
@@ -40,6 +41,15 @@ pub struct PackageRecords {
     missing: BTreeSet<NoRecord>,
     /// By the packages that are in them, as long as somebody has them.
     shared: HashMap<BTreeSet<PackageId>, Weak<Shared>>,
+    files: Option<Files>,
+}
+
+/// Where the records of downloads are kept.
+struct Files {
+    folder: PathBuf,
+    /// Which standard library the packages are read with.
+    std: Key,
+    by_key: HashMap<Key, PackageId>,
 }
 
 /// A package without a record.
@@ -52,6 +62,8 @@ pub struct NoRecord {
 }
 
 struct Made {
+    /// See [`Kept`].
+    key: Option<Key>,
     name: String,
     /// See [`Packages::unique_name`], and whether code can use it because of other versions.
     unique: (Option<String>, bool),
@@ -79,7 +91,27 @@ impl PackageRecords {
             numbers: HashMap::new(),
             missing: BTreeSet::new(),
             shared: HashMap::new(),
+            files: None,
         }
+    }
+
+    /// Takes the records of downloads from this folder, and puts those that it makes there. Not without a record of the
+    /// standard library: what ploke always knows of it says nothing of its release.
+    pub fn with_files(mut self, folder: PathBuf, context: &CrateContext) -> Self {
+        self.files = context.used.std.as_ref().map(|std| {
+            let std = Key::of(&[&std.version.label()]);
+            Files {
+                folder,
+                by_key: HashMap::from([(std.clone(), PackageId::STD)]),
+                std,
+            }
+        });
+        self
+    }
+
+    /// Makes the records of all that the package of `context` can use. It is not read itself.
+    pub(super) fn make_below(&mut self, context: &CrateContext) -> Result<(), SynParserError> {
+        self.names_in(context, None).map(drop)
     }
 
     /// Adds to `graph` what is known of all that its package can use, with its tests. From then on each question about it
@@ -205,7 +237,7 @@ impl PackageRecords {
             return Ok(known.clone());
         }
         let refused = |error: SynParserError| Unrecorded::Refused(error.to_string());
-        let ((names, has_gaps), output) = match self.packages.as_below(number) {
+        let ((names, has_gaps), context) = match self.packages.as_below(number) {
             None => {
                 let none = Err(Unrecorded::Refused("it has no library".to_string()));
                 self.numbers.insert(number, none.clone());
@@ -213,10 +245,10 @@ impl PackageRecords {
             }
             Some(Below::Macros) => ((Names::new(), false), None),
             Some(Below::Library(context)) => {
-                let names = self.names_in(&context, Some(number))?;
-                (names, Some(read_package(&context, &self.packages)))
+                (self.names_in(&context, Some(number))?, Some(context))
             }
         };
+        let key = self.key(number, context.as_ref());
         let below = names.values().flatten();
         let below = below.map(|below| &*self.of(*below).reach);
         let is_open = has_gaps || below.clone().any(|below| below.is_open);
@@ -228,26 +260,52 @@ impl PackageRecords {
         let package = PackageId(place.map_err(|_| too_many())?);
         let mut nodes = Ours::default();
         let mut loaded = BTreeSet::from([package]);
-        let record = match output {
-            None => Ok(only_macros(package)),
-            Some(Err(error)) => Err(refused(error)),
-            Some(Ok(output)) => {
-                let graph = output.merged_graph.as_ref();
-                let graph = graph.expect("a package that is read has a graph");
-                let source = (graph, &output.module_trees[..]);
-                let (record, below) = record_of_package(source, &known, package)?;
-                loaded.extend(below);
-                if !self.packages.is_download(number) {
-                    nodes = Ours::of(graph, package);
-                }
-                let (bytes, packages) = record.to_bytes(package)?;
-                Ok(Record::from_bytes(bytes, packages))
+        let kept = match &context {
+            Some(_) => self.load(package, key.as_ref())?,
+            None => None,
+        };
+        let record = match (context, kept) {
+            (None, _) => Ok(only_macros(package)),
+            (Some(_), Some((record, all))) => {
+                loaded = all;
+                Ok(record)
             }
+            (Some(context), None) => match read_package(&context, &self.packages) {
+                Err(error) => Err(refused(error)),
+                Ok(output) => {
+                    let graph = output.merged_graph.as_ref();
+                    let graph = graph.expect("a package that is read has a graph");
+                    let source = (graph, &output.module_trees[..]);
+                    let (record, below) = record_of_package(source, &known, package)?;
+                    loaded.extend(below);
+                    if !self.packages.is_download(number) {
+                        nodes = Ours::of(graph, package);
+                    }
+                    let (bytes, packages) = record.to_bytes(package)?;
+                    let read = ReadOutside::of(graph, &context.root_path);
+                    if let (Some(key), Some(read)) = (&key, read) {
+                        let kept = Kept {
+                            packages: Vec::new(),
+                            loaded: Vec::new(),
+                            read,
+                            bytes,
+                        };
+                        let bytes = self.store((package, key), (&packages, &loaded), kept)?;
+                        Ok(Record::from_bytes(bytes, packages))
+                    } else {
+                        Ok(Record::from_bytes(bytes, packages))
+                    }
+                }
+            },
         };
         let made = record.map(|record| {
             packages.insert(package);
             let has_gaps = has_gaps || record.has_unread();
+            if let (Some(files), Some(key)) = (&mut self.files, &key) {
+                files.by_key.insert(key.clone(), package);
+            }
             self.made.push(Made {
+                key,
                 has_gaps,
                 name: self.packages.label(number),
                 unique: (
@@ -267,6 +325,76 @@ impl PackageRecords {
         });
         self.numbers.insert(number, made.clone());
         Ok(made)
+    }
+
+    /// `context`: that of a library. `None` without a folder for the files, and for what no file can have.
+    fn key(&self, number: Number, context: Option<&CrateContext>) -> Option<Key> {
+        let files = self.files.as_ref()?;
+        let own = self.packages.key_text(number)?;
+        let mut parts = vec![files.std.text().to_string(), own];
+        let below = context.map(|context| self.packages.below(context, Some(number)));
+        for (name, found) in below.into_iter().flatten() {
+            parts.push(name);
+            let found = found.and_then(|number| self.numbers[&number].clone());
+            parts.push(match found {
+                Ok(package) => self.of(package).key.as_ref()?.text().to_string(),
+                Err(why) => format!("{why:?}"),
+            });
+        }
+        let parts: Vec<_> = parts.iter().map(|part| &part[..]).collect();
+        Some(Key::of(&parts))
+    }
+
+    /// The record in the file of `key`, and what rustc loads with it.
+    fn load(
+        &self,
+        package: PackageId,
+        key: Option<&Key>,
+    ) -> Result<Option<(Record, BTreeSet<PackageId>)>, SynParserError> {
+        let (Some(files), Some(key)) = (&self.files, key) else {
+            return Ok(None);
+        };
+        let Some(kept) = Kept::load(&files.folder, key)? else {
+            return Ok(None);
+        };
+        let of_key = |of: &Key| match of == key {
+            true => Some(package),
+            false => files.by_key.get(of).copied(),
+        };
+        let packages = kept.packages.iter().map(of_key).collect::<Option<_>>();
+        let loaded = kept.loaded.iter().map(of_key).collect::<Option<_>>();
+        // The key has those of all packages below in it.
+        let known = packages.zip(loaded);
+        let (packages, loaded) = known.ok_or_else(|| internal("a record names another package"))?;
+        Ok(Some((Record::from_bytes(kept.bytes, packages), loaded)))
+    }
+
+    /// Writes `kept` with the keys of these packages, and gives its bytes back.
+    fn store(
+        &self,
+        (package, key): (PackageId, &Key),
+        (packages, loaded): (&[PackageId], &BTreeSet<PackageId>),
+        kept: Kept,
+    ) -> Result<Vec<u8>, SynParserError> {
+        let Some(files) = &self.files else {
+            return Ok(kept.bytes);
+        };
+        let key_of = |of: &PackageId| match *of {
+            of if of == package => Some(key.clone()),
+            PackageId::STD => Some(files.std.clone()),
+            of => self.of(of).key.clone(),
+        };
+        let packages = packages.iter().map(key_of).collect::<Option<_>>();
+        let loaded = loaded.iter().map(key_of).collect::<Option<_>>();
+        let known = packages.zip(loaded);
+        let (packages, loaded) = known.ok_or_else(|| internal("a package below has no key"))?;
+        let kept = Kept {
+            packages,
+            loaded,
+            ..kept
+        };
+        kept.store(&files.folder, key)?;
+        Ok(kept.bytes)
     }
 
     fn of(&self, package: PackageId) -> &Made {
