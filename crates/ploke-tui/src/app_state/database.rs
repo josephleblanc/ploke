@@ -2746,10 +2746,7 @@ mod test {
     };
 
     use super::*;
-    use ploke_embed::{
-        indexer::{EmbeddingProcessor, EmbeddingSource},
-        local::LocalEmbedder,
-    };
+    use ploke_embed::indexer::{EmbeddingProcessor, EmbeddingSource};
     use rand::Rng;
     use tokio::{
         sync::watch,
@@ -2877,6 +2874,10 @@ mod test {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_update_embed() -> color_eyre::Result<()> {
         // if std::env::var("PLOKE_RUN_UPDATE_EMBED").ok().as_deref() != Some("1") {
         //     eprintln!("Skipping: PLOKE_RUN_UPDATE_EMBED!=1");

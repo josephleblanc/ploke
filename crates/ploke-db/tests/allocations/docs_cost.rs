@@ -1,34 +1,14 @@
 //! What the docs of one more impl cost in the list for the keyword index. Each has a name made of types, and these are
 //! read at once: a query for each of them took two thirds of the time for `ash`.
-//!
-//! In a file of its own, since it counts all allocations of the program.
 
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::BTreeSet;
 use std::fs;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 use ploke_core::ItemText;
 use ploke_db::Database;
 use syn_parser::try_run_phases_and_merge;
 
-struct Counting;
-
-static CALLS: AtomicUsize = AtomicUsize::new(0);
-
-#[global_allocator]
-static ALLOCATOR: Counting = Counting;
-
-// SAFETY: every call goes to the system allocator unchanged.
-unsafe impl GlobalAlloc for Counting {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        CALLS.fetch_add(1, Relaxed);
-        unsafe { System.alloc(layout) }
-    }
-    unsafe fn dealloc(&self, block: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(block, layout) }
-    }
-}
+use super::{alone, calls};
 
 /// The types that a trait is implemented for, and how they are shown.
 const TYPES: [(&str, &str); 9] = [
@@ -69,9 +49,9 @@ fn listed(lamps: usize) -> (BTreeSet<String>, usize) {
 
     // The first run may fill caches
     db.get_all_snippet_nodes().expect("items");
-    let before = CALLS.load(Relaxed);
+    let before = calls();
     let items = db.get_all_snippet_nodes().expect("items");
-    let cost = CALLS.load(Relaxed) - before;
+    let cost = calls() - before;
     let names = items.into_iter().filter_map(|item| match item {
         ItemText::Docs(docs) => Some(docs.name),
         ItemText::InFile(_) | ItemText::Made(_) => None,
@@ -81,6 +61,7 @@ fn listed(lamps: usize) -> (BTreeSet<String>, usize) {
 
 #[test]
 fn the_types_of_all_impls_with_docs_are_read_at_once() {
+    let _alone = alone();
     let (names, small) = listed(20);
     let (_, large) = listed(120);
     let lamps = (0..20).map(|index| format!("Shine for Lamp{index}"));

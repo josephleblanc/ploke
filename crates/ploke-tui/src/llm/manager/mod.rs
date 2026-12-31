@@ -894,8 +894,8 @@ mod tests {
     use crate::app_state::state_manager;
     use crate::chat_history::MessageStatus;
     use ploke_db::Database;
-    use ploke_embed::indexer::{EmbeddingProcessor, EmbeddingSource};
-    use ploke_embed::local::{EmbeddingConfig, LocalEmbedder};
+    use ploke_embed::indexer::EmbeddingProcessor;
+    use ploke_embed::local::EmbeddingConfig;
     use ploke_embed::runtime::EmbeddingRuntime;
     use ploke_rag::RagService;
     use std::sync::Arc;

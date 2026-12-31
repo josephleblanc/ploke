@@ -3,16 +3,31 @@
 use ploke_core::Answer;
 use syn_parser::{
     parser::{graph::GraphAccess, nodes::TypeDefNode},
-    resolve::impls::{AssocId, CodeOwner, Runs, impls_of_trees},
+    resolve::impls::{AssocId, CodeOwner, Member, OutsideLinks, Runs},
 };
 
-use super::impls_of_type::parse;
+use super::impls_of_type::parse_files;
 
 /// Whether ploke is sure that `Lamp::go()` and `lamp.go()` are the `go` of a trait.
 fn are_of_trait(lib: &str) -> [bool; 2] {
+    are_built(lib, true)
+}
+
+/// The same, for the package with its tests or without them.
+fn are_built(lib: &str, has_tests: bool) -> [bool; 2] {
+    are_beside(lib, &[], has_tests)
+}
+
+/// The same, with these files beside `lib.rs`.
+fn are_beside(lib: &str, others: &[(&str, &str)], has_tests: bool) -> [bool; 2] {
     let lib = format!("pub struct Lamp; pub struct PlokeAsk(Lamp); {lib}");
-    let (graph, trees) = parse(&lib);
-    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let (graph, trees) = parse_files(&lib, others);
+    let package = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+    let package = match has_tests {
+        true => package,
+        false => package.without_tests(),
+    };
+    let impls = package.impls(&[]).expect("impls").remove(0);
     let mut asks = graph.defined_types().iter().filter_map(|node| match node {
         TypeDefNode::Struct(node) if node.name == "PlokeAsk" => Some(node),
         _ => None,
@@ -77,6 +92,15 @@ fn a_hidden_impl_can_make_another_count() {
         "fn a() { impl Near for Lamp {} }",
         "fn a() { impl<T> Near for T {} }",
         "fn a() { struct T; impl<T> Near for T {} }",
+        "fn a() { use crate::Near as Other; impl Other for Lamp {} }",
+        "use crate::Near as Other; type Own = Lamp; fn a() { impl Other for Own {} }",
+        "fn a() { struct Lamp; { use crate::Lamp; impl Near for Lamp {} } }",
+        "fn a() { mod m { use super::*; impl Near for Lamp {} } }",
+        "mod m { pub use crate::Near; } use m::*; fn a() { impl Near for Lamp {} }",
+        "pub trait Has { type Out; } impl Has for u8 { type Out = Lamp; } fn a() { impl Near for <u8 as Has>::Out {} }",
+        // The macro can make another `Near`, or another `Lamp`.
+        "fn a() { http::make!(Lamp Near); impl Near for Lamp {} }",
+        "fn a() { impl Near for http::same!(Lamp) {} }",
     ] {
         assert_eq!(
             are_of_trait(&format!("{NEAR} {hidden}")),
@@ -105,4 +129,153 @@ fn what_stays_in_the_code_changes_nothing_outside() {
             "{hidden}"
         );
     }
+}
+
+/// A header says for which trait and type an impl is, so other questions do not depend on it.
+#[test]
+fn a_hidden_impl_counts_for_its_header() {
+    for hidden in [
+        "fn a() { impl std::fmt::Display for Lamp { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } }",
+        // What `bitflags!` makes.
+        "fn a() { impl http::__private::core::fmt::Binary for Lamp { fn fmt(&self) {} } }",
+        // `Near` has no such method, but a trait outside with another name can be one of `std`.
+        "fn a() { impl http::Near for Lamp { fn show(&self) {} } }",
+        "pub struct Desk; fn a() { impl Near for Desk {} }",
+        "pub struct Desk; fn a() { impl Desk { pub fn go(&self) {} } }",
+        "pub struct Desk; fn a() { impl http::Shine for Desk { fn go(&self) {} } }",
+        "fn a() { impl<T> Near for Vec<T> {} }",
+        "fn a() { impl Near for (Lamp, Lamp) {} }",
+        "pub struct Of<T>(T); fn a() { impl Near for Of<Lamp> {} }",
+        "pub trait Other {} fn a() { impl<T> Other for T {} }",
+        "fn a() { impl Lamp { pub fn stay(&self) {} } }",
+        // What `pin_project!` makes.
+        "fn a() { trait Own {} impl<T> Own for T {} impl Own for Lamp {} }",
+        "macro_rules! make { () => { trait Own {} impl<T> Own for T {} } } fn a() { make!(); }",
+    ] {
+        assert_eq!(
+            are_of_trait(&format!("{NEAR} {hidden}")),
+            [true; 2],
+            "{hidden}"
+        );
+    }
+    for hidden in [
+        // The trait has this method, or a name leads to it that is not known.
+        "fn a() { impl http::Shine for Lamp { fn go(&self) {} } }",
+        "fn a() { impl http::Shine for &Lamp { fn go(self) {} } }",
+        "fn a() { impl<T> http::Shine for T { fn go(&self) {} } }",
+    ] {
+        assert_eq!(
+            are_of_trait(&format!("{NEAR} {hidden}")),
+            [false; 2],
+            "{hidden}"
+        );
+    }
+}
+
+/// What only tests have is not in the library that others use.
+#[test]
+fn tests_can_be_left_out() {
+    for hidden in [
+        "#[cfg(test)] mod tests { fn a() { http::make!(Lamp); } }",
+        "#[cfg(test)] mod tests { mod inner { http::make!(Lamp); } }",
+        "#[test] fn a() { http::make!(Lamp); }",
+        "#[cfg(test)] http::make!(Lamp);",
+        "#[cfg(test)] fn a() { impl Near for crate::Lamp {} }",
+        "#[cfg(all(test, not(windows)))] fn a() { impl Lamp { pub fn go(&self) {} } }",
+        "#[cfg(test)] impl Lamp { pub fn go(&self) {} }",
+        "impl Lamp { #[cfg(test)] fn a() { http::make!(Lamp); } }",
+        "#[cfg(test)] impl Near for Lamp {}",
+    ] {
+        let lib = format!("{NEAR} {hidden}");
+        assert_eq!(are_built(&lib, true), [false; 2], "{hidden}");
+        assert_eq!(are_built(&lib, false), [true; 2], "{hidden}");
+    }
+    for hidden in [
+        "#[cfg(any(test, not(windows)))] fn a() { http::make!(Lamp); }",
+        "#[cfg(not(test))] fn a() { http::make!(Lamp); }",
+        "mod tests { http::make!(Lamp); }",
+    ] {
+        let lib = format!("{NEAR} {hidden}");
+        assert_eq!(are_built(&lib, false), [false; 2], "{hidden}");
+    }
+}
+
+/// A file can be in no build and still be in the graph.
+#[test]
+fn a_file_without_a_build_makes_no_impl() {
+    let lib = format!("{NEAR} mod h3;");
+    for (first, is_sure) in [("#![cfg(feature = \"h3\")]", true), ("", false)] {
+        for rest in [
+            "fn a() { http::make!(Lamp); }",
+            "mod inner { fn a() { http::make!(Lamp); } }",
+            "http::make!(Lamp);",
+            "impl crate::Near for crate::Lamp {}",
+        ] {
+            let text = format!("{first} {rest}");
+            let found = are_beside(&lib, &[("h3.rs", &text)], false);
+            assert_eq!(found, [is_sure; 2], "{text}");
+        }
+    }
+}
+
+/// The answers for `lamp.glow()` and `Lamp::glow(..)` with a `lamp` of the type `ask`: the number of methods, and whether that is
+/// all.
+fn glows(lib: &str, ask: &str, asker: &str) -> [(usize, bool); 2] {
+    let lib = format!("pub struct Lamp; pub struct PlokeAsk({ask}); {lib}");
+    let (graph, trees) = parse_files(&lib, &[]);
+    let package = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+    let impls = package.impls(&[]).expect("impls").remove(0);
+    let mut functions = graph.functions().iter();
+    let node = functions.find(|node| node.name == asker);
+    let owner = CodeOwner::Function(node.expect("the function that asks").id);
+    let mut structs = graph.defined_types().iter().filter_map(|node| match node {
+        TypeDefNode::Struct(node) if node.name == "PlokeAsk" => Some(node),
+        _ => None,
+    });
+    let site = impls.site(owner).expect("a site");
+    let ty = structs.next().expect("the question").fields[0].type_id;
+    let ty = impls.type_at(&site, ty).expect("a type");
+    let path = impls.item(&site, &ty, None, "glow", &[]);
+    let method = impls.method(&site, &ty, "glow", &[]);
+    [method, path].map(|found| match found.expect("an answer") {
+        Answer::All(all) => (all.methods.len(), all.undecided.is_empty()),
+        Answer::AtLeast(some) => (some.found.methods.len(), false),
+    })
+}
+
+/// rustc 1.101 judged each of these: with an impl or trait in place of `unknown!()` it takes the program, and means another
+/// method, exactly where the answer has to be open. Else it refuses it: E0592 for a second `glow` of one type, E0116 for a
+/// type of another package, E0599 for a trait that is made in another function.
+#[test]
+fn a_call_that_is_not_read_leaves_what_rust_promises() {
+    const OWN: &str = "impl Lamp { pub fn glow(&self) {} }";
+    const OF_U8: &str = "pub struct Of<T>(T); impl Of<u8> { pub fn glow(&self) {} }";
+    const BEHIND: &str = "impl Lamp { pub fn glow(&self) {} } pub struct Shade(Lamp); impl std::ops::Deref for Shade { type Target = Lamp; fn deref(&self) -> &Lamp { &self.0 } }";
+    const SHINE: &str = "pub trait Shine { fn glow(&self); }";
+    let shining = format!("{SHINE} impl Shine for Lamp {{ fn glow(&self) {{}} }}");
+    let of_both = format!("{OWN} {SHINE}");
+    let elsewhere = "fn other() { unknown!(); } fn ask() {}";
+    let in_const = "const _: () = { unknown!(); };";
+    let here = "fn ask() { unknown!(); }";
+    let (one, open) = ((1, true), (1, false));
+    let cases = [
+        (OWN, "Lamp", elsewhere, [one, one]),
+        // A trait whose method takes `self` comes before `&self`, and it is in scope where it is made.
+        (OWN, "Lamp", here, [open, one]),
+        (OF_U8, "Of<u8>", elsewhere, [one, one]),
+        // `impl Of<u16>` can have its own.
+        (OF_U8, "Of<u16>", elsewhere, [(0, false); 2]),
+        // `impl Shade` can have one, which comes first.
+        (BEHIND, "Shade", elsewhere, [open, (0, false)]),
+        (&shining, "Lamp", elsewhere, [open, open]),
+        // The trait takes `&self` too, so the one of the type stays the first.
+        (&of_both, "Lamp", elsewhere, [one, one]),
+        ("", "Lamp", elsewhere, [(0, false); 2]),
+    ];
+    for (lib, ask, rest, wanted) in cases {
+        let lib = format!("{lib} {rest}");
+        assert_eq!(glows(&lib, ask, "ask"), wanted, "{ask}: {lib}");
+    }
+    let lib = format!("{OWN} {in_const} fn ask() {{}}");
+    assert_eq!(glows(&lib, "Lamp", "ask"), [open, one], "{lib}");
 }

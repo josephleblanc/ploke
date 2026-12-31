@@ -11,7 +11,7 @@ use {
     cozo::{Db, MemStorage},
     syn_parser::discovery::CrateContext,
     syn_parser::error::SynParserError,
-    syn_parser::resolve::impls::{Member as Package, OutsideLinks},
+    syn_parser::resolve::impls::{Impls, Member as Package, OutsideLinks},
     syn_parser::resolve::type_resolution_v2::bodies::{Around, CodeReport, resolve_bodies},
     uuid::Uuid,
 };
@@ -139,6 +139,24 @@ impl<'g> Together<'g> {
         Ok(linked.map_or_else(BTreeSet::new, |linked| linked.used_by(namespace)))
     }
 
+    /// The packages of [`Self::used_by`].
+    fn members_of(&self, at: usize) -> Result<Vec<&Package<'g>>, TransformError> {
+        let used = self.used_by(at)?;
+        let mut members = Vec::new();
+        for package in &self.packages {
+            if used.contains(&context_of(package.graph())?.namespace) {
+                members.push(package);
+            }
+        }
+        Ok(members)
+    }
+
+    /// The impls that each target of the package at this position can use, in the order of the trees.
+    pub fn impls_of(&self, at: usize) -> Result<Vec<Impls<'g>>, TransformError> {
+        let impls = self.packages[at].impls(&self.members_of(at)?);
+        impls.map_err(unresolved)
+    }
+
     /// What the code of the package at this position names.
     pub fn code_of(&self, at: usize) -> Result<CodeReport<'g>, TransformError> {
         let (package, trees) = (&self.packages[at], self.crates[at].1);
@@ -149,13 +167,7 @@ impl<'g> Together<'g> {
             };
             return resolve_bodies(package, trees, around).map_err(unresolved);
         };
-        let used = self.used_by(at)?;
-        let mut members = Vec::new();
-        for package in &self.packages {
-            if used.contains(&context_of(package.graph())?.namespace) {
-                members.push(package);
-            }
-        }
+        let members = self.members_of(at)?;
         let names = linked.names_in(context_of(package.graph())?.namespace);
         let around = Around {
             members: &members,

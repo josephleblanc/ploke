@@ -14,13 +14,17 @@ use std::path::{Path, PathBuf};
 use itertools::Itertools;
 use ploke_core::Answer;
 use syn_parser::parse_crate_with_packages;
+use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
+use syn_parser::parser::nodes::{
+    AnyNodeId, AsAnyNodeId, GraphNode, ItemSpan, ModuleNodeId, TypeDefNode,
+};
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::impls::impls_of_trees;
+use syn_parser::resolve::impls::{Impls, impls_of_trees};
+use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
+    BodyCause, BodyTargetId, CodeReport, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
 };
 
 use super::failed;
@@ -53,16 +57,33 @@ fn place_of(span: &str) -> Option<Place> {
     (!file.starts_with('/') && !file.starts_with('<')).then(|| (file.to_string(), place))
 }
 
-fn known_name(target: &str) -> String {
+/// In front of an item of another member of the workspace, then the name of its crate.
+const MEMBER: char = '@';
+
+/// The name of an item in the crate `package`, where it is called `crate::..` or known by its place.
+pub fn name_in(package: &str, name: &str) -> String {
+    match name.strip_prefix("crate") {
+        Some(path) => format!("{MEMBER}{package}{path}"),
+        None => format!("{MEMBER}{package} {name}"),
+    }
+}
+
+/// `members` are the crates whose items keep their path.
+fn known_name(target: &str, members: &HashSet<String>) -> String {
     let target = target.split("::{constructor").next().unwrap_or_default();
-    match target.starts_with("crate") {
-        true => target.to_string(),
-        false => target.split("::").next().unwrap_or_default().to_string(),
+    let package = target.split("::").next().unwrap_or_default();
+    match package {
+        "crate" => target.to_string(),
+        _ if members.contains(package) => format!("{MEMBER}{target}"),
+        _ => package.to_string(),
     }
 }
 
 /// Reads the paths that names decide, and where each impl item is, by its path.
-pub fn read_hir(printed: impl BufRead) -> Result<(Bodies, HashMap<String, String>), XtaskError> {
+pub fn read_hir(
+    printed: impl BufRead,
+    members: &HashSet<String>,
+) -> Result<(Bodies, HashMap<String, String>), XtaskError> {
     let (mut found, mut places) = (Bodies::new(), HashMap::new());
     let mut item = None;
     let mut path = None;
@@ -86,7 +107,7 @@ pub fn read_hir(printed: impl BufRead) -> Result<(Bodies, HashMap<String, String
         } else if let Some(Some(place)) = &path {
             if is_def {
                 if let Some(target) = definition(text).filter(|_| text.starts_with("DefId(")) {
-                    let mut target = known_name(&target);
+                    let mut target = known_name(&target, members);
                     if matches!(
                         &kind[..],
                         "Struct," | "Enum," | "Union," | "TyAlias," | "Variant," | "Trait,"
@@ -94,7 +115,8 @@ pub fn read_hir(printed: impl BufRead) -> Result<(Bodies, HashMap<String, String
                         target += if kind == "TyAlias," { ALIAS } else { TYPE };
                     }
                     if !((target.ends_with(TYPE) || target.ends_with(ALIAS))
-                        && !target.starts_with("crate"))
+                        && !target.starts_with("crate")
+                        && !target.starts_with(MEMBER))
                         && !matches!(&kind[..], "TyParam," | "AssocTy," | "Mod," | "ConstParam,")
                     {
                         found.insert(place.clone(), target);
@@ -117,7 +139,11 @@ pub fn read_hir(printed: impl BufRead) -> Result<(Bodies, HashMap<String, String
 }
 
 /// Adds the functions and constants that types decide.
-pub fn read_thir(printed: impl BufRead, mut found: Bodies) -> Result<Bodies, XtaskError> {
+pub fn read_thir(
+    printed: impl BufRead,
+    mut found: Bodies,
+    members: &HashSet<String>,
+) -> Result<Bodies, XtaskError> {
     let (mut function, mut place) = (None, None);
     let mut is_const = false;
     for line in printed.lines() {
@@ -138,7 +164,7 @@ pub fn read_thir(printed: impl BufRead, mut found: Bodies) -> Result<Bodies, Xta
         };
         is_const = text == "NamedConst {";
         if let (Some(target), Some(place)) = (target, &place) {
-            let target = known_name(&target);
+            let target = known_name(&target, members);
             found.entry(place.clone()).or_insert(target);
         }
     }
@@ -199,6 +225,8 @@ pub enum Said {
     },
     /// Something in another package.
     Outside,
+    /// An item of the standard library.
+    Std,
     /// One of these, and nothing else.
     OneOf(Vec<Said>),
     Gap(&'static str),
@@ -252,6 +280,8 @@ impl Said {
             }
             Said::Outside if is_here(wanted) => Judged::Wrong,
             Said::Outside => Judged::Same,
+            Said::Std if ["alloc", "core", "proc_macro", "std"].contains(&wanted) => Judged::Same,
+            Said::Std => Judged::Wrong,
             Said::OneOf(all) => {
                 let best = all.iter().map(|one| one.judge(wanted)).max();
                 best.unwrap_or(Judged::Wrong)
@@ -264,6 +294,7 @@ impl Said {
         match self {
             Said::Link { target, .. } => target.clone().unwrap_or_default(),
             Said::Outside => "outside".to_string(),
+            Said::Std => "std".to_string(),
             Said::OneOf(all) => all.iter().map(Said::text).join(" | "),
             Said::Gap(cause) => cause.to_string(),
         }
@@ -281,9 +312,17 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
             }
             (None, _) => {}
             (Some(wanted), Said::Outside) if !is_here(wanted) => {
-                *found.outside.entry("outside").or_default() += 1;
+                let which = if is_ours(wanted) {
+                    "a name in another member"
+                } else {
+                    "outside"
+                };
+                *found.outside.entry(which).or_default() += 1;
             }
-            (Some(wanted), Said::Link { .. } | Said::Outside | Said::OneOf(_)) => {
+            (Some(wanted), Said::Std) if said.judge(wanted) == Judged::Same => {
+                *found.outside.entry("std").or_default() += 1;
+            }
+            (Some(wanted), Said::Link { .. } | Said::Outside | Said::Std | Said::OneOf(_)) => {
                 match (said.judge(wanted), said) {
                     (Judged::Same, Said::OneOf(_)) => found.listed += 1,
                     (Judged::Same, _) => found.same += 1,
@@ -295,7 +334,7 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
                 }
             }
             (Some(wanted), Said::Gap(cause)) => {
-                if is_here(wanted) {
+                if is_ours(wanted) {
                     let all = found.missing.entry(cause).or_default();
                     all.push((place.clone(), wanted.to_string()));
                 } else {
@@ -312,7 +351,7 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
         if ploke.contains_key(place)
             || wanted.ends_with(TYPE)
             || wanted.ends_with(ALIAS)
-            || !is_here(wanted)
+            || !is_ours(wanted)
         {
             continue;
         }
@@ -331,7 +370,7 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
 
 /// Whether rustc names the item `name` of a trait. Of a trait of another package only that is known.
 fn is_trait_item(wanted: &str, name: &str) -> bool {
-    match wanted.starts_with("crate") {
+    match wanted.starts_with("crate") || wanted.starts_with(MEMBER) {
         true => wanted.ends_with(&format!("::{name}")),
         // The item of another impl, which is known by its place, would be a wrong link
         false => !is_here(wanted),
@@ -340,7 +379,12 @@ fn is_trait_item(wanted: &str, name: &str) -> bool {
 
 fn is_here(target: &str) -> bool {
     // An impl item is known by its place
-    target.starts_with("crate") || target.contains(".rs:")
+    is_ours(target) && !target.starts_with(MEMBER)
+}
+
+/// Also in another member of the workspace.
+fn is_ours(target: &str) -> bool {
+    target.starts_with("crate") || target.starts_with(MEMBER) || target.contains(".rs:")
 }
 
 /// Whether `text` is this path, which can have generic arguments and a type in front. A parameter `self` has the type `Self`.
@@ -391,6 +435,18 @@ impl Lines {
     }
 }
 
+/// The files that were read.
+#[derive(Default)]
+struct Texts(HashMap<PathBuf, Option<Lines>>);
+
+impl Texts {
+    fn point(&mut self, file: &Path, byte: usize) -> Option<String> {
+        let lines = self.0.entry(file.to_path_buf());
+        let lines = lines.or_insert_with(|| Lines::read(file));
+        lines.as_ref()?.point(byte)
+    }
+}
+
 #[derive(Default)]
 pub struct Code {
     /// The types of the expressions in the library.
@@ -414,266 +470,357 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         .extract_merged_graph()
         .ok_or_else(|| failed(&package, "no graph"))?;
     let trees = output.extract_module_trees();
-    let tree = graph
-        .library_tree(&trees)
-        .ok_or_else(|| failed(&package, "no library"))?;
-    let mut parents: HashMap<AnyNodeId, ModuleNodeId> = HashMap::new();
-    let mut inside: HashMap<AnyNodeId, AnyNodeId> = HashMap::new();
-    for relation in tree.tree_relations().iter().map(|link| link.rel()) {
-        if let SyntacticRelation::Contains { source, target } = relation {
-            parents.insert(target.as_any(), *source);
-        }
-    }
-    let mut spans: HashMap<AnyNodeId, ItemSpan> = HashMap::new();
-    let mut names: HashMap<AnyNodeId, String> = HashMap::new();
-    let mut of_trait: HashMap<AnyNodeId, String> = HashMap::new();
-    let path_of = |id: AnyNodeId| {
-        let module = tree.modules().get(parents.get(&id)?)?;
-        Some(module.path.join("::"))
-    };
-    let mut add = |id: AnyNodeId, span: ItemSpan, name: &str| {
-        spans.insert(id, span);
-        if let Some(path) = path_of(id) {
-            names.insert(id, format!("{path}::{name}"));
-        }
-    };
-    for node in graph.functions() {
-        add(node.id.into(), node.span, &node.name);
-    }
-    for node in graph.consts() {
-        add(node.id.into(), node.span, &node.name);
-    }
-    for node in graph.statics() {
-        add(node.id.into(), node.span, &node.name);
-    }
-    for node in graph.macros() {
-        add(node.id.into(), node.span, &node.name);
-    }
-    for node in graph.defined_types() {
-        match node {
-            TypeDefNode::Struct(node) => add(node.id.into(), node.span, &node.name),
-            TypeDefNode::Union(node) => add(node.id.into(), node.span, &node.name),
-            TypeDefNode::Enum(_) | TypeDefNode::TypeAlias(_) => {}
-        }
-    }
-    for node in graph.defined_types() {
-        if let TypeDefNode::Enum(node) = node
-            && let Some(path) = path_of(node.id.into())
-        {
-            for variant in &node.variants {
-                let name = format!("{path}::{}::{}", node.name, variant.name);
-                names.insert(variant.id.into(), name);
-            }
-        }
-    }
-    for node in graph.traits() {
-        let path = path_of(node.id.into());
-        let methods = node.methods.iter();
-        let methods = methods.map(|item| (AnyNodeId::from(item.id), item.span, &item.name));
-        let consts = node.assoc_consts.iter();
-        for (id, span, name) in
-            methods.chain(consts.map(|item| (item.id.into(), item.span, &item.name)))
-        {
-            spans.insert(id, span);
-            inside.insert(id, node.id.into());
-            if let Some(path) = &path {
-                names.insert(id, format!("{path}::{}::{name}", node.name));
-            }
-        }
-    }
-    // An impl item is known by its place
-    let mut by_place = Vec::new();
-    for node in graph.impls() {
-        let methods = node.methods.iter();
-        let methods = methods.map(|item| (AnyNodeId::from(item.id), item.span, &item.name));
-        let consts = node.assoc_consts.iter();
-        for (id, span, name) in
-            methods.chain(consts.map(|item| (item.id.into(), item.span, &item.name)))
-        {
-            spans.insert(id, span);
-            inside.insert(id, node.id.into());
-            by_place.push((id, span));
-            if node.trait_type.is_some() {
-                of_trait.insert(id, name.clone());
-            }
-        }
-    }
-    let file_of = |id: AnyNodeId| {
-        let mut module = parents.get(inside.get(&id).unwrap_or(&id))?;
-        loop {
-            if let Some(file) = tree.modules().get(module)?.file_path() {
-                return Some(file.clone());
-            }
-            module = parents.get(&module.as_any())?;
-        }
-    };
-    let mut texts: HashMap<PathBuf, Option<Lines>> = HashMap::new();
-    let mut point = |file: &Path, byte: usize| {
-        let lines = texts
-            .entry(file.to_path_buf())
-            .or_insert_with(|| Lines::read(file));
-        lines.as_ref()?.point(byte)
-    };
-    let name_of = |file: &Path| Some(file.strip_prefix(dir).ok()?.display().to_string());
-    for (id, span) in by_place {
-        let place = file_of(id).and_then(|file| {
-            let end = point(&file, span.written()?.end)?;
-            Some(format!("{}:{end}", name_of(&file)?))
-        });
-        names.extend(place.map(|place| (id, place)));
-    }
-    let mut place_of = |owner: BodyOwnerId, place: BodyPlace| {
-        let owner = AnyNodeId::from(owner);
-        let file = file_of(owner)?;
-        let start = spans.get(&owner)?.written()?.start;
-        let first = point(&file, start + place.start as usize)?;
-        let last = point(&file, start + place.end as usize)?;
-        Some((name_of(&file)?, format!("{first}-{last}")))
-    };
-    let functions = graph.functions().iter();
-    let functions = functions.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
-    let methods = graph.impls().iter().flat_map(|node| &node.methods);
-    let methods = methods.chain(graph.traits().iter().flat_map(|node| &node.methods));
-    let methods = methods.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
-    let function_names: HashMap<_, _> = functions.chain(methods).collect();
-    let found = resolve_types_and_bodies(&graph, &trees);
-    let (_, code) = found.map_err(|e| failed(&package, e))?;
-    // rustc was asked about the library only
-    let reports = code.bodies.into_iter();
-    let reports = reports.filter(|report| file_of(report.owner.into()).is_some());
-
-    // Also the files of tests and examples
-    let modules: HashMap<_, _> = graph.modules().iter().map(|node| (node.id, node)).collect();
-    let links = trees.iter().flat_map(|tree| tree.tree_relations());
-    let around: HashMap<AnyNodeId, ModuleNodeId> = links
-        .filter_map(|link| match link.rel() {
-            SyntacticRelation::Contains { source, target } => Some((target.as_any(), *source)),
-            _ => None,
-        })
-        .collect();
-    let file_in_any = |id: AnyNodeId| {
-        let mut module = around.get(inside.get(&id).unwrap_or(&id))?;
-        loop {
-            if let Some(file) = modules.get(module)?.file_path() {
-                return Some(file.clone());
-            }
-            module = around.get(&module.as_any())?;
-        }
-    };
-    let mut code = Code::default();
-    let texts: HashMap<_, _> = graph
-        .macro_calls()
-        .iter()
-        .filter_map(|call| Some((call.id, call.made_text.as_deref()?)))
-        .collect();
-    for body in &graph.graph.codes {
-        let owner = AnyNodeId::from(body.owner);
-        let Some(span) = spans.get(&owner) else {
-            continue;
-        };
-        let written = file_in_any(owner).and_then(|file| std::fs::read_to_string(file).ok());
-        let (text, start) = match *span {
-            ItemSpan::Written { place, .. } => (written.as_deref(), place.range().start),
-            ItemSpan::Made { call, start, .. } => (texts.get(&call).copied(), start as usize),
-        };
-        let paths = body.paths.iter().map(|(id, path)| {
-            let names = path.names.iter().map(|name| body.text(*name).to_string());
-            (body.place_of(id), names.collect_vec())
-        });
-        let calls = body.method_calls.iter().map(|(id, call)| {
-            let name = body.text(call.name).to_string();
-            (body.sign(id.expr()), vec![name])
-        });
-        let made = places_of_calls(body);
-        let written = paths
-            .chain(calls)
-            .filter(|(place, _)| !made.contains(place));
-        for (place, names) in written {
-            let range = start + place.start as usize..start + place.end as usize;
-            let found = text.and_then(|text| text.get(range));
-            code.places += 1;
-            if !found.is_some_and(|found| is_text_of(found, &names)) {
-                code.misplaced.push(format!("{owner} {names:?} {found:?}"));
-            }
-        }
-    }
-    let own = trees.iter().position(|other| other.root() == tree.root());
+    let library = Library::read(dir, &graph, &trees)?;
+    let (_, code) = resolve_types_and_bodies(&graph, &trees).map_err(|e| failed(&package, e))?;
     let impls = impls_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
-    let types = typed::Names::new(
-        &graph,
-        &impls[own.expect("the library is one of them")],
-        path_of,
-    );
-    for report in reports {
-        let made = places_of_calls(report.code);
-        typed::add(&mut code.types, &report, &types, &made, |place| {
-            place_of(report.owner, place)
-        });
-        let calls = made.iter().filter_map(|call| place_of(report.owner, *call));
-        code.calls.extend(calls);
-        let whole = spans.get(&report.owner.into());
-        let whole = whole.and_then(|span| span.written());
-        let whole = whole.map(|span| BodyPlace {
-            start: 0,
-            end: (span.end - span.start) as u32,
-        });
-        if let Some((file, place)) = whole.and_then(|whole| place_of(report.owner, whole))
-            && let Some((first, last)) = ends(&place)
-            && let Some(name) = function_names.get(&report.owner.into())
-        {
-            code.functions.push(Function {
-                file,
-                lines: first.0..=last.0,
-                name: name.clone(),
-                uses: report
-                    .uses
-                    .iter()
-                    .filter_map(|one| named(one, &made))
-                    .collect(),
-            });
-        }
-        for one in report.uses {
-            if made.contains(&one.place) {
-                let is_link = matches!(&one.leads, Answer::All(found) if only_item(found).is_ok());
-                code.made += usize::from(is_link);
-                continue;
+    library.code(code, &impls, &Elsewhere::default())
+}
+
+/// The items of other members of the workspace that ploke can name.
+#[derive(Default)]
+pub struct Elsewhere {
+    names: HashMap<AnyNodeId, String>,
+    of_trait: HashMap<AnyNodeId, String>,
+    types: HashMap<AnyNodeId, String>,
+}
+
+impl Elsewhere {
+    /// `package` is the name of the crate.
+    pub fn add(&mut self, package: &str, library: &Library<'_>) {
+        let names = library.names.iter();
+        let names = names.map(|(id, name)| (*id, name_in(package, name)));
+        self.names.extend(names);
+        let of_trait = library.of_trait.iter();
+        self.of_trait
+            .extend(of_trait.map(|(id, name)| (*id, name.clone())));
+        for node in library.graph.defined_types() {
+            if let Some(path) = library.path_of(node.any_id()) {
+                let path = path.replacen("crate", package, 1);
+                let name = format!("{path}::{}", node.name());
+                self.types.insert(node.any_id(), name);
             }
-            // The types of other code are not compared, and rustc has no path for an operator.
-            if matches!(
-                one.kind,
-                UseKind::Type | UseKind::Impl | UseKind::Operator | UseKind::MacroCall
-            ) {
-                continue;
-            }
-            let said_of = |lead: &Lead| match &lead.to {
-                LeadTo::Item(target) => {
-                    let id = AnyNodeId::from(*target);
-                    Said::Link {
-                        target: names.get(&id).cloned(),
-                        in_impl: of_trait.get(&id).cloned(),
-                    }
-                }
-                LeadTo::Outside(_) | LeadTo::Std(_) | LeadTo::Elsewhere(_) => Said::Outside,
-                LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
-            };
-            let said_of_all = |found: &[Lead]| match found {
-                [lead] => said_of(lead),
-                all => Said::OneOf(all.iter().map(said_of).collect()),
-            };
-            let said = match &one.leads {
-                Answer::All(found) => said_of_all(found),
-                // The constant is known, and what it holds is not.
-                Answer::AtLeast(more) => match more.gaps() {
-                    [BodyCause::OfValue] if !more.found.is_empty() => said_of_all(&more.found),
-                    gaps => Said::Gap(gaps[0].label()),
-                },
-            };
-            let place = place_of(report.owner, one.place);
-            code.made += usize::from(place.is_none() && matches!(said, Said::Link { .. }));
-            code.said.extend(place.map(|place| (place, said)));
         }
     }
-    Ok(code)
+}
+
+/// The library of a package, and what rustc calls its items.
+pub struct Library<'g> {
+    /// The folder that the files of rustc are in.
+    dir: &'g Path,
+    graph: &'g ParsedCodeGraph,
+    trees: &'g [ModuleTree],
+    tree: &'g ModuleTree,
+    parents: HashMap<AnyNodeId, ModuleNodeId>,
+    /// The impl or trait of each of its items.
+    inside: HashMap<AnyNodeId, AnyNodeId>,
+    spans: HashMap<AnyNodeId, ItemSpan>,
+    names: HashMap<AnyNodeId, String>,
+    /// The name of each item in an impl of a trait.
+    of_trait: HashMap<AnyNodeId, String>,
+}
+
+impl<'g> Library<'g> {
+    pub fn read(
+        dir: &'g Path,
+        graph: &'g ParsedCodeGraph,
+        trees: &'g [ModuleTree],
+    ) -> Result<Self, XtaskError> {
+        let tree = graph
+            .library_tree(trees)
+            .ok_or_else(|| failed(dir.display(), "no library"))?;
+        let mut found = Self {
+            dir,
+            graph,
+            trees,
+            tree,
+            parents: HashMap::new(),
+            inside: HashMap::new(),
+            spans: HashMap::new(),
+            names: HashMap::new(),
+            of_trait: HashMap::new(),
+        };
+        found.read_items();
+        Ok(found)
+    }
+
+    fn path_of(&self, id: AnyNodeId) -> Option<String> {
+        let module = self.tree.modules().get(self.parents.get(&id)?)?;
+        Some(module.path.join("::"))
+    }
+
+    fn file_of(&self, id: AnyNodeId) -> Option<PathBuf> {
+        let mut module = self.parents.get(self.inside.get(&id).unwrap_or(&id))?;
+        loop {
+            if let Some(file) = self.tree.modules().get(module)?.file_path() {
+                return Some(file.clone());
+            }
+            module = self.parents.get(&module.as_any())?;
+        }
+    }
+
+    fn name_of(&self, file: &Path) -> Option<String> {
+        Some(file.strip_prefix(self.dir).ok()?.display().to_string())
+    }
+
+    fn add(&mut self, id: AnyNodeId, span: ItemSpan, name: &str) {
+        self.spans.insert(id, span);
+        if let Some(path) = self.path_of(id) {
+            self.names.insert(id, format!("{path}::{name}"));
+        }
+    }
+
+    fn read_items(&mut self) {
+        let (graph, tree) = (self.graph, self.tree);
+        for relation in tree.tree_relations().iter().map(|link| link.rel()) {
+            if let SyntacticRelation::Contains { source, target } = relation {
+                self.parents.insert(target.as_any(), *source);
+            }
+        }
+        let mut add = |id: AnyNodeId, span: ItemSpan, name: &str| self.add(id, span, name);
+        for node in graph.functions() {
+            add(node.id.into(), node.span, &node.name);
+        }
+        for node in graph.consts() {
+            add(node.id.into(), node.span, &node.name);
+        }
+        for node in graph.statics() {
+            add(node.id.into(), node.span, &node.name);
+        }
+        for node in graph.macros() {
+            add(node.id.into(), node.span, &node.name);
+        }
+        for node in graph.defined_types() {
+            match node {
+                TypeDefNode::Struct(node) => add(node.id.into(), node.span, &node.name),
+                TypeDefNode::Union(node) => add(node.id.into(), node.span, &node.name),
+                TypeDefNode::Enum(_) | TypeDefNode::TypeAlias(_) => {}
+            }
+        }
+        for node in graph.defined_types() {
+            if let TypeDefNode::Enum(node) = node
+                && let Some(path) = self.path_of(node.id.into())
+            {
+                for variant in &node.variants {
+                    let name = format!("{path}::{}::{}", node.name, variant.name);
+                    self.names.insert(variant.id.into(), name);
+                }
+            }
+        }
+        for node in graph.traits() {
+            let path = self.path_of(node.id.into());
+            let methods = node.methods.iter();
+            let methods = methods.map(|item| (AnyNodeId::from(item.id), item.span, &item.name));
+            let consts = node.assoc_consts.iter();
+            for (id, span, name) in
+                methods.chain(consts.map(|item| (item.id.into(), item.span, &item.name)))
+            {
+                self.spans.insert(id, span);
+                self.inside.insert(id, node.id.into());
+                if let Some(path) = &path {
+                    self.names
+                        .insert(id, format!("{path}::{}::{name}", node.name));
+                }
+            }
+        }
+        // An impl item is known by its place
+        let mut by_place = Vec::new();
+        for node in graph.impls() {
+            let methods = node.methods.iter();
+            let methods = methods.map(|item| (AnyNodeId::from(item.id), item.span, &item.name));
+            let consts = node.assoc_consts.iter();
+            for (id, span, name) in
+                methods.chain(consts.map(|item| (item.id.into(), item.span, &item.name)))
+            {
+                self.spans.insert(id, span);
+                self.inside.insert(id, node.id.into());
+                by_place.push((id, span));
+                if node.trait_type.is_some() {
+                    self.of_trait.insert(id, name.clone());
+                }
+            }
+        }
+        let mut texts = Texts::default();
+        for (id, span) in by_place {
+            let place = self.file_of(id).and_then(|file| {
+                let end = texts.point(&file, span.written()?.end)?;
+                Some(format!("{}:{end}", self.name_of(&file)?))
+            });
+            self.names.extend(place.map(|place| (id, place)));
+        }
+    }
+
+    /// `impls` are those of each tree.
+    pub fn code(
+        &self,
+        code: CodeReport<'_>,
+        impls: &[Impls<'_>],
+        elsewhere: &Elsewhere,
+    ) -> Result<Code, XtaskError> {
+        let (graph, trees, tree) = (self.graph, self.trees, self.tree);
+        let Self { inside, spans, .. } = self;
+        let mut texts = Texts::default();
+        let mut place_of = |owner: BodyOwnerId, place: BodyPlace| {
+            let owner = AnyNodeId::from(owner);
+            let file = self.file_of(owner)?;
+            let start = spans.get(&owner)?.written()?.start;
+            let first = texts.point(&file, start + place.start as usize)?;
+            let last = texts.point(&file, start + place.end as usize)?;
+            Some((self.name_of(&file)?, format!("{first}-{last}")))
+        };
+        let functions = graph.functions().iter();
+        let functions = functions.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
+        let methods = graph.impls().iter().flat_map(|node| &node.methods);
+        let methods = methods.chain(graph.traits().iter().flat_map(|node| &node.methods));
+        let methods = methods.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
+        let function_names: HashMap<_, _> = functions.chain(methods).collect();
+        // rustc was asked about the library only
+        let reports = code.bodies.into_iter();
+        let reports = reports.filter(|report| self.file_of(report.owner.into()).is_some());
+
+        // Also the files of tests and examples
+        let modules: HashMap<_, _> = graph.modules().iter().map(|node| (node.id, node)).collect();
+        let links = trees.iter().flat_map(|tree| tree.tree_relations());
+        let around: HashMap<AnyNodeId, ModuleNodeId> = links
+            .filter_map(|link| match link.rel() {
+                SyntacticRelation::Contains { source, target } => Some((target.as_any(), *source)),
+                _ => None,
+            })
+            .collect();
+        let file_in_any = |id: AnyNodeId| {
+            let mut module = around.get(inside.get(&id).unwrap_or(&id))?;
+            loop {
+                if let Some(file) = modules.get(module)?.file_path() {
+                    return Some(file.clone());
+                }
+                module = around.get(&module.as_any())?;
+            }
+        };
+        let mut code = Code::default();
+        let made_texts: HashMap<_, _> = graph
+            .macro_calls()
+            .iter()
+            .filter_map(|call| Some((call.id, call.made_text.as_deref()?)))
+            .collect();
+        for body in &graph.graph.codes {
+            let owner = AnyNodeId::from(body.owner);
+            let Some(span) = spans.get(&owner) else {
+                continue;
+            };
+            let written = file_in_any(owner).and_then(|file| std::fs::read_to_string(file).ok());
+            let (text, start) = match *span {
+                ItemSpan::Written { place, .. } => (written.as_deref(), place.range().start),
+                ItemSpan::Made { call, start, .. } => {
+                    (made_texts.get(&call).copied(), start as usize)
+                }
+            };
+            let paths = body.paths.iter().map(|(id, path)| {
+                let names = path.names.iter().map(|name| body.text(*name).to_string());
+                (body.place_of(id), names.collect_vec())
+            });
+            let calls = body.method_calls.iter().map(|(id, call)| {
+                let name = body.text(call.name).to_string();
+                (body.sign(id.expr()), vec![name])
+            });
+            let made = places_of_calls(body);
+            let written = paths
+                .chain(calls)
+                .filter(|(place, _)| !made.contains(place));
+            for (place, names) in written {
+                let range = start + place.start as usize..start + place.end as usize;
+                let found = text.and_then(|text| text.get(range));
+                code.places += 1;
+                if !found.is_some_and(|found| is_text_of(found, &names)) {
+                    code.misplaced.push(format!("{owner} {names:?} {found:?}"));
+                }
+            }
+        }
+        let own = trees.iter().position(|other| other.root() == tree.root());
+        let mut types = typed::Names::new(
+            graph,
+            &impls[own.expect("the library is one of them")],
+            |id| self.path_of(id),
+        );
+        types.elsewhere.clone_from(&elsewhere.types);
+        for report in reports {
+            let made = places_of_calls(report.code);
+            typed::add(&mut code.types, &report, &types, &made, |place| {
+                place_of(report.owner, place)
+            });
+            let calls = made.iter().filter_map(|call| place_of(report.owner, *call));
+            code.calls.extend(calls);
+            let whole = spans.get(&report.owner.into());
+            let whole = whole.and_then(|span| span.written());
+            let whole = whole.map(|span| BodyPlace {
+                start: 0,
+                end: (span.end - span.start) as u32,
+            });
+            if let Some((file, place)) = whole.and_then(|whole| place_of(report.owner, whole))
+                && let Some((first, last)) = ends(&place)
+                && let Some(name) = function_names.get(&report.owner.into())
+            {
+                code.functions.push(Function {
+                    file,
+                    lines: first.0..=last.0,
+                    name: name.clone(),
+                    uses: report
+                        .uses
+                        .iter()
+                        .filter_map(|one| named(one, &made))
+                        .collect(),
+                });
+            }
+            for one in report.uses {
+                if made.contains(&one.place) {
+                    let is_link =
+                        matches!(&one.leads, Answer::All(found) if only_item(found).is_ok());
+                    code.made += usize::from(is_link);
+                    continue;
+                }
+                // The types of other code are not compared, and rustc has no path for an operator.
+                if matches!(
+                    one.kind,
+                    UseKind::Type | UseKind::Impl | UseKind::Operator | UseKind::MacroCall
+                ) {
+                    continue;
+                }
+                let said_of = |lead: &Lead| match &lead.to {
+                    LeadTo::Item(target) => {
+                        let id = AnyNodeId::from(*target);
+                        Said::Link {
+                            target: self.names.get(&id).cloned(),
+                            in_impl: self.of_trait.get(&id).cloned(),
+                        }
+                    }
+                    LeadTo::Elsewhere(target) => {
+                        let id = AnyNodeId::from(*target);
+                        Said::Link {
+                            target: elsewhere.names.get(&id).cloned(),
+                            in_impl: elsewhere.of_trait.get(&id).cloned(),
+                        }
+                    }
+                    LeadTo::Outside(_) => Said::Outside,
+                    LeadTo::Std(_) => Said::Std,
+                    LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
+                };
+                let said_of_all = |found: &[Lead]| match found {
+                    [lead] => said_of(lead),
+                    all => Said::OneOf(all.iter().map(said_of).collect()),
+                };
+                let said = match &one.leads {
+                    Answer::All(found) => said_of_all(found),
+                    // The constant is known, and what it holds is not.
+                    Answer::AtLeast(more) => match more.gaps() {
+                        [BodyCause::OfValue] if !more.found.is_empty() => said_of_all(&more.found),
+                        gaps => Said::Gap(gaps[0].label()),
+                    },
+                };
+                let place = place_of(report.owner, one.place);
+                code.made += usize::from(place.is_none() && matches!(said, Said::Link { .. }));
+                code.said.extend(place.map(|place| (place, said)));
+            }
+        }
+        Ok(code)
+    }
 }
 
 /// Those of the macro calls that are written in the code. What a macro makes has the place of its call.

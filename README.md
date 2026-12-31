@@ -73,7 +73,7 @@ For example:
 /model search kimi
 ```
 
-Choose an embedding model (defaults to local CPU processing with sentence-transformers currently, can be slow!)
+Choose an embedding model. The default build has none: without one, only keyword search works
 ```txt
 /embedding search <model>
 ```
@@ -120,7 +120,7 @@ For example:
 ```
 
 #### Select an embedding provider 
-Default: local, can be slow (update coming soon, select a model if possible)\
+There is no default. For a model that runs on this computer (can be slow!), build ploke with the feature `local_models`: `cargo build -p ploke-tui --features local_models`\
 This opens an overlay for embedding models available through openrouter, e.g. codestral by searching "code" or qwen-3 by searching "q" or "qwen".
 ```txt
 /embedding search <model>
@@ -407,7 +407,7 @@ Workspace metadata (recent roots, snapshot paths, etc.) is stored separately as 
 
 | Key | Status |
 |-----|--------|
-| **`local`** | **Supported** — runs the in-process local embedder (default model if you omit a block, or `embedding.local.model_id`). |
+| **`local`** | **Only with the feature `local_models`** — runs the in-process local embedder (default model if you omit a block, or `embedding.local.model_id`). A build without it refuses to start with this block. |
 | **`hugging_face`** | **Supported** — calls the Hugging Face Inference API; API key can live in config if you accept that risk. |
 | **`openai`** | **Planned** — Would call OpenAi's embedding models |
 

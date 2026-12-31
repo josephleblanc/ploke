@@ -20,6 +20,15 @@ use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
 
+/// Packages from crates.io that `std` is made of depend on these. Each has only `pub use core::*;`, or the same of `alloc`.
+fn standard_as(package: &str) -> Option<&'static str> {
+    match package {
+        "rustc-std-workspace-core" => Some("core"),
+        "rustc-std-workspace-alloc" => Some("alloc"),
+        _ => None,
+    }
+}
+
 /// The number of a target of the package. Each target is a crate of its own.
 pub(crate) type Target = usize;
 
@@ -1028,9 +1037,13 @@ impl Names {
             let part = packages.part(self.as_dependency.as_ref(), &self.folder, in_tests);
             packages.find(package, spec, &dependency.asked, (&dependent, part))
         });
+        let is_listed = dependency.spec.path().is_none() && dependency.spec.git().is_none();
         match found {
             Ok(number) => Way::Package(*number, Vec::new()),
-            Err(why) => Way::Closed(why.clone()),
+            Err(why) => Way::Closed(match standard_as(&dependency.package) {
+                Some(name) if is_listed => Elsewhere::Standard(name.to_string()),
+                _ => why.clone(),
+            }),
         }
     }
 }

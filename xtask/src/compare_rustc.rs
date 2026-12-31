@@ -4,20 +4,25 @@
 //! package's default features. `--record` makes the saved lists. Comparing compiles nothing, but a package with a
 //! build script is checked once by Cargo, in `target/compare-rustc`: ploke reads what the script told Cargo.
 //!
-//! `--members` compares the packages of this workspace instead, each with the features of its build.
+//! `--members` compares the packages of this workspace instead, each with the features of its build, and `--between` their
+//! code.
 //!
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
+mod between;
+mod asked;
 mod bodies;
 mod derived;
 mod impls;
+mod inside;
 mod links;
 mod made;
 mod members;
 mod methods;
 pub mod reach;
 mod shape;
+mod shapes;
 mod signatures;
 mod standard;
 mod typed;
@@ -29,6 +34,7 @@ use std::io::BufReader;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::Ordering;
 
 use itertools::Itertools;
 use quote::ToTokens;
@@ -61,6 +67,10 @@ type Items = BTreeMap<String, usize>;
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     match args.iter().map(String::as_str).collect_vec()[..] {
         [] => compare_all(),
+        ["--whole-std", _, ..] => {
+            standard::use_whole()?;
+            run(args[1..].to_vec())
+        }
         ["--record", ref packages @ ..] if !packages.is_empty() => {
             packages.iter().try_for_each(|package| record(package))
         }
@@ -84,12 +94,23 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .try_for_each(|package| record_types(package))
         }
         ["--members"] => members::compare(),
+        ["--between", ref packages @ ..] => between::compare(packages),
         ["--record-reach"] => reach::record(),
         ["--std", library] => standard::run(library),
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages),
+        ["--inside", "--newer", ref packages @ ..] => {
+            impls::IS_NEWER.store(true, Ordering::Relaxed);
+            list_inside(packages)
+        }
+        ["--inside", ref packages @ ..] => list_inside(packages),
+        ["--shapes", "--newer", ref seeds @ ..] => {
+            impls::IS_NEWER.store(true, Ordering::Relaxed);
+            list_shapes(seeds)
+        }
+        ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --members | --std <library> | --types [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --members | --between [<member>...] | --std <library> | --types [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -216,69 +237,87 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
         name_compiler(&copy)?;
         let ploke = bodies::of_ploke(&copy)?;
         let found = bodies::compare(&bodies::saved(&package)?, &ploke.said, &ploke.calls);
-        for name in &ploke.misplaced {
-            println!("{package}\tmisplaced\t{name}");
-        }
-        for ((file, place), rustc, ploke) in &found.wrong {
-            println!("{package}\twrong\t{file}:{place}\t{rustc}\t{ploke}");
-        }
-        for (cause, all) in &found.missing {
-            for ((file, place), rustc) in all {
-                println!("{package}\tmissing\t{file}:{place}\t{rustc}\t{cause}");
-            }
-        }
         for ((file, place), ploke) in &found.unknown {
             println!("{package}\tunknown\t{file}:{place}\t-\t{ploke}");
         }
         for ((file, place), rustc) in &found.unseen {
             println!("{package}\tunseen\t{file}:{place}\t{rustc}\t-");
         }
-        let missing = found.missing.iter().map(|(cause, all)| (*cause, all.len()));
-        let outside = found.outside.iter().map(|(cause, count)| (*cause, *count));
-        let show = |all: Vec<(&str, usize)>| {
-            all.iter()
-                .map(|(cause, count)| format!("{cause} {count}"))
-                .join(", ")
-        };
-        counts.push(format!(
-            "{package:<20} same {}, in a list {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}, made by macros {}, misplaced {} of {}\n    no link: {}\n    outside: {}",
-            found.same,
-            found.listed,
-            found.wrong.len(),
-            found.unseen.len(),
-            found.unknown.len(),
-            found.in_macros,
-            found.not_compared,
-            ploke.made,
-            ploke.misplaced.len(),
-            ploke.places,
-            show(missing.collect()),
-            show(outside.collect()),
-        ));
+        counts.push(count_bodies(&package, &ploke, &found));
     }
     counts.iter().for_each(|line| eprintln!("{line}"));
     Ok(())
 }
 
+/// Prints what is wrong or missing in a package. What is given back has the counts.
+fn count_bodies(package: &str, ploke: &bodies::Code, found: &bodies::Difference) -> String {
+    for name in &ploke.misplaced {
+        println!("{package}\tmisplaced\t{name}");
+    }
+    for ((file, place), rustc, ploke) in &found.wrong {
+        println!("{package}\twrong\t{file}:{place}\t{rustc}\t{ploke}");
+    }
+    for (cause, all) in &found.missing {
+        for ((file, place), rustc) in all {
+            println!("{package}\tmissing\t{file}:{place}\t{rustc}\t{cause}");
+        }
+    }
+    let missing = found.missing.iter().map(|(cause, all)| (*cause, all.len()));
+    let outside = found.outside.iter().map(|(cause, count)| (*cause, *count));
+    let show = |all: Vec<(&str, usize)>| {
+        all.iter()
+            .map(|(cause, count)| format!("{cause} {count}"))
+            .join(", ")
+    };
+    format!(
+        "{package:<20} same {}, in a list {}, wrong {}, unseen {}, unknown {}, in macro calls {}, not compared {}, made by macros {}, misplaced {} of {}\n    no link: {}\n    outside: {}",
+        found.same,
+        found.listed,
+        found.wrong.len(),
+        found.unseen.len(),
+        found.unknown.len(),
+        found.in_macros,
+        found.not_compared,
+        ploke.made,
+        ploke.misplaced.len(),
+        ploke.places,
+        show(missing.collect()),
+        show(outside.collect()),
+    )
+}
+
 /// Prints each expression whose type is another one for rustc, and at the end the counts. Then what the holes start with.
 fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
-    let mut counts = Vec::new();
-    let mut wrong = 0;
-    let mut holes: BTreeMap<(&str, &str), [usize; 3]> = BTreeMap::new();
-    let mut kinds: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
-    let mut steps: BTreeMap<types::Step, (usize, usize)> = BTreeMap::new();
+    let mut all = TypeCounts::default();
     for package in chosen(packages)? {
         let work = tempfile::tempdir().map_err(|e| failed(&package, e))?;
         let copy = copy_source(&package, work.path())?;
         name_compiler(&copy)?;
         let ploke = bodies::of_ploke(&copy)?.types;
-        let rustc = types::saved(&package)?;
+        all.add(&package, &types::saved(&package)?, &ploke);
+    }
+    all.finish()
+}
+
+/// How the types of some packages compare.
+#[derive(Default)]
+struct TypeCounts {
+    lines: Vec<String>,
+    wrong: usize,
+    holes: BTreeMap<(&'static str, &'static str), [usize; 3]>,
+    kinds: BTreeMap<&'static str, (usize, usize)>,
+    steps: BTreeMap<types::Step, (usize, usize)>,
+}
+
+impl TypeCounts {
+    /// Prints each difference of a package.
+    fn add(&mut self, package: &str, rustc: &types::Types, ploke: &typed::AllSaid) {
         let mut of_package: HashMap<typed::HoleId, typed::Hole> = HashMap::new();
         for (what, own, said) in [
             ("expression", &rustc.exprs, &ploke.exprs),
             ("name", &rustc.names, &ploke.names),
         ] {
-            let found = typed::compare(own, &rustc, said);
+            let found = typed::compare(own, rustc, said);
             for (sign, all) in [("wrong", &found.wrong), ("other name", &found.other_name)] {
                 for ((file, place), rustc, ploke) in all {
                     println!("{package}\t{sign}\t{what}\t{file}:{place}\t{rustc}\t{ploke}");
@@ -290,8 +329,8 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
             for ((file, place), kind) in &found.unseen {
                 println!("{package}\tunseen\t{what}\t{file}:{place}\t-\t{kind}");
             }
-            wrong += found.wrong.len();
-            counts.push(format!(
+            self.wrong += found.wrong.len();
+            self.lines.push(format!(
                 "{package:<20} {what:<10} {:>6} {:>6} {:>7} {:>7} {:>10} {:>5} {:>6} {:>6}",
                 found.same,
                 found.partly,
@@ -311,18 +350,18 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
                 }
             }
             for (kind, count) in found.known {
-                kinds.entry(kind).or_default().0 += count;
+                self.kinds.entry(kind).or_default().0 += count;
             }
             for (kind, count) in found.open {
-                kinds.entry(kind).or_default().1 += count;
+                self.kinds.entry(kind).or_default().1 += count;
             }
             for (step, (count, known)) in found.steps {
-                let own = steps.entry(step).or_default();
+                let own = self.steps.entry(step).or_default();
                 (own.0, own.1) = (own.0 + count, own.1 + known);
             }
         }
         for hole in of_package.into_values() {
-            let own = holes.entry((hole.cause, hole.kind)).or_default();
+            let own = self.holes.entry((hole.cause, hole.kind)).or_default();
             own[0] += 1;
             own[1] += usize::from(hole.is_first);
             own[2] += hole.count;
@@ -340,56 +379,66 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
             );
         }
     }
-    eprintln!(
-        "{:<20} {:<10} {:>6} {:>6} {:>7} {:>7} {:>10} {:>5} {:>6} {:>6}",
-        "crate",
-        "",
-        "same",
-        "partly",
-        "unknown",
-        "callee",
-        "other name",
-        "wrong",
-        "missed",
-        "unseen"
-    );
-    counts.iter().for_each(|line| eprintln!("{line}"));
-    eprintln!("\n{:<20} {:>7} {:>7}", "what is written", "known", "open");
-    for (kind, (known, open)) in kinds
-        .iter()
-        .sorted_by_key(|(_, count)| std::cmp::Reverse(count.1))
-    {
-        eprintln!("{kind:<20} {known:>7} {open:>7}");
-    }
-    eprintln!(
-        "\n{:<26} {:<20} {:>6} {:>6} {:>7}",
-        "cause", "starts at", "holes", "first", "have it"
-    );
-    for ((cause, kind), [count, first, all]) in holes
-        .iter()
-        .sorted_by_key(|(_, count)| std::cmp::Reverse(count[1]))
-    {
-        eprintln!("{cause:<26} {kind:<20} {count:>6} {first:>6} {all:>7}");
-    }
-    eprintln!(
-        "\nWhat the compiler does with values, which ploke does not say yet, and how often it knows the type before:"
-    );
-    for (step, _, name) in types::Step::ALL {
-        let (count, known) = steps.get(&step).copied().unwrap_or_default();
-        eprintln!("{name:<26} {count:>7} {known:>7}");
-    }
-    let faults = holes
-        .iter()
-        .filter(|((cause, _), _)| *cause == typed::FAULT);
-    let faults: usize = faults.map(|(_, [count, ..])| count).sum();
-    eprintln!(
-        "\n{faults} faults: rustc takes the code, and for ploke nothing fits. Each has a line with `fault`"
-    );
-    match wrong {
-        0 => Ok(()),
-        _ => Err(XtaskError::new(format!(
-            "{wrong} types are not those of rustc"
-        ))),
+
+    fn finish(self) -> Result<(), XtaskError> {
+        let Self {
+            lines,
+            wrong,
+            holes,
+            kinds,
+            steps,
+        } = self;
+        eprintln!(
+            "{:<20} {:<10} {:>6} {:>6} {:>7} {:>7} {:>10} {:>5} {:>6} {:>6}",
+            "crate",
+            "",
+            "same",
+            "partly",
+            "unknown",
+            "callee",
+            "other name",
+            "wrong",
+            "missed",
+            "unseen"
+        );
+        lines.iter().for_each(|line| eprintln!("{line}"));
+        eprintln!("\n{:<20} {:>7} {:>7}", "what is written", "known", "open");
+        for (kind, (known, open)) in kinds
+            .iter()
+            .sorted_by_key(|(_, count)| std::cmp::Reverse(count.1))
+        {
+            eprintln!("{kind:<20} {known:>7} {open:>7}");
+        }
+        eprintln!(
+            "\n{:<26} {:<20} {:>6} {:>6} {:>7}",
+            "cause", "starts at", "holes", "first", "have it"
+        );
+        for ((cause, kind), [count, first, all]) in holes
+            .iter()
+            .sorted_by_key(|(_, count)| std::cmp::Reverse(count[1]))
+        {
+            eprintln!("{cause:<26} {kind:<20} {count:>6} {first:>6} {all:>7}");
+        }
+        eprintln!(
+            "\nWhat the compiler does with values, which ploke does not say yet, and how often it knows the type before:"
+        );
+        for (step, _, name) in types::Step::ALL {
+            let (count, known) = steps.get(&step).copied().unwrap_or_default();
+            eprintln!("{name:<26} {count:>7} {known:>7}");
+        }
+        let faults = holes
+            .iter()
+            .filter(|((cause, _), _)| *cause == typed::FAULT);
+        let faults: usize = faults.map(|(_, [count, ..])| count).sum();
+        eprintln!(
+            "\n{faults} faults: rustc takes the code, and for ploke nothing fits. Each has a line with `fault`"
+        );
+        match wrong {
+            0 => Ok(()),
+            _ => Err(XtaskError::new(format!(
+                "{wrong} types are not those of rustc"
+            ))),
+        }
     }
 }
 
@@ -520,6 +569,107 @@ fn list_methods(packages: &[&str]) -> Result<(), XtaskError> {
     );
     lines.iter().for_each(|line| println!("{line}"));
     Ok(())
+}
+
+/// Compares questions in generic code: whether a type has a trait and by which impl, associated types and methods.
+/// A wrong answer, or one that depends on the order or the limits, fails.
+fn list_inside(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut all = asked::Counts::default();
+    let mut wrong = 0;
+    for package in chosen(packages)? {
+        let (found, methods) = inside::compare(&package)?;
+        eprintln!("{package}");
+        print_kinds(&found);
+        for line in &methods.wrong {
+            println!("{package}\twrong method\t{line}");
+        }
+        wrong += methods.wrong.len();
+        println!(
+            "{package}\tmethods in generic code\tone {}\toutside {}\tnone {}\topen, rustc's among them {}\topen, not among them {}\twrong {}\trefused {}\tus {}",
+            methods.one,
+            methods.outside,
+            methods.none,
+            methods.first,
+            methods.other,
+            methods.wrong.len(),
+            methods.refused,
+            methods.micros
+        );
+        print_asked(&package, &found);
+        all.add(found);
+    }
+    println!("all packages");
+    print_kinds(&all);
+    print_open(&all);
+    end_of(&all, wrong)
+}
+
+/// The same about made-up modules, 150 for each seed.
+fn list_shapes(seeds: &[&str]) -> Result<(), XtaskError> {
+    let seeds = if seeds.is_empty() {
+        &["1", "2", "3", "4"]
+    } else {
+        seeds
+    };
+    let mut all = asked::Counts::default();
+    for seed in seeds {
+        let number = seed.parse().map_err(|e| failed(seed, e))?;
+        let found = shapes::compare(number, 150)?;
+        eprintln!("shapes {seed}");
+        print_asked(&format!("shapes {seed}"), &found);
+        all.add(found);
+    }
+    println!("all shapes");
+    print_kinds(&all);
+    print_open(&all);
+    end_of(&all, 0)
+}
+
+fn print_kinds(counts: &asked::Counts) {
+    println!(
+        "{:<24} {:>7} {:>7} {:>7} {:>8}",
+        "kind", "right", "open", "wrong", "refused"
+    );
+    for (kind, tally) in &counts.kinds {
+        let asked::Tally {
+            right,
+            open,
+            wrong,
+            refused,
+        } = tally;
+        println!("{kind:<24} {right:>7} {open:>7} {wrong:>7} {refused:>8}");
+    }
+}
+
+fn print_open(counts: &asked::Counts) {
+    let causes = counts.open.iter();
+    for (cause, asked) in causes.sorted_by_key(|(_, asked)| std::cmp::Reverse(asked.len())) {
+        println!("open\t{}\t{cause}\t{}", asked.len(), asked[0]);
+    }
+}
+
+fn print_asked(name: &str, counts: &asked::Counts) {
+    print_kinds(counts);
+    for (sign, lines) in [
+        ("wrong", &counts.wrong),
+        ("unsteady", &counts.unsteady),
+        ("deep", &counts.deep),
+        ("cost", &counts.costs),
+    ] {
+        lines
+            .iter()
+            .for_each(|line| println!("{name}\t{sign}\t{line}"));
+    }
+}
+
+fn end_of(counts: &asked::Counts, wrong: usize) -> Result<(), XtaskError> {
+    let wrong = wrong + counts.wrong.len();
+    match (wrong, counts.unsteady.len()) {
+        (0, 0) => Ok(()),
+        (wrong, unsteady) => Err(XtaskError::new(format!(
+            "{wrong} wrong answers, {unsteady} that depend on the order or the limits"
+        ))),
+    }
 }
 
 /// Prints each part of a signature that is not the same: package, part, item, then what rustc and what ploke has.
@@ -757,9 +907,12 @@ fn record(package: &str) -> Result<(), XtaskError> {
 
 fn record_bodies(package: &str) -> Result<(), XtaskError> {
     let place = workplace(package)?;
-    let hir = place.read("-Zunpretty=hir-tree", bodies::read_hir)?;
+    let members = HashSet::new();
+    let hir = place.read("-Zunpretty=hir-tree", |printed| {
+        bodies::read_hir(printed, &members)
+    })?;
     let all = place.read("-Zunpretty=thir-tree", |printed| {
-        bodies::read_thir(printed, hir.0)
+        bodies::read_thir(printed, hir.0, &members)
     })?;
     bodies::save(package, &all, &hir.1)
 }

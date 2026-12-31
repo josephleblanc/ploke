@@ -8,8 +8,6 @@ description = "egui/eframe UI for browsing Ploke run playback"
 [dependencies]
 ploke-tree = { workspace = true, features = ["projection"] }
 eframe = "0.33"
-egui = "0.33"
-serde = { workspace = true }
 serde_json = { workspace = true }
 log = "0.4"
 

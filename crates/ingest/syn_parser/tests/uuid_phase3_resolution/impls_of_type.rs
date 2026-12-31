@@ -10,11 +10,22 @@ use syn_parser::resolve::impls::{
 use syn_parser::{GraphAccess, ModuleTree};
 
 pub(super) fn parse(lib: &str) -> (ParsedCodeGraph, Vec<ModuleTree>) {
+    parse_files(lib, &[])
+}
+
+/// `others`: files beside `lib.rs`.
+pub(super) fn parse_files(
+    lib: &str,
+    others: &[(&str, &str)],
+) -> (ParsedCodeGraph, Vec<ModuleTree>) {
     let dir = tempfile::tempdir().expect("temporary folder");
     std::fs::create_dir(dir.path().join("src")).expect("src");
     let manifest = "[package]\nname = \"impls\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nhttp = \"1\"\n";
     std::fs::write(dir.path().join("Cargo.toml"), manifest).expect("manifest");
     std::fs::write(dir.path().join("src/lib.rs"), lib).expect("source");
+    for (name, text) in others {
+        std::fs::write(dir.path().join("src").join(name), text).expect("source");
+    }
     // Without a known release, no answer is whole.
     std::fs::write(dir.path().join("rust-toolchain"), "1.101.0\n").expect("toolchain");
     let mut output = syn_parser::try_run_phases_and_merge(dir.path()).expect("the package parses");
@@ -33,7 +44,7 @@ fn item(graph: &ParsedCodeGraph, name: &str) -> OrdinaryTypeDefId {
     items.next().expect("the item")
 }
 
-fn impls<'a>(graph: &'a ParsedCodeGraph, trees: &'a [ModuleTree]) -> Impls<'a> {
+pub(super) fn impls<'a>(graph: &'a ParsedCodeGraph, trees: &'a [ModuleTree]) -> Impls<'a> {
     let mut impls = impls_of_trees(graph, trees).expect("impls");
     impls.remove(0)
 }

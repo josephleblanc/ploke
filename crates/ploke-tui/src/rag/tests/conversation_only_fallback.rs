@@ -16,18 +16,14 @@ use crate::{
 use ploke_db::Database;
 use ploke_embed::indexer::EmbeddingProcessor;
 use ploke_embed::{
-    indexer::EmbeddingSource,
-    local::{EmbeddingConfig, LocalEmbedder},
+    local::EmbeddingConfig,
     runtime::EmbeddingRuntime,
 };
 use ploke_io::IoManagerHandle;
 use ploke_rag::{RagService, TokenBudget};
 
 fn mock_embedder() -> EmbeddingProcessor {
-    EmbeddingProcessor::new(EmbeddingSource::Local(
-        LocalEmbedder::new(EmbeddingConfig::default())
-            .expect("LocalEmbedder should construct in test"),
-    ))
+    EmbeddingProcessor::unnamed(EmbeddingConfig::default()).expect("LocalEmbedder should construct in test")
 }
 
 #[tokio::test]

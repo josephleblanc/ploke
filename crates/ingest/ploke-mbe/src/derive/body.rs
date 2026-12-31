@@ -4,7 +4,7 @@
 use super::{BuiltinDerive, Data, DeriveItem, Param};
 use crate::standard::STANDARD_RELEASE;
 
-/// That the compiler is rustc [`STANDARD_RELEASE`]. `tests/derives.rs` compares the code here with that of this release, word
+/// That the compiler is rustc [`STANDARD_RELEASE`]. `tests/all/derives.rs` compares the code here with that of this release, word
 /// for word: `tests/rustc/derives_<release>.txt`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ComparedRustc(());

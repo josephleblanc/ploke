@@ -276,7 +276,6 @@ mod tests {
 
     use lazy_static::lazy_static;
     use ploke_error::Error;
-    use tokio_test::assert_err;
 
     use crate::Database;
 
@@ -324,7 +323,7 @@ mod tests {
         let k = 20;
         let ef = 40;
         let e = hnsw_all_types(&db, k, ef);
-        assert_err!(e.clone());
+        assert!(e.is_err(), "{e:?}");
         let err_msg = String::from("Database error: Index hnsw_idx not found on relation function");
         let expect_err = ploke_error::Error::Warning(ploke_error::WarningError::PlokeDb(err_msg));
         let actual_err = e.clone().expect_err("expect error");
