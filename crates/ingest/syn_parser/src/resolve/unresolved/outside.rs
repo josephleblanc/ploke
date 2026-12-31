@@ -181,7 +181,7 @@ impl<'a> ModuleNames<'a> {
                         return Ok(Vec::new());
                     }
                     if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
-                        && binding.items.is_empty()
+                        && binding.is_open()
                     {
                         found.extend(self.ends_of(id, open)?);
                         is_imported = true;
@@ -412,7 +412,7 @@ impl<'a> ModuleNames<'a> {
                         more.push(MoreNames::Macro);
                         hidden.insert((name, None));
                     }
-                    is_outside |= binding.items.is_empty();
+                    is_outside |= binding.is_open();
                     hidden.insert((name, Some(namespace)));
                     if is_public(id) {
                         let items = binding.items.iter();
@@ -433,6 +433,10 @@ impl<'a> ModuleNames<'a> {
         }
         for glob in place.globs(user) {
             if !is_public(glob.into()) || self.is_off_for_others(glob.into()) {
+                continue;
+            }
+            if self.undecided_glob(glob, user).is_some() {
+                more.push(MoreNames::Macro);
                 continue;
             }
             let Some(inner) = self.read_by(glob) else {
@@ -457,11 +461,6 @@ impl<'a> ModuleNames<'a> {
                 continue;
             };
             if inner.names.is_off_for_others(inner.module.into()) {
-                continue;
-            }
-            let undecided = inner.names.undecided_for(inner.module.into(), user);
-            if undecided.is_some() {
-                more.push(MoreNames::Macro);
                 continue;
             }
             for (name, targets) in self.offered_by(inner, seen, more)? {

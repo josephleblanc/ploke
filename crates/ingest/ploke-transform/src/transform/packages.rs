@@ -245,7 +245,7 @@ fn open_cause(cause: &Cause) -> Option<&'static str> {
         // A module that can be there or not counts like something that a macro could make.
         Cause::MaybeFromMacro { .. } | Cause::SwitchedOff { .. } => Some("MaybeFromMacro"),
         Cause::MaybeFromGlob { .. } => Some("MaybeFromGlob"),
-        Cause::Ambiguous(_) => Some("Ambiguous"),
+        Cause::Ambiguous(_) | Cause::Several { .. } => Some("Ambiguous"),
         Cause::NotFound { .. } => Some("NotFound"),
         Cause::Missed(_) | Cause::ThroughImport(_) => Some("Missed"),
         Cause::Builtin

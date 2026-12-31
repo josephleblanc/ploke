@@ -73,15 +73,15 @@ This is the rule as it should be. The code follows it except for the rows of sec
 ### Which item
 
 1. **A name is asked for in one namespace.** An item enters each namespace by itself, *with its own visibility there*. A struct with braces has no value, also if the braces are empty.
-2. **Inside of a function** ribs come first: variables, parameters, generics; items and imports of the block; then outwards. A local variable that a `macro_rules` macro writes is seen only by code of the same macro. Items are not hidden so.
-3. **In a module:** own items and named imports that are visible to the user; only if there are none, the globs, and in them only what is visible through every step.
-4. **Then outwards:** the module around a block (never the parent of a `mod`), names of packages, the prelude, built-in types. This order is the same for the first part of each path. `::x` starts at packages, and in edition 2015 at the root of the own package. `extern crate x as y` at the root adds a package name.
+2. **Inside of a function** the ribs are asked from the inside out, and each block is one of them: its variables, then its items, imports and globs, then what is around it. So a glob of an inner block comes before a variable outside of that block. A local variable that a `macro_rules` macro writes is seen only by code of the same macro. Items are not hidden so.
+3. **In a module or a block, in each namespace:** own items and named imports; only if there are none, the globs, and in them only what is visible through every step. An own name stops the globs *also if the user may not see it*. Visibility only decides what goes out to the one who asks (`resolve_ident_in_local_module_non_globs_unadjusted` ends with `Break(Determined)`).
+4. **Then outwards:** the module around a block (never the parent of a `mod`), names of packages, the prelude, built-in types. Where a path starts depends on its form (`use` or other), on `::`, and on the edition of its *first word*, which a macro of another package can have written. In edition 2015 a `use` path and `::x` start at the root of the own package. A module with the name of a built-in type leaves the type in place: after `use std::u8;`, `u8::MAX` is of the type (`resolve_qpath`). `extern crate x as y` at the root adds a package name.
 5. **Imports are solved in rounds** over the whole package until nothing is new. Only after that may "it is not here" be said.
 6. **An answer goes outwards only if the nearer scope is certainly empty.** This is the line that prevents a wrong "clear".
 
 ### Certain and open
 
-*Certain:* exactly one item, and no nearer scope that is open. *Open:* everything else. **Two items are open, not "nothing".** Rust that compiles has one, so two means that ploke knows too little.
+*Certain:* exactly one item, and no nearer scope that is open. *Open:* everything else. **Two items are open, not "nothing".** In one build a module has at most one item with a name in a namespace (E0255). So two are for two builds, or one of them is an import of a macro. Behind two globs of a dependency there can really be two: rustc then takes the first and only warns.
 
 What an open answer says as its cause (`Cause` in `resolve/unresolved.rs`), grouped:
 
@@ -124,6 +124,23 @@ What an open answer says as its cause (`Cause` in `resolve/unresolved.rs`), grou
 | [ingestion-design](/docs/active/agents/2026-12-27_project-survey/ingestion-design.md), [ADR-001](/docs/active/ADRs/001-visibility-resolution.md) | Earlier plans | No. The loop and visibility are built differently |
 | [rustc-comparison](/docs/active/agents/2026-12-27_project-survey/rustc-comparison.md) | The judge | Yes |
 
+### The one lookup (planned, not begun)
+
+Steps 2 to 7 change the same thing: who asks, in which order, and what comes back. So the lookup comes first, and the steps are its tests. Checked against `visit_scopes`, `resolve_ident_in_scope_set` and `resolve_path_with_ribs` in `ident.rs`.
+
+| Part | Form | Tested by |
+|---|---|---|
+| Who asks | `Asker { at: Place, build: Build }`, `enum Build { Normal, Tests }`. **One build asks**, as rustc runs once for each. Code of both builds asks twice, and two different answers are "several" | Rows 7, 13; gaps R17, R21; the programs `*_for_two_builds` |
+| The first word | `Word { text, edition, package }`. It gives the start: `Here`, `Root`, `Packages`, `RootThenPackages` (`::a` of a 2015 macro in a newer package). `package` is for `$crate` | Rows 4 to 6; findings 3 and 7 of the review; gap R22 (b) |
+| Scopes | `scopes(asker, start, namespace)`: block of a const, its module; `extern crate` of the root; packages; prelude; built-in types. In a function the ribs ask block by block, and `scopes` starts at the module when they are through | Rows 4 to 6, 8, 9; programs `*_of_an_inner_block_*` |
+| One scope | Own names, then globs; the same function for a module and for a block in code. A constructor is a name with its own visibility | Rows 1 to 3; findings 2 and 4; gap R22 (a) |
+| What comes back | `Found { all: Vec<Meaning>, open: Option<Cause> }`, `Meaning = Item, Outside(path), BuiltIn`. Certain: one and not open. Nothing: none and not open; only then the next scope is asked | Rows 7, 11; gaps R19, R20 |
+
+- **Whether something is there** comes from outside of the lookup: `there(id, build, for_others) -> Presence { Yes, No, Unknown(Cause) }` and `builds_of(owner)`, also for statements and variables in code (branch `wren/m-std`).
+- **It takes the place of** `lookup`, `lookup_beside`, `lookup_once`, `start_of_path`, `resolve_module`, `resolve_target`, `outside_paths`, `outside_globs`, `explain`, and the special cases for built-in types. Each of them knows the order by itself today.
+- **It leaves as they are** the rounds for imports, the edges, the tables, and the ribs. Macro expansion runs before there are nodes and keeps its own table.
+- **It needs a change of the stored format in two places,** not made: `exported_name` has to say who may use a constructor, and which names of a module hide those of its `pub use other::*` (gap R22 (a)).
+
 ## 6. Alternatives
 
 - **Ask rustc.** Always right. It loses because the check has to answer *before* the changed code is compiled: compiling already runs macros and build scripts. It stays the judge.
@@ -143,7 +160,7 @@ What an open answer says as its cause (`Cause` in `resolve/unresolved.rs`), grou
 | 4 | Own library `mylib`; in the program `use other as mylib; mylib::run()`; or an own `enum mylib {}` with a `fn run` | `other::run`; the enum's | `start_of_path` looks for a *module* of that name, then takes the library | **Yes** |
 | 5 | Edition 2015, `mod mylib { pub fn run() {..} }` in the program, `::mylib::run()` | The module | Takes the library, as in 2018 | **Yes** |
 | 6 | `use dep::*; quiet::run()`, where `dep` has `pub mod quiet` and `quiet` is a package too | The module from the glob | `outside_paths` takes the package before it looks at globs of other packages | **Yes** |
-| 7 | `fn run() {}`; in `m`: `#[cfg(test)] pub fn run() {}` and `#[cfg(not(test))] pub fn run() {..}`; `fn start() { use m::*; run() }` | `m::run` | Two found gives `OtherKind`, `is_nothing` counts that as nothing, and the outer `run` is taken | **Yes** with `use crate::m::*`. With `use m::*` "can't tell", by luck |
+| 7 | `fn run() {}`; in `m`: `#[cfg(test)] pub fn run() {}` and `#[cfg(not(test))] pub fn run() {..}`; `fn start() { use m::*; run() }` | `m::run` | *Repaired (step 1).* Two found gave `OtherKind`, `is_nothing` counted that as nothing, and the outer `run` was taken. Now both are found, and the answer is open | No. It was **yes** with `use crate::m::*` |
 | 8 | `#![no_implicit_prelude]`, own trait with `into_iter(&self)`, `Row` also has `IntoIterator`; `Row.into_iter()` | The own trait | The attribute is known by name and has no effect. The call leads to `IntoIterator`, without a doubt | Not today, by luck |
 | 9 | `#![no_std]`, own trait with `to_string(self: &&Self)`, `Lamp` has `Display`; `(&Lamp).to_string()` | The own trait: `ToString` is not in the prelude of `core` | `prelude_traits` takes the prelude of `std`, and the call leads to `ToString` | Not today, by luck |
 | 10 | Macro package: `#[cfg(proc_macro)] fn run() {..}`, `#[cfg(not(proc_macro))] fn run() {}` | The first | `ActiveCfg` takes `cfg(proc_macro)` for one that only a build script sets, and without a script it is false | **Yes** |
@@ -161,11 +178,11 @@ Rows 1 to 3 are one fault: **the constructor is not a name of its own.** Rows 4 
 
 ## 8. Steps
 
-The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 20 in all, and 16 of them are "clear". So the test `no_hidden_door_is_missed` fails until steps 1 to 3, 5 and 6 are done. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
+The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 20 in all, and 16 of them are "clear". So the test `no_hidden_door_is_missed` fails until steps 2, 3, 5 and 6 are done. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
 
 | # | Step | Fails first | Judge |
 |---|---|---|---|
-| 1 | "Several" becomes its own answer, and `is_nothing` is true only for "certainly empty" | 7 (then open) | rustc runs each program |
+| 1 | **Done.** "Several" is its own answer (`Cause::Several`), and `is_nothing` is true only for "certainly empty". Also for two imports, for the middle of a path, for a name that an import passes on, and for globs through such a name | 7, and 14 programs `*_for_two_builds*` and others | rustc runs each program |
 | 2 | The constructor as its own name: form of the fields (`Unit`, `Tuple`, `Named`) stored for structs and variants, visibility as in rustc | 1, 2, 3 | `compare-rustc`: the value names of each module, with visibility |
 | 3 | One function for the order of scopes, used by paths, imports and bodies: package names after all globs, `::` by edition | 4, 5, 6 | `compare-rustc` on imports, with a package of edition 2015 |
 | 4 | The prelude is a property of the module: edition, `no_std`, `no_core`, `no_implicit_prelude` (inherited by inner modules) | 8, 9: the link of the call | The names that rustc compiles into each program |

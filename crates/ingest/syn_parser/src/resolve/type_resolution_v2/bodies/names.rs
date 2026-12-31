@@ -88,15 +88,35 @@ impl End<'_> {
         }
     }
 
-    /// Whether the name is for something else, so that another import can have it.
+    /// Whether it is certain that the name has no meaning there, so that a scope further out can give it one.
     fn is_nothing(&self) -> bool {
-        matches!(
-            self,
-            End::Gap(BodyCause::Name(
-                Cause::NotFound { .. } | Cause::OtherKind(_) | Cause::Missed(_)
-            ))
-        )
+        let End::Gap(BodyCause::Name(cause)) = self else {
+            return false;
+        };
+        is_nothing(cause)
     }
+
+    /// Whether no other glob import can have the name in the same build.
+    fn is_sure(&self) -> bool {
+        match self {
+            End::Outside(_) | End::Gap(_) | End::Either(_) => false,
+            End::Member(of, _) => of.is_sure(),
+            _ => true,
+        }
+    }
+
+    fn is_same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (End::Own(own), End::Own(other)) => own == other,
+            (End::Code(own), End::Code(other)) => std::ptr::eq(*own, *other),
+            (End::Outside(own), End::Outside(other)) => own == other,
+            _ => false,
+        }
+    }
+}
+
+fn is_nothing(cause: &Cause) -> bool {
+    matches!(cause, Cause::NotFound { .. } | Cause::OtherKind(_))
 }
 
 /// What a use leads to, and what may be missing.
@@ -382,10 +402,30 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if !around.is_nothing() {
             maybe.push(around);
         }
-        Ok(Some(match maybe.len() {
-            1 => maybe.remove(0),
-            _ => End::Either(maybe),
-        }))
+        Ok(self.one_of(maybe))
+    }
+
+    /// `ends` are all that a name can mean, each in another build or as far as is known.
+    fn one_of(&self, ends: Vec<End<'g>>) -> Option<End<'g>> {
+        let mut all: Vec<End<'g>> = Vec::new();
+        for end in ends {
+            if !all.iter().any(|known| known.is_same(&end)) {
+                all.push(end);
+            }
+        }
+        match all.len() {
+            0 | 1 => all.pop(),
+            _ => Some(End::Either(all)),
+        }
+    }
+
+    /// `end` without what other packages do not have. An import of a macro looks like one of an item.
+    fn there(&self, end: End<'g>) -> Option<End<'g>> {
+        let End::Outside(mut paths) = end else {
+            return Some(end);
+        };
+        paths.retain(|path| !self.names.elsewhere.is_absent(path));
+        (!paths.is_empty()).then_some(End::Outside(paths))
     }
 
     /// The first scope that surely has the name. `maybe` gets what those before it can have.
@@ -445,25 +485,26 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 continue;
             }
             let own = &self.code[block];
+            // Only for different builds can there be several.
+            let mut named = Vec::new();
             for item in &own.items {
                 if item.name.as_ref().is_some_and(is_first) {
                     if let ItemKind::ExternCrate { path } = &item.kind {
                         let colons = [String::new(), self.text(*path).to_string()];
                         let path = [&colons, rest].concat();
-                        return self.in_modules(&path, namespace).map(Some);
+                        named.push(self.in_modules(&path, namespace)?);
+                        continue;
                     }
                     if is_in(item, namespace_here) {
                         let ribs = &ribs[..=at];
-                        return self
-                            .after_item(item, ribs, (rest, namespace), open)
-                            .map(Some);
+                        named.push(self.after_item(item, ribs, (rest, namespace), open)?);
                     }
                 }
                 if let ItemKind::Foreign(names) = &item.kind
                     && namespace_here == Namespace::Value
                     && names.iter().flatten().any(is_first)
                 {
-                    return Ok(Some(End::Foreign(word.clone())));
+                    named.push(End::Foreign(word.clone()));
                 }
             }
             let ribs = &ribs[..=at];
@@ -481,15 +522,23 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     && is_first(name)
                 {
                     let path = [&self.path_of(import)[..], rest].concat();
-                    if let Some(end) = follow(number, open, (&path, namespace))? {
-                        return Ok(Some(end));
-                    }
+                    named.extend(follow(number, open, (&path, namespace))?);
                 }
+            }
+            if named.len() > 1 {
+                named = named
+                    .into_iter()
+                    .filter_map(|end| self.there(end))
+                    .collect();
+            }
+            if let Some(end) = self.one_of(named) {
+                return Ok(Some(end));
             }
             if own.made_names.iter().any(is_first) {
                 maybe.push(End::Gap(BodyCause::MaybeMade));
             }
             // Names that are written out come before those of `*`.
+            let mut sure = Vec::new();
             for (number, import) in own.imports.iter().enumerate() {
                 if import.brings != Brings::All {
                     continue;
@@ -497,27 +546,30 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let of = self.path_of(import);
                 let variants = match follow(number, open, (&of, Namespace::Type))? {
                     Some(End::Own(Importable::Item(PrimaryNodeId::Enum(id)))) => {
-                        let id = self.variant_of(id, word);
-                        Some(id.map(|id| End::Own(Importable::Variant(id))))
+                        Some(self.variants_of(id, word))
                     }
                     Some(End::Code(item)) if matches!(item.kind, ItemKind::Enum(_)) => {
                         let member = End::Member(End::Code(item).into(), word.clone());
-                        Some(self.has_variant(item, word).then_some(member))
+                        let has_it = self.has_variant(item, word);
+                        Some(has_it.then_some(member).into_iter().collect())
                     }
                     _ => None,
                 };
-                if let Some(variant) = variants {
-                    match variant {
-                        Some(end) if rest.is_empty() => return Ok(Some(end)),
-                        _ => continue,
+                if let Some(variants) = variants {
+                    if rest.is_empty() {
+                        sure.extend(variants);
                     }
+                    continue;
                 }
                 let path = [&of[..], path].concat();
                 match follow(number, open, (&path, namespace))? {
                     None => {}
-                    Some(end @ (End::Outside(_) | End::Gap(_))) => maybe.push(end),
-                    Some(end) => return Ok(Some(end)),
+                    Some(end) if end.is_sure() => sure.push(end),
+                    Some(end) => maybe.extend(self.there(end)),
                 }
+            }
+            if let Some(end) = self.one_of(sure) {
+                return Ok(Some(end));
             }
         }
         Ok(None)
@@ -551,7 +603,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         path
     }
 
-    /// The place in which `modules` ends. An empty path is the place of the code.
+    /// The place in which `modules` ends, if that is certain. An empty path is the place of the code.
     fn module_named(&self, modules: &[String]) -> Known<Option<Place<'r>>> {
         let names = self.names.names;
         let user = self.site.user;
@@ -560,8 +612,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         };
         for name in &modules[start..] {
             match names.resolve_module(place, name, user, None)? {
-                Some(inner) => place = inner,
-                None => return Ok(None),
+                Inner::One(inner) => place = inner,
+                Inner::None | Inner::Several => return Ok(None),
             }
         }
         Ok(Some(place))
@@ -590,27 +642,49 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             return Ok(self.before_built_in(paths, path));
         }
         if let Some(place) = self.module_named(of)? {
-            let mut found: Vec<Importable> = Vec::new();
-            let mut is_outside = false;
-            for binding in place.lookup(name, namespace, user, None)? {
-                is_outside |= binding.items.is_empty();
-                for (_, id) in binding.items {
-                    if !found.contains(&id) {
-                        found.push(id);
-                    }
-                }
-            }
-            return match found[..] {
-                [one] if !is_outside => Ok(End::Own(one)),
-                _ => {
-                    let cause = match self.explain(path)? {
-                        // A glob import brought in the module.
-                        Cause::MaybeFromGlob { .. } if !of.is_empty() => place.not_named(name)?,
+            let found = place.lookup(name, namespace, user, None)?;
+            let items = found.iter().flat_map(|binding| &binding.items);
+            let mut ends: Vec<_> = items.map(|(_, id)| End::Own(*id)).collect();
+            if ends.is_empty() {
+                let cause = match self.explain(path)? {
+                    // A glob import brought in the module.
+                    Cause::MaybeFromGlob { .. } if !of.is_empty() => place.not_named(name)?,
+                    // A macro or a glob import can still give it what is asked for.
+                    Cause::OtherKind(id) => match place.not_named(name)? {
+                        Cause::NotFound { .. } => Cause::OtherKind(id),
+                        Cause::MaybeFromGlob { module }
+                            if self.names.names.names.knows_globs(module) =>
+                        {
+                            Cause::OtherKind(id)
+                        }
                         cause => cause,
-                    };
-                    self.outside(path, namespace, cause)
-                }
-            };
+                    },
+                    cause => cause,
+                };
+                // The import leads somewhere, or the code would not compile.
+                let import = found.iter().find_map(|binding| binding.id.item());
+                let cause = match import {
+                    Some(PrimaryNodeId::Import(id)) if is_nothing(&cause) => {
+                        Cause::ThroughImport(id)
+                    }
+                    _ => cause,
+                };
+                return self.outside(path, namespace, cause);
+            }
+            let names = &self.names.names.names;
+            if names.has_more(&found) {
+                let paths = names.all_outside(user, path, &[namespace])?;
+                let end = match found.iter().find_map(Binding::doubt) {
+                    Some(cause) => End::Gap(BodyCause::Name(cause)),
+                    None if paths.is_empty() => {
+                        let module = place.module;
+                        End::Gap(BodyCause::Name(Cause::Several { module }))
+                    }
+                    None => End::Outside(paths),
+                };
+                ends.extend(self.there(end));
+            }
+            return Ok(self.one_of(ends).expect("it has an item"));
         }
         // `::name` is another package
         if of.len() == 1 && of[0].is_empty() {
@@ -620,9 +694,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             End::Outside(_) => self.outside(path, namespace, self.explain(of)?)?,
             End::Gap(BodyCause::Name(cause)) => self.outside(path, namespace, cause)?,
             End::Own(Importable::Item(PrimaryNodeId::Enum(id)))
-                if let Some(id) = self.variant_of(id, name) =>
+                if let Some(end) = self.one_of(self.variants_of(id, name)) =>
             {
-                End::Own(Importable::Variant(id))
+                end
             }
             end => End::Member(end.into(), name.clone()),
         })
@@ -764,31 +838,44 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             }
             let mut open = vec![(block, number)];
             let asked = (&path[..], Namespace::Type);
-            match self.find(&ribs[..=at], asked, None, &mut open)? {
-                End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
-                End::Outside(paths) => {
-                    let elsewhere = self.names.elsewhere;
-                    let is_glob = import.brings == Brings::All;
-                    match elsewhere.item(&paths, Namespace::Type) {
-                        Some(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
-                        Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
-                            let more = elsewhere.traits_in(id);
-                            own.extend(more.own);
-                            outside.extend(more.outside);
-                            globs.extend(more.globs);
+            let mut ends = vec![self.find(&ribs[..=at], asked, None, &mut open)?];
+            while let Some(end) = ends.pop() {
+                match end {
+                    End::Either(all) => ends.extend(all),
+                    End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
+                    End::Outside(paths) => {
+                        let elsewhere = self.names.elsewhere;
+                        let is_glob = import.brings == Brings::All;
+                        match elsewhere.item(&paths, Namespace::Type) {
+                            Some(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
+                            Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
+                                let more = elsewhere.traits_in(id);
+                                own.extend(more.own);
+                                outside.extend(more.outside);
+                                globs.extend(more.globs);
+                            }
+                            // It brings in no trait.
+                            Some(_) => {}
+                            None if is_glob => globs.extend(paths),
+                            None => outside.extend(paths),
                         }
-                        // It brings in no trait.
-                        Some(_) => {}
-                        None if is_glob => globs.extend(paths),
-                        None => outside.extend(paths),
                     }
+                    End::Own(Importable::Item(PrimaryNodeId::Module(id)))
+                        if import.brings == Brings::All =>
+                    {
+                        let names = &self.names.names.names;
+                        let here = names.traits_at(names.at(id).definition())?;
+                        own.extend(here.own);
+                        outside.extend(here.outside.into_iter().map(|(_, path)| path));
+                        globs.extend(here.globs.into_iter().map(|(_, path)| path));
+                    }
+                    // It can be any trait.
+                    end @ End::Gap(_) if !end.is_nothing() => match import.brings {
+                        Brings::All => globs.push(path.clone()),
+                        _ => outside.push(path.clone()),
+                    },
+                    _ => {}
                 }
-                // It can be any trait.
-                End::Gap(BodyCause::Name(Cause::SwitchedOff { .. })) => match import.brings {
-                    Brings::All => globs.push(path.clone()),
-                    _ => outside.push(path.clone()),
-                },
-                _ => {}
             }
         }
         let site = self.names.impls.site_with(&around, &own, &outside, &globs);
@@ -1462,14 +1549,24 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     fn variant(&self, ty: &Ty, name: &str) -> Option<VariantNodeId> {
         match ty {
-            Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(id)), _) => self.variant_of(*id, name),
+            Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(id)), _) => {
+                match self.variants_of(*id, name)[..] {
+                    [End::Own(Importable::Variant(id))] => Some(id),
+                    _ => None,
+                }
+            }
             _ => None,
         }
     }
 
-    fn variant_of(&self, id: EnumNodeId, name: &str) -> Option<VariantNodeId> {
-        let mut variants = self.names.enums.get(&id)?.variants.iter();
-        variants.find(|node| node.name == name).map(|node| node.id)
+    /// The variants called `name`. In one build an enum has just one.
+    fn variants_of(&self, id: EnumNodeId, name: &str) -> Vec<End<'g>> {
+        let of = self.names.enums.get(&id).into_iter();
+        let variants = of.flat_map(|of| &of.variants);
+        let variants = variants.filter(|node| node.name == name);
+        variants
+            .map(|node| End::Own(Importable::Variant(node.id)))
+            .collect()
     }
 
     /// `gaps` are the causes of the holes in the types of the code.

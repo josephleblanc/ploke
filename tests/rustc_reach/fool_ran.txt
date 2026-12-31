@@ -96,7 +96,7 @@ attribute_on_a_use_of_a_macro	door	door; main; start
 attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start
 switched_off_same_method	door	door; main; on_unix::<impl Cup>::take; start
 switched_off_method_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
-switched_off_by_the_profile	door	extra::<impl Cup>::fill; door; main; start
+switched_off_by_the_profile	door	door; extra::<impl Cup>::fill; main; start
 switched_off_module_of_one_name	door	door; main; other::extra::go; start
 attribute_on_an_alias	door	door; loud::L::go; main; start
 attribute_around_an_alias	door	door; loud::L::go; main; start
@@ -163,3 +163,22 @@ function_only_in_a_macro_package	door	main
 method_in_a_file_outside_of_the_package	door	extra::<impl Cup>::fill; main; start
 glob_with_crate_in_a_block_with_a_function_for_tests	door	door; m::run; main; start
 function_in_a_file_outside_of_the_package	door	extra::<impl Cup>::fill; main; start
+imports_for_two_builds_one_of_another_package	door	door; m::run; main; start
+imports_for_two_builds_one_of_this_package	door	main; start
+imports_for_two_builds_in_a_block	door	b::run; door; main; start
+types_for_two_builds	door	main; start
+module_for_tests_and_an_enum	door	door; m::run; main; start
+functions_of_a_type_for_two_builds	door	Cup::fill; door; main; start
+functions_in_a_block_for_two_builds	door	door; main; start; start::run
+globs_in_a_block_for_two_builds	door	b::run; door; main; start
+globs_for_two_builds	door	b::run; door; main; start
+import_of_a_name_for_two_builds	door	main; start
+import_through_a_name_for_two_builds	door	main; start
+glob_through_a_name_for_two_builds	door	main; start
+struct_with_braces_beside_a_glob_of_another_package	door	main; start
+trait_in_a_block_for_two_builds	door	main; start
+macro_called_like_a_function	door	door; m::run; main; start
+glob_through_a_name_for_two_builds_of_this_package	door	door; m::run; main; start
+trait_from_a_module_that_a_block_imports	door	door; main; start
+glob_of_an_inner_block_beside_a_local_variable	door	door; g::x; main; start
+function_of_an_inner_block_beside_a_local_variable	door	door; main; start; start::x

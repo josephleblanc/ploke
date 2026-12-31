@@ -94,6 +94,15 @@ struct TypeUseSite {
     source: TypeWorkItem,
 }
 
+/// What a name in the middle of a path stands for.
+enum Inner<'n> {
+    /// No module of this package.
+    None,
+    One(Place<'n>),
+    /// A module, and something else in another build.
+    Several,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ResolutionContext {
     pub(super) resolution_context_owner: TypeResolutionScopeOwnerId,
@@ -278,7 +287,7 @@ impl<'a> TypeRelationResolver<'a> {
         // `use other::Section; use super::*;`: the import has no items, so it may bring in the type. The trait
         // `Section` that the glob import offers says nothing then.
         let found = place.lookup(name, Namespace::Type, user, None)?;
-        if found.iter().any(|binding| binding.items.is_empty()) {
+        if found.iter().any(Binding::is_open) {
             return Ok(None);
         }
         self.resolve_trait_source(context, source.into(), path)
@@ -374,6 +383,7 @@ impl<'a> TypeRelationResolver<'a> {
             | Cause::UnlinkedTraits(_)
             | Cause::NoAssocType
             | Cause::Ambiguous(_)
+            | Cause::Several { .. }
             | Cause::TraitSelf(_)
             | Cause::HeaderSelf(_)
             | Cause::Macro => Vec::new(),
@@ -583,8 +593,8 @@ impl<'a> TypeRelationResolver<'a> {
         };
         for name in modules {
             place = match self.resolve_module(place, name, user, None)? {
-                Some(place) => place,
-                None => return Ok(None),
+                Inner::One(place) => place,
+                Inner::None | Inner::Several => return Ok(None),
             };
         }
         Ok(Some((place, name, user)))
@@ -619,6 +629,7 @@ impl<'a> TypeRelationResolver<'a> {
                 .id
                 .item()
                 .is_some_and(|id| self.names.is_from_std(id)),
+            _ if binding.is_open() => false,
             ref items => items
                 .iter()
                 .all(|(_, id)| matches!(id, Importable::Item(PrimaryNodeId::Module(_)))),
@@ -671,7 +682,7 @@ impl<'a> TypeRelationResolver<'a> {
     }
 
     /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in
-    /// another package.
+    /// another package, or if it can.
     fn start_of_path<'n>(
         &'n self,
         path: &[String],
@@ -684,9 +695,16 @@ impl<'a> TypeRelationResolver<'a> {
         // before that of a crate, except after `::`.
         if let Some(name) = path.get(first)
             && let Some(root) = self.names.crate_root(name)
-            && (is_global || self.resolve_module(user, name, user, skip)?.is_none())
         {
-            return Ok(Some((first + 1, root)));
+            let own = match is_global {
+                true => Inner::None,
+                false => self.resolve_module(user, name, user, skip)?,
+            };
+            match own {
+                Inner::None => return Ok(Some((first + 1, root))),
+                Inner::Several => return Ok(None),
+                Inner::One(_) => {}
+            }
         }
         if is_global && !self.tree.paths_from_root() {
             return Ok(None);
@@ -754,8 +772,8 @@ impl<'a> TypeRelationResolver<'a> {
             .filter(|name| *name != "self")
         {
             match self.resolve_module(place, name, user, skip)? {
-                Some(inner) => place = inner,
-                None => return Ok(None),
+                Inner::One(inner) => place = inner,
+                Inner::None | Inner::Several => return Ok(None),
             }
         }
         Ok(Some(place.module))
@@ -806,15 +824,20 @@ impl<'a> TypeRelationResolver<'a> {
         let last = names.next_back();
         while let Some(name) = names.next() {
             match self.resolve_module(place, name, user, skip)? {
-                Some(inner) => place = inner,
+                Inner::One(inner) => place = inner,
                 // `use Mode::Off;`
-                None if names.next().is_none() && !import.is_glob && !import.is_self_import => {
+                Inner::None
+                    if names.next().is_none() && !import.is_glob && !import.is_self_import =>
+                {
                     let found = place.lookup(name, Namespace::Type, user, skip)?;
+                    if self.names.has_more(&found) {
+                        return Ok(Vec::new());
+                    }
                     let variants = self.variants_of(&found);
                     let variants = variants.filter(|node| Some(&node.name) == last);
                     return Ok(variants.map(|node| Importable::Variant(node.id)).collect());
                 }
-                None => return Ok(Vec::new()),
+                Inner::None | Inner::Several => return Ok(Vec::new()),
             }
         }
         if import.is_glob {
@@ -822,6 +845,10 @@ impl<'a> TypeRelationResolver<'a> {
                 return Ok(Vec::new());
             };
             let mut found = place.lookup(name, Namespace::Type, user, skip)?;
+            let inner = self.resolve_module(place, name, user, skip)?;
+            if matches!(inner, Inner::Several) || self.names.has_more(&found) {
+                return Ok(Vec::new());
+            }
             found.retain(|binding| {
                 let mut items = binding.items.iter();
                 items.any(|(_, id)| {
@@ -860,9 +887,10 @@ impl<'a> TypeRelationResolver<'a> {
         }
         if is_self {
             // Without items, it is an import from another crate.
-            found.retain(|Binding { items, .. }| {
-                items.is_empty()
-                    || items
+            found.retain(|binding| {
+                binding.is_open()
+                    || binding
+                        .items
                         .iter()
                         .any(|(_, id)| id.item().is_some_and(has_own_names))
             });
@@ -879,7 +907,8 @@ impl<'a> TypeRelationResolver<'a> {
             let is_shared = !place.is_in(&self.names) && is_own;
             if is_shared && !binding.items.is_empty() {
                 targets.extend(binding.items.iter().map(|(_, id)| *id));
-            } else {
+            }
+            if !is_shared || binding.is_open() {
                 targets.push(binding.id);
             }
         }
@@ -947,18 +976,22 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(idx)
     }
 
-    /// The module that `name` stands for in `place` when `user` names it.
+    /// The module that `name` stands for in `place` when `user` names it. In one build it can be a module, and in another one an
+    /// enum or a package.
     fn resolve_module<'n>(
         &'n self,
         place: Place<'n>,
         name: &str,
         user: Place<'n>,
         skip: Option<ImportNodeId>,
-    ) -> Result<Option<Place<'n>>, SynParserError> {
+    ) -> Result<Inner<'n>, SynParserError> {
         let mut resolved: Option<Place<'n>> = None;
-        for binding in place.lookup(name, Namespace::Type, user, skip)? {
+        let found = place.lookup(name, Namespace::Type, user, skip)?;
+        let mut has_other = self.names.has_more(&found);
+        for binding in found {
             for (names, id) in binding.items {
                 let Importable::Item(PrimaryNodeId::Module(module)) = id else {
+                    has_other = true;
                     continue;
                 };
                 // `mod name;` has no items. They are in the module of the file.
@@ -974,11 +1007,15 @@ impl<'a> TypeRelationResolver<'a> {
                 resolved = Some(found);
             }
         }
-        Ok(resolved)
+        Ok(match resolved {
+            None => Inner::None,
+            Some(_) if has_other => Inner::Several,
+            Some(module) => Inner::One(module),
+        })
     }
 
     /// The item that `name` stands for in `place` when `user` names it, if it is one that `prove_target`
-    /// accepts.
+    /// accepts, and if the name cannot stand for something of another package too.
     fn resolve_target<'n, T>(
         &'n self,
         place: Place<'n>,
@@ -987,7 +1024,11 @@ impl<'a> TypeRelationResolver<'a> {
         prove_target: &mut impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
         let mut resolved: Option<(Importable, T)> = None;
-        for binding in place.lookup(name, Namespace::Type, user, None)? {
+        let found = place.lookup(name, Namespace::Type, user, None)?;
+        if self.names.has_more(&found) {
+            return Ok(None);
+        }
+        for binding in found {
             for (_, id) in binding.items {
                 let Some(target) = prove_target(id.as_any()) else {
                     continue;

@@ -84,7 +84,7 @@ impl<'a> Place<'a> {
                     }
                 }
                 if let PrimaryNodeId::Import(id) = id
-                    && binding.items.is_empty()
+                    && binding.is_open()
                 {
                     let ends = self.names.ends_of_import(id)?.into_iter();
                     found.outside.extend(ends.map(|path| (id, path)));
@@ -99,12 +99,7 @@ impl<'a> Place<'a> {
                 continue;
             }
             match self.names.read_by(glob) {
-                Some(inner)
-                    if inner
-                        .names
-                        .undecided_for(inner.module.into(), users[0])
-                        .is_some() =>
-                {
+                _ if self.names.undecided_glob(glob, users[0]).is_some() => {
                     found.globs.extend(self.names.path_of(glob.into()));
                 }
                 Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,

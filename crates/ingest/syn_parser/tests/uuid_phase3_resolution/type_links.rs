@@ -481,11 +481,11 @@ mod names {
                 "parameter In of f",
             ),
             ("pub fn In() {}\npub fn f(_: &In) {}", &["In"], "other kind"),
-            // As in `gimli`: the import hides the trait, though its own item is not known.
+            // As in `gimli`: the import hides the trait, unless it is for a macro.
             (
                 "pub mod m { pub trait In {} }\nuse m::*;\nuse outside::In;\npub fn f(_: &In) {}",
                 &["In"],
-                "glob?",
+                "several candidates",
             ),
         ];
         for (text, path, expected) in cases {
