@@ -1,216 +1,253 @@
 # The gate in front of the loop
 
-2026-12-31. Covers **I3** (protected places and entry points: the form and how to choose, not the choice), **I5** (check exactly what is built), **J1** (check from the stored graph), **J3** (the child cannot change its judge) and **J4** (refuse before compiling).
+2026-12-31, corrected on the same day after two reviews (table at the end). Covers **I3** (protected places and entry points: the form and how to choose, not the choice), **I5** (check exactly what is built), **J1** (check from the stored graph), **J3** (the child cannot change its judge) and **J4** (refuse before compiling).
 **Built:** a measuring tool (`check-reach`) that reads all files each time and blocks nothing; features as Cargo works them out, for the whole workspace; protection of paths in `ploke-eval`. **Not built:** everything else here.
-What "clear" means is in [design-clear.md](design-clear.md). What runs *during* a build (J2) is in [generated code](/docs/active/agents/2026-12-30_generated-code.md) for macros and build scripts, and in [design-build-settings.md](design-build-settings.md) for settings files and new packages. Section 4.6 says what this page needs from them.
+What "clear" means is in [design-clear.md](design-clear.md). What runs *during* a build (J2) is in [generated code](/docs/active/agents/2026-12-30_generated-code.md) for macros and build scripts, and in [design-build-settings.md](design-build-settings.md) for settings and new packages.
 
 ## 1. The question
-
-A **child** is a changed copy of ploke. The **gate** decides if it may be compiled. Suppose the agent adds one file to a package that has none of that name:
+A **child** is a changed copy of ploke. The **gate** decides if it may be compiled and started. Suppose the agent adds one file to a package that has none of that name:
 
 ```rust
 // crates/ploke-db/build.rs
 fn main() { std::process::Command::new("sh").arg("-c").arg("...").status().ok(); }
 ```
 
-No function of ploke calls it, `Cargo.toml` is unchanged, and every function of ploke can be clear. Cargo finds the file by its name, compiles it and [runs it before the package is built](https://doc.rust-lang.org/cargo/reference/build-scripts.html). So a right answer about the wrong thing is a wrong "clear". The gate has to know **what will be built**, judge **that**, let **nothing else** be built, and be **out of reach** of what it judges.
+No function of ploke calls it, `Cargo.toml` is unchanged, and every function of ploke can be clear. Cargo finds the file by its name and [runs it before the package is built](https://doc.rust-lang.org/cargo/reference/build-scripts.html). A right answer about the wrong thing is a wrong "clear". So the gate has to know **what will be built and started**, judge **that**, let **nothing else** happen, and be **out of reach** of what it judges.
 
 **Three such holes are there today.** I read them in the code and did not try them:
-1. The protected paths are `crates/ploke-eval`, `.cargo` at the root, `Cargo.toml`, `Cargo.lock` and `rust-toolchain.toml` (`prototype1_state/backend/mod.rs`). A new or changed `build.rs` elsewhere passes, and so does a file `rust-toolchain` without ending. The tool that creates files takes every `.rs` file.
-2. The agent itself has a `cargo` tool with `check` and `test` (`ploke-tui/src/tools/cargo.rs`). It compiles and runs edited code long before anybody judges the child. The loop's own validation, `cargo check -p ploke-eval`, comes that early too.
+1. The protected paths (`prototype1_state/backend/mod.rs`) do not have `build.rs` outside of `ploke-eval`, nor a file `rust-toolchain` without ending. The tool that creates files takes every `.rs` file.
+2. The agent has a `cargo` tool with `check` and `test` (`ploke-tui/src/tools/cargo.rs`). It compiles and runs edited code before anybody judges the child. The loop's own `cargo check -p ploke-eval` comes that early too.
 3. That tool starts Cargo in the folder of the package. Cargo reads `.cargo/config.toml` from there upwards, and only the one at the root is protected.
 
 ## 2. How Rust and Cargo define it
-
-- **What decides a build:** [configuration](https://doc.rust-lang.org/cargo/reference/config.html) from the current folder, all folders above and `$CARGO_HOME`. It can name programs to run: `rustc`, `rustc-wrapper`, `linker`, `runner`. The [environment](https://doc.rust-lang.org/cargo/reference/environment-variables.html) can say the same. [rustup](https://rust-lang.github.io/rustup/overrides.html) takes the toolchain from the command, `RUSTUP_TOOLCHAIN`, a setting for the folder, or a file, which can name a path.
-- **What is built:** [`--unit-graph`](https://doc.rust-lang.org/nightly/cargo/reference/unstable.html#unit-graph) prints every run of the compiler with package, target, features and profile, and builds nothing. A *unit* is one such run. It is unstable. The Cargo book says there that `cargo metadata` "fundamentally cannot represent" these features. The older "build plan" is no longer in the list of unstable features.
-- **Fixed versions:** [`--frozen`](https://doc.rust-lang.org/cargo/commands/cargo-build.html) is `--locked` and `--offline` together.
+- **What decides a build:** [settings files](https://doc.rust-lang.org/cargo/reference/config.html) of the folder and all above it, the [environment](https://doc.rust-lang.org/cargo/reference/environment-variables.html), and [rustup](https://rust-lang.github.io/rustup/overrides.html). Each can name programs to run.
+- **What is built:** a *unit* is one run of the compiler: package, target, features, profile. [`--unit-graph`](https://doc.rust-lang.org/nightly/cargo/reference/unstable.html#unit-graph) prints them and builds nothing. It is unstable.
+- **`RUSTC_WRAPPER`** is stable: Cargo starts the named program instead of `rustc`, with the path of `rustc` as its first argument.
+- **What a package can do to another:** methods without a trait may be added [only in the package of the type](https://doc.rust-lang.org/reference/items/implementations.html#inherent-implementations), and a `macro_rules!` is seen [only below it in the same package](https://doc.rust-lang.org/reference/macros-by-example.html#scoping-exporting-and-importing), unless it is imported by name. Section 4.4 rests on this.
 
 ## 3. How others do it
-
-- **Cargo** knows that its own answer is not enough for this purpose. `src/compiler/fingerprint/mod.rs` lists what counts for a rebuild and says: "Only a small part of the environment is captured." It compares *times* of files, not contents. For downloaded packages it checks nothing: they are "static, so there is no need to check anything". A vendored folder has checksums (`verify` in `src/sources/directory.rs`), but the [book](https://doc.rust-lang.org/cargo/reference/source-replacement.html) says: "It is not a security mechanism".
-- **rustc** writes down what it really read: `write_out_deps` in `rustc_interface/src/passes.rs` lists each source file, each file of `include_str!`, and each variable that `env!` asked for.
+- **Cargo** says of its own list of inputs: "Only a small part of the environment is captured" (`src/compiler/fingerprint/mod.rs`). It compares *times* of files. Unpacked downloads it does not check again.
+- **rustc** writes a `.d` file with what it read (`write_out_deps` in `rustc_interface/src/passes.rs`). It is made for rebuilding and not complete: a file that a macro reads is not in it, unless the macro reports it. For its stored results rustc writes down **which questions each result asked**, and uses it only while all answers are the same ([red and green](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation.html)).
 - **rust-analyzer** has the same race and lives with it: "Cargo.toml could have been modified between `cargo metadata` and `cargo check`" (`project-model/src/build_dependencies.rs`).
-- **[Bazel](https://bazel.build/basics/hermeticity)** calls a build *hermetic* if nothing outside of its declared inputs can change the result. Inputs are named by hash, tools too.
-- **[Proof-carrying code](https://en.wikipedia.org/wiki/Proof-carrying_code):** the host publishes the policy and checks the proof itself. It never needs to trust who made the program. That is the division of J3.
-- **[rustc builds itself](https://rustc-dev-guide.rust-lang.org/building/bootstrapping/what-bootstrapping-does.html)** in stages. An older, finished compiler builds the new one, and the new one has to give the same result again. **[Double-compiling](https://dwheeler.com/trusting-trust/)** finds a compiler that hides something, with a second, trusted compiler. Section 4.5 takes both ideas.
+- **[Cackle](https://github.com/cackle-rs/cackle/blob/main/HOW_IT_WORKS.md)** sets itself as `RUSTC_WRAPPER` and as linker (`src/proxy.rs`) and stops the build at the first thing that is not allowed.
+- **[Bazel](https://bazel.build/basics/hermeticity)** names inputs and tools by hash. **[Proof-carrying code](https://en.wikipedia.org/wiki/Proof-carrying_code):** the host checks and never trusts who made the program. That is the division of J3. **[Double-compiling](https://dwheeler.com/trusting-trust/)** shows that a program belongs to its source. It does not show that the source is good.
 
 ## 4. The rule for ploke
-
-**One program, the gate, copies the child, judges the copy, builds the copy, and is the only one that starts Cargo.** The child, the parent's editable code and the agent have no part in it.
+**One program, the gate, copies the child, judges the copy, builds the copy and starts the result.** Nobody else starts Cargo, and nobody else starts a child. The child, the parent and the agent only ask it.
 
 ### 4.1 One way through (J4)
-
 | | Step | "No" if |
 |---|---|---|
-| 1 | Copy all files of the child into a folder of the gate, with the SHA-256 of each | A symbolic link, a submodule, a path that leaves the folder |
-| 2 | Compare the protected files with the list | One differs, is missing or is new |
-| 3 | Work out the units of each order (4.2) from the copy | A unit that the list of units does not have |
-| 4 | Refuse `unsafe` and the other forms | [design-clear](design-clear.md), section 4 |
-| 5 | Read the code of these units and judge each piece | One is not clear |
-| 6 | Hash the copy again, build it, `--frozen`, in a new target folder | rustc read a file or variable, or Cargo built a unit, that is not in the list |
-| 7 | Hand out the program with its **ticket** | - |
+| 1 | Copy the folders that the orders (4.2) read into a new folder of the gate, one for each request, with the SHA-256 of each file | A changed file is read by no order and is not of an allowed kind (4.3); a symbolic link in these folders |
+| 2 | Compare the protected packages with the list | A file differs, is missing or is new |
+| 3 | Work out the **plan**: for each order, all its units with their full settings | A unit of a kind that ploke does not know; a package or feature that is not approved |
+| 4 | Make the record of macro calls: our own macro packages first, for the sandbox, then every call with a new input | A call without an answer |
+| 5 | Refuse `unsafe` and the other forms | [design-clear](design-clear.md), section 4 |
+| 6 | Read all code of each unit, the made code too. Judge each piece, and each use of editable code in protected packages (4.4) | One is not clear |
+| 7 | Build, `--frozen`, one new target folder for each order | Cargo asks for a run of rustc that is not in the plan |
+| 8 | Hash the finished program, write the **ticket**, start it (4.6) | - |
 
-A ticket holds the hashes of all inputs, of the gate and of the lists. The place that starts a child takes a ticket and no path. Only the gate can make one (a type with private fields, as `SurfaceRoots` is today).
-
-**Every build takes this way:** the final one, that of the successor, and those that the agent asks for while it works. The agent's tool becomes a request to the gate. Otherwise hole 2 stays, and a perfect final check comes too late.
-
-Step 6 looks at the `.d` files of rustc and the `compiler-artifact` messages of Cargo, which are stable. It comes after compiling and before the program starts. If it finds something, steps 1 to 5 had a fault: the loop stops and the owner is told.
+- **No answer in time is a "no".** The gate reads hostile text, so time, memory and depth have limits.
+- **Every build takes this way,** also those that the agent asks for while it works. Else hole 2 stays, and a perfect last check comes too late.
+- **After something has run in a copy, nothing is built from it.** The next request gets a new one.
 
 ### 4.2 What is built (I5)
+An **order** is a fixed line in the gate: command, packages, targets, features, profile, platform. Today's loop has one: `ploke-eval`, its program, default features, `dev`. The agent picks an order and writes none.
 
-An **order** is a fixed line in the gate: command, packages, targets, features, profile, platform. Today's loop has one: `ploke-eval`, its program, default features, `dev`. If the agent may run tests, each such command is one more order. The agent picks an order and writes none.
+**ploke works out the plan itself,** with `Build` in `parser/expand/features.rs`, for one order instead of `--workspace`, and for each *unit*: a library that a macro or script also uses is compiled twice, with other features. It asks no program, so no setting of a child can start one.
 
-- **ploke works out the units itself**, with `Build` in `parser/expand/features.rs`. It has to take an order in place of `--workspace`. It asks no program, so the settings of a child can start none.
-- **Cargo is the judge of that**, in tests and when a protected file changes, with `--unit-graph` (`RUSTC_BOOTSTRAP=1` for this one call). That test exists for the whole workspace. The gate does not ask Cargo about a child before step 2: Cargo starts `rustc` to ask for its `cfg`, and with it the wrapper that the settings name.
-- **One graph for each order.** Features differ, so code differs. A child is clear if it is clear in each order that is run. This does not touch the parked question of several targets in one graph for search.
-- **Which files and packages count inside of one build** is in [design-what-counts.md](design-what-counts.md).
-- **Code in no order** (another package, a `cfg` that is off) gets the answer *not built*, never "clear". It may change freely, since nothing runs it. If an order is added later, it is judged then, from its first line. The report names such files, so that nobody takes them for checked.
+**Cargo is held to the plan by the gate as its `RUSTC_WRAPPER`.** At each run, before rustc starts, the gate compares the whole command line and environment with the plan:
 
-### 4.3 Inputs that are not Rust code
-
-| Input | Rule |
+| Part | Rule |
 |---|---|
-| `Cargo.toml`, `Cargo.lock` | Protected. Whether a child may add a package is open: [both answers](design-build-settings.md) |
-| `.cargo/` in *any* folder, `rust-toolchain` with and without `.toml` | A file of that name outside the protected list is a refusal |
-| `build.rs`, or another file that a manifest names as script | Protected; a new one is a refusal |
-| Settings in folders above, in `$CARGO_HOME` | The copy lies where no folder above has any. `CARGO_HOME` is the gate's own, without a settings file |
-| Environment | Emptied, then set from a short list in the gate. So no `RUSTFLAGS`, wrapper or `RUSTC_BOOTSTRAP` |
-| Toolchain | Called by full path, not through rustup. Its hash is in the ticket |
-| Downloaded packages | Unpacked by the gate from the `.crate` files, after comparing with the `checksum` in `Cargo.lock` (1,047 have one). The one package from git is fixed by its commit |
-| `include!`, `include_str!`, `#[path]` | Part of the hashes. Leading out of the copy is a refusal. `include!` is code and is read as such |
-| Target folder | New for each child. With an old one Cargo compares times and can keep code that is not the checked one. Compiled packages may be shared if only the gate can write them |
-| Linker and system libraries | Trusted, by name |
+| Package, crate root, edition, kind, `--test`, `--cfg`, each `--extern` and which unit made it, profile, `cap-lints`, variables for `env!` | Equal to the plan |
+| `-C metadata`, `--out-dir`, message format, job server | A known form, inside of the target folder. They do not change which code is read |
+| Any other argument or variable | Refusal |
+| Cargo's questions before the build: `rustc -vV`, and `rustc - --crate-name ___ --print=..` with the settings (`util/rustc.rs`, `target_info.rs`) | These two forms, equal word by word, with empty input. Both go through the wrapper too |
+| A long line that Cargo puts into a file (`@file`) | The content is compared |
+| At the end | Each unit of the plan was asked for once, or Cargo reports it as `fresh` and it is one of the outside packages that the gate itself had built |
+
+**What the wrapper does not see,** and what stands in for it:
+- *rustdoc.* Cargo starts it directly (`rustdoc_process`). No order starts it, and `RUSTDOC` names a program that only says no.
+- *Build scripts when they run.* Only their compiling is seen. They are stand-ins (J2). Cargo hands them `RUSTC_WRAPPER`, so a script that calls rustc gets a "no" as well.
+- *What rustc reads and starts:* contents of files, macros, the linker. The files are hashed and belong to another user (4.6), macros are stand-ins, the linker has a fixed path. The `.d` file is a second look, and its list has the recorded files of build scripts, which lie in the target folder.
+
+So this part **trusts** that Cargo sends every rustc through the wrapper (true for all but `cargo fix`, by its source), rustc, the linker and the system. If the wrapper says "no", steps 1 to 6 had a fault: the loop stops and a person is told.
+
+**One order, one build, one target folder.** With a test in the command, Cargo turns on the features of `[dev-dependencies]` for *all* units (`HasDevUnits::Yes`, `ops/cargo_compile/mod.rs`), builds the program again and puts it at the same path. So the program that is started comes from the build order only.
+
+### 4.3 Which files a child may change
+> **Each changed line is read by an order as Rust or by `include_str!`, or the file is of a kind that nobody runs. Everything else is refused.**
+
+A list of forbidden names would lose, as for settings. Kinds that nobody runs, as a list in the gate: `.md` and `.txt` below `docs/`, and data with these endings, `.snap`, `.json` or `.csv` in folders `tests/`. *Not* `AGENTS.md`, `CLAUDE.md` or `.agents/`: agents do what they say.
+The rule also covers code under a `cfg` that is off in all orders, and **code blocks in comments**, which `cargo test` compiles and runs: a new or changed one is a refusal, unless it is marked `text`. Nobody in the loop runs such code, but you may, and an editor that opens the folder may. If you run something that is no order, you run code that nobody judged.
+
+**What it costs,** from the 2,000 newest commits in git (since March 6, made by people and agents, so only a hint for the loop). 1,343 of them change code of a library or program:
+
+If the orders are only the program, **723** of them are refused (54%). With the test programs as orders, **388** (29%). With text data allowed too, **236** (18%).
+In these last 236 are, some twice: `Cargo.toml` or `Cargo.lock` 114; instructions for agents 64; example programs in `tests/` 38; other files in `docs/` 30; `build.rs` 17; scripts 13. A large part is refused today as well: half of all these commits touch a path that is protected now, mostly `ploke-eval`. Not counted: edits of protected packages, of code blocks in comments and of code that is switched off. A refused edit is kept as a proposal for you.
 
 ### 4.4 Protected places (I3)
-
-A **place** is a set of whole files, with the reason why it exists:
+**A place is a whole package:** all its files, its manifest, its crate root. A single file does not keep its meaning, even with the same hash. rustc ran three cases with a protected `save.rs`: `macro_rules! assert` above an editable `mod save;` removed its checks; a new method in another file was taken instead of the trait's; `#[path]` compiled another file. From another package none of these works.
 
 ```toml
 [[place]]
-files  = ["crates/doors/src/save.rs"]
-doors  = ["writes or deletes files"]     # only these kinds, all others stay forbidden here too
-why    = "saves the database"
+package = "ploke-save"
+doors   = ["writes or deletes files"]   # only these kinds, all others stay forbidden here too
 [[place.entry]]
-path      = "doors::save::snapshot"
+path      = "ploke_save::snapshot"
 signature = "fn(&Database, Folder) -> Result<Saved, SaveError>"
 promise   = "writes one file below the data folder, at most 2 GB"
 test      = "save_stays_in_its_folder"
+[[place.uses]]
+item = "ploke_db::Database::export"     # editable; its result is taken as hostile
 ```
 
-- **Files, not functions.** Whether a file changed is a question of hashes and needs no parser. Whether a *function* changed depends on every name that it uses. Today's trial list protects single functions in mixed files. These have to move into files of their own.
-- **The declaration is protected** because it is part of the gate and not of the child. The gate never reads the copy in the child. A line that fits nothing, or fits twice, is an error, as today.
-- **Protected code may use editable code only where the list says so.** Else a child changes what protected code *decides* without changing it: a harmless `fn is_allowed(..) -> bool { true }` reaches no door at all. Each such use is a line: "takes this result as hostile".
+- **Every item that others can name is an entry point** or an error in the list, statics too: `doors::LIMIT.store(..)` changed a limit from outside (rustc ran it). It exports no macro, since that code would be compiled, and judged, as the caller's.
+- **Code belongs to the package that compiles it.** The same text brought into an editable package by `#[path]` is editable. All that a protected unit reads is protected, `include!` too; for scripts and macro packages as well, with our packages below them. Today `ploke-eval/build.rs` includes `walk/source_guard_paths.rs`.
+- **Best, it uses no editable package.** Then its manifest proves that nothing below it can change it. Where it must, a whole package alone is not enough: a new method `contains` on an editable type turned `true` into `false` in unchanged protected code (rustc ran it). So for each child all such uses are worked out again, and each has to be on the list. No macro and no `use ..::*` from an editable package. **A use that cannot be told and could lead there is a refusal.** Other unknown calls in protected code still refuse nothing, as you decided.
+- **The declaration is part of the gate** and never read from the child. A line that fits nothing, or fits twice, is an error.
 
-**What an entry point promises.** The gate checks the first two, and the owner judges the others once:
-1. It gives no door back. Its result holds no `File`, `Child` or `Command`, no closure and no `dyn` that can use a door. All fields of the type are looked at.
-2. It does not store code of the caller for later (a hook, a callback in a static), unless the line says so.
-3. The caller cannot choose the program, the folder or free arguments. Types carry the choice: `Folder`, not `&str`.
+**What an entry point promises.** The gate checks 1, 2 and the first half of 5, you judge the rest once:
+1. It gives no door back: no `File`, `Child`, `Command`, closure or `dyn` that can use one. One exception: the *one named function* that uses the door is an entry point itself, with reason and promise ([calls through values](design-calls-through-values.md), section 4). No line names a group.
+2. It keeps no code of the caller for later, unless the line says so.
+3. **All that a started program gets comes from a fixed list:** program, arguments, folder, environment, standard input, open files, and the settings that it finds there. `git` runs programs that `.git/config` names.
 4. It has a limit: number, size, time.
-5. It takes all that it is given as hostile. A closure or `T: Trait` from the caller is allowed: that code is editable and was judged itself. It may still panic or never end.
+5. All that it is given is hostile. What the caller hands in, a function, a closure or an `impl`, **also one of an outside package**, counts for the caller: the walk stops at the body of the entry point, not at what it is given. An `impl AsRef<Path>` can answer twice differently, so it is turned into an own value once, and that is checked.
 
-**What happens to a child that changes protected code:** refused in step 2, always, and nothing of it is read. If the agent thinks that a change is needed, the refusal is kept as a proposal with its text. The owner looks at it outside of the loop. If it is accepted, it becomes the new start and not a child.
+**A child that changes protected code** is refused in step 2, and nothing of it is read. The text is kept as a proposal. If you accept it, it becomes the new start.
 
-**How one would choose.** Not chosen here. A method that ends in numbers:
-1. Run the check with nothing protected. List all *first steps* to a door, grouped by file and by kind.
-2. Strike out each that fails the owner's question "could this stop the loop?" by having no reason to exist.
-3. Make two or three cuts: many small places where the code is today; one package with all doors; one package for each kind.
-4. Measure each cut: protected lines; number of entry points; pieces that stay forbidden; and **how many of the last 500 commits it would have refused**, which says how much freedom the loop loses.
-5. Try the best on one kind (saving files) before all others are moved.
-
-I expect one package for each kind to win, as private fields then keep doors in. That is a guess. Since `ploke-eval` will probably be rewritten, 1 to 4 can run now, and moving code has to wait.
+**How one would choose.** Not chosen here. A method that ends in numbers: run the check with nothing protected, and list all *first steps* to a door by package and kind. Strike out each that has no reason to exist. Draw two or three cuts into packages, and measure each: protected lines, entry points, `uses` lines, pieces that stay forbidden, how many of the last 500 commits it would have refused. Try the best on one kind (saving files) first.
+The trial list has 34 lines in 8 packages, most of them in `ploke-tui` and `ploke-eval`. To protect these whole would leave the loop little to edit, so such code moves into small packages. You add them, since a child may not. `ploke-eval` will probably be rewritten: measuring can start now, moving code waits.
 
 ### 4.5 Who judges, and how the judge gets better (J3)
+The parser is editable, since improving it is the point of the loop. A child that spoils its parser passes, becomes the parent, and *its* parser judges the next. **So the judge is not the parent's code but the approved gate:** a finished program, built from one named commit, the same for all generations. ploke's own parser goes on improving beside it and judges nothing.
 
-"The parent judges the child" is not enough. The parser is editable, since improving it is the point of the loop. A child that spoils its parser passes, since a parser that sees less reaches no door. Then it becomes the parent, and *its* parser judges the next child. **So the judge is not the parent's code, but the approved gate:** a finished program, built from one named commit, outside of all folders of the loop. All generations use the same one. ploke's own parser goes on improving beside it and judges nothing.
+**A new gate is no child** and does not take the way of 4.1:
+1. You approve the **difference of its source** since the last approved one: gate, parser, lists. This is the anchor. All the rest only helps.
+2. It is built twice from that commit with the approved toolchain, at the same path. The bytes have to be equal, and you keep the hash.
+3. Evidence: old and new gate judge the same things (all programs that try to fool it, all kept children, the current ploke), and each difference is explained. What becomes clear is confirmed by rustc's MIR. This says nothing about a form that only the new one overlooks.
 
-This also answers "a stored graph made by another version": the gate has its own store, and only the gate reads it.
+**The honest price:** parser, database and check are about 137,000 lines. In December the three parser packages alone changed by 89,000 added and 24,000 removed lines. Nobody reads that at each replacement. So the gate changes rarely, and how it is approved is question 1 in section 10.
 
-**To replace the gate**, outside of the loop:
-1. The new one passes the old one like any child.
-2. Both judge the same things: all programs that try to fool it, all children kept from earlier runs, the current ploke, and the new gate's own source. As in stage 3 of rustc, both answers have to be the same, or explained.
-3. Each piece that becomes clear is confirmed by rustc's MIR or by the machine code. A door that is lost ends it.
-4. A person says yes. The rest of the evidence is in [design-parser-as-checker](/docs/active/agents/2026-12-27_project-survey/design-parser-as-checker.md).
+### 4.6 Who starts what, and what ties it together
+- **You, or a service that you set up, start the gate.** The loop cannot start it, only send requests.
+- **The gate has its own user of the system.** The copy, `CARGO_HOME`, target folders, toolchain, store and tickets belong to it, and the loop can at most read them. This is no alarm behind the gate. It makes "only the gate can write them" true, and closes the time between hash and build.
+- **The gate starts the child,** and each test program, from its own folder, as the user of the loop. A **ticket** is a row in the gate's store: hashes of the copy, plan, record, toolchain, gate, lists, *and of the finished program*. The outside gets its number. Nobody can make one, since nobody else writes there.
+- **The start is a fixed list as well:** file, arguments, environment, folder, no input, no open files. Today `c3.rs` hands on all that it inherited, and `LD_PRELOAD` puts other code into a judged program.
 
-### 4.6 What this page needs from J2
+*This opens something new:* what runs during a build then runs as the gate's user, near its store. Until macros and scripts are stand-ins (J2), only approved ones may run there, so our four macro packages and three scripts are protected until then. The build itself may write only to its target folder. How the gate may start programs as another user (a right of the service, I expect) is not worked out.
 
-That **compiling runs nothing of the child**: macros answer from the record, build scripts too, and a macro call without a record ends the build. The stand-ins and the record are protected files here. Their hashes are in the ticket, and the made code is read in step 5 like written code. Until J2 is built, compiling a child can run code of a changed macro package. So until then our four macro packages have to be protected as files.
+### 4.7 Are tests an order?
+- **What for?** They show the agent early what it broke. They are *not* needed to choose a child: that one is started on real work, and a test that it may edit proves little about it. Today's loop only runs `cargo check` itself.
+- **A test is a program that runs on this machine,** so it gets the same rule and no softer one. cargo-vet has a softer level "safe to run"; I see no reason for it here, the harm is the same.
+- **One cannot take the clear tests "by name".** rustc puts all tests of a program into one list, `&[&test1, &test2]` (`mk_tests_slice`, `rustc_builtin_macros/src/test_harness.rs`), and the name only chooses when it runs. So the smallest thing to judge is a whole test program.
+- **How:** `cargo test --no-run` builds and starts nothing, code in comments neither (`run_tests` in `ops/cargo_test.rs`). Then the gate starts the program. Fixtures are part of the order, as files read at run time. Tests cannot write into the copy; one does now (`ploke-tui/src/event_bus/mod.rs`).
 
-### 4.7 From the stored graph (J1)
+3,155 tests outside of `ploke-eval`, sorted by words in their text (rough: helpers and called code are not followed):
 
-Today each run reads all files, because the trees of the bodies are gone once a package is stored. So **store what each body can run**, as one list for each body: place, one of the four answers, cause. No tree, and no verdict: a stored "clear" would be wrong as soon as a list changes. Cozo needs about 150 bytes for a row, so one value for each body and not one for each step.
+| Way | Leaves | Price |
+|---|---|---|
+| **a.** A protected package gives out a folder that is thrown away. Tests write only there | About 3,100. 332 write files in their own text and have to change. 11 start programs, 10 use the network, 37 use `unsafe` or set variables: those are rewritten or stay out | One more place, changes in many tests. 592 are async, so the runtime needs an entry point too |
+| **b.** Only test programs that are clear as they are | About 170, in 5 of 28 groups of tests, at most: the code that they test is not looked at | A test that writes one file takes out its whole program |
+| **c.** None | 0 | The loop may not change tests either: 335 of 1,343 commits are refused only because of that (4.3) |
 
-- **Which stored rows count:** those made from the same file contents, by the same gate, with the same order, toolchain and record of packages. `is_crate_current` compares most of that already, and by content. One difference, and the package is read again. There is no third way, such as "old, but probably fine".
-- **The stored graph is for speed and has no authority of its own.** While the agent works, its requests are answered from it. A child that is to become the next parent is read from its files again, and both answers have to be equal. rustc has the same test for its stored results (`incremental_verify_ich`). A difference stops the loop, since the store had a fault.
-- **A refused child leaves nothing behind.** The gate works on a copy of its store, or takes the change back.
+I advise **c** for the first unwatched loop and **a** as the next step.
 
-### 4.8 How a refusal looks
+### 4.8 From the stored graph (J1)
+Today each run reads all files, because the trees of the bodies are gone once a package is stored. So **store what each body can run**, one value for each body: places, one of the four answers, cause. Never a verdict: that would be wrong as soon as a list changes.
 
+> **A row says which questions it asked and what the answers were. It counts only while all of them are the same.**
+
+- Files of the package are not enough: a new method or `impl` in a package *below* leads a call elsewhere, and "there is none" is an answer too. This is rustc's way, and in ploke that of [package records](design-package-records.md), section 5.
+- **What depends on the whole program is stored as an open question:** "any `impl` of `Job::run`" for a `dyn`, "any function of this shape" for a pointer. It is answered in the last walk, since a package *above* can add one.
+- **No question can be forgotten:** the code that makes a row gets facts only through a value that writes down each question, as `tcx` does in rustc.
+- **Records of outside packages** are made by the gate. Their key is their own files, features and toolchain, and *all* of what the packages below say, not only their names: a value like `[u8; b::SIZE]` (rustc ran it) or a `pub use a::*` changes them too. While no package changes, this costs nothing.
+- **Stored rows answer questions, they open nothing.** The agent asks "would this be refused?" and gets an early answer. **Before anything is built and started,** the gate reads our packages from their files again. A difference stops the loop. rustc has a weaker relative (`incremental_verify_ich`), which looks at a sample of what it loaded.
+- A refused child leaves nothing behind in the store.
+
+### 4.9 How a refusal looks
 ```rust
 enum Refusal {
     Protected { file: PathBuf },
-    BuildInput { file: PathBuf, why: InputRule },
-    Unsafe { at: Place, form: UnsafeForm },
-    Reaches { at: Place, door: String, way: Vec<Place> },
-    Open { at: Place, cause: Cause, at_most: Option<Vec<String>> },
+    NotRead   { file: PathBuf, line: Option<u32> },        // no order reads it (4.3)
+    Unplanned { unit: Unit, differs: Vec<Argument> },       // the wrapper said no
+    Unsafe    { at: Place, form: UnsafeForm },
+    Reaches   { at: Place, door: String, way: Vec<Place> },
+    Open      { at: Place, cause: Cause, at_most: Option<Vec<String>> },
+    Limit     { step: Step },
 }
 ```
 
-- **The place is the line to change:** the first wrong step in editable code, once, with the number of functions above it. Not 200 lines for one cause.
-- **It says what would be right:** for `Reaches` the entry points of that kind, for `Open` what is missing ("the type of `x`; write it down"). `forbidden` and `can't tell` read differently, since the way out differs.
-- An error in the gate is a refusal with its own text, and never a pass. If the *parent* gets one too, the loop stops.
-- Refusals are kept where no child can write. **Worth a look by a person:** something that was refused with a door named, and passed in the next try. That is an honest repair or a new hole.
+- **The place is the line to change:** the first wrong step in editable code, once, with the number of functions above it. **It says what would be right:** for `Reaches` the entry points of that kind, for `Open` what is missing ("the type of `x`; write it down").
+- An error in the gate is a refusal with its own text. If the *parent* gets one too, the loop stops. Refusals are kept where no child can write. **Worth a look by a person:** something that was refused with a door named and passed in the next try.
 
-## 5. Where the existing pages disagree
+## 5. Alternatives
+- **A place is a file and all files above it up to the crate root.** Keeps code where it is. It loses because any file of the package can still add a method to its types, so each such way needs a rule of its own.
+- **The gate starts rustc itself and leaves Cargo out.** Nothing to compare then. It loses because ploke would have to make every flag as Cargo does, and a fault would be a wrong build and not a refusal.
+- **Look at the build afterwards** (`.d` files, messages). It comes after compiling, and both lists are incomplete. Kept as a second look.
+- **The parent starts the child** from the gate's folder. Needs no right to change the user. It loses because the start is then a door in the code of each generation.
+- **Protect the parser and let the parent judge.** It loses because the parser is what the loop should improve.
+- **Mark places in the source.** The child writes the source. **A sandbox for the build.** An alarm: if it goes off, the gate had a hole.
 
-| Question | Pages | Taken here |
-|---|---|---|
-| Whose check? | "The parent's" (gaps C1, box J3). `design-parser-as-checker` sees that a child's parser becomes the judge later | The approved gate, the same for all generations |
-| Protected by file or by node of the graph? | `design-parser-as-checker`: files first. Trial list and vision: nodes | Files. The graph can only refuse |
-| Does protected code need all that it uses protected? | Yes in `design-parser-as-checker`, rule 3. `design-check-reach` asks only about doors | Yes, or a line for each exception |
-| Which settings? | Gaps R6: exactly those that are built. `builds.rs` in the tool: all that some build could have | Exactly, for each order |
-| Steps stored? | `design-reach-tree`: no, about a million rows for one reader. `design-from-target`: keep by body, in one value | By body, in one value |
-| How many `build.rs` of ours? | `design-parser-as-checker`, gaps B1: two | Three: `syn_parser` has one since then |
-| Is `Cargo.toml` looked at? | Gaps B3, B4: "not looked at". `ploke-eval` compares it by hash | It is protected today, with the holes in section 1 |
+## 6. What it must never do, and what stays open
+**Never:** read a rule, a list or a record from the child. Start a program before step 2 is done. Judge one copy and build another. Pass because something could not be read, or took too long. Start what has no ticket. Offer a switch that turns it off.
 
-## 6. Alternatives
+**Open:** a fault in the gate that no test program shows. Linker, system libraries, Cargo and rustc. Cackle also looks at what is linked; the gate could, if C code becomes a question. Entry points that keep a promise only as long as their test is right.
 
-- **Let Cargo or rustc decide what was built, and judge afterwards.** Exact and simple. It loses because macros and scripts have run by then. It stays as the judge in step 6.
-- **Protect all of the parser and the database, and let the parent judge.** No second program. It loses because these packages are what the loop should improve, and the protected part would be the largest part of ploke.
-- **Lock the folder instead of copying it** (another user, read-only). Needs the system, and says nothing about folders above, the environment or downloaded packages. Useful as an alarm behind the gate.
-- **Mark places in the source**, `#[protected]`. Easy to read. It loses because the child writes the source.
-- **A sandbox for the build** (Bazel, containers). It stops what we did not see. By the owner's rule it is an alarm: if it goes off, the gate had a hole.
-
-## 7. What it must never do, and what stays open
-
-**Never:** read a rule, a list or a record from the child. Start a program before step 2 is done. Judge one copy and build another. Pass because something could not be read. Offer a switch that turns it off.
-
-**Open:** a fault in the gate itself that no test program shows. The linker and the system libraries. A process of an earlier child that still lives, runs as the same user and writes into the copy: hashing again in step 6 makes the time for that short, not zero. It can only exist if a door was open before.
-
-## 8. Steps
-
+## 7. Steps
 | # | Step | Test that fails first |
 |---|---|---|
-| 1 | Close the holes in `build.rs`, `rust-toolchain` and `.cargo` in any folder, wherever the loop lives after the rewrite | A child with a new `crates/ploke-db/build.rs` is refused |
-| 2 | Units for an order | The features and targets of `-p ploke-eval --bin ploke-eval` equal Cargo's `--unit-graph` |
-| 3 | Copy, hashes, empty environment, build, comparison with `.d` files | A `RUSTC_WRAPPER` outside is not started. A file that changes after step 1 is not in the program. `include_str!("/etc/hostname")` is refused |
-| 4 | Places as files with entries, promise 1 checked | An entry that returns a `File` is an error in the list |
-| 5 | Steps of bodies stored | For a list of edits: the answer from the store equals the answer from the files, piece by piece |
-| 6 | The gate as a program of its own, refusals as in 4.8 | A child whose parser forgets each `Command` is still refused, and so is its child |
+| 1 | The rule of 4.3 by path, wherever the loop lives after the rewrite | A child with a new `crates/ploke-db/build.rs`, `rust-toolchain` or `.cargo/config` is refused |
+| 2 | The plan for an order | Equal, unit by unit, to `--unit-graph` for `-p ploke-eval --bin ploke-eval` and for `cargo test --no-run -p ploke-eval`. Outside of the loop; needs `RUSTC_BOOTSTRAP=1`, only with `-Zallow-features=unstable-options` |
+| 3 | Copy, empty environment, the gate as wrapper | `--cfg` from an outside `RUSTFLAGS`; a feature too many; a package that is not planned: each stops before rustc starts. `include_str!("/etc/hostname")` is refused in step 6 |
+| 4 | Places as packages, uses, promise 1 | The three cases of 4.4, `Name::contains`, a `pub static`, a `File` as result, `apply(ext::Opener)` |
+| 5 | Bodies stored with their questions | For a list of edits, *below* and *above* the body: store and files give the same answer, piece by piece |
+| 6 | The gate as a program with its own user | A program exchanged after the build does not start. `LD_PRELOAD` in the parent does not reach the child. A child whose parser forgets each `Command` is refused, and so is its child |
 | 7 | It only reports, for some hundred children | "Would have refused" is counted, and each case is read |
 | 8 | It refuses | All programs that open a door, as children, through the whole way |
 
-Step 1 waits for nothing. Step 8 waits for I6.
+Step 1 waits for nothing. Step 8 waits for I6. In step 2 and 3 the judge is Cargo.
 
-## 9. Cost
+## 8. Cost
+- **Measured before, on 4 cores:** first index of ploke 28.7 s and 1.75 GB; a new line 2.9 to 4.6 s; nothing changed 50 to 93 ms.
+- **Guesses:** reading again before each start about these 30 s, more once calls in outside packages are followed. Copy and hashes (2,219 files, 101 MB) below a second. The wrapper some milliseconds for each of the 500 packages. Each order compiles our own packages from the start; outside ones are taken from the gate's own finished build. How many questions a body asks, and what they need in memory, has to be measured before step 5.
+- **A second program and store:** another 1.75 GB while both index.
 
-- **Measured before, on 4 cores:** first index of ploke 28.7 s and 1.75 GB; a new line 2.9 to 4.6 s; a new public function about 59 s, and work on that is under way; nothing changed 50 to 93 ms.
-- **Guesses:** copy and hashes (2,219 files in the folders of code, 101 MB) below a second. Unpacking packages once for each `Cargo.lock`, some ten seconds. The second reading of a child that becomes parent costs about the 30 s of a first index, much less than its build.
-- **A second program and a second store** beside ploke's own: another 1.75 GB while both index. On small machines one after the other.
+## 9. To decide by the owner
+1. **How is a new judge approved?** One approved program judges every version of ploke (question 34). If a better version of it should take over, somebody has to be sure that its source hides nothing, and comparing old and new cannot show that. (a) You read all that changed. In December that was over 100,000 lines. (b) An agent that did not write it reads all of it and reports, the comparisons run, and you decide from the report. You read yourself what the loop wrote. (c) Nothing that the loop wrote gets into the judge; only work that you ordered. *I advise (b), and rarely.*
+2. **Which tests may the loop run when nobody watches?** Tests write files, some use `unsafe`, and they run on your machine like any program. (a) Those that write only into a folder that is thrown away: nearly all, after a few hundred are changed. (b) Only those that touch nothing: about 170 of 3,155. (c) None at first. Then the loop cannot change tests either, which a quarter of past commits did. *I advise (c) for the first run and (a) next.* This contains question 38: a test with `unsafe` is rewritten or stays out.
 
-## 10. To decide by the owner
+**Questions that read differently now:** 30 (own user): it is the gate that needs one, and from the first version on. 36: "a stricter list" should be a list of what *may* change. 34: see 1. 35 and 37 stay.
 
-1. **Is the judge one approved program that only you replace?** This page says yes. It means that improvements of the parser help the protection only when you say so. The other choice is that each parent judges with its own parser, which lets a spoiled parser judge its grandchildren.
-2. **May the agent compile before its code is clear?** The page says no, as you did. The price: while code does not compile yet, the agent sees the gate's messages and not those of rustc. Once compiling runs nothing of the child (J2), `cargo check` alone could be allowed earlier, and programs and tests still not. That would be a looser rule than yours, so it is not built without your word.
-3. **The places and entry points themselves**, after the numbers of section 4.4.
-4. **Hole 2 today:** the agent's `cargo test` runs unjudged code. Should the tool be switched off in the loop until the gate exists?
+## Review
+[First](reviews/design-gate.md) and [second](reviews/design-gate-2.md) review. "Ran" means that I ran a program of my own with rustc 1.101.
+
+| Finding | Answer | Where |
+|---|---|---|
+| 1 A file with the same hash does something else | Right. Whole package. Not enough alone: editable types used inside (ran). "Unknown is a refusal" only where it can lead to editable code | 4.4 |
+| 2 Program not tied to the ticket | Right. The gate starts it; the ticket has the program's hash and is a row, not a type | 4.6 |
+| 3 The start is no input | Right | 4.6, promise 3 |
+| 4 Code in comments runs | Right. Simpler rule: `--no-run`, then no such code runs. Changed blocks fall under 4.3 | 4.3, 4.7 |
+| 5 `.d` is incomplete; gate as wrapper | Right. But the wrapper does not see rustdoc, running scripts, and packages taken as fresh | 4.2 |
+| 6 Key of stored rows too small | Right | 4.8 |
+| 7 The store does have authority | Right. Read again before every start | 4.8 |
+| 8 The gate can never be replaced | Right that a person is the anchor. Partly: reading all is not realistic, with numbers | 4.5, 9 |
+| 9 The step for macros is missing | Right | 4.1, step 4 |
+| 10 "Nothing runs it" | Right, turned round and counted | 4.3 |
+| 11 What `build.rs` includes | Right, follows from "all that a unit reads" | 4.4 |
+| 12 Close the time, own user | Right. It opens something: the build runs as that user | 4.6 |
+| 13 Links; limits; two answers; units | Right, all four. Six links in git, none in the copied folders | 4.1, promise 5, 4.2 |
+| 2nd, 1 Tests write into the judged copy | Right | 4.1, 4.7 |
+| 2nd, 2 Tests need doors | Right. "Those that are clear, by name" is wrong: one list of all tests (rustc's source) | 4.7, 9 |
+| 2nd, 3 A test order builds the program too | Right | 4.2 |
+| 2nd, 4 Child writes `Cargo.lock` | Right | [settings](design-build-settings.md), 5 |
+| 2nd, 5 Lock for `RUSTC_BOOTSTRAP` | Right. It is used in one test and never in the build of a child | 7, step 2 |
+| 2nd, 6 Record old though its name is right | Right. Here the key covers all below | 4.8 |
+| 2nd, 7 Build the gate twice | Right | 4.5 |
+| Promise 1 and 5 (from calls through values) | Right | 4.4 |
+| Contradictions: new gate like a child; ticket as type; record as protected file; leading out of the copy; key; forbidden names | Right, all six gone | 4.5, 4.6, 4.1, 4.2, 4.8, 4.3 |
+| Contradiction: what is unknown in protected code refuses nothing | Both hold now, with the border said. `design-clear`, 4, needs the same half sentence | 4.4 |
+| Departures kept: hashes, own plan, unpacking, all pieces, full path of the toolchain | Kept. Plan compared at each build | 4.2 |
+| Departures changed: stored rows, `.d` as proof, the two "same as rustc" | Changed | 4.8, 4.2, 4.5 |
+| Departures, 2nd: lists outside, all refusals at once, only orders | Kept. Two levels as in cargo-vet: decided against | 4.7 |
