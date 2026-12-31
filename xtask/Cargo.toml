@@ -56,3 +56,5 @@ path = "src/lib.rs"
 [[bin]]
 name = "xtask"
 path = "src/main.rs"
+# Its tests are in the library: a test program for it alone has 166 MB
+test = false

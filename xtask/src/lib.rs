@@ -56,6 +56,8 @@ pub mod error;
 /// Minimal command trait shared by clap subcommands.
 pub mod executor;
 
+pub mod google_rpm;
+
 // Re-export commonly used types for tests and consumers.
 pub use context::CommandContext;
 pub use error::PARSE_FAILURE_DIAGNOSTIC_HINT;
