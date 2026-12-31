@@ -28,7 +28,7 @@ use crate::{
 
 mod given;
 mod packages;
-mod whole;
+pub(in crate::resolve) mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&[

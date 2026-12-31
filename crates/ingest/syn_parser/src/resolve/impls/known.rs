@@ -29,7 +29,7 @@ mod names;
 mod packages;
 mod stored;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod tree;
 
 pub use file::Unfit;

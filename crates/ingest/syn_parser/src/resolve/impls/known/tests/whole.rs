@@ -8,7 +8,7 @@ use super::super::super::ty::{Goal, TraitKey, TypeKey};
 use super::super::{Known, flat, known};
 use super::*;
 
-static WHOLE: LazyLock<StdRecord> = LazyLock::new(|| record_of(&whole()));
+pub(in crate::resolve) static WHOLE: LazyLock<StdRecord> = LazyLock::new(|| record_of(&whole()));
 
 /// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
 ///
