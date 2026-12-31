@@ -749,18 +749,23 @@ impl<'a> ModuleNames<'a> {
                 "name lookup exceeded import chain depth limit of {MAX_IMPORT_CHAIN_DEPTH} at {id:?}"
             )));
         }
-        if let Some(module) = self.off_for(id, user) {
-            return Ok(Some(Binding::in_off(module)));
-        }
+        let off = self.off_for(id, user);
         let PrimaryNodeId::Import(import_id) = id else {
+            // What no build has is no doubt where it could have no name: a module is no function.
             let named = self.index.items.get(&id);
             let is_named = named.is_some_and(|named| named.namespaces.has(namespace));
+            if let Some(module) = off {
+                return Ok(is_named.then(|| Binding::in_off(module)));
+            }
             return Ok(is_named.then(|| Binding {
                 id: id.into(),
                 items: vec![(self, id.into())],
                 off: None,
             }));
         };
+        if let Some(module) = off {
+            return Ok(Some(Binding::in_off(module)));
+        }
         if namespace != Namespace::Type
             && self
                 .import(import_id)
