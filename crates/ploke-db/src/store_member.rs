@@ -80,7 +80,11 @@ struct Run<'r> {
 
 impl Run<'_> {
     fn store(mut self) -> Result<StoredMembers, TransformError> {
-        let mut wanted = BTreeSet::from([self.asked.clone()]);
+        let asked = self.asked.clone();
+        if !self.is_parsed(&asked) {
+            return Ok(self.found);
+        }
+        let mut wanted = BTreeSet::from([asked]);
         // For a macro or a feature a package is read once: that need not take it off the list.
         let mut again = BTreeSet::new();
         while !wanted.is_empty() {
@@ -171,21 +175,8 @@ impl Run<'_> {
         let mut found = BTreeSet::new();
         let mut next: Vec<_> = wanted.iter().cloned().collect();
         while let Some(root) = next.pop() {
-            if found.contains(&root) || self.failed.contains(&root) {
+            if found.contains(&root) || self.failed.contains(&root) || !self.is_parsed(&root) {
                 continue;
-            }
-            if !self.parsed.contains_key(&root) {
-                match self.parse(&root) {
-                    Ok(parsed) => _ = self.parsed.insert(root.clone(), parsed),
-                    Err(error) => {
-                        self.failed.insert(root.clone());
-                        match root == self.asked {
-                            true => self.found.packages.push((root, Err(error.into()))),
-                            false => self.found.unread.push((root, error)),
-                        }
-                        continue;
-                    }
-                }
             }
             let (graph, _) = &self.parsed[&root];
             let used = stored_dependencies(self.db, context_of(graph)?)?;
@@ -193,6 +184,28 @@ impl Run<'_> {
             found.insert(root);
         }
         Ok(found)
+    }
+
+    /// Reads the package if that was not done yet. `false` if it cannot be read, which is in [`Self::found`] then.
+    fn is_parsed(&mut self, root: &Path) -> bool {
+        if self.parsed.contains_key(root) {
+            return true;
+        }
+        let root = root.to_path_buf();
+        match self.parse(&root) {
+            Ok(parsed) => {
+                self.parsed.insert(root, parsed);
+                return true;
+            }
+            Err(error) => {
+                self.failed.insert(root.clone());
+                match root == self.asked {
+                    true => self.found.packages.push((root, Err(error.into()))),
+                    false => self.found.unread.push((root, error)),
+                }
+            }
+        }
+        false
     }
 
     fn parse(&self, root: &Path) -> Result<Parsed, SynParserError> {
