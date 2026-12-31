@@ -1769,9 +1769,13 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             let site = self.site_at(&self.ribs)?;
             let args = self.args(args.own)?;
             let found = self.names.impls.item(&site, &ty, None, name, &args)?;
-            let leads = self.leads_of(found, name, &[]);
-            if !leads.found.is_empty() {
-                return Ok(leads);
+            // Without a known release of Rust no answer by a type is whole. The path alone still leads to what the type has
+            // itself, which comes before all traits.
+            if !is_of_no_release(&found) {
+                let leads = self.leads_of(found, name, &[]);
+                if !leads.found.is_empty() {
+                    return Ok(leads);
+                }
             }
         }
         let own = match &paths[..] {
@@ -1801,8 +1805,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     methods, outside, ..
                 } = &some.found;
                 let is_outside = outside.is_some() || some.gaps() == [Doubt::NothingFits];
-                let is_release = |gap| matches!(gap, &Doubt::OtherRelease | &Doubt::UnknownRelease);
-                let is_unsure = some.gaps().iter().any(is_release);
+                let is_unsure = is_of_no_release(&found);
                 (!methods.is_empty() || !is_outside || is_unsure, false)
             }
         };
@@ -1813,6 +1816,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             _ => leads.or(self.leads_of(found, &name, &[])),
         })
     }
+}
+
+/// Whether an answer is open because the release of Rust is another one than that of the list, or is not known.
+fn is_of_no_release(found: &Answer<Candidates, Doubt>) -> bool {
+    let is_release = |gap: &Doubt| matches!(gap, Doubt::OtherRelease | Doubt::UnknownRelease);
+    matches!(found, Answer::AtLeast(some) if some.gaps().iter().any(is_release))
 }
 
 fn type_def(id: PrimaryNodeId) -> Option<OrdinaryTypeDefId> {
