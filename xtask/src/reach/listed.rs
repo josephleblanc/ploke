@@ -203,6 +203,7 @@ fn parts<'i>(
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::reach::Facts;
     use crate::reach::lists::Guard;
     use crate::reach::spread::{Verdict, spread};
 
@@ -253,37 +254,45 @@ pub mod tests {
             .collect()
     }
 
-    /// `app` keeps the types that it was read with, and `far` has changed since.
+    /// `app` keeps the types that it was read with, and `far` has changed since. No `x.name()` is clear yet, whatever its type
+    /// is: check-reach does not know what runs to get at `x`. So this looks at what is certain with the old type.
     #[test]
-    fn what_came_from_an_old_type_is_not_clear() {
+    fn what_came_from_an_old_type_is_not_certain() {
         let far = |made: &str| {
             format!(
                 "pub struct Quiet; impl Quiet {{ pub fn go(&self) {{}} }} pub struct Loud; impl Loud {{ pub fn go(&self) {{ door() }} }}
-                pub fn door() {{}} pub fn make() -> {made} {{ {made} }}"
+                pub fn door() {{}} pub fn quiet() {{}} pub fn make() -> &'static {made} {{ &{made} }}"
             )
         };
-        let app = "fn by_type() { far::make().go() } fn by_name() { far::make(); } fn door_by_name() { far::door() }";
-        let folder = workspace(&[("far", "", &far("Quiet"))], app);
+        let app = "fn by_type() { far::make().go() } fn by_name() { far::quiet() } fn door_by_name() { far::door() }";
+        let release = "[toolchain]\nchannel = \"1.101.0\"\n";
         let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
-        let (db, trees) = crate::reach::index(folder.path()).expect("an index");
-        let judged = |trees| {
-            let facts = crate::reach::stored::facts(&db, trees, &forbidden).expect("the facts");
-            let found = judge(&facts, &forbidden);
-            ["by_type", "by_name", "door_by_name"].map(|name| found[&format!("app::{name}")])
-        };
-        let door = Verdict::Forbidden;
-        assert_eq!(judged(&trees), [Verdict::Clear, Verdict::Clear, door]);
+        for (first, then, wanted) in [
+            ("Loud", "Quiet", Verdict::Forbidden),
+            ("Quiet", "Loud", Verdict::CannotTell),
+        ] {
+            let folder = workspace(&[("far", "", &far(first))], app);
+            std::fs::write(folder.path().join("rust-toolchain.toml"), release).expect("write");
+            let (db, trees) = crate::reach::index(folder.path()).expect("an index");
+            let judged = |trees| {
+                let facts = crate::reach::stored::facts(&db, trees, &forbidden).expect("the facts");
+                let found = judge(&facts, &forbidden);
+                ["by_type", "by_name", "door_by_name"].map(|name| found[&format!("app::{name}")])
+            };
+            let by_names = [Verdict::Clear, Verdict::Forbidden];
+            let [by_type, others @ ..] = judged(&trees);
+            assert_eq!((by_type, others), (wanted, by_names), "{first}");
 
-        let far_folder = folder.path().join("far");
-        std::fs::write(far_folder.join("src/lib.rs"), far("Loud")).expect("write");
-        let mut parsed = syn_parser::try_run_phases_and_merge(&far_folder).expect("far");
-        let graph = parsed.extract_merged_graph().expect("a graph");
-        db.store_crate(graph, &parsed.extract_module_trees())
-            .expect("stored");
-        let (_, trees) = crate::reach::index(folder.path()).expect("an index");
-        let [by_type, by_name, by_door] = judged(&trees);
-        assert_ne!(by_type, Verdict::Clear);
-        assert_eq!([by_name, by_door], [Verdict::Clear, door]);
+            let far_folder = folder.path().join("far");
+            std::fs::write(far_folder.join("src/lib.rs"), far(then)).expect("write");
+            let mut parsed = syn_parser::try_run_phases_and_merge(&far_folder).expect("far");
+            let graph = parsed.extract_merged_graph().expect("a graph");
+            db.store_crate(graph, &parsed.extract_module_trees())
+                .expect("stored");
+            let (_, trees) = crate::reach::index(folder.path()).expect("an index");
+            let [by_type, others @ ..] = judged(&trees);
+            assert_eq!((by_type, others), (Verdict::CannotTell, by_names), "{then}");
+        }
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.
