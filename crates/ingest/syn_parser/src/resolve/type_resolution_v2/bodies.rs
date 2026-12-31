@@ -8,6 +8,8 @@ mod dropped;
 mod elsewhere;
 mod names;
 pub mod sites;
+#[cfg(test)]
+mod tests;
 mod types;
 mod walk;
 

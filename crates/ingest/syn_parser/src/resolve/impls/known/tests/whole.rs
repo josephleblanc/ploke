@@ -13,7 +13,8 @@ use crate::{
 };
 use std::sync::Arc;
 
-static WHOLE: LazyLock<Arc<StdRecord>> = LazyLock::new(|| Arc::new(record_of(&whole())));
+pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
+    LazyLock::new(|| Arc::new(record_of(&whole())));
 
 /// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
 ///

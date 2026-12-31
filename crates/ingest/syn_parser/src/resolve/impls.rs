@@ -92,7 +92,8 @@ pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::Within;
-
+#[cfg(test)]
+pub(in crate::resolve) use known::tests::whole::WHOLE;
 pub use known::{
     Gap, NoRecord, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait,
     items_of_std_traits,
