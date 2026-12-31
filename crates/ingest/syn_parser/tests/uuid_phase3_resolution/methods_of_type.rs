@@ -1088,6 +1088,93 @@ fn a_trait_outside_can_lead_to_another_type() {
     }
 }
 
+/// `http::Shine` can use each type that a bound names, whatever trait that bound is of. rustc judges: with this `http`, each of
+/// these calls is that of our own `glow`.
+#[test]
+fn a_trait_outside_can_use_the_types_of_other_bounds() {
+    let lib = "pub struct Own; pub struct Bulb; impl Bulb { pub fn glow(&self) -> Own { Own } }
+pub trait Near {} impl dyn Near { pub fn glow(&self) -> Own { Own } } pub trait Low: Iterator<Item = Bulb> {}";
+    let to_item =
+        "pub trait Shine: Iterator + std::ops::Deref<Target = <Self as Iterator>::Item> {}";
+    let of_error = "pub trait Service: Iterator { type Error: std::ops::Deref<Target = <Self as Iterator>::Item>; }";
+    let to_other = "pub trait Shine<F: Iterator>: std::ops::Deref<Target = F::Item> {}";
+    for (http, bounds, is_open) in [
+        (to_item, "T: http::Shine + Iterator<Item = Bulb>", true),
+        (to_item, "T: http::Shine + Low", true),
+        (
+            to_item,
+            "T: http::Shine + Iterator<Item = Box<dyn Near>>",
+            true,
+        ),
+        (
+            to_other,
+            "T: http::Shine<F>, F: Iterator<Item = Bulb>",
+            true,
+        ),
+        (to_other, "T: http::Shine<F>, F: Low", true),
+        (to_item, "T: http::Shine + Iterator<Item = u8>", false),
+        (to_other, "T: http::Shine<F>, F: Iterator<Item = u8>", false),
+        (to_item, "T: http::Shine, F: Iterator<Item = Bulb>", false),
+        (of_error, "T: http::Service + Iterator<Item = Bulb>", true),
+        (of_error, "T: http::Service + Low", true),
+        (
+            of_error,
+            "T: http::Service + Iterator<Item = Box<dyn Near>>",
+            true,
+        ),
+        (
+            of_error,
+            "T: http::Service + Iterator<Item = F>, F: std::ops::Deref<Target = Bulb>",
+            true,
+        ),
+        (of_error, "T: http::Service + Iterator<Item = u8>", false),
+        (
+            of_error,
+            "T: http::Service + Iterator<Item = u8>, F: Iterator<Item = Bulb>",
+            false,
+        ),
+    ] {
+        let params = match bounds.contains(", F") {
+            true => "T, F",
+            false => "T",
+        };
+        let ty = match bounds.contains("Service") {
+            true => "<T as http::Service>::Error",
+            false => "T",
+        };
+        let own = format!(
+            "{lib}\npub fn ask<{params}>(x: {ty}) where {bounds} {{ let own: Own = x.glow(); }}"
+        );
+        let judged = format!("#![allow(warnings)]\npub mod http {{ {http} }}\n{own}");
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let file = dir.path().join("lib.rs");
+        std::fs::write(&file, judged).expect("source");
+        let output = Command::new("rustc")
+            .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+            .arg("--out-dir")
+            .args([dir.path(), &file])
+            .output()
+            .expect("rustc runs");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), is_open, "{bounds}: {errors}");
+
+        let (graph, trees) = parse(&own);
+        let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+        let node = graph.functions().iter().find(|node| node.name == "ask");
+        let node = node.expect("the question");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        let found = impls.method(&site, &ty.expect("a type"), "glow", &[]);
+        let found = found.expect("an answer");
+        // Nobody knows what `http` asks for, so it is as open where rustc finds nothing.
+        let Answer::AtLeast(some) = &found else {
+            panic!("{bounds}: {found:?}");
+        };
+        assert!(some.found.methods.is_empty(), "{bounds}: {found:?}");
+        assert!(some.found.outside.is_some(), "{bounds}: {found:?}");
+    }
+}
+
 /// Asks what the call in each `pub fn name(x: ..) { x.method(..); }` of `lib` means. rustc judges: it refuses the functions in
 /// `refused` and no other. ploke must not be sure of a method in one of these. Returns those where it is not sure of any.
 fn calls_judged(lib: &str, refused: &[&str]) -> Vec<String> {
