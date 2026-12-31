@@ -13,13 +13,12 @@ use super::super::{
     solve::Solver,
     ty::{Arg, Const, PackageId, TypeKey},
 };
-use super::{Home, KnownType, Record, Unfit, file::FORM};
+use super::{Home, KnownType, Record, Unfit, file::READER};
 use crate::{
     parser::{
         graph::GraphAccess,
         std_source::{
             LINKED, StdSource, StdVersion,
-            md5::md5,
             tests::{small, whole},
         },
     },
@@ -478,22 +477,32 @@ fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
     });
 }
 
-/// If this fails, the record has another content or form than before. Then files that were made before must not be used any
-/// more: put the new sum into `FORM` in `file.rs`. The text of `stored.rs` is in it because the small source does not have
-/// each kind of type.
 #[test]
-fn a_record_of_another_form_has_another_name() {
-    let mut all = include_bytes!("stored.rs").to_vec();
-    all.extend(
-        SMALL
-            .0
-            .std()
-            .to_bytes(PackageId::STD)
-            .expect("only items of `std`")
-            .0,
-    );
-    let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
-    assert_eq!(FORM, sum);
+fn a_record_that_other_code_has_made_is_not_used() {
+    let (folder, source) = small_source();
+    let cache = folder.path().join("cache");
+    let version = StdVersion {
+        release: "1.2.3".to_string(),
+        commit: "abc".to_string(),
+        target: "x86".to_string(),
+    };
+    let load = || StdRecord::load(&cache, &version).expect("a folder");
+    let make = || StdRecord::load_or_make(&cache, &version, || Ok(source.clone()));
+    assert!(make().is_ok() && load().is_ok());
+
+    let [own, other] = [READER, "0123456789abcdef"].map(|code| version.file_by(&cache, code));
+    assert_ne!(own, other);
+    std::fs::rename(&own, &other).expect("the file has the name of its code");
+    assert!(matches!(load(), Err(Unfit::Missing)));
+    assert!(make().is_ok() && load().is_ok());
+    assert!(own.exists() && other.exists());
+
+    // The same if a file has the name of this code, and its first lines say that another one has made it.
+    let text = std::fs::read(&own).expect("the file");
+    let [head, wrong] = [READER, "0123456789abcdef"].map(|code| version.head_by(code));
+    let rest = text.strip_prefix(head.as_bytes()).expect("the first lines");
+    std::fs::write(&own, [wrong.as_bytes(), rest].concat()).expect("the file");
+    assert!(matches!(load(), Err(Unfit::Other(_))));
 }
 
 #[test]
@@ -527,7 +536,7 @@ fn a_file_that_does_not_fit_is_not_used() {
     assert!(again.is_ok());
 
     // One bit, a part that is missing, and the file of another version under this name
-    let path = cache.join(format!("1.2.3-abc-x86-{FORM}"));
+    let path = cache.join(format!("1.2.3-abc-x86-{READER}"));
     let good = std::fs::read(&path).expect("the file");
     let mut changed = good.clone();
     *changed.last_mut().expect("a byte") ^= 1;
