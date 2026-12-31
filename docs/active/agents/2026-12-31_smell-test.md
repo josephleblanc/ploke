@@ -4,6 +4,8 @@
 
 **The test (the owner):** could this stop the loop? The default is no.
 
+**Decided by the owner on 2026-12-31:** it stays a list of what is forbidden. The [review](2026-12-27_project-survey/reviews/2026-12-31_smell-test.md), finding 1, proposed the opposite (each module forbidden, what is harmless named); that is not done. A new function can only come with a new Rust, so the version is pinned in `rust-toolchain.toml`, and what changes in a new one is gone through by hand before the pin moves. A process for that comes later.
+
 - **Door:** only protected code may reach it.
 - **Depends:** on a value, on how often it is called, or on who holds something.
 - **Harmless:** no way found, and a reason why there is none.
