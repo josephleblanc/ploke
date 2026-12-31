@@ -1128,6 +1128,26 @@ fn calls_judged(lib: &str, refused: &[&str]) -> Vec<String> {
     open
 }
 
+/// `Cut<_>` leaves open which of the bounds counts, so none of them says that the method is not there.
+#[test]
+fn conditions_about_what_one_of_several_bounds_gives() {
+    let lib = "pub trait Give<A> { type Out; } pub trait Trim {} impl Trim for String {}
+pub trait Low: Give<u8, Out = u8> {} pub trait Both: Give<u8, Out = u8> + Give<u16, Out = String> {}
+pub trait Cut<R> { fn cut(&self, by: R) {} } impl<A: Give<B>, B> Cut<B> for A where <A as Give<B>>::Out: Trim {}
+pub trait Tie<R> { fn tie(&self, by: R) {} } impl<A: Give<B, Out = String>, B> Tie<B> for A {}
+pub fn two<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T) { x.cut(1u16); }
+pub fn turned<T: Give<u16, Out = String> + Give<u8, Out = u8>>(x: T) { x.cut(1u16); }
+pub fn above<T: Both>(x: T) { x.cut(1u16); }
+pub fn beside(x: impl Low + Give<u16, Out = String>) { x.cut(1u16); }
+pub fn two_tie<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T) { x.tie(1u16); }
+pub fn above_tie<T: Both>(x: T) { x.tie(1u16); }
+pub fn one<T: Give<u8, Out = u8>>(x: T) { x.cut(1u8); }
+pub fn twice<T: Give<u8, Out = u8> + Low>(x: T) { x.cut(1u8); }
+pub fn one_tie<T: Give<u8, Out = u8>>(x: T) { x.tie(1u8); }";
+    let refused = ["one", "twice", "one_tie"];
+    assert_eq!(calls_judged(lib, &refused), Vec::<String>::new());
+}
+
 /// `typenum` has its traits in this way.
 #[test]
 fn conditions_about_what_a_bound_gives() {

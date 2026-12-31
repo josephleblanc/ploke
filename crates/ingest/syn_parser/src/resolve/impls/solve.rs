@@ -1541,7 +1541,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let bounds = self.bounds_about(&subject)?;
         let mut doubts = Vec::new();
         let is_closed = !subject.clone().has(of_trait.clone()).has_vars();
-        let mut first: Option<&Ty> = None;
+        let mut first: Option<(&AssocOf, &Ty)> = None;
         for goal in bounds.iter().chain(self.known) {
             let Goal::Equal(known, value) = goal else {
                 continue;
@@ -1555,28 +1555,36 @@ impl<'s, 'a> Solver<'s, 'a> {
             let more = self.doubts.split_off(mark.doubts);
             // A bound does not say what a type is that nobody knows, as in `choose_among`.
             let is_guess = matches!(subject, Ty::Var(_)) && self.changes.len() != mark.changes;
+            self.undo(mark);
             if is_same && more.is_empty() && !is_guess {
-                if !is_closed {
-                    return Ok(AssocValue::Known(value.clone()));
-                }
-                // `T: Shape<Unit = u8> + Shape<Unit = u16>`: no type is like that, and rustc takes both as given.
-                let Some(first) = first else {
-                    first = Some(value);
+                let Some((own, given)) = first else {
+                    first = Some((known, value));
                     continue;
                 };
-                let can_be_same = self.unify(first, value)?;
+                // As in rustc, two bounds that are not the same leave it open (`ProjectionCandidateSet::push_candidate`):
+                // `T: Give<u8, Out = u8> + Give<u16, Out = String>` does not say what `<T as Give<_>>::Out` is. Of
+                // `T: Shape<Unit = u8> + Shape<Unit = u16>` there is no type, and rustc takes both as given.
+                let is_one =
+                    is_same_type(&own.subject, &known.subject) && own.of_trait == known.of_trait;
+                let mark = self.mark();
+                let can_be_same = (is_one || is_closed) && self.unify(given, value)?;
                 self.undo(mark);
                 if !can_be_same {
                     return Ok(AssocValue::Unknown(vec![Doubt::Several]));
                 }
                 continue;
             }
-            self.undo(mark);
             if is_same {
                 add_doubts(&mut doubts, more);
             }
         }
-        if let Some(value) = first {
+        if let Some((known, value)) = first {
+            // One that perhaps fits too counts as much.
+            if !is_closed && !doubts.is_empty() {
+                return Ok(AssocValue::Unknown(vec![Doubt::Several]));
+            }
+            self.unify(&known.subject, &subject)?;
+            self.unify_traits(&known.of_trait, &of_trait)?;
             return Ok(AssocValue::Known(value.clone()));
         }
         if !doubts.is_empty() {
