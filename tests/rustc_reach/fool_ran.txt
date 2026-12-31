@@ -83,3 +83,14 @@ attribute_on_a_union	door	<S as std::ops::Deref>::deref; door; main; start
 attribute_on_an_enum	door	<S as std::ops::Deref>::deref; door; main; start
 attribute_around_a_struct	door	<S as std::ops::Deref>::deref; door; main; start
 attribute_around_an_enum	door	<S as std::ops::Deref>::deref; door; main; start
+attribute_on_a_use	door	door; loud::go; main; start
+attribute_on_a_glob	door	door; loud::go; main; start
+attribute_on_a_use_of_a_module	door	door; loud::go; main; start
+attribute_on_a_use_elsewhere	door	door; loud::go; main; start
+attribute_around_a_use	door	door; loud::go; main; start
+attribute_around_a_glob	door	door; loud::go; main; start
+attribute_around_a_macro	door	door; main; start
+attribute_around_a_macro_by_text	door	door; main; start
+attribute_on_a_use_of_std	door	main; quiet; start
+attribute_on_a_use_of_a_macro	door	door; main; start
+attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start

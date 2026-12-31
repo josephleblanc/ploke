@@ -104,6 +104,8 @@ pub struct VisitorState {
     pub(super) new_words: NewWords,
     /// What the conditions of `rustversion` in the text say.
     pub(super) decided: Decided,
+    /// The modules with an attribute that can be a macro: what they have is there as it is written only if it leaves that.
+    pub(super) unclear_modules: FxHashSet<PrimaryNodeId>,
     /// The attributes that it leaves on an item, by their place among those of the item.
     pub(crate) inert: Vec<(AnyNodeId, usize)>,
 }
@@ -201,6 +203,7 @@ impl VisitorState {
             type_owner: None,
             new_words: NewWords::default(),
             decided: Decided::default(),
+            unclear_modules: FxHashSet::default(),
             inert: Vec::new(),
         }
     }
@@ -327,6 +330,13 @@ impl VisitorState {
             true => None,
             false => unclear_attribute(attributes, &self.decided),
         }
+    }
+
+    /// Whether something without a node of its own is there as it is written: no macro gets it, or a module around it.
+    pub(crate) fn is_as_written(&self, attributes: &[syn::Attribute]) -> bool {
+        let mut around = self.current_primary_defn_scope.iter();
+        self.unclear_attribute(attributes).is_none()
+            && !around.any(|scope| self.unclear_modules.contains(scope))
     }
 
     /// Records each attribute of an item that can be a macro, and a derive on what is not a type. The scope has to be the one around the item. `block`: the
@@ -617,7 +627,12 @@ impl VisitorState {
         mut first: usize,
         parts: &[(usize, usize)],
         cfgs: &[String],
+        attributes: &[syn::Attribute],
     ) {
+        if !self.is_as_written(attributes) {
+            // Which macros it names is not known.
+            return;
+        }
         let builds = self.active_cfg.builds(cfgs);
         for (count, path_start) in parts {
             // A tree that could not be read has no nodes.

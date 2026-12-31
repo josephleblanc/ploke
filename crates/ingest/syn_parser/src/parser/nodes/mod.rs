@@ -243,6 +243,11 @@ impl AttributeState {
         Self::Unknown,
     ];
 
+    /// Whether the item is gone, and what a macro makes of it is there. `Unknown` too: only a macro can take that away.
+    pub fn replaces_item(self) -> bool {
+        matches!(self, Self::Macro | Self::Unknown)
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Inert => "Inert",
