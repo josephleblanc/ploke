@@ -8,7 +8,7 @@
 //! found. Then the answer is [`Answer::AtLeast`], with what was found and why it is not sure.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, RwLock};
+use std::sync::OnceLock;
 
 use ploke_core::Answer;
 use ploke_mbe::Edition;
@@ -334,7 +334,8 @@ pub(super) struct Methods<'a> {
     owners: HashMap<AssocId, Home>,
     /// Those of impls of traits that are not in the package. `std_items.rs` has most methods of `std`, and these not.
     foreign: HashMap<&'a str, Vec<(ImplNodeId, AssocNode<'a>, TraitKey)>>,
-    signatures: RwLock<HashMap<AssocId, Arc<Written>>>,
+    /// Of each item in `nodes`, made when code asks for it.
+    signatures: HashMap<AssocId, OnceLock<Written>>,
     nodes: HashMap<AssocId, AssocNode<'a>>,
     /// The names in impls of traits.
     given: HashSet<&'a str>,
@@ -356,11 +357,16 @@ impl Home {
 }
 
 impl<'a> Methods<'a> {
+    fn add(&mut self, own: AssocNode<'a>, home: Home) {
+        self.owners.insert(own.id(), home);
+        self.nodes.insert(own.id(), own);
+        self.signatures.insert(own.id(), OnceLock::new());
+    }
+
     /// Only what is in the impl, so that no name leads there.
     pub(super) fn add_items(&mut self, node: &'a ImplNode) {
         for own in AssocNode::of_impl(node) {
-            self.owners.insert(own.id(), Home::Impl(node.id));
-            self.nodes.insert(own.id(), own);
+            self.add(own, Home::Impl(node.id));
         }
     }
 
@@ -383,8 +389,7 @@ impl<'a> Methods<'a> {
     pub(super) fn add_trait(&mut self, node: &'a TraitNode) {
         let consts = node.assoc_consts.iter().map(AssocNode::Const);
         for own in node.methods.iter().map(AssocNode::Method).chain(consts) {
-            self.owners.insert(own.id(), Home::Trait(node.id));
-            self.nodes.insert(own.id(), own);
+            self.add(own, Home::Trait(node.id));
             let same = self.of_traits.entry(own.name()).or_default();
             same.push((node.id, own));
         }
@@ -2297,19 +2302,12 @@ impl<'a> Impls<'a> {
         node: AssocNode<'a>,
         args: &[Arg],
     ) -> Found<Written> {
-        let signatures = &self.methods.signatures;
-        let known = signatures
-            .read()
-            .expect("no panic")
-            .get(&node.id())
-            .cloned();
-        let signature = match known {
-            Some(known) => known,
+        let known = &self.methods.signatures[&node.id()];
+        let signature = match known.get() {
+            Some(signature) => signature,
             None => {
-                let signature = Arc::new(self.written_signature(home, node)?);
-                let mut all = signatures.write().expect("no panic");
-                all.insert(node.id(), signature.clone());
-                signature
+                let signature = self.written_signature(home, node)?;
+                known.get_or_init(|| signature)
             }
         };
         let params = match node {
@@ -2317,7 +2315,7 @@ impl<'a> Impls<'a> {
             AssocNode::Const(_) => &[],
         };
         if params.is_empty() {
-            return Ok((*signature).clone());
+            return Ok(signature.clone());
         }
         let (names, values) = self.arguments(solver, params, args);
         let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);

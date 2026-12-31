@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::sync_channel;
 
 use cozo::{DataValue, Db, MemStorage, ScriptMutability};
 use itertools::Itertools;
 use ploke_core::WorkspaceId;
 use syn_parser::{
-    ModuleTree, ParsedCodeGraph, ParsedWorkspace, discovery::workspace::WorkspaceMetadataSection,
+    ParsedWorkspace, discovery::workspace::WorkspaceMetadataSection, in_parallel,
+    resolve::impls::take_codes,
 };
 
 use crate::error::TransformError;
@@ -13,7 +15,8 @@ use crate::schema::crate_node::{CrateContextSchema, WorkspaceMetadataSchema};
 use tracing::instrument;
 use uuid::Uuid;
 
-use super::{CrateChange, Typed, compare_typed_graph, link_packages, read_together, remove_crate};
+use super::typed::read_codes;
+use super::{CrateChange, CrateUpdate, compare_typed_graph, link_packages, remove_crate};
 
 /// Transforms workspace metadata into a database row and then transforms each parsed crate graph.
 #[instrument(skip_all, fields(crate_count = parsed_workspace.crates.len()))]
@@ -21,44 +24,66 @@ pub fn transform_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
 ) -> Result<Vec<CrateChange>, TransformError> {
-    store_parsed_workspace(db, parsed_workspace, |graph, trees, typed| {
-        compare_typed_graph(db, graph, trees, typed)?.write_unlinked(db)
-    })
+    store_parsed_workspace(db, parsed_workspace, |update| update.write_unlinked(db))
 }
 
-/// Reads the crates together, so that types can come from one another. Stores each with `store_crate`, which leaves the links
-/// between them to this, and then the row of the workspace.
+/// Reads the crates together, so that types can come from one another. Stores each with `write`, which leaves the links between
+/// them to this, and then the row of the workspace.
 ///
 /// If one of them fails, the crates that are new here are removed again and the row stays as it was. So the open workspace
 /// can still be worked with, also if this was another one. A crate that was stored before is up to date then, or as it was.
 pub fn store_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
-    store_crate: impl Fn(ParsedCodeGraph, &[ModuleTree], Typed) -> Result<CrateChange, TransformError>,
+    write: impl Fn(CrateUpdate) -> Result<CrateChange, TransformError>,
 ) -> Result<Vec<CrateChange>, TransformError> {
     let before = stored_crates(db)?;
-    let mut crates = Vec::new();
+    let (mut crates, mut codes) = (Vec::new(), Vec::new());
     for parsed_crate in parsed_workspace.crates {
         let mut parser_output = parsed_crate.parser_output;
-        let merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
+        let mut merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
             TransformError::Transformation(
                 "ParsedWorkspace crate was missing its merged graph".to_string(),
             )
         })?;
+        codes.push(take_codes(&mut merged_graph));
         crates.push((merged_graph, parser_output.extract_module_trees()));
     }
     let parsed = crates.iter().map(|(graph, trees)| (graph, &trees[..]));
-    let typed = read_together(&parsed.collect_vec(), &[])?;
+    let typed = read_codes(&parsed.collect_vec(), codes, &[])?;
+    give_memory_back();
+    let crates = crates.into_iter().zip(typed).enumerate().collect();
     let mut changes = Vec::new();
-    let store_all = || {
-        for ((graph, trees), typed) in crates.into_iter().zip(typed) {
-            changes.push(store_crate(graph, &trees, typed)?);
-        }
-        Ok(())
-    };
-    let stored = store_all();
+    // One thread writes while the others make rows. They wait for it, so that few of the rows are there twice.
+    let stored = std::thread::scope(|threads| {
+        let (send, updates) = sync_channel(0);
+        let compared = threads.spawn(move || {
+            in_parallel(crates, |(at, ((graph, trees), typed))| {
+                let update = compare_typed_graph(db, graph, &trees, typed);
+                // Nobody waits for it any more if another crate was refused.
+                let _ = send.send((at, update));
+            })
+        });
+        let write_all = || {
+            // In the order of the crates, so that those before one that is refused are always stored.
+            let mut early = BTreeMap::new();
+            for (at, update) in updates {
+                early.insert(at, update);
+                while let Some(update) = early.remove(&changes.len()) {
+                    changes.push(write(update?)?);
+                }
+            }
+            Ok(())
+        };
+        let written = write_all();
+        let compared = compared.join().expect("no panic while rows are made");
+        let compared = compared.map_err(|e| TransformError::Transformation(e.to_string()));
+        written.and(compared.map(drop))
+    });
     // Also if a crate is refused, since those before it are stored.
+    give_memory_back();
     let linked = link_packages(db, &changes, &BTreeSet::new());
+    give_memory_back();
     let stored = stored.and(linked);
     let stored = stored.and_then(|_| transform_workspace_metadata(db, &parsed_workspace.workspace));
     if let Err(error) = stored {
@@ -303,5 +328,18 @@ mod tests {
         assert_eq!(row[6], DataValue::from("0.2.0"));
 
         Ok(())
+    }
+}
+
+/// Gives the system what the allocator keeps of freed memory. The parsed code of a whole workspace needs several times the memory
+/// of its rows, and glibc returns next to nothing of it by itself. It takes about a fifth of a second.
+fn give_memory_back() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    {
+        unsafe extern "C" {
+            fn malloc_trim(pad: usize) -> std::ffi::c_int;
+        }
+        // SAFETY: glibc has the function with this signature. It has no conditions, and other threads can allocate meanwhile.
+        unsafe { malloc_trim(0) };
     }
 }

@@ -1752,6 +1752,19 @@ pub(crate) fn parse_threads() -> Result<&'static rayon::ThreadPool, SynParserErr
     })
 }
 
+/// What `of` gives for each of `all`, in the same order. The calls run at the same time on the threads that parse, which are as
+/// many as the computer has. They begin in the order of `all`, each when a thread has nothing begun, so little is held at once.
+pub fn in_parallel<T: Send, R: Send>(
+    all: Vec<T>,
+    of: impl Fn(T) -> R + Send + Sync,
+) -> Result<Vec<R>, SynParserError> {
+    let all = all.into_iter().enumerate().par_bridge();
+    let mut given: Vec<_> =
+        parse_threads()?.install(|| all.map(|(at, one)| (at, of(one))).collect());
+    given.sort_unstable_by_key(|(at, _)| *at);
+    Ok(given.into_iter().map(|(_, given)| given).collect())
+}
+
 /// Runs something that reads Rust text. `proc_macro2` keeps each text until the thread ends, and these threads
 /// do not end, so the texts are dropped after it. No span may be used after that: nodes and errors hold
 /// positions as numbers.

@@ -834,10 +834,11 @@ impl Table {
         db: &Db<MemStorage>,
         ids: &BTreeSet<Uuid>,
     ) -> Result<Rows, TransformError> {
-        if ids.is_empty() {
-            return Ok(Rows::new());
-        }
-        Ok(self.split(self.read_starting_with(db, ids_param(ids))?))
+        let rows = self.read_in_order(db, ids).map_ok(|mut key| {
+            let vals = key.split_off(self.keys.len());
+            (key, vals)
+        });
+        rows.collect()
     }
 
     /// The same rows in the order of their keys, each in one piece, its values after its keys. Only some are read at a

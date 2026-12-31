@@ -12,7 +12,7 @@ use std::{
 
 use super::{
     super::{
-        ImplDef, ImplKey, Impls, Member, OutsideLinks, def_id,
+        ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, def_id,
         lower::{Asks, Place, internal, params_of, predicates_of},
         solve::swap,
         ty::{
@@ -140,11 +140,7 @@ fn make(sources: &[Source<'_>], known: &Known, package: PackageId) -> Made<Recor
     let library = last.library.ok_or_else(|| internal("no library"))?;
     let others: Vec<_> = others.iter().collect();
     // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
-    let impls = last.impls_among(&others, known)?;
-    let impls = impls
-        .into_iter()
-        .nth(library)
-        .ok_or_else(|| internal("no library"))?;
+    let impls = Targets::new(last, &others, known).impls(library)?;
     Maker::new(&impls, sources, &shelf, package)?.make()
 }
 

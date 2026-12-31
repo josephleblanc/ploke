@@ -1,11 +1,13 @@
 //! What it costs to store a workspace, and then every package that its `Cargo.lock` names.
 //!
-//! Usage: `dependency_cost <workspace folder> [--members | --direct]`, in a release build. One line for each package, and the
+//! Usage: `dependency_cost <workspace folder> [--members | --direct | --rows]`, in a release build. One line for each package, and the
 //! sums. With `--members`, the packages of the lock file are left out. With `--direct`, only those are read that the manifest
-//! of a member names, and the names that lead to them are counted. A dependency is read as Cargo builds it: only its library.
+//! of a member names, and the names that lead to them are counted. `--rows` prints a number for each table that stands for the
+//! rows in it after the members are stored, to compare two versions of ploke. A dependency is read as Cargo builds it: only its library.
 //! Two versions of a package have the same IDs today, so each further version goes into a database of its own.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -158,6 +160,27 @@ fn print_tables(db: &Database) {
     }
 }
 
+/// For each table how many rows it has, and a hash of them without their times.
+fn print_rows(db: &Database) {
+    for table in db.iter_relations().expect("tables") {
+        let columns = db
+            .raw_query(&format!("::columns {table}"))
+            .expect("columns");
+        let names = columns.rows.iter().filter_map(|row| row[0].get_str());
+        let names: Vec<_> = names.filter(|name| *name != "at").collect();
+        let is_timed = names.len() < columns.rows.len();
+        let now = if is_timed { " @ 'NOW'" } else { "" };
+        let names = names.join(", ");
+        let rows = db.raw_query(&format!("?[{names}] := *{table} {{ {names}{now} }}"));
+        let rows = rows.expect("rows").rows;
+        let mut hash = std::hash::DefaultHasher::new();
+        for row in &rows {
+            format!("{row:?}").hash(&mut hash);
+        }
+        println!("rows {table} {} {:016x}", rows.len(), hash.finish());
+    }
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let workspace = PathBuf::from(args.first().expect("a workspace folder"));
@@ -187,6 +210,10 @@ fn main() {
         }
     }
     members.print("members");
+    if args.iter().any(|arg| arg == "--rows") {
+        print_rows(&db);
+        return;
+    }
     if args.iter().any(|arg| arg == "--members") {
         return;
     }

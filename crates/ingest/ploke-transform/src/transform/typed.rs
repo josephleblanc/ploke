@@ -1,6 +1,9 @@
 //! What is known of the names, types and code of packages before their rows are made. Packages of one run are read together:
 //! first the signatures of all of them, then the code of each, whose types can come from the others.
 
+use std::sync::Arc;
+
+use syn_parser::parser::code::Code;
 use syn_parser::resolve::type_resolution_v2::TypeRelationReport;
 use syn_parser::resolve::unresolved::outside::Exports;
 #[cfg(feature = "body_uses")]
@@ -9,8 +12,10 @@ use {
     super::replace_crate::{Linked, link_packages},
     crate::schema::create_schema_all,
     cozo::{Db, MemStorage},
+    std::cmp::Reverse,
     syn_parser::discovery::CrateContext,
     syn_parser::error::SynParserError,
+    syn_parser::in_parallel,
     syn_parser::resolve::impls::{Impls, Member as Package, OutsideLinks},
     syn_parser::resolve::type_resolution_v2::bodies::{Around, CodeReport, resolve_bodies},
     uuid::Uuid,
@@ -77,25 +82,51 @@ pub fn read_together(crates: &[Parsed], _beside: &[Parsed]) -> Result<Vec<Typed>
     typed.collect()
 }
 
+#[cfg(not(feature = "body_uses"))]
+pub(super) fn read_codes(
+    crates: &[Parsed],
+    _codes: Vec<Vec<Arc<Code>>>,
+    beside: &[Parsed],
+) -> Result<Vec<Typed>, TransformError> {
+    read_together(crates, beside)
+}
+
 /// Reads packages that are stored in one run, in this order. Of the packages `beside`, their code needs the signatures.
 #[cfg(feature = "body_uses")]
 pub fn read_together(crates: &[Parsed], beside: &[Parsed]) -> Result<Vec<Typed>, TransformError> {
+    let codes = crates.iter().map(|(graph, _)| graph.graph.codes.clone());
+    read_codes(crates, codes.collect(), beside)
+}
+
+/// The same where the code of each package was taken out of its graph. It is gone as soon as it is read.
+#[cfg(feature = "body_uses")]
+pub(super) fn read_codes(
+    crates: &[Parsed],
+    codes: Vec<Vec<Arc<Code>>>,
+    beside: &[Parsed],
+) -> Result<Vec<Typed>, TransformError> {
     let all = [crates, beside].concat();
     let names = all.iter().map(|one| Names::read(*one));
     let names = names.collect::<Result<Vec<_>, _>>()?;
     let together = Together::link(&all, &names)?;
-    let names = names.into_iter().take(crates.len());
-    let typed = names.enumerate().map(|(at, names)| {
-        let code = CodeRows::of(together.code_of(at)?);
+    let mut each: Vec<_> = names.into_iter().zip(codes).enumerate().collect();
+    // The largest first, so that at the end no thread waits for it, and its code is gone early.
+    each.sort_by_key(|(_, (_, codes))| Reverse(codes.len()));
+    let typed = in_parallel(each, |(at, (names, codes))| {
+        let code = CodeRows::of(together.code_in(at, &codes)?);
+        drop(codes);
         let package = &together.packages[at];
-        Ok(Typed {
+        let typed = Typed {
             names,
             code,
             seen: package.seen_in_code().map_err(unresolved)?,
             with: together.used_by(at)?,
-        })
+        };
+        Ok((at, typed))
     });
-    typed.collect()
+    let typed = typed.map_err(unresolved)?.into_iter();
+    let typed = typed.collect::<Result<BTreeMap<_, _>, TransformError>>()?;
+    Ok(typed.into_values().collect())
 }
 
 /// The packages of one run, with what their signatures mean in each other.
@@ -161,6 +192,15 @@ impl<'g> Together<'g> {
 
     /// What the code of the package at this position names.
     pub fn code_of(&self, at: usize) -> Result<CodeReport<'g>, TransformError> {
+        self.code_in(at, &self.crates[at].0.graph.codes)
+    }
+
+    /// The same for a graph from which `codes` were taken.
+    fn code_in<'c>(
+        &self,
+        at: usize,
+        codes: &'c [Arc<Code>],
+    ) -> Result<CodeReport<'c>, TransformError> {
         let (package, trees) = (&self.packages[at], self.crates[at].1);
         let Some(linked) = &self.linked else {
             let around = Around {
@@ -168,7 +208,7 @@ impl<'g> Together<'g> {
                 lookup: &|_| None,
                 known: None,
             };
-            return resolve_bodies(package, trees, around).map_err(unresolved);
+            return resolve_bodies(package, codes, trees, around).map_err(unresolved);
         };
         let members = self.members_of(at)?;
         let names = linked.names_in(context_of(package.graph())?.namespace);
@@ -177,7 +217,7 @@ impl<'g> Together<'g> {
             lookup: &|paths| names.lead_to(paths),
             known: None,
         };
-        let code = resolve_bodies(package, trees, around).map_err(unresolved);
+        let code = resolve_bodies(package, codes, trees, around).map_err(unresolved);
         names.finish()?;
         code
     }

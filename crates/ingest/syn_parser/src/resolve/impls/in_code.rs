@@ -116,6 +116,9 @@ impl InCode {
             packages: graphs.len(),
         };
         for (package, graph) in graphs.iter().enumerate() {
+            let codes = graph.graph.codes.iter().filter(|code| counts(code));
+            let codes: Vec<_> = codes.collect();
+            let owners: HashSet<AnyNodeId> = codes.iter().map(|code| code.owner.into()).collect();
             // Items of impls and traits are not in `items` themselves.
             let impls = graph.impls().iter();
             let impls = impls.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
@@ -123,10 +126,12 @@ impl InCode {
             let traits = traits.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
             let mut homes: HashMap<AnyNodeId, AnyNodeId> = HashMap::new();
             for (home, methods, consts) in impls.chain(traits) {
-                homes.extend(methods.iter().map(|node| (node.id.as_any(), home)));
-                homes.extend(consts.iter().map(|node| (node.id.as_any(), home)));
+                let methods = methods.iter().map(|node| node.id.as_any());
+                let own = methods.chain(consts.iter().map(|node| node.id.as_any()));
+                let own = own.filter(|id| owners.contains(id));
+                homes.extend(own.map(|id| (id, home)));
             }
-            for code in &graph.graph.codes {
+            for code in codes {
                 let owner = code.owner.into();
                 // A method can be left out where its impl is not.
                 let is_left_out = homes.contains_key(&owner) && without.contains(&owner);
@@ -532,6 +537,31 @@ impl<'a> Impls<'a> {
 
 /// Whether `of`, the type of `own`, is a struct, enum or union that stands beside it. An alias can lead outside, and a
 /// parameter can have the name of a type.
+/// Takes the code out of a graph, but for that which [`InCode`] reads. The graph can then still be asked for its impls, also by
+/// other packages, and the code, which is most of it, is gone when the caller has read it.
+pub fn take_codes(graph: &mut ParsedCodeGraph) -> Vec<Arc<Code>> {
+    let kept = graph.graph.codes.iter().filter(|code| counts(code));
+    let kept = kept.cloned().collect();
+    std::mem::replace(&mut graph.graph.codes, kept)
+}
+
+/// Whether [`InCode::add_code`] finds something in it.
+fn counts(code: &Code) -> bool {
+    let mut calls = code.macro_calls.iter();
+    let mut items = code.blocks.iter().flat_map(|(_, block)| &block.items);
+    matches!(code.root, Root::Unread)
+        || !code.unread.is_empty()
+        || code.attributes.iter().any(|one| one.is_open)
+        || calls.any(|(_, call)| can_make_impl(code, call))
+        || items.any(|item| {
+            let kind = &item.kind;
+            matches!(
+                kind,
+                ItemKind::Unread | ItemKind::Trait { .. } | ItemKind::Impl { .. }
+            )
+        })
+}
+
 fn is_of_block(code: &Code, block: &Block, own: &Item, of: TypeRefId) -> bool {
     let TypeRef::Path(path) = &code[of] else {
         return false;

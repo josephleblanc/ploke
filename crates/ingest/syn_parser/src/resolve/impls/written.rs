@@ -174,16 +174,18 @@ impl<'a> Impls<'a> {
             Meant::AtLeast(some) => (&some.found, some.gaps()),
         };
         let known = self.links.known;
-        let mut traits = self.own.iter().flat_map(|def| &def.of_trait);
-        let is_given = self.methods.has_foreign(name)
-            // What nobody has read can also be a trait of `std`. Then an impl of that trait can be meant.
-            || !matches!(ty, Ty::Item(..))
-                && traits.any(|of| matches!(of.key, TraitKey::Std(id) if known.declares_item(id, name)));
+        let has_name =
+            |of: &TraitKey| matches!(of, TraitKey::Std(id) if known.declares_item(*id, name));
+        let is_given = || {
+            self.methods.has_foreign(name)
+                // What nobody has read can also be a trait of `std`. Then an impl of that trait can be meant.
+                || !matches!(ty, Ty::Item(..)) && self.by_trait.keys().any(has_name)
+        };
         let can_hide = |gap: &Doubt| match gap {
             Doubt::NothingFits => false,
             // `Paths` is about one of the candidates. The others are about traits of other packages.
             Doubt::Paths(..) | Doubt::Names(_) | Doubt::ForeignTrait(_) | Doubt::ForeignType(_) => {
-                is_given
+                is_given()
             }
             _ => true,
         };

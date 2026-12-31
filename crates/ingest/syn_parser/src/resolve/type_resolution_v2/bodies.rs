@@ -273,9 +273,11 @@ impl<'r> Site<'r> {
 }
 
 /// The items that can have code and are not in `codes`.
-fn without_code(graph: &ParsedCodeGraph) -> Result<Vec<(BodyOwnerId, NoCode)>, SynParserError> {
-    let codes = graph.graph.codes.iter();
-    let known: HashSet<BodyOwnerId> = codes.map(|code| code.owner).collect();
+fn without_code(
+    graph: &ParsedCodeGraph,
+    codes: &[Arc<Code>],
+) -> Result<Vec<(BodyOwnerId, NoCode)>, SynParserError> {
+    let known: HashSet<BodyOwnerId> = codes.iter().map(|code| code.owner).collect();
     let mut found = Vec::new();
     // `has_text`: its code was there, so it is lost.
     let mut add = |id: BodyOwnerId, has_text: bool, why: Option<NoCode>| match why {
@@ -523,22 +525,24 @@ pub fn resolve_with<'g>(
         lookup: &|_| None,
         known,
     };
-    let code = resolve_bodies(&package, trees, around)?;
+    let code = resolve_bodies(&package, &graph.graph.codes, trees, around)?;
     Ok((types, code))
 }
 
-/// What the code of `package` names, where the types can come from other members of the workspace.
-pub fn resolve_bodies<'g: 'm, 'm>(
+/// What the code of `package` names, where the types can come from other members of the workspace. `codes` is all of its
+/// code: see `take_codes`.
+pub fn resolve_bodies<'g: 'm, 'c, 'm>(
     package: &Package<'g>,
+    codes: &'c [Arc<Code>],
     trees: &'g [ModuleTree],
     around: Around<'m, 'm>,
-) -> Result<CodeReport<'g>, SynParserError> {
+) -> Result<CodeReport<'c>, SynParserError> {
     let graph = package.graph();
     let index = GraphIndex::new(graph);
     let package: &Package<'m> = package;
-    let impls = match around.known {
-        Some(known) => package.impls_with(around.members, known)?,
-        None => package.impls(around.members)?,
+    let targets = match around.known {
+        Some(known) => package.with_std(around.members, known),
+        None => package.with_others(around.members),
     };
     let elsewhere = Elsewhere::new(around);
     let beside = Elsewhere::new(around).beside_library();
@@ -550,9 +554,9 @@ pub fn resolve_bodies<'g: 'm, 'm>(
     let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));
     let tables = Tables::read(&graphs);
 
-    let codes = &graph.graph.codes;
-    let mut all: Vec<Option<BodyReport>> = vec![None; codes.len()];
-    for (at, tree) in trees.iter().enumerate() {
+    let of_target = |at: usize| {
+        let tree = &trees[at];
+        let impls = targets.impls(at)?;
         let other;
         let names = match &resolver {
             Some(own) if library == Some(at) => own,
@@ -566,7 +570,7 @@ pub fn resolve_bodies<'g: 'm, 'm>(
             true => &elsewhere,
             false => &beside,
         };
-        let names = tables.names(names, &impls[at], elsewhere);
+        let names = tables.names(names, &impls, elsewhere);
         let mut found = uses_in_target(&names, codes)?;
         for (found, code) in found.iter_mut().zip(codes) {
             let module = names.names.containing_module(code.owner.into());
@@ -597,36 +601,47 @@ pub fn resolve_bodies<'g: 'm, 'm>(
                 }
             }
         }
-        for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
-            match (known, found) {
-                (Some(_), Some(_)) => {
-                    return Err(SynParserError::InternalState(format!(
-                        "{:?} is in two targets",
-                        code.owner
-                    )));
-                }
-                (
-                    known,
-                    Some(walk::Named {
-                        uses,
-                        locals,
-                        types,
-                    }),
-                ) => {
-                    *known = Some(BodyReport {
-                        owner: code.owner,
-                        uses,
-                        locals,
-                        types,
-                        code,
-                    })
-                }
-                (_, None) => {}
+        let members = match library == Some(at) {
+            true => Some(members_of(graph, &impls, elsewhere)?),
+            false => None,
+        };
+        let found = found.into_iter().enumerate();
+        let found = found.filter_map(|(at, found)| Some((at, found?)));
+        Ok::<_, SynParserError>((found.collect::<Vec<_>>(), members))
+    };
+    // Each needs its own impls, and those of all targets together much memory. So they are made on the threads that then read
+    // the code of the target, and are gone after it.
+    let of_targets = (0..trees.len()).into_par_iter().with_max_len(1);
+    let of_targets = of_targets.map(of_target);
+    let of_targets = parse_threads()?.install(|| of_targets.collect::<Result<Vec<_>, _>>())?;
+
+    let mut all: Vec<Option<BodyReport>> = vec![None; codes.len()];
+    let mut members = None;
+    for (found, of_library) in of_targets {
+        members = members.or(of_library);
+        for (at, found) in found {
+            let code = &codes[at];
+            let walk::Named {
+                uses,
+                locals,
+                types,
+            } = found;
+            let report = BodyReport {
+                owner: code.owner,
+                uses,
+                locals,
+                types,
+                code,
+            };
+            if all[at].replace(report).is_some() {
+                return Err(SynParserError::InternalState(format!(
+                    "{:?} is in two targets",
+                    code.owner
+                )));
             }
         }
     }
     types::share(all.iter_mut().flatten().map(|body| &mut body.types));
-    let members = library.map(|at| members_of(graph, &impls[at], &elsewhere));
     let bodies = all.into_iter().zip(codes).map(|(found, code)| {
         found.ok_or_else(|| {
             SynParserError::InternalState(format!("{:?} is in no target", code.owner))
@@ -635,8 +650,8 @@ pub fn resolve_bodies<'g: 'm, 'm>(
     Ok(CodeReport {
         bodies: bodies.collect::<Result<_, _>>()?,
 
-        without: without_code(graph)?,
+        without: without_code(graph, codes)?,
 
-        members: members.transpose()?.unwrap_or_default(),
+        members: members.unwrap_or_default(),
     })
 }

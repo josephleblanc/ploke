@@ -10,6 +10,7 @@
 use std::{
     borrow::Cow,
     collections::{BTreeMap, HashMap, HashSet},
+    sync::{Arc, RwLock},
 };
 
 use itertools::Itertools as _;
@@ -93,7 +94,7 @@ use crate::parser::expand::Builds;
 pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
-pub use in_code::Within;
+pub use in_code::{Within, take_codes};
 pub(crate) use known::READER;
 #[cfg(test)]
 pub(in crate::resolve) use known::tests::whole::WHOLE;
@@ -235,6 +236,8 @@ pub struct Impls<'a> {
     by_trait: HashMap<TraitKey, ByType>,
     /// Those of traits of other packages.
     outside: ByType,
+    /// Those of them that can be of a trait of `std`: see [`Self::outside_of`].
+    outside_of: RwLock<HashMap<StdId, Arc<ByType>>>,
     places: HashMap<ImplNodeId, usize>,
     /// The impls whose header can be about other types in another build.
     if_there: HashMap<ImplNodeId, OtherBuild>,
@@ -298,6 +301,19 @@ impl ByType {
 
     fn all(&self) -> impl Iterator<Item = ImplKey> {
         self.of_item.values().flatten().chain(&self.more).copied()
+    }
+
+    /// The impls for which `can_be` is true, in the same order.
+    fn only(&self, can_be: impl Fn(ImplKey) -> bool) -> Self {
+        let of_these = |all: &[ImplKey]| {
+            let all = all.iter().copied();
+            all.filter(|key| can_be(*key)).collect::<Vec<_>>()
+        };
+        let of_item = self.of_item.iter().map(|(id, all)| (*id, of_these(all)));
+        Self {
+            of_item: of_item.filter(|(_, all)| !all.is_empty()).collect(),
+            more: of_these(&self.more),
+        }
     }
 }
 
@@ -633,6 +649,55 @@ struct Target<'a> {
     scopes: scopes::Scopes<'a>,
 }
 
+/// A package among the members that it depends on.
+pub struct Targets<'m, 'a> {
+    own: &'m Member<'a>,
+    others: &'m [&'m Member<'a>],
+    /// See [`Member::items`], of all the others.
+    items: HashMap<Uuid, AnyNodeId>,
+    known: &'a known::Known,
+    /// See `Impls::release_doubt`.
+    doubt: Option<Doubt>,
+}
+
+impl<'m, 'a> Targets<'m, 'a> {
+    fn new(own: &'m Member<'a>, others: &'m [&'m Member<'a>], known: &'a known::Known) -> Self {
+        Self {
+            own,
+            others,
+            items: others.iter().flat_map(|member| member.items()).collect(),
+            known,
+            doubt: None,
+        }
+    }
+
+    fn all(&self) -> Result<Vec<Impls<'a>>, SynParserError> {
+        let targets = 0..self.own.targets.len();
+        targets.map(|at| self.impls(at)).collect()
+    }
+
+    /// The impls that the target at this position of the trees can use.
+    pub fn impls(&self, at: usize) -> Result<Impls<'a>, SynParserError> {
+        let own = self.own;
+        let is_library = own.library == Some(at);
+        let known = match is_library {
+            true => self.known,
+            false => self.known.beside(),
+        };
+        let library = own.library.filter(|_| !is_library);
+        let targets = [at].into_iter().chain(library);
+        let targets = targets.map(|at| (own, &own.targets[at]));
+        let others = self.others.iter();
+        let others = others.filter_map(|of| Some((*of, &of.targets[of.library?])));
+        let parts: Vec<_> = targets.chain(others).collect();
+        let mut impls = Impls::new(&parts, own.has_tests, &self.items, self.others, known)?;
+        impls.has_users = is_library;
+        impls.read_headers(&parts)?;
+        impls.release_doubt = self.doubt.clone();
+        Ok(impls)
+    }
+}
+
 /// The impls of every target of a package, in the order of `trees`.
 pub fn impls_of_trees<'a>(
     graph: &'a ParsedCodeGraph,
@@ -690,8 +755,13 @@ impl<'a> Member<'a> {
     /// through others. What the standard library has is taken from the record that the package was read with. Without one,
     /// ploke knows a part of that.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
+        self.with_others(others).all()
+    }
+
+    /// The same for one target at a time, since the impls of all of them need much memory.
+    pub fn with_others<'m>(&'m self, others: &'m [&'m Member<'a>]) -> Targets<'m, 'a> {
         if let Some(record) = self.record() {
-            return self.impls_with(others, record);
+            return Targets::new(self, others, &record.0);
         }
         let context = self.graph.crate_context.as_ref();
         let release = context.and_then(|context| context.release.as_deref());
@@ -700,11 +770,8 @@ impl<'a> Member<'a> {
             Some(_) => Some(Doubt::OtherRelease),
             None => Some(Doubt::UnknownRelease),
         };
-        let mut impls = self.impls_among(others, known::known())?;
-        for impls in &mut impls {
-            impls.release_doubt = doubt.clone();
-        }
-        Ok(impls)
+        let known = Targets::new(self, others, known::known());
+        Targets { doubt, ..known }
     }
 
     /// What the package was read with.
@@ -720,35 +787,16 @@ impl<'a> Member<'a> {
         others: &[&Member<'a>],
         std: &'a StdRecord,
     ) -> Result<Vec<Impls<'a>>, SynParserError> {
-        self.impls_among(others, &std.0)
+        self.with_std(others, std).all()
     }
 
-    fn impls_among(
-        &self,
-        others: &[&Member<'a>],
-        known: &'a known::Known,
-    ) -> Result<Vec<Impls<'a>>, SynParserError> {
-        let items = others.iter().flat_map(|member| member.items()).collect();
-        let members = others;
-        let library = self.library.map(|at| (self, &self.targets[at]));
-        let others = others
-            .iter()
-            .filter_map(|of| Some((*of, &of.targets[of.library?])));
-        let others: Vec<_> = others.collect();
-        let impls = self.targets.iter().enumerate().map(|(at, own)| {
-            let known = match self.library == Some(at) {
-                true => known,
-                false => known.beside(),
-            };
-            let library = library.filter(|_| self.library != Some(at));
-            let own = [(self, own)].into_iter().chain(library);
-            let parts: Vec<_> = own.chain(others.iter().copied()).collect();
-            let mut impls = Impls::new(&parts, self.has_tests, &items, members, known)?;
-            impls.has_users = self.library == Some(at);
-            impls.read_headers(&parts)?;
-            Ok(impls)
-        });
-        impls.collect()
+    /// [`Self::with_others`], where `std` says what the standard library has.
+    pub fn with_std<'m>(
+        &'m self,
+        others: &'m [&'m Member<'a>],
+        std: &'a StdRecord,
+    ) -> Targets<'m, 'a> {
+        Targets::new(self, others, &std.0)
     }
 
     pub fn graph(&self) -> &'a ParsedCodeGraph {
@@ -957,6 +1005,7 @@ impl<'a> Impls<'a> {
             own: Vec::new(),
             by_trait: HashMap::new(),
             outside: ByType::default(),
+            outside_of: RwLock::default(),
             places: HashMap::new(),
             if_there: HashMap::new(),
             unread: Unread::default(),
@@ -1250,7 +1299,8 @@ impl<'a> Impls<'a> {
     /// The impls of this package whose trait can be this one.
     fn own_of_trait(&self, key: &TraitKey) -> impl Iterator<Item = &ImplDef> {
         let own = self.by_trait.get(key).into_iter().flat_map(ByType::all);
-        self.of_one_trait(own, self.outside.all(), key)
+        let outside = self.outside_for(key, |all| all.all().collect());
+        own.chain(outside).map(|key| self.def(key))
     }
 
     /// The impls that can be the one of `key` for `ty`.
@@ -1261,7 +1311,8 @@ impl<'a> Impls<'a> {
         };
         let own = self.by_trait.get(key).into_iter();
         let own = own.flat_map(|own| own.about(ty));
-        let own = self.of_one_trait(own, self.outside.about(ty), key);
+        let outside = self.outside_for(key, |all| all.about(ty).collect());
+        let own = own.chain(outside).map(|key| self.def(key));
         let of_own = match key {
             TraitKey::Own(id) => Some(self.links.known.impls_of_own(*id, Some(ty))),
             _ => None,
@@ -1270,20 +1321,29 @@ impl<'a> Impls<'a> {
         own.chain(others).chain(of_own.into_iter().flatten())
     }
 
-    /// `own`, and those of `outside`, which have traits of other packages, that can be of `key`.
-    fn of_one_trait(
+    /// The impls of traits of other packages that can be of `key`, as `choose` takes them.
+    fn outside_for(
         &self,
-        own: impl Iterator<Item = ImplKey>,
-        outside: impl Iterator<Item = ImplKey>,
         key: &TraitKey,
-    ) -> impl Iterator<Item = &ImplDef> {
-        let of_std = match key {
-            TraitKey::Std(id) => Some(self.links.known.trait_of(*id)),
-            _ => None,
-        };
-        let outside = outside.map(|key| self.def(key));
-        let outside = outside.filter(move |def| of_std.is_none_or(|of| self.has_items_of(def, of)));
-        own.map(|key| self.def(key)).chain(outside)
+        choose: impl Fn(&ByType) -> Vec<ImplKey>,
+    ) -> Vec<ImplKey> {
+        match key {
+            TraitKey::Std(id) => choose(&self.outside_of(*id)),
+            _ => choose(&self.outside),
+        }
+    }
+
+    /// The impls of traits of other packages that can be of this one of `std`: [`Self::has_items_of`]. Code asks for the same
+    /// few traits very often, so each is compared once.
+    fn outside_of(&self, id: StdId) -> Arc<ByType> {
+        let made = self.outside_of.read().expect("no panic").get(&id).cloned();
+        made.unwrap_or_else(|| {
+            let of = self.links.known.trait_of(id);
+            let can_be = |key| self.has_items_of(self.def(key), of);
+            let made = Arc::new(self.outside.only(can_be));
+            let mut all = self.outside_of.write().expect("no panic");
+            all.entry(id).or_insert(made).clone()
+        })
     }
 
     /// Whether the impl can be of the trait `of` of `std`, which another package can pass on with a new name, as

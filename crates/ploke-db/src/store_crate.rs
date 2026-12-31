@@ -9,9 +9,8 @@ use ploke_transform::error::TransformError;
 #[cfg(feature = "body_uses")]
 use ploke_transform::transform::outdated_types;
 use ploke_transform::transform::{
-    CrateChange, CrateUpdate, compare_parsed_graph, compare_typed_graph,
-    compare_union_crate_and_structural_masks, has_neighbours, store_parsed_workspace,
-    stored_inputs_hash,
+    CrateChange, CrateUpdate, compare_parsed_graph, compare_union_crate_and_structural_masks,
+    has_neighbours, store_parsed_workspace, stored_inputs_hash,
 };
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::BuildFeatures;
@@ -56,8 +55,7 @@ impl Database {
         &self,
         workspace: ParsedWorkspace,
     ) -> Result<Vec<CrateChange>, TransformError> {
-        store_parsed_workspace(self, workspace, |graph, trees, typed| {
-            let update = compare_typed_graph(self, graph, trees, typed)?;
+        store_parsed_workspace(self, workspace, |update| {
             self.write_update(update, |update| update.write_unlinked(self))
         })
     }
