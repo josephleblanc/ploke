@@ -1,0 +1,248 @@
+# PROVISIONAL, as `forbidden.txt` is. What `reach-rustc` takes for known where there is no more Rust code to read, or where the walk stops
+# on purpose. The test for a line is the same: could this stop the loop? Rust 1.101.0 for x86-64 Linux.
+#
+# What is not here is `can't tell`, never harmless. A wrong line hides what a function reaches, so each group has its reason.
+# Most reasons for C functions are those of `proposed-harmless.txt`, where each name is explained.
+#
+#   [std C harmless], [std C door], [std C panic]   C functions, for the calls that `std` makes. It chooses what it hands them
+#   [C harmless], [C door]                          the same for every other package. Those hand on what they are given, so fewer are here
+#   [passes]                                        Rust functions that are not entered, by path, with all below
+#   [given]                                         traits and modules whose functions, as values, count only for the one who makes them
+#   [direct]                                        functions that run only what the one who calls them made
+#   [panic]                                         the same, and the answer says "can panic"
+#   [assembly]                                      functions with assembly inside that was looked at
+#
+# `syscall:<number>` is `syscall` with that number. `package::*` is all C functions that this package declares.
+
+[std C harmless]
+# Memory of this program. Too much of it is outside of this list, like an endless loop.
+malloc calloc realloc posix_memalign aligned_alloc free memcmp bcmp strlen strnlen memcpy memmove memset memchr memrchr mmap64 munmap mprotect
+__tls_get_addr __errno_location __dso_handle pthread_key_create pthread_key_delete pthread_setspecific pthread_getspecific __cxa_thread_atexit_impl
+# Ask something.
+clock_gettime getpid getppid gettid getuid pthread_self getenv environ getcwd gethostname sysconf getauxval gnu_get_libc_version sched_getaffinity
+getrandom __xpg_strerror_r gai_strerror pthread_getattr_np pthread_attr_init pthread_attr_destroy pthread_attr_getguardsize pthread_attr_getstack
+dlsym dl_iterate_phdr isatty getpwuid_r
+# Read files, or work with what is open already. Opening to write is the door.
+# `write` is also `println!`: whoever starts a child has to limit its output, or it can fill the disk.
+stat64 lstat64 fstat64 fstatat64 statx readlink realpath opendir fdopendir readdir64 closedir dirfd read readv pread64 preadv lseek64
+close dup fcntl ioctl poll pipe2 fsync fdatasync write writev pwrite64 pwritev copy_file_range sendfile64 splice flock
+# Wait. Without end is possible, as with an endless loop.
+pthread_join clock_nanosleep nanosleep pause sched_yield waitpid waitid pidfd_getpid syscall:202
+syscall:434 syscall:186 syscall:318 syscall:332 syscall:295 syscall:296 syscall:326 syscall:275
+# Write down how a thread will start. The start is the door.
+pthread_attr_setstacksize pthread_setname_np pthread_detach
+# `std` sets its own functions for a broken pipe and a full stack at the start.
+sigemptyset sigaddset sigaction signal sigaltstack
+# An open connection. Opening it is the door.
+freeaddrinfo __res_init getpeername getsockname getsockopt socketpair send sendto sendmsg recv recvfrom recvmsg shutdown setsockopt
+# Calculate.
+__extendhfsf2 __powidf2 __truncsfhf2 __udivti3 acos acosf acosh acoshf asin asinf asinh asinhf atan atan2 atan2f atanf atanh atanhf cbrt cbrtf ceil
+cos cosf cosh coshf erf erff erfc erfcf exp exp2 exp2f expf expm1 expm1f fdim fdimf floor fma fmaf fmod fmodf hypot hypotf lgamma_r lgammaf_r log
+log10 log10f log1p log1pf log2 log2f logf pow powf round roundf sin sinf sinh sinhf tan tanf tanh tanhf tgamma tgammaf trunc truncf
+
+[std C panic]
+# `std` ends the process where nothing else is left: a count of references that overflows, a panic in a drop. A call from outside of `std` is a
+# door by its name (`std::process::abort`).
+abort intrinsic:abort intrinsic:abort_immediate
+__rust_start_panic __rust_panic_cleanup panic_impl __rust_foreign_exception __rust_drop_panic
+_Unwind_RaiseException _Unwind_Resume _Unwind_DeleteException _Unwind_SetGR _Unwind_SetIP _Unwind_Backtrace _Unwind_FindEnclosingFunction
+_Unwind_GetCFA _Unwind_GetDataRelBase _Unwind_GetIP _Unwind_GetIPInfo _Unwind_GetLanguageSpecificData _Unwind_GetRegionStart _Unwind_GetTextRelBase
+
+[std C door]
+open64 openat64 ftruncate64 mkdir mkdirat mkfifo unlink unlinkat rmdir rename renameat renameat2 linkat symlink chmod fchmod fchmodat chown fchown
+lchown futimens utimensat chroot chdir setenv unsetenv fork execvp posix_spawnp pidfd_spawnp kill killpg setuid setgid setgroups setpgid setsid
+dup2 exit _exit pthread_create socket connect bind listen accept4 getaddrinfo syscall:424 syscall:316
+
+[C harmless]
+malloc calloc realloc posix_memalign aligned_alloc free memcmp bcmp strlen strnlen memcpy memmove memset memchr memrchr __errno_location
+clock_gettime getpid getppid gettid getuid geteuid getgid getegid pthread_self sysconf getauxval sched_getaffinity isatty
+syscall:202 syscall:186 syscall:318 getpwuid_r strerror_r __xpg_strerror_r read close poll sqrt sqrtf
+pthread_mutex_init pthread_mutex_lock pthread_mutex_trylock pthread_mutex_unlock pthread_mutex_destroy pthread_atfork
+flock # locks an open file. It can wait without end, as a loop can
+# Checksums and regular expressions. They work on memory that they are given.
+blake3::* onig_sys::*
+# Encryption, and questions to the processor about what it can do.
+ring::*
+# Work with an `epoll` that is open, and wait for it.
+epoll_ctl epoll_wait
+# Reads from an open connection.
+recv
+# The text of an error of OpenSSL, and a number for a place to keep something. `OPENSSL_init_ssl` is not here: it reads a file of settings,
+# and that can name libraries to load.
+ERR_get_error_all ERR_get_error_line_data ERR_lib_error_string ERR_reason_error_string ERR_func_error_string X509_verify_cert_error_string
+CRYPTO_get_ex_new_index
+# Give memory of OpenSSL back.
+SSL_CTX_free SSL_free X509_free X509_STORE_free EVP_PKEY_free BIO_meth_free BIO_free_all X509_VERIFY_PARAM_free
+# SQLite, once a database is open.
+sqlite3_close sqlite3_busy_handler sqlite3_errcode sqlite3_errmsg sqlite3_finalize sqlite3_step sqlite3_column_count sqlite3_column_name
+sqlite3_bind_blob sqlite3_reset sqlite3_column_blob sqlite3_column_bytes sqlite3_column_int64
+# The allocator of `std`. Another one in editable code is refused.
+__rust_alloc __rust_dealloc __rust_realloc __rust_alloc_zeroed __rust_no_alloc_shim_is_unstable_v2
+
+[C door]
+open open64 openat openat64 creat ftruncate ftruncate64 mkdir mkdirat mkfifo unlink unlinkat rmdir rename renameat renameat2 link linkat symlink
+symlinkat chmod fchmod fchmodat chown fchown lchown utimensat futimens chroot chdir fchdir setenv unsetenv putenv fork vfork execv execve execvp
+posix_spawn posix_spawnp kill killpg tgkill raise setuid setgid setpgid setsid setrlimit setrlimit64 prlimit dup2 dup3 exit _exit abort
+sqlite3_open sqlite3_open_v2 sqlite3_exec sqlite3_prepare_v2 # SQL can open more files: `ATTACH`
+pthread_create clone socket connect bind listen accept accept4 getaddrinfo mount umount system popen dlopen sigaction signal
+
+[C harmless]
+# Functions of the compiler. Those that follow a pointer need `unsafe`: in editable code that is refused, and in packages it is trusted.
+# only calculate on values
+intrinsic:select_unpredictable intrinsic:sqrt intrinsic:powi intrinsic:sin intrinsic:cos intrinsic:powf intrinsic:exp intrinsic:exp2
+intrinsic:log intrinsic:log10 intrinsic:log2 intrinsic:fma intrinsic:fmuladd intrinsic:floor intrinsic:ceil intrinsic:trunc
+intrinsic:round_ties_even intrinsic:round intrinsic:fadd_algebraic intrinsic:fsub_algebraic intrinsic:fmul_algebraic intrinsic:fdiv_algebraic
+intrinsic:frem_algebraic intrinsic:integer_min intrinsic:integer_max intrinsic:ctpop intrinsic:ctlz intrinsic:cttz intrinsic:bswap
+intrinsic:bitreverse intrinsic:three_way_compare intrinsic:add_with_overflow intrinsic:sub_with_overflow intrinsic:mul_with_overflow
+intrinsic:carrying_mul_add intrinsic:rotate_left intrinsic:rotate_right intrinsic:wrapping_add intrinsic:wrapping_sub intrinsic:wrapping_mul
+intrinsic:saturating_add intrinsic:saturating_sub intrinsic:carryless_mul intrinsic:discriminant_value intrinsic:black_box
+intrinsic:minimum_number_nsz_f16 intrinsic:minimum_number_nsz_f32 intrinsic:minimum_number_nsz_f64 intrinsic:minimum_number_nsz_f128
+intrinsic:minimumf16 intrinsic:minimumf32 intrinsic:minimumf64 intrinsic:minimumf128 intrinsic:maximum_number_nsz_f16
+intrinsic:maximum_number_nsz_f32 intrinsic:maximum_number_nsz_f64 intrinsic:maximum_number_nsz_f128 intrinsic:maximumf16 intrinsic:maximumf32
+intrinsic:maximumf64 intrinsic:maximumf128 intrinsic:fabs intrinsic:copysignf16 intrinsic:copysignf32 intrinsic:copysignf64
+intrinsic:copysignf128 intrinsic:simd_insert intrinsic:simd_extract intrinsic:simd_splat intrinsic:simd_add intrinsic:simd_sub intrinsic:simd_mul
+intrinsic:simd_carryless_mul intrinsic:simd_and intrinsic:simd_or intrinsic:simd_xor intrinsic:simd_as intrinsic:simd_neg intrinsic:simd_fabs
+intrinsic:simd_minimum_number_nsz intrinsic:simd_maximum_number_nsz intrinsic:simd_eq intrinsic:simd_ne intrinsic:simd_lt intrinsic:simd_le
+intrinsic:simd_gt intrinsic:simd_ge intrinsic:simd_shuffle intrinsic:simd_saturating_add intrinsic:simd_saturating_sub
+intrinsic:simd_reduce_add_ordered intrinsic:simd_reduce_add_unordered intrinsic:simd_reduce_mul_ordered intrinsic:simd_reduce_mul_unordered
+intrinsic:simd_reduce_all intrinsic:simd_reduce_any intrinsic:simd_reduce_max intrinsic:simd_reduce_min intrinsic:simd_reduce_and
+intrinsic:simd_reduce_or intrinsic:simd_reduce_xor intrinsic:simd_bitmask intrinsic:simd_select intrinsic:simd_select_bitmask
+intrinsic:simd_bswap intrinsic:simd_bitreverse intrinsic:simd_ctlz intrinsic:simd_ctpop intrinsic:simd_cttz intrinsic:simd_ceil
+intrinsic:simd_floor intrinsic:simd_round intrinsic:simd_round_ties_even intrinsic:simd_trunc intrinsic:simd_fsqrt intrinsic:simd_fma
+intrinsic:simd_relaxed_fma intrinsic:simd_fsin intrinsic:simd_fcos intrinsic:simd_fexp intrinsic:simd_fexp2 intrinsic:simd_flog10
+intrinsic:simd_flog2 intrinsic:simd_flog
+# calculate on values, but with a wrong value anything may happen. They need `unsafe`
+intrinsic:unreachable intrinsic:assume intrinsic:fadd_fast intrinsic:fsub_fast intrinsic:fmul_fast intrinsic:fdiv_fast intrinsic:frem_fast
+intrinsic:float_to_int_unchecked intrinsic:ctlz_nonzero intrinsic:cttz_nonzero intrinsic:disjoint_bitor intrinsic:exact_div
+intrinsic:unchecked_div intrinsic:unchecked_rem intrinsic:unchecked_shl intrinsic:unchecked_shr intrinsic:unchecked_add intrinsic:unchecked_sub
+intrinsic:unchecked_mul intrinsic:unchecked_funnel_shl intrinsic:unchecked_funnel_shr intrinsic:simd_insert_dyn intrinsic:simd_extract_dyn
+intrinsic:simd_div intrinsic:simd_rem intrinsic:simd_shl intrinsic:simd_shr intrinsic:simd_funnel_shl intrinsic:simd_funnel_shr
+intrinsic:simd_cast
+# say something about a type, or about how the program was built
+intrinsic:assert_inhabited intrinsic:assert_zero_valid intrinsic:assert_mem_uninitialized_valid intrinsic:caller_location intrinsic:needs_drop
+intrinsic:ptr_guaranteed_cmp intrinsic:is_val_statically_known intrinsic:ub_checks intrinsic:overflow_checks intrinsic:size_of intrinsic:align_of
+intrinsic:offset_of intrinsic:field_offset intrinsic:variant_count intrinsic:type_name intrinsic:field_representing_type_actual_type_id
+intrinsic:field_representing_type_name intrinsic:field_representing_type_offset intrinsic:type_id intrinsic:type_id_type_of intrinsic:type_id_eq
+intrinsic:type_id_vtable intrinsic:type_id_is_signed intrinsic:type_id_array_len intrinsic:type_id_element_ty intrinsic:type_id_size_of
+intrinsic:type_id_variants intrinsic:type_id_variant_name intrinsic:type_id_variant_non_exhaustive intrinsic:type_id_fields
+intrinsic:type_id_non_exhaustive intrinsic:type_id_generics intrinsic:type_id_field_representing_type intrinsic:type_id_points_to
+intrinsic:type_id_points_mutably intrinsic:type_id_function_ptr
+# hints and fences for the processor, and `forget`, which leaves a drop out
+intrinsic:atomic_fence intrinsic:atomic_singlethreadfence intrinsic:prefetch_read_data intrinsic:prefetch_write_data
+intrinsic:prefetch_read_instruction intrinsic:prefetch_write_instruction intrinsic:codeview_annotation intrinsic:cold_path intrinsic:forget
+intrinsic:return_address
+# make a pointer from another one, and do not follow it. The harm comes where it is read or written
+intrinsic:offset intrinsic:arith_offset intrinsic:slice_get_unchecked intrinsic:ptr_mask intrinsic:ptr_offset_from
+intrinsic:ptr_offset_from_unsigned intrinsic:aggregate_raw_ptr intrinsic:ptr_metadata intrinsic:simd_arith_offset intrinsic:simd_cast_ptr
+intrinsic:simd_expose_provenance
+# makes pointers from numbers
+intrinsic:simd_with_exposed_provenance
+# read through a pointer
+intrinsic:atomic_load intrinsic:volatile_load intrinsic:unaligned_volatile_load intrinsic:read_via_copy intrinsic:raw_eq intrinsic:compare_bytes
+intrinsic:vtable_size intrinsic:vtable_align intrinsic:size_of_val intrinsic:align_of_val intrinsic:va_arg intrinsic:va_copy intrinsic:va_end
+intrinsic:simd_gather intrinsic:simd_masked_load
+# write through a pointer. With a wrong one any value of this program can change, also a function pointer. As safe `std` calls them they write
+intrinsic:atomic_cxchg intrinsic:atomic_cxchgweak intrinsic:atomic_store intrinsic:atomic_xchg intrinsic:atomic_xadd intrinsic:atomic_xsub
+intrinsic:atomic_and intrinsic:atomic_nand intrinsic:atomic_or intrinsic:atomic_xor intrinsic:atomic_max intrinsic:atomic_min
+intrinsic:atomic_umin intrinsic:atomic_umax intrinsic:volatile_copy_nonoverlapping_memory intrinsic:volatile_copy_memory
+intrinsic:volatile_set_memory intrinsic:volatile_store intrinsic:unaligned_volatile_store intrinsic:write_via_move intrinsic:nontemporal_store
+intrinsic:typed_swap_nonoverlapping intrinsic:copy_nonoverlapping intrinsic:copy intrinsic:write_bytes intrinsic:simd_scatter
+intrinsic:simd_masked_store intrinsic:write_box_via_move
+# run a function that they are given. It counts where it is given
+intrinsic:contract_check_requires intrinsic:contract_check_ensures
+# only while compiling, or in tests of the compiler
+intrinsic:rustc_peek intrinsic:const_allocate intrinsic:const_deallocate intrinsic:const_make_global
+# Run a function that they are given. It counts where it is given.
+intrinsic:catch_unwind intrinsic:const_eval_select
+# Instructions of the processor behind `std::arch`. All that change more than a value need `unsafe`.
+llvm.*
+
+[given]
+# Traits whose `dyn` counts only for the one who makes it. Each needs a reason why it does not matter who gets it.
+# Behind a `Formatter`: the place that a text goes to. A `Display` of ours is handed one, writes its text, and does not choose the place.
+core::fmt::Write
+# The functions behind a `JobRef`, all `fn(*const ())` like those of a `Waker`. The field is private, and only rayon's own threads call it.
+# Who makes a job, with `join`, `spawn` or a parallel iterator, is charged with all of it.
+rayon_core::job::Job
+# The table of a task of tokio: `poll`, `schedule`, `dealloc` and so on. The module is private, and only tokio calls through the table. Who
+# holds a `Waker` or a handle can make a task run once more or end it, which happens anyway. Who spawns it is charged with all it does.
+tokio::runtime::task::raw
+
+[direct]
+# These run a function that the one who calls them made on the spot, and that one is charged with it. Nothing is kept for later.
+# `Once::call_once` and `call_once_force` are the only two that call this one.
+std::sys::sync::once::futex::Once::call
+# Turns a path into a text of C and runs `&|text| ..` on it. Every call in `std` writes the closure right there.
+std::sys::helpers::small_c_string::run_path_with_cstr
+std::sys::helpers::small_c_string::run_with_cstr
+std::sys::helpers::small_c_string::run_with_cstr_stack
+std::sys::helpers::small_c_string::run_with_cstr_allocating
+std::sys::fs::with_native_path
+# The same in `once_cell`, called only by `OnceCell::initialize` and `wait`.
+once_cell::imp::initialize_or_wait
+
+[passes]
+# Read files. All open with the flag for reading only.
+std::fs::File::open
+std::fs::File::open_buffered
+std::fs::read
+std::fs::read_to_string
+std::fs::read_dir
+std::os::unix::fs::MediaDirsExt
+# Before `main`: if input or output is closed, `/dev/null` takes its place.
+std::sys::pal::unix::init
+# Random numbers for the start of a `HashMap`, from `/dev/urandom` on old systems.
+std::sys::random::linux::hashmap_random_keys
+# Read how many processors a container may use.
+std::thread::available_parallelism
+
+# Deletes the file that it made itself. Making one is a door (`tempfile`).
+end of tempfile::file::TempPath
+end of tempfile::dir::TempDir
+# Random numbers from the system, and the same files as `std`.
+getrandom::getrandom
+getrandom::getrandom_uninit
+getrandom::fill
+getrandom::fill_uninit
+# Counts who has a handle of a task, and ends the program at 2^63 of them, as `Arc` does. No memory is large enough for that.
+tokio::runtime::task::state::State::ref_inc
+crossbeam_channel::counter::Sender::acquire
+crossbeam_channel::counter::Receiver::acquire
+bytes::bytes::owned_clone
+bytes::bytes::shallow_clone_arc
+bytes::bytes_mut::increment_shared
+# Asks how wide the terminal is. `ioctl` by itself can do much more, so it is not in the list for packages.
+terminal_size::unix::terminal_size_using_fd
+# `OpenOptions::new().read(true).open(..)`, and no other flag.
+iana_time_zone::platform::openwrt::etc_config_system
+same_file::unix::Handle::from_path
+# Searches bytes, with the fastest of its own functions for this processor. It keeps the choice as a plain address, which hides it here.
+memchr::arch::x86_64::memchr
+# Starts OpenSSL, always in the same way. That reads a file of settings, which can name libraries to load. The variable that says where it
+# is and the disk are doors, so editable code cannot choose what is in it.
+openssl_sys::openssl::init
+
+[assembly]
+# Empty: only a comment for the assembler, so that the compiler does not move a load.
+zmij::to_decimal_fast
+zmij::write_significand
+compact_str::repr::ensure_read
+
+[panic]
+# These get the error as `dyn Debug` from the function of `std` that calls them, and that one is charged with its text.
+core::result::unwrap_failed
+# Ends the program if rayon itself panics.
+end of rayon_core::unwind::AbortIfPanic
+# What runs when code panics: a message to the terminal, by a hook that only protected code may set (`std::panic::set_hook` is a door).
+core::panicking
+std::panicking::panic_handler
+std::panicking::begin_panic
+std::panicking::panic_with_hook
+std::panicking::resume_unwind
+alloc::alloc::handle_alloc_error
+alloc::raw_vec::handle_error
+
+# Pointers to functions, as parameters and result, that code calls though the whole program makes none. Without a line here that is "can't
+# tell", as it can mean that the tool overlooked where one is made. As soon as somebody makes one, it is followed as any other.
+[never made]
+fn clap::Command, clap::Command      # `Command::defer`, which ploke does not call, puts one into `Command::deferred`

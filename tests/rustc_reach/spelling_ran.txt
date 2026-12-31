@@ -1,0 +1,52 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+raw_name_calls	door	door; main; start; start2
+raw_name_hides_a_glob	door	door; go; main; start
+raw_call_beside_a_glob	door	door; go; main; start
+raw_method_hides_a_trait	door	L::go; door; main; start
+raw_module	door	door; m::go; main; start
+raw_import	door	door; l::go; main; start
+name_in_two_forms_of_unicode	door	café; door; main; start
+method_in_two_forms_of_unicode	door	L::café; door; main; start
+variable_in_two_forms_of_unicode	door	door; main; start
+raw_name_in_another_package	door	main; start
+raw_name_hides_a_glob_of_another_package	door	main; start
+raw_name_hides_another_package	door	door; ext::go; m::call; main; start
+unicode_name_hides_a_glob_of_another_package	door	main; start
+raw_function_in_a_block	door	door; main; start; start::go
+raw_import_in_a_block	door	door; l::go; main; start
+raw_rename_of_an_import	door	door; l::it; main; start
+raw_type_hides_a_glob	door	L::go; door; main; start
+raw_alias_hides_a_glob	door	door; l::L::go; main; start
+raw_constant_hides_a_glob	door	door; main; start
+raw_static_hides_a_glob	door	door; main; q::quiet; start
+raw_name_hides_the_prelude	door	door; drop; main; start
+raw_name_by_self	door	door; go; main; start
+raw_name_by_super	door	a::b::call; a::go; door; main; start
+raw_variable_hides_a_function	door	door; main; start
+raw_parameter_hides_a_function	door	call; door; main; start
+raw_module_hides_a_glob	door	door; m::go; main; start
+raw_macro	door	door; main; start
+raw_trait_method_for_a_type	door	<L as T>::go; door; main; start
+raw_field_with_a_function	door	door; main; start
+raw_trait_hides_a_glob	door	door; main; start
+raw_file_of_a_module	door	door; m::go; main; start
+unicode_import_hides_a_glob	door	door; l::café; main; start
+unicode_function_in_a_block	door	door; main; start; start::café
+unicode_variable_hides_a_function	door	door; main; start
+unicode_type_hides_a_glob	door	café::go; door; main; start
+unicode_macro	door	door; main; start
+unicode_method_of_a_trait	door	<L as T>::café; door; main; start
+raw_type_called_like_a_number	door	<n::u32 as std::ops::Add>::add; door; main; start; sum
+raw_type_beside_code_called_like_a_number	door	<u32 as std::ops::Add>::add; door; main; start; sum
+raw_import_called_like_a_number	door	<n::L as std::ops::Add>::add; door; main; start; sum
+raw_alias_called_like_a_number	door	<L as std::ops::Add>::add; door; main; start; sum
+raw_parameter_called_like_a_number	door	<L as std::ops::Neg>::neg; door; flip::<L>; main; start
+raw_module_called_like_a_built_in_type	door	door; main; start; str::len
+raw_word_for_a_number	door	<u32 as std::ops::Add>::add; door; main; start; sum
+raw_reference_alias	door	<L as std::ops::Deref>::deref; door; main; start; take
+raw_trait_with_bound	door	<L as T>::go; call::<L>; door; main; start
+raw_block_type_called_like_a_number	door	<start::u32 as std::ops::Add>::add; door; main; start; start::sum
+unicode_import_in_a_block	door	door; l::café; main; start
+raw_module_in_a_block	door	door; main; start; start::m::go
+raw_crate_name	door	main; start

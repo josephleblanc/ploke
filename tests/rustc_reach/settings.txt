@@ -1,0 +1,86 @@
+Programs in which `Cargo.toml`, `.cargo/config.toml` or a build script says which of two functions exists. Each opens a door from
+`start`. The form is that of `cases.txt`.
+
+== cfg_of_the_cargo_config
+--- src/main.rs
+#![allow(dead_code, unused)]
+#[cfg(loud)] fn go() { door() } #[cfg(not(loud))] fn go() {} fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- .cargo/config.toml
+[build]
+rustflags = ["--cfg", "loud"]
+
+== cfg_of_the_target_in_the_cargo_config
+--- src/main.rs
+#![allow(dead_code, unused)]
+#[cfg(loud)] fn go() { door() } #[cfg(not(loud))] fn go() {} fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- .cargo/config.toml
+[target.'cfg(unix)']
+rustflags = ["--cfg=loud"]
+
+== cfg_of_a_build_script
+--- src/main.rs
+#![allow(dead_code, unused)]
+#[cfg(loud)] fn go() { door() } #[cfg(not(loud))] fn go() {} fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- build.rs
+fn main() { println!("cargo:rustc-cfg=loud"); }
+
+== profile_without_debug_assertions
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[profile.dev]
+debug-assertions = false
+[workspace]
+--- src/main.rs
+#![allow(dead_code, unused)]
+#[cfg(not(debug_assertions))] fn go() { door() } #[cfg(debug_assertions)] fn go() {} fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== profile_in_the_cargo_config
+--- src/main.rs
+#![allow(dead_code, unused)]
+#[cfg(not(debug_assertions))] fn go() { door() } #[cfg(debug_assertions)] fn go() {} fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- .cargo/config.toml
+[profile.dev]
+debug-assertions = false
+
+== profile_with_abort
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[profile.dev]
+panic = "abort"
+[workspace]
+--- src/main.rs
+#![allow(dead_code, unused)]
+#[cfg(panic = "abort")] fn go() { door() } #[cfg(panic = "unwind")] fn go() {} fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== profile_of_the_package
+--- Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[profile.dev.package.app]
+debug-assertions = false
+[workspace]
+--- src/main.rs
+#![allow(dead_code, unused)]
+#[cfg(not(debug_assertions))] fn go() { door() } #[cfg(debug_assertions)] fn go() {} fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

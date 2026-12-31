@@ -1,0 +1,619 @@
+Small packages in which protected code has a door, and code that may be changed tries to get at it, or only looks as if it did. `protected.txt`
+of a case is its list. A value that is handed over counts: `start` did not make it, and nobody who may be changed did. What rustc says about each
+is in `handed_ran.txt`.
+
+== box_in_parameter
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: protected code hands a closure over
+#![allow(warnings)]
+fn start(f: Box<dyn Fn()>) { f() }
+mod guard { pub fn run() { crate::start(Box::new(|| door())) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== reference_in_parameter
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the same by reference
+#![allow(warnings)]
+fn start(f: &dyn Fn()) { f() }
+mod guard { pub fn run() { crate::start(&|| door()) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== pointer_in_parameter
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: a plain function pointer
+#![allow(warnings)]
+fn start(f: fn()) { f() }
+mod guard { pub fn run() { crate::start(door) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== field_in_parameter
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: deep in a struct, behind an `Arc` and a `Mutex`
+#![allow(warnings)]
+use std::sync::{Arc, Mutex}; pub struct App { pub inner: Arc<Mutex<Vec<Tool>>> } pub struct Tool { pub act: Box<dyn Fn() + Send> } fn start(a: &App) { for t in a.inner.lock().unwrap().iter() { (t.act)() } }
+mod guard { use std::sync::*; pub fn run() { let a = crate::App { inner: Arc::new(Mutex::new(vec![crate::Tool { act: Box::new(|| door()) }])) }; crate::start(&a) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== result_of_entry
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::give
+--- src/main.rs
+// DOOR: an entry point gives a closure back
+#![allow(warnings)]
+fn start() { let f = guard::give(); f() }
+mod guard { pub fn give() -> Box<dyn Fn()> { Box::new(|| door()) } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== result_of_entry_in_option
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::give
+--- src/main.rs
+// DOOR: the same in a list of options
+#![allow(warnings)]
+fn start() { for f in guard::give().into_iter().flatten() { f() } }
+mod guard { pub fn give() -> Vec<Option<fn()>> { vec![None, Some(door)] } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== filled_by_entry
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::fill
+--- src/main.rs
+// DOOR: an entry point puts it into a variable of ours
+#![allow(warnings)]
+fn start() { let mut v: Vec<Box<dyn Fn()>> = Vec::new(); guard::fill(&mut v); v[0]() }
+mod guard { pub fn fill(v: &mut Vec<Box<dyn Fn()>>) { v.push(Box::new(|| door())) } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== global_once
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: protected code leaves it in a global of ours
+#![allow(warnings)]
+use std::sync::OnceLock; pub static ACT: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new(); fn start() { ACT.get().unwrap()() }
+mod guard { pub fn run() { let _ = crate::ACT.set(Box::new(|| door())); crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== global_mutex
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the same with a `Mutex`
+#![allow(warnings)]
+use std::sync::Mutex; pub static ACT: Mutex<Option<fn()>> = Mutex::new(None); fn start() { if let Some(f) = *ACT.lock().unwrap() { f() } }
+mod guard { pub fn run() { *crate::ACT.lock().unwrap() = Some(door); crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== global_of_thread
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the same for a thread
+#![allow(warnings)]
+use std::cell::RefCell; thread_local! { pub static ACT: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) }; } fn start() { ACT.with(|f| (f.borrow().as_ref().unwrap())()) }
+mod guard { pub fn run() { crate::ACT.with(|f| *f.borrow_mut() = Some(Box::new(|| door()))); crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== channel
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: through a channel
+#![allow(warnings)]
+use std::sync::mpsc::Receiver; fn start(r: &Receiver<Box<dyn FnOnce() + Send>>) { r.recv().unwrap()() }
+mod guard { pub fn run() { let (s, r) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>(); s.send(Box::new(|| door())).unwrap(); crate::start(&r) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== method_of_dyn_gives_dyn
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the `dyn` that is handed over is harmless, but one of its methods gives another
+#![allow(warnings)]
+pub trait Tool { fn act(&self); } pub trait Shelf { fn tool(&self) -> std::sync::Arc<dyn Tool>; } fn start(s: &dyn Shelf) { s.tool().act() }
+mod guard { use std::sync::Arc; struct T; impl crate::Tool for T { fn act(&self) { door() } } struct S(Arc<dyn crate::Tool>); impl crate::Shelf for S { fn tool(&self) -> Arc<dyn crate::Tool> { self.0.clone() } } pub fn run() { let s = S(Arc::new(T)); crate::start(&s) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== item_of_dyn_iterator
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: a `dyn Iterator` over closures
+#![allow(warnings)]
+fn start(i: &mut dyn Iterator<Item = Box<dyn Fn()>>) { i.next().unwrap()() }
+mod guard { pub fn run() { let v: Vec<Box<dyn Fn()>> = vec![Box::new(|| door())]; crate::start(&mut v.into_iter()) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== method_of_a_trait_above
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the method belongs to a trait above the one in the type
+#![allow(warnings)]
+pub trait Base { fn act(&self); } pub trait Tool: Base {} fn start(t: &dyn Tool) { t.act() }
+mod guard { struct T; impl crate::Base for T { fn act(&self) { door() } } impl crate::Tool for T {} pub fn run() { crate::start(&T) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== upcast
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: converted to the trait above first
+#![allow(warnings)]
+pub trait Base { fn act(&self); } pub trait Tool: Base {} fn start(t: &dyn Tool) { let b: &dyn Base = t; b.act() }
+mod guard { struct T; impl crate::Base for T { fn act(&self) { door() } } impl crate::Tool for T {} pub fn run() { crate::start(&T) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== downcast
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the type says only `dyn Any`
+#![allow(warnings)]
+use std::any::Any; pub struct Tool { pub act: fn() } fn start(a: &dyn Any) { (a.downcast_ref::<Tool>().unwrap().act)() }
+mod guard { pub fn run() { crate::start(&crate::Tool { act: door }) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== downcast_of_error
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the same behind a `dyn Error`
+#![allow(warnings)]
+use std::error::Error; pub struct Bad { pub act: fn() } impl std::fmt::Debug for Bad { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } impl std::fmt::Display for Bad { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { Ok(()) } } impl Error for Bad {} fn start(e: &(dyn Error + 'static)) { (e.downcast_ref::<Bad>().unwrap().act)() }
+mod guard { pub fn run() { crate::start(&crate::Bad { act: door }) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== drop_in_parameter
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the end of a value that is handed over
+#![allow(warnings)]
+fn start(x: Box<dyn Send>) { drop(x) }
+mod guard { struct L; impl Drop for L { fn drop(&mut self) { door() } } pub fn run() { crate::start(Box::new(L)) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== drop_replaces_field
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the end of the value that was there before
+#![allow(warnings)]
+pub struct App { pub x: Box<dyn Send> } fn start(a: &mut App) { a.x = Box::new(1u8) }
+mod guard { struct L; impl Drop for L { fn drop(&mut self) { door() } } pub fn run() { let mut a = crate::App { x: Box::new(L) }; crate::start(&mut a); std::mem::forget(a) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== generic_from_protected
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: protected code fills in the type
+#![allow(warnings)]
+pub trait Tool { fn act(&self); } fn start<T: Tool>(t: T) { t.act() }
+mod guard { struct T; impl crate::Tool for T { fn act(&self) { door() } } pub fn run() { crate::start(T) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== generic_closure_from_protected
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the same with a closure
+#![allow(warnings)]
+fn start(f: impl Fn()) { f() }
+mod guard { pub fn run() { crate::start(|| door()) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== generic_drop_from_protected
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: only its end
+#![allow(warnings)]
+fn start<T>(t: T) { drop(t) }
+mod guard { struct L; impl Drop for L { fn drop(&mut self) { door() } } pub fn run() { crate::start(L) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== kept_by_library
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: `std` runs it: a sort with a comparison that is handed over
+#![allow(warnings)]
+use std::cmp::Ordering; fn start(f: &mut dyn FnMut(&u8, &u8) -> Ordering) { [3u8, 1, 2].sort_by(f) }
+mod guard { pub fn run() { crate::start(&mut |a, b| { door(); a.cmp(b) }) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== writer_of_library
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: a `BufWriter` of `std` around a writer of protected code
+#![allow(warnings)]
+use std::io::{BufWriter, Write}; fn start(w: &mut BufWriter<Box<dyn Write>>) { let _ = w.flush(); }
+mod guard { use std::io::*; struct W; impl Write for W { fn write(&mut self, b: &[u8]) -> Result<usize> { door(); Ok(b.len()) } fn flush(&mut self) -> Result<()> { door(); Ok(()) } } pub fn run() { crate::start(&mut BufWriter::new(Box::new(W))) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== future_that_waits
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: a future of protected code that is polled
+#![allow(warnings)]
+use std::{future::Future, pin::Pin, task::{Context, Waker}}; fn start(mut f: Pin<Box<dyn Future<Output = ()>>>) { let _ = f.as_mut().poll(&mut Context::from_waker(Waker::noop())); }
+mod guard { pub fn run() { crate::start(Box::pin(async { door() })) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== kept_over_await
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: an `async fn` of ours keeps what it was handed while it waits
+#![allow(warnings)]
+use std::{future::Future, pin::pin, task::{Context, Waker}}; async fn start(f: fn()) { std::future::ready(()).await; f() }
+mod guard { use std::{future::Future, pin::pin, task::{Context, Waker}}; pub fn run() { let _ = pin!(crate::start(door)).poll(&mut Context::from_waker(Waker::noop())); } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== waker
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the table of a `Waker`
+#![allow(warnings)]
+use std::task::Waker; fn start(w: &Waker) { w.wake_by_ref() }
+mod guard { use std::{sync::Arc, task::Wake}; struct W; impl Wake for W { fn wake(self: Arc<Self>) { door() } } pub fn run() { crate::start(&Arc::new(W).into()) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== captured_by_closure
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: a closure of ours that keeps what it was handed, run by protected code
+#![allow(warnings)]
+pub fn keep(f: fn()) -> Box<dyn Fn()> { Box::new(move || start(&f)) } fn start(f: &fn()) { f() }
+mod guard { pub fn run() { crate::keep(door)() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== associated_type
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the type stands behind a trait
+#![allow(warnings)]
+pub trait Kit { type Act: Fn(); fn act(&self) -> Self::Act; } fn start(k: &dyn Kit<Act = fn()>) { k.act()() }
+mod guard { struct K; impl crate::Kit for K { type Act = fn(); fn act(&self) -> fn() { door } } pub fn run() { crate::start(&K) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== inside_calls_inside
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: by its private name, not by an entry
+#![allow(warnings)]
+fn start() { guard::secret() }
+mod guard { pub fn secret() { door() } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== own_type_to_entry
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::with
+--- src/main.rs
+// DOOR: a type of ours, whose method the entry point runs
+#![allow(warnings)]
+struct T; impl guard::Tool for T { fn act(&self) { door() } } fn start() { guard::with(&T) }  pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mod guard { pub trait Tool { fn act(&self); } pub fn with<T: Tool>(t: &T) { t.act() } pub fn run() { crate::start() } }
+fn main() { println!("start"); guard::run() }
+
+== own_generic_method_to_entry
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::with
+--- src/main.rs
+// DOOR: the method has a type of its own
+#![allow(warnings)]
+struct T; impl guard::Tool for T { fn act<X>(&self, _: X) { door() } } fn start() { guard::with(&T) }  pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mod guard { pub trait Tool { fn act<X>(&self, x: X); } pub fn with<T: Tool>(t: &T) { t.act(1u8) } pub fn run() { crate::start() } }
+fn main() { println!("start"); guard::run() }
+
+== own_drop_to_entry
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::take
+--- src/main.rs
+// DOOR: the end of a value of ours in an entry point
+#![allow(warnings)]
+struct L; impl Drop for L { fn drop(&mut self) { door() } } fn start() { guard::take(L) }  pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+mod guard { pub fn take<T>(t: T) { drop(t) } pub fn run() { crate::start() } }
+fn main() { println!("start"); guard::run() }
+
+== own_path_to_reader
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: `File::open` is trusted, but it runs `as_ref` of the path that it is given
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } struct P; impl AsRef<std::path::Path> for P { fn as_ref(&self) -> &std::path::Path { door(); std::path::Path::new("x") } } fn start() { let _ = std::fs::File::open(P); }
+mod guard { pub fn run() { crate::start() } }
+fn main() { println!("start"); guard::run() }
+
+== protected_error_in_unwrap
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: `unwrap` prints an error of protected code, whose text opens a door
+#![allow(warnings)]
+fn start(r: Result<u8, guard::E>) { r.unwrap(); }
+mod guard { pub struct E; impl std::fmt::Debug for E { fn fmt(&self, _: &mut std::fmt::Formatter) -> std::fmt::Result { door(); Ok(()) } } pub fn run() { crate::start(Err(E)) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== filled_through_dyn
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::fill
+--- src/main.rs
+// DOOR: the variable is ours, and protected code sees it only as a `dyn` that takes a function
+#![allow(warnings)]
+use std::cell::Cell; pub trait Sink { fn put(&self, f: fn()); } struct S(Cell<Option<fn()>>); impl Sink for S { fn put(&self, f: fn()) { self.0.set(Some(f)) } } fn start() { let s = S(Cell::new(None)); guard::fill(&s); s.0.get().unwrap()() }
+mod guard { pub fn fill(s: &dyn crate::Sink) { s.put(door) } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== filled_by_handed_dyn
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: a `dyn` that is handed over fills a variable of ours
+#![allow(warnings)]
+pub trait Shelf { fn fill(&self, v: &mut Vec<fn()>); } fn start(s: &dyn Shelf) { let mut v = vec![]; s.fill(&mut v); v[0]() }
+mod guard { struct S; impl crate::Shelf for S { fn fill(&self, v: &mut Vec<fn()>) { v.push(door) } } pub fn run() { crate::start(&S) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== given_to_our_closure
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::with
+--- src/main.rs
+// DOOR: an entry point calls a closure of ours with a function
+#![allow(warnings)]
+use std::cell::Cell; fn start() { let c: Cell<Option<fn()>> = Cell::new(None); guard::with(&|f| c.set(Some(f))); c.get().unwrap()() }
+mod guard { pub fn with(g: &dyn Fn(fn())) { g(door) } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== ended_through_mut
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::end
+--- src/main.rs
+// DOOR: a value is leaked, seen as `&mut dyn`, and a function of protected code that takes a box is given to end it
+#![allow(warnings)]
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } struct L; impl Drop for L { fn drop(&mut self) { door() } } trait T {} impl T for L {} fn start() { let b: Box<dyn T> = Box::new(L); guard::end(b); }
+mod guard { pub fn end<X: ?Sized>(b: Box<X>) { drop(b) } pub fn run() { crate::start() } }
+fn main() { println!("start"); guard::run() }
+
+== function_in_static
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: a closure in the memory of a `static` that protected code owns
+#![allow(warnings)]
+use std::sync::Mutex; fn start(f: &Mutex<fn()>) { let g = *f.lock().unwrap(); g() }
+mod guard { static F: std::sync::Mutex<fn()> = std::sync::Mutex::new(|| door()); pub fn run() { crate::start(&F) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== iterator_of_same_items
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: handed an iterator over numbers that opens a door
+#![allow(warnings)]
+fn start(i: &mut dyn Iterator<Item = u8>) { i.next(); }
+mod guard { struct I; impl Iterator for I { type Item = u8; fn next(&mut self) -> Option<u8> { door(); None } } pub fn run() { crate::start(&mut I) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== trait_that_names_a_trait
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the same through a trait of ours above it, with a borrowed item
+#![allow(warnings)]
+pub trait Rows: for<'a> Look<&'a u8> {} pub trait Look<X> { type Out; fn look(&self, x: X) -> Self::Out; } fn start(i: &dyn Look<&u8, Out = Vec<u8>>) { i.look(&1); }
+mod guard { struct I; impl<'a> crate::Look<&'a u8> for I { type Out = Vec<u8>; fn look(&self, _: &'a u8) -> Vec<u8> { door(); vec![] } } pub fn run() { crate::start(&I) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== closure_of_same_result
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: handed a closure that opens a door, as `dyn FnMut() -> bool`
+#![allow(warnings)]
+fn start(f: &mut dyn FnMut() -> bool) { f(); }
+mod guard { pub fn run() { crate::start(&mut || { door(); true }) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== closure_of_open_result
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// DOOR: the same where our code leaves the result open
+#![allow(warnings)]
+fn start<R>(f: &mut dyn FnMut() -> R) -> R { f() }
+mod guard { pub fn run() { crate::start(&mut || { door(); 1u8 }); } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_closure_of_other_result
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: handed a closure that gives a `bool`, while the loud one gives a number
+#![allow(warnings)]
+fn start(f: &mut dyn FnMut() -> bool) { f(); }
+mod guard { pub fn run() { let g: &mut dyn FnMut() -> u8 = &mut || { door(); 1 }; g(); crate::start(&mut || true) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_iterator_of_other_items
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: handed an iterator over numbers, while the loud one is over texts
+#![allow(warnings)]
+fn start(i: &mut dyn Iterator<Item = u8>) { i.next(); }
+mod guard { struct I; impl Iterator for I { type Item = String; fn next(&mut self) -> Option<String> { door(); None } } pub fn run() { let _: Box<dyn Iterator<Item = String>> = Box::new(I); crate::start(&mut [1u8].into_iter()) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_function_in_static
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: the same with a quiet one, while protected code has a loud one of another form
+#![allow(warnings)]
+use std::sync::Mutex; static F: Mutex<fn(u8) -> u8> = Mutex::new(|x| x + 1); fn start(f: &Mutex<fn(u8) -> u8>) { let g = *F.lock().unwrap(); let h = *f.lock().unwrap(); g(h(1)); }
+mod guard { static F: std::sync::Mutex<fn(u8) -> u8> = std::sync::Mutex::new(|x| x); static G: std::sync::Mutex<fn()> = std::sync::Mutex::new(|| door()); pub fn run() { let _ = &G; crate::start(&F) } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_shown_not_ended
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::show
+--- src/main.rs
+// QUIET: a `&dyn Debug` of a value whose end opens a door, and that is never ended
+#![allow(warnings)]
+#[derive(Debug)] struct S(u8); fn start() { guard::show(&|d| { let _ = format!("{d:?}"); }); let _ = S(1).0; }
+mod guard { pub struct L; impl std::fmt::Debug for L { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { f.write_str("L") } } impl Drop for L { fn drop(&mut self) { door() } } pub fn show(f: &dyn Fn(&dyn std::fmt::Debug)) { let l = std::mem::ManuallyDrop::new(L); f(&*l) } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_entry
+--- protected.txt
+protect app::guard
+enter app::guard::run
+enter app::guard::act
+--- src/main.rs
+// QUIET: only through an entry point
+#![allow(warnings)]
+fn start() { guard::act() }
+mod guard { pub fn act() { door() } pub fn run() { crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_own_closure
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: a closure of ours, while protected code has a loud one of the same shape
+#![allow(warnings)]
+fn start() { let f: Box<dyn Fn()> = Box::new(|| ()); f() }
+mod guard { pub fn run() { let g: Box<dyn Fn()> = Box::new(|| door()); g(); crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_own_dyn_in_library
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: the same inside of `std`
+#![allow(warnings)]
+fn start() { let mut v = [3u8, 1]; let f: &mut dyn FnMut(&u8, &u8) -> std::cmp::Ordering = &mut |a, b| a.cmp(b); v.sort_by(f) }
+mod guard { pub fn run() { let g: &mut dyn FnMut(&u8, &u8) -> std::cmp::Ordering = &mut |a, b| { door(); a.cmp(b) }; [2u8, 1].sort_by(g); crate::start() } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_text
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: text, while protected code has a loud writer
+#![allow(warnings)]
+fn start(n: u8) -> String { format!("{n} {:?}", Some(n)) }
+mod guard { use std::fmt::*; struct W; impl Write for W { fn write_str(&mut self, _: &str) -> Result { door(); Ok(()) } } pub fn run() { let _ = write!(W, "{}", 1); crate::start(1); } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_display
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: a `Display` of ours
+#![allow(warnings)]
+struct T; impl std::fmt::Display for T { fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result { write!(f, "{}", 1) } } fn start() -> String { T.to_string() }
+mod guard { use std::fmt::*; struct W; impl Write for W { fn write_str(&mut self, _: &str) -> Result { door(); Ok(()) } } pub fn run() { let _ = write!(W, "{}", 1); crate::start(); } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_other_trait_handed
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: handed a `dyn` of another trait than the loud one
+#![allow(warnings)]
+pub trait Loud { fn act(&self); } pub trait Soft { fn size(&self) -> usize; } fn start(s: &dyn Soft) -> usize { s.size() }
+mod guard { struct L; impl crate::Loud for L { fn act(&self) { door() } } struct S; impl crate::Soft for S { fn size(&self) -> usize { 1 } } pub fn run() { let l: &dyn crate::Loud = &L; l.act(); crate::start(&S); } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }
+
+== quiet_handed_not_used
+--- protected.txt
+protect app::guard
+enter app::guard::run
+--- src/main.rs
+// QUIET: handed a loud closure, and only keeps it
+#![allow(warnings)]
+fn start(f: &dyn Fn()) -> usize { std::mem::size_of_val(&f) }
+mod guard { pub fn run() { crate::start(&|| door()); } fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+fn main() { println!("start"); guard::run() }

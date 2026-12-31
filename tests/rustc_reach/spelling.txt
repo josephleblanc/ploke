@@ -1,0 +1,433 @@
+Programs with one name in two spellings: `r#go` is `go` for rustc, and `é` is one letter, also if it is written as `e` with an
+accent (NFC). Each opens a door from `start`. The form is that of `cases.txt`.
+
+== raw_name_calls
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn r#start2() { door() } fn start() { start2() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_name_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn go() {} } use q::*; fn r#go() { door() } fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_call_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn go() {} } use q::*; fn go() { door() } fn start() { r#go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_method_hides_a_trait
+--- src/main.rs
+#![allow(dead_code, unused)]
+struct L; trait T { fn go(&self) {} } impl T for L {} impl L { fn r#go(&self) { door() } } fn start() { L::go(&L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_module
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn go() {} } use q::*; mod r#m { pub fn go() { crate::door() } } fn start() { m::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_import
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn go() {} } mod l { pub fn go() { crate::door() } } use q::*; use l::r#go; fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== name_in_two_forms_of_unicode
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn café() {} } use q::*; fn café() { door() } fn start() { café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== method_in_two_forms_of_unicode
+--- src/main.rs
+#![allow(dead_code, unused)]
+struct L; trait T { fn café(&self) {} } impl T for L {} impl L { fn café(&self) { door() } } fn start() { L::café(&L) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== variable_in_two_forms_of_unicode
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn café() {} fn start() { let café = door; café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_name_in_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ext"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code, unused)]
+use ext::q::*; use ext::go; fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/src/lib.rs
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } pub mod q { pub fn go() {} } pub fn r#go() { door() }
+
+== raw_name_hides_a_glob_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ext"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code, unused)]
+fn start() { ext::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/src/lib.rs
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } mod q { pub fn go() {} } pub use q::*; pub fn r#go() { door() }
+
+== raw_name_hides_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ext"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code, unused)]
+mod r#ext { pub fn go() { crate::door() } } mod m { pub fn call() { use crate::*; ext::go() } } fn start() { m::call() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/src/lib.rs
+pub fn go() {}
+
+== unicode_name_hides_a_glob_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "ext"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code, unused)]
+fn start() { ext::café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- ext/src/lib.rs
+pub fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); } mod q { pub fn café() {} } pub use q::*; pub fn café() { door() }
+
+== raw_function_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn go() {} fn start() { fn r#go() { door() } go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_import_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod l { pub fn go() { crate::door() } } fn go() {} fn start() { use l::r#go; go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_rename_of_an_import
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod l { pub fn it() { crate::door() } } mod q { pub fn go() {} } use q::*; use l::it as r#go; fn start() { go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_type_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub struct L; impl L { pub fn go() {} } } use q::*; struct r#L; impl L { fn go() { door() } } fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_alias_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub struct L; impl L { pub fn go() {} } } mod l { pub struct L; impl L { pub fn go() { crate::door() } } } use q::*; type r#L = l::L; fn start() { L::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_constant_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn quiet() {} pub const F: fn() = quiet; } use q::*; const r#F: fn() = door; fn start() { F() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_static_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn quiet() {} pub static F: fn() = quiet; } use q::*; static r#F: fn() = door; fn start() { F() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_name_hides_the_prelude
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn r#drop(_: u8) { door() } fn start() { drop(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_name_by_self
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn go() {} } use q::*; fn r#go() { door() } fn start() { self::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_name_by_super
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod a { mod q { pub fn go() {} } use q::*; fn r#go() { crate::door() } pub mod b { pub fn call() { super::go() } } } fn start() { a::b::call() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_variable_hides_a_function
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn go() {} fn start() { let r#go = door; go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_parameter_hides_a_function
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn go() {} fn call(r#go: fn()) { go() } fn start() { call(door) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_module_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub mod m { pub fn go() {} } } use q::*; mod r#m { pub fn go() { crate::door() } } fn start() { m::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_macro
+--- src/main.rs
+#![allow(dead_code, unused)]
+macro_rules! m { () => {} } macro_rules! r#m { () => { door() } } fn start() { m!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_trait_method_for_a_type
+--- src/main.rs
+#![allow(dead_code, unused)]
+trait T { fn go() {} } struct L; impl T for L { fn r#go() { door() } } fn start() { <L as T>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_field_with_a_function
+--- src/main.rs
+#![allow(dead_code, unused)]
+struct S { r#f: fn() } fn start() { let s = S { f: door }; (s.f)() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_trait_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub trait T { fn go() {} } impl T for u8 {} } use q::*; trait r#T { fn go() { door() } } impl T for u8 {} fn start() { <u8 as T>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_file_of_a_module
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod r#m; mod q { pub mod m { pub fn go() {} } } use q::*; fn start() { m::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/m.rs
+pub fn go() { crate::door() }
+
+== unicode_import_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub fn café() {} } mod l { pub fn café() { crate::door() } } use q::*; use l::café; fn start() { café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== unicode_function_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn café() {} fn start() { fn café() { door() } café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== unicode_variable_hides_a_function
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn café() {} fn start() { let café = door; café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== unicode_type_hides_a_glob
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod q { pub struct café; impl café { pub fn go() {} } } use q::*; struct café; impl café { fn go() { door() } } fn start() { café::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== unicode_macro
+--- src/main.rs
+#![allow(dead_code, unused)]
+macro_rules! café { () => {} } macro_rules! café { () => { door() } } fn start() { café!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== unicode_method_of_a_trait
+--- src/main.rs
+#![allow(dead_code, unused)]
+trait T { fn café() {} } struct L; impl T for L { fn café() { door() } } fn start() { <L as T>::café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_type_called_like_a_number
+--- src/main.rs
+#![allow(dead_code, unused)]
+#![allow(non_camel_case_types)]
+mod n { #[derive(Clone, Copy)] pub struct r#u32 ; impl std::ops::Add for u32 { type Output = u32; fn add(self, _: u32) -> u32 { crate::door(); self } } } use n::u32; fn sum(a: u32, b: u32) -> u32 { a + b } fn start() { sum(u32, u32); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_type_beside_code_called_like_a_number
+--- src/main.rs
+#![allow(dead_code, unused)]
+#![allow(non_camel_case_types)]
+#[derive(Clone, Copy)] pub struct r#u32 ; impl std::ops::Add for u32 { type Output = u32; fn add(self, _: u32) -> u32 { crate::door(); self } } fn sum(a: u32, b: u32) -> u32 { a + b } fn start() { sum(u32, u32); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_import_called_like_a_number
+--- src/main.rs
+#![allow(dead_code, unused)]
+#![allow(non_camel_case_types)]
+mod n { #[derive(Clone, Copy)] pub struct L; impl std::ops::Add for L { type Output = L; fn add(self, _: L) -> L { crate::door(); self } } } use n::L as r#u32; fn sum(a: u32, b: u32) -> u32 { a + b } fn start() { sum(n::L, n::L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_alias_called_like_a_number
+--- src/main.rs
+#![allow(dead_code, unused)]
+#![allow(non_camel_case_types)]
+#[derive(Clone, Copy)] struct L; impl std::ops::Add for L { type Output = L; fn add(self, _: L) -> L { door(); self } } type r#u32 = L; fn sum(a: u32, b: u32) -> u32 { a + b } fn start() { sum(L, L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_parameter_called_like_a_number
+--- src/main.rs
+#![allow(dead_code, unused)]
+#![allow(non_camel_case_types)]
+struct L; impl std::ops::Neg for L { type Output = L; fn neg(self) -> L { door(); self } } fn flip<r#i32: std::ops::Neg>(a: i32) -> i32::Output { -a } fn start() { flip(L); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_module_called_like_a_built_in_type
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod r#str { pub fn len() { crate::door() } } fn start() { str::len() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_word_for_a_number
+--- src/main.rs
+#![allow(dead_code, unused)]
+#![allow(non_camel_case_types)]
+#[derive(Clone, Copy)] struct u32; impl std::ops::Add for u32 { type Output = u32; fn add(self, _: u32) -> u32 { door(); self } } fn sum(a: r#u32, b: r#u32) -> r#u32 { a + b } fn start() { sum(u32, u32); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_reference_alias
+--- src/main.rs
+#![allow(dead_code, unused)]
+type r#R = &'static u8; struct L; impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &1 } } fn take(_: R) {} static X: L = L; fn start() { take(&X) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_trait_with_bound
+--- src/main.rs
+#![allow(dead_code, unused)]
+trait r#T { fn go(); } struct L; impl T for L { fn go() { door() } } fn call<X: T>() { X::go() } fn start() { call::<L>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_block_type_called_like_a_number
+--- src/main.rs
+#![allow(dead_code, unused)]
+#![allow(non_camel_case_types)]
+fn start() { #[derive(Clone, Copy)] pub struct r#u32 ; impl std::ops::Add for u32 { type Output = u32; fn add(self, _: u32) -> u32 { crate::door(); self } } fn sum(a: u32, b: u32) -> u32 { a + b } sum(u32, u32); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== unicode_import_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod l { pub fn café() { crate::door() } } fn café() {} fn start() { use l::café; café() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_module_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused)]
+mod m { pub fn go() {} } fn start() { mod r#m { pub fn go() { crate::door() } } m::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== raw_crate_name
+--- src/main.rs
+#![allow(dead_code, unused)]
+fn start() { r#std::process::Command::new("true"); println!("DOOR") }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

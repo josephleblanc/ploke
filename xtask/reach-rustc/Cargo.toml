@@ -1,0 +1,15 @@
+[package]
+name = "reach-rustc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Which functions can reach what `xtask/reach/forbidden.txt` names, said by rustc's own types"
+
+# Not a member of ploke's workspace: it links the inside of the compiler (`rustc-dev`), which nothing in ploke may need.
+[workspace]
+
+[package.metadata.rust-analyzer]
+rustc_private = true
+
+[profile.dev]
+opt-level = 1

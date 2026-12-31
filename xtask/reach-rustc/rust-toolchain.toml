@@ -1,0 +1,5 @@
+# The same release as ploke. The inside of rustc changes with each one: a new release means work here.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rust-src", "rustc-dev", "llvm-tools", "clippy", "rustfmt"]

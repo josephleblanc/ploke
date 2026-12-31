@@ -1,0 +1,9 @@
+# Case, whether it runs the door, and its own functions that rustc compiles into it. Made by
+# `cargo xtask compare-rustc --record-reach`
+cfg_of_the_cargo_config	door	door; go; main; start
+cfg_of_the_target_in_the_cargo_config	door	door; go; main; start
+cfg_of_a_build_script	door	door; go; main; start
+profile_without_debug_assertions	door	door; go; main; start
+profile_in_the_cargo_config	door	door; go; main; start
+profile_with_abort	door	door; go; main; start
+profile_of_the_package	door	door; go; main; start
