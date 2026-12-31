@@ -466,7 +466,17 @@ impl<'s, 'a> Solver<'s, 'a> {
                 true
             }
             (Ty::Var(var), other) | (other, Ty::Var(var)) => {
-                let other = self.resolve(other);
+                let mut other = self.resolve(other);
+                if self.numbers.contains_key(var)
+                    && let Ty::Assoc(of) = &other
+                {
+                    match self.value_of(of)? {
+                        AssocValue::Known(ty) => other = self.resolve(&ty),
+                        // `T::Item` is a type of its own here, and no number.
+                        AssocValue::Fixed | AssocValue::None => return Ok(false),
+                        AssocValue::Unknown(_) => {}
+                    }
+                }
                 if let Some(is_float) = self.numbers.get(var)
                     && !can_be_number(&other, *is_float)
                 {

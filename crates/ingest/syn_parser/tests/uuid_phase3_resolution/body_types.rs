@@ -525,10 +525,17 @@ let d = { if lamp.on {} 1u8 }; // d: u8",
 
 /// What ploke says about each expression in the code of `go` that is written as `wanted`.
 fn types_of(output: &ParserOutput, text: &str, wanted: &str) -> Vec<String> {
+    types_in(output, ("go", text), wanted)
+}
+
+/// The same for the function with this name.
+fn types_in(output: &ParserOutput, (name, text): (&str, &str), wanted: &str) -> Vec<String> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
     let mut functions = graph.functions().iter();
-    let go = functions.find(|node| node.name() == "go").expect("`fn go`");
+    let go = functions
+        .find(|node| node.name() == name)
+        .expect("the function");
     let all = reports(output);
     let report = all.iter().find(|one| one.owner == go.id.into());
     let report = report.expect("the code of `go`");
@@ -919,4 +926,124 @@ macro_rules! lamp { () => { pub struct Lamp; } }
 fn go() { mod inner { lamp!(); #[derive(Debug)] pub enum Out { One } } let own = inner::Out::One; }";
     let output = parse_in("2021", text);
     assert_eq!(types_of(&output, text, "lamp!()"), ["()"]);
+}
+
+/// The types of these pieces of functions in `text`, which rustc accepts.
+#[track_caller]
+fn check_types(text: &str, expected: &[(&str, &str, &str)]) {
+    let text = format!("#![allow(warnings)]\n{text}");
+    assert!(is_accepted(&text), "{text}");
+    let output = parse_in("2021", &text);
+    for (name, piece, ty) in expected {
+        let found = types_in(&output, (name, &text), piece);
+        assert_eq!(found.join(" and "), *ty, "{piece}");
+    }
+}
+
+/// `{ stop() }` is converted to the type of the other arm, but not `{ stop(); }`.
+#[test]
+fn a_block_that_ends_in_a_never_is_converted() {
+    let text = "\
+fn stop() -> ! { loop {} }
+fn go(on: bool) {
+    let all = if on { 1usize } else { stop() };
+    let more = match on { true => { stop() } false => 'a' };
+    let last = if on { true } else { stop(); };
+}";
+    let expected = [
+        ("go", "{ stop() }", "usize and char"),
+        ("go", "{ stop(); }", "!"),
+    ];
+    check_types(text, &expected);
+}
+
+/// The one impl that fits a number says which one it is, also if the number gets to the goal later.
+#[test]
+fn an_impl_says_which_number_it_is() {
+    let text = "\
+struct Code; struct Wide(u64);
+impl TryFrom<u16> for Code { type Error = u8; fn try_from(_: u16) -> Result<Code, u8> { Ok(Code) } }
+impl<'a> TryFrom<&'a str> for Code { type Error = u8; fn try_from(_: &'a str) -> Result<Code, u8> { Ok(Code) } }
+trait Made<T> { fn made(t: T) -> Self; }
+impl Made<u64> for Wide { fn made(a: u64) -> Wide { Wide(a) } }
+impl<T> Made<T> for T { fn made(t: T) -> T { t } }
+fn status<T>(t: T) where T: TryInto<Code>, <T as TryInto<Code>>::Error: Into<u32> {}
+fn go() { let n = 200; status(n); let m = 7; let w = Wide::made(m); }";
+    check_types(text, &[("go", "200", "u16"), ("go", "7", "u64")]);
+}
+
+/// A bound of `T::Item` says nothing about a number.
+#[test]
+fn a_type_of_a_bound_is_no_number() {
+    let text = "\
+trait Shape { fn on(self) -> Self; }
+impl Shape for u8 { fn on(self) -> u8 { self } }
+impl Shape for u16 { fn on(self) -> u16 { self } }
+fn same<T: Shape>(t: T) -> T { t }
+fn go<I: Iterator>(all: I) -> u16 where I::Item: Shape { let one = same(5); one }";
+    check_types(text, &[("go", "5", "u16"), ("go", "same(5)", "u16")]);
+}
+
+/// What is expected of an expression says nothing about a part that is converted later: each call keeps its own type.
+#[test]
+fn an_expected_type_without_a_size_is_only_a_hint() {
+    let text = "\
+use std::{cell::RefCell, future::Future, pin::Pin, rc::Rc};
+trait Shape {} struct Lamp; impl Shape for Lamp {}
+struct Own<A, T: ?Sized>(A, T);
+impl<A, T> Own<A, T> { fn new(a: A, t: T) -> Self { Own(a, t) } }
+fn boxed<T>(t: T) -> Box<T> { loop {} }
+fn pinned<T>(t: T) -> Pin<Box<T>> { loop {} }
+fn counted<T>(t: T) -> Rc<RefCell<T>> { loop {} }
+fn one() -> Box<Own<u8, dyn Shape>> { boxed(Own::new(1, Lamp)) }
+fn two() -> Rc<RefCell<dyn Shape>> { counted(Lamp) }
+fn three() -> Box<Own<u16, dyn Shape>> { boxed(Own(2, Lamp)) }
+fn four() -> Pin<Box<dyn Shape>> { pinned(Lamp) }
+fn five() -> Pin<Box<dyn Future<Output = u8>>> { pinned(async { 1 }) }
+fn six<'a>(own: Pin<&'a mut Lamp>) -> Pin<&'a mut dyn Shape> { own }";
+    let expected = [
+        ("one", "Own::new(1, Lamp)", "Own<u8, Lamp>"),
+        ("two", "counted(Lamp)", "Rc<RefCell<Lamp>>"),
+        ("three", "Own(2, Lamp)", "Own<u16, Lamp>"),
+        ("four", "pinned(Lamp)", "Pin<Box<Lamp>>"),
+        ("five", "pinned(async { 1 })", "? async block"),
+    ];
+    check_types(text, &expected);
+}
+
+/// If one argument is written, the others have their defaults. If none is, each is open.
+#[test]
+fn a_missing_argument_has_its_default_after_a_written_one() {
+    let text = "\
+struct Own<A, B = u32>(A, B);
+impl<A: Default, B: Default> Own<A, B> { fn new() -> Self { Own(A::default(), B::default()) } fn set(&mut self, b: B) {} }
+fn go() { let mut own = Own::<_>::new(); own.0 = 'a'; own.set(7); }
+fn other() { let mut own = Own::new(); own.0 = 'a'; own.set(9); }";
+    let expected = [
+        ("go", "7", "u32"),
+        ("other", "9", "i32"),
+        ("go", "Own::<_>::new()", "Own<char, u32>"),
+    ];
+    check_types(text, &expected);
+}
+
+/// The last field of a struct can lead to the struct itself.
+#[test]
+fn a_struct_that_has_itself_inside_has_an_end() {
+    let text = "\
+struct Node<T> { of: T, all: Vec<Node<T>> }
+struct Leaf { all: Vec<Leaf> }
+fn boxed<T>(t: T) -> Box<T> { loop {} }
+fn new<T>() -> T { loop {} }
+fn go() -> Box<Node<u8>> { let leaf: Box<Leaf> = boxed(new()); let own = boxed(new()); let more: Box<Node<u8>> = own; boxed(new()) }
+fn other() -> Box<Node<u8>> { let all = Vec::new(); let own = boxed(Node { of: new(), all }); own }";
+    let expected = [
+        (
+            "go",
+            "boxed(new())",
+            "Box<Leaf> and Box<Node<u8>> and Box<Node<u8>>",
+        ),
+        ("other", "new()", "u8"),
+    ];
+    check_types(text, &expected);
 }

@@ -119,7 +119,7 @@ pub(super) struct KnownType {
     path: String,
     pub(super) home: Home,
     params: Vec<Param>,
-    /// What the type asks of its parameters. The file does not say it.
+    /// What the type asks of its parameters. The file only says which of them are `Sized`.
     asks: Vec<Goal>,
     /// `type Result<T> = result::Result<T, io::Error>`
     alias: Option<Ty>,
@@ -656,6 +656,7 @@ impl KnownType {
 
     /// The same, where `missing` says what the parameters after `args` are.
     pub(super) fn with_missing(&self, mut args: Vec<Arg>, missing: Missing) -> Option<Ty> {
+        let missing = missing.after(args.len());
         for param in self.params.iter().skip(args.len()) {
             if missing == Missing::Default && param.default.is_some() {
                 break;
@@ -677,6 +678,19 @@ impl KnownType {
     /// The type with arguments of its own, for a judge.
     pub(super) fn params_are_const(&self) -> Vec<bool> {
         self.params.iter().map(|param| param.is_const).collect()
+    }
+
+    pub(super) fn takes_unsized(&self, sized: &TraitKey) -> Vec<bool> {
+        let has = |key: &ParamKey| {
+            self.asks.iter().any(|goal| {
+                matches!(goal, Goal::Has(Ty::Param(own), of) if own == key && of.key == *sized)
+            })
+        };
+        self.params.iter().map(|param| !has(&param.key)).collect()
+    }
+
+    pub(super) fn is_struct(&self) -> bool {
+        self.alias.is_none() && self.variants.is_empty() && !self.is_union
     }
 
     pub(super) fn is_alias(&self) -> bool {
@@ -810,13 +824,14 @@ impl Known {
                     let (params, names) = known.generics(&node.generics, Names::default());
                     let parts = node.fields.iter();
                     let parts = parts.map(|field| known.lower(&field.ty, &names)).collect();
-                    known.add_type(&format!("{module}{}", node.ident), params, parts, None);
+                    let path = format!("{module}{}", node.ident);
+                    known.add_type(&path, (params, names.asks), parts, None);
                 }
                 syn::Item::Type(node) => {
                     let (params, names) = known.generics(&node.generics, Names::default());
                     let alias = known.lower(&node.ty, &names);
                     let path = format!("{module}{}", node.ident);
-                    known.add_type(&path, params, Vec::new(), Some(alias));
+                    known.add_type(&path, (params, names.asks), Vec::new(), Some(alias));
                 }
                 _ => {}
             }
@@ -866,7 +881,13 @@ impl Known {
         }
     }
 
-    fn add_type(&mut self, path: &str, params: Vec<Param>, parts: Vec<Ty>, alias: Option<Ty>) {
+    fn add_type(
+        &mut self,
+        path: &str,
+        (params, asks): (Vec<Param>, Vec<Goal>),
+        parts: Vec<Ty>,
+        alias: Option<Ty>,
+    ) {
         let id = self.std().type_paths[path];
         let own = self.type_mut(id);
         let fields = parts.into_iter().map(|ty| Field {
@@ -875,7 +896,8 @@ impl Known {
             ty,
             is_public: false,
         });
-        (own.params, own.fields, own.alias) = (params, fields.collect(), alias);
+        (own.params, own.asks) = (params, asks);
+        (own.fields, own.alias) = (fields.collect(), alias);
     }
 
     fn add_trait(&mut self, path: &str, node: &syn::ItemTrait) {
@@ -1734,6 +1756,37 @@ impl Known {
         });
         let is_whole = self.record(id).is_whole;
         is_whole.then(|| fields.collect()).flatten()
+    }
+
+    /// Whether the first argument of the type `id` is in it as it is, and not behind a pointer.
+    pub(super) fn has_first(&self, id: StdId, seen: &mut Vec<StdId>) -> bool {
+        let of = self.type_of(id);
+        let Some(first) = of.params.first() else {
+            return false;
+        };
+        seen.push(id);
+        let mut fields = of.fields.iter();
+        let found = fields.find_map(|field| self.leads_to(&field.ty, &first.key, seen));
+        found.unwrap_or(false)
+    }
+
+    /// The same for a parameter and the type of a field. `None` if the parameter is not in it.
+    fn leads_to(&self, ty: &Ty, key: &ParamKey, seen: &mut Vec<StdId>) -> Option<bool> {
+        match ty {
+            Ty::Param(own) => (own == key).then_some(true),
+            Ty::Reference(_, inner) | Ty::Pointer(_, inner) => {
+                self.leads_to(inner, key, seen).map(|_| false)
+            }
+            Ty::Item(TypeKey::Std(id), args) => {
+                let is_marker = self.type_of(*id).std_path() == "marker::PhantomData";
+                let Some(Arg::Type(first)) = args.first().filter(|_| !is_marker) else {
+                    return None;
+                };
+                let is_first = self.leads_to(first, key, seen)?;
+                Some(is_first && !seen.contains(id) && self.has_first(*id, seen))
+            }
+            _ => None,
+        }
     }
 
     /// What the trait gives as `name` if an impl does not say it.

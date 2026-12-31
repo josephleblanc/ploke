@@ -10,8 +10,19 @@ use super::{
 pub enum Missing {
     /// Their defaults, as in `let x: Lamp`.
     Default,
-    /// Anything, as in `Lamp::new()`.
+    /// Anything if no argument is written, as in `Lamp::new()`. After one that is, their defaults: `Lamp::<_>::new()`
+    /// (`inferred_kind`, `rustc_hir_typeck/src/fn_ctxt/_impl.rs`).
     Open,
+}
+
+impl Missing {
+    /// What it means for `count` arguments that are written.
+    pub(super) fn after(self, count: usize) -> Self {
+        match count {
+            0 => self,
+            _ => Self::Default,
+        }
+    }
 }
 
 impl<'a> Impls<'a> {

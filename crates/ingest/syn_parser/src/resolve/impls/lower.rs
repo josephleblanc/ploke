@@ -1053,6 +1053,7 @@ impl<'a> Links<'a> {
         subject: Option<&Ty>,
         missing: Missing,
     ) -> Lowered<Vec<Arg>> {
+        let missing = missing.after(given.len());
         let mut given = given.into_iter();
         let mut known = HashMap::new();
         let mut args = Vec::new();
