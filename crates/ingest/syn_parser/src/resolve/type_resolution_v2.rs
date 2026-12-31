@@ -277,7 +277,9 @@ impl<'a> TypeRelationResolver<'a> {
         };
         // `use other::Section; use super::*;`: the import has no items, so it may bring in the type. The trait
         // `Section` that the glob import offers says nothing then.
-        let found = place.lookup(name, Namespace::Type, user, None)?;
+        let Ok(found) = place.lookup(name, Namespace::Type, user, None)?.known() else {
+            return Ok(None);
+        };
         if found.iter().any(|binding| binding.items.is_empty()) {
             return Ok(None);
         }
@@ -376,6 +378,7 @@ impl<'a> TypeRelationResolver<'a> {
             | Cause::Ambiguous(_)
             | Cause::TraitSelf(_)
             | Cause::HeaderSelf(_)
+            | Cause::MaybeFromMacro { .. }
             | Cause::Macro => Vec::new(),
             _ => self.outside_of_type(context, module, path, &cause)?,
         };
@@ -427,6 +430,11 @@ impl<'a> TypeRelationResolver<'a> {
         module: ModuleNodeId,
         import: &ImportNode,
     ) -> Result<Vec<OutsidePath>, SynParserError> {
+        for namespace in Namespace::ALL {
+            if self.maybe_made_for(module, import, namespace)?.is_some() {
+                return Ok(Vec::new());
+            }
+        }
         let user = self.names.base_of(module, import);
         let skip = Some(import.id);
         self.names
@@ -468,15 +476,18 @@ impl<'a> TypeRelationResolver<'a> {
         if self.param_at_start(context, path).is_some() {
             return Ok(Cause::NeedsTypes);
         }
+        if let Some(id) = self.const_param(context, path) {
+            return Ok(Cause::ConstParam(id));
+        }
         let user = self.user(context, module);
+        if let Some(module) = self.maybe_made((user, user), path, Namespace::Type, None)? {
+            return Ok(Cause::MaybeFromMacro { module });
+        }
         if self.is_primitive(path, user)? || self.is_beside_module(path, user)? {
             return Ok(match self.in_place_of_built_in(path, user)?[..] {
                 [] => Cause::Builtin,
                 _ => Cause::MaybeBuiltin,
             });
-        }
-        if let Some(id) = self.const_param(context, path) {
-            return Ok(Cause::ConstParam(id));
         }
         self.names.explain(module, path, None, |id| match source {
             UnresolvedTypeSource::Ordinary(_) => {
@@ -575,7 +586,12 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(None);
         };
         let user = self.user(context, module);
-        let Some((start, mut place)) = self.start_of_path(path, user, None)? else {
+        let maybe_made = self.maybe_made((user, user), path, Namespace::Type, None)?;
+        let start = match maybe_made {
+            Some(_) => None,
+            None => self.start_of_path(path, user, None)?,
+        };
+        let Some((start, mut place)) = start else {
             return Ok(None);
         };
         let Some((name, modules)) = path[start..].split_last() else {
@@ -613,6 +629,7 @@ impl<'a> TypeRelationResolver<'a> {
             return Ok(false);
         }
         let found = user.lookup(name, Namespace::Type, user, None)?;
+        let found = found.as_written();
         Ok(found.iter().all(|binding| match binding.items[..] {
             // The standard library has no types with these names, only modules.
             [] => binding
@@ -636,7 +653,10 @@ impl<'a> TypeRelationResolver<'a> {
         };
         // After `use std::u8;`, a glob import has no say.
         let is_named = !self.index.is_plain_primitive(name)
-            && !user.lookup(name, Namespace::Type, user, None)?.is_empty();
+            && !user
+                .lookup(name, Namespace::Type, user, None)?
+                .as_written()
+                .is_empty();
         match is_named {
             true => Ok(Vec::new()),
             false => self.names.in_place_of_built_in(user, name),
@@ -652,7 +672,8 @@ impl<'a> TypeRelationResolver<'a> {
         if !BUILTIN_TYPES.contains(&name.as_str()) {
             return Ok(false);
         }
-        for binding in user.lookup(name, Namespace::Type, user, None)? {
+        let found = user.lookup(name, Namespace::Type, user, None)?;
+        for binding in found.as_written() {
             let (true, Some(PrimaryNodeId::Import(id))) =
                 (binding.items.is_empty(), binding.id.item())
             else {
@@ -668,6 +689,75 @@ impl<'a> TypeRelationResolver<'a> {
             }
         }
         Ok(true)
+    }
+
+    /// The module of a macro that is not read and that can make one of the names in `path`, so that the path leads elsewhere
+    /// than it does by what is written. The path starts in the first of the two places, and the other one names it.
+    ///
+    /// rustc settles a name once no macro is left that can still make it. Until then the name is "undetermined", unless the
+    /// module has it itself: `resolve_ident_in_local_module_non_globs_unadjusted` and `.._globs_unadjusted` in
+    /// `rustc_resolve/src/ident.rs`. A macro that ploke does not read is one that stays.
+    pub(super) fn maybe_made(
+        &self,
+        (start, user): (Place<'_>, Place<'_>),
+        path: &[String],
+        namespace: Namespace,
+        skip: Option<ImportNodeId>,
+    ) -> Result<Option<ModuleNodeId>, SynParserError> {
+        if !self.index.has_macros() {
+            return Ok(None);
+        }
+        let Some((first, mut place)) = self.start_of_path(path, start, skip)? else {
+            return Ok(None);
+        };
+        // The name of a crate is only that if the module has no such name.
+        let is_name = |name: &&String| !matches!(name.as_str(), "" | "crate" | "self" | "super");
+        if first > 0
+            && let Some(name) = path.first().filter(is_name)
+        {
+            let found = start.lookup(name, Namespace::Type, user, skip)?;
+            if found.maybe_made().is_some() {
+                return Ok(found.maybe_made());
+            }
+        }
+        // `use lamp::{self}`
+        let mut names = path[first..]
+            .iter()
+            .filter(|name| *name != "self")
+            .peekable();
+        while let Some(name) = names.next() {
+            let is_last = names.peek().is_none();
+            let namespace = if is_last { namespace } else { Namespace::Type };
+            let found = place.lookup(name, namespace, user, skip)?;
+            if is_last || found.maybe_made().is_some() {
+                return Ok(found.maybe_made());
+            }
+            place = match self.resolve_module(place, name, user, skip)? {
+                Some(inner) => inner,
+                None => return Ok(None),
+            };
+        }
+        Ok(None)
+    }
+
+    /// The same for the path of `import`, written in `module`.
+    pub(super) fn maybe_made_for(
+        &self,
+        module: ModuleNodeId,
+        import: &ImportNode,
+        namespace: Namespace,
+    ) -> Result<Option<ModuleNodeId>, SynParserError> {
+        if import.is_extern_crate() {
+            return Ok(None);
+        }
+        let start = self.names.base_of(module, import);
+        let user = self.names.around(import.id.into(), module);
+        self.maybe_made(
+            (start, user),
+            import.source_path(),
+            namespace,
+            Some(import.id),
+        )
     }
 
     /// Where the names of `path` start to be looked up, and in which module. `None` if the path starts in
@@ -725,12 +815,18 @@ impl<'a> TypeRelationResolver<'a> {
         self.names.why_empty(module)
     }
 
-    /// Why `import`, whose path starts in `base`, leads nowhere.
+    /// Why `import`, written in `module`, leads nowhere.
     pub(super) fn explain_unlinked(
         &self,
-        base: ModuleNodeId,
+        module: ModuleNodeId,
         import: &ImportNode,
     ) -> Result<Cause, SynParserError> {
+        for namespace in Namespace::ALL {
+            if let Some(module) = self.maybe_made_for(module, import, namespace)? {
+                return Ok(Cause::MaybeFromMacro { module });
+            }
+        }
+        let base = self.tree.import_base(module, import);
         self.names
             .explain(base, import.source_path(), Some(import.id), |id| {
                 !import.is_self_import || has_own_names(id)
@@ -746,6 +842,12 @@ impl<'a> TypeRelationResolver<'a> {
         let user = self.names.around(import.id.into(), module);
         // An import does not hide what its own path goes through: `use error::error;`.
         let skip = Some(import.id);
+        if self
+            .maybe_made_for(module, import, Namespace::Type)?
+            .is_some()
+        {
+            return Ok(None);
+        }
         let Some((start, mut place)) = self.start_of_import(module, import)? else {
             return Ok(None);
         };
@@ -810,6 +912,7 @@ impl<'a> TypeRelationResolver<'a> {
                 // `use Mode::Off;`
                 None if names.next().is_none() && !import.is_glob && !import.is_self_import => {
                     let found = place.lookup(name, Namespace::Type, user, skip)?;
+                    let found = found.known().unwrap_or_default();
                     let variants = self.variants_of(&found);
                     let variants = variants.filter(|node| Some(&node.name) == last);
                     return Ok(variants.map(|node| Importable::Variant(node.id)).collect());
@@ -821,7 +924,8 @@ impl<'a> TypeRelationResolver<'a> {
             let Some(name) = last else {
                 return Ok(Vec::new());
             };
-            let mut found = place.lookup(name, Namespace::Type, user, skip)?;
+            let found = place.lookup(name, Namespace::Type, user, skip)?;
+            let mut found = found.known().unwrap_or_default();
             found.retain(|binding| {
                 let mut items = binding.items.iter();
                 items.any(|(_, id)| {
@@ -855,7 +959,8 @@ impl<'a> TypeRelationResolver<'a> {
         for &namespace in namespaces {
             // As in rustc, a macro from further up in the text hides those of the module.
             if namespace != Namespace::Macro || by_text.is_none() {
-                found.extend(place.lookup(name, namespace, user, skip)?);
+                let here = place.lookup(name, namespace, user, skip)?;
+                found.extend(here.known().unwrap_or_default());
             }
         }
         if is_self {
@@ -947,7 +1052,8 @@ impl<'a> TypeRelationResolver<'a> {
         Ok(idx)
     }
 
-    /// The module that `name` stands for in `place` when `user` names it.
+    /// The module that `name` stands for in `place` when `user` names it, if no macro makes another one: see
+    /// [`Self::maybe_made`].
     fn resolve_module<'n>(
         &'n self,
         place: Place<'n>,
@@ -956,7 +1062,8 @@ impl<'a> TypeRelationResolver<'a> {
         skip: Option<ImportNodeId>,
     ) -> Result<Option<Place<'n>>, SynParserError> {
         let mut resolved: Option<Place<'n>> = None;
-        for binding in place.lookup(name, Namespace::Type, user, skip)? {
+        let found = place.lookup(name, Namespace::Type, user, skip)?;
+        for binding in found.as_written() {
             for (names, id) in binding.items {
                 let Importable::Item(PrimaryNodeId::Module(module)) = id else {
                     continue;
@@ -987,7 +1094,8 @@ impl<'a> TypeRelationResolver<'a> {
         prove_target: &mut impl FnMut(AnyNodeId) -> Option<T>,
     ) -> Result<Option<T>, SynParserError> {
         let mut resolved: Option<(Importable, T)> = None;
-        for binding in place.lookup(name, Namespace::Type, user, None)? {
+        let found = place.lookup(name, Namespace::Type, user, None)?;
+        for binding in found.known().unwrap_or_default() {
             for (_, id) in binding.items {
                 let Some(target) = prove_target(id.as_any()) else {
                     continue;

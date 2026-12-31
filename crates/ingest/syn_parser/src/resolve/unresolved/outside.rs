@@ -175,7 +175,8 @@ impl<'a> ModuleNames<'a> {
             let mut inner = None;
             for namespace in namespaces {
                 // Only the import that is asked about is left out: the path of another may go through it.
-                for binding in place.lookup_beside(name, *namespace, user, open)? {
+                let here = place.lookup_beside(name, *namespace, user, open)?;
+                for binding in here.as_written() {
                     if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
                         && binding.items.is_empty()
                     {
@@ -287,10 +288,11 @@ impl<'a> ModuleNames<'a> {
         module: ModuleNodeId,
         import: &ImportNode,
     ) -> Place<'a> {
-        match self.tree.paths_from_root() {
+        let base = match self.tree.paths_from_root() {
             true => self.at(self.tree.import_base(module, import)),
             false => self.around(import.id.into(), module),
-        }
+        };
+        base.early()
     }
 
     /// The modules of dependencies whose names are also names of `place`.
@@ -383,8 +385,13 @@ impl<'a> ModuleNames<'a> {
             let named = self.index.items.get(&id);
             named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
         };
-        if self.index.with_macros.contains(&place.module) {
+        // Then only what the module itself has is certain, and nothing if it is under an attribute.
+        let has_macros = place.has_macros();
+        if has_macros {
             more.push(MoreNames::Macro);
+        }
+        if self.replaced.contains(&place.module) {
+            return Ok(offered);
         }
         // A name of the module hides the same name of a glob import, also if others cannot see it.
         let mut hidden: FxHashSet<(&str, Option<Namespace>)> = FxHashSet::default();
@@ -396,6 +403,14 @@ impl<'a> ModuleNames<'a> {
             for id in ids.copied() {
                 let mut is_outside = false;
                 for namespace in Namespace::ALL {
+                    if let PrimaryNodeId::Import(import) = id
+                        && self.made_through(import, namespace).is_some()
+                    {
+                        // It is not listed then, and `more` tells why.
+                        more.push(MoreNames::Macro);
+                        hidden.insert((name, Some(namespace)));
+                        continue;
+                    }
                     let Some(binding) = self.binding(id, namespace, 0)? else {
                         continue;
                     };
@@ -422,6 +437,10 @@ impl<'a> ModuleNames<'a> {
             if !is_public(glob.into()) {
                 continue;
             }
+            if self.made_through(glob, Namespace::Type).is_some() {
+                more.push(MoreNames::Macro);
+                continue;
+            }
             let Some(inner) = self.read_by(glob) else {
                 // `pub use Mode::*;`
                 for source in self.target_of(glob).sources_of(glob) {
@@ -433,7 +452,7 @@ impl<'a> ModuleNames<'a> {
                     };
                     for namespace in Namespace::ALL {
                         let is_hidden = hidden.contains(&(node.name.as_str(), Some(namespace)));
-                        if !is_hidden && self.variant(id, namespace).is_some() {
+                        if !is_hidden && !has_macros && self.variant(id, namespace).is_some() {
                             let targets = offered.entry(node.name.clone()).or_default();
                             targets.push(in_namespace(namespace, source));
                         }
@@ -443,7 +462,8 @@ impl<'a> ModuleNames<'a> {
                 more.extend(ends.into_iter().map(MoreNames::Glob));
                 continue;
             };
-            for (name, targets) in self.offered_by(inner, seen, more)? {
+            let through = self.offered_by(inner, seen, more)?;
+            for (name, targets) in through.into_iter().filter(|_| !has_macros) {
                 let targets = targets.into_iter().filter(|to| {
                     let namespace = match to {
                         ExportTo::Type(_) => Some(Namespace::Type),

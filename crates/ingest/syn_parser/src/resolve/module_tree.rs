@@ -8,7 +8,7 @@ use crate::parser::nodes::{
 use crate::parser::types::VisibilityKind;
 
 use super::type_resolution_v2::TypeRelationResolver;
-use super::unresolved::{Cause, GraphIndex, Importable, UnresolvedImport};
+use super::unresolved::{Cause, GraphIndex, Importable, Namespace, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -93,6 +93,9 @@ pub struct ModuleTree {
     glob_modules: FxHashMap<ImportNodeId, ModuleNodeId>,
     /// Whether each import has all its links.
     are_imports_settled: bool,
+    /// What each import can bring in from a macro that is not read, with the module of the macro. The links are what it
+    /// brings in if the macro makes nothing of that name.
+    maybe_made: FxHashMap<(ImportNodeId, Namespace), ModuleNodeId>,
     /// The imports that `link_imports` could not link.
     unresolved_imports: Vec<UnresolvedImport>,
     /// Edition 2015: `use` paths, and paths with `::` in front, start at the root of the crate.
@@ -296,6 +299,7 @@ impl ModuleTree {
             relations_by_target: FxHashMap::default(),
             glob_modules: FxHashMap::default(),
             are_imports_settled: false,
+            maybe_made: FxHashMap::default(),
             unresolved_imports: Vec::new(),
             paths_from_root: edition == Edition::E2015,
             has_bare_traits: matches!(edition, Edition::E2015 | Edition::E2018),
@@ -835,30 +839,43 @@ impl ModuleTree {
         let imports: Vec<_> = imports.chain(exports).collect();
         let resolver = TypeRelationResolver::new(index, self, library);
         let (mut as_written, mut replaced) = (Vec::new(), Vec::new());
+        let mut maybe_made = FxHashMap::default();
         for (module, id) in imports {
             let has_macro = |of: &[Attribute]| of.iter().any(|one| one.state.replaces_item());
             let mut around = self.with_parents(module).into_iter();
             let is_replaced = has_macro(&resolver.import(id)?.attributes)
                 || around.any(|module| has_macro(&self.modules[&module].attributes));
             match is_replaced {
-                true => replaced.push(UnresolvedImport {
-                    import: id,
-                    cause: Cause::MaybeFromMacro { module },
-                    outside: Vec::new(),
-                }),
+                true => {
+                    let all = Namespace::ALL.map(|namespace| ((id, namespace), module));
+                    maybe_made.extend(all);
+                    replaced.push(UnresolvedImport {
+                        import: id,
+                        cause: Cause::MaybeFromMacro { module },
+                        outside: Vec::new(),
+                    });
+                }
                 false => as_written.push((module, id)),
             }
         }
         let imports = as_written;
+        self.maybe_made = maybe_made;
 
         let mut links = FxHashSet::default();
         loop {
             let resolver = TypeRelationResolver::new(index, self, library);
-            let (mut found, mut globs) = (Vec::new(), Vec::new());
+            let (mut found, mut globs, mut made) = (Vec::new(), Vec::new(), Vec::new());
             for (module, id) in &imports {
                 let import = resolver.import(*id)?;
                 if self.module_of_glob(*id).is_some() {
                     continue;
+                }
+                for namespace in Namespace::ALL {
+                    if self.maybe_made(*id, namespace).is_none()
+                        && let Some(module) = resolver.maybe_made_for(*module, import, namespace)?
+                    {
+                        made.push(((*id, namespace), module));
+                    }
                 }
                 if import.is_glob
                     && let Some(read) = resolver.module_of_glob(*module, import)?
@@ -876,7 +893,8 @@ impl ModuleTree {
                     }
                 }
             }
-            let mut is_done = globs.is_empty();
+            let mut is_done = globs.is_empty() && made.is_empty();
+            self.maybe_made.extend(made);
             self.glob_modules.extend(globs);
             for (source, target, is_glob) in found {
                 // Without the item, which may come from a macro, imports can seem to stand for each other.
@@ -902,10 +920,7 @@ impl ModuleTree {
             let import = resolver.import(id)?;
             let cause = match self.module_of_glob(id) {
                 Some(read) => resolver.why_empty(read),
-                None => {
-                    let base = self.import_base(module, import);
-                    Some(resolver.explain_unlinked(base, import)?)
-                }
+                None => Some(resolver.explain_unlinked(module, import)?),
             };
             let Some(cause) = cause else {
                 continue;
@@ -918,6 +933,15 @@ impl ModuleTree {
         }
         self.unresolved_imports = unresolved_imports;
         Ok(())
+    }
+
+    /// The module of a macro that is not read and that can make what `import` brings in as `namespace`.
+    pub(super) fn maybe_made(
+        &self,
+        import: ImportNodeId,
+        namespace: Namespace,
+    ) -> Option<ModuleNodeId> {
+        self.maybe_made.get(&(import, namespace)).copied()
     }
 
     pub(super) fn are_imports_settled(&self) -> bool {
@@ -1011,7 +1035,7 @@ impl ModuleTree {
     }
 
     /// The module and those around it, from the inside to the root.
-    fn with_parents(&self, module: ModuleNodeId) -> Vec<ModuleNodeId> {
+    pub(super) fn with_parents(&self, module: ModuleNodeId) -> Vec<ModuleNodeId> {
         std::iter::successors(Some(module), |module| self.get_parent_module_id(*module)).collect()
     }
 

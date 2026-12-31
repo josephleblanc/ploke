@@ -8,6 +8,7 @@ use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
 
 use ploke_core::Answer;
+use ploke_mbe::BuiltinDerive;
 
 use super::super::super::impls::{
     self, AssocId, Called, Candidates, CodeOwner, CodeSite, Declared, Doubt, Impls, Method,
@@ -85,6 +86,14 @@ impl End<'_> {
         match self {
             End::Member(of, _) => of.is_built_in(),
             end => matches!(end, End::Builtin(_)),
+        }
+    }
+
+    /// Whether it is `Self` or a generic parameter, or something in one. They come before all items.
+    fn is_param(&self) -> bool {
+        match self {
+            End::Member(of, _) => of.is_param(),
+            end => matches!(end, End::OwnSelf | End::Param(_)),
         }
     }
 
@@ -275,6 +284,22 @@ fn target_of(id: AssocId) -> LeadTo {
     })
 }
 
+/// What is looked up on the way to a name.
+#[derive(Default)]
+struct Open {
+    /// The imports whose own paths are being followed.
+    imports: Vec<(BlockId, usize)>,
+    /// The name is that of a macro.
+    is_macro: bool,
+}
+
+impl Open {
+    /// Whether rustc looks the name up while macros are still at work: see [`Place::early`].
+    fn is_early(&self) -> bool {
+        self.is_macro || !self.imports.is_empty()
+    }
+}
+
 /// Where a path starts that has `self` or `super` in front.
 enum Start<'p, 'g> {
     /// In the module of the owner, or anywhere if it has neither.
@@ -341,7 +366,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         ribs: &[Rib<'g>],
         (path, namespace): (&[String], Namespace),
         first: Option<Name>,
-        open: &mut Vec<(BlockId, usize)>,
+        open: &mut Open,
     ) -> Known<End<'g>> {
         let is_name = match &path[0][..] {
             "" | "crate" | "super" => false,
@@ -350,7 +375,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         };
         if !is_name {
             return match start_in(ribs, path) {
-                Start::Owner(path) => self.in_modules(&path, namespace),
+                Start::Owner(path) => self.in_modules(&path, namespace, open.is_early()),
                 Start::Code(_, []) => Ok(End::Gap(BodyCause::InBody)),
                 Start::Code(ribs, path) => self.find(ribs, (path, namespace), None, open),
             };
@@ -358,7 +383,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Some(end) = self.in_code(ribs, (path, namespace), first, open)? {
             return Ok(end);
         }
-        self.in_modules(path, namespace)
+        self.in_modules(path, namespace, open.is_early())
     }
 
     /// `None` if no scope of the code has the name.
@@ -367,7 +392,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         ribs: &[Rib<'g>],
         asked: (&[String], Namespace),
         first: Option<Name>,
-        open: &mut Vec<(BlockId, usize)>,
+        open: &mut Open,
     ) -> Known<Option<End<'g>>> {
         let mut maybe = Vec::new();
         let found = self.in_ribs(ribs, asked, first, open, &mut maybe)?;
@@ -376,7 +401,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
         let around = match found {
             Some(end) => end,
-            None => self.in_modules(asked.0, asked.1)?,
+            None => self.in_modules(asked.0, asked.1, open.is_early())?,
         };
         if !around.is_nothing() {
             maybe.push(around);
@@ -393,7 +418,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         ribs: &[Rib<'g>],
         (path, namespace): (&[String], Namespace),
         first: Option<Name>,
-        open: &mut Vec<(BlockId, usize)>,
+        open: &mut Open,
         maybe: &mut Vec<End<'g>>,
     ) -> Known<Option<End<'g>>> {
         let (word, rest) = path.split_first().expect("a path has a name");
@@ -449,7 +474,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     if let ItemKind::ExternCrate { path } = &item.kind {
                         let colons = [String::new(), self.text(*path).to_string()];
                         let path = [&colons, rest].concat();
-                        return self.in_modules(&path, namespace).map(Some);
+                        return self.in_modules(&path, namespace, true).map(Some);
                     }
                     if is_in(item, namespace_here) {
                         let ribs = &ribs[..=at];
@@ -466,13 +491,14 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             let ribs = &ribs[..=at];
-            let follow = |number: usize, open: &mut Vec<_>, asked: (&[String], Namespace)| {
-                if open.contains(&(block, number)) || open.len() > MAX_IMPORTS {
+            let follow = |number: usize, open: &mut Open, asked: (&[String], Namespace)| {
+                let imports = &open.imports;
+                if imports.contains(&(block, number)) || imports.len() > MAX_IMPORTS {
                     return Ok(None);
                 }
-                open.push((block, number));
+                open.imports.push((block, number));
                 let end = self.find(ribs, asked, None, open);
-                open.pop();
+                open.imports.pop();
                 end.map(|end| Some(end).filter(|end| !end.is_nothing()))
             };
             for (number, import) in own.imports.iter().enumerate() {
@@ -485,7 +511,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     }
                 }
             }
-            if own.made_names.iter().any(is_first) {
+            if !open.is_early() && self.can_make_names(ribs)? {
                 maybe.push(End::Gap(BodyCause::MaybeMade));
             }
             // Names that are written out come before those of `*`.
@@ -522,12 +548,54 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(None)
     }
 
+    /// Whether a macro that is not read stands in the block at the end of `ribs`. What it makes hides all that is around the
+    /// block, as what a macro makes in a module does.
+    fn can_make_names(&self, ribs: &[Rib<'g>]) -> Known<bool> {
+        let Some(Rib::Block(id)) = ribs.last() else {
+            return Ok(false);
+        };
+        let block = &self.code[*id];
+        if block.has_open_call || block.has_open_item {
+            return Ok(true);
+        }
+        for derive in block.items.iter().flat_map(|item| &item.derives) {
+            if self.std_derive(ribs, *derive)?.is_none() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    /// The derive of the language that `path` surely means at the end of `ribs`. It makes nothing with a name.
+    pub(super) fn std_derive(
+        &self,
+        ribs: &[Rib<'g>],
+        path: PathId,
+    ) -> Known<Option<BuiltinDerive>> {
+        let path = &self.code[path];
+        let name = path.names.last().map(|name| self.text(*name));
+        let Some(derive) = name.and_then(BuiltinDerive::from_name) else {
+            return Ok(None);
+        };
+        let names: Vec<_> = self.written(path).into_iter().map(str::to_string).collect();
+        let mut open = Open {
+            is_macro: true,
+            ..Open::default()
+        };
+        let asked = (&names[..], Namespace::Type);
+        let end = self.find(ribs, asked, path.names.first().copied(), &mut open)?;
+        let leads = self.leads_of_end(end, UseKind::Type, PathArgs::default())?;
+        Ok(leads
+            .is_some_and(|leads| leads.is_of_std())
+            .then_some(derive))
+    }
+
     fn after_item(
         &self,
         item: &'g Item,
         ribs: &[Rib<'g>],
         (rest, namespace): (&[String], Namespace),
-        open: &mut Vec<(BlockId, usize)>,
+        open: &mut Open,
     ) -> Known<End<'g>> {
         match &item.kind {
             ItemKind::Module(block) if !rest.is_empty() => {
@@ -566,8 +634,32 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(Some(place))
     }
 
-    /// What `path` means outside the scopes of the code.
-    fn in_modules(&self, path: &[String], namespace: Namespace) -> Known<End<'g>> {
+    /// What `path` means outside the scopes of the code. `is_early`: it is the path of a `use` in the code, see
+    /// [`Place::early`].
+    fn in_modules(&self, path: &[String], namespace: Namespace, is_early: bool) -> Known<End<'g>> {
+        let end = self.as_written(path, namespace)?;
+        if end.is_param() {
+            return Ok(end);
+        }
+        let user = self.site.user;
+        let start = if is_early { user.early() } else { user };
+        let names = self.names.names;
+        let Some(module) = names.maybe_made((start, user), path, namespace, None)? else {
+            return Ok(end);
+        };
+        let made = End::Gap(BodyCause::Name(Cause::MaybeFromMacro { module }));
+        Ok(match end {
+            End::Gap(_) => made,
+            End::Either(mut ends) => {
+                ends.insert(0, made);
+                End::Either(ends)
+            }
+            end => End::Either(vec![made, end]),
+        })
+    }
+
+    /// The same if no macro that is not read makes a name of `path`.
+    fn as_written(&self, path: &[String], namespace: Namespace) -> Known<End<'g>> {
         let (name, of) = path.split_last().expect("a path has a name");
         let user = self.site.user;
         if path[0] == "Self" {
@@ -581,6 +673,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             && BUILTIN_TYPES.contains(&&path[0][..])
             && user
                 .lookup(&path[0], Namespace::Type, user, None)?
+                .as_written()
                 .is_empty()
         {
             // What `use other::*` brings in comes before the built-in type.
@@ -594,7 +687,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if let Some(place) = self.module_named(of)? {
             let mut found: Vec<Importable> = Vec::new();
             let mut is_outside = false;
-            for binding in place.lookup(name, namespace, user, None)? {
+            let here = place.lookup(name, namespace, user, None)?;
+            for binding in here.as_written() {
                 is_outside |= binding.items.is_empty();
                 for (_, id) in binding.items {
                     if !found.contains(&id) {
@@ -618,7 +712,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         if of.len() == 1 && of[0].is_empty() {
             return self.outside(path, namespace, self.explain(path)?);
         }
-        Ok(match self.in_modules(of, Namespace::Type)? {
+        Ok(match self.as_written(of, Namespace::Type)? {
             End::Outside(_) => self.outside(path, namespace, self.explain(of)?)?,
             End::Gap(BodyCause::Name(cause)) => self.outside(path, namespace, cause)?,
             End::Own(Importable::Item(PrimaryNodeId::Enum(id)))
@@ -764,7 +858,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     continue;
                 }
             }
-            let mut open = vec![(block, number)];
+            let mut open = Open {
+                imports: vec![(block, number)],
+                ..Open::default()
+            };
             let asked = (&path[..], Namespace::Type);
             match self.find(&ribs[..=at], asked, None, &mut open)? {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
@@ -952,7 +1049,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let impls = self.names.impls;
         let first = path.names.first().copied();
         Ok(
-            match self.find(&self.ribs, asked, first, &mut Vec::new())? {
+            match self.find(&self.ribs, asked, first, &mut Open::default())? {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
                     Some(impls.own_trait(id, args, subject)?)
                 }
@@ -1058,7 +1155,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             .map(|name| name.to_string())
             .collect();
         let first = path.names.first().copied();
-        let end = self.find(&self.ribs, (&names, namespace), first, &mut Vec::new())?;
+        let end = self.find(&self.ribs, (&names, namespace), first, &mut Open::default())?;
         let can_be_built_in = names.len() > 1 || namespace == Namespace::Type;
         Ok(
             match BUILTIN_TYPES.contains(&&names[0][..]) && can_be_built_in {
@@ -1187,7 +1284,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             return Ok(None);
         }
         let asked = (&[text.to_string()][..], Namespace::Value);
-        let end = self.find(&self.ribs, asked, None, &mut Vec::new())?;
+        let end = self.find(&self.ribs, asked, None, &mut Open::default())?;
         let is_constant = match &end {
             End::Own(Importable::Item(id)) => !matches!(id, PrimaryNodeId::Function(_)),
             End::Own(Importable::Variant(_)) | End::Outside(_) | End::Either(_) => true,

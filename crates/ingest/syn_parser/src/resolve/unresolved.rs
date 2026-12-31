@@ -12,9 +12,9 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallGap, CallOutcome, CallPlace,
-        EnumNode, EnumNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId,
-        ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
+        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, AttributeInputId, CallGap, CallOutcome,
+        CallPlace, EnumNode, EnumNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode,
+        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
         MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
         OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode, TraitNodeId, TraitRefId,
         TypeDefNode, VariantNode, VariantNodeId,
@@ -255,7 +255,10 @@ pub(crate) struct GraphIndex<'a> {
     macro_rules: FxHashMap<MacroNodeId, &'a MacroNode>,
     /// Where each macro call stands.
     call_spans: FxHashMap<MacroCallNodeId, ItemSpan>,
-    with_macros: FxHashSet<ModuleNodeId>,
+    /// The modules and blocks with a macro that is not read. It can make items and imports of any name there.
+    with_macros: FxHashSet<Scope>,
+    /// The modules that such an attribute gets. Nothing in them has to stay as it is written.
+    replaced: FxHashSet<ModuleNodeId>,
     /// The names of primitive types that an item or import of the package has too.
     shadowed: FxHashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
@@ -318,32 +321,32 @@ impl<'a> GraphIndex<'a> {
         let variants = variants.map(|node| (node.id, node)).collect();
         let macro_rules = graph.macros().iter();
         let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
-        let with_macros = graph
-            .macro_calls()
-            .iter()
-            // A built-in derive makes nothing with a name, also when it fails.
-            .filter(|call| match &call.outcome {
-                CallOutcome::Gap(gap) => !matches!(gap, CallGap::Derive(_)),
-                _ => false,
-            })
-            .filter_map(|call| match call.place {
-                // The item is there as it is written. That would excuse each wrong name beside an `#[instrument]`.
-                CallPlace::Attribute { on: Some(_), .. } => None,
-                CallPlace::Items(owner)
-                | CallPlace::Derive { owner, .. }
-                | CallPlace::Attribute {
-                    owner, on: None, ..
-                } => match owner {
-                    MacroCallOwner::Module(module) => Some(module),
-                    // Only the block sees what is defined there.
-                    MacroCallOwner::Impl(_)
-                    | MacroCallOwner::Trait(_)
-                    | MacroCallOwner::Initializer(_) => None,
-                },
+        let (mut with_macros, mut replaced) = (FxHashSet::default(), FxHashSet::default());
+        for call in graph.macro_calls() {
+            // A derive of the language makes nothing with a name, also when it fails.
+            match &call.outcome {
+                CallOutcome::Gap(CallGap::Derive(_)) => continue,
+                CallOutcome::Gap(_) => {}
+                _ => continue,
+            }
+            let owner = match call.place {
+                CallPlace::Items(owner) | CallPlace::Derive { owner, .. } => owner,
+                CallPlace::Attribute { owner, on, .. } => {
+                    if let Some(AttributeInputId::Module(id)) = on {
+                        replaced.insert(id);
+                    }
+                    owner
+                }
                 // It defines nothing.
-                CallPlace::Type { .. } => None,
-            })
-            .collect();
+                CallPlace::Type { .. } => continue,
+            };
+            with_macros.extend(match owner {
+                MacroCallOwner::Module(module) => Some(Scope::Module(module)),
+                MacroCallOwner::Initializer(id) => Some(Scope::Block(id)),
+                // What stands there is in no scope.
+                MacroCallOwner::Impl(_) | MacroCallOwner::Trait(_) => None,
+            });
+        }
         let generics = generics_of_owners(graph);
         let params = generics.values().flat_map(|generics| generics.params);
         let types = graph.type_graph().iter();
@@ -365,6 +368,7 @@ impl<'a> GraphIndex<'a> {
             macro_rules: macro_rules.map(|node| (node.id, node)).collect(),
             call_spans: calls.map(|call| (call.id, call.span)).collect(),
             with_macros,
+            replaced,
             own_library: context.and_then(|context| {
                 let mut targets = context.targets.iter();
                 let library = targets.find(|target| target.kind == TargetKind::Lib)?;
@@ -375,6 +379,11 @@ impl<'a> GraphIndex<'a> {
 }
 
 impl GraphIndex<'_> {
+    /// Whether the package has a macro that is not read and that can make names.
+    pub(super) fn has_macros(&self) -> bool {
+        !self.with_macros.is_empty()
+    }
+
     /// Whether `name` is a primitive type and nothing in the package has that name, so that there is nothing
     /// to look up.
     pub(super) fn is_plain_primitive(&self, name: &str) -> bool {
@@ -456,6 +465,8 @@ pub(crate) struct ModuleNames<'a> {
     /// The module that has each item and import.
     homes: FxHashMap<PrimaryNodeId, ModuleNodeId>,
     failed_imports: FxHashMap<ImportNodeId, &'a Cause>,
+    /// The modules with an attribute that is not read, and those in them.
+    replaced: FxHashSet<ModuleNodeId>,
     /// The names of the package's library, if the tree belongs to another target, such as a test.
     library: Option<&'a ModuleNames<'a>>,
 }
@@ -510,6 +521,15 @@ impl<'a> ModuleNames<'a> {
             .iter()
             .map(|unresolved| (unresolved.import, &unresolved.cause))
             .collect();
+        let is_replaced = |id: &ModuleNodeId| {
+            let mut around = tree.with_parents(*id).into_iter();
+            around.any(|module| index.replaced.contains(&module))
+        };
+        let modules = tree.modules().keys().copied();
+        let replaced = match index.replaced.is_empty() {
+            true => FxHashSet::default(),
+            false => modules.filter(is_replaced).collect(),
+        };
         Self {
             index,
             tree,
@@ -519,6 +539,7 @@ impl<'a> ModuleNames<'a> {
             definitions,
             homes,
             failed_imports,
+            replaced,
             library,
         }
     }
@@ -533,6 +554,7 @@ impl<'a> ModuleNames<'a> {
             names,
             module,
             block: None,
+            is_early: false,
         }
     }
 
@@ -763,6 +785,11 @@ impl<'a> ModuleNames<'a> {
         }))
     }
 
+    /// The module of a macro that is not read and that can make what `import` brings in as `namespace`.
+    fn made_through(&self, import: ImportNodeId, namespace: Namespace) -> Option<ModuleNodeId> {
+        self.target_of(import).tree.maybe_made(import, namespace)
+    }
+
     /// The variant `id`, if it has a name in `namespace`.
     pub(super) fn variant(
         &'a self,
@@ -939,7 +966,7 @@ impl<'a> ModuleNames<'a> {
         let mut seen = FxHashSet::default();
         let mut open = vec![self.at(module).definition()];
         while let Some(place) = open.pop() {
-            if place.names.index.with_macros.contains(&place.module) {
+            if place.has_macros() {
                 return false;
             }
             for &glob in place.globs() {
@@ -1023,6 +1050,35 @@ pub(super) struct Place<'a> {
     pub(super) module: ModuleNodeId,
     /// The const or static in the module whose block this is.
     block: Option<InitializerId>,
+    /// Whether rustc looks up what stands here while macros are still at work, as for the start of a path in a `use`. It then
+    /// refuses code in which a macro of a scope around makes the name anew (E0659).
+    is_early: bool,
+}
+
+/// What a name stands for as far as the code says it.
+pub(super) struct Found<'a> {
+    bindings: Vec<Binding<'a>>,
+    /// The module of a macro that is not read and that can make the name, too. What it makes comes first then.
+    maybe_made: Option<ModuleNodeId>,
+}
+
+impl<'a> Found<'a> {
+    /// What the name surely stands for, or why that is not known.
+    pub(super) fn known(self) -> Result<Vec<Binding<'a>>, Cause> {
+        match self.maybe_made {
+            Some(module) => Err(Cause::MaybeFromMacro { module }),
+            None => Ok(self.bindings),
+        }
+    }
+
+    /// The same if no macro makes the name. Whoever asks has to ask [`TypeRelationResolver::maybe_made`] too.
+    pub(super) fn as_written(self) -> Vec<Binding<'a>> {
+        self.bindings
+    }
+
+    pub(super) fn maybe_made(&self) -> Option<ModuleNodeId> {
+        self.maybe_made
+    }
 }
 
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
@@ -1037,6 +1093,20 @@ impl<'a> Place<'a> {
         std::ptr::eq(self.names.tree, names.tree)
     }
 
+    /// The same place for a path that rustc follows while macros are still at work.
+    pub(super) fn early(self) -> Self {
+        Self {
+            is_early: true,
+            ..self
+        }
+    }
+
+    /// Whether a macro that is not read stands here, or makes the module what it is.
+    fn has_macros(self) -> bool {
+        self.names.index.with_macros.contains(&self.scope())
+            || self.names.replaced.contains(&self.module)
+    }
+
     fn scope(self) -> Scope {
         self.block.map_or(Scope::Module(self.module), Scope::Block)
     }
@@ -1044,7 +1114,10 @@ impl<'a> Place<'a> {
     /// What is around a block: another block, or the module.
     fn outer(self) -> Option<Self> {
         let initializer = self.block?;
-        Some(self.names.around(initializer.into(), self.module))
+        Some(Self {
+            is_early: self.is_early,
+            ..self.names.around(initializer.into(), self.module)
+        })
     }
 
     /// What the module declares or imports as `name`, without glob imports.
@@ -1085,7 +1158,7 @@ impl<'a> Place<'a> {
         namespace: Namespace,
         user: Place<'a>,
         skip: Option<ImportNodeId>,
-    ) -> Result<Vec<Binding<'a>>, SynParserError> {
+    ) -> Result<Found<'a>, SynParserError> {
         self.lookup_beside(name, namespace, user, &skip.into_iter().collect())
     }
 
@@ -1096,60 +1169,108 @@ impl<'a> Place<'a> {
         namespace: Namespace,
         user: Place<'a>,
         open: &FxHashSet<ImportNodeId>,
-    ) -> Result<Vec<Binding<'a>>, SynParserError> {
+    ) -> Result<Found<'a>, SynParserError> {
         let mut seen = open.clone();
         let mut place = self;
+        let mut maybe_made = None;
         loop {
             let found = place.lookup_once(name, namespace, &[user], &mut seen)?;
+            let is_empty = found.bindings.is_empty();
+            if !(self.is_early && is_empty) {
+                maybe_made = maybe_made.or(found.maybe_made);
+            }
             match place.outer() {
-                Some(outer) if found.is_empty() => place = outer,
-                _ => return Ok(found),
+                Some(outer) if is_empty => place = outer,
+                _ => {
+                    return Ok(Found {
+                        maybe_made,
+                        ..found
+                    });
+                }
             }
         }
     }
 
     /// `users` are the module that names something and those whose glob imports lead here. `seen` has the
     /// imports that do not count: glob imports can go in a circle.
+    ///
+    /// As in rustc, only what the module itself has is certain while a macro in it is not read. A second item or `use` of that
+    /// name would be an error (E0428, E0255), but it hides one from a glob import, from around a block, and from outside.
     fn lookup_once(
         self,
         name: &str,
         namespace: Namespace,
         users: &[Place<'a>],
         seen: &mut FxHashSet<ImportNodeId>,
-    ) -> Result<Vec<Binding<'a>>, SynParserError> {
+    ) -> Result<Found<'a>, SynParserError> {
         let mut found: Vec<Binding<'a>> = Vec::new();
-        let mut has_own = false;
+        // Whether the module has the name, and whether that is so whatever macros make.
+        let (mut has_own, mut is_certain) = (false, false);
+        let mut own_doubt = None;
         for &id in self.named(name) {
-            if matches!(id, PrimaryNodeId::Import(id) if seen.contains(&id)) {
-                continue;
+            let mut doubt = None;
+            if let PrimaryNodeId::Import(id) = id {
+                if seen.contains(&id) {
+                    continue;
+                }
+                doubt = self.names.made_through(id, namespace);
+                own_doubt = own_doubt.or(doubt);
             }
             if let Some(binding) = self.names.binding(id, namespace, 0)? {
                 let is_unknown = binding.items.is_empty() && self.block.is_none();
-                has_own |= !(is_unknown && self.names.may_be_a_macro(id));
+                let is_own = !(is_unknown && self.names.may_be_a_macro(id));
+                has_own |= is_own;
+                is_certain |= is_own && doubt.is_none();
                 if self.is_visible(id, users)? {
                     found.push(binding);
                 }
             }
         }
+        let is_replaced = self.names.replaced.contains(&self.module);
+        own_doubt = own_doubt.filter(|_| !is_certain);
+        own_doubt = own_doubt.or(is_replaced.then_some(self.module));
         if has_own {
-            return Ok(found);
+            return Ok(Found {
+                bindings: found,
+                maybe_made: own_doubt,
+            });
         }
+        let own_count = found.len();
         let inner_users = [users, &[self]].concat();
+        // Where names of glob imports can come from a macro, and whether one surely comes from elsewhere. Then rustc refuses
+        // another one of the same name.
+        let (mut glob_doubt, mut is_sure) = (None, false);
         for &glob in self.globs() {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
             }
-            let through: Vec<_> = match self.names.read_by(glob) {
+            let through = match self.names.read_by(glob) {
                 Some(place) => place.lookup_once(name, namespace, &inner_users, seen)?,
-                None => self.names.variants_through(glob, name, namespace).collect(),
+                None => Found {
+                    bindings: self.names.variants_through(glob, name, namespace).collect(),
+                    maybe_made: self.names.made_through(glob, namespace),
+                },
             };
-            for binding in through {
+            match through.maybe_made {
+                Some(module) => glob_doubt = glob_doubt.or(Some(module)),
+                None => is_sure |= !through.bindings.is_empty(),
+            }
+            for binding in through.bindings {
                 if found.iter().all(|known| known.id != binding.id) {
                     found.push(binding);
                 }
             }
         }
-        Ok(found)
+        let is_named = own_count > 0 && found.len() == own_count;
+        let here = (!self.is_early && self.has_macros()).then_some(self.module);
+        let maybe_made = match is_named {
+            true => own_doubt,
+            false => own_doubt.or(here).or(glob_doubt.filter(|_| !is_sure)),
+        };
+        Ok(Found {
+            bindings: found,
+            maybe_made,
+        })
     }
 
     fn is_visible(self, id: PrimaryNodeId, users: &[Place<'_>]) -> Result<bool, SynParserError> {
@@ -1178,7 +1299,7 @@ impl<'a> Place<'a> {
             return Ok(cause);
         }
         for namespace in Namespace::ALL {
-            for binding in self.lookup(name, namespace, self, None)? {
+            for binding in self.lookup(name, namespace, self, None)?.as_written() {
                 if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
                     && binding.items.is_empty()
                     && let Some(known) = self.names.crate_named_by(id, &mut FxHashSet::default())
@@ -1192,7 +1313,7 @@ impl<'a> Place<'a> {
 
     fn not_in(self) -> Cause {
         let module = self.module;
-        if self.names.index.with_macros.contains(&module) {
+        if self.has_macros() {
             Cause::MaybeFromMacro { module }
         } else if !self.globs().is_empty() {
             Cause::MaybeFromGlob { module }

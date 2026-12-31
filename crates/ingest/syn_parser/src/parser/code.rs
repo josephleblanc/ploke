@@ -655,8 +655,10 @@ pub struct Block {
     pub items: Box<[Item]>,
     pub imports: Box<[Import]>,
     pub statements: Box<[Statement]>,
-    /// The words in macro calls and macros here that can make items: any of them can be the name of one.
-    pub made_names: Box<[Name]>,
+    /// A macro call that stands here as a statement is not expanded. It can make items and imports of any name.
+    pub has_open_call: bool,
+    /// The same for an attribute on an item here. What its derives make depends on what their names mean.
+    pub has_open_item: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

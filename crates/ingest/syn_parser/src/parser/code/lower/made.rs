@@ -178,7 +178,7 @@ pub(super) struct Made {
 struct More {
     items: Vec<Item>,
     imports: Vec<Import>,
-    made_names: Vec<Name>,
+    has_open_item: bool,
     /// Whether some call in it is not expanded.
     has_failed: bool,
 }
@@ -505,12 +505,13 @@ impl<'a> Lowering<'a> {
             items,
             imports,
             statements,
-            made_names,
+            has_open_call: _,
+            has_open_item,
         } = self.statements(&all.iter().collect::<Vec<_>>(), false);
         let more = self.block_with(call).expect("it stands in a block");
         more.items.extend(items);
         more.imports.extend(imports);
-        more.made_names.extend(made_names);
+        more.has_open_item |= has_open_item;
         self.keep_statements(call, statements);
         if let Stands::Statements { block: Some(block) } = call.stands {
             self.stand_in_block(0, block);
@@ -595,14 +596,8 @@ impl<'a> Lowering<'a> {
             let mut imports = std::mem::take(&mut block.imports).into_vec();
             imports.extend(more.imports);
             block.imports = imports.into();
-            // If all are expanded, nothing in the block is unknown
-            let mut names = std::mem::take(&mut block.made_names).into_vec();
-            if more.has_failed {
-                names.extend(more.made_names);
-                let mut seen = HashSet::new();
-                names.retain(|name| seen.insert(*name));
-                block.made_names = names.into();
-            }
+            block.has_open_call = more.has_failed;
+            block.has_open_item |= more.has_open_item;
         }
         self.code.blocks.all = blocks;
         self.code

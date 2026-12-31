@@ -1117,7 +1117,8 @@ impl<'a> Lowering<'a> {
             items,
             imports,
             statements,
-            made_names,
+            has_open_call,
+            has_open_item,
         } = self.statements(&all, true);
         self.here = around;
 
@@ -1125,7 +1126,8 @@ impl<'a> Lowering<'a> {
             items: items.into(),
             imports: imports.into(),
             statements: statements.into(),
-            made_names: made_names.into(),
+            has_open_call,
+            has_open_item,
         };
         let (start, end) = (self.at(braces.open()).start, self.at(braces.close()));
         let id = self.ids.part(BodyPlace { start, ..end });
@@ -1137,7 +1139,8 @@ impl<'a> Lowering<'a> {
     /// `has_end`: a `}` comes after them, and not the end of what a macro made.
     fn statements(&mut self, all: &[&syn::Stmt], has_end: bool) -> Parts {
         let mut statements = Vec::new();
-        let (mut items, mut imports, mut made_names) = (Vec::new(), Vec::new(), Vec::new());
+        let (mut items, mut imports) = (Vec::new(), Vec::new());
+        let (mut has_open_call, mut has_open_item) = (false, false);
         // They hold in all of the block
         for statement in all {
             if let syn::Stmt::Item(syn::Item::Use(own)) = statement
@@ -1180,7 +1183,7 @@ impl<'a> Lowering<'a> {
                 }
                 syn::Stmt::Item(syn::Item::Macro(own)) => {
                     if self.is_active(&own.attrs) {
-                        self.words(own.mac.tokens.clone(), &mut made_names);
+                        has_open_call |= own.ident.is_none();
                         statements.push(match &own.ident {
                             None => Statement::Expr {
                                 code: self.statement_call(&own.mac),
@@ -1197,8 +1200,9 @@ impl<'a> Lowering<'a> {
                     }
                 }
                 syn::Stmt::Item(item) => {
-                    if let Some(item) = self.item(item) {
-                        items.push(item);
+                    if let Some(own) = self.item(item) {
+                        has_open_item |= attributes_of_item(item).iter().any(can_change_code);
+                        items.push(own);
                         only_last_is_value(&mut statements, true);
                     }
                 }
@@ -1212,11 +1216,11 @@ impl<'a> Lowering<'a> {
                 }
                 syn::Stmt::Macro(own) => {
                     if self.is_active(&own.attrs) {
-                        self.words(own.mac.tokens.clone(), &mut made_names);
                         let is_value = own.semi_token.is_none();
                         // As in rustc, `f!()` before the `}` is an expression, and `f! {}` is not
                         let is_brace = matches!(own.mac.delimiter, syn::MacroDelimiter::Brace(_));
                         let is_expr = is_value && is_last && has_end && !is_brace;
+                        has_open_call |= !is_expr;
                         let code = match is_expr {
                             true => self.macro_call(&own.mac, Stands::Expr),
                             false => self.statement_call(&own.mac),
@@ -1228,23 +1232,12 @@ impl<'a> Lowering<'a> {
             }
         }
         only_last_is_value(&mut statements, false);
-        let mut seen = HashSet::new();
-        made_names.retain(|name| seen.insert(*name));
         Parts {
             items,
             imports,
             statements,
-            made_names,
-        }
-    }
-
-    fn words(&mut self, tokens: TokenStream, found: &mut Vec<Name>) {
-        for token in tokens {
-            match token {
-                TokenTree::Ident(name) => found.push(self.name(&name)),
-                TokenTree::Group(group) => self.words(group.stream(), found),
-                TokenTree::Punct(_) | TokenTree::Literal(_) => {}
-            }
+            has_open_call,
+            has_open_item,
         }
     }
 
@@ -1607,7 +1600,8 @@ struct Parts {
     items: Vec<Item>,
     imports: Vec<Import>,
     statements: Vec<Statement>,
-    made_names: Vec<Name>,
+    has_open_call: bool,
+    has_open_item: bool,
 }
 
 /// Finds the attributes, wherever they are: place, path, and whether [`Attribute::is_open`].
@@ -1712,6 +1706,29 @@ fn end_of_path(path: &syn::Path) -> Span {
 }
 
 /// None for syntax that `syn` does not read, whose attributes are part of it.
+/// Those of an item that a block can have.
+fn attributes_of_item(item: &syn::Item) -> &[syn::Attribute] {
+    match item {
+        syn::Item::Const(own) => &own.attrs,
+        syn::Item::Enum(own) => &own.attrs,
+        syn::Item::ExternCrate(own) => &own.attrs,
+        syn::Item::Fn(own) => &own.attrs,
+        syn::Item::ForeignMod(own) => &own.attrs,
+        syn::Item::Impl(own) => &own.attrs,
+        syn::Item::Macro(own) => &own.attrs,
+        syn::Item::Mod(own) => &own.attrs,
+        syn::Item::Static(own) => &own.attrs,
+        syn::Item::Struct(own) => &own.attrs,
+        syn::Item::Trait(own) => &own.attrs,
+        syn::Item::TraitAlias(own) => &own.attrs,
+        syn::Item::Type(own) => &own.attrs,
+        syn::Item::Union(own) => &own.attrs,
+        syn::Item::Use(own) => &own.attrs,
+        // It is not read, which the code says by itself.
+        _ => &[],
+    }
+}
+
 fn attributes_of(code: &syn::Expr) -> &[syn::Attribute] {
     macro_rules! attributes {
         ($($kind:ident)+) => {

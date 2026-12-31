@@ -249,9 +249,9 @@ type Fields = HashMap<String, (bool, Known)>;
 
 struct AllNames {
     all: Names,
-    /// For where a glob import can bring a type called `u8`, since something behind it was not read.
+    /// For where a type called `u8` can come from what was not read: something behind a glob import, or a macro.
     open: Names,
-    /// The modules with such an import.
+    /// The modules with such an import or macro.
     open_in: HashSet<Id>,
 }
 
@@ -263,15 +263,16 @@ impl AllNames {
     }
 
     /// `globs`: each with its module. One can lead through a module of ours or of another package to what was not read, so if there
-    /// is such an import, no other is certain.
-    fn new(all: Names, globs: Vec<(Id, Vec<String>)>) -> Self {
+    /// is such an import, no other is certain. `made`: the modules in which a macro that is not read can make names. A glob import
+    /// can lead to one of these too.
+    fn new(all: Names, globs: Vec<(Id, Vec<String>)>, made: HashSet<Id>) -> Self {
         let is_std = |path: &[String]| STANDARD_LIBRARY.contains(&&path[0][..]);
         let is_unread = |path: &[String]| path.iter().any(|part| all.aliases.contains(part));
         let globs = globs.iter().filter(|(_, path)| !is_std(path));
-        let open_in = match globs.clone().any(|(_, path)| is_unread(path)) {
-            true => globs.map(|(module, _)| *module).collect(),
-            false => HashSet::new(),
-        };
+        let mut open_in = made;
+        if !open_in.is_empty() || globs.clone().any(|(_, path)| is_unread(path)) {
+            open_in.extend(globs.map(|(module, _)| *module));
+        }
         let mut open = all.clone();
         open.taken.extend(source::NUMBERS.map(str::to_string));
         Self { all, open, open_in }
@@ -647,7 +648,15 @@ impl Graph {
         let script = "?[above, path] := *import{id, module_id: above, source_path: path, is_glob: true @ 'NOW'}";
         let globs = rows.of(script)?;
         let globs = globs.iter().map(|row| Ok((id(&row[0])?, texts(&row[1]))));
-        let names = AllNames::new(names, globs.collect::<Result<_, XtaskError>>()?);
+        // As in `GraphIndex::new` of the resolver, whose gaps say the same of each name.
+        let script = "?[owner] := *macro_call{id, owner_id: owner, place, outcome: 'Gap' @ 'NOW'}, place != 'Type',
+                *macro_gap{call_id: id, cause @ 'NOW'}, cause != 'Derive'";
+        let mut made = HashSet::new();
+        for row in rows.of(script)? {
+            made.extend(self.home(id(&row[0])?).own);
+        }
+        let globs = globs.collect::<Result<_, XtaskError>>()?;
+        let names = AllNames::new(names, globs, made);
         // The struct of an impl, if it stands in the same module: then its private fields can be seen.
         let mut structs = HashMap::new();
         for row in rows.of("?[id, above, name] := *struct{id, module_id: above, name @ 'NOW'}")? {

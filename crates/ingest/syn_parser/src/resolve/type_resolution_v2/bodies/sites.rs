@@ -480,7 +480,8 @@ impl Walk<'_, '_> {
             imports,
             statements,
             // Names only
-            made_names: _,
+            has_open_call: _,
+            has_open_item: _,
         } = &self.code[id];
         for (at, import) in imports.iter().enumerate() {
             match import.brings {

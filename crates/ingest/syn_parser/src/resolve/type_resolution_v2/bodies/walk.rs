@@ -11,8 +11,6 @@ use crate::parser::code::{
     Statement, TypeRef, TypeRefId,
 };
 
-use ploke_mbe::BuiltinDerive;
-
 type Done = Result<(), SynParserError>;
 
 pub(super) struct Walk<'w, 'r, 'a, 'g> {
@@ -300,16 +298,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
 
     /// The impls that a derive makes for an item in the code have no nodes, so what they run is a gap here.
     fn derive(&mut self, id: PathId) -> Done {
-        let names = &self.code[id].names;
-        let name = names.last().map(|name| self.code.text(*name));
-        let derive = match name.and_then(BuiltinDerive::from_name) {
-            Some(derive) => match self.scope.meaning(id, UseKind::Type, Namespace::Type)? {
-                Meaning::Leads(leads) if leads.is_of_std() => Some(derive),
-                Meaning::Leads(_) | Meaning::Local(_) | Meaning::NoItem => None,
-            },
-            None => None,
-        };
-        let cause = match derive {
+        let cause = match self.scope.std_derive(&self.scope.ribs, id)? {
             // Their impls have no code.
             Some(BuiltinDerive::Copy | BuiltinDerive::Eq) => return Ok(()),
             Some(_) => BodyCause::Derived,
@@ -537,7 +526,8 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             // Looked up when a name asks for them.
             imports: _,
             statements,
-            made_names: _,
+            has_open_call: _,
+            has_open_item: _,
         } = &self.code[id];
         self.within(|walk| {
             walk.scope.ribs.push(Rib::Block(id));
