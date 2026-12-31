@@ -239,6 +239,29 @@ fn macros_of_another_std_are_not_guessed() {
     assert_eq!(gaps(&both), [NotExpanded::Standard]);
 }
 
+/// Packages that `std` is made of can have `core` from here instead. It has only `pub use core::*;`.
+#[test]
+fn a_stand_in_for_core_has_its_macros() {
+    let text = "\
+fn go() -> &'static str { core::assert!(true); core::stringify!(a) }
+fn low() { use core::arch::asm; unsafe { asm!(\"nop\") } }";
+    let gaps_with = |source: &str| {
+        let line = format!("core = {{ package = \"rustc-std-workspace-core\", {source} }}\n");
+        let add = |folder: &Path| {
+            build_with("1.101.0")(folder);
+            let path = folder.join("Cargo.toml");
+            let manifest = std::fs::read_to_string(&path).expect("the manifest");
+            std::fs::write(&path, manifest + line.as_str()).expect("the manifest");
+        };
+        gaps(&parse_with("2021", text, add))
+    };
+    let optional = "version = \"1.0.0\", optional = true";
+    assert_eq!(gaps_with(optional), [NotExpanded::Standard]);
+    // Anything can be in this one.
+    let other = "path = \"../gone\", optional = true";
+    assert_eq!(gaps_with(other), [NotExpanded::Package; 3]);
+}
+
 /// `{x}` in a text is the `x` where the text was written.
 #[test]
 fn a_name_in_a_format_text_is_that_of_who_wrote_it() {

@@ -179,7 +179,7 @@ mod borrow {
         fn borrow_mut(&mut self) -> &mut Borrowed;
     }
     trait ToOwned {
-        type Owned;
+        type Owned: borrow::Borrow<Self>;
         fn to_owned(&self) -> Self::Owned;
         fn clone_into(&self);
     }
@@ -414,7 +414,7 @@ mod future {
     }
     trait IntoFuture {
         type Output;
-        type IntoFuture;
+        type IntoFuture: future::Future<Output = Self::Output>;
         fn into_future(self) -> Self::IntoFuture;
     }
 }
@@ -723,6 +723,8 @@ ints! {
     impl fmt::UpperHex for N {}
     impl fmt::Octal for N {}
     impl fmt::Binary for N {}
+    impl fmt::LowerExp for N {}
+    impl fmt::UpperExp for N {}
     impl str::FromStr for N {
         type Err = num::ParseIntError;
     }
