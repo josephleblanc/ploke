@@ -12,8 +12,11 @@ and never go into Git.
 |---|---|---|---|---|
 | 2026-12-31 01:46, commits since 30 Dec 21:00 UTC | 35 of 51 | 10 (29%) | 4 | 0 |
 | 2026-12-31 02:46, most of them repairs of what the first review found | 17 of 21, 2 of them measuring tools | 3 (18%) as a whole, 7 more in one part; four of the 7 are one repair on four branches | 0 | 0 |
+| 2026-12-31 03:45, most of them after the order of 02:58 or its first form at 02:50 | 13 of 21; the others are 4 measuring tools, 1 comment, 3 that change no answer | 0 as a whole, 5 in one part, 1 of them repaired before the review | 0 | 0 |
 
 **After the order of 01:26** fewer repairs are narrow as a whole, but most leave out one part of the rule, and the numbers are too small to say that the order helped. Repaired since the first review: cases 1, 2, 3, 5, 7 and 8; 4 and 6 only for the form that was shown.
+
+**After the order of 02:58:** the four repairs that followed it cover the whole rule, and each message says what is left out. It is only four, and the entries came with two programs at the same time, so this does not prove that the order helped. Repaired since the second review: cases 9 (by `08a96937e`), 10 (`9ac7846e4`), 11 (`130388da2`) and 12 (`b1d604683`).
 
 Four of the ten are one repair, made on four branches that did not know of each other. This is the baseline: all ten were written before 01:26 UTC, when each sub-agent was told to name the wrong rule, repair that, and look for the same mistake elsewhere.
 
@@ -40,6 +43,11 @@ Four of the ten are one repair, made on four branches that did not know of each 
 | 13 | `e3bfe7577`, `f4ed52822`, `bbbd58af2`, `e67a6a0af` | `x[i]` | Which types are never converted is a list by hand. The rest of the rule from case 2 is right now. | By the kind of the type (`Coerce::coerce`). | the lanes of case 2 | rustc takes the program; leaves things open only |
 | 14 | `9cdd598be` | `Pool::go()` without a known release of Rust | Own items come before traits only for paths into another package. | They always do (`method/probe.rs`). | `agent-a71097cefebe2cdba`, 02:08 | rustc takes the program; leaves things open only |
 | 15 | `8e9694635` | names from `use far::*` | Whether a package has a name is asked without the namespace. | Names are looked up in one namespace (`visit_scopes`). | `agent-a71097cefebe2cdba`, 02:24 | rustc takes the program; leaves things open only |
+| 16 | `f71132a21` | which members are read again after an edit | The fingerprint of what others can see is a list by hand. The edition is missing, and two paths of this machine are in it. | Everything that another member can see counts, and nothing else. rustc has the edition in the metadata. | `agent-a71097cefebe2cdba`; excerpts in `logs/` | rustc; our side read. Old answers stay certain |
+| 17 | `e33479be2` | items under an attribute macro | Structs, enums, `use`, macros and more are not trusted as written, type aliases are. | Nothing in such an item is certain, whatever its kind (`rustc_expand/src/expand.rs`). | `agent-a67c3ef2df6a3d51a` | rustc; our side read. Can give a wrong "clear" |
+| 18 | `ebbe3060b` | macro calls in tokens | Each word before `!` counts as a macro, so `if !x` does too. | A reserved word is no path of a macro (`parser/path.rs`). | `agent-a2ea0686d2fded945` | rustc takes the program; leaves things open only |
+| 19 | `3772c79a5` | types that only the build script decides | Only the two types of an impl's header are looked at, not its bounds and associated types. | Its own rule, rustc has none: the name is that type wherever the impl names it. | `agent-a71097cefebe2cdba` | rustc takes the program; leaves things open only |
+| 20 | `1070f02e8` (unfinished) | derived code under an attribute macro | A macro on a module around the type was not asked. | As in 17. | `agent-a67c3ef2df6a3d51a` | Repaired by `a1e5cbeec` |
 
 Cases 1 to 5 can give a wrong type or a wrong target. In 5, a call to our own function looks like a call to another package, which matters for the deny list. Case 6 leaves something open that could be known.
 
@@ -53,6 +61,7 @@ Cases 1 to 5 can give a wrong type or a wrong target. In 5, a call to our own fu
 4. One rule lives in several places. Who repairs one does not see the others: "how far does an index go" is in three places.
 5. Branches repair the same fault without knowing it: `Index` four times, "the trait of an impl is in scope" three times.
 6. **The second try repairs the form that the review had shown** (cases 9 and 10), and leaves out another one that was on the screen, without saying so (also 12 to 14). The review had given one program for each case.
+7. **A list by hand where the rule is "everything"** (cases 13, 16, 17, 18, 19). What is not in the list is passed over silently, often by `_ => continue`. Nobody sees the gap when it is written, so a note in the commit message cannot help.
 
 Points 4 and 5 come from how the code and the work are divided, so no instruction to an agent repairs them.
 
@@ -63,3 +72,4 @@ Points 4 and 5 come from how the code and the work are divided, so no instructio
 | 2026-12-31 01:26 | Order to all sub-agents: name rustc's rule that was wrong, repair that rule, look for other places |
 | 2026-12-31 01:27 | Recurring review |
 | 2026-12-31 02:58 | A repair that leaves out a part of the rule says so in its commit message, with the program that shows it. Entries of a review go to the lanes with the rule first and two programs of different form |
+| 2026-12-31 03:50 | Where the rule is "everything", the `match` has no `_` and a struct is taken apart without `..`, so that a new kind does not compile until somebody has decided |

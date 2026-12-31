@@ -116,7 +116,7 @@ impl<'a> Impls<'a> {
                 }
             }
         };
-        Ok(of_trait.map_or(Ty::Open(None), |of_trait| {
+        Ok(of_trait.map_or(Ty::Open(Some(OpenId::Unread)), |of_trait| {
             Ty::Assoc(Box::new(AssocOf {
                 subject,
                 of_trait,

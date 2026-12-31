@@ -9,6 +9,7 @@ use syn_parser::resolve::impls::impls_of_trees;
 use syn_parser::{GraphAccess, ParserOutput};
 
 use super::body_names::{parse_in, parse_with, reports, uses_of_parsed};
+use super::operations::is_accepted;
 
 const ITEMS: &str = "\
 use std::collections::HashMap;
@@ -36,6 +37,22 @@ pub fn glow() -> Lamp { Lamp::new() }
 pub fn same<T>(x: T) -> T { x }
 pub fn find(x: u8) -> Option<Lamp> { None }
 pub fn pairs() -> Pairs { Vec::new() }
+pub struct List<T>(Vec<T>);
+impl<T> List<T> {
+pub fn new() -> Self { List(Vec::new()) }
+pub fn push(&mut self, x: T) {}
+pub fn get(&self, at: usize) -> Option<&T> { self.0.get(at) }
+pub fn each<U>(self, by: fn(T) -> U) -> List<U> { List::new() }
+}
+pub struct Map<K, V>(HashMap<K, V>);
+impl<K, V> Map<K, V> {
+pub fn new() -> Self { Map(HashMap::new()) }
+pub fn insert(&mut self, x: K, y: V) {}
+}
+pub struct Reads { pub any: for<'a> fn(&'a u8) -> &'a u8, pub long: fn(&'static u8) -> &'static u8 }
+pub fn stop() -> ! { loop {} }
+pub fn both<T>(x: T, y: T) {}
+pub fn apart(x: impl IntoIterator, y: impl IntoIterator) {}
 macro_rules! seven { () => { 7u8 } }
 ";
 
@@ -62,7 +79,7 @@ fn locals(output: &ParserOutput) -> Vec<(String, String)> {
     let report = report.expect("the code of `go`");
     let locals = report.code.locals.iter().map(|(id, local)| {
         let ty = match report.types.local(report.code, id) {
-            Answer::All(ty) => short(&impls[0].text(ty)),
+            Answer::All(ty) => short(&impls[0].text(&ty)),
             Answer::AtLeast(more) => {
                 let gaps = more.gaps().iter().map(|gap| gap.label());
                 format!("? {}", gaps.collect::<Vec<_>>().join(", "))
@@ -201,6 +218,21 @@ let (mut s, t) = &(1u8, 2u8); // s: u8 and t: &u8",
     );
 }
 
+/// The type of an item in a block is written. Its names mean what they mean where it stands.
+#[test]
+fn an_item_in_a_block_says_its_type() {
+    check(
+        "\
+let a = { static META: u8 = 1; META }; // a: u8
+let b = { fn all(x: u8) -> Vec<Lamp> { Vec::new() } all(1) }; // b: Vec<Lamp>
+let c = { use self::Mode as Kind; const X: Kind = Mode::Off; { use self::Pair as Kind; X } }; // c: Mode
+let d = { fn none() {} none() }; // d: ()
+let e = { fn own<Lamp>(x: Lamp) -> Lamp { x } own(1u8) }; // e: ? written type = u8
+let f = { struct Lamp; const X: &Lamp = &Lamp; { X; 1u8 } }; // f: u8
+let g = { static META: Lamp = Lamp { on: true, level: 1, name: String::new() }; META.level() }; // g: u8",
+    );
+}
+
 /// rustc converts the value to the type of the place, so the value alone does not say what is there.
 #[test]
 fn the_place_decides_and_not_the_value() {
@@ -227,32 +259,111 @@ let l = if lamp.on { return } else { lamp.level }; // l: u8",
 fn types_that_are_open() {
     check(
         "\
-let a = 1; // a: ? number = i32
-let mut b = Vec::new(); // b: ? type from std = Vec<u8>
 let c = |own: u8| own + 1;
 let d = c(1); // d: ? closure = u8
-let e = same(1u8); // e: ? type from later code = u8
-let f = None; // f: ? type from later code = Option<u8>
-let mut g: Vec<_> = Vec::new(); // g: ? type from later code = Vec<u8>
-let text: String = String::new();
-let h = if lamp.on { &text[..] } else { &text }; // h: ? arms of different types = &str
-let i = 1 << a; // i: ? number = i32
-let j = glow() + 1; // j: ? number = Mode
-b.push(1u8); f.unwrap_or(1u8); g.push(1u8);",
+let e = Vec::<u8>::new(); // e: ? type from std = Vec<u8>",
     );
 }
 
-/// Two arms of which one is open: the type of the other one is not that of the whole, although rustc has the same here.
+/// What code says of a type that nobody wrote, also before and after the place where it is needed.
 #[test]
-fn an_open_part_is_not_hidden_by_a_known_one() {
+fn types_that_other_code_says() {
     check(
         "\
-let a = if lamp.on { same(1u8) } else { 2u8 }; // a: ? type from later code = u8
-let b = match lamp.level { 1 => 2u8, _ => same(1) }; // b: ? type from later code = u8
-let c = [1u8, same(2)]; // c: ? type from later code = [u8; 2]
-let d = (1u8, same(2u8)); // d: ? type from later code = (u8, u8)
-let e = d.0; // e: u8",
+let a = 1; // a: i32
+let mut b = List::new(); // b: List<u8>
+let e = same(1u8); // e: u8
+let f = None; // f: ? type from std = Option<u8>
+let mut g: List<_> = List::new(); // g: List<u8>
+let text: String = String::new();
+let h = if lamp.on { &text[..] } else { &text }; // h: &str
+let i = 1 << a; // i: i32
+let j = glow() + 1; // j: Mode
+b.push(1u8); f.unwrap_or(1u8); g.push(1u8);
+let k = 1; // k: usize
+let l: usize = k; // l: usize
+let m = 2.5; // m: f64
+let n = Default::default(); // n: String
+let o: &String = &n; // o: &String
+let mut p = Map::new(); // p: Map<String, u16>
+p.insert(text, 1u16);
+let q = [1, 2][k]; // q: i32
+let mut r = None; // r: Option<Lamp>
+if lamp.on { r = find(1); }
+let mut s = same(0); // s: u8
+s = lamp.level;
+let t = [1, 2, s]; // t: [u8; 3]
+let u = Pair(None, 1); // u: Pair<Option<f32>>
+let v: &Option<f32> = u.first(); // v: &Option<f32>",
     );
+}
+
+/// The arms, and what is made of the parts, when only one of them is written.
+#[test]
+fn an_open_part_is_said_by_the_others() {
+    check(
+        "\
+let a = if lamp.on { same(1u8) } else { 2u8 }; // a: u8
+let b = match lamp.level { 1 => 2u8, _ => same(1) }; // b: u8
+let c = [1u8, same(2)]; // c: [u8; 2]
+let d = (1u8, same(2u8)); // d: (u8, u8)
+let e = d.0; // e: u8
+let f = if lamp.on { None } else { find(1) }; // f: Option<Lamp>
+let g = lamp.level as u32 + same(3); // g: u32",
+    );
+}
+
+/// A `!` that is pushed says nothing of the elements, whatever says it later: rule R2 of `design-inference.md`.
+#[test]
+fn a_value_that_never_comes_says_nothing() {
+    check(
+        "\
+let names: List<&str> = List::new();
+let mut w = List::new(); // w: List<&str>
+if lamp.on { w.push(stop()); }
+both(w, names);
+let a = if lamp.on { stop() } else { 1u16 }; // a: u16",
+    );
+}
+
+/// A type with a lifetime of its own is not another type for ploke, and must not make one.
+#[test]
+fn a_function_type_with_a_lifetime_is_the_same_type() {
+    check(
+        "\
+let reads = Reads { any: |x| x, long: |x| x };
+let (mut list, mut longs) = (List::new(), List::new()); // list: List<fn(&u8) -> &u8>
+list.push(reads.any);
+longs.push(reads.long);
+both(longs, list);",
+    );
+}
+
+/// The type of `n` is that of a parameter that ploke cannot see. It is not `i32`: rule R1.
+#[test]
+fn code_that_is_not_known_can_say_a_type() {
+    let ask = |body: &str| {
+        let code = format!("pub fn go(x: &other::A) {{\n{body}\n}}\n");
+        locals(&parse_in("2021", &code))
+    };
+    for body in [
+        "let n = 1; other::send(n);",
+        "let n = 1; x.send(n);",
+        "let n = 1; x.field = n;",
+        "let n = 1; let m = n; other::send(m);",
+        "let n = 1; other::send(Some(n));",
+        "let n = 1; other::send!(n);",
+        "let n = 1; let m = n + x.field;",
+        "let n = 1; let m = x.field + n;",
+        "let n = 1; if x.field == n {}",
+        "let n = 1; match x.field { Some(m) => {} _ => {} }; let k = [x.field, n];",
+        "let n = 1; let send = |m| other::send(m); send(n);",
+    ] {
+        let found = ask(body);
+        let (name, ty) = &found[1];
+        assert_eq!(name, "n");
+        assert!(ty.starts_with("? "), "{body}: {ty}");
+    }
 }
 
 /// `x.name()` leads to the method of the type, and is open where the type is.
@@ -299,8 +410,8 @@ fn go(x: (other::A, u8, u8)) { x.unit(); x.wide(); }
     let output = parse_in("2021", code);
     let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
     let wanted = [
-        "unit MethodCall Method@3, ? doubt",
-        "wide MethodCall Method@4, ? doubt",
+        "unit MethodCall Method@3, ? doubt about a type",
+        "wide MethodCall Method@4, ? doubt about a type",
     ];
     assert_eq!(found, wanted);
 }
@@ -347,7 +458,8 @@ let taken = String::new(); if let Some(inner) = found {} let same = lamp;";
             "found: Option<u8>".to_string(),
             "written: Vec<u8>".to_string(),
             format!("field: {unknown}"),
-            format!("made: {unknown}"),
+            // As it is written.
+            "made: Option<Lamp>".to_string(),
             format!("taken: {unknown}"),
             format!("inner: {unknown}"),
             "same: Lamp".to_string(),
@@ -368,6 +480,49 @@ let taken = String::new(); if let Some(inner) = found {} let same = lamp;";
     );
 }
 
+#[test]
+fn an_index_says_what_a_number_in_it_is() {
+    check(
+        "\
+let bytes: &Vec<u8> = &Vec::new();
+let a = 1; // a: usize
+let b = bytes[a]; // b: u8
+let c = 1; // c: usize
+let d = &bytes[c..]; // d: &[u8]
+let e = 0; // e: usize
+let f = [1u8, 2][e]; // f: u8",
+    );
+    let found = locals(&parse_in(
+        "2021",
+        "pub fn go(x: other::A) { let n = 1; let m = x[n]; let k = 2; let l = x[k..]; }",
+    ));
+    for (name, ty) in &found[1..] {
+        assert!(ty.starts_with("? "), "{name}: {ty}");
+    }
+}
+
+#[test]
+fn each_hidden_type_that_a_function_takes_is_its_own() {
+    check(
+        "\
+let a = apart([1u8], [2u16, 3]); // a: ()
+let b = 1; // b: u32
+let c = apart([b], [2u16]); // c: ()
+let d: u32 = b;",
+    );
+}
+
+#[test]
+fn only_the_last_expression_is_the_value_of_a_block() {
+    check(
+        "\
+let a: u16 = if lamp.on { return } else { 1 };
+let b = match find(1) { None => { if lamp.on { return } else { return } } Some(_) => 2u32 }; // b: u32
+let c = { loop { break; } fn dark() {} }; // c: ()
+let d = { if lamp.on {} 1u8 }; // d: u8",
+    );
+}
+
 /// What ploke says about each expression in the code of `go` that is written as `wanted`.
 fn types_of(output: &ParserOutput, text: &str, wanted: &str) -> Vec<String> {
     let graph = output.merged_graph.as_ref().expect("a graph");
@@ -383,7 +538,7 @@ fn types_of(output: &ParserOutput, text: &str, wanted: &str) -> Vec<String> {
         &text[start + place.start as usize..start + place.end as usize] == wanted
     });
     let types = exprs.map(|(id, _)| match report.types.expr(report.code, id) {
-        Answer::All(ty) => short(&impls[0].text(ty)),
+        Answer::All(ty) => short(&impls[0].text(&ty)),
         Answer::AtLeast(more) => {
             let gaps = more.gaps().iter().map(|gap| gap.label());
             format!("? {}", gaps.collect::<Vec<_>>().join(", "))
@@ -408,9 +563,9 @@ fn more() {}
     let of = |wanted| types_of(&output, text, wanted);
     assert_eq!(of("if on { return 1 } else { return 2 }"), ["()"]);
     assert_eq!(of("{ return 3; }"), ["!"]);
-    let open = "? value that never comes";
-    assert_eq!(of("if on { return 6 } else { return 7 }"), [open]);
-    assert_eq!(of("{ if on { return 6 } else { return 7 } }"), [open]);
+    // The other arm says it
+    assert_eq!(of("if on { return 6 } else { return 7 }"), ["u8"]);
+    assert_eq!(of("{ if on { return 6 } else { return 7 } }"), ["u8"]);
     // An item stands after it, so it is not the value of the function
     assert_eq!(of("if on { return 8 } else { return 9 }"), ["()"]);
 }
@@ -420,8 +575,8 @@ fn more() {}
 fn a_shift_does_not_say_what_the_other_number_is() {
     let text = "fn go(mut size: usize) { let a = size << 1; size <<= 2; let b = size + 3; }";
     let output = parse_in("2021", text);
-    assert_eq!(types_of(&output, text, "1"), ["? number"]);
-    assert_eq!(types_of(&output, text, "2"), ["? number"]);
+    assert_eq!(types_of(&output, text, "1"), ["i32"]);
+    assert_eq!(types_of(&output, text, "2"), ["i32"]);
     assert_eq!(types_of(&output, text, "3"), ["usize"]);
 }
 
@@ -457,7 +612,7 @@ fn go() -> impl Iterator<Item = u8> { let a = other(); 1..4u8 }";
     let output = parse_in("2021", text);
     assert_eq!(
         types_of(&output, text, "{ let a = other(); 1..4u8 }"),
-        ["? type from later code"]
+        ["Range<u8>"]
     );
     assert_eq!(
         types_of(&output, text, "other()"),
@@ -473,10 +628,7 @@ pub struct Job<B: FnOnce() + Send>(B);
 impl<B: FnOnce() + Send> Job<B> { pub fn new(b: B) -> Box<Self> { Box::new(Job(b)) } }
 fn go<F: FnOnce() + Send>(f: F) { let made = Job::new(|| f()); }";
     let output = parse_in("2021", text);
-    assert_eq!(
-        types_of(&output, text, "Job::new(|| f())"),
-        ["? type from later code"]
-    );
+    assert_eq!(types_of(&output, text, "Job::new(|| f())"), ["? closure"]);
 }
 
 /// The build script never ran, so nobody knows which of the two types is there.
@@ -494,8 +646,8 @@ fn go(cup: Cup, all: Vec<Cup>, lamp: Lamp) { let made = Cup; }";
     let of = |(name, ty): (String, String)| format!("{name}: {ty}");
     let found: Vec<_> = locals(&output).into_iter().map(of).collect();
     let wanted = [
-        "cup: ? written type",
-        "all: ? written type",
+        "cup: ? doubt about a type",
+        "all: ? doubt about a type",
         "lamp: Lamp",
         "made: ? written type",
     ];
@@ -533,4 +685,185 @@ impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; 
         .map(|(report, id, _)| matches!(report.types.local(report.code, id), Answer::All(_)))
         .collect::<Vec<_>>();
     assert_eq!(inner, [false]);
+}
+
+fn with_types(text: &str) -> Vec<String> {
+    let of = |(name, ty): (String, String)| format!("{name}: {ty}");
+    let found = locals(&parse_in("2021", text));
+    found.into_iter().map(of).collect()
+}
+
+#[test]
+fn a_number_without_a_suffix_has_the_methods_of_traits() {
+    let text = "\
+trait Says { fn say<S>(&self, value: S) -> S; }
+impl Says for i32 { fn say<S>(&self, value: S) -> S { value } }
+impl Says for u8 { fn say<S>(&self, value: S) -> S { value } }
+fn go() -> u8 { let one = 1; let own = one.say('a'); let next = 2; let more = next.say(true); next }";
+    let wanted = ["one: i32", "own: char", "next: u8", "more: bool"];
+    assert_eq!(with_types(text), wanted);
+}
+
+/// In rustc, `traits_in_scope` begins with the trait of the impl around the code.
+#[test]
+fn the_trait_of_an_impl_needs_no_use_inside_of_it() {
+    let text = "\
+mod far { pub trait Says { fn say(&self) -> u8; } }
+struct Inner;
+struct Outer(Inner);
+impl far::Says for Inner { fn say(&self) -> u8 { 1 } }
+impl far::Says for Outer { fn say(&self) -> u8 { self.0.say() } }";
+    let uses = uses_of_parsed(&parse_in("2021", text), text, |kind| {
+        kind == UseKind::MethodCall
+    });
+    assert_eq!(uses, ["say MethodCall Method@4"]);
+}
+
+/// An impl inside of a function could be one for `&[u8]`. If it takes no range, rustc does not stop there.
+#[test]
+fn an_impl_inside_of_code_does_not_hide_the_index_of_a_slice() {
+    let text = "\
+struct All(Vec<u8>);
+impl std::ops::Index<usize> for All { type Output = u8; fn index(&self, at: usize) -> &u8 { &self.0[at] } }
+fn other() { impl Clone for All { fn clone(&self) -> All { All(Vec::new()) } } }
+fn go(all: &[u8], at: usize) { let rest = &all[at..]; let one = all[at]; }";
+    assert_eq!(
+        with_types(text),
+        ["all: &[u8]", "at: usize", "rest: &[u8]", "one: u8"]
+    );
+}
+
+#[test]
+fn a_loop_over_numbers_takes_them_from_where_they_go() {
+    let text = "\
+fn word(at: usize) {}
+fn go() { for step in 0..64 { let rest = step % 16; word(rest); } for own in 0..=3 { let next = own + 1; } }";
+    let wanted = ["step: usize", "rest: usize", "own: i32", "next: i32"];
+    assert_eq!(with_types(text), wanted);
+}
+
+/// The short list of `std` has `IntoIterator` for each iterator and `Iterator` for `&mut` of one, but not all of `HashMap`.
+#[test]
+fn an_impl_that_may_not_hold_does_not_say_a_type() {
+    let text = "\
+use std::collections::HashMap;
+fn go(all: &mut HashMap<String, u8>) { for own in all { let next = own; } }";
+    let wanted = ["own: ? doubt about a type", "next: ? doubt about a type"];
+    assert_eq!(with_types(text)[1..], wanted);
+}
+
+/// What is in the array is open, but not that it is one, and an index by `..` gives a slice of it.
+#[test]
+fn a_part_of_an_array_waits_for_what_is_in_it() {
+    let text = "fn go() { let one = []; let all = &one[..]; let own: &[u8] = all; }";
+    let wanted = ["one: [u8; 0]", "all: &[u8]", "own: &[u8]"];
+    assert_eq!(with_types(text), wanted);
+}
+
+/// Each program with a local and its type, of which rustc says here whether it is right. In `open` ones ploke must not say it.
+#[test]
+fn a_step_that_may_fit_is_the_one() {
+    const WRAP: &str = "\
+use std::ops::{Deref, Index};
+pub struct Lamp;
+pub struct Cup(Lamp);
+impl Deref for Cup { type Target = Lamp; fn deref(&self) -> &Lamp { &self.0 } }
+pub struct Wrap(Vec<String>);
+impl Deref for Wrap { type Target = [String]; fn deref(&self) -> &[String] { &self.0 } }
+macro_rules! by { ($at:ty) => {
+    impl Index<$at> for Wrap { type Output = str; fn index(&self, _: $at) -> &str { \"\" } }
+} }
+fn new<T>() -> T { loop {} }
+";
+    const BOX: &str = "\
+pub struct Inner;
+impl Inner { fn say(&self) -> char { 'a' } }
+pub struct Pack<T>(T, Inner);
+impl<T> std::ops::Deref for Pack<T> { type Target = Inner; fn deref(&self) -> &Inner { &self.1 } }
+impl<T: Copy> Pack<T> { fn say(&self) -> u8 { 1 } }
+fn new<T>() -> T { loop {} }
+";
+    let u8_and_u16 = "\
+impl Index<u8> for Wrap { type Output = str; fn index(&self, _: u8) -> &str { \"\" } }
+impl Index<u16> for Wrap { type Output = str; fn index(&self, _: u16) -> &str { \"\" } }";
+    let by_lamp = "impl Index<&Lamp> for Wrap { type Output = str; fn index(&self, _: &Lamp) -> &str { \"\" } }";
+    let hidden = "fn other() { by!(u8); }";
+    for (start, items, code, local, ty, is_open) in [
+        (
+            WRAP,
+            u8_and_u16,
+            "let at = 1; &w[at]; let one: u8 = at;",
+            "at",
+            "u8",
+            false,
+        ),
+        (WRAP, hidden, "let at = 1; &w[at];", "at", "u8", true),
+        (WRAP, "", "let at = 1; &w[at];", "at", "usize", false),
+        // One impl says what the index is before the index is converted to it.
+        (
+            WRAP,
+            by_lamp,
+            "let mut at = new(); &w[&at]; at = Lamp;",
+            "at",
+            "Lamp",
+            false,
+        ),
+        (
+            WRAP,
+            by_lamp,
+            "let mut at = new(); at = Cup(Lamp); &w[&at];",
+            "at",
+            "Cup",
+            false,
+        ),
+        // `T: Copy` may hold when the method is chosen.
+        (
+            BOX,
+            "",
+            "let a = new(); let p = Pack(a, Inner); let own = p.say(); let b: u16 = a;",
+            "own",
+            "u8",
+            false,
+        ),
+    ] {
+        let program = |end: &str| {
+            let given = if start == WRAP { "w: Wrap" } else { "" };
+            format!("{start}{items}\npub fn go({given}) {{ {code} {end} }}")
+        };
+        let end = format!("fn same<T>(_: &T, _: fn(T)) {{}} same(&{local}, |_: {ty}| ());");
+        assert!(is_accepted(&program(&end)), "{}", program(&end));
+        let found = with_types(&program(""));
+        let own = found
+            .iter()
+            .rfind(|own| own.starts_with(&format!("{local}: ")));
+        let own = own.unwrap_or_else(|| panic!("no `{local}` in {found:?}"));
+        match is_open {
+            true => assert!(own.contains(": ?"), "{own}: {}", program("")),
+            false => assert_eq!(own, &format!("{local}: {ty}"), "{}", program("")),
+        }
+    }
+    let late = "let a = new(); let p = Pack(a, Inner); let own = p.say(); let b: String = a;";
+    assert!(
+        !is_accepted(&format!("{BOX} pub fn go() {{ {late} }}")),
+        "rustc went on to `Inner`"
+    );
+}
+
+/// `Own: http::Layer` is not known, and the function has another impl that nobody has read.
+#[test]
+fn the_only_impl_that_is_read_needs_a_whole_list() {
+    let start = "\
+struct Own; struct Lamp<T>(T);
+trait Shape { type Unit; }
+impl<T: http::Layer> Shape for Lamp<T> { type Unit = u8; }
+fn unit<T: Shape>(of: T) -> T::Unit { loop {} }
+fn new<T>() -> T { loop {} }
+fn go() { let known = unit(Lamp(Own)); let open = new(); let late = unit(Lamp(open)); let own: Own = open; }";
+    let types = |more: &str| with_types(&format!("{start}\n{more}"));
+    // The impl says it. Without an unknown the question may be a trial, as whether `*x` is possible, so what the impl asks counts.
+    let known = "known: ? doubt about a type";
+    assert_eq!(types(""), [known, "open: Own", "late: u8", "own: Own"]);
+    let hidden = types("fn hide() { impl Shape for Lamp<Own> { type Unit = String; } }");
+    assert_eq!(hidden[0], known);
+    assert!(hidden[2].starts_with("late: ?"), "{hidden:?}");
 }

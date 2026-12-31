@@ -1,0 +1,1386 @@
+//! What a body says about the types that are not written: `design-inference.md`. The rules are named as there (R1 to R14).
+//!
+//! An unknown is *open* as long as rustc does not know it either, and *withheld* if rustc may know it and ploke does not.
+//! What follows from two types being equal, or from a goal, is true whenever it is found. What rustc chooses by what it
+//! knows at one place, ploke may choose only if nothing that counts there is withheld.
+
+use std::cell::RefCell;
+
+use super::*;
+use crate::resolve::impls::{Declares, Goal, Holds, Hole, Scheme, VarKind};
+
+/// How often one goal is asked. Each time one more of its unknowns is known, and there can always be new ones.
+const MAX_ASKED: usize = 64;
+
+/// What said the type of an unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rule {
+    /// R2
+    Equal,
+    /// R3
+    Converted,
+    /// R4 and R5
+    Goal,
+    /// R6
+    Number,
+}
+
+impl Rule {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Equal => "equal",
+            Self::Converted => "converted",
+            Self::Goal => "goal",
+            Self::Number => "number",
+        }
+    }
+}
+
+/// The rules that a type comes from, besides what is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Rules(u8);
+
+impl Rules {
+    fn add(&mut self, other: Rules) {
+        self.0 |= other.0;
+    }
+
+    pub fn list(self) -> impl Iterator<Item = Rule> {
+        let all = [Rule::Equal, Rule::Converted, Rule::Goal, Rule::Number];
+        all.into_iter()
+            .filter(move |rule| self.0 & Rules::from(*rule).0 != 0)
+    }
+}
+
+impl From<Rule> for Rules {
+    fn from(rule: Rule) -> Self {
+        Self(1 << rule as u8)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum State {
+    Open,
+    Withheld,
+    Is(Part, Rule),
+}
+
+#[derive(Debug, Clone)]
+struct Unknown {
+    state: State,
+    kind: VarKind,
+    /// Why it is not known, if it stays so.
+    gap: TypeGap,
+}
+
+/// A goal that has to hold and can still say something.
+struct Waiting<'a> {
+    site: Rc<CodeSite<'a>>,
+    /// Its unknowns are [`OpenId::Code`] and [`Const::Var`], with the numbers of the body.
+    goal: Goal,
+    /// Those in it that were not known when it was asked last, and what they were then.
+    about: Vec<(u32, State)>,
+    asked: usize,
+    /// Whether it has to hold. If not, only a whole answer counts.
+    is_sure: bool,
+}
+
+enum Asks<'a> {
+    Holds,
+    /// More of its unknowns have to be known.
+    Again(Waiting<'a>),
+    /// Nothing more can be learned from it.
+    Nothing,
+}
+
+#[derive(Default)]
+pub(super) struct Unknowns<'a> {
+    all: Vec<Unknown>,
+    waiting: Vec<Waiting<'a>>,
+    /// Whether something was learned since the goals were asked.
+    has_news: bool,
+    /// While something is only tried: what was there before.
+    before: Option<Vec<(u32, Unknown)>>,
+    /// Those that a value was converted to which never comes.
+    never: Vec<u32>,
+    /// Two types that have to be equal and are not (R13).
+    pub(super) fault: Option<String>,
+    /// The first one of the code that is read now. The earlier ones are done.
+    first: usize,
+}
+
+/// Whether two types are the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Same {
+    Yes,
+    /// Nobody can tell from what ploke knows.
+    Maybe,
+    No,
+}
+
+/// The unknowns of one question to the solver.
+#[derive(Default)]
+pub(super) struct Question {
+    pub(super) vars: Vec<VarKind>,
+    /// By the number in the question, that in the body.
+    numbers: Vec<Option<u32>>,
+}
+
+/// The type of a value that comes from one of several places.
+#[derive(Default)]
+pub(super) struct Joined {
+    /// What each of them is converted to, if the place says it.
+    wanted: Option<TyAt>,
+    found: Option<TyAt>,
+    pub(super) count: usize,
+}
+
+impl Joined {
+    pub(super) fn new(wanted: Option<TyAt>) -> Self {
+        Self {
+            wanted,
+            ..Self::default()
+        }
+    }
+}
+
+fn number_of(ty: &Ty) -> Option<u32> {
+    match ty {
+        Ty::Open(Some(OpenId::Code(number))) => Some(*number),
+        _ => None,
+    }
+}
+
+impl<'a> Typing<'_, 'a, '_> {
+    // ---- Unknowns ----
+
+    fn add_unknown(&mut self, state: State, kind: VarKind, gap: TypeGap) -> u32 {
+        self.unknowns.all.push(Unknown { state, kind, gap });
+        self.unknowns.all.len() as u32 - 1
+    }
+
+    /// A type that other expressions say.
+    pub(super) fn open(&mut self) -> TyAt {
+        let number = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+        self.table.unknown(number)
+    }
+
+    pub(super) fn open_number(&mut self, is_float: bool) -> TyAt {
+        let kind = match is_float {
+            true => VarKind::Float,
+            false => VarKind::Int,
+        };
+        let number = self.add_unknown(State::Open, kind, TypeGap::Number { is_float });
+        self.table.unknown(number)
+    }
+
+    /// A type that rustc may know, and ploke does not because of `gap`.
+    pub(super) fn hole(&mut self, gap: TypeGap) -> TyAt {
+        let number = self.add_unknown(State::Withheld, VarKind::Any, gap);
+        self.table.unknown(number)
+    }
+
+    /// Another type that is not known because `ty` is not.
+    pub(super) fn hole_like(&mut self, ty: TyAt) -> TyAt {
+        let gap = self.gap_of(ty);
+        self.hole(gap)
+    }
+
+    /// Why `ty` is not known.
+    pub(super) fn gap_of(&self, ty: TyAt) -> TypeGap {
+        match self.table.kind(self.head(ty)) {
+            Kind::Unknown(number) => self.unknowns.all[number as usize].gap.clone(),
+            _ => TypeGap::Missed,
+        }
+    }
+
+    /// `ty`, or what it is if it is an unknown.
+    pub(super) fn head(&self, ty: TyAt) -> TyAt {
+        let mut ty = ty;
+        while let Kind::Unknown(number) = self.table.kind(ty)
+            && let State::Is(Part::Type(known), _) = self.unknowns.all[number as usize].state
+        {
+            ty = known;
+        }
+        ty
+    }
+
+    pub(super) fn kind(&self, ty: TyAt) -> Kind {
+        self.table.kind(self.head(ty))
+    }
+
+    fn state(&self, ty: TyAt) -> Option<State> {
+        match self.kind(ty) {
+            Kind::Unknown(number) => Some(self.unknowns.all[number as usize].state),
+            _ => None,
+        }
+    }
+
+    pub(super) fn is_unknown(&self, ty: TyAt) -> bool {
+        self.state(ty).is_some()
+    }
+
+    pub(super) fn is_open(&self, ty: TyAt) -> bool {
+        self.state(ty) == Some(State::Open)
+    }
+
+    pub(super) fn is_withheld(&self, ty: TyAt) -> bool {
+        self.state(ty) == Some(State::Withheld)
+    }
+
+    /// Whether it is a number of which only `1` or `1.0` is known.
+    pub(super) fn open_kind(&self, ty: TyAt) -> Option<VarKind> {
+        match self.kind(ty) {
+            Kind::Unknown(number) => Some(self.unknowns.all[number as usize].kind),
+            _ => None,
+        }
+    }
+
+    fn head_const(&self, at: ConstAt) -> ConstAt {
+        let mut at = at;
+        while let Const::Var(number) = self.table.length(at)
+            && let State::Is(Part::Const(known), _) = self.unknowns.all[*number as usize].state
+        {
+            at = known;
+        }
+        at
+    }
+
+    /// `ty` with everything put in that is known by now.
+    pub(super) fn deep(&mut self, ty: TyAt) -> TyAt {
+        let ty = self.head(ty);
+        let parts = self.table.parts(ty).clone();
+        if parts.is_empty() {
+            return ty;
+        }
+        let new = parts.iter().map(|part| match part {
+            Part::Type(ty) => Part::Type(self.deep(*ty)),
+            Part::Const(at) => Part::Const(self.head_const(*at)),
+        });
+        let new: Vec<_> = new.collect();
+        match new[..] == parts[..] {
+            true => ty,
+            false => self.table.make(self.table.kind(ty), &new),
+        }
+    }
+
+    /// The type for questions that take the unknowns as they are.
+    pub(super) fn tree(&mut self, ty: TyAt) -> Ty {
+        let ty = self.deep(ty);
+        self.table.tree(ty)
+    }
+
+    /// The same with the numbers of unknown constants. Only goals and the types of this module have these.
+    fn whole_tree(&mut self, ty: TyAt) -> Ty {
+        let ty = self.deep(ty);
+        let all = &self.unknowns.all;
+        self.table.tree_with(ty, &|number| {
+            (all[number as usize].kind == VarKind::Const).then_some(Arg::Const(Const::Var(number)))
+        })
+    }
+
+    /// The unknowns in `ty` that are not known by now.
+    pub(super) fn unknowns_in(&mut self, ty: TyAt) -> Vec<u32> {
+        let ty = self.deep(ty);
+        let mut found = Vec::new();
+        self.table.each_unknown(ty, &mut |number| {
+            if let Some(number) = number
+                && !found.contains(&number)
+            {
+                found.push(number);
+            }
+        });
+        found
+    }
+
+    fn change(&mut self, number: u32, change: impl FnOnce(&mut Unknown)) {
+        let own = &mut self.unknowns.all[number as usize];
+        if let Some(before) = &mut self.unknowns.before {
+            before.push((number, own.clone()));
+        }
+        change(own);
+    }
+
+    fn set(&mut self, number: u32, value: Part) {
+        let rule = self.rule;
+        self.change(number, |own| own.state = State::Is(value, rule));
+        self.unknowns.has_news = true;
+    }
+
+    /// R1: what is open in `ty` can have been decided where `gap` is.
+    pub(super) fn withhold(&mut self, ty: TyAt, gap: &TypeGap) {
+        for number in self.unknowns_in(ty) {
+            self.withhold_one(number, gap);
+        }
+    }
+
+    fn withhold_one(&mut self, number: u32, gap: &TypeGap) {
+        if self.unknowns.all[number as usize].state == State::Open {
+            self.change(number, |own| {
+                own.state = State::Withheld;
+                own.gap = gap.clone();
+            });
+            self.unknowns.has_news = true;
+        }
+    }
+
+    // ---- Types from outside ----
+
+    /// `ty` as a key. What is open in it without a cause is another unknown at each place: one that the rest of the code
+    /// says for [`TypeGap::Later`], and one that is withheld for every other cause.
+    pub(super) fn take(&mut self, ty: &Ty, gap: &TypeGap) -> TyAt {
+        let ty = self.fresh(ty, gap);
+        self.keyed(&ty)
+    }
+
+    /// `ty`, whose unknowns have the numbers of the body.
+    fn keyed(&mut self, ty: &Ty) -> TyAt {
+        self.table.add(ty, &mut |table, id| match id {
+            Some(OpenId::Code(number)) => table.unknown(number),
+            _ => unreachable!("`fresh` gives each hole a number"),
+        })
+    }
+
+    /// `ty` with a number for each hole, and with an unknown for each `T::Item` that a goal says.
+    fn fresh(&mut self, ty: &Ty, gap: &TypeGap) -> Ty {
+        let own = RefCell::new(self);
+        ty.put_in(&|hole| own.borrow_mut().fresh_part(hole, gap))
+    }
+
+    pub(super) fn fresh_goal(&mut self, goal: &Goal, gap: &TypeGap) -> Goal {
+        let own = RefCell::new(self);
+        goal.put_in(&|hole| own.borrow_mut().fresh_part(hole, gap))
+    }
+
+    fn fresh_arg(&mut self, arg: &Arg, gap: &TypeGap) -> Arg {
+        match arg {
+            Arg::Type(ty) => Arg::Type(self.fresh(ty, gap)),
+            Arg::Const(value) => {
+                let new = self.fresh_part(Hole::Const(value), gap);
+                new.unwrap_or_else(|| arg.clone())
+            }
+        }
+    }
+
+    fn fresh_part(&mut self, hole: Hole<'_>, gap: &TypeGap) -> Option<Arg> {
+        let state = match gap {
+            TypeGap::Later => State::Open,
+            _ => State::Withheld,
+        };
+        let numbered = |number| Some(Arg::Type(Ty::Open(Some(OpenId::Code(number)))));
+        match hole {
+            Hole::Type(Ty::Open(None)) => {
+                numbered(self.add_unknown(state, VarKind::Any, gap.clone()))
+            }
+            Hole::Type(Ty::Open(Some(OpenId::Code(_)))) => None,
+            Hole::Type(Ty::Open(id)) => {
+                let gap = match id {
+                    Some(OpenId::Written(_) | OpenId::Std(_)) => {
+                        TypeGap::doubted(self.impls, &[Doubt::Type(*id)])
+                    }
+                    _ => TypeGap::Written,
+                };
+                numbered(self.add_unknown(State::Withheld, VarKind::Any, gap))
+            }
+            Hole::Type(Ty::Assoc(of)) => {
+                let of = AssocOf {
+                    subject: self.fresh(&of.subject, gap),
+                    of_trait: TraitRef {
+                        key: of.of_trait.key.clone(),
+                        args: {
+                            let args = of.of_trait.args.iter();
+                            args.map(|arg| self.fresh_arg(arg, gap)).collect()
+                        },
+                    },
+                    name: of.name.clone(),
+                };
+                let value = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+                let ty = Ty::Open(Some(OpenId::Code(value)));
+                self.add_goal(Goal::Equal(of, ty.clone()));
+                Some(Arg::Type(ty))
+            }
+            Hole::Const(Const::Written(text)) if text == "_" => {
+                let number = self.add_unknown(state, VarKind::Const, gap.clone());
+                Some(Arg::Const(Const::Var(number)))
+            }
+            Hole::Type(_) | Hole::Const(_) => None,
+        }
+    }
+
+    /// What a function declares, with an unknown for each parameter that `written` does not say.
+    pub(super) fn declared(&mut self, scheme: &Scheme, written: &[Arg]) -> Declares {
+        let values = scheme.params.iter().map(|param| match param {
+            Arg::Type(_) => {
+                let number = self.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+                Arg::Type(Ty::Open(Some(OpenId::Code(number))))
+            }
+            Arg::Const(_) => {
+                let number = self.add_unknown(State::Open, VarKind::Const, TypeGap::Later);
+                Arg::Const(Const::Var(number))
+            }
+        });
+        let mut values: Vec<_> = values.collect();
+        for (at, arg) in scheme.own.clone().zip(written) {
+            values[at] = self.fresh_arg(arg, &TypeGap::Later);
+        }
+        let mut found = scheme.with(&values);
+        for goal in &found.asks {
+            // It can say anything of the parameters.
+            if let Goal::Unknown(doubt) = goal {
+                let gap = self.gap_from(std::slice::from_ref(doubt));
+                for value in &values {
+                    match value {
+                        Arg::Type(ty) => {
+                            let ty = self.keyed(ty);
+                            self.withhold(ty, &gap);
+                        }
+                        Arg::Const(Const::Var(number)) => self.withhold_one(*number, &gap),
+                        Arg::Const(_) => {}
+                    }
+                }
+            }
+        }
+        let gap = TypeGap::declared(scheme);
+        for goal in std::mem::take(&mut found.asks) {
+            if !self.impls.says_nothing(&goal) {
+                let goal = self.fresh_goal(&goal, &gap);
+                self.add_goal(goal);
+            }
+        }
+        found
+    }
+
+    // ---- Equal types ----
+
+    /// Two types that rustc makes equal (R2).
+    pub(super) fn equal(&mut self, a: TyAt, b: TyAt) {
+        self.rule = Rule::Equal;
+        self.same_or_fault(a, b);
+    }
+
+    fn same_or_fault(&mut self, a: TyAt, b: TyAt) {
+        match self.unify(a, b) {
+            Same::Yes => {}
+            Same::Maybe => self.withhold_both(a, b),
+            Same::No => self.fault(a, b),
+        }
+    }
+
+    fn withhold_both(&mut self, a: TyAt, b: TyAt) {
+        let gap = TypeGap::Doubt("whether two types are the same".to_string());
+        self.withhold(a, &gap);
+        self.withhold(b, &gap);
+    }
+
+    /// The code compiles, so ploke did something wrong before (R13).
+    fn fault(&mut self, a: TyAt, b: TyAt) {
+        if self.unknowns.fault.is_none() {
+            let (a, b) = (self.tree(a), self.tree(b));
+            let text = format!("{} and {}", self.impls.text(&a), self.impls.text(&b));
+            self.unknowns.fault = Some(text);
+        }
+    }
+
+    /// What `types` are if `ty` is an `around`. Nothing is learned from it. `None` if it cannot be that.
+    pub(super) fn tried(&mut self, ty: TyAt, around: TyAt, types: &[TyAt]) -> Option<Vec<TyAt>> {
+        assert!(
+            self.unknowns.before.is_none(),
+            "one thing is tried at a time"
+        );
+        self.unknowns.before = Some(Vec::new());
+        let same = self.unify(ty, around);
+        let types = types.iter().map(|ty| self.deep(*ty)).collect();
+        self.go_back();
+        (same == Same::Yes).then_some(types)
+    }
+
+    fn go_back(&mut self) {
+        let before = self.unknowns.before.take().unwrap_or_default();
+        for (number, own) in before.into_iter().rev() {
+            self.unknowns.all[number as usize] = own;
+        }
+    }
+
+    /// The same without a trace if they are not.
+    fn try_unify(&mut self, a: TyAt, b: TyAt) -> Same {
+        assert!(
+            self.unknowns.before.is_none(),
+            "one thing is tried at a time"
+        );
+        self.unknowns.before = Some(Vec::new());
+        let same = self.unify(a, b);
+        match same {
+            Same::Yes => self.unknowns.before = None,
+            Same::Maybe | Same::No => self.go_back(),
+        }
+        same
+    }
+
+    fn unify(&mut self, a: TyAt, b: TyAt) -> Same {
+        let (a, b) = (self.head(a), self.head(b));
+        if a == b {
+            return Same::Yes;
+        }
+        let is_alias = |key| matches!(key, TypeKey::Own(OrdinaryTypeDefId::TypeAlias(_)));
+        match (self.table.kind(a), self.table.kind(b)) {
+            (Kind::Unknown(own), Kind::Unknown(other)) => self.link(own, other),
+            (Kind::Unknown(number), _) => self.fill(number, b),
+            (_, Kind::Unknown(number)) => self.fill(number, a),
+            (own, other) if own == other => self.unify_parts(a, b),
+            (Kind::Item(own), Kind::Item(other)) if is_alias(own) || is_alias(other) => Same::Maybe,
+            (Kind::Other(own), other) | (other, Kind::Other(own)) => {
+                let is_vague =
+                    |ty: &Ty| matches!(ty, Ty::Outside { .. } | Ty::Assoc(_) | Ty::Open(_));
+                let own = self.table.rest(own);
+                let is_maybe = is_vague(own)
+                    || match other {
+                        Kind::Other(other) => match (own, self.table.rest(other)) {
+                            (Ty::Param(_), Ty::Param(_)) => false,
+                            (own, other) => {
+                                is_vague(other)
+                                    || std::mem::discriminant(own) == std::mem::discriminant(other)
+                            }
+                        },
+                        _ => false,
+                    };
+                match is_maybe {
+                    true => Same::Maybe,
+                    false => Same::No,
+                }
+            }
+            _ => Same::No,
+        }
+    }
+
+    fn unify_parts(&mut self, a: TyAt, b: TyAt) -> Same {
+        let (own, other) = (self.table.parts(a).clone(), self.table.parts(b).clone());
+        // `T::Item` of two types can be the same type.
+        let is_vague = match self.table.kind(a) {
+            Kind::Other(rest) => {
+                matches!(self.table.rest(rest), Ty::Outside { .. } | Ty::Assoc(_))
+            }
+            _ => false,
+        };
+        let mut same = match (own.len() == other.len(), self.table.kind(a)) {
+            (true, _) => Same::Yes,
+            (false, Kind::Tuple) => return Same::No,
+            (false, _) => Same::Maybe,
+        };
+        for pair in own.iter().zip(other.iter()) {
+            same = same.max(match pair {
+                (Part::Type(a), Part::Type(b)) => self.unify(*a, *b),
+                (Part::Const(a), Part::Const(b)) => self.unify_consts(*a, *b),
+                _ => Same::Maybe,
+            });
+            if same == Same::No {
+                break;
+            }
+        }
+        match (same, is_vague) {
+            (Same::No, true) => Same::Maybe,
+            _ => same,
+        }
+    }
+
+    fn unify_consts(&mut self, a: ConstAt, b: ConstAt) -> Same {
+        let (a, b) = (self.head_const(a), self.head_const(b));
+        if a == b {
+            return Same::Yes;
+        }
+        match (self.table.length(a).clone(), self.table.length(b).clone()) {
+            (Const::Var(own), Const::Var(_)) => {
+                let is_withheld = self.unknowns.all[own as usize].state == State::Withheld;
+                match (is_withheld, self.table.length(b)) {
+                    (true, Const::Var(other)) => self.set(*other, Part::Const(a)),
+                    _ => self.set(own, Part::Const(b)),
+                }
+                Same::Yes
+            }
+            (Const::Var(number), _) => {
+                self.set(number, Part::Const(b));
+                Same::Yes
+            }
+            (_, Const::Var(number)) => {
+                self.set(number, Part::Const(a));
+                Same::Yes
+            }
+            // Of an expression nobody knows the value, and these are equal for rustc.
+            (own, other) => match (own.value(), other.value()) {
+                (Some(own), Some(other)) if own != other => Same::No,
+                _ => Same::Yes,
+            },
+        }
+    }
+
+    fn link(&mut self, a: u32, b: u32) -> Same {
+        let (own, other) = (
+            self.unknowns.all[a as usize].clone(),
+            self.unknowns.all[b as usize].clone(),
+        );
+        let kind = match (own.kind, other.kind) {
+            (VarKind::Any, kind) | (kind, VarKind::Any) => kind,
+            (own, other) if own == other => own,
+            _ => return Same::No,
+        };
+        // The cause of one that is withheld stays.
+        let (left, gone) = match own.state {
+            State::Withheld => (a, b),
+            _ => (b, a),
+        };
+        if self.unknowns.all[left as usize].kind != kind {
+            self.change(left, |own| own.kind = kind);
+        }
+        let left = self.table.unknown(left);
+        self.set(gone, Part::Type(left));
+        Same::Yes
+    }
+
+    fn fill(&mut self, number: u32, ty: TyAt) -> Same {
+        if self.unknowns_in(ty).contains(&number) {
+            return Same::No;
+        }
+        let is_float = match self.unknowns.all[number as usize].kind {
+            VarKind::Int => Some(false),
+            VarKind::Float => Some(true),
+            VarKind::Any | VarKind::Const => None,
+        };
+        if let Some(is_float) = is_float {
+            let fits = match self.table.kind(ty) {
+                Kind::Builtin(_) => match is_float {
+                    true => self.is_float(ty),
+                    false => self.is_int(ty),
+                },
+                Kind::Other(rest) => match self.table.rest(rest) {
+                    Ty::Outside { .. } | Ty::Assoc(_) => return Same::Maybe,
+                    _ => false,
+                },
+                _ => false,
+            };
+            if !fits {
+                return Same::No;
+            }
+        }
+        self.set(number, Part::Type(ty));
+        Same::Yes
+    }
+
+    // ---- Conversions (R3) ----
+
+    /// A value of type `from` stands where one of type `to` is needed.
+    pub(super) fn coerce(&mut self, from: TyAt, to: TyAt) -> Found<()> {
+        if self.kind(from) == Kind::Never
+            && let Kind::Unknown(number) = self.kind(to)
+        {
+            self.unknowns.never.push(number);
+        }
+        if self.convert(from, to)? == Same::No {
+            match self.is_convertible(from) {
+                // Such as a conversion that is not read yet.
+                true => self.withhold_both(from, to),
+                false => self.fault(from, to),
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether what the type is itself allows a conversion to another one.
+    fn is_convertible(&mut self, ty: TyAt) -> bool {
+        match self.kind(ty) {
+            Kind::Reference(_) | Kind::Pointer(_) | Kind::Never | Kind::Unknown(_) => true,
+            Kind::Item(_) | Kind::Other(_) => {
+                let ty = self.tree(ty);
+                self.impls.can_be_converted(&ty)
+            }
+            Kind::Builtin(_) | Kind::Tuple | Kind::Array | Kind::Slice => false,
+        }
+    }
+
+    /// `No` leaves both as they are.
+    fn convert(&mut self, from: TyAt, to: TyAt) -> Found<Same> {
+        let (from, to) = (self.known(from)?, self.known(to)?);
+        if from == to || from == self.basic.never {
+            return Ok(Same::Yes);
+        }
+        match (self.state(from), self.state(to)) {
+            (Some(State::Withheld), _) => return Ok(self.unclear(from, to)),
+            (None, Some(State::Withheld)) if self.is_convertible(from) => {
+                return Ok(self.unclear(to, from));
+            }
+            _ => {}
+        }
+        match (self.table.kind(from), self.table.kind(to)) {
+            (Kind::Reference(_), Kind::Reference(_)) => self.convert_inner(from, to, true),
+            (Kind::Reference(_) | Kind::Pointer(_), Kind::Pointer(_)) => {
+                self.convert_inner(from, to, false)
+            }
+            (Kind::Item(own), Kind::Item(other)) if own == other && self.is_convertible(from) => {
+                let types = |ty| self.table.types(ty).collect::<Vec<_>>();
+                let (own, wanted) = (types(from), types(to));
+                if let ([own, more @ ..], [wanted, others @ ..]) = (&own[..], &wanted[..])
+                    && self.head(*own) != self.head(*wanted)
+                    && let Some(same) = self.unsize(*own, *wanted)?
+                {
+                    let mut same = same;
+                    for (own, wanted) in more.iter().zip(others) {
+                        same = same.max(self.converted_as(*own, *wanted));
+                    }
+                    return Ok(same);
+                }
+                Ok(self.converted_as(from, to))
+            }
+            _ => Ok(self.converted_as(from, to)),
+        }
+    }
+
+    /// What `withheld` is decides what happens, and `other` can have learned from it.
+    fn unclear(&mut self, withheld: TyAt, other: TyAt) -> Same {
+        let gap = self.gap_of(withheld);
+        self.withhold(other, &gap);
+        Same::Maybe
+    }
+
+    /// Nothing is converted, if both can be the same.
+    fn converted_as(&mut self, from: TyAt, to: TyAt) -> Same {
+        self.rule = Rule::Converted;
+        let same = self.try_unify(from, to);
+        if same == Same::Maybe {
+            self.withhold_both(from, to);
+        }
+        same
+    }
+
+    /// The types behind two pointers. `has_steps`: `&String` becomes `&str` by its `Deref`.
+    fn convert_inner(&mut self, from: TyAt, to: TyAt, has_steps: bool) -> Found<Same> {
+        let (own, wanted) = (self.inner(from), self.inner(to));
+        let (own, wanted) = (self.known(own)?, self.known(wanted)?);
+        if let Some(same) = self.unsize(own, wanted)? {
+            return Ok(same);
+        }
+        let same = self.converted_as(own, wanted);
+        if same != Same::No || !has_steps {
+            return Ok(same);
+        }
+        let tree = self.tree(own);
+        let (steps, is_whole) = match self.impls.steps(&self.site, &tree)? {
+            Answer::All(steps) => (steps, true),
+            Answer::AtLeast(some) => (some.found, false),
+        };
+        for step in steps.iter().skip(1) {
+            let step = self.take(step, &TypeGap::Written);
+            let same = match self.unsize(step, wanted)? {
+                Some(same) => same,
+                None => self.converted_as(step, wanted),
+            };
+            if same != Same::No {
+                return Ok(same);
+            }
+        }
+        if is_whole {
+            return Ok(Same::No);
+        }
+        self.withhold_both(own, wanted);
+        Ok(Same::Maybe)
+    }
+
+    /// `[T; 3]` to `[T]` and `Lamp` to `dyn Shape`, behind a pointer. `None` if it is not such a conversion.
+    fn unsize(&mut self, own: TyAt, wanted: TyAt) -> Found<Option<Same>> {
+        let (own, wanted) = (self.known(own)?, self.known(wanted)?);
+        if own == wanted {
+            return Ok(Some(Same::Yes));
+        }
+        if self.is_withheld(own) {
+            return Ok(Some(self.unclear(own, wanted)));
+        }
+        if self.is_withheld(wanted) {
+            return Ok(Some(self.unclear(wanted, own)));
+        }
+        if let (Kind::Array, Kind::Slice) = (self.table.kind(own), self.table.kind(wanted)) {
+            let (own, wanted) = (self.inner(own), self.inner(wanted));
+            return Ok(Some(self.converted_as(own, wanted)));
+        }
+        Ok((self.is_object(wanted) && !self.is_object(own)).then_some(Same::Yes))
+    }
+
+    fn is_object(&self, ty: TyAt) -> bool {
+        match self.kind(ty) {
+            Kind::Other(rest) => matches!(self.table.rest(rest), Ty::Object(_)),
+            _ => false,
+        }
+    }
+
+    /// One more of the values of which one is taken (`CoerceMany` in rustc).
+    pub(super) fn join(&mut self, all: &mut Joined, ty: TyAt) -> Found<()> {
+        all.count += 1;
+        if let Some(wanted) = all.wanted {
+            return self.coerce(ty, wanted);
+        }
+        let ty = self.known(ty)?;
+        if ty == self.basic.never {
+            return Ok(());
+        }
+        let Some(found) = all.found else {
+            all.found = Some(ty);
+            return Ok(());
+        };
+        all.found = Some(match self.convert(ty, found)? {
+            Same::Yes => found,
+            Same::Maybe => self.either(ty, found),
+            Same::No => match self.convert(found, ty)? {
+                Same::Yes => ty,
+                Same::Maybe => self.either(ty, found),
+                Same::No => {
+                    self.withhold_both(ty, found);
+                    self.hole(TypeGap::Join)
+                }
+            },
+        });
+        Ok(())
+    }
+
+    /// Of two types, one is not clear.
+    fn either(&mut self, a: TyAt, b: TyAt) -> TyAt {
+        match (self.is_withheld(a), self.is_withheld(b)) {
+            (true, _) => self.hole_like(a),
+            (_, true) => self.hole_like(b),
+            _ => self.hole(TypeGap::Join),
+        }
+    }
+
+    pub(super) fn joined(&mut self, all: Joined) -> TyAt {
+        if let Some(ty) = all.wanted.or(all.found) {
+            return ty;
+        }
+        self.never_comes()
+    }
+
+    /// The type of a value that never comes: later code or the edition says it (R7).
+    pub(super) fn never_comes(&mut self) -> TyAt {
+        let ty = self.open();
+        if let Kind::Unknown(number) = self.table.kind(ty) {
+            self.unknowns.never.push(number);
+        }
+        ty
+    }
+
+    // ---- Goals ----
+
+    pub(super) fn add_goal(&mut self, goal: Goal) {
+        self.unknowns.waiting.push(Waiting {
+            site: self.site.clone(),
+            goal,
+            about: Vec::new(),
+            asked: 0,
+            is_sure: true,
+        });
+        self.unknowns.has_news = true;
+    }
+
+    /// Asks once for a goal that may not hold, and takes what follows if it does. Says whether it does.
+    pub(super) fn learn(&mut self, goal: Goal) -> Found<bool> {
+        let asked = self.ask(Waiting {
+            site: self.site.clone(),
+            goal,
+            about: Vec::new(),
+            asked: 0,
+            is_sure: false,
+        })?;
+        Ok(matches!(asked, Asks::Holds))
+    }
+
+    /// The head of `ty`. If it is open, first the goals are asked, as rustc does where it needs a type.
+    pub(super) fn known(&mut self, ty: TyAt) -> Found<TyAt> {
+        if self.is_open(ty) {
+            self.settle()?;
+        }
+        Ok(self.head(ty))
+    }
+
+    /// The same for a type of which the parts count too.
+    pub(super) fn known_deep(&mut self, ty: TyAt) -> Found<TyAt> {
+        if !self.unknowns_in(ty).is_empty() {
+            self.settle()?;
+        }
+        Ok(self.deep(ty))
+    }
+
+    /// Asks the goals until nothing more follows.
+    fn settle(&mut self) -> Found<()> {
+        while std::mem::take(&mut self.unknowns.has_news) {
+            for goal in std::mem::take(&mut self.unknowns.waiting) {
+                if let Asks::Again(goal) = self.ask(goal)? {
+                    self.unknowns.waiting.push(goal);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn ask(&mut self, waiting: Waiting<'a>) -> Found<Asks<'a>> {
+        let Waiting {
+            site,
+            goal,
+            about,
+            asked,
+            is_sure,
+        } = waiting;
+        let is_other =
+            |(number, before): &(u32, State)| self.unknowns.all[*number as usize].state != *before;
+        if asked > 0 && !about.iter().any(is_other) {
+            return Ok(Asks::Again(Waiting {
+                site,
+                goal,
+                about,
+                asked,
+                is_sure,
+            }));
+        }
+        let goal = self.with_known(&goal);
+        let question = RefCell::new(Question::default());
+        let all = &self.unknowns.all;
+        let own = goal.put_in(&|hole| {
+            let (number, is_const) = match hole {
+                Hole::Type(ty) => (number_of(ty)?, false),
+                Hole::Const(Const::Var(number)) => (*number, true),
+                Hole::Const(_) => return None,
+            };
+            let own = &all[number as usize];
+            // What is withheld gets no number, so that nothing is chosen because of it.
+            if own.state != State::Open {
+                return is_const.then(|| Arg::Const(Const::Written("_".to_string())));
+            }
+            let at = question.borrow_mut().number(number, own.kind);
+            Some(match is_const {
+                true => Arg::Const(Const::Var(at)),
+                false => Arg::Type(Ty::Var(at)),
+            })
+        });
+        let mut question = question.into_inner();
+        let is_value = |of: &Goal| match of {
+            Goal::Equal(_, ty) => number_of(ty).is_some(),
+            _ => false,
+        };
+        if question.vars.is_empty() && !is_value(&goal) {
+            return Ok(Asks::Nothing);
+        }
+        // Then only this one can be learned, and `Solver` takes it as equal to anything.
+        let value = match (&own, &goal) {
+            (Goal::Equal(of, ty), Goal::Equal(_, value)) if number_of(ty).is_some() => {
+                let var = question.vars.len() as u32;
+                question.vars.push(VarKind::Any);
+                question.numbers.push(number_of(value));
+                Some(Goal::Equal(of.clone(), Ty::Var(var)))
+            }
+            _ => None,
+        };
+        let reply = self
+            .impls
+            .ask(&site, &value.unwrap_or(own), &question.vars)?;
+        if !is_sure && !matches!(reply.holds, Holds::Yes) {
+            return Ok(Asks::Nothing);
+        }
+        let count = question.numbers.len();
+        for (at, value) in reply.values.into_iter().enumerate().take(count) {
+            let (Some(value), Some(number)) = (value, question.numbers[at]) else {
+                continue;
+            };
+            self.rule = Rule::Goal;
+            match self.answered(&value, &mut question) {
+                Arg::Type(ty) => {
+                    let (own, ty) = (self.table.unknown(number), self.keyed(&ty));
+                    self.same_or_fault(own, ty);
+                }
+                Arg::Const(value) => {
+                    let own = self.table.add_const(&Const::Var(number));
+                    let value = self.table.add_const(&value);
+                    let _ = self.unify_consts(own, value);
+                }
+            }
+        }
+        let about = self.unknowns_of(&goal).into_iter();
+        let about = about.map(|number| (number, self.unknowns.all[number as usize].state));
+        let about: Vec<_> = about.collect();
+        match reply.holds {
+            Holds::Yes => return Ok(Asks::Holds),
+            Holds::No => {
+                if self.unknowns.fault.is_none() {
+                    self.unknowns.fault = Some(self.impls.text_of_goal(&goal));
+                }
+                return Ok(Asks::Nothing);
+            }
+            Holds::Maybe { doubts, is_early } => {
+                if !is_early || asked >= MAX_ASKED {
+                    let gap = self.gap_from(&doubts);
+                    about
+                        .iter()
+                        .for_each(|(number, _)| self.withhold_one(*number, &gap));
+                }
+            }
+        }
+        if asked >= MAX_ASKED {
+            return Ok(Asks::Nothing);
+        }
+        Ok(Asks::Again(Waiting {
+            site,
+            goal,
+            about,
+            asked: asked + 1,
+            is_sure,
+        }))
+    }
+
+    fn unknowns_of(&self, goal: &Goal) -> Vec<u32> {
+        let found = RefCell::new(Vec::new());
+        goal.put_in(&|hole| {
+            let number = match hole {
+                Hole::Type(ty) => number_of(ty),
+                Hole::Const(Const::Var(number)) => Some(*number),
+                Hole::Const(_) => None,
+            };
+            let mut found = found.borrow_mut();
+            if let Some(number) = number
+                && !found.contains(&number)
+            {
+                found.push(number);
+            }
+            None
+        });
+        found.into_inner()
+    }
+
+    /// The goal with everything put in that is known by now.
+    fn with_known(&mut self, goal: &Goal) -> Goal {
+        let own = RefCell::new(self);
+        goal.put_in(&|hole| {
+            let mut own = own.borrow_mut();
+            match hole {
+                Hole::Type(ty) => {
+                    let ty = own.table.unknown(number_of(ty)?);
+                    Some(Arg::Type(own.whole_tree(ty)))
+                }
+                Hole::Const(value @ Const::Var(_)) => {
+                    let at = own.table.add_const(value);
+                    let at = own.head_const(at);
+                    Some(Arg::Const(own.table.length(at).clone()))
+                }
+                Hole::Const(_) => None,
+            }
+        })
+    }
+
+    /// `value` with the numbers of the body. What the answer has besides is a new unknown.
+    fn answered(&mut self, value: &Arg, question: &mut Question) -> Arg {
+        let own = RefCell::new((self, question));
+        let put = |hole: Hole<'_>| {
+            let (typing, question) = &mut *own.borrow_mut();
+            match hole {
+                Hole::Type(Ty::Var(var)) => {
+                    let number = typing.numbered(*var, VarKind::Any, question);
+                    Some(Arg::Type(Ty::Open(Some(OpenId::Code(number)))))
+                }
+                Hole::Const(Const::Var(var)) => {
+                    let number = typing.numbered(*var, VarKind::Const, question);
+                    Some(Arg::Const(Const::Var(number)))
+                }
+                // It is what it is: `T::Item` of a bound.
+                Hole::Type(Ty::Assoc(_)) => None,
+                hole => typing.fresh_part(hole, &TypeGap::Written),
+            }
+        };
+        match value {
+            Arg::Type(ty) => Arg::Type(ty.put_in(&put)),
+            Arg::Const(value) => match put(Hole::Const(value)) {
+                Some(known) => known,
+                None => Arg::Const(value.clone()),
+            },
+        }
+    }
+
+    fn numbered(&mut self, var: u32, kind: VarKind, question: &mut Question) -> u32 {
+        let at = var as usize;
+        if question.numbers.len() <= at {
+            question.numbers.resize(at + 1, None);
+        }
+        *question.numbers[at]
+            .get_or_insert_with(|| self.add_unknown(State::Open, kind, TypeGap::Later))
+    }
+
+    /// The type of `x` in `x.name()` as a question, and its unknowns.
+    pub(super) fn question(&mut self, ty: TyAt) -> (Ty, Question) {
+        let ty = self.deep(ty);
+        let question = RefCell::new(Question::default());
+        let all = &self.unknowns.all;
+        let tree = self.table.tree_with(ty, &|number| {
+            let own = &all[number as usize];
+            let is_const = own.kind == VarKind::Const;
+            if own.state != State::Open {
+                return None;
+            }
+            let at = question.borrow_mut().number(number, own.kind);
+            Some(match is_const {
+                true => Arg::Const(Const::Var(at)),
+                false => Arg::Type(Ty::Var(at)),
+            })
+        });
+        (tree, question.into_inner())
+    }
+
+    /// What `x.name()` means for an `x` of type `of`, with what is known here.
+    pub(super) fn method_for(
+        &mut self,
+        of: TyAt,
+        name: &str,
+        args: &[Arg],
+    ) -> Found<(Answer<Candidates, Doubt>, Option<Callee>)> {
+        let (tree, mut question) = self.question(of);
+        let of = (&tree, &question.vars[..]);
+        let found = self.impls.method_with(&self.site, of, name, args)?;
+        let Answer::All(all) = &found else {
+            return Ok((found, None));
+        };
+        let callee = match all.meant() {
+            Some(method) => match self.impls.scheme_of_method(method)? {
+                Some(scheme) => {
+                    let on = self.answered(&Arg::Type(method.on.clone()), &mut question);
+                    let args_of = method.of_trait.iter().flat_map(|of| &of.args);
+                    let args_of = args_of.map(|arg| self.answered(arg, &mut question));
+                    let args_of: Vec<_> = args_of.collect();
+                    let Arg::Type(on) = on else {
+                        unreachable!("a type gives a type");
+                    };
+                    Some(self.callee(&scheme, args, Some((on, args_of)), false))
+                }
+                None => None,
+            },
+            None => None,
+        };
+        Ok((found, callee))
+    }
+
+    /// `on`: the type of the impl or, for `x.name()`, that of `self`, with the arguments of the trait.
+    pub(super) fn callee(
+        &mut self,
+        scheme: &Scheme,
+        written: &[Arg],
+        on: Option<(Ty, Vec<Arg>)>,
+        is_path: bool,
+    ) -> Callee {
+        let own = self.declared(scheme, written);
+        let gap = TypeGap::declared(scheme);
+        let receiver = own.receiver.as_ref().map(|ty| self.take(ty, &gap));
+        if let Some((on, args)) = on {
+            let on = self.keyed(&on);
+            let subject = match is_path {
+                true => own.self_type.as_ref().map(|ty| self.take(ty, &gap)),
+                false => receiver,
+            };
+            if let Some(subject) = subject {
+                self.equal(subject, on);
+            }
+            let asked = own.of_trait.iter().flat_map(|of| &of.args);
+            for (own, arg) in asked.zip(&args) {
+                match (own, arg) {
+                    (Arg::Type(own), Arg::Type(arg)) => {
+                        let (own, arg) = (self.take(own, &gap), self.keyed(arg));
+                        self.equal(own, arg);
+                    }
+                    (Arg::Const(own), Arg::Const(arg)) => {
+                        let (own, arg) = (self.table.add_const(own), self.table.add_const(arg));
+                        let _ = self.unify_consts(own, arg);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let inputs = own.inputs.map(|types| {
+            let first = receiver.filter(|_| is_path);
+            let types = types.iter().map(|ty| self.take(ty, &gap));
+            first.into_iter().chain(types).collect()
+        });
+        Callee {
+            inputs,
+            output: self.take(&own.output, &gap),
+        }
+    }
+
+    /// The same for what a lookup without unknowns found: each one in it is new.
+    pub(super) fn callee_of(&mut self, named: &OfItem) -> Callee {
+        let mut question = Question::default();
+        let on = named.on.as_ref().map(|(ty, args)| {
+            let Arg::Type(ty) = self.answered(&Arg::Type(ty.clone()), &mut question) else {
+                unreachable!("a type gives a type");
+            };
+            let args = args.iter();
+            let args = args.map(|arg| self.answered(arg, &mut question)).collect();
+            (ty, args)
+        });
+        self.callee(&named.scheme, &named.args, on, true)
+    }
+
+    /// Why nobody knows it: the first doubt, or the cause of the unknown that it is about.
+    pub(super) fn gap_from(&self, doubts: &[Doubt]) -> TypeGap {
+        let of_code = doubts.iter().find_map(|doubt| match doubt {
+            Doubt::Type(Some(OpenId::Code(number))) => Some(*number),
+            _ => None,
+        });
+        match of_code {
+            Some(number) => self.unknowns.all[number as usize].gap.clone(),
+            None => TypeGap::doubted(self.impls, doubts),
+        }
+    }
+
+    // ---- The end ----
+
+    /// No number in a goal that waits for something else is chosen (R6).
+    fn withhold_numbers(&mut self) {
+        let mut stopped = Vec::new();
+        let waiting = std::mem::take(&mut self.unknowns.waiting);
+        for own in &waiting {
+            let goal = self.with_known(&own.goal);
+            let subject = match &goal {
+                Goal::Has(ty, _) => Some(ty),
+                Goal::Equal(of, _) => Some(&of.subject),
+                Goal::Unknown(_) => None,
+            };
+            let subject = subject.and_then(number_of);
+            let all = self.unknowns_of(&goal);
+            let stops = |number: &u32| {
+                let own = &self.unknowns.all[*number as usize];
+                let is_subject = subject == Some(*number) && own.kind == VarKind::Any;
+                own.state == State::Withheld || (is_subject && own.state == State::Open)
+            };
+            if let Some(by) = all.iter().find(|number| stops(number)) {
+                stopped.push((all.clone(), self.unknowns.all[*by as usize].gap.clone()));
+            }
+        }
+        self.unknowns.waiting = waiting;
+        for (all, gap) in stopped {
+            for number in all {
+                let kind = self.unknowns.all[number as usize].kind;
+                if matches!(kind, VarKind::Int | VarKind::Float) {
+                    self.withhold_one(number, &gap);
+                }
+            }
+        }
+    }
+
+    /// Nothing more comes for the unknowns of this code.
+    pub(super) fn close(&mut self) -> Found<()> {
+        self.settle()?;
+        for number in std::mem::take(&mut self.unknowns.never) {
+            let ty = self.table.unknown(number);
+            self.withhold(ty, &TypeGap::Never);
+        }
+        self.withhold_numbers();
+        let mut next = self.unknowns.first;
+        while let Some(own) = self.unknowns.all.get(next) {
+            let number = next;
+            next += 1;
+            let name = match own.kind {
+                VarKind::Int => "i32",
+                VarKind::Float => "f64",
+                VarKind::Any | VarKind::Const => continue,
+            };
+            if own.state == State::Open {
+                let ty = self.table.builtin(name);
+                self.rule = Rule::Number;
+                self.set(number as u32, Part::Type(ty));
+                self.settle()?;
+            }
+        }
+        for (from, to) in std::mem::take(&mut self.casts) {
+            // `x as *const _`
+            if !self.unknowns_in(to).is_empty() {
+                let _ = self.convert(from, to)?;
+            }
+        }
+        self.settle()?;
+        self.unknowns.waiting.clear();
+        self.unknowns.first = self.unknowns.all.len();
+        Ok(())
+    }
+}
+
+/// Gives the unknowns that are left new numbers, and each type the rules that it comes from.
+#[derive(Default)]
+pub(super) struct Closing {
+    known: FxHashMap<TyAt, (TyAt, Rules)>,
+    numbers: FxHashMap<u32, u32>,
+    pub(super) gaps: Vec<TypeGap>,
+}
+
+impl Closing {
+    /// The number that an unknown has from now on.
+    pub(super) fn number(&mut self, typing: &Typing<'_, '_, '_>, number: u32) -> u32 {
+        *self.numbers.entry(number).or_insert_with(|| {
+            let own = &typing.unknowns.all[number as usize];
+            self.gaps.push(own.gap.clone());
+            self.gaps.len() as u32 - 1
+        })
+    }
+
+    pub(super) fn ty(&mut self, typing: &mut Typing<'_, '_, '_>, ty: TyAt) -> (TyAt, Rules) {
+        if let Some(known) = self.known.get(&ty) {
+            return *known;
+        }
+        let mut rules = Rules::default();
+        let own = match typing.table.kind(ty) {
+            Kind::Unknown(number) => match typing.unknowns.all[number as usize].state {
+                State::Is(Part::Type(known), rule) => {
+                    rules.add(rule.into());
+                    let (known, more) = self.ty(typing, known);
+                    rules.add(more);
+                    known
+                }
+                _ => {
+                    let number = self.number(typing, number);
+                    typing.table.unknown(number)
+                }
+            },
+            kind => {
+                let parts = typing.table.parts(ty).clone();
+                let mut new = Vec::new();
+                for part in parts.iter() {
+                    new.push(match part {
+                        Part::Type(ty) => {
+                            let (ty, more) = self.ty(typing, *ty);
+                            rules.add(more);
+                            Part::Type(ty)
+                        }
+                        Part::Const(at) => {
+                            let at = typing.head_const(*at);
+                            let is_open = matches!(typing.table.length(at), Const::Var(_));
+                            Part::Const(match is_open {
+                                true => typing.table.add_const(&Const::Written("_".to_string())),
+                                false => at,
+                            })
+                        }
+                    });
+                }
+                typing.table.make(kind, &new)
+            }
+        };
+        self.known.insert(ty, (own, rules));
+        (own, rules)
+    }
+
+    /// `doubt` about the unknowns that are left.
+    pub(super) fn doubt(&mut self, typing: &Typing<'_, '_, '_>, doubt: Doubt) -> Doubt {
+        match doubt {
+            Doubt::Type(Some(OpenId::Code(number))) => {
+                Doubt::Type(Some(OpenId::Code(self.number(typing, number))))
+            }
+            doubt => doubt,
+        }
+    }
+}
+
+impl Question {
+    fn number(&mut self, number: u32, kind: VarKind) -> u32 {
+        let known = self.numbers.iter().position(|own| *own == Some(number));
+        known.unwrap_or_else(|| {
+            self.numbers.push(Some(number));
+            self.vars.push(kind);
+            self.vars.len() - 1
+        }) as u32
+    }
+}

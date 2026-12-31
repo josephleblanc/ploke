@@ -11,7 +11,8 @@
 use super::MadePlace;
 use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
 use super::attribute_processing_syn1::{
-    extract_attributes, extract_cfg_strings, extract_docstring, refused_derive, unclear_attribute,
+    convert, extract_attributes, extract_cfg_strings, extract_docstring, refused_derive,
+    unclear_attribute,
 };
 use super::signatures::{ExternBlock, Signature};
 use super::state::VisitorState;
@@ -2939,6 +2940,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let module_index = self.state.code_graph.modules.len();
         self.state.code_graph.modules.push(module_node);
         self.record_attributes(module_typed_id, &module.attrs, &[]);
+        if unclear_attribute(&module.attrs, &self.state.decided).is_some() {
+            self.state.unclear_modules.insert(module_typed_id.into());
+        }
 
         // Add the Contains relation for the module itself
         let contains_relation = SyntacticRelation::Contains {
@@ -3124,8 +3128,12 @@ use statement ident: {:?}
         visit::visit_item_use(self, use_item);
         let mut parts = Vec::new();
         parts_of_use(&use_item.tree, &mut parts);
-        self.state
-            .record_uses(first, &parts, &provisional_effective_cfgs);
+        self.state.record_uses(
+            first,
+            &parts,
+            &provisional_effective_cfgs,
+            &convert(&use_item.attrs),
+        );
         if let Some(node) = self.state.code_graph.use_statements.get(first) {
             self.record_attributes(node.id, &use_item.attrs, &[]);
         } else {
@@ -3227,8 +3235,12 @@ use statement ident: {:?}
         let first = self.state.code_graph.use_statements.len();
         self.state.code_graph.use_statements.push(import_node);
         // A macro cannot put `$crate` here.
-        self.state
-            .record_uses(first, &[(1, 0)], &provisional_effective_cfgs);
+        self.state.record_uses(
+            first,
+            &[(1, 0)],
+            &provisional_effective_cfgs,
+            &convert(&extern_crate.attrs),
+        );
         self.record_attributes(typed_import_id, &extern_crate.attrs, &[]);
 
         // Add Contains relation (Import is a PrimaryNode)
@@ -3508,7 +3520,7 @@ use statement ident: {:?}
             rules,
             &provisional_effective_cfgs,
             Marks {
-                is_sure: unclear_attribute(&item_macro.attrs, &self.state.decided).is_none(),
+                is_sure: self.state.is_as_written(&convert(&item_macro.attrs)),
                 is_exported,
                 calls_own,
                 std: None,

@@ -194,6 +194,17 @@ impl StdItem {
             Self::Function(_) | Self::OfTrait(..) | Self::OfImpl(..) => false,
         }
     }
+
+    /// The package that has it.
+    pub(super) fn home(self) -> PackageId {
+        let (Self::Function(id)
+        | Self::Const(id)
+        | Self::OfTrait(id, _)
+        | Self::ConstOfTrait(id, _)
+        | Self::OfImpl(id, _)
+        | Self::ConstOfImpl(id, _)) = self;
+        id.package
+    }
 }
 
 /// What is declared of a [`StdItem`], with its own parameters.

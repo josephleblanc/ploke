@@ -322,7 +322,7 @@ pub mod tests {
             .collect())
     }
 
-    fn facts(
+    pub fn facts(
         list: &str,
         packages: &[(&str, &str, &str)],
         app: &str,

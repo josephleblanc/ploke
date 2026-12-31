@@ -1,9 +1,11 @@
 //! What has to hold for the record of the real `std` of the installed rustc.
 
+use std::collections::BTreeMap;
+
 use quote::ToTokens;
 
-use super::super::super::ty::{Goal, TraitKey};
-use super::super::{flat, known};
+use super::super::super::ty::{Goal, TraitKey, TypeKey};
+use super::super::{Known, flat, known};
 use super::*;
 
 static WHOLE: LazyLock<StdRecord> = LazyLock::new(|| record_of(&whole()));
@@ -312,4 +314,35 @@ fn each_line_of_the_list_follows_from_the_source() {
         open, 34,
         "lines about which the source leaves something open"
     );
+}
+
+/// How many impls each type has of each trait, by their paths.
+fn impls_by_type(of: &Known) -> BTreeMap<(&str, &str), usize> {
+    let mut found = BTreeMap::new();
+    for own in of.std().impls.iter() {
+        let of_trait = own.of_trait.as_ref().map(|of_trait| &of_trait.key);
+        if let (Some(TraitKey::Std(of_trait)), Ty::Item(TypeKey::Std(ty), _)) =
+            (of_trait, &own.self_type)
+        {
+            let paths = (
+                of.trait_of(*of_trait).std_path(),
+                of.type_of(*ty).std_path(),
+            );
+            *found.entry(paths).or_default() += 1;
+        }
+    }
+    found
+}
+
+/// Where the source has one impl, that one is meant, and says what is not known yet. Written once for each number, as in
+/// `Range<u8>` and `Range<u16>`, several could be, and a number in the code would fall back to `i32`.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn the_list_has_no_impl_in_more_pieces_than_the_source() {
+    let whole = impls_by_type(&WHOLE.0);
+    let mut listed = impls_by_type(known());
+    assert!(listed.len() > 400, "{}", listed.len());
+    // One impl is in no pieces. The source has none by this name where the compiler says it by itself, as `Send` for `Box`.
+    listed.retain(|paths, count| *count > whole.get(paths).copied().unwrap_or(0).max(1));
+    assert_eq!(listed, BTreeMap::new());
 }
