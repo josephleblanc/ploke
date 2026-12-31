@@ -124,3 +124,23 @@ derive_that_makes_its_drop	door	<S as std::ops::Drop>::drop; door; main; start
 derive_that_hides_a_trait_elsewhere	door	S::go; door; main; start
 attribute_on_an_extern_crate	door	main; start
 attribute_around_an_alias_of_the_library	door	main; start
+private_constructor_beside_a_glob	door	b::Lamp; door; main; start
+private_constructor_imported_in_a_block	door	Lamp; door; main; start
+private_constructor_of_another_package	door	b::Lamp; door; main; start
+non_exhaustive_constructor_of_another_package	door	b::Open; door; main; start
+empty_braces_imported_beside_a_glob	door	b::Lamp; door; main; start
+empty_braces_beside_a_glob	door	b::Lamp; door; main; start
+variant_with_empty_braces_beside_a_glob	door	b::Circle; door; main; start
+method_called_like_a_variant_with_braces	door	Shape::Circle; door; main; start
+import_called_like_the_own_library	door	main; start
+enum_called_like_the_own_library	door	door; main; mylib::run; start
+root_module_called_like_the_own_library_2015	door	door; main; mylib::run; start
+module_from_a_glob_called_like_a_package	door	main; start
+module_from_a_glob_called_like_the_own_library	door	main; start
+glob_in_a_block_with_a_function_for_tests	door	door; m::run; main; start
+trait_without_the_prelude	door	<Row as Own>::into_iter; door; main; start
+trait_without_the_prelude_of_std	door	<Lamp as Own>::to_string; door; main; start
+function_only_in_a_macro_package	door	main
+method_in_a_file_outside_of_the_package	door	extra::<impl Cup>::fill; main; start
+glob_with_crate_in_a_block_with_a_function_for_tests	door	door; m::run; main; start
+function_in_a_file_outside_of_the_package	door	extra::<impl Cup>::fill; main; start
