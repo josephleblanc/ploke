@@ -1,6 +1,6 @@
 # Design: types inside a body
 
-2026-12-30, lane `runs`, branch `wren/m-runs`. Nothing is built. It continues [design-types-in-code](design-types-in-code.md), whose rule of three kinds of types stays.
+2026-12-30, last changed 2026-12-31. Built: the table of types, waiting questions, and most rules; section 7 has the state of each. It continues [design-types-in-code](design-types-in-code.md), whose rule of three kinds of types stays.
 Signatures (`calls`, `std`), method lookup and the trait solver (`solver-judge`) belong to others; section 4 says where the border is.
 
 **In short**
@@ -147,3 +147,83 @@ assumes that everything else stays as it is.** Once other packages are read, mor
 1. **B with the border**, or A first and B later? B first costs step 1; A first means that steps 2 to 5 are written on types that are thrown away.
 2. **May a withheld type learn by equality (R2)?** I say yes. Without it R9 has almost nothing to do. It can be left out of step 2 and measured in step 5.
 3. Who takes items inside of functions?
+
+## 7. What is built (2026-12-31)
+
+Files: `types.rs` and `types/infer.rs` in `crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/`.
+
+| Rule | State |
+|---|---|
+| R1, R2, R4, R5, R8, R11, R12, R13 | Built. R8 asks more of `x` in `x[i]` than rustc does: see D7 below |
+| R3 Conversions | Built if both heads are known. Nothing waits: see D5. What the compiler does with the value (*steps*) is not recorded |
+| R6 Numbers | Built. Only waiting questions link a number to something withheld, conversions do not yet |
+| R7 Values that never come | Not built: see D10 |
+| R9 Late round | Only for `x.name()`, and its result fills nothing: see D9 |
+| R10 Closures | Not built. It has a page of its own: `design-closures.md` |
+| R14 Left over at the end | Counted by the tools, 733 in ploke, not yet explained |
+
+The pass of section 2 is replaced (step 2 of section 5). The border to the solver is as in section 4.
+
+## 8. Four boxes in detail
+
+The names are those of the dependency graph. rustc files are in `compiler/rustc_hir_typeck/src/`. "Tried" means run with rustc 1.101.0.
+
+### D5: a conversion that waits (R3)
+
+```rust
+let a = other::thing();   // ploke does not know the type
+let s: &str = a;          // is `a` a `&str`, or a `&String` that is converted?
+same(&a, &name);          // only this line says it
+```
+- **rustc** ([type coercions](https://doc.rust-lang.org/reference/type-coercions.html) in the Reference; `coercion.rs`, `coerce`). From `!`: always. From an *open* type to a known one: made equal, nothing is converted. Both open: it waits
+  (`coerce_from_inference_variable`), and once one of them is known they are made **equal**, not converted (`coerce_predicate`, `rustc_infer/src/infer/mod.rs:866`). Tried: a `&String` that becomes known late does not turn into a `&str`.
+- **Rule.** *Open* types do as rustc: equal, or wait and then equal. A *withheld* type was known to rustc, so there a real conversion can have happened. That conversion waits until ploke knows both heads, and is then done like any other. Until then the
+  two types say nothing about each other, and what is open on the other side is withheld (R1).
+- **Today** a conversion with a withheld side gives up at once (`unclear`, `infer.rs`). Two open types become equal at once instead of waiting; at the end that is the same.
+- **Form.** One more kind in the list of what waits, beside the trait questions: `Convert { from, to, at }`. It is looked at again when the head of `from` or `to` is filled. What is left at the end is an unknown step, and a gap for "what runs here" (box F3).
+- **First test.** The program above: `a` is `&String`, and the step at `s` is a `Deref`. With an `a` whose type nobody ever says: the step is a gap, and never "nothing runs".
+
+### D7: `x[i]` while `x` is not fully known (R8)
+
+```rust
+let a = open();            // Own<?>
+let i = &a[0];             // Own<u8> gives a bool, Own<u16> a char
+same(&a, 1u16);            // so it is a char
+```
+- **rustc** ([array and index expressions](https://doc.rust-lang.org/reference/expressions/array-expr.html); `place_op.rs`, `lookup_indexing`, `try_index_step`). Only the **head** of `x` has to be known; tried: `a[0]` with an open `a` does not compile. For
+  `x`, `*x`, .. it asks `Index<?>` with a **new open type** for the index, and takes the first step that can have an impl. The index is converted to it afterwards. The result is `Output` of that question, open for as long as the question is.
+- Tried: the program compiles and gives a `char`, with `a[0]`, with an index that is itself open, and with `a[0] = v` through `IndexMut`.
+- **Rule.** What an operator gives is a new unknown, tied to a waiting question. It does not matter which side is open. The same for `a + b` (`op.rs`, `lookup_method_for_operator`), `-a`, `*a` and `a += b`.
+- **Today** the right side may be open and the left may not: `x` has to be known down to its last part (`known_deep`).
+- **Form.** `operator()` in `types.rs` asks for the head only, adds the question `x: Index<?i>` and gives `?o` with `Output == ?o`. Both kinds of question exist already.
+- **First test.** The program, with both forms of the index and with the assignment; and one for each other operator, with either side open.
+
+### D9: a method that is found late passes its result on (R9)
+
+```rust
+let v = other::list();     // ploke does not know the type
+let n = v.first();         // so no method, and no type for `n`
+same(&v, &names);          // Vec<String>, said too late
+n.unwrap().len();
+```
+- **rustc** has nothing like it: `x.name()` with an unknown `x` is error E0282 (`method/probe.rs:477`). So whenever ploke needs the late round, rustc had known the type before. There is no text on it, since it is no rule of Rust.
+- **Rule.** A gap at `x.name()`, `x.name` or `x[i]` is asked again once the type of `x` is filled by a consequence. The method or field that is found then is the one that rustc chose, if each part of the type that the search looks at is known. Its result is made
+  **equal** to the unknown that stood there, and its parameters take the arguments as conversions (D5). This goes on until nothing changes. Each gap is closed at most once, so it ends.
+- A method that was already found is never replaced. If the late question gives another one, that is a fault (R13).
+- **Today** the question is asked once at the end, only for methods, and the result stays unknown.
+- **Form.** `Later { place, x, result, args }` in the list of what waits, tied to the head of `x`. It runs before numbers become `i32` (R6), since a late method can say which number it is.
+- **First test.** The program above: `len` is the one of `String`. A second one in which only the first late method makes the second one possible.
+
+### D10: a value that never comes (R7)
+
+```rust
+let n = match read() { Ok(n) => n, Err(_) => return };   // `return` has the type `!`
+let f = || panic!();                                     // what does `f` return?
+```
+- **rustc** ([never type](https://doc.rust-lang.org/reference/types/never.html), and the [edition guide](https://doc.rust-lang.org/edition-guide/rust-2024/never-type-fallback.html) on the older rule). A `!` is converted to whatever is needed, and says nothing about it.
+  If an open type is needed, that one is remembered (`fn_ctxt/_impl.rs:360`). If nothing else has filled it at the end, it becomes `!` (`fallback.rs`, `calculate_diverging_fallback`). `x.name()` on such a type makes it `!` at once (`method/probe.rs`).
+- Tried with 1.101.0 in editions 2021 and 2024: `|| panic!()` returns `!` in both. Older releases are in section 1.
+- **Rule.** As rustc, with the release of Rust of the build. If the release is not known, or the type is withheld or tied to something withheld by a conversion that waits, it stays withheld.
+- **Today** the list of these types is there (`unknowns.never`), and all that are left at the end are withheld as "value that never comes".
+- **Form.** At the end, after the numbers: each one that is still open becomes `!`. Links through waiting conversions come from D5, so D5 goes first.
+- **First test.** `let x = if c { return } else { panic!() };`: `x` is `!`. A `match` with one arm that returns: the type is that of the other arm. Later, with closures: the result of `|| panic!()`.

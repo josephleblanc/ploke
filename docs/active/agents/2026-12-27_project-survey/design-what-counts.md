@@ -4,7 +4,7 @@
 
 | | State |
 |---|---|
-| B6 | Built, tests pass, the comparison with rustc is running. Not merged |
+| B6 | Built. Its tests pass, and rustc found no wrong answer in the calls of ploke that it judged. Not merged yet |
 | A9 | Decided by the owner on 2026-12-31, in work. The version that is merged says "it is a doubt" (step 1 below) |
 
 ## 1. The question
