@@ -76,25 +76,28 @@ fn expanded(folder: &Path, name: &str) -> Result<Vec<Expanded>, XtaskError> {
         }
         let text = std::fs::read_to_string(&path).map_err(|e| failed(path.display(), e))?;
         let arguments = text.lines().next().unwrap_or_default();
-        let features = arguments.split("--cfg feature=\"").skip(1);
-        let features = features.filter_map(|rest| Some(rest.split_once('"')?.0.to_string()));
         all.push(Expanded {
-            features: features.collect(),
+            features: features_in(arguments),
             text,
         });
     }
     Ok(all)
 }
 
-pub(super) fn compare() -> Result<(), XtaskError> {
-    let folder = check_workspace()?;
+/// Those in the arguments of rustc.
+pub(super) fn features_in(arguments: &str) -> BTreeSet<String> {
+    let features = arguments.split("--cfg feature=\"").skip(1);
+    let features = features.filter_map(|rest| Some(rest.split_once('"')?.0.to_string()));
+    features.collect()
+}
+
+/// The folder and name of each member of the workspace in this folder.
+pub(super) fn members() -> Result<Vec<(PathBuf, String)>, XtaskError> {
     let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
     let (_, manifest) = locate_workspace_manifest(&root).map_err(|e| failed(root.display(), e))?;
     let members = manifest.workspace.map(|found| found.members);
     let members = members.ok_or_else(|| failed(root.display(), "no workspace"))?;
-    let known = KnownPackages::default();
-    let mut lines = Vec::new();
-    for member in members {
+    let named = members.into_iter().map(|member| {
         let manifest = member.join("Cargo.toml");
         let text = std::fs::read_to_string(&manifest).map_err(|e| failed(manifest.display(), e))?;
         let text: toml::Table = toml::from_str(&text).map_err(|e| failed(manifest.display(), e))?;
@@ -102,6 +105,17 @@ pub(super) fn compare() -> Result<(), XtaskError> {
             .get("package")
             .and_then(|one| one.get("name")?.as_str());
         let name = name.ok_or_else(|| failed(manifest.display(), "no name"))?;
+        Ok((member, name.to_string()))
+    });
+    named.collect()
+}
+
+pub(super) fn compare() -> Result<(), XtaskError> {
+    let folder = check_workspace()?;
+    let known = KnownPackages::default();
+    let mut lines = Vec::new();
+    for (member, name) in members()? {
+        let name = &name[..];
         let rustc = expanded(&folder, name)?;
         if rustc.is_empty() {
             lines.push(format!("{name:<20} no library"));

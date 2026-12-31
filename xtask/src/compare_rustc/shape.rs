@@ -297,6 +297,10 @@ impl<'t> Reader<'t> {
             }
             let mut args = inside.list("]")?.into_iter();
             let (of_trait, name) = path.rsplit_once("::")?;
+            // `-> impl Shape` of a method of a trait is a type of the trait without a name
+            if name.starts_with("{anon_assoc") {
+                return Some(Shape::Hidden(Hidden::Opaque, of_trait.to_string()));
+            }
             let of = args.next()?;
             let of_trait = Shape::Named(of_trait.to_string(), args.collect());
             return (kind == "Projection")
@@ -517,7 +521,9 @@ impl Shape {
         match (self, ploke) {
             (_, Self::Hole) => Fit::Partly,
             // Which impl gives it is not known, so it can be anything
-            (_, Self::Assoc(of, ..)) if of.has_hole() => Fit::Partly,
+            (_, Self::Assoc(of, of_trait, _)) if of.has_hole() || of_trait.has_hole() => {
+                Fit::Partly
+            }
             (Self::Named(name, own), Self::Named(other, args)) => {
                 when(is_same_path(name, other), all(own, args))
             }

@@ -163,6 +163,19 @@ One that forgets it would be silent. A package that is gone has no equal, so it 
 What a package that is not current says is **not known**, and not "at least": if `make()` returns another type now, `make().glow()` is another function. That holds for each answer that comes from a type. What follows from
 names alone stays. Bodies are read through one function in `ploke-db`, which puts this gap in, so nobody can read them without it. The test: another return type in `B`, `A` is not worked out again, and `check-reach` does not say "clear" for the caller in `A`.
 
+**What is built** (2026-12-31), and where it differs from the above:
+
+- `Together` (`ploke-transform/src/transform/typed.rs`) reads the signatures of all packages of a run, links them in a small database of its own with the same code as the stored rows, and hands
+  each package the others that it depends on, also through others. A package alone skips this.
+- A target in another member has a column of its own in `body`, `in_members`, and counts in `body_user` as any other. The table `signatures` has the fingerprint of each package, `typed_with` those that were used.
+- The fingerprint is taken from the **rows** of a package, without the few tables and columns that are listed as not visible to others (`replace_crate/sign.rs`), and from what impls inside its code can add. A new column counts until someone
+  lists it. It is wider than the list above: documentation of an item is out, but a private function that is new changes it. That costs a rescan, never a wrong answer.
+- In a package that is not current, methods, associated constants, operators and everything of `std` that a value led to are unknown (`OldTypes` in `ploke-db/src/code_uses.rs`).
+- **A member that is read alone, as after an edit, has open types** where a value comes from another member, with the cause "type of another package". Only the full index has them, until interfaces are records (point 3).
+- **What others get of a package.** Not what it has only for its tests: Cargo builds a library without them for all others. So such impls and macro calls count in the package itself and nowhere else.
+- **A macro call that is not expanded** can make an impl only of a type or trait of the package that it stands in (E0116, E0117). So it opens questions about these, and no others. Before that rule, one `lazy_static!` in the tests of
+  `ploke-llm` put a doubt on 116,000 calls in the packages above.
+
 **How others do it.** rustc has both forms. Between crates it is one hash for the whole crate: `rustc_middle::hir::map::crate_hash`, which now hashes the metadata that others read and no longer all bodies
 (`-Zmetadata-crate-hash`; `legacy_crate_hash` is the old way). Inside a crate each question is a node (`fn_sig`, `type_of`, `trait_impls_of`), and a body is checked again only if the answer to one
 that it asked has changed. rust-analyzer has only the second form, over all crates: `ItemTree` (`hir-def/src/item_tree.rs`, "invalidation barrier") leaves bodies out, `FunctionSignature::of`,
