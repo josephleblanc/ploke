@@ -21,7 +21,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
 
 use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
-use super::listed::Listed;
+use super::listed::{Ends, Listed};
 use super::lists::Forbidden;
 use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
 use super::tree::{self, Tree};
@@ -351,7 +351,7 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
     let known = graph.known(&Rows(db), trees)?;
     let list = List {
         forbidden,
-        listed: graph.listed(db, forbidden, &known)?,
+        listed: listed(db, &graph, &known, forbidden)?,
     };
     let workers = std::thread::available_parallelism().map_or(1, usize::from);
     let part = graph.owners.len().div_ceil(workers).max(1);
@@ -376,6 +376,25 @@ pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Fact
     unread_features::mark(db, &mut facts)?;
     facts.list_notes = list.listed.notes;
     Ok(facts)
+}
+
+fn listed(
+    db: &Database,
+    graph: &Graph,
+    known: &Items,
+    forbidden: &Forbidden,
+) -> Result<Listed, XtaskError> {
+    let lines: Vec<_> = forbidden.entries().map(|(_, line)| line).collect();
+    Listed::read(db, graph.ends(db, &lines, known)?, |config, lines| {
+        let script = "?[root] := *workspace_metadata{id, root_path: root @ 'NOW'}";
+        let roots = Rows(db).of(script)?;
+        let root = roots.first().map(|row| text(&row[0]));
+        let root = root.ok_or_else(|| failed(script, "no workspace"))?;
+        let (db, trees) = super::index(Path::new(&root), config)?;
+        let graph = Graph::read(&Rows(&db))?;
+        let known = graph.known(&Rows(&db), &trees)?;
+        graph.ends(&db, lines, &known)
+    })
 }
 
 impl Graph {
@@ -780,12 +799,12 @@ impl Graph {
         Ok(())
     }
 
-    fn listed(
+    fn ends<'l>(
         &self,
         db: &Database,
-        forbidden: &Forbidden,
+        lines: &[&'l str],
         known: &Items,
-    ) -> Result<Listed, XtaskError> {
+    ) -> Result<Ends<'l>, XtaskError> {
         let package = |home: &Home| {
             let file = &self.files[&home.file?];
             self.packages.get(&file.package)
@@ -795,7 +814,7 @@ impl Graph {
             (owner.id, self.path_of(owner, known, &home, package(&home)))
         });
         let owners: Vec<_> = owners.collect();
-        Listed::read(db, forbidden, &owners, |module| {
+        Ends::of(db, lines, &owners, |module| {
             let home = self.home(module);
             path_from(&home, package(&home))
         })

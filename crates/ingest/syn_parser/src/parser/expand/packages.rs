@@ -128,7 +128,11 @@ impl KnownPackages {
 
     pub(crate) fn scan(&self) -> Scan<'_> {
         let open = Mutex::default();
-        Scan { known: self, open }
+        Scan {
+            known: self,
+            open,
+            more_features: &[],
+        }
     }
 
     fn take(&self, root: &Root) -> Option<Packages> {
@@ -142,6 +146,20 @@ impl KnownPackages {
 pub(crate) struct Scan<'a> {
     known: &'a KnownPackages,
     open: Mutex<Vec<Arc<Packages>>>,
+    /// See [`ParseWorkspaceConfig::more_features`](crate::ParseWorkspaceConfig::more_features).
+    more_features: &'a [(PathBuf, Vec<String>)],
+}
+
+impl<'a> Scan<'a> {
+    pub(crate) fn with_features(mut self, more_features: &'a [(PathBuf, Vec<String>)]) -> Self {
+        self.more_features = more_features;
+        self
+    }
+
+    pub(crate) fn more_features_of(&self, folder: &Path) -> BTreeSet<String> {
+        let own = self.more_features.iter().filter(|(one, _)| one == folder);
+        own.flat_map(|(_, names)| names).cloned().collect()
+    }
 }
 
 impl Scan<'_> {

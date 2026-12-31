@@ -392,6 +392,7 @@ impl Command for WorkspaceWithConfig {
         let config = ParseWorkspaceConfig {
             selected_crates: sel,
             target_selector: target_selector_ref,
+            ..Default::default()
         };
 
         let start = Instant::now();
