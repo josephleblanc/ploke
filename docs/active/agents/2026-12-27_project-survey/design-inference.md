@@ -8,6 +8,7 @@ Signatures (`calls`, `std`), method lookup and the trait solver (`solver-judge`)
 - rustc's rules fall into two kinds. **Consequences** must be true because the code compiles, so ploke may draw them at any time. **Choices** depend on what rustc knew *at that place*, so
   ploke may only repeat them where it knows as much. Section 3 is that distinction, applied.
 - Types become small `Copy` keys into a table. The 2.4 million expressions of ploke have only 62,025 different types and parts of types.
+- Most of the rules need the same few parts. Section 8 names these parts and says which rule, box and finding of the review each one serves. They are built before the rules that need them.
 - By itself this brings ploke from 25.9% of method calls with a complete answer to **at most 32.9%**. The larger part waits for signatures of other packages (about 40%).
 
 ## 1. What rustc does
@@ -64,21 +65,22 @@ It is **not a type of its own**: in rustc's new solver the error type counts as 
 that it does not know.
 
 **Consequence or choice?** The final types of rustc satisfy every equality and every goal. What follows from these alone is true whenever ploke finds it. Everything else is a choice: rustc looks at what is known *now* and takes a
-way. ploke may take the same way only if nothing that the choice looks at is withheld. It must not know *more* than rustc either, so goals are tried at the same places as in rows 7 to 10.
+way. ploke may take the same way only if nothing that the choice looks at is withheld. What is *expected* counts as something that is looked at. To know more than rustc does no harm where types are chosen from types,
+since the final types are true. It does harm for what is taken because nothing is known: numbers (R6), `!` (R7) and hints. Those need the same place as in rustc.
 
 | | Statement | Certain if | Otherwise | Example | Checked by |
 |---|---|---|---|---|---|
 | R1 | **Contact.** What meets a withheld type can have been decided there | – | Each open variable in the value becomes withheld, with the same cause | `let n = 1; other::send(n);` `n` is not `i32` | Program: `send` takes a `u64` |
-| R2 | **Equal** types fill each other, also withheld ones (a consequence) | rustc makes them equal whatever they are: type arguments of one item that cannot be converted, patterns, both sides of `==` in a goal | R3 | `same(a, b)` for `fn same<T>(a: Vec<T>, b: Vec<T>)`, with `a: Vec<withheld>` and `b: Vec<String>` | `--types` |
-| R3 | **Converted** types say nothing about each other until it is sure what rustc does (a choice) | Both heads are known; or one side is open, *not* withheld, and the other known; or neither head can take part in a conversion (no `&`, pointer, `Box`, `Rc` and the like, `fn`, closure, `!`), which leads to R2 | The conversion waits until the heads are known. Until then contact as in R1; the step is unknown. A withheld source can be `!`, so its target is not made equal to it | `v.push(&name)` with `v: Vec<withheld>`: not a `Vec<&String>`. `w.push(stop()); same(w, names);` is right Rust for `stop() -> !` | Programs of both, run by rustc |
-| R4 | **One impl fits**, so it is the one (a consequence) | The list of impls of the trait is complete for this build, bounds in scope are counted too, and exactly one fits | The goal waits. At the end: withheld, cause "maybe". Never a value | `let x: _ = name.into();`, one impl of ours, a macro call not expanded | Program: that macro makes a second impl |
-| R5 | **A bound in scope goes before an impl** (a choice) | Nothing in the goal is withheld | As R4 | `T: From<u8>` in scope, goal `T: From<?n>` | Small body, from rustc |
-| R6 | **Numbers at the end** become `i32` or `f64` (a choice) | The variable is not withheld, and no waiting goal or conversion links it to a withheld one | Withheld, cause "number" with the one that stopped it | `let n = 1; n.pow(k)` after a withheld call with `n` | `--types`, and program of R1 |
+| R2 | **Equal** types fill each other, also withheld ones (a consequence) | rustc makes them equal whatever they are: type arguments of one item that cannot be converted, both sides of `==` in a goal. Not patterns: whether `Some(y)` looks through a `&` is a choice | R3 | `same(a, b)` for `fn same<T>(a: Vec<T>, b: Vec<T>)`, with `a: Vec<withheld>` and `b: Vec<String>` | `--types` |
+| R3 | **Converted** types say nothing about each other until it is sure what rustc does (a choice) | Both heads are known, those behind a `&`, `Box` or `Pin` too, and each step of `*` up to the one taken; or one side is open, *not* withheld, and the other known; or neither head can take part in a conversion (no `&`, pointer, `Box`, `Rc` and the like, `fn`, closure, `!`), which leads to R2 | The conversion waits until the heads are known. Until then contact as in R1; the step is unknown. A withheld source can be `!`, so its target is not made equal to it | `v.push(&name)` with `v: Vec<withheld>`: not a `Vec<&String>`. `w.push(stop()); same(w, names);` is right Rust for `stop() -> !` | Programs of both, run by rustc |
+| R4 | **One impl fits**, so it is the one (a consequence) | The list of impls of the trait is complete for this build, bounds in scope are counted too, and exactly one fits. The head of the subject is known too: `dyn Tr`, closures and `impl Tr` have a trait without an impl | The goal waits. At the end: withheld, cause "maybe". Never a value | `let x: _ = name.into();`, one impl of ours, a macro call not expanded | Program: that macro makes a second impl |
+| R5 | **A bound in scope goes before an impl** (a choice) | Nothing in the goal is withheld, and the bound names a parameter of the function. One such as `Vec<u8>: Into<Color>` says nothing new | As R4 | `T: From<u8>` in scope, goal `T: From<?n>` | Small body, from rustc |
+| R6 | **Numbers at the end** become `i32` or `f64`, or `f32` if a goal refuses `f64` (a choice) | The variable is not withheld, and no waiting goal or conversion links it to a withheld one | Withheld, cause "number" with the one that stopped it | `let n = 1; n.pow(k)` after a withheld call with `n` | `--types`, and program of R1 |
 | R7 | **From `!` at the end** to `!` (a choice) | As R6, and the Rust release is known: from 1.100 always, before that by edition (`()` before 2024) | Withheld | `let x = match r { Ok(()) => panic!(), Err(_) => return };` | `--types`; bodies in both editions |
-| R8 | **`x.name()`, `x.f`, `x[i]`** by what is known at this place (a choice) | The head of each deref step up to the one that is taken is known, and each step before it surely has no such name | Gap. Result and steps withheld. Arguments are read without expectation, contact as in R1 | `x: Outer<_>` whose `Deref` is unknown | `--bodies`: wrong is 0 |
+| R8 | **`x.name()`, `x.f`, `x[i]`** by what is known at this place (a choice) | Each part of the type that the search looks at is known, at each step of `*` up to the one taken, and each step before it surely has no such name | Gap. Result and steps withheld. Arguments are read with a *withheld* expectation, contact as in R1 | `x: Outer<_>` whose `Deref` is unknown | `--bodies`: wrong is 0 |
 | R9 | **The late round.** A gap of R8, or a conversion that waits, is asked again when its types have become known by R2 or R4. The result is then *equal* to what was withheld | The type is known as far as the lookup looks | The gap stays, with its cause | `v: Vec<withheld>`; `v[0].len(); same(v, names);` with `names: Vec<String>` | `--bodies` |
 | R10 | **A closure's parameters** from the goals about its place (a choice) | The signature of the callee with all its bounds is read, and its goals are not withheld | Parameters withheld; they can still learn by R2 | `other::each(\|x\| x.run())` | Program: `run` of the type that `each` gives |
-| R11 | **Not expanded, not read.** A macro call may use each name that is written in it, and may jump out | – | Those names: as R1. The end of the block, and the value of a loop around it: withheld | `let n = 1; send!(n);` | Program: the macro takes a `u64` |
+| R11 | **Not expanded, not read.** A macro call may use each name that is written in it, and may jump out | – | Those names: as R1. The end of the block, and the value of everything that a `break` can leave, also of a block with a name: withheld | `let n = 1; send!(n);` | Program: the macro takes a `u64` |
 | R12 | **Numbers with operators** are equal without an impl (a choice) | Both sides are numbers or open number variables; of `<<` only the left side counts | A withheld side: contact, and the result is withheld | `n + other::size()` | `--types` |
 | R13 | **Two types contradict each other.** The code compiles, so ploke has a fault | – | All types of the body and what was chosen from them are withheld. Counted, and listed by `--types` | – | The number is 0 on the 13 packages |
 | R14 | **A variable is left at the end** that is neither withheld nor from R6 or R7 | – | A fault of ploke, as R13, for this variable only | A goal that was lost | The number is 0 |
@@ -154,76 +156,108 @@ Files: `types.rs` and `types/infer.rs` in `crates/ingest/syn_parser/src/resolve/
 
 | Rule | State |
 |---|---|
-| R1, R2, R4, R5, R8, R11, R12, R13 | Built. R8 asks more of `x` in `x[i]` than rustc does: see D7 below |
-| R3 Conversions | Built if both heads are known. Nothing waits: see D5. What the compiler does with the value (*steps*) is not recorded |
-| R6 Numbers | Built. Only waiting questions link a number to something withheld, conversions do not yet |
-| R7 Values that never come | Not built: see D10 |
-| R9 Late round | Only for `x.name()`, and its result fills nothing: see D9 |
-| R10 Closures | Not built. It has a page of its own: `design-closures.md` |
-| R14 Left over at the end | Counted by the tools, 733 in ploke, not yet explained |
+| R1, R2, R4, R5, R6, R8, R11, R12, R13 | Built. R8 asks more of `x` in `x[i]` than rustc does (D7). Of R6, conversions do not yet link a number to something withheld |
+| R3 Conversions | Built if both heads are known, with `mut` and with several values in one place. A conversion that no rule allows is a contradiction and counted. Nothing waits (D5). What the compiler does with the value (*steps*) is not recorded |
+| R7 Values that never come | Not built (D10) |
+| R9 Late round | Only for `x.name()`, and its result fills nothing (D9) |
+| R10 Closures | Not built. It has a page of its own: [design-closures](design-closures.md) |
+| R14 Left over at the end | Counted by the tools, not explained |
 
 The pass of section 2 is replaced (step 2 of section 5). The border to the solver is as in section 4.
 
-## 8. Four boxes in detail
+**Two rules repaired after the judge ran over `xtask`.** An unknown inside a type that takes the place of a withheld one is
+withheld too (R1, `a_number_in_a_call_that_is_not_known_has_no_default`). `(a, b) = value` is a `let` without a type, then one
+assignment for each place (`lower_expr_assign`, `what_an_assignment_takes_apart_is_not_what_the_value_has_to_be`).
 
-The names are those of the dependency graph. rustc files are in `compiler/rustc_hir_typeck/src/`. "Tried" means run with rustc 1.101.0.
+**What "0 wrong" does not cover.** `compare-rustc --types` does not compare code that a macro made. A fault there shows only as a contradiction, which is counted over whole bodies.
 
-### D5: a conversion that waits (R3)
+## 8. The parts that several rules share
 
-```rust
-let a = other::thing();   // ploke does not know the type
-let s: &str = a;          // is `a` a `&str`, or a `&String` that is converted?
-same(&a, &name);          // only this line says it
-```
-- **rustc** ([type coercions](https://doc.rust-lang.org/reference/type-coercions.html) in the Reference; `coercion.rs`, `coerce`). From `!`: always. From an *open* type to a known one: made equal, nothing is converted. Both open: it waits
-  (`coerce_from_inference_variable`), and once one of them is known they are made **equal**, not converted (`coerce_predicate`, `rustc_infer/src/infer/mod.rs:866`). Tried: a `&String` that becomes known late does not turn into a `&str`.
-- **Rule.** *Open* types do as rustc: equal, or wait and then equal. A *withheld* type was known to rustc, so there a real conversion can have happened. That conversion waits until ploke knows both heads, and is then done like any other. Until then the
-  two types say nothing about each other, and what is open on the other side is withheld (R1).
-- **Today** a conversion with a withheld side gives up at once (`unclear`, `infer.rs`). Two open types become equal at once instead of waiting; at the end that is the same.
-- **Form.** One more kind in the list of what waits, beside the trait questions: `Convert { from, to, at }`. It is looked at again when the head of `from` or `to` is filled. What is left at the end is an unknown step, and a gap for "what runs here" (box F3).
-- **First test.** The program above: `a` is `&String`, and the step at `s` is a `Deref`. With an `a` whose type nobody ever says: the step is a gap, and never "nothing runs".
+Checked against `rustc_hir_typeck`. Each part is built once, in a form that closures fit into. The rules after it are then small.
 
-### D7: `x[i]` while `x` is not fully known (R8)
+**M1. One list of what waits.** rustc has six: open goals, `Coerce` goals between two open types, calls of closures, casts, repeated values, and variables from `!` (`lib.rs:221` to `284`, `fulfill.rs`). In ploke one list, with a kind for each: goal, conversion, join, method, field, index, pattern, call of a value, number, `!`.
+- Each entry has the unknowns that it waits for, and is asked again when one of them changes. Each is also a **gap**, and closes when it is answered.
+- **Contact is an edge from an unknown to a gap, not a mark.** "Withheld" means that an open gap can be reached. So a late answer releases by itself what it had touched. A gap without an entry never closes: a macro that is not expanded, code that is not read.
+- An unknown that only follows from a withheld one needs an entry of its own. Otherwise it would count as open once the first gap closes.
+- *Today:* the list holds only goals (`Waiting`), and withheld is a state (`State::Withheld`). The first stays and gets more kinds, the second goes. Most of `hole_like` becomes entries.
 
-```rust
-let a = open();            // Own<?>
-let i = &a[0];             // Own<u8> gives a bool, Own<u16> a char
-same(&a, 1u16);            // so it is a char
-```
-- **rustc** ([array and index expressions](https://doc.rust-lang.org/reference/expressions/array-expr.html); `place_op.rs`, `lookup_indexing`, `try_index_step`). Only the **head** of `x` has to be known; tried: `a[0]` with an open `a` does not compile. For
-  `x`, `*x`, .. it asks `Index<?>` with a **new open type** for the index, and takes the first step that can have an impl. The index is converted to it afterwards. The result is `Output` of that question, open for as long as the question is.
-- Tried: the program compiles and gives a `char`, with `a[0]`, with an index that is itself open, and with `a[0] = v` through `IndexMut`.
-- **Rule.** What an operator gives is a new unknown, tied to a waiting question. It does not matter which side is open. The same for `a + b` (`op.rs`, `lookup_method_for_operator`), `-a`, `*a` and `a += b`.
-- **Today** the right side may be open and the left may not: `x` has to be known down to its last part (`known_deep`).
-- **Form.** `operator()` in `types.rs` asks for the head only, adds the question `x: Index<?i>` and gives `?o` with `Output == ?o`. Both kinds of question exist already.
-- **First test.** The program, with both forms of the index and with the assignment; and one for each other operator, with either side open.
+**M2. What is expected:** nothing, *is this*, *is cast to it*, *is behind a `&` that is made unsized*. The type in it is known, open or withheld like any other, so there is no third state to add.
+- One function decides what goes on into a branch (`arms`), and each other expression says so at one place.
+- *Today:* built (`Expected`, `arms`, `is_hint`). It stays.
 
-### D9: a method that is found late passes its result on (R9)
+**M3. One conversion, and one join on top of it.** The conversion answers yes, no, or not yet, and records its steps. The join is rustc's `CoerceMany`.
+- `if`, `match`, arrays, `break`, `return` and closures that meet all use the join. They differ only in what each value is expected to be. In an array or for `break`, all share one unknown, so the first value fills it. For `if` and `match` an open type is dropped (M2).
+- "Not yet" makes an entry of M1. It keeps whether the target was *open* at that place: then nothing but `!` is converted, and it waits for the source only. A join that waits keeps the values that are left, in their order.
+- *Today:* `convert`, `join`, `Joined` are built, without "not yet" and without steps. Both stay.
 
-```rust
-let v = other::list();     // ploke does not know the type
-let n = v.first();         // so no method, and no type for `n`
-same(&v, &names);          // Vec<String>, said too late
-n.unwrap().len();
-```
-- **rustc** has nothing like it: `x.name()` with an unknown `x` is error E0282 (`method/probe.rs:477`). So whenever ploke needs the late round, rustc had known the type before. There is no text on it, since it is no rule of Rust.
-- **Rule.** A gap at `x.name()`, `x.name` or `x[i]` is asked again once the type of `x` is filled by a consequence. The method or field that is found then is the one that rustc chose, if each part of the type that the search looks at is known. Its result is made
-  **equal** to the unknown that stood there, and its parameters take the arguments as conversions (D5). This goes on until nothing changes. Each gap is closed at most once, so it ends.
-- A method that was already found is never replaced. If the late question gives another one, that is a fault (R13).
-- **Today** the question is asked once at the end, only for methods, and the result stays unknown.
-- **Form.** `Later { place, x, result, args }` in the list of what waits, tied to the head of `x`. It runs before numbers become `i32` (R6), since a late method can say which number it is.
-- **First test.** The program above: `len` is the one of `String`. A second one in which only the first late method makes the second one possible.
+**M4. One walk along `*`.** `x.name()`, `x.f`, `x[i]`, `f()`, patterns and conversions all go from a type to what it dereferences to (`autoderef.rs`). It answers with the steps, and with the unknown where it stopped. That unknown is what the entry of M1 waits for.
+- *Today:* `Impls::steps` for conversions, a search of its own in `methods.rs`, `field` and `index_step`, and a loop over `&` in `called`. To become one.
 
-### D10: a value that never comes (R7)
+**M5. The order of the walk.** It decides every choice, so it is written down:
 
-```rust
-let n = match read() { Ok(n) => n, Err(_) => return };   // `return` has the type `!`
-let f = || panic!();                                     // what does `f` return?
-```
-- **rustc** ([never type](https://doc.rust-lang.org/reference/types/never.html), and the [edition guide](https://doc.rust-lang.org/edition-guide/rust-2024/never-type-fallback.html) on the older rule). A `!` is converted to whatever is needed, and says nothing about it.
-  If an open type is needed, that one is remembered (`fn_ctxt/_impl.rs:360`). If nothing else has filled it at the end, it becomes `!` (`fallback.rs`, `calculate_diverging_fallback`). `x.name()` on such a type makes it `!` at once (`method/probe.rs`).
-- Tried with 1.101.0 in editions 2021 and 2024: `|| panic!()` returns `!` in both. Older releases are in section 1.
-- **Rule.** As rustc, with the release of Rust of the build. If the release is not known, or the type is withheld or tied to something withheld by a conversion that waits, it stays withheld.
-- **Today** the list of these types is there (`unknowns.never`), and all that are left at the end are withheld as "value that never comes".
-- **Form.** At the end, after the numbers: each one that is still open becomes `!`. Links through waiting conversions come from D5, so D5 goes first.
-- **First test.** `let x = if c { return } else { panic!() };`: `x` is `!`. A `match` with one arm that returns: the type is that of the other arm. Later, with closures: the result of `|| panic!()`.
+| Expression | Order | rustc |
+|---|---|---|
+| `match` | the value; all patterns; then of each arm its condition and its code | `_match.rs`, `check_expr_match` |
+| `if` | condition, then, else | `_match.rs`, `check_expr_if` |
+| A call | what is called; hints from the expected result; all arguments but closures; goals; closures | `fn_ctxt/checks.rs`, `check_argument_types` |
+| `a + b` | left; the question with an open right side; right | `op.rs`, `check_overloaded_binop` |
+| `x[i]` | `x`; `i`; the step of `x`; `i` converted | `expr.rs`, `check_expr_index` |
+| A struct | the expected type; fields as written; the rest | `expr.rs`, `check_expr_struct_fields` |
+| The end | goals; repeated values; numbers and `!`; casts; what closures capture, inner ones first; goals | `lib.rs:221` |
+
+What is reached (`Ends`) belongs to the walk. A late `!` does not change it afterwards: the end of such a block stays withheld.
+
+**Order of building:** M1 with M3's "not yet" (they are one step: the conversion is the first entry that is no goal), then M4 with the late round, then `!`, then steps recorded and compared, then closures. M2 and M5 are there.
+
+| Part | Rules, boxes | Findings of the review |
+|---|---|---|
+| M1 | R1, R9, R6, R7; D5, D9, D10 | 8, 9, 11, 17 |
+| M2 | R3 | 1, 5 |
+| M3 | R3, R13; D4, D14, F3, R23 | 2, 3, 6, 7, 10 |
+| M4 | R8; D7 | 12, 16 |
+| M5 | all choices | 4 |
+| Stands alone, in the solver | R4, R5 | 13, 15 |
+| Stands alone, a default | R6 | 14 |
+
+**Closures** ([review](reviews/design-closures.md)): what the place asks after the hints is M2 (its finding 5), two that meet are M3 (4), a question that waits for the kind and the order of captures are M1 and M5 (9, 10, 11). Their own types, function values, editions and `AsyncFn` stand alone (1, 2, 3, 6, 7, 8, 12).
+
+### First tests
+
+"Tried" means run with rustc 1.101.0. Each program fails to be known today.
+
+| Box | Program | Expected |
+|---|---|---|
+| D5, a conversion that waits | `let a = other::thing(); let s: &str = a; same(&a, &name);` | `a` is `&String`, and the step at `s` is a `Deref`. If nobody ever says `a`: a gap, never "nothing runs" |
+| D5, into an open type | `let a = other::thing(); let mut v = Vec::new(); v.push(a); same(&a, &name);` | `Vec<&String>` |
+| D7, `x[i]` | `let a = open(); let i = &a[0]; same(&a, 1u16);` with `Index` for `Own<u8>` giving `bool` and for `Own<u16>` giving `char`. Tried, also with an open index and with `a[0] = v` | `char`. The same for `-a` and `a + b`, but not for `*a`: there rustc needs the type at once |
+| D9, a late method | `let v = other::list(); let n = v.first(); same(&v, &names); n.unwrap().len();` | `len` is that of `String`. A second one where only the first late method makes the next one possible |
+| D9, release | `let n = 1; bag.gap(n);` with `gap` found late | `n` is `i32` |
+| D10, `!` | `let x = if c { return } else { panic!() };`. Tried in editions 2021 and 2024 | `!`. Up to Rust 1.99 it depends on the edition |
+
+- A late method is *equal* to the one that rustc chose. One that was found before is never replaced; another answer later is a contradiction (R13).
+- Two open types that are converted are made equal, never converted (`coerce_predicate`, `rustc_infer/src/infer/mod.rs:866`). Tried: a `&String` that becomes known late does not turn into a `&str`.
+- Labels of a macro are not those of the code around it, also with the same text. The graph has to say which one a `break` means.
+
+## 9. Review
+
+Of [reviews/design-inference](reviews/design-inference.md). *Tests* are in `body_types.rs`.
+
+| | Answer | Where |
+|---|---|---|
+| 1 | Right | Built: `an_open_type_waits_for_all_arms` |
+| 2 | Right | Built: a failed conversion counts. Ploke had 8 failed conversions and 48 failed joins; with the record of `std` 5 bodies contradict now, all in files that are switched off |
+| 3 | Right | Built: `a_conversion_never_makes_a_mut` |
+| 4 | Right | Built: `the_condition_of_an_arm_comes_after_the_code_of_the_one_before`; table M5 |
+| 5 | Right | Built: `a_cast_says_nothing_to_the_arms`, `an_expected_type_that_is_not_known_decides_nothing`; R8 |
+| 6 | Right | M3, not built |
+| 7 | Right | R3; the code did it |
+| 8 | Right. It changes M1 and comes before R9 and closures | M1, not built |
+| 9 | Partly: a late `!` goes on into joins and variables. What is reached stays withheld | M1, M5, not built |
+| 10 | Right | Built: `a_macro_can_give_the_value_of_a_block`; R11. `return` of a closure comes with closures |
+| 11 | Right | R2; the late round is not built |
+| 12 | Right | R8; the code did it |
+| 13 | Right | R4; the code did it |
+| 14 | Right | Built: `names_in_code_have_the_types_of_the_record` |
+| 15 | Right. Stays open: a bound that names only a lifetime | Built: `a_bound_without_a_parameter_says_nothing_new` |
+| 16 | Right | Table of first tests |
+| 17 | Right. A new unknown for `x` alone lost 9 answers and won none that is counted, so it waits for M1 | Not built |
