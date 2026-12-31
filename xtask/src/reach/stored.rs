@@ -23,7 +23,7 @@ use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
 use super::listed::Listed;
 use super::lists::Forbidden;
-use super::source::{self, Around, Code, Known, Names, Seen, Signature, Written};
+use super::source::{self, Around, Code, Found, Known, Names, Seen, Signature, Written};
 use super::tree::{self, Tree};
 use super::unread_features;
 use crate::XtaskError;
@@ -1668,9 +1668,26 @@ impl Joining<'_> {
             }
         }
 
+        // `x.name()` in the value of a const. A macro can write one call there and also where it runs.
+        let is_method =
+            |found: &&Found| matches!(found.seen, Seen::Gap(Reason::Method | Reason::Dyn, _));
+        let (settled, running): (Vec<_>, Vec<_>) = self
+            .written
+            .found
+            .iter()
+            .filter(is_method)
+            .partition(|found| found.is_const);
+        let running: HashSet<_> = running.iter().map(|found| &found.bytes).collect();
+        let settled = settled.iter().map(|found| &found.bytes);
+        let settled: HashSet<_> = settled.filter(|bytes| !running.contains(bytes)).collect();
+        let is_settled = |kind: UseKind, bytes: &Range<usize>| {
+            kind == UseKind::MethodCall && settled.contains(bytes)
+        };
+
         // What only the graph has. The reader has left it out, or does not see it as a name.
         for (number, link) in self.body.links.iter().enumerate() {
             if !used_links.contains(&number)
+                && !is_settled(link.kind, &link.bytes)
                 && !matches!(link.kind, UseKind::Pattern | UseKind::Literal)
             {
                 for draft in self.closures_at(&link.bytes) {
@@ -1684,7 +1701,7 @@ impl Joining<'_> {
         };
         let of_method = [Reason::Method, Reason::Dyn];
         for (number, one) in self.body.outside.iter().enumerate() {
-            if !used_outside.contains(&number) {
+            if !used_outside.contains(&number) && !is_settled(one.kind, &one.bytes) {
                 let is_told = one.kind == UseKind::MethodCall && is_seen(&of_method, one.name());
                 for draft in self.closures_at(&one.bytes) {
                     self.outside(one, is_told, draft);
@@ -2032,6 +2049,22 @@ mod tests {
         }
         assert_eq!(count, 7);
     }
+    /// The compiler runs both forms of a call in a const, and only the code around it runs later.
+    #[test]
+    fn a_method_call_in_a_const_is_run_by_the_compiler() {
+        let app = "pub struct L(u8); impl L { const fn go(&self) -> u8 { self.0.wrapping_add(1) } }
+            macro_rules! twice { ($of:expr) => { const { $of } + $of } }
+            pub const PATH: u8 = L::go(&L(1)); pub const DOT: u8 = L(1).go(); pub static KEPT: u8 = L(1).go();
+            pub fn inside() -> u8 { const { L(1).go() } } pub fn runs() -> u8 { L(1).go() }
+            pub fn both() -> u8 { twice!(L(1).go()) }";
+        let found = verdicts("[tasks]\nelsewhere::go", &[], app).expect("the facts");
+        let clear = ["PATH", "DOT", "KEPT", "inside"].map(|name| (name, true));
+        for (name, is_clear) in clear.into_iter().chain([("runs", false), ("both", false)]) {
+            let verdict = &found[&format!("app::{name}")];
+            assert_eq!(*verdict == Verdict::Clear, is_clear, "{name}: {verdict:?}");
+        }
+    }
+
     /// Each script of this file runs, also without a row, so this fails when a table or a column that it asks for is gone.
     #[test]
     fn all_tables_are_there() {
