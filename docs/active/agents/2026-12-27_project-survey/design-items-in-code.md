@@ -112,7 +112,7 @@ A new `debug!` above others moves their `__CALLSITE#n`. The number of the block 
 
 ## Decided
 
-1. Step 1 came first. Step 2 goes to `runs`. Step 3 settles about 130 calls after that, so it waits. Until then an item in a body is a gap with that cause.
+1. Step 1 came first. Step 2 goes to `runs`. Step 3 settles about 130 calls after that, so it waits. Until then an item in a body is a gap with that cause. A hidden impl casts doubt only where Rust lets it matter: not on a method in no trait if the impl is in another package, and not on a trait or type that the unread place cannot name (`e4da8f8bf`; the tests are in `impls_in_code.rs`).
 2. Macro-made items in bodies (over 5,000) get nodes, but no embedding, and are not in search results.
 3. A module in a function needs a path that cannot be that of another: `fn f` and `mod f` can stand side by side. It is `crate::{fn f}::m`, for new nodes only. The same would repair F103, but it changes the IDs of modules in const blocks, so those stay.
 4. Whether the check should refuse an impl in a body for a type and trait from outside, as rustc's lint warns, belongs to question 29.

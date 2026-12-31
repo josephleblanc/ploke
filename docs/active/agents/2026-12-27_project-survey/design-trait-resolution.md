@@ -65,6 +65,103 @@ Each target (test, bench, example) gets an index of its own that has the impls o
 
 **Cost of a table.** Two rows for each impl. With the 150 bytes that Cozo needs for a row that is about 3 MB for the 9,809 impls of `ploke-eval`; this is an estimate, writing it was not measured. A table would save making the index only where the parsed package is not in memory. None is proposed: sharing the library's part comes first.
 
+## Judged harder, 2026-12-30, lane `solver-judge`
+
+The tables above are about types without parameters and a part of `std`. `compare-rustc` asks more now, in the same way: the answer of ploke is written into a copy of the package, and rustc accepts it or not. A wrong answer, or one that depends on the order, fails the command.
+
+| Command | What it asks |
+|---|---|
+| `--inside [<package>..]` | In generic code: the parameters and `where` clauses are those of the impls, functions and types of the package. Has `T`, `&T`, `Vec<T>`, `T::Out` or a type of the package this trait; what is `<X as Tr>::Out`, also in two steps; which impl is it; what is `x.name()` |
+| `--shapes [<seed>..]` | The same for 150 made-up modules for each seed: circles, blanket impls that differ in their conditions, impls that differ in an argument of the trait, supertraits, `dyn`, const parameters, defaults, own fields |
+| `--newer` behind either | rustc judges with its newer solver |
+| `--whole-std` in front | ploke has the record of `std` in place of the part in `std_items.rs`. Needs `rust-src` |
+
+Each question is asked alone, after all others, in the opposite order, in 8 threads, and with limits of 3, 6 and 12 in depth and 30 and 300 in steps. The answers have to be equal; with a small limit one may be open.
+
+**The part of `std` hid faults and gaps.** Every comparison before this one ran without the record, so whatever was about `std` could stay open. `semver`, `anyhow` and `thiserror` have 4 open answers of 6,540 with the record; `anyhow` alone had 125 without it.
+
+With the record, 2026-12-31 (`7cf5919c6`), 0 wrong in 19 packages. Right / open; what rustc refuses to judge is left out:
+
+| Kind | the 13 packages | `either`, `generic-array`, `ndarray`, `nom`, `tower`, `typenum` |
+|---|---|---|
+| has | 5492 / 491 | 2129 / 44 |
+| has, in generic code | 13123 / 1330 | 7172 / 910 |
+| value | 3231 / 11 | 1339 / 2 |
+| value, in generic code | 9854 / 23 | 4883 / 20 |
+| which impl | 245 / 0 | 440 / 0 |
+| by a bound | 45 / 0 | 74 / 0 |
+
+**Methods in generic code**, 0 wrong: the 13 packages have 16390 decided and 8200 open, the other six 9009 and 5160. Until `7cf5919c6` those of `reqwest` were not judged at all: one name that is not there stopped rustc before it.
+
+**Faults that were found**, each with a test that has rustc as the judge (`impls_in_generic_code.rs`, `methods_of_type.rs`), all repaired:
+
+| | Smallest source | ploke said |
+|---|---|---|
+| F1 | `T: IntoIterator`, is `T::IntoIter: Iterator<Item = T::Item>` | no: three promises of `std` about associated types were missing |
+| F2 | `impl<T> Tr for T where T: Dim { type Out = u8; }` with `Dim` in doubt, what is `Out` | `u8`, though the impl was in doubt |
+| F3 | a method that gives `<Self as Iterator>::Item` where `Self` is no `Iterator` | that method. rustc takes the next one |
+| F4 | `x: impl Shape`, `x.area()` | no method |
+| F5 | `type Out = Vec<<Self as Tr>::Out>` | the stack was full |
+| F6 | `trait A { type Out: B; } trait B { type Low: C; }`, is `<T::Out as B>::Low: C` | no |
+| F7 | `trait Of { type Out: Dim; }`, is `dyn Of<Out = Lamp>: Of` where `Lamp` has no `Dim` | yes |
+| F8 | `usize: UpperExp` | no: missing in `std_items.rs` |
+| F9 | F7 with the depth used up | yes: the promise was asked of the trait that makes it |
+| F10 | `fn f<T: Lamp>(x: T::Out) { x.area() }` where the trait of `area` is not in scope | that method. Only `T` itself has the methods of its bounds without a `use` |
+| F11 | `"bin".fmt(f)` inside of `impl fmt::Display for Lamp`, with only `use std::fmt` | no such method. The trait of the impl is in scope there |
+| F12 | `trait Low { type Out: Of<Out = Self::In>; .. }`: an associated type whose bound names one of its own trait | no |
+| F13 | `T: Shape<Unit = u8> + Shape<Unit = u16>`, is `T: Shape<Unit = u16>` | no. rustc takes both as given; it is open now |
+| F14 | `M: ArrayLength<T>` with the trait of another package, is `M: Clone` | no: nobody asked what stands above that trait. Open now |
+| F15 | is `<L::Service as Service<R>>::Error: Sized` with the trait of another package | no: what it promises of its associated types is not known either. Open now |
+
+**Limits.** 48 in depth and 20,000 steps. In 18 of 19 packages no answer needs more than 3,100 steps. In `syn`, two questions end at a limit and stay open: `Data: RefUnwindSafe` (20,051 steps, 81 ms) and `&TypeGenerics<'a>: Sync` (12,683 steps, 55 ms). The types of `syn` contain each other in many ways, and an auto trait goes through all fields. rustc keeps the answers inside of such a circle and decides both. A typical question takes 5 to 30 us and 1 to 9 steps.
+
+**Not solved well:**
+- `Impls::normal` does not say that a limit ended it: a part keeps its form `<X as Tr>::Out`, which also means "nobody knows more". Who compares two such types has to look at `Spent`.
+- "Too deep" is open alone and can be decided after other questions, since the depth of a kept answer counts as one. Never yes for no.
+- With an unknown in the question, the doubts about an impl do not reach the value (`value_inside`).
+
+### `x.name()` with several candidates
+
+`compare-rustc --types` (lane `runs`) had 1,146 expressions in 13 packages that were open for "several things". With the record of `std` it is 114, and 53,343 types are the same as those of rustc in place of 49,061. The lookup did not stop too early: `std_items.rs` does not have every method of `Vec` and `str`, so any trait in scope could be the one that has it. `resolve_types_and_bodies` takes the record on `wren/m-std-record`.
+
+`cozo` 0.7.6, method calls, both ways (each call counts once for each target):
+
+| Method | Several or in doubt, with `std_items.rs` | With the record: several | In doubt |
+|---|---|---|---|
+| `to_string` | 426 | 0 | 54 |
+| `iter` | 554 | 0 | 520 |
+| `len` | 408 | 0 | 330 |
+| `write_fmt` | 236 | 0 | 0 |
+| `into` | 260 | 0 | 6 |
+| `is_empty` | 206 | 0 | 210 |
+| `to_vec` | 130 | 0 | 48 |
+| `get` | 250 | 0 | 206 |
+| `push` | 140 | 0 | 792 |
+| `insert` | 166 | 0 | 246 |
+
+All method calls that say "several": 2,856 before, 122 with the record.
+
+With the record nothing is left of "several" for these ten. What stays open is open for a reason that the record does not know: a name of another package is in scope and may be a trait with such a method that takes `self`, which comes before `Vec::len(&self)` in rustc's order. In `cozo` these are mostly `itertools::Itertools`, a trait, and `miette::bail`, `thiserror::Error` and `either::Left`, of which only the package says that they are none, or that their methods are others. 3,196 of 7,140 open calls wait for nothing else. **So the signatures of the dependencies decide them, not a change in the lookup.**
+One rule is too careful: `Vec<_>::push` stays open, since the solver does not know that the hole is `Sized`. For `Vec` it has to be, for `Box` not. 260 of the 7,140 wait only for a hole.
+
+
+## Where our solver and those of rustc part
+
+rustc 1.101 decides with the older solver by default. The newer one (`-Znext-solver=globally`) is only used for coherence. Places are functions in `resolve/impls/solve.rs`.
+
+| | Ours | Older (`select`, `fulfill`, `project`) | Newer (`rustc_next_trait_solver`) | Place |
+|---|---|---|---|---|
+| A question that leads to itself | "no", for auto traits "yes" | the same | ambiguous, for auto traits "yes" | `prove_trait` |
+| The same question about other unknowns, without an end | open, `Doubt::Circle` | an error, or overflow | ambiguous after its limit | `prove_trait` |
+| An associated type that leads to itself | first taken as a type of its own, then asked again until the answer stays, at most 3 times, else open | the bounds are normalized once before the body is looked at, a circle is an error | a goal like others, with the rule for circles | `value_of`, `open_values` |
+| Kept answers | an answer inside of a circle is kept only until the circle is done, a final one for good. The depth that it took is not kept, so "too deep" can become an answer when parts are known from before. Never yes for no | the same, with the depth reached | a cache of its own for circles, asked again until nothing changes, and the depth needed is kept | `Kept`, `settled_assoc`, `Shared` |
+| Several candidates | a bound that fits without doubt, then the rule of the language, then impls. Of several impls the only one whose conditions can hold | bounds first too, more fine: bounds without parameters lose against impls | the same preference as the older one, made anew for each | `choose_among`, `among_impls` |
+| Two bounds that say different things of one associated type | open, `Doubt::Several` | both are taken as given | both are taken as given | `value_inside` |
+| Order of open questions | what waits is asked again only after something became known | the same, with a list of the unknowns that each waits for | each round asks all that are left | `prove` |
+| Limits | depth 48 and 20,000 steps: open, `Doubt::TooDeep` | depth 128: an error | depth 128, less for each part: ambiguous | `has_steps` |
+| Lifetimes | not looked at | erased here, checked by the borrow checker | regions are answers beside "yes" | `lower.rs` |
+
+
 ## Questions and how exact the answers can be
 
 | Question | Answer | Where it has to say "not known" |
