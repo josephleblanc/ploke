@@ -217,3 +217,65 @@ fn a_file_without_a_build_makes_no_impl() {
         }
     }
 }
+
+/// The answers for `lamp.glow()` and `Lamp::glow(..)` with a `lamp` of the type `ask`: the number of methods, and whether that is
+/// all.
+fn glows(lib: &str, ask: &str, asker: &str) -> [(usize, bool); 2] {
+    let lib = format!("pub struct Lamp; pub struct PlokeAsk({ask}); {lib}");
+    let (graph, trees) = parse_files(&lib, &[]);
+    let package = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+    let impls = package.impls(&[]).expect("impls").remove(0);
+    let mut functions = graph.functions().iter();
+    let node = functions.find(|node| node.name == asker);
+    let owner = CodeOwner::Function(node.expect("the function that asks").id);
+    let mut structs = graph.defined_types().iter().filter_map(|node| match node {
+        TypeDefNode::Struct(node) if node.name == "PlokeAsk" => Some(node),
+        _ => None,
+    });
+    let site = impls.site(owner).expect("a site");
+    let ty = structs.next().expect("the question").fields[0].type_id;
+    let ty = impls.type_at(&site, ty).expect("a type");
+    let path = impls.item(&site, &ty, None, "glow", &[]);
+    let method = impls.method(&site, &ty, "glow", &[]);
+    [method, path].map(|found| match found.expect("an answer") {
+        Answer::All(all) => (all.methods.len(), all.undecided.is_empty()),
+        Answer::AtLeast(some) => (some.found.methods.len(), false),
+    })
+}
+
+/// rustc 1.101 judged each of these: with an impl or trait in place of `unknown!()` it takes the program, and means another
+/// method, exactly where the answer has to be open. Else it refuses it: E0592 for a second `glow` of one type, E0116 for a
+/// type of another package, E0599 for a trait that is made in another function.
+#[test]
+fn a_call_that_is_not_read_leaves_what_rust_promises() {
+    const OWN: &str = "impl Lamp { pub fn glow(&self) {} }";
+    const OF_U8: &str = "pub struct Of<T>(T); impl Of<u8> { pub fn glow(&self) {} }";
+    const BEHIND: &str = "impl Lamp { pub fn glow(&self) {} } pub struct Shade(Lamp); impl std::ops::Deref for Shade { type Target = Lamp; fn deref(&self) -> &Lamp { &self.0 } }";
+    const SHINE: &str = "pub trait Shine { fn glow(&self); }";
+    let shining = format!("{SHINE} impl Shine for Lamp {{ fn glow(&self) {{}} }}");
+    let of_both = format!("{OWN} {SHINE}");
+    let elsewhere = "fn other() { unknown!(); } fn ask() {}";
+    let in_const = "const _: () = { unknown!(); };";
+    let here = "fn ask() { unknown!(); }";
+    let (one, open) = ((1, true), (1, false));
+    let cases = [
+        (OWN, "Lamp", elsewhere, [one, one]),
+        // A trait whose method takes `self` comes before `&self`, and it is in scope where it is made.
+        (OWN, "Lamp", here, [open, one]),
+        (OF_U8, "Of<u8>", elsewhere, [one, one]),
+        // `impl Of<u16>` can have its own.
+        (OF_U8, "Of<u16>", elsewhere, [(0, false); 2]),
+        // `impl Shade` can have one, which comes first.
+        (BEHIND, "Shade", elsewhere, [open, (0, false)]),
+        (&shining, "Lamp", elsewhere, [open, open]),
+        // The trait takes `&self` too, so the one of the type stays the first.
+        (&of_both, "Lamp", elsewhere, [one, one]),
+        ("", "Lamp", elsewhere, [(0, false); 2]),
+    ];
+    for (lib, ask, rest, wanted) in cases {
+        let lib = format!("{lib} {rest}");
+        assert_eq!(glows(&lib, ask, "ask"), wanted, "{ask}: {lib}");
+    }
+    let lib = format!("{OWN} {in_const} fn ask() {{}}");
+    assert_eq!(glows(&lib, "Lamp", "ask"), [open, one], "{lib}");
+}

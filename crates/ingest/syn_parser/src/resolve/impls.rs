@@ -845,6 +845,13 @@ impl<'a> Impls<'a> {
         call.or_else(|| self.in_code.unread())
     }
 
+    /// Why there can be a trait without a node that the code of `owner` has in scope.
+    fn trait_without_node(&self, owner: CodeOwner) -> Option<Doubt> {
+        let call = self.unread.calls.first();
+        let call = call.map(|call| Doubt::Macro(*call));
+        call.or_else(|| self.in_code.unread_beside(owner))
+    }
+
     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
         let id = match id {
             OrdinaryTypeDefId::Struct(id) => id.into(),

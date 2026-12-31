@@ -1718,7 +1718,7 @@ fn is_var(ty: &Ty) -> bool {
         || matches!(ty, Ty::Item(_, args) | Ty::Outside { args, .. } if args.iter().any(is_const_var))
 }
 
-fn is_const_var(arg: &Arg) -> bool {
+pub(super) fn is_const_var(arg: &Arg) -> bool {
     matches!(arg, Arg::Const(Const::Var(_)))
 }
 

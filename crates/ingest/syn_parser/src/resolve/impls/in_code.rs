@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::{
-    Arg, Doubt, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey, lower::internal,
+    Arg, CodeOwner, Doubt, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey, lower::internal,
     methods::can_be_same,
 };
 use crate::{
@@ -96,7 +96,7 @@ pub(super) struct InCode {
     in_impls: HashSet<String>,
     hidden: Vec<Hidden>,
     /// Where any impl can be, as nobody knows what is there.
-    unread: Option<Within>,
+    unread: Vec<Within>,
     /// Whether a name in the code can be that of a package that is known here.
     has_members: bool,
 }
@@ -118,7 +118,7 @@ impl InCode {
             names: HashSet::new(),
             in_impls: HashSet::new(),
             hidden: Vec::new(),
-            unread: None,
+            unread: Vec::new(),
             has_members: graphs.len() > 1,
         };
         for graph in graphs {
@@ -146,13 +146,14 @@ impl InCode {
     }
 
     fn add_code(&mut self, code: &Arc<Code>) {
-        let within = || Some(Within::Code(code.owner));
         let mut calls = code.macro_calls.iter();
+        let mut items = code.blocks.iter().flat_map(|(_, block)| &block.items);
         if matches!(code.root, Root::Unread)
             || !code.unread.is_empty()
             || calls.any(|(_, call)| can_make_impl(code, call))
+            || items.any(|item| matches!(item.kind, ItemKind::Unread))
         {
-            self.unread = self.unread.take().or_else(within);
+            self.unread.push(Within::Code(code.owner));
         }
         let names = |items: &[Item]| {
             let names = items.iter().filter_map(|item| item.name);
@@ -179,8 +180,8 @@ impl InCode {
                             is_of_block: is_of_block(code, block, item, *of),
                         });
                     }
-                    ItemKind::Unread => self.unread = self.unread.take().or_else(within),
-                    ItemKind::Function(_)
+                    ItemKind::Unread
+                    | ItemKind::Function(_)
                     | ItemKind::Value { .. }
                     | ItemKind::Struct { .. }
                     | ItemKind::Enum(_)
@@ -196,8 +197,8 @@ impl InCode {
 
     fn add_texts(&mut self, graph: &ParsedCodeGraph) {
         let mut add = |text: &str| {
-            if self.unread.is_none() && can_have_impl(text, graph) {
-                self.unread = Some(Within::Text(text.to_string()));
+            if self.unread.is_empty() && can_have_impl(text, graph) {
+                self.unread.push(Within::Text(text.to_string()));
             }
         };
         for node in graph.type_graph() {
@@ -235,9 +236,26 @@ impl InCode {
         }
     }
 
+    pub(super) fn has_members(&self) -> bool {
+        self.has_members
+    }
+
     /// Why there can be any impl.
     pub(super) fn unread(&self) -> Option<Doubt> {
-        self.unread.clone().map(Doubt::Within)
+        self.unread.first().cloned().map(Doubt::Within)
+    }
+
+    /// Why there can be a trait that the code of `owner` has in scope. One that is made in a function is only in scope there,
+    /// but in the block of a const there can be functions too.
+    pub(super) fn unread_beside(&self, owner: CodeOwner) -> Option<Doubt> {
+        let mut unread = self.unread.iter();
+        let beside = unread.find(|within| match within {
+            Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
+            Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
+            Within::Code(_) => true,
+            Within::Text(_) => false,
+        });
+        beside.cloned().map(Doubt::Within)
     }
 
     /// Whether an impl or trait without a node has something with this name.

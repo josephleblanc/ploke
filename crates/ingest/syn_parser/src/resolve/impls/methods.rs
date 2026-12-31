@@ -16,10 +16,10 @@ use super::{
     By, Choice, ImplKey, Impls,
     known::{Known, StdItem},
     lower::{Asks, Place, internal, own_args},
-    solve::{AssocValue, Eval, Solver},
+    solve::{AssocValue, Eval, Solver, is_const_var},
     ty::{
-        self, Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-        TypeKey,
+        self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, StdId, TraitKey,
+        TraitRef, Ty, TypeKey,
     },
 };
 use crate::{
@@ -53,6 +53,7 @@ pub enum CodeOwner {
 /// Where code stands: what its names mean, which bounds count and which traits are in scope.
 #[derive(Clone)]
 pub struct CodeSite<'a> {
+    owner: CodeOwner,
     place: Place<'a>,
     module: ModuleNodeId,
     known: Vec<Goal>,
@@ -417,6 +418,8 @@ struct Search<'q> {
     can_be_foreign: bool,
     /// Why there can be a method that has no node.
     unread: Option<Doubt>,
+    /// Why there can be a trait in scope that has no node.
+    unread_trait: Option<Doubt>,
     has_std_types: bool,
     /// Whether methods of `std` count whose feature the crate does not name. rustc looks at them last.
     has_unstable: bool,
@@ -433,6 +436,7 @@ impl<'q> Search<'q> {
             has_trait: false,
             can_be_foreign: false,
             unread: None,
+            unread_trait: None,
             has_std_types: false,
             has_unstable: false,
             maybe: Vec::new(),
@@ -550,19 +554,6 @@ pub(super) fn can_be_same(a: &TraitKey, b: &TraitKey) -> bool {
     }
 }
 
-/// Whether the package can have an impl without a trait whose methods take this as `self`.
-fn can_be_ours(own: &Ty) -> bool {
-    match own {
-        Ty::Item(TypeKey::Own(_), _) | Ty::Object(_) | Ty::Open(_) => true,
-        // `self: Rc<Self>`
-        Ty::Item(TypeKey::Std(_), args) => {
-            matches!(args.first(), Some(Arg::Type(inner)) if can_be_ours(inner))
-        }
-        Ty::Reference(_, inner) => can_be_ours(inner),
-        _ => false,
-    }
-}
-
 /// A candidate that fits at some place.
 struct Fit {
     method: Method,
@@ -626,6 +617,7 @@ impl<'a> Impls<'a> {
             });
         }
         let mut site = CodeSite {
+            owner,
             module,
             known: self.with_supertraits(known)?,
             traits: self.links.known.prelude_traits(self.scopes.edition()),
@@ -868,9 +860,6 @@ impl<'a> Impls<'a> {
 
     fn method_among(&self, site: &CodeSite<'a>, ty: &Ty, mut search: Search<'_>) -> Found<Meant> {
         let by_name = self.by_name(site, &mut search);
-        if let Some(found @ Answer::AtLeast(_)) = by_name {
-            return Ok(found);
-        }
         let mut solver = Solver::new(self, &site.known);
         let steps = self.steps_in(&mut solver, ty)?;
         if let Some(doubt) = self.named_in_code(search.name, &steps.types) {
@@ -886,7 +875,10 @@ impl<'a> Impls<'a> {
                 });
             }
             if !has_it {
-                return Ok(self.with_names(found, site, &steps, &[]));
+                return Ok(match self.unread_for(&steps.types, &search) {
+                    Some(doubt) => Answer::new(Candidates::default(), vec![doubt]),
+                    None => self.with_names(found, site, &steps, &[]),
+                });
             }
         }
 
@@ -1100,6 +1092,13 @@ impl<'a> Impls<'a> {
             found => found,
         };
         if let Some(found) = by_name {
+            let doubt = match of_trait {
+                Some(_) => search.unread.clone(),
+                None => self.unread_for(std::slice::from_ref(&ty), &search),
+            };
+            if let Some(doubt) = doubt {
+                return Ok(Answer::new(Candidates::default(), vec![doubt]));
+            }
             return Ok(match of_trait {
                 Some(of) if !matches!(of.key, TraitKey::Own(_)) => in_trait(found, of),
                 _ => self.with_names(found, &site, &steps, &[]),
@@ -1144,6 +1143,7 @@ impl<'a> Impls<'a> {
     fn by_name(&self, site: &CodeSite<'a>, search: &mut Search<'_>) -> Option<Meant> {
         let name = search.name;
         search.unread = self.without_node();
+        search.unread_trait = self.trait_without_node(site.owner);
         search.can_be_foreign = self.methods.foreign.contains_key(name);
         // Which one of `std` it is, only the type says.
         if self.methods.has(name)
@@ -1161,10 +1161,77 @@ impl<'a> Impls<'a> {
         if site.traits.iter().any(has_it) || site.known.iter().any(of_bounds) {
             return None;
         }
-        Some(match &search.unread {
-            Some(doubt) => Answer::new(Candidates::default(), vec![doubt.clone()]),
-            None => Answer::All(Candidates::outside()),
-        })
+        Some(Answer::All(Candidates::outside()))
+    }
+
+    /// Why something without a node can have the method of an `x` with these types, if nothing with a node has the name.
+    fn unread_for(&self, types: &[Ty], search: &Search<'_>) -> Option<Doubt> {
+        match types.iter().any(|own| self.ours_in(own).is_some()) {
+            true => search.unread.clone(),
+            false => search.unread_trait.clone(),
+        }
+    }
+
+    /// The type of an impl without a trait that the package can have and whose methods take `own` as `self`. What is not
+    /// known can be such a type.
+    fn ours_in<'t>(&self, own: &'t Ty) -> Option<&'t Ty> {
+        match own {
+            Ty::Item(TypeKey::Own(_), _)
+            | Ty::Object(_)
+            | Ty::Open(_)
+            | Ty::Var(_)
+            | Ty::Assoc(_) => Some(own),
+            // It can be the name of a type in another member.
+            Ty::Outside { .. } => self.in_code.has_members().then_some(own),
+            // `self: Rc<Self>`
+            Ty::Item(TypeKey::Std(_), args) => match args.first() {
+                Some(Arg::Type(inner)) => self.ours_in(inner),
+                _ => None,
+            },
+            Ty::Reference(_, inner) => self.ours_in(inner),
+            Ty::Param(_)
+            | Ty::Opaque(..)
+            | Ty::Pointer(..)
+            | Ty::Slice(_)
+            | Ty::Array(..)
+            | Ty::Tuple(_)
+            | Ty::Builtin(_)
+            | Ty::Never
+            | Ty::Function { .. } => None,
+        }
+    }
+
+    /// Whether the type of the package in `own` has something with this name for certain, in an impl without a trait. Then no
+    /// other such impl can have it, also none that has no node (E0592).
+    fn has_inherent(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        candidates: &[Candidate<'a>],
+        own: &Ty,
+        search: &Search<'_>,
+    ) -> Found<bool> {
+        let Some(own) = self.ours_in(own) else {
+            return Ok(false);
+        };
+        // `impl Of<u8>` says nothing of an `Of<_>`.
+        let is_open = own.any(&mut |part| match part {
+            Ty::Var(_) | Ty::Open(_) | Ty::Assoc(_) | Ty::Array(_, Const::Var(_)) => true,
+            Ty::Item(_, args) => args.iter().any(is_const_var),
+            _ => false,
+        });
+        if is_open {
+            return Ok(false);
+        }
+        let in_path = Search::new(search.name, search.args, true);
+        for candidate in candidates {
+            if matches!(candidate, Candidate::Inherent(..))
+                && let Some(fit) = self.fits(solver, candidate, own, &[], &in_path)?
+                && fit.doubts.is_empty()
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The methods that fit where `x`, with what stands in front of it, has the type `own`. For a path, `own` is the type
@@ -1219,19 +1286,19 @@ impl<'a> Impls<'a> {
                     if let Some(path) = of_std {
                         search.add(Doubt::Partial(path.to_string()));
                     }
-                    if can_be_ours(own) {
-                        search
-                            .unread
-                            .clone()
-                            .into_iter()
-                            .for_each(|doubt| search.add(doubt));
+                    if let Some(doubt) = search.unread.clone()
+                        && self.ours_in(own).is_some()
+                        && !self.has_inherent(solver, candidates, own, search)?
+                    {
+                        search.add(doubt);
                     }
                 } else {
-                    search
-                        .unread
-                        .clone()
-                        .into_iter()
-                        .for_each(|doubt| search.add(doubt));
+                    // Another impl of a trait that is known is a doubt about whether the type has that trait.
+                    let doubt = match search.has_trait {
+                        true => search.unread.clone(),
+                        false => search.unread_trait.clone(),
+                    };
+                    doubt.into_iter().for_each(|doubt| search.add(doubt));
                 }
                 continue;
             }
