@@ -726,6 +726,10 @@ impl<'a> Member<'a> {
             .filter_map(|of| Some((*of, &of.targets[of.library?])));
         let others: Vec<_> = others.collect();
         let impls = self.targets.iter().enumerate().map(|(at, own)| {
+            let known = match self.library == Some(at) {
+                true => known,
+                false => known.beside(),
+            };
             let library = library.filter(|_| self.library != Some(at));
             let own = [(self, own)].into_iter().chain(library);
             let parts: Vec<_> = own.chain(others.iter().copied()).collect();
@@ -1135,7 +1139,12 @@ impl<'a> Impls<'a> {
         let own = self.by_trait.get(key).into_iter();
         let own = own.flat_map(|own| own.about(ty));
         let own = self.of_one_trait(own, self.outside.about(ty), key);
-        own.chain(of_std.into_iter().flatten())
+        let of_own = match key {
+            TraitKey::Own(id) => Some(self.links.known.impls_of_own(*id, Some(ty))),
+            _ => None,
+        };
+        let others = of_std.into_iter().flatten();
+        own.chain(others).chain(of_own.into_iter().flatten())
     }
 
     /// `own`, and those of `outside`, which have traits of other packages, that can be of `key`.

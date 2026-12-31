@@ -94,7 +94,7 @@ impl<'a> Impls<'a> {
     pub fn outside_trait(&self, path: &[String], args: Vec<Arg>, subject: &Ty) -> TraitRef {
         match self.links.known.trait_at(path) {
             Some(id) => TraitRef {
-                key: TraitKey::Std(id),
+                key: self.links.known.trait_key(id),
                 args: self.links.known.trait_args(id, args, subject),
                 lives: Lives::NONE,
             },

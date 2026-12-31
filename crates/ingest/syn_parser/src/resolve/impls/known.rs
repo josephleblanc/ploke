@@ -20,7 +20,10 @@ use super::{
         TypeKey,
     },
 };
-use crate::resolve::unresolved::BUILTIN_TYPES;
+use crate::{
+    parser::nodes::TraitNodeId,
+    resolve::unresolved::{BUILTIN_TYPES, Importable},
+};
 
 mod file;
 mod index;
@@ -36,7 +39,7 @@ mod tree;
 pub use file::Unfit;
 use index::{ByHead, Index};
 pub use packages::{NoRecord, PackageRecords};
-use stored::List;
+use stored::{List, Ours};
 use tree::{NamedItem, Tree};
 
 /// Names of the prelude that are declared in a module.
@@ -115,7 +118,8 @@ pub(super) enum Home {
 }
 
 pub(super) struct KnownType {
-    key: StdId,
+    /// As others name it: a type of the code itself has the key of that.
+    key: TypeKey,
     /// The names after the library: `vec::Vec`. Another package can have the same, so nobody else reads it as it is.
     path: String,
     pub(super) home: Home,
@@ -267,13 +271,17 @@ pub(super) struct KnownTrait {
 }
 
 impl KnownTrait {
+    fn is_std(&self) -> bool {
+        self.key.package == PackageId::STD
+    }
+
     pub(super) fn name(&self) -> &str {
         self.path.rsplit("::").next().unwrap_or(&self.path)
     }
 
     /// Whether the standard library has impls of it that the file does not name.
     pub(super) fn is_partial(&self) -> bool {
-        self.is_partial && self.key.package == PackageId::STD
+        self.is_partial && self.is_std()
     }
 
     /// The path in the library where it is.
@@ -288,16 +296,16 @@ impl KnownTrait {
 
     /// The path after `std::`. Empty for a trait of another package.
     pub(super) fn std_path(&self) -> &str {
-        in_std(self.key, &self.path)
+        in_std(self.is_std(), &self.path)
     }
 
     pub(super) fn full_path(&self) -> Vec<String> {
-        full(self.key, &self.home, &self.path)
+        full(self.is_std(), &self.home, &self.path)
     }
 
     /// The path for a text about a trait that is not complete.
     pub(super) fn shown(&self) -> String {
-        shown(self.key, &self.home, &self.path)
+        shown(self.is_std(), &self.home, &self.path)
     }
 
     /// Whether an impl of it can have an item with this name.
@@ -340,8 +348,17 @@ pub(super) struct Known {
     reach: HashMap<PackageId, Arc<Reach>>,
     /// Whether the code depends on a package of which not all is known.
     has_gaps: bool,
-    /// The package of the code itself, if one that its tests use depends on it. Its items are then known by two keys, and
-    /// nothing says yet which of them are the same.
+    /// What targets beside the library know, if a package that the tests use depends on the code itself.
+    ///
+    /// Cargo builds the library once for them, so an item of it is the same however it is named. The unit tests are in
+    /// another build of the library: for them, an item that comes back through the other package is not that of the code, and
+    /// rustc never takes one for the other.
+    beside: Option<Arc<Known>>,
+    /// Of what targets beside the library know: the items of the library, which records call by another key.
+    ours: Option<Arc<Ours>>,
+    /// The impls of other packages for a trait of the library.
+    by_own_trait: HashMap<TraitNodeId, ByHead<StdId>>,
+    /// The packages that are the library, if some of their items are not in `ours`.
     itself: Vec<PackageId>,
 }
 
@@ -366,20 +383,20 @@ fn home_path(home: &Home, path: &str) -> String {
 }
 
 /// The path of an item, which others can use if it is public.
-fn full(key: StdId, home: &Home, path: &str) -> Vec<String> {
-    let library = match (key.package, home) {
+fn full(is_std: bool, home: &Home, path: &str) -> Vec<String> {
+    let library = match (is_std, home) {
         // All of it is in `std`, or is called that way.
-        (PackageId::STD, _) => "std",
-        (_, Home::Public(library) | Home::Private(library)) => library,
+        (true, _) => "std",
+        (false, Home::Public(library) | Home::Private(library)) => library,
     };
     let names = std::iter::once(library).chain(path.split("::"));
     names.map(str::to_string).collect()
 }
 
-fn in_std(key: StdId, path: &str) -> &str {
-    match key.package {
-        PackageId::STD => path,
-        _ => "",
+fn in_std(is_std: bool, path: &str) -> &str {
+    match is_std {
+        true => path,
+        false => "",
     }
 }
 
@@ -502,6 +519,18 @@ impl StdRecord {
         &self.0.std().open
     }
 
+    /// The items of the library that `path` leads to through another package, for a target beside the library.
+    pub(crate) fn items_of_library(&self, path: &[String]) -> Vec<Importable> {
+        let known = self.0.beside();
+        let Some(ours) = &known.ours else {
+            return Vec::new();
+        };
+        let items = known.at(path).into_iter();
+        items
+            .filter_map(|item| ours.items.get(&item).copied())
+            .collect()
+    }
+
     /// The path by which ploke calls the type or trait at `path`, which can have several.
     pub fn name_of_type(&self, path: &str) -> Option<String> {
         let names: Vec<_> = path.split("::").map(str::to_string).collect();
@@ -611,17 +640,21 @@ fn put_in(params: &[Param], args: &[Arg], leaf: &Leaf<'_>) -> Option<Arg> {
     args.get(at).cloned()
 }
 
-fn shown(key: StdId, home: &Home, path: &str) -> String {
-    match key.package {
-        PackageId::STD => path.to_string(),
-        _ => full(key, home, path).join("::"),
+fn shown(is_std: bool, home: &Home, path: &str) -> String {
+    match is_std {
+        true => path.to_string(),
+        false => full(is_std, home, path).join("::"),
     }
 }
 
 impl KnownType {
+    fn is_std(&self) -> bool {
+        matches!(self.key, TypeKey::Std(id) if id.package == PackageId::STD)
+    }
+
     /// As in [`KnownTrait`].
     pub(super) fn is_partial(&self) -> bool {
-        self.is_partial && self.key.package == PackageId::STD
+        self.is_partial && self.is_std()
     }
 
     pub(super) fn home_path(&self) -> String {
@@ -630,16 +663,16 @@ impl KnownType {
 
     /// The path after `std::`. Empty for a type of another package.
     pub(super) fn std_path(&self) -> &str {
-        in_std(self.key, &self.path)
+        in_std(self.is_std(), &self.path)
     }
 
     pub(super) fn full_path(&self) -> Vec<String> {
-        full(self.key, &self.home, &self.path)
+        full(self.is_std(), &self.home, &self.path)
     }
 
     /// The path for a text about a type that is not complete.
     pub(super) fn shown(&self) -> String {
-        shown(self.key, &self.home, &self.path)
+        shown(self.is_std(), &self.home, &self.path)
     }
 
     /// The type with these arguments. `None` if their number is not right.
@@ -647,7 +680,7 @@ impl KnownType {
         let args = filled(&self.params, args, None)?;
         Some(match &self.alias {
             Some(alias) => alias.replace(&|leaf| put_in(&self.params, &args, &leaf)),
-            None => Ty::Item(TypeKey::Std(self.key), args),
+            None => Ty::Item(self.key, args),
         })
     }
 
@@ -721,12 +754,25 @@ impl Known {
             by_trait: HashMap::new(),
             reach: HashMap::new(),
             has_gaps: false,
+            beside: None,
+            ours: None,
+            by_own_trait: HashMap::new(),
             itself: Vec::new(),
         }
     }
 
     pub(super) fn std(&self) -> &Record {
         self.record_of(PackageId::STD).expect("it is always there")
+    }
+
+    /// What a target beside the library knows.
+    pub(super) fn beside(&self) -> &Self {
+        self.beside.as_deref().unwrap_or(self)
+    }
+
+    pub(super) fn trait_key(&self, id: StdId) -> TraitKey {
+        let own = self.ours.as_ref().and_then(|ours| ours.traits.get(&id));
+        own.map_or(TraitKey::Std(id), |own| TraitKey::Own(*own))
     }
 
     /// While the table is made.
@@ -854,7 +900,7 @@ impl Known {
         let key = StdId::std(self.std().types.len());
         self.std_mut().type_paths.insert(path.clone(), key);
         self.std_mut().types.push(KnownType {
-            key,
+            key: TypeKey::Std(key),
             path,
             home: Home::Public("std".to_string()),
             params: Vec::new(),
@@ -1386,7 +1432,10 @@ impl Known {
             let unread = unread
                 .iter()
                 .map(|name| [path, &[name.to_string()]].concat());
-            return (traits.map(TraitKey::Std).collect(), unread.collect());
+            return (
+                traits.map(|id| self.trait_key(id)).collect(),
+                unread.collect(),
+            );
         }
         // The list has one prelude, with what the last edition has.
         if matches!(path, [_, prelude, _] if prelude == "prelude") {
@@ -1505,6 +1554,16 @@ impl Known {
         all.map(|id| self.impl_of(id))
     }
 
+    /// The impls of a trait of the library that other packages have.
+    pub(super) fn impls_of_own(
+        &self,
+        id: TraitNodeId,
+        ty: Option<&Ty>,
+    ) -> impl Iterator<Item = &ImplDef> {
+        let all = self.by_own_trait.get(&id).map(|all| all.about(ty));
+        all.into_iter().flatten().map(|id| self.impl_of(id))
+    }
+
     pub(super) fn impl_of(&self, id: StdId) -> &ImplDef {
         &self.record(id).impls[id.at()]
     }
@@ -1562,7 +1621,7 @@ impl Known {
     }
 
     /// Why there can be an impl with this item of another package and one of the code itself. The other package has to depend
-    /// on that of the code, and then its impl is known by the other key: see [`Self::itself`].
+    /// on that of the code.
     pub(super) fn unread_with_own(&self, id: StdId) -> Option<String> {
         self.unread_itself(id).or_else(|| {
             let packages = &self.reach.get(&id.package)?.packages;
@@ -1657,7 +1716,7 @@ impl Known {
                 .collect();
         }
         let ty = match (self.type_at(around), around) {
-            (Some(of), _) => Some(Ty::Item(TypeKey::Std(of.key), Vec::new())),
+            (Some(of), _) => Some(Ty::Item(of.key, Vec::new())),
             (None, [name]) if name == "slice" => Some(Ty::Slice(Box::new(Ty::unit()))),
             (None, [name]) => {
                 let mut names = BUILTIN_TYPES.into_iter();
