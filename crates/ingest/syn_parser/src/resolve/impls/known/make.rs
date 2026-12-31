@@ -761,6 +761,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             assoc,
             hidden_for: hidden_for(&node.attributes)?,
             is_auto: node.is_auto,
+            is_unsafe: node.is_unsafe,
             is_partial: false,
             is_open: self.is_std() && is_open(node),
         })

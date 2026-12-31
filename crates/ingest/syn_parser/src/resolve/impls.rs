@@ -377,6 +377,7 @@ impl<'a> Links<'a> {
     fn add_nodes(&mut self, graph: &'a ParsedCodeGraph, package: usize) {
         let types = graph.defined_types().iter().map(|node| node.any_id());
         let own = types.chain(graph.traits().iter().map(|node| node.id.into()));
+        let own = own.chain(graph.impls().iter().map(|node| node.id.into()));
         self.packages.extend(own.map(|id| (id, package)));
         for node in graph.traits() {
             for own in &node.assoc_types {
@@ -1166,6 +1167,25 @@ impl<'a> Impls<'a> {
         let items = methods::AssocNode::of_impl(node).map(methods::AssocNode::name);
         let names: Vec<_> = items.chain(def.assoc.keys().map(String::as_str)).collect();
         of.can_be_of(&names, self.unread.in_impls.contains_key(&id))
+    }
+
+    /// Whether `def` can be an impl of the auto trait `of_trait` for `ty` although its header does not say it: nobody has read
+    /// what its trait is, or its type is open. Rust allows an impl of an auto trait of another package only for a struct, enum or
+    /// union of the own package (E0321), and one of `Send` only with `unsafe` (E0200).
+    fn may_replace_parts(&self, def: &ImplDef, ty: &Ty, of_trait: &TraitRef) -> bool {
+        let (ImplKey::Own(id), Some(header)) = (def.key, &def.of_trait) else {
+            return false;
+        };
+        let is_unread = header.key.is_unread();
+        if !is_unread && !matches!(def.self_type, Ty::Open(_)) {
+            return false;
+        }
+        let (TraitKey::Std(asked), Ty::Item(TypeKey::Own(of), _)) = (&of_trait.key, ty) else {
+            return false;
+        };
+        let is_near = self.packages_of(id.into()) == self.packages_of((*of).into());
+        let asked = self.links.known.trait_of(*asked);
+        is_near && self.links.impl_nodes[&id].is_unsafe == asked.is_unsafe
     }
 
     /// The types in the fields of a struct, enum or union.

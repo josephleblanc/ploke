@@ -260,6 +260,8 @@ pub(super) struct KnownTrait {
     /// Types for which `x.name()` does not find its methods before edition 2021 or 2024.
     hidden_for: Vec<String>,
     pub(super) is_auto: bool,
+    /// An impl of it needs `unsafe`.
+    pub(super) is_unsafe: bool,
     /// Types of `std` have it that the file does not name.
     is_partial: bool,
     /// The compiler has impls of it that are written nowhere, also for types of other packages.
@@ -790,6 +792,7 @@ impl Known {
                         assoc: HashMap::new(),
                         hidden_for: Vec::new(),
                         is_auto: node.auto_token.is_some(),
+                        is_unsafe: node.unsafety.is_some(),
                         is_partial: is_partial(&node.attrs),
                         is_open: false,
                     });

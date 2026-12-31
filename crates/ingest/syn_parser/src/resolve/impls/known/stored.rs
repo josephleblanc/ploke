@@ -792,7 +792,8 @@ stored!(struct KnownType {
     key, path, home, params, asks, alias, fields, variants, is_union, is_partial,
 });
 stored!(struct KnownTrait {
-    key, path, home, params, above, methods, consts, assoc, hidden_for, is_auto, is_partial, is_open,
+    key, path, home, params, above, methods, consts, assoc, hidden_for, is_auto, is_unsafe,
+    is_partial, is_open,
 });
 stored!(enum StdItem {
     0 = Function(at),

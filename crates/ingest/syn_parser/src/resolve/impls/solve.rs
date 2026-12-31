@@ -1578,6 +1578,20 @@ impl<'s, 'a> Solver<'s, 'a> {
         if impls.of_trait(&of_trait.key, ty).any(is_about) {
             return self.among_impls(ty, of_trait, Vec::new());
         }
+        let mut doubts = Vec::new();
+        for def in impls.of_trait(&of_trait.key, ty) {
+            if !impls.may_replace_parts(def, ty, of_trait) {
+                continue;
+            }
+            let mark = self.mark();
+            if self.fit(def, ty, of_trait)?.is_some() {
+                add_doubts(&mut doubts, self.doubts[mark.doubts..].iter().cloned());
+            }
+            self.undo(mark);
+        }
+        if !doubts.is_empty() {
+            return Ok(Choice::Maybe(doubts));
+        }
         if let Some(doubt) = impls.hidden_impl((ty, of_trait), &self.numbers) {
             return Ok(Choice::Maybe(vec![doubt]));
         }

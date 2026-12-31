@@ -561,6 +561,45 @@ pub struct A6<T: other::Shape>(T) where T: Clone; pub struct A7 where dyn other:
     }
 }
 
+/// `other` can have `pub use std::marker::Send as Mark`, and only the build script decides what `Either` is. Then the fields do
+/// not say whether a type is `Send`. An impl of `Send` needs `unsafe`, and is only allowed for an own type.
+#[test]
+fn an_impl_that_may_be_of_an_auto_trait_leaves_it_open() {
+    let lib = "pub struct Raw(*const u8); pub struct Lamp; pub struct Pin(std::marker::PhantomPinned); pub struct Has(Raw);
+unsafe impl other::Mark for Raw {} impl other::Mark for Lamp {} impl other::Mark for Pin {}
+pub struct A0 where Raw: Send; pub struct A1 where Lamp: Send; pub struct A2 where Pin: Unpin; pub struct A3 where Pin: Send;
+pub struct A4 where Has: Sync; pub struct A5 where Raw: Unpin; pub struct A6 where *const u8: Send;";
+    let no = Some(false);
+    let yes = Some(true);
+    // `serde` is a package that this one depends on, and nobody knows what `other` is.
+    for lib in [lib.to_string(), lib.replace("other::", "serde::")] {
+        open_or(&lib, &[None, yes, None, yes, None, yes, no]);
+    }
+    let lib = "pub struct Raw(*const u8); pub struct Lamp; #[cfg(by_script)] pub type Either = Raw;
+#[cfg(not(by_script))] pub type Either = Lamp; unsafe impl Send for Either {}
+pub struct A0 where Raw: Send; pub struct A1 where Raw: Sync; pub struct A2 where *const u8: Send; pub struct A3 where u8: Send;";
+    open_or(lib, &[None, no, no, yes]);
+}
+
+/// Asks what `A0`, `A1` and so on ask for. `None`: ploke must not decide it. The build script of the package never ran.
+#[track_caller]
+fn open_or(lib: &str, expected: &[Option<bool>]) {
+    let output = super::body_names::parse_with("2021", lib, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let impls = impls(graph, &output.module_trees);
+    for (at, expected) in expected.iter().enumerate() {
+        let OrdinaryTypeDefId::Struct(id) = item(graph, &format!("A{at}")) else {
+            panic!("a struct");
+        };
+        let goals = impls.asked_by(id.into()).expect("a question");
+        let answer = impls.hold(&[], &goals).expect("an answer");
+        assert_eq!(answer.ok(), *expected, "A{at}");
+    }
+}
+
 /// A thread of a test has 2 MB of stack, and so has one of tokio.
 #[test]
 fn long_ways_end_in_a_doubt() {
