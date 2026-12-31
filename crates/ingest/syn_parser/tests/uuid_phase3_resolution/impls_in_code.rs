@@ -71,6 +71,11 @@ fn a_hidden_impl_can_come_first() {
         "macro_rules! one { () => {{ impl Lamp { pub fn go(&self) {} } 1 }} } fn a(_: [u8; one!()]) {}",
         "thread_local! { static A: u8 = { impl Lamp { pub fn go(&self) {} } 1 }; }",
         "const _: () = { assert!({ impl Lamp { pub fn go(&self) {} } true }); };",
+        // The file can have an impl.
+        "fn a() { include!(\"hidden.rs\"); }",
+        "fn a() { std::include!(\"hidden.rs\"); }",
+        "use std::include as other; fn a() { other!(\"hidden.rs\"); }",
+        "fn a() { let b = vec![include!(\"hidden.rs\")]; }",
         // Nobody knows what this makes.
         "fn a() { http::make!(Lamp); }",
         "const _: () = { debug_assert_eq!(http::make!(Lamp), 1); };",

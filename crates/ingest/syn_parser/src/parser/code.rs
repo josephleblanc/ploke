@@ -334,8 +334,11 @@ pub enum NotExpanded {
     VersionGuess,
     /// Only running it would tell, which ploke never does.
     Procedural,
-    /// A macro of the standard library whose rules are not known, or not for this toolchain.
+    /// A macro of the standard library whose rules are not known, or not for this toolchain. It only passes on what stands in
+    /// its brackets.
     Standard,
+    /// `include!`: what it makes stands in another file.
+    Include,
     /// The definition cannot be read.
     Definition,
     /// The call does not fit the macro.
