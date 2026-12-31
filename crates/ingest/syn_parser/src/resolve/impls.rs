@@ -944,6 +944,32 @@ impl<'a> Impls<'a> {
 
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
     fn places_unread(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
+        let mut doubts = self.places_unlisted(ty, of_trait);
+        if let TraitKey::Std(_) = of_trait.key
+            && can_be_std(ty)
+        {
+            let args = of_trait.args.iter().filter_map(|arg| match arg {
+                Arg::Type(ty) if !self.links.known.is_function_trait(&of_trait.key) => Some(ty),
+                _ => None,
+            });
+            for part in std::iter::once(ty).chain(args) {
+                part.any(&mut |part| {
+                    let doubt = match part {
+                        Ty::Outside { path, .. } => Some(Doubt::ForeignType(path.clone())),
+                        Ty::Open(id) => Some(Doubt::Type(*id)),
+                        _ => None,
+                    };
+                    doubts.extend(doubt.filter(|doubt| !doubts.contains(doubt)));
+                    false
+                });
+            }
+        }
+        doubts
+    }
+
+    /// Why the list of impls of `of_trait` that can be meant for `ty` is not complete. A type of another package inside of one
+    /// of `std` adds none: only the packages of the trait and of the types in its arguments can have one.
+    fn places_unlisted(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
         let mut doubts = Vec::new();
         let mut add = |doubt: Doubt| {
             if !doubts.contains(&doubt) {
@@ -996,9 +1022,10 @@ impl<'a> Impls<'a> {
                                 add(Doubt::Partial(of.path.clone()));
                             }
                         }
-                        // `impl Read for Arc<File>`
-                        Ty::Outside { path, .. } => add(Doubt::ForeignType(path.clone())),
-                        Ty::Open(id) => add(Doubt::Type(*id)),
+                        // `impl Read for Arc<File>`, if the list of `std` does not have `File`.
+                        Ty::Outside { path, .. } if !self.links.known.is_whole() => {
+                            add(Doubt::ForeignType(path.clone()));
+                        }
                         _ => {}
                     }
                     false

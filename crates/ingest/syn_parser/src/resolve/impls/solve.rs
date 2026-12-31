@@ -1241,8 +1241,15 @@ impl<'s, 'a> Solver<'s, 'a> {
                 add_doubts(&mut doubts, one.own);
                 return Ok(Choice::Maybe(doubts));
             }
-            if self.is_strict && one.changes.iter().any(|(var, _)| *var < asked) {
-                add_doubts(&mut doubts, self.impls.places_unread(ty, of_trait));
+            // As rustc, this takes the only impl before it is known whether what it asks holds
+            // (`candidate_from_obligation_no_cache` in `rustc_trait_selection`). In rustc no impl can be missing.
+            let is_proven = match &one.eval {
+                Eval::Maybe(doubts) => doubts.iter().all(Doubt::is_early),
+                Eval::Yes | Eval::No => true,
+            };
+            let gives_value = one.changes.iter().any(|(var, _)| *var < asked);
+            if !is_proven || (self.is_strict && gives_value) {
+                add_doubts(&mut doubts, self.impls.places_unlisted(ty, of_trait));
                 if !doubts.is_empty() {
                     return Ok(Choice::Maybe(doubts));
                 }
@@ -1622,36 +1629,6 @@ impl<'s, 'a> Solver<'s, 'a> {
         Ok(found)
     }
 
-    /// Whether there is an impl for each of these goals, even if not all is known that it asks in turn. If not, an impl for any
-    /// `I` or `&mut I` that asks them may not be the one that is meant: `&mut HashMap` has its own `IntoIterator`, which the
-    /// short list of `std` does not have.
-    fn are_met(&mut self, goals: &[Goal], depth: usize) -> Solved<bool> {
-        for goal in goals {
-            let Goal::Has(ty, of_trait) = goal else {
-                continue;
-            };
-            let mark = self.mark();
-            let choice = self.choose(ty, of_trait)?;
-            self.undo(mark);
-            let is_met = match choice {
-                Choice::Found {
-                    by: By::Impl(key),
-                    more,
-                    ..
-                } if is_for_any(&self.impls.def(key).self_type) => {
-                    depth < MAX_DEPTH && self.are_met(&more, depth + 1)?
-                }
-                Choice::Found { .. } => true,
-                Choice::No => false,
-                Choice::Maybe(doubts) => doubts.iter().all(Doubt::is_early),
-            };
-            if !is_met {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
     fn value_inside(&mut self, of: &AssocOf) -> Solved<AssocValue> {
         let (subject, of_trait) = self.settled(&of.subject, &of.of_trait)?;
         // As in `choose_among`: a bound does not say it.
@@ -1740,7 +1717,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         // `impl<I: Iterator<Item = T>, T> Shape for I`: only what it asks says what `T` is.
         let eval = match eval {
             Some(eval) => eval,
-            None => self.prove(more.clone())?,
+            None => self.prove(more)?,
         };
         let doubts = match eval {
             Eval::Yes => Vec::new(),
@@ -1763,22 +1740,12 @@ impl<'s, 'a> Solver<'s, 'a> {
         let made: Vec<_> = values.values().cloned().collect();
         let is_open =
             value.any(&mut |ty| matches!(ty, Ty::Var(_)) && made.contains(&Arg::Type(ty.clone())));
-        let is_sure = doubts.iter().all(Doubt::is_early)
-            || !is_for_any(&def.self_type)
-            || self.are_met(&more, 0)?;
         // With an unknown in the question, the doubts are about that, and it is asked again when more is known.
-        let is_doubted = !doubts.is_empty() && (is_open || is_closed || !is_sure);
+        let is_doubted = !doubts.is_empty() && (is_open || is_closed);
         Ok(match is_doubted {
             true => AssocValue::Unknown(doubts),
             false => AssocValue::Known(value),
         })
-    }
-}
-
-fn is_for_any(ty: &Ty) -> bool {
-    match ty {
-        Ty::Reference(_, inner) => is_for_any(inner),
-        ty => matches!(ty, Ty::Param(_)),
     }
 }
 

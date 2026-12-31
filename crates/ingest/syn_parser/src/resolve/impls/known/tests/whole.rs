@@ -339,6 +339,7 @@ fn the_list_has_no_impl_in_more_pieces_than_the_source() {
     let whole = impls_by_type(&WHOLE.0);
     let mut listed = impls_by_type(known());
     assert!(listed.len() > 400, "{}", listed.len());
-    listed.retain(|paths, count| *count > whole.get(paths).copied().unwrap_or(0));
+    // One impl is in no pieces. The source has none by this name where the compiler says it by itself, as `Send` for `Box`.
+    listed.retain(|paths, count| *count > whole.get(paths).copied().unwrap_or(0).max(1));
     assert_eq!(listed, BTreeMap::new());
 }

@@ -735,3 +735,29 @@ fn a_part_of_an_array_waits_for_what_is_in_it() {
     let wanted = ["one: [u8; 0]", "all: &[u8]", "own: &[u8]"];
     assert_eq!(with_types(text), wanted);
 }
+
+/// `Own: http::Layer` is not known, and the function has another impl that nobody has read.
+#[test]
+fn the_only_impl_that_is_read_needs_a_whole_list() {
+    let start = "\
+struct Own; struct Lamp<T>(T);
+trait Shape { type Unit; }
+impl<T: http::Layer> Shape for Lamp<T> { type Unit = u8; }
+fn unit<T: Shape>(of: T) -> T::Unit { loop {} }
+fn new<T>() -> T { loop {} }
+fn go() { let known = unit(Lamp(Own)); let open = new(); let late = unit(Lamp(open)); let own: Own = open; }";
+    let types = |more: &str| with_types(&format!("{start}\n{more}"));
+    assert_eq!(
+        types(""),
+        ["known: u8", "open: Own", "late: u8", "own: Own"]
+    );
+    let found = types("fn hide() { impl Shape for Lamp<Own> { type Unit = String; } }");
+    assert!(
+        found
+            .iter()
+            .filter(|own| own.contains("known: ?") || own.contains("late: ?"))
+            .count()
+            == 2,
+        "{found:?}"
+    );
+}
