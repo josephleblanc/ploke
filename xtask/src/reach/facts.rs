@@ -68,6 +68,11 @@ pub enum PieceKind {
 }
 
 impl PieceKind {
+    /// Whether rustc makes a function of it that has its name: also of what a derive writes.
+    pub fn is_function(self) -> bool {
+        matches!(self, Self::Function | Self::Method | Self::Derived)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Function => "functions",

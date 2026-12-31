@@ -155,7 +155,8 @@ struct Reader<'a> {
     known: HashMap<ExprId, Known>,
     /// The same for local names, and whether it is declared with a `dyn`.
     locals: HashMap<LocalId, (Known, bool)>,
-    own_self: Option<LocalId>,
+    /// `self`, and each parameter that is a `&Self`.
+    own_self: Vec<LocalId>,
     /// Whether what is returned may be changed with `Deref`.
     returns_reference: bool,
     /// Whether `Self` can be a reference.
@@ -181,6 +182,15 @@ pub fn read(
             Pat::Bind { local, .. } if code.text(code[*local].name) == "self" => Some(*local),
             _ => None,
         });
+    let is_same = signature.is_some_and(|own| own.like_self.len() == code.params.len());
+    let like_self = signature.filter(|_| is_same).map(|own| &own.like_self[..]);
+    let like_self = code.params.iter().zip(like_self.unwrap_or_default());
+    let like_self = like_self.filter_map(|(param, is_like)| match &code[param.pat] {
+        Pat::Bind {
+            local, inner: None, ..
+        } if *is_like && !code[*local].is_ref => Some(*local),
+        _ => None,
+    });
     let mut reader = Reader {
         tree,
         code,
@@ -189,7 +199,7 @@ pub fn read(
         written: Written::default(),
         known: HashMap::new(),
         locals: HashMap::new(),
-        own_self,
+        own_self: own_self.into_iter().chain(like_self).collect(),
         returns_reference: false,
         // An impl in the code has a `Self` of its own.
         of_self: around.of_self() || tree.has_impl(),
@@ -364,8 +374,7 @@ impl Reader<'_> {
             inside.closure = self.closure_around(place);
             self.gap(Reason::Drop, name, place, inside);
         }
-        // `self: Rc<Self>` too: only its fields are asked for.
-        self.pattern(param.pat, if is_self { Other } else { known });
+        self.pattern(param.pat, known);
         if let Pat::Bind { local, .. } = &self.code[param.pat] {
             self.locals.entry(*local).and_modify(|one| one.1 = is_dyn);
         }
@@ -903,7 +912,10 @@ impl Reader<'_> {
         };
         let name = self.code.text(*name);
         let is_own = match &self.code[*of] {
-            Expr::Path(path) => self.own_self.is_some() && self.tree.local(*path) == self.own_self,
+            Expr::Path(path) => {
+                let local = self.tree.local(*path);
+                local.is_some_and(|local| self.own_self.contains(&local))
+            }
             _ => false,
         };
         let is_number = name.starts_with(|sign: char| sign.is_ascii_digit());

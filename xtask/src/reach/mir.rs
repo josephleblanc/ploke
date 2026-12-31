@@ -9,7 +9,7 @@ use std::process::Command;
 
 use itertools::Itertools;
 
-use super::facts::{Facts, PieceKind};
+use super::facts::Facts;
 use super::lists::{Forbidden, Guard};
 use super::spread::{Verdict, spread};
 use crate::XtaskError;
@@ -111,7 +111,7 @@ pub fn run(packages: &[String], forbidden: &Forbidden) -> Result<(), XtaskError>
             }
         }
         let clear = facts.pieces.iter().enumerate().filter(|(number, piece)| {
-            let is_function = matches!(piece.kind, PieceKind::Function | PieceKind::Method);
+            let is_function = piece.kind.is_function();
             is_function
                 && !piece.is_test
                 && piece.package == of_package
@@ -373,7 +373,7 @@ pub(super) fn piece_of(
     let named = by_name.get(last(&body.name))?.iter().copied();
     let fitting = named.filter(|number| {
         let piece = &facts.pieces[*number];
-        let is_function = matches!(piece.kind, PieceKind::Function | PieceKind::Method);
+        let is_function = piece.kind.is_function();
         is_function
             && body.file.ends_with(&piece.file)
             && (header..=body.line).contains(&piece.line)

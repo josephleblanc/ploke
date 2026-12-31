@@ -130,6 +130,8 @@ pub struct Signature {
 pub struct Inside {
     /// What is known of each parameter, `self` too, and whether it is declared with a `dyn`.
     pub inputs: Vec<(Known, bool)>,
+    /// Whether a parameter is a `&Self`, which has the fields of `self`. One for each parameter.
+    pub like_self: Vec<bool>,
     /// Whether what is returned may be changed with `Deref`.
     pub returns_reference: bool,
     pub is_unsafe: bool,
@@ -148,8 +150,19 @@ impl Inside {
             }
             syn::FnArg::Typed(input) => (known_type(&input.ty, names), has_dyn(&input.ty)),
         });
+        let is_self = |ty: &syn::Type| match ty {
+            syn::Type::Path(ty) => ty.qself.is_none() && ty.path.is_ident("Self"),
+            _ => false,
+        };
+        let like_self = signature.inputs.iter().map(|input| match input {
+            syn::FnArg::Typed(input) => {
+                matches!(&*input.ty, syn::Type::Reference(ty) if is_self(&ty.elem))
+            }
+            syn::FnArg::Receiver(_) => false,
+        });
         Self {
             inputs: inputs.collect(),
+            like_self: like_self.collect(),
             returns_reference: match &signature.output {
                 syn::ReturnType::Default => false,
                 syn::ReturnType::Type(_, ty) => may_be_reference(ty, names, of_self),

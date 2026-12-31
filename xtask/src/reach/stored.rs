@@ -131,6 +131,8 @@ struct Impl {
 struct Made {
     text: Option<String>,
     is_derive: bool,
+    /// The item that has the derive.
+    on: Option<Id>,
     from_script: bool,
     /// The call in the file.
     at: usize,
@@ -347,7 +349,11 @@ pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
 }
 
 pub fn facts(db: &Database, trees: &Trees, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
-    let graph = Graph::read(&Rows(db))?;
+    let mut graph = Graph::read(&Rows(db))?;
+    // The row of a derived method has no text of its own. If its code is known there is a tree.
+    for owner in &mut graph.owners {
+        owner.has_code |= trees.contains_key(&owner.id);
+    }
     let known = graph.known(&Rows(db), trees)?;
     let list = List {
         forbidden,
@@ -488,8 +494,11 @@ impl Graph {
     }
 
     fn home(&self, item: Id) -> Home {
+        // An attribute on the item of a derive can give it other fields, and above the derive other derives too.
+        let on = self.made.get(&item).and_then(|made| made.on);
+        let attribute = on.and_then(|on| self.attributes.get(&on));
         let mut home = Home {
-            attribute: self.attributes.get(&item).cloned(),
+            attribute: attribute.or_else(|| self.attributes.get(&item)).cloned(),
             ..Home::default()
         };
         let mut now = item;
@@ -650,7 +659,7 @@ impl Graph {
             );
         }
         let mut signatures = HashMap::new();
-        for owner in self.owners.iter().filter(|owner| self.is_read(owner)) {
+        for owner in self.owners.iter().filter(|owner| owner.has_code) {
             let home = self.home(owner.id);
             let code = self
                 .text_of(owner.id, &owner.span, &home)
@@ -691,6 +700,10 @@ impl Graph {
         ] {
             for row in rows.of(script)? {
                 let (item, above) = (id(&row[0])?, id(&row[1])?);
+                if self.attributes.contains_key(&item) {
+                    // The attribute can give it other fields, also for the code of others.
+                    continue;
+                }
                 let home = self.home(above);
                 if let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) {
                     fields.insert(item, source::fields(text, names.at(&home, None)));
@@ -706,6 +719,9 @@ impl Graph {
         }
         for row in rows.of("?[id, above, span] := *enum{id, module_id: above, span @ 'NOW'}")? {
             let (item, above) = (id(&row[0])?, id(&row[1])?);
+            if self.attributes.contains_key(&item) {
+                continue;
+            }
             let home = self.home(above);
             let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) else {
                 continue;
@@ -731,13 +747,12 @@ impl Graph {
         })
     }
 
-    /// Whether its code is looked at: not that of a derive, nor of a foreign function or a method of a trait without a default.
-    fn is_read(&self, owner: &Owner) -> bool {
-        owner.has_code && !self.is_derived(owner)
-    }
-
     /// Whether the `Self` of this one can be a reference. That of a trait can be anything.
     fn of_self(&self, owner: &Owner, headers: &HashMap<Id, Header>) -> bool {
+        if self.is_derived(owner) {
+            // rustc takes a derive on a struct, enum or union only.
+            return false;
+        }
         let header = headers.get(&owner.parent);
         let is_inside =
             self.traits.contains_key(&owner.parent) || self.impls.contains_key(&owner.parent);
@@ -807,7 +822,7 @@ impl Graph {
         if let Some(line) = list.listed.line_of(&owner.id) {
             draft.steps.push((To::Outside(line.to_string()), 0, true));
         }
-        if !self.is_read(owner) {
+        if !owner.has_code {
             let reason = if self.is_derived(owner) {
                 Reason::Derived
             } else {
@@ -1178,20 +1193,22 @@ fn made(rows: &Rows) -> Result<HashMap<Id, Made>, XtaskError> {
     struct Call {
         place: String,
         outer: Option<Id>,
+        on: Option<Id>,
         span: Option<Range<usize>>,
         text: String,
         included: String,
     }
     let mut calls = HashMap::new();
     for row in rows.of(
-        "?[id, place, outer, span, text, inc] := *macro_call{id, place, outer_id: outer, span, made_text: text, included_path: inc @ 'NOW'}",
+        "?[id, place, outer, on, span, text, inc] := *macro_call{id, place, outer_id: outer, on_id: on, span, made_text: text, included_path: inc @ 'NOW'}",
     )? {
         let call = Call {
             place: text(&row[1]),
             outer: some_id(&row[2])?,
-            span: range(&row[3]),
-            text: text(&row[4]),
-            included: text(&row[5]),
+            on: some_id(&row[3])?,
+            span: range(&row[4]),
+            text: text(&row[5]),
+            included: text(&row[6]),
         };
         calls.insert(id(&row[0])?, call);
     }
@@ -1212,6 +1229,7 @@ fn made(rows: &Rows) -> Result<HashMap<Id, Made>, XtaskError> {
             Made {
                 text: range(&row[2]).and_then(|span| own.text.get(span)).map(str::to_string),
                 is_derive: own.place == "Derive",
+                on: own.on.filter(|_| own.place == "Derive"),
                 from_script,
                 at: outer.span.as_ref().map_or(0, |span| span.start),
             },

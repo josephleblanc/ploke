@@ -114,3 +114,273 @@ fn main() { start() }
 struct L; impl TryFrom<u8> for L { type Error = (); fn try_from(_: u8) -> Result<L, ()> { door(); Ok(L) } } fn start() { let _: Result<L, ()> = core::convert::TryFrom::try_from(1u8); }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== in_a_macro
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } macro_rules! m { ($t:ty) => { #[derive(Clone)] struct L(#[allow(dead_code)] $t); } } m!(G); fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+
+== type_by_a_macro
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } macro_rules! t { () => { G } } #[derive(Clone)] struct L(#[allow(dead_code)] t!()); fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+
+== type_by_an_alias
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } type A = G; #[derive(Clone)] struct L(#[allow(dead_code)] A); fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+
+== field_in_a_vec
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Clone)] struct L { #[allow(dead_code)] g: Vec<G> } fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L { g: vec![G] }); }
+
+== field_as_dyn
+--- src/main.rs
+trait T { fn copy(&self) -> Box<dyn T>; } struct G; impl T for G { fn copy(&self) -> Box<dyn T> { door(); Box::new(G) } } impl Clone for Box<dyn T> { fn clone(&self) -> Self { (**self).copy() } } #[derive(Clone)] struct L(#[allow(dead_code)] Box<dyn T>); fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(Box::new(G))); }
+
+== field_by_reference
+--- src/main.rs
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } #[derive(PartialEq)] struct L<'a>(&'a G); fn start(l: &L) -> bool { <L as PartialEq>::eq(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(&G)); }
+
+== field_named_bool
+--- src/main.rs
+#[allow(non_camel_case_types)] struct bool; impl PartialEq for bool { fn eq(&self, _: &bool) -> std::primitive::bool { door(); true } } #[derive(PartialEq)] struct L { a: bool } fn start(l: &L) -> std::primitive::bool { <L as PartialEq>::eq(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L { a: bool }); }
+
+== asked_by_std
+--- src/main.rs
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } #[derive(PartialEq)] struct L(G); fn start() { let _ = [L(G)].contains(&L(G)); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== ne_of_a_derive
+--- src/main.rs
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } #[derive(PartialEq)] enum L { A { g: G } } fn start(l: &L) -> bool { <L as PartialEq>::ne(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L::A { g: G }); }
+
+== deeper
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } #[derive(Clone)] struct K(#[allow(dead_code)] G); #[derive(Clone)] struct L { #[allow(dead_code)] k: Option<K> } fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L { k: Some(K(G)) }); }
+
+== dropped_by_a_panic
+--- src/main.rs
+struct D; impl Drop for D { fn drop(&mut self) { door() } } impl Clone for D { fn clone(&self) -> D { D } } struct P; impl Clone for P { fn clone(&self) -> P { panic!() } } #[derive(Clone)] struct L(#[allow(dead_code)] D, #[allow(dead_code)] P); fn start(l: &L) { std::mem::forget(<L as Clone>::clone(l)) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let l = std::mem::ManuallyDrop::new(L(D, P)); let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| start(&l))); }
+
+== quiet_field_by_hand
+--- src/main.rs
+struct G; impl Clone for G { fn clone(&self) -> G { G } } #[derive(Clone)] struct L(#[allow(dead_code)] G); fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start(&L(G)); }
+
+== attribute_before
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } #[ext::swap] #[derive(PartialEq)] struct L(u8); fn start(l: &L) -> bool { <L as PartialEq>::eq(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(_: TokenStream, item: TokenStream) -> TokenStream { item.to_string().replace("u8", "G").parse().unwrap() }
+
+== attribute_after
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } #[derive(PartialEq)] #[ext::swap] struct L(u8); fn start(l: &L) -> bool { <L as PartialEq>::eq(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(_: TokenStream, item: TokenStream) -> TokenStream { item.to_string().replace("u8", "G").parse().unwrap() }
+
+== attribute_and_by_hand
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } #[ext::swap] struct L(u8); impl PartialEq for L { fn eq(&self, other: &L) -> bool { self.0 == other.0 } } fn start(l: &L) -> bool { <L as PartialEq>::eq(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(_: TokenStream, item: TokenStream) -> TokenStream { item.to_string().replace("u8", "G").parse().unwrap() }
+
+== attribute_takes_copy
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct G; impl Clone for G { fn clone(&self) -> G { door(); G } } impl Copy for G {} #[ext::swap] #[derive(Clone, Copy)] struct L(G); fn start(l: &L) -> L { <L as Clone>::clone(l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(_: TokenStream, item: TokenStream) -> TokenStream { item.to_string().replace("Copy", "").parse().unwrap() }
+
+== number_by_a_macro
+--- src/main.rs
+struct G; impl PartialEq for G { fn eq(&self, _: &G) -> bool { door(); true } } macro_rules! t { () => { G } } #[derive(PartialEq)] struct L(t!()); fn start(l: &L) -> bool { <L as PartialEq>::eq(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(&L(G)); }
+
+== quiet_numbers
+--- src/main.rs
+#[derive(Clone, Copy, PartialEq, Eq, Default)] struct L { a: u8, b: bool } fn start(l: &L) -> bool { <L as PartialEq>::eq(l, l) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; start(&L { a: 1, b: true }); }
+
+== attribute_adds_a_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct G; impl Default for G { fn default() -> G { door(); G } } #[ext::swap] #[derive(Default)] struct L; fn start() -> L { <L as Default>::default() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start(); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(_: TokenStream, item: TokenStream) -> TokenStream { item.to_string().replace("struct L", "struct L(G)").parse().unwrap() }
+
+== attribute_changes_a_field
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct G; impl PartialEq<i32> for G { fn eq(&self, _: &i32) -> bool { door(); true } } #[ext::swap] struct L { a: u8 } impl L { fn start(&self) -> bool { self.a == 1 } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { L { a: G }.start(); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(_: TokenStream, item: TokenStream) -> TokenStream { item.to_string().replace("u8", "G").parse().unwrap() }
+
+== deref_behind_self
+--- src/main.rs
+#[derive(Clone, Copy)] struct L(u8); impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &self.0 } } impl L { fn start(&self) -> u8 { **self } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { L(1).start(); }
+
+== quiet_copy_of_self
+--- src/main.rs
+#[derive(Clone, Copy)] struct L(u8); impl std::ops::Deref for L { type Target = u8; fn deref(&self) -> &u8 { door(); &self.0 } } impl L { fn start(&self) -> L { *self } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; L(1).start(); }
+
+== field_of_another_self
+--- src/main.rs
+struct G; impl PartialEq<G> for u8 { fn eq(&self, _: &G) -> bool { door(); true } } struct L { a: u8 } struct K { a: G } impl L { fn start(&self, k: &K) -> bool { self.a == k.a } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { L { a: 1 }.start(&K { a: G }); }
+
+== quiet_field_of_other
+--- src/main.rs
+#[derive(PartialEq)] struct L { a: u8, b: bool } impl L { fn start(&self, other: &Self) -> bool { self.a == other.a && self.b == other.b } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { let _: fn() = door; let l = L { a: 1, b: true }; l.start(&l); }

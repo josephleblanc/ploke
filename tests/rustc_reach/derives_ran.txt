@@ -19,3 +19,25 @@ quiet_default_of_an_enum	-	<L as std::default::Default>::default; door; main; st
 local_type	door	<G as std::clone::Clone>::clone; <start::L as std::clone::Clone>::clone; door; main; start
 packed	door	<G as std::clone::Clone>::clone; <L<G> as std::clone::Clone>::clone; door; main; start
 trait_by_its_path	door	<L as std::convert::TryFrom<u8>>::try_from; door; main; start
+in_a_macro	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+type_by_a_macro	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+type_by_an_alias	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+field_in_a_vec	door	<<T as std::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::DropGuard<'_, G, std::alloc::Global> as std::ops::Drop>::drop; <G as std::clone::Clone>::clone; <G as std::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<std::alloc::Global>; <L as std::clone::Clone>::clone; door; main; start
+field_as_dyn	door	<G as T>::copy; <L as std::clone::Clone>::clone; <impl std::clone::Clone for std::boxed::Box<(dyn T + 'static)>>::clone; door; main; start
+field_by_reference	door	<G as std::cmp::PartialEq>::eq; <L<'_> as std::cmp::PartialEq>::eq; door; main; start
+field_named_bool	door	<L as std::cmp::PartialEq>::eq; <bool as std::cmp::PartialEq>::eq; door; main; start
+asked_by_std	door	<G as std::cmp::PartialEq>::eq; <L as core::slice::cmp::SliceContains>::slice_contains; <L as core::slice::cmp::SliceContains>::slice_contains::{closure#0}; <L as std::cmp::PartialEq>::eq; door; main; start
+ne_of_a_derive	door	<G as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::ne; door; main; start
+deeper	door	<G as std::clone::Clone>::clone; <K as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+dropped_by_a_panic	door	<D as std::clone::Clone>::clone; <D as std::ops::Drop>::drop; <L as std::clone::Clone>::clone; <P as std::clone::Clone>::clone; door; main; main::{closure#0}; start
+quiet_field_by_hand	-	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+attribute_before	door	<G as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::eq; door; main; start
+attribute_after	door	<G as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::eq; door; main; start
+attribute_and_by_hand	door	<G as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::eq; door; main; start
+attribute_takes_copy	door	<G as std::clone::Clone>::clone; <L as std::clone::Clone>::clone; door; main; start
+number_by_a_macro	door	<G as std::cmp::PartialEq>::eq; <L as std::cmp::PartialEq>::eq; door; main; start
+quiet_numbers	-	<L as std::cmp::PartialEq>::eq; door; main; start
+attribute_adds_a_field	door	<G as std::default::Default>::default; <L as std::default::Default>::default; door; main; start
+attribute_changes_a_field	door	<G as std::cmp::PartialEq<i32>>::eq; L::start; door; main
+deref_behind_self	door	<L as std::ops::Deref>::deref; L::start; door; main
+quiet_copy_of_self	-	L::start; door; main
