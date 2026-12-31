@@ -75,13 +75,15 @@ impl<'a> CodeSite<'a> {
         }
     }
 
-    /// Whether the name of this trait of another package is in scope.
+    /// Whether the name of this trait of another package is in scope. The prelude always is.
     fn has_name_of(&self, of_trait: &TraitKey) -> bool {
-        self.unread.iter().any(|doubt| match (doubt, of_trait) {
-            (Doubt::Names(name), TraitKey::Outside { path, .. }) => name == path,
-            _ => false,
-        })
+        let TraitKey::Outside { path, .. } = of_trait else {
+            return false;
+        };
+        let is_prelude = matches!(&path[..], [home, prelude, ..] if home == "std" && prelude == "prelude");
+        is_prelude || self.unread.contains(&Doubt::Names(path.clone()))
     }
+
     pub(super) fn place(&self) -> &Place<'a> {
         &self.place
     }
@@ -1040,6 +1042,10 @@ impl<'a> Impls<'a> {
             }
         }
         gaps.extend(steps.end.iter().cloned());
+        // The name of a trait leads nowhere, so nobody can say which package has it.
+        if gaps.is_empty() && of.traits.iter().any(Vec::is_empty) {
+            gaps.push(Doubt::Names(Vec::new()));
+        }
         of.is_any_impl = !steps.types.iter().all(is_concrete);
         if of.types.is_empty() && of.traits.is_empty() {
             found.outside = None;

@@ -272,6 +272,20 @@ let f = (d, e); // f: ? type from later code = (u8, u16)",
     );
 }
 
+/// The macro can make `Shine`, so nobody knows what this trait has. It is in scope in its impl, and the bound names it.
+#[test]
+fn a_trait_whose_name_leads_nowhere_is_a_doubt() {
+    let code = "\
+pub struct Lamp(u8);
+other::make! {}
+impl Shine for Lamp { fn go(&self) { self.0.glow(); } }
+fn go<T: Shine>(x: T) { x.glow(); }
+";
+    let output = parse_in("2021", code);
+    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+    assert_eq!(found, ["glow MethodCall ? doubt"; 2]);
+}
+
 /// `x.name()` leads to the method of the type, and is open where the type is.
 #[test]
 fn a_method_call_leads_to_the_method_of_the_type() {
