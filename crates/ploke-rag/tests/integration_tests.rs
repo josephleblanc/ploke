@@ -4,8 +4,8 @@ use std::sync::Arc;
 use ploke_core::EmbeddingData;
 use ploke_db::{Database, multi_embedding::db_ext::EmbeddingExt};
 use ploke_embed::{
-    indexer::{EmbeddingProcessor, EmbeddingSource},
-    local::{EmbeddingConfig, LocalEmbedder},
+    indexer::EmbeddingProcessor,
+    local::EmbeddingConfig,
     runtime::EmbeddingRuntime,
 };
 use ploke_error::Error;
@@ -25,9 +25,7 @@ async fn setup_rag() -> Result<RagService, Error> {
         .as_ref()
         .expect("Must set up TEST_DB_NODES correctly.");
 
-    let model = LocalEmbedder::new(EmbeddingConfig::default())?;
-    let source = EmbeddingSource::Local(model);
-    let embedding_processor = EmbeddingProcessor::new(source);
+    let embedding_processor = EmbeddingProcessor::unnamed(EmbeddingConfig::default())?;
     let embedding_runtime = Arc::new(EmbeddingRuntime::from_shared_set(
         Arc::clone(&db.active_embedding_set),
         embedding_processor,

@@ -7,7 +7,7 @@
 /// - mock_serde_derive (proc-macro crate)
 /// - mock_serde_derive_internals (internal support crate)
 ///
-/// Run with: cargo test -p syn_parser --test mock_serde_parse -- --nocapture
+/// Run with: cargo test -p syn_parser --test mod mock_serde_parse -- --nocapture
 use ploke_common::workspace_root;
 use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphAccess;

@@ -16,11 +16,7 @@ use crate::tools::{ToolName, ToolUiPayload};
 use crate::tracing_setup::init_tracing;
 
 use super::*;
-use ploke_embed::{
-    indexer::{EmbeddingProcessor, EmbeddingSource},
-    local::LocalEmbedder,
-    runtime::EmbeddingRuntime,
-};
+use ploke_embed::{indexer::EmbeddingProcessor, runtime::EmbeddingRuntime};
 use rand::Rng;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::{Duration, sleep};
@@ -34,10 +30,8 @@ pub trait MockTrait {
 impl MockTrait for EmbeddingProcessor {
     fn mock() -> Self {
         // Simple mock that does nothing
-        Self::new(EmbeddingSource::Local(
-            LocalEmbedder::new(EmbeddingConfig::default())
-                .expect("LocalEmbedder failed to construct within test - should not happen"),
-        ))
+        Self::unnamed(EmbeddingConfig::default())
+            .expect("LocalEmbedder failed to construct within test - should not happen")
     }
 }
 

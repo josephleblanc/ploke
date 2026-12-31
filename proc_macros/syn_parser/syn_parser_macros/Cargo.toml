@@ -9,10 +9,8 @@ authors = ["Your Name <your.email@example.com>"] # Update with actual author inf
 proc-macro = true # Important: Marks this as a proc macro crate
 
 [dependencies]
-syn = { version = "2.0", features = ["full", "extra-traits"] } # Need full for parsing, extra-traits for derives
+# `fold` and `visit` are for other macros: with one set of features, all macros share one `syn`.
+syn = { version = "2.0", features = ["full", "extra-traits", "fold", "visit", "visit-mut"] }
 quote = {workspace = true}
-proc-macro2 = {workspace = true}
-proc-macro-error = {workspace = true} # For better error reporting in derive
 
 
-ploke-core = { path = "../../../crates/ploke-core", version = "0.1.0" }

@@ -97,7 +97,7 @@ ploke-rag = { path = "crates/ploke-rag" }
 ploke-io = { path = "crates/ploke-io" }
 ploke-ty-mcp = { path = "crates/ploke-ty-mcp" }
 # Parsing and code generation
-syn = { version = "2.0.100", features = ["full", "visit"] }
+syn = { version = "2.0.100", features = ["full", "visit", "visit-mut"] }
 quote = "1"
 proc-macro2 = { version = "1", features = ["span-locations"] }
 proc-macro-error = "1.0"                                       # For better error reporting in derive

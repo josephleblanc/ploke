@@ -597,9 +597,8 @@ async fn live_openrouter_vs_local_all_minilm_l6_v2_cosine_similarity()
     // Local embeddings.
     let mut local_cfg = ploke_embed::local::EmbeddingConfig::default();
     local_cfg.model_id = local_model.to_string();
-    let local = ploke_embed::local::LocalEmbedder::new(local_cfg)?;
-    let slices: Vec<&str> = snippets.iter().map(|s| s.as_str()).collect();
-    let local_vecs = local.embed_batch(&slices)?;
+    let local = EmbeddingProcessor::local(local_cfg)?;
+    let local_vecs = local.generate_embeddings(snippets.clone()).await?;
     assert_eq!(local_vecs.len(), snippets.len());
     assert!(local_vecs.iter().all(|v| v.len() == dims));
 

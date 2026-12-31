@@ -3,7 +3,7 @@
 # those of `thiserror` 1. This runs procedural macros, and downloads packages into a folder of its own:
 #
 #     ./versions.sh /tmp/versions "1.0.228 1.0.230" "2.0.17" "1.0.68"
-#     EXPANDED=/tmp/versions cargo test -p ploke-mbe --test modelled -- --ignored
+#     EXPANDED=/tmp/versions cargo test -p ploke-mbe --test all modelled -- --ignored
 #
 # The test then saves in `versions.txt` which of them make the impls of `src/modelled.rs`.
 set -euo pipefail
