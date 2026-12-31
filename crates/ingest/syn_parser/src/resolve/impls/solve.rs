@@ -137,6 +137,17 @@ pub(super) enum AssocValue {
     Unknown(Vec<Doubt>),
 }
 
+/// What the bounds in scope say to a question.
+enum AmongBounds {
+    Chosen(Choice),
+    /// The impls have to say it. `global` are the bounds without a parameter of the function that fit, each with whether
+    /// something would be learned from it.
+    Open {
+        doubts: Vec<Doubt>,
+        global: Vec<(bool, Ty, TraitRef)>,
+    },
+}
+
 /// An impl that can be the answer, and what follows for the unknowns if it is.
 struct Fitting<'i> {
     def: &'i ImplDef,
@@ -1100,84 +1111,10 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn choose_from(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<Choice> {
-        let goal = ty.clone().has(of_trait.clone());
-        if !self.of_vars.is_empty() && {
-            let of_vars = self.of_vars.iter();
-            of_vars.map(|own| self.resolve_goal(own)).contains(&goal)
-        } {
-            return Ok(by_language(By::Bound, Vec::new()));
-        }
-        let mut doubts = Vec::new();
-        // Bounds come first, as in rustc: `T: Shape` counts more than `impl<T> Shape for T`.
-        let own = self.bounds_about(ty)?;
-        let of_object = match ty {
-            Ty::Object(_) => own.len(),
-            _ => 0,
+        let (doubts, global) = match self.among_bounds(ty, of_trait)? {
+            AmongBounds::Chosen(choice) => return Ok(choice),
+            AmongBounds::Open { doubts, global } => (doubts, global),
         };
-        let bounds = own.iter().chain(self.known).enumerate();
-        let mut fitting: Vec<(usize, &Ty, &TraitRef)> = Vec::new();
-        // Those without a parameter of the function: whether something would be learned from it.
-        let mut global: Vec<(bool, &Ty, &TraitRef)> = Vec::new();
-        for (at, goal) in bounds {
-            let Goal::Has(subject, bound) = goal else {
-                continue;
-            };
-            let mark = self.mark();
-            let is_same = self.unify(subject, ty)? && self.unify_bound(bound, of_trait)?;
-            let (is_exact, has_changes) = (
-                self.doubts.len() == mark.doubts,
-                self.changes.len() != mark.changes,
-            );
-            let more = self.doubts[mark.doubts..].to_vec();
-            self.undo(mark);
-            if is_same && is_exact && at >= own.len() && goal.is_global() {
-                global.push((has_changes, subject, bound));
-                continue;
-            }
-            match (is_same, is_exact) {
-                (true, true) if !has_changes => {
-                    let more = match at < of_object {
-                        true => self.asked_of_object(ty, bound, &own)?,
-                        false => Vec::new(),
-                    };
-                    return Ok(by_language(By::Bound, more));
-                }
-                // `x: impl Shape<u8>` says it of its type, and the function says it again.
-                (true, true) => {
-                    let mut is_known = false;
-                    for (_, own, other) in &fitting {
-                        is_known |= self.is_same_bound((own, other), (subject, bound))?;
-                    }
-                    if !is_known {
-                        fitting.push((at, subject, bound));
-                    }
-                }
-                (true, false) => add_doubts(&mut doubts, more),
-                (false, _) => {}
-            }
-        }
-        // As in rustc, a bound does not say what a type is that nobody knows.
-        if let Ty::Var(var) = ty
-            && !self.numbers.contains_key(var)
-        {
-            return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
-        }
-        match &fitting[..] {
-            [_] if doubts.is_empty() && !global.is_empty() => {
-                return Ok(Choice::Maybe(vec![Doubt::Several]));
-            }
-            [(at, subject, bound)] if doubts.is_empty() => {
-                self.unify(subject, ty)?;
-                self.unify_traits(bound, of_trait)?;
-                let more = match *at < of_object {
-                    true => self.asked_of_object(ty, bound, &own)?,
-                    false => Vec::new(),
-                };
-                return Ok(by_language(By::Bound, more));
-            }
-            [] => {}
-            _ => return Ok(Choice::Maybe(vec![Doubt::Several])),
-        }
         let choice = self.choose_by_rule(ty, of_trait, doubts)?;
         // Impls go before such a bound (`candidate_from_obligation_no_cache`, `rustc_trait_selection/src/traits/select/mod.rs`),
         // which only says that there is one.
@@ -1197,6 +1134,94 @@ impl<'s, 'a> Solver<'s, 'a> {
             (Choice::No, _) => Ok(Choice::Maybe(vec![Doubt::Several])),
             _ => Ok(choice),
         }
+    }
+
+    /// Compares the question with the bounds in scope. This is a function of its own so that what it needs is gone from the
+    /// stack before the impls are asked, which can ask the next question: up to `MAX_DEPTH` of them have to fit into 2 MB.
+    fn among_bounds(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<AmongBounds> {
+        let goal = ty.clone().has(of_trait.clone());
+        if !self.of_vars.is_empty() && {
+            let of_vars = self.of_vars.iter();
+            of_vars.map(|own| self.resolve_goal(own)).contains(&goal)
+        } {
+            return Ok(AmongBounds::Chosen(by_language(By::Bound, Vec::new())));
+        }
+        let mut doubts = Vec::new();
+        // Bounds come first, as in rustc: `T: Shape` counts more than `impl<T> Shape for T`.
+        let own = self.bounds_about(ty)?;
+        let of_object = match ty {
+            Ty::Object(_) => own.len(),
+            _ => 0,
+        };
+        let bounds = own.iter().chain(self.known).enumerate();
+        let mut fitting: Vec<(usize, &Ty, &TraitRef)> = Vec::new();
+        // Those without a parameter of the function: whether something would be learned from it.
+        let mut global: Vec<(bool, Ty, TraitRef)> = Vec::new();
+        for (at, goal) in bounds {
+            let Goal::Has(subject, bound) = goal else {
+                continue;
+            };
+            let mark = self.mark();
+            let is_same = self.unify(subject, ty)? && self.unify_bound(bound, of_trait)?;
+            let (is_exact, has_changes) = (
+                self.doubts.len() == mark.doubts,
+                self.changes.len() != mark.changes,
+            );
+            let more = self.doubts[mark.doubts..].to_vec();
+            self.undo(mark);
+            if is_same && is_exact && at >= own.len() && goal.is_global() {
+                global.push((has_changes, subject.clone(), bound.clone()));
+                continue;
+            }
+            match (is_same, is_exact) {
+                (true, true) if !has_changes => {
+                    let more = match at < of_object {
+                        true => self.asked_of_object(ty, bound, &own)?,
+                        false => Vec::new(),
+                    };
+                    return Ok(AmongBounds::Chosen(by_language(By::Bound, more)));
+                }
+                // `x: impl Shape<u8>` says it of its type, and the function says it again.
+                (true, true) => {
+                    let mut is_known = false;
+                    for (_, own, other) in &fitting {
+                        is_known |= self.is_same_bound((own, other), (subject, bound))?;
+                    }
+                    if !is_known {
+                        fitting.push((at, subject, bound));
+                    }
+                }
+                (true, false) => add_doubts(&mut doubts, more),
+                (false, _) => {}
+            }
+        }
+        // As in rustc, a bound does not say what a type is that nobody knows.
+        if let Ty::Var(var) = ty
+            && !self.numbers.contains_key(var)
+        {
+            return Ok(AmongBounds::Chosen(Choice::Maybe(vec![Doubt::If(
+                Box::new(goal),
+            )])));
+        }
+        match &fitting[..] {
+            [_] if doubts.is_empty() && !global.is_empty() => {
+                return Ok(AmongBounds::Chosen(Choice::Maybe(vec![Doubt::Several])));
+            }
+            [(at, subject, bound)] if doubts.is_empty() => {
+                self.unify(subject, ty)?;
+                self.unify_traits(bound, of_trait)?;
+                let more = match *at < of_object {
+                    true => self.asked_of_object(ty, bound, &own)?,
+                    false => Vec::new(),
+                };
+                return Ok(AmongBounds::Chosen(by_language(By::Bound, more)));
+            }
+            [] => {}
+            _ => {
+                return Ok(AmongBounds::Chosen(Choice::Maybe(vec![Doubt::Several])));
+            }
+        }
+        Ok(AmongBounds::Open { doubts, global })
     }
 
     /// The same without the bounds.

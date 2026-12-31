@@ -214,8 +214,8 @@ fn in_the_unit_tests_it_is_another_type() {
     for call in &found[4..] {
         assert_ne!(call, "Far::far");
     }
-    // rustc: `if` and `else` have incompatible types.
-    let apart = "? arms of different types";
+    // rustc: `if` and `else` have incompatible types. So the code does not compile, and nothing is said about its types.
+    let apart = "? types that contradict each other";
     let expected = ["near::cup", "Cup::new", apart, "next::cup", apart, apart];
     assert_eq!(calls("src/lib.rs", SAME), expected);
 }
