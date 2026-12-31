@@ -396,7 +396,7 @@ struct Search<'q> {
     /// Whether an impl of the package for a trait of another one has such a method, and the trait may be in scope under
     /// another name.
     can_be_foreign: bool,
-    /// Why there can be a method that has no node.
+    /// Why a trait in scope can have no node, with a method of this name.
     unread: Option<Doubt>,
     has_std_types: bool,
     /// Whether methods of `std` count whose feature the crate does not name. rustc looks at them last.
@@ -520,19 +520,6 @@ fn can_be_same(a: &TraitKey, b: &TraitKey) -> bool {
         (TraitKey::Outside { path, .. }, TraitKey::Own(_))
         | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => path.is_empty(),
         _ => a == b,
-    }
-}
-
-/// Whether the package can have an impl without a trait whose methods take this as `self`.
-fn can_be_ours(own: &Ty) -> bool {
-    match own {
-        Ty::Item(TypeKey::Own(_), _) | Ty::Object(_) | Ty::Open(_) => true,
-        // `self: Rc<Self>`
-        Ty::Item(TypeKey::Std(_), args) => {
-            matches!(args.first(), Some(Arg::Type(inner)) if can_be_ours(inner))
-        }
-        Ty::Reference(_, inner) => can_be_ours(inner),
-        _ => false,
     }
 }
 
@@ -1042,11 +1029,8 @@ impl<'a> Impls<'a> {
     /// The answer if the name alone gives it.
     fn by_name(&self, site: &CodeSite<'a>, search: &mut Search<'_>) -> Option<Meant> {
         let name = search.name;
-        if let Some(doubt) = self.in_code.named(name) {
-            return Some(Answer::new(Candidates::default(), vec![doubt]));
-        }
-
-        search.unread = self.without_node();
+        // One of another package is in scope only by a name, and that has a doubt of its own.
+        search.unread = self.named_in(0, name);
         search.can_be_foreign = self.methods.foreign.contains_key(name);
         // Which one of `std` it is, only the type says.
         if self.methods.has(name) || search.can_be_foreign || self.links.known.is_whole() {
@@ -1060,10 +1044,13 @@ impl<'a> Impls<'a> {
         if site.traits.iter().any(has_it) || site.known.iter().any(of_bounds) {
             return None;
         }
-        Some(match &search.unread {
-            Some(doubt) => Answer::new(Candidates::default(), vec![doubt.clone()]),
-            None => Answer::All(Candidates::outside()),
-        })
+        let mut packages = self.packages();
+        Some(
+            match packages.find_map(|package| self.named_in(package, name)) {
+                Some(doubt) => Answer::new(Candidates::default(), vec![doubt]),
+                None => Answer::All(Candidates::outside()),
+            },
+        )
     }
 
     /// The methods that fit where `x`, with what stands in front of it, has the type `own`. For a path, `own` is the type
@@ -1118,13 +1105,9 @@ impl<'a> Impls<'a> {
                     if let Some(path) = of_std {
                         search.add(Doubt::Partial(path.to_string()));
                     }
-                    if can_be_ours(own) {
-                        search
-                            .unread
-                            .clone()
-                            .into_iter()
-                            .for_each(|doubt| search.add(doubt));
-                    }
+                    let mut packages = self.packages_with(own).into_iter();
+                    let hidden = packages.find_map(|at| self.named_in(at, search.name));
+                    hidden.into_iter().for_each(|doubt| search.add(doubt));
                 } else {
                     search
                         .unread
@@ -1717,9 +1700,11 @@ impl<'a> Impls<'a> {
         let derives = self.unread.on_items.iter();
         let derives = derives.filter(|(item, _)| is_about(item));
         let derives = derives.flat_map(|(_, calls)| calls);
-        let calls = self.unread.calls.iter().chain(derives).min();
+        let calls = self.unread.calls.iter().map(|(_, call)| call);
+        let calls = calls.chain(derives).min();
         let calls = calls.copied().map(Doubt::Macro).into_iter();
-        calls.chain(self.in_code.of_trait()).for_each(add);
+        let in_code = self.in_code.iter().find_map(|of| of.of_trait());
+        calls.chain(in_code).for_each(add);
         let (is_offered, last) = match key {
             TraitKey::Own(id) => {
                 let node = self.links.trait_nodes[id];

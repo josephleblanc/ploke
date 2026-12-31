@@ -28,7 +28,7 @@ pub enum Within {
     Text(String),
 }
 
-/// What the code of some packages can add to their impls.
+/// What the code of a package can add to its impls.
 pub(super) struct InCode {
     /// Of all in impls without a trait, and in traits. Those of a type of the same block are left out: nothing outside can
     /// ask about it.
@@ -43,7 +43,7 @@ impl InCode {
     /// The only way to get one, so that nobody can leave it out. `items`: those of the targets that are asked about. Code of
     /// others, such as an integration test, is in another crate.
     pub(super) fn read(
-        graphs: &[&ParsedCodeGraph],
+        graph: &ParsedCodeGraph,
         items: &HashSet<AnyNodeId>,
     ) -> Result<Self, SynParserError> {
         if !cfg!(feature = "body_uses") {
@@ -56,25 +56,23 @@ impl InCode {
             open: None,
             of_trait: None,
         };
-        for graph in graphs {
-            // Items of impls and traits are not in `items` themselves.
-            let impls = graph.impls().iter();
-            let impls = impls.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
-            let traits = graph.traits().iter();
-            let traits = traits.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
-            let mut homes: HashMap<AnyNodeId, AnyNodeId> = HashMap::new();
-            for (home, methods, consts) in impls.chain(traits) {
-                homes.extend(methods.iter().map(|node| (node.id.as_any(), home)));
-                homes.extend(consts.iter().map(|node| (node.id.as_any(), home)));
-            }
-            for code in &graph.graph.codes {
-                let owner = code.owner.into();
-                if items.contains(homes.get(&owner).unwrap_or(&owner)) {
-                    found.add_code(code);
-                }
-            }
-            found.add_texts(graph);
+        // Items of impls and traits are not in `items` themselves.
+        let impls = graph.impls().iter();
+        let impls = impls.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
+        let traits = graph.traits().iter();
+        let traits = traits.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
+        let mut homes: HashMap<AnyNodeId, AnyNodeId> = HashMap::new();
+        for (home, methods, consts) in impls.chain(traits) {
+            homes.extend(methods.iter().map(|node| (node.id.as_any(), home)));
+            homes.extend(consts.iter().map(|node| (node.id.as_any(), home)));
         }
+        for code in &graph.graph.codes {
+            let owner = code.owner.into();
+            if items.contains(homes.get(&owner).unwrap_or(&owner)) {
+                found.add_code(code);
+            }
+        }
+        found.add_texts(graph);
         Ok(found)
     }
 

@@ -246,6 +246,44 @@ fn a_change_that_no_type_depends_on_leaves_all_known() {
     }
 }
 
+/// Nobody knows what the call makes. Rust allows an impl only in the package of the type or trait.
+#[test]
+fn a_macro_call_makes_only_types_of_its_own_package_open() {
+    let folder = workspace();
+    write(
+        folder.path(),
+        "core/src/lib.rs",
+        &format!("{CORE}unknown::make!();\n"),
+    );
+    let db = index(folder.path());
+    let tidy = Target::Item(method(&db, "Desk", "tidy"));
+    assert_eq!(called(&db, "by_param"), (vec![tidy], vec![]));
+    for name in ["by_result", "by_field", "by_trait", "by_pattern"] {
+        let (_, gaps) = called(&db, name);
+        assert!(matches!(gaps[..], [Cause::Inside(..)]), "{name}: {gaps:?}");
+    }
+}
+
+/// Cargo builds a library without its tests for all others, also for their tests.
+#[test]
+fn what_a_member_has_only_for_its_tests_is_not_there_for_others() {
+    for tests in [
+        "#[cfg(test)] mod tests { unknown::make!(); }",
+        "#[cfg(test)] unknown::make!();",
+        "#[cfg(test)] mod tests { fn a() { unknown::make!(); } }",
+        "#[cfg(test)] impl Cord { pub fn shine(&self) {} }",
+        "#[cfg(test)] mod tests { impl std::ops::Deref for crate::Lamp { type Target = crate::Cord; fn deref(&self) -> &crate::Cord { &self.cord } } }",
+    ] {
+        let folder = workspace();
+        write(
+            folder.path(),
+            "core/src/lib.rs",
+            &format!("{CORE}{tests}\n"),
+        );
+        assert_all_known(&index(folder.path()));
+    }
+}
+
 /// `lamp.glow()` can be this one then, if it takes the value by reference and the other does not.
 #[test]
 fn an_impl_inside_of_code_makes_types_old_too() {
