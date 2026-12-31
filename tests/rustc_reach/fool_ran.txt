@@ -94,3 +94,27 @@ attribute_around_a_macro_by_text	door	door; main; start
 attribute_on_a_use_of_std	door	main; quiet; start
 attribute_on_a_use_of_a_macro	door	door; main; start
 attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start
+meet_if_typed	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_if	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_match	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_argument	door	<L as std::ops::Deref>::deref; door; main; no; start; take
+meet_the_first	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_label	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_a_return	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_a_return_later	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_assign	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_else_if	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_in_a_field	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_in_a_block	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_dropped	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_in_an_array	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_macro	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_two_of_ours	door	<L as std::ops::Deref>::deref; door; main; no; start
+label_gives_a_drop	door	<G as std::ops::Drop>::drop; door; main; start; yes
+label_drops_at_once	door	<G as std::ops::Drop>::drop; door; main; start; yes
+meet_closure_return	door	<L as std::ops::Deref>::deref; door; main; no; start; start::{closure#0}
+meet_closure_returns	door	<L as std::ops::Deref>::deref; door; main; no; start; start::{closure#0}
+meet_closure_end	door	<L as std::ops::Deref>::deref; door; main; no; start; start::{closure#0}
+meet_loop	door	<L as std::ops::Deref>::deref; door; main; no; start
+meet_array	door	<L as std::ops::Deref>::deref; door; main; start
+meet_array_first	door	<L as std::ops::Deref>::deref; door; main; start
