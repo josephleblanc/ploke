@@ -151,6 +151,7 @@ const GITHUB_FIXTURES: &[GitHubFixture] = &[
 ];
 
 // Library modules
+mod clean_target;
 mod cli;
 mod commands;
 mod compare_rustc;
@@ -172,6 +173,9 @@ enum DispatchError {
 }
 
 fn main() -> ExitCode {
+    if let Some(code) = clean_target::stand_in() {
+        return code;
+    }
     match dispatch() {
         Ok(()) => ExitCode::SUCCESS,
         Err(DispatchError::Xtask(err)) => {
@@ -231,6 +235,7 @@ fn dispatch() -> Result<(), DispatchError> {
         "check-reach" => reach::run(tail).map_err(DispatchError::Xtask),
         "unresolved" => unresolved::run(tail).map_err(DispatchError::Xtask),
         "measure" => measure::run(tail).map_err(DispatchError::Xtask),
+        "clean-target" => clean_target::run(tail).map_err(DispatchError::Xtask),
         "profile-ingest" => profile_ingest::parse_profile_ingest_args(tail)
             .and_then(profile_ingest::run_profile_ingest)
             .map_err(DispatchError::Xtask),
@@ -259,7 +264,7 @@ fn print_usage() {
     eprintln!(
         "xtask helpers\n\
          Usage: cargo xtask <command>\n\
-         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  read-packages           Read and store all downloaded packages, and compare the rows with those of an earlier run\n  unresolved              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  profile-ingest-help     Show detailed help for profile-ingest command"
+         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  read-packages           Read and store all downloaded packages, and compare the rows with those of an earlier run\n  unresolved              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  clean-target            Delete from `target` what no build of ours uses any more\n  profile-ingest-help     Show detailed help for profile-ingest command"
     );
 }
 
