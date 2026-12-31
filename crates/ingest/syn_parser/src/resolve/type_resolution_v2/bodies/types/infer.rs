@@ -1512,9 +1512,19 @@ impl<'a> Typing<'_, 'a, '_> {
             }
         }
         for (from, to) in std::mem::take(&mut self.casts) {
-            // `x as *const _`
-            if !self.unknowns_in(to).is_empty() {
-                let _ = self.convert(from, to)?;
+            // A `_` takes the type of `x` (`CastCheck::do_check` in `rustc_hir_typeck/src/cast.rs` tries a conversion first).
+            // What stands where nobody has read it can be a number of another kind.
+            let left = self.unknowns_in(to);
+            let withheld = left.iter().find_map(|number| {
+                let own = &self.unknowns.all[*number as usize];
+                (own.state == State::Withheld).then(|| own.gap.clone())
+            });
+            match withheld {
+                Some(gap) => self.withhold(to, &gap),
+                None if left.is_empty() => {}
+                None => {
+                    let _ = self.convert(from, to)?;
+                }
             }
         }
         self.settle()?;

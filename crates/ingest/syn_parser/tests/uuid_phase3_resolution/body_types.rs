@@ -1046,4 +1046,23 @@ fn other() -> Box<Node<u8>> { let all = Vec::new(); let own = boxed(Node { of: n
         ("other", "new()", "u8"),
     ];
     check_types(text, &expected);
+
+/// `serde` can have a type with the name `usize`, so nobody knows what is written there. It is not a `_`, which takes the type
+/// that it is given.
+#[test]
+fn a_name_that_can_be_of_another_package_is_no_unknown() {
+    let text = "\
+use serde::*;
+mod inside { pub fn at() -> u32 { 1 } }
+fn go() { let at = inside::at(); let own = at as usize; let new: usize = 1; let any: Vec<usize> = Vec::new(); let any = at as _; }";
+    let open = |name: &str| format!("{name}: ? written type");
+    let known = |name: &str| format!("{name}: u32");
+    let wanted = [
+        known("at"),
+        open("own"),
+        open("new"),
+        open("any"),
+        known("any"),
+    ];
+    assert_eq!(with_types(text), wanted);
 }
