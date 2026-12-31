@@ -37,8 +37,7 @@ for argument in "$@"; do
     case "$argument" in metadata=*) unit=${argument#metadata=};; esac
 done
 file="$(dirname "$0")/$CARGO_PKG_NAME-$unit.rs"
-# rustc holds all of the text in memory, and a machine without room for it stands still.
-{ echo "// $*"; { (ulimit -v 7000000; RUSTC_BOOTSTRAP=1 "$@" -Zunpretty=thir-tree) 2> "$file.err" || echo "failed: $?"; } | awk '
+{ echo "// $*"; { RUSTC_BOOTSTRAP=1 "$@" -Zunpretty=thir-tree 2> "$file.err" || echo "failed: $?"; } | awk '
     /^failed: / { print }
     /^ *ty: / { function_type = /^ *ty: FnDef\(/ ? substr($0, 1, 2000) : "" }
     /^ *span: / { place = $0 }
