@@ -412,6 +412,7 @@ impl<'a> Links<'a> {
         let mut next = Vec::new();
         for call in graph.macro_calls() {
             if let (Some(on), CallOutcome::Gap(_)) = (call.place.attribute_on(), &call.outcome) {
+                if trial_is("MADE_SKIP", call) { continue; }
                 next.push((on.as_any(), call.id));
             }
         }
@@ -991,9 +992,12 @@ impl<'a> Impls<'a> {
         let calls =
             calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
         for (package, call) in calls {
+            trial_names().lock().unwrap().insert(format!("{:?}", call.id), trial_key(call));
+            if trial_is("MADE_SKIP", call) { continue; }
             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
                 continue;
             }
+            if trial_is("MADE_ADD", call) && call.place.kind_str() != "Items" && call.place.kind_str() != "Type" { impls.unread.calls.push((package, call.id)); }
             // A derive or an attribute can put any item beside its own, just as `name!` can. That is not counted yet: the programs
             // in `KNOWN_HOLES` of `check-reach`.
             let owner = match call.place {
@@ -1276,6 +1280,8 @@ impl<'a> Impls<'a> {
 
     /// Why the trait can have items that have no node.
     fn more_items(&self, of_trait: &TraitKey) -> Option<Doubt> {
+        let left = std::env::var("MADE_NOTRAIT").unwrap_or_default();
+        match of_trait { TraitKey::Std(_) if left.contains("STD") => return None, TraitKey::Own(id) if let Some(call) = self.unread.in_traits.get(id) && left.split(';').any(|one| one == "OWN" || trial_name(&format!("{call:?}")).starts_with(&format!("{one}|"))) => return None, _ => {} }
         match of_trait {
             TraitKey::Own(id) => self.unread.in_traits.get(id).copied().map(Doubt::Macro),
             TraitKey::Std(id) => self.links.known.unread_items(*id).map(Doubt::Unread),
@@ -1555,7 +1561,7 @@ impl<'a> Impls<'a> {
         };
         match doubt {
             Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
-            Doubt::Type(Some(OpenId::Macro(_))) => "macro call".to_string(),
+            Doubt::Type(Some(OpenId::Macro(id))) => trial_name(&format!("{id:?}")),
             Doubt::Type(Some(id)) if self.links.is_by_script_at(Some(*id)) => {
                 "type that the build script decides".to_string()
             }
@@ -1580,7 +1586,7 @@ impl<'a> Impls<'a> {
             Doubt::Partial(path) => format!("std has more: {path}"),
             Doubt::OtherRelease => "std of another release of Rust".to_string(),
             Doubt::UnknownRelease => "the release of Rust is not known".to_string(),
-            Doubt::Macro(_) => "macro call".to_string(),
+            Doubt::Macro(id) => trial_name(&format!("{id:?}")),
             Doubt::Unread(what) => what.clone(),
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),
@@ -1860,4 +1866,22 @@ impl<'a> Impls<'a> {
             doubts,
         }))
     }
+}
+
+/// TRIAL, never committed.
+fn trial_names() -> &'static std::sync::Mutex<HashMap<String, String>> {
+    static NAMES: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> = std::sync::OnceLock::new();
+    NAMES.get_or_init(Default::default)
+}
+fn trial_name(id: &str) -> String {
+    trial_names().lock().unwrap().get(id).cloned().unwrap_or("macro call".to_string())
+}
+fn trial_key(call: &crate::parser::nodes::MacroCall) -> String {
+    let gap = match &call.outcome { CallOutcome::Gap(gap) => format!("{gap}"), _ => String::new() };
+    format!("{}|{:?}|{gap}", call.path.last().map_or("", |name| &name[..]), call.package)
+}
+fn trial_is(name: &str, call: &crate::parser::nodes::MacroCall) -> bool {
+    let Ok(wanted) = std::env::var(name) else { return false };
+    let key = trial_key(call);
+    wanted.split(';').any(|one| one == "ALL" || key.starts_with(&format!("{one}|")))
 }
