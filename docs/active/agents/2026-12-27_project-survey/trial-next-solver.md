@@ -29,11 +29,12 @@ types for both there would be none.
 ## How small the adapter can be
 
 Here it has 3,993 lines, and 211 in `syn_parser` that hand over the program. rust-analyzer has 16,629. The difference is
-what our questions never have: lifetimes, closures and `async` as types, computed constants, printing, error messages. Of
-the 3,993, about 2,400 are types and unknowns that any user of the solver writes, and 1,100 are the translation, which goes
-if our types become such a table. Still missing for the bodies of functions: numbers without a type yet (`1`), closures,
-and unknowns that live from one expression to the next. ploke's own files for the same part (`solve.rs`, `ty.rs`,
-`impls.rs`) have 3,677 lines.
+what is left out here: lifetimes, closures and `async` as types, computed constants, printing, error messages. Of the
+3,993, about 2,400 are types and unknowns that any user of the solver writes, and 1,100 are the translation, which goes if
+our types become such a table. Still missing for the bodies of functions: numbers without a type yet (`1`), closures, and
+unknowns that live from one expression to the next. ploke's own files for this part have 3,677 lines.
+**Lifetimes are needed after all:** here each is `'static`, so `fn(Stream<'a>)` counts as an `Fn(Stream)` for every
+lifetime. ploke's solver had that fault too (repaired on `wren/m-solver-rules`). This one can decide it if it gets them.
 
 ## A cause for "undecided": yes, and without changing the solver
 
@@ -55,6 +56,5 @@ and unknowns that live from one expression to the next. ploke's own files for th
 
 ## Next, if it goes on
 
-1. The other packages, and the questions that end at a limit in ploke (`syn`: `Data: RefUnwindSafe`, 81 ms).
-2. A list of all that ploke can leave open (`Doubt`), each with a test that the solver says so too.
-3. Only then: the table of `wren/m-runs`, our IDs, vendoring.
+1. The other packages: `hyper` and `anyhow` have 0 wrong. An earlier state had 20 in `cargo_metadata`, 4 in `petgraph`.
+2. A list of all that ploke can leave open (`Doubt`), each with a test. Then the table of `wren/m-runs`, IDs, vendoring.
