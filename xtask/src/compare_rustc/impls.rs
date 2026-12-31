@@ -21,7 +21,7 @@ use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKi
 use syn_parser::resolve::impls::{Doubt, known_traits, known_types};
 use syn_parser::resolve::module_tree::ModuleTree;
 
-use super::{XtaskError, copy_package, failed};
+use super::{XtaskError, copy_package, copy_place, failed};
 
 /// The most questions about one package. If there are more, some of all kinds are taken.
 const MOST: usize = 3000;
@@ -93,7 +93,7 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     let folder = std::path::absolute("target/compare-impls");
     let folder = folder.map_err(|e| failed("target/compare-impls", e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
-    let copy = folder.join(package);
+    let copy = copy_place(&folder, package)?;
     if copy.is_dir() {
         std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
     }

@@ -20,7 +20,7 @@ use syn_parser::resolve::module_tree::ModuleTree;
 use super::asked::{self, Around, Counts, Kind, Question};
 use super::impls::{ModulePlace, check, own_types, parents, place_of, some_of, write_questions};
 use super::methods::{self, Subject, with_graph};
-use super::{XtaskError, copy_package, failed};
+use super::{XtaskError, copy_package, copy_place, failed};
 
 /// The most questions about one package: in generic code, and in other code.
 const MOST: (usize, usize) = (3000, 1000);
@@ -101,7 +101,7 @@ pub fn compare(package: &str, seeds: &[u64]) -> Result<Vec<(Counts, methods::Cou
     let folder = std::path::absolute("target/compare-inside");
     let folder = folder.map_err(|e| failed("target/compare-inside", e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
-    let copy = folder.join(package);
+    let copy = copy_place(&folder, package)?;
     if copy.is_dir() {
         std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
     }

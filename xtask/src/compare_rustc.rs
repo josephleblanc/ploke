@@ -1053,8 +1053,21 @@ fn record_types(package: &str) -> Result<(), XtaskError> {
     types::save(package, &place.read("-Zunpretty=thir-tree", types::read)?)
 }
 
+/// Where the copy of a package is made. Its callers delete what is there, and `join` with a full path is that path: without
+/// this check they would delete the folder that they were told to read.
+fn copy_place(folder: &Path, package: &str) -> Result<PathBuf, XtaskError> {
+    let mut parts = Path::new(package).components();
+    match (parts.next(), parts.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(folder.join(package)),
+        _ => Err(failed(
+            package,
+            "a package is asked for as `<name>-<version>`, not by its folder",
+        )),
+    }
+}
+
 fn copy_source(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
-    let copy = folder.join(package);
+    let copy = copy_place(folder, package)?;
     let source = package_dir(package)?;
     let copied = Command::new("cp").arg("-r").args([&source, &copy]).status();
     if !copied.map_err(|e| failed("cp", e))?.success() {
@@ -1092,7 +1105,7 @@ fn copy_package(package: &str, folder: &Path) -> Result<PathBuf, XtaskError> {
 fn copied_package(package: &str) -> Result<PathBuf, XtaskError> {
     let folder = std::path::absolute("target/compare-rustc/copies");
     let folder = folder.map_err(|e| failed("target/compare-rustc", e))?;
-    let copy = folder.join(package);
+    let copy = copy_place(&folder, package)?;
     if copy.is_dir() {
         return Ok(copy);
     }
@@ -1115,7 +1128,7 @@ fn built_package(package: &str) -> Result<PathBuf, XtaskError> {
     }
     let folder = Path::new("target/compare-rustc");
     let folder = std::path::absolute(folder).map_err(|e| failed(folder.display(), e))?;
-    let copy = folder.join(package);
+    let copy = copy_place(&folder, package)?;
     if copy.join("target").is_dir() {
         return Ok(copy);
     }
@@ -1890,6 +1903,16 @@ fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_folder_is_no_package() {
+        let folder = Path::new("copies");
+        let place = copy_place(folder, "semver-1.0.27").expect("a package");
+        assert_eq!(place, folder.join("semver-1.0.27"));
+        for wrong in ["/home/dev/std", "../std", "std/src", "..", "."] {
+            assert!(copy_place(folder, wrong).is_err(), "{wrong}");
+        }
+    }
 
     /// Source without macros or `cfg`, where both sides must agree.
     const PLAIN: &str = r#"

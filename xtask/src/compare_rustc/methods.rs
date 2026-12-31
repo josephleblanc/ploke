@@ -19,7 +19,7 @@ use super::impls::{
     ModulePlace, RustcError, check, own_types, parents, place_of, some_of, sources, with_std,
     write_questions,
 };
-use super::{XtaskError, copy_package, failed, impls_of, known_to};
+use super::{XtaskError, copy_package, copy_place, failed, impls_of, known_to};
 
 /// The most questions about one package for which ploke has a method, and for which it has none.
 const MOST: (usize, usize) = (3000, 1500);
@@ -135,7 +135,7 @@ pub fn compare(package: &str, std: Option<&StdRecord>) -> Result<Counts, XtaskEr
     let folder = std::path::absolute("target/compare-methods");
     let folder = folder.map_err(|e| failed("target/compare-methods", e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
-    let copy = folder.join(package);
+    let copy = copy_place(&folder, package)?;
     if copy.is_dir() {
         std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
     }
