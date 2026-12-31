@@ -5,7 +5,7 @@
 //! an impl, do not go together. So a wrong or missing line would give a wrong answer, and `compare-rustc --impls` asks
 //! rustc about these pairs.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, LazyLock};
 
 use cargo_toml::Edition;
@@ -324,11 +324,21 @@ pub(super) struct Known {
     names: BTreeMap<String, Option<PackageId>>,
     /// The impls of the packages after the first, by their trait.
     by_trait: HashMap<StdId, ByHead<StdId>>,
+    /// What each package after the first can name.
+    reach: HashMap<PackageId, Arc<Reach>>,
     /// Whether the code depends on a package of which not all is known.
     has_gaps: bool,
     /// The package of the code itself, if one that its tests use depends on it. Its items are then known by two keys, and
     /// nothing says yet which of them are the same.
     itself: Vec<PackageId>,
+}
+
+/// A package and all that it depends on. Only these can it name.
+#[derive(Debug, Default)]
+struct Reach {
+    packages: BTreeSet<PackageId>,
+    /// Whether it also depends on one without a record, which can depend on any.
+    is_open: bool,
 }
 
 impl Record {
@@ -687,6 +697,7 @@ impl Known {
             records: vec![Some(Arc::new(record))],
             names: BTreeMap::new(),
             by_trait: HashMap::new(),
+            reach: HashMap::new(),
             has_gaps: false,
             itself: Vec::new(),
         }
@@ -1487,11 +1498,34 @@ impl Known {
         })
     }
 
+    /// Whether the package of `of` can have an impl of `of_trait`, a trait of another package.
+    pub(super) fn can_name(&self, of: StdId, of_trait: StdId) -> bool {
+        let reach = self.reach.get(&of.package);
+        // `std` depends on none of them, and each package has `std`.
+        reach.is_some_and(|reach| {
+            let trait_package = &of_trait.package;
+            *trait_package == PackageId::STD
+                || reach.is_open
+                || reach.packages.contains(trait_package)
+        })
+    }
+
     /// See [`Self::itself`].
-    pub(super) fn unread_itself(&self, id: StdId) -> Option<String> {
+    fn unread_itself(&self, id: StdId) -> Option<String> {
         let library = self.record(id).tree.roots.keys().next()?;
         let is_itself = self.itself.contains(&id.package);
         is_itself.then(|| format!("package {library}, which is also a dependency of its tests"))
+    }
+
+    /// Why there can be an impl with this item of another package and one of the code itself. The other package has to depend
+    /// on that of the code, and then its impl is known by the other key: see [`Self::itself`].
+    pub(super) fn unread_with_own(&self, id: StdId) -> Option<String> {
+        self.unread_itself(id).or_else(|| {
+            let packages = &self.reach.get(&id.package)?.packages;
+            let library = self.record(id).tree.roots.keys().next()?;
+            let can_name = self.itself.iter().any(|own| packages.contains(own));
+            can_name.then(|| format!("package {library}, which depends on the package itself"))
+        })
     }
 
     /// The same for one type, which can also have an attribute or derive that is not expanded.

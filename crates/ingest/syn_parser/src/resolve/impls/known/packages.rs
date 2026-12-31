@@ -10,7 +10,7 @@ use std::{
 
 use super::{
     super::ty::{PackageId, StdId},
-    Known, Record, StdRecord,
+    Known, Reach, Record, StdRecord,
     index::ByHead,
     make::record_of_package,
     tree::{Module, Tree},
@@ -46,8 +46,7 @@ pub struct NoRecord {
 struct Made {
     name: String,
     record: Arc<Record>,
-    /// Itself and all that it depends on.
-    reaches: BTreeSet<PackageId>,
+    reach: Arc<Reach>,
     /// Whether one of these has no record, or one with a macro call that is not expanded.
     has_gaps: bool,
 }
@@ -136,7 +135,12 @@ impl PackageRecords {
                 (names, Some(read_package(&context, &self.packages)))
             }
         };
-        let known = self.known(names.clone(), has_gaps);
+        let below = names.values().flatten();
+        let below = below.map(|below| &*self.of(*below).reach);
+        let is_open = has_gaps || below.clone().any(|below| below.is_open);
+        let below = below.flat_map(|below| below.packages.iter().copied());
+        let mut packages: BTreeSet<_> = below.collect();
+        let known = self.known(names, has_gaps);
         let has_gaps = known.has_gaps;
         let place = u16::try_from(self.made.len() + 1);
         let package = PackageId(place.map_err(|_| too_many())?);
@@ -152,15 +156,13 @@ impl PackageRecords {
             }
         };
         let made = record.map(|record| {
-            let below = names.values().flatten().map(|below| self.of(*below));
-            let below = below.flat_map(|below| below.reaches.iter().copied());
-            let reaches = below.chain([package]).collect();
+            packages.insert(package);
             let has_gaps = has_gaps || record.has_unread();
             self.made.push(Made {
                 has_gaps,
                 name: self.packages.label(number),
                 record: Arc::new(record),
-                reaches,
+                reach: Arc::new(Reach { packages, is_open }),
             });
             package
         });
@@ -178,13 +180,14 @@ impl PackageRecords {
         let mut direct = names.values().flatten();
         known.has_gaps = has_gaps || direct.clone().any(|package| self.of(*package).has_gaps);
         let direct = direct.by_ref();
-        let reached = direct.flat_map(|package| &self.of(*package).reaches);
+        let reached = direct.flat_map(|package| &self.of(*package).reach.packages);
         let reached: BTreeSet<_> = reached.copied().collect();
         let last = reached.last().map_or(0, |last| last.0 as usize);
         known.records.resize(last + 1, None);
         let mut below = Names::new();
         for package in reached {
-            let record = &self.of(package).record;
+            let Made { record, reach, .. } = self.of(package);
+            known.reach.insert(package, reach.clone());
             for (of_trait, at) in &record.index.traits {
                 let all: &mut ByHead<StdId> = known.by_trait.entry(*of_trait).or_default();
                 all.extend(&record.index.impls[*at]);

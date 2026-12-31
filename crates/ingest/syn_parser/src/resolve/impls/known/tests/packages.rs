@@ -36,6 +36,10 @@ const NOISY: &str = "
     macro_rules! quiet { () => {} }
     absent::make!();
     pub struct Loud;";
+/// All that it depends on is known, and that is nothing.
+const STILL: &str = "
+    absent::make!();
+    pub struct Calm;";
 
 /// Writes a package that depends on others in the same folder: `name`, or `name = other` for another name in the code.
 fn write(folder: &Path, name: &str, uses: &[&str], text: &str) {
@@ -45,9 +49,12 @@ fn write(folder: &Path, name: &str, uses: &[&str], text: &str) {
         }
         None => format!("{line} = {{ path = \"../{line}\" }}\n"),
     });
-    let uses: String = uses.collect();
+    let mut uses: String = uses.collect();
+    if text != STILL {
+        uses += "gone = \"1\"\n";
+    }
     let manifest = format!(
-        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{uses}gone = \"1\"\n"
+        "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{uses}"
     );
     let root = folder.join(name);
     std::fs::create_dir_all(root.join("src")).expect("a folder");
@@ -55,8 +62,18 @@ fn write(folder: &Path, name: &str, uses: &[&str], text: &str) {
     std::fs::write(root.join("src/lib.rs"), text).expect("a file");
 }
 
-/// As [`with_types`], in a package that depends on `base`, `middle` and `noisy`.
+/// As [`with_types`], in a package that depends on `base`, `middle`, `noisy` and `still`.
 fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[Ty])) {
+    with_packages_called(["noisy", "still"], library, types, ask);
+}
+
+/// `called`: the names of `noisy` and `still`.
+fn with_packages_called(
+    [noisy, still]: [&str; 2],
+    library: &str,
+    types: &[&str],
+    ask: impl FnOnce(&Impls<'_>, &[Ty]),
+) {
     let folder = tempfile::tempdir().expect("a folder");
     let folder = folder.path();
     write(folder, "base", &[], BASE);
@@ -72,13 +89,19 @@ fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[T
     let text = std::fs::read_to_string(&manifest).expect("a file");
     std::fs::write(manifest, text + "[lib]\nproc-macro = true\n").expect("a file");
     write(folder, "middle", &["lights = base", "maker"], MIDDLE);
-    write(folder, "noisy", &[], NOISY);
+    write(folder, noisy, &[], NOISY);
+    write(folder, still, &[], STILL);
     let asks = types.iter().enumerate();
     let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
     let text = format!("{library}\n{}", asks.collect::<String>());
-    write(folder, "top", &["base", "middle", "noisy"], &text);
+    write(folder, "top", &["base", "middle", noisy, still], &text);
     // Its tests use a package that depends on it.
-    write(folder, "helper", &["top"], "pub use top::*;");
+    write(
+        folder,
+        "helper",
+        &["top"],
+        "pub use top::*; pub struct Held; pub trait Show {}",
+    );
     let manifest = folder.join("top/Cargo.toml");
     let text = std::fs::read_to_string(&manifest).expect("a file");
     let more = "[dev-dependencies]\nhelper = { path = \"../helper\" }\n";
@@ -97,7 +120,7 @@ fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[T
         assert_eq!(missing.why, Unrecorded::NotOnDisk);
     }
     let made: Vec<_> = records.counts().map(|(name, ..)| name).collect();
-    assert_eq!(made.len(), 6, "{made:?}");
+    assert_eq!(made.len(), 7, "{made:?}");
 
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let impls = member.impls_with(&[], &known).expect("impls").remove(0);
@@ -185,6 +208,37 @@ fn an_impl_counts_wherever_it_is() {
     });
 }
 
+/// Whether what the function `name` asks for holds, or why nobody knows.
+fn answer_of(impls: &Impls<'_>, name: &str) -> Result<bool, String> {
+    let own = impls.functions.values().find(|node| node.name == name);
+    let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+    let site = site.expect("a site");
+    let answer = impls.hold(&[], site.known()).expect("an answer");
+    answer.map_err(|doubts| {
+        let reasons = doubts.iter().map(|doubt| impls.reason(doubt));
+        reasons.collect::<Vec<_>>().join(", ")
+    })
+}
+
+/// An impl can be in the package of the type only if that depends on the package of the trait. The numbers of the packages
+/// follow their names, and say nothing of that.
+#[test]
+fn what_a_package_can_name_does_not_follow_its_name() {
+    for [noisy, still] in [["noisy", "still"], ["a_noisy", "a_still"]] {
+        let library = format!(
+            "
+            fn below() where {noisy}::Loud: base::Glow {{}}
+            fn none() where {still}::Calm: base::Glow {{}}
+            fn of_std() where {still}::Calm: Clone {{}}"
+        );
+        with_packages_called([noisy, still], &library, &[], |impls, _| {
+            let answers = ["below", "none", "of_std"].map(|name| answer_of(impls, name));
+            let of = |package: &str| Err(format!("macro call absent::make! in {package}"));
+            assert_eq!(answers, [of(noisy), Ok(false), of(still)]);
+        });
+    }
+}
+
 #[test]
 fn a_method_of_another_package_is_found() {
     let types = [
@@ -248,5 +302,13 @@ fn a_package_below_its_own_tests_is_open() {
             "? package top, which is also a dependency of its tests",
         ];
         assert_eq!(given(impls, types, &["far", "far"]), expected);
+    });
+    // `helper` can have `impl Far for Held`.
+    let library = "pub trait Far {} pub struct Mine; fn held() where helper::Held: Far {} fn shown() where Mine: helper::Show {} fn other() where helper::Held: base::Glow {}";
+    with_packages(library, &[], |impls, _| {
+        let expected = "package helper, which depends on the package itself";
+        assert_eq!(answer_of(impls, "held"), Err(expected.to_string()));
+        assert_eq!(answer_of(impls, "shown"), Err(expected.to_string()));
+        assert_eq!(answer_of(impls, "other"), Ok(false));
     });
 }

@@ -997,7 +997,8 @@ impl<'a> Impls<'a> {
             for part in std::iter::once(ty).chain(args.clone()) {
                 part.any(&mut |part| {
                     if let Ty::Item(TypeKey::Std(of), _) = part
-                        && of.package > id.package
+                        && of.package != id.package
+                        && known.can_name(*of, id)
                     {
                         known.unread_on(*of).map(Doubt::Unread).map(&mut add);
                     }
@@ -1005,16 +1006,25 @@ impl<'a> Impls<'a> {
                 });
             }
         }
-        if is_own_trait {
-            for part in std::iter::once(ty).chain(args.clone()) {
-                part.any(&mut |part| {
-                    if let Ty::Item(TypeKey::Std(of), _) = part {
-                        let unread = self.links.known.unread_itself(*of);
-                        unread.map(Doubt::Unread).map(&mut add);
-                    }
-                    false
-                });
-            }
+        let mut has_own = is_own_trait;
+        let mut others = Vec::new();
+        if let TraitKey::Std(id) = of_trait.key {
+            others.push(id);
+        }
+        for part in std::iter::once(ty).chain(args.clone()) {
+            part.any(&mut |part| {
+                match part {
+                    Ty::Item(TypeKey::Std(of), _) => others.push(*of),
+                    Ty::Item(TypeKey::Own(_), _) => has_own = true,
+                    _ => {}
+                }
+                false
+            });
+        }
+        if has_own {
+            let unread = |of| self.links.known.unread_with_own(of);
+            let unread = others.into_iter().filter_map(unread);
+            unread.map(Doubt::Unread).for_each(&mut add);
         }
         if let TraitKey::Std(id) = of_trait.key
             && can_be_std(ty)
