@@ -11,11 +11,7 @@ use syn_parser::parser::nodes::*;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::{graph::CodeGraph, nodes::TypeDefNode, types::VisibilityKind};
 use syn_parser::resolve::module_tree::ModuleTree;
-#[cfg(feature = "body_uses")]
-use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
-use syn_parser::resolve::type_resolution_v2::exports_of_library;
-#[cfg(not(feature = "body_uses"))]
-use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
+use syn_parser::resolve::type_resolution_v2::{exports_of_library, resolve_types_of_trees};
 use syn_parser::utils::LogStyle;
 
 // ---- local imports ----
@@ -67,6 +63,10 @@ pub use replace_crate::{
 };
 #[cfg(feature = "body_uses")]
 pub use replace_crate::{NamedItems, items_named};
+mod typed;
+#[cfg(feature = "body_uses")]
+pub use typed::Together;
+pub use typed::{Parsed, Typed, read_together};
 mod workspace;
 // -- primary nodes --
 #[cfg(feature = "body_uses")]
@@ -168,12 +168,31 @@ pub fn transform_parsed_graph(
     compare_parsed_graph(db, parsed_graph, trees)?.write(db)
 }
 
-/// Compares a parsed crate with the stored one. Nothing is written yet.
+/// Compares a parsed crate with the stored one. Nothing is written yet. It is read alone, so what is only known with the types
+/// of others stays open.
 pub fn compare_parsed_graph(
+    db: &Db<MemStorage>,
+    parsed_graph: ParsedCodeGraph,
+    trees: &[ModuleTree],
+) -> Result<CrateUpdate, TransformError> {
+    let typed = read_alone(&parsed_graph, trees)?;
+    compare_typed_graph(db, parsed_graph, trees, typed)
+}
+
+fn read_alone(graph: &ParsedCodeGraph, trees: &[ModuleTree]) -> Result<Typed, TransformError> {
+    let mut typed = read_together(&[(graph, trees)])?;
+    Ok(typed.pop().expect("as many as were given"))
+}
+
+/// The same for a crate that was read together with others.
+pub fn compare_typed_graph(
     db: &Db<MemStorage>,
     mut parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],
+    typed: Typed,
 ) -> Result<CrateUpdate, TransformError> {
+    #[cfg(feature = "body_uses")]
+    let typed_with = typed.with.clone();
     let skipped_targets = std::mem::take(&mut parsed_graph.skipped_targets);
     let build_script_problem = parsed_graph.build_script_problem();
     let context = parsed_graph.crate_context.as_ref();
@@ -181,8 +200,12 @@ pub fn compare_parsed_graph(
     let unread_items = parsed_graph.graph.unread_items.clone();
     let unused_files = parsed_graph.unused_files();
     let parsed = ParsedRows::new(db)?;
-    write_graph(&parsed, parsed_graph, trees)?;
+    write_graph(&parsed, parsed_graph, trees, typed)?;
     let mut update = compare_crate(parsed)?;
+    #[cfg(feature = "body_uses")]
+    {
+        update.change.typed_with = typed_with;
+    }
     update.change.skipped_targets = skipped_targets;
     update.change.build_script_problem = build_script_problem;
     update.change.unread_files = unread_files;
@@ -258,23 +281,13 @@ fn write_graph(
     db: &ParsedRows,
     parsed_graph: ParsedCodeGraph,
     trees: &[ModuleTree],
+    typed: Typed,
 ) -> Result<(), TransformError> {
     let mut type_relations = Vec::new();
     let mut unlinked: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut outside = OutsideNames::default();
-    let mut open = OpenNames::default();
-    #[cfg(feature = "body_uses")]
-    let reports = resolve_types_and_bodies(&parsed_graph, trees);
-    #[cfg(not(feature = "body_uses"))]
-    let reports = resolve_types_of_trees(&parsed_graph, trees);
-    let reports = reports.map_err(|err| {
-        TransformError::Transformation(format!("typed type relation resolution failed: {err}"))
-    })?;
-    #[cfg(feature = "body_uses")]
-    let (reports, code) = reports;
+    let (outside, open) = typed.names.missing((&parsed_graph, trees))?;
+    let typed::Names { reports, exports } = typed.names;
     for (tree, report) in trees.iter().zip(reports) {
-        outside.add(tree, &report);
-        open.add(&parsed_graph.graph.use_statements, tree, &report)?;
         for unresolved in tree.unresolved_imports() {
             *unlinked.entry(unresolved.cause.label()).or_default() += 1;
         }
@@ -285,11 +298,8 @@ fn write_graph(
     }
     type_relations.sort_unstable();
     type_relations.dedup();
-    let exports = exports_of_library(&parsed_graph, trees).map_err(|err| {
-        TransformError::Transformation(format!("cannot tell what the library offers: {err}"))
-    })?;
     #[cfg(feature = "body_uses")]
-    body_uses::transform_code(db, code, exports.as_ref())?;
+    typed.code.put(db, exports.as_ref())?;
 
     let mut code_graph = parsed_graph.graph;
     // The links that only the trees have: from `mod name;` to its file, and from items to imports.
@@ -374,9 +384,11 @@ fn write_graph(
     put_type_users(db)?;
 
     if let Some(exports) = exports {
-        transform_exports(db, exports, namespace)?;
+        transform_exports(db, &exports, namespace)?;
     }
     transform_dependencies(db, &crate_context)?;
+    #[cfg(feature = "body_uses")]
+    db.sign(namespace, &typed.hidden)?;
 
     Ok(())
 }

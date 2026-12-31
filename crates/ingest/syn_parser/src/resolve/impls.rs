@@ -16,7 +16,7 @@ use crate::{
     error::SynParserError,
     parser::{
         ParsedCodeGraph,
-        graph::GraphAccess,
+        graph::{GraphAccess, PrimaryNodes},
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
             FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId, GraphNode,
@@ -152,7 +152,8 @@ pub enum Proof {
 /// Macro calls that are not expanded, and so can make impls.
 #[derive(Default)]
 struct Unread {
-    calls: Vec<MacroCallNodeId>,
+    /// Each with its package, as in `Links::packages`.
+    calls: Vec<(usize, MacroCallNodeId)>,
     /// Those of `#[derive(..)]`, and attributes, are taken to be about their item only.
     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
     /// Those in an impl or on it, which can give it more methods.
@@ -171,7 +172,8 @@ pub struct Impls<'a> {
     unread: Unread,
     functions: HashMap<FunctionNodeId, &'a FunctionNode>,
     methods: methods::Methods<'a>,
-    in_code: InCode,
+    /// Of each package, as in `Links::packages`.
+    in_code: Vec<InCode>,
     /// Whether other packages can use this target.
     has_users: bool,
     /// Why what is known of `std` may not be what the project has: it is for one release of Rust.
@@ -234,10 +236,6 @@ pub fn known_traits() -> Vec<(String, usize)> {
         .collect()
 }
 
-fn is_about_own(goal: &Goal) -> bool {
-    matches!(goal, Goal::Has(_, of_trait) if matches!(of_trait.key, TraitKey::Own(_)))
-}
-
 /// Whether `std` can have an impl for this type that is not listed. It does not know this package, and its impls for
 /// `dyn` are all there.
 fn can_be_std(ty: &Ty) -> bool {
@@ -277,13 +275,17 @@ impl<'a> Links<'a> {
             trait_nodes: HashMap::new(),
             impl_nodes: HashMap::new(),
             assoc_homes: HashMap::new(),
+            packages: HashMap::new(),
             by_script: HashSet::new(),
             types_outside: HashSet::new(),
             known,
         }
     }
 
-    fn add_nodes(&mut self, graph: &'a ParsedCodeGraph) {
+    fn add_nodes(&mut self, graph: &'a ParsedCodeGraph, package: usize) {
+        let types = graph.defined_types().iter().map(|node| node.any_id());
+        let own = types.chain(graph.traits().iter().map(|node| node.id.into()));
+        self.packages.extend(own.map(|id| (id, package)));
         for node in graph.traits() {
             for own in &node.assoc_types {
                 let home = (AssocHome::Trait, &own.name[..]);
@@ -424,30 +426,25 @@ impl Others<'_, '_> {
 
     /// The traits that `use module::*` brings, and what else it can bring.
     fn add_traits_of(&self, module: ModuleNodeId, import: ImportNodeId, found: &mut TraitsHere) {
-        let exports = self
-            .members
-            .iter()
-            .filter_map(|member| member.exports.as_ref());
-        for exports in exports {
-            let names = exports.names.iter();
-            for export in names.filter(|export| export.module == module) {
-                match &export.to {
-                    ExportTo::Type(Importable::Item(PrimaryNodeId::Trait(id))) => {
-                        found.own.push(*id);
-                    }
-                    ExportTo::Outside(path) => found.outside.push((import, path.clone())),
-                    _ => {}
-                }
-            }
-            for (_, more) in exports.more.iter().filter(|(of, _)| *of == module) {
-                let path = match more {
-                    MoreNames::Glob(path) => path.clone(),
-                    MoreNames::Macro => Vec::new(),
-                };
-                found.globs.push((import, path));
-            }
+        let mut more = ModuleTraits::default();
+        for member in self.members {
+            member.add_traits_of(module, &mut more);
         }
+        found.own.extend(more.own);
+        let outside = more.outside.into_iter();
+        found.outside.extend(outside.map(|path| (import, path)));
+        let globs = more.globs.into_iter();
+        found.globs.extend(globs.map(|path| (import, path)));
     }
+}
+
+/// The traits that a module of the library offers, and the paths that can lead to more. A path is empty for a macro call that
+/// is not expanded.
+#[derive(Debug, Default)]
+pub struct ModuleTraits {
+    pub own: Vec<TraitNodeId>,
+    pub outside: Vec<Vec<String>>,
+    pub globs: Vec<Vec<String>>,
 }
 
 /// A package of the workspace, with the links of each target.
@@ -458,6 +455,8 @@ pub struct Member<'a> {
     library: Option<usize>,
     /// What the library offers.
     exports: Option<Exports>,
+    /// The items of the library that others get: none that are only there for its tests.
+    offered: HashSet<AnyNodeId>,
     links: OutsideLinks,
 }
 
@@ -503,11 +502,13 @@ impl<'a> Member<'a> {
         });
         let targets = targets.collect::<Result<_, _>>()?;
         let exports = exports_of_library(graph, trees)?;
+        let offered = library.map(|at| items_for_others(graph, &trees[at]));
         Ok(Self {
             graph,
             targets,
             library,
             exports,
+            offered: offered.transpose()?.unwrap_or_default(),
             links,
         })
     }
@@ -566,8 +567,50 @@ impl<'a> Member<'a> {
         impls.collect()
     }
 
+    pub fn graph(&self) -> &'a ParsedCodeGraph {
+        self.graph
+    }
+
+    /// What the code of its library has that matters for the impls of whoever uses it, in a fixed order.
+    pub fn impls_in_code(&self) -> Result<Vec<String>, SynParserError> {
+        Ok(InCode::read(self.graph, &self.offered)?.describe())
+    }
+
+    /// The items of its traits and impls.
+    pub(super) fn parts(&self) -> impl Iterator<Item = AssocId> {
+        let impls = self.graph.impls().iter();
+        let impls = impls.map(|node| (&node.methods, &node.assoc_consts));
+        let traits = self.graph.traits().iter();
+        let traits = traits.map(|node| (&node.methods, &node.assoc_consts));
+        impls.chain(traits).flat_map(|(methods, consts)| {
+            let methods = methods.iter().map(|node| AssocId::Method(node.id));
+            methods.chain(consts.iter().map(|node| AssocId::Const(node.id)))
+        })
+    }
+
+    /// See [`ModuleTraits`]. Nothing if the module is in another package.
+    pub(super) fn add_traits_of(&self, module: ModuleNodeId, found: &mut ModuleTraits) {
+        let Some(exports) = &self.exports else {
+            return;
+        };
+        let names = exports.names.iter();
+        for export in names.filter(|export| export.module == module) {
+            match &export.to {
+                ExportTo::Type(Importable::Item(PrimaryNodeId::Trait(id))) => found.own.push(*id),
+                ExportTo::Outside(path) => found.outside.push(path.clone()),
+                _ => {}
+            }
+        }
+        for (_, more) in exports.more.iter().filter(|(of, _)| *of == module) {
+            found.globs.push(match more {
+                MoreNames::Glob(path) => path.clone(),
+                MoreNames::Macro => Vec::new(),
+            });
+        }
+    }
+
     /// What a name in another package can lead to.
-    fn items(&self) -> impl Iterator<Item = (Uuid, AnyNodeId)> {
+    pub(super) fn items(&self) -> impl Iterator<Item = (Uuid, AnyNodeId)> {
         let graph = self.graph;
         let trees = self.targets.iter().flat_map(|target| &target.scopes.trees);
         let modules = trees.flat_map(|tree| tree.modules().keys());
@@ -587,6 +630,54 @@ impl<'a> Member<'a> {
     }
 }
 
+/// Those of [`items_in`] that are there when another package uses this one.
+fn items_for_others(
+    graph: &ParsedCodeGraph,
+    tree: &ModuleTree,
+) -> Result<HashSet<AnyNodeId>, SynParserError> {
+    let cfg = graph.crate_context.as_ref().map(|own| &own.cfg);
+    let mut inside: HashMap<ModuleNodeId, Vec<PrimaryNodeId>> = HashMap::new();
+    for relation in tree.tree_relations() {
+        match *relation.rel() {
+            SyntacticRelation::Contains { source, target } => {
+                inside.entry(source).or_default().push(target);
+            }
+            SyntacticRelation::ResolvesToDefinition { source, target }
+            | SyntacticRelation::CustomPath { source, target } => {
+                inside.entry(source).or_default().push(target.into());
+            }
+            _ => {}
+        }
+    }
+    let nodes = PrimaryNodes::new(graph);
+    let mut items = HashSet::new();
+    let mut next = vec![PrimaryNodeId::from(tree.root())];
+    while let Some(id) = next.pop() {
+        let cfgs = nodes.get(id)?.cfgs();
+        if cfg.is_some_and(|cfg| !cfg.is_for_others(cfgs)) || !items.insert(id.as_any()) {
+            continue;
+        }
+        if let PrimaryNodeId::Module(id) = id {
+            next.extend(inside.remove(&id).into_iter().flatten());
+        }
+    }
+    Ok(items)
+}
+
+/// Those in the modules of the trees, without the parts of types, traits and impls.
+fn items_in(trees: &[&ModuleTree]) -> HashSet<AnyNodeId> {
+    let mut items = HashSet::new();
+    for tree in trees {
+        items.extend(tree.modules().keys().map(|id| AnyNodeId::from(*id)));
+        for relation in tree.tree_relations() {
+            if let SyntacticRelation::Contains { target, .. } = relation.rel() {
+                items.insert(target.as_any());
+            }
+        }
+    }
+    items
+}
+
 impl<'a> Impls<'a> {
     fn new(
         parts: &[(&Member<'a>, &Target<'a>)],
@@ -598,6 +689,7 @@ impl<'a> Impls<'a> {
         let mut links = Links::new(known);
         // The library of a package is in the same graph as its other targets.
         let mut graphs: Vec<&'a ParsedCodeGraph> = Vec::new();
+        let mut counted = HashSet::new();
         for (member, target) in parts {
             let others = Others {
                 links: &member.links,
@@ -607,23 +699,21 @@ impl<'a> Impls<'a> {
             scopes.add(&target.scopes, &others);
             links.add_links(&target.report, &others)?;
             links.add_types_outside(target);
+            match std::ptr::eq(member.graph, parts[0].0.graph) {
+                true => counted.extend(items_in(&target.scopes.trees)),
+                false => counted.extend(&member.offered),
+            }
             if !graphs
                 .iter()
                 .any(|graph| std::ptr::eq(*graph, member.graph))
             {
-                links.add_nodes(member.graph);
+                links.add_nodes(member.graph, graphs.len());
                 graphs.push(member.graph);
             }
         }
-        let mut items: HashSet<AnyNodeId> = HashSet::new();
-        for tree in &scopes.trees {
-            items.extend(tree.modules().keys().map(|id| AnyNodeId::from(*id)));
-            for relation in tree.tree_relations() {
-                if let SyntacticRelation::Contains { target, .. } = relation.rel() {
-                    items.insert(target.as_any());
-                }
-            }
-        }
+        let items = counted;
+        let in_code = graphs.iter().map(|graph| InCode::read(graph, &items));
+        let in_code = in_code.collect::<Result<_, _>>()?;
         let mut impls = Self {
             links,
             own: Vec::new(),
@@ -633,7 +723,7 @@ impl<'a> Impls<'a> {
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
-            in_code: InCode::read(&graphs, &items)?,
+            in_code,
             has_users: true,
             release_doubt: None,
             scopes,
@@ -678,8 +768,13 @@ impl<'a> Impls<'a> {
             impls.own.push(def);
         }
 
-        for call in graphs.iter().flat_map(|graph| graph.macro_calls()) {
-            if !matches!(call.outcome, CallOutcome::Gap(_)) {
+        let calls = graphs.iter().enumerate();
+        let calls =
+            calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
+        for (package, call) in calls {
+            let cfg = graphs[package].crate_context.as_ref().map(|own| &own.cfg);
+            let is_there = package == 0 || cfg.is_none_or(|cfg| cfg.is_for_others(&call.cfgs));
+            if !is_there || !matches!(call.outcome, CallOutcome::Gap(_)) {
                 continue;
             }
             let owner = match call.place {
@@ -715,7 +810,7 @@ impl<'a> Impls<'a> {
             {
                 continue;
             } else if items.contains(&owner.into()) {
-                impls.unread.calls.push(call.id);
+                impls.unread.calls.push((package, call.id));
                 if let AnyNodeId::Impl(id) = owner.into() {
                     impls.unread.in_impls.insert(id, call.id);
                 }
@@ -817,11 +912,56 @@ impl<'a> Impls<'a> {
         types.collect()
     }
 
-    /// Why the package can have an impl that has no node.
-    fn without_node(&self) -> Option<Doubt> {
-        let call = self.unread.calls.first();
-        let call = call.map(|call| Doubt::Macro(*call));
-        call.or_else(|| self.in_code.open())
+    /// Why this package can have an impl that has no node.
+    fn hidden_in(&self, package: usize) -> Option<Doubt> {
+        let mut calls = self.unread.calls.iter();
+        let call = calls.find(|(of, _)| *of == package);
+        let call = call.map(|(_, call)| Doubt::Macro(*call));
+        call.or_else(|| self.in_code[package].open())
+    }
+
+    /// The same for an impl or trait with something of this name.
+    fn named_in(&self, package: usize, name: &str) -> Option<Doubt> {
+        let hidden = self.hidden_in(package);
+        hidden.or_else(|| self.in_code[package].named(name))
+    }
+
+    fn packages(&self) -> std::ops::Range<usize> {
+        0..self.in_code.len()
+    }
+
+    /// The packages that a type or trait can be of.
+    fn packages_of(&self, id: AnyNodeId) -> std::ops::Range<usize> {
+        match self.links.packages.get(&id) {
+            Some(own) => *own..*own + 1,
+            None => self.packages(),
+        }
+    }
+
+    /// The packages that can have an impl without a trait whose methods take this as `self`. Rust allows it only in that of
+    /// the type.
+    fn packages_with(&self, own: &Ty) -> Vec<usize> {
+        match own {
+            Ty::Item(TypeKey::Own(id), _) => self.packages_of((*id).into()).collect(),
+            Ty::Object(goals) => {
+                let traits = goals.iter().filter_map(|goal| match goal {
+                    Goal::Has(_, of) => match of.key {
+                        TraitKey::Own(id) => Some(self.packages_of(id.into())),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                traits.flatten().collect()
+            }
+            Ty::Open(_) => self.packages().collect(),
+            // `self: Rc<Self>`
+            Ty::Item(TypeKey::Std(_), args) => match args.first() {
+                Some(Arg::Type(inner)) => self.packages_with(inner),
+                _ => Vec::new(),
+            },
+            Ty::Reference(_, inner) => self.packages_with(inner),
+            _ => Vec::new(),
+        }
     }
 
     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
@@ -886,23 +1026,26 @@ impl<'a> Impls<'a> {
         Ok(all)
     }
 
-    /// Why the package itself can have an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package
-    /// of the trait or of a type in the header. `Vec<Lamp>` is not such a type.
+    /// Why there can be an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package of the trait or
+    /// of a type in the header. `Vec<Lamp>` is not such a type.
     fn hidden_impl(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
-        let doubt = self.without_node()?;
         let is_function = self.links.known.is_function_trait(&of_trait.key);
         let args = of_trait.args.iter().filter_map(|arg| match arg {
             Arg::Type(ty) if !is_function => Some(ty),
             _ => None,
         });
-        let is_own = |part: &Ty| match self.without_wrappers(part) {
-            Ty::Item(TypeKey::Own(_), _) | Ty::Var(_) => true,
-            Ty::Object(goals) => goals.iter().any(is_about_own),
-            _ => false,
+        let of_part = |part: &Ty| match self.without_wrappers(part) {
+            part @ (Ty::Item(TypeKey::Own(_), _) | Ty::Object(_)) => self.packages_with(part),
+            Ty::Var(_) => self.packages().collect(),
+            _ => Vec::new(),
         };
-        let can_be =
-            matches!(of_trait.key, TraitKey::Own(_)) || std::iter::once(ty).chain(args).any(is_own);
-        can_be.then_some(doubt)
+        let of_trait = match of_trait.key {
+            TraitKey::Own(id) => self.packages_of(id.into()),
+            _ => 0..0,
+        };
+        let parts = std::iter::once(ty).chain(args).flat_map(of_part);
+        let mut packages = of_trait.chain(parts);
+        packages.find_map(|package| self.hidden_in(package))
     }
 
     /// Why there can be an impl of `of_trait` for `ty` that is not known.

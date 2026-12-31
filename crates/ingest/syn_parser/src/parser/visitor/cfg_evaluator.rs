@@ -284,6 +284,28 @@ impl ActiveCfg {
         self.includes_when(conditions, false)
     }
 
+    /// Whether others that use the package get an item with these `cfg` conditions. They never get its tests, but their
+    /// own tests can ask for more features.
+    ///
+    /// # Panics
+    /// As [`Self::includes`].
+    pub(crate) fn is_for_others<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
+        if self.std.is_some() {
+            return self.includes_without_tests(conditions);
+        }
+        let holds = |text: &S, in_tests: bool| {
+            let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
+            let holds = condition.eval(|predicate| match predicate {
+                Predicate::Test => Some(false),
+                other => self.holds(other, in_tests, Some(false)),
+            });
+            holds == Some(true)
+        };
+        [false, true]
+            .iter()
+            .any(|in_tests| conditions.iter().all(|text| holds(text, *in_tests)))
+    }
+
     /// The builds that have an item with these `cfg` conditions.
     ///
     /// # Panics

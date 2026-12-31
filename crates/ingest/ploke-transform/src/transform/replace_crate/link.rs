@@ -11,9 +11,13 @@ use std::collections::HashMap;
 use syn_parser::resolve::impls::OutsideLinks;
 
 #[cfg(feature = "body_uses")]
+mod before;
+#[cfg(feature = "body_uses")]
 mod code;
 #[cfg(feature = "body_uses")]
 mod listed;
+#[cfg(feature = "body_uses")]
+pub use before::Linked;
 #[cfg(feature = "body_uses")]
 pub use listed::{NamedItems, items_named};
 
@@ -21,7 +25,7 @@ use super::*;
 #[cfg(feature = "body_uses")]
 use crate::schema::body_uses::{
     BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema, OpenCodeAtSchema,
-    OpenCodeTotalSchema,
+    OpenCodeTotalSchema, SignaturesSchema, TypedWithSchema,
 };
 
 use crate::schema::packages::{
@@ -45,6 +49,8 @@ pub(super) const LINK_TABLES: &[&str] = &[
     OpenCodeAtSchema::SCHEMA.relation,
     #[cfg(feature = "body_uses")]
     OpenCodeTotalSchema::SCHEMA.relation,
+    #[cfg(feature = "body_uses")]
+    TypedWithSchema::SCHEMA.relation,
 ];
 
 /// The tables with what a crate names of others.
@@ -97,8 +103,14 @@ pub fn link_packages(
     let packages = Packages::read(db, &to_link)?;
     let mut offers = HashMap::new();
     let mut rows = 0;
+    #[cfg(feature = "body_uses")]
+    let signatures = signatures_of(db, changes)?;
     for user in to_link.iter().filter(|id| packages.roots.contains_key(id)) {
         rows += link_crate(db, &packages, &mut offers, *user)?;
+        #[cfg(feature = "body_uses")]
+        if let Some(change) = changes.iter().find(|change| change.crates.contains(user)) {
+            rows += put_typed_with(db, *user, change, &signatures)?;
+        }
     }
     Ok(rows + update_macro_files(db, changes)?)
 }
@@ -165,6 +177,9 @@ fn link_crate(
 ) -> Result<usize, TransformError> {
     let stored = StoredCrates::read_tables(db, user, &[SOURCE_TABLES, LINK_TABLES].concat())?;
     let tables = LINK_TABLES.iter();
+    // It says how the crate was read, which stays as it is here.
+    #[cfg(feature = "body_uses")]
+    let tables = tables.filter(|table| **table != TypedWithSchema::SCHEMA.relation);
     let mut new: BTreeMap<&str, Rows> = tables.map(|table| (*table, Rows::new())).collect();
     let mut add = |table: &'static str, row: Vec<DataValue>, keys: usize| {
         let (key, vals) = row.split_at(keys);
@@ -264,7 +279,16 @@ fn link_crate(
     }
     #[cfg(feature = "body_uses")]
     code::link_code(db, packages, offers, user, &stored, &mut add)?;
+    push_links(db, user, stored, new)
+}
 
+/// Puts `new` in the place of the rows that `user` has in the same tables. `stored` has the lists of those.
+fn push_links(
+    db: &Db<MemStorage>,
+    user: Uuid,
+    stored: StoredCrates,
+    new: BTreeMap<&str, Rows>,
+) -> Result<usize, TransformError> {
     let mut writes = BTreeMap::new();
     let mut lists = stored.lists.clone();
     let mut count = 0;
@@ -283,6 +307,39 @@ fn link_crate(
     count += stored.push_changes(lists, &mut writes);
     db.import_relations(writes)?;
     Ok(count)
+}
+
+/// What is stored in `signatures` for the crates that were stored in this run.
+#[cfg(feature = "body_uses")]
+fn signatures_of(
+    db: &Db<MemStorage>,
+    changes: &[CrateChange],
+) -> Result<BTreeMap<Uuid, DataValue>, TransformError> {
+    let crates = changes.iter().flat_map(|change| &change.crates);
+    let table = table_named(SignaturesSchema::SCHEMA.relation)?;
+    let rows = table.rows_starting_with(db, &crates.copied().collect())?;
+    let at = table.val_index(SignaturesSchema::SCHEMA.signatures())?;
+    let found = rows.into_iter();
+    let found = found.map(|(key, mut vals)| Ok((first_id(&key)?, vals.swap_remove(at))));
+    found.collect()
+}
+
+/// Which packages `user` was read together with. One of them that was not stored after all is no reason to believe a type.
+#[cfg(feature = "body_uses")]
+fn put_typed_with(
+    db: &Db<MemStorage>,
+    user: Uuid,
+    change: &CrateChange,
+    signatures: &BTreeMap<Uuid, DataValue>,
+) -> Result<usize, TransformError> {
+    let table = TypedWithSchema::SCHEMA.relation;
+    let stored = StoredCrates::read_tables(db, user, &[table])?;
+    let rows = change.typed_with.iter().map(|id| {
+        let signatures = signatures.get(id).cloned();
+        let signatures = signatures.unwrap_or(uuid_value(Uuid::nil()));
+        (vec![uuid_value(user), uuid_value(*id)], vec![signatures])
+    });
+    push_links(db, user, stored, BTreeMap::from([(table, rows.collect())]))
 }
 
 /// The rows of `open_name_at` and `open_total` for one crate, without the crate.

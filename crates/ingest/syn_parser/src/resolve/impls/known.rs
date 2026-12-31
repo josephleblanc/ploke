@@ -1048,12 +1048,18 @@ impl Known {
     /// type has such a variant.
     pub(super) fn variant_at<'p>(&'p self, path: &'p [String]) -> Option<(&'p KnownType, &'p str)> {
         if self.is_whole {
-            return self.tree.at(path).iter().find_map(|item| match item {
+            let found = self.tree.at(path).iter().find_map(|item| match item {
                 NamedItem::Constructor(id, Some(at)) => {
                     let of = self.type_of(*id);
                     Some((of, &of.variants[*at as usize][..]))
                 }
                 _ => None,
+            });
+            // The tree has modules only, and an enum is none. So `Ordering::Less` is asked for by its type
+            return found.or_else(|| {
+                let (name, of) = path.split_last()?;
+                let of = self.type_at(of)?;
+                of.variants.contains(name).then_some((of, &name[..]))
             });
         }
         let (name, of) = path.split_last()?;

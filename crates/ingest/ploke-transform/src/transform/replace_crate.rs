@@ -27,7 +27,9 @@ use crate::schema::{create_schema_all, list_stored_relations};
 mod link;
 use link::{LINK_TABLES, is_seen_by_others};
 #[cfg(feature = "body_uses")]
-pub use link::{NamedItems, items_named};
+pub use link::{Linked, NamedItems, items_named};
+#[cfg(feature = "body_uses")]
+mod sign;
 pub use link::{link_packages, outside_links};
 
 /// Tables that hold no rows of the graph: keyword search and the workspace write two of them, the schema
@@ -64,6 +66,9 @@ pub struct CrateChange {
     pub unread_items: Vec<UnreadItem>,
     /// See `ParsedCodeGraph::unused_files`.
     pub unused_files: Vec<UnparsedFile>,
+    /// The packages that types in its code can come from. [`link_packages`] stores what their signatures are.
+    #[cfg(feature = "body_uses")]
+    pub typed_with: BTreeSet<Uuid>,
 }
 
 /// The differences between a parsed crate and the stored one, not written yet.
@@ -139,6 +144,8 @@ pub(super) struct ParsedRows<'d> {
     compared: RefCell<Option<Comparison>>,
     /// The names of the items in those, for errors.
     names: RefCell<HashMap<Uuid, DataValue>>,
+    #[cfg(feature = "body_uses")]
+    signatures: RefCell<sign::Signatures>,
 }
 
 /// The new rows of a table. A row is one allocation from here to the import: its keys, `at`, and its values.
@@ -181,6 +188,8 @@ impl<'d> ParsedRows<'d> {
             open: RefCell::new(tables.collect()),
             compared: RefCell::default(),
             names: RefCell::default(),
+            #[cfg(feature = "body_uses")]
+            signatures: RefCell::default(),
         })
     }
 
@@ -207,6 +216,8 @@ impl<'d> ParsedRows<'d> {
                     names.insert(first_id(row)?, row[place].clone());
                 }
             }
+            #[cfg(feature = "body_uses")]
+            self.signatures.borrow_mut().add(&table, &sheet.rows);
             compared.add(self.db, table, sheet.rows)?;
         }
         Ok(())

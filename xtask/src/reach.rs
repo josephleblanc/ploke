@@ -31,6 +31,7 @@ use self::facts::Facts;
 use self::lists::{Forbidden, Guard};
 use self::report::Run;
 use self::stored::Trees;
+pub use self::stored::crates_of;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 use crate::std_record::known_packages;

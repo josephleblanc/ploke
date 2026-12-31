@@ -653,7 +653,7 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
                         in_impl: of_trait.get(&id).cloned(),
                     }
                 }
-                LeadTo::Outside(_) | LeadTo::Std(_) => Said::Outside,
+                LeadTo::Outside(_) | LeadTo::Std(_) | LeadTo::Elsewhere(_) => Said::Outside,
                 LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
             };
             let said_of_all = |found: &[Lead]| match found {
@@ -731,7 +731,7 @@ fn only_item(found: &[Lead]) -> Result<BodyTargetId, &'static str> {
     match found {
         [Lead { to, .. }] => match to {
             LeadTo::Item(id) => Ok(*id),
-            LeadTo::Outside(_) | LeadTo::Std(_) => Err("outside"),
+            LeadTo::Outside(_) | LeadTo::Std(_) | LeadTo::Elsewhere(_) => Err("outside"),
             LeadTo::InCode | LeadTo::Foreign(_) => Err("in the code"),
         },
         _ => Err("one of several"),

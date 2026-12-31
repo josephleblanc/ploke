@@ -157,7 +157,9 @@ impl<'a> Impls<'a> {
         // An attribute can also change the fields.
         running.doubt(self.macros_on(id).map(Doubt::Macro));
         if !has_one {
-            running.doubt(self.without_node());
+            // Rust allows it only in the package of the type.
+            let mut packages = self.packages_of(id.into());
+            running.doubt(packages.find_map(|package| self.hidden_in(package)));
         }
     }
 

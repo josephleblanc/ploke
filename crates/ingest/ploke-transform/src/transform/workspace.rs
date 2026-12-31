@@ -13,7 +13,7 @@ use crate::schema::crate_node::{CrateContextSchema, WorkspaceMetadataSchema};
 use tracing::instrument;
 use uuid::Uuid;
 
-use super::{CrateChange, compare_parsed_graph, link_packages, remove_crate};
+use super::{CrateChange, Typed, compare_typed_graph, link_packages, read_together, remove_crate};
 
 /// Transforms workspace metadata into a database row and then transforms each parsed crate graph.
 #[instrument(skip_all, fields(crate_count = parsed_workspace.crates.len()))]
@@ -21,33 +21,38 @@ pub fn transform_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
 ) -> Result<Vec<CrateChange>, TransformError> {
-    store_parsed_workspace(db, parsed_workspace, |graph, trees| {
-        compare_parsed_graph(db, graph, trees)?.write_unlinked(db)
+    store_parsed_workspace(db, parsed_workspace, |graph, trees, typed| {
+        compare_typed_graph(db, graph, trees, typed)?.write_unlinked(db)
     })
 }
 
-/// Stores each crate with `store_crate`, which leaves the links between them to this, and then the row of the workspace.
+/// Reads the crates together, so that types can come from one another. Stores each with `store_crate`, which leaves the links
+/// between them to this, and then the row of the workspace.
 ///
 /// If one of them fails, the crates that are new here are removed again and the row stays as it was. So the open workspace
 /// can still be worked with, also if this was another one. A crate that was stored before is up to date then, or as it was.
 pub fn store_parsed_workspace(
     db: &Db<MemStorage>,
     parsed_workspace: ParsedWorkspace,
-    store_crate: impl Fn(ParsedCodeGraph, &[ModuleTree]) -> Result<CrateChange, TransformError>,
+    store_crate: impl Fn(ParsedCodeGraph, &[ModuleTree], Typed) -> Result<CrateChange, TransformError>,
 ) -> Result<Vec<CrateChange>, TransformError> {
     let before = stored_crates(db)?;
+    let mut crates = Vec::new();
+    for parsed_crate in parsed_workspace.crates {
+        let mut parser_output = parsed_crate.parser_output;
+        let merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
+            TransformError::Transformation(
+                "ParsedWorkspace crate was missing its merged graph".to_string(),
+            )
+        })?;
+        crates.push((merged_graph, parser_output.extract_module_trees()));
+    }
+    let parsed = crates.iter().map(|(graph, trees)| (graph, &trees[..]));
+    let typed = read_together(&parsed.collect_vec())?;
     let mut changes = Vec::new();
     let store_all = || {
-        for parsed_crate in parsed_workspace.crates {
-            let mut parser_output = parsed_crate.parser_output;
-            let merged_graph = parser_output.extract_merged_graph().ok_or_else(|| {
-                TransformError::Transformation(
-                    "ParsedWorkspace crate was missing its merged graph".to_string(),
-                )
-            })?;
-            let module_trees = parser_output.extract_module_trees();
-
-            changes.push(store_crate(merged_graph, &module_trees)?);
+        for ((graph, trees), typed) in crates.into_iter().zip(typed) {
+            changes.push(store_crate(graph, &trees, typed)?);
         }
         Ok(())
     };
