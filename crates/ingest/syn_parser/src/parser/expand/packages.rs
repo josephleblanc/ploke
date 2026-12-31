@@ -582,6 +582,11 @@ impl Packages {
         self.get(number).label()
     }
 
+    /// Whether it is a finished download of Cargo.
+    pub(crate) fn is_download(&self, number: Number) -> bool {
+        self.get(number).source.is_final
+    }
+
     /// The features that it is read with.
     pub(crate) fn features(&self, number: Number) -> BTreeSet<String> {
         match &self.get(number).asked {

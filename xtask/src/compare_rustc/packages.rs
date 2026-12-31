@@ -70,7 +70,8 @@ pub fn compare(library: &str, std: StdRecord, packages: &[&str]) -> Result<(), X
     let mut records = PackageRecords::new(&known, &first.crate_context, Some(std));
     for package in &parsed.crates {
         let context = &package.crate_context;
-        let of = records.known_to(context);
+        let graph = package.parser_output.merged_graph.as_ref();
+        let of = records.known_to(graph.ok_or_else(|| failed(&context.name, "no graph"))?);
         of.map_err(|e| failed(&context.name, e))?;
     }
     let mut own: BTreeMap<String, Vec<PackageItems>> = BTreeMap::new();

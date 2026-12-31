@@ -757,7 +757,7 @@ impl<'a> Impls<'a> {
         site.traits.extend(own);
         for path in outside {
             if let Some(id) = known.trait_at(path) {
-                site.traits.push(TraitKey::Std(id));
+                site.traits.push(known.trait_key(id));
             } else if known.type_at(path).is_none()
                 && !known.is_no_trait(path)
                 && !self.links.types_outside.contains(path)

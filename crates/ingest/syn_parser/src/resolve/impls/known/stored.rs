@@ -30,7 +30,7 @@ use crate::{
         AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId,
         TraitNodeId,
     },
-    resolve::unresolved::BUILTIN_TYPES,
+    resolve::unresolved::{BUILTIN_TYPES, Importable},
 };
 
 /// Each number has four bytes, the lowest first.
@@ -47,10 +47,21 @@ pub(in super::super) trait Stored: Sized {
 
 /// The bytes of a record. In front stand all names, in order and each once.
 pub(super) struct Bytes {
-    all: Vec<u8>,
+    all: Arc<Vec<u8>>,
     names: Place,
     /// The number of each package that something here is of, in this run. The first is the package of the record.
     packages: Vec<PackageId>,
+    /// What is read as an item of the code itself.
+    ours: Option<Arc<Ours>>,
+}
+
+/// The nodes of items, by the keys that the record of their package has for them.
+#[derive(Default)]
+pub(super) struct Ours {
+    pub(super) types: HashMap<StdId, OrdinaryTypeDefId>,
+    pub(super) traits: HashMap<StdId, TraitNodeId>,
+    /// All that a path can lead to.
+    pub(super) items: HashMap<NamedItem, Importable>,
 }
 
 /// Where a list is: the start of each entry and the end of the last one, then the entries.
@@ -126,6 +137,15 @@ impl<'b> In<'b> {
     fn name(&mut self) -> &'b str {
         let number = self.number();
         self.of.name(number)
+    }
+
+    /// The type of the code itself that has this key.
+    pub(super) fn own_type(&self, id: StdId) -> Option<OrdinaryTypeDefId> {
+        self.of.ours.as_ref()?.types.get(&id).copied()
+    }
+
+    fn own_trait(&self, id: StdId) -> Option<TraitNodeId> {
+        self.of.ours.as_ref()?.traits.get(&id).copied()
     }
 }
 
@@ -382,11 +402,26 @@ impl Record {
 
     /// The record that [`Self::to_bytes`] wrote. The bytes are known to be the same.
     pub(super) fn from_bytes(all: Vec<u8>, packages: Vec<PackageId>) -> Self {
-        let mut bytes = Bytes {
-            all,
+        Self::open(Bytes {
+            all: Arc::new(all),
             packages,
             names: Place { start: 0, len: 0 },
-        };
+            ours: None,
+        })
+    }
+
+    /// The same record, where the items in `ours` are those of the code itself. `None` for one that is not from bytes.
+    pub(super) fn with_ours(&self, ours: &Arc<Ours>) -> Option<Self> {
+        let bytes = self.index.names.as_ref()?;
+        Some(Self::open(Bytes {
+            all: bytes.all.clone(),
+            packages: bytes.packages.clone(),
+            names: bytes.names,
+            ours: Some(ours.clone()),
+        }))
+    }
+
+    fn open(mut bytes: Bytes) -> Self {
         let starts: Vec<_> = (0..SECTIONS).map(|at| bytes.number(at * WIDTH)).collect();
         bytes.names = bytes.list(starts[0]);
         let bytes = Arc::new(bytes);
@@ -680,8 +715,54 @@ impl Stored for Doubt {
     }
 }
 
-stored!(enum TypeKey { 0 = Own(id), 1 = Std(id) });
-stored!(enum TraitKey { 0 = Own(id), 1 = Std(id), 2 = Outside { path }, 3 = Unnamed(id) });
+/// As `stored!`, but for what is an item of the code itself.
+impl Stored for TypeKey {
+    fn put(&self, to: &mut Out) {
+        match self {
+            Self::Own(id) => id.put(to),
+            Self::Std(id) => id.put(to),
+        }
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        let id = Stored::take(from);
+        from.own_type(id).map_or(Self::Std(id), Self::Own)
+    }
+}
+
+impl Stored for TraitKey {
+    fn put(&self, to: &mut Out) {
+        match self {
+            Self::Own(id) => id.put(to),
+            Self::Std(id) => {
+                to.bytes.push(0);
+                id.put(to);
+            }
+            Self::Outside { path } => {
+                to.bytes.push(1);
+                path.put(to);
+            }
+            Self::Unnamed(id) => {
+                to.bytes.push(2);
+                id.put(to);
+            }
+        }
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        match from.byte() {
+            0 => {
+                let id = Stored::take(from);
+                from.own_trait(id).map_or(Self::Std(id), Self::Own)
+            }
+            1 => Self::Outside {
+                path: Stored::take(from),
+            },
+            2 => Self::Unnamed(Stored::take(from)),
+            tag => panic!("{tag} is no trait"),
+        }
+    }
+}
 stored!(enum ParamKey { 0 = Own(id), 1 = Std(number), 2 = SelfOf(key), 3 = Object });
 stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
 stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });

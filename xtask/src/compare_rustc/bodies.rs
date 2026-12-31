@@ -578,7 +578,7 @@ pub struct Code {
 /// `known_to`: the records of the packages that this one uses, if they are asked too.
 pub fn of_ploke(
     dir: &Path,
-    known_to: impl FnOnce(&CrateContext) -> Result<Option<StdRecord>, XtaskError>,
+    known_to: impl FnOnce(&ParsedCodeGraph, &CrateContext) -> Result<Option<StdRecord>, XtaskError>,
 ) -> Result<Code, XtaskError> {
     let package = dir.display();
     let output = parse_crate_with_packages(dir, known_packages()?);
@@ -589,7 +589,8 @@ pub fn of_ploke(
     let trees = output.extract_module_trees();
     let library = Library::read(dir, &graph, &trees)?;
     let context = graph.crate_context.as_ref();
-    let known = known_to(context.ok_or_else(|| failed(&package, "no manifest"))?)?;
+    let context = context.ok_or_else(|| failed(&package, "no manifest"))?;
+    let known = known_to(&graph, context)?;
     let found = resolve_with(&graph, &trees, known.as_ref());
     let (_, code) = found.map_err(|e| failed(&package, e))?;
     let impls = impls_of(&graph, &trees, known.as_ref()).map_err(|e| failed(&package, e))?;

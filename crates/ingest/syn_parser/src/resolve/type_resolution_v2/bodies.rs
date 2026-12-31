@@ -540,6 +540,7 @@ pub fn resolve_bodies<'g: 'm, 'm>(
         None => package.impls(around.members)?,
     };
     let elsewhere = Elsewhere::new(around);
+    let beside = Elsewhere::new(around).beside_library();
     let others = around.members.iter().map(|member| member.graph());
     let graphs = std::iter::once(graph).chain(others);
     let graphs: Vec<&'m ParsedCodeGraph> = graphs.collect();
@@ -560,7 +561,11 @@ pub fn resolve_bodies<'g: 'm, 'm>(
             }
         };
         let off = switched_off(graph, tree);
-        let names = tables.names(names, &impls[at], &elsewhere);
+        let elsewhere = match library == Some(at) {
+            true => &elsewhere,
+            false => &beside,
+        };
+        let names = tables.names(names, &impls[at], elsewhere);
         let mut found = uses_in_target(&names, codes)?;
         if !off.is_empty() {
             for (found, code) in found.iter_mut().zip(codes) {
