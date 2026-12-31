@@ -463,7 +463,13 @@ impl TypeCounts {
                 (own.0, own.1) = (own.0 + count, own.1 + known);
             }
         }
-        for hole in of_package.into_values() {
+        // The number of a hole is a place in memory, so it is another one in each run.
+        let mut holes: Vec<_> = of_package.into_values().collect();
+        holes.sort_by(|a, b| {
+            let key = |hole: &typed::Hole| (hole.order.clone(), hole.kind, hole.cause, hole.count);
+            key(a).cmp(&key(b))
+        });
+        for hole in holes {
             let own = self.holes.entry((hole.cause, hole.kind)).or_default();
             own[0] += 1;
             own[1] += usize::from(hole.is_first);

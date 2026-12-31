@@ -94,6 +94,7 @@ pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::Within;
+pub(crate) use known::READER;
 #[cfg(test)]
 pub(in crate::resolve) use known::tests::whole::WHOLE;
 pub use known::{

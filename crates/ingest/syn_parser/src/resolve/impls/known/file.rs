@@ -3,6 +3,8 @@
 
 use std::{
     fmt,
+    fs::File,
+    io::{ErrorKind, Write as _},
     path::{Path, PathBuf},
 };
 
@@ -18,7 +20,7 @@ use crate::{
 
 /// The hash of the code that makes a record: see `build.rs`. A file that other code has made can lack what this code finds, or
 /// have another form. So it has another name, and is not used.
-pub(super) const READER: &str = env!("READER_HASH");
+pub(crate) const READER: &str = env!("READER_HASH");
 
 /// Why there is no record in a file.
 #[derive(Debug)]
@@ -78,7 +80,7 @@ impl StdRecord {
         let path = version.file_by(folder, READER);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Err(error) if error.kind() == ErrorKind::NotFound => {
                 return Ok(Err(Unfit::Missing));
             }
             Err(error) => return Err(StdError::at(&path, error)),
@@ -124,23 +126,76 @@ impl StdRecord {
         std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
         let path = version.file_by(folder, READER);
         // Whoever reads at the same time sees the old file or the new one, never a part.
-        let part = path.with_extension(format!("part{}", std::process::id()));
-        std::fs::write(&part, all).map_err(|error| StdError::at(&part, error))?;
-        std::fs::rename(&part, &path).map_err(|error| StdError::at(&path, error))?;
+        let part = beside(&path, &format!("{PART}{}", std::process::id()));
+        let write = || -> std::io::Result<()> {
+            let mut file = File::create(&part)?;
+            file.write_all(&all)?;
+            // Else the name can be on disk before the content, if the machine stops.
+            file.sync_all()?;
+            std::fs::rename(&part, &path)
+        };
+        if let Err(error) = write() {
+            // On a full disk it would only be in the way.
+            let _ = std::fs::remove_file(&part);
+            return Err(StdError::at(&path, error));
+        }
         Ok(Self(of_std(bytes)))
     }
 
-    /// The record of `version`, from `folder` if it is there and fits, else from the source. `source` is asked only then.
+    /// The record of `version`, from `folder` if it is there and fits, else from the source. `source` is asked only then. Of
+    /// several processes one makes it, and the others wait for that.
     pub fn load_or_make(
         folder: &Path,
         version: &StdVersion,
         source: impl FnOnce() -> Result<StdSource, StdError>,
     ) -> Result<Self, StdError> {
+        if let Ok(record) = Self::load(folder, version)? {
+            return Ok(record);
+        }
+        let _lock = lock(folder)?;
         match Self::load(folder, version)? {
             Ok(record) => Ok(record),
-            Err(Unfit::Missing | Unfit::Other(_)) => Self::make(folder, version, &source()?),
+            Err(Unfit::Missing | Unfit::Other(_)) => {
+                remove_parts(folder)?;
+                Self::make(folder, version, &source()?)
+            }
         }
     }
+}
+
+/// Follows the name of a record in that of a file which is not written to its end. The number of the process is behind it.
+const PART: &str = ".part";
+
+fn beside(path: &Path, end: &str) -> PathBuf {
+    let mut path = path.as_os_str().to_os_string();
+    path.push(end);
+    path.into()
+}
+
+/// Held until the file is closed, which the system does if the process is stopped. One for all records of the folder, so that
+/// no two gigabytes are used at a time.
+fn lock(folder: &Path) -> Result<File, StdError> {
+    std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
+    let path = folder.join("lock");
+    let file = File::options().create(true).append(true).open(&path);
+    let file = file.map_err(|error| StdError::at(&path, error))?;
+    match file.lock() {
+        // Some network drives have no locks. Then two processes can do the same work, and one file replaces the other.
+        Err(error) if error.kind() != ErrorKind::Unsupported => Err(StdError::at(&path, error)),
+        _ => Ok(file),
+    }
+}
+
+/// What processes have left that were stopped while they wrote. None writes now, as the caller has the lock.
+fn remove_parts(folder: &Path) -> Result<(), StdError> {
+    let entries = std::fs::read_dir(folder).map_err(|error| StdError::at(folder, error))?;
+    for entry in entries.flatten() {
+        if entry.file_name().to_string_lossy().contains(PART) {
+            let path = entry.path();
+            std::fs::remove_file(&path).map_err(|error| StdError::at(&path, error))?;
+        }
+    }
+    Ok(())
 }
 
 fn of_std(bytes: Vec<u8>) -> Known {

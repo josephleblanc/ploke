@@ -1,11 +1,11 @@
-//! The records of the standard library that a machine has. This only uses a file that is there. Who makes one does that in a
-//! process of its own, since it takes a gigabyte, which the process does not give back.
+//! The records of the standard library that a machine has. One that is missing is made at the moment when a package is read
+//! that needs it, if the program can do that: see [`StdMaker`].
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use super::StdVersion;
+use super::{StdMaker, StdVersion};
 use crate::parser::{Lost, UnreadFile};
 use crate::resolve::impls::{StdRecord, Unfit};
 
@@ -14,7 +14,10 @@ use crate::resolve::impls::{StdRecord, Unfit};
 pub struct StdRecords {
     folder: PathBuf,
     unbuilt: Option<StdVersion>,
+    maker: Option<StdMaker>,
     loaded: Mutex<HashMap<StdVersion, Arc<StdRecord>>>,
+    /// Those that could not be made, with the reason, so that not each scan tries it for seconds. Held while one is made.
+    failed: Mutex<HashMap<StdVersion, UnreadFile>>,
 }
 
 /// What a package is read with.
@@ -24,12 +27,17 @@ pub struct UsedStd {
     pub record: Arc<StdRecord>,
 }
 
+/// A record is missing and can be made.
+pub(crate) struct ToBeMade;
+
 impl StdRecords {
     pub fn in_folder(folder: PathBuf) -> Self {
         Self {
             folder,
             unbuilt: None,
+            maker: None,
             loaded: Mutex::default(),
+            failed: Mutex::default(),
         }
     }
 
@@ -40,6 +48,14 @@ impl StdRecords {
         let cache = cache.filter(|folder| folder.is_absolute());
         let cache = cache.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".cache")));
         Some(Self::in_folder(cache?.join("ploke/std")))
+    }
+
+    /// Those that are missing are made by `maker`. Without this only those are used that are there.
+    pub fn made_by(self, maker: StdMaker) -> Self {
+        Self {
+            maker: Some(maker),
+            ..self
+        }
     }
 
     pub fn folder(&self) -> &Path {
@@ -55,11 +71,87 @@ impl StdRecords {
         }
     }
 
-    /// `built`: what the package was built with. `None` if there is no file for it. The next call looks again.
-    pub(crate) fn load(&self, built: Option<&StdVersion>) -> Result<Option<UsedStd>, UnreadFile> {
-        let Some(version) = built.or(self.unbuilt.as_ref()) else {
+    /// The record of `version`, which is made if it is missing. That takes seconds, and other callers wait for it. The error
+    /// says why there is none.
+    pub fn get(&self, version: &StdVersion) -> Result<UsedStd, UnreadFile> {
+        if let Some(used) = self.load(version)? {
+            return Ok(used);
+        }
+        let mut failed = self.failed.lock().expect("no thread stops in between");
+        if let Some(used) = self.load(version)? {
+            return Ok(used);
+        }
+        if let Some(error) = failed.get(version) {
+            return Err(error.clone());
+        }
+        let missing = |error: &str| UnreadFile {
+            path: version.file_in(&self.folder),
+            error: error.to_string(),
+            lost: Lost::StdTypes,
+        };
+        let maker = self.maker.as_ref();
+        let maker = maker.ok_or_else(|| {
+            missing("There is no record of the standard library, and this program makes none.")
+        })?;
+        // If something has to be installed first, the next scan sees it.
+        let installed = maker.installed(version)?;
+        let made = maker.make(&self.folder, version, installed);
+        let made = made.and_then(|()| {
+            let used = self.load(version)?;
+            used.ok_or_else(|| {
+                missing("The record of the standard library is not there after it was made.")
+            })
+        });
+        made.inspect_err(|error| {
+            failed.insert(version.clone(), error.clone());
+        })
+    }
+
+    /// The same for a package. `built`: what it was built with, as in `CrateContext::std_version`.
+    pub(crate) fn get_or_make(
+        &self,
+        built: &Result<StdVersion, UnreadFile>,
+    ) -> Result<UsedStd, UnreadFile> {
+        self.get(self.version_of(built)?)
+    }
+
+    /// The record for a package if it is there. This makes none and does not wait for one that is being made.
+    pub(crate) fn look_for(
+        &self,
+        built: &Result<StdVersion, UnreadFile>,
+    ) -> Result<Option<UsedStd>, ToBeMade> {
+        let Ok(version) = self.version_of(built) else {
             return Ok(None);
         };
+        match self.load(version) {
+            Ok(None) => {}
+            // A damaged one is no record, and is not made again as long as it is there.
+            found => return Ok(found.ok().flatten()),
+        }
+        let has_failed = match self.failed.try_lock() {
+            Ok(failed) => failed.contains_key(version),
+            // One is being made.
+            Err(_) => false,
+        };
+        let maker = self.maker.as_ref();
+        match maker.is_some_and(|maker| !has_failed && maker.installed(version).is_ok()) {
+            true => Err(ToBeMade),
+            false => Ok(None),
+        }
+    }
+
+    fn version_of<'a>(
+        &'a self,
+        built: &'a Result<StdVersion, UnreadFile>,
+    ) -> Result<&'a StdVersion, UnreadFile> {
+        match (built, &self.unbuilt) {
+            (Ok(version), _) | (Err(_), Some(version)) => Ok(version),
+            (Err(error), None) => Err(error.clone()),
+        }
+    }
+
+    /// `None` if there is no file for it. The next call looks again.
+    fn load(&self, version: &StdVersion) -> Result<Option<UsedStd>, UnreadFile> {
         let used = |record: &Arc<StdRecord>| UsedStd {
             version: version.clone(),
             record: record.clone(),
@@ -81,7 +173,7 @@ impl StdRecords {
             }
             Ok(Err(Unfit::Missing)) => Ok(None),
             Ok(Err(Unfit::Other(path))) => {
-                let error = "it is damaged, or is not what its name says";
+                let error = "This record of the standard library is damaged. Delete it, and ploke makes it again.";
                 Err(unread(path, error.to_string()))
             }
             Err(error) => Err(unread(self.folder.clone(), error.to_string())),

@@ -183,9 +183,15 @@ impl Indexed {
 
     /// The same package with an empty database.
     pub(crate) fn with_new_state(&self) -> Self {
+        self.with_system(|_| SystemState::default())
+    }
+
+    /// The same, where `system` is told of the event bus.
+    pub(crate) fn with_system(&self, system: impl FnOnce(&Arc<EventBus>) -> SystemState) -> Self {
+        let event_bus = Arc::new(EventBus::new(EventBusCaps::default()));
         Self {
-            state: build_state(),
-            event_bus: Arc::new(EventBus::new(EventBusCaps::default())),
+            state: build_state_with(system(&event_bus)),
+            event_bus,
             source_file: self.source_file.clone(),
             package: Arc::clone(&self.package),
         }
@@ -261,6 +267,10 @@ impl Indexed {
 }
 
 fn build_state() -> Arc<AppState> {
+    build_state_with(SystemState::default())
+}
+
+fn build_state_with(system: SystemState) -> Arc<AppState> {
     let db = Arc::new(Database::init_with_schema().expect("init db"));
     let embedder = Arc::new(EmbeddingRuntime::from_shared_set(
         Arc::clone(&db.active_embedding_set),
@@ -289,7 +299,7 @@ fn build_state() -> Arc<AppState> {
     Arc::new(AppState {
         chat: ChatState::new(ChatHistory::new()),
         config: ConfigState::new(RuntimeConfig::default()),
-        system: SystemState::default(),
+        system,
         indexing_state: RwLock::new(None),
         indexer_task: Some(Arc::new(indexer_task)),
         indexing_control: Arc::new(Mutex::new(None)),

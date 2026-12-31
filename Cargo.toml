@@ -71,7 +71,7 @@ members = [
 default-members = ["crates/ploke-tui"]
 
 [workspace.package]
-rust-version = "1.85"
+rust-version = "1.89"
 
 [workspace.dependencies]
 syn_parser = { path = "crates/ingest/syn_parser" }

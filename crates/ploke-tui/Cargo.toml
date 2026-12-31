@@ -89,6 +89,7 @@ once_cell = "1.19"
 ploke-test-utils = { path = "../test-utils" }
 
 [dev-dependencies]
+syn_parser = { path = "../ingest/syn_parser", features = ["test_tables"] }
 # In benches.
 lasso = { workspace = true }
 tempfile = "3.4"

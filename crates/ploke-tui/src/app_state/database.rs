@@ -29,7 +29,7 @@ use tracing::{debug, error, info, trace, warn};
 
 use crate::{
     app_state::core::WorkspaceFreshness,
-    parser::{is_crate_current, parse_and_store_crate},
+    parser::{is_crate_current, parse_and_store_crate, read_apart},
     tools::macro_info::broken_calls_note,
     user_config::{WorkspaceRegistry, WorkspaceRegistryEntry},
     utils::parse_errors::{
@@ -1443,7 +1443,9 @@ async fn scan_for_change_target(
         "scan_for_change_target_parse_start"
     );
     let parse_started = Instant::now();
-    let stored = parse_and_store_crate(&state.db, state.system.known_packages(), &crate_path);
+    let (app, root) = (Arc::clone(state), crate_path.clone());
+    let read = move || parse_and_store_crate(&app.db, app.system.known_packages(), &root);
+    let stored = read_apart(read).await;
     info!(
         target: "ploke_tui::post_apply_refresh",
         crate_name = %crate_name,
@@ -1474,7 +1476,8 @@ async fn scan_for_change_target(
     let mut scanned = Scanned::default();
     for (root, change) in stored.packages {
         match change {
-            Ok(change) => {
+            Ok(mut change) => {
+                state.system.drop_told(&mut change);
                 state
                     .with_system_txn(|txn| txn.record_crate_parsed(&root))
                     .await;

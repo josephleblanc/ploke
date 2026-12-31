@@ -186,8 +186,8 @@ written by hand stays, with its answers "at least".
 
 | | |
 |---|---|
-| Which toolchain | What Cargo wrote down after the last build, `target/.rustc_info.json`. Without a build: none in the app, and in `xtask` that of its own `rustc` |
-| Who makes a record | Only `xtask` (`make-std-record`, or `with-std <command>` if it is missing), in a process of its own. **The app only uses a file that is there; it never makes or downloads one.** Whether `rust-src` may be required is question 21 for the owner |
+| Which toolchain | What Cargo wrote down after the last build, `target/.rustc_info.json`. Without a build: none in the app, which says so and that `cargo check` is enough, and in `xtask` that of its own `rustc` |
+| Who makes a record | `ploke` and `xtask`, when a package is read and there is none, in a process of its own (`StdMaker`). Out of the installed `rust-src`, which is required (question 21, decided on 2026-12-31); nothing is downloaded. `ploke-eval` and tests hand in no maker and have no records |
 | A record comes, goes, or is of another toolchain | It is part of `inputs_hash`, so the package is read again, as with another compiler |
 | A damaged file | Is not used, and the user is told (`Lost::StdTypes`) |
 | Who chooses | `Member::impls`, so no caller can mix the list with a record. A tool did, and stopped with an index that the list does not have |

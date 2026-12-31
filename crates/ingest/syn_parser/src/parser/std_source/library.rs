@@ -109,7 +109,7 @@ fn position(bytes: &[u8], wanted: &[u8]) -> Option<usize> {
 }
 
 /// What rustc writes for a file. `root`: `/rustc/<commit>`. `kind`: 0 for MD5.
-#[cfg(test)]
+#[cfg(any(test, feature = "test_tables"))]
 pub(super) fn entry(root: &str, path: &str, kind: u8, sum: [u8; 16]) -> Vec<u8> {
     let name = format!("{root}/{path}");
     let mut bytes = [name.as_bytes(), &[TEXT_END, b'J'], name.as_bytes()].concat();
