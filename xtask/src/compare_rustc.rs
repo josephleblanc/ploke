@@ -21,6 +21,7 @@ mod links;
 mod made;
 mod members;
 mod methods;
+mod packages;
 pub mod reach;
 mod shape;
 mod shapes;
@@ -118,6 +119,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--members"] => members::compare(),
         ["--between", ref packages @ ..] => between::compare(packages),
+        ["--packages", library, ref packages @ ..] => {
+            packages::compare(library, std_of(Path::new(library))?, packages)
+        }
         ["--record-reach"] => reach::record(),
         ["--std", library] => standard::run(library),
         ["--impls", ref packages @ ..] => list_impls(packages),
@@ -136,7 +140,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records <library>] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls <library> [--tests] | --members | --between [<member>...] | --std <library> | --types [--records <library>] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records <library>] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls <library> [--tests] | --members | --between [<member>...] | --std <library> | --packages <library> [<name>@<version>...] | --types [--records <library>] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }

@@ -35,7 +35,7 @@ mod tree;
 
 pub use file::Unfit;
 use index::{ByHead, Index};
-pub use packages::{NoRecord, PackageRecords};
+pub use packages::{NoRecord, PackageItems, PackageRecords};
 use stored::List;
 use tree::{NamedItem, Tree};
 

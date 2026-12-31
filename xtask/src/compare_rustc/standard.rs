@@ -29,7 +29,7 @@ const WITHOUT_SOURCE: [&str; 2] = ["StructuralPartialEq", "TrivialClone"];
 const EXPLAINED: &str = include_str!("standard.txt");
 
 /// How often each line is there.
-type Lines = BTreeMap<String, usize>;
+pub(super) type Lines = BTreeMap<String, usize>;
 
 /// Where the record is kept.
 const WORK: &str = "target/compare-rustc/std";
@@ -112,7 +112,7 @@ pub fn run(library: &str) -> Result<(), XtaskError> {
             None => library.join("vendor"),
         };
         let json = json_of(name, &folder, first, work, &source.libraries)?;
-        add(&mut seen, lines_of(&json, &folder, &files)?);
+        add(&mut seen, lines_of(&json, &folder, Some(&files))?);
     }
     // Made anew each time: one that is there can come from another state of the reader.
     let record = StdRecord::make(work, &version, &source).map_err(|e| error(&e))?;
@@ -254,14 +254,14 @@ fn json_of(
     serde_json::from_slice(&text).map_err(|e| failed(file.display(), e))
 }
 
-fn add(lines: &mut Lines, new: impl IntoIterator<Item = String>) {
+pub(super) fn add(lines: &mut Lines, new: impl IntoIterator<Item = String>) {
     for line in new {
         *lines.entry(line).or_default() += 1;
     }
 }
 
 /// What only `seen` has is `missing`, and what only `own` has is `extra`.
-fn differences(seen: &Lines, own: &Lines) -> Vec<String> {
+pub(super) fn differences(seen: &Lines, own: &Lines) -> Vec<String> {
     let more = |what: &'static str, a: &Lines, b: &Lines| {
         let lines = a.iter().flat_map(move |(line, count)| {
             let other = b.get(line).copied().unwrap_or(0);
@@ -282,7 +282,7 @@ fn differences(seen: &Lines, own: &Lines) -> Vec<String> {
 }
 
 /// The differences that have no cause in `explained`, and the lines of it that are no difference any more.
-fn against(found: &[String], explained: &str) -> Vec<String> {
+pub(super) fn against(found: &[String], explained: &str) -> Vec<String> {
     let lines = explained.lines();
     let mut left: Vec<_> = lines
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -311,11 +311,11 @@ fn last(path: &str) -> &str {
     path.rsplit("::").next().unwrap_or(path)
 }
 
-/// The items of the package itself that are in one of `files`, in the form of `StdRecord::items`.
-fn lines_of(
+/// The items of the package itself that are in one of `files`, or in any below `folder`, in the form of `StdRecord::items`.
+pub(super) fn lines_of(
     json: &Value,
     folder: &Path,
-    files: &BTreeSet<String>,
+    files: Option<&BTreeSet<String>>,
 ) -> Result<Vec<String>, XtaskError> {
     let index = json["index"].as_object();
     let index = index.ok_or_else(|| XtaskError::new("rustdoc wrote no items"))?;
@@ -340,7 +340,7 @@ fn lines_of(
     let is_compiled = |item: &Value| {
         let file = without_dots(Path::new(text(&item["span"], "filename")));
         let file = file.strip_prefix(folder).ok().and_then(Path::to_str);
-        file.is_some_and(|file| files.contains(file))
+        file.is_some_and(|file| files.is_none_or(|files| files.contains(file)))
     };
     let own = || index.values().filter(|item| item["crate_id"] == 0);
     for item in own() {

@@ -94,8 +94,8 @@ use in_code::InCode;
 pub use in_code::Within;
 
 pub use known::{
-    Gap, NoRecord, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait,
-    items_of_std_traits,
+    Gap, NoRecord, PackageItems, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type,
+    is_in_std_trait, items_of_std_traits,
 };
 use lower::{AssocHome, IfThere, Links, Place, internal, own_args, params_of};
 pub use methods::{

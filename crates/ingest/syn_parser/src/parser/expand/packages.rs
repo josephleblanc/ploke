@@ -574,12 +574,20 @@ impl Packages {
         package.expect("what leads to a package is dropped with it")
     }
 
-    pub(super) fn folder(&self, number: Number) -> PathBuf {
+    pub(crate) fn folder(&self, number: Number) -> PathBuf {
         self.get(number).source.folder.clone()
     }
 
     pub(crate) fn label(&self, number: Number) -> String {
         self.get(number).label()
+    }
+
+    /// The features that it is read with.
+    pub(crate) fn features(&self, number: Number) -> BTreeSet<String> {
+        match &self.get(number).asked {
+            AskedFeatures::These { names, .. } => names.clone(),
+            AskedFeatures::All => unreachable!("no manifest asks for all"),
+        }
     }
 
     pub(super) fn is_guess(&self, number: Number) -> bool {

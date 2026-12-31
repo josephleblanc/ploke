@@ -5,6 +5,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
+    path::PathBuf,
     sync::Arc,
 };
 
@@ -41,6 +42,19 @@ pub struct NoRecord {
     pub from: String,
     pub name: String,
     pub why: Unrecorded,
+}
+
+/// What one record has, for a comparison with another reader of the same package.
+#[derive(Debug, Clone)]
+pub struct PackageItems {
+    /// Name and version.
+    pub name: String,
+    pub folder: PathBuf,
+    pub features: BTreeSet<String>,
+    /// As of [`StdRecord::items`].
+    pub lines: Vec<String>,
+    /// The macro calls that are not expanded.
+    pub unread: Vec<String>,
 }
 
 struct Made {
@@ -83,6 +97,27 @@ impl PackageRecords {
     /// The packages that are named somewhere and have no record.
     pub fn missing(&self) -> impl Iterator<Item = &NoRecord> {
         self.missing.iter()
+    }
+
+    /// The items of each record of a library. A package has several if parts of the build have it with other features.
+    pub fn items(&self) -> impl Iterator<Item = PackageItems> {
+        let mut known = self.std.clone();
+        let made = self.made.iter().map(|made| Some(made.record.clone()));
+        known.records.truncate(1);
+        known.records.extend(made);
+        let numbers = self.numbers.iter();
+        let numbers = numbers.filter_map(|(number, made)| Some((*number, *made.as_ref().ok()?)));
+        let numbers: BTreeMap<_, _> = numbers.collect();
+        numbers.into_iter().map(move |(number, package)| {
+            let Made { name, record, .. } = self.of(package);
+            PackageItems {
+                name: name.clone(),
+                folder: self.packages.folder(number),
+                features: self.packages.features(number),
+                lines: known.items(record),
+                unread: record.unread.clone(),
+            }
+        })
     }
 
     /// Of each record: the name, how often its signatures name something of another package that is known, and what of these

@@ -1,12 +1,21 @@
 //! The record as a list of names, for a comparison with what another reader of the source sees.
 
-use super::super::{StdRecord, TraitKey, Ty, ty::TypeKey};
+use super::{
+    super::{StdRecord, TraitKey, Ty, ty::TypeKey},
+    Known, Record,
+};
 
 impl StdRecord {
     /// A line for each trait, type, impl, function and const, with the names in it, for a comparison with another reader.
     /// Of a path only the last name is there, as the other reader can have it from somewhere else.
     pub fn items(&self) -> Vec<String> {
-        let known = self.0.std();
+        self.0.items(self.0.std())
+    }
+}
+
+impl Known {
+    /// See [`StdRecord::items`]. `known`: the record of one package.
+    pub(super) fn items(&self, known: &Record) -> Vec<String> {
         let last = |path: &str| path.rsplit("::").next().expect("a name").to_string();
         let mut lines = Vec::new();
         for of in known.traits.iter() {
@@ -21,7 +30,7 @@ impl StdRecord {
         }
         for (def, items) in known.impls.iter().zip(known.items.iter()) {
             let of_trait = def.of_trait.as_ref().map(|of| match &of.key {
-                TraitKey::Std(id) => last(&self.0.trait_of(*id).path),
+                TraitKey::Std(id) => last(&self.trait_of(*id).path),
                 TraitKey::Outside { path } => path.last().cloned().unwrap_or_default(),
                 TraitKey::Unnamed(_) => "?".to_string(),
                 TraitKey::Own(_) => unreachable!("a record has no items of a package"),
@@ -50,7 +59,7 @@ impl StdRecord {
     fn head(&self, ty: &Ty) -> String {
         let last = |path: &str| path.rsplit("::").next().expect("a name").to_string();
         match ty {
-            Ty::Item(TypeKey::Std(id), _) => last(&self.0.type_of(*id).path),
+            Ty::Item(TypeKey::Std(id), _) => last(&self.type_of(*id).path),
             Ty::Outside { path, .. } => path.last().cloned().unwrap_or_default(),
             Ty::Builtin(name) => name.to_string(),
             Ty::Never => "!".to_string(),
