@@ -1375,6 +1375,23 @@ fn main() { start() }
 #![cfg(windows)]
 impl crate::Cup { pub fn fill(&self) {} }
 
+== switched_off_by_the_profile
+--- Cargo.toml
+[workspace]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[profile.dev]
+debug-assertions = false
+--- src/main.rs
+mod extra; struct Cup; trait Fill { fn fill(); } impl Fill for Cup { fn fill() {} } fn start() { Cup::fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/extra.rs
+#![cfg(not(debug_assertions))]
+impl crate::Cup { pub fn fill() { crate::door() } }
+
 == switched_off_module_of_one_name
 --- src/main.rs
 mod other { pub mod extra { pub fn go() { crate::door() } } } mod extra; use other::*; fn start() { extra::go() }

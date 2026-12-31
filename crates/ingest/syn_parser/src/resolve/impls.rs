@@ -87,7 +87,7 @@ mod ty;
 mod values;
 mod written;
 
-use super::switched_off::switched_off;
+use super::switched_off::{switched_off, undecided};
 pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
@@ -155,38 +155,6 @@ impl ImplDef {
                 .collect(),
             ..self.clone()
         })
-    }
-
-    /// Whether it is an impl of the type itself, `impl<T> Cup<T>`, that counts for `ty`, the header of another one. Then rustc
-    /// refuses a name that both have (E0592). `false` if it asks for more than `T: Sized`, the trait `sized`.
-    fn is_for_all_of(&self, ty: &Ty, sized: StdId) -> bool {
-        let is_sized =
-            |goal: &Goal| matches!(goal, Goal::Has(_, of) if of.key == TraitKey::Std(sized));
-        if self.of_trait.is_some() || !self.asks.iter().all(is_sized) {
-            return false;
-        }
-        match (&self.self_type, ty) {
-            (own, other) if own == other => true,
-            (Ty::Item(own, args), Ty::Item(other, others)) => {
-                let is_param = |arg: &Arg| {
-                    matches!(arg, Arg::Type(Ty::Param(_)) | Arg::Const(Const::Param(_)))
-                };
-                // Of a struct with arguments only its fields say it.
-                let is_sized = |arg: &Arg| match arg {
-                    Arg::Const(_) => true,
-                    Arg::Type(ty) => match ty {
-                        Ty::Builtin(name) => *name != "str",
-                        Ty::Param(_) | Ty::Reference(..) | Ty::Tuple(_) | Ty::Array(..) => true,
-                        _ => false,
-                    },
-                };
-                let mut all = args.iter().enumerate();
-                own == other
-                    && all.all(|(at, arg)| is_param(arg) && !args[..at].contains(arg))
-                    && others.iter().all(is_sized)
-            }
-            _ => false,
-        }
     }
 }
 
@@ -893,24 +861,30 @@ impl<'a> Impls<'a> {
         }
         let mut items: HashSet<AnyNodeId> = HashSet::new();
         let mut without: HashSet<AnyNodeId> = HashSet::new();
-        // The impls in files that no build has.
+        // What is in files that no build has, and in those of which nobody knows.
         let mut off: HashSet<AnyNodeId> = HashSet::new();
+        let mut open: HashSet<AnyNodeId> = HashSet::new();
+        let contained = |tree: &ModuleTree, is_so: &dyn Fn(&ModuleNodeId) -> bool| {
+            let relations = tree.tree_relations().iter();
+            let relations = relations.filter_map(|relation| match relation.rel() {
+                SyntacticRelation::Contains { source, target } => {
+                    is_so(source).then(|| target.as_any())
+                }
+                _ => None,
+            });
+            relations.collect::<Vec<AnyNodeId>>()
+        };
         for (at, (member, target)) in parts.iter().enumerate() {
             for tree in &target.scopes.trees {
                 if at > 0 || !has_tests {
                     without.extend(not_in_library(member.graph, tree));
+                } else {
+                    let modules = switched_off(member.graph, tree);
+                    off.extend(contained(tree, &|id| modules.contains(id)));
+                    without.extend(modules.into_iter().map(AnyNodeId::from));
                 }
-                let modules = switched_off(member.graph, tree);
-                off.extend(tree.tree_relations().iter().filter_map(
-                    |relation| match relation.rel() {
-                        SyntacticRelation::Contains { source, target }
-                            if modules.contains(source) =>
-                        {
-                            Some(target.as_any())
-                        }
-                        _ => None,
-                    },
-                ));
+                let modules = undecided(member.graph, tree);
+                open.extend(contained(tree, &|id| modules.contains_key(id)));
                 let modules = tree.modules().keys();
                 let modules = modules.filter(|id| !without.contains(&AnyNodeId::from(**id)));
                 items.extend(modules.map(|id| AnyNodeId::from(*id)));
@@ -949,9 +923,16 @@ impl<'a> Impls<'a> {
                 impls.methods.add_trait(node);
             }
         }
-        let mut off_impls = Vec::new();
+        let mut open_impls = Vec::new();
         let nodes = graphs.iter().flat_map(|graph| graph.impls());
-        for node in nodes.filter(|n| items.contains(&n.id.into())) {
+        for node in nodes {
+            // No lookup finds it, but its own code is read, and that asks where a method is.
+            if off.contains(&node.id.into()) {
+                impls.methods.add_items(node);
+            }
+            if !items.contains(&node.id.into()) {
+                continue;
+            }
             impls.methods.add_impl(node);
             let place = impls.links.in_impl(node)?;
             let if_there = OtherBuild {
@@ -980,8 +961,9 @@ impl<'a> Impls<'a> {
                 is_negative: node.is_negative,
                 assoc,
             };
-            if off.contains(&node.id.into()) {
-                off_impls.push((node, def));
+
+            if open.contains(&node.id.into()) {
+                open_impls.push((node, def));
                 continue;
             }
             if let Some(of_trait) = &def.of_trait {
@@ -1089,22 +1071,9 @@ impl<'a> Impls<'a> {
                 }
             }
         }
-        for (node, def) in off_impls {
+        for (node, def) in open_impls {
             let has_unread = impls.unread.in_impls.contains_key(&node.id);
-            let ty = def.self_type.clone();
-            let is_there = |name: &str| {
-                let own = impls.own.iter();
-                let own = own.filter(|own| own.is_for_all_of(&ty, impls.links.known.sized()));
-                own.flat_map(|own| match own.key {
-                    ImplKey::Own(id) => Some(impls.links.impl_nodes[&id]),
-                    ImplKey::Std(_) => None,
-                })
-                .flat_map(methods::AssocNode::of_impl)
-                .any(|own| own.name() == name)
-            };
-            impls
-                .in_code
-                .add_switched_off(node, def, is_there, has_unread);
+            impls.in_code.add_undecided(node, def, has_unread);
         }
         Ok(impls)
     }
@@ -1652,8 +1621,9 @@ impl<'a> Impls<'a> {
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl or trait inside of code has `{name}`"),
-            Doubt::Within(Within::SwitchedOff(_)) => {
-                "an impl is in a file that is switched off".to_string()
+
+            Doubt::Within(Within::Undecided(_)) => {
+                "an impl is there or not, as the build says".to_string()
             }
             Doubt::Within(_) => "an impl can be inside of code".to_string(),
             Doubt::TooDeep => "too deep".to_string(),

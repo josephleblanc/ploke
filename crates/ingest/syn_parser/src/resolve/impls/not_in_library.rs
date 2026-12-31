@@ -9,21 +9,21 @@ use crate::{
         nodes::{AnyNodeId, AsAnyNodeId, Attribute, CallPlace},
         relations::SyntacticRelation,
     },
-    resolve::{module_tree::ModuleTree, switched_off::modules_where},
+    resolve::{module_tree::ModuleTree, switched_off::not_for_others},
 };
 
 /// The modules of `tree` that a build without tests does not have, and what else of `graph` says so itself: items,
-/// methods and macro calls. A file under `#![cfg(feature = "..")]` can be in no build and still be in the graph.
-/// Without the switches of the build, nothing is left out.
+/// methods and macro calls. What only the build script could decide is not left out, as it is a doubt. Without the switches of
+/// the build, nothing is left out.
 pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> HashSet<AnyNodeId> {
     let Some(context) = &graph.crate_context else {
         return HashSet::new();
     };
     let cfg = &context.cfg;
-    let is_test = |cfgs: &[String]| !cfg.is_for_others(cfgs);
+    let is_test = |cfgs: &[String]| cfg.is_never(cfgs, true);
     let has_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
 
-    let modules = modules_where(tree, is_test).into_iter();
+    let modules = not_for_others(graph, tree).into_iter();
     let mut found: HashSet<AnyNodeId> = modules.map(AnyNodeId::from).collect();
 
     // The graph has the items of other targets too.

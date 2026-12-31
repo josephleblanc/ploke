@@ -733,8 +733,8 @@ pub fn sit(_: Desk) {}
 #[derive(Clone)] pub struct Rug;
 ";
 
-/// Two packages: a feature that only the build turns on, and names of the one in the other, with and without a link. They
-/// were built with the rustc whose derives are known.
+/// Two packages: a feature that only the build turns on, names of the one in the other, with and without a link, and a file
+/// that no build has beside a module of the same name. They were built with the rustc whose derives are known.
 fn stored_members(root: &Path) -> Database {
     use super::links_between_packages::{index, write};
 
@@ -756,8 +756,10 @@ fn stored_members(root: &Path) -> Database {
     write(root, "far/src/more.in", "pub fn included() {}\n");
     let near = "[dependencies]\nfar = { path = \"../far\", features = [\"loud\"] }\n";
     write(root, "near/Cargo.toml", &(head("near") + near));
-    let near = "use far::{Lamp, Missing};\npub fn on(_: Lamp, _: Missing, _: Nowhere) { far::light(); far::dark(); }\n";
+    let near = "use far::{Lamp, Missing};\npub fn on(_: Lamp, _: Missing, _: Nowhere) { far::light(); far::dark(); }\n\
+                mod os;\npub mod all { pub mod os { pub fn go() {} } }\npub use all::*;\npub use os::go;\n";
     write(root, "near/src/lib.rs", near);
+    write(root, "near/src/os.rs", "#![cfg(windows)]\npub fn go() {}\n");
     index(root)
 }
 
