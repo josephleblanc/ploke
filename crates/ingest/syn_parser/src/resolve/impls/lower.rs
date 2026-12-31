@@ -16,9 +16,10 @@ use crate::{
     error::SynParserError,
     parser::{
         nodes::{
-            AnyTypeId, AssocTypeNodeId, GenericParamNodeId, ImplNode, ImplNodeId,
-            OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
-            TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
+            AnyNodeId, AnyTypeId, AssocTypeNode, AssocTypeNodeId, FunctionNode, GenericParamNodeId,
+            ImplNode, ImplNodeId, MacroCallNodeId, MethodNode, OrdinaryTypeDefId,
+            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitNode, TraitNodeId,
+            TraitRefId, TypeDefNode,
         },
         type_nodes::{
             AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs,
@@ -83,6 +84,8 @@ pub(super) struct Place<'a> {
     asked: Asked,
     /// Of [`Links::by_script`], those that a name stands for here.
     are_there: Vec<OrdinaryTypeDefId>,
+    /// The attribute macro that gets what is written here. It can make something else of it.
+    changed: Option<MacroCallNodeId>,
 }
 
 /// A struct, enum or union of [`Links::by_script`], and where a header names it.
@@ -97,7 +100,20 @@ impl<'a> Place<'a> {
             has_lives: false,
             asked: Asked::default(),
             are_there: Vec::new(),
+            changed: None,
         }
+    }
+
+    /// The same place for the code in it, which is read as it is written: the call of the macro is on the item, for
+    /// everything in it.
+    pub(super) fn from_inside(mut self) -> Self {
+        self.changed = None;
+        self
+    }
+
+    /// The type of whatever is written here, if a macro can change it.
+    pub(super) fn made_type(&self) -> Option<Ty> {
+        self.changed.map(|call| Ty::Open(Some(OpenId::Macro(call))))
     }
 
     pub(super) fn params(&self) -> impl Iterator<Item = &'a GenericParamNode> {
@@ -141,6 +157,9 @@ pub(super) struct Links<'a> {
     pub(super) packages: HashMap<crate::parser::nodes::AnyNodeId, usize>,
     /// Types that only the build script says are there, if nobody knows what it said.
     pub(super) by_script: HashSet<OrdinaryTypeDefId>,
+    /// What attribute macros get, with all that is in it. rustc hands the macro the tokens of the item and forgets them
+    /// (`rustc_expand/src/expand.rs`), so nobody else knows what the item says.
+    pub(super) changed: HashMap<AnyNodeId, MacroCallNodeId>,
     /// Paths in other packages that are used as types.
     pub(super) types_outside: HashSet<Vec<String>>,
     pub(super) known: &'a Known,
@@ -257,6 +276,7 @@ impl<'a> Links<'a> {
             place.self_type = Some(Ty::Item(TypeKey::Own(id), own_args(params_of(node))));
             place.has_lives = has_lifetime(params_of(node));
         }
+        place.changed = self.changed.get(&super::node_id(id)).copied();
         Ok(place)
     }
 
@@ -273,6 +293,7 @@ impl<'a> Links<'a> {
                 false => Lives::NONE,
             },
         });
+        place.changed = self.changed.get(&id.into()).copied();
         Ok(place)
     }
 
@@ -297,7 +318,29 @@ impl<'a> Links<'a> {
         place
             .are_there
             .retain(|id| open.iter().all(|(other, _)| id != other));
+        // Not so for the header: what leads to an item of the impl leads to the call of the macro too.
+        place.changed = self.changed.get(&node.id.into()).copied();
         Ok(place)
+    }
+
+    pub(super) fn in_function(&self, node: &'a FunctionNode) -> Place<'a> {
+        let mut place = Place::of(&node.generic_params, &node.where_predicates);
+        place.changed = self.changed.get(&node.id.into()).copied();
+        place
+    }
+
+    /// `home` is the place in the impl or trait around the method.
+    pub(super) fn in_method(&self, home: Place<'a>, node: &'a MethodNode) -> Place<'a> {
+        self.in_item(
+            home.with(&node.generic_params, &node.where_predicates),
+            node.id,
+        )
+    }
+
+    /// `home` is the place in the impl or trait around the item.
+    pub(super) fn in_item(&self, home: Place<'a>, id: impl Into<AnyNodeId>) -> Place<'a> {
+        let changed = self.changed.get(&id.into()).copied();
+        Place { changed, ..home }
     }
 
     /// The types of [`Self::by_script`] that the header names, not through an alias. A struct with the name is a type of its
@@ -367,6 +410,9 @@ impl<'a> Links<'a> {
 
     /// The type written as `id` in `place`.
     pub(super) fn lower(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
+        if let Some(made) = place.made_type() {
+            return Ok(made);
+        }
         let any = AnyTypeId::from(id);
         let lower = |id| self.lower(id, place);
         let boxed = |id| lower(id).map(Box::new);
@@ -535,8 +581,15 @@ impl<'a> Links<'a> {
         let node = self.impl_nodes[&id];
         let given = node.assoc_types.iter().find(|given| given.name == name);
         let asked = place.asked.with(Question::Given(id, name.to_string()));
-        match (given.and_then(|given| given.type_id), asked) {
-            (Some(id), Some(asked)) => self.lower(id, &self.in_impl_for(node, &asked)?),
+        match (given, asked) {
+            (
+                Some(AssocTypeNode {
+                    id: of,
+                    type_id: Some(id),
+                    ..
+                }),
+                Some(asked),
+            ) => self.lower(*id, &self.in_item(self.in_impl_for(node, &asked)?, *of)),
             _ => Ok(Ty::Open(Some(any.into()))),
         }
     }
@@ -826,6 +879,9 @@ impl<'a> Links<'a> {
             TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(Vec::new()),
         };
         let place = self.in_trait(id)?;
+        if let Some(call) = place.changed {
+            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+        }
         let own = place.self_type.clone().expect("a trait has a `Self`");
         let mut goals = Vec::new();
         for bound in self.bounds_above(id)? {
@@ -875,6 +931,14 @@ impl<'a> Links<'a> {
     pub(super) fn bounds_of_assoc(&self, id: TraitNodeId, name: &str) -> Lowered<Vec<Goal>> {
         let node = self.trait_node(id)?;
         let place = self.in_trait(id)?;
+        let own = node.assoc_types.iter().find(|own| own.name == name);
+        let place = match own {
+            Some(own) => self.in_item(place, own.id),
+            None => place,
+        };
+        if let Some(call) = place.changed {
+            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+        }
         let marker = Ty::Param(ParamKey::Object);
         let bounds = node.associated_type_bounds.iter();
         let bounds = bounds.filter(|bound| bound.associated_type_name == name);
@@ -1091,6 +1155,9 @@ impl<'a> Links<'a> {
 
     /// Everything that the items around `place` ask.
     pub(super) fn asked_in(&self, place: &Place<'a>) -> Lowered<Vec<Goal>> {
+        if let Some(call) = place.changed {
+            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+        }
         let mut goals = Vec::new();
         for asks in &place.asks {
             goals.extend(self.asked_by(asks, place)?);

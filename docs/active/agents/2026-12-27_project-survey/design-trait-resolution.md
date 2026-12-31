@@ -44,7 +44,7 @@ Methods under `#[cfg(test)]` are left out, since rustc's library does not have t
 So the source of `std` can settle at most 1,416 of 22,948 questions (6%), and the signatures of dependencies about 2,500 (11%). The table can also grow without the source, with rustc as the judge.
 
 **Assumed**, each a way in which an answer can be wrong:
-- An attribute or derive that is not expanded is about its item only. One on a function or method is not looked at.
+- An attribute or derive that is not expanded makes impls only for its item. That is wrong, see R21 in [protection-gaps](../2026-12-30_protection-gaps.md). What an item under such an attribute says is open for everything outside of it (`Links::changed`).
 - A package that re-exports a trait of `std` keeps its name.
 - Lifetimes do not count: `&'a T: Any` is "yes" though it needs `'static`.
 - Impls inside of code have no node. `in_code.rs` reads where they are, and what they can change is a doubt.

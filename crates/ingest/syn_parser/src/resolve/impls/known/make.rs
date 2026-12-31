@@ -590,6 +590,11 @@ impl<'i, 'a> Maker<'i, 'a> {
                 Goal::Has(ty, of) => Goal::Has(self.ty(ty)?, self.trait_ref(of)?),
                 Goal::Equal(of, ty) => Goal::Equal(self.assoc(of)?, self.ty(ty)?),
                 Goal::Unknown(Doubt::Type(id)) => Goal::Unknown(Doubt::Type(Some(self.open(*id)))),
+                // What an item asks that an attribute macro gets.
+                Goal::Unknown(Doubt::Macro(id)) => {
+                    let id = self.open(Some(OpenId::Macro(*id)));
+                    Goal::Unknown(Doubt::Type(Some(id)))
+                }
                 Goal::Unknown(doubt) => {
                     return Err(internal(format!("a bound with {doubt:?} in the source")));
                 }

@@ -8,7 +8,6 @@ use std::sync::{Arc, RwLock};
 use super::{
     known::StdItem,
     lives::Lives,
-    lower::Place,
     methods::{AssocNode, Found, Home},
     ty::{self, Arg, Goal, Leaf, PackageId, ParamKey, TraitKey, TraitRef, Ty},
     *,
@@ -189,7 +188,7 @@ impl<'a> Impls<'a> {
 
     fn declared_function(&self, id: FunctionNodeId) -> Found<Scheme> {
         let node = self.function_node(id)?;
-        let place = Place::of(&node.generic_params, &node.where_predicates);
+        let place = self.links.in_function(node);
         let inputs = node.parameters.iter();
         let inputs = inputs.map(|param| self.links.lower(param.type_id, &place));
         let is_async = node.header.is_async;
@@ -215,7 +214,10 @@ impl<'a> Impls<'a> {
             AssocNode::Method(node) => {
                 (self.in_method(home, node)?, own_args(&node.generic_params))
             }
-            AssocNode::Const(_) => (self.in_home(home)?, Vec::new()),
+            AssocNode::Const(node) => {
+                let place = self.links.in_item(self.in_home(home)?, node.id);
+                (place, Vec::new())
+            }
         };
         let mut asks = self.links.asked_in(&place)?;
         let (around, of_trait) = match home {

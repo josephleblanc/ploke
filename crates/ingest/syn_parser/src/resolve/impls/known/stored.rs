@@ -27,7 +27,8 @@ use super::{
 use crate::{
     error::SynParserError,
     parser::nodes::{
-        AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, OrdinaryTypeDefId, TraitNodeId,
+        AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId,
+        TraitNodeId,
     },
     resolve::unresolved::BUILTIN_TYPES,
 };
@@ -632,6 +633,7 @@ never_stored!(
     AnyTypeId,
     GenericParamNodeId,
     ImplNodeId,
+    MacroCallNodeId,
     OrdinaryTypeDefId,
     TraitNodeId
 );
@@ -683,7 +685,7 @@ stored!(enum TraitKey { 0 = Own(id), 1 = Std(id), 2 = Outside { path }, 3 = Unna
 stored!(enum ParamKey { 0 = Own(id), 1 = Std(number), 2 = SelfOf(key), 3 = Object });
 stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
 stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });
-stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id), 3 = Unread });
+stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id), 3 = Unread, 4 = Macro(id) });
 stored!(enum Gap { 0 = Name(name, why), 1 = Macro(name), 2 = Form });
 stored!(enum Ty {
     0 = Item(key, args),

@@ -1807,7 +1807,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     fn type_of_value(&self, id: PrimaryNodeId) -> Known<Result<Named, TypeGap>> {
         let ty = self.names.values.types[&id];
-        let ty = self.names.impls.plain_type(ty)?;
+        let ty = self.names.impls.type_of_value(id, ty)?;
         Ok(Ok(Named::Is(ty)))
     }
 

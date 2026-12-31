@@ -97,3 +97,30 @@ attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start
 switched_off_same_method	door	door; main; on_unix::<impl Cup>::take; start
 switched_off_method_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
 switched_off_module_of_one_name	door	door; main; other::extra::go; start
+attribute_on_an_alias	door	door; loud::L::go; main; start
+attribute_around_an_alias	door	door; loud::L::go; main; start
+attribute_on_a_const	door	Q::<2>::go; door; main; start
+attribute_on_a_length	door	<[u8; 2] as Tr>::go; door; main; start
+attribute_around_a_const	door	Q::<2>::go; door; main; start
+attribute_on_a_static	door	door; loud::L::go; main; start
+attribute_on_a_function	door	door; loud::L::go; main; make; start
+attribute_on_a_trait	door	<S as loud::Up>::go; door; main; start::<S>
+attribute_on_an_impl	door	door; loud::L::go; main; start
+attribute_on_a_header	door	BB::go; door; main; start
+attribute_on_an_assoc_type	door	door; loud::L::go; main; start
+attribute_on_a_default_type	door	D::go; door; main; start
+attribute_around_an_impl	door	door; loud::L::go; main; start
+attribute_on_a_method_that_hides_a_default	door	<S as Tr>::go; door; main; start
+attribute_on_a_method_that_hides_a_trait	door	S::go; door; main; start
+attribute_on_an_impl_that_hides_a_trait	door	S::go; door; main; start
+attribute_on_an_impl_for_another_type	door	BB::go; door; main; start
+attribute_on_a_supertrait	door	<S as loud::Up>::go; door; main; start::<S>
+derive_on_a_type_that_hides_a_trait	door	S::go; door; main; start
+attribute_on_a_type_that_hides_a_trait	door	S::go; door; main; start
+attribute_on_a_function_that_hides_a_trait	door	S::go; door; main; start
+attribute_that_makes_a_drop	door	<S as std::ops::Drop>::drop; door; main; start
+derive_that_makes_a_drop	door	<S as std::ops::Drop>::drop; door; main; start
+derive_that_makes_its_drop	door	<S as std::ops::Drop>::drop; door; main; start
+derive_that_hides_a_trait_elsewhere	door	S::go; door; main; start
+attribute_on_an_extern_crate	door	main; start
+attribute_around_an_alias_of_the_library	door	main; start

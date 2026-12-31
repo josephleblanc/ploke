@@ -132,6 +132,8 @@ pub enum OpenId {
     Std(StdId),
     /// Words in the code of a body whose type is not read, such as `fn(u8)`.
     Unread,
+    /// What an item says that this attribute macro gets.
+    Macro(MacroCallNodeId),
 }
 
 impl From<AnyTypeId> for OpenId {

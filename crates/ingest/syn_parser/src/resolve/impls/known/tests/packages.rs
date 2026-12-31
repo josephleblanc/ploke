@@ -35,7 +35,10 @@ const NOISY: &str = "
     #[macro_export]
     macro_rules! quiet { () => {} }
     absent::make!();
-    pub struct Loud;";
+    pub struct Loud;
+    impl Loud { #[gone::swap] pub fn own(&self) -> u8 { 1 } }
+    #[gone::swap] pub trait Dim: Clone { type Out: Clone; fn dim(&self) -> u8 { 1 } }
+    #[gone::swap] pub type Same = Loud;";
 /// All that it depends on is known, and that is nothing.
 const STILL: &str = "
     absent::make!();
@@ -264,6 +267,17 @@ fn a_method_of_another_package_is_found() {
             assert_eq!(given(impls, types, &names), expected);
         },
     );
+}
+
+/// What an item says that an attribute macro gets is open in the record of its package too.
+#[test]
+fn what_an_attribute_macro_gets_is_open_in_another_package() {
+    let types = ["noisy::Same", "noisy::Loud"];
+    with_packages("", &types, |impls, types| {
+        assert!(matches!(types[0], Ty::Open(_)), "{:?}", types[0]);
+        let found = given(impls, &types[1..], &["own"]);
+        assert!(found[0].starts_with('?'), "{found:?}");
+    });
 }
 
 /// rustc takes this, and only inside of the impl.

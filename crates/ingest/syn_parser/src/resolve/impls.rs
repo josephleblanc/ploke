@@ -24,8 +24,9 @@ use crate::{
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
             FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
-            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId,
-            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
+            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
+            OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId,
+            TypeDefNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, TypeNode},
@@ -224,7 +225,7 @@ pub enum Proof {
 struct Unread {
     /// Each with its package, as in `Links::packages`.
     calls: Vec<(usize, MacroCallNodeId)>,
-    /// Those of `#[derive(..)]`, and attributes, are taken to be about their item only.
+    /// Derives and attributes on a struct, enum, union or trait.
     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
     /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
@@ -344,6 +345,15 @@ fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
     }
 }
 
+fn node_id(id: OrdinaryTypeDefId) -> AnyNodeId {
+    match id {
+        OrdinaryTypeDefId::Struct(id) => id.into(),
+        OrdinaryTypeDefId::Enum(id) => id.into(),
+        OrdinaryTypeDefId::Union(id) => id.into(),
+        OrdinaryTypeDefId::TypeAlias(id) => id.into(),
+    }
+}
+
 impl<'a> Links<'a> {
     fn new(known: &'a known::Known) -> Self {
         Self {
@@ -357,6 +367,7 @@ impl<'a> Links<'a> {
             assoc_homes: HashMap::new(),
             packages: HashMap::new(),
             by_script: HashSet::new(),
+            changed: HashMap::new(),
             types_outside: HashSet::new(),
             known,
         }
@@ -391,6 +402,51 @@ impl<'a> Links<'a> {
             .extend(graph.traits().iter().map(|n| (n.id, n)));
         self.impl_nodes
             .extend(graph.impls().iter().map(|n| (n.id, n)));
+    }
+
+    /// Fills [`Links::changed`]: the items under the attributes of `graph`, and what is in them.
+    fn add_changed(&mut self, graph: &ParsedCodeGraph, trees: &[&ModuleTree]) {
+        let mut next = Vec::new();
+        for call in graph.macro_calls() {
+            if let (Some(on), CallOutcome::Gap(_)) = (call.place.attribute_on(), &call.outcome) {
+                next.push((on.as_any(), call.id));
+            }
+        }
+        if next.is_empty() {
+            return;
+        }
+        let mut inside: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
+        for relation in trees.iter().flat_map(|tree| tree.tree_relations()) {
+            let (home, item) = match *relation.rel() {
+                SyntacticRelation::Contains { source, target } => {
+                    (source.as_any(), target.as_any())
+                }
+                SyntacticRelation::ResolvesToDefinition { source, target }
+                | SyntacticRelation::CustomPath { source, target } => {
+                    (source.into(), target.into())
+                }
+                SyntacticRelation::InitializerItem { source, target } => {
+                    (source.as_any(), target.as_any())
+                }
+                SyntacticRelation::ImplAssociatedItem { source, target } => {
+                    (source.into(), target.as_any())
+                }
+                SyntacticRelation::TraitAssociatedItem { source, target } => {
+                    (source.into(), target.as_any())
+                }
+                _ => continue,
+            };
+            inside.entry(home).or_default().push(item);
+        }
+        // Another target of the package can have marked an item without what this one has in it.
+        let mut seen = HashSet::new();
+        while let Some((item, call)) = next.pop() {
+            if seen.insert(item) {
+                self.changed.entry(item).or_insert(call);
+                let items = inside.get(&item).into_iter().flatten();
+                next.extend(items.map(|item| (*item, call)));
+            }
+        }
     }
 
     /// `x: Bytes` says that the name is that of a type, so a `use` of it brings no trait. Before edition 2021 it could
@@ -817,6 +873,7 @@ impl<'a> Impls<'a> {
             scopes.add(&target.scopes, &others);
             links.add_links(&target.report, &others)?;
             links.add_types_outside(target);
+            links.add_changed(member.graph, &target.scopes.trees);
             if !graphs
                 .iter()
                 .any(|graph| std::ptr::eq(*graph, member.graph))
@@ -896,9 +953,11 @@ impl<'a> Impls<'a> {
                     .iter()
                     .any(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }));
                 if let (Some(id), false) = (given.type_id, has_values) {
+                    let place = impls.links.in_item(place.clone(), given.id);
                     assoc.insert(given.name.clone(), impls.links.lower(id, &place)?);
                 }
             }
+            let place = place.from_inside();
             let def = ImplDef {
                 key: ImplKey::Own(node.id),
                 lives: impls.links.lives_of_impl(node, &place)?,
@@ -932,15 +991,19 @@ impl<'a> Impls<'a> {
             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
                 continue;
             }
+            // A derive or an attribute can put any item beside its own, just as `name!` can. That is not counted yet: the programs
+            // in `KNOWN_HOLES` of `check-reach`.
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,
                 CallPlace::Type { .. } => continue,
                 CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on, .. } => {
+                    // What the item says is in [`Links::changed`]. This is what there can be more of.
                     match on {
                         Some(AttributeInputId::Impl(id)) => {
                             impls.unread.in_impls.insert(id, call.id);
                             continue;
                         }
+                        // Impls that `Drop` and `Send` ask for, those of the trait, and fields
                         Some(
                             AttributeInputId::Struct(_)
                             | AttributeInputId::Enum(_)
@@ -951,9 +1014,31 @@ impl<'a> Impls<'a> {
                             impls.unread.on_items.entry(item).or_default().push(call.id);
                             continue;
                         }
-                        None | Some(AttributeInputId::Module(_)) => owner,
-                        // An attribute on a function or a method, such as `#[instrument]`
-                        Some(_) => continue,
+                        // The impl can get more items.
+                        Some(
+                            AttributeInputId::Method(_)
+                            | AttributeInputId::AssocConst(_)
+                            | AttributeInputId::AssocType(_),
+                        ) => {
+                            if let MacroCallOwner::Impl(id) = owner {
+                                impls.unread.in_impls.insert(id, call.id);
+                            }
+                            continue;
+                        }
+                        // Its parameters, what it gives and what it asks
+                        Some(AttributeInputId::Function(_))
+                        // What it stands for
+                        | Some(AttributeInputId::TypeAlias(_))
+                        // Its type. Nobody reads the value: `[u8; N]` is the same type as itself, and whether it is one with
+                        // another length is a doubt.
+                        | Some(AttributeInputId::Const(_) | AttributeInputId::Static(_))
+                        // Its names: `ModuleNames` and the scopes of `macro_rules!` do not link them. An `extern crate` is an
+                        // import too.
+                        | Some(AttributeInputId::Import(_) | AttributeInputId::Macro(_)) => continue,
+                        // Everything in it
+                        Some(AttributeInputId::Module(_))
+                        // An `extern` block, another macro call, or an item whose name occurs twice: no node, so no link
+                        | None => owner,
                     }
                 }
             };
@@ -1165,13 +1250,7 @@ impl<'a> Impls<'a> {
     }
 
     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
-        let id = match id {
-            OrdinaryTypeDefId::Struct(id) => id.into(),
-            OrdinaryTypeDefId::Enum(id) => id.into(),
-            OrdinaryTypeDefId::Union(id) => id.into(),
-            OrdinaryTypeDefId::TypeAlias(id) => AnyNodeId::from(id),
-        };
-        let own = self.unread.on_items.get(&id);
+        let own = self.unread.on_items.get(&node_id(id));
         own.into_iter().flatten().copied()
     }
 
@@ -1192,10 +1271,18 @@ impl<'a> Impls<'a> {
         };
         let node = self.links.trait_node(id)?;
         let given = node.assoc_types.iter().find(|own| own.name == name);
+        let place = self.links.in_trait(id)?;
+        let place = match given {
+            Some(given) => self.links.in_item(place, given.id),
+            None => place,
+        };
+        if let Some(made) = place.made_type() {
+            return Ok(Some(made));
+        }
         let Some(default) = given.and_then(|own| own.type_id) else {
             return Ok(None);
         };
-        let ty = self.links.lower(default, &self.links.in_trait(id)?)?;
+        let ty = self.links.lower(default, &place)?;
         let put = self.links.trait_values(id, &of_trait.args, subject)?;
         Ok(Some(ty.replace(&put)))
     }
@@ -1414,7 +1501,7 @@ impl<'a> Impls<'a> {
         let id = match id {
             Some(OpenId::Written(id)) => id,
             Some(OpenId::Std(id)) => return self.links.known.gap(id).clone(),
-            Some(OpenId::Code(_) | OpenId::Unread) | None => return Gap::Form,
+            Some(OpenId::Code(_) | OpenId::Unread | OpenId::Macro(_)) | None => return Gap::Form,
         };
         if let Some(missed) = self.links.unlinked.get(&id) {
             return Gap::Name(missed.path.join("::"), missed.cause.label().to_string());
@@ -1433,6 +1520,7 @@ impl<'a> Impls<'a> {
         };
         match doubt {
             Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
+            Doubt::Type(Some(OpenId::Macro(_))) => "macro call".to_string(),
             Doubt::Type(Some(id)) if self.links.is_by_script_at(Some(*id)) => {
                 "type that the build script decides".to_string()
             }
