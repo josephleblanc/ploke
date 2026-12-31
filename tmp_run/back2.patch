@@ -1,0 +1,211 @@
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/solve.rs b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+index ce5e4a32d..aadb65e65 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/solve.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+@@ -1839,19 +1839,6 @@ fn is_var(ty: &Ty) -> bool {
+         || matches!(ty, Ty::Item(_, args) | Ty::Outside { args, .. } if args.iter().any(is_const_var))
+ }
+ 
+-impl Ty {
+-    /// Whether an unknown of the question is in it.
+-    pub(in crate::resolve) fn has_vars(&self) -> bool {
+-        self.any(&mut |part| {
+-            let args = match part {
+-                Ty::Assoc(of) => &of.of_trait.args[..],
+-                _ => &[],
+-            };
+-            is_var(part) || args.iter().any(is_const_var)
+-        })
+-    }
+-}
+-
+ pub(super) fn is_const_var(arg: &Arg) -> bool {
+     matches!(arg, Arg::Const(Const::Var(_)))
+ }
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+index 7a0b3343d..9c34fa51c 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+@@ -252,8 +252,6 @@ pub(super) struct Meant<'a> {
+     pub(super) args: HashMap<MethodCallId, Vec<Arg>>,
+     /// Code that stands for itself, the owner first.
+     pub(super) roots: Vec<CodeStart<'a>>,
+-    /// The macro calls that stand among the items of a `mod`, so they are no values.
+-    pub(super) item_calls: Vec<ExprId>,
+ }
+ 
+ impl Meant<'_> {
+@@ -431,9 +429,6 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
+     for start in &meant.roots {
+         typing.start(start)?;
+     }
+-    for call in &meant.item_calls {
+-        typing.exprs[code.number_of(*call)] = Some(typing.basic.unit);
+-    }
+     typing.finish()
+ }
+ 
+@@ -1314,16 +1309,6 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         self.known(item)
+     }
+ 
+-    /// What an operator gives if its trait says it. It is a goal and not a question, since rustc also takes the output of the
+-    /// method as it is and proves the rest later (`lookup_method_for_operator`, `rustc_hir_typeck/src/method/mod.rs`): an
+-    /// unknown in `ty` or `other` can get its type from code that follows.
+-    fn given_later(&mut self, ty: TyAt, of_trait: (&str, Option<TyAt>), name: &str) -> TyAt {
+-        match self.is_withheld(ty) {
+-            true => self.hole_like(ty),
+-            false => self.given_by(ty, of_trait, name),
+-        }
+-    }
+-
+     /// `<ty as of_trait<other>>::name`
+     fn given_by(&mut self, ty: TyAt, (of_trait, other): (&str, Option<TyAt>), name: &str) -> TyAt {
+         let value = self.open();
+@@ -1348,45 +1333,24 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+             OperatorKind::Equal(_) => ("cmp::PartialEq", None),
+             OperatorKind::Order(_) => ("cmp::PartialOrd", None),
+             OperatorKind::Deref => {
+-                let of = self.known(of)?;
+-                return Ok(match self.kind(of) {
+-                    Kind::Reference(_) | Kind::Pointer(_) => self.inner(of),
+-                    _ => self.given_later(of, ("ops::Deref", None), "Target"),
+-                });
+-            }
+-            OperatorKind::Not | OperatorKind::Neg => {
+-                let of = self.known(of)?;
+-                let is_language = self.is_number(of) || self.builtin(of) == Some("bool");
+-                let name = match own.kind {
+-                    OperatorKind::Not => "ops::Not",
+-                    _ => "ops::Neg",
+-                };
+-                return Ok(match is_language {
+-                    true => of,
+-                    false => self.given_later(of, (name, None), "Output"),
+-                });
++                return self.operation(of, Operation::Deref { is_written: false });
+             }
++            OperatorKind::Not | OperatorKind::Neg if self.is_number(of) => return Ok(of),
++            OperatorKind::Not => return self.operation(of, Operation::Not),
++            OperatorKind::Neg => return self.operation(of, Operation::Neg),
+             OperatorKind::Try => {
+                 let given = Ty::Open(None);
+                 return self.operation(of, Operation::Try { given: &given });
+             }
+-            OperatorKind::Await => {
+-                let of = self.known(of)?;
+-                return Ok(self.given_later(of, ("future::IntoFuture", None), "Output"));
+-            }
++            OperatorKind::Await => return self.operation(of, Operation::Await),
+             OperatorKind::Index => {
+                 let Some(at) = own.other else {
+                     return Ok(self.hole(TypeGap::Missed));
+                 };
+                 let at = self.free(at)?;
+                 let of = self.known_deep(of)?;
+-                let (at, step) = self.index(of, at)?;
++                let at = self.index(of, at)?;
+                 let at = self.known_deep(at)?;
+-                if let Some(step) = step
+-                    && !self.unknowns_in(at).is_empty()
+-                {
+-                    return Ok(self.given_later(step, ("ops::Index", Some(at)), "Output"));
+-                }
+                 let at = self.tree(at);
+                 return self.operation(
+                     of,
+@@ -1466,12 +1430,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         None
+     }
+ 
+-    /// What the index of `x[i]` is converted to, and the type that has the `Index`, if the index is still open. As in rustc
+-    /// (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type is chosen before the index says anything, and it is
+-    /// asked for an open type: one impl says what the index is, and with several the index is what it is.
+-    fn index(&mut self, of: TyAt, at: TyAt) -> Found<(TyAt, Option<TyAt>)> {
++    /// What the index of `x[i]` is converted to. As in rustc (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type
++    /// is chosen before the index says anything, and it is asked for an open type: one impl says what the index is, and with
++    /// several the index is what it is.
++    fn index(&mut self, of: TyAt, at: TyAt) -> Found<TyAt> {
+         if self.unknowns_in(at).is_empty() {
+-            return Ok((at, None));
++            return Ok(at);
+         }
+         let of = self.tree(of);
+         let (own, question) = self.question(at);
+@@ -1483,15 +1447,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+             Err(doubts) => {
+                 let gap = self.gap_from(&doubts);
+                 self.withhold(at, &gap);
+-                return Ok((at, None));
++                return Ok(at);
+             }
+         };
+         if matches!(step, Ty::Array(..) | Ty::Slice(_)) && self.open_kind(at) == Some(VarKind::Int)
+         {
+             self.equal(at, self.basic.usize);
+-            return Ok((at, None));
++            return Ok(at);
+         }
+-        let place = self.take(&step, &TypeGap::Later);
+         let input = self.open();
+         let other = Arg::Type(self.tree(input));
+         let goal = self.impls.goal_of_std(step, "ops::Index", vec![other]);
+@@ -1500,7 +1463,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         if !is_known {
+             self.add_goal(goal);
+         }
+-        Ok((input, Some(place)))
++        Ok(input)
+     }
+ 
+     fn literal_of(
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+index e0b21a2f8..f997c4ab7 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+@@ -1079,26 +1079,6 @@ impl<'a> Typing<'_, 'a, '_> {
+                     let number = typing.numbered(*var, VarKind::Const, question);
+                     Some(Arg::Const(Const::Var(number)))
+                 }
+-                // rustc also takes a new unknown for it, and asks again later (`opt_normalize_projection_term`,
+-                // `rustc_trait_selection/src/traits/project.rs`).
+-                Hole::Type(ty @ Ty::Assoc(of)) if ty.has_vars() => {
+-                    let mut own = |arg: &Arg| typing.answered(arg, question);
+-                    let Arg::Type(subject) = own(&Arg::Type(of.subject.clone())) else {
+-                        unreachable!("a type gives a type");
+-                    };
+-                    let of = AssocOf {
+-                        subject,
+-                        of_trait: TraitRef {
+-                            key: of.of_trait.key.clone(),
+-                            args: of.of_trait.args.iter().map(own).collect(),
+-                        },
+-                        name: of.name.clone(),
+-                    };
+-                    let value = typing.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+-                    let ty = Ty::Open(Some(OpenId::Code(value)));
+-                    typing.add_goal(Goal::Equal(of, ty.clone()));
+-                    Some(Arg::Type(ty))
+-                }
+                 // It is what it is: `T::Item` of a bound.
+                 Hole::Type(Ty::Assoc(_)) => None,
+                 hole => typing.fresh_part(hole, &TypeGap::Written),
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs
+index 8acfde6e4..dd7518c11 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs
+@@ -657,14 +657,6 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
+                 }
+                 ItemKind::Module(block) => {
+                     walk.scope.ribs.push(Rib::Module);
+-                    // Only macro calls that make items
+-                    let calls = walk.code[*block].statements.iter();
+-                    walk.meant
+-                        .item_calls
+-                        .extend(calls.filter_map(|call| match call {
+-                            Statement::Expr { code, .. } => Some(*code),
+-                            _ => None,
+-                        }));
+                     walk.block(*block)
+                 }
+                 ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),

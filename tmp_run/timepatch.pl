@@ -1,0 +1,10 @@
+undef $/; my $t = <STDIN>;
+$t =~ s/(    let root = Path::new\(dir\)\.canonicalize)/    let t0 = std::time::Instant::now(); let say = |n: &str| eprintln!("PHASE {:>7.1} {n}", t0.elapsed().as_secs_f64());\n$1/ or die 1;
+$t =~ s/(    let mut counts = Counts::new\(\);\n)/    say("parsed");\n$1/ or die 2;
+$t =~ s/(    if let Some\(file\) = uses \{\n)/    say("code asked");\n$1/ or die 3;
+$t =~ s/(    let db = Database::init_with_schema)/$1/;
+$t =~ s/(    let functions = functions\(&db\))/    say("stored");\n$1/ or die 4;
+$t =~ s/(    let macros =\n?\s*count_stored\(.*?;\n)/$1    say("counted");\n/s or die 5;
+$t =~ s/( *let together = Together::read.*?;\n)/$1    say("together");\n/s;
+$t =~ s/( *code\.bodies\.iter\(\)\.for_each\(\|body\| types\.add\(body\)\);\n)/$1        say(&package.crate_context.name);\n/;
+print $t;

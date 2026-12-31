@@ -1,0 +1,348 @@
+diff --git a/crates/ingest/syn_parser/src/parser/code.rs b/crates/ingest/syn_parser/src/parser/code.rs
+index 95f85e103..4e2bbbc68 100644
+--- a/crates/ingest/syn_parser/src/parser/code.rs
++++ b/crates/ingest/syn_parser/src/parser/code.rs
+@@ -17,7 +17,7 @@ pub(crate) mod lower;
+ use std::ops::Index;
+ 
+ pub use ploke_mbe::BuiltValue;
+-use ploke_mbe::{Edition, Piece};
++use ploke_mbe::Piece;
+ 
+ use super::bodies::{BodyOwnerId, BodyPlace};
+ pub use ids::{
+@@ -269,8 +269,6 @@ pub struct Call {
+ pub struct MethodCall {
+     pub of: ExprId,
+     pub name: Name,
+-    /// Of whoever has written `name`, if that is a macro. `None`: the edition of the target.
+-    pub edition: Option<Edition>,
+     pub types: Option<Box<[Arg]>>,
+     pub args: Box<[ExprId]>,
+ }
+diff --git a/crates/ingest/syn_parser/src/parser/code/lower.rs b/crates/ingest/syn_parser/src/parser/code/lower.rs
+index 9fe84e12a..eae7001fe 100644
+--- a/crates/ingest/syn_parser/src/parser/code/lower.rs
++++ b/crates/ingest/syn_parser/src/parser/code/lower.rs
+@@ -600,7 +600,6 @@ impl<'a> Lowering<'a> {
+                 let call = MethodCall {
+                     of,
+                     name,
+-                    edition: self.edition_at(own.method.span()),
+                     types,
+                     args,
+                 };
+diff --git a/crates/ingest/syn_parser/src/parser/code/lower/made.rs b/crates/ingest/syn_parser/src/parser/code/lower/made.rs
+index 3e9174c9f..3622e57b3 100644
+--- a/crates/ingest/syn_parser/src/parser/code/lower/made.rs
++++ b/crates/ingest/syn_parser/src/parser/code/lower/made.rs
+@@ -339,22 +339,13 @@ impl<'a> Lowering<'a> {
+ 
+     pub(super) fn local_word(&mut self, word: &str, span: Span) -> Name {
+         let name = self.word(word);
+-        let context = self.context_at(span);
+-        self.in_context(name, word, context)
+-    }
+-
+-    fn context_at(&self, span: Span) -> Context {
+         let start = span.byte_range().start;
+-        match (&self.made.tokens, &self.open.item) {
++        let context = match (&self.made.tokens, &self.open.item) {
+             (Some(tokens), _) => tokens.context_at(start),
+             (None, Some(item)) => item.text.tokens.context_at(item.text_start + start),
+             (None, None) => Context::ROOT,
+-        }
+-    }
+-
+-    /// That of the macro that has written the word there, as `Span::edition` in rustc.
+-    pub(super) fn edition_at(&self, span: Span) -> Option<Edition> {
+-        self.mark(self.context_at(span)).map(|mark| mark.edition)
++        };
++        self.in_context(name, word, context)
+     }
+ 
+     fn in_context(&mut self, name: Name, word: &str, context: Context) -> Name {
+diff --git a/crates/ingest/syn_parser/src/parser/expand/mod.rs b/crates/ingest/syn_parser/src/parser/expand/mod.rs
+index e0daa8016..a7d654098 100644
+--- a/crates/ingest/syn_parser/src/parser/expand/mod.rs
++++ b/crates/ingest/syn_parser/src/parser/expand/mod.rs
+@@ -673,7 +673,7 @@ fn enter(module: &mut Module, step: &Step, file: &OpenFile) {
+ /// The files that are open, with their number and whether they say `#![macro_use]`.
+ type Files = HashMap<PathBuf, (usize, bool)>;
+ 
+-pub(crate) fn edition_of(edition: cargo_toml::Edition) -> Edition {
++fn edition_of(edition: cargo_toml::Edition) -> Edition {
+     match edition {
+         cargo_toml::Edition::E2015 => Edition::E2015,
+         cargo_toml::Edition::E2018 => Edition::E2018,
+diff --git a/crates/ingest/syn_parser/src/resolve/impls.rs b/crates/ingest/syn_parser/src/resolve/impls.rs
+index fb088d66f..510ec1369 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls.rs
+@@ -91,8 +91,8 @@ pub use in_code::Within;
+ pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
+ use lower::{AssocHome, Links, Place, internal, own_args, params_of};
+ pub use methods::{
+-    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, MethodName,
+-    OutsideMethod, Runs, Unlisted,
++    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
++    Runs, Unlisted,
+ };
+ use not_in_library::not_in_library;
+ pub use operation::{Operation, Outcome, math, math_assign};
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known.rs b/crates/ingest/syn_parser/src/resolve/impls/known.rs
+index bd803bf3f..44839e171 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known.rs
+@@ -1400,8 +1400,7 @@ impl Known {
+     }
+ 
+     /// Whether `x.name()` does not find methods of the trait for an `x` of this type before edition 2021 or 2024.
+-    pub(super) fn is_hidden(&self, id: StdId, ty: &Ty, edition: ploke_mbe::Edition) -> bool {
+-        use ploke_mbe::Edition;
++    pub(super) fn is_hidden(&self, id: StdId, ty: &Ty, edition: Edition) -> bool {
+         let hidden = &self.trait_of(id).hidden_for;
+         let has = |kind: &str| hidden.iter().any(|own| own == kind);
+         match ty {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs b/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
+index 36d35f9ea..2a4c05b93 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
+@@ -4,11 +4,9 @@
+ use std::{process::Command, sync::LazyLock};
+ 
+ use ploke_core::Answer;
+-use ploke_mbe::Edition;
+ 
+ use super::super::{
+-    CodeOwner, Doubt, FieldLookup, Impls, Member, MethodName, OutsideLinks, OutsideMethod,
+-    StdRecord, Ty,
++    CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
+     methods::{Declared, Runs},
+     solve::Solver,
+     ty::{Arg, Const},
+@@ -102,18 +100,14 @@ fn with_types_and(
+ }
+ 
+ /// What `x.name()` gives for the type of each `ask`, or why that is not known.
+-fn given<'q>(
+-    impls: &Impls<'_>,
+-    types: &[Ty],
+-    names: &[impl Into<MethodName<'q>> + Copy],
+-) -> Vec<String> {
++fn given(impls: &Impls<'_>, types: &[Ty], names: &[&str]) -> Vec<String> {
+     let functions: Vec<_> = impls.functions.values().collect();
+     let answers = types.iter().zip(names).enumerate().map(|(at, (ty, name))| {
+         let own = functions
+             .iter()
+             .find(|node| node.name == format!("ask{at}"));
+         let site = impls.site(CodeOwner::Function(own.expect("the question").id));
+-        let found = impls.method(&site.expect("a site"), ty, *name, &[]);
++        let found = impls.method(&site.expect("a site"), ty, name, &[]);
+         match found.expect("an answer") {
+             Answer::All(all) => {
+                 let of_std = all.outside.as_ref();
+@@ -287,27 +281,6 @@ fn into_iter_depends_on_the_edition() {
+     }
+ }
+ 
+-/// The edition is that of the macro that has written `into_iter`, if one has. rustc 1.101 says the same for a macro of a
+-/// package of the other edition.
+-#[test]
+-fn into_iter_depends_on_the_edition_of_its_author() {
+-    let (array, slice) = ("std::array::IntoIter<u16, 3>", "std::slice::Iter<u16>");
+-    for (package, author, expected) in [
+-        ("2021", None, array),
+-        ("2021", Some(Edition::E2018), slice),
+-        ("2018", None, slice),
+-        ("2018", Some(Edition::E2021), array),
+-    ] {
+-        with_types(package, "", &["[u16; 3]"], |impls, types| {
+-            let name = MethodName {
+-                text: "into_iter",
+-                edition: author,
+-            };
+-            assert_eq!(given(impls, types, &[name]), [expected]);
+-        });
+-    }
+-}
+-
+ #[test]
+ fn types_and_traits_of_the_package_meet_those_of_std() {
+     let library = "pub struct Lamp(Vec<u8>);\nimpl std::ops::Deref for Lamp { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.0 } }\n\
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/methods.rs b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+index 20ddcfa89..7910d39a0 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/methods.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet};
+ use std::sync::{Arc, RwLock};
+ 
+ use ploke_core::Answer;
+-use ploke_mbe::Edition;
+ 
+ use super::{
+     By, Choice, ImplKey, Impls, VarKind,
+@@ -26,7 +25,6 @@ use super::{
+ use crate::{
+     error::SynParserError,
+     parser::{
+-        expand::edition_of,
+         graph::GraphNode,
+         nodes::{
+             AnyNodeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, FunctionNodeId, ImplNode,
+@@ -418,27 +416,9 @@ impl Candidate<'_> {
+     }
+ }
+ 
+-/// `name` in `x.name()`.
+-#[derive(Debug, Clone, Copy)]
+-pub struct MethodName<'q> {
+-    pub text: &'q str,
+-    /// See [`MethodCall::edition`](crate::parser::code::MethodCall::edition).
+-    pub edition: Option<Edition>,
+-}
+-
+-impl<'q> From<&'q str> for MethodName<'q> {
+-    fn from(text: &'q str) -> Self {
+-        Self {
+-            text,
+-            edition: None,
+-        }
+-    }
+-}
+-
+ /// A name that is looked for, and what was found that is not sure.
+ struct Search<'q> {
+     name: &'q str,
+-    edition: Option<Edition>,
+     args: &'q [Arg],
+     /// `Lamp::name` in place of `lamp.name()`
+     is_path: bool,
+@@ -459,14 +439,9 @@ struct Search<'q> {
+ }
+ 
+ impl<'q> Search<'q> {
+-    fn new(name: MethodName<'q>, args: &'q [Arg], is_path: bool) -> Self {
+-        let MethodName {
+-            text: name,
+-            edition,
+-        } = name;
++    fn new(name: &'q str, args: &'q [Arg], is_path: bool) -> Self {
+         Self {
+             name,
+-            edition,
+             args,
+             is_path,
+             has_trait: false,
+@@ -870,14 +845,14 @@ impl<'a> Impls<'a> {
+     }
+ 
+     /// What `x.name(..)` means for an `x` of type `ty`. `args` are those of `x.name::<..>(..)`, if they are written.
+-    pub fn method<'q>(
++    pub fn method(
+         &self,
+         site: &CodeSite<'a>,
+         ty: &Ty,
+-        name: impl Into<MethodName<'q>>,
+-        args: &'q [Arg],
++        name: &str,
++        args: &[Arg],
+     ) -> Found<Answer<Candidates, Doubt>> {
+-        self.method_with(site, (ty, &[]), name.into(), args)
++        self.method_with(site, (ty, &[]), name, args)
+     }
+ 
+     /// The same for a type with unknowns of the code: `vars` says what each can be.
+@@ -885,7 +860,7 @@ impl<'a> Impls<'a> {
+         &self,
+         site: &CodeSite<'a>,
+         (ty, vars): (&Ty, &[VarKind]),
+-        name: MethodName<'_>,
++        name: &str,
+         args: &[Arg],
+     ) -> Found<Answer<Candidates, Doubt>> {
+         let found = self.or_unstable(|has_unstable| {
+@@ -1106,7 +1081,7 @@ impl<'a> Impls<'a> {
+         args: &[Arg],
+     ) -> Found<Answer<Candidates, Doubt>> {
+         let found = self.or_unstable(|has_unstable| {
+-            let search = Search::new(name.into(), args, true);
++            let search = Search::new(name, args, true);
+             self.item_among(
+                 site,
+                 ty,
+@@ -1287,7 +1262,7 @@ impl<'a> Impls<'a> {
+         if is_open {
+             return Ok(false);
+         }
+-        let in_path = Search::new(search.name.into(), search.args, true);
++        let in_path = Search::new(search.name, search.args, true);
+         for candidate in candidates {
+             if matches!(candidate, Candidate::Inherent(..))
+                 && let Some(fit) = self.fits(solver, candidate, own, &[], &in_path)?
+@@ -1880,11 +1855,7 @@ impl<'a> Impls<'a> {
+             }
+             TraitMethod::Std(id, at) => {
+                 let known = self.links.known;
+-                // As in rustc, whoever has written the name decides, and not the crate that has the call
+-                // (`method_name.span.edition()` in `rustc_hir_typeck/src/method/probe.rs`).
+-                let edition = search.edition;
+-                let edition = edition.unwrap_or_else(|| edition_of(self.scopes.edition()));
+-                if !search.is_path && known.is_hidden(id, own, edition) {
++                if !search.is_path && known.is_hidden(id, own, self.scopes.edition()) {
+                     return Ok(None);
+                 }
+                 let item = StdItem::OfTrait(id, at as u32);
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+index 64cd19c4f..7a0b3343d 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+@@ -16,8 +16,8 @@ use ploke_mbe::BuiltValue;
+ 
+ use super::super::super::impls::{
+     self, Arg, AssocOf, Called, Candidates, CodeSite, Const, ConstAt, Doubt, FieldLookup, Impls,
+-    Kind, MethodName, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey,
+-    Types, VarKind,
++    Kind, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey, Types,
++    VarKind,
+ };
+ use super::names::Constructor;
+ use super::*;
+@@ -467,11 +467,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+                     let name = self.code.text(self.code[id].name);
+                     let args = self.meant.args.get(&id);
+                     let args = args.map_or(&[][..], |args| &args[..]);
+-                    let asked = MethodName {
+-                        text: name,
+-                        edition: self.code[id].edition,
+-                    };
+-                    let later = self.impls.method(&site, &of, asked, args)?;
++                    let later = self.impls.method(&site, &of, name, args)?;
+                     if let (Answer::All(own), Answer::All(later)) = (&found, &later)
+                         && let (Some(own), Some(later)) = (own.meant(), later.meant())
+                         && own.declared != later.declared
+@@ -1244,10 +1240,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         let call = &self.code[id];
+         let of = self.free(call.of)?;
+         let of = self.known_deep(of)?;
+-        let name = MethodName {
+-            text: self.code.text(call.name),
+-            edition: call.edition,
+-        };
++        let name = self.code.text(call.name);
+         let args = meant.args.get(&id).map_or(&[][..], |args| &args[..]);
+         let is_number = self.is_number(of);
+         let (found, callee) = match self.is_unknown(of) && !is_number {
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+index a0dc4abef..e0b21a2f8 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+@@ -1146,7 +1146,7 @@ impl<'a> Typing<'_, 'a, '_> {
+     pub(super) fn method_for(
+         &mut self,
+         of: TyAt,
+-        name: MethodName<'_>,
++        name: &str,
+         args: &[Arg],
+     ) -> Found<(Answer<Candidates, Doubt>, Option<Callee>)> {
+         let (tree, mut question) = self.question(of);

@@ -1,0 +1,4 @@
+# gaps of the calls that were certain in $a and are not in $b, by the set of the kinds of gaps
+my ($a,$b)=@ARGV; my %x; open F,$a; while(<F>){ if(/^(.*?\) \d+\.\.\d+ (?:Call|MethodCall) .*?) (All\(.*|AtLeast.*)$/){ push @{$x{$1}},$2 } } close F; open F,$b; my(%g,%n);
+while(<F>){ next unless /^(.*?\) \d+\.\.\d+ (Call|MethodCall) (.*?)) ((?:All|AtLeast)\(.*)$/; my($k,$kind,$p,$n)=($1,$2,$3,$4); my $o=shift @{$x{$k}||[]}; next unless defined $o && $o=~/^All/ && $n=~/^At/; my ($gs)=$n=~/gaps: \[(.*)\]/; my %s; for($gs=~/"([^"]*)"/g){ s/(methods of|which type\?|has more:|package|name) .*/$1/; $s{$_}++ } $s{SwitchedOff}++ if $gs=~/SwitchedOff/; my $key=join(" + ",sort keys %s); $g{$key}++; $n{$key}{$p}++ }
+for(sort{$g{$b}<=>$g{$a}}keys %g){ my $t=$n{$_}; my @n=sort{$t->{$b}<=>$t->{$a}}keys %$t; printf "%6d %s [%s]\n",$g{$_},$_,join(", ",map{"$_ $t->{$_}"}@n[0..($#n<6?$#n:6)]) }

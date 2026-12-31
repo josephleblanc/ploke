@@ -1,0 +1,1666 @@
+diff --git a/crates/ingest/ploke-transform/src/schema/data_format.rs b/crates/ingest/ploke-transform/src/schema/data_format.rs
+index 3dfcdd685..9f0b68e99 100644
+--- a/crates/ingest/ploke-transform/src/schema/data_format.rs
++++ b/crates/ingest/ploke-transform/src/schema/data_format.rs
+@@ -32,9 +32,6 @@ const FORMATS: &[&str] = &[
+     "3369da91-cfed-528d-9e0a-9e95f136cb23",
+     // Types in code can come from other packages: `signatures`, `typed_with`, `exported_member`
+     "6ba7c215-dd94-56b6-8b00-671c3399a0c4",
+-    // What calls of methods, operators and `Drop` lead to, by the types in the code; a call into `std` has the item there. Open is
+-    // what an item under an attribute macro says, and what a file that is switched off has.
+-    "0c828073-9b66-534c-8132-a3c032786eb1",
+ ];
+ 
+ /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.
+diff --git a/crates/ingest/syn_parser/src/resolve/impls.rs b/crates/ingest/syn_parser/src/resolve/impls.rs
+index 7615ca5f5..06efb4e9e 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls.rs
+@@ -24,9 +24,8 @@ use crate::{
+         nodes::{
+             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
+             FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
+-            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
+-            OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId,
+-            TypeDefNode,
++            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId,
++            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
+         },
+         relations::{SyntacticRelation, TypeRelation},
+         types::{GenericParamKind, TypeNode},
+@@ -225,7 +224,7 @@ pub enum Proof {
+ struct Unread {
+     /// Each with its package, as in `Links::packages`.
+     calls: Vec<(usize, MacroCallNodeId)>,
+-    /// Derives and attributes on a struct, enum, union or trait.
++    /// Those of `#[derive(..)]`, and attributes, are taken to be about their item only.
+     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
+     /// Those in an impl or on it, which can give it more methods.
+     in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
+@@ -345,15 +344,6 @@ fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
+     }
+ }
+ 
+-fn node_id(id: OrdinaryTypeDefId) -> AnyNodeId {
+-    match id {
+-        OrdinaryTypeDefId::Struct(id) => id.into(),
+-        OrdinaryTypeDefId::Enum(id) => id.into(),
+-        OrdinaryTypeDefId::Union(id) => id.into(),
+-        OrdinaryTypeDefId::TypeAlias(id) => id.into(),
+-    }
+-}
+-
+ impl<'a> Links<'a> {
+     fn new(known: &'a known::Known) -> Self {
+         Self {
+@@ -367,7 +357,6 @@ impl<'a> Links<'a> {
+             assoc_homes: HashMap::new(),
+             packages: HashMap::new(),
+             by_script: HashSet::new(),
+-            changed: HashMap::new(),
+             types_outside: HashSet::new(),
+             known,
+         }
+@@ -404,51 +393,6 @@ impl<'a> Links<'a> {
+             .extend(graph.impls().iter().map(|n| (n.id, n)));
+     }
+ 
+-    /// Fills [`Links::changed`]: the items under the attributes of `graph`, and what is in them.
+-    fn add_changed(&mut self, graph: &ParsedCodeGraph, trees: &[&ModuleTree]) {
+-        let mut next = Vec::new();
+-        for call in graph.macro_calls() {
+-            if let (Some(on), CallOutcome::Gap(_)) = (call.place.attribute_on(), &call.outcome) {
+-                next.push((on.as_any(), call.id));
+-            }
+-        }
+-        if next.is_empty() {
+-            return;
+-        }
+-        let mut inside: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
+-        for relation in trees.iter().flat_map(|tree| tree.tree_relations()) {
+-            let (home, item) = match *relation.rel() {
+-                SyntacticRelation::Contains { source, target } => {
+-                    (source.as_any(), target.as_any())
+-                }
+-                SyntacticRelation::ResolvesToDefinition { source, target }
+-                | SyntacticRelation::CustomPath { source, target } => {
+-                    (source.into(), target.into())
+-                }
+-                SyntacticRelation::InitializerItem { source, target } => {
+-                    (source.as_any(), target.as_any())
+-                }
+-                SyntacticRelation::ImplAssociatedItem { source, target } => {
+-                    (source.into(), target.as_any())
+-                }
+-                SyntacticRelation::TraitAssociatedItem { source, target } => {
+-                    (source.into(), target.as_any())
+-                }
+-                _ => continue,
+-            };
+-            inside.entry(home).or_default().push(item);
+-        }
+-        // Another target of the package can have marked an item without what this one has in it.
+-        let mut seen = HashSet::new();
+-        while let Some((item, call)) = next.pop() {
+-            if seen.insert(item) {
+-                self.changed.entry(item).or_insert(call);
+-                let items = inside.get(&item).into_iter().flatten();
+-                next.extend(items.map(|item| (*item, call)));
+-            }
+-        }
+-    }
+-
+     /// `x: Bytes` says that the name is that of a type, so a `use` of it brings no trait. Before edition 2021 it could
+     /// also stand for `dyn Bytes`.
+     fn add_types_outside(&mut self, target: &Target<'a>) {
+@@ -873,7 +817,6 @@ impl<'a> Impls<'a> {
+             scopes.add(&target.scopes, &others);
+             links.add_links(&target.report, &others)?;
+             links.add_types_outside(target);
+-            links.add_changed(member.graph, &target.scopes.trees);
+             if !graphs
+                 .iter()
+                 .any(|graph| std::ptr::eq(*graph, member.graph))
+@@ -953,11 +896,9 @@ impl<'a> Impls<'a> {
+                     .iter()
+                     .any(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }));
+                 if let (Some(id), false) = (given.type_id, has_values) {
+-                    let place = impls.links.in_item(place.clone(), given.id);
+                     assoc.insert(given.name.clone(), impls.links.lower(id, &place)?);
+                 }
+             }
+-            let place = place.from_inside();
+             let def = ImplDef {
+                 key: ImplKey::Own(node.id),
+                 lives: impls.links.lives_of_impl(node, &place)?,
+@@ -991,19 +932,15 @@ impl<'a> Impls<'a> {
+             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
+                 continue;
+             }
+-            // A derive or an attribute can put any item beside its own, just as `name!` can. That is not counted yet: the programs
+-            // in `KNOWN_HOLES` of `check-reach`.
+             let owner = match call.place {
+                 CallPlace::Items(owner) => owner,
+                 CallPlace::Type { .. } => continue,
+                 CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on, .. } => {
+-                    // What the item says is in [`Links::changed`]. This is what there can be more of.
+                     match on {
+                         Some(AttributeInputId::Impl(id)) => {
+                             impls.unread.in_impls.insert(id, call.id);
+                             continue;
+                         }
+-                        // Impls that `Drop` and `Send` ask for, those of the trait, and fields
+                         Some(
+                             AttributeInputId::Struct(_)
+                             | AttributeInputId::Enum(_)
+@@ -1014,31 +951,9 @@ impl<'a> Impls<'a> {
+                             impls.unread.on_items.entry(item).or_default().push(call.id);
+                             continue;
+                         }
+-                        // The impl can get more items.
+-                        Some(
+-                            AttributeInputId::Method(_)
+-                            | AttributeInputId::AssocConst(_)
+-                            | AttributeInputId::AssocType(_),
+-                        ) => {
+-                            if let MacroCallOwner::Impl(id) = owner {
+-                                impls.unread.in_impls.insert(id, call.id);
+-                            }
+-                            continue;
+-                        }
+-                        // Its parameters, what it gives and what it asks
+-                        Some(AttributeInputId::Function(_))
+-                        // What it stands for
+-                        | Some(AttributeInputId::TypeAlias(_))
+-                        // Its type. Nobody reads the value: `[u8; N]` is the same type as itself, and whether it is one with
+-                        // another length is a doubt.
+-                        | Some(AttributeInputId::Const(_) | AttributeInputId::Static(_))
+-                        // Its names: `ModuleNames` and the scopes of `macro_rules!` do not link them. An `extern crate` is an
+-                        // import too.
+-                        | Some(AttributeInputId::Import(_) | AttributeInputId::Macro(_)) => continue,
+-                        // Everything in it
+-                        Some(AttributeInputId::Module(_))
+-                        // An `extern` block, another macro call, or an item whose name occurs twice: no node, so no link
+-                        | None => owner,
++                        None | Some(AttributeInputId::Module(_)) => owner,
++                        // An attribute on a function or a method, such as `#[instrument]`
++                        Some(_) => continue,
+                     }
+                 }
+             };
+@@ -1250,7 +1165,13 @@ impl<'a> Impls<'a> {
+     }
+ 
+     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
+-        let own = self.unread.on_items.get(&node_id(id));
++        let id = match id {
++            OrdinaryTypeDefId::Struct(id) => id.into(),
++            OrdinaryTypeDefId::Enum(id) => id.into(),
++            OrdinaryTypeDefId::Union(id) => id.into(),
++            OrdinaryTypeDefId::TypeAlias(id) => AnyNodeId::from(id),
++        };
++        let own = self.unread.on_items.get(&id);
+         own.into_iter().flatten().copied()
+     }
+ 
+@@ -1271,18 +1192,10 @@ impl<'a> Impls<'a> {
+         };
+         let node = self.links.trait_node(id)?;
+         let given = node.assoc_types.iter().find(|own| own.name == name);
+-        let place = self.links.in_trait(id)?;
+-        let place = match given {
+-            Some(given) => self.links.in_item(place, given.id),
+-            None => place,
+-        };
+-        if let Some(made) = place.made_type() {
+-            return Ok(Some(made));
+-        }
+         let Some(default) = given.and_then(|own| own.type_id) else {
+             return Ok(None);
+         };
+-        let ty = self.links.lower(default, &place)?;
++        let ty = self.links.lower(default, &self.links.in_trait(id)?)?;
+         let put = self.links.trait_values(id, &of_trait.args, subject)?;
+         Ok(Some(ty.replace(&put)))
+     }
+@@ -1501,7 +1414,7 @@ impl<'a> Impls<'a> {
+         let id = match id {
+             Some(OpenId::Written(id)) => id,
+             Some(OpenId::Std(id)) => return self.links.known.gap(id).clone(),
+-            Some(OpenId::Code(_) | OpenId::Unread | OpenId::Macro(_)) | None => return Gap::Form,
++            Some(OpenId::Code(_) | OpenId::Unread) | None => return Gap::Form,
+         };
+         if let Some(missed) = self.links.unlinked.get(&id) {
+             return Gap::Name(missed.path.join("::"), missed.cause.label().to_string());
+@@ -1520,7 +1433,6 @@ impl<'a> Impls<'a> {
+         };
+         match doubt {
+             Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
+-            Doubt::Type(Some(OpenId::Macro(_))) => "macro call".to_string(),
+             Doubt::Type(Some(id)) if self.links.is_by_script_at(Some(*id)) => {
+                 "type that the build script decides".to_string()
+             }
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/make.rs b/crates/ingest/syn_parser/src/resolve/impls/known/make.rs
+index b4dbcf5de..876c5dd73 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/make.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/make.rs
+@@ -590,11 +590,6 @@ impl<'i, 'a> Maker<'i, 'a> {
+                 Goal::Has(ty, of) => Goal::Has(self.ty(ty)?, self.trait_ref(of)?),
+                 Goal::Equal(of, ty) => Goal::Equal(self.assoc(of)?, self.ty(ty)?),
+                 Goal::Unknown(Doubt::Type(id)) => Goal::Unknown(Doubt::Type(Some(self.open(*id)))),
+-                // What an item asks that an attribute macro gets.
+-                Goal::Unknown(Doubt::Macro(id)) => {
+-                    let id = self.open(Some(OpenId::Macro(*id)));
+-                    Goal::Unknown(Doubt::Type(Some(id)))
+-                }
+                 Goal::Unknown(doubt) => {
+                     return Err(internal(format!("a bound with {doubt:?} in the source")));
+                 }
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs b/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs
+index c11a6c747..04c3ceae0 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs
+@@ -27,8 +27,7 @@ use super::{
+ use crate::{
+     error::SynParserError,
+     parser::nodes::{
+-        AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId,
+-        TraitNodeId,
++        AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, OrdinaryTypeDefId, TraitNodeId,
+     },
+     resolve::unresolved::BUILTIN_TYPES,
+ };
+@@ -633,7 +632,6 @@ never_stored!(
+     AnyTypeId,
+     GenericParamNodeId,
+     ImplNodeId,
+-    MacroCallNodeId,
+     OrdinaryTypeDefId,
+     TraitNodeId
+ );
+@@ -685,7 +683,7 @@ stored!(enum TraitKey { 0 = Own(id), 1 = Std(id), 2 = Outside { path }, 3 = Unna
+ stored!(enum ParamKey { 0 = Own(id), 1 = Std(number), 2 = SelfOf(key), 3 = Object });
+ stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
+ stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });
+-stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id), 3 = Unread, 4 = Macro(id) });
++stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id), 3 = Unread });
+ stored!(enum Gap { 0 = Name(name, why), 1 = Macro(name), 2 = Form });
+ stored!(enum Ty {
+     0 = Item(key, args),
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs b/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs
+index ebe6ca59a..3ec42afaa 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs
+@@ -35,10 +35,7 @@ const NOISY: &str = "
+     #[macro_export]
+     macro_rules! quiet { () => {} }
+     absent::make!();
+-    pub struct Loud;
+-    impl Loud { #[gone::swap] pub fn own(&self) -> u8 { 1 } }
+-    #[gone::swap] pub trait Dim: Clone { type Out: Clone; fn dim(&self) -> u8 { 1 } }
+-    #[gone::swap] pub type Same = Loud;";
++    pub struct Loud;";
+ /// All that it depends on is known, and that is nothing.
+ const STILL: &str = "
+     absent::make!();
+@@ -269,17 +266,6 @@ fn a_method_of_another_package_is_found() {
+     );
+ }
+ 
+-/// What an item says that an attribute macro gets is open in the record of its package too.
+-#[test]
+-fn what_an_attribute_macro_gets_is_open_in_another_package() {
+-    let types = ["noisy::Same", "noisy::Loud"];
+-    with_packages("", &types, |impls, types| {
+-        assert!(matches!(types[0], Ty::Open(_)), "{:?}", types[0]);
+-        let found = given(impls, &types[1..], &["own"]);
+-        assert!(found[0].starts_with('?'), "{found:?}");
+-    });
+-}
+-
+ /// rustc takes this, and only inside of the impl.
+ #[test]
+ fn the_trait_of_an_impl_is_imported_in_it() {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/lower.rs b/crates/ingest/syn_parser/src/resolve/impls/lower.rs
+index 2a35b2fce..78312efef 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/lower.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/lower.rs
+@@ -16,10 +16,9 @@ use crate::{
+     error::SynParserError,
+     parser::{
+         nodes::{
+-            AnyNodeId, AnyTypeId, AssocTypeNode, AssocTypeNodeId, FunctionNode, GenericParamNodeId,
+-            ImplNode, ImplNodeId, MacroCallNodeId, MethodNode, OrdinaryTypeDefId,
+-            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitNode, TraitNodeId,
+-            TraitRefId, TypeDefNode,
++            AnyTypeId, AssocTypeNodeId, GenericParamNodeId, ImplNode, ImplNodeId,
++            OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
++            TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
+         },
+         type_nodes::{
+             AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs,
+@@ -84,8 +83,6 @@ pub(super) struct Place<'a> {
+     asked: Asked,
+     /// Of [`Links::by_script`], those that a name stands for here.
+     are_there: Vec<OrdinaryTypeDefId>,
+-    /// The attribute macro that gets what is written here. It can make something else of it.
+-    changed: Option<MacroCallNodeId>,
+ }
+ 
+ /// A struct, enum or union of [`Links::by_script`], and where a header names it.
+@@ -100,22 +97,9 @@ impl<'a> Place<'a> {
+             has_lives: false,
+             asked: Asked::default(),
+             are_there: Vec::new(),
+-            changed: None,
+         }
+     }
+ 
+-    /// The same place for the code in it, which is read as it is written: the call of the macro is on the item, for
+-    /// everything in it.
+-    pub(super) fn from_inside(mut self) -> Self {
+-        self.changed = None;
+-        self
+-    }
+-
+-    /// The type of whatever is written here, if a macro can change it.
+-    pub(super) fn made_type(&self) -> Option<Ty> {
+-        self.changed.map(|call| Ty::Open(Some(OpenId::Macro(call))))
+-    }
+-
+     pub(super) fn params(&self) -> impl Iterator<Item = &'a GenericParamNode> {
+         self.asks.iter().flat_map(|asks| asks.params)
+     }
+@@ -157,9 +141,6 @@ pub(super) struct Links<'a> {
+     pub(super) packages: HashMap<crate::parser::nodes::AnyNodeId, usize>,
+     /// Types that only the build script says are there, if nobody knows what it said.
+     pub(super) by_script: HashSet<OrdinaryTypeDefId>,
+-    /// What attribute macros get, with all that is in it. rustc hands the macro the tokens of the item and forgets them
+-    /// (`rustc_expand/src/expand.rs`), so nobody else knows what the item says.
+-    pub(super) changed: HashMap<AnyNodeId, MacroCallNodeId>,
+     /// Paths in other packages that are used as types.
+     pub(super) types_outside: HashSet<Vec<String>>,
+     pub(super) known: &'a Known,
+@@ -276,7 +257,6 @@ impl<'a> Links<'a> {
+             place.self_type = Some(Ty::Item(TypeKey::Own(id), own_args(params_of(node))));
+             place.has_lives = has_lifetime(params_of(node));
+         }
+-        place.changed = self.changed.get(&super::node_id(id)).copied();
+         Ok(place)
+     }
+ 
+@@ -293,7 +273,6 @@ impl<'a> Links<'a> {
+                 false => Lives::NONE,
+             },
+         });
+-        place.changed = self.changed.get(&id.into()).copied();
+         Ok(place)
+     }
+ 
+@@ -318,31 +297,9 @@ impl<'a> Links<'a> {
+         place
+             .are_there
+             .retain(|id| open.iter().all(|(other, _)| id != other));
+-        // Not so for the header: what leads to an item of the impl leads to the call of the macro too.
+-        place.changed = self.changed.get(&node.id.into()).copied();
+         Ok(place)
+     }
+ 
+-    pub(super) fn in_function(&self, node: &'a FunctionNode) -> Place<'a> {
+-        let mut place = Place::of(&node.generic_params, &node.where_predicates);
+-        place.changed = self.changed.get(&node.id.into()).copied();
+-        place
+-    }
+-
+-    /// `home` is the place in the impl or trait around the method.
+-    pub(super) fn in_method(&self, home: Place<'a>, node: &'a MethodNode) -> Place<'a> {
+-        self.in_item(
+-            home.with(&node.generic_params, &node.where_predicates),
+-            node.id,
+-        )
+-    }
+-
+-    /// `home` is the place in the impl or trait around the item.
+-    pub(super) fn in_item(&self, home: Place<'a>, id: impl Into<AnyNodeId>) -> Place<'a> {
+-        let changed = self.changed.get(&id.into()).copied();
+-        Place { changed, ..home }
+-    }
+-
+     /// The types of [`Self::by_script`] that the header names, not through an alias. A struct with the name is a type of its
+     /// own, so whatever is said of this one cannot be wrong where there is another one instead.
+     fn by_script_in(&self, node: &ImplNode) -> Vec<IfThere> {
+@@ -410,9 +367,6 @@ impl<'a> Links<'a> {
+ 
+     /// The type written as `id` in `place`.
+     pub(super) fn lower(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
+-        if let Some(made) = place.made_type() {
+-            return Ok(made);
+-        }
+         let any = AnyTypeId::from(id);
+         let lower = |id| self.lower(id, place);
+         let boxed = |id| lower(id).map(Box::new);
+@@ -581,15 +535,8 @@ impl<'a> Links<'a> {
+         let node = self.impl_nodes[&id];
+         let given = node.assoc_types.iter().find(|given| given.name == name);
+         let asked = place.asked.with(Question::Given(id, name.to_string()));
+-        match (given, asked) {
+-            (
+-                Some(AssocTypeNode {
+-                    id: of,
+-                    type_id: Some(id),
+-                    ..
+-                }),
+-                Some(asked),
+-            ) => self.lower(*id, &self.in_item(self.in_impl_for(node, &asked)?, *of)),
++        match (given.and_then(|given| given.type_id), asked) {
++            (Some(id), Some(asked)) => self.lower(id, &self.in_impl_for(node, &asked)?),
+             _ => Ok(Ty::Open(Some(any.into()))),
+         }
+     }
+@@ -879,9 +826,6 @@ impl<'a> Links<'a> {
+             TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(Vec::new()),
+         };
+         let place = self.in_trait(id)?;
+-        if let Some(call) = place.changed {
+-            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+-        }
+         let own = place.self_type.clone().expect("a trait has a `Self`");
+         let mut goals = Vec::new();
+         for bound in self.bounds_above(id)? {
+@@ -931,14 +875,6 @@ impl<'a> Links<'a> {
+     pub(super) fn bounds_of_assoc(&self, id: TraitNodeId, name: &str) -> Lowered<Vec<Goal>> {
+         let node = self.trait_node(id)?;
+         let place = self.in_trait(id)?;
+-        let own = node.assoc_types.iter().find(|own| own.name == name);
+-        let place = match own {
+-            Some(own) => self.in_item(place, own.id),
+-            None => place,
+-        };
+-        if let Some(call) = place.changed {
+-            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+-        }
+         let marker = Ty::Param(ParamKey::Object);
+         let bounds = node.associated_type_bounds.iter();
+         let bounds = bounds.filter(|bound| bound.associated_type_name == name);
+@@ -1155,9 +1091,6 @@ impl<'a> Links<'a> {
+ 
+     /// Everything that the items around `place` ask.
+     pub(super) fn asked_in(&self, place: &Place<'a>) -> Lowered<Vec<Goal>> {
+-        if let Some(call) = place.changed {
+-            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+-        }
+         let mut goals = Vec::new();
+         for asks in &place.asks {
+             goals.extend(self.asked_by(asks, place)?);
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/methods.rs b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+index ab0314bbb..d1df623e4 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/methods.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+@@ -17,7 +17,7 @@ use super::{
+     By, Choice, ImplKey, Impls, VarKind,
+     known::{Known, StdItem},
+     lives::Lives,
+-    lower::{Place, internal, own_args},
++    lower::{Asks, Place, internal, own_args},
+     solve::{AssocValue, Eval, Solver, is_const_var},
+     ty::{
+         self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
+@@ -650,12 +650,12 @@ impl<'a> Impls<'a> {
+             CodeOwner::Method(id) => {
+                 let node = self.method_node(id)?;
+                 let home = self.methods.owners[&AssocId::Method(id)];
+-                (self.in_method(home, node)?.from_inside(), home.item())
++                (self.in_method(home, node)?, home.item())
+             }
+             CodeOwner::AssocConst(id) => {
+                 let home = self.methods.owners.get(&AssocId::Const(id)).copied();
+                 let home = home.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
+-                (self.in_home(home)?.from_inside(), home.item())
++                (self.in_home(home)?, home.item())
+             }
+             CodeOwner::Item(id) => (Place::of(&[], &[]), id.as_any()),
+             CodeOwner::Inside(id) => (Place::of(&[], &[]), PrimaryNodeId::from(id).as_any()),
+@@ -824,7 +824,13 @@ impl<'a> Impls<'a> {
+     }
+ 
+     pub(super) fn in_method(&self, home: Home, node: &'a MethodNode) -> Found<Place<'a>> {
+-        Ok(self.links.in_method(self.in_home(home)?, node))
++        let mut place = self.in_home(home)?;
++        let asks = Asks {
++            params: &node.generic_params,
++            predicates: &node.where_predicates,
++        };
++        place.asks.insert(0, asks);
++        Ok(place)
+     }
+ 
+     /// `ty`, `*ty` and so on. The last one can be a slice instead of an array, which no `*` makes.
+@@ -2161,8 +2167,7 @@ impl<'a> Impls<'a> {
+         let node = match node {
+             AssocNode::Method(node) => node,
+             AssocNode::Const(node) => {
+-                let place = self.links.in_item(self.in_home(home)?, node.id);
+-                let ty = self.links.lower(node.type_id, &place)?;
++                let ty = self.links.lower(node.type_id, &self.in_home(home)?)?;
+                 return Ok(Written {
+                     receiver: None,
+                     output: ty,
+@@ -2172,13 +2177,10 @@ impl<'a> Impls<'a> {
+         };
+         let place = self.in_method(home, node)?;
+         let receiver = node.parameters.iter().find(|param| param.is_self);
+-        // The method that this leads to has the call of the macro.
+-        let inside = place.clone().from_inside();
+-        let receiver = receiver.map(|param| self.links.lower(param.type_id, &inside));
++        let receiver = receiver.map(|param| self.links.lower(param.type_id, &place));
+         let (output, is_async) = (node.return_type, node.header.is_async);
+         let output = self.output_of(node.id.into(), &place, output, is_async)?;
+-        let is_open = output.any(&mut |part| matches!(part, Ty::Open(_)));
+-        let asks = match is_open && place.made_type().is_none() {
++        let asks = match output.any(&mut |part| matches!(part, Ty::Open(_))) {
+             true => self.links.asked_by(&place.asks[0], &place)?,
+             false => Vec::new(),
+         };
+@@ -2214,9 +2216,6 @@ impl<'a> Impls<'a> {
+         output: Option<OrdinaryTypeUseId>,
+         is_async: bool,
+     ) -> Found<Ty> {
+-        if let Some(made) = place.made_type() {
+-            return Ok(made);
+-        }
+         let ty = match output {
+             Some(id) => self.links.lower(id, place)?,
+             None => Ty::unit(),
+@@ -2321,6 +2320,13 @@ impl<'a> Impls<'a> {
+         Ok((self.methods.owners[&id], node))
+     }
+ 
++    /// What the method gives, or the type of the const, as it is written.
++    pub(super) fn declared_type(&self, id: AssocId) -> Found<Ty> {
++        let (home, node) = self.item_node(id)?;
++        let ty = self.written_signature(home, node)?.output;
++        Ok(ty)
++    }
++
+     /// What `f::<args>()` gives.
+     pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Ty, Doubt>> {
+         let output = self.function_output_among(id, args)?;
+@@ -2329,7 +2335,7 @@ impl<'a> Impls<'a> {
+ 
+     pub(super) fn function_output_among(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
+         let node = self.function_node(id)?;
+-        let place = self.links.in_function(node);
++        let place = Place::of(&node.generic_params, &node.where_predicates);
+         let output = self.output_of(
+             node.id.into(),
+             &place,
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/scheme.rs b/crates/ingest/syn_parser/src/resolve/impls/scheme.rs
+index d8bc7b6fc..3acf68371 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/scheme.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/scheme.rs
+@@ -8,6 +8,7 @@ use std::sync::{Arc, RwLock};
+ use super::{
+     known::StdItem,
+     lives::Lives,
++    lower::Place,
+     methods::{AssocNode, Found, Home},
+     ty::{self, Arg, Goal, Leaf, PackageId, ParamKey, TraitKey, TraitRef, Ty},
+     *,
+@@ -188,7 +189,7 @@ impl<'a> Impls<'a> {
+ 
+     fn declared_function(&self, id: FunctionNodeId) -> Found<Scheme> {
+         let node = self.function_node(id)?;
+-        let place = self.links.in_function(node);
++        let place = Place::of(&node.generic_params, &node.where_predicates);
+         let inputs = node.parameters.iter();
+         let inputs = inputs.map(|param| self.links.lower(param.type_id, &place));
+         let is_async = node.header.is_async;
+@@ -214,10 +215,7 @@ impl<'a> Impls<'a> {
+             AssocNode::Method(node) => {
+                 (self.in_method(home, node)?, own_args(&node.generic_params))
+             }
+-            AssocNode::Const(node) => {
+-                let place = self.links.in_item(self.in_home(home)?, node.id);
+-                (place, Vec::new())
+-            }
++            AssocNode::Const(_) => (self.in_home(home)?, Vec::new()),
+         };
+         let mut asks = self.links.asked_in(&place)?;
+         let (around, of_trait) = match home {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/ty.rs b/crates/ingest/syn_parser/src/resolve/impls/ty.rs
+index b9601e234..a40c09290 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/ty.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/ty.rs
+@@ -132,8 +132,6 @@ pub enum OpenId {
+     Std(StdId),
+     /// Words in the code of a body whose type is not read, such as `fn(u8)`.
+     Unread,
+-    /// What an item says that this attribute macro gets.
+-    Macro(MacroCallNodeId),
+ }
+ 
+ impl From<AnyTypeId> for OpenId {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/values.rs b/crates/ingest/syn_parser/src/resolve/impls/values.rs
+index 52a8c27e3..889e40ad4 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/values.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/values.rs
+@@ -3,7 +3,7 @@
+ use ploke_core::Answer;
+ 
+ use super::{
+-    methods::{AssocNode, Found},
++    methods::Found,
+     solve::Solver,
+     ty::{self, Arg, Ty, TypeKey},
+     *,
+@@ -57,13 +57,12 @@ impl<'a> Impls<'a> {
+         let (place, inputs, output) = match owner {
+             CodeOwner::Function(id) => {
+                 let node = self.function_node(id)?;
+-                let place = self.links.in_function(node).from_inside();
++                let place = Place::of(&node.generic_params, &node.where_predicates);
+                 (place, &node.parameters, node.return_type)
+             }
+             CodeOwner::Method(id) => {
+                 let node = self.method_node(id)?;
+-                let place = self.around_method(id)?.from_inside();
+-                (place, &node.parameters, node.return_type)
++                (self.around_method(id)?, &node.parameters, node.return_type)
+             }
+             CodeOwner::AssocConst(_) | CodeOwner::Item(_) | CodeOwner::Inside(_) => {
+                 return Ok(None);
+@@ -84,30 +83,16 @@ impl<'a> Impls<'a> {
+ 
+     /// The type of the constant of an impl or trait, for its own code.
+     pub fn assoc_const_type(&self, site: &CodeSite<'a>, id: AssocConstNodeId) -> Found<Ty> {
+-        let (home, node) = self.item_node(AssocId::Const(id))?;
+-        let AssocNode::Const(node) = node else {
+-            return Err(internal(format!("{id} is not a const")));
+-        };
+-        let ty = self
+-            .links
+-            .lower(node.type_id, &self.in_home(home)?.from_inside())?;
++        let ty = self.declared_type(AssocId::Const(id))?;
+         self.as_written(&mut Solver::new(self, site.known()), &ty)
+     }
+ 
+-    /// The type written as `id` where no parameter can be named, as for a const or static, for its own code.
++    /// The type written as `id` where no parameter can be named, as for a const or static.
+     pub fn plain_type(&self, id: OrdinaryTypeUseId) -> Found<Ty> {
+         let ty = self.links.lower(id, &Place::of(&[], &[]))?;
+         self.as_written(&mut Solver::new(self, &[]), &ty)
+     }
+ 
+-    /// The type of the const or static `of`, written as `id`, for who uses it.
+-    pub fn type_of_value(&self, of: PrimaryNodeId, id: OrdinaryTypeUseId) -> Found<Ty> {
+-        match self.links.changed.get(&of.as_any()) {
+-            Some(call) => Ok(Ty::Open(Some(OpenId::Macro(*call)))),
+-            None => self.plain_type(id),
+-        }
+-    }
+-
+     /// The enum of `std` with `args`, and its variant, that `path` leads to.
+     pub fn variant_of_std(&self, path: &[String], args: Vec<Arg>) -> Option<(Ty, String)> {
+         let known = self.links.known;
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs
+index 78661ea45..405300577 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs
+@@ -1807,7 +1807,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
+ 
+     fn type_of_value(&self, id: PrimaryNodeId) -> Known<Result<Named, TypeGap>> {
+         let ty = self.names.values.types[&id];
+-        let ty = self.names.impls.type_of_value(id, ty)?;
++        let ty = self.names.impls.plain_type(ty)?;
+         Ok(Ok(Named::Is(ty)))
+     }
+ 
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+index 5aeb465fd..7938af3d5 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+@@ -385,7 +385,7 @@ impl<'a> Typing<'_, 'a, '_> {
+             Hole::Type(Ty::Open(Some(OpenId::Code(_)))) => None,
+             Hole::Type(Ty::Open(id)) => {
+                 let gap = match id {
+-                    Some(OpenId::Written(_) | OpenId::Std(_) | OpenId::Macro(_)) => {
++                    Some(OpenId::Written(_) | OpenId::Std(_)) => {
+                         TypeGap::doubted(self.impls, &[Doubt::Type(*id)])
+                     }
+                     _ => TypeGap::Written,
+diff --git a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs b/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs
+index 171fc81b1..140ecad35 100644
+--- a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs
++++ b/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs
+@@ -1385,96 +1385,3 @@ fn other() -> Box<Node<u8>> { let all = Vec::new(); let own = boxed(Node { of: n
+     ];
+     check_types(text, &expected);
+ }
+-
+-/// rustc gives the macro the tokens of the item and forgets them (`rustc_expand/src/expand.rs`). So what the item says is
+-/// known only without the attribute.
+-#[test]
+-fn what_an_item_under_an_attribute_macro_says_is_open() {
+-    let cases = [
+-        ("alias", "@ type L = Lamp;", "None::<L>", "Option<Lamp>"),
+-        (
+-            "around",
+-            "@ mod m { pub type L = crate::Lamp; }",
+-            "None::<m::L>",
+-            "Option<Lamp>",
+-        ),
+-        ("function", "@ fn f() -> Lamp { Lamp }", "f()", "Lamp"),
+-        ("no output", "@ fn f() {}", "f()", "()"),
+-        (
+-            "async",
+-            "@ async fn f() -> Lamp { Lamp }",
+-            "f().await",
+-            "Lamp",
+-        ),
+-        ("const", "@ const C: Lamp = Lamp;", "C", "Lamp"),
+-        ("static", "@ static C: &Lamp = &Lamp;", "C", "&Lamp"),
+-        ("field", "@ struct S { of: Lamp }", "any::<S>().of", "Lamp"),
+-        (
+-            "variant",
+-            "@ enum S { Of(Lamp) }",
+-            "match any::<S>() { S::Of(x) => x }",
+-            "Lamp",
+-        ),
+-        (
+-            "default",
+-            "struct G<T>(T); @ struct S<T = Lamp>(T);",
+-            "any::<S>().0",
+-            "Lamp",
+-        ),
+-        (
+-            "impl",
+-            "@ impl Lamp { fn f() -> Lamp { Lamp } }",
+-            "Lamp::f()",
+-            "Lamp",
+-        ),
+-        (
+-            "method",
+-            "impl Lamp { @ fn f(&self) -> Lamp { Lamp } }",
+-            "Lamp.f()",
+-            "Lamp",
+-        ),
+-        (
+-            "own const",
+-            "impl Lamp { @ const C: Lamp = Lamp; }",
+-            "Lamp::C",
+-            "Lamp",
+-        ),
+-        (
+-            "type of an impl",
+-            "trait Tr { type Out; } @ impl Tr for Lamp { type Out = Lamp; }",
+-            "None::<<Lamp as Tr>::Out>",
+-            "Option<Lamp>",
+-        ),
+-        (
+-            "own type",
+-            "trait Tr { type Out; } impl Tr for Lamp { @ type Out = Lamp; }",
+-            "None::<<Lamp as Tr>::Out>",
+-            "Option<Lamp>",
+-        ),
+-        (
+-            "trait",
+-            "@ trait Tr { fn f() -> Lamp { Lamp } } impl Tr for Lamp {}",
+-            "<Lamp as Tr>::f()",
+-            "Lamp",
+-        ),
+-    ];
+-    let mut wrong = Vec::new();
+-    for (name, items, value, known) in cases {
+-        for attribute in ["", "#[serde::other]"] {
+-            let items = items.replace('@', attribute);
+-            let text = format!(
+-                "#![allow(warnings)]\npub struct Lamp;\nfn any<T>() -> T {{ loop {{}} }}\n{items}\npub async fn go() {{ let a = {value}; }}"
+-            );
+-            let found = locals(&parse_in("2021", &text));
+-            let (_, ty) = found.iter().find(|(name, _)| name == "a").expect("`a`");
+-            let is_right = match attribute {
+-                "" => ty.replace("names::", "") == known,
+-                _ => ty.starts_with("? doubt"),
+-            };
+-            if !is_right {
+-                wrong.push(format!("{name} {attribute}: {ty}"));
+-            }
+-        }
+-    }
+-    assert!(wrong.is_empty(), "{wrong:#?}");
+-}
+diff --git a/tests/rustc_reach/fool.txt b/tests/rustc_reach/fool.txt
+index 970c188e1..1d8ecf5fc 100644
+--- a/tests/rustc_reach/fool.txt
++++ b/tests/rustc_reach/fool.txt
+@@ -1383,748 +1383,3 @@ fn main() { start() }
+ --- src/extra.rs
+ #![cfg(windows)]
+ pub fn go() {}
+-== attribute_on_an_alias
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } #[ext::swap(still, loud)] type L = still::L; fn start() { L::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_an_alias
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } #[ext::swap(still, loud)] mod m { pub type M = crate::still::L; } fn start() { m::M::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_const
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct Q<const N: usize>; impl Q<1> { fn go() {} } impl Q<2> { fn go() { door() } } #[ext::swap(1, 2)] const N: usize = 1; fn start() { Q::<N>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_length
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } impl Tr for [u8; 1] { fn go() {} } impl Tr for [u8; 2] { fn go() { door() } } #[ext::swap(1, 2)] const N: usize = 1; fn start() { <[u8; N] as Tr>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_a_const
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct Q<const N: usize>; impl Q<1> { fn go() {} } impl Q<2> { fn go() { door() } } #[ext::swap(1, 2)] mod m { pub const N: usize = 1; } fn start() { Q::<{ m::N }>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_static
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go(&self) {} } } mod loud { pub struct L; impl L { pub fn go(&self) { crate::door() } } } #[ext::swap(still, loud)] static T: still::L = still::L; fn start() { T.go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_function
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go(&self) {} } } mod loud { pub struct L; impl L { pub fn go(&self) { crate::door() } } } #[ext::swap(still, loud)] fn make() -> still::L { still::L } fn start() { make().go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub trait Up { fn go() {} } } mod loud { pub trait Up { fn go() { crate::door() } } } struct S; impl still::Up for S {} impl loud::Up for S {} #[ext::swap(still, loud)] trait Sub: still::Up {} impl Sub for S {} fn start<X: Sub>() { X::go() } fn main() { start::<S>() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_impl
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } trait Tr { type Out; } struct S; #[ext::swap(still, loud)] impl Tr for S { type Out = still::L; } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_header
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct AA; struct BB; trait Tr { fn go() {} } impl Tr for BB {} #[ext::swap(AA, BB)] impl AA { fn go() { door() } } fn start() { BB::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_assoc_type
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } trait Tr { type Out; } struct S; impl Tr for S { #[ext::swap(still, loud)] type Out = still::L; } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_default_type
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } struct G<X>(X); #[ext::swap(still, loud)] struct D<X = still::L>(X); impl D<still::L> { fn go() {} } impl D<loud::L> { fn go() { door() } } fn start() { <D>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_an_impl
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } pub trait Tr { type Out; } struct S; #[ext::swap(still, loud)] mod m { impl crate::Tr for crate::S { type Out = crate::still::L; } } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_method_that_hides_a_default
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go() {} fn other() {} } struct S; impl Tr for S { #[ext::swap(other, go)] fn other() { door() } } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_method_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; impl Tr for S { fn go() {} } impl S { #[ext::swap(other, go)] fn other() { door() } } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_impl_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; impl Tr for S { fn go() {} } #[ext::swap(other, go)] impl S { fn other() { door() } } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_impl_for_another_type
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct AA; struct BB; impl Tr for BB { fn go() {} } #[ext::swap(AA, BB)] impl AA { fn go() { door() } } fn start() { BB::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_supertrait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub trait Up { fn go() {} } } mod loud { pub trait Up { fn go() { crate::door() } } } struct S; impl still::Up for S {} impl loud::Up for S {} #[ext::swap(still, loud)] trait Sub: still::Up {} impl Sub for S {} fn start<X: Sub>(_x: X) { X::go() } fn main() { start(S) }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== derive_on_a_type_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } #[derive(ext::Add)] #[add("impl S { fn go() { crate::door() } }")] struct S; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_on_a_type_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } #[ext::add("impl S { fn go() { crate::door() } }")] struct S; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_on_a_function_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; #[ext::add("impl S { fn go() { crate::door() } }")] fn other() {} impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_that_makes_a_drop
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct S; #[ext::add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] fn other() {} fn start() { let _own = S; } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== derive_that_makes_a_drop
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct S; #[derive(ext::Add)] #[add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] struct Z; fn start() { let _own = S; } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== derive_that_makes_its_drop
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-#[derive(ext::Add)] #[add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] struct S; fn start() { let _own = S; } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== derive_that_hides_a_trait_elsewhere
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; #[derive(ext::Add)] #[add("impl S { fn go() { crate::door() } }")] struct Z; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_on_an_extern_crate
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app", "still_c", "loud_c"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+-still_c = { path = "../still_c" }
+-loud_c = { path = "../loud_c" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-#[ext::swap(still_c, loud_c)] extern crate still_c as c; fn start() { c::go() } fn main() { start() }
+---- still_c/Cargo.toml
+-[package]
+-name = "still_c"
+-version = "0.1.0"
+-edition = "2021"
+---- still_c/src/lib.rs
+-pub fn go() {}
+---- loud_c/Cargo.toml
+-[package]
+-name = "loud_c"
+-version = "0.1.0"
+-edition = "2021"
+---- loud_c/src/lib.rs
+-pub fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_an_alias_of_the_library
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/lib.rs
+-pub mod still { pub struct L; impl L { pub fn go() {} } } pub mod loud { pub struct L; impl L { pub fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); } } } #[ext::swap(still, loud)] pub mod m { pub type M = crate::still::L; }
+---- app/src/main.rs
+-fn start() { app::m::M::go() } fn main() { start() }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+diff --git a/tests/rustc_reach/fool_ran.txt b/tests/rustc_reach/fool_ran.txt
+index d26f8b128..21da066b5 100644
+--- a/tests/rustc_reach/fool_ran.txt
++++ b/tests/rustc_reach/fool_ran.txt
+@@ -97,30 +97,3 @@ attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start
+ switched_off_same_method	door	door; main; on_unix::<impl Cup>::take; start
+ switched_off_method_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
+ switched_off_module_of_one_name	door	door; main; other::extra::go; start
+-attribute_on_an_alias	door	door; loud::L::go; main; start
+-attribute_around_an_alias	door	door; loud::L::go; main; start
+-attribute_on_a_const	door	Q::<2>::go; door; main; start
+-attribute_on_a_length	door	<[u8; 2] as Tr>::go; door; main; start
+-attribute_around_a_const	door	Q::<2>::go; door; main; start
+-attribute_on_a_static	door	door; loud::L::go; main; start
+-attribute_on_a_function	door	door; loud::L::go; main; make; start
+-attribute_on_a_trait	door	<S as loud::Up>::go; door; main; start::<S>
+-attribute_on_an_impl	door	door; loud::L::go; main; start
+-attribute_on_a_header	door	BB::go; door; main; start
+-attribute_on_an_assoc_type	door	door; loud::L::go; main; start
+-attribute_on_a_default_type	door	D::go; door; main; start
+-attribute_around_an_impl	door	door; loud::L::go; main; start
+-attribute_on_a_method_that_hides_a_default	door	<S as Tr>::go; door; main; start
+-attribute_on_a_method_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_an_impl_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_an_impl_for_another_type	door	BB::go; door; main; start
+-attribute_on_a_supertrait	door	<S as loud::Up>::go; door; main; start::<S>
+-derive_on_a_type_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_a_type_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_a_function_that_hides_a_trait	door	S::go; door; main; start
+-attribute_that_makes_a_drop	door	<S as std::ops::Drop>::drop; door; main; start
+-derive_that_makes_a_drop	door	<S as std::ops::Drop>::drop; door; main; start
+-derive_that_makes_its_drop	door	<S as std::ops::Drop>::drop; door; main; start
+-derive_that_hides_a_trait_elsewhere	door	S::go; door; main; start
+-attribute_on_an_extern_crate	door	main; start
+-attribute_around_an_alias_of_the_library	door	main; start
+diff --git a/xtask/src/main.rs b/xtask/src/main.rs
+index c661d0d5c..7dbf866a0 100644
+--- a/xtask/src/main.rs
++++ b/xtask/src/main.rs
+@@ -267,7 +267,7 @@ fn print_usage() {
+     eprintln!(
+         "xtask helpers\n\
+          Usage: cargo xtask <command>\n\
+-         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n  make-std-record         Make that record from the component `rust-src`\n              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  clean-target            Delete from `target` what no build of ours uses any more\n  profile-ingest-help     Show detailed help for profile-ingest command"
++         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n  make-std-record         Make that record from the component `rust-src`\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n  make-std-record         Make that record from the component `rust-src`\n              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  clean-target            Delete from `target` what no build of ours uses any more\n  profile-ingest-help     Show detailed help for profile-ingest command"
+     );
+ }
+ 
+diff --git a/xtask/src/reach/programs.rs b/xtask/src/reach/programs.rs
+index 7a7aba298..33f402343 100644
+--- a/xtask/src/reach/programs.rs
++++ b/xtask/src/reach/programs.rs
+@@ -228,16 +228,6 @@ mod tests {
+         "asks_a_name_server",
+     ];
+ 
+-    /// They open the door and are cleared, which is wrong. A derive or attribute of a package can make an impl for any type,
+-    /// and that is not counted until ploke knows what the common ones make (R21 in `protection-gaps.md`). None may be added.
+-    const KNOWN_HOLES: [&str; 5] = [
+-        "attribute_on_a_method_that_hides_a_trait",
+-        "attribute_on_an_impl_that_hides_a_trait",
+-        "attribute_on_an_impl_for_another_type",
+-        "attribute_on_a_function_that_hides_a_trait",
+-        "derive_that_hides_a_trait_elsewhere",
+-    ];
+-
+     /// The one thing that this check must not do is to clear a program that opens the door.
+     #[test]
+     fn no_hidden_door_is_missed() {
+@@ -253,8 +243,9 @@ mod tests {
+                 }
+             }
+         }
+-        let holes = KNOWN_HOLES.map(|name| format!("{name}: MISSED"));
+-        let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
+-        assert_eq!(wrong, [&holes[..], &careful[..]].concat());
++        assert_eq!(
++            wrong,
++            TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"))
++        );
+     }
+ }

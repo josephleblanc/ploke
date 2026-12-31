@@ -1,0 +1,2 @@
+P=$(echo ~/.cargo/registry/src/*/petgraph-0.8.3); W=~/bin-drops/pgw; rm -rf $W; mkdir -p $W/target; cp -r $P $W/petgraph; printf '[workspace]\nmembers = ["petgraph"]\nresolver = "2"\n[workspace.package]\nversion = "0.1.0"\n' > $W/Cargo.toml; cp target/.rustc_info.json $W/target/
+for n in new noassoc; do DUMP=filter_map ~/bin-drops/sf-$n $W x 2>&1 | sed 's/ExprId([^)]*) //' > tmp_run/pg-$n.txt; done; wc -l tmp_run/pg-*.txt

@@ -1,0 +1,756 @@
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/ask.rs b/crates/ingest/syn_parser/src/resolve/impls/ask.rs
+index b45c70a1b..8c224e8ca 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/ask.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/ask.rs
+@@ -4,10 +4,9 @@
+ use super::{
+     methods::Found,
+     solve::{Eval, Solver},
+-    ty::{Arg, Const, Goal, Leaf, TraitKey, Ty},
++    ty::{Arg, Const, Goal, TraitKey, Ty},
+     *,
+ };
+-use std::cell::RefCell;
+ 
+ /// What an unknown of the body can be. In the question it is a [`Ty::Var`] or [`Const::Var`].
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -41,14 +40,6 @@ pub enum Holds {
+ /// Those that ask this can have a pointer that is converted to one to a trait or slice: `Box<Lamp>` to `Box<dyn Shape>`.
+ const CONVERTED: &str = "ops::CoerceUnsized";
+ 
+-/// The only field of a struct that can have no known size, as in `RefCell<dyn Shape>`. A pointer to the struct is
+-/// converted by it.
+-pub struct LastField {
+-    pub ty: Ty,
+-    /// For each argument of the struct, whether it is in this field.
+-    pub has: Vec<bool>,
+-}
+-
+ impl<'a> Impls<'a> {
+     pub fn ask(&self, site: &CodeSite<'a>, goal: &Goal, vars: &[VarKind]) -> Found<Reply> {
+         if let Some(doubt) = &self.release_doubt {
+@@ -108,80 +99,6 @@ impl<'a> Impls<'a> {
+         }
+     }
+ 
+-    /// Whether a conversion of `ty` converts its first argument as it is, as for a `Pin<P>`, and not what that is behind a
+-    /// pointer, as for a `Box<T>`.
+-    pub fn is_around_pointer(&self, ty: &Ty) -> bool {
+-        match ty {
+-            Ty::Item(TypeKey::Std(id), _) => self.links.known.has_first(*id, &mut Vec::new()),
+-            _ => false,
+-        }
+-    }
+-
+-    /// The last field of a struct. `None` if `ty` is not a struct with a field.
+-    pub fn last_field(&self, ty: &Ty) -> Found<Option<LastField>> {
+-        let Ty::Item(key, args) = ty else {
+-            return Ok(None);
+-        };
+-        let numbers = args.iter().zip(0..);
+-        let numbers = numbers.map(|(arg, at)| match arg {
+-            Arg::Type(_) => Arg::Type(Ty::Var(at)),
+-            Arg::Const(_) => Arg::Const(Const::Var(at)),
+-        });
+-        let numbers: Vec<_> = numbers.collect();
+-        let parts = match key {
+-            TypeKey::Own(id) => match self.links.def(*id)? {
+-                TypeDefNode::Struct(_) => self.parts_of(*id, &numbers)?,
+-                _ => return Ok(None),
+-            },
+-            TypeKey::Std(id) => match self.links.known.type_of(*id) {
+-                of if of.is_struct() => of.parts_with(&numbers),
+-                _ => return Ok(None),
+-            },
+-        };
+-        let Some(last) = parts.last() else {
+-            return Ok(None);
+-        };
+-        let has = RefCell::new(vec![false; args.len()]);
+-        let ty = last.replace(&|leaf| match leaf {
+-            Leaf::Var(at) | Leaf::ConstVar(at) => {
+-                has.borrow_mut()[at as usize] = true;
+-                Some(args[at as usize].clone())
+-            }
+-            Leaf::Param(_) => None,
+-        });
+-        Ok(Some(LastField {
+-            ty,
+-            has: has.into_inner(),
+-        }))
+-    }
+-
+-    /// For each argument of `ty`, whether it can be a type without a known size there, as for a `Box` and not for a `Vec`.
+-    pub fn takes_unsized(&self, ty: &Ty) -> Found<Vec<bool>> {
+-        let sized = TraitKey::Std(self.links.known.sized());
+-        let has = |goals: &[Goal], param: &Ty| {
+-            goals
+-                .iter()
+-                .any(|goal| matches!(goal, Goal::Has(ty, of) if ty == param && of.key == sized))
+-        };
+-        Ok(match ty {
+-            Ty::Item(TypeKey::Own(id), _) => {
+-                let place = self.links.in_def(*id)?;
+-                let mut goals = Vec::new();
+-                for asks in &place.asks {
+-                    goals.extend(self.links.asked_by(asks, &place)?);
+-                }
+-                let params = own_args(params_of(self.links.def(*id)?));
+-                let params = params.iter().map(|param| match param {
+-                    Arg::Type(param) => !has(&goals, param),
+-                    Arg::Const(_) => false,
+-                });
+-                params.collect()
+-            }
+-            Ty::Item(TypeKey::Std(id), _) => self.links.known.type_of(*id).takes_unsized(&sized),
+-            _ => Vec::new(),
+-        })
+-    }
+-
+     /// Whether it only has consequences that nobody can learn from: `T: Sized`, `T: Send`.
+     pub fn says_nothing(&self, goal: &Goal) -> bool {
+         let known = self.links.known;
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known.rs b/crates/ingest/syn_parser/src/resolve/impls/known.rs
+index e32b8b593..94bfb3648 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known.rs
+@@ -119,7 +119,7 @@ pub(super) struct KnownType {
+     path: String,
+     pub(super) home: Home,
+     params: Vec<Param>,
+-    /// What the type asks of its parameters. The file only says which of them are `Sized`.
++    /// What the type asks of its parameters. The file does not say it.
+     asks: Vec<Goal>,
+     /// `type Result<T> = result::Result<T, io::Error>`
+     alias: Option<Ty>,
+@@ -656,7 +656,6 @@ impl KnownType {
+ 
+     /// The same, where `missing` says what the parameters after `args` are.
+     pub(super) fn with_missing(&self, mut args: Vec<Arg>, missing: Missing) -> Option<Ty> {
+-        let missing = missing.after(args.len());
+         for param in self.params.iter().skip(args.len()) {
+             if missing == Missing::Default && param.default.is_some() {
+                 break;
+@@ -680,19 +679,6 @@ impl KnownType {
+         self.params.iter().map(|param| param.is_const).collect()
+     }
+ 
+-    pub(super) fn takes_unsized(&self, sized: &TraitKey) -> Vec<bool> {
+-        let has = |key: &ParamKey| {
+-            self.asks.iter().any(|goal| {
+-                matches!(goal, Goal::Has(Ty::Param(own), of) if own == key && of.key == *sized)
+-            })
+-        };
+-        self.params.iter().map(|param| !has(&param.key)).collect()
+-    }
+-
+-    pub(super) fn is_struct(&self) -> bool {
+-        self.alias.is_none() && self.variants.is_empty() && !self.is_union
+-    }
+-
+     pub(super) fn is_alias(&self) -> bool {
+         self.alias.is_some()
+     }
+@@ -824,14 +810,13 @@ impl Known {
+                     let (params, names) = known.generics(&node.generics, Names::default());
+                     let parts = node.fields.iter();
+                     let parts = parts.map(|field| known.lower(&field.ty, &names)).collect();
+-                    let path = format!("{module}{}", node.ident);
+-                    known.add_type(&path, (params, names.asks), parts, None);
++                    known.add_type(&format!("{module}{}", node.ident), params, parts, None);
+                 }
+                 syn::Item::Type(node) => {
+                     let (params, names) = known.generics(&node.generics, Names::default());
+                     let alias = known.lower(&node.ty, &names);
+                     let path = format!("{module}{}", node.ident);
+-                    known.add_type(&path, (params, names.asks), Vec::new(), Some(alias));
++                    known.add_type(&path, params, Vec::new(), Some(alias));
+                 }
+                 _ => {}
+             }
+@@ -881,13 +866,7 @@ impl Known {
+         }
+     }
+ 
+-    fn add_type(
+-        &mut self,
+-        path: &str,
+-        (params, asks): (Vec<Param>, Vec<Goal>),
+-        parts: Vec<Ty>,
+-        alias: Option<Ty>,
+-    ) {
++    fn add_type(&mut self, path: &str, params: Vec<Param>, parts: Vec<Ty>, alias: Option<Ty>) {
+         let id = self.std().type_paths[path];
+         let own = self.type_mut(id);
+         let fields = parts.into_iter().map(|ty| Field {
+@@ -896,8 +875,7 @@ impl Known {
+             ty,
+             is_public: false,
+         });
+-        (own.params, own.asks) = (params, asks);
+-        (own.fields, own.alias) = (fields.collect(), alias);
++        (own.params, own.fields, own.alias) = (params, fields.collect(), alias);
+     }
+ 
+     fn add_trait(&mut self, path: &str, node: &syn::ItemTrait) {
+@@ -1758,37 +1736,6 @@ impl Known {
+         is_whole.then(|| fields.collect()).flatten()
+     }
+ 
+-    /// Whether the first argument of the type `id` is in it as it is, and not behind a pointer.
+-    pub(super) fn has_first(&self, id: StdId, seen: &mut Vec<StdId>) -> bool {
+-        let of = self.type_of(id);
+-        let Some(first) = of.params.first() else {
+-            return false;
+-        };
+-        seen.push(id);
+-        let mut fields = of.fields.iter();
+-        let found = fields.find_map(|field| self.leads_to(&field.ty, &first.key, seen));
+-        found.unwrap_or(false)
+-    }
+-
+-    /// The same for a parameter and the type of a field. `None` if the parameter is not in it.
+-    fn leads_to(&self, ty: &Ty, key: &ParamKey, seen: &mut Vec<StdId>) -> Option<bool> {
+-        match ty {
+-            Ty::Param(own) => (own == key).then_some(true),
+-            Ty::Reference(_, inner) | Ty::Pointer(_, inner) => {
+-                self.leads_to(inner, key, seen).map(|_| false)
+-            }
+-            Ty::Item(TypeKey::Std(id), args) => {
+-                let is_marker = self.type_of(*id).std_path() == "marker::PhantomData";
+-                let Some(Arg::Type(first)) = args.first().filter(|_| !is_marker) else {
+-                    return None;
+-                };
+-                let is_first = self.leads_to(first, key, seen)?;
+-                Some(is_first && !seen.contains(id) && self.has_first(*id, seen))
+-            }
+-            _ => None,
+-        }
+-    }
+-
+     /// What the trait gives as `name` if an impl does not say it.
+     pub(super) fn default_of(&self, id: StdId, args: &[Arg], ty: &Ty, name: &str) -> Option<Ty> {
+         let of = self.trait_of(id);
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/lower.rs b/crates/ingest/syn_parser/src/resolve/impls/lower.rs
+index 5bc33ee50..1df5ef682 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/lower.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/lower.rs
+@@ -1053,7 +1053,6 @@ impl<'a> Links<'a> {
+         subject: Option<&Ty>,
+         missing: Missing,
+     ) -> Lowered<Vec<Arg>> {
+-        let missing = missing.after(given.len());
+         let mut given = given.into_iter();
+         let mut known = HashMap::new();
+         let mut args = Vec::new();
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/solve.rs b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+index 1a98f8b69..9d569ca35 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/solve.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+@@ -466,17 +466,7 @@ impl<'s, 'a> Solver<'s, 'a> {
+                 true
+             }
+             (Ty::Var(var), other) | (other, Ty::Var(var)) => {
+-                let mut other = self.resolve(other);
+-                if self.numbers.contains_key(var)
+-                    && let Ty::Assoc(of) = &other
+-                {
+-                    match self.value_of(of)? {
+-                        AssocValue::Known(ty) => other = self.resolve(&ty),
+-                        // `T::Item` is a type of its own here, and no number.
+-                        AssocValue::Fixed | AssocValue::None => return Ok(false),
+-                        AssocValue::Unknown(_) => {}
+-                    }
+-                }
++                let other = self.resolve(other);
+                 if let Some(is_float) = self.numbers.get(var)
+                     && !can_be_number(&other, *is_float)
+                 {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/written.rs b/crates/ingest/syn_parser/src/resolve/impls/written.rs
+index 868bf8aa0..42f34d874 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/written.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/written.rs
+@@ -10,21 +10,10 @@ use super::{
+ pub enum Missing {
+     /// Their defaults, as in `let x: Lamp`.
+     Default,
+-    /// Anything if no argument is written, as in `Lamp::new()`. After one that is, their defaults: `Lamp::<_>::new()`
+-    /// (`inferred_kind`, `rustc_hir_typeck/src/fn_ctxt/_impl.rs`).
++    /// Anything, as in `Lamp::new()`.
+     Open,
+ }
+ 
+-impl Missing {
+-    /// What it means for `count` arguments that are written.
+-    pub(super) fn after(self, count: usize) -> Self {
+-        match count {
+-            0 => self,
+-            _ => Self::Default,
+-        }
+-    }
+-}
+-
+ impl<'a> Impls<'a> {
+     /// `id` with `args`. An alias gives the type behind it.
+     pub fn item_type(
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+index 43e2f8b32..64cd19c4f 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+@@ -384,8 +384,6 @@ struct Typing<'w, 'a, 'g> {
+     rule: Rule,
+     /// `x as T`, looked at in the end.
+     casts: Vec<(TyAt, TyAt)>,
+-    /// The structs around the last field that is converted now.
+-    inside: Vec<(TyAt, TyAt)>,
+ }
+ 
+ /// The lookup of an `x.name()`.
+@@ -429,7 +427,6 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
+         unknowns: Unknowns::default(),
+         rule: Rule::Equal,
+         casts: Vec::new(),
+-        inside: Vec::new(),
+     };
+     for start in &meant.roots {
+         typing.start(start)?;
+@@ -746,18 +743,15 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+                 unit
+             }
+             Expr::Ref { is_mut, is_raw, of } => {
+-                let around = self.shape(expected.is())?;
++                let around = self.shape(expected.any())?;
+                 let inner = match around.map(|ty| self.kind(ty)) {
+                     Some(Kind::Reference(_) | Kind::Pointer(_)) => {
+                         let inner = self.inner(around.expect("it has a kind"));
+-                        match self.is_place(*of) || self.has_size(inner)? {
+-                            true => Expected::Is(inner),
+-                            false => Expected::Hint(inner),
++                        match self.is_unsized(inner) && !self.is_place(*of) {
++                            true => Expected::Hint(inner),
++                            false => Expected::Is(inner),
+                         }
+                     }
+-                    Some(Kind::Unknown(_)) => {
+-                        Expected::Is(self.hole_like(around.expect("it has a kind")))
+-                    }
+                     _ => Expected::Nothing,
+                 };
+                 let of = self.expr(*of, inner)?;
+@@ -890,6 +884,15 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+             .make(Kind::Array, &[Part::Type(of), Part::Const(length)])
+     }
+ 
++    /// `str`, `[u8]` and `dyn Shape`.
++    fn is_unsized(&self, ty: TyAt) -> bool {
++        match self.kind(ty) {
++            Kind::Slice | Kind::Builtin("str") => true,
++            Kind::Other(rest) => matches!(self.table.rest(rest), Ty::Object(_)),
++            _ => false,
++        }
++    }
++
+     /// What a macro call in the place of a value is that makes none.
+     fn not_made(&mut self, _: MacroCallId, made: Expanded) -> TyAt {
+         for own in &mut self.loops {
+@@ -1143,12 +1146,6 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+     /// (`FnCtxt::check_argument_types`).
+     fn args(&mut self, args: &[ExprId], callee: &Callee, expected: Expected) -> Found<()> {
+         let around = self.shape(expected.is())?;
+-        let is_hint = |typing: &mut Self, ty| {
+-            let place = around.expect("it said what `ty` is");
+-            Ok::<_, SynParserError>(
+-                !typing.has_size(ty)? && typing.can_be_unsized(ty, place)? != Some(false),
+-            )
+-        };
+         let inputs = match &callee.inputs {
+             Some(inputs) if inputs.len() == args.len() => inputs.clone(),
+             _ if args.is_empty() => return Ok(()),
+@@ -1172,12 +1169,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+                 self.withhold(callee.output, &gap);
+                 None
+             }
+-            Some(around) => self.tried(callee.output, around, &inputs).map(|wanted| {
+-                let pairs = inputs.iter().zip(wanted);
+-                pairs
+-                    .map(|(ty, wanted)| self.changed(*ty, wanted))
+-                    .collect::<Vec<_>>()
+-            }),
++            Some(around) => self.tried(callee.output, around, &inputs),
+             None => None,
+         };
+         // What closures take is often said by the other arguments.
+@@ -1188,7 +1180,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+                 }
+                 match &wanted {
+                     // `Box::new(Lamp)` for a `Box<dyn Shape>` takes a `Lamp`.
+-                    Some(wanted) if is_hint(self, wanted[at])? => {
++                    Some(wanted) if self.is_unsized(wanted[at]) => {
+                         let own = self.expr(*arg, Expected::Hint(wanted[at]))?;
+                         self.coerce(own, inputs[at])?;
+                     }
+@@ -1652,12 +1644,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+                             self.expr_as(*code, ty)?;
+                             ty
+                         }
+-                        // It is converted to what the block is, and that is not said yet (`check_expr_block`,
+-                        // `rustc_hir_typeck/src/fn_ctxt/checks.rs`).
+-                        None => match self.expr(*code, expected)? {
+-                            ty if self.kind(ty) == Kind::Never => self.never_comes(),
+-                            ty => ty,
+-                        },
++                        None => self.expr(*code, expected)?,
+                     });
+                 }
+                 // `macro_rules!`
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+index d3f500ab4..697284307 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+@@ -11,8 +11,6 @@ use crate::resolve::impls::{Declares, Goal, Holds, Hole, Scheme, VarKind};
+ 
+ /// How often one goal is asked. Each time one more of its unknowns is known, and there can always be new ones.
+ const MAX_ASKED: usize = 64;
+-/// How deep the last field of a struct is looked for in its last field.
+-const MAX_INSIDE: usize = 32;
+ 
+ /// What said the type of an unknown.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -81,7 +79,7 @@ struct Waiting<'a> {
+     /// Its unknowns are [`OpenId::Code`] and [`Const::Var`], with the numbers of the body.
+     goal: Goal,
+     /// Those in it that were not known when it was asked last, and what they were then.
+-    about: Vec<(u32, (State, VarKind))>,
++    about: Vec<(u32, State)>,
+     asked: usize,
+     /// Whether it has to hold. If not, only a whole answer counts.
+     is_sure: bool,
+@@ -111,14 +109,6 @@ pub(super) struct Unknowns<'a> {
+     first: usize,
+ }
+ 
+-impl Unknowns<'_> {
+-    /// What can be learned of an unknown. That it is a number can decide which impl fits.
+-    fn known_of(&self, number: u32) -> (State, VarKind) {
+-        let own = &self.all[number as usize];
+-        (own.state, own.kind)
+-    }
+-}
+-
+ /// Whether two types are the same.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+ pub(super) enum Same {
+@@ -504,34 +494,6 @@ impl<'a> Typing<'_, 'a, '_> {
+         (same == Same::Yes).then_some(types)
+     }
+ 
+-    /// `found`, but with the unknowns of `ty` where it has only other ones for them (`only_keep_structural_changes`,
+-    /// `rustc_hir_typeck/src/fn_ctxt/checks.rs`).
+-    pub(super) fn changed(&mut self, ty: TyAt, found: TyAt) -> TyAt {
+-        let ty = self.head(ty);
+-        if ty == found {
+-            return ty;
+-        }
+-        if let (Some(own), Some(other)) = (self.open_kind(ty), self.open_kind(found)) {
+-            return match own == other {
+-                true => ty,
+-                false => found,
+-            };
+-        }
+-        let (own, other) = (
+-            self.table.parts(ty).clone(),
+-            self.table.parts(found).clone(),
+-        );
+-        if self.table.kind(ty) != self.table.kind(found) || own.len() != other.len() {
+-            return found;
+-        }
+-        let parts = own.iter().zip(other.iter()).map(|pair| match pair {
+-            (Part::Type(own), Part::Type(other)) => Part::Type(self.changed(*own, *other)),
+-            (_, other) => *other,
+-        });
+-        let parts: Vec<_> = parts.collect();
+-        self.table.make(self.table.kind(found), &parts)
+-    }
+-
+     fn go_back(&mut self) {
+         let before = self.unknowns.before.take().unwrap_or_default();
+         for (number, own) in before.into_iter().rev() {
+@@ -752,60 +714,24 @@ impl<'a> Typing<'_, 'a, '_> {
+                 self.convert_inner(from, to, false)
+             }
+             (Kind::Item(own), Kind::Item(other)) if own == other && self.is_convertible(from) => {
+-                match self.convert_item(from, to)? {
+-                    Some(same) => Ok(same),
+-                    None => Ok(self.converted_as(from, to)),
++                let types = |ty| self.table.types(ty).collect::<Vec<_>>();
++                let (own, wanted) = (types(from), types(to));
++                if let ([own, more @ ..], [wanted, others @ ..]) = (&own[..], &wanted[..])
++                    && self.head(*own) != self.head(*wanted)
++                    && let Some(same) = self.unsize(*own, *wanted)?
++                {
++                    let mut same = same;
++                    for (own, wanted) in more.iter().zip(others) {
++                        same = same.max(self.converted_as(*own, *wanted));
++                    }
++                    return Ok(same);
+                 }
++                Ok(self.converted_as(from, to))
+             }
+             _ => Ok(self.converted_as(from, to)),
+         }
+     }
+ 
+-    /// `Box<Lamp>` to `Box<dyn Shape>`, and `Pin<Box<Lamp>>` to `Pin<Box<dyn Shape>>`: an impl of `CoerceUnsized` asks this of
+-    /// the first argument, and the others are the same. `None` if it is not such a conversion.
+-    fn convert_item(&mut self, from: TyAt, to: TyAt) -> Found<Option<Same>> {
+-        let types = |ty| self.table.types(ty).collect::<Vec<_>>();
+-        let (own, wanted) = (types(from), types(to));
+-        let ([own, more @ ..], [wanted, others @ ..]) = (&own[..], &wanted[..]) else {
+-            return Ok(None);
+-        };
+-        if self.head(*own) == self.head(*wanted) {
+-            return Ok(None);
+-        }
+-        let tree = self.tree(from);
+-        let same = match self.impls.is_around_pointer(&tree) {
+-            true => self.convert_pointer(*own, *wanted)?,
+-            false => self.unsize(*own, *wanted)?,
+-        };
+-        let Some(mut same) = same else {
+-            return Ok(None);
+-        };
+-        for (own, wanted) in more.iter().zip(others) {
+-            same = same.max(self.converted_as(*own, *wanted));
+-        }
+-        Ok(Some(same))
+-    }
+-
+-    /// The same for the pointer in a `Pin`.
+-    fn convert_pointer(&mut self, own: TyAt, wanted: TyAt) -> Found<Option<Same>> {
+-        let (own, wanted) = (self.known(own)?, self.known(wanted)?);
+-        if self.is_withheld(own) {
+-            return Ok(Some(self.unclear(own, wanted)));
+-        }
+-        if self.is_withheld(wanted) && self.is_convertible(own) {
+-            return Ok(Some(self.unclear(wanted, own)));
+-        }
+-        match (self.table.kind(own), self.table.kind(wanted)) {
+-            (Kind::Reference(_) | Kind::Pointer(_), Kind::Reference(_) | Kind::Pointer(_)) => {
+-                self.unsize(self.inner(own), self.inner(wanted))
+-            }
+-            (Kind::Item(a), Kind::Item(b)) if a == b && self.is_convertible(own) => {
+-                self.convert_item(own, wanted)
+-            }
+-            _ => Ok(None),
+-        }
+-    }
+-
+     /// What `withheld` is decides what happens, and `other` can have learned from it.
+     fn unclear(&mut self, withheld: TyAt, other: TyAt) -> Same {
+         let gap = self.gap_of(withheld);
+@@ -872,99 +798,7 @@ impl<'a> Typing<'_, 'a, '_> {
+             let (own, wanted) = (self.inner(own), self.inner(wanted));
+             return Ok(Some(self.converted_as(own, wanted)));
+         }
+-        if self.is_object(wanted) {
+-            return Ok((!self.is_object(own)).then_some(Same::Yes));
+-        }
+-        match (self.table.kind(own), self.table.kind(wanted)) {
+-            (Kind::Item(a), Kind::Item(b)) if a == b => self.unsize_struct(own, wanted),
+-            _ => Ok(None),
+-        }
+-    }
+-
+-    /// `RefCell<Lamp>` to `RefCell<dyn Shape>`: the last field is converted, and the arguments that are not in it are the same
+-    /// (`consider_builtin_struct_unsize`, `rustc_next_trait_solver/src/solve/trait_goals.rs`).
+-    fn unsize_struct(&mut self, own: TyAt, wanted: TyAt) -> Found<Option<Same>> {
+-        let trees = (self.tree(own), self.tree(wanted));
+-        let (Some(last), Some(other)) = (
+-            self.impls.last_field(&trees.0)?,
+-            self.impls.last_field(&trees.1)?,
+-        ) else {
+-            return Ok(None);
+-        };
+-        // `Some(x)`: what is in an `Option` always has a size.
+-        let takes = self.impls.takes_unsized(&trees.0)?;
+-        if !takes
+-            .iter()
+-            .zip(&last.has)
+-            .any(|(takes, has)| *takes && *has)
+-        {
+-            return Ok(None);
+-        }
+-        let gap = TypeGap::Written;
+-        let (last_own, last_wanted) = (self.take(&last.ty, &gap), self.take(&other.ty, &gap));
+-        if last_own == last_wanted {
+-            return Ok(None);
+-        }
+-        // It leads to itself, as in [`Self::has_size`].
+-        if self.inside.contains(&(own, wanted)) {
+-            return Ok(None);
+-        }
+-        if self.inside.len() == MAX_INSIDE {
+-            self.withhold_both(own, wanted);
+-            return Ok(Some(Same::Maybe));
+-        }
+-        self.inside.push((own, wanted));
+-        let found = self.unsize(last_own, last_wanted);
+-        self.inside.pop();
+-        let Some(mut same) = found? else {
+-            return Ok(None);
+-        };
+-        let parts = (
+-            self.table.parts(own).clone(),
+-            self.table.parts(wanted).clone(),
+-        );
+-        for (pair, is_in_field) in parts.0.iter().zip(parts.1.iter()).zip(last.has) {
+-            same = same.max(match pair {
+-                (Part::Type(own), Part::Type(wanted)) if !is_in_field => {
+-                    self.converted_as(*own, *wanted)
+-                }
+-                _ => Same::Yes,
+-            });
+-        }
+-        Ok(Some(same))
+-    }
+-
+-    /// Whether a value can have this type, as far as it says so: not `str`, `[u8]`, `dyn Shape` or a struct that ends in one
+-    /// (`Expectation::rvalue_hint`, `rustc_hir_typeck/src/expectation.rs`). Also not if ploke does not know the end.
+-    pub(super) fn has_size(&mut self, ty: TyAt) -> Found<bool> {
+-        let mut ty = self.head(ty);
+-        let mut seen = Vec::new();
+-        // In the list of `std` in ploke, what a `Vec` holds stands for a field of it. Such a type can lead to itself, and what is
+-        // behind a pointer does not count.
+-        while !seen.contains(&ty) && seen.len() < MAX_INSIDE {
+-            seen.push(ty);
+-            let next = match self.kind(ty) {
+-                Kind::Slice | Kind::Builtin("str") => return Ok(false),
+-                Kind::Unknown(_) if self.is_withheld(ty) => return Ok(false),
+-                Kind::Other(rest) => {
+-                    let is_vague = |ty: &Ty| matches!(ty, Ty::Outside { .. } | Ty::Open(_));
+-                    let rest = self.table.rest(rest);
+-                    return Ok(!matches!(rest, Ty::Object(_)) && !is_vague(rest));
+-                }
+-                Kind::Tuple => self.table.types(ty).last(),
+-                Kind::Item(_) => {
+-                    let tree = self.tree(ty);
+-                    let last = self.impls.last_field(&tree)?;
+-                    last.map(|last| self.take(&last.ty, &TypeGap::Written))
+-                }
+-                _ => None,
+-            };
+-            match next {
+-                Some(next) => ty = self.head(next),
+-                None => return Ok(true),
+-            }
+-        }
+-        Ok(seen.len() < MAX_INSIDE)
++        Ok((self.is_object(wanted) && !self.is_object(own)).then_some(Same::Yes))
+     }
+ 
+     fn is_object(&self, ty: TyAt) -> bool {
+@@ -1028,42 +862,6 @@ impl<'a> Typing<'_, 'a, '_> {
+         ty
+     }
+ 
+-    /// Whether `ty` can have no known size where it is in `around`: behind a pointer, or where the parameter says `?Sized`.
+-    /// `None` if it is not in it.
+-    pub(super) fn can_be_unsized(&mut self, ty: TyAt, around: TyAt) -> Found<Option<bool>> {
+-        let around = self.head(around);
+-        let parts = self.table.parts(around).clone();
+-        let kind = self.kind(around);
+-        let takes = match kind {
+-            Kind::Item(_) => {
+-                let tree = self.tree(around);
+-                self.impls.takes_unsized(&tree)?
+-            }
+-            _ => Vec::new(),
+-        };
+-        let mut found = None;
+-        for (at, part) in parts.iter().enumerate() {
+-            let Part::Type(part) = part else {
+-                continue;
+-            };
+-            let own = match self.head(*part) == self.head(ty) {
+-                true => Some(match kind {
+-                    Kind::Item(_) => takes.get(at).copied().unwrap_or(true),
+-                    Kind::Tuple | Kind::Array | Kind::Slice => false,
+-                    _ => true,
+-                }),
+-                false => self.can_be_unsized(ty, *part)?,
+-            };
+-            // One place that needs a size is enough.
+-            found = match (found, own) {
+-                (Some(false), _) | (_, Some(false)) => return Ok(Some(false)),
+-                (None, own) => own,
+-                (found, _) => found,
+-            };
+-        }
+-        Ok(found)
+-    }
+-
+     // ---- Goals ----
+ 
+     pub(super) fn add_goal(&mut self, goal: Goal) {
+@@ -1125,11 +923,9 @@ impl<'a> Typing<'_, 'a, '_> {
+             asked,
+             is_sure,
+         } = waiting;
+-        if asked > 0
+-            && about
+-                .iter()
+-                .all(|(number, before)| self.unknowns.known_of(*number) == *before)
+-        {
++        let is_other =
++            |(number, before): &(u32, State)| self.unknowns.all[*number as usize].state != *before;
++        if asked > 0 && !about.iter().any(is_other) {
+             return Ok(Asks::Again(Waiting {
+                 site,
+                 goal,
+@@ -1201,7 +997,7 @@ impl<'a> Typing<'_, 'a, '_> {
+             }
+         }
+         let about = self.unknowns_of(&goal).into_iter();
+-        let about = about.map(|number| (number, self.unknowns.known_of(number)));
++        let about = about.map(|number| (number, self.unknowns.all[number as usize].state));
+         let about: Vec<_> = about.collect();
+         match reply.holds {
+             Holds::Yes => return Ok(Asks::Holds),
+@@ -1512,19 +1308,9 @@ impl<'a> Typing<'_, 'a, '_> {
+             }
+         }
+         for (from, to) in std::mem::take(&mut self.casts) {
+-            // A `_` takes the type of `x` (`CastCheck::do_check` in `rustc_hir_typeck/src/cast.rs` tries a conversion first).
+-            // What stands where nobody has read it can be a number of another kind.
+-            let left = self.unknowns_in(to);
+-            let withheld = left.iter().find_map(|number| {
+-                let own = &self.unknowns.all[*number as usize];
+-                (own.state == State::Withheld).then(|| own.gap.clone())
+-            });
+-            match withheld {
+-                Some(gap) => self.withhold(to, &gap),
+-                None if left.is_empty() => {}
+-                None => {
+-                    let _ = self.convert(from, to)?;
+-                }
++            // `x as *const _`
++            if !self.unknowns_in(to).is_empty() {
++                let _ = self.convert(from, to)?;
+             }
+         }
+         self.settle()?;
+diff --git a/xtask/src/compare_rustc/methods.rs b/xtask/src/compare_rustc/methods.rs
+index 411455574..c3c44725f 100644
+--- a/xtask/src/compare_rustc/methods.rs
++++ b/xtask/src/compare_rustc/methods.rs
+@@ -356,9 +356,7 @@ fn questions(
+                 .map_err(|e| error(&e))?;
+             for name in names.iter().skip(number % step).step_by(step) {
+                 let one = Instant::now();
+-                let answer = impls
+-                    .method(&site, &ty, *name, &[])
+-                    .map_err(|e| error(&e))?;
++                let answer = impls.method(&site, &ty, *name, &[]).map_err(|e| error(&e))?;
+                 slowest.push((one.elapsed(), number, *name));
+                 counts.asked += 1;
+                 let (all, gaps) = match &answer {

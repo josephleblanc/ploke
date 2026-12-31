@@ -1,0 +1,916 @@
+diff --git a/crates/ingest/syn_parser/src/discovery/mod.rs b/crates/ingest/syn_parser/src/discovery/mod.rs
+index 1be2c9828..653d64ad5 100644
+--- a/crates/ingest/syn_parser/src/discovery/mod.rs
++++ b/crates/ingest/syn_parser/src/discovery/mod.rs
+@@ -137,8 +137,6 @@ pub(crate) fn discover(
+             Some(features) => cfg.in_build(features.clone()),
+             None => cfg,
+         };
+-        let more = scan.more_features_of(crate_root_path);
+-        let cfg = cfg.with_features(&features, &dependencies, more);
+         let found = workspace_root
+             .is_none()
+             .then(|| workspace_folder(crate_root_path));
+diff --git a/crates/ingest/syn_parser/src/lib.rs b/crates/ingest/syn_parser/src/lib.rs
+index 822a74482..86e27a799 100644
+--- a/crates/ingest/syn_parser/src/lib.rs
++++ b/crates/ingest/syn_parser/src/lib.rs
+@@ -90,8 +90,6 @@ pub struct ParseWorkspaceConfig<'a> {
+     pub selected_crates: Option<&'a [&'a Path]>,
+     /// When set, discovery uses this Cargo target selector for every member crate.
+     pub target_selector: Option<&'a TargetSelector>,
+-    /// The members in these folders are read as if the build turned on these features of theirs too.
+-    pub more_features: &'a [(PathBuf, Vec<String>)],
+ }
+ 
+ #[instrument(skip_all, fields(workspace = %target_workspace_dir.file_name()
+@@ -112,7 +110,7 @@ pub fn parse_workspace_with_packages(
+     config: &ParseWorkspaceConfig<'_>,
+     known: &KnownPackages,
+ ) -> Result<ParsedWorkspace, SynParserError> {
+-    let scan = known.scan().with_features(config.more_features);
++    let scan = known.scan();
+     let path_buf = PathBuf::from(target_workspace_dir);
+     let workspace_metadata = try_parse_manifest(&path_buf, discovery::ManifestKind::WorkspaceRoot)
+         .map_err(SynParserError::from)?;
+@@ -205,7 +203,6 @@ pub fn parse_workspace(
+         &ParseWorkspaceConfig {
+             selected_crates,
+             target_selector: None,
+-            ..Default::default()
+         },
+     )
+ }
+@@ -1125,7 +1122,6 @@ edition = "2021"
+             &ParseWorkspaceConfig {
+                 selected_crates: Some(&[selected_member]),
+                 target_selector: None,
+-                ..Default::default()
+             },
+         )
+         .expect("workspace-config parse should succeed for serde_derive_internals");
+@@ -1184,7 +1180,6 @@ edition = "2021"
+             &ParseWorkspaceConfig {
+                 selected_crates: None,
+                 target_selector: Some(&lib_sel),
+-                ..Default::default()
+             },
+         )
+         .expect("parse workspace with lib target selector");
+diff --git a/crates/ingest/syn_parser/src/parser/code.rs b/crates/ingest/syn_parser/src/parser/code.rs
+index 95f85e103..4e2bbbc68 100644
+--- a/crates/ingest/syn_parser/src/parser/code.rs
++++ b/crates/ingest/syn_parser/src/parser/code.rs
+@@ -17,7 +17,7 @@ pub(crate) mod lower;
+ use std::ops::Index;
+ 
+ pub use ploke_mbe::BuiltValue;
+-use ploke_mbe::{Edition, Piece};
++use ploke_mbe::Piece;
+ 
+ use super::bodies::{BodyOwnerId, BodyPlace};
+ pub use ids::{
+@@ -269,8 +269,6 @@ pub struct Call {
+ pub struct MethodCall {
+     pub of: ExprId,
+     pub name: Name,
+-    /// Of whoever has written `name`, if that is a macro. `None`: the edition of the target.
+-    pub edition: Option<Edition>,
+     pub types: Option<Box<[Arg]>>,
+     pub args: Box<[ExprId]>,
+ }
+diff --git a/crates/ingest/syn_parser/src/parser/code/lower.rs b/crates/ingest/syn_parser/src/parser/code/lower.rs
+index 9fe84e12a..eae7001fe 100644
+--- a/crates/ingest/syn_parser/src/parser/code/lower.rs
++++ b/crates/ingest/syn_parser/src/parser/code/lower.rs
+@@ -600,7 +600,6 @@ impl<'a> Lowering<'a> {
+                 let call = MethodCall {
+                     of,
+                     name,
+-                    edition: self.edition_at(own.method.span()),
+                     types,
+                     args,
+                 };
+diff --git a/crates/ingest/syn_parser/src/parser/code/lower/made.rs b/crates/ingest/syn_parser/src/parser/code/lower/made.rs
+index 3e9174c9f..3622e57b3 100644
+--- a/crates/ingest/syn_parser/src/parser/code/lower/made.rs
++++ b/crates/ingest/syn_parser/src/parser/code/lower/made.rs
+@@ -339,22 +339,13 @@ impl<'a> Lowering<'a> {
+ 
+     pub(super) fn local_word(&mut self, word: &str, span: Span) -> Name {
+         let name = self.word(word);
+-        let context = self.context_at(span);
+-        self.in_context(name, word, context)
+-    }
+-
+-    fn context_at(&self, span: Span) -> Context {
+         let start = span.byte_range().start;
+-        match (&self.made.tokens, &self.open.item) {
++        let context = match (&self.made.tokens, &self.open.item) {
+             (Some(tokens), _) => tokens.context_at(start),
+             (None, Some(item)) => item.text.tokens.context_at(item.text_start + start),
+             (None, None) => Context::ROOT,
+-        }
+-    }
+-
+-    /// That of the macro that has written the word there, as `Span::edition` in rustc.
+-    pub(super) fn edition_at(&self, span: Span) -> Option<Edition> {
+-        self.mark(self.context_at(span)).map(|mark| mark.edition)
++        };
++        self.in_context(name, word, context)
+     }
+ 
+     fn in_context(&mut self, name: Name, word: &str, context: Context) -> Name {
+diff --git a/crates/ingest/syn_parser/src/parser/expand/mod.rs b/crates/ingest/syn_parser/src/parser/expand/mod.rs
+index e0daa8016..a7d654098 100644
+--- a/crates/ingest/syn_parser/src/parser/expand/mod.rs
++++ b/crates/ingest/syn_parser/src/parser/expand/mod.rs
+@@ -673,7 +673,7 @@ fn enter(module: &mut Module, step: &Step, file: &OpenFile) {
+ /// The files that are open, with their number and whether they say `#![macro_use]`.
+ type Files = HashMap<PathBuf, (usize, bool)>;
+ 
+-pub(crate) fn edition_of(edition: cargo_toml::Edition) -> Edition {
++fn edition_of(edition: cargo_toml::Edition) -> Edition {
+     match edition {
+         cargo_toml::Edition::E2015 => Edition::E2015,
+         cargo_toml::Edition::E2018 => Edition::E2018,
+diff --git a/crates/ingest/syn_parser/src/parser/expand/packages.rs b/crates/ingest/syn_parser/src/parser/expand/packages.rs
+index cd68cf4bb..fe43c32b2 100644
+--- a/crates/ingest/syn_parser/src/parser/expand/packages.rs
++++ b/crates/ingest/syn_parser/src/parser/expand/packages.rs
+@@ -128,11 +128,7 @@ impl KnownPackages {
+ 
+     pub(crate) fn scan(&self) -> Scan<'_> {
+         let open = Mutex::default();
+-        Scan {
+-            known: self,
+-            open,
+-            more_features: &[],
+-        }
++        Scan { known: self, open }
+     }
+ 
+     fn take(&self, root: &Root) -> Option<Packages> {
+@@ -146,20 +142,6 @@ impl KnownPackages {
+ pub(crate) struct Scan<'a> {
+     known: &'a KnownPackages,
+     open: Mutex<Vec<Arc<Packages>>>,
+-    /// See [`ParseWorkspaceConfig::more_features`](crate::ParseWorkspaceConfig::more_features).
+-    more_features: &'a [(PathBuf, Vec<String>)],
+-}
+-
+-impl<'a> Scan<'a> {
+-    pub(crate) fn with_features(mut self, more_features: &'a [(PathBuf, Vec<String>)]) -> Self {
+-        self.more_features = more_features;
+-        self
+-    }
+-
+-    pub(crate) fn more_features_of(&self, folder: &Path) -> BTreeSet<String> {
+-        let own = self.more_features.iter().filter(|(one, _)| one == folder);
+-        own.flat_map(|(_, names)| names).cloned().collect()
+-    }
+ }
+ 
+ impl Scan<'_> {
+diff --git a/crates/ingest/syn_parser/src/parser/nodes/mod.rs b/crates/ingest/syn_parser/src/parser/nodes/mod.rs
+index 7e63d76ba..ce121e871 100644
+--- a/crates/ingest/syn_parser/src/parser/nodes/mod.rs
++++ b/crates/ingest/syn_parser/src/parser/nodes/mod.rs
+@@ -243,11 +243,6 @@ impl AttributeState {
+         Self::Unknown,
+     ];
+ 
+-    /// Whether the item is gone, and what a macro makes of it is there. `Unknown` too: only a macro can take that away.
+-    pub fn replaces_item(self) -> bool {
+-        matches!(self, Self::Macro | Self::Unknown)
+-    }
+-
+     pub fn as_str(self) -> &'static str {
+         match self {
+             Self::Inert => "Inert",
+diff --git a/crates/ingest/syn_parser/src/parser/visitor/cfg_evaluator.rs b/crates/ingest/syn_parser/src/parser/visitor/cfg_evaluator.rs
+index bcf772932..af939b94c 100644
+--- a/crates/ingest/syn_parser/src/parser/visitor/cfg_evaluator.rs
++++ b/crates/ingest/syn_parser/src/parser/visitor/cfg_evaluator.rs
+@@ -199,25 +199,6 @@ impl ActiveCfg {
+         }
+     }
+ 
+-    /// With these on too, if they are features, and all that they lead to.
+-    pub(crate) fn with_features(
+-        mut self,
+-        table: &Features,
+-        dependencies: &Dependencies,
+-        mut names: BTreeSet<String>,
+-    ) -> Self {
+-        let known: BTreeSet<_> = all_features(table, dependencies).collect();
+-        names.retain(|name| known.contains(name));
+-        let asked = AskedFeatures::These {
+-            names,
+-            default: false,
+-        };
+-        let more = enabled_features(table, dependencies, &asked);
+-        self.test_features.extend(more.iter().cloned());
+-        self.features.extend(more);
+-        self
+-    }
+-
+     /// With what the build script of the package sets.
+     pub(crate) fn with_script(mut self, script: &BuildScript) -> Self {
+         self.script = match script.run() {
+diff --git a/crates/ingest/syn_parser/src/parser/visitor/code_visitor.rs b/crates/ingest/syn_parser/src/parser/visitor/code_visitor.rs
+index dd3f34e86..19444aa55 100644
+--- a/crates/ingest/syn_parser/src/parser/visitor/code_visitor.rs
++++ b/crates/ingest/syn_parser/src/parser/visitor/code_visitor.rs
+@@ -2763,9 +2763,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
+         let module_index = self.state.code_graph.modules.len();
+         self.state.code_graph.modules.push(module_node);
+         self.record_attributes(module_typed_id, &module.attrs, &[]);
+-        if self.state.unclear_attribute(&module.attrs).is_some() {
+-            self.state.unclear_modules.insert(module_typed_id.into());
+-        }
+ 
+         // Add the Contains relation for the module itself
+         let contains_relation = SyntacticRelation::Contains {
+@@ -2951,7 +2948,7 @@ use statement ident: {:?}
+         let mut parts = Vec::new();
+         parts_of_use(&use_item.tree, &mut parts);
+         self.state
+-            .record_uses(first, &parts, &provisional_effective_cfgs, &use_item.attrs);
++            .record_uses(first, &parts, &provisional_effective_cfgs);
+         if let Some(node) = self.state.code_graph.use_statements.get(first) {
+             self.record_attributes(node.id, &use_item.attrs, &[]);
+         } else {
+@@ -3053,12 +3050,8 @@ use statement ident: {:?}
+         let first = self.state.code_graph.use_statements.len();
+         self.state.code_graph.use_statements.push(import_node);
+         // A macro cannot put `$crate` here.
+-        self.state.record_uses(
+-            first,
+-            &[(1, 0)],
+-            &provisional_effective_cfgs,
+-            &extern_crate.attrs,
+-        );
++        self.state
++            .record_uses(first, &[(1, 0)], &provisional_effective_cfgs);
+         self.record_attributes(typed_import_id, &extern_crate.attrs, &[]);
+ 
+         // Add Contains relation (Import is a PrimaryNode)
+@@ -3273,7 +3266,7 @@ use statement ident: {:?}
+             body: item_macro.mac.tokens.to_string(),
+             rules: inside(&item_macro.mac.delimiter),
+             marks: Marks {
+-                is_sure: self.state.is_as_written(&item_macro.attrs),
++                is_sure: self.state.unclear_attribute(&item_macro.attrs).is_none(),
+                 is_exported,
+                 calls_own,
+                 std,
+diff --git a/crates/ingest/syn_parser/src/parser/visitor/code_visitor_syn1.rs b/crates/ingest/syn_parser/src/parser/visitor/code_visitor_syn1.rs
+index 5d2116694..d5fa2f9a9 100644
+--- a/crates/ingest/syn_parser/src/parser/visitor/code_visitor_syn1.rs
++++ b/crates/ingest/syn_parser/src/parser/visitor/code_visitor_syn1.rs
+@@ -11,8 +11,7 @@
+ use super::MadePlace;
+ use super::assoc_items::{AssocItem, AssocItems, listed_bounds};
+ use super::attribute_processing_syn1::{
+-    convert, extract_attributes, extract_cfg_strings, extract_docstring, refused_derive,
+-    unclear_attribute,
++    extract_attributes, extract_cfg_strings, extract_docstring, refused_derive, unclear_attribute,
+ };
+ use super::signatures::{ExternBlock, Signature};
+ use super::state::VisitorState;
+@@ -2938,9 +2937,6 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
+         let module_index = self.state.code_graph.modules.len();
+         self.state.code_graph.modules.push(module_node);
+         self.record_attributes(module_typed_id, &module.attrs, &[]);
+-        if unclear_attribute(&module.attrs, &self.state.decided).is_some() {
+-            self.state.unclear_modules.insert(module_typed_id.into());
+-        }
+ 
+         // Add the Contains relation for the module itself
+         let contains_relation = SyntacticRelation::Contains {
+@@ -3126,12 +3122,8 @@ use statement ident: {:?}
+         visit::visit_item_use(self, use_item);
+         let mut parts = Vec::new();
+         parts_of_use(&use_item.tree, &mut parts);
+-        self.state.record_uses(
+-            first,
+-            &parts,
+-            &provisional_effective_cfgs,
+-            &convert(&use_item.attrs),
+-        );
++        self.state
++            .record_uses(first, &parts, &provisional_effective_cfgs);
+         if let Some(node) = self.state.code_graph.use_statements.get(first) {
+             self.record_attributes(node.id, &use_item.attrs, &[]);
+         } else {
+@@ -3233,12 +3225,8 @@ use statement ident: {:?}
+         let first = self.state.code_graph.use_statements.len();
+         self.state.code_graph.use_statements.push(import_node);
+         // A macro cannot put `$crate` here.
+-        self.state.record_uses(
+-            first,
+-            &[(1, 0)],
+-            &provisional_effective_cfgs,
+-            &convert(&extern_crate.attrs),
+-        );
++        self.state
++            .record_uses(first, &[(1, 0)], &provisional_effective_cfgs);
+         self.record_attributes(typed_import_id, &extern_crate.attrs, &[]);
+ 
+         // Add Contains relation (Import is a PrimaryNode)
+@@ -3518,7 +3506,7 @@ use statement ident: {:?}
+             rules,
+             &provisional_effective_cfgs,
+             Marks {
+-                is_sure: self.state.is_as_written(&convert(&item_macro.attrs)),
++                is_sure: unclear_attribute(&item_macro.attrs, &self.state.decided).is_none(),
+                 is_exported,
+                 calls_own,
+                 std: None,
+diff --git a/crates/ingest/syn_parser/src/parser/visitor/state.rs b/crates/ingest/syn_parser/src/parser/visitor/state.rs
+index 700f3a7e1..e3e754acf 100644
+--- a/crates/ingest/syn_parser/src/parser/visitor/state.rs
++++ b/crates/ingest/syn_parser/src/parser/visitor/state.rs
+@@ -104,8 +104,6 @@ pub struct VisitorState {
+     pub(super) new_words: NewWords,
+     /// What the conditions of `rustversion` in the text say.
+     pub(super) decided: Decided,
+-    /// The modules with an attribute that can be a macro: what they have is there as it is written only if it leaves that.
+-    pub(super) unclear_modules: FxHashSet<PrimaryNodeId>,
+     /// The attributes that it leaves on an item, by their place among those of the item.
+     pub(crate) inert: Vec<(AnyNodeId, usize)>,
+ }
+@@ -203,7 +201,6 @@ impl VisitorState {
+             type_owner: None,
+             new_words: NewWords::default(),
+             decided: Decided::default(),
+-            unclear_modules: FxHashSet::default(),
+             inert: Vec::new(),
+         }
+     }
+@@ -332,13 +329,6 @@ impl VisitorState {
+         }
+     }
+ 
+-    /// Whether something without a node of its own is there as it is written: no macro gets it, or a module around it.
+-    pub(crate) fn is_as_written(&self, attributes: &[syn::Attribute]) -> bool {
+-        let mut around = self.current_primary_defn_scope.iter();
+-        self.unclear_attribute(attributes).is_none()
+-            && !around.any(|scope| self.unclear_modules.contains(scope))
+-    }
+-
+     /// Records each attribute of an item that can be a macro, and a derive on what is not a type. The scope has to be the one around the item. `block`: the
+     /// conditions on the `extern` block around it.
+     pub(crate) fn record_attributes(
+@@ -627,12 +617,7 @@ impl VisitorState {
+         mut first: usize,
+         parts: &[(usize, usize)],
+         cfgs: &[String],
+-        attributes: &[syn::Attribute],
+     ) {
+-        if !self.is_as_written(attributes) {
+-            // Which macros it names is not known.
+-            return;
+-        }
+         let builds = self.active_cfg.builds(cfgs);
+         for (count, path_start) in parts {
+             // A tree that could not be read has no nodes.
+diff --git a/crates/ingest/syn_parser/src/resolve/impls.rs b/crates/ingest/syn_parser/src/resolve/impls.rs
+index fb088d66f..510ec1369 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls.rs
+@@ -91,8 +91,8 @@ pub use in_code::Within;
+ pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
+ use lower::{AssocHome, Links, Place, internal, own_args, params_of};
+ pub use methods::{
+-    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, MethodName,
+-    OutsideMethod, Runs, Unlisted,
++    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
++    Runs, Unlisted,
+ };
+ use not_in_library::not_in_library;
+ pub use operation::{Operation, Outcome, math, math_assign};
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known.rs b/crates/ingest/syn_parser/src/resolve/impls/known.rs
+index bd803bf3f..44839e171 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known.rs
+@@ -1400,8 +1400,7 @@ impl Known {
+     }
+ 
+     /// Whether `x.name()` does not find methods of the trait for an `x` of this type before edition 2021 or 2024.
+-    pub(super) fn is_hidden(&self, id: StdId, ty: &Ty, edition: ploke_mbe::Edition) -> bool {
+-        use ploke_mbe::Edition;
++    pub(super) fn is_hidden(&self, id: StdId, ty: &Ty, edition: Edition) -> bool {
+         let hidden = &self.trait_of(id).hidden_for;
+         let has = |kind: &str| hidden.iter().any(|own| own == kind);
+         match ty {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs b/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
+index 36d35f9ea..2a4c05b93 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
+@@ -4,11 +4,9 @@
+ use std::{process::Command, sync::LazyLock};
+ 
+ use ploke_core::Answer;
+-use ploke_mbe::Edition;
+ 
+ use super::super::{
+-    CodeOwner, Doubt, FieldLookup, Impls, Member, MethodName, OutsideLinks, OutsideMethod,
+-    StdRecord, Ty,
++    CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
+     methods::{Declared, Runs},
+     solve::Solver,
+     ty::{Arg, Const},
+@@ -102,18 +100,14 @@ fn with_types_and(
+ }
+ 
+ /// What `x.name()` gives for the type of each `ask`, or why that is not known.
+-fn given<'q>(
+-    impls: &Impls<'_>,
+-    types: &[Ty],
+-    names: &[impl Into<MethodName<'q>> + Copy],
+-) -> Vec<String> {
++fn given(impls: &Impls<'_>, types: &[Ty], names: &[&str]) -> Vec<String> {
+     let functions: Vec<_> = impls.functions.values().collect();
+     let answers = types.iter().zip(names).enumerate().map(|(at, (ty, name))| {
+         let own = functions
+             .iter()
+             .find(|node| node.name == format!("ask{at}"));
+         let site = impls.site(CodeOwner::Function(own.expect("the question").id));
+-        let found = impls.method(&site.expect("a site"), ty, *name, &[]);
++        let found = impls.method(&site.expect("a site"), ty, name, &[]);
+         match found.expect("an answer") {
+             Answer::All(all) => {
+                 let of_std = all.outside.as_ref();
+@@ -287,27 +281,6 @@ fn into_iter_depends_on_the_edition() {
+     }
+ }
+ 
+-/// The edition is that of the macro that has written `into_iter`, if one has. rustc 1.101 says the same for a macro of a
+-/// package of the other edition.
+-#[test]
+-fn into_iter_depends_on_the_edition_of_its_author() {
+-    let (array, slice) = ("std::array::IntoIter<u16, 3>", "std::slice::Iter<u16>");
+-    for (package, author, expected) in [
+-        ("2021", None, array),
+-        ("2021", Some(Edition::E2018), slice),
+-        ("2018", None, slice),
+-        ("2018", Some(Edition::E2021), array),
+-    ] {
+-        with_types(package, "", &["[u16; 3]"], |impls, types| {
+-            let name = MethodName {
+-                text: "into_iter",
+-                edition: author,
+-            };
+-            assert_eq!(given(impls, types, &[name]), [expected]);
+-        });
+-    }
+-}
+-
+ #[test]
+ fn types_and_traits_of_the_package_meet_those_of_std() {
+     let library = "pub struct Lamp(Vec<u8>);\nimpl std::ops::Deref for Lamp { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.0 } }\n\
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/methods.rs b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+index 20ddcfa89..7910d39a0 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/methods.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+@@ -11,7 +11,6 @@ use std::collections::{HashMap, HashSet};
+ use std::sync::{Arc, RwLock};
+ 
+ use ploke_core::Answer;
+-use ploke_mbe::Edition;
+ 
+ use super::{
+     By, Choice, ImplKey, Impls, VarKind,
+@@ -26,7 +25,6 @@ use super::{
+ use crate::{
+     error::SynParserError,
+     parser::{
+-        expand::edition_of,
+         graph::GraphNode,
+         nodes::{
+             AnyNodeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, FunctionNodeId, ImplNode,
+@@ -418,27 +416,9 @@ impl Candidate<'_> {
+     }
+ }
+ 
+-/// `name` in `x.name()`.
+-#[derive(Debug, Clone, Copy)]
+-pub struct MethodName<'q> {
+-    pub text: &'q str,
+-    /// See [`MethodCall::edition`](crate::parser::code::MethodCall::edition).
+-    pub edition: Option<Edition>,
+-}
+-
+-impl<'q> From<&'q str> for MethodName<'q> {
+-    fn from(text: &'q str) -> Self {
+-        Self {
+-            text,
+-            edition: None,
+-        }
+-    }
+-}
+-
+ /// A name that is looked for, and what was found that is not sure.
+ struct Search<'q> {
+     name: &'q str,
+-    edition: Option<Edition>,
+     args: &'q [Arg],
+     /// `Lamp::name` in place of `lamp.name()`
+     is_path: bool,
+@@ -459,14 +439,9 @@ struct Search<'q> {
+ }
+ 
+ impl<'q> Search<'q> {
+-    fn new(name: MethodName<'q>, args: &'q [Arg], is_path: bool) -> Self {
+-        let MethodName {
+-            text: name,
+-            edition,
+-        } = name;
++    fn new(name: &'q str, args: &'q [Arg], is_path: bool) -> Self {
+         Self {
+             name,
+-            edition,
+             args,
+             is_path,
+             has_trait: false,
+@@ -870,14 +845,14 @@ impl<'a> Impls<'a> {
+     }
+ 
+     /// What `x.name(..)` means for an `x` of type `ty`. `args` are those of `x.name::<..>(..)`, if they are written.
+-    pub fn method<'q>(
++    pub fn method(
+         &self,
+         site: &CodeSite<'a>,
+         ty: &Ty,
+-        name: impl Into<MethodName<'q>>,
+-        args: &'q [Arg],
++        name: &str,
++        args: &[Arg],
+     ) -> Found<Answer<Candidates, Doubt>> {
+-        self.method_with(site, (ty, &[]), name.into(), args)
++        self.method_with(site, (ty, &[]), name, args)
+     }
+ 
+     /// The same for a type with unknowns of the code: `vars` says what each can be.
+@@ -885,7 +860,7 @@ impl<'a> Impls<'a> {
+         &self,
+         site: &CodeSite<'a>,
+         (ty, vars): (&Ty, &[VarKind]),
+-        name: MethodName<'_>,
++        name: &str,
+         args: &[Arg],
+     ) -> Found<Answer<Candidates, Doubt>> {
+         let found = self.or_unstable(|has_unstable| {
+@@ -1106,7 +1081,7 @@ impl<'a> Impls<'a> {
+         args: &[Arg],
+     ) -> Found<Answer<Candidates, Doubt>> {
+         let found = self.or_unstable(|has_unstable| {
+-            let search = Search::new(name.into(), args, true);
++            let search = Search::new(name, args, true);
+             self.item_among(
+                 site,
+                 ty,
+@@ -1287,7 +1262,7 @@ impl<'a> Impls<'a> {
+         if is_open {
+             return Ok(false);
+         }
+-        let in_path = Search::new(search.name.into(), search.args, true);
++        let in_path = Search::new(search.name, search.args, true);
+         for candidate in candidates {
+             if matches!(candidate, Candidate::Inherent(..))
+                 && let Some(fit) = self.fits(solver, candidate, own, &[], &in_path)?
+@@ -1880,11 +1855,7 @@ impl<'a> Impls<'a> {
+             }
+             TraitMethod::Std(id, at) => {
+                 let known = self.links.known;
+-                // As in rustc, whoever has written the name decides, and not the crate that has the call
+-                // (`method_name.span.edition()` in `rustc_hir_typeck/src/method/probe.rs`).
+-                let edition = search.edition;
+-                let edition = edition.unwrap_or_else(|| edition_of(self.scopes.edition()));
+-                if !search.is_path && known.is_hidden(id, own, edition) {
++                if !search.is_path && known.is_hidden(id, own, self.scopes.edition()) {
+                     return Ok(None);
+                 }
+                 let item = StdItem::OfTrait(id, at as u32);
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/solve.rs b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+index ce5e4a32d..aadb65e65 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/solve.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+@@ -1839,19 +1839,6 @@ fn is_var(ty: &Ty) -> bool {
+         || matches!(ty, Ty::Item(_, args) | Ty::Outside { args, .. } if args.iter().any(is_const_var))
+ }
+ 
+-impl Ty {
+-    /// Whether an unknown of the question is in it.
+-    pub(in crate::resolve) fn has_vars(&self) -> bool {
+-        self.any(&mut |part| {
+-            let args = match part {
+-                Ty::Assoc(of) => &of.of_trait.args[..],
+-                _ => &[],
+-            };
+-            is_var(part) || args.iter().any(is_const_var)
+-        })
+-    }
+-}
+-
+ pub(super) fn is_const_var(arg: &Arg) -> bool {
+     matches!(arg, Arg::Const(Const::Var(_)))
+ }
+diff --git a/crates/ingest/syn_parser/src/resolve/module_tree.rs b/crates/ingest/syn_parser/src/resolve/module_tree.rs
+index 98e10359f..32a429adc 100644
+--- a/crates/ingest/syn_parser/src/resolve/module_tree.rs
++++ b/crates/ingest/syn_parser/src/resolve/module_tree.rs
+@@ -1,14 +1,12 @@
+ use cargo_toml::Edition;
+ 
+ use crate::parser::graph::PrimaryNodes;
+-use crate::parser::nodes::{
+-    Attribute, InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait,
+-};
++use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
+ 
+ use crate::parser::types::VisibilityKind;
+ 
+ use super::type_resolution_v2::TypeRelationResolver;
+-use super::unresolved::{Cause, GraphIndex, Importable, UnresolvedImport};
++use super::unresolved::{GraphIndex, Importable, UnresolvedImport};
+ use super::*;
+ 
+ #[cfg(feature = "validate")]
+@@ -820,8 +818,7 @@ impl ModuleTree {
+     /// another crate has no item, and is listed with its cause in [`Self::unresolved_imports`].
+     ///
+     /// An import can lead through others, so one link can make the next possible, and this repeats until
+-    /// there is no new one. One that an attribute macro gets, itself or with a module around it, is not linked: what the
+-    /// macro makes of it can name something else. As in rustc, that an import has no name in a namespace, so that a glob import may
++    /// there is no new one. As in rustc, that an import has no name in a namespace, so that a glob import may
+     /// give it, counts only when nothing else can be linked. Links are never taken back.
+     pub(crate) fn link_imports(
+         &mut self,
+@@ -833,23 +830,6 @@ impl ModuleTree {
+         let exports = self.pending_exports.iter().flatten();
+         let exports = exports.map(|export| (export.containing_mod_id(), export.export_node().id));
+         let imports: Vec<_> = imports.chain(exports).collect();
+-        let resolver = TypeRelationResolver::new(index, self, library);
+-        let (mut as_written, mut replaced) = (Vec::new(), Vec::new());
+-        for (module, id) in imports {
+-            let has_macro = |of: &[Attribute]| of.iter().any(|one| one.state.replaces_item());
+-            let mut around = self.with_parents(module).into_iter();
+-            let is_replaced = has_macro(&resolver.import(id)?.attributes)
+-                || around.any(|module| has_macro(&self.modules[&module].attributes));
+-            match is_replaced {
+-                true => replaced.push(UnresolvedImport {
+-                    import: id,
+-                    cause: Cause::MaybeFromMacro { module },
+-                    outside: Vec::new(),
+-                }),
+-                false => as_written.push((module, id)),
+-            }
+-        }
+-        let imports = as_written;
+ 
+         let mut links = FxHashSet::default();
+         loop {
+@@ -894,7 +874,7 @@ impl ModuleTree {
+ 
+         let linked: FxHashSet<_> = links.iter().map(|(_, import)| *import).collect();
+         let resolver = TypeRelationResolver::new(index, self, library);
+-        let mut unresolved_imports = replaced;
++        let mut unresolved_imports = Vec::new();
+         for (module, id) in imports {
+             if linked.contains(&id) {
+                 continue;
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+index 64cd19c4f..9c34fa51c 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types.rs
+@@ -16,8 +16,8 @@ use ploke_mbe::BuiltValue;
+ 
+ use super::super::super::impls::{
+     self, Arg, AssocOf, Called, Candidates, CodeSite, Const, ConstAt, Doubt, FieldLookup, Impls,
+-    Kind, MethodName, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey,
+-    Types, VarKind,
++    Kind, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey, Types,
++    VarKind,
+ };
+ use super::names::Constructor;
+ use super::*;
+@@ -252,8 +252,6 @@ pub(super) struct Meant<'a> {
+     pub(super) args: HashMap<MethodCallId, Vec<Arg>>,
+     /// Code that stands for itself, the owner first.
+     pub(super) roots: Vec<CodeStart<'a>>,
+-    /// The macro calls that stand among the items of a `mod`, so they are no values.
+-    pub(super) item_calls: Vec<ExprId>,
+ }
+ 
+ impl Meant<'_> {
+@@ -431,9 +429,6 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
+     for start in &meant.roots {
+         typing.start(start)?;
+     }
+-    for call in &meant.item_calls {
+-        typing.exprs[code.number_of(*call)] = Some(typing.basic.unit);
+-    }
+     typing.finish()
+ }
+ 
+@@ -467,11 +462,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+                     let name = self.code.text(self.code[id].name);
+                     let args = self.meant.args.get(&id);
+                     let args = args.map_or(&[][..], |args| &args[..]);
+-                    let asked = MethodName {
+-                        text: name,
+-                        edition: self.code[id].edition,
+-                    };
+-                    let later = self.impls.method(&site, &of, asked, args)?;
++                    let later = self.impls.method(&site, &of, name, args)?;
+                     if let (Answer::All(own), Answer::All(later)) = (&found, &later)
+                         && let (Some(own), Some(later)) = (own.meant(), later.meant())
+                         && own.declared != later.declared
+@@ -1244,10 +1235,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         let call = &self.code[id];
+         let of = self.free(call.of)?;
+         let of = self.known_deep(of)?;
+-        let name = MethodName {
+-            text: self.code.text(call.name),
+-            edition: call.edition,
+-        };
++        let name = self.code.text(call.name);
+         let args = meant.args.get(&id).map_or(&[][..], |args| &args[..]);
+         let is_number = self.is_number(of);
+         let (found, callee) = match self.is_unknown(of) && !is_number {
+@@ -1321,16 +1309,6 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         self.known(item)
+     }
+ 
+-    /// What an operator gives if its trait says it. It is a goal and not a question, since rustc also takes the output of the
+-    /// method as it is and proves the rest later (`lookup_method_for_operator`, `rustc_hir_typeck/src/method/mod.rs`): an
+-    /// unknown in `ty` or `other` can get its type from code that follows.
+-    fn given_later(&mut self, ty: TyAt, of_trait: (&str, Option<TyAt>), name: &str) -> TyAt {
+-        match self.is_withheld(ty) {
+-            true => self.hole_like(ty),
+-            false => self.given_by(ty, of_trait, name),
+-        }
+-    }
+-
+     /// `<ty as of_trait<other>>::name`
+     fn given_by(&mut self, ty: TyAt, (of_trait, other): (&str, Option<TyAt>), name: &str) -> TyAt {
+         let value = self.open();
+@@ -1355,45 +1333,24 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+             OperatorKind::Equal(_) => ("cmp::PartialEq", None),
+             OperatorKind::Order(_) => ("cmp::PartialOrd", None),
+             OperatorKind::Deref => {
+-                let of = self.known(of)?;
+-                return Ok(match self.kind(of) {
+-                    Kind::Reference(_) | Kind::Pointer(_) => self.inner(of),
+-                    _ => self.given_later(of, ("ops::Deref", None), "Target"),
+-                });
+-            }
+-            OperatorKind::Not | OperatorKind::Neg => {
+-                let of = self.known(of)?;
+-                let is_language = self.is_number(of) || self.builtin(of) == Some("bool");
+-                let name = match own.kind {
+-                    OperatorKind::Not => "ops::Not",
+-                    _ => "ops::Neg",
+-                };
+-                return Ok(match is_language {
+-                    true => of,
+-                    false => self.given_later(of, (name, None), "Output"),
+-                });
++                return self.operation(of, Operation::Deref { is_written: false });
+             }
++            OperatorKind::Not | OperatorKind::Neg if self.is_number(of) => return Ok(of),
++            OperatorKind::Not => return self.operation(of, Operation::Not),
++            OperatorKind::Neg => return self.operation(of, Operation::Neg),
+             OperatorKind::Try => {
+                 let given = Ty::Open(None);
+                 return self.operation(of, Operation::Try { given: &given });
+             }
+-            OperatorKind::Await => {
+-                let of = self.known(of)?;
+-                return Ok(self.given_later(of, ("future::IntoFuture", None), "Output"));
+-            }
++            OperatorKind::Await => return self.operation(of, Operation::Await),
+             OperatorKind::Index => {
+                 let Some(at) = own.other else {
+                     return Ok(self.hole(TypeGap::Missed));
+                 };
+                 let at = self.free(at)?;
+                 let of = self.known_deep(of)?;
+-                let (at, step) = self.index(of, at)?;
++                let at = self.index(of, at)?;
+                 let at = self.known_deep(at)?;
+-                if let Some(step) = step
+-                    && !self.unknowns_in(at).is_empty()
+-                {
+-                    return Ok(self.given_later(step, ("ops::Index", Some(at)), "Output"));
+-                }
+                 let at = self.tree(at);
+                 return self.operation(
+                     of,
+@@ -1473,12 +1430,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         None
+     }
+ 
+-    /// What the index of `x[i]` is converted to, and the type that has the `Index`, if the index is still open. As in rustc
+-    /// (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type is chosen before the index says anything, and it is
+-    /// asked for an open type: one impl says what the index is, and with several the index is what it is.
+-    fn index(&mut self, of: TyAt, at: TyAt) -> Found<(TyAt, Option<TyAt>)> {
++    /// What the index of `x[i]` is converted to. As in rustc (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type
++    /// is chosen before the index says anything, and it is asked for an open type: one impl says what the index is, and with
++    /// several the index is what it is.
++    fn index(&mut self, of: TyAt, at: TyAt) -> Found<TyAt> {
+         if self.unknowns_in(at).is_empty() {
+-            return Ok((at, None));
++            return Ok(at);
+         }
+         let of = self.tree(of);
+         let (own, question) = self.question(at);
+@@ -1490,15 +1447,14 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+             Err(doubts) => {
+                 let gap = self.gap_from(&doubts);
+                 self.withhold(at, &gap);
+-                return Ok((at, None));
++                return Ok(at);
+             }
+         };
+         if matches!(step, Ty::Array(..) | Ty::Slice(_)) && self.open_kind(at) == Some(VarKind::Int)
+         {
+             self.equal(at, self.basic.usize);
+-            return Ok((at, None));
++            return Ok(at);
+         }
+-        let place = self.take(&step, &TypeGap::Later);
+         let input = self.open();
+         let other = Arg::Type(self.tree(input));
+         let goal = self.impls.goal_of_std(step, "ops::Index", vec![other]);
+@@ -1507,7 +1463,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
+         if !is_known {
+             self.add_goal(goal);
+         }
+-        Ok((input, Some(place)))
++        Ok(input)
+     }
+ 
+     fn literal_of(
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+index a0dc4abef..f997c4ab7 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+@@ -1079,26 +1079,6 @@ impl<'a> Typing<'_, 'a, '_> {
+                     let number = typing.numbered(*var, VarKind::Const, question);
+                     Some(Arg::Const(Const::Var(number)))
+                 }
+-                // rustc also takes a new unknown for it, and asks again later (`opt_normalize_projection_term`,
+-                // `rustc_trait_selection/src/traits/project.rs`).
+-                Hole::Type(ty @ Ty::Assoc(of)) if ty.has_vars() => {
+-                    let mut own = |arg: &Arg| typing.answered(arg, question);
+-                    let Arg::Type(subject) = own(&Arg::Type(of.subject.clone())) else {
+-                        unreachable!("a type gives a type");
+-                    };
+-                    let of = AssocOf {
+-                        subject,
+-                        of_trait: TraitRef {
+-                            key: of.of_trait.key.clone(),
+-                            args: of.of_trait.args.iter().map(own).collect(),
+-                        },
+-                        name: of.name.clone(),
+-                    };
+-                    let value = typing.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+-                    let ty = Ty::Open(Some(OpenId::Code(value)));
+-                    typing.add_goal(Goal::Equal(of, ty.clone()));
+-                    Some(Arg::Type(ty))
+-                }
+                 // It is what it is: `T::Item` of a bound.
+                 Hole::Type(Ty::Assoc(_)) => None,
+                 hole => typing.fresh_part(hole, &TypeGap::Written),
+@@ -1146,7 +1126,7 @@ impl<'a> Typing<'_, 'a, '_> {
+     pub(super) fn method_for(
+         &mut self,
+         of: TyAt,
+-        name: MethodName<'_>,
++        name: &str,
+         args: &[Arg],
+     ) -> Found<(Answer<Candidates, Doubt>, Option<Callee>)> {
+         let (tree, mut question) = self.question(of);
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs
+index 8acfde6e4..dd7518c11 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/walk.rs
+@@ -657,14 +657,6 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
+                 }
+                 ItemKind::Module(block) => {
+                     walk.scope.ribs.push(Rib::Module);
+-                    // Only macro calls that make items
+-                    let calls = walk.code[*block].statements.iter();
+-                    walk.meant
+-                        .item_calls
+-                        .extend(calls.filter_map(|call| match call {
+-                            Statement::Expr { code, .. } => Some(*code),
+-                            _ => None,
+-                        }));
+                     walk.block(*block)
+                 }
+                 ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),

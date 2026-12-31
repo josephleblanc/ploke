@@ -1,0 +1,114 @@
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/in_code.rs b/crates/ingest/syn_parser/src/resolve/impls/in_code.rs
+index 46301425f..e3d0359d0 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/in_code.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/in_code.rs
+@@ -275,9 +275,10 @@ impl InCode {
+         self.packages
+     }
+ 
+-    /// Whether a name in the code can be that of a package that is known here.
+-    pub(super) fn has_members(&self) -> bool {
+-        self.packages > 1
++    /// Whether this path into another package can lead to an item of a member that is known here. One into the standard
++    /// library cannot: that depends on no other package.
++    pub(super) fn can_be_member(&self, path: &[String]) -> bool {
++        self.packages > 1 && !matches!(&path[0][..], "std" | "core" | "alloc")
+     }
+ 
+     /// Why there can be any impl in this package.
+@@ -326,8 +327,8 @@ impl InCode {
+             (Ty::Open(_) | Ty::Var(_) | Ty::Assoc(_) | Ty::Param(_) | Ty::Opaque(..), _)
+             | (_, Ty::Open(_) | Ty::Var(_) | Ty::Assoc(_)) => true,
+             (Ty::Item(own, args), Ty::Item(other, others)) => own == other && all(args, others),
+-            (Ty::Outside { .. }, Ty::Item(TypeKey::Own(_), _))
+-            | (Ty::Item(TypeKey::Own(_), _), Ty::Outside { .. }) => self.has_members(),
++            (Ty::Outside { path, .. }, Ty::Item(TypeKey::Own(_), _))
++            | (Ty::Item(TypeKey::Own(_), _), Ty::Outside { path, .. }) => self.can_be_member(path),
+             // An impl for `Lamp` is none for `T`.
+             (_, Ty::Param(_) | Ty::Opaque(..)) => false,
+             (Ty::Outside { .. }, _) | (_, Ty::Outside { .. }) => true,
+@@ -445,7 +446,6 @@ impl<'a> Impls<'a> {
+ 
+     /// Whether the header can name the trait `asked`, and if that is one of `std`, whether the impl has its items.
+     fn can_be_trait(&self, hidden: &Hidden, header: &Option<TraitRef>, asked: &TraitKey) -> bool {
+-        let has_members = self.in_code.has_members();
+         match (header.as_ref().map(|header| &header.key), asked) {
+             (None | Some(TraitKey::Outside { .. } | TraitKey::Unnamed(_)), TraitKey::Std(id)) => {
+                 let of = self.links.known.trait_of(*id);
+@@ -453,9 +453,9 @@ impl<'a> Impls<'a> {
+                 of.can_be_of(&names, hidden.has_unread)
+             }
+             (None, _) => true,
+-            (Some(TraitKey::Outside { .. }), TraitKey::Own(_))
+-            | (Some(TraitKey::Own(_)), TraitKey::Outside { .. })
+-                if has_members =>
++            (Some(TraitKey::Outside { path }), TraitKey::Own(_))
++            | (Some(TraitKey::Own(_)), TraitKey::Outside { path })
++                if self.in_code.can_be_member(path) =>
+             {
+                 true
+             }
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/methods.rs b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+index ab0314bbb..b34045ca5 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/methods.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+@@ -1286,7 +1286,7 @@ impl<'a> Impls<'a> {
+             | Ty::Var(_)
+             | Ty::Assoc(_) => Some(own),
+             // It can be the name of a type in another member.
+-            Ty::Outside { .. } => self.in_code.has_members().then_some(own),
++            Ty::Outside { path, .. } => self.in_code.can_be_member(path).then_some(own),
+             // `self: Rc<Self>`
+             Ty::Item(TypeKey::Std(_), args) => match args.first() {
+                 Some(Arg::Type(inner)) => self.ours_in(inner),
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/solve.rs b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+index 8e3028db8..5370e416d 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/solve.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/solve.rs
+@@ -1223,16 +1223,31 @@ impl<'s, 'a> Solver<'s, 'a> {
+         // decide it. rustc does not look at it either (`SelectionCandidateSet::ambiguous`).
+         let mut candidates: Vec<&ImplDef> = Vec::new();
+         let mut is_sure = false;
++        let mut is_denied = false;
+         let mut of_headers = Vec::new();
+         for def in impls.of_trait(&of_trait.key, ty) {
+             let mark = self.mark();
+-            if self.fit(def, ty, of_trait)?.is_some() {
++            let fits = self.fit(def, ty, of_trait)?;
++            // `impl !Shape for Lamp` never gives the trait. rustc drops it before it looks at what it asks: `filter_impls` in
++            // `rustc_trait_selection/src/traits/select/mod.rs`. Where it holds for certain, rustc refuses any other impl
++            // (E0751), so places that are not read do not matter.
++            if def.is_negative {
++                if let Some((_, more)) = fits {
++                    let mut changes = self.changes[mark.changes..].iter();
++                    let is_certain =
++                        self.doubts.len() == mark.doubts && !changes.any(|var| *var < asked);
++                    is_denied |= is_certain && self.prove(more)? == Eval::Yes;
++                }
++            } else if fits.is_some() {
+                 candidates.push(def);
+                 is_sure |= self.doubts.len() == mark.doubts;
+                 add_doubts(&mut of_headers, self.doubts[mark.doubts..].iter().cloned());
+             }
+             self.undo(mark);
+         }
++        if is_denied {
++            return Ok(Choice::No);
++        }
+         if !is_sure
+             && !candidates.is_empty()
+             && !impls
+@@ -1284,13 +1299,6 @@ impl<'s, 'a> Solver<'s, 'a> {
+         }
+         if let Some(at) = chosen {
+             let one = fitting.swap_remove(at);
+-            if one.def.is_negative {
+-                return Ok(match one.eval_with_own() {
+-                    Eval::Yes => Choice::No,
+-                    Eval::Maybe(more) => Choice::Maybe(more),
+-                    Eval::No => unreachable!("such an impl is left out"),
+-                });
+-            }
+             if !one.own.is_empty() {
+                 add_doubts(&mut doubts, one.own);
+                 return Ok(Choice::Maybe(doubts));

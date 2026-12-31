@@ -1,0 +1,3029 @@
+diff --git a/crates/ingest/ploke-transform/build.rs b/crates/ingest/ploke-transform/build.rs
+index 17bdd7389..4c975df30 100644
+--- a/crates/ingest/ploke-transform/build.rs
++++ b/crates/ingest/ploke-transform/build.rs
+@@ -10,7 +10,6 @@ fn main() {
+     for dir in [
+         "src",
+         "../syn_parser/src",
+-        "../ploke-mbe/src",
+         "../../ploke-core/src",
+         "../../../proc_macros/syn_parser",
+         "../../../Cargo.lock",
+diff --git a/crates/ingest/ploke-transform/src/schema/data_format.rs b/crates/ingest/ploke-transform/src/schema/data_format.rs
+index 3dfcdd685..9f0b68e99 100644
+--- a/crates/ingest/ploke-transform/src/schema/data_format.rs
++++ b/crates/ingest/ploke-transform/src/schema/data_format.rs
+@@ -32,9 +32,6 @@ const FORMATS: &[&str] = &[
+     "3369da91-cfed-528d-9e0a-9e95f136cb23",
+     // Types in code can come from other packages: `signatures`, `typed_with`, `exported_member`
+     "6ba7c215-dd94-56b6-8b00-671c3399a0c4",
+-    // What calls of methods, operators and `Drop` lead to, by the types in the code; a call into `std` has the item there. Open is
+-    // what an item under an attribute macro says, and what a file that is switched off has.
+-    "0c828073-9b66-534c-8132-a3c032786eb1",
+ ];
+ 
+ /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.
+diff --git a/crates/ingest/ploke-transform/src/transform/packages.rs b/crates/ingest/ploke-transform/src/transform/packages.rs
+index 9c68c56c3..107dcd4f5 100644
+--- a/crates/ingest/ploke-transform/src/transform/packages.rs
++++ b/crates/ingest/ploke-transform/src/transform/packages.rs
+@@ -242,8 +242,7 @@ impl OutsideNames {
+ /// `macro_gap` tells of it.
+ fn open_cause(cause: &Cause) -> Option<&'static str> {
+     match cause {
+-        // What is in such a module counts like something that a macro could make.
+-        Cause::MaybeFromMacro { .. } | Cause::SwitchedOff { .. } => Some("MaybeFromMacro"),
++        Cause::MaybeFromMacro { .. } => Some("MaybeFromMacro"),
+         Cause::MaybeFromGlob { .. } => Some("MaybeFromGlob"),
+         Cause::Ambiguous(_) => Some("Ambiguous"),
+         Cause::NotFound { .. } => Some("NotFound"),
+diff --git a/crates/ingest/syn_parser/build.rs b/crates/ingest/syn_parser/build.rs
+deleted file mode 100644
+index 35f469bc8..000000000
+--- a/crates/ingest/syn_parser/build.rs
++++ /dev/null
+@@ -1,37 +0,0 @@
+-//! Gives the code that reads source a hash, so that a record of the standard library that other code has made is not used.
+-
+-use std::hash::{DefaultHasher, Hash, Hasher};
+-use std::path::{Path, PathBuf};
+-
+-fn main() {
+-    let mut files = Vec::new();
+-    // `ploke-mbe` expands macros, `ploke-core` makes the IDs, and `Cargo.lock` has the version of `syn`. The features are not
+-    // here: the program that makes a record and the one that uses it can have others.
+-    for dir in [
+-        "src",
+-        "../ploke-mbe/src",
+-        "../../ploke-core/src",
+-        "../../../proc_macros/syn_parser",
+-        "../../../Cargo.lock",
+-    ] {
+-        println!("cargo:rerun-if-changed={dir}");
+-        add_files(Path::new(dir), &mut files);
+-    }
+-    files.sort();
+-    let mut hasher = DefaultHasher::new();
+-    for file in files {
+-        file.hash(&mut hasher);
+-        std::fs::read(&file).expect("read source").hash(&mut hasher);
+-    }
+-    println!("cargo:rustc-env=READER_HASH={:016x}", hasher.finish());
+-}
+-
+-fn add_files(path: &Path, files: &mut Vec<PathBuf>) {
+-    if !path.is_dir() {
+-        files.push(path.to_path_buf());
+-        return;
+-    }
+-    for entry in std::fs::read_dir(path).expect("read source folder") {
+-        add_files(&entry.expect("read source folder").path(), files);
+-    }
+-}
+diff --git a/crates/ingest/syn_parser/src/resolve/impls.rs b/crates/ingest/syn_parser/src/resolve/impls.rs
+index 7615ca5f5..ece4f809f 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls.rs
+@@ -24,9 +24,8 @@ use crate::{
+         nodes::{
+             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
+             FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
+-            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
+-            OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId,
+-            TypeDefNode,
++            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId,
++            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
+         },
+         relations::{SyntacticRelation, TypeRelation},
+         types::{GenericParamKind, TypeNode},
+@@ -87,7 +86,6 @@ mod ty;
+ mod values;
+ mod written;
+ 
+-use super::switched_off::switched_off;
+ pub use ask::{Holds, Reply, VarKind};
+ pub use given::StdCall;
+ use in_code::InCode;
+@@ -155,38 +153,6 @@ impl ImplDef {
+             ..self.clone()
+         })
+     }
+-
+-    /// Whether it is an impl of the type itself, `impl<T> Cup<T>`, that counts for `ty`, the header of another one. Then rustc
+-    /// refuses a name that both have (E0592). `false` if it asks for more than `T: Sized`, the trait `sized`.
+-    fn is_for_all_of(&self, ty: &Ty, sized: StdId) -> bool {
+-        let is_sized =
+-            |goal: &Goal| matches!(goal, Goal::Has(_, of) if of.key == TraitKey::Std(sized));
+-        if self.of_trait.is_some() || !self.asks.iter().all(is_sized) {
+-            return false;
+-        }
+-        match (&self.self_type, ty) {
+-            (own, other) if own == other => true,
+-            (Ty::Item(own, args), Ty::Item(other, others)) => {
+-                let is_param = |arg: &Arg| {
+-                    matches!(arg, Arg::Type(Ty::Param(_)) | Arg::Const(Const::Param(_)))
+-                };
+-                // Of a struct with arguments only its fields say it.
+-                let is_sized = |arg: &Arg| match arg {
+-                    Arg::Const(_) => true,
+-                    Arg::Type(ty) => match ty {
+-                        Ty::Builtin(name) => *name != "str",
+-                        Ty::Param(_) | Ty::Reference(..) | Ty::Tuple(_) | Ty::Array(..) => true,
+-                        _ => false,
+-                    },
+-                };
+-                let mut all = args.iter().enumerate();
+-                own == other
+-                    && all.all(|(at, arg)| is_param(arg) && !args[..at].contains(arg))
+-                    && others.iter().all(is_sized)
+-            }
+-            _ => false,
+-        }
+-    }
+ }
+ 
+ /// An impl that applies to a type, if its `conditions` hold.
+@@ -225,7 +191,7 @@ pub enum Proof {
+ struct Unread {
+     /// Each with its package, as in `Links::packages`.
+     calls: Vec<(usize, MacroCallNodeId)>,
+-    /// Derives and attributes on a struct, enum, union or trait.
++    /// Those of `#[derive(..)]`, and attributes, are taken to be about their item only.
+     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
+     /// Those in an impl or on it, which can give it more methods.
+     in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
+@@ -345,15 +311,6 @@ fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
+     }
+ }
+ 
+-fn node_id(id: OrdinaryTypeDefId) -> AnyNodeId {
+-    match id {
+-        OrdinaryTypeDefId::Struct(id) => id.into(),
+-        OrdinaryTypeDefId::Enum(id) => id.into(),
+-        OrdinaryTypeDefId::Union(id) => id.into(),
+-        OrdinaryTypeDefId::TypeAlias(id) => id.into(),
+-    }
+-}
+-
+ impl<'a> Links<'a> {
+     fn new(known: &'a known::Known) -> Self {
+         Self {
+@@ -367,7 +324,6 @@ impl<'a> Links<'a> {
+             assoc_homes: HashMap::new(),
+             packages: HashMap::new(),
+             by_script: HashSet::new(),
+-            changed: HashMap::new(),
+             types_outside: HashSet::new(),
+             known,
+         }
+@@ -404,51 +360,6 @@ impl<'a> Links<'a> {
+             .extend(graph.impls().iter().map(|n| (n.id, n)));
+     }
+ 
+-    /// Fills [`Links::changed`]: the items under the attributes of `graph`, and what is in them.
+-    fn add_changed(&mut self, graph: &ParsedCodeGraph, trees: &[&ModuleTree]) {
+-        let mut next = Vec::new();
+-        for call in graph.macro_calls() {
+-            if let (Some(on), CallOutcome::Gap(_)) = (call.place.attribute_on(), &call.outcome) {
+-                next.push((on.as_any(), call.id));
+-            }
+-        }
+-        if next.is_empty() {
+-            return;
+-        }
+-        let mut inside: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
+-        for relation in trees.iter().flat_map(|tree| tree.tree_relations()) {
+-            let (home, item) = match *relation.rel() {
+-                SyntacticRelation::Contains { source, target } => {
+-                    (source.as_any(), target.as_any())
+-                }
+-                SyntacticRelation::ResolvesToDefinition { source, target }
+-                | SyntacticRelation::CustomPath { source, target } => {
+-                    (source.into(), target.into())
+-                }
+-                SyntacticRelation::InitializerItem { source, target } => {
+-                    (source.as_any(), target.as_any())
+-                }
+-                SyntacticRelation::ImplAssociatedItem { source, target } => {
+-                    (source.into(), target.as_any())
+-                }
+-                SyntacticRelation::TraitAssociatedItem { source, target } => {
+-                    (source.into(), target.as_any())
+-                }
+-                _ => continue,
+-            };
+-            inside.entry(home).or_default().push(item);
+-        }
+-        // Another target of the package can have marked an item without what this one has in it.
+-        let mut seen = HashSet::new();
+-        while let Some((item, call)) = next.pop() {
+-            if seen.insert(item) {
+-                self.changed.entry(item).or_insert(call);
+-                let items = inside.get(&item).into_iter().flatten();
+-                next.extend(items.map(|item| (*item, call)));
+-            }
+-        }
+-    }
+-
+     /// `x: Bytes` says that the name is that of a type, so a `use` of it brings no trait. Before edition 2021 it could
+     /// also stand for `dyn Bytes`.
+     fn add_types_outside(&mut self, target: &Target<'a>) {
+@@ -873,7 +784,6 @@ impl<'a> Impls<'a> {
+             scopes.add(&target.scopes, &others);
+             links.add_links(&target.report, &others)?;
+             links.add_types_outside(target);
+-            links.add_changed(member.graph, &target.scopes.trees);
+             if !graphs
+                 .iter()
+                 .any(|graph| std::ptr::eq(*graph, member.graph))
+@@ -884,24 +794,11 @@ impl<'a> Impls<'a> {
+         }
+         let mut items: HashSet<AnyNodeId> = HashSet::new();
+         let mut without: HashSet<AnyNodeId> = HashSet::new();
+-        // The impls in files that no build has.
+-        let mut off: HashSet<AnyNodeId> = HashSet::new();
+         for (at, (member, target)) in parts.iter().enumerate() {
+             for tree in &target.scopes.trees {
+                 if at > 0 || !has_tests {
+                     without.extend(not_in_library(member.graph, tree));
+                 }
+-                let modules = switched_off(member.graph, tree);
+-                off.extend(tree.tree_relations().iter().filter_map(
+-                    |relation| match relation.rel() {
+-                        SyntacticRelation::Contains { source, target }
+-                            if modules.contains(source) =>
+-                        {
+-                            Some(target.as_any())
+-                        }
+-                        _ => None,
+-                    },
+-                ));
+                 let modules = tree.modules().keys();
+                 let modules = modules.filter(|id| !without.contains(&AnyNodeId::from(**id)));
+                 items.extend(modules.map(|id| AnyNodeId::from(*id)));
+@@ -940,7 +837,6 @@ impl<'a> Impls<'a> {
+                 impls.methods.add_trait(node);
+             }
+         }
+-        let mut off_impls = Vec::new();
+         let nodes = graphs.iter().flat_map(|graph| graph.impls());
+         for node in nodes.filter(|n| items.contains(&n.id.into())) {
+             impls.methods.add_impl(node);
+@@ -953,11 +849,9 @@ impl<'a> Impls<'a> {
+                     .iter()
+                     .any(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }));
+                 if let (Some(id), false) = (given.type_id, has_values) {
+-                    let place = impls.links.in_item(place.clone(), given.id);
+                     assoc.insert(given.name.clone(), impls.links.lower(id, &place)?);
+                 }
+             }
+-            let place = place.from_inside();
+             let def = ImplDef {
+                 key: ImplKey::Own(node.id),
+                 lives: impls.links.lives_of_impl(node, &place)?,
+@@ -968,10 +862,6 @@ impl<'a> Impls<'a> {
+                 is_negative: node.is_negative,
+                 assoc,
+             };
+-            if off.contains(&node.id.into()) {
+-                off_impls.push((node, def));
+-                continue;
+-            }
+             if let Some(of_trait) = &def.of_trait {
+                 let known = impls.links.known;
+                 impls.methods.add_foreign(node, &of_trait.key, known);
+@@ -991,19 +881,15 @@ impl<'a> Impls<'a> {
+             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
+                 continue;
+             }
+-            // A derive or an attribute can put any item beside its own, just as `name!` can. That is not counted yet: the programs
+-            // in `KNOWN_HOLES` of `check-reach`.
+             let owner = match call.place {
+                 CallPlace::Items(owner) => owner,
+                 CallPlace::Type { .. } => continue,
+                 CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on, .. } => {
+-                    // What the item says is in [`Links::changed`]. This is what there can be more of.
+                     match on {
+                         Some(AttributeInputId::Impl(id)) => {
+                             impls.unread.in_impls.insert(id, call.id);
+                             continue;
+                         }
+-                        // Impls that `Drop` and `Send` ask for, those of the trait, and fields
+                         Some(
+                             AttributeInputId::Struct(_)
+                             | AttributeInputId::Enum(_)
+@@ -1014,31 +900,9 @@ impl<'a> Impls<'a> {
+                             impls.unread.on_items.entry(item).or_default().push(call.id);
+                             continue;
+                         }
+-                        // The impl can get more items.
+-                        Some(
+-                            AttributeInputId::Method(_)
+-                            | AttributeInputId::AssocConst(_)
+-                            | AttributeInputId::AssocType(_),
+-                        ) => {
+-                            if let MacroCallOwner::Impl(id) = owner {
+-                                impls.unread.in_impls.insert(id, call.id);
+-                            }
+-                            continue;
+-                        }
+-                        // Its parameters, what it gives and what it asks
+-                        Some(AttributeInputId::Function(_))
+-                        // What it stands for
+-                        | Some(AttributeInputId::TypeAlias(_))
+-                        // Its type. Nobody reads the value: `[u8; N]` is the same type as itself, and whether it is one with
+-                        // another length is a doubt.
+-                        | Some(AttributeInputId::Const(_) | AttributeInputId::Static(_))
+-                        // Its names: `ModuleNames` and the scopes of `macro_rules!` do not link them. An `extern crate` is an
+-                        // import too.
+-                        | Some(AttributeInputId::Import(_) | AttributeInputId::Macro(_)) => continue,
+-                        // Everything in it
+-                        Some(AttributeInputId::Module(_))
+-                        // An `extern` block, another macro call, or an item whose name occurs twice: no node, so no link
+-                        | None => owner,
++                        None | Some(AttributeInputId::Module(_)) => owner,
++                        // An attribute on a function or a method, such as `#[instrument]`
++                        Some(_) => continue,
+                     }
+                 }
+             };
+@@ -1055,23 +919,6 @@ impl<'a> Impls<'a> {
+                 }
+             }
+         }
+-        for (node, def) in off_impls {
+-            let has_unread = impls.unread.in_impls.contains_key(&node.id);
+-            let ty = def.self_type.clone();
+-            let is_there = |name: &str| {
+-                let own = impls.own.iter();
+-                let own = own.filter(|own| own.is_for_all_of(&ty, impls.links.known.sized()));
+-                own.flat_map(|own| match own.key {
+-                    ImplKey::Own(id) => Some(impls.links.impl_nodes[&id]),
+-                    ImplKey::Std(_) => None,
+-                })
+-                .flat_map(methods::AssocNode::of_impl)
+-                .any(|own| own.name() == name)
+-            };
+-            impls
+-                .in_code
+-                .add_switched_off(node, def, is_there, has_unread);
+-        }
+         Ok(impls)
+     }
+ 
+@@ -1250,7 +1097,13 @@ impl<'a> Impls<'a> {
+     }
+ 
+     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
+-        let own = self.unread.on_items.get(&node_id(id));
++        let id = match id {
++            OrdinaryTypeDefId::Struct(id) => id.into(),
++            OrdinaryTypeDefId::Enum(id) => id.into(),
++            OrdinaryTypeDefId::Union(id) => id.into(),
++            OrdinaryTypeDefId::TypeAlias(id) => AnyNodeId::from(id),
++        };
++        let own = self.unread.on_items.get(&id);
+         own.into_iter().flatten().copied()
+     }
+ 
+@@ -1271,18 +1124,10 @@ impl<'a> Impls<'a> {
+         };
+         let node = self.links.trait_node(id)?;
+         let given = node.assoc_types.iter().find(|own| own.name == name);
+-        let place = self.links.in_trait(id)?;
+-        let place = match given {
+-            Some(given) => self.links.in_item(place, given.id),
+-            None => place,
+-        };
+-        if let Some(made) = place.made_type() {
+-            return Ok(Some(made));
+-        }
+         let Some(default) = given.and_then(|own| own.type_id) else {
+             return Ok(None);
+         };
+-        let ty = self.links.lower(default, &place)?;
++        let ty = self.links.lower(default, &self.links.in_trait(id)?)?;
+         let put = self.links.trait_values(id, &of_trait.args, subject)?;
+         Ok(Some(ty.replace(&put)))
+     }
+@@ -1501,7 +1346,7 @@ impl<'a> Impls<'a> {
+         let id = match id {
+             Some(OpenId::Written(id)) => id,
+             Some(OpenId::Std(id)) => return self.links.known.gap(id).clone(),
+-            Some(OpenId::Code(_) | OpenId::Unread | OpenId::Macro(_)) | None => return Gap::Form,
++            Some(OpenId::Code(_) | OpenId::Unread) | None => return Gap::Form,
+         };
+         if let Some(missed) = self.links.unlinked.get(&id) {
+             return Gap::Name(missed.path.join("::"), missed.cause.label().to_string());
+@@ -1520,7 +1365,6 @@ impl<'a> Impls<'a> {
+         };
+         match doubt {
+             Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
+-            Doubt::Type(Some(OpenId::Macro(_))) => "macro call".to_string(),
+             Doubt::Type(Some(id)) if self.links.is_by_script_at(Some(*id)) => {
+                 "type that the build script decides".to_string()
+             }
+@@ -1552,9 +1396,6 @@ impl<'a> Impls<'a> {
+             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
+             Doubt::Names(path) => format!("methods of {}", path.join("::")),
+             Doubt::Local(name) => format!("an impl or trait inside of code has `{name}`"),
+-            Doubt::Within(Within::SwitchedOff(_)) => {
+-                "an impl is in a file that is switched off".to_string()
+-            }
+             Doubt::Within(_) => "an impl can be inside of code".to_string(),
+             Doubt::TooDeep => "too deep".to_string(),
+             Doubt::Circle => "a circle of open types".to_string(),
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/in_code.rs b/crates/ingest/syn_parser/src/resolve/impls/in_code.rs
+index 46301425f..393a6b568 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/in_code.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/in_code.rs
+@@ -3,8 +3,6 @@
+ //!
+ //! [`InCode::read`] finds them, and each can then be for any trait and type. [`Impls::read_headers`] looks up what their
+ //! headers say, and what cannot be looked up for certain stays open. So a step that is forgotten makes more doubts, not less.
+-//!
+-//! An impl in a file that no build has counts in the same way.
+ 
+ use std::collections::{HashMap, HashSet};
+ use std::sync::Arc;
+@@ -12,9 +10,8 @@ use std::sync::Arc;
+ use ploke_mbe::{Edition, is_reserved};
+ 
+ use super::{
+-    Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
+-    lower::internal,
+-    methods::{AssocNode, can_be_same},
++    Arg, CodeOwner, Doubt, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey, lower::internal,
++    methods::can_be_same,
+ };
+ use crate::{
+     error::SynParserError,
+@@ -26,7 +23,7 @@ use crate::{
+             PathStart, Root, TypeRef, TypeRefId,
+         },
+         graph::GraphAccess,
+-        nodes::{AnyNodeId, AsAnyNodeId, ImplNode, ImplNodeId, TypeDefNode},
++        nodes::{AnyNodeId, AsAnyNodeId, TypeDefNode},
+         type_nodes::{AssocValue, GenericArg, GenericArgs, SegmentArgs, TypeNode},
+         types::{GenericParamKind, GenericParamNode},
+     },
+@@ -45,20 +42,13 @@ pub enum Within {
+     Code(BodyOwnerId),
+     /// The length of an array, the number of a variant and the like, which are kept as they are written.
+     Text(String),
+-    /// A file that no build has: [`crate::resolve::switched_off`]. The impl has a node.
+-    SwitchedOff(ImplNodeId),
+ }
+ 
+-/// An impl in the code, or in a file that is switched off.
++/// An impl in the code.
+ struct Hidden {
+-    within: Within,
+-    /// Where its header is still to be looked up.
+-    place: Option<(Arc<Code>, (BlockId, usize))>,
++    code: Arc<Code>,
++    place: (BlockId, usize),
+     of: Of,
+-    /// Of its items.
+-    names: Vec<String>,
+-    /// Whether it can have more items than those that are read.
+-    has_unread: bool,
+     /// Whether its type is one of the same block. Nothing outside can ask about that.
+     is_of_block: bool,
+ }
+@@ -74,8 +64,30 @@ enum Of {
+ }
+ 
+ impl Hidden {
++    fn item(&self) -> &Item {
++        &self.code[self.place.0].items[self.place.1]
++    }
++
+     fn within(&self) -> Doubt {
+-        Doubt::Within(self.within.clone())
++        Doubt::Within(Within::Code(self.code.owner))
++    }
++
++    fn items(&self) -> &[Item] {
++        match &self.item().kind {
++            ItemKind::Impl { items, .. } => items,
++            _ => &[],
++        }
++    }
++
++    fn names(&self) -> Vec<&str> {
++        let names = self.items().iter().filter_map(|item| item.name);
++        names.map(|name| self.code.text(name)).collect()
++    }
++
++    /// Whether it can have more items than those that are read.
++    fn has_unread(&self) -> bool {
++        let mut items = self.items().iter();
++        items.any(|item| item.name.is_none() || matches!(item.kind, ItemKind::Unread))
+     }
+ }
+ 
+@@ -160,18 +172,13 @@ impl InCode {
+                         items,
+                     } => {
+                         self.in_impls.extend(names(items));
+-                        let is_unread = |item: &Item| {
+-                            item.name.is_none() || matches!(item.kind, ItemKind::Unread)
+-                        };
+                         self.hidden.push(Hidden {
+-                            within: Within::Code(code.owner),
+-                            place: Some((Arc::clone(code), (id, at))),
++                            code: Arc::clone(code),
++                            place: (id, at),
+                             of: match of_trait {
+                                 Some(_) => Of::Trait(None, Ty::Open(None)),
+                                 None => Of::Type(Ty::Open(None)),
+                             },
+-                            names: names(items),
+-                            has_unread: items.iter().any(is_unread),
+                             is_of_block: is_of_block(code, block, item, *of),
+                         });
+                     }
+@@ -190,33 +197,6 @@ impl InCode {
+         }
+     }
+ 
+-    /// An impl in a file that is switched off. `is_there`: that an inherent item is there for the same type too, so that this
+-    /// one cannot be. `has_unread`: a macro call in the impl is not expanded.
+-    pub(super) fn add_switched_off(
+-        &mut self,
+-        node: &ImplNode,
+-        def: ImplDef,
+-        is_there: impl Fn(&str) -> bool,
+-        has_unread: bool,
+-    ) {
+-        let items = AssocNode::of_impl(node).map(AssocNode::name);
+-        let items = items.filter(|name| def.of_trait.is_some() || !is_there(name));
+-        let items = items.chain(def.assoc.keys().map(String::as_str));
+-        let names: Vec<String> = items.map(str::to_string).collect();
+-        self.in_impls.extend(names.iter().cloned());
+-        self.hidden.push(Hidden {
+-            within: Within::SwitchedOff(node.id),
+-            place: None,
+-            of: match def.of_trait {
+-                Some(of_trait) => Of::Trait(Some(of_trait), def.self_type),
+-                None => Of::Type(def.self_type),
+-            },
+-            names,
+-            has_unread,
+-            is_of_block: false,
+-        });
+-    }
+-
+     fn add_texts(&mut self, package: usize, graph: &ParsedCodeGraph) {
+         let mut add = |text: &str| {
+             let is_first = self.unread.iter().all(|(own, _)| *own != package);
+@@ -264,8 +244,10 @@ impl InCode {
+         let mut names: Vec<_> = self.names.iter().chain(&self.in_impls).cloned().collect();
+         names.sort_unstable();
+         let hidden = self.hidden.iter().filter(|hidden| !hidden.is_of_block);
+-        let hidden = hidden
+-            .map(|hidden| format!("{:?} {:?} {}", hidden.of, hidden.names, hidden.has_unread));
++        let hidden = hidden.map(|hidden| {
++            let (names, is_open) = (hidden.names(), hidden.has_unread());
++            format!("{:?} {names:?} {is_open}", hidden.of)
++        });
+         names.extend(hidden);
+         names.extend(self.unread.iter().map(|unread| format!("{unread:?}")));
+         names
+@@ -303,7 +285,7 @@ impl InCode {
+                 Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
+                 Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
+                 Within::Code(_) => true,
+-                Within::Text(_) | Within::SwitchedOff(_) => false,
++                Within::Text(_) => false,
+             });
+         beside.cloned().map(Doubt::Within)
+     }
+@@ -385,16 +367,13 @@ impl<'a> Impls<'a> {
+                 codes.any(|own| Arc::ptr_eq(own, code))
+             };
+             let mut codes: Vec<&Arc<Code>> = Vec::new();
+-            for (code, _) in self
+-                .in_code
+-                .hidden
+-                .iter()
+-                .filter_map(|of| of.place.as_ref())
+-            {
++            for hidden in &self.in_code.hidden {
+                 // Those of one code are one after the other.
+-                let is_known = codes.last().is_some_and(|own| Arc::ptr_eq(own, code));
+-                if !is_known && of_graph(code) {
+-                    codes.push(code);
++                let is_known = codes
++                    .last()
++                    .is_some_and(|own| Arc::ptr_eq(own, &hidden.code));
++                if !is_known && of_graph(&hidden.code) {
++                    codes.push(&hidden.code);
+                 }
+             }
+             if codes.is_empty() {
+@@ -430,10 +409,7 @@ impl<'a> Impls<'a> {
+             }
+         }
+         for hidden in &mut self.in_code.hidden {
+-            let Some((code, (block, at))) = &hidden.place else {
+-                continue;
+-            };
+-            let item: *const Item = &code[*block].items[*at];
++            let item: *const Item = hidden.item();
+             if let Some(of) = found.remove(&item) {
+                 hidden.of = of;
+             }
+@@ -449,8 +425,7 @@ impl<'a> Impls<'a> {
+         match (header.as_ref().map(|header| &header.key), asked) {
+             (None | Some(TraitKey::Outside { .. } | TraitKey::Unnamed(_)), TraitKey::Std(id)) => {
+                 let of = self.links.known.trait_of(*id);
+-                let names: Vec<_> = hidden.names.iter().map(String::as_str).collect();
+-                of.can_be_of(&names, hidden.has_unread)
++                of.can_be_of(&hidden.names(), hidden.has_unread())
+             }
+             (None, _) => true,
+             (Some(TraitKey::Outside { .. }), TraitKey::Own(_))
+@@ -497,26 +472,21 @@ impl<'a> Impls<'a> {
+     /// Why `name` of one of `types` can be something in an impl or trait without a node. For a trait that is known, the
+     /// question whether the type has it says that.
+     pub(super) fn named_in_code(&self, name: &str, types: &[Ty]) -> Option<Doubt> {
+-        let local = || Doubt::Local(name.to_string());
+-        if self.in_code.names.contains(name) {
+-            return Some(local());
+-        }
+-        let hidden = self.in_code.hidden.iter().find(|hidden| {
+-            let ty = match &hidden.of {
+-                Of::Type(ty) => ty,
+-                Of::Trait(Some(header), ty) if header.key.is_unread() => ty,
+-                Of::Trait(None, ty) => ty,
+-                Of::Trait(..) | Of::TraitInCode => return false,
+-            };
+-            let mut types = types.iter();
+-            !hidden.is_of_block
+-                && hidden.names.iter().any(|own| own == name)
+-                && types.any(|asked| self.in_code.can_be_called(ty, asked))
+-        })?;
+-        Some(match hidden.within {
+-            Within::SwitchedOff(_) => hidden.within(),
+-            Within::Code(_) | Within::Text(_) => local(),
+-        })
++        let mut hidden = self.in_code.hidden.iter();
++        let is_there = self.in_code.names.contains(name)
++            || hidden.any(|hidden| {
++                let ty = match &hidden.of {
++                    Of::Type(ty) => ty,
++                    Of::Trait(Some(header), ty) if header.key.is_unread() => ty,
++                    Of::Trait(None, ty) => ty,
++                    Of::Trait(..) | Of::TraitInCode => return false,
++                };
++                let mut types = types.iter();
++                !hidden.is_of_block
++                    && hidden.names().contains(&name)
++                    && types.any(|asked| self.in_code.can_be_called(ty, asked))
++            });
++        is_there.then(|| Doubt::Local(name.to_string()))
+     }
+ }
+ 
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/file.rs b/crates/ingest/syn_parser/src/resolve/impls/known/file.rs
+index efbccec16..53cb63da4 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/file.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/file.rs
+@@ -16,9 +16,9 @@ use crate::{
+     parser::std_source::{StdError, StdSource, StdVersion, md5::md5},
+ };
+ 
+-/// The hash of the code that makes a record: see `build.rs`. A file that other code has made can lack what this code finds, or
+-/// have another form. So it has another name, and is not used.
+-pub(super) const READER: &str = env!("READER_HASH");
++/// Which form the files have: the MD5 of the text of `stored.rs` and of the record of the source in `small/`. A test
++/// compares it, so no file of another form is used, and two branches cannot give one name to two forms.
++pub(super) const FORM: &str = "b63ad508663ccdfed950cfcdc5d07bd8";
+ 
+ /// Why there is no record in a file.
+ #[derive(Debug)]
+@@ -35,33 +35,24 @@ impl fmt::Debug for StdRecord {
+ }
+ 
+ impl StdVersion {
+-    /// Different for each toolchain, target and code that makes a record.
++    /// Different for each toolchain, target and form of the record.
+     pub fn label(&self) -> String {
+-        self.head_by(READER)
+-    }
+-
+-    /// The file with the record in `folder`.
+-    pub fn file_in(&self, folder: &Path) -> PathBuf {
+-        self.file_by(folder, READER)
+-    }
+-
+-    /// The first lines of the file. Different for each toolchain, target and `reader`.
+-    pub(super) fn head_by(&self, reader: &str) -> String {
+         let Self {
+             release,
+             commit,
+             target,
+         } = self;
+-        format!("ploke std {reader}\n{release}\n{commit}\n{target}\n")
++        format!("ploke std {FORM}\n{release}\n{commit}\n{target}\n")
+     }
+ 
+-    pub(super) fn file_by(&self, folder: &Path, reader: &str) -> PathBuf {
++    /// The file with the record in `folder`.
++    pub fn file_in(&self, folder: &Path) -> PathBuf {
+         let Self {
+             release,
+             commit,
+             target,
+         } = self;
+-        folder.join(format!("{release}-{commit}-{target}-{reader}"))
++        folder.join(format!("{release}-{commit}-{target}-{FORM}"))
+     }
+ }
+ 
+@@ -75,7 +66,7 @@ impl StdRecord {
+ 
+     /// The record of `version` in `folder`.
+     pub fn load(folder: &Path, version: &StdVersion) -> Result<Result<Self, Unfit>, StdError> {
+-        let path = version.file_by(folder, READER);
++        let path = version.file_in(folder);
+         let bytes = match std::fs::read(&path) {
+             Ok(bytes) => bytes,
+             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+@@ -118,11 +109,11 @@ impl StdRecord {
+         drop(known);
+         drop(packages);
+ 
+-        let mut all = version.head_by(READER).into_bytes();
++        let mut all = version.label().into_bytes();
+         all.extend(md5(&bytes));
+         all.extend(&bytes);
+         std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
+-        let path = version.file_by(folder, READER);
++        let path = version.file_in(folder);
+         // Whoever reads at the same time sees the old file or the new one, never a part.
+         let part = path.with_extension(format!("part{}", std::process::id()));
+         std::fs::write(&part, all).map_err(|error| StdError::at(&part, error))?;
+@@ -159,7 +150,7 @@ fn bytes_of_std(record: &Record) -> Result<Vec<u8>, SynParserError> {
+ 
+ /// The bytes of the record, if the file is that of `version` and nothing in it has changed.
+ fn inside(mut all: Vec<u8>, version: &StdVersion) -> Option<Vec<u8>> {
+-    let rest = all.strip_prefix(version.head_by(READER).as_bytes())?;
++    let rest = all.strip_prefix(version.label().as_bytes())?;
+     let (sum, bytes) = rest.split_first_chunk::<16>()?;
+     if md5(bytes) != *sum {
+         return None;
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/make.rs b/crates/ingest/syn_parser/src/resolve/impls/known/make.rs
+index b4dbcf5de..876c5dd73 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/make.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/make.rs
+@@ -590,11 +590,6 @@ impl<'i, 'a> Maker<'i, 'a> {
+                 Goal::Has(ty, of) => Goal::Has(self.ty(ty)?, self.trait_ref(of)?),
+                 Goal::Equal(of, ty) => Goal::Equal(self.assoc(of)?, self.ty(ty)?),
+                 Goal::Unknown(Doubt::Type(id)) => Goal::Unknown(Doubt::Type(Some(self.open(*id)))),
+-                // What an item asks that an attribute macro gets.
+-                Goal::Unknown(Doubt::Macro(id)) => {
+-                    let id = self.open(Some(OpenId::Macro(*id)));
+-                    Goal::Unknown(Doubt::Type(Some(id)))
+-                }
+                 Goal::Unknown(doubt) => {
+                     return Err(internal(format!("a bound with {doubt:?} in the source")));
+                 }
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs b/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs
+index c11a6c747..04c3ceae0 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/stored.rs
+@@ -27,8 +27,7 @@ use super::{
+ use crate::{
+     error::SynParserError,
+     parser::nodes::{
+-        AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, MacroCallNodeId, OrdinaryTypeDefId,
+-        TraitNodeId,
++        AnyNodeId, AnyTypeId, GenericParamNodeId, ImplNodeId, OrdinaryTypeDefId, TraitNodeId,
+     },
+     resolve::unresolved::BUILTIN_TYPES,
+ };
+@@ -633,7 +632,6 @@ never_stored!(
+     AnyTypeId,
+     GenericParamNodeId,
+     ImplNodeId,
+-    MacroCallNodeId,
+     OrdinaryTypeDefId,
+     TraitNodeId
+ );
+@@ -685,7 +683,7 @@ stored!(enum TraitKey { 0 = Own(id), 1 = Std(id), 2 = Outside { path }, 3 = Unna
+ stored!(enum ParamKey { 0 = Own(id), 1 = Std(number), 2 = SelfOf(key), 3 = Object });
+ stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
+ stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });
+-stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id), 3 = Unread, 4 = Macro(id) });
++stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id), 3 = Unread });
+ stored!(enum Gap { 0 = Name(name, why), 1 = Macro(name), 2 = Form });
+ stored!(enum Ty {
+     0 = Item(key, args),
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs b/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
+index 9d48c2d06..88b03a72f 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/tests.rs
+@@ -13,12 +13,13 @@ use super::super::{
+     solve::Solver,
+     ty::{Arg, Const, PackageId, TypeKey},
+ };
+-use super::{Home, KnownType, Record, Unfit, file::READER};
++use super::{Home, KnownType, Record, Unfit, file::FORM};
+ use crate::{
+     parser::{
+         graph::GraphAccess,
+         std_source::{
+             LINKED, StdSource, StdVersion,
++            md5::md5,
+             tests::{small, whole},
+         },
+     },
+@@ -478,32 +479,22 @@ fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
+     });
+ }
+ 
++/// If this fails, the record has another content or form than before. Then files that were made before must not be used any
++/// more: put the new sum into `FORM` in `file.rs`. The text of `stored.rs` is in it because the small source does not have
++/// each kind of type.
+ #[test]
+-fn a_record_that_other_code_has_made_is_not_used() {
+-    let (folder, source) = small_source();
+-    let cache = folder.path().join("cache");
+-    let version = StdVersion {
+-        release: "1.2.3".to_string(),
+-        commit: "abc".to_string(),
+-        target: "x86".to_string(),
+-    };
+-    let load = || StdRecord::load(&cache, &version).expect("a folder");
+-    let make = || StdRecord::load_or_make(&cache, &version, || Ok(source.clone()));
+-    assert!(make().is_ok() && load().is_ok());
+-
+-    let [own, other] = [READER, "0123456789abcdef"].map(|code| version.file_by(&cache, code));
+-    assert_ne!(own, other);
+-    std::fs::rename(&own, &other).expect("the file has the name of its code");
+-    assert!(matches!(load(), Err(Unfit::Missing)));
+-    assert!(make().is_ok() && load().is_ok());
+-    assert!(own.exists() && other.exists());
+-
+-    // The same if a file has the name of this code, and its first lines say that another one has made it.
+-    let text = std::fs::read(&own).expect("the file");
+-    let [head, wrong] = [READER, "0123456789abcdef"].map(|code| version.head_by(code));
+-    let rest = text.strip_prefix(head.as_bytes()).expect("the first lines");
+-    std::fs::write(&own, [wrong.as_bytes(), rest].concat()).expect("the file");
+-    assert!(matches!(load(), Err(Unfit::Other(_))));
++fn a_record_of_another_form_has_another_name() {
++    let mut all = include_bytes!("stored.rs").to_vec();
++    all.extend(
++        SMALL
++            .0
++            .std()
++            .to_bytes(PackageId::STD)
++            .expect("only items of `std`")
++            .0,
++    );
++    let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
++    assert_eq!(FORM, sum);
+ }
+ 
+ #[test]
+@@ -565,7 +556,7 @@ fn a_file_that_does_not_fit_is_not_used() {
+     assert!(again.is_ok());
+ 
+     // One bit, a part that is missing, and the file of another version under this name
+-    let path = cache.join(format!("1.2.3-abc-x86-{READER}"));
++    let path = cache.join(format!("1.2.3-abc-x86-{FORM}"));
+     let good = std::fs::read(&path).expect("the file");
+     let mut changed = good.clone();
+     *changed.last_mut().expect("a byte") ^= 1;
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs b/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs
+index ebe6ca59a..3ec42afaa 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/known/tests/packages.rs
+@@ -35,10 +35,7 @@ const NOISY: &str = "
+     #[macro_export]
+     macro_rules! quiet { () => {} }
+     absent::make!();
+-    pub struct Loud;
+-    impl Loud { #[gone::swap] pub fn own(&self) -> u8 { 1 } }
+-    #[gone::swap] pub trait Dim: Clone { type Out: Clone; fn dim(&self) -> u8 { 1 } }
+-    #[gone::swap] pub type Same = Loud;";
++    pub struct Loud;";
+ /// All that it depends on is known, and that is nothing.
+ const STILL: &str = "
+     absent::make!();
+@@ -269,17 +266,6 @@ fn a_method_of_another_package_is_found() {
+     );
+ }
+ 
+-/// What an item says that an attribute macro gets is open in the record of its package too.
+-#[test]
+-fn what_an_attribute_macro_gets_is_open_in_another_package() {
+-    let types = ["noisy::Same", "noisy::Loud"];
+-    with_packages("", &types, |impls, types| {
+-        assert!(matches!(types[0], Ty::Open(_)), "{:?}", types[0]);
+-        let found = given(impls, &types[1..], &["own"]);
+-        assert!(found[0].starts_with('?'), "{found:?}");
+-    });
+-}
+-
+ /// rustc takes this, and only inside of the impl.
+ #[test]
+ fn the_trait_of_an_impl_is_imported_in_it() {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/lower.rs b/crates/ingest/syn_parser/src/resolve/impls/lower.rs
+index 2a35b2fce..78312efef 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/lower.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/lower.rs
+@@ -16,10 +16,9 @@ use crate::{
+     error::SynParserError,
+     parser::{
+         nodes::{
+-            AnyNodeId, AnyTypeId, AssocTypeNode, AssocTypeNodeId, FunctionNode, GenericParamNodeId,
+-            ImplNode, ImplNodeId, MacroCallNodeId, MethodNode, OrdinaryTypeDefId,
+-            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitNode, TraitNodeId,
+-            TraitRefId, TypeDefNode,
++            AnyTypeId, AssocTypeNodeId, GenericParamNodeId, ImplNode, ImplNodeId,
++            OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
++            TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
+         },
+         type_nodes::{
+             AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs,
+@@ -84,8 +83,6 @@ pub(super) struct Place<'a> {
+     asked: Asked,
+     /// Of [`Links::by_script`], those that a name stands for here.
+     are_there: Vec<OrdinaryTypeDefId>,
+-    /// The attribute macro that gets what is written here. It can make something else of it.
+-    changed: Option<MacroCallNodeId>,
+ }
+ 
+ /// A struct, enum or union of [`Links::by_script`], and where a header names it.
+@@ -100,22 +97,9 @@ impl<'a> Place<'a> {
+             has_lives: false,
+             asked: Asked::default(),
+             are_there: Vec::new(),
+-            changed: None,
+         }
+     }
+ 
+-    /// The same place for the code in it, which is read as it is written: the call of the macro is on the item, for
+-    /// everything in it.
+-    pub(super) fn from_inside(mut self) -> Self {
+-        self.changed = None;
+-        self
+-    }
+-
+-    /// The type of whatever is written here, if a macro can change it.
+-    pub(super) fn made_type(&self) -> Option<Ty> {
+-        self.changed.map(|call| Ty::Open(Some(OpenId::Macro(call))))
+-    }
+-
+     pub(super) fn params(&self) -> impl Iterator<Item = &'a GenericParamNode> {
+         self.asks.iter().flat_map(|asks| asks.params)
+     }
+@@ -157,9 +141,6 @@ pub(super) struct Links<'a> {
+     pub(super) packages: HashMap<crate::parser::nodes::AnyNodeId, usize>,
+     /// Types that only the build script says are there, if nobody knows what it said.
+     pub(super) by_script: HashSet<OrdinaryTypeDefId>,
+-    /// What attribute macros get, with all that is in it. rustc hands the macro the tokens of the item and forgets them
+-    /// (`rustc_expand/src/expand.rs`), so nobody else knows what the item says.
+-    pub(super) changed: HashMap<AnyNodeId, MacroCallNodeId>,
+     /// Paths in other packages that are used as types.
+     pub(super) types_outside: HashSet<Vec<String>>,
+     pub(super) known: &'a Known,
+@@ -276,7 +257,6 @@ impl<'a> Links<'a> {
+             place.self_type = Some(Ty::Item(TypeKey::Own(id), own_args(params_of(node))));
+             place.has_lives = has_lifetime(params_of(node));
+         }
+-        place.changed = self.changed.get(&super::node_id(id)).copied();
+         Ok(place)
+     }
+ 
+@@ -293,7 +273,6 @@ impl<'a> Links<'a> {
+                 false => Lives::NONE,
+             },
+         });
+-        place.changed = self.changed.get(&id.into()).copied();
+         Ok(place)
+     }
+ 
+@@ -318,31 +297,9 @@ impl<'a> Links<'a> {
+         place
+             .are_there
+             .retain(|id| open.iter().all(|(other, _)| id != other));
+-        // Not so for the header: what leads to an item of the impl leads to the call of the macro too.
+-        place.changed = self.changed.get(&node.id.into()).copied();
+         Ok(place)
+     }
+ 
+-    pub(super) fn in_function(&self, node: &'a FunctionNode) -> Place<'a> {
+-        let mut place = Place::of(&node.generic_params, &node.where_predicates);
+-        place.changed = self.changed.get(&node.id.into()).copied();
+-        place
+-    }
+-
+-    /// `home` is the place in the impl or trait around the method.
+-    pub(super) fn in_method(&self, home: Place<'a>, node: &'a MethodNode) -> Place<'a> {
+-        self.in_item(
+-            home.with(&node.generic_params, &node.where_predicates),
+-            node.id,
+-        )
+-    }
+-
+-    /// `home` is the place in the impl or trait around the item.
+-    pub(super) fn in_item(&self, home: Place<'a>, id: impl Into<AnyNodeId>) -> Place<'a> {
+-        let changed = self.changed.get(&id.into()).copied();
+-        Place { changed, ..home }
+-    }
+-
+     /// The types of [`Self::by_script`] that the header names, not through an alias. A struct with the name is a type of its
+     /// own, so whatever is said of this one cannot be wrong where there is another one instead.
+     fn by_script_in(&self, node: &ImplNode) -> Vec<IfThere> {
+@@ -410,9 +367,6 @@ impl<'a> Links<'a> {
+ 
+     /// The type written as `id` in `place`.
+     pub(super) fn lower(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
+-        if let Some(made) = place.made_type() {
+-            return Ok(made);
+-        }
+         let any = AnyTypeId::from(id);
+         let lower = |id| self.lower(id, place);
+         let boxed = |id| lower(id).map(Box::new);
+@@ -581,15 +535,8 @@ impl<'a> Links<'a> {
+         let node = self.impl_nodes[&id];
+         let given = node.assoc_types.iter().find(|given| given.name == name);
+         let asked = place.asked.with(Question::Given(id, name.to_string()));
+-        match (given, asked) {
+-            (
+-                Some(AssocTypeNode {
+-                    id: of,
+-                    type_id: Some(id),
+-                    ..
+-                }),
+-                Some(asked),
+-            ) => self.lower(*id, &self.in_item(self.in_impl_for(node, &asked)?, *of)),
++        match (given.and_then(|given| given.type_id), asked) {
++            (Some(id), Some(asked)) => self.lower(id, &self.in_impl_for(node, &asked)?),
+             _ => Ok(Ty::Open(Some(any.into()))),
+         }
+     }
+@@ -879,9 +826,6 @@ impl<'a> Links<'a> {
+             TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(Vec::new()),
+         };
+         let place = self.in_trait(id)?;
+-        if let Some(call) = place.changed {
+-            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+-        }
+         let own = place.self_type.clone().expect("a trait has a `Self`");
+         let mut goals = Vec::new();
+         for bound in self.bounds_above(id)? {
+@@ -931,14 +875,6 @@ impl<'a> Links<'a> {
+     pub(super) fn bounds_of_assoc(&self, id: TraitNodeId, name: &str) -> Lowered<Vec<Goal>> {
+         let node = self.trait_node(id)?;
+         let place = self.in_trait(id)?;
+-        let own = node.assoc_types.iter().find(|own| own.name == name);
+-        let place = match own {
+-            Some(own) => self.in_item(place, own.id),
+-            None => place,
+-        };
+-        if let Some(call) = place.changed {
+-            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+-        }
+         let marker = Ty::Param(ParamKey::Object);
+         let bounds = node.associated_type_bounds.iter();
+         let bounds = bounds.filter(|bound| bound.associated_type_name == name);
+@@ -1155,9 +1091,6 @@ impl<'a> Links<'a> {
+ 
+     /// Everything that the items around `place` ask.
+     pub(super) fn asked_in(&self, place: &Place<'a>) -> Lowered<Vec<Goal>> {
+-        if let Some(call) = place.changed {
+-            return Ok(vec![Goal::Unknown(Doubt::Macro(call))]);
+-        }
+         let mut goals = Vec::new();
+         for asks in &place.asks {
+             goals.extend(self.asked_by(asks, place)?);
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/methods.rs b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+index ab0314bbb..d1df623e4 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/methods.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/methods.rs
+@@ -17,7 +17,7 @@ use super::{
+     By, Choice, ImplKey, Impls, VarKind,
+     known::{Known, StdItem},
+     lives::Lives,
+-    lower::{Place, internal, own_args},
++    lower::{Asks, Place, internal, own_args},
+     solve::{AssocValue, Eval, Solver, is_const_var},
+     ty::{
+         self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
+@@ -650,12 +650,12 @@ impl<'a> Impls<'a> {
+             CodeOwner::Method(id) => {
+                 let node = self.method_node(id)?;
+                 let home = self.methods.owners[&AssocId::Method(id)];
+-                (self.in_method(home, node)?.from_inside(), home.item())
++                (self.in_method(home, node)?, home.item())
+             }
+             CodeOwner::AssocConst(id) => {
+                 let home = self.methods.owners.get(&AssocId::Const(id)).copied();
+                 let home = home.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
+-                (self.in_home(home)?.from_inside(), home.item())
++                (self.in_home(home)?, home.item())
+             }
+             CodeOwner::Item(id) => (Place::of(&[], &[]), id.as_any()),
+             CodeOwner::Inside(id) => (Place::of(&[], &[]), PrimaryNodeId::from(id).as_any()),
+@@ -824,7 +824,13 @@ impl<'a> Impls<'a> {
+     }
+ 
+     pub(super) fn in_method(&self, home: Home, node: &'a MethodNode) -> Found<Place<'a>> {
+-        Ok(self.links.in_method(self.in_home(home)?, node))
++        let mut place = self.in_home(home)?;
++        let asks = Asks {
++            params: &node.generic_params,
++            predicates: &node.where_predicates,
++        };
++        place.asks.insert(0, asks);
++        Ok(place)
+     }
+ 
+     /// `ty`, `*ty` and so on. The last one can be a slice instead of an array, which no `*` makes.
+@@ -2161,8 +2167,7 @@ impl<'a> Impls<'a> {
+         let node = match node {
+             AssocNode::Method(node) => node,
+             AssocNode::Const(node) => {
+-                let place = self.links.in_item(self.in_home(home)?, node.id);
+-                let ty = self.links.lower(node.type_id, &place)?;
++                let ty = self.links.lower(node.type_id, &self.in_home(home)?)?;
+                 return Ok(Written {
+                     receiver: None,
+                     output: ty,
+@@ -2172,13 +2177,10 @@ impl<'a> Impls<'a> {
+         };
+         let place = self.in_method(home, node)?;
+         let receiver = node.parameters.iter().find(|param| param.is_self);
+-        // The method that this leads to has the call of the macro.
+-        let inside = place.clone().from_inside();
+-        let receiver = receiver.map(|param| self.links.lower(param.type_id, &inside));
++        let receiver = receiver.map(|param| self.links.lower(param.type_id, &place));
+         let (output, is_async) = (node.return_type, node.header.is_async);
+         let output = self.output_of(node.id.into(), &place, output, is_async)?;
+-        let is_open = output.any(&mut |part| matches!(part, Ty::Open(_)));
+-        let asks = match is_open && place.made_type().is_none() {
++        let asks = match output.any(&mut |part| matches!(part, Ty::Open(_))) {
+             true => self.links.asked_by(&place.asks[0], &place)?,
+             false => Vec::new(),
+         };
+@@ -2214,9 +2216,6 @@ impl<'a> Impls<'a> {
+         output: Option<OrdinaryTypeUseId>,
+         is_async: bool,
+     ) -> Found<Ty> {
+-        if let Some(made) = place.made_type() {
+-            return Ok(made);
+-        }
+         let ty = match output {
+             Some(id) => self.links.lower(id, place)?,
+             None => Ty::unit(),
+@@ -2321,6 +2320,13 @@ impl<'a> Impls<'a> {
+         Ok((self.methods.owners[&id], node))
+     }
+ 
++    /// What the method gives, or the type of the const, as it is written.
++    pub(super) fn declared_type(&self, id: AssocId) -> Found<Ty> {
++        let (home, node) = self.item_node(id)?;
++        let ty = self.written_signature(home, node)?.output;
++        Ok(ty)
++    }
++
+     /// What `f::<args>()` gives.
+     pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Ty, Doubt>> {
+         let output = self.function_output_among(id, args)?;
+@@ -2329,7 +2335,7 @@ impl<'a> Impls<'a> {
+ 
+     pub(super) fn function_output_among(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
+         let node = self.function_node(id)?;
+-        let place = self.links.in_function(node);
++        let place = Place::of(&node.generic_params, &node.where_predicates);
+         let output = self.output_of(
+             node.id.into(),
+             &place,
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/not_in_library.rs b/crates/ingest/syn_parser/src/resolve/impls/not_in_library.rs
+index b76f5c3a1..ab288a86c 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/not_in_library.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/not_in_library.rs
+@@ -9,7 +9,7 @@ use crate::{
+         nodes::{AnyNodeId, AsAnyNodeId, Attribute, CallPlace},
+         relations::SyntacticRelation,
+     },
+-    resolve::{module_tree::ModuleTree, switched_off::modules_where},
++    resolve::module_tree::ModuleTree,
+ };
+ 
+ /// The modules of `tree` that a build without tests does not have, and what else of `graph` says so itself: items,
+@@ -23,8 +23,9 @@ pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> Hash
+     let is_test = |cfgs: &[String]| !cfg.is_for_others(cfgs);
+     let has_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
+ 
+-    let modules = modules_where(tree, is_test).into_iter();
+-    let mut found: HashSet<AnyNodeId> = modules.map(AnyNodeId::from).collect();
++    let modules = tree.modules().values();
++    let modules = modules.filter(|node| tree.is_in_test(node.id, cfg));
++    let mut found: HashSet<AnyNodeId> = modules.map(|node| node.id.into()).collect();
+ 
+     // The graph has the items of other targets too.
+     let mut held: HashSet<AnyNodeId> = tree.modules().keys().map(|id| (*id).into()).collect();
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/scheme.rs b/crates/ingest/syn_parser/src/resolve/impls/scheme.rs
+index d8bc7b6fc..3acf68371 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/scheme.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/scheme.rs
+@@ -8,6 +8,7 @@ use std::sync::{Arc, RwLock};
+ use super::{
+     known::StdItem,
+     lives::Lives,
++    lower::Place,
+     methods::{AssocNode, Found, Home},
+     ty::{self, Arg, Goal, Leaf, PackageId, ParamKey, TraitKey, TraitRef, Ty},
+     *,
+@@ -188,7 +189,7 @@ impl<'a> Impls<'a> {
+ 
+     fn declared_function(&self, id: FunctionNodeId) -> Found<Scheme> {
+         let node = self.function_node(id)?;
+-        let place = self.links.in_function(node);
++        let place = Place::of(&node.generic_params, &node.where_predicates);
+         let inputs = node.parameters.iter();
+         let inputs = inputs.map(|param| self.links.lower(param.type_id, &place));
+         let is_async = node.header.is_async;
+@@ -214,10 +215,7 @@ impl<'a> Impls<'a> {
+             AssocNode::Method(node) => {
+                 (self.in_method(home, node)?, own_args(&node.generic_params))
+             }
+-            AssocNode::Const(node) => {
+-                let place = self.links.in_item(self.in_home(home)?, node.id);
+-                (place, Vec::new())
+-            }
++            AssocNode::Const(_) => (self.in_home(home)?, Vec::new()),
+         };
+         let mut asks = self.links.asked_in(&place)?;
+         let (around, of_trait) = match home {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/ty.rs b/crates/ingest/syn_parser/src/resolve/impls/ty.rs
+index b9601e234..a40c09290 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/ty.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/ty.rs
+@@ -132,8 +132,6 @@ pub enum OpenId {
+     Std(StdId),
+     /// Words in the code of a body whose type is not read, such as `fn(u8)`.
+     Unread,
+-    /// What an item says that this attribute macro gets.
+-    Macro(MacroCallNodeId),
+ }
+ 
+ impl From<AnyTypeId> for OpenId {
+diff --git a/crates/ingest/syn_parser/src/resolve/impls/values.rs b/crates/ingest/syn_parser/src/resolve/impls/values.rs
+index 52a8c27e3..889e40ad4 100644
+--- a/crates/ingest/syn_parser/src/resolve/impls/values.rs
++++ b/crates/ingest/syn_parser/src/resolve/impls/values.rs
+@@ -3,7 +3,7 @@
+ use ploke_core::Answer;
+ 
+ use super::{
+-    methods::{AssocNode, Found},
++    methods::Found,
+     solve::Solver,
+     ty::{self, Arg, Ty, TypeKey},
+     *,
+@@ -57,13 +57,12 @@ impl<'a> Impls<'a> {
+         let (place, inputs, output) = match owner {
+             CodeOwner::Function(id) => {
+                 let node = self.function_node(id)?;
+-                let place = self.links.in_function(node).from_inside();
++                let place = Place::of(&node.generic_params, &node.where_predicates);
+                 (place, &node.parameters, node.return_type)
+             }
+             CodeOwner::Method(id) => {
+                 let node = self.method_node(id)?;
+-                let place = self.around_method(id)?.from_inside();
+-                (place, &node.parameters, node.return_type)
++                (self.around_method(id)?, &node.parameters, node.return_type)
+             }
+             CodeOwner::AssocConst(_) | CodeOwner::Item(_) | CodeOwner::Inside(_) => {
+                 return Ok(None);
+@@ -84,30 +83,16 @@ impl<'a> Impls<'a> {
+ 
+     /// The type of the constant of an impl or trait, for its own code.
+     pub fn assoc_const_type(&self, site: &CodeSite<'a>, id: AssocConstNodeId) -> Found<Ty> {
+-        let (home, node) = self.item_node(AssocId::Const(id))?;
+-        let AssocNode::Const(node) = node else {
+-            return Err(internal(format!("{id} is not a const")));
+-        };
+-        let ty = self
+-            .links
+-            .lower(node.type_id, &self.in_home(home)?.from_inside())?;
++        let ty = self.declared_type(AssocId::Const(id))?;
+         self.as_written(&mut Solver::new(self, site.known()), &ty)
+     }
+ 
+-    /// The type written as `id` where no parameter can be named, as for a const or static, for its own code.
++    /// The type written as `id` where no parameter can be named, as for a const or static.
+     pub fn plain_type(&self, id: OrdinaryTypeUseId) -> Found<Ty> {
+         let ty = self.links.lower(id, &Place::of(&[], &[]))?;
+         self.as_written(&mut Solver::new(self, &[]), &ty)
+     }
+ 
+-    /// The type of the const or static `of`, written as `id`, for who uses it.
+-    pub fn type_of_value(&self, of: PrimaryNodeId, id: OrdinaryTypeUseId) -> Found<Ty> {
+-        match self.links.changed.get(&of.as_any()) {
+-            Some(call) => Ok(Ty::Open(Some(OpenId::Macro(*call)))),
+-            None => self.plain_type(id),
+-        }
+-    }
+-
+     /// The enum of `std` with `args`, and its variant, that `path` leads to.
+     pub fn variant_of_std(&self, path: &[String], args: Vec<Arg>) -> Option<(Ty, String)> {
+         let known = self.links.known;
+diff --git a/crates/ingest/syn_parser/src/resolve/mod.rs b/crates/ingest/syn_parser/src/resolve/mod.rs
+index 5080021c4..3ff77dc3b 100644
+--- a/crates/ingest/syn_parser/src/resolve/mod.rs
++++ b/crates/ingest/syn_parser/src/resolve/mod.rs
+@@ -8,7 +8,6 @@ pub mod module_tree;
+ mod path_resolver;
+ pub(crate) mod readings;
+ mod relation_indexer;
+-mod switched_off;
+ pub mod type_resolution_v2;
+ pub mod unresolved;
+ 
+diff --git a/crates/ingest/syn_parser/src/resolve/switched_off.rs b/crates/ingest/syn_parser/src/resolve/switched_off.rs
+deleted file mode 100644
+index c26d56fc6..000000000
+--- a/crates/ingest/syn_parser/src/resolve/switched_off.rs
++++ /dev/null
+@@ -1,45 +0,0 @@
+-//! Files that no build of the package has, since their own `#![cfg(..)]` is false. For rustc nothing in them exists. The
+-//! graph of a package of the user keeps them, so what is in them is never a certain answer for code outside, and it hides no
+-//! other answer. It counts like something that a macro could make whose code is not known.
+-
+-use std::collections::HashSet;
+-
+-use super::module_tree::ModuleTree;
+-use crate::parser::{ParsedCodeGraph, nodes::ModuleNodeId};
+-
+-/// The modules of these files, with the modules inside of them, the files that they lead to, and each `mod name;` that leads
+-/// to one. If only the build script could decide a condition, the file counts as there. Without the switches of the build,
+-/// nothing is off.
+-pub(super) fn switched_off(graph: &ParsedCodeGraph, tree: &ModuleTree) -> HashSet<ModuleNodeId> {
+-    let Some(context) = &graph.crate_context else {
+-        return HashSet::new();
+-    };
+-    let cfg = &context.cfg;
+-    let mut found = modules_where(tree, |cfgs| !cfg.includes(cfgs) && !cfg.is_by_script(cfgs));
+-    let lines = found.iter().filter_map(|id| tree.declaration_of(*id));
+-    let lines: Vec<_> = lines.collect();
+-    found.extend(lines);
+-    found
+-}
+-
+-/// The modules whose conditions, or those of one around them, are so.
+-pub(super) fn modules_where(
+-    tree: &ModuleTree,
+-    is_so: impl Fn(&[String]) -> bool,
+-) -> HashSet<ModuleNodeId> {
+-    let modules = tree.modules().values();
+-    let own = modules.filter(|module| is_so(&module.cfgs));
+-    let own: HashSet<ModuleNodeId> = own.map(|module| module.id).collect();
+-    if own.is_empty() {
+-        return own;
+-    }
+-    let is_inside = |id: &ModuleNodeId| {
+-        let mut around = std::iter::successors(Some(*id), |id| tree.get_parent_module_id(*id));
+-        around.any(|id| {
+-            let line = tree.declaration_of(id);
+-            own.contains(&id) || line.is_some_and(|line| own.contains(&line))
+-        })
+-    };
+-    let modules = tree.modules().keys().copied();
+-    modules.filter(is_inside).collect()
+-}
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies.rs
+index 162d5b4a5..7e5bb9c85 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies.rs
+@@ -19,7 +19,6 @@ use ploke_core::Answer;
+ use super::super::impls::{
+     AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, StdRecord, TraitRef, Ty, TypeKey,
+ };
+-use super::super::switched_off::switched_off;
+ use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
+ use super::*;
+ use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
+@@ -559,22 +558,8 @@ pub fn resolve_bodies<'g: 'm, 'm>(
+                 &other
+             }
+         };
+-        let off = switched_off(graph, tree);
+         let names = tables.names(names, &impls[at], &elsewhere);
+-        let mut found = uses_in_target(&names, codes)?;
+-        if !off.is_empty() {
+-            for (found, code) in found.iter_mut().zip(codes) {
+-                let module = names.names.containing_module(code.owner.into());
+-                if let (Some(found), Some(module)) = (found, module)
+-                    && off.contains(&module)
+-                {
+-                    let cause = BodyCause::Name(Cause::SwitchedOff { module });
+-                    for own in &mut found.uses {
+-                        own.leads = Answer::new(Vec::new(), vec![cause.clone()]);
+-                    }
+-                }
+-            }
+-        }
++        let found = uses_in_target(&names, codes)?;
+         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
+             match (known, found) {
+                 (Some(_), Some(_)) => {
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs
+index 78661ea45..452e55b4c 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/names.rs
+@@ -783,11 +783,6 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
+                         None => outside.extend(paths),
+                     }
+                 }
+-                // It can be any trait.
+-                End::Gap(BodyCause::Name(Cause::SwitchedOff { .. })) => match import.brings {
+-                    Brings::All => globs.push(path.clone()),
+-                    _ => outside.push(path.clone()),
+-                },
+                 _ => {}
+             }
+         }
+@@ -1807,7 +1802,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
+ 
+     fn type_of_value(&self, id: PrimaryNodeId) -> Known<Result<Named, TypeGap>> {
+         let ty = self.names.values.types[&id];
+-        let ty = self.names.impls.type_of_value(id, ty)?;
++        let ty = self.names.impls.plain_type(ty)?;
+         Ok(Ok(Named::Is(ty)))
+     }
+ 
+diff --git a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+index 5aeb465fd..7938af3d5 100644
+--- a/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
++++ b/crates/ingest/syn_parser/src/resolve/type_resolution_v2/bodies/types/infer.rs
+@@ -385,7 +385,7 @@ impl<'a> Typing<'_, 'a, '_> {
+             Hole::Type(Ty::Open(Some(OpenId::Code(_)))) => None,
+             Hole::Type(Ty::Open(id)) => {
+                 let gap = match id {
+-                    Some(OpenId::Written(_) | OpenId::Std(_) | OpenId::Macro(_)) => {
++                    Some(OpenId::Written(_) | OpenId::Std(_)) => {
+                         TypeGap::doubted(self.impls, &[Doubt::Type(*id)])
+                     }
+                     _ => TypeGap::Written,
+diff --git a/crates/ingest/syn_parser/src/resolve/unresolved.rs b/crates/ingest/syn_parser/src/resolve/unresolved.rs
+index bc3b7d580..6f1cf35bc 100644
+--- a/crates/ingest/syn_parser/src/resolve/unresolved.rs
++++ b/crates/ingest/syn_parser/src/resolve/unresolved.rs
+@@ -3,8 +3,6 @@
+ //! Linking gives either a relation or an entry here. The cause is worked out only after linking has
+ //! failed, so it adds nothing to the names that do resolve.
+ 
+-use std::collections::HashSet;
+-
+ use fxhash::{FxHashMap, FxHashSet};
+ use serde::{Deserialize, Serialize};
+ 
+@@ -25,7 +23,7 @@ use crate::parser::{
+     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
+ };
+ 
+-use super::{RelationIndexer, module_tree::ModuleTree, switched_off::switched_off};
++use super::{RelationIndexer, module_tree::ModuleTree};
+ 
+ pub mod outside;
+ pub(super) mod traits_here;
+@@ -95,8 +93,6 @@ pub enum Cause {
+     MaybeFromMacro { module: ModuleNodeId },
+     /// `module` has no such name. It has glob imports that may bring it in.
+     MaybeFromGlob { module: ModuleNodeId },
+-    /// What has the name is in this module, which no build has: `#![cfg(windows)]` elsewhere. See [`super::switched_off`].
+-    SwitchedOff { module: ModuleNodeId },
+     /// `module` has no such name, and nothing in it explains why.
+     NotFound { module: ModuleNodeId },
+     /// The definition is there and was not linked, which is a fault in ploke.
+@@ -123,7 +119,6 @@ impl Cause {
+             Cause::ThroughImport(_) => "through import",
+             Cause::MaybeFromMacro { .. } => "macro?",
+             Cause::MaybeFromGlob { .. } => "glob?",
+-            Cause::SwitchedOff { .. } => "switched off?",
+             Cause::NotFound { .. } => "not found",
+             Cause::Missed(_) => "missed",
+         }
+@@ -463,8 +458,6 @@ pub(crate) struct ModuleNames<'a> {
+     failed_imports: FxHashMap<ImportNodeId, &'a Cause>,
+     /// The names of the package's library, if the tree belongs to another target, such as a test.
+     library: Option<&'a ModuleNames<'a>>,
+-    /// Empty while imports are linked: the links are those of the graph, which has these modules too.
+-    off: HashSet<ModuleNodeId>,
+ }
+ 
+ impl<'a> ModuleNames<'a> {
+@@ -527,25 +520,7 @@ impl<'a> ModuleNames<'a> {
+             homes,
+             failed_imports,
+             library,
+-            off: match tree.are_imports_settled() {
+-                true => switched_off(index.graph, tree),
+-                false => HashSet::new(),
+-            },
+-        }
+-    }
+-
+-    /// The module with `id`, or `id` itself, if no build has it and `user` is not in such a module too.
+-    fn off_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Option<ModuleNodeId> {
+-        if self.off.is_empty() || user.names.off.contains(&user.module) {
+-            return None;
+         }
+-        let own = match id {
+-            PrimaryNodeId::Module(id) => Some(id),
+-            _ => None,
+-        };
+-        let home = self.homes.get(&id).copied();
+-        let mut both = [own, home].into_iter().flatten();
+-        both.find(|module| self.off.contains(module))
+     }
+ 
+     /// `module` as this target sees it, or else as the library does.
+@@ -736,12 +711,11 @@ impl<'a> ModuleNames<'a> {
+     }
+ 
+     /// Follows imports from `id` to the items. `None` if `id` is known to have no name in `namespace`. While
+-    /// imports are being linked, that is not known of any import: a later round may add a link. See also [`Binding::off`].
++    /// imports are being linked, that is not known of any import: a later round may add a link.
+     fn binding(
+         &'a self,
+         id: PrimaryNodeId,
+         namespace: Namespace,
+-        user: Place<'a>,
+         depth: usize,
+     ) -> Result<Option<Binding<'a>>, SynParserError> {
+         if depth > MAX_IMPORT_CHAIN_DEPTH {
+@@ -749,16 +723,12 @@ impl<'a> ModuleNames<'a> {
+                 "name lookup exceeded import chain depth limit of {MAX_IMPORT_CHAIN_DEPTH} at {id:?}"
+             )));
+         }
+-        if let Some(module) = self.off_for(id, user) {
+-            return Ok(Some(Binding::in_off(module)));
+-        }
+         let PrimaryNodeId::Import(import_id) = id else {
+             let named = self.index.items.get(&id);
+             let is_named = named.is_some_and(|named| named.namespaces.has(namespace));
+             return Ok(is_named.then(|| Binding {
+                 id: id.into(),
+                 items: vec![(self, id.into())],
+-                off: None,
+             }));
+         };
+         if namespace != Namespace::Type
+@@ -784,11 +754,7 @@ impl<'a> ModuleNames<'a> {
+                 Some(library) if !names.has(source) && library.has(source) => library,
+                 _ => names,
+             };
+-            let binding = names.binding(source, namespace, user, depth + 1)?;
+-            if binding.as_ref().is_some_and(Binding::is_off) {
+-                return Ok(binding);
+-            }
+-            found.extend(binding);
++            found.extend(names.binding(source, namespace, depth + 1)?);
+         }
+         if is_linked && found.is_empty() && names.tree.are_imports_settled() {
+             return Ok(None);
+@@ -797,7 +763,6 @@ impl<'a> ModuleNames<'a> {
+         Ok(Some(Binding {
+             id: id.into(),
+             items: items.collect(),
+-            off: None,
+         }))
+     }
+ 
+@@ -812,7 +777,6 @@ impl<'a> ModuleNames<'a> {
+         is_named.then(|| Binding {
+             id: Importable::Variant(id),
+             items: vec![(self, Importable::Variant(id))],
+-            off: None,
+         })
+     }
+ 
+@@ -885,8 +849,7 @@ impl<'a> ModuleNames<'a> {
+         skip: Option<ImportNodeId>,
+         fits: impl Fn(PrimaryNodeId) -> bool,
+     ) -> Result<Cause, SynParserError> {
+-        let user = self.at(module);
+-        let mut place = user.definition();
++        let mut place = self.at(module).definition();
+         let mut names = path.iter().map(String::as_str).peekable();
+         if names.next_if(|name| name.is_empty()).is_some() {
+             // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
+@@ -924,14 +887,6 @@ impl<'a> ModuleNames<'a> {
+                 .copied()
+                 .filter(|id| skip.is_none_or(|skip| *id != PrimaryNodeId::Import(skip)))
+                 .collect();
+-            for id in &found {
+-                for namespace in Namespace::ALL {
+-                    let binding = place.names.binding(*id, namespace, user, 0)?;
+-                    if let Some(module) = binding.and_then(|own| own.off) {
+-                        return Ok(Cause::SwitchedOff { module });
+-                    }
+-                }
+-            }
+ 
+             let is_last = names.peek().is_none();
+             if is_last && let Some(id) = found.iter().find(|id| fits(**id)) {
+@@ -982,12 +937,10 @@ impl<'a> ModuleNames<'a> {
+         }
+     }
+ 
+-    /// Whether all is known that `module` takes in with `*`: modules and enums of this package that a build has, with no macro
+-    /// calls left.
++    /// Whether all is known that `module` takes in with `*`: modules and enums of this package, with no macro calls left.
+     pub(super) fn knows_globs(&self, module: ModuleNodeId) -> bool {
+         let mut seen = FxHashSet::default();
+-        let user = self.at(module);
+-        let mut open = vec![user.definition()];
++        let mut open = vec![self.at(module).definition()];
+         while let Some(place) = open.pop() {
+             if place.names.index.with_macros.contains(&place.module) {
+                 return false;
+@@ -995,9 +948,6 @@ impl<'a> ModuleNames<'a> {
+             for &glob in place.globs() {
+                 match place.names.read_by(glob) {
+                     _ if !seen.insert(glob) => {}
+-                    Some(inner) if inner.names.off_for(inner.module.into(), user).is_some() => {
+-                        return false;
+-                    }
+                     Some(inner) => open.push(inner.definition()),
+                     None if place.names.target_of(glob).sources_of(glob).is_empty() => {
+                         return false;
+@@ -1085,23 +1035,6 @@ pub(super) struct Binding<'a> {
+     pub(super) id: Importable,
+     /// Empty for an import without a known target, such as one from another crate.
+     pub(super) items: Vec<(&'a ModuleNames<'a>, Importable)>,
+-    /// The name leads to or through this module, which no build has. Then `items` is empty, and what the name means there
+-    /// is not known.
+-    off: Option<ModuleNodeId>,
+-}
+-
+-impl Binding<'_> {
+-    fn in_off(module: ModuleNodeId) -> Self {
+-        Self {
+-            id: Importable::Item(module.into()),
+-            items: Vec::new(),
+-            off: Some(module),
+-        }
+-    }
+-
+-    fn is_off(&self) -> bool {
+-        self.off.is_some()
+-    }
+ }
+ 
+ impl<'a> Place<'a> {
+@@ -1232,9 +1165,8 @@ impl<'a> Place<'a> {
+             if matches!(id, PrimaryNodeId::Import(id) if seen.contains(&id)) {
+                 continue;
+             }
+-            if let Some(binding) = self.names.binding(id, namespace, users[0], 0)? {
+-                let is_unknown =
+-                    binding.items.is_empty() && !binding.is_off() && self.block.is_none();
++            if let Some(binding) = self.names.binding(id, namespace, 0)? {
++                let is_unknown = binding.items.is_empty() && self.block.is_none();
+                 has_own |= !(is_unknown && self.names.may_be_a_macro(id));
+                 if self.is_visible(id, users)? {
+                     found.push(binding);
+@@ -1250,11 +1182,6 @@ impl<'a> Place<'a> {
+                 continue;
+             }
+             let through: Vec<_> = match self.names.read_by(glob) {
+-                Some(place)
+-                    if let Some(module) = place.names.off_for(place.module.into(), users[0]) =>
+-                {
+-                    vec![Binding::in_off(module)]
+-                }
+                 Some(place) => place.lookup_once(name, namespace, &inner_users, seen)?,
+                 None => self.names.variants_through(glob, name, namespace).collect(),
+             };
+diff --git a/crates/ingest/syn_parser/src/resolve/unresolved/outside.rs b/crates/ingest/syn_parser/src/resolve/unresolved/outside.rs
+index 580b9800e..9f737c6f0 100644
+--- a/crates/ingest/syn_parser/src/resolve/unresolved/outside.rs
++++ b/crates/ingest/syn_parser/src/resolve/unresolved/outside.rs
+@@ -177,9 +177,6 @@ impl<'a> ModuleNames<'a> {
+             for namespace in namespaces {
+                 // Only the import that is asked about is left out: the path of another may go through it.
+                 for binding in place.lookup_beside(name, *namespace, user, open)? {
+-                    if binding.is_off() {
+-                        return Ok(Vec::new());
+-                    }
+                     if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
+                         && binding.items.is_empty()
+                     {
+@@ -388,8 +385,6 @@ impl<'a> ModuleNames<'a> {
+         if !seen.insert(place.module) {
+             return Ok(offered);
+         }
+-        // Others are in no file that is off.
+-        let user = self.at(self.tree.root());
+         let is_public = |id: PrimaryNodeId| {
+             let named = self.index.items.get(&id);
+             named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
+@@ -407,14 +402,9 @@ impl<'a> ModuleNames<'a> {
+             for id in ids.copied() {
+                 let mut is_outside = false;
+                 for namespace in Namespace::ALL {
+-                    let Some(binding) = self.binding(id, namespace, user, 0)? else {
++                    let Some(binding) = self.binding(id, namespace, 0)? else {
+                         continue;
+                     };
+-                    if binding.is_off() {
+-                        // What else has this name is not known.
+-                        more.push(MoreNames::Macro);
+-                        hidden.insert((name, None));
+-                    }
+                     is_outside |= binding.items.is_empty();
+                     hidden.insert((name, Some(namespace)));
+                     if is_public(id) {
+@@ -459,10 +449,6 @@ impl<'a> ModuleNames<'a> {
+                 more.extend(ends.into_iter().map(MoreNames::Glob));
+                 continue;
+             };
+-            if inner.names.off_for(inner.module.into(), user).is_some() {
+-                more.push(MoreNames::Macro);
+-                continue;
+-            }
+             for (name, targets) in self.offered_by(inner, seen, more)? {
+                 let targets = targets.into_iter().filter(|to| {
+                     let namespace = match to {
+diff --git a/crates/ingest/syn_parser/src/resolve/unresolved/traits_here.rs b/crates/ingest/syn_parser/src/resolve/unresolved/traits_here.rs
+index da3985d94..ae243d182 100644
+--- a/crates/ingest/syn_parser/src/resolve/unresolved/traits_here.rs
++++ b/crates/ingest/syn_parser/src/resolve/unresolved/traits_here.rs
+@@ -38,15 +38,6 @@ impl<'a> ModuleNames<'a> {
+         }
+         Ok(found)
+     }
+-
+-    /// The path of an import as it is written. It leads to no known package, so what it brings in can be any trait.
+-    fn path_of(&self, id: PrimaryNodeId) -> Option<OutsideImport> {
+-        let PrimaryNodeId::Import(id) = id else {
+-            return None;
+-        };
+-        let import = self.import(id)?;
+-        Some((id, import.source_path().to_vec()))
+-    }
+ }
+ 
+ impl<'a> Place<'a> {
+@@ -69,13 +60,9 @@ impl<'a> Place<'a> {
+                 if !self.is_visible(id, users)? {
+                     continue;
+                 }
+-                let Some(binding) = self.names.binding(id, Namespace::Type, users[0], 0)? else {
++                let Some(binding) = self.names.binding(id, Namespace::Type, 0)? else {
+                     continue;
+                 };
+-                if binding.is_off() {
+-                    found.outside.extend(self.names.path_of(id));
+-                    continue;
+-                }
+                 for (_, item) in &binding.items {
+                     if let Importable::Item(PrimaryNodeId::Trait(id)) = item {
+                         found.own.push(*id);
+@@ -97,9 +84,6 @@ impl<'a> Place<'a> {
+                 continue;
+             }
+             match self.names.read_by(glob) {
+-                Some(inner) if inner.names.off_for(inner.module.into(), users[0]).is_some() => {
+-                    found.globs.extend(self.names.path_of(glob.into()));
+-                }
+                 Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,
+                 None => {
+                     let ends = self.names.ends_of_import(glob)?.into_iter();
+diff --git a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs b/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs
+index 171fc81b1..44e380fa5 100644
+--- a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs
++++ b/crates/ingest/syn_parser/tests/uuid_phase3_resolution/body_types.rs
+@@ -1386,95 +1386,3 @@ fn other() -> Box<Node<u8>> { let all = Vec::new(); let own = boxed(Node { of: n
+     check_types(text, &expected);
+ }
+ 
+-/// rustc gives the macro the tokens of the item and forgets them (`rustc_expand/src/expand.rs`). So what the item says is
+-/// known only without the attribute.
+-#[test]
+-fn what_an_item_under_an_attribute_macro_says_is_open() {
+-    let cases = [
+-        ("alias", "@ type L = Lamp;", "None::<L>", "Option<Lamp>"),
+-        (
+-            "around",
+-            "@ mod m { pub type L = crate::Lamp; }",
+-            "None::<m::L>",
+-            "Option<Lamp>",
+-        ),
+-        ("function", "@ fn f() -> Lamp { Lamp }", "f()", "Lamp"),
+-        ("no output", "@ fn f() {}", "f()", "()"),
+-        (
+-            "async",
+-            "@ async fn f() -> Lamp { Lamp }",
+-            "f().await",
+-            "Lamp",
+-        ),
+-        ("const", "@ const C: Lamp = Lamp;", "C", "Lamp"),
+-        ("static", "@ static C: &Lamp = &Lamp;", "C", "&Lamp"),
+-        ("field", "@ struct S { of: Lamp }", "any::<S>().of", "Lamp"),
+-        (
+-            "variant",
+-            "@ enum S { Of(Lamp) }",
+-            "match any::<S>() { S::Of(x) => x }",
+-            "Lamp",
+-        ),
+-        (
+-            "default",
+-            "struct G<T>(T); @ struct S<T = Lamp>(T);",
+-            "any::<S>().0",
+-            "Lamp",
+-        ),
+-        (
+-            "impl",
+-            "@ impl Lamp { fn f() -> Lamp { Lamp } }",
+-            "Lamp::f()",
+-            "Lamp",
+-        ),
+-        (
+-            "method",
+-            "impl Lamp { @ fn f(&self) -> Lamp { Lamp } }",
+-            "Lamp.f()",
+-            "Lamp",
+-        ),
+-        (
+-            "own const",
+-            "impl Lamp { @ const C: Lamp = Lamp; }",
+-            "Lamp::C",
+-            "Lamp",
+-        ),
+-        (
+-            "type of an impl",
+-            "trait Tr { type Out; } @ impl Tr for Lamp { type Out = Lamp; }",
+-            "None::<<Lamp as Tr>::Out>",
+-            "Option<Lamp>",
+-        ),
+-        (
+-            "own type",
+-            "trait Tr { type Out; } impl Tr for Lamp { @ type Out = Lamp; }",
+-            "None::<<Lamp as Tr>::Out>",
+-            "Option<Lamp>",
+-        ),
+-        (
+-            "trait",
+-            "@ trait Tr { fn f() -> Lamp { Lamp } } impl Tr for Lamp {}",
+-            "<Lamp as Tr>::f()",
+-            "Lamp",
+-        ),
+-    ];
+-    let mut wrong = Vec::new();
+-    for (name, items, value, known) in cases {
+-        for attribute in ["", "#[serde::other]"] {
+-            let items = items.replace('@', attribute);
+-            let text = format!(
+-                "#![allow(warnings)]\npub struct Lamp;\nfn any<T>() -> T {{ loop {{}} }}\n{items}\npub async fn go() {{ let a = {value}; }}"
+-            );
+-            let found = locals(&parse_in("2021", &text));
+-            let (_, ty) = found.iter().find(|(name, _)| name == "a").expect("`a`");
+-            let is_right = match attribute {
+-                "" => ty.replace("names::", "") == known,
+-                _ => ty.starts_with("? doubt"),
+-            };
+-            if !is_right {
+-                wrong.push(format!("{name} {attribute}: {ty}"));
+-            }
+-        }
+-    }
+-    assert!(wrong.is_empty(), "{wrong:#?}");
+-}
+diff --git a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/mod.rs b/crates/ingest/syn_parser/tests/uuid_phase3_resolution/mod.rs
+index 9642e6a67..6473d0377 100644
+--- a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/mod.rs
++++ b/crates/ingest/syn_parser/tests/uuid_phase3_resolution/mod.rs
+@@ -51,9 +51,6 @@ mod macro_scope;
+ mod made_links;
+ pub mod merge_changes;
+ mod methods_of_type;
+-#[cfg(feature = "typed_type_graph")]
+-#[cfg(feature = "body_uses")]
+-mod switched_off;
+ 
+ pub mod backlink_imports;
+ pub mod backlink_imports_spp;
+diff --git a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/switched_off.rs b/crates/ingest/syn_parser/tests/uuid_phase3_resolution/switched_off.rs
+deleted file mode 100644
+index f2b421207..000000000
+--- a/crates/ingest/syn_parser/tests/uuid_phase3_resolution/switched_off.rs
++++ /dev/null
+@@ -1,236 +0,0 @@
+-//! What is in a file whose own `#![cfg(..)]` is false exists for no build. ploke keeps it, so no code outside may be led there
+-//! for certain, and it may not hide what rustc takes. rustc 1.101 says for each program here what the calls run.
+-
+-use ploke_core::Answer;
+-use syn_parser::{
+-    parser::{bodies::UseKind, graph::GraphAccess, nodes::AnyNodeId},
+-    resolve::type_resolution_v2::bodies::{LeadTo, resolve_types_and_bodies},
+-};
+-
+-use super::impls_of_type::parse_files;
+-
+-/// Each call of what has docs in the function `ask`: the docs of the only thing that it can run, or `?` if it is open.
+-fn calls(lib: &str, files: &[(&str, &str)]) -> Vec<String> {
+-    let (graph, trees) = parse_files(lib, files);
+-    let mut docs: Vec<(AnyNodeId, &str)> = Vec::new();
+-    let mut add = |id: AnyNodeId, text: &Option<String>| {
+-        let text = text.as_deref().unwrap_or("no docs").trim();
+-        docs.push((id, text.to_string().leak()));
+-    };
+-    for node in graph.functions() {
+-        add(node.id.into(), &node.docstring);
+-    }
+-    let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
+-    let of_traits = graph.traits().iter().flat_map(|node| &node.methods);
+-    for node in of_impls.chain(of_traits) {
+-        add(node.id.into(), &node.docstring);
+-    }
+-    let bodies = resolve_types_and_bodies(&graph, &trees).expect("bodies").1;
+-    let ask = graph.functions().iter().find(|node| node.name == "ask");
+-    let ask = AnyNodeId::from(ask.expect("`ask`").id);
+-    let mut bodies = bodies.bodies.iter();
+-    let body = bodies.find(|body| AnyNodeId::from(body.owner) == ask);
+-    let uses = body.expect("a body").uses.iter();
+-    let uses = uses.filter(|one| matches!(one.kind, UseKind::Call | UseKind::MethodCall));
+-    let says = uses.map(|one| match &one.leads {
+-        Answer::All(found) => match &found[..] {
+-            [lead] => match &lead.to {
+-                LeadTo::Item(id) => {
+-                    let id = AnyNodeId::from(*id);
+-                    let own = docs.iter().find(|(own, _)| *own == id);
+-                    own.expect("docs").1.to_string()
+-                }
+-                other => format!("{other:?}"),
+-            },
+-            other => format!("{} things", other.len()),
+-        },
+-        Answer::AtLeast(_) => "?".to_string(),
+-    });
+-    says.collect()
+-}
+-
+-/// The same with `off` before `on` and after it, in the text and by the names of the files.
+-fn both_ways(lib: &str, off: &str, on: &str) -> Vec<String> {
+-    let off = format!("#![cfg(feature = \"absent\")] {off}");
+-    let [first, last] = [["a_off", "b_on"], ["d_off", "c_on"]].map(|[of_off, of_on]| {
+-        let mut lines = [format!("mod {of_off};"), format!("mod {of_on};")];
+-        lines.sort();
+-        let files = [
+-            (format!("{of_off}.rs"), &off[..]),
+-            (format!("{of_on}.rs"), on),
+-        ];
+-        let files = files.each_ref().map(|(name, text)| (&name[..], *text));
+-        calls(&format!("{} {lib}", lines.concat()), &files)
+-    });
+-    assert_eq!(first, last, "the order of the files matters: {lib}");
+-    first
+-}
+-
+-const CUP: &str = "pub struct Cup;";
+-
+-// Rust takes only one `take` for a type, so the one that is there is meant.
+-#[test]
+-fn the_same_impl_for_two_systems() {
+-    let of = |what: &str| {
+-        format!(
+-            "impl crate::Cup {{ /// {what}\n pub fn take(&self) {{}} /// {what}\n pub fn new() {{}} }}"
+-        )
+-    };
+-    let lib = format!("{CUP} pub fn ask(cup: &Cup) {{ cup.take(); Cup::new(); }}");
+-    assert_eq!(both_ways(&lib, &of("off"), &of("on")), ["on", "on"]);
+-}
+-
+-// `Cup<u16>` has another `take`, so for a `Cup<u8>` only the type says which one is meant.
+-#[test]
+-fn an_impl_for_some_arguments() {
+-    let lib = "pub struct Cup<T>(pub T); pub fn ask(cup: &Cup<u8>) { cup.take(); }";
+-    let on = "impl<T> crate::Cup<T> { /// on\n pub fn take(&self) {} }";
+-    let off = "impl crate::Cup<u8> { /// off\n pub fn take(&self) {} }";
+-    assert_eq!(both_ways(lib, off, on), ["on"]);
+-    let on = "impl crate::Cup<u8> { /// on\n pub fn take(&self) {} }";
+-    let off = "impl<T> crate::Cup<T> { /// off\n pub fn take(&self) {} }";
+-    assert_eq!(both_ways(lib, off, on), ["?"]);
+-}
+-
+-// A method of the type goes before that of a trait, and one of `Lid` before that of the `Cup` in it.
+-#[test]
+-fn what_would_hide_another_method() {
+-    let on = "impl crate::Fill for crate::Cup { /// on\n fn fill(&self) {} }";
+-    let off = "impl crate::Cup { /// off\n pub fn fill(&self) {} }";
+-    let lib = format!(
+-        "{CUP} pub trait Fill {{ fn fill(&self); }} pub fn ask(cup: &Cup) {{ cup.fill(); }}"
+-    );
+-    assert_eq!(both_ways(&lib, off, on), ["?"]);
+-    assert_eq!(both_ways(&lib, "", on), ["on"]);
+-
+-    let on = "impl crate::Cup { /// on\n pub fn fill(&self) {} }";
+-    let off = "impl crate::Lid { /// off\n pub fn fill(&self) {} }";
+-    let lib = format!(
+-        "{CUP} pub struct Lid(Cup); impl std::ops::Deref for Lid {{ type Target = Cup; fn deref(&self) -> &Cup {{ &self.0 }} }} pub fn ask(lid: &Lid) {{ lid.fill(); }}"
+-    );
+-    assert_eq!(both_ways(&lib, off, on), ["?"]);
+-    assert_eq!(both_ways(&lib, "", on), ["on"]);
+-}
+-
+-// For rustc nothing has `Has`, so `Cup` has only one `show`.
+-#[test]
+-fn a_trait_that_only_such_a_file_implements() {
+-    let lib = format!(
+-        "{CUP} pub trait Has {{ /// has\n fn show(&self) {{}} }} pub trait Show {{ fn show(&self); }} pub fn ask(cup: &Cup) {{ cup.show(); }}"
+-    );
+-    let on = "impl crate::Show for crate::Cup { /// on\n fn show(&self) {} }";
+-    assert_eq!(
+-        both_ways(&lib, "impl crate::Has for crate::Cup {}", on),
+-        ["?"]
+-    );
+-    assert_eq!(both_ways(&lib, "", on), ["on"]);
+-}
+-
+-#[test]
+-fn a_module_below_such_a_file() {
+-    let lib = format!(
+-        "{CUP} pub trait Fill {{ fn fill(&self); }} pub fn ask(cup: &Cup) {{ cup.fill(); }}"
+-    );
+-    let on = "impl crate::Fill for crate::Cup { /// on\n fn fill(&self) {} }";
+-    let off = "mod below { impl crate::Cup { /// off\n pub fn fill(&self) {} } }";
+-    assert_eq!(both_ways(&lib, off, on), ["?"]);
+-    let text = format!("mod extra; {lib} {on}");
+-    let extra = "#![cfg(feature = \"absent\")] #[path = \"below.rs\"] mod below;";
+-    let below = "impl crate::Cup { /// off\n pub fn fill(&self) {} }";
+-    assert_eq!(
+-        calls(&text, &[("extra.rs", extra), ("below.rs", below)]),
+-        ["?"]
+-    );
+-}
+-
+-// `extra` is the module that `*` brings in.
+-#[test]
+-fn a_name_that_leads_into_such_a_file() {
+-    let other = "pub mod other { pub mod extra { /// on\n pub fn go() {} pub struct Cup; impl Cup { /// on\n pub fn new() {} } } } pub use other::*;";
+-    let off = "#![cfg(feature = \"absent\")] /// off\n pub fn go() {} pub struct Cup; impl Cup { /// off\n pub fn new() {} }";
+-    for (code, wanted) in [
+-        ("pub fn ask() { extra::go(); extra::Cup::new(); }", 2),
+-        (
+-            "use extra::{go as run, Cup as Mug}; pub fn ask() { run(); Mug::new(); }",
+-            2,
+-        ),
+-        ("pub fn ask() { use crate::extra::*; go(); Cup::new(); }", 2),
+-        (
+-            "pub mod user { use crate::extra::*; pub fn ask() { go(); } }",
+-            1,
+-        ),
+-    ] {
+-        for lines in [["mod extra;", other], [other, "mod extra;"]] {
+-            let lib = format!("{} {code}", lines.concat());
+-            let found = calls(&lib, &[("extra.rs", off)]);
+-            assert_eq!(found, vec!["?"; wanted], "{lib}");
+-        }
+-    }
+-    // `std` is the package.
+-    let off = "#![cfg(feature = \"absent\")] pub mod process { /// off\n pub fn id() {} }";
+-    let lib = "mod std; pub fn ask() { std::process::id(); }";
+-    assert_eq!(calls(lib, &[("std.rs", off)]), ["?"]);
+-}
+-
+-#[test]
+-fn a_trait_that_such_a_file_could_have() {
+-    let lib = "mod extra; pub struct Cup; pub struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } impl Cup { /// far\n pub fn go(&self) {} } pub mod other { pub mod extra { pub trait Tr { /// on\n fn go(&self) {} } impl Tr for crate::Lid {} } } pub use other::*;";
+-    let off = "#![cfg(feature = \"absent\")] pub struct Tr;";
+-    for code in [
+-        "use extra::Tr; pub fn ask(lid: &Lid) { lid.go(); }",
+-        "use extra::*; pub fn ask(lid: &Lid) { lid.go(); }",
+-        "pub fn ask(lid: &Lid) { use crate::extra::Tr; lid.go(); }",
+-        "pub fn ask(lid: &Lid) { use crate::extra::*; lid.go(); }",
+-    ] {
+-        assert_eq!(
+-            calls(&format!("{lib} {code}"), &[("extra.rs", off)]),
+-            ["?"],
+-            "{code}"
+-        );
+-    }
+-}
+-
+-#[test]
+-fn a_macro_of_such_a_file_is_not_called() {
+-    let on = "#[macro_export] macro_rules! make { () => { $crate::on() } }";
+-    let off = "#![cfg(feature = \"absent\")] #[macro_export] macro_rules! make { () => { $crate::off() } }";
+-    let items = "/// on\n pub fn on() {} /// off\n pub fn off() {} pub fn ask() { make!(); crate::make!(); }";
+-    for lines in [
+-        "#[macro_use] mod on; #[macro_use] mod off;",
+-        "#[macro_use] mod off; #[macro_use] mod on;",
+-    ] {
+-        let found = calls(
+-            &format!("{lines} {items}"),
+-            &[("on.rs", on), ("off.rs", off)],
+-        );
+-        assert_eq!(found, ["on", "on"], "{lines}");
+-    }
+-}
+-
+-// Nobody compiles it.
+-#[test]
+-fn code_in_such_a_file_is_open() {
+-    let lib = format!(
+-        "mod extra; {CUP} impl Cup {{ /// on\n pub fn fill(&self) {{}} }} /// on\n pub fn go() {{}}"
+-    );
+-    let code = "use crate::{Cup, go}; pub fn ask(cup: &Cup) { cup.fill(); go(); }";
+-    assert_eq!(calls(&lib, &[("extra.rs", code)]), ["on", "on"]);
+-    let off = format!("#![cfg(feature = \"absent\")] {code}");
+-    assert_eq!(calls(&lib, &[("extra.rs", &off)]), ["?", "?"]);
+-}
+-
+-// `unix` is true, so the condition says nothing new. Tests are a build too.
+-#[test]
+-fn a_condition_that_is_true_changes_nothing() {
+-    let lib = format!("mod extra; {CUP} pub fn ask(cup: &Cup) {{ cup.fill(); extra::go(); }}");
+-    let text = "impl crate::Cup { /// on\n pub fn fill(&self) {} } /// on\n pub fn go() {}";
+-    for condition in [
+-        "",
+-        "#![cfg(unix)]",
+-        "#![cfg(not(feature = \"absent\"))]",
+-        "#![cfg(test)]",
+-    ] {
+-        let found = calls(&lib, &[("extra.rs", &format!("{condition} {text}"))]);
+-        assert_eq!(found, ["on", "on"], "{condition}");
+-    }
+-}
+diff --git a/tests/rustc_reach/fool.txt b/tests/rustc_reach/fool.txt
+index 970c188e1..04ccaf277 100644
+--- a/tests/rustc_reach/fool.txt
++++ b/tests/rustc_reach/fool.txt
+@@ -1353,778 +1353,3 @@ edition = "2021"
+ proc-macro = true
+ --- ext/src/lib.rs
+ use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== switched_off_same_method
+---- src/main.rs
+-mod a_windows; mod on_unix; struct Cup; fn start() { Cup.take() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+-fn main() { start() }
+---- src/a_windows.rs
+-#![cfg(windows)]
+-impl crate::Cup { pub fn take(&self) {} }
+---- src/on_unix.rs
+-#![cfg(unix)]
+-impl crate::Cup { pub fn take(&self) { crate::door() } }
+-
+-== switched_off_method_hides_a_trait
+---- src/main.rs
+-mod extra; struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } fn start() { Cup.fill() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+-fn main() { start() }
+---- src/extra.rs
+-#![cfg(windows)]
+-impl crate::Cup { pub fn fill(&self) {} }
+-
+-== switched_off_module_of_one_name
+---- src/main.rs
+-mod other { pub mod extra { pub fn go() { crate::door() } } } mod extra; use other::*; fn start() { extra::go() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+-fn main() { start() }
+---- src/extra.rs
+-#![cfg(windows)]
+-pub fn go() {}
+-== attribute_on_an_alias
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } #[ext::swap(still, loud)] type L = still::L; fn start() { L::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_an_alias
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } #[ext::swap(still, loud)] mod m { pub type M = crate::still::L; } fn start() { m::M::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_const
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct Q<const N: usize>; impl Q<1> { fn go() {} } impl Q<2> { fn go() { door() } } #[ext::swap(1, 2)] const N: usize = 1; fn start() { Q::<N>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_length
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } impl Tr for [u8; 1] { fn go() {} } impl Tr for [u8; 2] { fn go() { door() } } #[ext::swap(1, 2)] const N: usize = 1; fn start() { <[u8; N] as Tr>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_a_const
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct Q<const N: usize>; impl Q<1> { fn go() {} } impl Q<2> { fn go() { door() } } #[ext::swap(1, 2)] mod m { pub const N: usize = 1; } fn start() { Q::<{ m::N }>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_static
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go(&self) {} } } mod loud { pub struct L; impl L { pub fn go(&self) { crate::door() } } } #[ext::swap(still, loud)] static T: still::L = still::L; fn start() { T.go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_function
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go(&self) {} } } mod loud { pub struct L; impl L { pub fn go(&self) { crate::door() } } } #[ext::swap(still, loud)] fn make() -> still::L { still::L } fn start() { make().go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub trait Up { fn go() {} } } mod loud { pub trait Up { fn go() { crate::door() } } } struct S; impl still::Up for S {} impl loud::Up for S {} #[ext::swap(still, loud)] trait Sub: still::Up {} impl Sub for S {} fn start<X: Sub>() { X::go() } fn main() { start::<S>() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_impl
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } trait Tr { type Out; } struct S; #[ext::swap(still, loud)] impl Tr for S { type Out = still::L; } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_header
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct AA; struct BB; trait Tr { fn go() {} } impl Tr for BB {} #[ext::swap(AA, BB)] impl AA { fn go() { door() } } fn start() { BB::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_assoc_type
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } trait Tr { type Out; } struct S; impl Tr for S { #[ext::swap(still, loud)] type Out = still::L; } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_default_type
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } struct G<X>(X); #[ext::swap(still, loud)] struct D<X = still::L>(X); impl D<still::L> { fn go() {} } impl D<loud::L> { fn go() { door() } } fn start() { <D>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_an_impl
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } pub trait Tr { type Out; } struct S; #[ext::swap(still, loud)] mod m { impl crate::Tr for crate::S { type Out = crate::still::L; } } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_method_that_hides_a_default
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go() {} fn other() {} } struct S; impl Tr for S { #[ext::swap(other, go)] fn other() { door() } } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_method_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; impl Tr for S { fn go() {} } impl S { #[ext::swap(other, go)] fn other() { door() } } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_impl_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; impl Tr for S { fn go() {} } #[ext::swap(other, go)] impl S { fn other() { door() } } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_an_impl_for_another_type
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct AA; struct BB; impl Tr for BB { fn go() {} } #[ext::swap(AA, BB)] impl AA { fn go() { door() } } fn start() { BB::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_on_a_supertrait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-mod still { pub trait Up { fn go() {} } } mod loud { pub trait Up { fn go() { crate::door() } } } struct S; impl still::Up for S {} impl loud::Up for S {} #[ext::swap(still, loud)] trait Sub: still::Up {} impl Sub for S {} fn start<X: Sub>(_x: X) { X::go() } fn main() { start(S) }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== derive_on_a_type_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } #[derive(ext::Add)] #[add("impl S { fn go() { crate::door() } }")] struct S; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_on_a_type_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } #[ext::add("impl S { fn go() { crate::door() } }")] struct S; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_on_a_function_that_hides_a_trait
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; #[ext::add("impl S { fn go() { crate::door() } }")] fn other() {} impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_that_makes_a_drop
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct S; #[ext::add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] fn other() {} fn start() { let _own = S; } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== derive_that_makes_a_drop
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-struct S; #[derive(ext::Add)] #[add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] struct Z; fn start() { let _own = S; } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== derive_that_makes_its_drop
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-#[derive(ext::Add)] #[add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] struct S; fn start() { let _own = S; } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== derive_that_hides_a_trait_elsewhere
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-trait Tr { fn go(); } struct S; #[derive(ext::Add)] #[add("impl S { fn go() { crate::door() } }")] struct Z; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+-#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+-#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+-#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+-
+-== attribute_on_an_extern_crate
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app", "still_c", "loud_c"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+-still_c = { path = "../still_c" }
+-loud_c = { path = "../loud_c" }
+---- app/src/main.rs
+-#![allow(dead_code)]
+-#[ext::swap(still_c, loud_c)] extern crate still_c as c; fn start() { c::go() } fn main() { start() }
+---- still_c/Cargo.toml
+-[package]
+-name = "still_c"
+-version = "0.1.0"
+-edition = "2021"
+---- still_c/src/lib.rs
+-pub fn go() {}
+---- loud_c/Cargo.toml
+-[package]
+-name = "loud_c"
+-version = "0.1.0"
+-edition = "2021"
+---- loud_c/src/lib.rs
+-pub fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+-== attribute_around_an_alias_of_the_library
+---- Cargo.toml
+-[workspace]
+-resolver = "2"
+-members = ["ext", "app"]
+---- app/Cargo.toml
+-[package]
+-name = "app"
+-version = "0.1.0"
+-edition = "2021"
+-[dependencies]
+-ext = { path = "../ext" }
+---- app/src/lib.rs
+-pub mod still { pub struct L; impl L { pub fn go() {} } } pub mod loud { pub struct L; impl L { pub fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); } } } #[ext::swap(still, loud)] pub mod m { pub type M = crate::still::L; }
+---- app/src/main.rs
+-fn start() { app::m::M::go() } fn main() { start() }
+---- ext/Cargo.toml
+-[package]
+-name = "ext"
+-version = "0.1.0"
+-edition = "2021"
+-[lib]
+-proc-macro = true
+---- ext/src/lib.rs
+-use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+-
+diff --git a/tests/rustc_reach/fool_ran.txt b/tests/rustc_reach/fool_ran.txt
+index d26f8b128..e7573758b 100644
+--- a/tests/rustc_reach/fool_ran.txt
++++ b/tests/rustc_reach/fool_ran.txt
+@@ -94,33 +94,3 @@ attribute_around_a_macro_by_text	door	door; main; start
+ attribute_on_a_use_of_std	door	main; quiet; start
+ attribute_on_a_use_of_a_macro	door	door; main; start
+ attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start
+-switched_off_same_method	door	door; main; on_unix::<impl Cup>::take; start
+-switched_off_method_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
+-switched_off_module_of_one_name	door	door; main; other::extra::go; start
+-attribute_on_an_alias	door	door; loud::L::go; main; start
+-attribute_around_an_alias	door	door; loud::L::go; main; start
+-attribute_on_a_const	door	Q::<2>::go; door; main; start
+-attribute_on_a_length	door	<[u8; 2] as Tr>::go; door; main; start
+-attribute_around_a_const	door	Q::<2>::go; door; main; start
+-attribute_on_a_static	door	door; loud::L::go; main; start
+-attribute_on_a_function	door	door; loud::L::go; main; make; start
+-attribute_on_a_trait	door	<S as loud::Up>::go; door; main; start::<S>
+-attribute_on_an_impl	door	door; loud::L::go; main; start
+-attribute_on_a_header	door	BB::go; door; main; start
+-attribute_on_an_assoc_type	door	door; loud::L::go; main; start
+-attribute_on_a_default_type	door	D::go; door; main; start
+-attribute_around_an_impl	door	door; loud::L::go; main; start
+-attribute_on_a_method_that_hides_a_default	door	<S as Tr>::go; door; main; start
+-attribute_on_a_method_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_an_impl_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_an_impl_for_another_type	door	BB::go; door; main; start
+-attribute_on_a_supertrait	door	<S as loud::Up>::go; door; main; start::<S>
+-derive_on_a_type_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_a_type_that_hides_a_trait	door	S::go; door; main; start
+-attribute_on_a_function_that_hides_a_trait	door	S::go; door; main; start
+-attribute_that_makes_a_drop	door	<S as std::ops::Drop>::drop; door; main; start
+-derive_that_makes_a_drop	door	<S as std::ops::Drop>::drop; door; main; start
+-derive_that_makes_its_drop	door	<S as std::ops::Drop>::drop; door; main; start
+-derive_that_hides_a_trait_elsewhere	door	S::go; door; main; start
+-attribute_on_an_extern_crate	door	main; start
+-attribute_around_an_alias_of_the_library	door	main; start
+diff --git a/xtask/src/main.rs b/xtask/src/main.rs
+index c661d0d5c..7dbf866a0 100644
+--- a/xtask/src/main.rs
++++ b/xtask/src/main.rs
+@@ -267,7 +267,7 @@ fn print_usage() {
+     eprintln!(
+         "xtask helpers\n\
+          Usage: cargo xtask <command>\n\
+-         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n  make-std-record         Make that record from the component `rust-src`\n              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  clean-target            Delete from `target` what no build of ours uses any more\n  profile-ingest-help     Show detailed help for profile-ingest command"
++         Commands:\n  setup-fixtures          Prepare all ignored/generated fixtures for this checkout\n  verify-fixtures         Ensure required local test assets are staged\n  fixtures ensure --snapshots Ensure DB fixture snapshots without sharing checkout-local DBs\n  fixtures ensure --typed Prepare shared typed corpus fixture sources and snapshots\n  verify-backup-dbs      Validate registered backup DB fixtures used by tests\n  recreate-backup-db     Recreate or print regeneration steps for a registered backup DB fixture\n  repair-backup-db-schema Add the missing workspace_metadata relation to a stale backup fixture in place\n  setup-rag-fixtures      Stage the canonical local fixture_nodes backup into the config dir used by load_db\n  setup-github-fixtures   Clone ignored GitHub checkout fixtures required by parser tests\n  regen-embedding-models  Refresh fixtures/openrouter/embeddings_models.json from OpenRouter\n  regen-model-catalog     Refresh crates/ploke-tui/data/models from OpenRouter /models\n  regen-google-model-catalog Materialize direct Google model catalog fixtures\n  google-direct-rpm-limits Show Service Usage RPM rows for direct Google Vertex models\n  extract-tokens-log      Copy filtered token diagnostics into tests/fixture_chat/tokens_sample.log\n  profile-ingest          Cold-start parse/transform/embed timing (see --target, --stages, --verbosity, --loops)\n  compare-rustc           Compare the items ploke finds in pinned crates with saved results of rustc\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n  make-std-record         Make that record from the component `rust-src`\n  with-std                Run another command with the record of the standard library of this rustc, made if it is missing\n  make-std-record         Make that record from the component `rust-src`\n              Count the imports, types and macro calls that ploke could not link, by cause\n  measure                 Compare what indexing, rescanning and lookups cost at two commits\n  clean-target            Delete from `target` what no build of ours uses any more\n  profile-ingest-help     Show detailed help for profile-ingest command"
+     );
+ }
+ 
+diff --git a/xtask/src/reach/programs.rs b/xtask/src/reach/programs.rs
+index 7a7aba298..33f402343 100644
+--- a/xtask/src/reach/programs.rs
++++ b/xtask/src/reach/programs.rs
+@@ -228,16 +228,6 @@ mod tests {
+         "asks_a_name_server",
+     ];
+ 
+-    /// They open the door and are cleared, which is wrong. A derive or attribute of a package can make an impl for any type,
+-    /// and that is not counted until ploke knows what the common ones make (R21 in `protection-gaps.md`). None may be added.
+-    const KNOWN_HOLES: [&str; 5] = [
+-        "attribute_on_a_method_that_hides_a_trait",
+-        "attribute_on_an_impl_that_hides_a_trait",
+-        "attribute_on_an_impl_for_another_type",
+-        "attribute_on_a_function_that_hides_a_trait",
+-        "derive_that_hides_a_trait_elsewhere",
+-    ];
+-
+     /// The one thing that this check must not do is to clear a program that opens the door.
+     #[test]
+     fn no_hidden_door_is_missed() {
+@@ -253,8 +243,9 @@ mod tests {
+                 }
+             }
+         }
+-        let holes = KNOWN_HOLES.map(|name| format!("{name}: MISSED"));
+-        let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
+-        assert_eq!(wrong, [&holes[..], &careful[..]].concat());
++        assert_eq!(
++            wrong,
++            TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"))
++        );
+     }
+ }
