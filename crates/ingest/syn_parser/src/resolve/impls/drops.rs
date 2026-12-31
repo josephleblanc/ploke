@@ -10,6 +10,7 @@ use ploke_core::Answer;
 use super::{
     CodeSite, ImplKey, Impls,
     handed::Running,
+    lives::Lives,
     methods::Method,
     operation::{opened, without_vars},
     solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver},
@@ -108,6 +109,7 @@ impl<'a> Impls<'a> {
         let copy = TraitRef {
             key: self.trait_of_std("marker", "Copy"),
             args: Vec::new(),
+            lives: Lives::NONE,
         };
         let mark = solver.mark();
         let is_copy = solver.prove(vec![Goal::Has(ty.clone(), copy)])? == Eval::Yes;
@@ -160,6 +162,7 @@ impl<'a> Impls<'a> {
             let of_trait = TraitRef {
                 key: self.trait_of_std("ops", "Drop"),
                 args: Vec::new(),
+                lives: Lives::NONE,
             };
             let ty = Ty::Item(TypeKey::Own(id), Vec::new());
             running.doubt(self.hidden_impl((&ty, &of_trait), &Numbers::new()));
@@ -188,6 +191,7 @@ impl<'a> Impls<'a> {
         let of_trait = TraitRef {
             key: self.trait_of_std("ops", "Drop"),
             args: Vec::new(),
+            lives: Lives::NONE,
         };
         for def in self.of_trait(&of_trait.key, &ty) {
             if !matches!(def.key, ImplKey::Std(_)) {

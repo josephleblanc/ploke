@@ -35,6 +35,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use itertools::Itertools;
 use quote::ToTokens;
@@ -98,18 +99,20 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--std", library] => standard::run(library),
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages),
-        ["--inside", "--newer", ref packages @ ..] => {
+        ["--inside", "--newer", ..] => {
             impls::IS_NEWER.store(true, Ordering::Relaxed);
-            list_inside(packages)
+            run([&args[..1], &args[2..]].concat())
         }
-        ["--inside", ref packages @ ..] => list_inside(packages),
+
+        ["--inside", "--seeds", seeds, ref packages @ ..] => list_inside(seeds, packages),
+        ["--inside", ref packages @ ..] => list_inside(SEEDS, packages),
         ["--shapes", "--newer", ref seeds @ ..] => {
             impls::IS_NEWER.store(true, Ordering::Relaxed);
             list_shapes(seeds)
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --members | --between [<member>...] | --std <library> | --types [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --members | --between [<member>...] | --std <library> | --types [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -579,17 +582,31 @@ fn list_methods(packages: &[&str]) -> Result<(), XtaskError> {
 
 /// Compares questions in generic code: whether a type has a trait and by which impl, associated types and methods.
 /// A wrong answer, or one that depends on the order or the limits, fails.
-fn list_inside(packages: &[&str]) -> Result<(), XtaskError> {
+fn list_inside(seeds: &str, packages: &[&str]) -> Result<(), XtaskError> {
+    let numbers = seeds.split(',').map(str::parse);
+    let numbers: Vec<u64> = numbers.try_collect().map_err(|e| failed(seeds, e))?;
+    let start = Instant::now();
     let mut all = asked::Counts::default();
-    let mut wrong = 0;
-    for package in chosen(packages)? {
-        let (found, methods) = inside::compare(&package)?;
+    let (mut wrong, mut about_methods) = (0, 0);
+    let packages = chosen(packages)?;
+    let found = packages.iter().flat_map(|package| {
         eprintln!("{package}");
-        print_kinds(&found);
+        let found = match inside::compare(package, &numbers) {
+            Ok(found) => found.into_iter().map(Ok).collect_vec(),
+            Err(error) => vec![Err(error)],
+        };
+        let names = numbers
+            .iter()
+            .map(move |seed| format!("{package} seed {seed}"));
+        names.zip(found)
+    });
+    for (package, found) in found {
+        let (found, methods) = found?;
         for line in &methods.wrong {
             println!("{package}\twrong method\t{line}");
         }
         wrong += methods.wrong.len();
+        about_methods += methods.judged();
         println!(
             "{package}\tmethods in generic code\tone {}\toutside {}\tnone {}\topen, rustc's among them {}\topen, not among them {}\twrong {}\trefused {}\tus {}",
             methods.one,
@@ -607,8 +624,20 @@ fn list_inside(packages: &[&str]) -> Result<(), XtaskError> {
     println!("all packages");
     print_kinds(&all);
     print_open(&all);
+    let tallies = all.kinds.values();
+    let asked: usize = tallies
+        .map(|of| of.right + of.open + of.wrong + of.refused)
+        .sum();
+    println!(
+        "seeds {seeds}: {asked} questions and {about_methods} about methods in {} packages, {} s",
+        packages.len(),
+        start.elapsed().as_secs()
+    );
     end_of(&all, wrong)
 }
+
+/// Which questions are drawn, if the command does not say so.
+const SEEDS: &str = "1,2,3";
 
 /// The same about made-up modules, 150 for each seed.
 fn list_shapes(seeds: &[&str]) -> Result<(), XtaskError> {

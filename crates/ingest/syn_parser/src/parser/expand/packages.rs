@@ -37,7 +37,7 @@ use crate::resolve::module_tree::PathNormalize as _;
 pub(crate) type Number = u32;
 
 /// Packages that need no line in a manifest.
-pub(super) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "test"];
+pub(crate) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "test"];
 
 /// How a package is read. A later way costs more, and is only tried for a name that the ones before do not give
 /// and that it can give.

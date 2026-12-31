@@ -12,7 +12,7 @@ use syn_parser::{
     },
     resolve::impls::{
         Arg, AssocId, Candidates, CodeOwner, Declared, Doubt, FieldLookup, Goal, Impls, Method,
-        Runs, TraitKey, TraitRef, Ty, Unlisted, impls_of_trees,
+        Runs, TraitKey, Ty, Unlisted, impls_of_trees,
     },
 };
 
@@ -363,11 +363,7 @@ pub struct A(Lamp); pub struct B(Gen<u16>); pub struct C(Gen<bool>); pub fn ask<
             .unwrap_or(graph.functions()[0].parameters[0].type_id);
         impls.type_at(&site, id).expect("a type")
     };
-    let make = graph.traits()[0].id;
-    let make = TraitRef {
-        key: TraitKey::Own(make),
-        args: Vec::new(),
-    };
+    let make = impls.trait_with(graph.traits()[0].id, Vec::new());
     let item = |of: &str, of_trait, name: &str| {
         let found = impls
             .item(&site, &type_of(of), of_trait, name, &[])
@@ -1090,6 +1086,93 @@ fn a_trait_outside_can_lead_to_another_type() {
     }
 }
 
+/// `http::Shine` can use each type that a bound names, whatever trait that bound is of. rustc judges: with this `http`, each of
+/// these calls is that of our own `glow`.
+#[test]
+fn a_trait_outside_can_use_the_types_of_other_bounds() {
+    let lib = "pub struct Own; pub struct Bulb; impl Bulb { pub fn glow(&self) -> Own { Own } }
+pub trait Near {} impl dyn Near { pub fn glow(&self) -> Own { Own } } pub trait Low: Iterator<Item = Bulb> {}";
+    let to_item =
+        "pub trait Shine: Iterator + std::ops::Deref<Target = <Self as Iterator>::Item> {}";
+    let of_error = "pub trait Service: Iterator { type Error: std::ops::Deref<Target = <Self as Iterator>::Item>; }";
+    let to_other = "pub trait Shine<F: Iterator>: std::ops::Deref<Target = F::Item> {}";
+    for (http, bounds, is_open) in [
+        (to_item, "T: http::Shine + Iterator<Item = Bulb>", true),
+        (to_item, "T: http::Shine + Low", true),
+        (
+            to_item,
+            "T: http::Shine + Iterator<Item = Box<dyn Near>>",
+            true,
+        ),
+        (
+            to_other,
+            "T: http::Shine<F>, F: Iterator<Item = Bulb>",
+            true,
+        ),
+        (to_other, "T: http::Shine<F>, F: Low", true),
+        (to_item, "T: http::Shine + Iterator<Item = u8>", false),
+        (to_other, "T: http::Shine<F>, F: Iterator<Item = u8>", false),
+        (to_item, "T: http::Shine, F: Iterator<Item = Bulb>", false),
+        (of_error, "T: http::Service + Iterator<Item = Bulb>", true),
+        (of_error, "T: http::Service + Low", true),
+        (
+            of_error,
+            "T: http::Service + Iterator<Item = Box<dyn Near>>",
+            true,
+        ),
+        (
+            of_error,
+            "T: http::Service + Iterator<Item = F>, F: std::ops::Deref<Target = Bulb>",
+            true,
+        ),
+        (of_error, "T: http::Service + Iterator<Item = u8>", false),
+        (
+            of_error,
+            "T: http::Service + Iterator<Item = u8>, F: Iterator<Item = Bulb>",
+            false,
+        ),
+    ] {
+        let params = match bounds.contains(", F") {
+            true => "T, F",
+            false => "T",
+        };
+        let ty = match bounds.contains("Service") {
+            true => "<T as http::Service>::Error",
+            false => "T",
+        };
+        let own = format!(
+            "{lib}\npub fn ask<{params}>(x: {ty}) where {bounds} {{ let own: Own = x.glow(); }}"
+        );
+        let judged = format!("#![allow(warnings)]\npub mod http {{ {http} }}\n{own}");
+        let dir = tempfile::tempdir().expect("temporary folder");
+        let file = dir.path().join("lib.rs");
+        std::fs::write(&file, judged).expect("source");
+        let output = Command::new("rustc")
+            .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+            .arg("--out-dir")
+            .args([dir.path(), &file])
+            .output()
+            .expect("rustc runs");
+        let errors = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.success(), is_open, "{bounds}: {errors}");
+
+        let (graph, trees) = parse(&own);
+        let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+        let node = graph.functions().iter().find(|node| node.name == "ask");
+        let node = node.expect("the question");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        let found = impls.method(&site, &ty.expect("a type"), "glow", &[]);
+        let found = found.expect("an answer");
+        // Nobody knows what `http` asks for, so it is as open where rustc finds nothing.
+        let Answer::AtLeast(some) = &found else {
+            panic!("{bounds}: {found:?}");
+        };
+        assert!(some.found.methods.is_empty(), "{bounds}: {found:?}");
+        assert!(some.found.outside.is_some(), "{bounds}: {found:?}");
+    }
+}
+
 /// Asks what the call in each `pub fn name(x: ..) { x.method(..); }` of `lib` means. rustc judges: it refuses the functions in
 /// `refused` and no other. ploke must not be sure of a method in one of these. Returns those where it is not sure of any.
 fn calls_judged(lib: &str, refused: &[&str]) -> Vec<String> {
@@ -1128,6 +1211,31 @@ fn calls_judged(lib: &str, refused: &[&str]) -> Vec<String> {
         }
     }
     open
+}
+
+/// `Cut<_>` leaves open which of the bounds counts, so none of them says that the method is not there.
+#[test]
+fn conditions_about_what_one_of_several_bounds_gives() {
+    let lib = "pub trait Give<A> { type Out; } pub trait Trim {} impl Trim for String {}
+pub trait Low: Give<u8, Out = u8> {} pub trait Both: Give<u8, Out = u8> + Give<u16, Out = String> {}
+pub trait Holder { type In: Give<u8, Out = u8> + Give<u16>; }
+pub trait Named<A>: Give<A, Out = String> {}
+pub trait Cut<R> { fn cut(&self, by: R) {} } impl<A: Give<B>, B> Cut<B> for A where <A as Give<B>>::Out: Trim {}
+pub trait Tie<R> { fn tie(&self, by: R) {} } impl<A: Give<B, Out = String>, B> Tie<B> for A {}
+pub fn two<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T) { x.cut(1u16); }
+pub fn turned<T: Give<u16, Out = String> + Give<u8, Out = u8>>(x: T) { x.cut(1u16); }
+pub fn above<T: Both>(x: T) { x.cut(1u16); }
+pub fn beside(x: impl Low + Give<u16, Out = String>) { x.cut(1u16); }
+pub fn two_tie<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T) { x.tie(1u16); }
+pub fn above_tie<T: Both>(x: T) { x.tie(1u16); }
+pub fn silent<T: Give<u8, Out = u8> + Give<u16>>(x: T) where <T as Give<u16>>::Out: Trim { x.cut(1u16); }
+pub fn silent_tie<T: Give<u8, Out = u8> + Give<u16>>(x: T) where T: Named<u16> { x.tie(1u16); }
+pub fn inner<H: Holder>(x: H::In) where <H::In as Give<u16>>::Out: Trim { x.cut(1u16); }
+pub fn one<T: Give<u8, Out = u8>>(x: T) { x.cut(1u8); }
+pub fn twice<T: Give<u8, Out = u8> + Low>(x: T) { x.cut(1u8); }
+pub fn one_tie<T: Give<u8, Out = u8>>(x: T) { x.tie(1u8); }";
+    let refused = ["one", "twice", "one_tie"];
+    assert_eq!(calls_judged(lib, &refused), Vec::<String>::new());
 }
 
 /// `typenum` has its traits in this way.
@@ -1183,4 +1291,105 @@ fn an_output_that_only_another_package_knows() {
             }
         }
     }
+}
+
+/// Types have no lifetimes here, so whether something holds for every lifetime is seen only from how they are written.
+#[test]
+fn bounds_for_every_lifetime() {
+    let lib = "
+pub struct Buf<'a>(&'a u8);
+pub type Stream<'a> = &'a Buf<'a>;
+pub trait Parser { fn parse(&self) {} }
+impl<F, T> Parser for F where F: Fn(Stream) -> Option<T> {}
+pub trait Plain { fn plain(&self) {} }
+impl<A> Plain for fn(A) {}
+pub trait PlainBack { fn back(&self) {} }
+impl<A> PlainBack for fn() -> A {}
+pub trait Own { fn own(&self) {} }
+impl Own for fn(&u8) {}
+pub trait Two { fn two(&self) {} }
+impl<F: Fn(&u8, &u8)> Two for F {}
+pub trait Fixed<'x> { fn fixed(&self) {} }
+pub trait All { fn all(&self) {} }
+impl<T: for<'x> Fixed<'x>> All for T {}
+pub trait OfRef { fn of_ref(&self) {} }
+impl<T> OfRef for T where for<'x> &'x T: Small {}
+pub trait Small {}
+pub struct St; impl Small for &'static St {} impl Fixed<'static> for St {}
+pub struct Ge; impl<'a> Small for &'a Ge {} impl<'a> Fixed<'a> for Ge {}
+pub struct Re<'a>(&'a u8); impl<'a> Fixed<'a> for Re<'a> {}
+pub struct Lo<'a>(&'a u8); impl<'a, 'b: 'a> Fixed<'b> for Lo<'a> {}
+pub fn p1<'a>(x: fn(Stream<'a>) -> Option<u8>) { x.parse(); }
+pub fn p2(x: fn(Stream) -> Option<u8>) { x.parse(); }
+pub fn p3(x: for<'a> fn(Stream<'a>) -> Option<u8>) { x.parse(); }
+pub fn p4(x: for<'a, 'b> fn(&'a Buf<'b>) -> Option<u8>) { x.parse(); }
+pub fn p5(x: fn(&'static Buf<'static>) -> Option<u8>) { x.parse(); }
+pub fn p6<'a>(x: for<'b> fn(&'b Buf<'a>) -> Option<u8>) { x.parse(); }
+pub fn q1(x: fn(&u8)) { x.plain(); }
+pub fn q2(x: fn(&'static u8)) { x.plain(); }
+pub fn q3<'a>(x: fn(&'a u8)) { x.plain(); }
+pub fn q4(x: fn() -> &'static u8) { x.back(); }
+pub fn o1(x: fn(&u8)) { x.own(); }
+pub fn o2<'a>(x: fn(&'a u8)) { x.own(); }
+pub fn o3(x: fn(&'static u8)) { x.own(); }
+pub fn t1(x: fn(&u8, &u8)) { x.two(); }
+pub fn t2(x: for<'a> fn(&'a u8, &'a u8)) { x.two(); }
+pub fn f1(x: St) { x.all(); }
+pub fn f2(x: Ge) { x.all(); }
+pub fn f3(x: Re) { x.all(); }
+pub fn f5<'a, T: Fixed<'a>>(x: T) { x.all(); }
+pub fn f6<T: for<'a> Fixed<'a>>(x: T) { x.all(); }
+pub fn r1(x: St) { x.of_ref(); }
+pub fn r2(x: Ge) { x.of_ref(); }
+pub fn r3<'a, T>(x: T) where &'a T: Small { x.of_ref(); }
+pub fn r4<T>(x: T) where for<'a> &'a T: Small { x.of_ref(); }
+pub fn d1<'a>(x: Box<dyn Fn(Stream<'a>) -> Option<u8>>) { x.parse(); }
+pub fn d2(x: Box<dyn Fn(Stream) -> Option<u8>>) { x.parse(); }
+pub fn g1<'a, F: Fn(Stream<'a>) -> Option<u8>>(x: F) { x.parse(); }
+pub fn g2<F: Fn(Stream) -> Option<u8>>(x: F) { x.parse(); }
+pub fn i1<'a>(x: impl Fn(Stream<'a>) -> Option<u8>) { x.parse(); }
+pub trait Gives { fn gives(&self) {} } impl<F: Fn(&u8) -> T, T> Gives for F {}
+pub trait GivesRef { fn gives_ref(&self) {} } impl<F: Fn(&u8) -> &u8> GivesRef for F {}
+pub trait Once { fn once(&self) {} } impl<F: FnOnce(&u8)> Once for F {}
+pub trait Same<A> {} impl<A> Same<A> for A {}
+pub trait AsRef2 { fn as_ref2(&self) {} } impl<T: for<'x> Same<&'x u8>> AsRef2 for T {}
+pub trait Outline<'x> {} pub trait Shape<'x>: Outline<'x> {} pub trait Still<'x>: Outline<'static> {}
+pub trait Lined { fn lined(&self) {} } impl<T: for<'x> Outline<'x>> Lined for T {}
+pub trait Boxed { fn boxed(&self) {} } impl<F: Fn(Box<dyn Small + '_>)> Boxed for F {}
+pub fn v1(x: fn(&u8) -> &u8) { x.gives(); }
+pub fn v2(x: fn(&u8) -> &'static u8) { x.gives(); }
+pub fn v3(x: fn(&u8) -> &u8) { x.gives_ref(); }
+pub fn v4<F: Fn(&u8) -> &u8>(x: F) { x.gives(); }
+pub fn v5(x: Box<fn(&u8) -> &u8>) { x.gives(); }
+pub fn v6(x: Box<fn(&u8) -> u8>) { x.gives(); }
+pub fn s1<'a, F: Fn(&'a u8)>(x: F) { x.once(); }
+pub fn s2<F: Fn(&u8)>(x: F) { x.once(); }
+pub fn s3<'a>(x: &fn(&'a u8)) { x.once(); }
+pub fn s4(x: &fn(&u8)) { x.once(); }
+pub fn a1<'a>(x: &'a u8) { x.as_ref2(); }
+pub fn l1<T: for<'a> Shape<'a>>(x: T) { x.lined(); }
+pub fn l2<T: for<'a> Still<'a>>(x: T) { x.lined(); }
+pub fn l3<'a, T: Shape<'a>>(x: T) { x.lined(); }
+pub fn b1(x: fn(Box<dyn Small>)) { x.boxed(); }
+pub fn b2(x: fn(Box<dyn Small + '_>)) { x.boxed(); }";
+    let refused = [
+        "p1", "p5", "p6", "q1", "o2", "o3", "t2", "f1", "f3", "f5", "r1", "r3", "d1", "g1", "i1",
+        "v1", "v4", "v5", "s1", "s3", "a1", "l2", "l3", "b1",
+    ];
+    assert_eq!(calls_judged(lib, &refused), refused);
+}
+
+/// `x: impl Fn(<Low as Id>::Item) -> u8` says it of the type of `x`, and the function says it again, once with `u8` put in.
+#[test]
+fn a_bound_with_a_known_associated_type_is_one() {
+    let lib = "pub trait Id { type Item; } pub struct Low; impl Id for Low { type Item = u8; }
+pub struct Deep<I>(I); impl<I: Id> Id for Deep<I> { type Item = I::Item; }
+pub trait Go<A> { fn go(&mut self, by: A) {} } impl<F, A> Go<A> for F where F: Fn(A) -> String {}
+pub fn plain(mut x: impl Fn(<Low as Id>::Item) -> u8) { x.go(1u8); }
+pub fn deep<I: Id>(mut x: impl Fn(<Deep<I> as Id>::Item) -> u8, y: I::Item) { x.go(y); }
+pub fn param<F: Fn(<Low as Id>::Item) -> u8>(mut x: F) { x.go(1u8); }
+pub fn fits(mut x: impl Fn(<Low as Id>::Item) -> String) { x.go(1u8); }
+pub fn twice<F: Fn(<Low as Id>::Item) -> String + Fn(u8) -> String>(mut x: F) { x.go(1u8); }";
+    let refused = ["plain", "deep", "param"];
+    assert_eq!(calls_judged(lib, &refused), Vec::<String>::new());
 }

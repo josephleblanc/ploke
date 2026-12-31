@@ -2,6 +2,7 @@
 
 use super::{
     known::{Known, StdItem},
+    lives::Lives,
     solve::Solver,
     ty::{self, Arg, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty},
     *,
@@ -62,6 +63,7 @@ impl<'a> Impls<'a> {
                     let of_trait = TraitRef {
                         key,
                         args: names[1..].to_vec(),
+                        lives: Lives::NONE,
                     };
                     goals.push(own.clone().has(of_trait));
                     self_type = Some(own);

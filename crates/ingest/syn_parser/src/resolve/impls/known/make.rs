@@ -438,7 +438,9 @@ impl<'i, 'a> Maker<'i, 'a> {
                 is_unsafe,
                 is_variadic,
                 abi,
+                lives,
             } => Ty::Function {
+                lives: *lives,
                 parameters: types(parameters)?,
                 output: boxed(output)?,
                 is_unsafe: *is_unsafe,
@@ -482,6 +484,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         Ok(TraitRef {
             key: self.trait_key(&of.key)?,
             args: self.args(&of.args)?,
+            lives: of.lives,
         })
     }
 
@@ -675,6 +678,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         let of_trait = def.of_trait.as_ref().map(|of| self.trait_ref(of));
         Ok(ImplDef {
             key: ImplKey::Std(at),
+            lives: def.lives,
             params: self.args(&def.params)?,
             self_type: self.ty(&def.self_type)?,
             of_trait: of_trait.transpose()?,

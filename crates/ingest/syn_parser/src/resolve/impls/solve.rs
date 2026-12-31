@@ -12,7 +12,7 @@ use itertools::Itertools;
 
 use super::{
     ImplDef, ImplKey, Impls, VarKind,
-    methods::is_same_type,
+    lives::Lives,
     ty::{
         Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, PutIn, TraitKey,
         TraitRef, Ty, TypeKey,
@@ -536,6 +536,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     is_unsafe,
                     is_variadic,
                     abi,
+                    lives,
                 },
                 Ty::Function {
                     parameters: b,
@@ -543,6 +544,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     is_unsafe: b_unsafe,
                     is_variadic: b_variadic,
                     abi: b_abi,
+                    lives: b_lives,
                 },
             ) => {
                 is_unsafe == b_unsafe
@@ -550,6 +552,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     && abi == b_abi
                     && self.unify_all(a, b)?
                     && self.unify(own, other)?
+                    && (Lives::are_same(*lives, *b_lives) || self.doubt(Doubt::Lifetimes))
             }
             (Ty::Never, Ty::Never) => true,
             (Ty::Object(a), Ty::Object(b)) => self.unify_objects(a, b)?,
@@ -621,7 +624,11 @@ impl<'s, 'a> Solver<'s, 'a> {
                 let mut has_same = false;
                 for other in others {
                     let is_same = match (goal, other) {
-                        (Goal::Has(_, a), Goal::Has(_, b)) => self.unify_traits(a, b)?,
+                        (Goal::Has(_, a), Goal::Has(_, b)) => {
+                            self.unify_traits(a, b)?
+                                && (Lives::are_same(a.lives, b.lives)
+                                    || self.doubt(Doubt::Lifetimes))
+                        }
                         (Goal::Equal(a, own), Goal::Equal(b, other)) => {
                             a.name == b.name
                                 && self.unify_traits(&a.of_trait, &b.of_trait)?
@@ -653,6 +660,12 @@ impl<'s, 'a> Solver<'s, 'a> {
             args = (&args.0[..least], &args.1[..least]);
         }
         Ok(self.is_same_trait(&a.key, &b.key) && self.unify_args(args.0, args.1)?)
+    }
+
+    /// Whether what is known of `bound` holds for `of_trait` too.
+    fn unify_bound(&mut self, bound: &TraitRef, of_trait: &TraitRef) -> Solved<bool> {
+        Ok(self.unify_traits(bound, of_trait)?
+            && (of_trait.is_met_by(bound.lives) || self.doubt(Doubt::Lifetimes)))
     }
 
     fn is_same_trait(&mut self, a: &TraitKey, b: &TraitKey) -> bool {
@@ -977,11 +990,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 Arg::Const(value) => Arg::Const(self.head_const(value)),
             });
         }
-        let of_trait = TraitRef {
-            key: of_trait.key.clone(),
-            args,
-        };
-        Ok((ty, of_trait))
+        Ok((ty, of_trait.with_args(args)))
     }
 
     /// `ty` with the value of each associated type in it that has one.
@@ -1088,7 +1097,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 continue;
             };
             let mark = self.mark();
-            let is_same = self.unify(subject, ty)? && self.unify_traits(bound, of_trait)?;
+            let is_same = self.unify(subject, ty)? && self.unify_bound(bound, of_trait)?;
             let (is_exact, has_changes) = (
                 self.doubts.len() == mark.doubts,
                 self.changes.len() != mark.changes,
@@ -1105,8 +1114,11 @@ impl<'s, 'a> Solver<'s, 'a> {
                 }
                 // `x: impl Shape<u8>` says it of its type, and the function says it again.
                 (true, true) => {
-                    let mut same = fitting.iter();
-                    if !same.any(|(_, own, other)| is_same_type(own, subject) && *other == bound) {
+                    let mut is_known = false;
+                    for (_, own, other) in &fitting {
+                        is_known |= self.is_same_bound((own, other), (subject, bound))?;
+                    }
+                    if !is_known {
                         fitting.push((at, subject, bound));
                     }
                 }
@@ -1144,6 +1156,18 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
         }
         self.among_impls(ty, of_trait, doubts)
+    }
+
+    /// Whether two bounds say the same: `Fn(<Lamp as Shape>::Unit)` and `Fn(u8)`. rustc puts in what is known of them before
+    /// it compares any (`normalize_param_env_or_error`).
+    fn is_same_bound(&mut self, a: (&Ty, &TraitRef), b: (&Ty, &TraitRef)) -> Solved<bool> {
+        let mark = self.mark();
+        let is_same = self.unify(a.0, b.0)?
+            && self.unify_traits(a.1, b.1)?
+            && self.changes.len() == mark.changes
+            && self.doubts.len() == mark.doubts;
+        self.undo(mark);
+        Ok(is_same)
     }
 
     /// `dyn Shape<Unit = str>` is no `Shape` if a `Unit` has to be more than a `str` is, or the same is wrong further up
@@ -1315,8 +1339,13 @@ impl<'s, 'a> Solver<'s, 'a> {
             && match header {
                 Some(header) => self.unify_traits(&header, of_trait)?,
                 None => false,
-            };
-        let more = def.asks.iter().map(|goal| goal.replace(&put)).collect();
+            }
+            && (of_trait.is_met_by_impl(ty, def) || self.doubt(Doubt::Lifetimes));
+        let more = def.asks.iter().map(|written| {
+            let goal = self.resolve_goal(&written.replace(&put));
+            of_trait.asked_further(written, goal, def)
+        });
+        let more = more.collect();
         Ok(is_same.then_some((values, more)))
     }
 
@@ -1408,6 +1437,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     parameters,
                     is_unsafe,
                     is_variadic,
+                    lives,
                     ..
                 },
             ) => {
@@ -1418,6 +1448,10 @@ impl<'s, 'a> Solver<'s, 'a> {
                 let mark = self.mark();
                 Some(match self.equate(&own, args)? {
                     _ if *is_unsafe || *is_variadic => Choice::No,
+                    Some(doubts) if doubts.is_empty() && !of_trait.is_met_by(*lives) => {
+                        self.undo(mark);
+                        Choice::Maybe(vec![Doubt::Lifetimes])
+                    }
                     Some(doubts) if doubts.is_empty() => by_language(By::Language, Vec::new()),
                     Some(doubts) => {
                         self.undo(mark);
@@ -1454,6 +1488,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             part.clone().has(TraitRef {
                 key: of_trait.key.clone(),
                 args: args.into_iter().collect(),
+                lives: of_trait.lives,
             })
         });
         let sized = TraitRef::plain(TraitKey::Std(self.impls.links.known.sized()));
@@ -1648,7 +1683,7 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn value_inside(&mut self, of: &AssocOf) -> Solved<AssocValue> {
-        let (subject, of_trait) = self.settled(&of.subject, &of.of_trait)?;
+        let (mut subject, mut of_trait) = self.settled(&of.subject, &of.of_trait)?;
         // As in `choose_among`: a bound does not say it.
         if let Ty::Var(var) = subject
             && !self.numbers.contains_key(&var)
@@ -1659,6 +1694,15 @@ impl<'s, 'a> Solver<'s, 'a> {
         let bounds = self.bounds_about(&subject)?;
         let mut doubts = Vec::new();
         let is_closed = !subject.clone().has(of_trait.clone()).has_vars();
+        // As in rustc, what the trait is asked of comes first, whether or not a bound also says the value
+        // (`assemble_candidates_from_impls`): with `T: Give<u8, Out = u8> + Give<u16>`, nobody knows `<T as Give<_>>::Out`.
+        let is_named = |goal: &Goal| matches!(goal, Goal::Equal(known, _) if known.name == of.name);
+        if !is_closed && bounds.iter().chain(self.known).any(is_named) {
+            if let Choice::Maybe(doubts) = self.choose_among(&subject, &of_trait)? {
+                return Ok(AssocValue::Unknown(doubts));
+            }
+            (subject, of_trait) = self.settled(&subject, &of_trait)?;
+        }
         let mut first: Option<&Ty> = None;
         for goal in bounds.iter().chain(self.known) {
             let Goal::Equal(known, value) = goal else {
@@ -1669,19 +1713,20 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             let mark = self.mark();
             let is_same = self.unify(&known.subject, &subject)?
-                && self.unify_traits(&known.of_trait, &of_trait)?;
+                && self.unify_bound(&known.of_trait, &of_trait)?
+                && (of_trait.can_give(known.of_trait.lives) || self.doubt(Doubt::Lifetimes));
             let more = self.doubts.split_off(mark.doubts);
             // A bound does not say what a type is that nobody knows, as in `choose_among`.
             let is_guess = matches!(subject, Ty::Var(_)) && self.changes.len() != mark.changes;
+            self.undo(mark);
             if is_same && more.is_empty() && !is_guess {
-                if !is_closed {
-                    return Ok(AssocValue::Known(value.clone()));
-                }
-                // `T: Shape<Unit = u8> + Shape<Unit = u16>`: no type is like that, and rustc takes both as given.
+                // `T: Shape<Unit = u8> + Shape<Unit = u16>`: no type is like that, and rustc takes both as given
+                // (`ProjectionCandidateSet::push_candidate`).
                 let Some(first) = first else {
                     first = Some(value);
                     continue;
                 };
+                let mark = self.mark();
                 let can_be_same = self.unify(first, value)?;
                 self.undo(mark);
                 if !can_be_same {
@@ -1689,7 +1734,6 @@ impl<'s, 'a> Solver<'s, 'a> {
                 }
                 continue;
             }
-            self.undo(mark);
             if is_same {
                 add_doubts(&mut doubts, more);
             }
@@ -1700,10 +1744,13 @@ impl<'s, 'a> Solver<'s, 'a> {
         if !doubts.is_empty() {
             return Ok(AssocValue::Unknown(doubts));
         }
-        if let (Ty::Function { output, .. }, "Output") = (&subject, of.name.as_str())
+        if let (Ty::Function { output, lives, .. }, "Output") = (&subject, of.name.as_str())
             && matches!(of_trait.key, TraitKey::Std(_))
         {
             return Ok(match self.choose_among(&subject, &of_trait)? {
+                Choice::Found { .. } if !of_trait.can_give(*lives) => {
+                    AssocValue::Unknown(vec![Doubt::Lifetimes])
+                }
                 Choice::Found { .. } => AssocValue::Known((**output).clone()),
                 Choice::No => AssocValue::None,
                 Choice::Maybe(doubts) => AssocValue::Unknown(doubts),
@@ -1750,11 +1797,19 @@ impl<'s, 'a> Solver<'s, 'a> {
                 None => AssocValue::Unknown(vec![Doubt::ForeignTrait(of_trait.key)]),
             });
         };
-        let value = value.replace(&|leaf| match leaf {
+        let written = value;
+        let value = written.replace(&|leaf| match leaf {
             Leaf::Param(key) => values.get(key).cloned(),
             Leaf::Var(_) | Leaf::ConstVar(_) => None,
         });
-        let value = self.resolve(&value);
+        let value = of_trait.given_further(written, self.resolve(&value), def);
+        // Of a function in a `Box`, only the function says whether it returns the same type for every lifetime.
+        if let Ty::Assoc(inner) = &value
+            && of_trait.is_for_all()
+            && let AssocValue::Unknown(doubts) = self.value_of(inner)?
+        {
+            return Ok(AssocValue::Unknown(doubts));
+        }
         let made: Vec<_> = values.values().cloned().collect();
         let is_open =
             value.any(&mut |ty| matches!(ty, Ty::Var(_)) && made.contains(&Arg::Type(ty.clone())));
@@ -1854,10 +1909,7 @@ impl TraitRef {
             Arg::Type(ty) => Arg::Type(change(ty)),
             Arg::Const(_) => arg.clone(),
         });
-        TraitRef {
-            key: self.key.clone(),
-            args: args.collect(),
-        }
+        self.with_args(args.collect())
     }
 }
 

@@ -7,6 +7,7 @@ use std::sync::{Arc, RwLock};
 
 use super::{
     known::StdItem,
+    lives::Lives,
     lower::Place,
     methods::{AssocNode, Found, Home},
     ty::{self, Arg, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty},
@@ -279,7 +280,11 @@ impl<'a> Impls<'a> {
                 let key = TraitKey::Std(id);
                 let own = Ty::Param(ParamKey::SelfOf(Box::new(key.clone())));
                 let args = known.params_of_trait(id);
-                let of = TraitRef { key, args };
+                let of = TraitRef {
+                    key,
+                    args,
+                    lives: Lives::NONE,
+                };
                 around.push(Arg::Type(own.clone()));
                 around.extend(of.args.iter().cloned());
                 asks.push(own.clone().has(of.clone()));

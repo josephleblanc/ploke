@@ -15,6 +15,7 @@ use ploke_core::Answer;
 use super::{
     By, Choice, ImplKey, Impls, VarKind,
     known::{Known, StdItem},
+    lives::Lives,
     lower::{Asks, Place, internal, own_args},
     solve::{AssocValue, Eval, Solver, is_const_var},
     ty::{
@@ -956,10 +957,10 @@ impl<'a> Impls<'a> {
         let mut end = steps.end.clone();
         let is_inherent =
             |of: &Candidate<'_>| matches!(of, Candidate::Inherent(..) | Candidate::OfStd(_));
-        if let Some(last) = steps.types.last()
-            && candidates.iter().all(is_inherent)
-            && !self.can_name_ours(site, &mut solver, last)?
-        {
+        // That trait can have the method, which gives it a name. `with_names` keeps the doubt too: the trait can also lead to
+        // a type of ours. With `T: http::Shine + Iterator<Item = Bulb>`, `Shine` can ask for
+        // `Deref<Target = <Self as Iterator>::Item>`.
+        if candidates.iter().all(is_inherent) {
             for doubt in &mut end {
                 if let Doubt::ForeignTrait(key) = doubt
                     && let Some(asked) = key.has_method()
@@ -970,24 +971,6 @@ impl<'a> Impls<'a> {
         }
         let found = self.at_end(search, end);
         Ok(self.with_names(found, site, &steps, &candidates))
-    }
-
-    /// Whether a bound of `ty` gives a trait outside a type that can be ours. If not, `trait Shine: Deref` of `http` never
-    /// leads from `T: http::Shine` to a type of the package, and only our traits can have a method there.
-    fn can_name_ours(
-        &self,
-        site: &CodeSite<'a>,
-        solver: &mut Solver<'_, 'a>,
-        ty: &Ty,
-    ) -> Found<bool> {
-        let bounds = solver.bounds_about(ty)?;
-        let mut bounds = bounds.iter().chain(&site.known);
-        let is_outside = |of: &TraitRef| of.key.is_unread();
-        Ok(bounds.any(|goal| match goal {
-            Goal::Has(_, of_trait) => is_outside(of_trait) && !of_trait.args.is_empty(),
-            Goal::Equal(of, _) => is_outside(&of.of_trait),
-            Goal::Unknown(_) => true,
-        }))
     }
 
     /// What is known of a method outside.
@@ -1574,6 +1557,7 @@ impl<'a> Impls<'a> {
                         .iter()
                         .map(|param| solver.new_var_for(param))
                         .collect(),
+                    lives: Lives::NONE,
                 };
                 found.push(Candidate::Trait(of_trait, method));
             }

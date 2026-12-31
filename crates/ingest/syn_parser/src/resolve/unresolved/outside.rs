@@ -66,7 +66,7 @@ impl<'a> ModuleNames<'a> {
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let found = self.outside_or_std(user, path, skip, namespaces)?;
         let mut names = found.iter().map(|path| &path[0]);
-        match names.any(|name| self.index.graph.is_dependency(name)) {
+        match names.any(|name| user.has_dependency(name)) {
             true => Ok(found),
             false => Ok(Vec::new()),
         }
@@ -117,7 +117,7 @@ impl<'a> ModuleNames<'a> {
             &mut open,
             &mut found,
         )?;
-        found.retain(|path| self.index.graph.is_dependency(&path[0]));
+        found.retain(|path| user.has_dependency(&path[0]));
         found
             .iter_mut()
             .for_each(|path| path.push(name.to_string()));

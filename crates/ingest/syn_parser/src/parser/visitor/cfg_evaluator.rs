@@ -114,6 +114,10 @@ impl ActiveCfg {
         cfg.as_ref().serialize(out)
     }
 
+    pub(crate) fn has_tests(&self) -> bool {
+        self.has_tests
+    }
+
     /// Whether the feature is on, in a normal or in a test build.
     pub fn has_feature(&self, name: &str, test: bool) -> bool {
         let features = match test {
@@ -495,6 +499,29 @@ fn enabled_features(
         }
     }
     enabled
+}
+
+impl ActiveCfg {
+    /// Whether a normal build has the optional dependency `key`, or one for tests. As in Cargo, only a feature brings it.
+    pub(crate) fn turns_on(
+        &self,
+        table: &Features,
+        dependencies: &Dependencies,
+        key: &str,
+        test: bool,
+    ) -> bool {
+        let is_on = |name: &str| self.has_feature(name, test);
+        if has_implicit_feature(table, dependencies, key) && is_on(key) {
+            return true;
+        }
+        let enabled = table.iter().filter(|(name, _)| is_on(name));
+        let mut entries = enabled.flat_map(|(_, entries)| entries);
+        // `key?/feature` brings nothing.
+        entries.any(|entry| match entry.split_once('/') {
+            Some((name, _)) => name == key,
+            None => entry.strip_prefix("dep:") == Some(key),
+        })
+    }
 }
 
 /// Those in the table, and the optional dependencies that are features.

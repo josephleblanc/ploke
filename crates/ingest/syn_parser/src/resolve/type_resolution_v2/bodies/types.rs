@@ -16,8 +16,7 @@ use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
     self, Arg, AssocOf, Called, Candidates, CodeSite, Const, ConstAt, Doubt, FieldLookup, Impls,
-    Kind, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey, Types,
-    VarKind,
+    Kind, OpenId, Operation, Outcome, Part, Scheme, Table, Ty, TyAt, TypeKey, Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;

@@ -383,12 +383,10 @@ impl<'a> Typing<'_, 'a, '_> {
             Hole::Type(Ty::Assoc(of)) => {
                 let of = AssocOf {
                     subject: self.fresh(&of.subject, gap),
-                    of_trait: TraitRef {
-                        key: of.of_trait.key.clone(),
-                        args: {
-                            let args = of.of_trait.args.iter();
-                            args.map(|arg| self.fresh_arg(arg, gap)).collect()
-                        },
+                    of_trait: {
+                        let args = of.of_trait.args.iter();
+                        let args = args.map(|arg| self.fresh_arg(arg, gap));
+                        of.of_trait.with_args(args.collect())
                     },
                     name: of.name.clone(),
                 };

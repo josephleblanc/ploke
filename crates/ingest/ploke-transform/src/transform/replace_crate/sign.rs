@@ -69,6 +69,8 @@ pub(in crate::transform) fn seen_of(
         // `packages` has where they lead.
         dependencies: _,
         dev_dependencies: _,
+        // Which of these count here: what they give a name to is in the rows.
+        tables: _,
         library_names,
         packages,
         unread_files,

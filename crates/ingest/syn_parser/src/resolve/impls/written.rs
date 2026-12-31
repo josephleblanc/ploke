@@ -1,6 +1,7 @@
 //! Types and traits that code names. Who asks has looked up the names in them, since only the code has its own scopes.
 
 use super::{
+    lives::Lives,
     lower::{by_param, known_in},
     *,
 };
@@ -73,6 +74,7 @@ impl<'a> Impls<'a> {
         Ok(TraitRef {
             key: TraitKey::Own(id),
             args,
+            lives: Lives::NONE,
         })
     }
 
@@ -82,12 +84,14 @@ impl<'a> Impls<'a> {
             Some(id) => TraitRef {
                 key: TraitKey::Std(id),
                 args: self.links.known.trait_args(id, args, subject),
+                lives: Lives::NONE,
             },
             None => TraitRef {
                 key: TraitKey::Outside {
                     path: path.to_vec(),
                 },
                 args,
+                lives: Lives::NONE,
             },
         }
     }

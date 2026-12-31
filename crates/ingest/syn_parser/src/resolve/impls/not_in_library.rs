@@ -6,7 +6,7 @@ use crate::{
     parser::{
         ParsedCodeGraph,
         graph::GraphAccess,
-        nodes::{AnyNodeId, AsAnyNodeId, Attribute, CallPlace, ModuleNode},
+        nodes::{AnyNodeId, AsAnyNodeId, Attribute, CallPlace},
         relations::SyntacticRelation,
     },
     resolve::module_tree::ModuleTree,
@@ -23,23 +23,8 @@ pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> Hash
     let is_test = |cfgs: &[String]| !cfg.is_for_others(cfgs);
     let has_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
 
-    let is_in_test = |module: &ModuleNode| {
-        let mut next = Some(module.id);
-        while let Some(id) = next {
-            let line = tree.declaration_of(id);
-            let mut both = [Some(id), line].into_iter().flatten();
-            if both.any(|id| {
-                tree.modules()
-                    .get(&id)
-                    .is_some_and(|own| is_test(&own.cfgs))
-            }) {
-                return true;
-            }
-            next = tree.get_parent_module_id(id);
-        }
-        false
-    };
-    let modules = tree.modules().values().filter(|node| is_in_test(node));
+    let modules = tree.modules().values();
+    let modules = modules.filter(|node| tree.is_in_test(node.id, cfg));
     let mut found: HashSet<AnyNodeId> = modules.map(|node| node.id.into()).collect();
 
     // The graph has the items of other targets too.

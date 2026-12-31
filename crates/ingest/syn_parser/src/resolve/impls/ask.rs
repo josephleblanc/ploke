@@ -149,6 +149,7 @@ impl<'a> Impls<'a> {
         TraitRef {
             key: TraitKey::Std(self.links.known.trait_named(name)),
             args,
+            lives: lives::Lives::NONE,
         }
     }
 }

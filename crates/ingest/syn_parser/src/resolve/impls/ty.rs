@@ -1,6 +1,6 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
-use super::{in_code::Within, known::StdItem, lower::IfThere};
+use super::{in_code::Within, known::StdItem, lives::Lives, lower::IfThere};
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
@@ -55,7 +55,7 @@ pub enum ParamKey {
 }
 
 /// A type with its names looked up and its aliases replaced. Lifetimes are left out: rustc does not look at them either when
-/// it chooses an impl.
+/// it chooses an impl, but for what [`Lives`] keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Ty {
     /// A struct, enum or union, with an argument for each parameter but the lifetimes.
@@ -80,6 +80,8 @@ pub enum Ty {
         is_unsafe: bool,
         is_variadic: bool,
         abi: Option<String>,
+        /// What it takes for every lifetime.
+        lives: Lives,
     },
     Never,
     /// `dyn Shape + Send`. The bounds are about [`ParamKey::Object`].
@@ -133,6 +135,8 @@ pub struct TraitRef {
     pub key: TraitKey,
     /// Without lifetimes, and without the type that has the trait.
     pub args: Vec<Arg>,
+    /// Of the bound that this is from.
+    pub(super) lives: Lives,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -204,6 +208,8 @@ pub enum Doubt {
     Signature(StdItem),
     /// The question leads to the same one about another type that is still looked for.
     Circle,
+    /// Whether it holds for every lifetime, as `F: Fn(&u8)` asks. The types here have none.
+    Lifetimes,
     /// Everything is known, and there is no such method or field. The code compiles, so ploke has a fault here, or was asked
     /// about the wrong type.
     NothingFits,
@@ -252,6 +258,27 @@ impl Ty {
             }
             _ => {}
         }
+    }
+
+    pub(super) fn has_lives(&self) -> bool {
+        self.count_with_lives() > 0
+    }
+
+    /// How many types in it can have a lifetime.
+    pub(super) fn count_with_lives(&self) -> usize {
+        let mut count = 0;
+        self.any(&mut |ty| {
+            count += usize::from(matches!(
+                ty,
+                Ty::Item(..)
+                    | Ty::Outside { .. }
+                    | Ty::Reference(..)
+                    | Ty::Object(_)
+                    | Ty::Opaque(..)
+            ));
+            false
+        });
+        count
     }
 
     /// The number of types in it, with itself.
@@ -327,13 +354,28 @@ impl Ty {
                 is_unsafe,
                 is_variadic,
                 abi,
-            } => Ty::Function {
-                parameters: types(parameters),
-                output: boxed(output),
-                is_unsafe: *is_unsafe,
-                is_variadic: *is_variadic,
-                abi: abi.clone(),
-            },
+                lives,
+            } => {
+                let parameters_now: Vec<Ty> = types(parameters);
+                let output_now = boxed(output);
+                let count = |parts: &[Ty], last: &Ty| {
+                    let parts = parts.iter().chain([last]);
+                    parts.map(Ty::count_with_lives).sum::<usize>()
+                };
+                // `fn(T)` with `&'a u8` for `T`: a lifetime of somebody else.
+                let has_more = count(&parameters_now, &output_now) > count(parameters, output);
+                Ty::Function {
+                    parameters: parameters_now,
+                    output: output_now,
+                    is_unsafe: *is_unsafe,
+                    is_variadic: *is_variadic,
+                    abi: abi.clone(),
+                    lives: match has_more {
+                        true => lives.with_other(),
+                        false => *lives,
+                    },
+                }
+            }
             Ty::Object(bounds) => Ty::Object(goals(bounds)),
             Ty::Opaque(id, bounds) => Ty::Opaque(*id, goals(bounds)),
             Ty::Assoc(of) => Ty::Assoc(Box::new(of.rebuild(parts))),
@@ -527,14 +569,41 @@ impl TraitRef {
         Self {
             key,
             args: Vec::new(),
+            lives: Lives::NONE,
         }
     }
 
+    pub(super) fn any(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+        self.args.iter().any(|arg| match arg {
+            Arg::Type(ty) => ty.any(is),
+            Arg::Const(_) => false,
+        })
+    }
+
+    pub(super) fn count_with_lives(&self) -> usize {
+        let types = self.args.iter().map(|arg| match arg {
+            Arg::Type(ty) => ty.count_with_lives(),
+            Arg::Const(_) => 0,
+        });
+        types.sum()
+    }
+
     fn rebuild(&self, parts: &Parts<'_>) -> TraitRef {
-        TraitRef {
+        self.with_args(parts.args(&self.args))
+    }
+
+    /// The same trait, where more is known of its arguments.
+    pub fn with_args(&self, args: Vec<Arg>) -> TraitRef {
+        let mut new = TraitRef {
             key: self.key.clone(),
-            args: parts.args(&self.args),
+            args,
+            lives: self.lives,
+        };
+        // `Fn(&T)` with `&'a u8` for `T`: a lifetime of somebody else.
+        if new.count_with_lives() > self.count_with_lives() {
+            new.lives = self.lives.with_other();
         }
+        new
     }
 
     pub(super) fn replace(&self, put: PutIn<'_>) -> TraitRef {

@@ -94,8 +94,13 @@ fn locals(output: &ParserOutput) -> Vec<(String, String)> {
 /// makes: `a: u8 and b: ? cause = i32`, where ploke has none for `b` because of `cause`. rustc has to agree with each type.
 #[track_caller]
 fn check(body: &str) {
-    let text =
-        format!("#![allow(warnings)]\n{ITEMS}pub fn go(lamp: Lamp, by: &Lamp) {{\n{body}\n}}\n");
+    check_in(&format!("{ITEMS}pub fn go(lamp: Lamp, by: &Lamp)"), body);
+}
+
+/// The same for the function that `before` ends with.
+#[track_caller]
+fn check_in(before: &str, body: &str) {
+    let text = format!("#![allow(warnings)]\n{before} {{\n{body}\n}}\n");
     let found = locals(&parse_in("2021", &text));
 
     let (mut judged, mut wrong, mut count) = (String::new(), Vec::new(), 0);
@@ -696,6 +701,64 @@ fn go<F: FnOnce() + Send>(f: F) { let made = Job::new(|| f()); }";
     assert_eq!(types_of(&output, text, "Job::new(|| f())"), ["? closure"]);
 }
 
+/// `<T as Give<_>>::Out` has one value for each bound of `T`, and only the code after it says which of them counts.
+#[test]
+fn a_bound_of_several_does_not_say_what_an_unknown_is() {
+    let lib = "\
+pub trait Give<A> { type Out; }
+pub fn call<A, X: Give<A>>(x: &X, a: &Option<A>) -> X::Out { todo!() }
+pub trait Both: Give<u8, Out = u8> + Give<u16, Out = String> {}
+pub trait Low: Give<u8, Out = u8> {}";
+    let by_function = "\
+let mut a = None; // a: Option<u16>
+let out = call(&x, &a); // out: String
+a = Some(1u16);";
+    for x in [
+        "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)",
+        "go<T: Both>(x: T)",
+        "go(x: impl Give<u16, Out = String> + Low)",
+    ] {
+        check_in(&format!("{lib}\npub fn {x}"), by_function);
+    }
+    // The same value does not make them one.
+    let x = "go<T: Give<u8, Out = bool> + Give<u16, Out = bool>>(x: T)";
+    let body = "\
+let mut a = None; // a: Option<u16>
+let out = call(&x, &a); // out: bool
+a = Some(1u16);";
+    check_in(&format!("{lib}\npub fn {x}"), body);
+    // A bound that says no value counts as much.
+    let x = "go<T: Give<u8, Out = u8> + Give<u16>>(x: T)";
+    let body = "\
+let mut a = None; // a: Option<u16>
+let out = call(&x, &a);
+a = Some(1u16);";
+    check_in(&format!("{lib}\npub fn {x}"), body);
+    // One bound is enough, also where it is there twice.
+    for x in [
+        "go<T: Give<u8, Out = u8>>(x: T)",
+        "go<T: Give<u8, Out = u8> + Low>(x: T)",
+    ] {
+        let body = "\
+let a = None; // a: Option<u8>
+let out = call(&x, &a); // out: u8";
+        check_in(&format!("{lib}\npub fn {x}"), body);
+    }
+}
+
+/// The same where the unknown is what a method is called with.
+#[test]
+#[ignore = "a method that several bounds have says nothing of its arguments: `a` and `out` are open, not wrong"]
+fn a_method_of_several_bounds_waits_for_its_argument() {
+    let lib = "pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; }";
+    let x = "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)";
+    let body = "\
+let a = Default::default(); // a: u16
+let out = x.give(a); // out: String
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), body);
+}
+
 /// The build script never ran, so nobody knows which of the two types is there.
 #[test]
 fn a_type_that_only_the_build_script_decides_is_open() {
@@ -1066,4 +1129,25 @@ fn go(all: String) { let own: Text = &all; }";
     });
     let found = locals(&output);
     assert_eq!(found[1], ("own".into(), "? written type".into()));
+}
+
+/// A module has the name of an optional dependency that is off.
+#[test]
+fn a_dependency_that_is_off_hides_no_module() {
+    let text = "\
+pub use tools::Lamp;
+pub use tools::make as other;
+pub mod tools { pub struct Lamp; pub fn make() -> Lamp { Lamp } }
+pub mod user { pub fn all(a: crate::Lamp) {} }
+fn go(a: Lamp, b: tools::Lamp) { let c = other(); let d = tools::make(); }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        let path = folder.join("Cargo.toml");
+        let manifest = std::fs::read_to_string(&path).expect("the manifest");
+        let line = "tools = { version = \"1\", optional = true }\n";
+        std::fs::write(&path, manifest + line).expect("the manifest");
+    });
+    let of = |(name, ty): (String, String)| format!("{name}: {ty}");
+    let found: Vec<_> = locals(&output).into_iter().map(of).collect();
+    assert_eq!(found, ["a: Lamp", "b: Lamp", "c: Lamp", "d: Lamp"]);
 }

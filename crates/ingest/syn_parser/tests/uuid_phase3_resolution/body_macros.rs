@@ -10,6 +10,7 @@ use syn_parser::parser::code::{Code, Expanded, Expr, NotExpanded, Root, Statemen
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::resolve::impls::{self, CodeOwner, FieldLookup, impls_of_trees};
 use syn_parser::resolve::type_resolution_v2::bodies::{How, Lead};
+use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 use super::body_names::{parse_with, pin, reports, uses_of_parsed};
 
@@ -239,27 +240,180 @@ fn macros_of_another_std_are_not_guessed() {
     assert_eq!(gaps(&both), [NotExpanded::Standard]);
 }
 
-/// Packages that `std` is made of can have `core` from here instead. It has only `pub use core::*;`.
+/// A dependency counts only if the build has it: an optional one if a feature turns it on, one for a platform only there. Else
+/// `core` is that of Rust. Cargo judges: `assert!` of the package `inner` gives a `u8`, which `go` does not take.
 #[test]
-fn a_stand_in_for_core_has_its_macros() {
-    let text = "\
-fn go() -> &'static str { core::assert!(true); core::stringify!(a) }
-fn low() { use core::arch::asm; unsafe { asm!(\"nop\") } }";
-    let gaps_with = |source: &str| {
-        let line = format!("core = {{ package = \"rustc-std-workspace-core\", {source} }}\n");
+fn a_dependency_that_no_build_has_gives_no_macros() {
+    let text = "pub fn go() { let () = core::assert!(true); }";
+    let inner = "core = { package = \"inner\", path = \"inner\"";
+    let optional = format!("[dependencies]\n{inner}, optional = true }}\n");
+    let feature = |entry: &str| format!("[features]\ndefault = [\"{entry}\"]\n{optional}");
+    let on = |platform: &str| format!("[target.'cfg({platform})'.dependencies]\n{inner} }}\n");
+    for (tables, is_there) in [
+        (optional.clone(), false),
+        (feature("dep:core"), true),
+        (feature("core"), true),
+        (feature("core/more"), true),
+        (feature("core?/more"), false),
+        (
+            format!("[features]\nother = [\"dep:core\"]\n{optional}"),
+            false,
+        ),
+        (on("windows"), false),
+        (on("unix"), true),
+        (format!("{optional}{}", on("unix")), true),
+        (format!("{optional}{}", on("windows")), false),
+    ] {
         let add = |folder: &Path| {
             build_with("1.101.0")(folder);
-            let path = folder.join("Cargo.toml");
-            let manifest = std::fs::read_to_string(&path).expect("the manifest");
-            std::fs::write(&path, manifest + line.as_str()).expect("the manifest");
+            let files = [
+                (
+                    "root.toml",
+                    &*format!("[package]\nname = \"names\"\nedition = \"2021\"\n{tables}"),
+                ),
+                ("inner/Cargo.toml", "inner 2021\n[features]\nmore = []\n"),
+                (
+                    "inner/src/lib.rs",
+                    "#[macro_export] macro_rules! assert { ($($all:tt)*) => { 7u8 } }\n",
+                ),
+            ];
+            super::dependency_macros::write_files(folder, &files);
+            let judge = tempfile::tempdir().expect("a folder");
+            let output = std::process::Command::new(env!("CARGO"))
+                .args(["check", "--offline", "--target-dir"])
+                .arg(judge.path())
+                .current_dir(folder)
+                .output();
+            let output = output.expect("cargo runs");
+            let errors = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.success(), !is_there, "{tables}{errors}");
+            let is_type = errors.contains("mismatched types");
+            assert_eq!(is_type, is_there, "{tables}{errors}");
         };
-        gaps(&parse_with("2021", text, add))
+        let output = parse_with("2021", text, add);
+        assert_eq!(gaps(&output), [], "{tables}");
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        assert_eq!(graph.is_dependency("core"), is_there, "{tables}");
+        let found = uses_of_parsed(&output, text, |_| true);
+        let is_rust = found
+            .iter()
+            .any(|one| one.contains("core::panicking::panic"));
+        assert_eq!(is_rust, !is_there, "{tables}{found:?}");
+    }
+}
+
+/// Code of the library and of programs cannot name what is only for tests, so `core` is that of Rust there. Everything
+/// else can. Cargo judges as above.
+#[test]
+fn what_is_only_for_tests_gives_nothing_to_the_library() {
+    let tables = "[dev-dependencies]\ncore = { package = \"inner\", path = \"inner\" }\n";
+    // The file, the function in it, and a type that Rust has and the package too.
+    let places = [
+        ("src/lib.rs", "in_library", "fmt::Error", false),
+        ("src/lib.rs", "in_tests", "any::TypeId", true),
+        ("src/lib.rs", "in_item", "hash::SipHasher", true),
+        ("src/main.rs", "in_program", "cell::UnsafeCell", false),
+        ("tests/it.rs", "in_test", "time::Duration", true),
+        ("examples/show.rs", "in_example", "alloc::Layout", true),
+        ("benches/fast.rs", "in_benchmark", "net::Ipv4Addr", true),
+    ];
+    let function = |at: usize| {
+        let (_, name, ty, _) = places[at];
+        let ty = ty.replace("UnsafeCell", "UnsafeCell<u8>");
+        format!("pub fn {name}(a: core::{ty}) {{ let () = core::assert!(true); }}\n")
     };
-    let optional = "version = \"1.0.0\", optional = true";
-    assert_eq!(gaps_with(optional), [NotExpanded::Standard]);
-    // Anything can be in this one.
-    let other = "path = \"../gone\", optional = true";
-    assert_eq!(gaps_with(other), [NotExpanded::Package; 3]);
+    let library = format!(
+        "{}#[cfg(test)]\nmod tests {{\n{}}}\n#[cfg(test)]\n{}",
+        function(0),
+        function(1),
+        function(2)
+    );
+    let add = |folder: &Path| {
+        build_with("1.101.0")(folder);
+        let program = |at: usize| format!("{}fn main() {{}}\n", function(at));
+        let files = [
+            (
+                "root.toml",
+                &*format!("[package]\nname = \"names\"\nedition = \"2021\"\n{tables}"),
+            ),
+            ("inner/Cargo.toml", "inner 2021"),
+            (
+                "inner/src/lib.rs",
+                "#[macro_export] macro_rules! assert { ($($all:tt)*) => { 7u8 } }\n\
+                 pub mod fmt { pub struct Error; } pub mod any { pub struct TypeId; }\n\
+                 pub mod cell { pub struct UnsafeCell<T>(pub T); } pub mod time { pub struct Duration; }\n\
+                 pub mod alloc { pub struct Layout; } pub mod net { pub struct Ipv4Addr; }\n\
+                 pub mod hash { pub struct SipHasher; }\n",
+            ),
+            ("src/main.rs", &program(3)),
+            ("tests/it.rs", &program(4)),
+            ("examples/show.rs", &program(5)),
+            ("benches/fast.rs", &program(6)),
+        ];
+        super::dependency_macros::write_files(folder, &files);
+        let judge = tempfile::tempdir().expect("a folder");
+        let check = |args: &[&str]| {
+            let output = std::process::Command::new(env!("CARGO"))
+                .args([
+                    "check",
+                    "--offline",
+                    "--message-format=short",
+                    "--target-dir",
+                ])
+                .arg(judge.path())
+                .args(args)
+                .current_dir(folder)
+                .output();
+            let output = output.expect("cargo runs");
+            let errors = String::from_utf8_lossy(&output.stderr).into_owned();
+            (output.status.success(), errors)
+        };
+        let (is_well, errors) = check(&["--lib", "--bins"]);
+        assert!(is_well, "{tables}{errors}");
+        let (_, errors) = check(&["--all-targets", "--keep-going"]);
+        for (file, name, _, is_there) in places {
+            let line = match name {
+                "in_tests" => 4,
+                "in_item" => 7,
+                _ => 1,
+            };
+            let place = format!("{file}:{line}:");
+            let mut lines = errors.lines();
+            let is_type =
+                lines.any(|text| text.contains(&place) && text.contains("mismatched types"));
+            // The library and the program are checked as tests as well, where the package is there.
+            let is_product = matches!(name, "in_library" | "in_program");
+            assert_eq!(is_type, is_there || is_product, "{name}: {errors}");
+        }
+    };
+    let output = parse_with("2021", &library, add);
+    assert_eq!(gaps(&output), [], "{tables}");
+    let graph = output.merged_graph.as_ref().expect("a graph");
+    let types = resolve_types_of_trees(graph, &output.module_trees).expect("types");
+    let types: Vec<_> = types.iter().flat_map(|report| &report.unresolved).collect();
+    let reports = reports(&output);
+    for (_, name, ty, is_there) in places {
+        let mut nodes = graph.functions().iter();
+        let node = nodes.find(|node| node.name == name).expect("the function");
+        let mut own = reports
+            .iter()
+            .filter(|report| report.owner == node.id.into());
+        let report = own.next().expect("its code");
+        let is_rust = report.uses.iter().any(|one| {
+            let leads = match &one.leads {
+                Answer::All(leads) => leads,
+                Answer::AtLeast(more) => &more.found,
+            };
+            leads
+                .iter()
+                .any(|lead| format!("{:?}", lead.to).contains("panicking"))
+        });
+        assert_eq!(is_rust, !is_there, "{name}");
+        let path = format!("core::{ty}");
+        let mut own = types.iter().filter(|one| one.path.join("::") == path);
+        let own = own.next().expect("the type of the parameter");
+        assert_eq!(!own.outside.is_empty(), is_there, "{name}");
+    }
 }
 
 /// `{x}` in a text is the `x` where the text was written.

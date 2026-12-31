@@ -533,6 +533,7 @@ impl<'a> ModuleNames<'a> {
             names,
             module,
             block: None,
+            item: None,
         }
     }
 
@@ -541,6 +542,7 @@ impl<'a> ModuleNames<'a> {
         let place = self.at(module);
         Place {
             block: place.names.tree.initializer_of(item),
+            item: Some(item),
             ..place
         }
     }
@@ -549,6 +551,7 @@ impl<'a> ModuleNames<'a> {
     pub(super) fn inside(&'a self, item: InitializerId, module: ModuleNodeId) -> Place<'a> {
         Place {
             block: Some(item),
+            item: Some(item.into()),
             ..self.at(module)
         }
     }
@@ -1023,6 +1026,8 @@ pub(super) struct Place<'a> {
     pub(super) module: ModuleNodeId,
     /// The const or static in the module whose block this is.
     block: Option<InitializerId>,
+    /// The item whose text this is, if it is not all of the module.
+    item: Option<PrimaryNodeId>,
 }
 
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
@@ -1033,6 +1038,43 @@ pub(super) struct Binding<'a> {
 }
 
 impl<'a> Place<'a> {
+    /// Whether `name` is another package here, and not a library that comes with Rust. The build of the code that asks
+    /// decides, also where the path goes on through an import elsewhere.
+    fn has_dependency(self, name: &str) -> bool {
+        let graph = self.names.index.graph;
+        if !graph.is_dependency(name) {
+            return false;
+        }
+        graph.is_dependency_for(name, false) == graph.is_dependency_for(name, true)
+            || graph.is_dependency_for(name, self.is_for_tests())
+    }
+
+    /// Whether no normal build of the library or a program has this code.
+    fn is_for_tests(self) -> bool {
+        let graph = self.names.index.graph;
+        let Some(context) = &graph.crate_context else {
+            return false;
+        };
+        let tree = self.names.tree;
+        let root = tree.modules().get(&tree.root());
+        let root = root.and_then(|root| root.file_path());
+        let mut targets = context.targets.iter();
+        let is_product = targets.any(|own| Some(&own.root) == root && own.kind.is_product());
+        let is_test_item = |item: PrimaryNodeId| {
+            graph.find_node_unique(item.as_any()).is_ok_and(|node| {
+                let mut attributes = node
+                    .as_function()
+                    .into_iter()
+                    .flat_map(|own| &own.attributes);
+                attributes.any(|own| own.name == "test")
+                    || !context.cfg.includes_without_tests(node.cfgs())
+            })
+        };
+        !is_product
+            || tree.is_in_test(self.module, &context.cfg)
+            || self.item.is_some_and(is_test_item)
+    }
+
     pub(super) fn is_in(self, names: &ModuleNames<'_>) -> bool {
         std::ptr::eq(self.names.tree, names.tree)
     }
