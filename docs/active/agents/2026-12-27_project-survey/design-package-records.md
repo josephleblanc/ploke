@@ -118,7 +118,9 @@ So a record has a part that is **always there**: global allocator, handler for f
 
 `fn send(x: http::Request<Body>)` in `reqwest` needs `Request` of `http`. Three ways:
 
-| | A. A number in the other file | B. A path (chosen) | C. One file for the whole build |
+**Changed on 31 Dec: A, not B.** The key of section 4 makes a record again whenever a number in one below can move, so paths protect from nothing. The reasons are in design-outside-signatures.md, section 9. What follows is how it was weighed before.
+
+| | A. A number in the other file | B. A path | C. One file for the whole build |
 |---|---|---|---|
 | How | The file lists the hashes of the files below it, and then (3rd file, item 71) | (package, `request::Request`), as a table of names in the file. The number is looked up on the first use | All packages of a lock file numbered together |
 | Who does it | rustc between crates: `CrateDep` has the name and hash (`Svh`) of the other crate, and `cnum_map` translates the numbers | rustc between two runs of the incremental build (`DefPathHash`), rust-analyzer (item by place in its container) | Whole-program tools |

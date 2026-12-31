@@ -6,7 +6,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, Weak},
 };
 
 use super::{
@@ -15,8 +15,8 @@ use super::{
         ty::{PackageId, StdId},
     },
     Index, Known, Reach, Record, StdRecord,
-    index::ByHead,
     make::record_of_package,
+    shared::Shared,
     stored::Ours,
     tree::{Module, NamedItem, Tree},
 };
@@ -38,6 +38,8 @@ pub struct PackageRecords {
     made: Vec<Made>,
     numbers: HashMap<Number, Result<PackageId, Unrecorded>>,
     missing: BTreeSet<NoRecord>,
+    /// By the packages that are in them, as long as somebody has them.
+    shared: HashMap<BTreeSet<PackageId>, Weak<Shared>>,
 }
 
 /// A package without a record.
@@ -76,6 +78,7 @@ impl PackageRecords {
             made: Vec::new(),
             numbers: HashMap::new(),
             missing: BTreeSet::new(),
+            shared: HashMap::new(),
         }
     }
 
@@ -130,9 +133,9 @@ impl PackageRecords {
         let ours = Arc::new(ours);
         let mut beside = known.clone();
         beside.itself = open;
-        beside.by_trait.clear();
+        let mut records = known.shared.records.clone();
         for (package, reach) in &known.reach {
-            let place = &mut beside.records[package.0 as usize];
+            let place = &mut records[package.0 as usize];
             let record = place.as_ref().expect("what is reached has a record");
             if !reach.packages.is_disjoint(&itself) {
                 let own = record.with_ours(&ours);
@@ -145,16 +148,16 @@ impl PackageRecords {
             }
         }
         for package in known.reach.keys() {
-            let record = beside.records[package.0 as usize].clone();
+            let record = records[package.0 as usize].as_ref();
             let record = record.expect("what is reached has a record");
             for (of_trait, at) in &record.index.traits {
-                let all = match ours.traits.get(of_trait) {
-                    Some(own) => beside.by_own_trait.entry(*own).or_default(),
-                    None => beside.by_trait.entry(*of_trait).or_default(),
-                };
-                all.extend(&record.index.impls[*at]);
+                if let Some(own) = ours.traits.get(of_trait) {
+                    let all = beside.by_own_trait.entry(*own).or_default();
+                    all.extend(&record.index.impls[*at]);
+                }
             }
         }
+        beside.shared = Arc::new(Shared::new(records));
         beside.ours = Some(ours);
         Some(beside)
     }
@@ -224,13 +227,16 @@ impl PackageRecords {
         let place = u16::try_from(self.made.len() + 1);
         let package = PackageId(place.map_err(|_| too_many())?);
         let mut nodes = Ours::default();
+        let mut loaded = BTreeSet::from([package]);
         let record = match output {
             None => Ok(only_macros(package)),
             Some(Err(error)) => Err(refused(error)),
             Some(Ok(output)) => {
                 let graph = output.merged_graph.as_ref();
                 let graph = graph.expect("a package that is read has a graph");
-                let record = record_of_package((graph, &output.module_trees), &known, package)?;
+                let source = (graph, &output.module_trees[..]);
+                let (record, below) = record_of_package(source, &known, package)?;
+                loaded.extend(below);
                 if !self.packages.is_download(number) {
                     nodes = Ours::of(graph, package);
                 }
@@ -251,7 +257,11 @@ impl PackageRecords {
                 folder: self.packages.folder(number),
                 record: Arc::new(record),
                 nodes,
-                reach: Arc::new(Reach { packages, is_open }),
+                reach: Arc::new(Reach {
+                    packages,
+                    loaded,
+                    is_open,
+                }),
             });
             package
         });
@@ -264,17 +274,16 @@ impl PackageRecords {
     }
 
     /// What code can know that calls packages by `names`.
-    fn known(&self, mut names: Names, has_gaps: bool) -> Known {
+    fn known(&mut self, mut names: Names, has_gaps: bool) -> Known {
         let mut known = self.std.clone();
         let mut direct = names.values().flatten();
         known.has_gaps = has_gaps || direct.clone().any(|package| self.of(*package).has_gaps);
         let direct = direct.by_ref();
         let reached = direct.flat_map(|package| &self.of(*package).reach.packages);
         let reached: BTreeSet<_> = reached.copied().collect();
-        let last = reached.last().map_or(0, |last| last.0 as usize);
-        known.records.resize(last + 1, None);
         let mut below = Names::new();
-        for package in reached {
+        for package in &reached {
+            let package = *package;
             let Made {
                 record,
                 reach,
@@ -282,11 +291,6 @@ impl PackageRecords {
                 ..
             } = self.of(package);
             known.reach.insert(package, reach.clone());
-            for (of_trait, at) in &record.index.traits {
-                let all: &mut ByHead<StdId> = known.by_trait.entry(*of_trait).or_default();
-                all.extend(&record.index.impls[*at]);
-            }
-            known.records[package.0 as usize] = Some(record.clone());
             // `$crate` in a macro of a package below that has no name here, or not that of its library.
             let mut add = |name: &String| {
                 let one = below.entry(name.clone()).or_insert(Some(package));
@@ -307,7 +311,25 @@ impl PackageRecords {
         }
         names.extend(below);
         known.names = names;
+        known.shared = self.shared(reached);
         known
+    }
+
+    /// The records of these packages, the same for all who have the same.
+    fn shared(&mut self, packages: BTreeSet<PackageId>) -> Arc<Shared> {
+        let known = self.shared.get(&packages);
+        if let Some(known) = known.and_then(Weak::upgrade) {
+            return known;
+        }
+        let last = packages.last().map_or(0, |last| last.0 as usize);
+        let mut records = self.std.shared.records.clone();
+        records.resize(last + 1, None);
+        for package in &packages {
+            records[package.0 as usize] = Some(self.of(*package).record.clone());
+        }
+        let shared = Arc::new(Shared::new(records));
+        self.shared.insert(packages, Arc::downgrade(&shared));
+        shared
     }
 }
 

@@ -255,3 +255,6 @@ trait_beside_a_glob_in_the_same_package	door	<Lamp as Own>::glow; door; main; st
 trait_beside_the_glob_of_a_package	door	<Lamp as Own>::glow; door; main; start
 trait_that_a_package_has_for_itself	door	<Lamp as Own>::glow; door; main; start
 macro_of_another_version_of_a_package	door	main; start
+allocator_of_a_package	door	main; start
+package_that_nobody_names	door	main; start
+package_that_is_only_named	door	main; start

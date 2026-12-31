@@ -5,7 +5,7 @@
 //! an impl, do not go together. So a wrong or missing line would give a wrong answer, and `compare-rustc --impls` asks
 //! rustc about these pairs.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, LazyLock};
 
 use cargo_toml::Edition;
@@ -14,7 +14,7 @@ use quote::ToTokens;
 
 use super::{
     ImplDef, ImplKey, Missing,
-    in_code::Header,
+    in_code::{Header, Of},
     lives::Lives,
     ty::{
         Arg, AssocOf, Const, Goal, Leaf, PackageId, ParamKey, StdId, TraitKey, TraitRef, Ty,
@@ -32,6 +32,7 @@ mod items;
 mod make;
 mod names;
 mod packages;
+mod shared;
 mod stored;
 #[cfg(test)]
 pub(super) mod tests;
@@ -41,6 +42,7 @@ pub(crate) use file::READER;
 pub use file::Unfit;
 use index::{ByHead, Index};
 pub use packages::{NoRecord, PackageRecords};
+use shared::Shared;
 use stored::{List, Ours};
 use tree::{NamedItem, Tree};
 
@@ -342,12 +344,9 @@ impl KnownTrait {
 /// What ploke knows of the packages that some code depends on, also through others, and that are not read as code.
 #[derive(Clone)]
 pub(super) struct Known {
-    /// By the number of the package. `None` for one that the code does not depend on. The first is the standard library.
-    records: Vec<Option<Arc<Record>>>,
+    shared: Arc<Shared>,
     /// What the names of packages in the code mean. `None` for one without a record, or if it can be one of several.
     names: BTreeMap<String, Option<PackageId>>,
-    /// The impls of the packages after the first, by their trait.
-    by_trait: HashMap<StdId, ByHead<StdId>>,
     /// What each package after the first can name.
     reach: HashMap<PackageId, Arc<Reach>>,
     /// Whether the code depends on a package of which not all is known.
@@ -370,6 +369,8 @@ pub(super) struct Known {
 #[derive(Debug, Default)]
 struct Reach {
     packages: BTreeSet<PackageId>,
+    /// Those that rustc loads with it: itself, and what its code names for certain.
+    loaded: BTreeSet<PackageId>,
     /// Whether it also depends on one without a record, which can depend on any.
     is_open: bool,
 }
@@ -743,9 +744,8 @@ fn filled(params: &[Param], mut args: Vec<Arg>, subject: Option<&Ty>) -> Option<
 impl Known {
     pub(super) fn of_std(record: Record) -> Self {
         Self {
-            records: vec![Some(Arc::new(record))],
+            shared: Arc::new(Shared::new(vec![Some(Arc::new(record))])),
             names: BTreeMap::new(),
-            by_trait: HashMap::new(),
             reach: HashMap::new(),
             has_gaps: false,
             beside: None,
@@ -783,12 +783,13 @@ impl Known {
 
     /// While the table is made.
     fn std_mut(&mut self) -> &mut Record {
-        let record = self.records[0].as_mut().expect("it is always there");
+        let shared = Arc::get_mut(&mut self.shared).expect("nobody else has it yet");
+        let record = shared.records[0].as_mut().expect("it is always there");
         Arc::get_mut(record).expect("nobody else has it yet")
     }
 
     fn record_of(&self, package: PackageId) -> Option<&Record> {
-        self.records.get(package.0 as usize)?.as_deref()
+        self.shared.records.get(package.0 as usize)?.as_deref()
     }
 
     /// That of the package in which `id` is.
@@ -1600,8 +1601,8 @@ impl Known {
     /// The impls of the trait that can be about `ty`, or all of them.
     pub(super) fn impls_of(&self, id: StdId, ty: Option<&Ty>) -> impl Iterator<Item = &ImplDef> {
         let of_std = self.std().index.impls(id, ty);
-        let others = self.by_trait.get(&id).map(|all| all.about(ty));
-        let all = of_std.into_iter().chain(others.into_iter().flatten());
+        let others = self.shared.impls(id).about(ty);
+        let all = of_std.into_iter().chain(others);
         all.map(|id| self.impl_of(id))
     }
 
@@ -1631,11 +1632,8 @@ impl Known {
             Ty::Outside { .. } | Ty::Assoc(_) | Ty::Var(_) | Ty::Open(_) => 0..=u16::MAX,
             _ => 0..=0,
         };
-        let records = self
-            .records
-            .iter()
-            .zip(0..)
-            .filter(|(_, at)| packages.contains(at));
+        let records = self.shared.records.iter().zip(0..);
+        let records = records.filter(|(_, at)| packages.contains(at));
         let records = records.filter_map(|(record, _)| record.as_deref());
         records
             .flat_map(|record| record.index.items(ty, name))
@@ -1652,13 +1650,66 @@ impl Known {
         })
     }
 
-    /// The impls of the package of `id` that no list has.
-    pub(super) fn hidden_beside(&self, id: StdId) -> &[Header] {
-        &self.record(id).hidden
+    /// The impls of a package that no list has.
+    pub(super) fn hidden_in(&self, package: PackageId) -> &[Header] {
+        self.record_of(package).map_or(&[], |record| &record.hidden)
     }
 
-    pub(super) fn impl_in_code_beside(&self, id: StdId) -> String {
-        let library = self.record(id).tree.roots.keys().next();
+    /// The packages that rustc perhaps does not load for code whose paths start with these words.
+    pub(super) fn not_loaded<'w>(
+        &self,
+        words: impl Iterator<Item = &'w String>,
+    ) -> HashSet<PackageId> {
+        let named = words.filter_map(|word| *self.names.get(word)?);
+        let reach = named.filter_map(|package| self.reach.get(&package));
+        let loaded: HashSet<_> = reach.flat_map(|reach| &reach.loaded).collect();
+        let all = self.reach.keys();
+        all.filter(|package| !loaded.contains(package))
+            .copied()
+            .collect()
+    }
+
+    fn loaded_without(&self, unnamed: &HashSet<PackageId>) -> BTreeSet<PackageId> {
+        let all = self.reach.keys();
+        all.filter(|package| !unnamed.contains(package))
+            .copied()
+            .collect()
+    }
+
+    pub(super) fn unnamed(&self, package: PackageId) -> String {
+        let record = self.record_of(package);
+        let library = record.and_then(|record| record.tree.roots.keys().next());
+        let library = library.map_or("a package", |library| library);
+        format!("impl in {library}, which the code does not name for certain")
+    }
+
+    /// Those of all packages that can be of this trait, each with its package.
+    pub(super) fn hidden_of(
+        &self,
+        of_trait: &TraitKey,
+    ) -> impl Iterator<Item = (PackageId, &Header)> {
+        let id = match of_trait {
+            TraitKey::Std(id) => Some(*id),
+            _ => None,
+        };
+        let hidden = self.shared.hidden();
+        let known = id.and_then(|_| hidden.get(&id));
+        let others = hidden.get(&None);
+        let all = known.into_iter().chain(others).flatten();
+        let all = all.map(|(package, at)| (*package, &self.hidden_in(*package)[*at]));
+        // Another package can have an impl of a trait of the library only if it names it.
+        all.filter(move |(_, header)| {
+            let own = match &header.of {
+                Of::Trait(own, _) => own.as_ref().map(|own| &own.key),
+                Of::Type(_) | Of::TraitInCode => None,
+            };
+            id.is_some() || own == Some(of_trait)
+        })
+    }
+
+    pub(super) fn impl_in_code_of(&self, package: PackageId) -> String {
+        let record = self.record_of(package);
+        let library = record.and_then(|record| record.tree.roots.keys().next());
         let library = library.map_or("a package", |library| library);
         format!("impl inside of code in {library}")
     }

@@ -76,6 +76,7 @@ mod known;
 mod lives;
 mod lower;
 mod methods;
+mod named;
 mod not_in_library;
 mod operation;
 mod scheme;
@@ -250,6 +251,8 @@ pub struct Impls<'a> {
     in_code: InCode,
     /// Whether other packages can use this target.
     has_users: bool,
+    /// The packages that no name in the target leads to for certain. Their impls can be there or not.
+    unnamed: HashSet<ty::PackageId>,
     /// Why what is known of `std` may not be what the project has: it is for one release of Rust.
     release_doubt: Option<Doubt>,
     scopes: scopes::Scopes<'a>,
@@ -1003,6 +1006,8 @@ impl<'a> Impls<'a> {
         // The builds of the code that asks, and those of what not all of them have.
         let mut asks = None;
         let mut some: HashMap<AnyNodeId, Builds> = HashMap::new();
+        // Of the target that is asked about, and of the library beside it.
+        let mut words: Vec<HashSet<String>> = Vec::new();
         let contained = |tree: &ModuleTree, is_so: &dyn Fn(&ModuleNodeId) -> bool| {
             let relations = tree.tree_relations().iter();
             let relations = relations.filter_map(|relation| match relation.rel() {
@@ -1038,19 +1043,29 @@ impl<'a> Impls<'a> {
                 }
                 let modules = undecided(member.graph, tree);
                 open.extend(contained(tree, &|id| modules.contains_key(id)));
-                let modules = tree.modules().keys();
-                let modules = modules.filter(|id| !without.contains(&AnyNodeId::from(**id)));
-                items.extend(modules.map(|id| AnyNodeId::from(*id)));
-                for relation in tree.tree_relations() {
-                    if let SyntacticRelation::Contains { source, target } = relation.rel()
-                        && !without.contains(&source.as_any())
-                        && !without.contains(&target.as_any())
-                    {
-                        items.insert(target.as_any());
-                    }
+                let own = named::items_of(tree, &without);
+                if std::ptr::eq(member.graph, parts[0].0.graph) {
+                    let mut found = named::first_words(member.graph, tree, &own, &without);
+                    // Of the library beside a target, the types can be in its tests, which that target does not have.
+                    let types = target.report.unresolved.iter().filter(|_| at == 0);
+                    found.extend(types.filter_map(|missed| match &missed.cause {
+                        crate::resolve::unresolved::Cause::OtherCrate(name) => Some(name.clone()),
+                        _ => None,
+                    }));
+                    words.push(found);
                 }
+                items.extend(own);
             }
         }
+        let library = parts[0].0.exports.as_ref();
+        let library = library.and_then(|exports| exports.library.as_ref());
+        // What the library names counts for a target beside it that names the library.
+        if let Some(own) = words.first()
+            && !library.is_some_and(|(name, _)| own.contains(name))
+        {
+            words.truncate(1);
+        }
+        let unnamed = known.not_loaded(words.iter().flatten());
         let mut impls = Self {
             links,
             own: Vec::new(),
@@ -1064,6 +1079,7 @@ impl<'a> Impls<'a> {
             methods: methods::Methods::default(),
             in_code: InCode::read(&graphs, &items, &without)?,
             has_users: true,
+            unnamed,
             release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
@@ -1395,7 +1411,44 @@ impl<'a> Impls<'a> {
             _ => None,
         };
         let others = of_std.into_iter().flatten();
-        own.chain(others).chain(of_own.into_iter().flatten())
+        let others = others.chain(of_own.into_iter().flatten());
+        own.chain(others.filter(move |def| self.unnamed_of(def, (key, ty)).is_none()))
+    }
+
+    /// The package of this impl, if nothing in the target names it for certain. Whoever asks about something of a package has
+    /// it: the value came from one that names it.
+    fn unnamed_of(&self, def: &ImplDef, (key, ty): (&TraitKey, &Ty)) -> Option<ty::PackageId> {
+        let ImplKey::Std(ty::StdId { package, .. }) = def.key else {
+            return None;
+        };
+        if !self.unnamed.contains(&package) {
+            return None;
+        }
+        let is_asked = matches!(key, TraitKey::Std(id) if id.package == package)
+            || ty.any(
+                &mut |part| matches!(part, Ty::Item(TypeKey::Std(id), _) if id.package == package),
+            );
+        (!is_asked).then_some(package)
+    }
+
+    /// An impl for `ty` in a package that nothing in the target names for certain.
+    fn impl_of_unnamed(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
+        if self.unnamed.is_empty() {
+            return None;
+        }
+        let known = self.links.known;
+        let (of_std, of_own) = match of_trait.key {
+            TraitKey::Std(id) => (Some(known.impls_of(id, Some(ty))), None),
+            TraitKey::Own(id) => (None, Some(known.impls_of_own(id, Some(ty)))),
+            _ => return None,
+        };
+        let of_std = of_std.into_iter().flatten();
+        let mut all = of_std.chain(of_own.into_iter().flatten());
+        let package = all.find_map(|def| {
+            let package = self.unnamed_of(def, (&of_trait.key, ty))?;
+            self.can_be_def(def, ty, of_trait).then_some(package)
+        })?;
+        Some(Doubt::Unread(known.unnamed(package)))
     }
 
     /// The impls of traits of other packages that can be of `key`, as `choose` takes them.
@@ -1622,6 +1675,13 @@ impl<'a> Impls<'a> {
     /// Why there can be an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package of the trait or
     /// of a type in the header. `Vec<Lamp>` is not such a type.
     fn hidden_impl(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Option<Doubt> {
+        let here = self.hidden_here((ty, of_trait), numbers);
+        let here = here.or_else(|| self.impl_in_code_elsewhere(ty, of_trait));
+        here.or_else(|| self.impl_of_unnamed(ty, of_trait))
+    }
+
+    /// The same for the packages that are read as code.
+    fn hidden_here(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Option<Doubt> {
         let is_function = self.links.known.is_function_trait(&of_trait.key);
         let args = of_trait.args.iter().filter_map(|arg| match arg {
             Arg::Type(ty) if !is_function => Some(ty),
@@ -1714,7 +1774,6 @@ impl<'a> Impls<'a> {
         if let TraitKey::Std(id) = of_trait.key {
             let known = self.links.known;
             known.unread_beside(id).map(Doubt::Unread).map(&mut add);
-            self.impl_in_code_of(id, ty, of_trait).map(&mut add);
             for part in std::iter::once(ty).chain(args.clone()) {
                 part.any(&mut |part| {
                     if let Ty::Item(TypeKey::Std(of), _) = part
@@ -1722,12 +1781,13 @@ impl<'a> Impls<'a> {
                         && known.can_name(*of, id)
                     {
                         known.unread_on(*of).map(Doubt::Unread).map(&mut add);
-                        self.impl_in_code_of(*of, ty, of_trait).map(&mut add);
                     }
                     false
                 });
             }
         }
+        self.impl_in_code_elsewhere(ty, of_trait).map(&mut add);
+        self.impl_of_unnamed(ty, of_trait).map(&mut add);
         let mut has_own = is_own_trait;
         let mut others = Vec::new();
         if let TraitKey::Std(id) = of_trait.key {

@@ -19,6 +19,11 @@ const BASE: &str = "
     mod off;
     mod inner { pub struct Hidden; }
     pub fn hidden() -> inner::Hidden { loop {} }
+    pub trait Give<T> { fn give(self) -> u8; }
+    impl Give<u8> for &Lamp { fn give(self) -> u8 { 1 } }
+    pub trait Make<T> { fn make(&self) -> T; }
+    impl Make<u8> for Lamp { fn make(&self) -> u8 { 1 } }
+    impl Make<u8> for Wire { fn make(&self) -> u8 { 1 } }
     pub struct Dark;
     pub struct Dusk;
     const _: () = { impl Glow for Dusk {} };
@@ -30,6 +35,18 @@ const BASE: &str = "
     }";
 /// Nothing but a body is not read.
 const MURKY: &str = "pub struct Mist; pub fn go() { gone::make!(); }";
+const ASIDE: &str = "
+    pub struct Pier;
+    impl base::Give<Pier> for base::Lamp { fn give(self) -> u8 { 1 } }
+    impl base::Make<Pier> for base::Lamp { fn make(&self) -> Pier { Pier } }
+    impl Drop for Pier { fn drop(&mut self) {} }";
+/// Its impl names no type or trait of others alone, so only its own type says that it can be here.
+const ABOVE: &str = "
+    pub struct Fog;
+    pub fn go() {
+        impl base::Give<Fog> for base::Lamp { fn give(self) -> u8 { 1 } }
+        impl base::Make<Fog> for base::Wire { fn make(&self) -> Fog { Fog } }
+    }";
 const MIDDLE: &str = "
     pub use lights::Lamp as Light;
     pub use lights::parts::*;
@@ -117,7 +134,13 @@ fn with_packages_called(
     let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
     let text = format!("{library}\n{}", asks.collect::<String>());
     write(folder, "murky", &["base"], MURKY);
-    let uses = ["base", "middle", "murky", noisy, still];
+    write(folder, "above", &["base"], ABOVE);
+    write(folder, "aside", &["base"], ASIDE);
+    write(folder, "beyond", &["aside"], "pub use aside::Pier as Far;");
+    write(folder, "idle", &["aside"], "pub struct Calm;");
+    let uses = [
+        "above", "aside", "base", "beyond", "idle", "middle", "murky", noisy, still,
+    ];
     write(folder, "top", &uses, &text);
     // Its tests use a package that depends on it.
     write(
@@ -144,7 +167,7 @@ fn with_packages_called(
         assert_eq!(missing.why, Unrecorded::NotOnDisk);
     }
     let made: Vec<_> = records.counts().map(|(name, ..)| name).collect();
-    assert_eq!(made.len(), 8, "{made:?}");
+    assert_eq!(made.len(), 12, "{made:?}");
 
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let impls = member.impls(&[]).expect("impls").remove(0);
@@ -322,6 +345,49 @@ fn a_hidden_trait_brings_no_methods() {
     });
 }
 
+/// As in rustc, which has run both programs.
+#[test]
+fn a_package_counts_only_if_code_names_it() {
+    let reasons = |library: &str| {
+        let mut reasons = String::new();
+        with_packages(library, &["base::Lamp"], |impls, types| {
+            let mut nodes = impls.functions.values();
+            let node = nodes.find(|node| node.name == "go").expect("a function");
+            let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+            let found = impls.method(&site, &types[0], "give", &[]);
+            if let Answer::AtLeast(some) = found.expect("an answer") {
+                let gaps = some.gaps().iter().map(|gap| impls.reason(gap));
+                reasons = gaps.collect::<Vec<_>>().join(", ");
+            }
+        });
+        reasons
+    };
+    let unnamed = "impl in aside, which the code does not name for certain";
+    for library in [
+        "use base::Give; fn go() {}",
+        // Another `aside` than the package.
+        "use base::Give; mod aside { pub struct Pier; } fn go() { aside::Pier; }",
+        "use base::Give; fn go() { mod aside { pub struct Pier; } aside::Pier; }",
+        // `idle` only has it in its `Cargo.toml`.
+        "use base::Give; use idle::Calm; fn go() {}",
+    ] {
+        let found = reasons(library);
+        assert!(found.contains(unnamed), "{library}: {found}");
+    }
+    for library in [
+        "use base::Give; use aside as _; fn go() {}",
+        "use base::Give; fn go() { aside::Pier; }",
+        "use base::Give; fn go() { use aside::Pier; }",
+        "use base::Give; pub struct Own { pier: aside::Pier } fn go() {}",
+        "use base::Give; extern crate aside as other; fn go() {}",
+        // It names `aside` itself.
+        "use base::Give; use beyond::Far; fn go() {}",
+    ] {
+        let found = reasons(library);
+        assert!(!found.contains(unnamed), "{library}: {found}");
+    }
+}
+
 #[test]
 fn an_impl_counts_wherever_it_is() {
     let library = "
@@ -364,7 +430,7 @@ fn an_impl_counts_wherever_it_is() {
 #[test]
 fn an_impl_inside_of_code_of_another_package_can_count() {
     let library = "
-        use base::Glow;
+        use base::{Give, Glow, Make};
         pub struct Mine;
         fn dark() where base::Dark: Glow {}
         fn dusk() where base::Dusk: Glow {}
@@ -375,10 +441,17 @@ fn an_impl_inside_of_code_of_another_package_can_count() {
         "base::Dark",
         "base::Dark",
         "&base::Dark",
+        "base::Lamp",
+        "base::Lamp",
+        "base::Wire",
         "base::Wire",
         "Mine",
     ];
-    let names = ["glow", "wire", "wire", "glow", "glow"];
+    // `give`: the impl in `base` is for `&Lamp`, and that in `above` comes before it. `make`: which impl it is decides what
+    // comes out, so the one that is known does not.
+    let names = [
+        "glow", "wire", "wire", "give", "make", "make", "glow", "glow",
+    ];
     with_packages(library, &types, |impls, types| {
         let asked = ["dark", "dusk", "wire", "mine", "mist"];
         let answers = asked.map(|name| answer_of(impls, name));
@@ -388,7 +461,20 @@ fn an_impl_inside_of_code_of_another_package_can_count() {
         let expected = [within_it, Ok(true), Ok(false), Ok(false), unread];
         assert_eq!(answers, expected);
         let open = format!("? {within}");
-        let expected = [&open[..], &open, &open, "nothing", "nothing"];
+        let above = "? impl inside of code in above";
+        let aside = "impl in aside, which the code does not name for certain";
+        let both = format!("{above}, {aside}");
+        let aside = format!("? {aside}");
+        let expected = [
+            &open[..],
+            &open,
+            &open,
+            &both,
+            &aside,
+            above,
+            "nothing",
+            "nothing",
+        ];
         assert_eq!(given(impls, types, &names), expected);
     });
 }
@@ -525,4 +611,29 @@ fn a_package_below_its_own_unit_tests_has_other_types() {
             assert_eq!(answer_of(impls, name), Ok(false), "{name}");
         }
     });
+}
+
+#[test]
+fn who_has_the_same_packages_shares_what_is_known_of_them() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let folder = folder.path();
+    write(folder, "base", &[], BASE);
+    write(folder, "aside", &["base"], ASIDE);
+    write(folder, "top", &["aside", "base"], "use base::Lamp;");
+    let packages = KnownPackages::in_home(folder.join("cargo"));
+    let mut records = None;
+    let mut shared = |name: &str| {
+        let mut output = try_run_phases_and_merge(&folder.join(name)).expect("a package");
+        let mut graph = output.extract_merged_graph().expect("a graph");
+        read_with(&mut graph, &SMALL);
+        let context = graph.crate_context.as_ref().expect("a context");
+        let records = records.get_or_insert_with(|| PackageRecords::new(&packages, context));
+        records.add_to(&mut graph).expect("records");
+        let context = graph.crate_context.expect("a context");
+        let known = context.used.packages.expect("what it uses");
+        known.0.shared.clone()
+    };
+    let [one, again, less] = ["top", "top", "aside"].map(&mut shared);
+    assert!(std::sync::Arc::ptr_eq(&one, &again));
+    assert!(!std::sync::Arc::ptr_eq(&one, &less));
 }

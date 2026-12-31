@@ -4174,3 +4174,92 @@ version = "2.0.0"
 edition = "2021"
 --- second/src/lib.rs
 pub fn run() {}
+
+== allocator_of_a_package
+--- Cargo.toml
+[workspace]
+exclude = ["loud"]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+loud = { path = "loud" }
+--- src/main.rs
+fn start() { loud::arm(); let _ = std::hint::black_box(Box::new(1u8)); } fn main() { start() }
+--- loud/Cargo.toml
+[package]
+name = "loud"
+version = "0.1.0"
+edition = "2021"
+--- loud/src/lib.rs
+use std::{alloc::{GlobalAlloc, Layout, System}, sync::atomic::{AtomicBool, Ordering}}; static ARMED: AtomicBool = AtomicBool::new(false); pub fn arm() { ARMED.store(true, Ordering::Relaxed); }
+struct A; unsafe impl GlobalAlloc for A { unsafe fn alloc(&self, l: Layout) -> *mut u8 { if ARMED.swap(false, Ordering::Relaxed) { door(); } unsafe { System.alloc(l) } } unsafe fn dealloc(&self, p: *mut u8, l: Layout) { unsafe { System.dealloc(p, l) } } } #[global_allocator] static G: A = A;
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+== package_that_nobody_names
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+use base::Give; fn start() { base::Lamp.run() } fn main() { start() }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { fn run(self); } impl Give<u8> for &Lamp { fn run(self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; impl base::Give<X> for base::Lamp { fn run(self) {} }
+
+
+== package_that_is_only_named
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["base", "noisy"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+noisy = { path = "../noisy" }
+--- app/src/main.rs
+use noisy as _; use base::Give; fn start() { base::Lamp.run() } fn main() { start() }
+--- base/Cargo.toml
+[package]
+name = "base"
+version = "0.1.0"
+edition = "2021"
+--- base/src/lib.rs
+pub struct Lamp; pub trait Give<T> { fn run(self); } impl Give<u8> for &Lamp { fn run(self) {} }
+--- noisy/Cargo.toml
+[package]
+name = "noisy"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+base = { path = "../base" }
+--- noisy/src/lib.rs
+pub struct X; impl base::Give<X> for base::Lamp { fn run(self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+

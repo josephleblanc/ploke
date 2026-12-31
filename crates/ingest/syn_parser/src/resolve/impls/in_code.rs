@@ -13,7 +13,7 @@ use super::{
     Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
     lower::internal,
     methods::{can_be_same, without_references},
-    ty::StdId,
+    named::codes_of,
 };
 use crate::{
     error::SynParserError,
@@ -25,7 +25,7 @@ use crate::{
             PathStart, Root, TypeRef, TypeRefId, lower::calls_without_impl,
         },
         graph::GraphAccess,
-        nodes::{AnyNodeId, AsAnyNodeId, ImplNodeId, TypeDefNode},
+        nodes::{AnyNodeId, ImplNodeId, TypeDefNode},
         type_nodes::{AssocValue, GenericArg, GenericArgs, SegmentArgs, TypeNode},
         types::{GenericParamKind, GenericParamNode},
     },
@@ -123,28 +123,9 @@ impl InCode {
             packages: graphs.len(),
         };
         for (package, graph) in graphs.iter().enumerate() {
-            let codes = graph.graph.codes.iter().filter(|code| counts(code));
-            let codes: Vec<_> = codes.collect();
-            let owners: HashSet<AnyNodeId> = codes.iter().map(|code| code.owner.into()).collect();
-            // Items of impls and traits are not in `items` themselves.
-            let impls = graph.impls().iter();
-            let impls = impls.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
-            let traits = graph.traits().iter();
-            let traits = traits.map(|node| (node.id.as_any(), &node.methods, &node.assoc_consts));
-            let mut homes: HashMap<AnyNodeId, AnyNodeId> = HashMap::new();
-            for (home, methods, consts) in impls.chain(traits) {
-                let methods = methods.iter().map(|node| node.id.as_any());
-                let own = methods.chain(consts.iter().map(|node| node.id.as_any()));
-                let own = own.filter(|id| owners.contains(id));
-                homes.extend(own.map(|id| (id, home)));
-            }
-            for code in codes {
-                let owner = code.owner.into();
-                // A method can be left out where its impl is not.
-                let is_left_out = homes.contains_key(&owner) && without.contains(&owner);
-                if !is_left_out && items.contains(homes.get(&owner).unwrap_or(&owner)) {
-                    found.add_code(package, code);
-                }
+            let codes = codes_of(graph, items, without).into_iter();
+            for code in codes.filter(|code| counts(code)) {
+                found.add_code(package, code);
             }
             found.add_texts(package, graph);
         }
@@ -525,6 +506,17 @@ impl<'a> Impls<'a> {
             && own_trait.as_ref().is_none_or(args)
     }
 
+    /// The same for an impl that has a list.
+    pub(super) fn can_be_def(&self, def: &ImplDef, ty: &Ty, of_trait: &TraitRef) -> bool {
+        let args = def.of_trait.iter().flat_map(|own| &own.args);
+        let mut args = args.zip(&of_trait.args);
+        let is_one = args.all(|both| match both {
+            (Arg::Type(own), Arg::Type(other)) => self.in_code.can_be(own, other),
+            _ => true,
+        });
+        is_one && self.in_code.can_be(&def.self_type, ty)
+    }
+
     /// Why an impl in the code can be one of `of_trait` for `ty`.
     pub(super) fn impl_in_code(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
         let hidden =
@@ -534,12 +526,13 @@ impl<'a> Impls<'a> {
         hidden.map(Hidden::within)
     }
 
-    /// The same for an impl in the package of `id`, from its record.
-    pub(super) fn impl_in_code_of(&self, id: StdId, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
+    /// The same for the impls in the records of other packages. In `Lamp: Give<?>` the argument can be of any of them, so all
+    /// are asked, and not only the packages of the names that are there.
+    pub(super) fn impl_in_code_elsewhere(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
         let known = self.links.known;
-        let mut hidden = known.hidden_beside(id).iter();
-        let can_be = hidden.any(|header| self.can_be_impl(header, ty, of_trait));
-        can_be.then(|| Doubt::Unread(known.impl_in_code_beside(id)))
+        let mut hidden = known.hidden_of(&of_trait.key);
+        let (package, _) = hidden.find(|(_, header)| self.can_be_impl(header, ty, of_trait))?;
+        Some(Doubt::Unread(known.impl_in_code_of(package)))
     }
 
     /// Why a trait can have an impl that is not listed, for any type.
@@ -585,9 +578,9 @@ impl<'a> Impls<'a> {
             let Ty::Item(TypeKey::Std(id), _) = without_references(ty) else {
                 return None;
             };
-            let mut hidden = known.hidden_beside(*id).iter();
+            let mut hidden = known.hidden_in(id.package).iter();
             let is_there = hidden.any(|header| has_it(header, std::slice::from_ref(ty)));
-            is_there.then(|| Doubt::Unread(known.impl_in_code_beside(*id)))
+            is_there.then(|| Doubt::Unread(known.impl_in_code_of(id.package)))
         })
     }
 }

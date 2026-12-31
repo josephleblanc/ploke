@@ -55,7 +55,7 @@ pub type Source<'a> = (&'a ParsedCodeGraph, &'a [ModuleTree]);
 
 /// Makes the record of the standard library from `sources`, each of which can use those before it. The last one is `std`.
 pub(super) fn record_of(sources: &[Source<'_>]) -> Made<Record> {
-    make(sources, super::known(), PackageId::STD)
+    Ok(make(sources, super::known(), PackageId::STD)?.0)
 }
 
 /// Makes the record of the library of a package, which gets the number `package`. `known` has the packages that it uses.
@@ -63,7 +63,7 @@ pub(super) fn record_of_package(
     source: Source<'_>,
     known: &Known,
     package: PackageId,
-) -> Made<Record> {
+) -> Made<(Record, BTreeSet<PackageId>)> {
     make(&[source], known, package)
 }
 
@@ -118,7 +118,11 @@ impl Ours {
     }
 }
 
-fn make(sources: &[Source<'_>], known: &Known, package: PackageId) -> Made<Record> {
+fn make(
+    sources: &[Source<'_>],
+    known: &Known,
+    package: PackageId,
+) -> Made<(Record, BTreeSet<PackageId>)> {
     let mut members = Vec::new();
     for (graph, trees) in sources {
         members.push(Member::read(graph, trees, OutsideLinks::default())?);
@@ -143,7 +147,8 @@ fn make(sources: &[Source<'_>], known: &Known, package: PackageId) -> Made<Recor
     let others: Vec<_> = others.iter().collect();
     // Not `impls`: these are the sources of the release that the record is for, whatever built the folder that they are in.
     let impls = Targets::new(last, &others, known).impls(library)?;
-    Maker::new(&impls, sources, &shelf, package)?.make()
+    let record = Maker::new(&impls, sources, &shelf, package)?.make()?;
+    Ok((record, known.loaded_without(&impls.unnamed)))
 }
 
 /// The place of each item in the record.
