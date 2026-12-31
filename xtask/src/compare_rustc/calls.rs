@@ -3,8 +3,8 @@
 //!
 //! Only what ploke gives as a complete answer is judged, once for all of them and once for those that are only complete with
 //! the records of other packages. rustc names a method by its path in the package that has it. In an impl without a trait
-//! that path says the module and not the type, so there the package, the name and the module are compared. The rest is
-//! printed as `unclear`. The answers have the names of `--between`. For an impl of a trait rustc says the trait and the type.
+//! that path says the module and not the type, so there the package, the name and the module are compared. What is not
+//! certain is printed. The answers have the names of `--between`. For an impl of a trait rustc says the trait and the type.
 //!
 //! With `--tests`, the libraries are built with their unit tests. Tests in files of their own are not read.
 
@@ -198,7 +198,7 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
     let packages = KnownPackages::default();
     let mut records = None;
     let mut lines = Vec::new();
-    let mut unclear: BTreeMap<String, usize> = BTreeMap::new();
+    let mut in_part: BTreeMap<String, usize> = BTreeMap::new();
     // The types that ploke names for the methods of each `{impl#3}` of another package.
     let mut of_impls: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     let mut sums = [Counts::default(), Counts::default()];
@@ -287,10 +287,12 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
                         "{name}\twrong\t{sign}\t{file}:{place}\t{wanted}\t{first}\t{targets:?}"
                     );
                 }
-                Judged::AnotherModule | Judged::Package => {
-                    *unclear.entry(format!("{wanted}\t{targets:?}")).or_default() += 1;
+                Judged::AnotherModule | Judged::Package | Judged::Module => {
+                    let wanted = wanted.replacen("crate::", &format!("{library}::"), 1);
+                    let text = format!("{}\t{wanted}\t{targets:?}", judged.label());
+                    *in_part.entry(text).or_default() += 1;
                 }
-                Judged::Module | Judged::Trait => {}
+                Judged::Trait => {}
             }
         }
         lines.push(format!("{name:<24}{}", text(&all)));
@@ -300,11 +302,11 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
             }
         }
     }
-    for (text, count) in unclear
+    for (text, count) in in_part
         .iter()
         .sorted_by_key(|(_, count)| std::cmp::Reverse(**count))
     {
-        println!("unclear\t{count}\t{text}");
+        println!("{count}\t{text}");
     }
     // An impl is for one type, so with two names at least one is wrong.
     let several = of_impls.iter().filter(|(_, types)| types.len() > 1);
