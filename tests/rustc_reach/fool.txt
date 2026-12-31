@@ -670,6 +670,12 @@ edition = "2021"
 full = []
 --- tokio/src/lib.rs
 pub mod signal { mod ctrl { pub fn ctrl_c() {} } pub use ctrl::*; }
+#[cfg(feature = "full")] pub mod process { pub struct Command; }
+#[cfg(feature = "full")] pub mod fs { pub fn write() {} pub fn copy() {} pub fn rename() {} pub fn hard_link() {} pub fn symlink() {} pub fn create_dir() {} pub fn create_dir_all() {} pub fn remove_file() {} pub fn remove_dir() {} pub fn remove_dir_all() {} pub fn set_permissions() {} pub struct File; impl File { pub fn create() {} pub fn create_new() {} pub fn options() {} } pub struct OpenOptions; pub struct DirBuilder; }
+#[cfg(feature = "full")] pub mod task { pub fn spawn() {} pub fn spawn_local() {} pub fn spawn_blocking() {} pub fn block_in_place() {} pub struct JoinSet; pub struct LocalSet; }
+#[cfg(feature = "full")] pub use task::spawn;
+#[cfg(feature = "full")] pub mod runtime { pub struct Runtime; }
+#[cfg(feature = "full")] pub mod net { pub struct TcpStream; }
 
 == number_from_a_glob
 --- Cargo.toml

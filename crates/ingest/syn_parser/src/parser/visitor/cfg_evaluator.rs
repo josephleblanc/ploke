@@ -199,6 +199,25 @@ impl ActiveCfg {
         }
     }
 
+    /// With these on too, if they are features, and all that they lead to.
+    pub(crate) fn with_features(
+        mut self,
+        table: &Features,
+        dependencies: &Dependencies,
+        mut names: BTreeSet<String>,
+    ) -> Self {
+        let known: BTreeSet<_> = all_features(table, dependencies).collect();
+        names.retain(|name| known.contains(name));
+        let asked = AskedFeatures::These {
+            names,
+            default: false,
+        };
+        let more = enabled_features(table, dependencies, &asked);
+        self.test_features.extend(more.iter().cloned());
+        self.features.extend(more);
+        self
+    }
+
     /// With what the build script of the package sets.
     pub(crate) fn with_script(mut self, script: &BuildScript) -> Self {
         self.script = match script.run() {
