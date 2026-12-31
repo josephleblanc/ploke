@@ -5,6 +5,17 @@ Rust 1.101.0. Table: `table.tsv` (853 lines, `check.pl` finds 0 problems). Progr
 
 **In short.** The core of the page is right: namespaces, the order of scopes, rounds for imports, "open" in place of guessing. It is not complete. One rule is wrong as written (4 below). About fifteen rules are missing. For five of the findings ploke's code also goes wrong, by reading (1, 2, 3, 5, 6), and small parts of 9 and 11. The rest is right in the code and only not written down, so it can get lost when steps 1 to 3 rewrite that code.
 
+**Tested afterwards (Wren, 2026-12-31, merged code `0541ec36e`):** five programs that open a door under rustc, run through `check-reach --programs`.
+
+| Finding | Answer of the check |
+|---|---|
+| 1, `pub use` of what is partly hidden | **Wrong: called clear.** `mod m { mod a { pub fn thing() {} pub(in crate::m) mod thing { pub fn f() {} } } pub use self::a::thing; } mod thing { pub fn f() { door() } } use m::thing; thing::f()` |
+| 3, `use x::{self}` in a function | "Can't tell" for this program. The link is doubtful, so not wrong here |
+| 5a, 5b, traits in scope | "Can't tell", as said |
+| 6, `T()` beside `fn T` | **Right:** the door is found. "Code wrong" does not hold for this program |
+
+Finding 2 was not run: it needs two packages.
+
 ## 1. Counts
 
 | Verdict | Reference (342) | rustc (511) |
