@@ -810,8 +810,15 @@ impl Paths {
 impl<'i, 'a> Maker<'i, 'a> {
     /// The names that others can use, and how each item is called.
     fn tree(&self) -> Made<(Tree, Paths)> {
+        let defined = self.defined()?;
+        // How many of the modules around the item `path` has too, from the first on
+        let nearness = |id: &AnyNodeId, path: &str| {
+            let home = defined.get(id).map_or(&[][..], |(_, names)| &names[..]);
+            let same = home.iter().zip(path.split("::"));
+            same.take_while(|(own, name)| own == name).count()
+        };
         let mut tree = Tree::default();
-        let mut paths = HashMap::new();
+        let mut paths: HashMap<AnyNodeId, (Home, String)> = HashMap::new();
         let mut places: HashMap<ModuleNodeId, u32> = HashMap::new();
         // `std` first, as an item is called by its path there.
         for library in ["std", "alloc", "core"] {
@@ -828,7 +835,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             let at = place_of(root, &mut tree);
             tree.roots.insert(library.to_string(), at);
             let mut seen = HashSet::from([root]);
-            // The shortest path comes first, and among these the first by its letters.
+            // The shortest path comes first. Among these it is the one next to the definition, then the first by its letters.
             while let Some((module, before)) = next.pop_front() {
                 let at = place_of(module, &mut tree) as usize;
                 let mut names = BTreeMap::new();
@@ -854,21 +861,33 @@ impl<'i, 'a> Maker<'i, 'a> {
                         if path.starts_with("prelude::") {
                             continue;
                         }
-                        paths
-                            .entry(named.id())
-                            .or_insert_with(|| (Home::Public(library.to_string()), path.clone()));
+                        let id = named.id();
+                        let is_better = paths.get(&id).is_none_or(|(home, known)| {
+                            *home == Home::Public(library.to_string())
+                                && known.matches("::").count() == path.matches("::").count()
+                                && nearness(&id, known) < nearness(&id, &path)
+                        });
+                        if is_better {
+                            paths.insert(id, (Home::Public(library.to_string()), path.clone()));
+                        }
                     }
                     names.insert(name, items);
                 }
                 tree.modules[at] = names;
             }
         }
-        self.add_private(&mut paths)?;
+        // An item without a public path is called by the place where it is.
+        for (id, (package, names)) in defined {
+            paths
+                .entry(id)
+                .or_insert_with(|| (Home::Private(package), names.join("::")));
+        }
         Ok((tree, Paths(paths)))
     }
 
-    /// An item without a public path is called by the place where it is.
-    fn add_private(&self, paths: &mut HashMap<AnyNodeId, (Home, String)>) -> Made<()> {
+    /// The package of each item, and the modules and the name that it has where it is written.
+    fn defined(&self) -> Made<HashMap<AnyNodeId, (String, Vec<String>)>> {
+        let mut defined = HashMap::new();
         for (graph, trees) in self.sources {
             let library = graph.library_tree(trees);
             let library = library.ok_or_else(|| internal("a package without a library"))?;
@@ -898,18 +917,14 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .chain(consts)
                 .chain(statics);
             for (id, name) in items {
-                if paths.contains_key(&id) {
-                    continue;
-                }
                 let (module, _) = self.impls.scopes.of(id)?;
                 let module = library.modules().get(&module);
                 let module = module.ok_or_else(|| internal(format!("no module of {id}")))?;
                 let names = module.path.iter().skip(1).map(String::as_str);
-                let names: Vec<_> = names.chain([name]).collect();
-                let home = Home::Private(context.name.clone());
-                paths.insert(id, (home, names.join("::")));
+                let names = names.chain([name]).map(str::to_string).collect();
+                defined.insert(id, (context.name.clone(), names));
             }
         }
-        Ok(())
+        Ok(defined)
     }
 }

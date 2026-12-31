@@ -14,7 +14,7 @@ use crate::{
 
 /// Which form the files have: the MD5 of the text of `stored.rs` and of the record of the source in `small/`. A test
 /// compares it, so no file of another form is used, and two branches cannot give one name to two forms.
-pub(super) const FORM: &str = "bdc4b4293751620f0a5c988907a3ae7e";
+pub(super) const FORM: &str = "5f0bd5d143e4760cd3831a7f8800e93c";
 
 /// Why there is no record in a file.
 #[derive(Debug)]
