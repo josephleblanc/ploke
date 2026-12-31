@@ -176,6 +176,7 @@ mod pricing_tests {
     }
 
     #[test]
+    #[ignore = "its file is not in Git: `cargo xtask regen-model-catalog` makes it from the network"]
     fn test_pricing_from_file_counts() {
         // init_test_tracing(Level::INFO);
         let json_text = &*MODELS_PRICING_JSON_LAZY;

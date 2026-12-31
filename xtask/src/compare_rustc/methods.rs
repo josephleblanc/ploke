@@ -176,18 +176,39 @@ pub(super) fn judge(
         with_std(&types[*ty].function(at, &format!("x.{name}({units});")))
     };
     let helper = "extern crate std as ploke_std;";
-    let all = (0..questions.len()).collect_vec();
-    let lines = write_questions(&sources, &places, &all, helper, for_rustc)?;
-    let added = Added::new(&lines)?;
+    let mut left = (0..questions.len()).collect_vec();
     let mut errors: BTreeMap<usize, Vec<RustcError>> = BTreeMap::new();
-    for error in check(copy)? {
-        let at = error.places.iter().find_map(|place| lines.get(place));
-        let Some(at) = at else {
-            return Err(failed(package, error.text));
-        };
-        errors.entry(*at).or_default().push(error);
+    let added = loop {
+        let lines = write_questions(&sources, &places, &left, helper, for_rustc)?;
+        errors.clear();
+        for error in check(copy)? {
+            let at = error.places.iter().find_map(|place| lines.get(place));
+            let Some(at) = at else {
+                return Err(failed(package, error.text));
+            };
+            errors.entry(*at).or_default().push(error);
+        }
+        // No method takes that many arguments, so each call has an error. Without one, rustc stopped before it at something
+        // else, such as a name that is not there, and has to be asked again without that.
+        let count = left.len();
+        if !left.iter().all(|at| errors.contains_key(at)) {
+            left.retain(|at| {
+                let own = errors.get(at);
+                own.is_none_or(|own| own.iter().all(is_about_method))
+            });
+        }
+        if left.len() == count {
+            break Added::new(&lines)?;
+        }
+    };
+    if errors.is_empty() && !questions.is_empty() {
+        return Err(failed(package, "rustc says nothing about any call"));
     }
+    counts.refused += questions.len() - left.len();
     for (at, asked) in questions.iter().enumerate() {
+        if left.binary_search(&at).is_err() {
+            continue;
+        }
         let Subject { ty, around, .. } = &types[asked.ty];
         let (params, predicates) = (&around.params, &around.predicates);
         let text = format!("({ty}).{}() {params} {predicates}", asked.name);
@@ -268,6 +289,11 @@ pub(super) fn judge(
     };
     files.map(restore).collect::<Result<(), _>>()?;
     Ok(counts)
+}
+
+/// Whether rustc says which method it is, or that there is none.
+fn is_about_method(error: &RustcError) -> bool {
+    matches!(error.code.as_deref(), Some("E0061" | "E0599" | "E0624"))
 }
 
 pub(super) fn with_graph<T>(

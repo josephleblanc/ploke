@@ -385,6 +385,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "its file is not in Git: `cargo xtask regen-model-catalog` makes it from the network"]
     fn test_model_ids_from_file() {
         use ploke_test_utils::workspace_root;
 

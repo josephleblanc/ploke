@@ -191,6 +191,7 @@ async fn test_simple_query_models() -> Result<()> {
 }
 
 #[test]
+#[ignore = "its file is not in Git: `cargo xtask regen-model-catalog` makes it from the network"]
 fn test_names_vs_ids() -> Result<()> {
     let mut in_file = workspace_root();
     in_file.push(MODELS_JSON_RAW);
