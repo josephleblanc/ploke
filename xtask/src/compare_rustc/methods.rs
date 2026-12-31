@@ -122,6 +122,14 @@ pub struct Counts {
     pub micros: u128,
 }
 
+impl Counts {
+    /// The calls that rustc was asked about. ploke is asked about more: of names that are nowhere, rustc says nothing new.
+    pub fn judged(&self) -> usize {
+        let sure = self.one + self.outside + self.none + self.wrong.len();
+        sure + self.first + self.other + self.refused
+    }
+}
+
 pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     let folder = std::path::absolute("target/compare-methods");
     let folder = folder.map_err(|e| failed("target/compare-methods", e))?;
