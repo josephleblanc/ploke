@@ -31,16 +31,28 @@ fn main() {
     if std::env::var("REC").is_ok() {
         use syn_parser::resolve::impls::PackageRecords;
         let std = record();
-        let mut records = PackageRecords::new(&packages, &parsed.crates[0].crate_context, Some(std));
-        for package in &parsed.crates { known.push(records.known_to(&package.crate_context).unwrap()); }
+        let mut records =
+            PackageRecords::new(&packages, &parsed.crates[0].crate_context, Some(std));
+        for package in &parsed.crates {
+            known.push(records.known_to(&package.crate_context).unwrap());
+        }
     }
     if let Ok(ids) = std::env::var("NAMES") {
         for package in &parsed.crates {
             let graph = package.parser_output.merged_graph.as_ref().unwrap();
-            let own = graph.functions().iter().map(|n| (format!("{:?}", n.id), n.name().to_string(), n.span));
-            let methods = graph.impls().iter().flat_map(|n| &n.methods).map(|n| (format!("{:?}", n.id), n.name.clone(), n.span));
+            let own = graph
+                .functions()
+                .iter()
+                .map(|n| (format!("{:?}", n.id), n.name().to_string(), n.span));
+            let methods = graph
+                .impls()
+                .iter()
+                .flat_map(|n| &n.methods)
+                .map(|n| (format!("{:?}", n.id), n.name.clone(), n.span));
             for (id, name, span) in own.chain(methods) {
-                if ids.split(",").any(|own| id.contains(own)) { println!("{} {name} {span:?} {id}", graph.file_path.display()); }
+                if ids.split(",").any(|own| id.contains(own)) {
+                    println!("{} {name} {span:?} {id}", graph.file_path.display());
+                }
             }
         }
         return;
@@ -49,7 +61,12 @@ fn main() {
         let output = &package.parser_output;
         let graph = output.merged_graph.as_ref().unwrap();
         let start = std::time::Instant::now();
-        let (_, code) = syn_parser::resolve::type_resolution_v2::bodies::resolve_with(graph, &output.module_trees, known.get(at)).unwrap();
+        let (_, code) = syn_parser::resolve::type_resolution_v2::bodies::resolve_with(
+            graph,
+            &output.module_trees,
+            known.get(at),
+        )
+        .unwrap();
         eprintln!("{:?} {:.1}", graph.file_path, start.elapsed().as_secs_f64());
         for body in &code.bodies {
             if let Some(wanted) = std::env::args().nth(2) {

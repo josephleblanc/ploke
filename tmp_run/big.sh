@@ -1,6 +1,6 @@
 # big.sh <name>: counts, types without and with records, bodies
 n=$1; W=$PWD; O=$W/tmp_run/rnd; K=~/bin-drops; L=$(rustc --print sysroot)/lib/rustlib/src/rust/library
-cargo build --release --locked -p xtask 2>&1 | grep -E "^error" -A9; cp target/release/xtask $K/c-$n
+cargo build --release --locked -p xtask 2>&1 | grep -E "^error" -A9 && exit 1; cp target/release/xtask $K/c-$n
 (cd ~/r62 && bash $W/tmp_run/mem.sh $K/c-$n $O/cu-$n . --uses /dev/shm/uses-$n); sed -n 1,5p $O/cu-$n
 $K/c-$n compare-rustc --types > $O/t-$n 2>&1 & $K/c-$n compare-rustc --bodies > $O/b-$n 2>&1 & wait
 $K/c-$n compare-rustc --types --records $L > $O/t-$n-rec 2>&1
