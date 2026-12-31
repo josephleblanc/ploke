@@ -10,6 +10,9 @@ default = ["typed_type_graph", "body_uses"]
 xtask_unstable = []
 # For `compare-rustc --bodies` and `count-calls`.
 body_uses = ["ploke-db/body_uses"]
+# To make the fixture database with local embeddings again.
+local_models = ["ploke-embed/local_models"]
+google = ["ploke-llm/google"]
 typed_type_graph = [
     "ploke-db/typed_type_graph",
     "ploke-transform/typed_type_graph",

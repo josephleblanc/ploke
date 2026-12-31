@@ -5,7 +5,7 @@ use ploke_embed::{
     cancel_token::CancellationToken,
     config::OpenRouterConfig,
     indexer::{EmbeddingProcessor, EmbeddingSource, IndexerCommand, IndexerTask},
-    local::{DevicePreference, EmbeddingConfig, LocalEmbedder},
+    local::{DevicePreference, EmbeddingConfig},
     providers::openrouter::OpenRouterBackend,
     runtime::EmbeddingRuntime,
 };
@@ -1868,12 +1868,12 @@ fn recreate_local_embedding_fixture_db(
 ) -> Result<Arc<Database>, String> {
     let cozo_db = setup_db_full_multi_embedding(fixture_name)
         .map_err(|err| format!("build source fixture database: {err}"))?;
-    let local_embedder = LocalEmbedder::new(EmbeddingConfig {
+    let processor = EmbeddingProcessor::local(EmbeddingConfig {
         device_preference: DevicePreference::ForceCpu,
         ..EmbeddingConfig::default()
     })
     .map_err(|err| format!("initialize local embedder: {err}"))?;
-    let processor = EmbeddingProcessor::new(EmbeddingSource::Local(local_embedder));
+
     recreate_embedding_db_with_processor(fixture, fixture_name, cozo_db, processor, "local")
 }
 

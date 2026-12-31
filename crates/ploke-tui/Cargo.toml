@@ -113,6 +113,9 @@ default = [
     "typed_type_graph",
 ]
 tool_contracts = []
+# Login for models directly at Google, and embedding models that run on this computer. Each brings about 100 packages.
+google = ["ploke-llm/google"]
+local_models = ["ploke-embed/local_models"]
 flakey_test = ["live_api_tests"]
 # tests that wait a few seconds for a reply
 long_test = ["live_api_tests"]
