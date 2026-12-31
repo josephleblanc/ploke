@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::process::ChildStdout;
 
 use ploke_transform::transform::Together;
-use syn_parser::{KnownPackages, parse_workspace};
+use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use super::bodies::{Bodies, Elsewhere, Library};
 use super::members::{features_in, members};
@@ -126,7 +126,7 @@ fn check_workspace() -> Result<PathBuf, XtaskError> {
 /// Without `chosen`, all members are compared. All are read in any case.
 pub(super) fn compare(chosen: &[&str]) -> Result<(), XtaskError> {
     let folder = check_workspace()?;
-    let known = KnownPackages::default();
+    let known = known_packages()?;
     let mut asked = HashMap::new();
     for (member, name) in members()? {
         let features = known.features_of_builds([(&*member, &name[..], "")]);
@@ -138,7 +138,8 @@ pub(super) fn compare(chosen: &[&str]) -> Result<(), XtaskError> {
     }
 
     let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
-    let parsed = parse_workspace(&root, None).map_err(|e| failed(root.display(), e))?;
+    let parsed = parse_workspace_with_packages(&root, &ParseWorkspaceConfig::default(), known)
+        .map_err(|e| failed(root.display(), e))?;
     let crates = crates_of(&parsed)?;
     let together = Together::read(&crates).map_err(|e| failed(root.display(), e))?;
     let kept: HashSet<String> = asked.values().map(|own| own.name.clone()).collect();
@@ -164,6 +165,7 @@ pub(super) fn compare(chosen: &[&str]) -> Result<(), XtaskError> {
 
     let mut counts = Vec::new();
     let mut types = TypeCounts::default();
+    let mut methods: BTreeMap<_, usize> = BTreeMap::new();
     for (at, package, own, library, paths, here) in libraries {
         if !chosen.is_empty() && !chosen.contains(&&package[..]) {
             continue;
@@ -180,8 +182,25 @@ pub(super) fn compare(chosen: &[&str]) -> Result<(), XtaskError> {
         }
         let found = bodies::compare(&rustc, &ploke.said, &ploke.calls);
         counts.push(count_bodies(package, &ploke, &found));
+        let whole = own.read("thir", bodies::read_whole_paths)?;
+        for (place, answer) in bodies::judge_methods(&rustc, &whole, &ploke) {
+            *methods.entry(answer).or_default() += 1;
+            if answer == "known, another module" || answer == "known, WRONG" {
+                let (file, at) = place;
+                let path = ploke.methods[place].join("::");
+                let wanted = whole.get(place).or_else(|| rustc.get(place));
+                println!(
+                    "{package}\tmethod\t{file}:{at}\t{}\t{path}\t{answer}",
+                    wanted.map_or("", String::as_str)
+                );
+            }
+        }
         types.add(package, &own.read("thir", types::read)?, &ploke.types);
     }
     counts.iter().for_each(|line| eprintln!("{line}"));
+    eprintln!("`x.name()` in these libraries, without what is in macro calls:");
+    for (answer, count) in methods {
+        eprintln!("  {count:>7}  {answer}");
+    }
     types.finish()
 }

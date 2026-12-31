@@ -141,8 +141,21 @@ pub fn read_hir(
 /// Adds the functions and constants that types decide.
 pub fn read_thir(
     printed: impl BufRead,
-    mut found: Bodies,
+    found: Bodies,
     members: &HashSet<String>,
+) -> Result<Bodies, XtaskError> {
+    read_functions(printed, found, |target| known_name(&target, members))
+}
+
+/// The same with the whole path that rustc has for each: `core::option::{impl#0}::unwrap`, `core::clone::Clone::clone`.
+pub fn read_whole_paths(printed: impl BufRead) -> Result<Bodies, XtaskError> {
+    read_functions(printed, Bodies::new(), |target| target)
+}
+
+fn read_functions(
+    printed: impl BufRead,
+    mut found: Bodies,
+    name: impl Fn(String) -> String,
 ) -> Result<Bodies, XtaskError> {
     let (mut function, mut place) = (None, None);
     let mut is_const = false;
@@ -164,8 +177,7 @@ pub fn read_thir(
         };
         is_const = text == "NamedConst {";
         if let (Some(target), Some(place)) = (target, &place) {
-            let target = known_name(&target, members);
-            found.entry(place.clone()).or_insert(target);
+            found.entry(place.clone()).or_insert_with(|| name(target));
         }
     }
     Ok(found)
@@ -368,6 +380,72 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
     found
 }
 
+/// The calls `x.name()`, by how much of ploke's answer rustc confirms. Of one in the impl of a trait it names only the
+/// trait. `whole` is from [`read_whole_paths`].
+pub fn judge_methods<'c>(
+    rustc: &Bodies,
+    whole: &'c Bodies,
+    ploke: &'c Code,
+) -> Vec<(&'c Place, &'static str)> {
+    let judge = |place: &Place, path: &[String]| {
+        let said = &ploke.said[place];
+        match said {
+            Said::Gap(_) => return "open",
+            Said::OneOf(_) => return "one of a list",
+            Said::Link { .. } | Said::Outside | Said::Std => {}
+        }
+        let Some(wanted) = rustc.get(place).map(|name| name.trim_end_matches(TYPE)) else {
+            return "known, rustc says nothing";
+        };
+        match (said.judge(wanted), said) {
+            (Judged::Wrong, _) => "known, WRONG",
+            (Judged::NotCompared, _) => "known, not compared",
+            (Judged::Same, Said::Link { target, .. }) if target.as_deref() == Some(wanted) => {
+                "known, same item"
+            }
+            (Judged::Same, Said::Link { .. }) => "known, same trait",
+            (Judged::Same, _) => match whole.get(place) {
+                Some(whole) => judge_path(path, whole),
+                None => "known, same package",
+            },
+        }
+    };
+    let methods = ploke.methods.iter();
+    methods
+        .map(|(place, path)| (place, judge(place, path)))
+        .collect()
+}
+
+/// The same for a method in another package. rustc says in which module an impl is, and not for which type.
+fn judge_path(path: &[String], whole: &str) -> &'static str {
+    let names: Vec<_> = whole.split("::").collect();
+    let ([_, modules @ .., holder, name], [_, home @ .., of, own]) = (&names[..], path) else {
+        return "known, same package";
+    };
+    if name != own {
+        return "known, WRONG";
+    }
+    if !holder.starts_with("{impl") {
+        return match holder == of {
+            true => "known, same trait",
+            false => "known, WRONG",
+        };
+    }
+    let home: Vec<&str> = match home {
+        [home] if home == "primitive" => match &of[..] {
+            "bool" | "char" | "str" | "slice" | "array" => vec![of],
+            "pointer" => vec!["ptr"],
+            _ => vec!["num"],
+        },
+        home => home.iter().map(String::as_str).collect(),
+    };
+    match home.is_empty() {
+        true => "known, same package",
+        false if modules.starts_with(&home) => "known, same module",
+        false => "known, another module",
+    }
+}
+
 /// Whether rustc names the item `name` of a trait. Of a trait of another package only that is known.
 fn is_trait_item(wanted: &str, name: &str) -> bool {
     match wanted.starts_with("crate") || wanted.starts_with(MEMBER) {
@@ -454,6 +532,8 @@ pub struct Code {
     /// What ploke says about each path in the code of the library.
     pub said: BTreeMap<Place, Said>,
     pub calls: Vec<Place>,
+    /// The places in `said` that are calls `x.name()`, with the path of the method if it is in another package.
+    pub methods: BTreeMap<Place, Vec<String>>,
     /// Names whose place does not have their text, and how many were looked at.
     pub misplaced: Vec<String>,
     pub places: usize,
@@ -816,6 +896,22 @@ impl<'g> Library<'g> {
                 };
                 let place = place_of(report.owner, one.place);
                 code.made += usize::from(place.is_none() && matches!(said, Said::Link { .. }));
+                if one.kind == UseKind::MethodCall {
+                    let path = match &one.leads {
+                        Answer::All(found) => match &found[..] {
+                            [
+                                Lead {
+                                    to: LeadTo::Outside(path),
+                                    ..
+                                },
+                            ] => path.to_vec(),
+                            _ => Vec::new(),
+                        },
+                        Answer::AtLeast(_) => Vec::new(),
+                    };
+                    code.methods
+                        .extend(place.clone().map(|place| (place, path)));
+                }
                 code.said.extend(place.map(|place| (place, said)));
             }
         }
@@ -917,5 +1013,83 @@ mod tests {
         let place = place_of("src/a.rs:3:5: 4:9 (#0),");
         assert_eq!(place, Some(("src/a.rs".to_string(), "3:5-4:9".to_string())));
         assert_eq!(place_of("src/a.rs:3:5: 4:9 (#12),"), None);
+    }
+
+    /// What rustc confirms only in part is not counted as confirmed.
+    #[test]
+    fn known_methods_are_counted_by_what_rustc_confirms() {
+        let link = |target: &str, name: Option<&str>| Said::Link {
+            target: Some(target.to_string()),
+            in_impl: name.map(str::to_string),
+        };
+        let ours = [
+            (
+                link("crate::A::go", None),
+                "crate::A::go",
+                "known, same item",
+            ),
+            (link("crate::A::go", None), "crate::B::go", "known, WRONG"),
+            (
+                link("lib.rs:3:1-3:9", Some("go")),
+                "crate::Go::go",
+                "known, same trait",
+            ),
+            (Said::Outside, "crate::A::go", "known, WRONG"),
+            (Said::Outside, "core", "known, same package"),
+            (Said::Outside, "", "known, rustc says nothing"),
+            (Said::Gap("doubt"), "core", "open"),
+        ];
+        for (said, wanted, answer) in ours {
+            let place = ("lib.rs".to_string(), "1:1-1:3".to_string());
+            let mut code = Code::default();
+            code.methods.insert(place.clone(), Vec::new());
+            code.said.insert(place.clone(), said);
+            let mut rustc = Bodies::new();
+            if !wanted.is_empty() {
+                rustc.insert(place.clone(), wanted.to_string());
+            }
+            let whole = Bodies::new();
+            assert_eq!(judge_methods(&rustc, &whole, &code), [(&place, answer)]);
+        }
+        for (path, whole, answer) in [
+            (
+                "std::clone::Clone::clone",
+                "core::clone::Clone::clone",
+                "same trait",
+            ),
+            (
+                "std::clone::Clone::clone",
+                "alloc::rc::{impl#9}::clone",
+                "another module",
+            ),
+            (
+                "std::option::Option::map",
+                "core::option::{impl#0}::map",
+                "same module",
+            ),
+            (
+                "std::option::Option::map",
+                "core::iter::Iterator::map",
+                "WRONG",
+            ),
+            (
+                "std::option::Option::map",
+                "core::result::{impl#0}::map",
+                "another module",
+            ),
+            (
+                "std::primitive::u8::pow",
+                "core::num::{impl#6}::pow",
+                "same module",
+            ),
+            (
+                "other::Lamp::on",
+                "other::lamp::{impl#0}::on",
+                "same package",
+            ),
+        ] {
+            let path: Vec<_> = path.split("::").map(str::to_string).collect();
+            assert_eq!(judge_path(&path, whole), format!("known, {answer}"));
+        }
     }
 }
