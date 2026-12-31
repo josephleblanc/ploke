@@ -983,7 +983,7 @@ impl<'a> Impls<'a> {
         let is_open = self.links.by_script.contains(&id);
         let types = fields.into_iter().map(|field| {
             if is_open {
-                return Ok(Ty::Open(None));
+                return Ok(Ty::UNREAD);
             }
             let ty = self.links.lower(field.type_id, &place)?;
             Ok(ty.replace(&|leaf| ty::put_for(&own, args, &leaf)))

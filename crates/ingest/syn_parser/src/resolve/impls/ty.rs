@@ -268,6 +268,9 @@ impl Ty {
         Goal::Has(self, of_trait)
     }
 
+    /// What nobody has read. `Ty::Open(None)` is a `_`: the code around says what it is.
+    pub const UNREAD: Ty = Ty::Open(Some(OpenId::Unread));
+
     /// The type with `put` in place of its parameters and unknowns. What is put in is not looked at again.
     pub(super) fn replace(&self, put: PutIn<'_>) -> Ty {
         let known = match self {

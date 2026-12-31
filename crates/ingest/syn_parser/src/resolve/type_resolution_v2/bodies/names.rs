@@ -22,8 +22,8 @@ use crate::parser::code::{
 };
 use crate::parser::nodes::OrdinaryTypeDefId;
 
-/// What is written and not read. A `_` is `Ty::Open(None)`: the rest of the code says what it is.
-pub(super) const UNREAD: Ty = Ty::Open(Some(OpenId::Unread));
+/// What is written and not read.
+pub(super) const UNREAD: Ty = Ty::UNREAD;
 
 /// Imports in code that lead to each other.
 const MAX_IMPORTS: usize = 32;
@@ -848,7 +848,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
         Ok(match paths {
             [path] => impls.outside_type(path, args, missing),
-            _ => Ty::Open(None),
+            _ => UNREAD,
         })
     }
 

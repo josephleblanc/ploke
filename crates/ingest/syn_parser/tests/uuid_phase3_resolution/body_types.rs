@@ -1052,3 +1052,18 @@ fn go(stored: serde::Stored, table: Table) { stored.add(&[&table.name]); let own
     assert!(open.contains('?'), "{open}");
     assert_eq!(own, "[&String; 1]");
 }
+
+/// Only the build script decides what `Text` is, so the value beside it does not say it: a `&String` can be converted.
+#[test]
+fn a_type_that_the_build_script_decides_is_no_unknown() {
+    let text = "\
+#[cfg(by_script)] type Text<'a> = &'a str;
+#[cfg(not(by_script))] type Text<'a> = &'a String;
+fn go(all: String) { let own: Text = &all; }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let found = locals(&output);
+    assert_eq!(found[1], ("own".into(), "? written type".into()));
+}

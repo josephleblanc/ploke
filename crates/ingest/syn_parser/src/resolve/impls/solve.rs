@@ -813,7 +813,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 bound: (goal.has_vars() as u64) << at,
             });
             // Two types that nobody knows can be different ones.
-            if goal.has(&mut |ty| *ty == Ty::Open(None)) {
+            if goal.has(&mut |ty| matches!(ty, Ty::Open(None | Some(OpenId::Unread)))) {
                 return Ok(Eval::Maybe(vec![Doubt::Type(None)]));
             }
             return Ok(match self.open[at..].iter().all(|goal| goal.is_auto) {
