@@ -53,10 +53,10 @@ pub mod merge_changes;
 mod methods_of_type;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "body_uses")]
-mod switched_off;
+mod own_library;
 #[cfg(feature = "typed_type_graph")]
 #[cfg(feature = "body_uses")]
-mod own_library;
+mod switched_off;
 
 pub mod backlink_imports;
 pub mod backlink_imports_spp;
