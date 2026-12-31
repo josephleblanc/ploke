@@ -238,9 +238,14 @@ pub(super) struct Solver<'s, 'a> {
     pub(super) spent: Spent,
 }
 
-/// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again.
+/// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again. An
+/// answer also depends on how it is asked ([`Solver::is_strict`], [`Solver::is_in_code`]), so each way has its own. Else
+/// it would depend on which body asks first.
 #[derive(Default)]
-pub(super) struct Shared {
+pub(super) struct Shared([Answers; 4]);
+
+#[derive(Default)]
+struct Answers {
     settled: RwLock<HashMap<Goal, Eval>>,
     assoc: RwLock<HashMap<AssocOf, AssocValue>>,
 }
@@ -256,9 +261,14 @@ fn can_be_number(ty: &Ty, is_float: bool) -> bool {
     }
 }
 
-/// Whether nothing in the type has a meaning only in one place.
+/// Whether nothing in the type has a meaning only in one place. Each body numbers its own unknowns.
 fn is_same_everywhere(ty: &Ty) -> bool {
-    !ty.any(&mut |part| matches!(part, Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_)))
+    !ty.any(&mut |part| {
+        matches!(
+            part,
+            Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_) | Ty::Open(Some(OpenId::Code(_)))
+        )
+    })
 }
 
 /// Another question can get to an end where this one had to stop.
@@ -740,6 +750,11 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
+    fn shared(&self) -> &'s Answers {
+        let way = usize::from(self.is_strict) * 2 + usize::from(self.is_in_code);
+        &self.impls.shared.0[way]
+    }
+
     /// Counts a step. Whether it may be taken.
     fn has_steps(&mut self) -> bool {
         self.spent.work += 1;
@@ -798,7 +813,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     .any(|arg| matches!(arg, Arg::Const(Const::Param(_) | Const::Var(_))))
         };
         if is_shared {
-            let settled = self.impls.shared.settled.read().expect("no panic");
+            let settled = self.shared().settled.read().expect("no panic");
             if let Some(known) = settled.get(&goal) {
                 return Ok(known.clone());
             }
@@ -888,7 +903,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             self.kept.insert(numbered, kept);
         } else if is_shared {
-            let mut settled = self.impls.shared.settled.write().expect("no panic");
+            let mut settled = self.shared().settled.write().expect("no panic");
             settled.insert(goal, found.clone());
         } else {
             self.settled.insert(goal, found.clone());
@@ -1588,7 +1603,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 })
         };
         if is_shared {
-            let assoc = self.impls.shared.assoc.read().expect("no panic");
+            let assoc = self.shared().assoc.read().expect("no panic");
             if let Some(known) = assoc.get(of) {
                 return Ok(known.clone());
             }
@@ -1633,7 +1648,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let is_final = !matches!(&found, AssocValue::Unknown(doubts) if !has_end(doubts));
         if is_closed && !has_vars && is_whole && is_final {
             if is_shared {
-                let mut assoc = self.impls.shared.assoc.write().expect("no panic");
+                let mut assoc = self.shared().assoc.write().expect("no panic");
                 assoc.insert(of.clone(), found.clone());
             } else {
                 self.settled_assoc.insert(of.clone(), found.clone());
