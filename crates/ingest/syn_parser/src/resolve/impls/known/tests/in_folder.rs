@@ -8,7 +8,7 @@ use crate::{
     discovery::run_discovery_phase,
     parse_crate_with_packages,
     parser::{Lost, bodies::UseKind, std_source::StdRecords},
-    resolve::impls::impls_of_trees,
+    resolve::impls::{Member, OutsideLinks, impls_of_trees},
     resolve::type_resolution_v2::bodies::{How, Lead, LeadTo, resolve_types_and_bodies},
 };
 
@@ -190,6 +190,23 @@ fn a_record_adds_nothing_to_a_path_into_another_package() {
         "Door::new: one of other::Gate::new, other::Tool::new",
     ];
     assert_eq!(calls_in(code), [expected, expected]);
+}
+
+/// What code can add to the impls is told with the types of the record too: these are two paths of one type.
+#[test]
+fn hidden_impls_are_told_with_the_types_of_the_record() {
+    let (app, records) = (package(), tempfile::tempdir().expect("a folder"));
+    let known = known(records.path());
+    make_record(records.path(), &read(app.path(), &known).0);
+    let told = |path: &str| {
+        let code = format!("pub trait Make {{}} pub fn go() {{ impl Make for std::{path}<u8> {{}} }}");
+        std::fs::write(app.path().join("src/lib.rs"), code).expect("a file");
+        let (graph, trees) = read(app.path(), &known);
+        let package = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+        package.impls_in_code().expect("the impls in code")
+    };
+    assert_eq!(told("collections::Range"), told("ops::Range"));
+    assert_ne!(told("ops::Range"), told("ops::RangeTo"));
 }
 
 /// What the calls in `code` lead to without a record and with one.

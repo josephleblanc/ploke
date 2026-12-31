@@ -27,7 +27,7 @@ pub enum ValueType {
 }
 
 /// The enums of `std` that most code takes apart, for the list without variants: the type, the variant, and the parameter
-/// that is the type of its only field.
+/// that is the type of its only field. Not asked with a record of `std`.
 const VARIANTS: [(&str, &str, Option<usize>); 14] = [
     ("option::Option", "Some", Some(0)),
     ("option::Option", "None", None),
@@ -192,6 +192,9 @@ impl<'a> Impls<'a> {
             Ty::Item(TypeKey::Std(id), args) => {
                 let known = self.links.known;
                 let found = known.fields_with(*id, args, variant).or_else(|| {
+                    if known.is_whole() {
+                        return None;
+                    }
                     let path = &known.type_of(*id).path[..];
                     let mut variants = VARIANTS.iter();
                     let is_own = |of: &&(&str, &str, _)| of.0 == path && Some(of.1) == variant;

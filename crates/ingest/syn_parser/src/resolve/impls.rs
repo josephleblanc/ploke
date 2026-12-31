@@ -526,11 +526,10 @@ impl<'a> Member<'a> {
     /// through others. What the standard library has is taken from the record that the package was read with. Without one,
     /// ploke knows a part of that.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
-        let graph: &'a ParsedCodeGraph = self.graph;
-        let context = graph.crate_context.as_ref();
-        if let Some(std) = context.and_then(|context| context.used_std.as_ref()) {
-            return self.impls_with(others, &std.record);
+        if let Some(record) = self.record() {
+            return self.impls_with(others, record);
         }
+        let context = self.graph.crate_context.as_ref();
         let release = context.and_then(|context| context.release.as_deref());
         let doubt = match release {
             Some(known::RELEASE) => None,
@@ -542,6 +541,13 @@ impl<'a> Member<'a> {
             impls.release_doubt = doubt.clone();
         }
         Ok(impls)
+    }
+
+    /// What the package was read with.
+    fn record(&self) -> Option<&'a StdRecord> {
+        let graph: &'a ParsedCodeGraph = self.graph;
+        let std = graph.crate_context.as_ref()?.used_std.as_ref()?;
+        Some(&std.record)
     }
 
     /// The same, where `std` says what the standard library has.
@@ -587,7 +593,11 @@ impl<'a> Member<'a> {
             return Ok(Vec::new());
         };
         let parts = [(self, &self.targets[library])];
-        let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], known::known())?;
+        let known = match self.record() {
+            Some(record) => &record.0,
+            None => known::known(),
+        };
+        let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], known)?;
         impls.read_headers(&parts)?;
         Ok(impls.in_code.describe())
     }
