@@ -761,6 +761,10 @@ pub fn of_ploke(
                 };
                 let all = match &one.leads {
                     Answer::All(found) => Some(found.iter().map(target).collect()),
+                    // "There is no such method" is an answer too, and in code that compiles a wrong one.
+                    Answer::AtLeast(more) if more.gaps().contains(&BodyCause::NoSuchItem) => {
+                        Some(Vec::new())
+                    }
                     Answer::AtLeast(_) => None,
                 };
                 code.method_calls.insert(place.clone(), all);
