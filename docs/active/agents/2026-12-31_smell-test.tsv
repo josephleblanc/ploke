@@ -1,0 +1,530 @@
+kind	name	verdict	depends on	how sure	from	proposed-harmless.txt	reason
+C	malloc	depends	value and amount	sure	experiment	harmless	`Vec::<u8>::with_capacity(1 << 46)` ends the process at once with an abort that `catch_unwind` does not stop. Leaking (`mem::forget`) takes all memory slowly. Cannot be refused, since all code allocates: needs an allocator with a limit
+C	calloc	depends	value and amount	sure	experiment	harmless	`Vec::<u8>::with_capacity(1 << 46)` ends the process at once with an abort that `catch_unwind` does not stop. Leaking (`mem::forget`) takes all memory slowly. Cannot be refused, since all code allocates: needs an allocator with a limit
+C	realloc	depends	value and amount	sure	experiment	harmless	`Vec::<u8>::with_capacity(1 << 46)` ends the process at once with an abort that `catch_unwind` does not stop. Leaking (`mem::forget`) takes all memory slowly. Cannot be refused, since all code allocates: needs an allocator with a limit
+C	posix_memalign	depends	value and amount	sure	experiment	harmless	`Vec::<u8>::with_capacity(1 << 46)` ends the process at once with an abort that `catch_unwind` does not stop. Leaking (`mem::forget`) takes all memory slowly. Cannot be refused, since all code allocates: needs an allocator with a limit
+C	free	harmless	-	sure	source	harmless	gives back memory of its own
+C	memcmp	harmless	-	sure	source	harmless	copy or compare memory that the caller owns. Wrong pointers need `unsafe`
+C	bcmp	harmless	-	sure	source	harmless	copy or compare memory that the caller owns. Wrong pointers need `unsafe`
+C	strlen	harmless	-	sure	source	harmless	copy or compare memory that the caller owns. Wrong pointers need `unsafe`
+C	strnlen	harmless	-	sure	source	harmless	copy or compare memory that the caller owns. Wrong pointers need `unsafe`
+C	memcpy	harmless	-	sure	source	harmless	copy or compare memory that the caller owns. Wrong pointers need `unsafe`
+C	memmove	harmless	-	sure	source	harmless	copy or compare memory that the caller owns. Wrong pointers need `unsafe`
+C	memset	harmless	-	sure	source	harmless	copy or compare memory that the caller owns. Wrong pointers need `unsafe`
+C	mmap64	harmless	-	sure	source	harmless	`std` calls them for the spare stack of its overflow handler and to read its own program for a backtrace, with constant flags. No public function passes a value on
+C	munmap	harmless	-	sure	source	harmless	`std` calls them for the spare stack of its overflow handler and to read its own program for a backtrace, with constant flags. No public function passes a value on
+C	mprotect	harmless	-	sure	source	harmless	`std` calls them for the spare stack of its overflow handler and to read its own program for a backtrace, with constant flags. No public function passes a value on
+C	__tls_get_addr	harmless	-	sure	source	harmless	thread locals. `std` makes one key per program and not one per value. The destructors that run at the end of a thread are steps of their own
+C	__errno_location	harmless	-	sure	source	harmless	thread locals. `std` makes one key per program and not one per value. The destructors that run at the end of a thread are steps of their own
+C	__dso_handle	harmless	-	sure	source	harmless	thread locals. `std` makes one key per program and not one per value. The destructors that run at the end of a thread are steps of their own
+C	pthread_key_create	harmless	-	sure	source	harmless	thread locals. `std` makes one key per program and not one per value. The destructors that run at the end of a thread are steps of their own
+C	pthread_key_delete	harmless	-	sure	source	harmless	thread locals. `std` makes one key per program and not one per value. The destructors that run at the end of a thread are steps of their own
+C	pthread_setspecific	harmless	-	sure	source	harmless	thread locals. `std` makes one key per program and not one per value. The destructors that run at the end of a thread are steps of their own
+C	__cxa_thread_atexit_impl	harmless	-	sure	source	harmless	thread locals. `std` makes one key per program and not one per value. The destructors that run at the end of a thread are steps of their own
+C	clock_gettime	harmless	-	sure	experiment	harmless	reads the clock; no system call seen at all
+C	getpid	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	getppid	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	gettid	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	getuid	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	pthread_self	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	getcwd	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	gethostname	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	sysconf	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	getauxval	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	gnu_get_libc_version	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	sched_getaffinity	harmless	-	sure	source	harmless	tell a number or a name, change nothing
+C	getenv	harmless	-	sure	source	harmless	read the environment. Keys in it can leave only through the network, which is a door
+C	environ	harmless	-	sure	source	harmless	read the environment. Keys in it can leave only through the network, which is a door
+C	getrandom	harmless	-	sure	experiment	harmless	`HashMap::new` asks once for each thread, 16 bytes, and does not wait (flag GRND_INSECURE). Without it `std` opens `/dev/urandom`, seen with a stand-in
+C	__xpg_strerror_r	harmless	-	sure	source	harmless	text for an error number
+C	gai_strerror	harmless	-	sure	source	harmless	text for an error number
+C	pthread_getattr_np	harmless	-	sure	source	harmless	read or fill a record about the own thread; nothing starts
+C	pthread_attr_init	harmless	-	sure	source	harmless	read or fill a record about the own thread; nothing starts
+C	pthread_attr_destroy	harmless	-	sure	source	harmless	read or fill a record about the own thread; nothing starts
+C	pthread_attr_getguardsize	harmless	-	sure	source	harmless	read or fill a record about the own thread; nothing starts
+C	pthread_attr_getstack	harmless	-	sure	source	harmless	read or fill a record about the own thread; nothing starts
+C	dlsym	harmless	value (constant in `std`)	likely	source	harmless	asks for the address of one fixed name, `__pthread_get_minstack`, in `Thread::new`. With a free name it is a way to every C function: door outside of `std`
+C	dl_iterate_phdr	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_Backtrace	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_FindEnclosingFunction	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_GetCFA	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_GetDataRelBase	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_GetIP	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_GetIPInfo	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_GetLanguageSpecificData	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_GetRegionStart	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_GetTextRelBase	harmless	-	sure	source	harmless	walk over the own stack and the loaded files, for a backtrace
+C	_Unwind_RaiseException	depends	where the panic is caught	sure	experiment	harmless	a panic. In the main thread it ends the program; a second panic in a `Drop` aborts it. Is an edge that a program has once, not a door
+C	_Unwind_Resume	depends	where the panic is caught	sure	experiment	harmless	a panic. In the main thread it ends the program; a second panic in a `Drop` aborts it. Is an edge that a program has once, not a door
+C	_Unwind_DeleteException	depends	where the panic is caught	sure	experiment	harmless	a panic. In the main thread it ends the program; a second panic in a `Drop` aborts it. Is an edge that a program has once, not a door
+C	_Unwind_SetGR	depends	where the panic is caught	sure	experiment	harmless	a panic. In the main thread it ends the program; a second panic in a `Drop` aborts it. Is an edge that a program has once, not a door
+C	_Unwind_SetIP	depends	where the panic is caught	sure	experiment	harmless	a panic. In the main thread it ends the program; a second panic in a `Drop` aborts it. Is an edge that a program has once, not a door
+C	getpwuid_r	depends	whether `HOME` is set	sure	experiment	unclear	`std::env::home_dir()` without `HOME` connects to a local socket (nscd) and reads `/etc/nsswitch.conf` and `/etc/passwd`. With other settings there glibc loads a library and asks a server, and can wait
+C	stat64	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	lstat64	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	fstat64	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	fstatat64	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	statx	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	readlink	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	realpath	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	dirfd	harmless	-	sure	source	harmless	look at names and sizes, change nothing. Can wait on a network folder that hangs
+C	opendir	depends	how many are kept	sure	source	harmless	reading a folder is harmless; each kept `ReadDir` takes one of the open files that the process may have
+C	fdopendir	depends	how many are kept	sure	source	harmless	reading a folder is harmless; each kept `ReadDir` takes one of the open files that the process may have
+C	readdir64	depends	how many are kept	sure	source	harmless	reading a folder is harmless; each kept `ReadDir` takes one of the open files that the process may have
+C	closedir	harmless	-	sure	source	harmless	close what the caller owns. Closing 0, 1 or 2 needs `unsafe`
+C	close	harmless	-	sure	source	harmless	close what the caller owns. Closing 0, 1 or 2 needs `unsafe`
+C	read	depends	what was opened	sure	experiment	harmless	`fs::read("/dev/zero")` never ends and grows until memory is gone. Reading from a pipe, a terminal or stdin can wait forever
+C	readv	depends	what was opened	sure	experiment	harmless	`fs::read("/dev/zero")` never ends and grows until memory is gone. Reading from a pipe, a terminal or stdin can wait forever
+C	pread64	depends	what was opened	sure	experiment	harmless	`fs::read("/dev/zero")` never ends and grows until memory is gone. Reading from a pipe, a terminal or stdin can wait forever
+C	preadv	depends	what was opened	sure	experiment	harmless	`fs::read("/dev/zero")` never ends and grows until memory is gone. Reading from a pipe, a terminal or stdin can wait forever
+C	lseek64	depends	who else holds the file	sure	experiment	harmless	a copy of the handle of stdout moves the place where everybody writes: `seek(0)` made the next `println!` overwrite the first line of a log
+C	open64	depends	flags, path, how many are kept	sure	experiment	unclear	to write: door. To read: harmless for a plain file. A named pipe waits forever, a device can start something, and files that are never closed use up the limit, then nobody in the process can open one
+C	openat64	depends	flags, path, how many are kept	sure	experiment	unclear	to write: door. To read: harmless for a plain file. A named pipe waits forever, a device can start something, and files that are never closed use up the limit, then nobody in the process can open one
+C	dup	depends	which handle, how many	sure	experiment	harmless	`stdout().as_fd().try_clone_to_owned()` makes an ordinary `File` out of stdout in safe Rust. That is the way to the `write_at`, `set_len` and `seek` cases. Each copy also takes an open file
+C	fcntl	depends	which handle, how many	sure	experiment	harmless	`stdout().as_fd().try_clone_to_owned()` makes an ordinary `File` out of stdout in safe Rust. That is the way to the `write_at`, `set_len` and `seek` cases. Each copy also takes an open file
+C	ioctl	harmless	value (constant in `std`)	sure	source	harmless	`std` passes only "do not wait" and "tell me about this process" on handles of its own; `isatty` asks a question. With a free number: door
+C	poll	harmless	value (constant in `std`)	sure	source	harmless	waits for `/dev/random` or for a program that was started; without a limit of time, but only on what `std` chose
+C	pipe2	depends	how many, who writes	sure	experiment	harmless	`io::pipe()`: 30 leaked pairs filled a limit of 64 files. Reading while the own writing end is open waits forever
+C	fsync	harmless	-	likely	source	harmless	makes the disk write now. Slow if called often, and slow for others, but loses and fills nothing
+C	fdatasync	harmless	-	likely	source	harmless	makes the disk write now. Slow if called often, and slow for others, but loses and fills nothing
+C	write	depends	which handle, how much	sure	experiment	unclear	on a file: only with a handle from a door. On stdout anybody may: it filled 64 MB in less than 0.3 s, it waits forever if nobody reads the pipe, and `write_at` through stdout changed the start of a log
+C	writev	depends	which handle, how much	sure	experiment	unclear	on a file: only with a handle from a door. On stdout anybody may: it filled 64 MB in less than 0.3 s, it waits forever if nobody reads the pipe, and `write_at` through stdout changed the start of a log
+C	pwrite64	depends	which handle, how much	sure	experiment	unclear	on a file: only with a handle from a door. On stdout anybody may: it filled 64 MB in less than 0.3 s, it waits forever if nobody reads the pipe, and `write_at` through stdout changed the start of a log
+C	pwritev	depends	which handle, how much	sure	experiment	unclear	on a file: only with a handle from a door. On stdout anybody may: it filled 64 MB in less than 0.3 s, it waits forever if nobody reads the pipe, and `write_at` through stdout changed the start of a log
+C	copy_file_range	depends	which handle, how much	likely	source	unclear	`io::copy` between two handles; the same as reading and writing. `fs::copy` is a door already
+C	sendfile64	depends	which handle, how much	likely	source	unclear	`io::copy` between two handles; the same as reading and writing. `fs::copy` is a door already
+C	splice	depends	which handle, how much	likely	source	unclear	`io::copy` between two handles; the same as reading and writing. `fs::copy` is a door already
+C	flock	door	-	sure	experiment	unclear	`File::lock` works on a file opened for reading. A lock on `target/debug/.cargo-build-lock` made `cargo build` wait until the lock was gone
+C	dup2	door	-	sure	source	unclear	puts another file in the place of stdin, stdout or stderr of the whole process
+C	ftruncate64	door	-	sure	experiment	door	cuts a file, or grows it to any size. Through a handle made from stdout it emptied a log
+C	mkdir	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	mkdirat	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	mkfifo	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	unlink	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	unlinkat	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	rmdir	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	rename	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	renameat	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	renameat2	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	linkat	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	symlink	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	chmod	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	fchmod	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	fchmodat	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	chown	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	fchown	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	lchown	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	chroot	door	-	sure	source	door	change files, names or rights: protected code can be overwritten, moved or removed
+C	futimens	door	-	sure	experiment	door	a source with an old date is not built again: `cargo run` printed the text of the old program. So what was checked is not what runs
+C	utimensat	door	-	sure	experiment	door	a source with an old date is not built again: `cargo run` printed the text of the old program. So what was checked is not what runs
+C	chdir	door	-	sure	source	door	every relative path of protected code leads elsewhere after it
+C	setenv	door	-	sure	source	door	`PATH`, `CARGO_*` and `RUSTFLAGS` decide what protected code starts later
+C	unsetenv	door	-	sure	source	door	`PATH`, `CARGO_*` and `RUSTFLAGS` decide what protected code starts later
+C	fork	door	-	sure	source	door	start a program that ploke cannot check
+C	execvp	door	-	sure	source	door	start a program that ploke cannot check
+C	posix_spawnp	door	-	sure	source	door	start a program that ploke cannot check
+C	pidfd_spawnp	door	-	sure	source	door	start a program that ploke cannot check
+C	kill	door	-	sure	source	door	end other programs, the parent too
+C	killpg	door	-	sure	source	door	end other programs, the parent too
+C	posix_spawnattr_init	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawnattr_destroy	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawnattr_setflags	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawnattr_setpgroup	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawnattr_setsigdefault	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawn_file_actions_init	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawn_file_actions_destroy	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawn_file_actions_adddup2	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawn_file_actions_addchdir	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	posix_spawn_file_actions_addchdir_np	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	sigemptyset	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	sigaddset	door	-	sure	source	harmless	only fill a record for a start. Only `Command` uses them, so refusing them costs nothing
+C	setuid	door	-	sure	source	unclear	change user or group of a new program, or take it out of the group that the parent ends
+C	setgid	door	-	sure	source	unclear	change user or group of a new program, or take it out of the group that the parent ends
+C	setgroups	door	-	sure	source	unclear	change user or group of a new program, or take it out of the group that the parent ends
+C	setpgid	door	-	sure	source	unclear	change user or group of a new program, or take it out of the group that the parent ends
+C	setsid	door	-	sure	source	unclear	change user or group of a new program, or take it out of the group that the parent ends
+C	waitpid	harmless	a `Child` is needed	sure	source	harmless	wait for a program that was started through a door. Can wait as long as that runs
+C	waitid	harmless	a `Child` is needed	sure	source	harmless	wait for a program that was started through a door. Can wait as long as that runs
+C	pidfd_getpid	harmless	a `Child` is needed	sure	source	harmless	wait for a program that was started through a door. Can wait as long as that runs
+C	sigaction	door	-	sure	source	unclear	decide whether a signal ends the process. `std` calls them at the start of the program and for `Command` only
+C	signal	door	-	sure	source	unclear	decide whether a signal ends the process. `std` calls them at the start of the program and for `Command` only
+C	sigaltstack	harmless	-	sure	source	harmless	a spare stack for the message on stack overflow
+C	exit	door	-	sure	experiment	door	end the loop. Four ways to `abort` are on no list: `handle_alloc_error`, memory that is refused, stack overflow, a panic during a panic
+C	_exit	door	-	sure	experiment	door	end the loop. Four ways to `abort` are on no list: `handle_alloc_error`, memory that is refused, stack overflow, a panic during a panic
+C	abort	door	-	sure	experiment	door	end the loop. Four ways to `abort` are on no list: `handle_alloc_error`, memory that is refused, stack overflow, a panic during a panic
+C	pthread_create	door	-	sure	source	door	each call is one more thread; nothing counts them
+C	pthread_attr_setstacksize	door	-	sure	source	harmless	only for a thread that starts. Only `Builder` and `spawn` use them
+C	pthread_setname_np	door	-	sure	source	harmless	only for a thread that starts. Only `Builder` and `spawn` use them
+C	pthread_detach	harmless	a `JoinHandle` is needed	sure	source	harmless	let go of, or wait for, a thread that was started through a door
+C	pthread_join	harmless	a `JoinHandle` is needed	sure	source	harmless	let go of, or wait for, a thread that was started through a door
+C	clock_nanosleep	depends	the time	sure	experiment	harmless	`thread::sleep(Duration::MAX)` never comes back
+C	pause	harmless	-	sure	source	harmless	`std` waits there only after another thread has called `exit`
+C	sched_yield	harmless	-	sure	source	harmless	gives the processor to others
+C	socket	door	-	sure	source	door	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	connect	door	-	sure	source	door	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	bind	door	-	sure	source	door	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	listen	door	-	sure	source	door	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	accept4	door	-	sure	source	door	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	send	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	sendto	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	sendmsg	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	recv	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	recvfrom	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	recvmsg	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	shutdown	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	setsockopt	door	-	sure	source	unclear	network. Does not stop the loop by itself, except by waiting; can send keys out
+C	getaddrinfo	door	-	sure	documentation	door	asks a name server, with the text of the caller in the question
+C	freeaddrinfo	harmless	only after a lookup	sure	source	harmless	free the answer, read `/etc/resolv.conf` again
+C	__res_init	harmless	only after a lookup	sure	source	harmless	free the answer, read `/etc/resolv.conf` again
+C	getpeername	harmless	a socket is needed	sure	source	harmless	ask about an open connection
+C	getsockname	harmless	a socket is needed	sure	source	harmless	ask about an open connection
+C	getsockopt	harmless	a socket is needed	sure	source	harmless	ask about an open connection
+C	socketpair	depends	how many	likely	source	harmless	two ends in the same process, nothing leaves it. Takes two open files
+C	syscall	depends	the number	sure	source	unclear	every number in `std` is a constant and has a line of its own here. With a free number: door
+math	__extendhfsf2	harmless	-	likely	source	harmless	arithmetic
+math	__powidf2	harmless	-	likely	source	harmless	arithmetic
+math	__truncsfhf2	harmless	-	likely	source	harmless	arithmetic
+math	__udivti3	harmless	-	likely	source	harmless	arithmetic
+math	acos	harmless	-	likely	source	harmless	arithmetic
+math	acosf	harmless	-	likely	source	harmless	arithmetic
+math	acosh	harmless	-	likely	source	harmless	arithmetic
+math	acoshf	harmless	-	likely	source	harmless	arithmetic
+math	asin	harmless	-	likely	source	harmless	arithmetic
+math	asinf	harmless	-	likely	source	harmless	arithmetic
+math	asinh	harmless	-	likely	source	harmless	arithmetic
+math	asinhf	harmless	-	likely	source	harmless	arithmetic
+math	atan	harmless	-	likely	source	harmless	arithmetic
+math	atan2	harmless	-	likely	source	harmless	arithmetic
+math	atanf	harmless	-	likely	source	harmless	arithmetic
+math	ceil	harmless	-	likely	source	harmless	arithmetic
+math	cos	harmless	-	likely	source	harmless	arithmetic
+math	cosf	harmless	-	likely	source	harmless	arithmetic
+math	cosh	harmless	-	likely	source	harmless	arithmetic
+math	coshf	harmless	-	likely	source	harmless	arithmetic
+math	exp	harmless	-	likely	source	harmless	arithmetic
+math	exp2	harmless	-	likely	source	harmless	arithmetic
+math	exp2f	harmless	-	likely	source	harmless	arithmetic
+math	expf	harmless	-	likely	source	harmless	arithmetic
+math	floor	harmless	-	likely	source	harmless	arithmetic
+math	fma	harmless	-	likely	source	harmless	arithmetic
+math	fmaf	harmless	-	likely	source	harmless	arithmetic
+math	fmod	harmless	-	likely	source	harmless	arithmetic
+math	fmodf	harmless	-	likely	source	harmless	arithmetic
+math	log	harmless	-	likely	source	harmless	arithmetic
+math	log10	harmless	-	likely	source	harmless	arithmetic
+math	log10f	harmless	-	likely	source	harmless	arithmetic
+math	log1p	harmless	-	likely	source	harmless	arithmetic
+math	log1pf	harmless	-	likely	source	harmless	arithmetic
+math	log2	harmless	-	likely	source	harmless	arithmetic
+math	log2f	harmless	-	likely	source	harmless	arithmetic
+math	logf	harmless	-	likely	source	harmless	arithmetic
+math	pow	harmless	-	likely	source	harmless	arithmetic
+math	powf	harmless	-	likely	source	harmless	arithmetic
+math	round	harmless	-	likely	source	harmless	arithmetic
+math	roundf	harmless	-	likely	source	harmless	arithmetic
+math	sin	harmless	-	likely	source	harmless	arithmetic
+math	sinf	harmless	-	likely	source	harmless	arithmetic
+math	sinh	harmless	-	likely	source	harmless	arithmetic
+math	sinhf	harmless	-	likely	source	harmless	arithmetic
+math	tan	harmless	-	likely	source	harmless	arithmetic
+math	tanf	harmless	-	likely	source	harmless	arithmetic
+math	tanh	harmless	-	likely	source	harmless	arithmetic
+math	tanhf	harmless	-	likely	source	harmless	arithmetic
+math	trunc	harmless	-	likely	source	harmless	arithmetic
+math	truncf	harmless	-	likely	source	harmless	arithmetic
+C	isatty	harmless	-	sure	source	harmless	asks whether a handle is a terminal
+syscall	202:futex	depends	who holds the lock	sure	experiment	harmless	the wait below `Mutex`, `RwLock`, `Condvar`, `park`, channels. Locking a `Mutex` twice in one thread waited forever. A forgotten `stdout().lock()` made `println!` of every other thread wait forever
+syscall	434:pidfd_open	harmless	-	sure	source	harmless	as the C function of that name; `pidfd_open` only gives a handle on a program
+syscall	186:gettid	harmless	-	sure	source	harmless	as the C function of that name; `pidfd_open` only gives a handle on a program
+syscall	318:getrandom	harmless	-	sure	source	harmless	as the C function of that name; `pidfd_open` only gives a handle on a program
+syscall	332:statx	harmless	-	sure	source	harmless	as the C function of that name; `pidfd_open` only gives a handle on a program
+syscall	295:preadv	depends	what was opened	sure	source	harmless	as `preadv`
+syscall	424:pidfd_send_signal	door	-	sure	source	door	ends a program, as `kill`
+syscall	316:renameat2	door	-	sure	source	door	as `rename`
+syscall	326:copy_file_range	depends	which handle, how much	likely	source	unclear	as the C function of that name
+syscall	275:splice	depends	which handle, how much	likely	source	unclear	as the C function of that name
+syscall	296:pwritev	depends	which handle, how much	likely	source	unclear	as the C function of that name
+dlsym	__pthread_get_minstack	harmless	-	sure	source	harmless	gives the smallest stack of a thread
+intrinsic	select_unpredictable	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	sqrt	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	powi	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	sin	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	cos	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	powf	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	exp	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	exp2	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	log	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	log10	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	log2	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	fma	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	fmuladd	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	floor	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	ceil	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	trunc	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	round_ties_even	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	round	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	fadd_algebraic	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	fsub_algebraic	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	fmul_algebraic	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	fdiv_algebraic	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	frem_algebraic	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	integer_min	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	integer_max	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	ctpop	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	ctlz	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	cttz	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	bswap	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	bitreverse	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	three_way_compare	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	add_with_overflow	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	sub_with_overflow	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	mul_with_overflow	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	carrying_mul_add	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	rotate_left	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	rotate_right	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	wrapping_add	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	wrapping_sub	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	wrapping_mul	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	saturating_add	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	saturating_sub	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	carryless_mul	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	discriminant_value	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	black_box	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimum_number_nsz_f16	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimum_number_nsz_f32	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimum_number_nsz_f64	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimum_number_nsz_f128	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimumf16	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimumf32	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimumf64	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	minimumf128	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximum_number_nsz_f16	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximum_number_nsz_f32	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximum_number_nsz_f64	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximum_number_nsz_f128	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximumf16	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximumf32	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximumf64	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	maximumf128	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	fabs	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	copysignf16	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	copysignf32	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	copysignf64	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	copysignf128	harmless	-	sure	source	harmless	arithmetic on values
+intrinsic	simd_insert	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_extract	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_splat	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_add	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_sub	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_mul	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_carryless_mul	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_and	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_or	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_xor	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_as	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_neg	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_fabs	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_minimum_number_nsz	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_maximum_number_nsz	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_eq	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_ne	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_lt	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_le	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_gt	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_ge	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_shuffle	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_saturating_add	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_saturating_sub	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_add_ordered	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_add_unordered	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_mul_ordered	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_mul_unordered	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_all	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_any	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_max	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_min	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_and	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_or	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_reduce_xor	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_bitmask	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_select	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_select_bitmask	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_bswap	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_bitreverse	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_ctlz	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_ctpop	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_cttz	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_ceil	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_floor	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_round	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_round_ties_even	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_trunc	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_fsqrt	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_fma	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_relaxed_fma	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_fsin	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_fcos	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_fexp	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_fexp2	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_flog10	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_flog2	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	simd_flog	harmless	-	sure	source	harmless	arithmetic on vectors
+intrinsic	unreachable	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	assume	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	fadd_fast	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	fsub_fast	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	fmul_fast	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	fdiv_fast	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	frem_fast	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	float_to_int_unchecked	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	ctlz_nonzero	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	cttz_nonzero	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	disjoint_bitor	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	exact_div	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_div	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_rem	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_shl	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_shr	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_add	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_sub	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_mul	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_funnel_shl	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	unchecked_funnel_shr	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_insert_dyn	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_extract_dyn	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_div	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_rem	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_shl	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_shr	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_funnel_shl	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_funnel_shr	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	simd_cast	depends	`unsafe` that is right	sure	source	unclear	arithmetic with a promise. A false promise makes every other statement worthless. Safe code cannot call them
+intrinsic	assert_inhabited	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	assert_zero_valid	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	assert_mem_uninitialized_valid	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	caller_location	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	needs_drop	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	ptr_guaranteed_cmp	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	is_val_statically_known	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	ub_checks	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	overflow_checks	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	size_of	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	align_of	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	offset_of	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	field_offset	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	variant_count	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_name	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	field_representing_type_actual_type_id	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	field_representing_type_name	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	field_representing_type_offset	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_type_of	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_eq	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_vtable	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_is_signed	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_array_len	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_element_ty	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_size_of	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_variants	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_variant_name	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_variant_non_exhaustive	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_fields	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_non_exhaustive	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_generics	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_field_representing_type	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_points_to	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_points_mutably	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	type_id_function_ptr	harmless	-	sure	source	harmless	questions about a type, answered by the compiler. The three `assert_` ones can panic
+intrinsic	atomic_fence	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	atomic_singlethreadfence	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	prefetch_read_data	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	prefetch_write_data	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	prefetch_read_instruction	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	prefetch_write_instruction	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	codeview_annotation	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	cold_path	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	return_address	harmless	-	sure	source	harmless	order, hints and marks; no value of anybody changes
+intrinsic	forget	depends	how often, and of what	sure	experiment	harmless	safe, and the way to leak: open files until the limit is reached, memory, or a lock that is never opened again
+intrinsic	offset	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	arith_offset	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	slice_get_unchecked	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	ptr_mask	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	ptr_offset_from	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	ptr_offset_from_unsigned	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	aggregate_raw_ptr	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	ptr_metadata	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	simd_arith_offset	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	simd_cast_ptr	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	simd_expose_provenance	harmless	-	sure	source	harmless	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	simd_with_exposed_provenance	harmless	-	sure	source	unclear	make an address and touch nothing. Using a wrong one is a step of its own
+intrinsic	atomic_load	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	volatile_load	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	unaligned_volatile_load	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	read_via_copy	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	raw_eq	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	compare_bytes	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	vtable_size	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	vtable_align	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	size_of_val	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	align_of_val	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	va_arg	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	va_copy	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	va_end	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	simd_gather	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	simd_masked_load	depends	`unsafe` that is right	sure	source	unclear	read memory through a pointer. A wrong one ends the process
+intrinsic	atomic_cxchg	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_cxchgweak	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_store	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_xchg	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_xadd	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_xsub	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_and	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_nand	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_or	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_xor	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_max	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_min	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_umin	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	atomic_umax	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	volatile_copy_nonoverlapping_memory	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	volatile_copy_memory	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	volatile_set_memory	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	volatile_store	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	unaligned_volatile_store	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	write_via_move	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	nontemporal_store	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	typed_swap_nonoverlapping	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	copy_nonoverlapping	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	copy	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	write_bytes	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	simd_scatter	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	simd_masked_store	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	write_box_via_move	depends	`unsafe` that is right	sure	source	unclear	write memory through a pointer. A wrong one can change protected code and its data. The functions of `std` around them are sound; outside of `std` it is a question of `unsafe`
+intrinsic	catch_unwind	depends	what they are given	sure	source	unclear	run the function that they get: a step and not a ground
+intrinsic	const_eval_select	depends	what they are given	sure	source	unclear	run the function that they get: a step and not a ground
+intrinsic	contract_check_requires	depends	what they are given	sure	source	unclear	run the function that they get: a step and not a ground
+intrinsic	contract_check_ensures	depends	what they are given	sure	source	unclear	run the function that they get: a step and not a ground
+intrinsic	autodiff	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	offload	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	offload_get_num_devices	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	gpu_launch_sized_workgroup_mem	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	amdgpu_dispatch_ptr	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	sve_tuple_create2	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	sve_tuple_create3	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	sve_tuple_create4	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	sve_tuple_get	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	sve_tuple_set	door	-	likely	source	unclear	need a nightly compiler, a graphics card or another processor. Not used, so refusing costs nothing
+intrinsic	transmute	depends	`unsafe` that is right	sure	source	door	take bits for another type. The danger is a number that becomes a function: then the call of that function is the unknown, not this
+intrinsic	transmute_unchecked	depends	`unsafe` that is right	sure	source	door	take bits for another type. The danger is a number that becomes a function: then the call of that function is the unknown, not this
+intrinsic	breakpoint	door	-	sure	source	door	end the process if no debugger is there. Safe functions lead to them, all unstable: `std::arch::breakpoint`, `std::process::resumable_breakpoint`, `std::process::crash`
+intrinsic	resumable_breakpoint	door	-	sure	source	door	end the process if no debugger is there. Safe functions lead to them, all unstable: `std::arch::breakpoint`, `std::process::resumable_breakpoint`, `std::process::crash`
+intrinsic	abort_immediate	door	-	sure	source	door	end the process if no debugger is there. Safe functions lead to them, all unstable: `std::arch::breakpoint`, `std::process::resumable_breakpoint`, `std::process::crash`
+intrinsic	rustc_peek	harmless	-	sure	source	harmless	exist for the compiler only; do nothing in a running program
+intrinsic	const_allocate	harmless	-	sure	source	harmless	exist for the compiler only; do nothing in a running program
+intrinsic	const_deallocate	harmless	-	sure	source	harmless	exist for the compiler only; do nothing in a running program
+intrinsic	const_make_global	harmless	-	sure	source	harmless	exist for the compiler only; do nothing in a running program
+arch	std::arch:safe_functions	harmless	-	likely	source	judged in other groups	5,682 safe functions for x86 (30 of them unstable): arithmetic on vectors, `__cpuid`, random numbers, a pause
+arch	std::arch:unsafe_functions	depends	`unsafe` that is right	likely	source	judged in other groups	628 functions: read and write through pointers, or set the state of the processor (rounding, saved registers, `_xbegin`). The same question as every other `unsafe`
+arch	std::arch::asm!	door	-	sure	source	judged in other groups	can do everything, a system call too, and nobody reads it
+arch	std::arch::global_asm!	door	-	sure	source	judged in other groups	can do everything, a system call too, and nobody reads it
+arch	std::arch::naked_asm!	door	-	sure	source	judged in other groups	can do everything, a system call too, and nobody reads it
