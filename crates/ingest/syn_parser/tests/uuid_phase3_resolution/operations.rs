@@ -673,17 +673,52 @@ fn an_index_that_nobody_has_read() {
     let lib = "use std::ops::{Index, RangeTo}; use std::rc::Rc; pub struct Lamp; pub trait Shape {} impl Shape for u8 {}";
     let slice = "&'static [u8]";
     for (hidden, a, b, is_right) in [
-        ("Index<RangeTo<usize>> for Lamp", "Lamp", "RangeTo<usize>", true),
+        (
+            "Index<RangeTo<usize>> for Lamp",
+            "Lamp",
+            "RangeTo<usize>",
+            true,
+        ),
         ("Index<Lamp> for &'static [u8]", slice, "Lamp", true),
         // The index is converted to the type that the impl wants.
-        ("Index<&'static Lamp> for &'static [u8]", slice, "&'static Rc<Lamp>", true),
-        ("Index<Box<dyn Shape>> for &'static [u8]", slice, "Box<u8>", true),
+        (
+            "Index<&'static Lamp> for &'static [u8]",
+            slice,
+            "&'static Rc<Lamp>",
+            true,
+        ),
+        (
+            "Index<Box<dyn Shape>> for &'static [u8]",
+            slice,
+            "Box<u8>",
+            true,
+        ),
         // rustc stops at this impl, and the index does not fit.
-        ("Index<Lamp> for &'static [u8]", slice, "RangeTo<usize>", false),
-        ("Index<&'static Lamp> for &'static [u8]", slice, "RangeTo<usize>", false),
+        (
+            "Index<Lamp> for &'static [u8]",
+            slice,
+            "RangeTo<usize>",
+            false,
+        ),
+        (
+            "Index<&'static Lamp> for &'static [u8]",
+            slice,
+            "RangeTo<usize>",
+            false,
+        ),
         // The package has no right to it.
-        ("Index<RangeTo<usize>> for &'static [u8]", slice, "RangeTo<usize>", false),
-        ("Index<RangeTo<Lamp>> for &'static [u8]", slice, "RangeTo<Lamp>", false),
+        (
+            "Index<RangeTo<usize>> for &'static [u8]",
+            slice,
+            "RangeTo<usize>",
+            false,
+        ),
+        (
+            "Index<RangeTo<Lamp>> for &'static [u8]",
+            slice,
+            "RangeTo<Lamp>",
+            false,
+        ),
     ] {
         let given = "{ type Output = u8; fn index(&self, _: I) -> &u8 { &0 } }";
         let wanted = hidden.split_once("Index<").expect("an index").1;
@@ -703,8 +738,14 @@ fn an_index_that_nobody_has_read() {
     }
     // Nobody knows the type of the index, so it does not "not fit".
     let ask = "pub fn ask(a: &'static [u8], b: http::Uri) {}";
-    let found = answer(&format!("{lib} fn hides() {{ http::make!(Lamp); }} {ask}"), "&a[b]");
-    assert!(found.contains("http::Uri") && !found.contains("nothing fits"), "{found}");
+    let found = answer(
+        &format!("{lib} fn hides() {{ http::make!(Lamp); }} {ask}"),
+        "&a[b]",
+    );
+    assert!(
+        found.contains("http::Uri") && !found.contains("nothing fits"),
+        "{found}"
+    );
 }
 
 /// An impl that is open can be each of ours, so `Impls::reach` has to list them for what `operation` gives.
