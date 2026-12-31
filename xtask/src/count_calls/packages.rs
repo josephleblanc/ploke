@@ -96,7 +96,10 @@ impl Calls {
             .iter()
             .filter(|(text, _)| text.starts_with("NOTHING"));
         nothing.for_each(|(text, count)| println!("{count:>9}  {text}"));
-        println!("code with types that contradict each other: {}", faults.len());
+        println!(
+            "code with types that contradict each other: {}",
+            faults.len()
+        );
         faults.iter().for_each(|fault| println!("fault\t{fault}"));
     }
 }
