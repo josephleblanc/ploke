@@ -421,7 +421,11 @@ impl<'a> ModuleNames<'a> {
                     }
                     is_outside |= binding.is_open();
                     hidden.insert((name, Some(namespace)));
-                    if is_public(id) {
+                    let sight = self.sight_of(id, namespace, user)?;
+                    if sight == Sight::Unknown {
+                        more.push(MoreNames::Macro);
+                    }
+                    if sight == Sight::Yes {
                         let items = binding.items.iter();
                         let items = items.map(|(names, id)| names.defined(*id));
                         let targets = offered.entry(name.to_string()).or_default();
@@ -452,12 +456,15 @@ impl<'a> ModuleNames<'a> {
                     let Importable::Variant(id) = source else {
                         continue;
                     };
-                    let Some(node) = self.index.variants.get(&id) else {
+                    let Some((_, node)) = self.index.variants.get(&id) else {
                         continue;
                     };
                     for namespace in Namespace::ALL {
                         let is_hidden = hidden.contains(&(node.name.as_str(), Some(namespace)));
-                        if !is_hidden && self.variant(id, namespace).is_some() {
+                        if !is_hidden
+                            && self.variant(id, namespace).is_some()
+                            && self.sees_variant(id, namespace, user)? == Sight::Yes
+                        {
                             let targets = offered.entry(node.name.clone()).or_default();
                             targets.push(in_namespace(namespace, source));
                         }

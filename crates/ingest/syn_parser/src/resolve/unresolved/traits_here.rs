@@ -117,7 +117,7 @@ impl<'a> Place<'a> {
         let own = self.all_named(users[0]);
         for (_, ids) in own.filter(|(name, _)| !hidden.contains(name)) {
             for id in ids {
-                if !self.is_visible(id, users)? {
+                if self.sight_of(id, Namespace::Type, users)? == Sight::No {
                     continue;
                 }
                 let Some(binding) = self.names.binding(id, Namespace::Type, users[0], 0)? else {

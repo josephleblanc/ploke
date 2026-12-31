@@ -826,3 +826,53 @@ fn a_name_behind_a_qualifier_is_not_looked_up_in_scope() {
     let expected = [("S", ItemKind::GenericParam), ("T", ItemKind::AssocType)];
     assert_eq!(names, expected.map(|(name, kind)| (name.to_string(), kind)));
 }
+
+// `mod a;` has the visibility and the place, not the module of its file, to which such an import leads.
+#[test]
+fn an_import_leads_to_the_module_of_a_file() {
+    let output = parse(&[
+        (
+            "Cargo.toml",
+            "[package]\nname = \"files\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+        ),
+        ("src/lib.rs", "mod a;\n"),
+        (
+            "src/a.rs",
+            "pub struct Lamp;\nmod b { use super::{self as outer}; fn f(a: outer::Lamp) {} }\n",
+        ),
+    ])
+    .expect("the package parses");
+    assert_eq!(unlinked(&output, "src/lib.rs"), Vec::<String>::new());
+}
+
+// The constructor of a struct is as private as its fields, so the name brings only the type.
+#[test]
+fn an_import_brings_no_constructor_that_it_may_not_see() {
+    let of = |field: &str| {
+        let text = format!(
+            "mod a {{ pub struct Lamp({field}u8); }}\nmod b {{ pub fn Lamp(_: u8) {{}} }}\n\
+             pub mod c {{ pub use crate::a::Lamp; pub use crate::b::*; pub use Lamp as Other; }}\n"
+        );
+        let manifest = "[package]\nname = \"half\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+        let output = parse(&[("Cargo.toml", manifest), ("src/lib.rs", &text)]);
+        let output = output.expect("the package parses");
+        let graph = output.merged_graph.as_ref().expect("a graph");
+        let mut imports = graph.use_statements().iter();
+        let other = imports.find(|import| import.visible_name == "Other");
+        let other = other.expect("the import").id.as_any();
+        let links = output.module_trees[0].tree_relations().iter();
+        let sources = links.filter_map(|link| match link.rel() {
+            SyntacticRelation::ImportedBy { source, target } if target.as_any() == other => {
+                Some(source.as_any())
+            }
+            _ => None,
+        });
+        sources.count()
+    };
+    assert_eq!(of("pub "), 1, "the glob import is hidden");
+    assert_eq!(
+        of(""),
+        2,
+        "the struct, and the function through the glob import"
+    );
+}

@@ -544,11 +544,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let of = self.path_of(import);
                 let variants = match follow(number, open, (&of, Namespace::Type))? {
                     Some(End::Own(Importable::Item(PrimaryNodeId::Enum(id)))) => {
-                        Some(self.variants_of(id, word))
+                        Some(self.variants_of(id, word, namespace))
                     }
                     Some(End::Code(item)) if matches!(item.kind, ItemKind::Enum(_)) => {
                         let member = End::Member(End::Code(item).into(), word.clone());
-                        let has_it = self.has_variant(item, word);
+                        let has_it = self.has_variant(item, word, namespace);
                         Some(has_it.then_some(member).into_iter().collect())
                     }
                     _ => None,
@@ -692,7 +692,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             End::Outside(_) => self.outside(path, namespace, self.explain(of)?)?,
             End::Gap(BodyCause::Name(cause)) => self.outside(path, namespace, cause)?,
             End::Own(Importable::Item(PrimaryNodeId::Enum(id)))
-                if let Some(end) = self.one_of(self.variants_of(id, name)) =>
+                if let Some(end) = self.one_of(self.variants_of(id, name, namespace)) =>
             {
                 end
             }
@@ -1266,7 +1266,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             PathStart::Names | PathStart::Colons => {
                 return match self.end_of(path, namespace)? {
                     End::Local(id) => Ok(Meaning::Local(id)),
-                    end => self.leads_of_end(end, kind, args).map(Meaning::from),
+                    end => self
+                        .leads_of_end(end, (kind, namespace), args)
+                        .map(Meaning::from),
                 };
             }
             PathStart::Type(_) => &path.names[..],
@@ -1282,7 +1284,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let name = self.text(*name);
         if !inside.is_empty() {
             return self
-                .item(&self.type_in(path, 1)?, None, name, args.own)
+                .item(&self.type_in(path, 1)?, None, (name, namespace), args.own)
                 .map(Meaning::Leads);
         }
         Ok(Meaning::Leads(match path.start {
@@ -1306,14 +1308,18 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         }
                         end => End::Member(end.into(), name.to_string()),
                     };
-                    return self.leads_of_end(end, kind, args).map(Meaning::from);
+                    return self
+                        .leads_of_end(end, (kind, namespace), args)
+                        .map(Meaning::from);
                 }
-                self.item(&self.type_of(of)?, None, name, args.own)?
+                self.item(&self.type_of(of)?, None, (name, namespace), args.own)?
             }
             PathStart::Trait { of, names } => {
                 let subject = self.type_of(of)?;
                 match self.trait_at(path, names as usize, &subject)? {
-                    Some(of_trait) => self.item(&subject, Some(&of_trait), name, args.own)?,
+                    Some(of_trait) => {
+                        self.item(&subject, Some(&of_trait), (name, namespace), args.own)?
+                    }
                     None => Leads::gap(BodyCause::NeedsTypes),
                 }
             }
@@ -1349,7 +1355,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             | End::Member(..) => false,
         };
         match is_constant {
-            true => self.leads_of_end(end, UseKind::Pattern, PathArgs::default()),
+            true => {
+                let asked = (UseKind::Pattern, Namespace::Value);
+                self.leads_of_end(end, asked, PathArgs::default())
+            }
             false => Ok(None),
         }
     }
@@ -1357,7 +1366,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn leads_of_end(
         &self,
         end: End<'g>,
-        kind: UseKind,
+        (kind, namespace): (UseKind, Namespace),
         args: PathArgs<'g>,
     ) -> Known<Option<Leads>> {
         let is_type = matches!(kind, UseKind::Type | UseKind::Impl);
@@ -1409,7 +1418,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             End::Outside(paths) => self.leads_outside(paths, args)?,
             // `T::Out`
             End::Member(..) if is_type => Leads::gap(BodyCause::NeedsTypes),
-            End::Member(of, name) => self.member(&of, &name, args)?,
+            End::Member(of, name) => self.member(&of, (&name, namespace), args)?,
             End::Either(all) => {
                 let mut leads = Leads::default();
                 let mut has_other = false;
@@ -1420,7 +1429,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         leads = leads.or(Leads::one(LeadTo::Outside(path.to_vec())));
                         continue;
                     }
-                    match self.leads_of_end(end, kind, args)? {
+                    match self.leads_of_end(end, (kind, namespace), args)? {
                         Some(more) => leads = leads.or(more),
                         None if kind == UseKind::Call => leads.gaps.push(BodyCause::OfValue),
                         None => has_other = true,
@@ -1437,7 +1446,12 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }))
     }
 
-    fn member(&self, of: &End<'g>, name: &str, args: PathArgs<'g>) -> Known<Leads> {
+    fn member(
+        &self,
+        of: &End<'g>,
+        (name, namespace): (&str, Namespace),
+        args: PathArgs<'g>,
+    ) -> Known<Leads> {
         match of {
             End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
                 return Ok(match self.names.impls.declared_in(*id, name) {
@@ -1451,7 +1465,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     None => Leads::gap(BodyCause::NoSuchItem),
                 });
             }
-            End::Code(item) => return Ok(self.member_in_code(item, name)),
+            End::Code(item) => return Ok(self.member_in_code(item, name, namespace)),
             End::Header(item) => {
                 let items = match &item.kind {
                     ItemKind::Impl { items, .. } | ItemKind::Trait { items, .. } => &items[..],
@@ -1463,21 +1477,22 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 if let ItemKind::Impl { of, .. } = &item.kind
                     && let Some(own) = self.item_in_code(*of)?
                 {
-                    return Ok(self.member_in_code(own, name));
+                    return Ok(self.member_in_code(own, name, namespace));
                 }
             }
             _ => {}
         }
         let ty = self.type_at_end(of, args.of, Missing::Open)?;
-        self.item(&ty, None, name, args.own)
+        self.item(&ty, None, (name, namespace), args.own)
     }
 
-    fn has_variant(&self, item: &Item, name: &str) -> bool {
+    fn has_variant(&self, item: &Item, name: &str, namespace: Namespace) -> bool {
         let ItemKind::Enum(variants) = &item.kind else {
             return false;
         };
         let mut variants = variants.iter();
-        variants.any(|variant| self.text(variant.name) == name)
+        let is_named = |own: &code::Variant| own.is_value || namespace != Namespace::Value;
+        variants.any(|variant| self.text(variant.name) == name && is_named(variant))
     }
 
     fn has_item(&self, items: &[Item], name: &str) -> bool {
@@ -1501,10 +1516,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     }
 
     /// `Lamp::name` for an item in the code. Only the code itself can have an impl for it, or a trait for every type.
-    fn member_in_code(&self, item: &Item, name: &str) -> Leads {
+    fn member_in_code(&self, item: &Item, name: &str, namespace: Namespace) -> Leads {
         let is_here = match &item.kind {
             ItemKind::Trait { items, .. } => self.has_item(items, name),
-            _ => self.has_variant(item, name),
+            _ => self.has_variant(item, name, namespace),
         };
         let blocks = self.code.blocks.iter();
         let mut items = blocks.flat_map(|(_, block)| &block.items);
@@ -1530,11 +1545,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         &self,
         ty: &Ty,
         of_trait: Option<&TraitRef>,
-        name: &str,
+        (name, namespace): (&str, Namespace),
         args: Option<&'g Args>,
     ) -> Known<Leads> {
         if of_trait.is_none()
-            && let Some(id) = self.variant(ty, name)
+            && let Some(id) = self.variant(ty, name, namespace)
         {
             return Ok(Leads::one(LeadTo::Item(BodyTargetId::Variant(id))));
         }
@@ -1547,10 +1562,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         Ok(self.leads_of(found, name, &[]))
     }
 
-    fn variant(&self, ty: &Ty, name: &str) -> Option<VariantNodeId> {
+    fn variant(&self, ty: &Ty, name: &str, namespace: Namespace) -> Option<VariantNodeId> {
         match ty {
             Ty::Item(TypeKey::Own(OrdinaryTypeDefId::Enum(id)), _) => {
-                match self.variants_of(*id, name)[..] {
+                match self.variants_of(*id, name, namespace)[..] {
                     [End::Own(Importable::Variant(id))] => Some(id),
                     _ => None,
                 }
@@ -1559,11 +1574,13 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         }
     }
 
-    /// The variants called `name`. In one build an enum has just one.
-    fn variants_of(&self, id: EnumNodeId, name: &str) -> Vec<End<'g>> {
+    /// The variants called `name`. In one build an enum has just one. One with braces is no value, so an item of an impl can have its
+    /// name.
+    fn variants_of(&self, id: EnumNodeId, name: &str, namespace: Namespace) -> Vec<End<'g>> {
         let of = self.names.enums.get(&id).into_iter();
         let variants = of.flat_map(|of| &of.variants);
-        let variants = variants.filter(|node| node.name == name);
+        let variants = variants
+            .filter(|node| node.name == name && Namespaces::of_variant(node).has(namespace));
         variants
             .map(|node| End::Own(Importable::Variant(node.id)))
             .collect()

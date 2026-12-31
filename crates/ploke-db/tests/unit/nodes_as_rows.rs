@@ -388,6 +388,8 @@ impl Expected {
                 span: place,
                 visibility: kind,
                 fields,
+                // Only names need it, and it is in no table.
+                has_braces: _,
                 generic_params,
                 where_predicates: _,
                 attributes,
@@ -467,6 +469,7 @@ impl Expected {
                         id,
                         name,
                         fields,
+                        has_braces: _,
                         discriminant,
                         attributes,
                         docstring,

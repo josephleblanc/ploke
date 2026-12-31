@@ -24,6 +24,9 @@ pub struct StructNode {
     pub span: ItemSpan,
     pub visibility: VisibilityKind,
     pub fields: Vec<FieldNode>,
+    /// `struct Lamp {}`. Else the name is a value too: `struct Lamp;`, `struct Lamp(u8);`.
+    #[expected(skip = "what follows from it is tested with names")]
+    pub has_braces: bool,
     pub generic_params: Vec<GenericParamNode>,
     #[serde(default)]
     #[expected(where_bounds: Vec<usize> = expected::bound_counts)]

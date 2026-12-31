@@ -772,6 +772,8 @@ pub struct Field {
 pub struct Variant {
     pub name: Name,
     pub fields: Box<[Field]>,
+    /// As for a struct.
+    pub is_value: bool,
     /// `1` in `A = 1`.
     pub value: Option<ExprId>,
 }

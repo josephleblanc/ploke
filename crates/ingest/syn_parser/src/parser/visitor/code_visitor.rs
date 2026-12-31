@@ -1686,6 +1686,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let struct_node_id: StructNodeId = struct_any_id.try_into().unwrap();
         // Create the struct node
         let struct_node = StructNode {
+            has_braces: matches!(item_struct.fields, syn::Fields::Named(_)),
             id: struct_node_id, // Use base ID
             name: struct_name.clone(),
             span,
@@ -1840,6 +1841,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let struct_node_id: StructNodeId = struct_any_id.try_into().unwrap();
         // Create the struct node
         let struct_node = StructNode {
+            has_braces: matches!(item_struct.fields, syn::Fields::Named(_)),
             id: struct_node_id, // Use base ID
             name: struct_name.clone(),
             span,
@@ -2339,6 +2341,7 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
                 id: variant_node_id,
                 name: variant_name,
                 fields: fields.clone(), // Clone the collected FieldNode Vec
+                has_braces: matches!(variant.fields, syn::Fields::Named(_)),
                 discriminant,
                 attributes: extract_attributes(&variant.attrs),
                 docstring: extract_docstring(&variant.attrs),

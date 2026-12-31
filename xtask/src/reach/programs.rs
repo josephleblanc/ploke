@@ -238,16 +238,10 @@ mod tests {
         "derive_that_hides_a_trait_elsewhere",
     ];
 
-    /// The same for a name that means another item than ploke takes (R20 in `protection-gaps.md`): constructors, names of
+    /// The same for a name that means another item than ploke takes (R20 in `protection-gaps.md`): names of
     /// packages, a file outside of the package, and what an import really offers. Steps 2 to 6 of `design-names.md` empty this
     /// list. None may be added.
-    const OTHER_NAMES: [&str; 14] = [
-        "private_constructor_beside_a_glob",
-        "private_constructor_imported_in_a_block",
-        "empty_braces_imported_beside_a_glob",
-        "empty_braces_beside_a_glob",
-        "variant_with_empty_braces_beside_a_glob",
-        "method_called_like_a_variant_with_braces",
+    const OTHER_NAMES: [&str; 7] = [
         "import_called_like_the_own_library",
         "enum_called_like_the_own_library",
         "root_module_called_like_the_own_library_2015",
@@ -255,7 +249,6 @@ mod tests {
         "module_from_a_glob_called_like_the_own_library",
         "function_only_in_a_macro_package",
         "function_in_a_file_outside_of_the_package",
-        "use_of_what_is_half_hidden",
     ];
 
     /// It opens the door and is cleared, which is wrong as well. ploke reads each member with the features of

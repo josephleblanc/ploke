@@ -235,3 +235,10 @@ feature_for_tests_only	door	main
 feature_that_only_another_member_asks_for	door	main
 glob_of_a_package_for_tests_beside_the_prelude	door	<Loud as std::ops::Drop>::drop; door; main; start
 use_of_what_is_half_hidden	door	door; main; start; thing::f
+private_constructor_through_two_imports	door	b::Lamp; door; main; start
+private_constructor_from_a_glob_in_a_block	door	Lamp; door; main; start
+private_constructor_of_another_package_in_a_block	door	Lamp; door; main; start
+non_exhaustive_constructor_of_the_own_library	door	b::Open; door; main; start
+variants_of_a_private_enum	door	Circle; door; main; start
+private_function_of_a_module_in_a_function	door	door; main; run; start
+private_constructor_in_a_function	door	Lamp; door; main; start

@@ -15,12 +15,12 @@ use crate::parser::{
     expand::Builds,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallGap, CallOutcome, CallPlace,
-        EnumNode, EnumNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId,
-        ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
-        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
-        OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode, TraitNodeId, TraitRefId,
-        TypeDefNode, VariantNode, VariantNodeId,
+        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, Attribute, CallGap, CallOutcome,
+        CallPlace, EnumNode, EnumNodeId, FieldNode, GenericParamNodeId, GenericParamOwnerId,
+        ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
+        MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
+        ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode,
+        TraitNodeId, TraitRefId, TypeDefNode, VariantNode, VariantNodeId,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
@@ -147,7 +147,7 @@ impl Cause {
 
 /// The namespaces of Rust that a name is in. `mod lamp` and `fn lamp` can stand side by side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Namespaces {
+pub(super) struct Namespaces {
     types: bool,
     values: bool,
     macros: bool,
@@ -169,17 +169,15 @@ impl Namespaces {
 
     /// `struct Lamp;` and `struct Lamp(u8);` are values too.
     fn of_struct(node: &StructNode) -> Self {
-        let has_named_fields = node.fields.iter().any(|field| field.name.is_some());
-        Self::new(true, !has_named_fields, false)
+        Self::new(true, !node.has_braces, false)
     }
 
     /// As for structs, except that a variant without a value is only a type: `Dim { level: u8 }`.
-    fn of_variant(node: &VariantNode) -> Self {
-        let has_named_fields = node.fields.iter().any(|field| field.name.is_some());
-        Self::new(true, !has_named_fields, false)
+    pub(super) fn of_variant(node: &VariantNode) -> Self {
+        Self::new(true, !node.has_braces, false)
     }
 
-    fn has(self, namespace: Namespace) -> bool {
+    pub(super) fn has(self, namespace: Namespace) -> bool {
         match namespace {
             Namespace::Type => self.types,
             Namespace::Value => self.values,
@@ -251,6 +249,63 @@ struct Named<'a> {
     visibility: &'a VisibilityKind,
     namespaces: Namespaces,
     cfgs: &'a [String],
+    /// What a struct needs besides, to be named as a value.
+    constructor: Constructor<'a>,
+}
+
+/// `Lamp` in `Lamp(1)` is a name of its own, which only those can use who may see each field.
+#[derive(Default)]
+struct Constructor<'a> {
+    /// The fields that are not `pub`.
+    hidden: Vec<&'a FieldNode>,
+    /// `#[non_exhaustive]`: no other crate can use it.
+    is_non_exhaustive: bool,
+}
+
+impl<'a> Constructor<'a> {
+    fn of_struct(node: &'a StructNode) -> Self {
+        if node.has_braces {
+            return Self::default();
+        }
+        let fields = node.fields.iter();
+        Self {
+            hidden: fields
+                .filter(|field| field.visibility != VisibilityKind::Public)
+                .collect(),
+            is_non_exhaustive: is_non_exhaustive(&node.attributes),
+        }
+    }
+}
+
+fn is_non_exhaustive(attributes: &[Attribute]) -> bool {
+    attributes.iter().any(|own| own.name == "non_exhaustive")
+}
+
+/// Whether something may be named.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Sight {
+    Yes,
+    No,
+    /// It depends on a field that perhaps no build has.
+    Unknown,
+}
+
+impl Sight {
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::No, _) | (_, Self::No) => Self::No,
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            _ => Self::Yes,
+        }
+    }
+
+    fn or(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Yes, _) | (_, Self::Yes) => Self::Yes,
+            (Self::Unknown, _) | (_, Self::Unknown) => Self::Unknown,
+            _ => Self::No,
+        }
+    }
 }
 
 /// What an item declares in `<..>` and asks for in `where`.
@@ -270,7 +325,7 @@ pub(crate) struct GraphIndex<'a> {
     pub(super) generic_params: FxHashMap<GenericParamNodeId, &'a GenericParamNode>,
     items: FxHashMap<PrimaryNodeId, Named<'a>>,
     pub(super) enums: FxHashMap<EnumNodeId, &'a EnumNode>,
-    variants: FxHashMap<VariantNodeId, &'a VariantNode>,
+    variants: FxHashMap<VariantNodeId, (EnumNodeId, &'a VariantNode)>,
     imports: FxHashMap<ImportNodeId, &'a ImportNode>,
     /// Each `macro_rules!`. Unlike other items, it is not named by the path of its module.
     macro_rules: FxHashMap<MacroNodeId, &'a MacroNode>,
@@ -294,6 +349,7 @@ impl<'a> GraphIndex<'a> {
                 visibility,
                 namespaces,
                 cfgs: node.cfgs(),
+                constructor: Constructor::default(),
             };
             items.insert(id, named);
         };
@@ -328,6 +384,13 @@ impl<'a> GraphIndex<'a> {
         for node in graph.use_statements() {
             add(node.id.into(), node, Namespaces::NONE);
         }
+        for node in graph.defined_types() {
+            if let TypeDefNode::Struct(node) = node
+                && let Some(named) = items.get_mut(&node.id.into())
+            {
+                named.constructor = Constructor::of_struct(node);
+            }
+        }
         let imports = graph.use_statements().iter().map(|n| (n.id, n)).collect();
         let enums: FxHashMap<_, _> = graph
             .defined_types()
@@ -337,8 +400,11 @@ impl<'a> GraphIndex<'a> {
                 _ => None,
             })
             .collect();
-        let variants = enums.values().flat_map(|node| &node.variants);
-        let variants = variants.map(|node| (node.id, node)).collect();
+        let variants = enums.values().flat_map(|of| {
+            let variants = of.variants.iter();
+            variants.map(|node| (node.id, (of.id, node)))
+        });
+        let variants = variants.collect();
         let macro_rules = graph.macros().iter();
         let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
         let with_macros = graph
@@ -477,6 +543,8 @@ pub(crate) struct ModuleNames<'a> {
     globs: FxHashMap<Scope, Vec<ImportNodeId>>,
     /// The module of the file for each `mod name;`.
     definitions: FxHashMap<ModuleNodeId, ModuleNodeId>,
+    /// The `mod name;` of each module of a file.
+    declarations: FxHashMap<ModuleNodeId, ModuleNodeId>,
     /// The module that has each item and import.
     homes: FxHashMap<PrimaryNodeId, ModuleNodeId>,
     failed_imports: FxHashMap<ImportNodeId, &'a Cause>,
@@ -502,12 +570,14 @@ impl<'a> ModuleNames<'a> {
         let mut globs: FxHashMap<_, Vec<ImportNodeId>> = FxHashMap::default();
         let mut homes = FxHashMap::default();
         let mut definitions = FxHashMap::default();
+        let mut declarations = FxHashMap::default();
         for relation in tree.tree_relations() {
             let (source, target) = match relation.rel() {
                 SyntacticRelation::Contains { source, target } => (source, target),
                 SyntacticRelation::ResolvesToDefinition { source, target }
                 | SyntacticRelation::CustomPath { source, target } => {
                     definitions.entry(*source).or_insert(*target);
+                    declarations.entry(*target).or_insert(*source);
                     continue;
                 }
                 _ => continue,
@@ -548,6 +618,7 @@ impl<'a> ModuleNames<'a> {
             macro_rules,
             globs,
             definitions,
+            declarations,
             homes,
             failed_imports,
             library,
@@ -898,6 +969,8 @@ impl<'a> ModuleNames<'a> {
             return Ok(None);
         }
         let names = self.target_of(import_id);
+        let home = names.homes.get(&import_id.into());
+        let home = home.map(|home| names.at(*home));
         // It leads to one of several things, and which one is not known.
         if let Some(Cause::Several { module }) = names.failed_imports.get(&import_id) {
             return Ok(Some(Binding::if_there(Perhaps::unknown(*module))));
@@ -909,15 +982,28 @@ impl<'a> ModuleNames<'a> {
             let source = match source {
                 Importable::Item(id) => id,
                 Importable::Variant(id) => {
-                    found.extend(names.variant(id, namespace));
+                    if let Some(there) = names.variant(id, namespace)
+                        && names.sees_variant(id, namespace, home.unwrap_or(user))? == Sight::Yes
+                    {
+                        found.push(there);
+                    }
                     continue;
                 }
             };
-            let names = match names.library {
-                Some(library) if !names.has(source) && library.has(source) => library,
-                _ => names,
-            };
+            let names = names.that_has(source);
             let binding = names.binding(source, namespace, user, depth + 1)?;
+            // An import brings only what its own module may see. The names of a private constructor can come from elsewhere.
+            if binding.is_some()
+                && let Some(home) = home
+            {
+                match names.sight_of(source, namespace, home)? {
+                    Sight::Yes => {}
+                    Sight::No => continue,
+                    Sight::Unknown => {
+                        return Ok(Some(Binding::if_there(Perhaps::unknown(home.module))));
+                    }
+                }
+            }
             if binding.as_ref().is_some_and(Binding::is_undecided) {
                 return Ok(binding);
             }
@@ -978,7 +1064,7 @@ impl<'a> ModuleNames<'a> {
         id: VariantNodeId,
         namespace: Namespace,
     ) -> Option<Binding<'a>> {
-        let node = self.index.variants.get(&id)?;
+        let (_, node) = self.index.variants.get(&id)?;
         let is_named = Namespaces::of_variant(node).has(namespace);
         is_named.then(|| Binding {
             id: Importable::Variant(id),
@@ -997,7 +1083,7 @@ impl<'a> ModuleNames<'a> {
     ) -> impl Iterator<Item = Binding<'a>> {
         let sources = self.target_of(glob).sources_of(glob).into_iter();
         sources.filter_map(move |source| match source {
-            Importable::Variant(id) if self.index.variants.get(&id)?.name == name => {
+            Importable::Variant(id) if self.index.variants.get(&id)?.1.name == name => {
                 let there = self.variant(id, namespace)?;
                 let is_in_one = self.tree.are_imports_settled()
                     && self.index.conditional.contains_key(&id.into());
@@ -1037,6 +1123,7 @@ impl<'a> ModuleNames<'a> {
 
     /// Whether `id`, an item or import of this target, may be named in `user`.
     fn is_visible(&self, id: PrimaryNodeId, user: Place<'_>) -> Result<bool, SynParserError> {
+        let id = self.declared(id);
         let (Some(named), Some(home)) = (self.index.items.get(&id), self.homes.get(&id)) else {
             return Err(SynParserError::InternalState(format!(
                 "{id:?} is not in a module of the tree"
@@ -1050,6 +1137,167 @@ impl<'a> ModuleNames<'a> {
             && self
                 .tree
                 .is_in_scope(named.visibility, *home, user.module)?)
+    }
+
+    /// `mod name;` for the module of its file: that line has the visibility, and is in a module.
+    fn declared(&self, id: PrimaryNodeId) -> PrimaryNodeId {
+        let declaration = match id {
+            PrimaryNodeId::Module(id) => self.declarations.get(&id),
+            _ => None,
+        };
+        declaration.map_or(id, |id| PrimaryNodeId::Module(*id))
+    }
+
+    fn is_root(&self, id: PrimaryNodeId) -> bool {
+        id == PrimaryNodeId::Module(self.tree.root())
+    }
+
+    /// The target that has `item`: this one, or else the library.
+    fn that_has(&'a self, item: PrimaryNodeId) -> &'a Self {
+        match self.library {
+            Some(library)
+                if !self.has(self.declared(item))
+                    && (library.has(library.declared(item)) || library.is_root(item)) =>
+            {
+                library
+            }
+            _ => self,
+        }
+    }
+
+    /// Whether `id`, an item or import of this target, may be named in `user` where a name of `namespace` is meant.
+    ///
+    /// As in rustc, an item has a visibility for each: the constructor of a struct is as private as its most private field. An
+    /// import has the lower one of its own line and of what it leads to.
+    fn sight_of(
+        &'a self,
+        id: PrimaryNodeId,
+        namespace: Namespace,
+        user: Place<'_>,
+    ) -> Result<Sight, SynParserError> {
+        // The root is in no module: `extern crate self as own`, or a program that names its library.
+        if self.is_root(id) {
+            return Ok(Sight::Yes);
+        }
+        // A `macro_rules!` is named by its place in the text.
+        if namespace == Namespace::Macro && matches!(id, PrimaryNodeId::Macro(_)) {
+            return self.is_visible(id, user).map(|_| Sight::Yes);
+        }
+        if !self.is_visible(id, user)? {
+            return Ok(Sight::No);
+        }
+        match (id, namespace) {
+            (PrimaryNodeId::Import(id), _) => {
+                let through = self.sight_through(id, namespace, user)?;
+                Ok(through.unwrap_or(Sight::Yes))
+            }
+            (_, Namespace::Value) => self.sees_constructor(id, user),
+            _ => Ok(Sight::Yes),
+        }
+    }
+
+    /// The same for what `import` leads to. `None` if that has no name in `namespace`, as far as is known.
+    fn sight_through(
+        &'a self,
+        import: ImportNodeId,
+        namespace: Namespace,
+        user: Place<'_>,
+    ) -> Result<Option<Sight>, SynParserError> {
+        let names = self.target_of(import);
+        let mut all: Option<Sight> = None;
+        for source in names.sources_of(import) {
+            let sight = match source {
+                Importable::Variant(id) if names.variant(id, namespace).is_some() => {
+                    names.sees_variant(id, namespace, user)?
+                }
+                Importable::Variant(_) => continue,
+                Importable::Item(id) => {
+                    let names = names.that_has(id);
+                    let is_named = |id| {
+                        let named = names.index.items.get(&id);
+                        named.is_some_and(|named| named.namespaces.has(namespace))
+                    };
+                    match id {
+                        // As in rustc, `pub use` of an `extern crate` line that is private is for all.
+                        PrimaryNodeId::Import(id)
+                            if names.import(id).is_some_and(ImportNode::is_extern_crate) =>
+                        {
+                            Sight::Yes
+                        }
+                        PrimaryNodeId::Import(own) => {
+                            let Some(sight) = names.sight_through(own, namespace, user)? else {
+                                continue;
+                            };
+                            match names.is_visible(id, user)? {
+                                true => sight,
+                                false => Sight::No,
+                            }
+                        }
+                        _ if is_named(id) => names.sight_of(id, namespace, user)?,
+                        _ => continue,
+                    }
+                }
+            };
+            all = Some(all.map_or(sight, |all| all.or(sight)));
+        }
+        let is_outside = names.sources_of(import).is_empty();
+        Ok(all.or(is_outside.then_some(Sight::Yes)))
+    }
+
+    fn sees_constructor(
+        &self,
+        id: PrimaryNodeId,
+        user: Place<'_>,
+    ) -> Result<Sight, SynParserError> {
+        let (Some(named), Some(home)) = (self.index.items.get(&id), self.homes.get(&id)) else {
+            return Ok(Sight::Yes);
+        };
+        let constructor = &named.constructor;
+        if constructor.is_non_exhaustive && !user.is_in(self) {
+            return Ok(Sight::No);
+        }
+        let context = self.index.graph.crate_context.as_ref();
+        let mut sight = Sight::Yes;
+        for field in &constructor.hidden {
+            let is_seen = user.is_in(self)
+                && self
+                    .tree
+                    .is_in_scope(&field.visibility, *home, user.module)?;
+            if is_seen {
+                continue;
+            }
+            let is_sure = field.cfgs.is_empty()
+                || context.is_some_and(|context| {
+                    !context.cfg.is_in_doubt(&field.cfgs)
+                        && context.cfg.builds(&field.cfgs) == context.cfg.all_builds()
+                });
+            sight = sight.and(match is_sure {
+                true => Sight::No,
+                false => Sight::Unknown,
+            });
+        }
+        Ok(sight)
+    }
+
+    /// A variant is as visible as its enum.
+    fn sees_variant(
+        &'a self,
+        id: VariantNodeId,
+        namespace: Namespace,
+        user: Place<'_>,
+    ) -> Result<Sight, SynParserError> {
+        let Some((of, node)) = self.index.variants.get(&id) else {
+            return Ok(Sight::Yes);
+        };
+        let of = PrimaryNodeId::from(*of);
+        let names = self.that_has(of);
+        let is_hidden = namespace == Namespace::Value
+            && is_non_exhaustive(&node.attributes)
+            && !user.is_in(names);
+        Ok(match !is_hidden && names.is_visible(of, user)? {
+            true => Sight::Yes,
+            false => Sight::No,
+        })
     }
 
     pub(super) fn import(&self, id: ImportNodeId) -> Option<&'a ImportNode> {
@@ -1503,8 +1751,12 @@ impl<'a> Place<'a> {
                 let is_unknown =
                     binding.items.is_empty() && !binding.is_undecided() && self.block.is_none();
                 has_own |= !(is_unknown && self.names.may_be_a_macro(id));
-                if self.is_visible(id, users)? {
-                    found.push(binding);
+                match self.sight_of(id, namespace, users)? {
+                    Sight::Yes => found.push(binding),
+                    Sight::No => {}
+                    Sight::Unknown => {
+                        found.push(Binding::if_there(Perhaps::unknown(self.module)));
+                    }
                 }
             }
         }
@@ -1520,7 +1772,21 @@ impl<'a> Place<'a> {
             let through: Vec<_> = match (self.names.read_by(glob), why) {
                 (_, Some(why)) if !why.is_in_one => vec![Binding::if_there(why)],
                 (Some(place), _) => place.lookup_once(name, namespace, &inner_users, seen)?,
-                (None, _) => self.names.variants_through(glob, name, namespace).collect(),
+                (None, _) => {
+                    let mut through = Vec::new();
+                    for variant in self.names.variants_through(glob, name, namespace) {
+                        let mut sight = Sight::Yes;
+                        if let Importable::Variant(id) = variant.id {
+                            for user in &inner_users {
+                                sight = sight.and(self.names.sees_variant(id, namespace, *user)?);
+                            }
+                        }
+                        if sight == Sight::Yes {
+                            through.push(variant);
+                        }
+                    }
+                    through
+                }
             };
             let through = match why {
                 Some(why) if !through.is_empty() => vec![Binding::if_there(why)],
@@ -1557,6 +1823,20 @@ impl<'a> Place<'a> {
             }
         }
         Ok(true)
+    }
+
+    /// See [`ModuleNames::sight_of`].
+    fn sight_of(
+        self,
+        id: PrimaryNodeId,
+        namespace: Namespace,
+        users: &[Place<'_>],
+    ) -> Result<Sight, SynParserError> {
+        let mut sight = Sight::Yes;
+        for user in users {
+            sight = sight.and(self.names.sight_of(id, namespace, *user)?);
+        }
+        Ok(sight)
     }
 
     /// The place with the items: for `mod name;`, the module of the file.

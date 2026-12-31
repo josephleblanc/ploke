@@ -154,9 +154,9 @@ Steps 2 to 7 change the same thing: who asks, in which order, and what comes bac
 
 | # | Program | rustc | ploke | Clear? |
 |---|---|---|---|---|
-| 1 | Section 1; also `#[non_exhaustive] pub struct Open(pub u8)` of another package beside a glob with `fn Open` | The function | `is_visible` asks for the struct only, and takes the constructor. The check is silent about constructors (`link` in `xtask/src/reach/stored.rs`) | **Yes** |
-| 2 | `mod a { pub struct Lamp {} }`, `mod b { pub fn Lamp() {..} }`, `use a::Lamp; use b::*; Lamp()` | The function | `Namespaces::of_struct` gives a value to all without *named fields*, so also to `{}` | **Yes** |
-| 3 | `enum Shape { Circle { r: u8 } } impl Shape { fn Circle(_: u8) {..} } Shape::Circle(1)` | The method | `variant_of` takes the variant, of any form | **Yes** |
+| 1 | Section 1; also `#[non_exhaustive] pub struct Open(pub u8)` of another package beside a glob with `fn Open` | The function | *Repaired (step 2).* `is_visible` asked for the struct only, and took the constructor. The check is silent about constructors (`link` in `xtask/src/reach/stored.rs`) | No. It was **yes** |
+| 2 | `mod a { pub struct Lamp {} }`, `mod b { pub fn Lamp() {..} }`, `use a::Lamp; use b::*; Lamp()` | The function | *Repaired (step 2).* `Namespaces::of_struct` gave a value to all without *named fields*, so also to `{}` | No. It was **yes** |
+| 3 | `enum Shape { Circle { r: u8 } } impl Shape { fn Circle(_: u8) {..} } Shape::Circle(1)` | The method | *Repaired (step 2).* `variant_of` took the variant, of any form | No. It was **yes** |
 | 4 | Own library `mylib`; in the program `use other as mylib; mylib::run()`; or an own `enum mylib {}` with a `fn run` | `other::run`; the enum's | `start_of_path` looks for a *module* of that name, then takes the library | **Yes** |
 | 5 | Edition 2015, `mod mylib { pub fn run() {..} }` in the program, `::mylib::run()` | The module | Takes the library, as in 2018 | **Yes** |
 | 6 | `use dep::*; quiet::run()`, where `dep` has `pub mod quiet` and `quiet` is a package too | The module from the glob | `outside_paths` takes the package before it looks at globs of other packages | **Yes** |
@@ -178,12 +178,12 @@ Rows 1 to 3 are one fault: **the constructor is not a name of its own.** Rows 4 
 
 ## 8. Steps
 
-The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 20 in all, and 16 of them are "clear". They are listed by name in the test `no_hidden_door_is_missed` (`OTHER_NAMES`), which fails for each new one and for each that is repaired and still listed. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
+The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 27 in all, and 7 of them are "clear" (16 before steps 1 and 2). These are listed by name in the test `no_hidden_door_is_missed` (`OTHER_NAMES`), which fails for each new one and for each that is repaired and still listed. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
 
 | # | Step | Fails first | Judge |
 |---|---|---|---|
 | 1 | **Done.** "Several" is its own answer (`Cause::Several`), and `is_nothing` is true only for "certainly empty". Also for two imports, for the middle of a path, for a name that an import passes on, and for globs through such a name | 7, and 14 programs `*_for_two_builds*` and others | rustc runs each program |
-| 2 | The constructor as its own name: form of the fields (`Unit`, `Tuple`, `Named`) stored for structs and variants, visibility as in rustc | 1, 2, 3 | `compare-rustc`: the value names of each module, with visibility |
+| 2 | **Done for links.** The constructor as its own name: `has_braces` on structs and variants, and a visibility for each namespace as in rustc (`ModuleNames::sight_of`). An import brings only what its own module may see. **Left:** `has_braces` is in memory only. A column for it needs new test databases | 1, 2, 3 | `compare-rustc`: the value names of each module, with visibility |
 | 3 | One function for the order of scopes, used by paths, imports and bodies: package names after all globs, `::` by edition | 4, 5, 6 | `compare-rustc` on imports, with a package of edition 2015 |
 | 4 | The prelude is a property of the module: edition, `no_std`, `no_core`, `no_implicit_prelude` (inherited by inner modules) | 8, 9: the link of the call | The names that rustc compiles into each program |
 | 5 | Settings from `rustc --print cfg` for target, profile and crate type; flags read or refused | 10, 12 | Our set equals rustc's, for a library and a macro package |
@@ -196,7 +196,7 @@ Steps 1 to 3 close seven of the nine wrong "clears". The general judge stays `ca
 
 **Measured before:** files found in 881 packages: 99.4 to 99.9% if macros are expanded ([compilation-model](/docs/active/agents/2026-12-27_project-survey/compilation-model.md)). Of our own `use` names 3,552 of 3,854 had a link inside of the workspace. Reading 30 packages: about 3.4 s and 450 MB. Linking after an edit: 9 ms, at most 53; 180 ms if exported names changed.
 
-**Guesses:** steps 1, 3 and 4 cost no time that can be measured. Step 2 adds a small column, so the stored test databases have to be made again. Step 5 starts rustc once for each toolchain, target and crate type, well below a second, and the answer can be kept. Step 7 adds two bits for each name. How often our own code has a case of section 7 was not counted. Probably seldom, but a loop that searches will find them.
+**Guesses:** steps 1, 3 and 4 cost no time that can be measured. Step 2 without a column costs nothing that can be measured: 49 and 52 s against 48 and 47 s for `count-calls` on ploke. Step 5 starts rustc once for each toolchain, target and crate type, well below a second, and the answer can be kept. Step 7 adds two bits for each name. How often our own code has a case of section 7 was not counted. Probably seldom, but a loop that searches will find them.
 
 ## 10. To decide by the owner
 

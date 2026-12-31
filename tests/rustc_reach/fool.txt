@@ -3734,3 +3734,78 @@ mod m { mod a { pub fn thing() {} pub(in crate::m) mod thing { pub fn f() {} } }
 fn start() { use m::thing; thing::f() }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== private_constructor_through_two_imports
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod a { pub struct Lamp(u8); } mod c { pub use crate::a::Lamp; } mod b { pub fn Lamp(_: u8) { crate::door() } } use c::Lamp; use b::*; fn start() { Lamp(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== private_constructor_from_a_glob_in_a_block
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod a { pub struct Lamp(u8); } fn Lamp(_: u8) { door() } fn start() { use a::*; Lamp(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== private_constructor_of_another_package_in_a_block
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "lamps"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lamps = { path = "../lamps" }
+--- app/src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+fn Lamp(_: u8) { door() } fn start() { use lamps::Lamp; Lamp(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- lamps/Cargo.toml
+[package]
+name = "lamps"
+version = "0.1.0"
+edition = "2021"
+--- lamps/src/lib.rs
+pub struct Lamp(u8);
+
+== non_exhaustive_constructor_of_the_own_library
+--- Cargo.toml
+[workspace]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- src/lib.rs
+#[non_exhaustive] pub struct Open(pub u8);
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod b { pub fn Open(_: u8) { crate::door() } } use app::Open; use b::*; fn start() { Open(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== variants_of_a_private_enum
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod m { enum Shape { Circle(u8) } pub use self::Shape::*; } fn Circle(_: u8) { door() } fn start() { use m::*; Circle(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== private_function_of_a_module_in_a_function
+--- src/main.rs
+#![allow(dead_code, unused_imports)]
+fn run() { door() } fn start() { mod a { fn run() {} } use a::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== private_constructor_in_a_function
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+fn Lamp(_: u8) { door() } fn start() { mod a { pub struct Lamp(u8); } use a::Lamp; Lamp(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

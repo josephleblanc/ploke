@@ -51,8 +51,8 @@ use super::{
     RelationIndexer,
     module_tree::ModuleTree,
     unresolved::{
-        BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace, Place,
-        UnresolvedType, UnresolvedTypeSource, has_own_names,
+        BUILTIN_TYPES, Binding, Cause, GraphIndex, Importable, ModuleNames, Namespace, Namespaces,
+        Place, UnresolvedType, UnresolvedTypeSource, has_own_names,
         outside::{Exports, OutsidePath},
         traits_here::TraitsHere,
     },

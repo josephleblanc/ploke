@@ -1559,6 +1559,7 @@ impl<'a> Lowering<'a> {
             self.is_active(&variant.attrs).then(|| Variant {
                 name: self.name(&variant.ident),
                 fields: self.fields(&variant.fields),
+                is_value: !matches!(variant.fields, syn::Fields::Named(_)),
                 value: {
                     let value = variant.discriminant.as_ref();
                     value.map(|(_, value)| self.expr(value))

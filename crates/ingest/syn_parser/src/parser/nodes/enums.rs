@@ -57,6 +57,9 @@ pub struct VariantNode {
     pub id: VariantNodeId, // Use typed ID
     pub name: String,
     pub fields: Vec<FieldNode>,
+    /// As in `StructNode`.
+    #[expected(skip = "what follows from it is tested with names")]
+    pub has_braces: bool,
     pub discriminant: Option<String>,
     pub attributes: Vec<Attribute>,
     pub docstring: Option<String>,
