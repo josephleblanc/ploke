@@ -4,6 +4,7 @@ use crate::parser::graph::PrimaryNodes;
 use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
 
 use crate::parser::types::VisibilityKind;
+use crate::parser::visitor::ActiveCfg;
 
 use super::type_resolution_v2::TypeRelationResolver;
 use super::unresolved::{GraphIndex, Importable, UnresolvedImport};
@@ -1040,6 +1041,19 @@ impl ModuleTree {
             SyntacticRelation::ResolvesToDefinition { source, .. }
             | SyntacticRelation::CustomPath { source, .. } => Some(*source),
             _ => None,
+        })
+    }
+
+    /// Whether a build without tests does not have the module: it, or one around it, is under `#[cfg(test)]` or a
+    /// condition that no such build meets.
+    pub(super) fn is_in_test(&self, module: ModuleNodeId, cfg: &ActiveCfg) -> bool {
+        let mut around = std::iter::successors(Some(module), |id| self.get_parent_module_id(*id));
+        around.any(|id| {
+            let mut both = [Some(id), self.declaration_of(id)].into_iter().flatten();
+            both.any(|id| {
+                let own = self.modules.get(&id);
+                own.is_some_and(|own| !cfg.includes_without_tests(&own.cfgs))
+            })
         })
     }
 

@@ -574,8 +574,7 @@ struct Dependency {
     spec: DependencySpec,
     asked: AskedFeatures,
     is_renamed: bool,
-    /// No build here has it.
-    is_absent: bool,
+    there: Builds,
     /// Without tests, and in them.
     found: [OnceLock<Result<Number, Elsewhere>>; 2],
 }
@@ -588,6 +587,8 @@ pub(crate) struct Names {
     as_dependency: Option<AsDependency>,
     targets: Vec<HashMap<Vec<String>, Contents>>,
     library: Option<(String, Target)>,
+    /// Whether each target is the library or a program.
+    are_products: Vec<bool>,
     /// Whether names lead to other packages. Not while a dependency is read by itself.
     asks_others: bool,
     /// Of a dependency: the calls that are not expanded, since their macro is of another package or not known.
@@ -625,6 +626,7 @@ impl Names {
         let dev = dev.filter(|_| as_dependency.is_none());
         let mut dependencies: BTreeMap<String, Dependency> = BTreeMap::new();
         for (name, spec) in normal.chain(dev) {
+            let there = package.builds_with(name);
             let passed_on = package.cfg.passed_on(&package.features, name);
             let features = spec.features().unwrap_or_default().iter().cloned();
             let features = features.chain(passed_on.map(str::to_string));
@@ -632,7 +634,9 @@ impl Names {
             match dependencies.entry(name.replace('-', "_")) {
                 // The same package for tests, too
                 Place::Occupied(mut known) => {
-                    known.get_mut().is_absent &= package.absent.contains(name);
+                    let own = &mut known.get_mut().there;
+                    own.normal |= there.normal;
+                    own.test |= there.test;
                     if let AskedFeatures::These { names, default } = &mut known.get_mut().asked {
                         names.extend(features);
                         *default |= has_default;
@@ -647,7 +651,7 @@ impl Names {
                             default: has_default,
                         },
                         is_renamed: spec.package().is_some(),
-                        is_absent: package.absent.contains(name),
+                        there,
                         found: Default::default(),
                     });
                 }
@@ -663,6 +667,9 @@ impl Names {
             folder: package.root_path.clone(),
             as_dependency,
             targets: package.targets.iter().map(|_| HashMap::new()).collect(),
+            are_products: (package.targets.iter())
+                .map(|target| target.kind.is_product())
+                .collect(),
             library,
             asks_others,
             outside: Vec::new(),
@@ -1446,6 +1453,19 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// Whether the code that asks has this dependency.
+    fn has_dependency(&self, dependency: &Dependency) -> bool {
+        let Builds { normal, test } = self.builds;
+        let there = dependency.there;
+        match self.names.are_products[self.target] {
+            // A file under `#![cfg(..)]` can be in no build, and names what its build would have.
+            _ if !normal && !test => true,
+            true if normal => there.normal,
+            // Tests, examples and benchmarks have what is for tests.
+            _ => there.test,
+        }
+    }
+
     /// The library of this package, or another one from the manifest.
     fn listed(&self, name: &str) -> Option<Way> {
         if let Some((library, target)) = &self.names.library
@@ -1454,18 +1474,20 @@ impl<'a> Search<'a> {
             return Some(Way::Module(Module::root(*target)));
         }
         let dependencies = &self.names.dependencies;
-        // A file under `#![cfg(..)]` can be in no build, and names there what its build would have.
-        let is_built = self.builds.normal || self.builds.test;
-        let is_there = |dependency: &&Dependency| !(is_built && dependency.is_absent);
-        if let Some(dependency) = dependencies.get(name).filter(is_there) {
+        let of_name = dependencies.get(name);
+        let of_name = |is_there: bool| of_name.filter(|own| self.has_dependency(own) == is_there);
+        if let Some(dependency) = of_name(true) {
             return Some(self.names.way_to(dependency, self.packages, self.builds));
         }
         if BUILT_IN.contains(&name) {
             return Some(Way::Closed(Elsewhere::Standard(name.to_string())));
         }
+        // What names one that is not there is in no build, such as an example with `required-features`.
+        if let Some(dependency) = of_name(false) {
+            return Some(self.names.way_to(dependency, self.packages, self.builds));
+        }
         // A library can have another name than its package.
-        let others = dependencies.values().filter(is_there);
-        let mut others = others.filter(|other| !other.is_renamed);
+        let mut others = dependencies.values().filter(|other| !other.is_renamed);
         others.find_map(|dependency| {
             let way = self.names.way_to(dependency, self.packages, self.builds);
             match way {

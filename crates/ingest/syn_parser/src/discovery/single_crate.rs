@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 use super::build_script::{BuildScript, ScriptGap, absolute};
 use crate::parser::UnreadFile;
-use crate::parser::expand::Dependency;
+use crate::parser::expand::{Builds, Dependency};
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -653,9 +653,9 @@ pub struct CrateContext {
     /// The names in the source for the dependencies whose library is not called like the package: `md5` for `md-5`.
     /// Discovery has those with a `path`, parsing adds the others.
     pub library_names: BTreeMap<String, String>,
-    /// The keys of the dependencies that no build here has: no feature turns them on, or they are for other platforms.
+    /// The keys in the tables of dependencies that count on this platform: of the normal ones, and of those for tests.
     #[serde(skip)]
-    pub absent: BTreeSet<String>,
+    pub(crate) tables: [Counted; 2],
     /// The packages that `Cargo.lock` gives for the dependencies, and where they are. `None` before the files are parsed.
     #[serde(skip)]
     pub packages: Option<Vec<Dependency>>,
@@ -685,7 +685,43 @@ pub struct CrateContext {
     pub inputs_hash: Option<InputsHash>,
 }
 
+/// Keys in tables of a manifest. The same one can be in both lists, through two tables.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Counted {
+    optional: BTreeSet<String>,
+    needed: BTreeSet<String>,
+}
+
+impl Counted {
+    pub(crate) fn add(&mut self, table: &cargo_toml::DepsSet) {
+        for (name, dependency) in table {
+            let list = match dependency.optional() {
+                true => &mut self.optional,
+                false => &mut self.needed,
+            };
+            list.insert(name.clone());
+        }
+    }
+}
+
 impl CrateContext {
+    /// The builds that have the dependency with this key. An optional one is there if a feature turns it on, one for a
+    /// platform only on that, and one of `[dev-dependencies]` only for tests, examples and benchmarks.
+    ///
+    /// Asked each time and not kept, as [`Self::cfg`] is another one if a package is read with all its features.
+    pub(crate) fn builds_with(&self, key: &str) -> Builds {
+        let [normal, tests] = &self.tables;
+        let has = |test: bool| {
+            normal.needed.contains(key)
+                || (normal.optional.contains(key)
+                    && (self.cfg).turns_on(&self.features, &self.dependencies, key, test))
+        };
+        Builds {
+            normal: has(false),
+            test: has(true) || (self.cfg.has_tests() && tests.needed.contains(key)),
+        }
+    }
+
     /// How the source names the dependency that has this key in the manifest.
     pub fn name_in_source(&self, key: &str) -> String {
         let library = self.library_names.get(key).cloned();
