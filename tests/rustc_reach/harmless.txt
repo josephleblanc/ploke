@@ -197,3 +197,59 @@ edition = "2021"
 fn go() {} impl L { fn start(&self) -> m::T { m::go(); let _ = self.a == 1; m::T(self.a) } }
 #[allow(dead_code)] fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { L::default().start(); }
+
+== quiet_attribute_in_the_trait_of_another
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(self) where Self: Sized { door() } } struct O; impl Tr for O {} struct S; impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== quiet_attribute_in_a_trait_and_an_own_method
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(&self) { door() } } struct S; impl Tr for S {} impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }

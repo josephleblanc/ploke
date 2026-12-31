@@ -492,6 +492,42 @@ fn go(lamp: Lamp, cup: Cup) { lamp.glow(); cup.glow(); Lamp::new(); }
     assert_eq!(found, wanted);
 }
 
+/// rustc takes any items from an attribute on an item of a trait. So wherever it looks into that trait, a `glow` that comes
+/// before the one that is written can be there.
+#[test]
+fn a_macro_in_a_trait_can_have_the_method() {
+    let code = "\
+pub struct Lamp;
+pub struct Cup;
+impl Lamp { pub fn glow(&self) {} }
+impl Cup { pub fn glow(&self) {} }
+pub trait Shine { #[other::more] fn dim(&self) {} }
+pub trait Low: Shine {}
+pub trait Far { fn glow(&self) {} }
+impl<T: ?Sized> Far for T {}
+impl Shine for Lamp {}
+fn own(x: Lamp, y: Cup) { x.glow(); y.glow(); }
+fn bound<T: Low>(x: T) { x.glow(); }
+fn object(x: &dyn Low) { x.glow(); }
+fn boxed(x: Box<Lamp>) { x.glow(); }
+fn inside(y: Cup) { #[other::more] trait Own {} y.glow(); }
+fn named() { <Lamp as Shine>::glow(); }
+";
+    let output = parse_in("2021", code);
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    let wanted = [
+        "glow MethodCall Method@3, ? doubt",
+        "glow MethodCall Method@4",
+        "glow MethodCall Method@7, ? doubt",
+        "glow MethodCall Method@7, ? doubt",
+        // `Far` is there for `Box<Lamp>` too, and comes before what is in the box.
+        "glow MethodCall Method@7, ? doubt",
+        "glow MethodCall Method@4, ? doubt",
+        "<Lamp as Shine>::glow Call ? doubt",
+    ];
+    assert_eq!(uses_of_parsed(&output, code, kinds), wanted);
+}
+
 /// An answer with an unknown in its reason is kept for all of the package, but the unknown belongs to the question.
 #[test]
 fn a_kept_reason_names_no_unknown_of_another_question() {

@@ -230,6 +230,9 @@ struct Unread {
     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
     /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
+    /// Those in a trait or on it. rustc takes any items from them too (`AstFragmentKind::TraitItems` in
+    /// `rustc_expand/src/expand.rs`), and each type with the trait has them.
+    in_traits: HashMap<TraitNodeId, MacroCallNodeId>,
 }
 
 /// The impls that one target of a package can use: its own, those of the library, and what ploke knows of `std`.
@@ -1012,25 +1015,41 @@ impl<'a> Impls<'a> {
                             impls.unread.in_impls.insert(id, call.id);
                             continue;
                         }
-                        // Impls that `Drop` and `Send` ask for, those of the trait, and fields
+                        // The trait can get more items, and `dyn Shape` impls.
+                        Some(AttributeInputId::Trait(id)) => {
+                            impls.unread.in_traits.entry(id).or_insert(call.id);
+                            let on_items = &mut impls.unread.on_items;
+                            on_items.entry(id.into()).or_default().push(call.id);
+                            continue;
+                        }
+                        // Impls that `Drop` and `Send` ask for, and fields
                         Some(
                             AttributeInputId::Struct(_)
                             | AttributeInputId::Enum(_)
-                            | AttributeInputId::Union(_)
-                            | AttributeInputId::Trait(_),
+                            | AttributeInputId::Union(_),
                         ) => {
                             let item = on.expect("just matched").as_any();
                             impls.unread.on_items.entry(item).or_default().push(call.id);
                             continue;
                         }
-                        // The impl can get more items.
+                        // The impl or trait can get more items.
                         Some(
                             AttributeInputId::Method(_)
                             | AttributeInputId::AssocConst(_)
                             | AttributeInputId::AssocType(_),
                         ) => {
-                            if let MacroCallOwner::Impl(id) = owner {
-                                impls.unread.in_impls.insert(id, call.id);
+                            match owner {
+                                MacroCallOwner::Impl(id) => {
+                                    impls.unread.in_impls.insert(id, call.id);
+                                }
+                                MacroCallOwner::Trait(id) => {
+                                    impls.unread.in_traits.entry(id).or_insert(call.id);
+                                }
+                                MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
+                                    return Err(SynParserError::InternalState(format!(
+                                        "{on:?} is in no impl or trait"
+                                    )));
+                                }
                             }
                             continue;
                         }
@@ -1059,8 +1078,14 @@ impl<'a> Impls<'a> {
                 continue;
             } else if items.contains(&owner.into()) {
                 impls.unread.calls.push((package, call.id));
-                if let AnyNodeId::Impl(id) = owner.into() {
-                    impls.unread.in_impls.insert(id, call.id);
+                match owner {
+                    MacroCallOwner::Impl(id) => {
+                        impls.unread.in_impls.insert(id, call.id);
+                    }
+                    MacroCallOwner::Trait(id) => {
+                        impls.unread.in_traits.entry(id).or_insert(call.id);
+                    }
+                    MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {}
                 }
             }
         }
@@ -1312,6 +1337,16 @@ impl<'a> Impls<'a> {
             _ => on_items.values().flatten().copied().min(),
         };
         call.map(Doubt::Macro)
+    }
+
+    /// Why the trait can have items that have no node.
+    fn more_items(&self, of_trait: &TraitKey) -> Option<Doubt> {
+        match of_trait {
+            TraitKey::Own(id) => self.unread.in_traits.get(id).copied().map(Doubt::Macro),
+            TraitKey::Std(id) => self.links.known.unread_items(*id).map(Doubt::Unread),
+            // Whoever asks has a doubt already: `TraitKey::has_method`.
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => None,
+        }
     }
 
     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {

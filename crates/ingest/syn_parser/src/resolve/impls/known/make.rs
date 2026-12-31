@@ -342,7 +342,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             for node in graph.traits() {
                 let named = paths.of(node.id.into())?;
                 known.traits.push(KnownTrait {
-                    is_partial: unread.on_items.contains_key(&node.id.into()),
+                    is_partial: unread.in_traits.contains_key(&node.id),
                     ..self.trait_def(node, named)?
                 });
             }

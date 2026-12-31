@@ -124,3 +124,21 @@ derive_that_makes_its_drop	door	<S as std::ops::Drop>::drop; door; main; start
 derive_that_hides_a_trait_elsewhere	door	S::go; door; main; start
 attribute_on_an_extern_crate	door	main; start
 attribute_around_an_alias_of_the_library	door	main; start
+attribute_on_a_method_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_on_a_trait_that_gets_a_method	door	<S as Tr>::go; door; main; start
+attribute_on_a_const_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_on_a_type_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_in_a_trait_for_all	door	<S as Tr>::go; door; main; start
+attribute_in_a_trait_of_a_bound	door	<S as Tr>::go; door; main; run::<S>; start
+attribute_in_a_trait_above_a_bound	door	<S as Tr>::go; door; main; run::<S>; start
+attribute_in_a_trait_of_an_object	door	<S as Tr>::go; door; main; run; start
+attribute_in_a_trait_of_a_box	door	<S as Tr>::go; door; main; start
+attribute_in_a_trait_that_is_named	door	<S as Tr>::go; door; main; start
+attribute_that_takes_an_item_of_a_trait	door	<S as std::ops::Deref>::deref; L::go; door; main; start
+attribute_in_a_trait_of_a_library	door	<S as lib::Tr>::door; <S as lib::Tr>::go; door; main; start
+attribute_on_a_trait_of_a_library	door	<S as lib::Tr>::door; <S as lib::Tr>::go; door; main; start
+attribute_in_a_trait_in_code	door	<S as start::Tr>::go; door; main; start
+attribute_on_a_trait_in_code	door	<S as start::Tr>::go; door; main; start
+attribute_that_moves_a_method_of_a_trait	door	<S as Tr>::go; door; main; start
+attribute_on_a_trait_that_moves_a_method	door	<S as Tr>::go; door; main; start
+attribute_in_code_that_makes_a_trait	door	<S as start::Tr>::go; door; main; start
