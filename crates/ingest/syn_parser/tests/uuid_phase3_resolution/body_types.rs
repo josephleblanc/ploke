@@ -492,6 +492,42 @@ fn go(lamp: Lamp, cup: Cup) { lamp.glow(); cup.glow(); Lamp::new(); }
     assert_eq!(found, wanted);
 }
 
+/// rustc takes any items from an attribute on an item of a trait. So wherever it looks into that trait, a `glow` that comes
+/// before the one that is written can be there.
+#[test]
+fn a_macro_in_a_trait_can_have_the_method() {
+    let code = "\
+pub struct Lamp;
+pub struct Cup;
+impl Lamp { pub fn glow(&self) {} }
+impl Cup { pub fn glow(&self) {} }
+pub trait Shine { #[other::more] fn dim(&self) {} }
+pub trait Low: Shine {}
+pub trait Far { fn glow(&self) {} }
+impl<T: ?Sized> Far for T {}
+impl Shine for Lamp {}
+fn own(x: Lamp, y: Cup) { x.glow(); y.glow(); }
+fn bound<T: Low>(x: T) { x.glow(); }
+fn object(x: &dyn Low) { x.glow(); }
+fn boxed(x: Box<Lamp>) { x.glow(); }
+fn inside(y: Cup) { #[other::more] trait Own {} y.glow(); }
+fn named() { <Lamp as Shine>::glow(); }
+";
+    let output = parse_in("2021", code);
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    let wanted = [
+        "glow MethodCall Method@3, ? doubt",
+        "glow MethodCall Method@4",
+        "glow MethodCall Method@7, ? doubt",
+        "glow MethodCall Method@7, ? doubt",
+        // `Far` is there for `Box<Lamp>` too, and comes before what is in the box.
+        "glow MethodCall Method@7, ? doubt",
+        "glow MethodCall Method@4, ? doubt",
+        "<Lamp as Shine>::glow Call ? doubt",
+    ];
+    assert_eq!(uses_of_parsed(&output, code, kinds), wanted);
+}
+
 /// An answer with an unknown in its reason is kept for all of the package, but the unknown belongs to the question.
 #[test]
 fn a_kept_reason_names_no_unknown_of_another_question() {
@@ -911,6 +947,26 @@ fn other(a: String, b: Pair<String, u8>, c: Pair<u8, Vec<String>>, d: Lamp) { (&
     // Open: what `Cup` is in the other build.
     assert_eq!(open.len(), 4);
     assert!(open.iter().all(|one| one.ends_with("? doubt")), "{open:?}");
+}
+
+/// The methods of an impl without a trait can be those of another type of this package, but not of one from elsewhere (E0116).
+#[test]
+fn an_impl_for_a_name_that_another_own_type_can_have_gives_it_methods() {
+    let text = "\
+pub mod a { pub struct Plain(u8); pub struct Other(u8); }
+#[cfg(by_script)] pub use a::Plain as Raw;
+#[cfg(not(by_script))] pub struct Raw(u8);
+impl Raw { pub fn go(&self) { self.go(); } }
+fn own(raw: Raw, plain: a::Plain) { raw.go(); plain.go(); }
+";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let uses = uses_of_parsed(&output, text, |kind| kind == UseKind::MethodCall);
+    let known = "go MethodCall Method@4";
+    let maybe = "go MethodCall Method@4, ? doubt";
+    assert_eq!(uses, [known, "go MethodCall ? doubt about a type", maybe]);
 }
 
 /// A `use` with the name comes before each `*`, also if nobody knows where it leads: a derive can have made `LampInfo`.

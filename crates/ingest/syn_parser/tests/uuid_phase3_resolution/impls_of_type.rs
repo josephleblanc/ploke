@@ -579,6 +579,29 @@ pub struct A4 where Has: Sync; pub struct A5 where Raw: Unpin; pub struct A6 whe
 #[cfg(not(by_script))] pub type Either = Lamp; unsafe impl Send for Either {}
 pub struct A0 where Raw: Send; pub struct A1 where Raw: Sync; pub struct A2 where *const u8: Send; pub struct A3 where u8: Send;";
     open_or(lib, &[None, no, no, yes]);
+    // Nightly Rust: an impl that says no never has `unsafe`.
+    let lib = "pub struct Raw(*const u8); pub struct Lamp; pub struct Desk; #[cfg(by_script)] pub type Either = Raw;
+#[cfg(not(by_script))] pub type Either = Lamp; impl !Send for Either {} impl !other::Mark for Desk {}
+pub struct A0 where Lamp: Send; pub struct A1 where Lamp: Sync; pub struct A2 where Desk: Sync; pub struct A3 where Vec<u8>: Send;";
+    open_or(lib, &[None, yes, None, yes]);
+}
+
+/// In another build, the name in the header can be that of another type of this package. What the build script switched off is
+/// not in the graph, so nobody knows which. It is none from elsewhere: only a type of the own package can have the impl (E0117).
+#[test]
+fn an_impl_for_a_name_that_another_own_type_can_have_leaves_that_open() {
+    let no = Some(false);
+    let lib = "pub mod a { pub struct Plain(*const u8); }
+#[cfg(by_script)] pub use a::Plain as Raw;
+#[cfg(not(by_script))] pub struct Raw(*const u8);
+unsafe impl Send for Raw {} impl Clone for Raw { fn clone(&self) -> Self { loop {} } }
+pub struct A0 where a::Plain: Send; pub struct A1 where a::Plain: Clone; pub struct A2 where Raw: Send; pub struct A3 where Raw: Clone;
+pub struct A4 where a::Plain: Copy; pub struct A5 where a::Plain: Sync; pub struct A6 where *const u8: Send;
+pub struct A7 where std::rc::Rc<u8>: Send;";
+    for other in ["use a::Plain as Raw", "use a::*", "type Raw = a::Plain"] {
+        let lib = lib.replace("use a::Plain as Raw", other);
+        open_or(&lib, &[None, None, None, None, no, no, no, no]);
+    }
 }
 
 /// Asks what `A0`, `A1` and so on ask for. `None`: ploke must not decide it. The build script of the package never ran.

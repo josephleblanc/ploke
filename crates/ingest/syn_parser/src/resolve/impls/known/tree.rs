@@ -41,7 +41,7 @@ pub(super) struct Module {
 }
 
 /// An item with the name that a module gives it. A name can stand for one in each namespace.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(in crate::resolve::impls) enum NamedItem {
     Module(StdId),
     Type(StdId),

@@ -574,12 +574,17 @@ impl Packages {
         package.expect("what leads to a package is dropped with it")
     }
 
-    pub(super) fn folder(&self, number: Number) -> PathBuf {
+    pub(crate) fn folder(&self, number: Number) -> PathBuf {
         self.get(number).source.folder.clone()
     }
 
     pub(crate) fn label(&self, number: Number) -> String {
         self.get(number).label()
+    }
+
+    /// Whether it is a finished download of Cargo.
+    pub(crate) fn is_download(&self, number: Number) -> bool {
+        self.get(number).source.is_final
     }
 
     pub(super) fn is_guess(&self, number: Number) -> bool {

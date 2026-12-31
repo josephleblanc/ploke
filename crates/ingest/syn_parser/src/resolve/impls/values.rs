@@ -114,12 +114,15 @@ impl<'a> Impls<'a> {
         let (of, variant) = known.variant_at(path)?;
         // Also if the path names an alias, such as `std::io::Result::Ok`
         let of = of.with_missing(args, Missing::Open)?;
-        let Ty::Item(TypeKey::Std(id), _) = &of else {
-            return None;
+        let is_own = match &of {
+            Ty::Item(TypeKey::Std(id), _) => {
+                let home = known.type_of(*id).std_path();
+                known.has_all_of(&of)
+                    || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant))
+            }
+            Ty::Item(TypeKey::Own(_), _) => true,
+            _ => false,
         };
-        let home = known.type_of(*id).std_path();
-        let is_own =
-            known.has_all_of(&of) || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant));
         is_own.then(|| (of, variant.to_string()))
     }
 

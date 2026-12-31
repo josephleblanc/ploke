@@ -4,25 +4,31 @@
 //! their source again. Only the libraries count, with the features and the system of the build.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
 use super::{
-    super::ty::{PackageId, StdId},
-    Known, Reach, Record, StdRecord,
+    super::{
+        lower::internal,
+        ty::{PackageId, StdId},
+    },
+    Index, Known, Reach, Record, StdRecord,
     index::ByHead,
     make::record_of_package,
-    tree::{Module, Tree},
+    stored::Ours,
+    tree::{Module, NamedItem, Tree},
 };
 use crate::{
     discovery::CrateContext,
     error::SynParserError,
     parser::{
-        KnownPackages, Unrecorded,
+        KnownPackages, ParsedCodeGraph, Unrecorded,
         expand::{Below, Number, Packages},
         visitor::read_package,
     },
+    resolve::module_tree::PathNormalize,
 };
 
 /// The records of the packages below the code of one workspace. Each is made when something first needs it, and stays.
@@ -45,7 +51,10 @@ pub struct NoRecord {
 
 struct Made {
     name: String,
+    folder: PathBuf,
     record: Arc<Record>,
+    /// Only of a package that is no download. The code itself can be this one.
+    nodes: Ours,
     reach: Arc<Reach>,
     /// Whether one of these has no record, or one with a macro call that is not expanded.
     has_gaps: bool,
@@ -67,17 +76,81 @@ impl PackageRecords {
         }
     }
 
-    /// What is known of all that the package can use, with its tests.
-    pub fn known_to(&mut self, context: &CrateContext) -> Result<StdRecord, SynParserError> {
+    /// What is known of all that the package in `graph` can use, with its tests.
+    pub fn known_to(&mut self, graph: &ParsedCodeGraph) -> Result<StdRecord, SynParserError> {
+        let context = graph.crate_context.as_ref();
+        let context = context.ok_or_else(|| internal("a package without a manifest"))?;
         let (names, has_gaps) = self.names_in(context, None)?;
         let mut known = self.known(names, has_gaps);
-        let itself = format!("{} {}", context.name, context.version);
-        let made = (1..).zip(&self.made);
-        let itself = made.filter(|(at, made)| {
-            made.name == itself && matches!(known.records.get(usize::from(*at)), Some(Some(_)))
-        });
-        known.itself = itself.map(|(at, _)| PackageId(at)).collect();
+        known.beside = self.beside(&known, graph, &context.root_path).map(Arc::new);
         Ok(StdRecord(known))
+    }
+
+    /// See [`Known::beside`]. `root`: the folder of the package in `graph`.
+    fn beside(&self, known: &Known, graph: &ParsedCodeGraph, root: &Path) -> Option<Known> {
+        let root = root.normalize();
+        let reached = known.reach.keys().copied();
+        let itself = reached.filter(|package| self.of(*package).folder == root);
+        let itself: BTreeSet<_> = itself.collect();
+        if itself.is_empty() {
+            return None;
+        }
+        // The IDs come from the place and the name of an item. So the graph has the same, whoever reads the package.
+        let own = Ours::of(graph, PackageId::STD);
+        let own: HashSet<_> = own.items.into_values().collect();
+        let mut ours = Ours::default();
+        let mut open = Vec::new();
+        for package in &itself {
+            let nodes = &self.of(*package).nodes;
+            let is_own =
+                |item: NamedItem| nodes.items.get(&item).is_some_and(|id| own.contains(id));
+            let items = nodes.items.iter().filter(|(_, id)| own.contains(id));
+            ours.items.extend(items.map(|(item, id)| (*item, *id)));
+            let types = nodes
+                .types
+                .iter()
+                .filter(|(at, _)| is_own(NamedItem::Type(**at)));
+            ours.types.extend(types.map(|(at, id)| (*at, *id)));
+            let traits = nodes
+                .traits
+                .iter()
+                .filter(|(at, _)| is_own(NamedItem::Trait(**at)));
+            ours.traits.extend(traits.map(|(at, id)| (*at, *id)));
+            if nodes.items.values().any(|id| !own.contains(id)) {
+                open.push(*package);
+            }
+        }
+
+        let ours = Arc::new(ours);
+        let mut beside = known.clone();
+        beside.itself = open;
+        beside.by_trait.clear();
+        for (package, reach) in &known.reach {
+            let place = &mut beside.records[package.0 as usize];
+            let record = place.as_ref().expect("what is reached has a record");
+            if !reach.packages.is_disjoint(&itself) {
+                let own = record.with_ours(&ours);
+                let mut own = own.expect("the record of a package is made from bytes");
+                if itself.contains(package) {
+                    // The graph has these impls.
+                    own.index = Index::default();
+                }
+                *place = Some(Arc::new(own));
+            }
+        }
+        for package in known.reach.keys() {
+            let record = beside.records[package.0 as usize].clone();
+            let record = record.expect("what is reached has a record");
+            for (of_trait, at) in &record.index.traits {
+                let all = match ours.traits.get(of_trait) {
+                    Some(own) => beside.by_own_trait.entry(*own).or_default(),
+                    None => beside.by_trait.entry(*of_trait).or_default(),
+                };
+                all.extend(&record.index.impls[*at]);
+            }
+        }
+        beside.ours = Some(ours);
+        Some(beside)
     }
 
     /// The packages that are named somewhere and have no record.
@@ -144,6 +217,7 @@ impl PackageRecords {
         let has_gaps = known.has_gaps;
         let place = u16::try_from(self.made.len() + 1);
         let package = PackageId(place.map_err(|_| too_many())?);
+        let mut nodes = Ours::default();
         let record = match output {
             None => Ok(only_macros(package)),
             Some(Err(error)) => Err(refused(error)),
@@ -151,6 +225,9 @@ impl PackageRecords {
                 let graph = output.merged_graph.as_ref();
                 let graph = graph.expect("a package that is read has a graph");
                 let record = record_of_package((graph, &output.module_trees), &known, package)?;
+                if !self.packages.is_download(number) {
+                    nodes = Ours::of(graph, package);
+                }
                 let (bytes, packages) = record.to_bytes(package)?;
                 Ok(Record::from_bytes(bytes, packages))
             }
@@ -161,7 +238,9 @@ impl PackageRecords {
             self.made.push(Made {
                 has_gaps,
                 name: self.packages.label(number),
+                folder: self.packages.folder(number),
                 record: Arc::new(record),
+                nodes,
                 reach: Arc::new(Reach { packages, is_open }),
             });
             package
