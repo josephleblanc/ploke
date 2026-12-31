@@ -990,6 +990,11 @@ impl OpenFile {
         self.state.code_graph.macro_calls[call].outcome = outcome;
     }
 
+    /// All calls in the brackets are of macros of `std`.
+    pub(in crate::parser) fn set_without_impl(&mut self, call: usize) {
+        self.state.code_graph.macro_calls[call].has_impl = false;
+    }
+
     /// See [`attribute_processing::is_standard_macro`].
     pub(in crate::parser) fn is_standard_attribute(&self, call: usize) -> bool {
         let call = &self.state.code_graph.macro_calls[call];

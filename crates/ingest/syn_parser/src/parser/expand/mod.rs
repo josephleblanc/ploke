@@ -43,6 +43,7 @@ use super::nodes::{
 };
 use super::visitor::{MadePlace, OpenFile, visit_made_items, with_texts};
 use crate::discovery::{CrateContext, TargetKind};
+use crate::parser::code::lower::calls_without_impl;
 use crate::parser::graph::CodeGraph;
 use crate::parser::std_source::has_same_names;
 use crate::resolve::ModuleTreeError;
@@ -263,7 +264,7 @@ pub(crate) enum CallKind {
         path_start: usize,
         argument: Range<usize>,
         in_extern_block: bool,
-        /// See [`MacroCall::has_impl`].
+        /// Whether `impl` or another call stands in the brackets. What the calls mean is only known later.
         has_impl: bool,
     },
     /// `#[name]` on an item.
@@ -531,6 +532,8 @@ struct Walk {
     has_given_up: bool,
     /// The calls that this walk has looked up by path, with what was found then.
     asked: Vec<(usize, Question, Option<Meant>)>,
+    /// The calls of macros of `std` with other calls in their brackets, and what these are.
+    inner: Vec<(usize, Vec<Question>)>,
     /// The scopes and places around this one.
     around: Vec<(Scope, Place)>,
     /// The walk through the file that has the `mod` line.
@@ -1054,6 +1057,7 @@ impl<'a> Expansion<'a> {
             uses_in_text,
             has_given_up: false,
             asked: Vec::new(),
+            inner: Vec::new(),
             next: 0,
             is_first: !steps.has_walk,
             builds: mount.builds,
@@ -1161,6 +1165,18 @@ impl<'a> Expansion<'a> {
                 Answer::Needs(needed) => self.read(needed),
             };
         }
+    }
+
+    /// Whether the call is known to be of a macro of `std` that makes nothing out of a file or by a condition.
+    fn is_of_std(&self, question: &Question) -> bool {
+        let found = self.meaning_at_end(question);
+        let found = found.or_else(|| self.names.fallback(self.rules.packages, question));
+        matches!(
+            found,
+            Some(Meant::Elsewhere(
+                Elsewhere::Standard(_) | Elsewhere::StandardMacro { .. }
+            ))
+        )
     }
 
     /// Reads the packages that these names lead to, all together, so that it is done in parallel.
@@ -1287,6 +1303,11 @@ impl<'a> Expansion<'a> {
                     _ => continue,
                 };
                 file.set_outcome(*call, outcome);
+            }
+            for (call, questions) in &walk.inner {
+                if questions.iter().all(|question| self.is_of_std(question)) {
+                    open[walk.file].set_without_impl(*call);
+                }
             }
         }
         for ((file, steps), mut no_macros) in open.iter_mut().zip(self.steps).zip(no_macros) {
@@ -1660,6 +1681,10 @@ impl Walk {
                 Ok(Meant::BuiltIn(_) | Meant::Elsewhere(_)) => {}
             }
         }
+        let inner = match &meant {
+            Err(CallGap::OtherPackage(_)) => self.calls_inside(&call, &question),
+            _ => None,
+        };
         let made = match meant {
             Ok(Meant::BuiltIn(built_in)) => {
                 let made = match built_in {
@@ -1702,6 +1727,7 @@ impl Walk {
             Ok(expanded) => expanded,
             Err(gap) => {
                 file.set_outcome(index, CallOutcome::Gap(gap));
+                self.inner.extend(inner);
                 return None;
             }
         };
@@ -1713,6 +1739,34 @@ impl Walk {
             builds,
             found,
         }))
+    }
+
+    /// The calls in the brackets of this one. `None` if there are none, if `impl` stands there too, or if one is of a macro in
+    /// the text above.
+    fn calls_inside(&self, call: &Call, question: &Question) -> Option<(usize, Vec<Question>)> {
+        let text = call.source.text(call.argument.clone());
+        let calls = calls_without_impl(text.parse().ok()?)?;
+        let questions = calls.into_iter().map(|(mut path, start)| {
+            let home = match &call.source {
+                Source::File(_) => None,
+                Source::Made(made) => made.crate_at(call.argument.start + start),
+            };
+            if home.is_some() {
+                path.retain(|name| !name.is_empty());
+                match path.len() {
+                    1 => path.insert(0, "$crate".to_string()),
+                    _ => path[0] = "$crate".to_string(),
+                }
+            }
+            let inner = Question {
+                path,
+                home,
+                ..question.clone()
+            };
+            self.in_text(&inner).is_none().then_some(inner)
+        });
+        let questions: Vec<_> = questions.collect::<Option<_>>()?;
+        (!questions.is_empty()).then_some((call.index, questions))
     }
 
     /// The file that a call includes. `None` if a package that is only read for its macros has none in there.

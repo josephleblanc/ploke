@@ -74,6 +74,13 @@ fn a_hidden_impl_can_come_first() {
         // Nobody knows what this makes.
         "fn a() { http::make!(Lamp); }",
         "const _: () = { debug_assert_eq!(http::make!(Lamp), 1); };",
+        "thread_local! { static A: Vec<u8> = vec![{ impl Lamp { pub fn go(&self) {} } 1 }]; }",
+        "thread_local! { static A: Vec<u8> = vec![http::make!(Lamp)]; }",
+        "thread_local! { static A: Vec<u8> = vec![absent!(Lamp)]; }",
+        // Not the `vec!` of `std`.
+        "macro_rules! vec { ($t:ty) => {{ impl $t { pub fn go(&self) {} } 1 }} } thread_local! { static A: u8 = vec![Lamp]; }",
+        "use http::vec; thread_local! { static A: u8 = vec![Lamp]; }",
+        "thread_local! { static A: u8 = include!(\"other.rs\"); }",
         "fn a(_: [u8; { impl Lamp { pub fn go(&self) {} } 1 }]) {}",
         "enum Own { A = http::make!(Lamp) }",
         // The visitor makes a node for some of these, which is as good.
@@ -124,6 +131,8 @@ fn what_stays_in_the_code_changes_nothing_outside() {
         // Its rules are not known, but it makes no impl.
         "fn a() { thread_local! { static A: u8 = const { 1 }; } }",
         "thread_local! { static A: u8 = const { 1 }; }",
+        "thread_local! { static A: Vec<String> = vec![format!(\"{}\", ::std::concat!(\"a\"))]; }",
+        "macro_rules! make { () => { thread_local! { static A: Vec<u8> = vec![1]; } } } make!();",
         "const _: () = { if 1 > 4 { unimplemented!() } };",
         "const _: () = { debug_assert_eq!(1, 1); assert!(1 < 4, \"text\"); todo!(); };",
         "const _: () = assert!(1 < 4);",
