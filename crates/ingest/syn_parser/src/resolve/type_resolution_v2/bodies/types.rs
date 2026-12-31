@@ -755,6 +755,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                             false => Expected::Hint(inner),
                         }
                     }
+                    Some(Kind::Unknown(_)) => {
+                        Expected::Is(self.hole_like(around.expect("it has a kind")))
+                    }
                     _ => Expected::Nothing,
                 };
                 let of = self.expr(*of, inner)?;

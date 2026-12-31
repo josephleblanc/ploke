@@ -1046,6 +1046,7 @@ fn other() -> Box<Node<u8>> { let all = Vec::new(); let own = boxed(Node { of: n
         ("other", "new()", "u8"),
     ];
     check_types(text, &expected);
+}
 
 /// `serde` can have a type with the name `usize`, so nobody knows what is written there. It is not a `_`, which takes the type
 /// that it is given.
@@ -1065,4 +1066,34 @@ fn go() { let at = inside::at(); let own = at as usize; let new: usize = 1; let 
         known("any"),
     ];
     assert_eq!(with_types(text), wanted);
+}
+
+/// A block whose value never comes gives what is asked for, or what the other arms give (`check_expr_block` in
+/// `rustc_hir_typeck/src/fn_ctxt/checks.rs`). One that has no value is `!`.
+#[test]
+fn a_block_that_ends_with_a_way_out_has_the_type_of_its_place() {
+    let text = "\
+fn go(all: Option<u8>) -> Result<(), u8> {
+    let own = match all { Some(at) => at, _ => { return Err(1) } };
+    let new = if own > 1 { own } else { return Err(2); };
+    Ok(())
+}";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "{ return Err(1) }"), ["u8"]);
+    assert_eq!(types_of(&output, text, "{ return Err(2); }"), ["!"]);
+}
+
+/// Where nobody knows what a call takes, its arguments can be converted inside of a `&` too.
+#[test]
+fn what_is_in_an_argument_of_an_unknown_call_is_open() {
+    let text = "\
+struct Table { name: String }
+fn go(stored: serde::Stored, table: Table) { stored.add(&[&table.name]); let own = &[&table.name]; }";
+    let output = parse_in("2021", text);
+    let found = types_of(&output, text, "[&table.name]");
+    let [open, own] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(open.contains('?'), "{open}");
+    assert_eq!(own, "[&String; 1]");
 }
