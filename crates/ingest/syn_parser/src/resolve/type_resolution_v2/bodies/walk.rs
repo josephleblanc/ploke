@@ -2,6 +2,8 @@
 //!
 //! Each `match` names every kind of part, so that a new one cannot be forgotten.
 
+use ploke_mbe::BuiltinDerive;
+
 use super::names::{Leads, Meaning, Names, Rib, Scope, Site, UNREAD};
 use super::types::{self, CodeStart, CodeTypes, Meant};
 use super::*;

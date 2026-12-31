@@ -1262,6 +1262,12 @@ impl<'a> Expansion<'a> {
         if self.rules.as_dependency.is_none() {
             let helpers = self.expand_derives(open);
             no_macros = self.resolve_attributes(open, &helpers);
+            let mut unread = open.iter().zip(&no_macros).flat_map(|(file, no_macros)| {
+                let calls = file.state.code_graph.macro_calls.iter().enumerate();
+                calls
+                    .filter(|(index, call)| !no_macros.contains_key(index) && call.can_make_items())
+            });
+            self.names.has_unread = unread.next().is_some();
             self.expand_bodies(open);
         }
         for walk in &self.walks {

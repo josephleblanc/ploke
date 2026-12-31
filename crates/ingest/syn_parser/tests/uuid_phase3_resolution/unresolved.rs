@@ -279,11 +279,12 @@ use gaps::Third;
 pub struct Uses { a: ty_macro!(u8), b: ::other_crate::Fourth }
 pub fn takes<T: ::std::fmt::Display>(items: impl Iterator<Item: Missing + Clone>) {}
 "#;
+    // The macro can make each name that this module does not define, and `use crate::made::*` brings it here.
     let expected = [
         ("::other_crate::Fourth", "other crate"),
-        ("Clone", "other crate"),
-        ("Iterator", "other crate"),
-        ("Missing", "glob?"),
+        ("Clone", "macro?"),
+        ("Iterator", "macro?"),
+        ("Missing", "macro?"),
         ("::std::fmt::Display", "other crate"),
         ("ty_macro!", "macro"),
         ("use ::other_crate::First", "other crate"),
@@ -293,8 +294,20 @@ pub fn takes<T: ::std::fmt::Display>(items: impl Iterator<Item: Missing + Clone>
         ("use only_unix::Second", "other crate"),
     ];
     let expected = expected.map(|(path, cause)| (path.to_string(), cause));
+    let mut expected = BTreeMap::from(expected);
     let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
-    assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));
+    assert_eq!(causes(&graph, &tree), expected);
+
+    let lib = lib.replace("make!();", "");
+    let sure = [
+        ("Clone", "other crate"),
+        ("Iterator", "other crate"),
+        ("Missing", "glob?"),
+    ];
+    expected.extend(sure.map(|(path, cause)| (path.to_string(), cause)));
+    expected.remove("use crate::made");
+    let (graph, tree) = parse("2021", &[("lib.rs", &lib)]);
+    assert_eq!(causes(&graph, &tree), expected);
 }
 
 #[test]
@@ -423,20 +436,25 @@ fn a_glob_reads_a_module_mounted_with_a_path_attribute() {
     assert_eq!(causes(&graph, &tree), BTreeMap::new());
 }
 
-/// Else no wrong name in a module with an `#[instrument]` would be told. A block that is not in the graph is an excuse.
+/// An attribute macro gives any items instead of its one. The attributes and derives of the language do not.
 #[test]
-fn an_attribute_on_a_known_item_excuses_no_name() {
+fn only_an_unread_attribute_excuses_a_name() {
     let lib = r#"
 mod plain { #[other_crate::wrap] pub fn act() {} pub struct Real; }
 mod block { #[other_crate::wrap] extern "C" { fn act(); } }
+mod known { #[inline] pub fn act() {} #[derive(Clone)] pub struct Real; }
 use plain::{Real, Absent};
 use block::Hidden;
+use known::Missing;
 "#;
     let (graph, tree) = parse("2021", &[("lib.rs", lib)]);
-    assert_eq!(graph.macro_calls().len(), 2);
+    assert_eq!(graph.macro_calls().len(), 3);
     let expected = [
+        // Of the derive.
+        ("::core::clone::Clone", "other crate"),
         ("use block::Hidden", "macro?"),
-        ("use plain::Absent", "not found"),
+        ("use known::Missing", "not found"),
+        ("use plain::Absent", "macro?"),
     ];
     let expected = expected.map(|(path, cause)| (path.to_string(), cause));
     assert_eq!(causes(&graph, &tree), BTreeMap::from(expected));
@@ -473,7 +491,8 @@ pub mod hidden { use super::*; other_crate::make!(); pub fn made(_: std::fmt::Wr
             ("Same", "other crate", 0),
             ("fmt::Error", "other crate", 0),
             ("fmt::Result", "other crate", 0),
-            ("std::fmt::Write", "other crate", 0),
+            // The macro can make a `mod std`.
+            ("std::fmt::Write", "macro?", 0),
         ];
         let expected = expected.map(|(name, cause, outside)| (name.to_string(), cause, outside));
         assert_eq!(found, expected, "{edition}");

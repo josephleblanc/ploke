@@ -616,6 +616,8 @@ pub(crate) struct Names {
     leads_outside: bool,
     /// In edition 2015 the path of a `use` starts at the root. By target.
     uses_start_at_root: Vec<bool>,
+    /// Whether a macro of the package is not read. It can make macros of any name, also where a `use` leads.
+    pub(super) has_unread: bool,
     /// Grows with each name.
     pub(super) version: usize,
 }
@@ -681,6 +683,7 @@ impl Names {
             uses_start_at_root: editions
                 .map(|edition| edition == cargo_toml::Edition::E2015)
                 .collect(),
+            has_unread: false,
             version: 0,
         }
     }
@@ -918,6 +921,27 @@ impl Names {
         match search.missing.take() {
             Some(why) if found.is_none() => search.answer(Some(Meant::Elsewhere(why))),
             _ => search.answer(found),
+        }
+    }
+
+    /// Whether a macro that is not read can make what this name means, if nothing else is found for it: a `use` names it, and
+    /// what it leads to has no macro of the name. Without a `use` rustc refuses the made one (E0659).
+    pub(super) fn can_be_made(&self, question: &Question) -> bool {
+        let [name] = &question.path[..] else {
+            return false;
+        };
+        let mut module = question.module.clone();
+        loop {
+            let contents = self.targets[module.target].get(&module.path);
+            let lines = contents.and_then(|contents| contents.imports.get(plain(name)));
+            let mut lines = lines.into_iter().flatten();
+            if self.has_unread && lines.any(|line| line.value.kind == Leaf::Name) {
+                return true;
+            }
+            if !module.is_block() {
+                return false;
+            }
+            module.path.pop();
         }
     }
 

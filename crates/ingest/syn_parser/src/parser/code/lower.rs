@@ -5,7 +5,7 @@
 use ploke_mbe::DerivePath;
 use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use syn::spanned::Spanned as _;
 use syn::visit::Visit;
 
@@ -1705,7 +1705,6 @@ fn end_of_path(path: &syn::Path) -> Span {
     }
 }
 
-/// None for syntax that `syn` does not read, whose attributes are part of it.
 /// Those of an item that a block can have.
 fn attributes_of_item(item: &syn::Item) -> &[syn::Attribute] {
     match item {
@@ -1729,6 +1728,7 @@ fn attributes_of_item(item: &syn::Item) -> &[syn::Attribute] {
     }
 }
 
+/// None for syntax that `syn` does not read, whose attributes are part of it.
 fn attributes_of(code: &syn::Expr) -> &[syn::Attribute] {
     macro_rules! attributes {
         ($($kind:ident)+) => {

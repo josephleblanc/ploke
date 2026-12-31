@@ -250,12 +250,9 @@ fn a_block_has_its_items_and_imports() {
         ("extern", None),
     ];
     assert_eq!(items.collect::<Vec<_>>(), wanted);
-    let made: Vec<_> = block
-        .made_names
-        .iter()
-        .map(|name| tree.text(*name))
-        .collect();
-    assert_eq!(made, ["fn", "n"]);
+    // `m!` can make any name, not only those in its words.
+    assert!(block.has_open_call);
+    assert!(!block.has_open_item);
 }
 
 /// Else a call through one of them could never be followed.

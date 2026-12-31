@@ -733,6 +733,9 @@ impl<'a> Body<'a> {
             let found = match self.names.find(self.packages, &question) {
                 Answer::Found(found) => Some(found),
                 Answer::Needs(needed) => return Err(Stop::Needs(needed)),
+                Answer::Unknown if self.names.can_be_made(&question) => {
+                    return Ok(Some(Meaning::Not(NotExpanded::Unsure)));
+                }
                 Answer::Unknown => self.names.fallback(self.packages, &question),
             };
             Ok(match found {
@@ -826,6 +829,10 @@ impl<'a> Body<'a> {
                     Some(found) => return Ok(Some(found)),
                     // `use name as other;` of a macro above it
                     None if full.len() == 1 => return Err(NotExpanded::Unsure.into()),
+                    // As [`Names::can_be_made`], in a block
+                    None if import.name.is_some() && self.names.has_unread => {
+                        return Err(NotExpanded::Unsure.into());
+                    }
                     None => {}
                 }
             }

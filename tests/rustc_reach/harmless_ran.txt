@@ -27,3 +27,5 @@ imported_name_is_no_trait	-	Cli::parse; door; main; start
 quiet_only_a_lifetime	-	door; main; start; start::of::<u8>
 quiet_number_taken_elsewhere	-	add; door; main; start
 quiet_known_attributes	-	<L as std::default::Default>::default; L::start; go; main
+quiet_own_name_beside_a_macro	-	door; go; main; start
+quiet_name_of_a_use_beside_a_macro	-	door; main; q::go; start

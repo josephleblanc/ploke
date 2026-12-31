@@ -721,7 +721,13 @@ impl http::Shine for Lamp { fn shine(&self) {} }";
     assert_eq!(can_run(&made, "d"), "pub trait Made");
     // An attribute that is not expanded can add to its impl.
     let made = made.replace("impl Made for", "#[http::more] impl Made for");
-    assert_eq!(can_run(&made, "d"), "pub trait Made, above, macro call");
+    let maybe = |path: &str| format!("trait without one path: Some((\"{path}\", \"macro?\", []))");
+    // It can also make traits with the names of those that are not defined here.
+    let others = ["Clone", "std::fmt::Write", "http::Shine"].map(maybe);
+    assert_eq!(
+        can_run(&made, "d"),
+        format!("pub trait Made, above, macro call, {}", others.join(", "))
+    );
 }
 
 /// `a, b of C, D`: types and traits, and `?` with a reason if there can be more.

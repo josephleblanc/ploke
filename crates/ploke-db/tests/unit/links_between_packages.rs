@@ -1226,9 +1226,8 @@ trait Quick = Send;
     let names = possible_users(&db, "struct crate::Target");
     let user =
         |place: &str, cause: LinkGap| format!("base 0.1.0 {{Signature}} function {place}: {cause}");
-    let by_glob = LinkGap::MaybeFromGlob(String::new());
     let expected = [
-        user("crate::by_macro::first", by_glob),
+        user("crate::by_macro::first", LinkGap::MaybeFromMacro),
         user("crate::third", LinkGap::MaybeFromMacro),
     ];
     assert_eq!(names, expected.into());

@@ -1977,9 +1977,9 @@ mod tests {
     #[test]
     fn a_signature_under_an_attribute_says_nothing() {
         let app = "#[ext::odd] fn one() -> u8 { 1 } #[ext::odd] mod m { pub fn two() -> u8 { 1 } pub const THREE: u8 = 1; }
-            #[inline] fn four() -> u8 { 1 } #[allow(unused)] mod n { pub fn five() -> u8 { 1 } }
+            mod k { #[inline] pub fn four() -> u8 { 1 } } #[allow(unused)] mod n { pub fn five() -> u8 { 1 } }
             fn open_one() -> bool { one() == 1 } fn open_two() -> bool { m::two() == 1 } fn open_three() -> bool { m::THREE == 1 }
-            fn quiet_four() -> bool { four() == 1 } fn quiet_five() -> bool { n::five() == 1 }";
+            fn quiet_four() -> bool { k::four() == 1 } fn quiet_five() -> bool { n::five() == 1 }";
         let (facts, _) = facts_of("[tasks]\nelsewhere::go", &[], app).expect("the facts");
         let asked = facts.pieces.iter().filter_map(|piece| {
             let name = piece.path.rsplit("::").next()?;

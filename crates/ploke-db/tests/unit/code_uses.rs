@@ -59,7 +59,7 @@ pub fn of_types(mode: Mode) -> u8 {
     Shine::shine(&1);
     match mode { Mode::Off => light::MAX, Mode::Dim(at) => Mode::TOP }
 }
-pub fn unknown() { Lamp::default(); serde::call(); std::mem::drop(1); unknown!(); }
+pub fn unknown() { Lamp::default(); serde::call(); std::mem::drop(1); let _ = unknown!(); }
 mod globs {
     use core_lib::prelude::*;
     pub fn by_glob() { glow(); let mode = Mode::Dim(MAX); drop(mode); }

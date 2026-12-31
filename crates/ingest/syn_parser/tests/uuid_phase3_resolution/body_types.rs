@@ -850,12 +850,12 @@ fn go() { let known = unit(Lamp(Own)); let open = new(); let late = unit(Lamp(op
 #[test]
 fn what_an_item_under_an_attribute_macro_says_is_open() {
     let cases = [
-        ("alias", "@ type L = Lamp;", "None::<L>", "Option<Lamp>"),
+        ("alias", "@ type L = Lamp;", "any::<L>()", "Lamp"),
         (
             "around",
             "@ mod m { pub type L = crate::Lamp; }",
-            "None::<m::L>",
-            "Option<Lamp>",
+            "any::<m::L>()",
+            "Lamp",
         ),
         ("function", "@ fn f() -> Lamp { Lamp }", "f()", "Lamp"),
         ("no output", "@ fn f() {}", "f()", "()"),
@@ -901,14 +901,14 @@ fn what_an_item_under_an_attribute_macro_says_is_open() {
         (
             "type of an impl",
             "trait Tr { type Out; } @ impl Tr for Lamp { type Out = Lamp; }",
-            "None::<<Lamp as Tr>::Out>",
-            "Option<Lamp>",
+            "any::<<Lamp as Tr>::Out>()",
+            "Lamp",
         ),
         (
             "own type",
             "trait Tr { type Out; } impl Tr for Lamp { @ type Out = Lamp; }",
-            "None::<<Lamp as Tr>::Out>",
-            "Option<Lamp>",
+            "any::<<Lamp as Tr>::Out>()",
+            "Lamp",
         ),
         (
             "trait",
@@ -928,7 +928,7 @@ fn what_an_item_under_an_attribute_macro_says_is_open() {
             let (_, ty) = found.iter().find(|(name, _)| name == "a").expect("`a`");
             let is_right = match attribute {
                 "" => ty.replace("names::", "") == known,
-                _ => ty.starts_with("? doubt"),
+                _ => ty.starts_with("? "),
             };
             if !is_right {
                 wrong.push(format!("{name} {attribute}: {ty}"));

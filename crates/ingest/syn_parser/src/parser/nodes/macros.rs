@@ -151,6 +151,14 @@ impl MacroCall {
             CallPlace::Type { owner, .. } => owner.into(),
         }
     }
+
+    /// Whether it is not expanded and can make items and imports of any name. A derive of the language makes nothing with a
+    /// name, also when it fails.
+    pub fn can_make_items(&self) -> bool {
+        let is_open =
+            matches!(&self.outcome, CallOutcome::Gap(gap) if !matches!(gap, CallGap::Derive(_)));
+        is_open && !matches!(self.place, CallPlace::Type { .. })
+    }
 }
 
 /// The `macro_rules!` that a call uses.

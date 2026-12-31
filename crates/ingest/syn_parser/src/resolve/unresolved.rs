@@ -12,10 +12,10 @@ use crate::parser::{
     ParsedCodeGraph,
     graph::{GraphAccess, GraphNode},
     nodes::{
-        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, AttributeInputId, CallGap, CallOutcome,
-        CallPlace, EnumNode, EnumNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode,
-        ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId,
-        MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
+        AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, AttributeInputId, CallPlace, EnumNode,
+        EnumNodeId, GenericParamNodeId, GenericParamOwnerId, ImplNode, ImplNodeId, ImportKind,
+        ImportNode, ImportNodeId, InitializerId, ItemSpan, MacroCallNodeId, MacroCallOwner,
+        MacroKind, MacroNode, MacroNodeId, MacroTypeId, ModuleKind, ModuleNodeId,
         OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode, TraitNodeId, TraitRefId,
         TypeDefNode, VariantNode, VariantNodeId,
     },
@@ -322,13 +322,8 @@ impl<'a> GraphIndex<'a> {
         let macro_rules = graph.macros().iter();
         let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
         let (mut with_macros, mut replaced) = (FxHashSet::default(), FxHashSet::default());
-        for call in graph.macro_calls() {
-            // A derive of the language makes nothing with a name, also when it fails.
-            match &call.outcome {
-                CallOutcome::Gap(CallGap::Derive(_)) => continue,
-                CallOutcome::Gap(_) => {}
-                _ => continue,
-            }
+        let calls = graph.macro_calls().iter();
+        for call in calls.filter(|call| call.can_make_items()) {
             let owner = match call.place {
                 CallPlace::Items(owner) | CallPlace::Derive { owner, .. } => owner,
                 CallPlace::Attribute { owner, on, .. } => {

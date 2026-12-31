@@ -404,16 +404,27 @@ fn what_is_not_read() {
         answer(&format!("{copied} pub fn ask(x: Lamp<String>) {{}}")),
         format!(" | {gas}")
     );
-    for (code, expected) in [
-        // There is only one `Drop`, so no macro call can make another.
-        ("pub struct Lamp; other::make!(Lamp);", "Lamp"),
-        ("#[other::make] pub struct Lamp;", "Lamp | macro call"),
+    let sure = lamp.replace("Drop for", "::std::ops::Drop for");
+    let maybe = "trait without one path: Some((\"Drop\", \"macro?\", []))";
+    for (code, expected, short) in [
+        // There is only one `Drop`, so no macro call can make another. But it can make a trait that is called so.
+        (
+            "pub struct Lamp; other::make!(Lamp);",
+            "Lamp",
+            format!("Lamp | {maybe}, macro call"),
+        ),
+        (
+            "#[other::make] pub struct Lamp;",
+            "Lamp | macro call",
+            format!("Lamp | {maybe}, macro call"),
+        ),
     ] {
         assert_eq!(
-            answer(&format!("{code}\n{lamp}\n{ask}")),
+            answer(&format!("{code}\n{sure}\n{ask}")),
             expected,
             "{code}"
         );
+        assert_eq!(answer(&format!("{code}\n{lamp}\n{ask}")), short, "{code}");
     }
     // The same trait by a name of another package, which only the method shows.
     let renamed =

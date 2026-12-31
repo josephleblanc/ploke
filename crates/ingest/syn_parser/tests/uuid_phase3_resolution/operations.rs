@@ -550,21 +550,22 @@ fn what_is_not_read_is_a_gap() {
         assert!(own_ty.contains(ty), "{lib}\n{answer}");
     };
     let lamp = "pub struct Lamp;";
-    // The macro can have the impl.
+    // The macro can have the impl. It stands in another module, where it makes no names for `ask`.
+    let far = "mod far { http::make!(crate::Lamp); }";
     has(
-        &format!("{lamp} http::make!(Lamp); pub fn ask(a: Lamp, b: u8) {{}}"),
+        &format!("{lamp} {far} pub fn ask(a: Lamp, b: u8) {{}}"),
         "a + b",
         "? macro call",
         "? macro call",
     );
     has(
-        &format!("{lamp} http::make!(Lamp); pub fn ask(a: u8, b: Lamp) {{}}"),
+        &format!("{lamp} {far} pub fn ask(a: u8, b: Lamp) {{}}"),
         "a + b",
         "? macro call",
         "? macro call",
     );
     has(
-        &format!("{lamp} http::make!(Lamp); pub fn ask(a: Lamp) {{}}"),
+        &format!("{lamp} {far} pub fn ask(a: Lamp) {{}}"),
         "&*a",
         "? macro call",
         "? macro call",
@@ -575,17 +576,24 @@ fn what_is_not_read_is_a_gap() {
         "? macro call",
         "? macro call",
     );
+    // Here it can also make a type `u8`.
+    has(
+        "pub struct Lamp; http::make!(Lamp); pub fn ask(a: Lamp, b: u8) {}",
+        "a + b",
+        "? name u8 (macro?)",
+        "? name u8 (macro?)",
+    );
     let add = "impl std::ops::Add<&str> for Lamp { type Output = u8; fn add(self, _: &str) -> u8 { ran(\"Lamp+str\"); 0 } }";
     // The one impl that is known fits only if the macro has none.
     has(
-        &format!("{lamp} {add} http::make!(Lamp); pub fn ask(a: Lamp, b: &'static String) {{}}"),
+        &format!("{lamp} {add} {far} pub fn ask(a: Lamp, b: &'static String) {{}}"),
         "a + b",
         "Lamp+str, ? macro call",
         "? macro call",
     );
     // But a second impl for the same types is not possible.
     has(
-        &format!("{lamp} {add} http::make!(Lamp); pub fn ask(a: Lamp, b: &'static str) {{}}"),
+        &format!("{lamp} {add} {far} pub fn ask(a: Lamp, b: &'static str) {{}}"),
         "a + b",
         "Lamp+str",
         "u8",

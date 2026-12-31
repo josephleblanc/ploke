@@ -224,6 +224,7 @@ cases! {
     dyn_in_static Open["a value that other code can put in a static: V"]
     own_dyn_in_static InList
     function_in_static Open["a value that other code can put in a static: H"]
-    derive_in_body Open["a macro call that is not expanded: ext::Go"]
+    /// The derive can also make another `g`.
+    derive_in_body Open["a macro call that is not expanded: ext::Go", "a name that a macro may make: g"]
 
 }

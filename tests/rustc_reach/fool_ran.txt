@@ -121,3 +121,23 @@ derive_that_makes_its_drop	door	<S as std::ops::Drop>::drop; door; main; start
 derive_that_hides_a_trait_elsewhere	door	S::go; door; main; start
 attribute_on_an_extern_crate	door	main; start
 attribute_around_an_alias_of_the_library	door	main; start
+made_struct_adds_glob_name	door	door; go; main; start
+made_fn_adds_glob_name	door	door; go; main; start
+made_glob_by_call	door	door; go; main; start
+made_prelude_ctor_by_struct	door	door; m::Some; m::start; main
+made_prelude_ctor_by_fn	door	door; m::Some; m::start; main
+made_number_by_struct	door	<G as std::cmp::PartialEq<i32>>::eq; door; m::L::start; main
+made_number_by_call	door	<G as std::cmp::PartialEq<i32>>::eq; door; m::L::start; main
+made_derive_adds_glob_name	door	door; go; main; start
+made_glob_of_a_glob	door	door; main; p::go; start
+made_path_into_module	door	door; main; p::go; start
+made_use_of_self_path	door	door; go; main; n::start
+made_use_self_name	door	door; go; main; start
+made_const_block	door	C::go; C::start; door; main
+made_type_of_glob	door	L::go; door; main; start
+made_variant_of_glob	door	door; go; main; start
+made_item_other_space	door	door; go; main; start
+made_glob_beside_named	door	door; main; p::go; start
+made_renamed_through_glob	door	door; m::Some; main; start
+made_std_macro_of_a_use	door	door; main; start
+made_std_macro_of_a_use_in_code	door	door; main; start

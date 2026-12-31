@@ -20,7 +20,7 @@ pub fn go(lamp: Lamp) -> u8 {
     let mode = Mode::Off;
     let other = Lamp::new();
     absent::call();
-    unknown!();
+    let _ = unknown!();
     std::mem::drop(TOP);
     TOP
 }
@@ -151,7 +151,7 @@ fn code_has_rows_that_follow_its_changes() {
     assert_eq!(users(&db), wanted_users[..3]);
     assert_eq!(gaps(&db), wanted_gaps);
 
-    store(&db, folder.path(), &TEXT.replace("unknown!();", ""));
+    store(&db, folder.path(), &TEXT.replace("let _ = unknown!();", ""));
     let wanted_gaps = [
         "Function Call Name not found absent::call",
         // `Lamp` has no `glow` now, so what comes after it has no type.
@@ -160,4 +160,18 @@ fn code_has_rows_that_follow_its_changes() {
         "Function MethodCall NoSuchItem null glow",
     ];
     assert_eq!(gaps(&db), wanted_gaps);
+
+    // As a statement it can also make items, and these hide whatever comes from outside of the block.
+    store(&db, folder.path(), &TEXT.replace("let _ = unknown!();", "unknown!();"));
+    let made = |line: &String| line.contains("MaybeMade");
+    let wanted_made = [
+        "Function Call MaybeMade null Lamp::new",
+        "Function Call MaybeMade null absent::call",
+        "Function Call MaybeMade null std::mem::drop",
+        "Function Value MaybeMade null Mode::Off",
+        "Function Value MaybeMade null TOP",
+        "Function Value MaybeMade null lamp",
+    ];
+    assert_eq!(gaps(&db).into_iter().filter(made).collect::<Vec<_>>(), wanted_made);
+    assert_eq!(links(&db), wanted[3..]);
 }
