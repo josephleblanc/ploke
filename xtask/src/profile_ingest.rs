@@ -1006,7 +1006,7 @@ fn run_single_iteration<'a>(
 }
 
 pub fn run_profile_ingest(cfg: ProfileConfig) -> Result<(), XtaskError> {
-    let root = workspace_root();
+    let root = workspace_root()?;
     let target_path = if cfg.target.is_absolute() {
         cfg.target.clone()
     } else {

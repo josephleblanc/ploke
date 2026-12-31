@@ -54,7 +54,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         _ => return Err(usage("commits")),
     };
 
-    let folder = workspace_root().join("target/measure");
+    let folder = workspace_root()?.join("target/measure");
     let mut inputs = Vec::new();
     for package in PACKAGES {
         inputs.push((package.to_string(), package_dir(package)?));
@@ -114,13 +114,13 @@ fn git(folder: &Path, args: &[&str]) -> Result<String, XtaskError> {
 
 fn short_hash(commit: &str) -> Result<String, XtaskError> {
     let commit = format!("{commit}^{{commit}}");
-    git(&workspace_root(), &["rev-parse", "--short", &commit])
+    git(&workspace_root()?, &["rev-parse", "--short", &commit])
 }
 
 /// Builds a commit that has the files of the working tree, new ones too. It is on no branch, and the index of
 /// the user is not touched.
 fn build_working_tree() -> Result<Version, XtaskError> {
-    let root = workspace_root();
+    let root = workspace_root()?;
     let index = git(&root, &["rev-parse", "--git-path", "measure-index"])?;
     let with_index = |args: &[&str]| {
         let mut command = Command::new("git");
@@ -141,7 +141,7 @@ fn build_working_tree() -> Result<Version, XtaskError> {
 /// nothing else is built there: Cargo tells by the times of files what is up to date, so with a second source
 /// folder it can take the code of one for that of the other.
 fn build(commit: &str, label: Option<&str>) -> Result<Version, XtaskError> {
-    let root = workspace_root();
+    let root = workspace_root()?;
     let folder = root.join("target/measure");
     let source = folder.join("source");
     if source.exists() {
