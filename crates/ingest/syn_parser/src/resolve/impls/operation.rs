@@ -226,6 +226,7 @@ impl<'a> Impls<'a> {
         operation: Operation<'_>,
     ) -> Found<Outcome> {
         let mut solver = Solver::new(self, site.known());
+        solver.is_in_code = true;
         let Outcome { runs, ty } = self.operation_in(&mut solver, of, operation)?;
         let (methods, gaps) = opened(runs);
         let methods = methods.into_iter().map(without_vars).collect();

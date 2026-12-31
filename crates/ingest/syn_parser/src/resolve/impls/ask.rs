@@ -53,6 +53,7 @@ impl<'a> Impls<'a> {
         }
         let mut solver = Solver::new(self, site.known());
         solver.is_strict = true;
+        solver.is_in_code = true;
         solver.add_vars(vars);
         let holds = match solver.prove(vec![goal.clone()])? {
             Eval::Yes => Holds::Yes,

@@ -916,6 +916,26 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         })
     }
 
+    /// The trait and the type of an impl in the code.
+    pub(super) fn header(
+        &self,
+        of_trait: Option<PathId>,
+        of: TypeRefId,
+    ) -> Known<(Option<HeaderTrait>, Ty)> {
+        let ty = self.type_of(of)?;
+        let Some(path) = of_trait.map(|id| &self.code[id]) else {
+            return Ok((None, ty));
+        };
+        let of_trait = match self.trait_at(path, path.names.len(), &ty)? {
+            Some(of_trait) => HeaderTrait::Known(of_trait),
+            None => match self.end_of(path, Namespace::Type)? {
+                End::Code(_) => HeaderTrait::InCode,
+                _ => HeaderTrait::Open,
+            },
+        };
+        Ok((Some(of_trait), ty))
+    }
+
     /// The trait that the first `count` names of `path` are.
     fn trait_at(&self, path: &'g Path, count: usize, subject: &Ty) -> Known<Option<TraitRef>> {
         let names: Vec<_> = self

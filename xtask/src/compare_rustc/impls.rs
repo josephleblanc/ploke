@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
@@ -17,7 +18,7 @@ use syn_parser::parser::nodes::{
 };
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::{GenericParamKind, GenericParamNode, VisibilityKind};
-use syn_parser::resolve::impls::{Doubt, impls_of_trees, known_traits, known_types};
+use syn_parser::resolve::impls::{Doubt, known_traits, known_types};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::{XtaskError, copy_package, failed};
@@ -40,6 +41,11 @@ const PALETTE: [&str; 6] = [
 
 /// The package for questions about `std` alone.
 pub const STANDARD: &str = "std";
+
+const BUILT_IN: [&str; 18] = [
+    "u8", "u16", "u32", "u64", "u128", "usize", "i8", "i16", "i32", "i64", "i128", "isize", "f32",
+    "f64", "bool", "char", "str", "!",
+];
 
 const STANDARD_LIBRARY: &str = "#![allow(dead_code)]
 pub struct Lamp;
@@ -99,13 +105,23 @@ pub fn compare(package: &str) -> Result<Counts, XtaskError> {
     check(&copy)?;
     let questions = match package {
         STANDARD => {
-            // `std_items.rs` says that it has each `Deref`, so all of these are asked.
-            let is_deref = |asked: &Question| asked.of_trait.starts_with("::std::ops::Deref");
-            let (mut all, rest) = of_standard(&copy).into_iter().partition(is_deref);
+            // `std_items.rs` says that it has each `Deref` and all impls of the built-in types, so all of these are asked.
+            let is_whole = |asked: &Question| {
+                asked.of_trait.starts_with("::std::ops::Deref")
+                    || BUILT_IN.contains(&asked.ty.as_str())
+            };
+            let (mut all, rest) = of_standard(&copy).into_iter().partition(is_whole);
             Vec::append(&mut all, &mut some_of(rest, MOST_OF_STANDARD));
             all
         }
-        _ => questions(&copy)?,
+        _ => {
+            // rustc says nothing of a module that is not compiled, so both answers would count as right there.
+            let mut all = questions(&copy)?;
+            let places = all.iter().map(|asked| asked.place.clone()).collect();
+            let compiled = super::inside::compiled(package, &copy, places)?;
+            all.retain(|asked| compiled.contains(&asked.place));
+            all
+        }
     };
     let places = questions.iter().map(|asked| asked.place.clone());
     let places = places.collect_vec();
@@ -247,12 +263,9 @@ fn of_standard(copy: &Path) -> Vec<Question> {
     ] {
         types.extend(fillings.iter().map(|filling| form.replace("{}", filling)));
     }
+    let built_in = BUILT_IN.iter().map(|name| name.to_string());
+    types.extend(built_in.filter(|name| !fillings.contains(&name.as_str())));
     let more = [
-        "i128",
-        "f32",
-        "bool",
-        "char",
-        "!",
         "()",
         "unsafe fn()",
         "extern \"C\" fn(u8)",
@@ -301,7 +314,7 @@ fn of_standard(copy: &Path) -> Vec<Question> {
 }
 
 /// `::std::` by the name that each question gives it: a package without `std` has no `::std`.
-fn with_std(text: &str) -> String {
+pub(super) fn with_std(text: &str) -> String {
     let mut parts = text.split("::std::");
     let mut all = parts.next().unwrap_or_default().to_string();
     for part in parts {
@@ -370,7 +383,7 @@ fn answers(copy: &Path, count: usize) -> Result<Vec<Option<Answer>>, XtaskError>
     let library = graph.library_tree(&trees).map(|tree| tree.root());
     let at = trees.iter().position(|tree| Some(tree.root()) == library);
     let at = at.ok_or_else(|| error(&"no library"))?;
-    let impls = impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
+    let impls = super::standard::impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
     let impls = &impls[at];
     let mut answers: Vec<Option<Answer>> = vec![None; count];
     // A test can read a file of the library again, and that is another item.
@@ -416,11 +429,40 @@ pub(super) struct RustcError {
 
 /// The errors of rustc in the library of the package.
 pub(super) fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
-    let output = Command::new("cargo")
-        .args(["check", "--lib", "--message-format=json"])
+    check_with(copy, "--cap-lints=allow")
+}
+
+/// Whether the newer trait solver of rustc judges. rustc 1.101 uses it only to see whether impls overlap.
+pub(super) static IS_NEWER: AtomicBool = AtomicBool::new(false);
+
+/// How long rustc may take. Some questions about made-up impls take it hours, or all memory.
+pub(super) static SECONDS: AtomicU64 = AtomicU64::new(1200);
+
+/// The same with these flags for rustc.
+pub(super) fn check_with(copy: &Path, flags: &str) -> Result<Vec<RustcError>, XtaskError> {
+    let mut command = Command::new("sh");
+    let limits = "ulimit -v 3500000; exec timeout \"$0\" cargo \"$@\"";
+    let seconds = SECONDS.load(Ordering::Relaxed);
+    command.args(["-c", limits, &seconds.to_string()]);
+    if IS_NEWER.load(Ordering::Relaxed) {
+        command.args(["rustc", "--profile=check", "--lib", "--message-format=json"]);
+        command.args(["--", "-Znext-solver=globally"]);
+        // Only this crate may use the flag, so the build scripts of others see a stable compiler.
+        let manifest = copy.join("Cargo.toml");
+        let text = std::fs::read_to_string(&manifest);
+        let text = text.map_err(|e| failed(manifest.display(), e))?;
+        let manifest: toml::Table =
+            toml::from_str(&text).map_err(|e| failed(manifest.display(), e))?;
+        let name = |table: &str| Some(manifest.get(table)?.get("name")?.as_str()?.to_string());
+        let name = name("lib").or_else(|| name("package")).unwrap_or_default();
+        command.env("RUSTC_BOOTSTRAP", name.replace('-', "_"));
+    } else {
+        command.args(["check", "--lib", "--message-format=json"]);
+        command.env_remove("RUSTC_BOOTSTRAP");
+    }
+    let output = command
         .current_dir(copy)
-        .env("RUSTFLAGS", "--cap-lints=allow")
-        .env_remove("RUSTC_BOOTSTRAP")
+        .env("RUSTFLAGS", flags)
         .env_remove("CARGO_TARGET_DIR")
         .output()
         .map_err(|e| failed("cargo", e))?;
@@ -465,10 +507,17 @@ pub(super) fn check(copy: &Path) -> Result<Vec<RustcError>, XtaskError> {
         });
     }
     if errors.is_empty() && !output.status.success() {
-        return Err(failed(
-            copy.display(),
-            String::from_utf8_lossy(&output.stderr),
-        ));
+        let text = String::from_utf8_lossy(&output.stderr);
+        let is_out = ["signal: ", "memory allocation", "out of memory"];
+        if output.status.code() != Some(124) && !is_out.iter().any(|word| text.contains(word)) {
+            return Err(failed(copy.display(), text));
+        }
+        errors.push(RustcError {
+            code: Some("no end".to_string()),
+            text: text.to_string(),
+            places: Vec::new(),
+            method: Vec::new(),
+        });
     }
     Ok(errors)
 }

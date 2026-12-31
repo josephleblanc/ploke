@@ -222,6 +222,12 @@ impl<'a> Impls<'a> {
         of(&text)
     }
 
+    /// The same with other names for the items and parameters of the package.
+    pub fn text_with(&self, ty: &Ty, own: &dyn Fn(AnyNodeId) -> String) -> String {
+        let known = self.links.known;
+        Text { known, own }.ty(ty)
+    }
+
     fn name_of(&self, id: AnyNodeId) -> Option<String> {
         let defs = self.links.defs.values();
         let mut names = defs.filter(|node| node.any_id() == id);

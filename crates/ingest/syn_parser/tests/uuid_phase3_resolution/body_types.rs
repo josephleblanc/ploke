@@ -727,3 +727,11 @@ fn go(all: &mut HashMap<String, u8>) { for own in all { let next = own; } }";
     let wanted = ["own: ? doubt about a type", "next: ? doubt about a type"];
     assert_eq!(with_types(text)[1..], wanted);
 }
+
+/// What is in the array is open, but not that it is one, and an index by `..` gives a slice of it.
+#[test]
+fn a_part_of_an_array_waits_for_what_is_in_it() {
+    let text = "fn go() { let one = []; let all = &one[..]; let own: &[u8] = all; }";
+    let wanted = ["one: [u8; 0]", "all: &[u8]", "own: &[u8]"];
+    assert_eq!(with_types(text), wanted);
+}
