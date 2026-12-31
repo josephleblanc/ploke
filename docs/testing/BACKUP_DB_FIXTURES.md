@@ -78,6 +78,8 @@ and validated before it is copied or staged.
 - 2026-12-30: `macro_call` got `outer_span` and `on_id`, which takes the place of `derives_on`, and `place` also says `Derive` and `Attribute`.
   `included_file` got `lines`. A backup made before does not import. `fixtures regenerate --typed` stops at the first database that needs an
   OpenRouter key, so make each `corpus_*_type_graph` with `recreate-backup-db --fixture <id>` and give the dated file its registered name.
+- 2026-12-31: `body` got `in_members`, the tables `signatures` and `typed_with` are new: what others see of a package, and with which state of it
+  types in code were read. A backup made before does not import.
 - 2026-12-31: the stored answers about code changed their meaning when the lanes of calls, types and the standard library were joined, the
   columns did not (`DATA_FORMAT`). A backup made before does not import.
 - The dated files named under "File" below are not in git. The only dated backup in git is
