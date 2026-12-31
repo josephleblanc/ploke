@@ -78,6 +78,9 @@ and validated before it is copied or staged.
 - 2026-12-30: `macro_call` got `outer_span` and `on_id`, which takes the place of `derives_on`, and `place` also says `Derive` and `Attribute`.
   `included_file` got `lines`. A backup made before does not import. `fixtures regenerate --typed` stops at the first database that needs an
   OpenRouter key, so make each `corpus_*_type_graph` with `recreate-backup-db --fixture <id>` and give the dated file its registered name.
+- 2026-12-31: `body` got `in_members`, the tables `signatures` and `typed_with` are new: what others see of a package, and with which state of it
+  types in code were read. `FORMATS` ends with `6ba7c215-dd94-56b6-8b00-671c3399a0c4`. A backup made before does not import. Not made again yet: this is done
+  once, after the format is settled.
 - The dated files named under "File" below are not in git. The only dated backup in git is
   `ws_fixture_01_canonical_2026-03-21.sqlite`, which no registry entry names and which predates the current schema.
 
