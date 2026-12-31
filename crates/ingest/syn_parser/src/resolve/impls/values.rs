@@ -3,7 +3,7 @@
 use ploke_core::Answer;
 
 use super::{
-    methods::{AssocNode, Found},
+    methods::{AssocNode, Found, rests_on_impls},
     solve::Solver,
     ty::{self, Arg, Ty, TypeKey},
     *,
@@ -42,10 +42,8 @@ pub type FieldTypes = Vec<(Option<String>, Ty)>;
 impl<'a> Impls<'a> {
     /// A written type with everything put in that is known. A `<Lamp as Shape>::Unit` stays open if it is not known which
     /// release of Rust the package is for: what stands there can be another type in another one.
-    fn as_written(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Ty> {
-        let is_doubtful =
-            self.release_doubt.is_some() && ty.any(&mut |part| matches!(part, Ty::Assoc(_)));
-        match is_doubtful {
+    pub(super) fn as_written(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Ty> {
+        match self.release_doubt.is_some() && rests_on_impls(ty) {
             true => Ok(Ty::UNREAD),
             false => self.closed(solver, ty),
         }

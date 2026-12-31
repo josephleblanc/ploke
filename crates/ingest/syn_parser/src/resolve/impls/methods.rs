@@ -558,6 +558,11 @@ fn without_references(own: &Ty) -> &Ty {
     }
 }
 
+/// Whether impls say what a part of the type is: `<Lamp as Shape>::Unit`. Those of `std` are not the same in each release.
+pub(super) fn rests_on_impls(ty: &Ty) -> bool {
+    ty.any(&mut |part| matches!(part, Ty::Assoc(_)))
+}
+
 /// Whether a value of this type, or behind this reference, has no other type. Not so for `T`, `impl Shape` and `dyn Shape`.
 fn is_concrete(own: &Ty) -> bool {
     match own {
@@ -852,6 +857,43 @@ impl<'a> Impls<'a> {
         Answer::new(found, gaps)
     }
 
+    /// The same for a method or item of `ty`. What the type has itself is taken before all traits (`pick_method` in
+    /// `rustc_hir_typeck/src/method/probe.rs`), so no release of `std` changes which one it is, if `x` is taken as it is. With
+    /// a reference to `x`, a trait that takes `x` itself would come first.
+    fn whatever_release(&self, ty: &Ty, found: Meant) -> Found<Meant> {
+        let Answer::All(all) = &found else {
+            return Ok(self.as_far_as_known(found));
+        };
+        let own = all.one().filter(|_| all.undecided.is_empty());
+        let own = own.filter(|method| method.by.is_empty() && !rests_on_impls(ty));
+        let (Some(method), Some(_)) = (own, &self.release_doubt) else {
+            return Ok(self.as_far_as_known(found));
+        };
+        let Runs::One(id) = method.runs else {
+            return Ok(self.as_far_as_known(found));
+        };
+        let (home, node) = self.item_node(id)?;
+        let is_sure = match home {
+            Home::Trait(_) => false,
+            Home::Impl(id) => {
+                let def = self.def(ImplKey::Own(id));
+                let sized = TraitKey::Std(self.links.known.sized());
+                let is_sized = |goal: &Goal| matches!(goal, Goal::Has(_, of) if of.key == sized);
+                def.of_trait.is_none()
+                    && !rests_on_impls(&def.self_type)
+                    && def.asks.iter().all(is_sized)
+            }
+        };
+        if !is_sure {
+            return Ok(self.as_far_as_known(found));
+        }
+        let mut method = method.clone();
+        if rests_on_impls(&self.written_signature(home, node)?.output) {
+            method.output = Ty::UNREAD;
+        }
+        Ok(Answer::All(Candidates::of(vec![method])))
+    }
+
     fn steps_in(&self, solver: &mut Solver<'_, 'a>, ty: &Ty) -> Found<Steps> {
         let mut types: Vec<Ty> = Vec::new();
         let mut end = Vec::new();
@@ -927,7 +969,7 @@ impl<'a> Impls<'a> {
                 },
             )
         })?;
-        Ok(self.as_far_as_known(found))
+        self.whatever_release(ty, found)
     }
 
     /// As in rustc, methods whose feature the crate does not name are taken only if there is nothing else.
@@ -1136,7 +1178,10 @@ impl<'a> Impls<'a> {
                 },
             )
         })?;
-        Ok(self.as_far_as_known(found))
+        match of_trait {
+            None => self.whatever_release(ty, found),
+            Some(_) => Ok(self.as_far_as_known(found)),
+        }
     }
 
     fn item_among(
@@ -2344,12 +2389,15 @@ impl<'a> Impls<'a> {
 
     /// The type of `x.name` for an `x` of type `ty`. `name` is a number for `x.0`.
     pub fn field(&self, site: &CodeSite<'a>, ty: &Ty, name: &str) -> Found<FieldLookup> {
-        Ok(match self.field_among(site, ty, name)? {
-            FieldLookup::One { ty, by } => match self.release_doubt.clone() {
-                Some(doubt) => FieldLookup::Unknown(vec![doubt]),
-                None => FieldLookup::One { ty, by },
-            },
-            found => found,
+        let found = self.field_among(site, ty, name)?;
+        let (Some(doubt), FieldLookup::One { by, .. }) = (&self.release_doubt, &found) else {
+            return Ok(found);
+        };
+        // rustc looks at the type itself before it asks for a `Deref` (`check_expr_field` in `rustc_hir_typeck/src/expr.rs`).
+        let is_own = matches!(ty, Ty::Item(TypeKey::Own(_), _) | Ty::Tuple(_));
+        Ok(match is_own && by.is_empty() && !rests_on_impls(ty) {
+            true => found,
+            false => FieldLookup::Unknown(vec![doubt.clone()]),
         })
     }
 
@@ -2398,7 +2446,7 @@ impl<'a> Impls<'a> {
                 _ => None,
             };
             if let Some(ty) = found {
-                let ty = self.closed(&mut solver, &ty)?;
+                let ty = self.as_written(&mut solver, &ty)?;
                 return Ok(FieldLookup::One {
                     ty,
                     by: vec![Adjust::Deref; at],

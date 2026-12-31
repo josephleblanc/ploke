@@ -296,10 +296,7 @@ fn uses_of_code_are_found_in_all_members() {
     let of_path = |path: &[&str]| parts(users_of_path(&db, path));
     let (known, gaps) = of_path(&["std", "mem", "drop"]);
     assert_eq!(users(&db, &known), ["unknown Call 1"]);
-    let wanted = [
-        "MacroCall in 1",
-        "NotLoaded(\"serde\") in 1",
-    ];
+    let wanted = ["MacroCall in 1", "NotLoaded(\"serde\") in 1"];
     assert_eq!(hidden(&db, &gaps), wanted);
     let known = users(&db, &of_path(&["std"]).0);
     assert_eq!(known, ["by_glob Call 1", "unknown Call 1"]);
@@ -688,6 +685,27 @@ pub mod of_std { pub use std::*; pub use std::prelude::v1::*; }
         "std::primitive::usize::MAX Value one of 1",
     ];
     assert_eq!(known, wanted);
+
+    // A function is no type, so it is not asked for what `::` follows.
+    write_member(
+        root,
+        "core",
+        &format!("{CORE}pub fn f64() {{}} pub const i64: u8 = 1;"),
+    );
+    write_member(
+        root,
+        "app",
+        "use core_lib::*; pub fn go() { f64::is_nan(1.0); i64::MAX; let a: f64 = 1.0; f64(); }",
+    );
+    let db = index(root);
+    let (known, gaps) = parts(uses_of(&db, id(&db, "function", "go")));
+    assert_eq!(missing(&gaps), Vec::<String>::new());
+    let wanted = [
+        "f64 Call 1",
+        "std::primitive::f64::is_nan Call 1",
+        "std::primitive::i64::MAX Value 1",
+    ];
+    assert_eq!(used(&db, &known), wanted);
 
     // What the package takes from the standard library with `*` is there only if that has it.
     let calls = "str::from_utf8(&[]); f32::is_nan(1.0); u8::MAX; let a: u8 = 1;";

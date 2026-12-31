@@ -571,10 +571,56 @@ impl Lamp { fn show(&self) { print!(\"{self:?}\"); } }";
     assert_eq!(gaps(&parse(text)), []);
 }
 
+/// rustc takes what a type has itself before it looks at any trait, so no release of `std` can change that.
+#[test]
+fn what_a_type_has_itself_needs_no_release() {
+    let text = "\
+pub struct Pool;
+impl Pool { pub fn go() {}
+pub fn look(&self) {}
+pub fn take(self) {}
+pub fn part() -> <Vec<u8> as IntoIterator>::Item { 1 }
+pub fn again(&self) { self.look(); } }
+pub struct Bag<T>(T);
+impl<T> Bag<T> { pub fn any() {} }
+impl<T: Clone> Bag<T> { pub fn of_clone() {} }
+pub fn all(pool: Pool) { Pool::go(); Bag::<u8>::any(); Pool::part(); pool.take(); }
+pub fn open(pool: Pool, near: &Pool) { pool.look(); Bag::<u8>::of_clone(); Pool::part().max(1); }";
+    let of = |add: &dyn Fn(&Path)| {
+        let output = parse_with("2021", text, add);
+        let is_used = |kind| matches!(kind, UseKind::Call | UseKind::MethodCall);
+        uses_of_parsed(&output, text, is_used)
+    };
+    let own = [
+        "look MethodCall Method@3",
+        "Pool::go Call Method@2",
+        "Bag::<u8>::any Call Method@8",
+        "Pool::part Call Method@5",
+        "take MethodCall Method@4",
+    ];
+    // Open without a release: a trait of `std` could have a `look` that takes `self` and not `&self`, and `Clone` could be
+    // another trait. So is what `Pool::part()` gives.
+    let known = [
+        "look MethodCall Method@3",
+        "Bag::<u8>::of_clone Call Method@9",
+        "Pool::part Call Method@5",
+        "max MethodCall or std::primitive::u8::max, or std::cmp::Ord::max, or std::iter::Iterator::max",
+    ];
+    let open = [
+        "look MethodCall Method@3, ? doubt",
+        "Bag::<u8>::of_clone Call Method@9, ? doubt",
+        "Pool::part Call Method@5",
+        "max MethodCall ? doubt about a type, ? doubt",
+    ];
+    assert_eq!(of(&pin("1.101.0")), [&own[..], &known].concat());
+    assert_eq!(of(&|_| ()), [&own[..], &open].concat());
+    assert_eq!(of(&pin("1.100.0")), [&own[..], &open].concat());
+}
+
 /// What ploke knows of `std` is a list for one release. For a project of another one, an answer that can rest on it is not
 /// whole, and neither for a project that does not say which it has.
 #[test]
-fn no_answer_is_whole_with_the_list_of_another_release() {
+fn what_can_rest_on_std_is_not_whole_with_the_list_of_another_release() {
     let text = "\
 fn helper() {}
 struct Lamp { on: bool }
@@ -634,9 +680,9 @@ fn ask(x: Lamp, y: &dyn Glow) { helper(); Lamp::new(); }";
     let known = (known.map(str::to_string).to_vec(), [true; 8], None);
     assert_eq!(answers(&build_with("1.101.0")), known);
     assert_eq!(answers(&pin("1.101.0")), known);
-    let other = ["helper Call Function@1", "Lamp::new Call Method@5, ? doubt"];
-    let other = other.map(str::to_string).to_vec();
-    let open = |gap: &str| (other.clone(), [false; 8], Some(gap.to_string()));
+    // `Lamp::new` and `x.on` are what the type has itself.
+    let whole = [false, false, true, false, false, false, false, false];
+    let open = |gap: &str| (known.0.clone(), whole, Some(gap.to_string()));
     let gap = "std of another release of Rust";
     assert_eq!(answers(&build_with("1.100.0")), open(gap));
     assert_eq!(answers(&pin("1.100.0")), open(gap));

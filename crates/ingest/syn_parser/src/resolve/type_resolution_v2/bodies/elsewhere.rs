@@ -75,12 +75,18 @@ impl<'m> Elsewhere<'m> {
         Some(Importable::Variant(*variant))
     }
 
-    /// Whether another package is known to have nothing at `path`.
-    pub(super) fn is_absent(&self, path: &OutsidePath) -> bool {
+    /// Whether another package is known to have nothing with the name `path` in this namespace. rustc looks for a name in one
+    /// (`visit_scopes` in `rustc_resolve/src/ident.rs`): `fn str() {}` is no `str` of `str::len`.
+    pub(super) fn is_absent(&self, path: &OutsidePath, namespace: Namespace) -> bool {
         let found = self
             .around
             .and_then(|around| (around.lookup)(std::slice::from_ref(path)));
-        found.is_some_and(|items| items.is_empty())
+        let is_other = |id: &Uuid| match self.items.get(id) {
+            // Where that leads is not known.
+            None | Some(Importable::Item(PrimaryNodeId::Import(_))) => false,
+            Some(item) => !is_in(*item, namespace),
+        };
+        found.is_some_and(|items| items.iter().all(is_other))
     }
 
     /// The traits that `use module::*` brings.

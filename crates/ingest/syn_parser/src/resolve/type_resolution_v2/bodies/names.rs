@@ -1108,7 +1108,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn before_built_in(&self, mut paths: Vec<OutsidePath>, names: &[String]) -> End<'g> {
         let elsewhere = self.names.elsewhere;
         let first = |path: &OutsidePath| path[..path.len() + 1 - names.len()].to_vec();
-        paths.retain(|path| !elsewhere.is_absent(&first(path)));
+        // What `::` follows is a type or a module, and a built-in name alone is only meant here if a type is.
+        paths.retain(|path| !elsewhere.is_absent(&first(path), Namespace::Type));
         // A module leaves the type of its name in place, see `or_built_in`.
         let is_type = |path| match elsewhere.item(&[first(path)], Namespace::Type) {
             Some(Importable::Item(id)) => !matches!(id, PrimaryNodeId::Module(_)),
@@ -1841,8 +1842,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             let site = self.site_at(&self.ribs)?;
             let args = self.args(args.own)?;
             let found = self.names.impls.item(&site, &ty, None, name, &args)?;
-            // Without a known release of Rust no answer by a type is whole. The path alone still leads to what the type has
-            // itself, which comes before all traits.
+            // Without a known release of Rust only what the type has itself is whole. The path alone leads to the rest.
             if !is_of_no_release(&found) {
                 let leads = self.leads_of(found, name, &[]);
                 if !leads.found.is_empty() {

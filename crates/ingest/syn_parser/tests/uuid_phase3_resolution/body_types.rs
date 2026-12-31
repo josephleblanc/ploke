@@ -581,7 +581,7 @@ let taken = String::new(); if let Some(inner) = found {} let same = lamp;";
             "lamp: Lamp".to_string(),
             "found: Option<u8>".to_string(),
             "written: Vec<u8>".to_string(),
-            format!("field: {unknown}"),
+            "field: u8".to_string(),
             // As it is written.
             "made: Option<Lamp>".to_string(),
             format!("taken: {unknown}"),
