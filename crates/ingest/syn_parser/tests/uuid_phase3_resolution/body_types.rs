@@ -913,6 +913,26 @@ fn other(a: String, b: Pair<String, u8>, c: Pair<u8, Vec<String>>, d: Lamp) { (&
     assert!(open.iter().all(|one| one.ends_with("? doubt")), "{open:?}");
 }
 
+/// The methods of an impl without a trait can be those of another type of this package, but not of one from elsewhere (E0116).
+#[test]
+fn an_impl_for_a_name_that_another_own_type_can_have_gives_it_methods() {
+    let text = "\
+pub mod a { pub struct Plain(u8); pub struct Other(u8); }
+#[cfg(by_script)] pub use a::Plain as Raw;
+#[cfg(not(by_script))] pub struct Raw(u8);
+impl Raw { pub fn go(&self) { self.go(); } }
+fn own(raw: Raw, plain: a::Plain) { raw.go(); plain.go(); }
+";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let uses = uses_of_parsed(&output, text, |kind| kind == UseKind::MethodCall);
+    let known = "go MethodCall Method@4";
+    let maybe = "go MethodCall Method@4, ? doubt";
+    assert_eq!(uses, [known, "go MethodCall ? doubt about a type", maybe]);
+}
+
 /// A `use` with the name comes before each `*`, also if nobody knows where it leads: a derive can have made `LampInfo`.
 #[test]
 fn a_name_with_its_own_import_is_not_from_a_glob() {

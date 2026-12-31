@@ -98,7 +98,7 @@ pub use known::{
     Gap, NoRecord, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait,
     items_of_std_traits,
 };
-use lower::{AssocHome, IfThere, Links, Place, internal, own_args, params_of};
+use lower::{AssocHome, IfThere, Links, OtherBuild, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, MethodName,
     OutsideMethod, Runs, Unlisted,
@@ -241,8 +241,8 @@ pub struct Impls<'a> {
     /// Those of traits of other packages.
     outside: ByType,
     places: HashMap<ImplNodeId, usize>,
-    /// The impls whose header can be about other types in another build, see [`Links::if_there`].
-    if_there: HashMap<ImplNodeId, Vec<IfThere>>,
+    /// The impls whose header can be about other types in another build.
+    if_there: HashMap<ImplNodeId, OtherBuild>,
     unread: Unread,
     functions: HashMap<FunctionNodeId, &'a FunctionNode>,
     methods: methods::Methods<'a>,
@@ -947,7 +947,10 @@ impl<'a> Impls<'a> {
         for node in nodes.filter(|n| items.contains(&n.id.into())) {
             impls.methods.add_impl(node);
             let place = impls.links.in_impl(node)?;
-            let if_there = impls.links.if_there(node, &place);
+            let if_there = OtherBuild {
+                all: impls.links.by_script_in(node),
+                outside: impls.links.if_there(node, &place),
+            };
             let mut assoc = HashMap::new();
             for given in &node.assoc_types {
                 let has_values = given
@@ -979,7 +982,7 @@ impl<'a> Impls<'a> {
                 impls.methods.add_foreign(node, &of_trait.key, known);
             }
             impls.places.insert(node.id, impls.own.len());
-            if !if_there.is_empty() {
+            if !if_there.all.is_empty() {
                 impls.if_there.insert(node.id, if_there);
             }
             impls.index(&def);
@@ -1103,7 +1106,18 @@ impl<'a> Impls<'a> {
         let Some(named) = named else {
             return Vec::new();
         };
-        let mut open = named.clone();
+        let asked: Vec<Ty> = asked.into_iter().collect();
+        let mut open = named.all.clone();
+        open.retain(|one| {
+            let mut parts = asked.iter();
+            named.outside.contains(one)
+                || match &def.self_type {
+                    Ty::Item(TypeKey::Own(own), _) if *own == one.0 => {
+                        parts.next().is_none_or(|ty| self.can_be_own(ty))
+                    }
+                    _ => parts.any(|ty| ty.any(&mut |part| self.can_be_own(part))),
+                }
+        });
         for ty in asked {
             ty.any(&mut |part| {
                 if let Ty::Item(TypeKey::Own(own), _) = part {
@@ -1113,6 +1127,24 @@ impl<'a> Impls<'a> {
             });
         }
         open
+    }
+
+    /// Whether it can be a type for which only this package can write an impl of a trait from elsewhere (E0117).
+    fn can_be_own(&self, ty: &Ty) -> bool {
+        match self.without_wrappers(ty) {
+            Ty::Item(TypeKey::Std(_), _)
+            | Ty::Outside { .. }
+            | Ty::Builtin(_)
+            | Ty::Pointer(..)
+            | Ty::Slice(_)
+            | Ty::Array(..)
+            | Ty::Tuple(_)
+            | Ty::Function { .. }
+            | Ty::Never
+            | Ty::Param(_) => false,
+            Ty::Object(goals) => own_traits(goals).next().is_some(),
+            _ => true,
+        }
     }
 
     fn def(&self, key: ImplKey) -> &ImplDef {
@@ -1171,13 +1203,16 @@ impl<'a> Impls<'a> {
 
     /// Whether `def` can be an impl of the auto trait `of_trait` for `ty` although its header does not say it: nobody has read
     /// what its trait is, or its type is open. Rust allows an impl of an auto trait of another package only for a struct, enum or
-    /// union of the own package (E0321), and one of `Send` only with `unsafe` (E0200).
+    /// union of the own package (E0321), and one of `Send` only with `unsafe` (E0200), but `impl !Send` never (E0198).
     fn may_replace_parts(&self, def: &ImplDef, ty: &Ty, of_trait: &TraitRef) -> bool {
         let (ImplKey::Own(id), Some(header)) = (def.key, &def.of_trait) else {
             return false;
         };
-        let is_unread = header.key.is_unread();
-        if !is_unread && !matches!(def.self_type, Ty::Open(_)) {
+        let is_open = || {
+            let def = def.opened(&self.not_there(def, [ty.clone()]));
+            matches!(def.self_type, Ty::Open(_))
+        };
+        if !header.key.is_unread() && !is_open() {
             return false;
         }
         let (TraitKey::Std(asked), Ty::Item(TypeKey::Own(of), _)) = (&of_trait.key, ty) else {
@@ -1185,7 +1220,7 @@ impl<'a> Impls<'a> {
         };
         let is_near = self.packages_of(id.into()) == self.packages_of((*of).into());
         let asked = self.links.known.trait_of(*asked);
-        is_near && self.links.impl_nodes[&id].is_unsafe == asked.is_unsafe
+        is_near && (def.is_negative || self.links.impl_nodes[&id].is_unsafe == asked.is_unsafe)
     }
 
     /// The types in the fields of a struct, enum or union.
