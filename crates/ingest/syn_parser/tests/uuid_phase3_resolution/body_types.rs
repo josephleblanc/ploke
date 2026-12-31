@@ -717,3 +717,13 @@ fn go() { for step in 0..64 { let rest = step % 16; word(rest); } for own in 0..
     let wanted = ["step: usize", "rest: usize", "own: i32", "next: i32"];
     assert_eq!(with_types(text), wanted);
 }
+
+/// The short list of `std` has `IntoIterator` for each iterator and `Iterator` for `&mut` of one, but not all of `HashMap`.
+#[test]
+fn an_impl_that_may_not_hold_does_not_say_a_type() {
+    let text = "\
+use std::collections::HashMap;
+fn go(all: &mut HashMap<String, u8>) { for own in all { let next = own; } }";
+    let wanted = ["own: ? doubt about a type", "next: ? doubt about a type"];
+    assert_eq!(with_types(text)[1..], wanted);
+}

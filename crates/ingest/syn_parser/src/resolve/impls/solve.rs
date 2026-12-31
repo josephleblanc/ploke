@@ -1313,6 +1313,8 @@ impl<'s, 'a> Solver<'s, 'a> {
             Ty::Item(TypeKey::Std(id), args) => {
                 if_last(self.impls.links.known.type_of(*id).parts_with(args))
             }
+            // The code compiles, so it is, where only one impl is left that asks it.
+            Ty::Outside { .. } | Ty::Open(_) if self.is_strict => yes,
             Ty::Outside { path, .. } => Choice::Maybe(vec![Doubt::ForeignType(path.clone())]),
             Ty::Open(id) => Choice::Maybe(vec![Doubt::Type(*id)]),
             // Only a bound says it, and that was looked at before.
@@ -1448,6 +1450,36 @@ impl<'s, 'a> Solver<'s, 'a> {
         Ok(found)
     }
 
+    /// Whether there is an impl for each of these goals, even if not all is known that it asks in turn. If not, an impl for any
+    /// `I` or `&mut I` that asks them may not be the one that is meant: `&mut HashMap` has its own `IntoIterator`, which the
+    /// short list of `std` does not have.
+    fn are_met(&mut self, goals: &[Goal], depth: usize) -> Solved<bool> {
+        for goal in goals {
+            let Goal::Has(ty, of_trait) = goal else {
+                continue;
+            };
+            let mark = self.mark();
+            let choice = self.choose(ty, of_trait)?;
+            self.undo(mark);
+            let is_met = match choice {
+                Choice::Found {
+                    by: By::Impl(key),
+                    more,
+                    ..
+                } if is_for_any(&self.impls.def(key).self_type) => {
+                    depth < MAX_DEPTH && self.are_met(&more, depth + 1)?
+                }
+                Choice::Found { .. } => true,
+                Choice::No => false,
+                Choice::Maybe(doubts) => doubts.iter().all(Doubt::is_early),
+            };
+            if !is_met {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn value_inside(&mut self, of: &AssocOf) -> Solved<AssocValue> {
         let (subject, of_trait) = self.settled(&of.subject, &of.of_trait)?;
         // As in `choose_among`: a bound does not say it.
@@ -1511,7 +1543,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         // `impl<I: Iterator<Item = T>, T> Shape for I`: only what it asks says what `T` is.
         let eval = match eval {
             Some(eval) => eval,
-            None => self.prove(more)?,
+            None => self.prove(more.clone())?,
         };
         let doubts = match eval {
             Eval::Yes => Vec::new(),
@@ -1534,10 +1566,20 @@ impl<'s, 'a> Solver<'s, 'a> {
         let made: Vec<_> = values.values().cloned().collect();
         let is_open =
             value.any(&mut |ty| matches!(ty, Ty::Var(_)) && made.contains(&Arg::Type(ty.clone())));
-        Ok(match is_open && !doubts.is_empty() {
-            true => AssocValue::Unknown(doubts),
-            false => AssocValue::Known(value),
+        let is_sure = doubts.iter().all(Doubt::is_early)
+            || !is_for_any(&def.self_type)
+            || self.are_met(&more, 0)?;
+        Ok(match is_sure && (doubts.is_empty() || !is_open) {
+            true => AssocValue::Known(value),
+            false => AssocValue::Unknown(doubts),
         })
+    }
+}
+
+fn is_for_any(ty: &Ty) -> bool {
+    match ty {
+        Ty::Reference(_, inner) => is_for_any(inner),
+        ty => matches!(ty, Ty::Param(_)),
     }
 }
 

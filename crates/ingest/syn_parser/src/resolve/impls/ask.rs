@@ -58,7 +58,7 @@ impl<'a> Impls<'a> {
             Eval::Yes => Holds::Yes,
             Eval::No => Holds::No,
             Eval::Maybe(doubts) => Holds::Maybe {
-                is_early: doubts.iter().all(is_early),
+                is_early: doubts.iter().all(Doubt::is_early),
                 doubts,
             },
         };
@@ -152,6 +152,9 @@ impl<'a> Impls<'a> {
     }
 }
 
-fn is_early(doubt: &Doubt) -> bool {
-    matches!(doubt, Doubt::If(_) | Doubt::Several)
+impl Doubt {
+    /// Whether it only waits for more to be known of the unknowns.
+    pub(super) fn is_early(&self) -> bool {
+        matches!(self, Self::If(_) | Self::Several)
+    }
 }
