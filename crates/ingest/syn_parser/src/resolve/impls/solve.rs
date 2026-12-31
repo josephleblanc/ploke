@@ -1236,7 +1236,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 };
                 bounds.iter().map(|goal| goal.replace(&put)).collect()
             }
-            Ty::Opaque(_, bounds) => bounds.clone(),
+            Ty::Opaque(..) => goals_of_opaque(ty),
             Ty::Assoc(of) => {
                 let mut goals = self.impls.links.assoc_bounds(of)?;
                 // `type Inner: Iterator<Item: Shape>` says something of `<T::Inner as Iterator>::Item`
@@ -1246,9 +1246,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     goals.extend(self.impls.links.assoc_bounds(of)?);
                     inner = &of.subject;
                 }
-                if let Ty::Opaque(_, bounds) = inner {
-                    goals.extend(bounds.iter().cloned());
-                }
+                goals.extend(goals_of_opaque(inner));
                 goals
             }
             _ => return Ok(Vec::new()),
@@ -1785,6 +1783,18 @@ fn by_language(by: By, more: Vec<Goal>) -> Choice {
         more,
         eval: None,
     }
+}
+
+/// What `impl Shape` promises, about the type with its bounds. In these it stands without them, and nothing is known of that:
+/// an unknown must not become it.
+fn goals_of_opaque(ty: &Ty) -> Vec<Goal> {
+    let Ty::Opaque(id, bounds) = ty else {
+        return Vec::new();
+    };
+    let inside = Ty::Opaque(*id, Vec::new());
+    let whole = |part: &Ty| swap(part, &inside, ty);
+    let goals = bounds.iter().cloned();
+    goals.map(|goal| goal.with_types(&whole)).collect()
 }
 
 /// `ty` with `new` in every place of `old`.
