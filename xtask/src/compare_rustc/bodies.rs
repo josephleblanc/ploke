@@ -411,6 +411,8 @@ pub enum Target {
         name: String,
         /// The type that has the impl, if that is not one for any type.
         of: Option<Shape>,
+        /// The module that has its impl, below the root of the package.
+        module: Option<String>,
     },
     Outside(Vec<String>),
     Other,
@@ -657,15 +659,20 @@ pub fn of_ploke(
         path_of,
     );
     let mut has_impl = HashMap::new();
+    let mut in_module = HashMap::new();
     for node in graph.impls() {
         // `lazy_static::__Deref` is `std::ops::Deref`.
         let name = types
             .impls
             .foreign_trait_of(node.id)
             .and_then(|mut path| path.pop());
+        let module = parents.get(&node.id.into());
+        let module = module.and_then(|id| tree.modules().get(id));
+        let module = module.map(|module| module.path[1..].join("::"));
         for method in &node.methods {
             let id = AnyNodeId::from(method.id);
             in_trait.extend(name.clone().map(|name| (id, name)));
+            in_module.extend(module.clone().map(|module| (id, module)));
             // Those of the tests are not in the library.
             if let Ok(site) = types.impls.site(CodeOwner::Method(method.id))
                 && let Some(ty) = types.impls.self_type(&site)
@@ -754,6 +761,7 @@ pub fn of_ploke(
                             of_trait: in_trait.get(&id).cloned(),
                             name: one.path.join("::"),
                             of: has_impl.get(&id).cloned(),
+                            module: in_module.get(&id).cloned(),
                         }
                     }
                     LeadTo::Outside(path) => Target::Outside(path.clone()),

@@ -4,7 +4,7 @@
 //! Only what ploke gives as a complete answer is judged, once for all of them and once for those that are only complete with
 //! the records of other packages. rustc names a method by its path in the package that has it. In an impl without a trait
 //! that path says the module and not the type, so there the package, the name and the module are compared. The rest is
-//! printed as `unclear`. For an impl of a trait rustc says the trait and the type.
+//! printed as `unclear`. The answers have the names of `--between`. For an impl of a trait rustc says the trait and the type.
 //!
 //! With `--tests`, the libraries are built with their unit tests. Tests in files of their own are not read.
 
@@ -45,42 +45,48 @@ file="$(dirname "$0")/$CARGO_PKG_NAME-$unit.rs"
 '; } > "$file.new" && mv "$file.new" "$file"
 "#;
 
+/// How much of an answer rustc confirms, in the words of `--between`. It names no impl, so nothing here is the "same item".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Judged {
     Wrong,
-    /// The names are the same, and the module of rustc says nothing about the type.
-    Unclear,
-    Same,
+    AnotherModule,
+    /// The name and the package are the same, and the path of ploke has no module.
+    Package,
+    /// Also the module that has the impl. Nothing is said about its type.
+    Module,
+    /// The method of a trait, and for our impls also the type that has the impl.
+    Trait,
 }
 
-#[derive(Default)]
-struct Counts {
-    same: usize,
-    /// The one of rustc is in the list of ploke.
-    listed: usize,
-    unclear: usize,
-    wrong: usize,
+impl Judged {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Wrong => "known, WRONG",
+            Self::AnotherModule => "known, another module",
+            Self::Package => "known, same package",
+            Self::Module => "known, same module",
+            Self::Trait => "known, same trait",
+        }
+    }
 }
 
-impl Counts {
-    fn add(&mut self, judged: Judged, is_list: bool) {
-        *match judged {
-            Judged::Same if is_list => &mut self.listed,
-            Judged::Same => &mut self.same,
-            Judged::Unclear => &mut self.unclear,
-            Judged::Wrong => &mut self.wrong,
-        } += 1;
-    }
+/// The answers in the order in which they are printed.
+const ANSWERS: [&str; 8] = [
+    "known, same trait",
+    "known, same module",
+    "known, another module",
+    "known, same package",
+    "known, WRONG",
+    "known, rustc says nothing",
+    "one of a list",
+    "open",
+];
 
-    fn text(&self) -> String {
-        let Self {
-            same,
-            listed,
-            unclear,
-            wrong,
-        } = self;
-        format!("{same:>7} {listed:>7} {unclear:>7} {wrong:>6}")
-    }
+type Counts = BTreeMap<&'static str, usize>;
+
+fn text(counts: &Counts) -> String {
+    let counts = ANSWERS.map(|answer| counts.get(answer).copied().unwrap_or_default());
+    counts.iter().map(|count| format!("{count:>8}")).collect()
 }
 
 /// The method that rustc calls: its path as [`definition`] gives it, and the first of its types. In a trait that is `Self`.
@@ -95,8 +101,8 @@ fn judge(rustc: &Called, own: &Target, library: &str) -> Judged {
         return Judged::Wrong;
     };
     let in_impl = above.starts_with("{impl");
-    let is_right = |right: bool| match right {
-        true => Judged::Same,
+    let is_right = |right: bool, how: Judged| match right {
+        true => how,
         false => Judged::Wrong,
     };
     match own {
@@ -104,6 +110,7 @@ fn judge(rustc: &Called, own: &Target, library: &str) -> Judged {
             of_trait: Some(of_trait),
             name: own,
             of,
+            ..
         } => {
             // `impl Clone for Lamp` is here, and the trait is in another package.
             let is_place = *package == "crate" || of.is_some();
@@ -112,9 +119,23 @@ fn judge(rustc: &Called, own: &Target, library: &str) -> Judged {
                 (Some(_), None) => false,
                 (None, _) => true,
             };
-            is_right(is_place && own == name && of_trait == above && is_type)
+            is_right(
+                is_place && own == name && of_trait == above && is_type,
+                Judged::Trait,
+            )
         }
-        Target::Here { name: own, .. } => is_right(*package == "crate" && own == name && in_impl),
+        Target::Here {
+            name: own, module, ..
+        } => {
+            let is_place = module.as_ref().is_none_or(|own| *own == modules.join("::"));
+            is_right(
+                *package == "crate" && own == name && in_impl && is_place,
+                match module {
+                    Some(_) => Judged::Module,
+                    None => Judged::Package,
+                },
+            )
+        }
         Target::Outside(path) => {
             let [own_package, own_modules @ .., own_above, own_name] = &path[..] else {
                 return Judged::Wrong;
@@ -127,19 +148,28 @@ fn judge(rustc: &Called, own: &Target, library: &str) -> Judged {
                 return Judged::Wrong;
             }
             if !in_impl {
-                return is_right(own_above == above);
+                return is_right(own_above == above, Judged::Trait);
             }
-            let is_module = |module: &&str| {
-                let is_type = own_above.to_lowercase() == module.replace('_', "");
-                is_type || own_modules.iter().any(|own| own == module)
-            };
-            let is_root = modules.is_empty() && own_modules.is_empty();
-            match is_root || modules.iter().any(is_module) {
-                true => Judged::Same,
-                false => Judged::Unclear,
-            }
+            home_of(own_modules, own_above, modules)
         }
         Target::Other => Judged::Wrong,
+    }
+}
+
+/// Whether an impl in `modules` of rustc can be for the type `of`, which ploke finds in `home`.
+fn home_of(home: &[String], of: &str, modules: &[&str]) -> Judged {
+    let home: Vec<&str> = match home {
+        [home] if home == "primitive" => match of {
+            "bool" | "char" | "str" | "slice" | "array" | "f32" | "f64" => vec![of],
+            "pointer" => vec!["ptr"],
+            _ => vec!["num"],
+        },
+        home => home.iter().map(String::as_str).collect(),
+    };
+    match home.is_empty() {
+        true => Judged::Package,
+        false if modules.starts_with(&home) => Judged::Module,
+        false => Judged::AnotherModule,
     }
 }
 
@@ -184,32 +214,47 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
         };
         let rustc = rustc.iter().find(|one| one.features == wanted);
         let Some(rustc) = rustc else {
-            lines.push(format!("{name:<20} no library with these features"));
+            lines.push(format!("{name:<24}no library with these features"));
             continue;
         };
-        if let Some(status) = rustc.text.lines().find(|line| line.starts_with("failed: ")) {
-            lines.push(format!("{name:<20} rustc gave no typed code, {status}"));
-            continue;
-        }
-        let below = member.strip_prefix(&root).unwrap_or(&member);
-        let rustc = of_rustc(&rustc.text, below);
-        let before = of_ploke(&member, |_| Ok(None))?.method_calls;
         let ploke = of_ploke(&member, |context| {
             let records = records
                 .get_or_insert_with(|| PackageRecords::new(&packages, context, Some(std.clone())));
             let known = records.known_to(context);
             known.map(Some).map_err(|e| failed(&name, e))
         })?;
+        if let Some(status) = rustc.text.lines().find(|line| line.starts_with("failed: ")) {
+            let calls = ploke.method_calls.values();
+            let known = calls.filter(|targets| matches!(targets, Some(all) if all.len() == 1));
+            lines.push(format!(
+                "{name:<24}rustc gave no typed code, {status}; known to ploke: {}",
+                known.count()
+            ));
+            continue;
+        }
+        let below = member.strip_prefix(&root).unwrap_or(&member);
+        let rustc = of_rustc(&rustc.text, below);
+        let before = of_ploke(&member, |_| Ok(None))?.method_calls;
         let library = name.replace('-', "_");
         let (mut all, mut new) = (Counts::default(), Counts::default());
-        let (mut open, mut unseen) = (0, 0);
         for (place, targets) in &ploke.method_calls {
-            let Some(wanted) = rustc.get(place) else {
-                unseen += 1;
-                continue;
+            let is_new = !matches!(before.get(place), Some(Some(_)));
+            let mut count = |answer: &'static str| {
+                *all.entry(answer).or_default() += 1;
+                if is_new {
+                    *new.entry(answer).or_default() += 1;
+                }
             };
             let Some(targets) = targets else {
-                open += 1;
+                count("open");
+                continue;
+            };
+            let Some(wanted) = rustc.get(place) else {
+                // "There is no such method" is wrong without rustc.
+                count(match targets.is_empty() {
+                    true => Judged::Wrong.label(),
+                    false => "known, rustc says nothing",
+                });
                 continue;
             };
             let judged = targets.iter().map(|own| judge(wanted, own, &library));
@@ -223,14 +268,11 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
                 let types = of_impls.entry(home).or_default();
                 *types.entry(of.clone()).or_default() += 1;
             }
-            let is_list = targets.len() != 1;
-            let is_new = !matches!(before.get(place), Some(Some(_)));
-            all.add(judged, is_list);
-            sums[0].add(judged, is_list);
-            if is_new {
-                new.add(judged, is_list);
-                sums[1].add(judged, is_list);
-            }
+            count(match judged {
+                Judged::Wrong => judged.label(),
+                _ if targets.len() != 1 => "one of a list",
+                _ => judged.label(),
+            });
             let (file, place) = place;
             let sign = if is_new { "new" } else { "old" };
             let Called {
@@ -245,17 +287,18 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
                         "{name}\twrong\t{sign}\t{file}:{place}\t{wanted}\t{first}\t{targets:?}"
                     );
                 }
-                Judged::Unclear => {
+                Judged::AnotherModule | Judged::Package => {
                     *unclear.entry(format!("{wanted}\t{targets:?}")).or_default() += 1;
                 }
-                Judged::Same => {}
+                Judged::Module | Judged::Trait => {}
             }
         }
-        lines.push(format!(
-            "{name:<20} {} {} {open:>7} {unseen:>7}",
-            all.text(),
-            new.text()
-        ));
+        lines.push(format!("{name:<24}{}", text(&all)));
+        for (sum, part) in sums.iter_mut().zip([all, new]) {
+            for (answer, count) in part {
+                *sum.entry(answer).or_default() += count;
+            }
+        }
     }
     for (text, count) in unclear
         .iter()
@@ -267,20 +310,20 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
     let several = of_impls.iter().filter(|(_, types)| types.len() > 1);
     several.for_each(|(home, types)| println!("several\t{home}\t{types:?}"));
     println!("{} impls without a trait in other packages", of_impls.len());
-    println!(
-        "{:<20} {:^30} {:^30}\n{:<20} {}{} {:>7} {:>7}",
-        "",
-        "all complete ones",
-        "only with the records",
-        "member",
-        "   same  listed unclear  wrong ",
-        "   same  listed unclear  wrong",
-        "open",
-        "unseen"
-    );
+    println!("In the libraries, without what macros make. In each line, by number:");
+    for (at, answer) in (1..).zip(ANSWERS) {
+        println!("  {at}  {answer}");
+    }
+    let numbers: String = (1..=ANSWERS.len()).map(|at| format!("{at:>8}")).collect();
+    println!("{:<24}{numbers}", "member");
     lines.iter().for_each(|line| println!("{line}"));
-    println!("{:<20} {} {}", "all", sums[0].text(), sums[1].text());
-    match sums[0].wrong {
+    println!("{:<24}{}", "all", text(&sums[0]));
+    println!("{:<24}{}", "not known without records", text(&sums[1]));
+    match sums[0]
+        .get(Judged::Wrong.label())
+        .copied()
+        .unwrap_or_default()
+    {
         0 => Ok(()),
         wrong => Err(XtaskError::new(format!(
             "{wrong} calls lead elsewhere for rustc"
@@ -301,7 +344,7 @@ mod tests {
         };
         let judged = |rustc: &str, own: &str| judge(&called(rustc, None), &outside(own), "own");
         let iterator = "core::iter::traits::iterator::Iterator::map";
-        assert_eq!(judged(iterator, "std::iter::Iterator::map"), Judged::Same);
+        assert_eq!(judged(iterator, "std::iter::Iterator::map"), Judged::Trait);
         assert_eq!(judged(iterator, "std::iter::Iterator::zip"), Judged::Wrong);
         assert_eq!(judged(iterator, "std::option::Option::map"), Judged::Wrong);
         assert_eq!(
@@ -309,24 +352,33 @@ mod tests {
             Judged::Wrong
         );
         let option = "core::option::{impl#0}::map";
-        assert_eq!(judged(option, "std::option::Option::map"), Judged::Same);
-        assert_eq!(judged(option, "std::result::Result::map"), Judged::Unclear);
+        assert_eq!(judged(option, "std::option::Option::map"), Judged::Module);
+        assert_eq!(
+            judged(option, "std::result::Result::map"),
+            Judged::AnotherModule
+        );
+        let lamp = "own::lamp::{impl#0}::on";
+        assert_eq!(judged(lamp, "own::Lamp::on"), Judged::Package);
+        let number = "core::num::{impl#6}::pow";
+        assert_eq!(judged(number, "std::primitive::u8::pow"), Judged::Module);
         let here = |of_trait: Option<&str>, of: Option<&str>| Target::Here {
             of_trait: of_trait.map(str::to_string),
             name: "go".to_string(),
             of: of.and_then(Shape::first_of),
+            module: Some("a".to_string()),
         };
         let judged = |rustc: &str, of| judge(&called(rustc, None), &here(of, None), "own");
-        assert_eq!(judged("crate::a::Walk::go", Some("Walk")), Judged::Same);
+        assert_eq!(judged("crate::a::Walk::go", Some("Walk")), Judged::Trait);
         assert_eq!(judged("crate::a::Walk::go", Some("Run")), Judged::Wrong);
         assert_eq!(judged("crate::a::Walk::go", None), Judged::Wrong);
-        assert_eq!(judged("crate::a::{impl#1}::go", None), Judged::Same);
+        assert_eq!(judged("crate::a::{impl#1}::go", None), Judged::Module);
+        assert_eq!(judged("crate::b::{impl#1}::go", None), Judged::Wrong);
         assert_eq!(judged("core::ops::Walk::go", Some("Walk")), Judged::Wrong);
         let judged = |first, of| {
             let own = here(Some("Walk"), Some(of));
             judge(&called("core::ops::Walk::go", Some(first)), &own, "own")
         };
-        assert_eq!(judged("a::Lamp, u8]", "crate::a::Lamp"), Judged::Same);
+        assert_eq!(judged("a::Lamp, u8]", "crate::a::Lamp"), Judged::Trait);
         assert_eq!(judged("a::Cup]", "crate::a::Lamp"), Judged::Wrong);
         assert_eq!(
             judged("&'{erased} a::Lamp]", "crate::a::Lamp"),
