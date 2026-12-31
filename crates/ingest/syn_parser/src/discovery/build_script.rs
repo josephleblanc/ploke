@@ -701,6 +701,16 @@ struct ConfigOfBuild {
     build_dir: Option<String>,
 }
 
+/// Where Cargo looks for its settings, the nearest place first. The first file of a place counts if both are there.
+pub(crate) fn config_files(
+    workspace: &Path,
+    home: Option<&Path>,
+) -> impl Iterator<Item = [PathBuf; 2]> {
+    let places = workspace.ancestors().map(|folder| folder.join(".cargo"));
+    let places = places.chain(home.map(Path::to_path_buf));
+    places.map(|place| ["config", "config.toml"].map(|name| place.join(name)))
+}
+
 impl CargoSettings {
     fn of_process() -> Self {
         let variable = |name| std::env::var_os(name).filter(|value| !value.is_empty());
@@ -715,18 +725,16 @@ impl CargoSettings {
     fn folders(&self, workspace: &Path) -> Result<Folders, GapCause> {
         let mut target = self.target.as_ref().map(|path| workspace.join(path));
         let mut build = self.build.as_ref().map(|path| workspace.join(path));
-        let places = workspace.ancestors().map(|folder| folder.join(".cargo"));
-        for place in places.chain(self.home.clone()) {
-            // The first one counts if both are there.
-            let files = ["config", "config.toml"].map(|name| place.join(name));
+        for files in config_files(workspace, self.home.as_deref()) {
             let Some(file) = files.into_iter().find(|file| file.is_file()) else {
                 continue;
             };
+            let place = file.parent().unwrap_or(&file);
             let text = read_text(&file).map_err(GapCause::Records)?;
             let config: ConfigFile = toml::from_str(&text)
                 .map_err(|error| GapCause::Records(format!("`{}`: {error}", file.display())))?;
             // Paths start at the folder that has `.cargo`.
-            let base = place.parent().unwrap_or(&place);
+            let base = place.parent().unwrap_or(place);
             let path = |path: Option<String>| path.map(|path| base.join(path));
             target = target.or_else(|| path(config.build.target_dir));
             build = build.or_else(|| path(config.build.build_dir));

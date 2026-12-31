@@ -192,7 +192,7 @@ Not mapped into memory as in rustc: Rust calls it undefined behaviour if another
 
 | | Step | The test that fails first |
 |---|---|---|
-| 1 | **The right source:** name, version and source from the lock file; settings that move a source | `old = { package = "bits", git = ".." }` (1.3.2) beside `bits = "2"`: `bits` is version 2. The same version in two registries: the one of the lock file. `paths = [..]`: open, with this cause |
+| 1 | **Done, 31 Dec. The right source:** name, version and source from the lock file; settings that move a source | `old = { package = "bits", git = ".." }` (1.3.2) beside `bits = "2"`: `bits` is version 2. The same version in two registries: the one of the lock file. `paths = [..]`: open, with this cause |
 | 2 | `used_std` becomes `used`, with the standard library only. One way for app, check and judges | The answers of all judges stay the same, byte for byte |
 | 3 | What is wrong in the records today (design-package-records.md, 10, step 2), and only named packages count | The programs of both pages, each compared with rustc. That of `noisy` above: without `use noisy as _;` the harmless one |
 | 4 | Impls are asked in each record in turn, no merged copy | Two members with the same packages share one table (the same `Arc`); the answers of all judges are the same |
@@ -203,6 +203,8 @@ Not mapped into memory as in rustc: Rust calls it undefined behaviour if another
 | 9 | Old files go | Two readers in one folder: neither deletes what the other one uses |
 
 Normal code with the normal build (section 5, "For which build") has to be there before step 7. It is built elsewhere.
+
+**What step 1 found.** `[source] replace-with` needs no doubt: Cargo demands the same content there, and the checksum of the lock file tells which folder is meant. `paths` and `include` in a file of Cargo's settings, and one that cannot be read, make every package open. `[replace]` and `[patch]` are followed, and are open where more than one fits. Left for step 7: `inputs_hash` of a member does not have Cargo's settings in it, so a change of only those is not seen by the check for changes.
 
 **Judge.** `compare-rustc --between` compares our types and calls with those of rustc for ploke itself. It has to go through the app's way, on the stored graph, with 0 wrong, and with the 80.7% that the measuring tool has now. Results are counted as resolved, open and missed, never added together.
 

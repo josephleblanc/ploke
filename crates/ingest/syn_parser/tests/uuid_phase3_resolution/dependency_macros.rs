@@ -165,7 +165,7 @@ fn a_dependency_can_have_another_name() {
 /// No lock file says which features `facade` has, so it is read with all of them. Then it has `base` too.
 #[test]
 fn a_package_read_with_all_features_has_its_optional_dependencies() {
-    let registry = "home/registry/src/index";
+    let registry = "home/registry/src/index.crates.io-1949cf8c6b5b557f";
     let dir = tempfile::tempdir().expect("a folder");
     let facade = "facade 2021\n[features]\nmore = [\"base\"]\n[dependencies]\nbase = { version = \"0.1\", optional = true }\n";
     let files = [
@@ -559,7 +559,7 @@ fn a_downloaded_library_can_have_another_name() {
     let locked = "[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"rustls-webpki\"]\n\
         [[package]]\nname = \"rustls-webpki\"\nversion = \"0.1.0\"\n\
         source = \"registry+https://github.com/rust-lang/crates.io-index\"\n";
-    let download = "home/registry/src/index/rustls-webpki-0.1.0";
+    let download = "home/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-webpki-0.1.0";
     let files = [
         (
             "app/Cargo.toml",
@@ -607,9 +607,12 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
                 ("app/Cargo.toml", manifest),
                 ("app/Cargo.lock", &lock),
                 ("app/src/lib.rs", "load::load! {}\n"),
-                ("home/registry/src/index/load-0.1.0/Cargo.toml", "load 2021"),
                 (
-                    "home/registry/src/index/load-0.1.0/src/lib.rs",
+                    "home/registry/src/index.crates.io-1949cf8c6b5b557f/load-0.1.0/Cargo.toml",
+                    "load 2021",
+                ),
+                (
+                    "home/registry/src/index.crates.io-1949cf8c6b5b557f/load-0.1.0/src/lib.rs",
                     &exported("load", "loaded"),
                 ),
             ],
@@ -644,7 +647,7 @@ fn a_package_that_is_not_on_disk_can_ask_for_more() {
     assert_eq!(unread.take(), []);
     // It is on disk, and its manifest cannot be read.
     let manifest = (
-        "home/registry/src/index/far-0.1.0/Cargo.toml",
+        "home/registry/src/index.crates.io-1949cf8c6b5b557f/far-0.1.0/Cargo.toml",
         "far 2021\n[",
     );
     write_files(dir.path(), &[manifest]);
@@ -947,10 +950,11 @@ fn an_item_says_which_crate_a_macro_means() {
 fn a_scan_that_knows_packages_sees_a_new_build() {
     let dir = tempfile::tempdir().expect("a folder");
     let root = dir.path().canonicalize().expect("a folder");
-    let load = "home/registry/src/index/load-0.1.0";
+    let load = "home/registry/src/index.crates.io-1949cf8c6b5b557f/load-0.1.0";
     let config = format!(
         "[source.crates-io]\nreplace-with = \"here\"\n[source.here]\ndirectory = \"{}\"\n",
-        root.join("home/registry/src/index").display()
+        root.join("home/registry/src/index.crates.io-1949cf8c6b5b557f")
+            .display()
     );
     let script = "fn main() {\n println!(\"cargo:rerun-if-env-changed=LOAD_KIND\");\n\
                   println!(\"cargo:rustc-cfg={}\", std::env::var(\"LOAD_KIND\").unwrap());\n}\n";
@@ -1000,7 +1004,7 @@ fn a_scan_that_knows_packages_sees_a_new_build() {
 fn a_scan_that_knows_packages_sees_another_compiler() {
     let dir = tempfile::tempdir().expect("a folder");
     let root = dir.path().canonicalize().expect("a folder");
-    let load = "home/registry/src/index/load-0.1.0";
+    let load = "home/registry/src/index.crates.io-1949cf8c6b5b557f/load-0.1.0";
     let library = format!(
         "#[rustversion::before(1.80)]\n{}#[rustversion::since(1.80)]\n{}",
         exported("load", "in_old"),
@@ -1041,7 +1045,9 @@ fn a_scan_that_knows_packages_sees_another_compiler() {
 #[test]
 fn a_scan_that_knows_packages_gives_the_same() {
     let dir = tempfile::tempdir().expect("a folder");
-    let registry = |package: &str| format!("home/registry/src/index/{package}-0.1.0");
+    let registry = |package: &str| {
+        format!("home/registry/src/index.crates.io-1949cf8c6b5b557f/{package}-0.1.0")
+    };
     let locked = |name: &str, source: bool, needs: &str| {
         let source = match source {
             true => "source = \"registry+https://github.com/rust-lang/crates.io-index\"\n",

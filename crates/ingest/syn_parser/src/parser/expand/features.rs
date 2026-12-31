@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use cargo_toml::{DepsSet, Edition, Manifest, Resolver};
 
-use super::packages::{Dependent, Lost, Mark, Packages, UnreadFile};
+use super::packages::{Dependent, Guess, Lost, Mark, Packages, Source, UnreadFile};
 use crate::discovery::single_crate::{dependencies_from_cargo_toml, features_from_cargo_toml};
 use crate::discovery::{CrateContext, DependencySpec, Features, locate_workspace_manifest};
 use crate::parser::visitor::{ActiveCfg, all_features};
@@ -543,15 +543,17 @@ impl Resolution<'_> {
         let asks = listed.turn_on(&enabled.names, counts).needs.into_iter();
         let requests = asks.filter_map(|(need, features)| {
             let name = need.spec.package().unwrap_or(&need.key);
-            let Some(source) = self.packages.source_of(name, &need.spec, &dependent) else {
+            let source = self.packages.source_of(name, &need.spec, &dependent);
+            let is_several = |source: &Source| source.guess == Some(Guess::Several);
+            if source.as_ref().is_none_or(is_several) {
                 let locked = self.packages.locked(name, &need.spec, &dependent);
-                self.is_blind |= locked.is_none() && self.packages.has_lock();
+                self.is_blind |= locked.is_empty() && self.packages.has_lock();
                 self.absent.extend(locked);
-                return None;
-            };
+            }
+            let source = source?;
             Some(Request {
                 from: place.clone(),
-                is_sure: enabled.is_sure && !source.is_guess,
+                is_sure: enabled.is_sure && !source.is_guess(),
                 to: source.folder,
                 kind: need.kind,
                 features,
