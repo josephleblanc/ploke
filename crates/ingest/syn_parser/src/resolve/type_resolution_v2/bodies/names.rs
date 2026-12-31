@@ -584,10 +584,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             // What `use other::*` brings in comes before the built-in type.
             let names = &self.names.names.names;
             let paths = names.all_outside(user, path, &[namespace])?;
-            return Ok(match paths.is_empty() {
-                true => built_in(path),
-                false => End::Either(vec![End::Outside(paths), built_in(path)]),
-            });
+            return Ok(self.before_built_in(paths, path));
         }
         if let Some(place) = self.module_named(of)? {
             let mut found: Vec<Importable> = Vec::new();
@@ -1098,6 +1095,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         )
     }
 
+    /// `names` starts with the name of a built-in type, and `paths` are what globs make of it. rustc asks the globs before
+    /// it asks for built-in types (`visit_scopes` in `rustc_resolve/src/ident.rs`), so another package that has no such name
+    /// has no part in it.
+    fn before_built_in(&self, mut paths: Vec<OutsidePath>, names: &[String]) -> End<'g> {
+        let elsewhere = self.names.elsewhere;
+        let first = |path: &OutsidePath| path[..path.len() + 1 - names.len()].to_vec();
+        paths.retain(|path| !elsewhere.is_absent(&first(path)));
+        // A module leaves the type of its name in place, see `or_built_in`.
+        let is_type = |path| match elsewhere.item(&[first(path)], Namespace::Type) {
+            Some(Importable::Item(id)) => !matches!(id, PrimaryNodeId::Module(_)),
+            _ => false,
+        };
+        match paths.is_empty() {
+            true => built_in(names),
+            false if paths.iter().all(is_type) => End::Outside(paths),
+            false => End::Either(vec![End::Outside(paths), built_in(names)]),
+        }
+    }
+
     /// Modules can have the name of a built-in type. As in rustc, `names` leads into the type if it does not lead to an
     /// item through the module: with `use std::str;`, `str::from_utf8` is in the module, and `str::len` and `str` are not.
     fn or_built_in(&self, end: End<'g>, names: &[String]) -> End<'g> {
@@ -1114,24 +1130,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 paths.retain(|path| known(path) != Some(false));
                 // The import of another package can be for a macro: `use snapbox::str;`.
                 let is_sure = paths.iter().any(|path| known(path) == Some(true));
-                match paths.is_empty() {
-                    true => built_in(names),
-                    false if is_sure => End::Outside(paths),
-                    false => End::Either(vec![End::Outside(paths), built_in(names)]),
+                match is_sure {
+                    true => End::Outside(paths),
+                    false => self.before_built_in(paths, names),
                 }
             }
             End::Either(ends) => {
-                let ends = ends.into_iter();
-                let ends = ends.flat_map(|end| match self.or_built_in(end, names) {
-                    End::Either(ends) => ends,
-                    end => vec![end],
-                });
-                let mut ends: Vec<_> = ends.collect();
-                let is_sure = |end: &End<'g>| match end {
-                    End::Outside(paths) => paths.iter().all(|path| known(path) == Some(true)),
-                    _ => false,
-                };
-                let mut is_there = ends.iter().any(is_sure);
+                let mut found = Vec::new();
+                let mut is_there = false;
+                for end in ends {
+                    match self.or_built_in(end, names) {
+                        End::Either(ends) => found.extend(ends),
+                        end => {
+                            // It would have the built-in type beside it if it could be absent.
+                            is_there |= matches!(end, End::Outside(_));
+                            found.push(end);
+                        }
+                    }
+                }
+                let mut ends = found;
                 // Once is enough, and not at all beside the module.
                 ends.retain(|end| !end.is_built_in() || !std::mem::replace(&mut is_there, true));
                 match ends.len() {

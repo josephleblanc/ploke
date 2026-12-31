@@ -323,15 +323,13 @@ pub fn is_in_std_trait(path: &[String], name: &str) -> Option<bool> {
 /// not know which traits it has.
 pub fn items_of_std_traits(module: &[String], name: &str) -> Option<Vec<Vec<String>>> {
     let known = known();
-    let traits = match module {
-        // The last one has all that the others have.
-        [_, prelude, _] if prelude == "prelude" => known.prelude_traits(Edition::E2024),
-        _ => known.traits_in(module)?,
-    };
-    let ids = traits.into_iter().filter_map(|key| match key {
-        TraitKey::Std(id) => Some(id),
-        _ => None,
-    });
+    let ids = known
+        .traits_in(module)?
+        .into_iter()
+        .filter_map(|key| match key {
+            TraitKey::Std(id) => Some(id),
+            _ => None,
+        });
     let ids = ids.filter(|id| known.declares_item(*id, name));
     let paths = ids.map(|id| {
         let path = format!("std::{}::{name}", known.trait_of(id).path);
@@ -1128,6 +1126,10 @@ impl Known {
             let found = self.tree.inside(path)?;
             let traits = found.iter().filter_map(NamedItem::as_trait);
             return Some(traits.map(TraitKey::Std).collect());
+        }
+        // The list has one prelude, with what the last edition has.
+        if matches!(path, [_, prelude, _] if prelude == "prelude") {
+            return Some(self.prelude_traits(Edition::E2024));
         }
         let traits = match Self::canonical(path)?.as_str() {
             // At the root there are only modules, macros and built-in types.

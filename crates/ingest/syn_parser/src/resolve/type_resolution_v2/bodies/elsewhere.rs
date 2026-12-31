@@ -10,9 +10,9 @@ use super::*;
 pub struct Around<'m, 'g> {
     /// Those that the package depends on, also through others.
     pub members: &'m [&'m Package<'g>],
-    /// The items of other packages at these paths, which are all that a name in the code can mean. Nothing if one of the
-    /// paths can lead to something that is not known.
-    pub lookup: &'m (dyn Fn(&[OutsidePath]) -> Vec<Uuid> + Sync),
+    /// The items of other packages at these paths, which are all that a name in the code can mean. `None` if one of the paths
+    /// can lead to something that is not known.
+    pub lookup: &'m (dyn Fn(&[OutsidePath]) -> Option<Vec<Uuid>> + Sync),
 }
 
 /// The same with the items by their IDs.
@@ -55,7 +55,7 @@ impl<'m> Elsewhere<'m> {
     /// The item at `paths`, if it is known that just one is meant.
     pub(super) fn item(&self, paths: &[OutsidePath], namespace: Namespace) -> Option<Importable> {
         let lookup = self.around?.lookup;
-        let ids = lookup(paths);
+        let ids = lookup(paths).unwrap_or_default();
         let items = ids.iter().filter_map(|id| self.items.get(id).copied());
         let mut items = items.filter(|item| is_in(*item, namespace));
         if let Some(first) = items.next() {
@@ -64,13 +64,21 @@ impl<'m> Elsewhere<'m> {
         // `other::Mode::Off`: the names of a package end at the enum.
         let [path] = paths else { return None };
         let (name, of) = path.split_last()?;
-        let ids = lookup(&[of.to_vec()]);
+        let ids = lookup(&[of.to_vec()])?;
         let [id] = &ids[..] else { return None };
         let Importable::Item(PrimaryNodeId::Enum(of)) = self.items.get(id)? else {
             return None;
         };
         let variant = self.variants.get(&(*of, &name[..]))?;
         Some(Importable::Variant(*variant))
+    }
+
+    /// Whether another package is known to have nothing at `path`.
+    pub(super) fn is_absent(&self, path: &OutsidePath) -> bool {
+        let found = self
+            .around
+            .and_then(|around| (around.lookup)(std::slice::from_ref(path)));
+        found.is_some_and(|items| items.is_empty())
     }
 
     /// The traits that `use module::*` brings.

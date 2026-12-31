@@ -245,14 +245,10 @@ fn users_are_found_in_all_members() {
     let (known, _) = parts(users_of(&db, id(&db, "function", "run")));
     assert_eq!(users(&db, &known), ["as_value Call 1"]);
 
-    // The type of `lamp` is known by its name in the other package, which could also be that of an alias. So this is "one
-    // of", until the packages are read together.
+    // The type of `lamp` is of the other package.
     let (known, gaps) = parts(users_of(&db, id(&db, "method", "glow")));
-    assert_eq!(users(&db, &known), ["method MethodCall one of 1"]);
-    let gaps = hidden(&db, &gaps);
-    assert_eq!(gaps[..1], anywhere);
-    let open = "method may: Doubt (which type? core_lib::light::Lamp) glow";
-    assert_eq!(gaps[1..], [open]);
+    assert_eq!(users(&db, &known), ["method MethodCall 1"]);
+    assert_eq!(hidden(&db, &gaps), anywhere);
 }
 
 #[test]
@@ -291,12 +287,9 @@ fn uses_of_code_are_found_in_all_members() {
 
     assert_eq!(gaps, []);
     let (known, gaps) = of("unknown");
-    assert_eq!(used(&db, &known), ["std::mem::drop Call 1"]);
-    let wanted = [
-        "MacroCall unknown",
-        "NotLoaded(\"serde\") serde::call",
-        "OfTrait core_lib::light::Lamp::default",
-    ];
+    let wanted = ["default Call 1", "std::mem::drop Call 1"];
+    assert_eq!(used(&db, &known), wanted);
+    let wanted = ["MacroCall unknown", "NotLoaded(\"serde\") serde::call"];
     assert_eq!(missing(&gaps), wanted);
     assert_eq!(missing(&of("run").1), ["OfValue call"]);
     assert_eq!(missing(&of("local").1), ["OfValue glow"]);
@@ -304,10 +297,8 @@ fn uses_of_code_are_found_in_all_members() {
     let (known, gaps) = of_path(&["std", "mem", "drop"]);
     assert_eq!(users(&db, &known), ["unknown Call 1"]);
     let wanted = [
-        "Doubt (which type? core_lib::light::Lamp) in 1",
         "MacroCall in 1",
         "NotLoaded(\"serde\") in 1",
-        "OfTrait in 1",
     ];
     assert_eq!(hidden(&db, &gaps), wanted);
     let known = users(&db, &of_path(&["std"]).0);
@@ -667,13 +658,8 @@ pub mod of_std { pub use std::*; pub use std::prelude::v1::*; }
         "MAX Value 1",
         "from_utf8 Call 1",
         "std::primitive::f32::is_nan Call 1",
-        "std::primitive::usize Type 1",
         "std::primitive::usize::MAX Value 1",
-    ];
-    // Open: that `u16` is the struct says nothing about its traits.
-    let of_traits = [
-        "std::primitive::u16::wide Call one of 1",
-        "wide Call one of 1",
+        "wide Call 1",
     ];
     let ask = |app: &str| {
         write_member(root, "core", &format!("{CORE}{shared}"));
@@ -688,11 +674,8 @@ pub mod of_std { pub use std::*; pub use std::prelude::v1::*; }
         format!("use core_lib::light::Shine; use core_lib::*; pub fn go() {{ {calls} }}"),
     ] {
         let (known, gaps) = ask(&app);
-        assert_eq!(gaps, ["OfTrait core_lib::u16::wide"], "{app}");
-        let mut wanted: Vec<_> = lines.to_vec();
-        wanted.extend(of_traits);
-        wanted.sort();
-        assert_eq!(known, wanted, "{app}");
+        assert_eq!(gaps, Vec::<String>::new(), "{app}");
+        assert_eq!(known, lines, "{app}");
     }
 
     // Open: a trait that is not stored could have the name for the type, but only where the type is meant.
@@ -741,7 +724,7 @@ pub mod of_std { pub use std::*; pub use std::prelude::v1::*; }
     assert_eq!(known, ["std::primitive::str::from_utf8 Call one of 1"]);
     let wanted = [
         "MaybeFromGlob(\"serde\") renamed::str::from_utf8",
-        "NotLoaded(\"serde\") renamed::*::from_utf8",
+        "NotLoaded(\"serde\") serde::*::from_utf8",
     ];
     assert_eq!(gaps, wanted);
 }
@@ -774,16 +757,15 @@ pub mod open { pub use std::os::unix::process::*; }
         format!("use core_lib::above::*; pub fn go() {{ {calls} }}"),
     ] {
         let (known, gaps) = ask(&app);
-        assert_eq!(gaps, Vec::<String>::new(), "{app}");
-        // ploke has no full list of what built-in types have.
+        // Open: ploke has no full list of what built-in types have, and what they have comes before all traits. It is so for
+        // `is_nan`.
         let wanted = [
-            "deep Call one of 1",
-            "is_nan Call one of 1",
-            "std::primitive::f32::is_nan Call one of 1",
-            "std::primitive::u32::deep Call one of 1",
-            "std::primitive::u32::wide Call one of 1",
-            "wide Call one of 1",
+            "Doubt (std has more: f32) f32::is_nan",
+            "Doubt (std has more: u32) u32::deep",
+            "Doubt (std has more: u32) u32::wide",
         ];
+        assert_eq!(gaps, wanted, "{app}");
+        let wanted = ["deep Call 1", "is_nan Call 1", "wide Call 1"];
         assert_eq!(known, wanted, "{app}");
     }
 
@@ -796,7 +778,8 @@ pub mod open { pub use std::os::unix::process::*; }
     let app = "use core_lib::open::*; pub fn go() { u32::wide(); }";
     let (known, gaps) = ask(app);
     assert_eq!(known, ["std::primitive::u32::wide Call one of 1"]);
-    assert_eq!(gaps, ["MaybeFromGlob(\"std\") core_lib::open::*::wide"]);
+    let wanted = ["MaybeFromGlob(\"std\") std::os::unix::process::*::wide"];
+    assert_eq!(gaps, wanted);
 }
 
 /// `ploke-db` must see a path into the standard library also if another package has a name of its own for it.
@@ -936,7 +919,7 @@ fn the_index_of_open_names_misses_nothing() {
     let folder = workspace();
     let root = folder.path();
     let more = "
-pub fn many(a: Lamp, b: serde::It) { a.glow(); b.glow(); b.new(); serde::glow(); serde::Mode::Off; Mode::Low; print!(); }
+pub fn many(a: Lamp, b: serde::It) { a.glow(); b.glow(); b.new(); b.shine(); b.default(); serde::glow(); serde::Mode::Off; Mode::Low; print!(); }
 #[derive(Clone)] pub struct Copied;
 ";
     write_member(root, "app", &format!("{APP}{more}"));

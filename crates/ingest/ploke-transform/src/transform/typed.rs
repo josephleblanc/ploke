@@ -163,7 +163,7 @@ impl<'g> Together<'g> {
         let Some(linked) = &self.linked else {
             let around = Around {
                 members: &[],
-                lookup: &|_| Vec::new(),
+                lookup: &|_| None,
             };
             return resolve_bodies(package, trees, around).map_err(unresolved);
         };

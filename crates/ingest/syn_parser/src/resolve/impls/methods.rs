@@ -693,10 +693,7 @@ impl<'a> Impls<'a> {
                 Some(traits) => site.traits.extend(traits),
                 // Any trait in there: `other::*::name`.
                 None => {
-                    let is_std = matches!(&path[0][..], "std" | "core" | "alloc");
-                    let any = (!is_std).then(|| "*".to_string());
-                    let path = path.iter().cloned().chain(any).collect();
-                    site.unread.push(Doubt::Names(path));
+                    site.unread.push(Doubt::Names(with_name(path.clone(), "*")));
                 }
             }
         }

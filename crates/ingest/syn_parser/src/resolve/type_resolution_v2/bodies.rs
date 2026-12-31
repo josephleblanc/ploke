@@ -509,7 +509,7 @@ pub fn resolve_types_and_bodies<'g>(
     let package = Package::read(graph, trees, OutsideLinks::default())?;
     let around = Around {
         members: &[],
-        lookup: &|_| Vec::new(),
+        lookup: &|_| None,
     };
     let code = resolve_bodies(&package, trees, around)?;
     Ok((types, code))

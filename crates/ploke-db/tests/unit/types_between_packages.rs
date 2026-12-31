@@ -258,10 +258,18 @@ fn a_macro_call_makes_only_types_of_its_own_package_open() {
     let db = index(folder.path());
     let tidy = Target::Item(method(&db, "Desk", "tidy"));
     assert_eq!(called(&db, "by_param"), (vec![tidy], vec![]));
-    for name in ["by_result", "by_field", "by_trait", "by_pattern"] {
-        let (_, gaps) = called(&db, name);
-        assert!(matches!(gaps[..], [Cause::Inside(..)]), "{name}: {gaps:?}");
+    // A type cannot have two methods of one name (E0592), and what it has itself comes before all traits.
+    for (name, ty, method_name) in [
+        ("by_result", "Lamp", "glow"),
+        ("by_field", "Cord", "pull"),
+        ("by_pattern", "Lamp", "glow"),
+    ] {
+        let own = Target::Item(method(&db, ty, method_name));
+        assert_eq!(called(&db, name), (vec![own], vec![]), "{name}");
     }
+    // Open: `Cord` can get a `shine` of its own, which would come before that of the trait.
+    let (_, gaps) = called(&db, "by_trait");
+    assert!(matches!(gaps[..], [Cause::Inside(..)]), "{gaps:?}");
 }
 
 /// Cargo builds a library without its tests for all others, also for their tests.

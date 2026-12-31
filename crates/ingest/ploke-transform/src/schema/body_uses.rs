@@ -52,8 +52,8 @@ define_schema!(BodyUserSchema {
     owner_kind: "String",
 });
 
-// Where the paths in `body.outside` lead. Made when packages are linked. Each path that does not start with a name in
-// `STANDARD_LIBRARY` is in one of the four lists, by its position in `body.outside`. One that is in none was never looked up.
+// Where the paths in `body.outside` lead. Made when packages are linked. Each path but those of `is_of_std` is in one of the
+// four lists, by its position in `body.outside`. One that is in none was never looked up.
 
 define_schema!(BodyOutsideSchema {
     "body_outside",
@@ -165,6 +165,12 @@ impl GapCause {
 
 /// The packages of the standard library.
 pub const STANDARD_LIBRARY: [&str; 3] = ["std", "core", "alloc"];
+
+/// Whether `path` in `body.outside` is an item of the standard library. `std::io::*::read` is one of what the module brings in,
+/// so it is looked up like a path into another package.
+pub fn is_of_std(path: &[String]) -> bool {
+    STANDARD_LIBRARY.contains(&&path[0][..]) && !path.iter().any(|name| name == "*")
+}
 
 stored_names! {
     /// How an item is meant that code names.

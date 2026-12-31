@@ -1,9 +1,7 @@
 //! Links from code to the items of other packages: from the paths in `body` to `body_outside`.
 
 use super::*;
-use crate::schema::body_uses::{
-    GapCause, Limit, METHOD_CALL, Meant, STANDARD_LIBRARY, TARGET_TABLES,
-};
+use crate::schema::body_uses::{GapCause, Limit, METHOD_CALL, Meant, TARGET_TABLES, is_of_std};
 use std::collections::HashSet;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::resolve::impls::{is_beside_type, is_in_std_trait, items_of_std_traits};
@@ -348,7 +346,7 @@ pub(super) fn link_code(
             let names = has_it.clone().find_map(|at| in_types.get(&at));
             let is_glob = names.is_some_and(|names| path.ends_with(names));
             let is_of_type = names.is_some() && (!is_glob || in_built_in(&path).is_some());
-            if STANDARD_LIBRARY.contains(&&path[0][..]) {
+            if is_of_std(&path) {
                 ends.push((None, is_of_type));
                 continue;
             }

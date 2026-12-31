@@ -11,7 +11,7 @@ use std::ops::Range;
 use cozo::{DataValue, UuidWrapper};
 use ploke_core::Answer;
 use ploke_transform::schema::body_uses::{
-    CODE_ITSELF, GapCause, Limit, METHOD_CALL, Meant, STANDARD_LIBRARY, TARGET_TABLES,
+    CODE_ITSELF, GapCause, Limit, METHOD_CALL, Meant, TARGET_TABLES, is_of_std,
 };
 use syn_parser::parser::bodies::UseKind;
 use uuid::Uuid;
@@ -740,7 +740,7 @@ impl Body {
             let (kind, how) = (read_kind(kind)?, read_how(how)?);
             let (path, places) = (to_string_list(path)?, read_places(places)?);
             let end = ends.0.remove(&position);
-            if STANDARD_LIBRARY.contains(&&path[0][..]) {
+            if is_of_std(&path) {
                 if !matches!(end, Some(End::Unmeant)) {
                     add(Target::Std(path), kind, how, places);
                 }

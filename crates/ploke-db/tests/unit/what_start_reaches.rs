@@ -144,7 +144,7 @@ fn how_many_are_solved() {
             .count()
     };
     let results = ["Door", "Nothing", "InList", "Open", "TooMuch", "Missed"];
-    assert_eq!(results.map(count), [30, 1, 27, 11, 1, 0]);
+    assert_eq!(results.map(count), [31, 1, 26, 11, 1, 0]);
 }
 
 cases! {
@@ -206,7 +206,8 @@ cases! {
 
     glob_of_member_in_block InList
     generic_calls_ours InList
-    member_private_and_argument InList
+    /// rustc runs the `go` of the impl for `ext::L<u16>`: the one of `ext` is for `L<u8>` and private there.
+    member_private_and_argument Door
     derived_method InList
     /// `max` runs `partial_cmp`, never `cmp`. Only the source of `std` could tell.
     closure_handed_over TooMuch

@@ -60,14 +60,14 @@ pub struct NamesIn<'l> {
 struct State {
     offers: HashMap<Uuid, Offers>,
     /// Code names the same item again and again.
-    known: HashMap<Vec<Vec<String>>, Vec<Uuid>>,
+    known: HashMap<Vec<Vec<String>>, Option<Vec<Uuid>>>,
     /// The first one. Whoever asks gets no item then, and `finish` tells of it.
     error: Option<TransformError>,
 }
 
 impl NamesIn<'_> {
     /// The items of other packages at `paths`. None if one of them can lead to something that is not known.
-    pub fn lead_to(&self, paths: &[Vec<String>]) -> Vec<Uuid> {
+    pub fn lead_to(&self, paths: &[Vec<String>]) -> Option<Vec<Uuid>> {
         let mut state = self.state.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(known) = state.known.get(paths) {
             return known.clone();
@@ -75,7 +75,7 @@ impl NamesIn<'_> {
         let found = self.follow(paths, &mut state.offers);
         let found = found.unwrap_or_else(|error| {
             state.error.get_or_insert(error);
-            Vec::new()
+            None
         });
         state.known.insert(paths.to_vec(), found.clone());
         found
@@ -85,7 +85,7 @@ impl NamesIn<'_> {
         &self,
         paths: &[Vec<String>],
         offers: &mut HashMap<Uuid, Offers>,
-    ) -> Result<Vec<Uuid>, TransformError> {
+    ) -> Result<Option<Vec<Uuid>>, TransformError> {
         let mut lookup = Lookup {
             db: &self.linked.db,
             packages: &self.linked.packages,
@@ -98,10 +98,10 @@ impl NamesIn<'_> {
             match lookup.follow(self.user, path)? {
                 Ok(items) => found.extend(items.into_iter().map(|item| item.id)),
                 Err(gap) if code::is_nowhere(&gap) => {}
-                Err(_) => return Ok(Vec::new()),
+                Err(_) => return Ok(None),
             }
         }
-        Ok(found.into_iter().collect())
+        Ok(Some(found.into_iter().collect()))
     }
 
     pub fn finish(self) -> Result<(), TransformError> {
