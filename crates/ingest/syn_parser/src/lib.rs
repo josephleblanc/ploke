@@ -90,6 +90,8 @@ pub struct ParseWorkspaceConfig<'a> {
     pub selected_crates: Option<&'a [&'a Path]>,
     /// When set, discovery uses this Cargo target selector for every member crate.
     pub target_selector: Option<&'a TargetSelector>,
+    /// The members in these folders are read as if the build turned on these features of theirs too.
+    pub more_features: &'a [(PathBuf, Vec<String>)],
 }
 
 #[instrument(skip_all, fields(workspace = %target_workspace_dir.file_name()
@@ -110,7 +112,7 @@ pub fn parse_workspace_with_packages(
     config: &ParseWorkspaceConfig<'_>,
     known: &KnownPackages,
 ) -> Result<ParsedWorkspace, SynParserError> {
-    let scan = known.scan();
+    let scan = known.scan().with_features(config.more_features);
     let path_buf = PathBuf::from(target_workspace_dir);
     let workspace_metadata = try_parse_manifest(&path_buf, discovery::ManifestKind::WorkspaceRoot)
         .map_err(SynParserError::from)?;
@@ -203,6 +205,7 @@ pub fn parse_workspace(
         &ParseWorkspaceConfig {
             selected_crates,
             target_selector: None,
+            ..Default::default()
         },
     )
 }
@@ -1122,6 +1125,7 @@ edition = "2021"
             &ParseWorkspaceConfig {
                 selected_crates: Some(&[selected_member]),
                 target_selector: None,
+                ..Default::default()
             },
         )
         .expect("workspace-config parse should succeed for serde_derive_internals");
@@ -1180,6 +1184,7 @@ edition = "2021"
             &ParseWorkspaceConfig {
                 selected_crates: None,
                 target_selector: Some(&lib_sel),
+                ..Default::default()
             },
         )
         .expect("parse workspace with lib target selector");

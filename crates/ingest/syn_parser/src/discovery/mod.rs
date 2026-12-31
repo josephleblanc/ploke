@@ -138,6 +138,8 @@ pub(crate) fn discover(
             Some(features) => cfg.in_build(features.clone()),
             None => cfg,
         };
+        let more = scan.more_features_of(crate_root_path);
+        let cfg = cfg.with_features(&features, &dependencies, more);
         let found = workspace_root
             .is_none()
             .then(|| workspace_folder(crate_root_path));

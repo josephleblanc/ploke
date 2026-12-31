@@ -46,9 +46,6 @@ pub fn items_named(
             Err(Gap::NotStored(package) | Gap::MaybeFromGlob(package)) => {
                 NamedItems::Maybe(format!("`{package}` was not read"))
             }
-            Err(Gap::MaybeFromFeature(_)) => {
-                NamedItems::Maybe("the package was read without all of its features".to_string())
-            }
             Err(Gap::MaybeFromMacro(_)) => {
                 NamedItems::Maybe("a macro call there is not expanded".to_string())
             }
