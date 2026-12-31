@@ -11,12 +11,14 @@
 //! block of a const or static are.
 
 mod asked;
+#[cfg(feature = "body_uses")]
 mod between;
 mod bodies;
 mod derived;
 mod impls;
 mod inside;
 mod links;
+#[cfg(feature = "body_uses")]
 mod made;
 mod members;
 mod methods;
@@ -77,7 +79,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
         ["--bodies", ref packages @ ..] => list_bodies(packages),
+        #[cfg(feature = "body_uses")]
         ["--made", ref packages @ ..] => list_made(packages),
+        #[cfg(not(feature = "body_uses"))]
+        ["--made" | "--between", ..] => Err(without_code()),
         ["--derived", ref packages @ ..] => derived::compare(&chosen(packages)?),
         ["--record-bodies", ref packages @ ..] => {
             let packages = chosen(packages)?;
@@ -93,6 +98,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .try_for_each(|package| record_types(package))
         }
         ["--members"] => members::compare(),
+        #[cfg(feature = "body_uses")]
         ["--between", ref packages @ ..] => between::compare(packages),
         ["--record-reach"] => reach::record(),
         ["--std", library] => standard::run(library),
@@ -221,12 +227,14 @@ fn list_links(packages: &[&str]) -> Result<(), XtaskError> {
     Ok(())
 }
 
+fn without_code() -> XtaskError {
+    XtaskError::new("code is only read with the feature `body_uses`, which is on by default")
+}
+
 /// Prints each path in code that ploke links wrongly or not at all, and at the end the counts.
 fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
     if !cfg!(feature = "body_uses") {
-        return Err(XtaskError::new(
-            "code is only read with the feature `body_uses`, which is on by default",
-        ));
+        return Err(without_code());
     }
     let mut counts = Vec::new();
     for package in chosen(packages)? {
@@ -450,6 +458,7 @@ impl TypeCounts {
 
 /// Prints each call in a macro call that rustc does not have, each call of rustc that ploke has no name for, and at the end
 /// the counts. Builds the packages.
+#[cfg(feature = "body_uses")]
 fn list_made(packages: &[&str]) -> Result<(), XtaskError> {
     let mut counts = Vec::new();
     for package in chosen(packages)? {
