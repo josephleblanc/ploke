@@ -126,7 +126,8 @@ lasso = { version = "0.7.3", features = ["multi-threaded", "serialize"] }
 fxhash = "0.2.1"
 
 # Data structures and algorithms
-cozo = "0.7.6"
+# Its default without `requests`: with that, a query can read a file from the web, and it brings an encryption of its own.
+cozo = { version = "0.7.6", default-features = false, features = ["minimal", "graph-algo"] }
 uuid = { version = "1.16.0", features = ["v5", "v4", "atomic"] }
 
 # Error handling
