@@ -203,7 +203,9 @@ written by hand stays, with its answers "at least".
 | Rows of `open_code_at`, the names that open code could mean | 181 new | 298,395 gone, 71 new |
 | Time of the middle package | 1.02 times | 1.19 times, eight of them more than twice (`csv-core` 0.4 s to 3.0 s) |
 
-**What it does for the types.** NUMBERS
+**What it does for the types.** Measured on `wren/m-all` after all lanes were joined, `compare-rustc --types`, 13 packages. Known and the
+same as in rustc: 51,267 of the types of expressions with the record, 44,447 by hand; 9,836 of the names, 9,026 by hand. Open: 10,634 and
+2,220 with it, 17,615 and 3,055 by hand. Wrong: 0 in both. `x.name()` has a known type at 5,920 places in place of 3,209.
 
 Against rustc, the record first showed 5 wrong types and 86 places where nothing fits. What was wrong, by the rule of rustc:
 

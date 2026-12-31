@@ -32,6 +32,9 @@ const FORMATS: &[&str] = &[
     "3369da91-cfed-528d-9e0a-9e95f136cb23",
     // Types in code can come from other packages: `signatures`, `typed_with`, `exported_member`
     "6ba7c215-dd94-56b6-8b00-671c3399a0c4",
+    // What calls of methods, operators and `Drop` lead to, by the types in the code; a call into `std` has the item there. Open is
+    // what an item under an attribute macro says, and what a file that is switched off has.
+    "0c828073-9b66-534c-8132-a3c032786eb1",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.
