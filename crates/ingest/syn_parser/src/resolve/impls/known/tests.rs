@@ -13,7 +13,7 @@ use super::super::{
     solve::Solver,
     ty::{Arg, Const, PackageId, TypeKey},
 };
-use super::{Home, KnownType, Record, Unfit, file::READER};
+use super::{Home, KnownType, Record, Unfit, file::READER, known};
 use crate::{
     parser::{
         graph::GraphAccess,
@@ -519,6 +519,13 @@ fn a_variant_is_found_by_its_type_and_by_a_name_of_its_own() {
     assert_eq!(found("std::prelude::v1::Some"), some);
     assert_eq!(found("std::option::Option::is_some"), None);
     assert_eq!(found("std::option::Option"), None);
+    // `thin-vec` has a path of one name, and is read without a record
+    assert_eq!(
+        known()
+            .variant_at(&["std".to_string()])
+            .map(|(_, name)| name),
+        None
+    );
 }
 
 /// `std::collections` still has `Bound` from the time before it moved to `std::ops`.

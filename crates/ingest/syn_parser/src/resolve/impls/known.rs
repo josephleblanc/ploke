@@ -1329,9 +1329,9 @@ impl Known {
         if let Some(of) = self.type_at(of) {
             return Some((of, name));
         }
-        let of = match (&Self::canonical(path)?[..], &of[1..]) {
-            ("Some" | "None", [_, _]) => "option::Option",
-            ("Ok" | "Err", [_, _]) => "result::Result",
+        let of = match (&Self::canonical(path)?[..], of) {
+            ("Some" | "None", [_, _, _]) => "option::Option",
+            ("Ok" | "Err", [_, _, _]) => "result::Result",
             _ => return None,
         };
         Some((self.type_of(self.type_named(of)), name))
