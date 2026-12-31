@@ -120,8 +120,8 @@ pub(super) enum Same {
 
 /// The unknowns of one question to the solver.
 #[derive(Default)]
-struct Question {
-    vars: Vec<VarKind>,
+pub(super) struct Question {
+    pub(super) vars: Vec<VarKind>,
     /// By the number in the question, that in the body.
     numbers: Vec<Option<u32>>,
 }
@@ -1103,7 +1103,7 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// The type of `x` in `x.name()` as a question, and its unknowns.
-    fn question(&mut self, ty: TyAt) -> (Ty, Question) {
+    pub(super) fn question(&mut self, ty: TyAt) -> (Ty, Question) {
         let ty = self.deep(ty);
         let question = RefCell::new(Question::default());
         let all = &self.unknowns.all;

@@ -123,6 +123,8 @@ pub(super) enum Choice {
 }
 
 /// What the parameters of the chosen impl stand for.
+/// Unknowns that are numbers, and whether that is one like `1.0`.
+pub(super) type Numbers = HashMap<u32, bool>;
 pub(super) type Values = HashMap<ParamKey, Arg>;
 
 #[derive(Clone, PartialEq)]
@@ -213,7 +215,7 @@ pub(super) struct Solver<'s, 'a> {
     /// Whether code asks, which compiles. A type of which too little is known is `Sized` then.
     pub(super) is_in_code: bool,
     /// Unknowns that are numbers, and whether that is one like `1.0`.
-    numbers: HashMap<u32, bool>,
+    numbers: Numbers,
     values: Vec<Option<Arg>>,
     changes: Vec<u32>,
     doubts: Vec<Doubt>,
@@ -1184,7 +1186,12 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             self.undo(mark);
         }
-        if !is_sure && !candidates.is_empty() && !impls.places_unread(ty, of_trait).is_empty() {
+        if !is_sure
+            && !candidates.is_empty()
+            && !impls
+                .places_unread((ty, of_trait), &self.numbers)
+                .is_empty()
+        {
             add_doubts(&mut doubts, of_headers);
             return Ok(Choice::Maybe(doubts));
         }
@@ -1222,7 +1229,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         // An unknown gets no value from the one impl that is known if another can fit too.
         if chosen.is_some() && is_open {
-            let hidden = self.impls.hidden_impl(ty, of_trait);
+            let hidden = self.impls.hidden_impl((ty, of_trait), &self.numbers);
             if hidden.is_some() {
                 add_doubts(&mut doubts, hidden);
                 return Ok(Choice::Maybe(doubts));
@@ -1249,7 +1256,10 @@ impl<'s, 'a> Solver<'s, 'a> {
             };
             let gives_value = one.changes.iter().any(|(var, _)| *var < asked);
             if !is_proven || (self.is_strict && gives_value) {
-                add_doubts(&mut doubts, self.impls.places_unlisted(ty, of_trait));
+                add_doubts(
+                    &mut doubts,
+                    self.impls.places_unlisted((ty, of_trait), &self.numbers),
+                );
                 if !doubts.is_empty() {
                     return Ok(Choice::Maybe(doubts));
                 }
@@ -1265,7 +1275,10 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
         }
         if fitting.is_empty() {
-            add_doubts(&mut doubts, self.impls.places_unread(ty, of_trait));
+            add_doubts(
+                &mut doubts,
+                self.impls.places_unread((ty, of_trait), &self.numbers),
+            );
             return Ok(match doubts.is_empty() {
                 true => Choice::No,
                 false => Choice::Maybe(doubts),
@@ -1503,7 +1516,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         if impls.of_trait(&of_trait.key, ty).any(is_about) {
             return self.among_impls(ty, of_trait, Vec::new());
         }
-        if let Some(doubt) = impls.hidden_impl(ty, of_trait) {
+        if let Some(doubt) = impls.hidden_impl((ty, of_trait), &self.numbers) {
             return Ok(Choice::Maybe(vec![doubt]));
         }
         let parts = match ty {

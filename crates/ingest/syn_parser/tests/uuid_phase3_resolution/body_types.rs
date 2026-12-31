@@ -9,6 +9,7 @@ use syn_parser::resolve::impls::impls_of_trees;
 use syn_parser::{GraphAccess, ParserOutput};
 
 use super::body_names::{parse_in, parse_with, reports, uses_of_parsed};
+use super::operations::is_accepted;
 
 const ITEMS: &str = "\
 use std::collections::HashMap;
@@ -734,6 +735,95 @@ fn a_part_of_an_array_waits_for_what_is_in_it() {
     let text = "fn go() { let one = []; let all = &one[..]; let own: &[u8] = all; }";
     let wanted = ["one: [u8; 0]", "all: &[u8]", "own: &[u8]"];
     assert_eq!(with_types(text), wanted);
+}
+
+/// Each program with a local and its type, of which rustc says here whether it is right. In `open` ones ploke must not say it.
+#[test]
+fn a_step_that_may_fit_is_the_one() {
+    const WRAP: &str = "\
+use std::ops::{Deref, Index};
+pub struct Lamp;
+pub struct Cup(Lamp);
+impl Deref for Cup { type Target = Lamp; fn deref(&self) -> &Lamp { &self.0 } }
+pub struct Wrap(Vec<String>);
+impl Deref for Wrap { type Target = [String]; fn deref(&self) -> &[String] { &self.0 } }
+macro_rules! by { ($at:ty) => {
+    impl Index<$at> for Wrap { type Output = str; fn index(&self, _: $at) -> &str { \"\" } }
+} }
+fn new<T>() -> T { loop {} }
+";
+    const BOX: &str = "\
+pub struct Inner;
+impl Inner { fn say(&self) -> char { 'a' } }
+pub struct Pack<T>(T, Inner);
+impl<T> std::ops::Deref for Pack<T> { type Target = Inner; fn deref(&self) -> &Inner { &self.1 } }
+impl<T: Copy> Pack<T> { fn say(&self) -> u8 { 1 } }
+fn new<T>() -> T { loop {} }
+";
+    let u8_and_u16 = "\
+impl Index<u8> for Wrap { type Output = str; fn index(&self, _: u8) -> &str { \"\" } }
+impl Index<u16> for Wrap { type Output = str; fn index(&self, _: u16) -> &str { \"\" } }";
+    let by_lamp = "impl Index<&Lamp> for Wrap { type Output = str; fn index(&self, _: &Lamp) -> &str { \"\" } }";
+    let hidden = "fn other() { by!(u8); }";
+    for (start, items, code, local, ty, is_open) in [
+        (
+            WRAP,
+            u8_and_u16,
+            "let at = 1; &w[at]; let one: u8 = at;",
+            "at",
+            "u8",
+            false,
+        ),
+        (WRAP, hidden, "let at = 1; &w[at];", "at", "u8", true),
+        (WRAP, "", "let at = 1; &w[at];", "at", "usize", false),
+        // One impl says what the index is before the index is converted to it.
+        (
+            WRAP,
+            by_lamp,
+            "let mut at = new(); &w[&at]; at = Lamp;",
+            "at",
+            "Lamp",
+            false,
+        ),
+        (
+            WRAP,
+            by_lamp,
+            "let mut at = new(); at = Cup(Lamp); &w[&at];",
+            "at",
+            "Cup",
+            false,
+        ),
+        // `T: Copy` may hold when the method is chosen.
+        (
+            BOX,
+            "",
+            "let a = new(); let p = Pack(a, Inner); let own = p.say(); let b: u16 = a;",
+            "own",
+            "u8",
+            false,
+        ),
+    ] {
+        let program = |end: &str| {
+            let given = if start == WRAP { "w: Wrap" } else { "" };
+            format!("{start}{items}\npub fn go({given}) {{ {code} {end} }}")
+        };
+        let end = format!("fn same<T>(_: &T, _: fn(T)) {{}} same(&{local}, |_: {ty}| ());");
+        assert!(is_accepted(&program(&end)), "{}", program(&end));
+        let found = with_types(&program(""));
+        let own = found
+            .iter()
+            .rfind(|own| own.starts_with(&format!("{local}: ")));
+        let own = own.unwrap_or_else(|| panic!("no `{local}` in {found:?}"));
+        match is_open {
+            true => assert!(own.contains(": ?"), "{own}: {}", program("")),
+            false => assert_eq!(own, &format!("{local}: {ty}"), "{}", program("")),
+        }
+    }
+    let late = "let a = new(); let p = Pack(a, Inner); let own = p.say(); let b: String = a;";
+    assert!(
+        !is_accepted(&format!("{BOX} pub fn go() {{ {late} }}")),
+        "rustc went on to `Inner`"
+    );
 }
 
 /// `Own: http::Layer` is not known, and the function has another impl that nobody has read.

@@ -97,7 +97,7 @@ pub use methods::{
 use not_in_library::not_in_library;
 pub use operation::{Operation, Outcome, math, math_assign};
 pub use scheme::{Declares, Scheme};
-use solve::{By, Choice, Eval, Solver};
+use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};
 pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
@@ -924,7 +924,7 @@ impl<'a> Impls<'a> {
 
     /// Why the package itself can have an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package
     /// of the trait or of a type in the header. `Vec<Lamp>` is not such a type.
-    fn hidden_impl(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
+    fn hidden_impl(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Option<Doubt> {
         let doubt = self.without_node();
         let doubt = doubt.or_else(|| self.impl_in_code(ty, of_trait))?;
         let is_function = self.links.known.is_function_trait(&of_trait.key);
@@ -933,7 +933,8 @@ impl<'a> Impls<'a> {
             _ => None,
         });
         let is_own = |part: &Ty| match self.without_wrappers(part) {
-            Ty::Item(TypeKey::Own(_), _) | Ty::Var(_) => true,
+            Ty::Item(TypeKey::Own(_), _) => true,
+            Ty::Var(var) => !numbers.contains_key(var),
             Ty::Object(goals) => goals.iter().any(is_about_own),
             _ => false,
         };
@@ -943,8 +944,8 @@ impl<'a> Impls<'a> {
     }
 
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
-    fn places_unread(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
-        let mut doubts = self.places_unlisted(ty, of_trait);
+    fn places_unread(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Vec<Doubt> {
+        let mut doubts = self.places_unlisted((ty, of_trait), numbers);
         if let TraitKey::Std(_) = of_trait.key
             && can_be_std(ty)
         {
@@ -969,7 +970,7 @@ impl<'a> Impls<'a> {
 
     /// Why the list of impls of `of_trait` that can be meant for `ty` is not complete. A type of another package inside of one
     /// of `std` adds none: only the packages of the trait and of the types in its arguments can have one.
-    fn places_unlisted(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
+    fn places_unlisted(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Vec<Doubt> {
         let mut doubts = Vec::new();
         let mut add = |doubt: Doubt| {
             if !doubts.contains(&doubt) {
@@ -1032,7 +1033,7 @@ impl<'a> Impls<'a> {
                 });
             }
         }
-        self.hidden_impl(ty, of_trait)
+        self.hidden_impl((ty, of_trait), numbers)
             .into_iter()
             .for_each(&mut add);
         if let Ty::Item(TypeKey::Own(id), _) = ty {

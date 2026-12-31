@@ -1349,7 +1349,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 };
                 let at = self.free(at)?;
                 let of = self.known_deep(of)?;
-                self.index(of, at)?;
+                let at = self.index(of, at)?;
                 let at = self.known_deep(at)?;
                 let at = self.tree(at);
                 return self.operation(
@@ -1430,35 +1430,40 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         None
     }
 
-    /// What the numbers in `at` are in `of[at]` (`FnCtxt::lookup_indexing`).
-    fn index(&mut self, of: TyAt, at: TyAt) -> Found<()> {
+    /// What the index of `x[i]` is converted to. As in rustc (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type
+    /// is chosen before the index says anything, and it is asked for an open type: one impl says what the index is, and with
+    /// several the index is what it is.
+    fn index(&mut self, of: TyAt, at: TyAt) -> Found<TyAt> {
         if self.unknowns_in(at).is_empty() {
-            return Ok(());
+            return Ok(at);
         }
         let of = self.tree(of);
-        let steps = match self.impls.steps(&self.site, &of)? {
-            Answer::All(steps) => steps,
-            Answer::AtLeast(some) => some.found,
+        let (own, question) = self.question(at);
+        let step = self
+            .impls
+            .index_step(&self.site, &of, (&own, &question.vars))?;
+        let step = match step {
+            Ok(step) => step,
+            Err(doubts) => {
+                let gap = self.gap_from(&doubts);
+                self.withhold(at, &gap);
+                return Ok(at);
+            }
         };
-        for step in steps {
-            let step = match step {
-                Ty::Array(of, _) => Ty::Slice(of),
-                step => step,
-            };
-            if let Ty::Slice(_) = step
-                && self.open_kind(at) == Some(VarKind::Int)
-            {
-                self.equal(at, self.basic.usize);
-                return Ok(());
-            }
-            let other = Arg::Type(self.tree(at));
-            let goal = self.impls.goal_of_std(step, "ops::Index", vec![other]);
-            if self.learn(goal)? {
-                return Ok(());
-            }
+        if matches!(step, Ty::Array(..) | Ty::Slice(_)) && self.open_kind(at) == Some(VarKind::Int)
+        {
+            self.equal(at, self.basic.usize);
+            return Ok(at);
         }
-        self.withhold(at, &TypeGap::Doubt("index".to_string()));
-        Ok(())
+        let input = self.open();
+        let other = Arg::Type(self.tree(input));
+        let goal = self.impls.goal_of_std(step, "ops::Index", vec![other]);
+        let is_known = self.learn(goal.clone())?;
+        self.coerce(at, input)?;
+        if !is_known {
+            self.add_goal(goal);
+        }
+        Ok(input)
     }
 
     fn literal_of(
