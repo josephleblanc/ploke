@@ -1,8 +1,8 @@
 #[cfg(feature = "body_uses")]
 mod body_uses;
+mod callsite_logging_tests;
 #[cfg(feature = "body_uses")]
 mod code_uses;
-mod callsite_logging_tests;
 pub mod database_tests;
 pub mod debug_cozo;
 mod debug_obsv;
@@ -17,6 +17,7 @@ mod links_between_packages;
 mod links_of_items;
 mod made_items;
 pub mod method_embeddable;
+mod no_network;
 #[cfg(feature = "typed_type_graph")]
 mod nodes_as_rows;
 mod observability_tests;
