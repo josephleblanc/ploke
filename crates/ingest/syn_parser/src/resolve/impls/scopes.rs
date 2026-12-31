@@ -23,8 +23,10 @@ type Scope = (ModuleNodeId, Option<InitializerId>);
 
 /// `here` with the traits of other members of the workspace among its own.
 fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
+    let in_one = here.in_one.as_ref();
     let mut found = TraitsHere {
         own: here.own.clone(),
+        in_one: in_one.map(|some| Box::new(with_others(some, others))),
         ..TraitsHere::default()
     };
     for (id, path) in &here.outside {
@@ -129,6 +131,7 @@ impl<'a> Scopes<'a> {
     /// The names from other packages that can be those of traits, by the import that has them.
     pub(super) fn names_outside(&self) -> impl Iterator<Item = (ImportNodeId, &Vec<String>)> {
         let all = self.traits.values();
+        let all = all.flat_map(|here| std::iter::once(here).chain(here.in_one.as_deref()));
         let all = all.flat_map(|here| here.outside.iter().chain(&here.globs));
         all.map(|(id, path)| (*id, path))
     }

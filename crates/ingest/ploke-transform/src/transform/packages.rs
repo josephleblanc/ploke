@@ -243,7 +243,9 @@ impl OutsideNames {
 fn open_cause(cause: &Cause) -> Option<&'static str> {
     match cause {
         // A module that can be there or not counts like something that a macro could make.
-        Cause::MaybeFromMacro { .. } | Cause::SwitchedOff { .. } => Some("MaybeFromMacro"),
+        Cause::MaybeFromMacro { .. } | Cause::SwitchedOff { .. } | Cause::InOneBuild { .. } => {
+            Some("MaybeFromMacro")
+        }
         Cause::MaybeFromGlob { .. } => Some("MaybeFromGlob"),
         Cause::Ambiguous(_) => Some("Ambiguous"),
         Cause::NotFound { .. } => Some("NotFound"),

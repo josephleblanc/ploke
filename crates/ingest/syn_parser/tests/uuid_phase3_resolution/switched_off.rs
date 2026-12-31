@@ -4,13 +4,14 @@
 use ploke_core::Answer;
 use syn_parser::{
     parser::{bodies::UseKind, graph::GraphAccess, nodes::AnyNodeId},
-    resolve::type_resolution_v2::bodies::{LeadTo, resolve_types_and_bodies},
+    resolve::type_resolution_v2::bodies::{How, LeadTo, resolve_types_and_bodies},
 };
 
 use super::impls_of_type::parse_files;
 
-/// Each call of what has docs in the function `ask`: the docs of the only thing that it can run, or `?` if it is open.
-fn calls(lib: &str, files: &[(&str, &str)]) -> Vec<String> {
+/// Each call of what has docs in the function `ask`: the docs of the only thing that it can run, or `?` if it is open. `any`
+/// stands before an item of a trait that is meant together with those of all impls.
+pub(super) fn calls(lib: &str, files: &[(&str, &str)]) -> Vec<String> {
     let (graph, trees) = parse_files(lib, files);
     let mut docs: Vec<(AnyNodeId, &str)> = Vec::new();
     let mut add = |id: AnyNodeId, text: &Option<String>| {
@@ -26,8 +27,12 @@ fn calls(lib: &str, files: &[(&str, &str)]) -> Vec<String> {
         add(node.id.into(), &node.docstring);
     }
     let bodies = resolve_types_and_bodies(&graph, &trees).expect("bodies").1;
-    let ask = graph.functions().iter().find(|node| node.name == "ask");
-    let ask = AnyNodeId::from(ask.expect("`ask`").id);
+    let functions = graph.functions().iter();
+    let functions = functions.map(|node| (&node.name, AnyNodeId::from(node.id)));
+    let methods = graph.impls().iter().flat_map(|node| &node.methods);
+    let methods = methods.map(|node| (&node.name, AnyNodeId::from(node.id)));
+    let ask = functions.chain(methods).find(|(name, _)| *name == "ask");
+    let ask = ask.expect("`ask`").1;
     let mut bodies = bodies.bodies.iter();
     let body = bodies.find(|body| AnyNodeId::from(body.owner) == ask);
     let uses = body.expect("a body").uses.iter();
@@ -38,7 +43,11 @@ fn calls(lib: &str, files: &[(&str, &str)]) -> Vec<String> {
                 LeadTo::Item(id) => {
                     let id = AnyNodeId::from(*id);
                     let own = docs.iter().find(|(own, _)| *own == id);
-                    own.expect("docs").1.to_string()
+                    let own = own.expect("docs").1;
+                    match lead.how {
+                        How::AnyImpl => format!("any {own}"),
+                        _ => own.to_string(),
+                    }
                 }
                 other => format!("{other:?}"),
             },
@@ -290,7 +299,8 @@ fn a_file_for_the_unit_tests_only() {
     let probe = "#![cfg(test)] impl crate::Cup { /// probe\n pub fn fill(&self) {} } /// probe\n pub fn go() {}";
     let ask = "fn ask(cup: &Cup) { cup.fill(); probe::go(); }";
     let inside = format!("{lib} #[cfg(test)] mod tests {{ use crate::*; {ask} }}");
-    assert_eq!(calls(&inside, &[("probe.rs", probe)]), ["probe", "probe"]);
+    // An impl is asked for all of the target, and only one of its two builds has this one.
+    assert_eq!(calls(&inside, &[("probe.rs", probe)]), ["?", "probe"]);
     let outside = format!("use impls::*; {ask} fn main() {{}}");
     let files = [("probe.rs", probe), ("main.rs", &outside[..])];
     assert_eq!(calls(&lib, &files), ["on", "on"]);
@@ -308,20 +318,18 @@ fn code_in_such_a_file_is_open() {
     assert_eq!(calls(&lib, &[("extra.rs", &off)]), ["?", "?"]);
 }
 
-// `unix` is true, so the condition says nothing new. Tests are a build too.
+// `unix` is true, so the condition says nothing new.
 #[test]
 fn a_condition_that_is_true_changes_nothing() {
     let lib = format!("mod extra; {CUP} pub fn ask(cup: &Cup) {{ cup.fill(); extra::go(); }}");
     let text = "impl crate::Cup { /// on\n pub fn fill(&self) {} } /// on\n pub fn go() {}";
-    for condition in [
-        "",
-        "#![cfg(unix)]",
-        "#![cfg(not(feature = \"absent\"))]",
-        "#![cfg(test)]",
-    ] {
+    for condition in ["", "#![cfg(unix)]", "#![cfg(not(feature = \"absent\"))]"] {
         let found = calls(&lib, &[("extra.rs", &format!("{condition} {text}"))]);
         assert_eq!(found, ["on", "on"], "{condition}");
     }
+    // `ask` is in the normal build too, which has none of this.
+    let found = calls(&lib, &[("extra.rs", &format!("#![cfg(test)] {text}"))]);
+    assert_eq!(found, ["?", "?"]);
 }
 
 // `sys` of `std`: its own `sync` goes before the one that `*` brings, and a module is no function or macro of that name.

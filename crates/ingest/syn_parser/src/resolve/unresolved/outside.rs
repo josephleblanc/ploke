@@ -223,7 +223,10 @@ impl<'a> ModuleNames<'a> {
             }
             if found.is_empty() {
                 let mut globs = Vec::new();
-                self.outside_globs(place, &[user], &mut FxHashSet::default(), open, &mut globs)?;
+                let mut seen = FxHashSet::default();
+                if !self.outside_globs(place, &[user], &mut seen, open, &mut globs)? {
+                    return Ok(Vec::new());
+                }
                 found.extend(globs.into_iter().map(|mut path| {
                     path.push(name.clone());
                     path
@@ -302,7 +305,7 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
-    /// The modules of dependencies whose names are also names of `place`.
+    /// The modules of dependencies whose names are also names of `place`. `false` if one of them is perhaps not there.
     fn outside_globs(
         &'a self,
         place: Place<'a>,
@@ -310,7 +313,8 @@ impl<'a> ModuleNames<'a> {
         seen: &mut FxHashSet<ImportNodeId>,
         open: &mut FxHashSet<ImportNodeId>,
         found: &mut Vec<OutsidePath>,
-    ) -> Result<(), SynParserError> {
+    ) -> Result<bool, SynParserError> {
+        let mut is_sure = true;
         let inner_users = [users, &[place]].concat();
         for glob in place.globs(users[0]) {
             if open.contains(&glob) || !place.is_visible(glob.into(), users)? || !seen.insert(glob)
@@ -318,17 +322,20 @@ impl<'a> ModuleNames<'a> {
                 continue;
             }
             match place.names.read_by(glob) {
-                Some(inner) => self.outside_globs(inner, &inner_users, seen, open, found)?,
+                Some(inner) => {
+                    is_sure &= self.outside_globs(inner, &inner_users, seen, open, found)?;
+                }
                 None => {
                     open.insert(glob);
                     found.extend(place.names.outside_of_import(glob, open)?);
                     open.remove(&glob);
+                    is_sure &= place.names.undecided_glob(glob, users[0]).is_none();
                 }
             }
         }
         match place.outer() {
-            Some(outer) => self.outside_globs(outer, users, seen, open, found),
-            None => Ok(()),
+            Some(outer) => Ok(is_sure & self.outside_globs(outer, users, seen, open, found)?),
+            None => Ok(is_sure),
         }
     }
 
@@ -388,7 +395,7 @@ impl<'a> ModuleNames<'a> {
         if !seen.insert(place.module) {
             return Ok(offered);
         }
-        let user = self.at(self.tree.root());
+        let user = self.at(self.tree.root()).from_outside();
         let is_public = |id: PrimaryNodeId| {
             let named = self.index.items.get(&id);
             named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
@@ -459,8 +466,7 @@ impl<'a> ModuleNames<'a> {
             if inner.names.is_off_for_others(inner.module.into()) {
                 continue;
             }
-            let undecided = inner.names.undecided_for(inner.module.into(), user);
-            if undecided.is_some() {
+            if self.undecided_glob(glob, user).is_some() {
                 more.push(MoreNames::Macro);
                 continue;
             }

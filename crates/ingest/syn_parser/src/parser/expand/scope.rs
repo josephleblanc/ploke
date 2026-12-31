@@ -24,7 +24,7 @@ pub(crate) struct Builds {
 }
 
 impl Builds {
-    pub(super) fn and(self, other: Self) -> Self {
+    pub(crate) fn and(self, other: Self) -> Self {
         Self {
             normal: self.normal && other.normal,
             test: self.test && other.test,
@@ -55,11 +55,11 @@ impl Builds {
         [normal, test].into_iter().filter(has_it).chain(none)
     }
 
-    pub(super) fn has_any(self) -> bool {
+    pub(crate) fn has_any(self) -> bool {
         self.normal || self.test
     }
 
-    pub(super) fn has_all_of(self, other: Self) -> bool {
+    pub(crate) fn has_all_of(self, other: Self) -> bool {
         self.and(other) == other
     }
 }

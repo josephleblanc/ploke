@@ -16,10 +16,10 @@ use crate::{
     error::SynParserError,
     parser::{
         nodes::{
-            AnyNodeId, AnyTypeId, AssocTypeNode, AssocTypeNodeId, FunctionNode, GenericParamNodeId,
-            ImplNode, ImplNodeId, MacroCallNodeId, MethodNode, OrdinaryTypeDefId,
-            OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId, TraitNode, TraitNodeId,
-            TraitRefId, TypeDefNode,
+            AnyNodeId, AnyTypeId, AssocTypeNode, AssocTypeNodeId, FieldNode, FieldNodeId,
+            FunctionNode, GenericParamNodeId, ImplNode, ImplNodeId, MacroCallNodeId, MethodNode,
+            OrdinaryTypeDefId, OrdinaryTypeSourceId, OrdinaryTypeTargetId, OrdinaryTypeUseId,
+            TraitNode, TraitNodeId, TraitRefId, TypeDefNode,
         },
         type_nodes::{
             AssocValue, Bound, GenericArg, GenericArgs, NamedTypeNode, Polarity, SegmentArgs,
@@ -157,6 +157,8 @@ pub(super) struct Links<'a> {
     pub(super) packages: HashMap<crate::parser::nodes::AnyNodeId, usize>,
     /// Types that only the build script says are there, if nobody knows what it said.
     pub(super) by_script: HashSet<OrdinaryTypeDefId>,
+    /// The fields that only one of two builds has.
+    pub(super) in_one: HashSet<FieldNodeId>,
     /// What attribute macros get, with all that is in it. rustc hands the macro the tokens of the item and forgets them
     /// (`rustc_expand/src/expand.rs`), so nobody else knows what the item says.
     pub(super) changed: HashMap<AnyNodeId, MacroCallNodeId>,
@@ -408,12 +410,21 @@ impl<'a> Links<'a> {
         named
     }
 
+    /// The type of `field`. Open for a field that only one build has: the other one can have one with its name and another type, or none.
+    pub(super) fn lower_field(&self, field: &FieldNode, place: &Place<'a>) -> Lowered<Ty> {
+        match self.in_one.contains(&field.id) {
+            true => Ok(Ty::Open(Some(AnyTypeId::from(field.type_id).into()))),
+            false => self.lower(field.type_id, place),
+        }
+    }
+
     /// The type written as `id` in `place`.
     pub(super) fn lower(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
         if let Some(made) = place.made_type() {
             return Ok(made);
         }
         let any = AnyTypeId::from(id);
+
         let lower = |id| self.lower(id, place);
         let boxed = |id| lower(id).map(Box::new);
         Ok(match self.node(id)? {

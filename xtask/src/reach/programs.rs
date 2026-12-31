@@ -238,19 +238,10 @@ mod tests {
         "derive_that_hides_a_trait_elsewhere",
     ];
 
-    /// They open the door and are cleared as well: what only the tests have answers for normal code. The next commit repairs
-    /// them.
-    const CODE_FOR_TESTS: [&str; 9] = [
-        "function_for_tests_beside_a_glob",
-        "import_for_tests_beside_a_glob",
-        "import_for_tests_in_a_block",
-        "glob_in_a_block_with_a_function_only_for_tests",
-        "type_for_tests_beside_a_glob",
-        "module_for_tests_called_like_a_package",
-        "function_of_a_type_for_tests_hides_a_trait",
-        "alias_for_tests_beside_a_glob",
-        "feature_for_tests_only",
-    ];
+    /// It opens the door and is cleared, which is wrong as well. ploke reads each member with the features of
+    /// `cargo build --workspace`, and `cargo run` turns on only what the program itself needs. The check has to know the
+    /// command that makes the build.
+    const OTHER_COMMAND: &str = "feature_that_only_another_member_asks_for";
 
     /// The one thing that this check must not do is to clear a program that opens the door.
     #[test]
@@ -267,7 +258,7 @@ mod tests {
                 }
             }
         }
-        let holes = KNOWN_HOLES.iter().chain(&CODE_FOR_TESTS);
+        let holes = KNOWN_HOLES.iter().chain([&OTHER_COMMAND]);
         let holes: Vec<_> = holes.map(|name| format!("{name}: MISSED")).collect();
         let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
         assert_eq!(wrong, [&holes[..], &careful[..]].concat());

@@ -49,6 +49,8 @@ pub enum SiteKind {
     Attribute(usize),
     /// By its number in [`Code::left_out`].
     LeftOut(usize),
+    /// Under a `cfg` that holds in one of two builds. See [`Code::in_one`].
+    InOneBuild,
     /// Syntax that is not read.
     Unread,
 }
@@ -188,7 +190,9 @@ impl Walk<'_, '_> {
         let left_out = code.left_out.iter().enumerate();
         let left_out = left_out.map(|(at, one)| (SiteKind::LeftOut(at), one.place));
         let unread = code.unread.iter().map(|place| (SiteKind::Unread, *place));
-        for (what, place) in attributes.chain(left_out).chain(unread) {
+        let in_one = code.in_one.iter();
+        let in_one = in_one.map(|place| (SiteKind::InOneBuild, *place));
+        for (what, place) in attributes.chain(left_out).chain(in_one).chain(unread) {
             for closure in self.found.closures_at(code, place) {
                 self.found.all.push(Site {
                     what,

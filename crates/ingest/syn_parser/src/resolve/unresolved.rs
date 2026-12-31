@@ -12,6 +12,7 @@ use crate::discovery::TargetKind;
 use crate::error::SynParserError;
 use crate::parser::{
     ParsedCodeGraph,
+    expand::Builds,
     graph::{GraphAccess, GraphNode},
     nodes::{
         AnyNodeId, AnyTypeId, AsAnyNodeId, AssocTypeNodeId, CallGap, CallOutcome, CallPlace,
@@ -27,6 +28,7 @@ use crate::parser::{
 
 use super::{
     RelationIndexer,
+    builds::{Conditional, Has, OfModules, conditional, has},
     module_tree::ModuleTree,
     switched_off::{not_for_others, switched_off, undecided},
 };
@@ -102,6 +104,9 @@ pub enum Cause {
     /// The code that names it is in this module, which no build has: `#![cfg(windows)]` elsewhere. Or what has the name is in
     /// this module, and nobody knows whether that is there. See [`super::switched_off`].
     SwitchedOff { module: ModuleNodeId },
+    /// What has the name is in this module, and only one of two builds has it: the normal one, or that of the unit tests. The
+    /// code that names it is in both. See [`super::builds`].
+    InOneBuild { module: ModuleNodeId },
     /// `module` has no such name, and nothing in it explains why.
     NotFound { module: ModuleNodeId },
     /// The definition is there and was not linked, which is a fault in ploke.
@@ -129,6 +134,7 @@ impl Cause {
             Cause::MaybeFromMacro { .. } => "macro?",
             Cause::MaybeFromGlob { .. } => "glob?",
             Cause::SwitchedOff { .. } => "switched off?",
+            Cause::InOneBuild { .. } => "in one build",
             Cause::NotFound { .. } => "not found",
             Cause::Missed(_) => "missed",
         }
@@ -270,6 +276,7 @@ pub(crate) struct GraphIndex<'a> {
     shadowed: FxHashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
     own_library: Option<String>,
+    conditional: Conditional,
 }
 
 impl<'a> GraphIndex<'a> {
@@ -380,6 +387,7 @@ impl<'a> GraphIndex<'a> {
                 let library = targets.find(|target| target.kind == TargetKind::Lib)?;
                 Some(library.name.replace('-', "_"))
             }),
+            conditional: conditional(graph),
         }
     }
 }
@@ -474,6 +482,7 @@ pub(crate) struct ModuleNames<'a> {
     off_for_others: HashSet<ModuleNodeId>,
     /// Those of which nobody knows. Empty while imports are linked: the links are those of the graph, which has these modules.
     undecided: HashMap<ModuleNodeId, Vec<ModuleNodeId>>,
+    builds: OfModules,
 }
 
 impl<'a> ModuleNames<'a> {
@@ -542,28 +551,72 @@ impl<'a> ModuleNames<'a> {
                 true => undecided(index.graph, tree),
                 false => HashMap::new(),
             },
+            builds: OfModules::new(index.graph, tree),
         }
     }
 
-    /// Whether `id` does not exist for `user`, as no build has the file with it. Every lookup asks this before it takes an item
-    /// or an import. Code in such a file sees what is around it, so that its own types have links in the graph.
+    /// Whether `id` does not exist for `user`, as no build has the file with it, or none that has the code of `user`. Every
+    /// lookup asks this before it takes an item or an import. Code in a file that no build has sees what is around it, so that
+    /// its own types have links in the graph.
     fn is_off_for(&self, id: PrimaryNodeId, user: Place<'_>) -> bool {
         if user.names.off.contains(&user.module) {
             return false;
         }
-        match user.is_in(self) {
+        let is_off = match user.is_in(self) {
             true => self.is_in_one_of(&self.off, id),
             false => self.is_off_for_others(id),
-        }
+        };
+        is_off || self.has_for(id, user) == Has::No
+    }
+
+    fn has_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Has {
+        has(self.builds_of(id, !user.is_in(self)), user.builds())
+    }
+
+    /// The builds that have `id`, those of this target or of `others` that use it.
+    fn builds_of(&self, id: PrimaryNodeId, others: bool) -> Builds {
+        let module = match id {
+            PrimaryNodeId::Module(id) => Some(id),
+            _ => self.homes.get(&id).copied(),
+        };
+        let conditional = &self.index.conditional;
+        self.builds.of(conditional, module, &[id.as_any()], others)
     }
 
     /// The same for all who are not in this target.
     fn is_off_for_others(&self, id: PrimaryNodeId) -> bool {
-        self.is_in_one_of(&self.off_for_others, id)
+        self.is_in_one_of(&self.off_for_others, id) || !self.builds_of(id, true).has_any()
+    }
+
+    /// Why `id` can be missing where the code of `user` is.
+    fn undecided_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Option<Perhaps> {
+        let module = self.in_doubt_for(id, user);
+        let unknown = module.map(|module| Perhaps {
+            module,
+            is_in_one: false,
+        });
+        unknown.or_else(|| {
+            // As with `undecided`, not while imports are linked.
+            let is_open =
+                self.tree.are_imports_settled() && self.has_for(id, user) == Has::OneOfTwo;
+            let home = self.homes.get(&id).copied();
+            is_open.then(|| Perhaps {
+                module: home.unwrap_or(self.tree.root()),
+                is_in_one: true,
+            })
+        })
+    }
+
+    /// The same for all that `glob` brings: the import or the module that it reads can be missing.
+    fn undecided_glob(&'a self, glob: ImportNodeId, user: Place<'_>) -> Option<Perhaps> {
+        self.undecided_for(glob.into(), user).or_else(|| {
+            let read = self.read_by(glob)?;
+            read.names.undecided_for(read.module.into(), user)
+        })
     }
 
     /// The module with `id`, or `id` itself, if nobody knows whether it is there where the code of `user` is.
-    fn undecided_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Option<ModuleNodeId> {
+    fn in_doubt_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Option<ModuleNodeId> {
         if self.undecided.is_empty() {
             return None;
         }
@@ -598,6 +651,9 @@ impl<'a> ModuleNames<'a> {
             module,
             block: None,
             item: None,
+            part: None,
+            is_outside: false,
+            only: None,
         }
     }
 
@@ -798,8 +854,8 @@ impl<'a> ModuleNames<'a> {
             // It is no doubt where it could have no name: a module is no function.
             let named = self.index.items.get(&id);
             let is_named = named.is_some_and(|named| named.namespaces.has(namespace));
-            if let Some(module) = undecided {
-                return Ok(is_named.then(|| Binding::if_there(module)));
+            if let Some(why) = undecided {
+                return Ok(is_named.then(|| Binding::if_there(why)));
             }
             return Ok(is_named.then(|| Binding {
                 id: id.into(),
@@ -807,9 +863,23 @@ impl<'a> ModuleNames<'a> {
                 undecided: None,
             }));
         };
-        if let Some(module) = undecided {
-            return Ok(Some(Binding::if_there(module)));
+        match undecided {
+            Some(why) if why.is_in_one => {
+                let there = self.binding_of_import(import_id, namespace, user, depth)?;
+                Ok(there.map(|_| Binding::if_there(why)))
+            }
+            Some(why) => Ok(Some(Binding::if_there(why))),
+            None => self.binding_of_import(import_id, namespace, user, depth),
         }
+    }
+
+    fn binding_of_import(
+        &'a self,
+        import_id: ImportNodeId,
+        namespace: Namespace,
+        user: Place<'a>,
+        depth: usize,
+    ) -> Result<Option<Binding<'a>>, SynParserError> {
         if namespace != Namespace::Type
             && self
                 .import(import_id)
@@ -844,7 +914,7 @@ impl<'a> ModuleNames<'a> {
         }
         let items = found.into_iter().flat_map(|binding| binding.items);
         Ok(Some(Binding {
-            id: id.into(),
+            id: Importable::Item(import_id.into()),
             items: items.collect(),
             undecided: None,
         }))
@@ -875,7 +945,16 @@ impl<'a> ModuleNames<'a> {
         let sources = self.target_of(glob).sources_of(glob).into_iter();
         sources.filter_map(move |source| match source {
             Importable::Variant(id) if self.index.variants.get(&id)?.name == name => {
-                self.variant(id, namespace)
+                let there = self.variant(id, namespace)?;
+                let is_in_one = self.tree.are_imports_settled()
+                    && self.index.conditional.contains_key(&id.into());
+                Some(match is_in_one {
+                    true => Binding::if_there(Perhaps {
+                        module: *self.homes.get(&glob.into())?,
+                        is_in_one,
+                    }),
+                    false => there,
+                })
             }
             _ => None,
         })
@@ -924,18 +1003,17 @@ impl<'a> ModuleNames<'a> {
         self.index.imports.get(&id).copied()
     }
 
-    /// Why `path`, written in `module`, was not linked to an item that `fits`.
+    /// Why `path`, written by `user`, was not linked to an item that `fits`.
     ///
     /// `skip` is the import being explained, which would otherwise find itself in `use name;`.
     pub(super) fn explain(
         &self,
-        module: ModuleNodeId,
+        user: Place<'_>,
         path: &[String],
         skip: Option<ImportNodeId>,
         fits: impl Fn(PrimaryNodeId) -> bool,
     ) -> Result<Cause, SynParserError> {
-        let user = self.at(module);
-        let mut place = user.definition();
+        let mut place = self.at(user.module).definition();
         let mut names = path.iter().map(String::as_str).peekable();
         if names.next_if(|name| name.is_empty()).is_some() {
             // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
@@ -974,8 +1052,8 @@ impl<'a> ModuleNames<'a> {
             for id in &found {
                 for namespace in Namespace::ALL {
                     let binding = place.names.binding(*id, namespace, user, 0)?;
-                    if let Some(module) = binding.and_then(|own| own.undecided) {
-                        return Ok(Cause::SwitchedOff { module });
+                    if let Some(why) = binding.and_then(|own| own.undecided) {
+                        return Ok(why.cause());
                     }
                 }
             }
@@ -1040,14 +1118,7 @@ impl<'a> ModuleNames<'a> {
             for glob in place.globs(user) {
                 match place.names.read_by(glob) {
                     _ if !seen.insert(glob) => {}
-                    Some(inner)
-                        if inner
-                            .names
-                            .undecided_for(inner.module.into(), user)
-                            .is_some() =>
-                    {
-                        return false;
-                    }
+                    _ if place.names.undecided_glob(glob, user).is_some() => return false,
                     Some(inner) => open.push(inner.definition()),
                     None if place.names.target_of(glob).sources_of(glob).is_empty() => {
                         return false;
@@ -1128,6 +1199,12 @@ pub(super) struct Place<'a> {
     block: Option<InitializerId>,
     /// The item whose text this is, if it is not all of the module.
     item: Option<PrimaryNodeId>,
+    /// The method or constant in `item`, or `item` again.
+    part: Option<AnyNodeId>,
+    /// Others ask what this library offers, and not its own code.
+    is_outside: bool,
+    /// Only one of the builds of the code asks.
+    only: Option<Builds>,
 }
 
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
@@ -1135,16 +1212,35 @@ pub(super) struct Binding<'a> {
     pub(super) id: Importable,
     /// Empty for an import without a known target, such as one from another crate.
     pub(super) items: Vec<(&'a ModuleNames<'a>, Importable)>,
-    /// The name leads to or through this module, and nobody knows whether that is there. Then `items` is empty.
-    undecided: Option<ModuleNodeId>,
+    /// The name leads to or through something that is perhaps not there. Then `items` is empty.
+    undecided: Option<Perhaps>,
+}
+
+/// Why something is perhaps not there.
+#[derive(Debug, Clone, Copy)]
+struct Perhaps {
+    /// Where it stands.
+    module: ModuleNodeId,
+    /// Only one of the two builds of the code that asks has it. Else nobody knows whether any build has the module.
+    is_in_one: bool,
+}
+
+impl Perhaps {
+    fn cause(self) -> Cause {
+        let module = self.module;
+        match self.is_in_one {
+            true => Cause::InOneBuild { module },
+            false => Cause::SwitchedOff { module },
+        }
+    }
 }
 
 impl Binding<'_> {
-    fn if_there(module: ModuleNodeId) -> Self {
+    fn if_there(why: Perhaps) -> Self {
         Self {
-            id: Importable::Item(module.into()),
+            id: Importable::Item(why.module.into()),
             items: Vec::new(),
-            undecided: Some(module),
+            undecided: Some(why),
         }
     }
 
@@ -1192,7 +1288,32 @@ impl<'a> Place<'a> {
     }
 
     pub(super) fn is_in(self, names: &ModuleNames<'_>) -> bool {
-        std::ptr::eq(self.names.tree, names.tree)
+        !self.is_outside && std::ptr::eq(self.names.tree, names.tree)
+    }
+
+    fn from_outside(self) -> Self {
+        Self {
+            is_outside: true,
+            ..self
+        }
+    }
+
+    /// The builds that have the code here.
+    fn builds(self) -> Builds {
+        let item = self.item.map(|item| item.as_any());
+        let parts: Vec<_> = item.into_iter().chain(self.part).collect();
+        let conditional = &self.names.index.conditional;
+        let builds = &self.names.builds;
+        let own = builds.of(conditional, Some(self.module), &parts, false);
+        self.only.map_or(own, |only| own.and(only))
+    }
+
+    /// For the code of `part`, which stands in the item here.
+    pub(super) fn of_part(self, part: AnyNodeId) -> Self {
+        Self {
+            part: Some(part),
+            ..self
+        }
     }
 
     fn scope(self) -> Scope {
@@ -1316,15 +1437,15 @@ impl<'a> Place<'a> {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
             }
-            let through: Vec<_> = match self.names.read_by(glob) {
-                Some(place)
-                    if let Some(module) =
-                        place.names.undecided_for(place.module.into(), users[0]) =>
-                {
-                    vec![Binding::if_there(module)]
-                }
-                Some(place) => place.lookup_once(name, namespace, &inner_users, seen)?,
-                None => self.names.variants_through(glob, name, namespace).collect(),
+            let why = self.names.undecided_glob(glob, users[0]);
+            let through: Vec<_> = match (self.names.read_by(glob), why) {
+                (Some(_), Some(why)) if !why.is_in_one => vec![Binding::if_there(why)],
+                (Some(place), _) => place.lookup_once(name, namespace, &inner_users, seen)?,
+                (None, _) => self.names.variants_through(glob, name, namespace).collect(),
+            };
+            let through = match why {
+                Some(why) if !through.is_empty() => vec![Binding::if_there(why)],
+                _ => through,
             };
             for binding in through {
                 if found.iter().all(|known| known.id != binding.id) {

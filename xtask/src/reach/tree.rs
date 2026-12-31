@@ -1085,6 +1085,7 @@ impl Reader<'_> {
                         self.gap(Reason::LeftOut, name, place, inside);
                     }
                 }
+                SiteKind::InOneBuild => gap(Reason::LeftOut, "code that one of two builds has"),
                 SiteKind::Unread => gap(Reason::Unread, "syntax that is not known"),
             }
         }

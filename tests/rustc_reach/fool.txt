@@ -2339,7 +2339,8 @@ fn main() { start() }
 --- Cargo.toml
 [workspace]
 resolver = "2"
-members = ["app", "help"]
+members = ["app"]
+exclude = ["help"]
 --- app/Cargo.toml
 [package]
 name = "app"
@@ -2365,3 +2366,58 @@ edition = "2021"
 app = { path = "../app", features = ["extra"] }
 --- help/src/lib.rs
 pub fn help() {}
+
+
+== feature_that_only_another_member_asks_for
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[features]
+extra = []
+--- app/src/lib.rs
+#![allow(dead_code, unused_imports)]
+mod b { pub fn run() { crate::door() } } #[cfg(feature = "extra")] fn run() {} use b::*; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub fn go() { start() }
+--- app/src/main.rs
+fn main() { app::go() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+app = { path = "../app", features = ["extra"] }
+--- help/src/lib.rs
+pub fn help() {}
+
+== glob_of_a_package_for_tests_beside_the_prelude
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+struct Loud; impl Drop for Loud { fn drop(&mut self) { door() } } #[cfg(test)] use other::*; fn start() { drop(Loud) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn drop<T>(value: T) { std::mem::forget(value) }

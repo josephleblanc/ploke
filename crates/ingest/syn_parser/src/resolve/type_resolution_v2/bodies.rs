@@ -265,7 +265,6 @@ impl<'r> Site<'r> {
         Some(Self {
             owner,
             context,
-            module,
             user,
         })
     }
@@ -567,6 +566,22 @@ pub fn resolve_bodies<'g: 'm, 'm>(
         };
         let names = tables.names(names, &impls[at], elsewhere);
         let mut found = uses_in_target(&names, codes)?;
+        for (found, code) in found.iter_mut().zip(codes) {
+            let module = names.names.containing_module(code.owner.into());
+            if let (Some(found), Some(module)) = (found, module)
+                && !code.in_one.is_empty()
+            {
+                // The types come from the code of both builds, so one part can change what all others lead to.
+                for own in &mut found.uses {
+                    let (leads, mut gaps) = match &own.leads {
+                        Answer::All(leads) => (leads.clone(), Vec::new()),
+                        Answer::AtLeast(some) => (some.found.clone(), some.gaps().to_vec()),
+                    };
+                    gaps.push(BodyCause::Name(Cause::InOneBuild { module }));
+                    own.leads = Answer::new(leads, gaps);
+                }
+            }
+        }
         if !off.is_empty() {
             for (found, code) in found.iter_mut().zip(codes) {
                 let module = names.names.containing_module(code.owner.into());
