@@ -274,12 +274,15 @@ pub(super) struct CodeStart<'a> {
     pub(super) output: Ty,
 }
 
-/// What the code around an expression says about its type.
+/// What the code around an expression says about its type (`Expectation` in `rustc_hir_typeck/src/expectation.rs`). Each of
+/// these types can be known, open or withheld, as any other one. What is chosen by a withheld one is withheld.
 #[derive(Clone, Copy)]
 enum Expected {
     Nothing,
-    /// The type can be this one.
-    Hint(TyAt),
+    /// `x as T`
+    Cast(TyAt),
+    /// `&x` for a `&[T]`: this one has no size, so the value can be another one that becomes it behind the `&`.
+    Unsized(TyAt),
     /// The value is converted to this type.
     Is(TyAt),
 }
@@ -288,13 +291,13 @@ impl Expected {
     fn is(self) -> Option<TyAt> {
         match self {
             Self::Is(ty) => Some(ty),
-            Self::Nothing | Self::Hint(_) => None,
+            Self::Nothing | Self::Cast(_) | Self::Unsized(_) => None,
         }
     }
 
     fn any(self) -> Option<TyAt> {
         match self {
-            Self::Is(ty) | Self::Hint(ty) => Some(ty),
+            Self::Is(ty) | Self::Cast(ty) | Self::Unsized(ty) => Some(ty),
             Self::Nothing => None,
         }
     }
@@ -319,7 +322,6 @@ struct Loop {
     label: Option<String>,
     /// `break` without a label leaves this one.
     is_loop: bool,
-    expected: Expected,
     values: Joined,
     /// A macro call in it can have a `break`.
     has_macro: bool,
@@ -664,7 +666,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     self.ends = before;
                     return Ok(unit);
                 };
-                self.arms(&[*then, *other], expected, before)?
+                self.arms(&[(None, *then), (None, *other)], expected, before)?
             }
             Expr::Let { pat, value } => {
                 let ty = self.free(*value)?;
@@ -676,7 +678,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 match own.has_macro {
                     true => self.hole(TypeGap::End),
                     // Without a `break` it does not end.
-                    false if own.values.count == 0 => never,
+                    false if own.values.count() == 0 => never,
                     false => self.joined(own.values),
                 }
             }
@@ -686,7 +688,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 body,
             } => {
                 self.expr_as(*condition, bool)?;
-                self.in_loop(*label, *body, Expected::Nothing)?;
+                self.in_loop(*label, *body, Expected::Is(unit))?;
                 unit
             }
             Expr::For(own) => {
@@ -695,22 +697,19 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let ty = self.each(over)?;
                 let before = self.ends;
                 self.pat(own.pat, ty, Taken::Moved)?;
-                self.in_loop(own.label, own.body, Expected::Nothing)?;
+                self.in_loop(own.label, own.body, Expected::Is(unit))?;
                 self.ends = before;
                 unit
             }
             Expr::Match { of, arms } => {
                 let of = self.free(*of)?;
                 let before = self.ends;
-                let mut bodies = Vec::new();
+                // All of them first, since they can say what the names in the code of an arm are.
                 for arm in arms {
                     self.pat(arm.pat, of, Taken::Moved)?;
-                    if let Some(guard) = arm.guard {
-                        self.expr_as(guard, bool)?;
-                    }
-                    bodies.push(arm.body);
                 }
-                self.arms(&bodies, expected, before)?
+                let arms: Vec<_> = arms.iter().map(|arm| (arm.guard, arm.body)).collect();
+                self.arms(&arms, expected, before)?
             }
             Expr::Call(call) => self.call(*call, expected)?,
             Expr::MethodCall(call) => self.method_call(*call, expected)?,
@@ -750,9 +749,17 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 let inner = match around.map(|ty| self.kind(ty)) {
                     Some(Kind::Reference(_) | Kind::Pointer(_)) => {
                         let inner = self.inner(around.expect("it has a kind"));
-                        match self.is_place(*of) || self.has_size(inner)? {
-                            true => Expected::Is(inner),
-                            false => Expected::Hint(inner),
+                        let has_size = match self.is_place(*of) {
+                            true => Some(true),
+                            false => self.has_size(inner)?,
+                        };
+                        match has_size {
+                            Some(true) => Expected::Is(inner),
+                            Some(false) => Expected::Unsized(inner),
+                            None => {
+                                let gap = self.gap_of_part(inner);
+                                Expected::Is(self.hole(gap))
+                            }
                         }
                     }
                     Some(Kind::Unknown(_)) => {
@@ -769,7 +776,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             }
             Expr::Cast { of, to } => {
                 let to = self.written(*to);
-                let of = self.expr(*of, Expected::Hint(to))?;
+                let of = self.expr(*of, Expected::Cast(to))?;
                 self.casts.push((of, to));
                 to
             }
@@ -801,26 +808,24 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.table.tuple(found)
             }
             Expr::Array(parts) => {
-                let part = self.part_of_array(expected)?;
-                let mut types = Joined::new(part.is());
+                let part = self.part_of_array(expected.any())?;
+                let mut types = self.place_of(part);
+                let part = types.place();
                 for id in parts {
-                    let ty = self.expr(*id, part)?;
+                    let ty = self.expr(*id, Expected::Is(part))?;
                     self.join(&mut types, ty)?;
                 }
-                let ty = match types.count {
-                    0 => part.is().unwrap_or_else(|| self.open()),
-                    _ => self.joined(types),
-                };
+                let ty = self.joined(types);
                 self.array(ty, parts.len().to_string())
             }
             Expr::Repeat { value, len } => {
-                let part = self.part_of_array(expected)?;
-                let ty = match part.is() {
+                // Without a hint, unlike a list (`check_expr_repeat`, `rustc_hir_typeck/src/expr.rs`).
+                let ty = match self.part_of_array(expected.is())? {
                     Some(ty) => {
                         self.expr_as(*value, ty)?;
                         ty
                     }
-                    None => self.expr(*value, part)?,
+                    None => self.free(*value)?,
                 };
                 self.expr_as(*len, self.basic.usize)?;
                 let len = match &code[*len] {
@@ -849,13 +854,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     Some(label) => own.label.as_deref() == Some(label),
                     None => own.is_loop,
                 });
-                let expected = own.map_or(Expected::Nothing, |at| self.loops[at].expected);
+                // The first `break` says what this place is, and the next ones see it (`check_expr_break`).
+                let expected = own.map_or(Expected::Nothing, |at| {
+                    Expected::Is(self.loops[at].values.place())
+                });
                 let ty = match value {
                     Some(value) => self.expr(*value, expected)?,
                     None => unit,
                 };
                 if let Some(at) = own {
-                    let mut values = std::mem::take(&mut self.loops[at].values);
+                    let mut values = self.loops[at].values;
                     self.join(&mut values, ty)?;
                     self.loops[at].values = values;
                 }
@@ -1030,11 +1038,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 Some(ty) if self.is_int(ty) => ty,
                 Some(ty) if ty == self.basic.char => self.basic.u8,
                 Some(ty) if self.is_address(ty) => self.basic.usize,
-                _ => self.open_number(false),
+                around => self.number_under(around, false),
             },
             Literal::Float { suffix: None, .. } => match self.shape(expected.any())? {
                 Some(ty) if self.is_float(ty) => ty,
-                _ => self.open_number(true),
+                around => self.number_under(around, true),
             },
             Literal::Bool(_) | Literal::Built(BuiltValue::Flag) => self.basic.bool,
             Literal::Built(BuiltValue::Number) => self.basic.u32,
@@ -1055,13 +1063,44 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         }
     }
 
-    /// Of several expressions, one runs.
-    fn arms(&mut self, arms: &[ExprId], expected: Expected, before: Ends) -> Found<TyAt> {
-        let mut types = Joined::new(expected.is());
+    /// A number without a suffix where the code says `around`. If ploke does not know that, rustc can have taken it.
+    fn number_under(&mut self, around: Option<TyAt>, is_float: bool) -> TyAt {
+        let ty = self.open_number(is_float);
+        if let Some(around) = around
+            && self.is_withheld(around)
+        {
+            let gap = self.gap_of(around);
+            self.withhold(ty, &gap);
+        }
+        ty
+    }
+
+    /// Of several expressions, one runs. Each is its condition and its value.
+    ///
+    /// If the type around them is still open, it is that of all of them together, and no arm sees it: the first one would
+    /// decide it alone. That a cast needs a type says nothing about one arm either
+    /// (`Expectation::try_structurally_resolve_and_adjust_for_branches`).
+    fn arms(
+        &mut self,
+        arms: &[(Option<ExprId>, ExprId)],
+        expected: Expected,
+        before: Ends,
+    ) -> Found<TyAt> {
+        let expected = match expected {
+            Expected::Is(ty) => self
+                .shape(Some(ty))?
+                .map_or(Expected::Nothing, Expected::Is),
+            Expected::Unsized(_) => expected,
+            Expected::Cast(_) | Expected::Nothing => Expected::Nothing,
+        };
+        let mut types = self.place_of(expected.is());
         let mut ends = Ends::Yes;
-        for arm in arms {
+        for (condition, value) in arms {
             self.ends = before;
-            let ty = self.expr(*arm, expected)?;
+            if let Some(condition) = condition {
+                self.expr_as(*condition, self.basic.bool)?;
+            }
+            let ty = self.expr(*value, expected)?;
             self.join(&mut types, ty)?;
             ends = ends.min(self.ends);
         }
@@ -1075,11 +1114,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// `expected` is what a `break` gives.
     fn in_loop(&mut self, label: Option<Name>, body: ExprId, expected: Expected) -> Found<Loop> {
         let before = self.ends;
+        let values = self.place_of(expected.is());
         self.loops.push(Loop {
             label: label.map(|label| self.code.text(label).to_string()),
             is_loop: true,
-            expected,
-            values: Joined::new(expected.is()),
+            values,
             has_macro: false,
         });
         self.expr_as(body, self.basic.unit)?;
@@ -1087,15 +1126,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         Ok(self.loops.pop().expect("it was put there above"))
     }
 
-    fn part_of_array(&mut self, expected: Expected) -> Found<Expected> {
-        let Some(ty) = self.shape(expected.any())? else {
-            return Ok(Expected::Nothing);
+    /// What the elements of an array are where `around` is needed. `None` if that does not say it, or not yet.
+    fn part_of_array(&mut self, around: Option<TyAt>) -> Found<Option<TyAt>> {
+        let Some(ty) = self.shape(around)? else {
+            return Ok(None);
         };
-        Ok(match self.kind(ty) {
-            Kind::Array | Kind::Slice => Expected::Is(self.inner(ty)),
-            Kind::Unknown(_) => Expected::Is(self.hole_like(ty)),
-            _ => Expected::Nothing,
-        })
+        match self.kind(ty) {
+            Kind::Array | Kind::Slice => self.shape(Some(self.inner(ty))),
+            Kind::Unknown(_) => Ok(Some(self.hole_like(ty))),
+            _ => Ok(None),
+        }
     }
 
     fn range(
@@ -1143,11 +1183,15 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// (`FnCtxt::check_argument_types`).
     fn args(&mut self, args: &[ExprId], callee: &Callee, expected: Expected) -> Found<()> {
         let around = self.shape(expected.is())?;
+        // `None` if nobody can tell.
         let is_hint = |typing: &mut Self, ty| {
             let place = around.expect("it said what `ty` is");
-            Ok::<_, SynParserError>(
-                !typing.has_size(ty)? && typing.can_be_unsized(ty, place)? != Some(false),
-            )
+            Ok::<_, SynParserError>(match typing.has_size(ty)? {
+                Some(true) => Some(false),
+                _ if typing.can_be_unsized(ty, place)? == Some(false) => Some(false),
+                Some(false) => Some(true),
+                None => None,
+            })
         };
         let inputs = match &callee.inputs {
             Some(inputs) if inputs.len() == args.len() => inputs.clone(),
@@ -1186,17 +1230,23 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 if matches!(self.code[*arg], Expr::Closure(_)) != is_closure {
                     continue;
                 }
-                match &wanted {
+                let Some(wanted) = wanted.as_ref().map(|wanted| wanted[at]) else {
+                    self.expr_as(*arg, inputs[at])?;
+                    continue;
+                };
+                match is_hint(self, wanted)? {
                     // `Box::new(Lamp)` for a `Box<dyn Shape>` takes a `Lamp`.
-                    Some(wanted) if is_hint(self, wanted[at])? => {
-                        let own = self.expr(*arg, Expected::Hint(wanted[at]))?;
+                    Some(true) => {
+                        let own = self.expr(*arg, Expected::Unsized(wanted))?;
                         self.coerce(own, inputs[at])?;
                     }
-                    Some(wanted) => {
-                        self.expr_as(*arg, wanted[at])?;
-                        self.equal(inputs[at], wanted[at]);
+                    Some(false) => {
+                        self.expr_as(*arg, wanted)?;
+                        self.equal(inputs[at], wanted);
                     }
                     None => {
+                        let gap = self.gap_of_part(wanted);
+                        self.withhold(inputs[at], &gap);
                         self.expr_as(*arg, inputs[at])?;
                     }
                 }
@@ -1352,8 +1402,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
 
     fn operator(&mut self, id: OperatorId, expected: Expected) -> Found<TyAt> {
         let own = &self.code[id];
-        let hint = match (own.kind, expected.any()) {
-            (OperatorKind::Not | OperatorKind::Neg, Some(ty)) => Expected::Hint(ty),
+        let hint = match own.kind {
+            OperatorKind::Not | OperatorKind::Neg => expected,
             _ => Expected::Nothing,
         };
         let of = self.expr(own.of, hint)?;
@@ -1558,17 +1608,21 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         Ok(match kind {
             BlockKind::Plain | BlockKind::Unsafe | BlockKind::Const => self.block(id, expected)?,
             BlockKind::Labeled(label) => {
+                let values = self.place_of(expected.is());
                 self.loops.push(Loop {
                     label: Some(self.code.text(label).to_string()),
                     is_loop: false,
-                    expected,
-                    values: Joined::new(expected.is()),
+                    values,
                     has_macro: false,
                 });
                 let before = self.ends;
                 let ty = self.block(id, expected)?;
                 let mut own = self.loops.pop().expect("it was put there above");
-                if own.values.count == 0 {
+                if own.has_macro {
+                    self.ends = before;
+                    return Ok(self.hole(TypeGap::End));
+                }
+                if own.values.count() == 0 {
                     return Ok(ty);
                 }
                 self.ends = before;
@@ -1839,7 +1893,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.exprs[self.code.number_of(id)] = Some(ty);
             }
             _ => {
-                let own = self.expr(id, Expected::Hint(ty))?;
+                let own = self.free(id)?;
                 if self.is_withheld(ty) {
                     // It can be behind a `&` that nobody sees here.
                     let gap = self.gap_of(ty);

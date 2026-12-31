@@ -135,7 +135,11 @@ fn check_in(before: &str, body: &str) {
         .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
         .arg("--out-dir")
         .args([dir.path(), &file])
-        .envs(judged.contains("#![feature").then_some(("RUSTC_BOOTSTRAP", "1")))
+        .envs(
+            judged
+                .contains("#![feature")
+                .then_some(("RUSTC_BOOTSTRAP", "1")),
+        )
         .output()
         .expect("rustc runs");
     let errors = String::from_utf8_lossy(&output.stderr);
@@ -1501,6 +1505,133 @@ row.put('a');
 let few = few(); // few: Few<u8>
 lit(&few);",
     );
+}
+
+/// Whoever takes the value of an `if` or `match` and has no type yet gets the joined type, not that of the first arm.
+#[test]
+fn an_open_type_waits_for_all_arms() {
+    check(
+        "\
+let s: String = String::new();
+let a = same(if lamp.on { &s } else { \"lit\" }); // a: &str
+let b = same(match lamp.level { 1 => &s, 2 => stop(), _ => \"lit\" }); // b: &str
+let c: _; c = if lamp.on { &s } else { \"lit\" }; // c: &str
+let mut d = List::new(); // d: List<&str>
+d.push(if lamp.on { &s } else { \"lit\" });
+let e = same({ if lamp.on { &s } else { \"lit\" } }); // e: &str
+let f: &str = if lamp.on { &s } else { \"lit\" }; // f: &str
+let g = same(if lamp.on { 1 } else { lamp.level }); // g: u8
+let h = same(if lamp.on { None } else if lamp.level == 1 { Some(1) } else { Some(2u16) }); // h: Option<u16>",
+    );
+}
+
+/// The elements of an array and the values of a `loop` or block with a name have one place. The first one says its type,
+/// and each part of the next ones is converted to that.
+#[test]
+fn the_first_of_several_values_says_what_the_next_ones_are() {
+    check(
+        "\
+let s: String = String::new();
+let a = [(\"a\", &*s), (\"b\", &s)]; // a: [(&str, &str); 2]
+let b = [(1, &[1u8, 2][..]), (2, &[3])]; // b: [(i32, &[u8]); 2]
+let c = same([(\"a\", &*s), (\"b\", &s)]); // c: [(&str, &str); 2]
+let d = [&s, \"lit\", &s]; // d: [&str; 3]
+let e = loop { if lamp.on { break (1, &*s); } break (2, &s); }; // e: (i32, &str)
+let g = 'a: { if lamp.on { break 'a (1, &*s); } if lamp.level == 1 { break 'a (2, &s); } (3, \"lit\") }; // g: (i32, &str)
+let h = same(loop { if lamp.on { break &*s; } break &s; }); // h: &str
+let i = [stop(), 1u8]; // i: [u8; 2]
+let j: [(&str, &[u8]); 2] = [(&s, &[1]), (\"b\", &[1, 2])]; // j: [(&str, &[u8]); 2]
+let k: &[(&str, &[u8])] = &[(&s, &[1]), (\"b\", &[1, 2])]; // k: &[(&str, &[u8])]",
+    );
+}
+
+/// `&mut` becomes `&`, and never the other way (`coerce_mutbls`, `rustc_hir_typeck/src/coercion.rs`).
+#[test]
+fn a_conversion_never_makes_a_mut() {
+    check(
+        "\
+let (mut x, y) = (1u8, 2u8);
+let a = if lamp.on { &mut x } else { &y }; // a: &u8
+let b = if lamp.on { &y } else { &mut x }; // b: &u8
+let c = same(if lamp.on { &mut x } else { &y }); // c: &u8
+let d = [&mut x, &y]; // d: [&u8; 2]
+let (p, q) = (&raw mut x, &raw const y);
+let e = if lamp.on { p } else { q }; // e: *const u8
+let f = if lamp.on { q } else { p }; // f: *const u8
+let g = if lamp.on { &mut x } else { p }; // g: *mut u8
+let h = if lamp.on { p } else { &mut x }; // h: *mut u8
+let mut all = [1u8, 2];
+let j: *const [u8] = &mut all; // j: *const [u8]",
+    );
+}
+
+/// rustc reads the patterns of a `match`, and then of each arm the condition and the code (`check_expr_match`,
+/// `rustc_hir_typeck/src/_match.rs`).
+#[test]
+fn the_condition_of_an_arm_comes_after_the_code_of_the_one_before() {
+    check(
+        "\
+let s: String = String::new();
+let mut a = List::new(); // a: List<&str>
+match lamp.level { 0 => a.push(\"a\"), k if { a.push(&s); k > 1 } => {}, _ => {} }
+let mut b = List::new(); // b: List<&String>
+match lamp.level { k if { b.push(&s); k > 1 } => {}, _ => b.push(&s) }",
+    );
+}
+
+/// `as u8` says what a number is, and not through an `if` or `match` (`Expectation::try_structurally_resolve_and_adjust_for_branches`).
+#[test]
+fn a_cast_says_nothing_to_the_arms() {
+    let text = "\
+fn go(on: bool) {
+    let a = (if on { 300 } else { 301 }) as u8;
+    let b = (match on { true => 302, false => 303 }) as u8;
+    let c = 14 as u8;
+    let d = { 15 } as u8;
+    let e = -16 as i8;
+}";
+    let expected = ["300", "301", "302", "303"].map(|own| ("go", own, "i32"));
+    let more = [("go", "14", "u8"), ("go", "15", "u8"), ("go", "16", "i8")];
+    check_types(text, &[&expected[..], &more].concat());
+}
+
+/// What is expected and not known to ploke is known to rustc, which chooses by it.
+#[test]
+fn an_expected_type_that_is_not_known_decides_nothing() {
+    let text = "\
+fn wrap<T>(t: T) -> Option<T> { Some(t) }
+fn go(s: String, on: bool) {
+    let a = 1 as other::Size;
+    let b: other::List = wrap(&s);
+    let c: Option<other::Name> = wrap(&s);
+    let d: other::Pair = (&s, 7);
+    let e: other::Name = if on { &s } else { \"lit\" };
+    let f = -2 as other::Size;
+    let g: other::Many = [&s, &s];
+}";
+    let output = parse_in("2021", text);
+    for piece in ["1", "wrap(&s)", "7", "2", "-2", "[&s, &s]"] {
+        for ty in types_of(&output, text, piece) {
+            assert!(ty.starts_with("? ") || ty.contains('_'), "{piece}: {ty}");
+        }
+    }
+}
+
+/// A macro can `break` out of a block with a name, as out of a `loop`.
+#[test]
+fn a_macro_can_give_the_value_of_a_block() {
+    let text = "\
+fn go(on: bool) {
+    let a = 'a: { if on { other::leave!('a) } 5 };
+    let b = 'b: { if on { break 'b 6u8; } 7 };
+    let c = 'c: { let d = 'd: { other::leave!('c); }; 8 };
+}";
+    let found = with_types(text);
+    for (own, is_known) in [("a: ", false), ("b: u8", true), ("c: ", false)] {
+        let ty = found.iter().find(|found| found.starts_with(own));
+        let ty = ty.unwrap_or_else(|| panic!("{own}: {found:?}"));
+        assert_eq!(!ty.contains("? "), is_known, "{found:?}");
+    }
 }
 
 /// A `fmt::Result` in a trait of the list is a `Result`, whatever stands first in the list.
