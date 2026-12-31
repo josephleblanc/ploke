@@ -959,6 +959,31 @@ impl<'a> Impls<'a> {
         }
     }
 
+    /// The derives and attributes that can write an impl without a trait whose methods take this as `self`: those on the
+    /// types and traits of [`Self::packages_with`]. An unknown type can have any.
+    fn macros_with(&self, own: &Ty) -> Vec<MacroCallNodeId> {
+        match own {
+            Ty::Item(TypeKey::Own(id), _) => self.macros_on(*id).collect(),
+            Ty::Object(goals) => {
+                let traits = goals.iter().filter_map(|goal| match goal {
+                    Goal::Has(_, of) => match of.key {
+                        TraitKey::Own(id) => self.unread.on_items.get(&AnyNodeId::from(id)),
+                        _ => None,
+                    },
+                    _ => None,
+                });
+                traits.flatten().copied().collect()
+            }
+            Ty::Open(_) => self.unread.on_items.values().flatten().copied().collect(),
+            Ty::Item(TypeKey::Std(_), args) => match args.first() {
+                Some(Arg::Type(inner)) => self.macros_with(inner),
+                _ => Vec::new(),
+            },
+            Ty::Reference(_, inner) => self.macros_with(inner),
+            _ => Vec::new(),
+        }
+    }
+
     fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
         let id = match id {
             OrdinaryTypeDefId::Struct(id) => id.into(),

@@ -285,6 +285,66 @@ Vec::new().fill();
     assert_eq!(found, wanted);
 }
 
+/// rustc has the trait of an impl in scope in all of it, also if no `use` brings it.
+#[test]
+fn the_trait_of_an_impl_is_in_scope_there() {
+    let code = "\
+pub mod far { pub trait Shape { fn name() -> u8; fn area(&self) {} fn edge(&self); } }
+pub struct Lamp;
+impl far::Shape for Lamp { fn name() -> u8 { 1 }
+fn edge(&self) { Self::name(); Lamp::name(); self.area(); let _ = || Self::name(); } }
+fn outside(lamp: Lamp) { lamp.area(); }
+";
+    let output = parse_in("2021", code);
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    let found = uses_of_parsed(&output, code, kinds);
+    let wanted = [
+        "Self::name Call Method@3",
+        "Lamp::name Call Method@3",
+        "area MethodCall Method@1",
+        "Self::name Call Method@3",
+        "area MethodCall ? no such item",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// It is known from the bound of `IntoIter` in `IntoIterator`, and then from that of `I`.
+#[test]
+fn the_items_of_a_bound_are_known() {
+    let text = "\
+pub struct Lamp;
+fn go<I, J: IntoIterator<Item = Result<Lamp, u8>>>(all: I, tried: J) -> Result<(), u8> where I: IntoIterator<Item = Lamp> {
+let all = all.into_iter();
+for one in all { let a = &one; }
+for one in tried.into_iter() { let b = one?; }
+Ok(()) }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "&one"), ["&Lamp"]);
+    assert_eq!(types_of(&output, text, "one?"), ["Lamp"]);
+}
+
+/// Nobody knows what the derive writes: `lamp.glow()` can be a method that comes before the one of the trait.
+#[test]
+fn a_derive_that_is_not_expanded_can_have_the_method() {
+    let code = "\
+#[derive(other::Make)] pub struct Lamp;
+pub struct Cup;
+pub trait Glow { fn glow(&self) {} }
+impl Glow for Lamp {}
+impl Glow for Cup {}
+fn go(lamp: Lamp, cup: Cup) { lamp.glow(); cup.glow(); Lamp::new(); }
+";
+    let output = parse_in("2021", code);
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    let found = uses_of_parsed(&output, code, kinds);
+    let wanted = [
+        "glow MethodCall Method@3, ? doubt",
+        "glow MethodCall Method@3",
+        "Lamp::new Call ? doubt",
+    ];
+    assert_eq!(found, wanted);
+}
+
 /// An answer with an unknown in its reason is kept for all of the package, but the unknown belongs to the question.
 #[test]
 fn a_kept_reason_names_no_unknown_of_another_question() {

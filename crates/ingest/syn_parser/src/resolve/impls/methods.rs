@@ -592,6 +592,12 @@ impl<'a> Impls<'a> {
             traits: self.links.known.prelude_traits(self.scopes.edition()),
             unread: Vec::new(),
         };
+        // rustc has the trait of an impl in scope in all of it (`traits_in_scope` in `rustc_resolve`).
+        match site.place.of_trait.as_ref().map(|of_trait| &of_trait.key) {
+            Some(TraitKey::Outside { path, .. }) => site.unread.push(Doubt::Names(path.clone())),
+            Some(key) => site.traits.push(key.clone()),
+            None => {}
+        }
         let own = scope.own.iter().map(|id| TraitKey::Own(*id));
         self.add_to_site(
             &mut site,
@@ -1032,8 +1038,12 @@ impl<'a> Impls<'a> {
         // One of another package is in scope only by a name, and that has a doubt of its own.
         search.unread = self.named_in(0, name);
         search.can_be_foreign = self.methods.foreign.contains_key(name);
-        // Which one of `std` it is, only the type says.
-        if self.methods.has(name) || search.can_be_foreign || self.links.known.is_whole() {
+        // Which one of `std` it is, only the type says, and whether a derive on that can have written it.
+        if self.methods.has(name)
+            || search.can_be_foreign
+            || self.links.known.is_whole()
+            || !self.unread.on_items.is_empty()
+        {
             return None;
         }
         // The impl of a trait of `std` can be ours: `lamp.clone()`.
@@ -1107,7 +1117,12 @@ impl<'a> Impls<'a> {
                     }
                     let mut packages = self.packages_with(own).into_iter();
                     let hidden = packages.find_map(|at| self.named_in(at, search.name));
-                    hidden.into_iter().for_each(|doubt| search.add(doubt));
+                    let written = self.macros_with(own).into_iter().min();
+                    let written = written.map(Doubt::Macro);
+                    hidden
+                        .into_iter()
+                        .chain(written)
+                        .for_each(|doubt| search.add(doubt));
                 } else {
                     search
                         .unread
