@@ -11,6 +11,9 @@ and never go into Git.
 | Review | Commits with a verdict | Narrow | Suspected | Too general |
 |---|---|---|---|---|
 | 2026-12-31 01:46, commits since 30 Dec 21:00 UTC | 35 of 51 | 10 (29%) | 4 | 0 |
+| 2026-12-31 02:46, most of them repairs of what the first review found | 17 of 21, 2 of them measuring tools | 3 (18%) as a whole, 7 more in one part; four of the 7 are one repair on four branches | 0 | 0 |
+
+**After the order of 01:26** fewer repairs are narrow as a whole, but most leave out one part of the rule, and the numbers are too small to say that the order helped. Repaired since the first review: cases 1, 2, 3, 5, 7 and 8; 4 and 6 only for the form that was shown.
 
 Four of the ten are one repair, made on four branches that did not know of each other. This is the baseline: all ten were written before 01:26 UTC, when each sub-agent was told to name the wrong rule, repair that, and look for the same mistake elsewhere.
 
@@ -30,6 +33,13 @@ Four of the ten are one repair, made on four branches that did not know of each 
 | 6 | `17c29d839` | macros named through `core::` | Two package names stand for `core` and `alloc`. | An optional dependency that no feature turns on is not there. | `agent-ac059e8dcdc706b22` 1945-2275 | read, Cargo's side not checked |
 | 7 | `3155658d8` | the value of a block | An item after the last statement takes its value away, but a `use` does not. | Only the last statement of a block is its value (`lower_stmts`). | `agent-a13a12fe852e0b136` 6166-6200 | rustc. Repaired by `38b59e3e0` |
 | 8 | `f89ceb295` (Wren) | the deny list | If any feature of a package is off, every line of the list about that package that leads to nothing is only told, and is no error. | An error, unless the item is behind a feature that is off. A misspelt line about `tokio` passes today. This loosened a check without asking the owner. | main log `81e7638f` 42782-42875 | read |
+| 9 | `972685e70` | the value of an associated type | Two bounds are found ambiguous only if both say `Out = ..`. The second try at case 4. | If the trait goal is ambiguous, its projection is too (`assemble_candidates_from_impls`, `project.rs`). | `agent-ac059e8dcdc706b22` 3617-3821; its test of the type was taken out at 02:13 | rustc takes the program; our side read. Can say "no such method" |
+| 10 | `e310fbe58` | macros named through `core::` | Optional dependencies are right now, those only for tests are not. The second try at case 6. | `[dev-dependencies]` do not exist for a library built without its tests. | the same log, 02:02 to 02:26 | read; Cargo's side is the agent's own run |
+| 11 | `41853abd9` | hidden impls inside of functions | A macro of `std` that is not expanded counts as harmless, `include!` too. | `include!` puts the file in the place of the call (`expand_include`). | see case 8 of the first review's file | rustc takes the program; our side read |
+| 12 | `e5d7f4972` | whether another package can have an impl | The order of the packages was made the same in each run. The answer still depends on which has the lower number, so on their names. | The type's package can have it only if it depends on the trait's package (orphan rule). | `agent-a2ea0686d2fded945`, 01:40 | read. Can give a wrong "there is none" |
+| 13 | `e3bfe7577`, `f4ed52822`, `bbbd58af2`, `e67a6a0af` | `x[i]` | Which types are never converted is a list by hand. The rest of the rule from case 2 is right now. | By the kind of the type (`Coerce::coerce`). | the lanes of case 2 | rustc takes the program; leaves things open only |
+| 14 | `9cdd598be` | `Pool::go()` without a known release of Rust | Own items come before traits only for paths into another package. | They always do (`method/probe.rs`). | `agent-a71097cefebe2cdba`, 02:08 | rustc takes the program; leaves things open only |
+| 15 | `8e9694635` | names from `use far::*` | Whether a package has a name is asked without the namespace. | Names are looked up in one namespace (`visit_scopes`). | `agent-a71097cefebe2cdba`, 02:24 | rustc takes the program; leaves things open only |
 
 Cases 1 to 5 can give a wrong type or a wrong target. In 5, a call to our own function looks like a call to another package, which matters for the deny list. Case 6 leaves something open that could be known.
 
@@ -42,6 +52,7 @@ Cases 1 to 5 can give a wrong type or a wrong target. In 5, a call to our own fu
 3. The new test has only the form of the report.
 4. One rule lives in several places. Who repairs one does not see the others: "how far does an index go" is in three places.
 5. Branches repair the same fault without knowing it: `Index` four times, "the trait of an impl is in scope" three times.
+6. **The second try repairs the form that the review had shown** (cases 9 and 10), and leaves out another one that was on the screen, without saying so (also 12 to 14). The review had given one program for each case.
 
 Points 4 and 5 come from how the code and the work are divided, so no instruction to an agent repairs them.
 
@@ -51,3 +62,4 @@ Points 4 and 5 come from how the code and the work are divided, so no instructio
 |---|---|
 | 2026-12-31 01:26 | Order to all sub-agents: name rustc's rule that was wrong, repair that rule, look for other places |
 | 2026-12-31 01:27 | Recurring review |
+| 2026-12-31 02:58 | A repair that leaves out a part of the rule says so in its commit message, with the program that shows it. Entries of a review go to the lanes with the rule first and two programs of different form |
