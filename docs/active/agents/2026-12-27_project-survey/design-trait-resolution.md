@@ -105,6 +105,14 @@ Both keys need a table for the other direction, as in [design-item-lookup.md](de
 
 **Method calls** (for the call graph): the steps of rustc above, over these rows, in the function's own list of traits in scope. The interface is below. A doubtful candidate stops the search with "not known" and the candidate, since taking the next one is how a wrong edge would be made.
 
+## Rules that use that the code compiles
+
+In the form of the rules of `design-inference.md`. rustc has read all code, so it has no such rule.
+
+| | Statement | Certain if | Otherwise | Example | Checked by |
+|---|---|---|---|---|---|
+| I1 | **`x[i]`: an `Index` that nobody has read is not there if it does not fit.** rustc asks each of `x`, `*x`, .. for `Index<?>` with a fresh variable, takes the first that has an impl and goes no further (`try_index_step`, `rustc_hir_typeck/src/place_op.rs`). Then it converts the index to what that impl wants (`check_expr_index`, `expr.rs`). With a hidden impl at an earlier step that wants something else, it refuses the code. So ploke goes on to the next step | All three: (a) by the orphan rule no hidden impl can be for this type *and* this index; (b) the type of the index is known; (c) it is never converted (`Coerce::coerce`, `coercion.rs`): numbers, `bool`, `char`, tuples, the ranges of `std` | The step is in doubt, with the unread code as the cause, and the way ends there. (a) fails for `own[..n]`; (c) for a reference, `Box`, closure, function or `!` | `self.buf[..n]` with `buf: &mut [MaybeUninit<u8>]` in `tokio`, where a function calls a macro that is not read | `an_index_that_nobody_has_read` in `operations.rs`: 8 programs, each with such an impl, 4 that rustc takes and 4 that it refuses |
+
 ## The interface for method calls
 
 Built, in `resolve/impls/methods.rs`, and agreed with lane `calls`: there is no second type for the answer. The numbers in brackets are the points in [design-call-graph.md](design-call-graph.md), "Remarks on the interface".
