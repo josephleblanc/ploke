@@ -1521,3 +1521,11 @@ struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &st
 fn start() { let _s = [&X, "x"]; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== label_of_a_macro
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false }
+macro_rules! m { ($e:expr) => { 'a: { $e; if no() { break 'a; } } } }
+fn start() { let _s = 'a: { m!(if no() { break 'a "x"; }); &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

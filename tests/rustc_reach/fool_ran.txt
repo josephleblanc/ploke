@@ -118,3 +118,4 @@ meet_closure_end	door	<L as std::ops::Deref>::deref; door; main; no; start; star
 meet_loop	door	<L as std::ops::Deref>::deref; door; main; no; start
 meet_array	door	<L as std::ops::Deref>::deref; door; main; start
 meet_array_first	door	<L as std::ops::Deref>::deref; door; main; start
+label_of_a_macro	door	<L as std::ops::Deref>::deref; door; main; no; start

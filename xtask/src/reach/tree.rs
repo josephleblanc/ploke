@@ -892,8 +892,10 @@ impl Reader<'_> {
                     let known = self.expr(*value, Moved);
                     self.adjusted(*value, known);
                     let label = label.map(|label| code.text(label));
-                    let mut labels = self.labels.iter_mut().rev();
-                    if let Some((_, given)) = labels.find(|(own, _)| Some(*own) == label) {
+                    // A label of a macro is not that of the caller, also with the same text. Which one is meant is not known
+                    // here, so it counts for each.
+                    let labels = self.labels.iter_mut();
+                    for (_, given) in labels.filter(|(own, _)| Some(*own) == label) {
                         *given = Some(given.map_or(known, |before| joined(before, known)));
                     }
                 }
@@ -1204,14 +1206,14 @@ impl Reader<'_> {
 }
 
 /// What is known of a value that is one of two. Both are of one type or become it, so what is known of one counts: of a `!`
-/// (`Plain`) and a reference, that it is a reference. Of two references only that.
+/// (`Plain`) and a reference, that it is a reference. Of two references only that. Of what cannot meet in one place, nothing.
 fn joined(one: Known, other: Known) -> Known {
     match (one, other) {
         _ if one == other => one,
         (Other, _) | (_, Other) => Other,
         (Plain, known) | (known, Plain) => known,
         (Reference, NumberRef) | (NumberRef, Reference) => Reference,
-        _ => Plain,
+        _ => Other,
     }
 }
 
