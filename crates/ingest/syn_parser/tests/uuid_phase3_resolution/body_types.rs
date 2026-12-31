@@ -844,3 +844,96 @@ fn go() { let known = unit(Lamp(Own)); let open = new(); let late = unit(Lamp(op
     assert_eq!(hidden[0], known);
     assert!(hidden[2].starts_with("late: ?"), "{hidden:?}");
 }
+
+/// rustc gives the macro the tokens of the item and forgets them (`rustc_expand/src/expand.rs`). So what the item says is
+/// known only without the attribute.
+#[test]
+fn what_an_item_under_an_attribute_macro_says_is_open() {
+    let cases = [
+        ("alias", "@ type L = Lamp;", "None::<L>", "Option<Lamp>"),
+        (
+            "around",
+            "@ mod m { pub type L = crate::Lamp; }",
+            "None::<m::L>",
+            "Option<Lamp>",
+        ),
+        ("function", "@ fn f() -> Lamp { Lamp }", "f()", "Lamp"),
+        ("no output", "@ fn f() {}", "f()", "()"),
+        (
+            "async",
+            "@ async fn f() -> Lamp { Lamp }",
+            "f().await",
+            "Lamp",
+        ),
+        ("const", "@ const C: Lamp = Lamp;", "C", "Lamp"),
+        ("static", "@ static C: &Lamp = &Lamp;", "C", "&Lamp"),
+        ("field", "@ struct S { of: Lamp }", "any::<S>().of", "Lamp"),
+        (
+            "variant",
+            "@ enum S { Of(Lamp) }",
+            "match any::<S>() { S::Of(x) => x }",
+            "Lamp",
+        ),
+        (
+            "default",
+            "struct G<T>(T); @ struct S<T = Lamp>(T);",
+            "any::<S>().0",
+            "Lamp",
+        ),
+        (
+            "impl",
+            "@ impl Lamp { fn f() -> Lamp { Lamp } }",
+            "Lamp::f()",
+            "Lamp",
+        ),
+        (
+            "method",
+            "impl Lamp { @ fn f(&self) -> Lamp { Lamp } }",
+            "Lamp.f()",
+            "Lamp",
+        ),
+        (
+            "own const",
+            "impl Lamp { @ const C: Lamp = Lamp; }",
+            "Lamp::C",
+            "Lamp",
+        ),
+        (
+            "type of an impl",
+            "trait Tr { type Out; } @ impl Tr for Lamp { type Out = Lamp; }",
+            "None::<<Lamp as Tr>::Out>",
+            "Option<Lamp>",
+        ),
+        (
+            "own type",
+            "trait Tr { type Out; } impl Tr for Lamp { @ type Out = Lamp; }",
+            "None::<<Lamp as Tr>::Out>",
+            "Option<Lamp>",
+        ),
+        (
+            "trait",
+            "@ trait Tr { fn f() -> Lamp { Lamp } } impl Tr for Lamp {}",
+            "<Lamp as Tr>::f()",
+            "Lamp",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, items, value, known) in cases {
+        for attribute in ["", "#[serde::other]"] {
+            let items = items.replace('@', attribute);
+            let text = format!(
+                "#![allow(warnings)]\npub struct Lamp;\nfn any<T>() -> T {{ loop {{}} }}\n{items}\npub async fn go() {{ let a = {value}; }}"
+            );
+            let found = locals(&parse_in("2021", &text));
+            let (_, ty) = found.iter().find(|(name, _)| name == "a").expect("`a`");
+            let is_right = match attribute {
+                "" => ty.replace("names::", "") == known,
+                _ => ty.starts_with("? doubt"),
+            };
+            if !is_right {
+                wrong.push(format!("{name} {attribute}: {ty}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

@@ -15,7 +15,7 @@ use ploke_core::Answer;
 use super::{
     By, Choice, ImplKey, Impls, VarKind,
     known::{Known, StdItem},
-    lower::{Asks, Place, internal, own_args},
+    lower::{Place, internal, own_args},
     solve::{AssocValue, Eval, Solver, is_const_var},
     ty::{
         self, Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, ParamKey, StdId, TraitKey,
@@ -601,12 +601,12 @@ impl<'a> Impls<'a> {
             CodeOwner::Method(id) => {
                 let node = self.method_node(id)?;
                 let home = self.methods.owners[&AssocId::Method(id)];
-                (self.in_method(home, node)?, home.item())
+                (self.in_method(home, node)?.from_inside(), home.item())
             }
             CodeOwner::AssocConst(id) => {
                 let home = self.methods.owners.get(&AssocId::Const(id)).copied();
                 let home = home.ok_or_else(|| internal(format!("{id} is not in the graph")))?;
-                (self.in_home(home)?, home.item())
+                (self.in_home(home)?.from_inside(), home.item())
             }
             CodeOwner::Item(id) => (Place::of(&[], &[]), id.as_any()),
             CodeOwner::Inside(id) => (Place::of(&[], &[]), PrimaryNodeId::from(id).as_any()),
@@ -765,13 +765,7 @@ impl<'a> Impls<'a> {
     }
 
     pub(super) fn in_method(&self, home: Home, node: &'a MethodNode) -> Found<Place<'a>> {
-        let mut place = self.in_home(home)?;
-        let asks = Asks {
-            params: &node.generic_params,
-            predicates: &node.where_predicates,
-        };
-        place.asks.insert(0, asks);
-        Ok(place)
+        Ok(self.links.in_method(self.in_home(home)?, node))
     }
 
     /// `ty`, `*ty` and so on. The last one can be a slice instead of an array, which no `*` makes.
@@ -2081,7 +2075,8 @@ impl<'a> Impls<'a> {
         let node = match node {
             AssocNode::Method(node) => node,
             AssocNode::Const(node) => {
-                let ty = self.links.lower(node.type_id, &self.in_home(home)?)?;
+                let place = self.links.in_item(self.in_home(home)?, node.id);
+                let ty = self.links.lower(node.type_id, &place)?;
                 return Ok(Written {
                     receiver: None,
                     output: ty,
@@ -2091,10 +2086,13 @@ impl<'a> Impls<'a> {
         };
         let place = self.in_method(home, node)?;
         let receiver = node.parameters.iter().find(|param| param.is_self);
-        let receiver = receiver.map(|param| self.links.lower(param.type_id, &place));
+        // The method that this leads to has the call of the macro.
+        let inside = place.clone().from_inside();
+        let receiver = receiver.map(|param| self.links.lower(param.type_id, &inside));
         let (output, is_async) = (node.return_type, node.header.is_async);
         let output = self.output_of(node.id.into(), &place, output, is_async)?;
-        let asks = match output.any(&mut |part| matches!(part, Ty::Open(_))) {
+        let is_open = output.any(&mut |part| matches!(part, Ty::Open(_)));
+        let asks = match is_open && place.made_type().is_none() {
             true => self.links.asked_by(&place.asks[0], &place)?,
             false => Vec::new(),
         };
@@ -2130,6 +2128,9 @@ impl<'a> Impls<'a> {
         output: Option<OrdinaryTypeUseId>,
         is_async: bool,
     ) -> Found<Ty> {
+        if let Some(made) = place.made_type() {
+            return Ok(made);
+        }
         let ty = match output {
             Some(id) => self.links.lower(id, place)?,
             None => Ty::unit(),
@@ -2234,13 +2235,6 @@ impl<'a> Impls<'a> {
         Ok((self.methods.owners[&id], node))
     }
 
-    /// What the method gives, or the type of the const, as it is written.
-    pub(super) fn declared_type(&self, id: AssocId) -> Found<Ty> {
-        let (home, node) = self.item_node(id)?;
-        let ty = self.written_signature(home, node)?.output;
-        Ok(ty)
-    }
-
     /// What `f::<args>()` gives.
     pub fn function_output(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Answer<Ty, Doubt>> {
         let output = self.function_output_among(id, args)?;
@@ -2249,7 +2243,7 @@ impl<'a> Impls<'a> {
 
     pub(super) fn function_output_among(&self, id: FunctionNodeId, args: &[Arg]) -> Found<Ty> {
         let node = self.function_node(id)?;
-        let place = Place::of(&node.generic_params, &node.where_predicates);
+        let place = self.links.in_function(node);
         let output = self.output_of(
             node.id.into(),
             &place,
