@@ -32,17 +32,12 @@ lazy_static = { workspace = true }
 # for easier patching
 mpatch = { workspace = true }
 
-# file hashes
-blake3 = { version = "1", default-features = false, features = ["std"] }
-
 [dev-dependencies]
 ploke-db = { path = "../ploke-db" }
 ploke-test-utils = { path = "../test-utils" }
 tempfile = "3.10.1"
-mockall = "0.12"
 
 [features]
 default = []
-parallel-hash = ["blake3/rayon"]
 watcher = ["notify"]
 # testing = ["ploke-test-utils/test_setup"]

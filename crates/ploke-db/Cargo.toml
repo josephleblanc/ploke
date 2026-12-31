@@ -17,7 +17,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 itertools = { workspace = true }
 uuid = { workspace = true }
-clap = { workspace = true }
 
 # error handling
 ploke-error = { path = "../ploke-error", features = ["serde"] }
@@ -46,8 +45,6 @@ dirs = "6.0"
 tempfile = "3.10"
 ploke-test-utils = { path = "../test-utils" }
 syn_parser_fixtures = { path = "../ingest/syn_parser_fixtures" }
-ploke-embed = { path = "../ingest/ploke-embed" }
-tokio-test = "0.4.4"
 criterion = "0.7"
 ploke-common = { path = "../common" }
 
