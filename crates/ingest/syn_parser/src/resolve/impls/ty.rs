@@ -1,5 +1,7 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
+use std::cell::Cell;
+
 use super::{in_code::Within, known::StdItem, lives::Lives, lower::IfThere};
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
@@ -683,6 +685,23 @@ impl Goal {
             Leaf::Param(ParamKey::Object) => Some(Arg::Type(ty.clone())),
             _ => None,
         })
+    }
+
+    /// Whether it says the same for all arguments of the function or impl around it, such as `Vec<u8>: Into<Color>`.
+    pub(super) fn is_global(&self) -> bool {
+        let has_param = Cell::new(false);
+        self.replace(&|leaf| {
+            has_param.set(
+                has_param.get() || matches!(leaf, Leaf::Param(key) if *key != ParamKey::Object),
+            );
+            None
+        });
+        let mut is_vague = |ty: &Ty| matches!(ty, Ty::Opaque(..) | Ty::Open(_));
+        let is_vague = match self {
+            Goal::Has(ty, of) => ty.any(&mut is_vague) || of.any(&mut is_vague),
+            Goal::Equal(..) | Goal::Unknown(_) => true,
+        };
+        !has_param.get() && !is_vague
     }
 
     /// The goal with each type directly in it changed.

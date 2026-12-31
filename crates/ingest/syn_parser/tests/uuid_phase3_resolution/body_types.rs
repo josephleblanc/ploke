@@ -1519,3 +1519,26 @@ let c: Result<(), fmt::Error> = lamp.fmt(f); // c: Result<(), Error>
 a",
     );
 }
+
+/// A bound that names no parameter of the function does not go before the impls (`candidate_from_obligation_no_cache`,
+/// `rustc_trait_selection/src/traits/select/mod.rs`).
+#[test]
+fn a_bound_without_a_parameter_says_nothing_new() {
+    check_in(
+        "\
+struct Lamp; struct Room<T>(T);
+trait Give<T> { fn give(&self) -> T; }
+impl Give<u8> for Lamp { fn give(&self) -> u8 { 1 } }
+impl Give<u16> for Lamp { fn give(&self) -> u16 { 1 } }
+impl<T> Give<u8> for Room<T> { fn give(&self) -> u8 { 1 } }
+impl<T> Give<u16> for Room<T> { fn give(&self) -> u16 { 1 } }
+fn is_u16(x: u16) {}
+fn go<S>(lamp: Lamp, room: Room<S>, bool: Room<u8>) where Lamp: Give<u8>, Room<u8>: Give<u8>, Room<S>: Give<u8>",
+        "\
+let a = lamp.give(); // a: u16
+is_u16(a);
+let b = room.give(); // b: u8
+let c = bool.give(); // c: u16
+is_u16(c);",
+    );
+}
