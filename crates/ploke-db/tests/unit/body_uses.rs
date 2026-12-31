@@ -125,10 +125,9 @@ fn code_has_rows_that_follow_its_changes() {
     let wanted_gaps = [
         "Function Call Name not found absent::call",
         "Function MacroCall MacroCall null unknown",
-        // `Lamp` has no `glow`, so what comes after it has no type.
-        "Function MethodCall NeedsTypes fault in types fade",
-        "Function MethodCall NeedsTypes fault in types glow",
-        "Function MethodCall NoSuchItem null glow",
+        // `unknown!()` can make an impl with them, and rustc takes such a program.
+        "Function MethodCall Doubt an impl can be inside of code fade",
+        "Function MethodCall Doubt an impl can be inside of code glow",
     ];
     assert_eq!(gaps(&db), wanted_gaps);
     assert_eq!(outside(&db), ["Function Call One [std mem drop]"]);
@@ -150,5 +149,15 @@ fn code_has_rows_that_follow_its_changes() {
     );
     assert_eq!(links(&db), wanted[1..]);
     assert_eq!(users(&db), wanted_users[..3]);
+    assert_eq!(gaps(&db), wanted_gaps);
+
+    store(&db, folder.path(), &TEXT.replace("unknown!();", ""));
+    let wanted_gaps = [
+        "Function Call Name not found absent::call",
+        // `Lamp` has no `glow` now, so what comes after it has no type.
+        "Function MethodCall NeedsTypes fault in types fade",
+        "Function MethodCall NeedsTypes fault in types glow",
+        "Function MethodCall NoSuchItem null glow",
+    ];
     assert_eq!(gaps(&db), wanted_gaps);
 }
