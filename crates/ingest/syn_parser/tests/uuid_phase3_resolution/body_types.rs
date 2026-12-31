@@ -1502,3 +1502,20 @@ let few = few(); // few: Few<u8>
 lit(&few);",
     );
 }
+
+/// A `fmt::Result` in a trait of the list is a `Result`, whatever stands first in the list.
+#[test]
+fn a_type_with_another_name_is_the_same_type() {
+    check_in(
+        "\
+use std::fmt::{self, Write as _, Display, Error};
+struct Lamp;
+impl Display for Lamp { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+fn go(f: &mut fmt::Formatter<'_>, lamp: Lamp) -> fmt::Result",
+        "\
+let a = lamp.fmt(f); // a: Result<(), Error>
+let b = Display::fmt(&lamp, f); // b: Result<(), Error>
+let c: Result<(), fmt::Error> = lamp.fmt(f); // c: Result<(), Error>
+a",
+    );
+}
