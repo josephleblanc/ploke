@@ -2591,8 +2591,8 @@ mod tests {
     use crate::tools::{FunctionMarker, Tool, ToolName};
     use crate::user_config::ChatPolicy;
     use ploke_db::Database;
-    use ploke_embed::indexer::{EmbeddingProcessor, EmbeddingSource};
-    use ploke_embed::local::{EmbeddingConfig, LocalEmbedder};
+    use ploke_embed::indexer::EmbeddingProcessor;
+    use ploke_embed::local::EmbeddingConfig;
     use ploke_embed::runtime::EmbeddingRuntime;
     use ploke_llm::response::FunctionCall;
     use ploke_rag::{RagService, TokenBudget};
@@ -3731,9 +3731,8 @@ mod tests {
         let db = Arc::new(Database::new_init().expect("database initializes"));
         let embedder = Arc::new(EmbeddingRuntime::from_shared_set(
             Arc::clone(&db.active_embedding_set),
-            EmbeddingProcessor::new(EmbeddingSource::Local(
-                LocalEmbedder::new(EmbeddingConfig::default()).expect("local embedder initializes"),
-            )),
+            EmbeddingProcessor::unnamed(EmbeddingConfig::default())
+                .expect("local embedder initializes"),
         ));
         let rag = Arc::new(
             RagService::new(Arc::clone(&db), Arc::clone(&embedder))

@@ -7,7 +7,6 @@ description = "Native egui operator client for the Prototype 1 walk loop"
 
 [dependencies]
 eframe = "0.34"
-egui = "0.34"
 ploke-eval = { path = "../ploke-eval" }
 serde_json = { workspace = true }
 tokio = { workspace = true }

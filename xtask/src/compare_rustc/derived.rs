@@ -264,7 +264,7 @@ fn header(item: &syn::ItemImpl) -> String {
     )
 }
 
-/// What only the compiler uses does not count, as in `ploke-mbe/tests/derives.rs`: attributes, the hidden method of `Eq`,
+/// What only the compiler uses does not count, as in `ploke-mbe/tests/all/derives.rs`: attributes, the hidden method of `Eq`,
 /// and in `clone` the declarations that check types.
 fn add_impl(mut item: syn::ItemImpl, impls: &mut Impls) {
     let header = header(&item);

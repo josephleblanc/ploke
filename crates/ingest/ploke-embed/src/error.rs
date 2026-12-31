@@ -1,4 +1,3 @@
-use crate::local;
 use std::sync::Arc;
 
 #[derive(thiserror::Error, Debug, Clone)]
@@ -14,6 +13,12 @@ pub enum EmbedError {
 
     #[error("Local model error: {0}")]
     LocalModel(String),
+
+    #[error(
+        "This build of ploke has no embedding models that run on this computer. Choose one over the network \
+         (`/embedding search <model>`), or build ploke with the feature `local_models`"
+    )]
+    NoLocalModels,
 
     #[error("Network Error: {0}")]
     Network(String),
@@ -62,30 +67,6 @@ pub enum EmbedError {
 impl From<tokio::sync::broadcast::error::SendError<crate::indexer::IndexingStatus>> for EmbedError {
     fn from(e: tokio::sync::broadcast::error::SendError<crate::indexer::IndexingStatus>) -> Self {
         EmbedError::BroadcastSendError(e.to_string())
-    }
-}
-
-impl From<candle_core::Error> for EmbedError {
-    fn from(e: candle_core::Error) -> Self {
-        EmbedError::LocalModel(e.to_string())
-    }
-}
-
-impl From<hf_hub::api::tokio::ApiError> for EmbedError {
-    fn from(e: hf_hub::api::tokio::ApiError) -> Self {
-        EmbedError::Config(e.to_string())
-    }
-}
-
-impl From<tokenizers::Error> for EmbedError {
-    fn from(e: tokenizers::Error) -> Self {
-        EmbedError::Embedding(e.to_string())
-    }
-}
-
-impl From<local::EmbeddingError> for EmbedError {
-    fn from(e: local::EmbeddingError) -> Self {
-        EmbedError::LocalModel(e.to_string())
     }
 }
 

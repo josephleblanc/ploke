@@ -2,7 +2,9 @@
 mod batch_tests;
 mod unit_tests;
 
-use crate::local::{EmbeddingConfig, LocalEmbedder};
+use crate::local::EmbeddingConfig;
+#[cfg(feature = "local_models")]
+use crate::local::LocalEmbedder;
 use crate::providers::hugging_face::HuggingFaceBackend;
 use crate::providers::openai::OpenAIBackend;
 use crate::providers::openrouter::OpenRouterBackend;
@@ -41,7 +43,12 @@ pub struct EmbeddingProcessor {
 
 #[derive(Debug)]
 pub enum EmbeddingSource {
+    #[cfg(feature = "local_models")]
     Local(LocalEmbedder),
+    /// No model was chosen, and this build has no local one. Each request to embed something gives
+    /// `EmbedError::NoLocalModels`.
+    #[cfg(not(feature = "local_models"))]
+    NoLocalModels,
     HuggingFace(HuggingFaceBackend),
     OpenAI(OpenAIBackend),
     OpenRouter(OpenRouterBackend),
@@ -57,6 +64,28 @@ impl EmbeddingProcessor {
         Self { source }
     }
 
+    /// A model that runs on this computer. An error if this build has none.
+    #[cfg(feature = "local_models")]
+    pub fn local(config: EmbeddingConfig) -> Result<Self, EmbedError> {
+        Ok(Self::new(EmbeddingSource::Local(LocalEmbedder::new(
+            config,
+        )?)))
+    }
+
+    /// A model that runs on this computer. An error if this build has none.
+    #[cfg(not(feature = "local_models"))]
+    pub fn local(_: EmbeddingConfig) -> Result<Self, EmbedError> {
+        Err(EmbedError::NoLocalModels)
+    }
+
+    /// For a configuration that names no model: the usual local one. In a build without local models, ploke starts all the
+    /// same, and only embedding is an error.
+    pub fn unnamed(config: EmbeddingConfig) -> Result<Self, EmbedError> {
+        #[cfg(feature = "local_models")]
+        return Self::local(config);
+        #[cfg(not(feature = "local_models"))]
+        return Ok(Self::new(EmbeddingSource::NoLocalModels));
+    }
     /// Create a lightweight mock embedder for tests.
     /// Uses the Cozo backend placeholder with a fixed dimension.
     pub fn new_mock() -> Self {
@@ -108,7 +137,10 @@ impl EmbeddingProcessor {
     /// Max snippets to send per backend request (processor splits larger inputs).
     pub fn snippet_batch_size(&self) -> usize {
         match &self.source {
+            #[cfg(feature = "local_models")]
             EmbeddingSource::Local(backend) => backend.snippet_batch_size(),
+            #[cfg(not(feature = "local_models"))]
+            EmbeddingSource::NoLocalModels => EmbeddingConfig::default().model_batch_size,
             EmbeddingSource::OpenRouter(backend) => backend.snippet_batch_size,
             EmbeddingSource::HuggingFace(_) => 64,
             EmbeddingSource::OpenAI(_) => 100,
@@ -122,6 +154,9 @@ impl EmbeddingProcessor {
         cancel: Option<&CancellationListener>,
     ) -> Result<Vec<Vec<f32>>, EmbedError> {
         match &self.source {
+            #[cfg(not(feature = "local_models"))]
+            EmbeddingSource::NoLocalModels => Err(EmbedError::NoLocalModels),
+            #[cfg(feature = "local_models")]
             EmbeddingSource::Local(backend) => {
                 let text_slices: Vec<&str> = snippets.iter().map(|s| s.as_str()).collect();
                 Ok(backend
@@ -147,7 +182,10 @@ impl EmbeddingProcessor {
 
     pub fn dimensions(&self) -> usize {
         match &self.source {
+            #[cfg(feature = "local_models")]
             EmbeddingSource::Local(backend) => backend.dimensions(),
+            #[cfg(not(feature = "local_models"))]
+            EmbeddingSource::NoLocalModels => EmbeddingSet::default().dims() as usize,
             EmbeddingSource::HuggingFace(backend) => backend.dimensions,
             EmbeddingSource::OpenAI(backend) => backend.dimensions,
             EmbeddingSource::OpenRouter(backend) => backend.dimensions,

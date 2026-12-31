@@ -2,6 +2,7 @@
 
 use std::str::FromStr;
 
+#[cfg(feature = "google")]
 use google_cloud_auth::credentials::{AccessTokenCredentials, Builder as GoogleAuthBuilder};
 use once_cell::sync::OnceCell;
 use ploke_core::ArcStr;
@@ -23,6 +24,7 @@ pub struct Google;
 
 static GOOGLE_OPENAPI_BASE_URL: OnceCell<String> = OnceCell::new();
 static GOOGLE_COMPLETION_URL: OnceCell<String> = OnceCell::new();
+#[cfg(feature = "google")]
 static GOOGLE_ADC_CREDENTIALS: OnceCell<AccessTokenCredentials> = OnceCell::new();
 
 fn google_project_id() -> Result<String, LlmError> {
@@ -61,6 +63,10 @@ fn google_openapi_base_url(project_id: &str, region: &str) -> String {
     )
 }
 
+#[cfg(not(feature = "google"))]
+const NO_LOGIN: &str =
+    "this build of ploke has no Google login. Build it with the feature `google`";
+
 fn google_auth_error(error: impl std::fmt::Display) -> LlmError {
     LlmError::Var {
         message: "failed to resolve Google application default credentials",
@@ -68,6 +74,7 @@ fn google_auth_error(error: impl std::fmt::Display) -> LlmError {
     }
 }
 
+#[cfg(feature = "google")]
 fn google_adc_credentials() -> Result<&'static AccessTokenCredentials, LlmError> {
     GOOGLE_ADC_CREDENTIALS.get_or_try_init(|| {
         GoogleAuthBuilder::default()
@@ -77,6 +84,22 @@ fn google_adc_credentials() -> Result<&'static AccessTokenCredentials, LlmError>
     })
 }
 
+#[cfg(feature = "google")]
+fn login_available() -> Result<(), LlmError> {
+    google_adc_credentials().map(|_| ())
+}
+
+#[cfg(not(feature = "google"))]
+fn login_available() -> Result<(), LlmError> {
+    Err(google_auth_error(NO_LOGIN))
+}
+
+#[cfg(not(feature = "google"))]
+async fn google_adc_bearer_token() -> Result<String, LlmError> {
+    Err(google_auth_error(NO_LOGIN))
+}
+
+#[cfg(feature = "google")]
 async fn google_adc_bearer_token() -> Result<String, LlmError> {
     Ok(google_adc_credentials()?
         .access_token()
@@ -504,7 +527,7 @@ impl Google {
     }
 
     pub fn adc_credentials_available() -> Result<(), LlmError> {
-        google_adc_credentials().map(|_| ())
+        login_available()
     }
 
     pub fn route_config_available() -> Result<(), LlmError> {
@@ -515,6 +538,21 @@ impl Google {
 
     pub fn auth_config_available() -> Result<(), LlmError> {
         Self::adc_credentials_available()
+    }
+}
+
+#[cfg(all(test, not(feature = "google")))]
+mod without_login {
+    use super::{Google, Router};
+
+    #[tokio::test]
+    async fn a_build_without_the_login_names_the_feature() {
+        let token = Google::resolve_bearer_token().await;
+        let checked = Google::auth_config_available();
+        for error in [token.map(|_| ()), checked] {
+            let error = error.expect_err("there is no login").to_string();
+            assert!(error.contains("the feature `google`"), "{error}");
+        }
     }
 }
 

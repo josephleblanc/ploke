@@ -1314,7 +1314,7 @@ impl Database {
     /// # Examples
     ///
     /// ```
-    /// # tokio_test::block_on(async {
+    /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
     ///
     /// use ploke_db::Database;
     /// use cozo::ScriptMutability;
@@ -1390,7 +1390,7 @@ impl Database {
     /// # Examples
     ///
     /// ```ignore
-    /// # tokio_test::block_on(async {
+    /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
     ///     use ploke_db::Database;
     ///     use cozo::ScriptMutability;
     ///     
@@ -1451,7 +1451,7 @@ impl Database {
     /// # Examples
     ///
     /// ```
-    /// # tokio_test::block_on(async {
+    /// # tokio::runtime::Runtime::new().unwrap().block_on(async {
     /// use ploke_db::Database;
     /// use cozo::ScriptMutability;
     ///
