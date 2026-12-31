@@ -6,7 +6,7 @@ use lazy_static::lazy_static;
 use ploke_embed::{
     config::{CozoConfig, HuggingFaceConfig, LocalModelConfig, OpenAIConfig},
     indexer::{CozoBackend, EmbeddingProcessor, EmbeddingSource},
-    local::{DevicePreference, EmbeddingConfig as LocalEmbeddingConfig, LocalEmbedder},
+    local::{DevicePreference, EmbeddingConfig as LocalEmbeddingConfig},
     providers::{hugging_face::HuggingFaceBackend, openai::OpenAIBackend},
 };
 use reqwest::Url;
@@ -357,8 +357,7 @@ impl UserConfig {
                     model_batch_size: self.embedding_local.model_batch_size.max(1),
                     max_length: self.embedding_local.max_length,
                 };
-                let embedder = LocalEmbedder::new(embedder_config)?;
-                EmbeddingProcessor::new(EmbeddingSource::Local(embedder))
+                EmbeddingProcessor::local(embedder_config)?
             }
             EmbeddingConfig {
                 hugging_face: Some(ref hf),
@@ -384,8 +383,7 @@ impl UserConfig {
                     model_batch_size: self.embedding_local.model_batch_size.max(1),
                     max_length: self.embedding_local.max_length,
                 };
-                let default_embedder = LocalEmbedder::new(embedder_config)?;
-                EmbeddingProcessor::new(EmbeddingSource::Local(default_embedder))
+                EmbeddingProcessor::unnamed(embedder_config)?
             }
         };
         Ok(processor)
@@ -1023,6 +1021,20 @@ fn default_llm_timeout_secs() -> u64 {
 mod tests {
     use super::*;
     use crate::app_state::core::RuntimeConfig;
+
+    #[cfg(not(feature = "local_models"))]
+    #[test]
+    fn a_config_with_a_local_model_is_refused_by_a_build_without_them() {
+        let mut config = UserConfig::default();
+        config
+            .load_embedding_processor()
+            .expect("nothing was chosen");
+        config.embedding.local = Some(LocalModelConfig {
+            model_id: "sentence-transformers/all-MiniLM-L6-v2".into(),
+        });
+        let error = config.load_embedding_processor().expect_err("no model");
+        assert!(error.to_string().contains("`local_models`"), "{error}");
+    }
 
     /// A registry with a workspace of two members and one of a single member, each with a focus.
     fn registry_text(version: u32) -> String {

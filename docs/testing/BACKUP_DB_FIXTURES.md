@@ -106,6 +106,8 @@ recreation guidance:
   - recreates automated legacy registered-path fixtures to a new dated filename
     under `tests/backup_dbs/`
   - prints exact manual recreation steps for fixtures that are not hermetic yet
+- `fixture_nodes_local_embeddings` is made with a model that runs on this computer. `recreate-backup-db` and `fixtures regenerate`
+  need `xtask` with the feature for that: `cargo run -p xtask --features local_models -- fixtures regenerate --active`.
 - `cargo xtask fixtures ensure --snapshots`
   - ensures current active and typed graph fixtures are available without
     sharing checkout-local DB rows

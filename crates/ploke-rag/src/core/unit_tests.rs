@@ -34,8 +34,8 @@ mod tests {
     #[cfg(feature = "typed_type_graph")]
     use ploke_db::{DbError, TypeContextSeed, TypeUseCoordinate, TypeUseRoot, to_uuid};
     use ploke_embed::{
-        indexer::{EmbeddingProcessor, EmbeddingSource},
-        local::{EmbeddingConfig, LocalEmbedder},
+        indexer::EmbeddingProcessor,
+        local::EmbeddingConfig,
         runtime::EmbeddingRuntime,
     };
     use ploke_error::Error;
@@ -78,12 +78,11 @@ mod tests {
     }
 
     fn init_test_rag(db: Arc<Database>) -> RagService {
-        let model =
-            LocalEmbedder::new(EmbeddingConfig::default()).expect("valid default embedding config");
-        let source = EmbeddingSource::Local(model);
+        let processor = EmbeddingProcessor::unnamed(EmbeddingConfig::default())
+            .expect("valid default embedding config");
         let embedding_runtime = Arc::new(EmbeddingRuntime::from_shared_set(
             Arc::clone(&db.active_embedding_set),
-            EmbeddingProcessor::new(source),
+            processor,
         ));
         RagService::new(db, embedding_runtime).expect("valid db and RagService constructor args")
     }
@@ -123,12 +122,11 @@ mod tests {
     }
 
     fn init_test_rag_with_io(db: Arc<Database>) -> RagService {
-        let model =
-            LocalEmbedder::new(EmbeddingConfig::default()).expect("valid default embedding config");
-        let source = EmbeddingSource::Local(model);
+        let processor = EmbeddingProcessor::unnamed(EmbeddingConfig::default())
+            .expect("valid default embedding config");
         let embedding_runtime = Arc::new(EmbeddingRuntime::from_shared_set(
             Arc::clone(&db.active_embedding_set),
-            EmbeddingProcessor::new(source),
+            processor,
         ));
         RagService::new_with_io(db, embedding_runtime, IoManagerHandle::new())
             .expect("valid db and RagService constructor args")
@@ -990,7 +988,7 @@ mod tests {
         })
     }
 
-    fn load_workspace_scope_db(
+    async fn load_workspace_scope_db(
         query: &str,
     ) -> Result<(Arc<Database>, WorkspaceScopeFixture), Error> {
         let db = Arc::new(fresh_backup_fixture_db(&WS_FIXTURE_01_CANONICAL)?);
@@ -998,9 +996,10 @@ mod tests {
         let embedding_set = db.with_active_set(|set| set.clone())?;
         db.ensure_embedding_relation(&embedding_set)?;
 
-        let embedder = LocalEmbedder::new(EmbeddingConfig::default())?;
+        let embedder = EmbeddingProcessor::local(EmbeddingConfig::default())?;
         let query_vec = embedder
-            .embed_batch(&[query])?
+            .generate_embeddings(vec![query.to_string()])
+            .await?
             .into_iter()
             .next()
             .ok_or_else(|| {
@@ -1023,6 +1022,10 @@ mod tests {
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search() -> Result<(), Error> {
         init_tracing_once();
 
@@ -1291,6 +1294,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_hybrid_search() -> Result<(), Error> {
         init_tracing_once();
 
@@ -1315,11 +1322,15 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn hybrid_specific_crate_scope_excludes_out_of_scope_candidates_before_fusion()
     -> Result<(), Error> {
         init_tracing_once();
         let query = "root value";
-        let (db, fixture) = load_workspace_scope_db(query)?;
+        let (db, fixture) = load_workspace_scope_db(query).await?;
         let rag = init_test_rag(Arc::clone(&db));
 
         rag.bm25_rebuild().await?;
@@ -1365,6 +1376,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_bm25_search_fallback() -> Result<(), Error> {
         // Initialize tracing for the test
         init_tracing_once();
@@ -1390,6 +1405,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_structs() -> Result<(), Error> {
         init_tracing_once();
         let rag = &DEFAULT_TEST_RAG;
@@ -1411,6 +1430,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_enums() -> Result<(), Error> {
         init_tracing_once();
         let rag = &DEFAULT_TEST_RAG;
@@ -1432,6 +1455,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_traits_new() -> Result<(), Error> {
         init_tracing_once();
 
@@ -1475,6 +1502,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_unions() -> Result<(), Error> {
         init_tracing_once();
         let rag = &DEFAULT_TEST_RAG;
@@ -1496,6 +1527,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_macros() -> Result<(), Error> {
         init_tracing_once();
         let rag = &DEFAULT_TEST_RAG;
@@ -1517,6 +1552,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_type_aliases() -> Result<(), Error> {
         init_tracing_once();
 
@@ -1554,6 +1593,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_constants() -> Result<(), Error> {
         init_tracing_once();
         let rag = &DEFAULT_TEST_RAG;
@@ -1575,6 +1618,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_statics() -> Result<(), Error> {
         init_tracing_once();
         let rag = &DEFAULT_TEST_RAG;
@@ -1596,6 +1643,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_hybrid_search_generic_trait() -> Result<(), Error> {
         init_tracing_once();
         // Rebuild BM25 index so hybrid search uses real sparse scores rather than dense fallback.
@@ -1619,11 +1670,15 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn get_context_specific_crate_scope_does_not_materialize_out_of_scope_ids()
     -> Result<(), Error> {
         init_tracing_once();
         let query = "root value";
-        let (db, fixture) = load_workspace_scope_db(query)?;
+        let (db, fixture) = load_workspace_scope_db(query).await?;
         let rag = init_test_rag_with_io(Arc::clone(&db));
 
         rag.bm25_rebuild().await?;
@@ -2153,6 +2208,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn test_search_function_definitions() -> Result<(), Error> {
         init_tracing_once();
         let rag = &DEFAULT_TEST_RAG;
@@ -2466,6 +2525,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     ///
     /// Combines dense and sparse search to find methods.
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn hybrid_search_includes_methods() -> Result<(), Error> {
         init_tracing_once();
 
@@ -2624,6 +2687,10 @@ is_file_module[id] := *file_mod{owner_id: id @ 'NOW'}
     }
 
     #[tokio::test]
+    #[cfg_attr(
+        not(feature = "local_models"),
+        ignore = "needs the feature `local_models`"
+    )]
     async fn hybrid_search_nonexistent_method_handles_gracefully() -> Result<(), Error> {
         init_tracing_once();
 

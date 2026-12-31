@@ -118,7 +118,7 @@ struct FixtureNodesE2eArtifact {
 /// then run remote embeddings against a small live batch and assert vectors are written + HNSW builds.
 ///
 /// Enable explicitly with:
-/// `cargo test -p ploke-embed --test openrouter_live_fixture_nodes_e2e -- --ignored --nocapture --test-threads=1`
+/// `cargo test -p ploke-embed --test all openrouter_live_fixture_nodes_e2e -- --ignored --nocapture --test-threads=1`
 #[tokio::test]
 #[ignore = "hits live OpenRouter embeddings; requires OPENROUTER_API_KEY"]
 async fn live_openrouter_fixture_nodes_index_e2e() -> Result<(), Box<dyn std::error::Error>> {
