@@ -59,7 +59,7 @@ impl Builds {
         self.normal || self.test
     }
 
-    pub(super) fn has_all_of(self, other: Self) -> bool {
+    pub(crate) fn has_all_of(self, other: Self) -> bool {
         self.and(other) == other
     }
 }

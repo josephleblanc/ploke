@@ -35,6 +35,8 @@ const FORMATS: &[&str] = &[
     // What calls of methods, operators and `Drop` lead to, by the types in the code; a call into `std` has the item there. Open is
     // what an item under an attribute macro says, and what a file that is switched off has.
     "0c828073-9b66-534c-8132-a3c032786eb1",
+    // An import leads past a file that no build has. The packages here have such a file now.
+    "9993e843-aac4-505e-bbca-5bba11a3b3de",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

@@ -757,8 +757,13 @@ edition = "2021"
         let source = "pub mod o { pub struct T; }\nuse std::any::TypeId as T;\nuse o::*;\npub fn f(_: T) {}\n";
         assert!(resolved_type_names("2021", source).is_empty());
 
-        // A derive macro may share its trait's name, so it does not hide the trait.
+        // A derive macro may share its trait's name, and then it does not hide the trait. Whether `T` is one, only the other
+        // package says.
         let source = "pub mod o { pub trait T {} }\npub use other_derive::T;\npub use o::*;\npub struct S;\nimpl T for S {}\n";
+        assert_eq!(resolved_type_names("2021", source), ["S"]);
+
+        // Beside an item of the same module it can only be a macro (E0255).
+        let source = "pub trait T {}\npub use other_derive::T;\npub struct S;\nimpl T for S {}\n";
         assert_eq!(resolved_type_names("2021", source), ["S", "T"]);
 
         // A value does not shadow a type.

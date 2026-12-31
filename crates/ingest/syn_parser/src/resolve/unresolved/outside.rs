@@ -177,11 +177,11 @@ impl<'a> ModuleNames<'a> {
             for namespace in namespaces {
                 // Only the import that is asked about is left out: the path of another may go through it.
                 for binding in place.lookup_beside(name, *namespace, user, open)? {
-                    if binding.is_off() {
+                    if binding.is_undecided() {
                         return Ok(Vec::new());
                     }
                     if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
-                        && binding.items.is_empty()
+                        && binding.is_open()
                     {
                         found.extend(self.ends_of(id, open)?);
                         is_imported = true;
@@ -209,9 +209,9 @@ impl<'a> ModuleNames<'a> {
                     rest = after;
                     continue;
                 }
-                let declared = self.at(self.tree.root()).named(name).iter();
+                let declared = self.at(self.tree.root()).named(name, user);
                 let mut declared = declared.filter_map(|id| match id {
-                    PrimaryNodeId::Import(id) => self.import(*id),
+                    PrimaryNodeId::Import(id) => self.import(id),
                     _ => None,
                 });
                 // Known in the whole package, as in rustc.
@@ -312,7 +312,7 @@ impl<'a> ModuleNames<'a> {
         found: &mut Vec<OutsidePath>,
     ) -> Result<(), SynParserError> {
         let inner_users = [users, &[place]].concat();
-        for &glob in place.globs() {
+        for glob in place.globs(users[0]) {
             if open.contains(&glob) || !place.is_visible(glob.into(), users)? || !seen.insert(glob)
             {
                 continue;
@@ -388,7 +388,6 @@ impl<'a> ModuleNames<'a> {
         if !seen.insert(place.module) {
             return Ok(offered);
         }
-        // Others are in no file that is off.
         let user = self.at(self.tree.root());
         let is_public = |id: PrimaryNodeId| {
             let named = self.index.items.get(&id);
@@ -399,23 +398,21 @@ impl<'a> ModuleNames<'a> {
         }
         // A name of the module hides the same name of a glob import, also if others cannot see it.
         let mut hidden: FxHashSet<(&str, Option<Namespace>)> = FxHashSet::default();
-        for (name, ids) in self.names.get(&place.scope()).into_iter().flatten() {
+        for (name, ids) in place.all_named(user) {
             // Macros are not items of their module: see `add_macros`.
-            let ids = ids
-                .iter()
-                .filter(|id| !matches!(id, PrimaryNodeId::Macro(_)));
-            for id in ids.copied() {
+            let ids = ids.filter(|id| !matches!(id, PrimaryNodeId::Macro(_)));
+            for id in ids.filter(|id| !self.is_off_for_others(*id)) {
                 let mut is_outside = false;
                 for namespace in Namespace::ALL {
                     let Some(binding) = self.binding(id, namespace, user, 0)? else {
                         continue;
                     };
-                    if binding.is_off() {
+                    if binding.is_undecided() {
                         // What else has this name is not known.
                         more.push(MoreNames::Macro);
                         hidden.insert((name, None));
                     }
-                    is_outside |= binding.items.is_empty();
+                    is_outside |= binding.is_open();
                     hidden.insert((name, Some(namespace)));
                     if is_public(id) {
                         let items = binding.items.iter();
@@ -434,8 +431,12 @@ impl<'a> ModuleNames<'a> {
                 }
             }
         }
-        for glob in place.globs().iter().copied() {
-            if !is_public(glob.into()) {
+        for glob in place.globs(user) {
+            if !is_public(glob.into()) || self.is_off_for_others(glob.into()) {
+                continue;
+            }
+            if self.undecided_glob(glob, user).is_some() {
+                more.push(MoreNames::Macro);
                 continue;
             }
             let Some(inner) = self.read_by(glob) else {
@@ -459,8 +460,7 @@ impl<'a> ModuleNames<'a> {
                 more.extend(ends.into_iter().map(MoreNames::Glob));
                 continue;
             };
-            if inner.names.off_for(inner.module.into(), user).is_some() {
-                more.push(MoreNames::Macro);
+            if inner.names.is_off_for_others(inner.module.into()) {
                 continue;
             }
             for (name, targets) in self.offered_by(inner, seen, more)? {
@@ -494,7 +494,8 @@ impl<'a> ModuleNames<'a> {
     /// `#[macro_export]` puts a macro into the root, wherever it stands. Procedural macros are always there.
     fn add_macros(&self, offered: &mut Offered) {
         let macros = self.index.graph.macros().iter();
-        for node in macros.filter(|node| self.has(node.id.into())) {
+        let is_there = |id| self.has(id) && !self.is_off_for_others(id);
+        for node in macros.filter(|node| is_there(node.id.into())) {
             let is_procedural = matches!(node.kind, MacroKind::ProcedureMacro { .. });
             if (is_procedural || node.is_exported())
                 && let Some(name) = node.name_for_users()

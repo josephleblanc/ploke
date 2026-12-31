@@ -1551,6 +1551,23 @@ fn main() { start() }
 #![cfg(windows)]
 impl crate::Cup { pub fn fill(&self) {} }
 
+== switched_off_by_the_profile
+--- Cargo.toml
+[workspace]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[profile.dev]
+debug-assertions = false
+--- src/main.rs
+mod extra; struct Cup; trait Fill { fn fill(); } impl Fill for Cup { fn fill() {} } fn start() { Cup::fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/extra.rs
+#![cfg(not(debug_assertions))]
+impl crate::Cup { pub fn fill() { crate::door() } }
+
 == switched_off_module_of_one_name
 --- src/main.rs
 mod other { pub mod extra { pub fn go() { crate::door() } } } mod extra; use other::*; fn start() { extra::go() }
@@ -2828,3 +2845,610 @@ proc-macro = true
 use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
 fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
 #[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== private_constructor_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod a { pub struct Lamp(u8); } mod b { pub fn Lamp(_: u8) { crate::door() } } use a::Lamp; use b::*; fn start() { Lamp(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== private_constructor_imported_in_a_block
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod a { pub struct Lamp(u8); } fn Lamp(_: u8) { door() } fn start() { use a::Lamp; Lamp(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== private_constructor_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "lamps"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lamps = { path = "../lamps" }
+--- app/src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod b { pub fn Lamp(_: u8) { crate::door() } } use lamps::Lamp; use b::*; fn start() { Lamp(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- lamps/Cargo.toml
+[package]
+name = "lamps"
+version = "0.1.0"
+edition = "2021"
+--- lamps/src/lib.rs
+pub struct Lamp(u8);
+
+== non_exhaustive_constructor_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "lamps"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+lamps = { path = "../lamps" }
+--- app/src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod b { pub fn Open(_: u8) { crate::door() } } use lamps::Open; use b::*; fn start() { Open(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- lamps/Cargo.toml
+[package]
+name = "lamps"
+version = "0.1.0"
+edition = "2021"
+--- lamps/src/lib.rs
+#[non_exhaustive] pub struct Open(pub u8);
+
+== empty_braces_imported_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod a { pub struct Lamp {} } mod b { pub fn Lamp() { crate::door() } } use a::Lamp; use b::*; fn start() { Lamp() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== empty_braces_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+struct Lamp {} mod b { pub fn Lamp() { crate::door() } } use b::*; fn start() { Lamp() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== variant_with_empty_braces_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, non_snake_case, unused_imports)]
+mod a { pub enum Shape { Circle {} } } mod b { pub fn Circle() { crate::door() } } use a::Shape::Circle; use b::*; fn start() { Circle() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== method_called_like_a_variant_with_braces
+--- src/main.rs
+#![allow(dead_code, non_snake_case)]
+enum Shape { Circle { r: u8 } } impl Shape { fn Circle(_: u8) { door() } } fn start() { Shape::Circle(1) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== import_called_like_the_own_library
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[lib]
+name = "mylib"
+[dependencies]
+other = { path = "../other" }
+--- app/src/lib.rs
+pub fn run() {}
+--- app/src/main.rs
+use other as mylib; fn start() { mylib::run() } fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== enum_called_like_the_own_library
+--- Cargo.toml
+[workspace]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[lib]
+name = "mylib"
+--- src/lib.rs
+pub fn run() {}
+--- src/main.rs
+#![allow(non_camel_case_types)]
+enum mylib {} impl mylib { fn run() { door() } } fn start() { mylib::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== root_module_called_like_the_own_library_2015
+--- Cargo.toml
+[workspace]
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2015"
+[lib]
+name = "mylib"
+--- src/lib.rs
+pub fn run() {}
+--- src/main.rs
+mod mylib { pub fn run() { ::door() } } fn start() { ::mylib::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== module_from_a_glob_called_like_a_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "dep", "quiet"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+dep = { path = "../dep" }
+quiet = { path = "../quiet" }
+--- app/src/main.rs
+use dep::*; fn start() { quiet::run() } fn main() { start() }
+--- dep/Cargo.toml
+[package]
+name = "dep"
+version = "0.1.0"
+edition = "2021"
+--- dep/src/lib.rs
+pub mod quiet { pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+--- quiet/Cargo.toml
+[package]
+name = "quiet"
+version = "0.1.0"
+edition = "2021"
+--- quiet/src/lib.rs
+pub fn run() {}
+
+== module_from_a_glob_called_like_the_own_library
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "dep"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[lib]
+name = "mylib"
+[dependencies]
+dep = { path = "../dep" }
+--- app/src/lib.rs
+pub fn run() {}
+--- app/src/main.rs
+use dep::*; fn start() { mylib::run() } fn main() { start() }
+--- dep/Cargo.toml
+[package]
+name = "dep"
+version = "0.1.0"
+edition = "2021"
+--- dep/src/lib.rs
+pub mod mylib { pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== glob_in_a_block_with_a_function_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports)]
+fn run() {} mod m { #[cfg(test)] pub fn run() {} #[cfg(not(test))] pub fn run() { crate::door() } } fn start() { use m::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== trait_without_the_prelude
+--- src/main.rs
+#![no_implicit_prelude]
+struct Row; impl ::std::iter::IntoIterator for Row { type Item = u8; type IntoIter = ::std::option::IntoIter<u8>; fn into_iter(self) -> ::std::option::IntoIter<u8> { loop {} } }
+trait Own { fn into_iter(&self); } impl Own for Row { fn into_iter(&self) { door() } } fn start() { Row.into_iter() }
+fn door() { ::std::println!("DOOR"); let _ = ::std::process::Command::new("true"); }
+fn main() { start() }
+
+== trait_without_the_prelude_of_std
+--- src/main.rs
+#![no_std]
+extern crate std; struct Lamp; impl core::fmt::Display for Lamp { fn fmt(&self, _: &mut core::fmt::Formatter<'_>) -> core::fmt::Result { Ok(()) } }
+trait Own { fn to_string(self: &&Self); } impl Own for Lamp { fn to_string(self: &&Self) { door() } } fn start() { let lamp = &Lamp; lamp.to_string(); }
+fn door() { std::println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== function_only_in_a_macro_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+ext::make! {} fn main() {}
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[cfg(proc_macro)] fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); } #[cfg(not(proc_macro))] fn run() {}
+fn start() { run() } #[proc_macro] pub fn make(_: TokenStream) -> TokenStream { start(); TokenStream::new() }
+
+== method_in_a_file_outside_of_the_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code)]
+#[path = "../../shared/extra.rs"] mod extra; struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) {} } fn start() { Cup.fill() } fn main() { start() }
+--- shared/extra.rs
+impl crate::Cup { pub fn fill(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== glob_with_crate_in_a_block_with_a_function_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports)]
+fn run() {} mod m { #[cfg(test)] pub fn run() {} #[cfg(not(test))] pub fn run() { crate::door() } } fn start() { use crate::m::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== function_in_a_file_outside_of_the_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code)]
+#[path = "../../shared/extra.rs"] mod extra; struct Cup; trait Fill { fn fill(); } impl Fill for Cup { fn fill() {} } fn start() { Cup::fill() } fn main() { start() }
+--- shared/extra.rs
+impl crate::Cup { pub fn fill() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== imports_for_two_builds_one_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod m { pub fn run() { crate::door() } } #[cfg(not(test))] use crate::m::run; #[cfg(test)] use other::run; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() {}
+
+== imports_for_two_builds_one_of_this_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod m { pub fn run() {} } #[cfg(test)] use crate::m::run; #[cfg(not(test))] use other::run; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== imports_for_two_builds_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod a { pub fn run() {} } mod b { pub fn run() { crate::door() } } fn start() { #[cfg(test)] use crate::a::run; #[cfg(not(test))] use crate::b::run; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== types_for_two_builds
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod fake { pub struct Cup; impl Cup { pub fn fill() {} } } #[cfg(test)] use crate::fake::Cup; #[cfg(not(test))] use other::Cup; fn start() { Cup::fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub struct Cup; impl Cup { pub fn fill() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== module_for_tests_and_an_enum
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+#[cfg(test)] mod m { pub fn run() {} } #[cfg(not(test))] enum m {} #[cfg(not(test))] impl m { fn run() { door() } } fn start() { m::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== functions_of_a_type_for_two_builds
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+struct Cup; impl Cup { #[cfg(test)] fn fill() {} #[cfg(not(test))] fn fill() { door() } } fn start() { Cup::fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== functions_in_a_block_for_two_builds
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+fn start() { #[cfg(test)] fn run() {} #[cfg(not(test))] fn run() { crate::door() } run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== globs_in_a_block_for_two_builds
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod a { pub fn run() {} } mod b { pub fn run() { crate::door() } } fn start() { #[cfg(test)] use crate::a::*; #[cfg(not(test))] use crate::b::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== globs_for_two_builds
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod a { pub fn run() {} } mod b { pub fn run() { crate::door() } } #[cfg(test)] use crate::a::*; #[cfg(not(test))] use crate::b::*; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== import_of_a_name_for_two_builds
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod m { #[cfg(test)] pub fn run() {} #[cfg(not(test))] pub use other::run; } use crate::m::run; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== import_through_a_name_for_two_builds
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+#[cfg(test)] mod m { pub fn run() {} } #[cfg(not(test))] use other as m; use m::run; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== glob_through_a_name_for_two_builds
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+#[cfg(test)] mod m { pub fn run() {} } #[cfg(not(test))] use other as m; use m::*; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== struct_with_braces_beside_a_glob_of_another_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod m { pub struct run { pub level: u8 } pub use other::*; } fn run() {} fn start() { use crate::m::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== trait_in_a_block_for_two_builds
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod a { pub trait Go { fn go(); } impl Go for u8 { fn go() {} } } fn start() { #[cfg(test)] use crate::a::Go; #[cfg(not(test))] use other::Go; <u8>::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub trait Go { fn go(); } impl Go for u8 { fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== macro_called_like_a_function
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod m { pub fn run() { crate::door() } } use m::run; use other::run; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+#[macro_export] macro_rules! run { () => {} }
+
+== glob_through_a_name_for_two_builds_of_this_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+#[cfg(not(test))] mod m { pub fn run() { crate::door() } } #[cfg(test)] use other as m; use m::*; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() {}
+
+== trait_from_a_module_that_a_block_imports
+--- src/main.rs
+#![allow(dead_code, unused_imports)]
+mod a { pub mod t { pub trait Go { fn go(&self); } impl Go for u8 { fn go(&self) { crate::door() } } } } fn start() { use crate::a::t; { use t::*; u8::go(&1) } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== glob_of_an_inner_block_beside_a_local_variable
+--- src/main.rs
+#![allow(dead_code, unused_variables)]
+mod g { pub fn x() { crate::door() } } fn start() { let x = || (); { use g::*; x() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== function_of_an_inner_block_beside_a_local_variable
+--- src/main.rs
+#![allow(dead_code, unused_variables)]
+fn start() { let x = || (); { fn x() { crate::door() } x() } }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

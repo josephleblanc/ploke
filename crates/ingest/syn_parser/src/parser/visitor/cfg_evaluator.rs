@@ -12,7 +12,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use cfg_expr::targets::{TargetInfo, get_builtin_target_by_triple};
-use cfg_expr::{Expression, Predicate};
+use cfg_expr::{Expression, Predicate, TargetPredicate};
 use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
 use serde::{Serialize, Serializer};
 
@@ -312,26 +312,50 @@ impl ActiveCfg {
         self.includes_when(conditions, false)
     }
 
-    /// Whether others that use the package get an item with these `cfg` conditions. They never get its tests, but their
-    /// own tests can ask for more features.
+    /// Whether no build has an item with these `cfg` conditions, whatever the build script, the profile and the flags for
+    /// rustc say: only the platform and the features are sure. With `for_others`, the builds are those for others that use
+    /// the package. They never get its tests, but their own tests can ask for more features.
     ///
     /// # Panics
     /// As [`Self::includes`].
-    pub(crate) fn is_for_others<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
+    pub(crate) fn is_never<S: AsRef<str>>(&self, conditions: &[S], for_others: bool) -> bool {
         if self.std.is_some() {
-            return self.includes_without_tests(conditions);
+            return !self.includes_without_tests(conditions);
         }
-        let holds = |text: &S, in_tests: bool| {
+        let is_false = |text: &S, in_tests: bool| {
             let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
             let holds = condition.eval(|predicate| match predicate {
-                Predicate::Test => Some(false),
-                other => self.holds(other, in_tests, Some(false)),
+                Predicate::Test if for_others => Some(false),
+                other if self.is_sure(other) => self.holds(other, in_tests, None),
+                _ => None,
             });
-            holds == Some(true)
+            holds == Some(false)
         };
-        [false, true]
-            .iter()
-            .any(|in_tests| conditions.iter().all(|text| holds(text, *in_tests)))
+        let builds = [false, true].into_iter();
+        let mut builds = builds.filter(|in_tests| !in_tests || for_others || self.has_tests);
+        builds.all(|in_tests| conditions.iter().any(|text| is_false(text, in_tests)))
+    }
+
+    /// Whether the answer for this name is the same with every profile and every `--cfg` and `-C` for rustc.
+    fn is_sure(&self, predicate: &Predicate<'_>) -> bool {
+        let is_set = |name: &str, value| self.script.has(name, value) == Some(true);
+        match predicate {
+            Predicate::Target(TargetPredicate::Panic(_)) => false,
+            Predicate::Target(_) | Predicate::Test | Predicate::Feature(_) => true,
+            Predicate::DebugAssertions | Predicate::TargetFeature(_) | Predicate::ProcMacro => {
+                false
+            }
+            Predicate::Flag("true" | "false") => true,
+            Predicate::Flag(name) => is_set(name, None),
+            Predicate::KeyValue { key, val } => is_set(key, Some(*val)),
+        }
+    }
+
+    /// Whether some other profile, flag or answer of the build script could have an item with these `cfg` conditions, which
+    /// the assumed build does not have.
+    pub(crate) fn is_in_doubt<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
+        self.is_by_script(conditions)
+            || !(self.includes(conditions) || self.is_never(conditions, false))
     }
 
     /// The builds that have an item with these `cfg` conditions.
@@ -634,6 +658,38 @@ mod tests {
         assert!(!active.includes(&["all(test, windows)"]));
         assert!(!active.includes(&["test", "not(test)"]));
         assert!(!active.includes(&["test", "windows"]));
+    }
+
+    /// `cargo rustc -- -C debug-assertions=off`, `-C panic=abort`, `-C target-cpu=native` and `--cfg own` change these.
+    #[test]
+    fn what_a_profile_or_a_flag_changes_is_in_doubt() {
+        let active = active("[features]\nextra = []\n", false);
+        for text in [
+            "not(debug_assertions)",
+            "panic = \"abort\"",
+            "target_feature = \"avx2\"",
+            "own",
+            "own = \"a\"",
+            "docsrs",
+            "all(unix, not(debug_assertions))",
+            "any(windows, own)",
+        ] {
+            assert!(active.is_in_doubt(&[text]), "{text}");
+            assert!(!active.is_never(&[text], false), "{text}");
+        }
+        for text in [
+            "windows",
+            "feature = \"extra\"",
+            "all(windows, own)",
+            "all(not(debug_assertions), feature = \"extra\")",
+            "false",
+        ] {
+            assert!(!active.is_in_doubt(&[text]), "{text}");
+            assert!(active.is_never(&[text], false), "{text}");
+        }
+        assert!(!active.is_in_doubt(&["debug_assertions"]));
+        assert!(!active.is_in_doubt(&["test"]));
+        assert!(active.is_never(&["all(test, not(debug_assertions))"], true));
     }
 
     #[test]
