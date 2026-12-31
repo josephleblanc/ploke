@@ -4,7 +4,7 @@
 //! [`InCode::read`] finds them, and each can then be for any trait and type. [`Impls::read_headers`] looks up what their
 //! headers say, and what cannot be looked up for certain stays open. So a step that is forgotten makes more doubts, not less.
 //!
-//! An impl in a file that no build has counts in the same way.
+//! An impl in a file of which nobody knows whether it is there counts in the same way.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -43,11 +43,11 @@ pub enum Within {
     Code(BodyOwnerId),
     /// The length of an array, the number of a variant and the like, which are kept as they are written.
     Text(String),
-    /// A file that no build has: [`crate::resolve::switched_off`]. The impl has a node.
-    SwitchedOff(ImplNodeId),
+    /// A file that is there or not, see [`crate::resolve::switched_off`]. The impl has a node.
+    Undecided(ImplNodeId),
 }
 
-/// An impl in the code, or in a file that is switched off.
+/// An impl in the code, or in a file that is there or not.
 struct Hidden {
     within: Within,
     /// Where its header is still to be looked up.
@@ -188,22 +188,14 @@ impl InCode {
         }
     }
 
-    /// An impl in a file that is switched off. `is_there`: that an inherent item is there for the same type too, so that this
-    /// one cannot be. `has_unread`: a macro call in the impl is not expanded.
-    pub(super) fn add_switched_off(
-        &mut self,
-        node: &ImplNode,
-        def: ImplDef,
-        is_there: impl Fn(&str) -> bool,
-        has_unread: bool,
-    ) {
+    /// An impl in a file of which nobody knows whether it is there. `has_unread`: a macro call in the impl is not expanded.
+    pub(super) fn add_undecided(&mut self, node: &ImplNode, def: ImplDef, has_unread: bool) {
         let items = AssocNode::of_impl(node).map(AssocNode::name);
-        let items = items.filter(|name| def.of_trait.is_some() || !is_there(name));
         let items = items.chain(def.assoc.keys().map(String::as_str));
         let names: Vec<String> = items.map(str::to_string).collect();
         self.in_impls.extend(names.iter().cloned());
         self.hidden.push(Hidden {
-            within: Within::SwitchedOff(node.id),
+            within: Within::Undecided(node.id),
             place: None,
             of: match def.of_trait {
                 Some(of_trait) => Of::Trait(Some(of_trait), def.self_type),
@@ -301,7 +293,7 @@ impl InCode {
                 Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
                 Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
                 Within::Code(_) => true,
-                Within::Text(_) | Within::SwitchedOff(_) => false,
+                Within::Text(_) | Within::Undecided(_) => false,
             });
         beside.cloned().map(Doubt::Within)
     }
@@ -512,7 +504,7 @@ impl<'a> Impls<'a> {
                 && types.any(|asked| self.in_code.can_be_called(ty, asked))
         })?;
         Some(match hidden.within {
-            Within::SwitchedOff(_) => hidden.within(),
+            Within::Undecided(_) => hidden.within(),
             Within::Code(_) | Within::Text(_) => local(),
         })
     }

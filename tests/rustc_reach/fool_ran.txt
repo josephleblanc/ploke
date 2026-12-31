@@ -96,6 +96,7 @@ attribute_on_a_use_of_a_macro	door	door; main; start
 attribute_on_a_use_with_braces	door	door; loud::go; loud::no; main; start
 switched_off_same_method	door	door; main; on_unix::<impl Cup>::take; start
 switched_off_method_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
+switched_off_by_the_profile	door	extra::<impl Cup>::fill; door; main; start
 switched_off_module_of_one_name	door	door; main; other::extra::go; start
 attribute_on_an_alias	door	door; loud::L::go; main; start
 attribute_around_an_alias	door	door; loud::L::go; main; start

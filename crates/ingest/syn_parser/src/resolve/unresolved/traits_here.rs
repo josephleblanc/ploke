@@ -23,11 +23,12 @@ impl<'a> ModuleNames<'a> {
     ) -> Result<TraitsHere, SynParserError> {
         let mut found = TraitsHere::default();
         let mut hidden = FxHashSet::default();
+        let user = place;
         let mut next = Some(place);
         while let Some(place) = next {
             let mut seen = FxHashSet::default();
             place.add_traits(&[place], &hidden, &mut seen, &mut found)?;
-            hidden.extend(place.own_names());
+            hidden.extend(place.own_names(user));
             next = place.outer();
         }
         found.own.sort_unstable();
@@ -50,9 +51,9 @@ impl<'a> ModuleNames<'a> {
 }
 
 impl<'a> Place<'a> {
-    fn own_names(self) -> impl Iterator<Item = &'a str> {
-        let own = self.names.names.get(&self.scope()).into_iter().flatten();
-        own.map(|(name, _)| *name).filter(|name| *name != "_")
+    fn own_names(self, user: Place<'a>) -> impl Iterator<Item = &'a str> {
+        let own = self.all_named(user).map(|(name, _)| name);
+        own.filter(|name| *name != "_")
     }
 
     /// `hidden` has the names that mean something else further in.
@@ -63,16 +64,17 @@ impl<'a> Place<'a> {
         seen: &mut FxHashSet<ImportNodeId>,
         found: &mut TraitsHere,
     ) -> Result<(), SynParserError> {
-        let own = self.names.names.get(&self.scope()).into_iter().flatten();
-        for (_, ids) in own.filter(|(name, _)| !hidden.contains(*name)) {
-            for &id in ids {
+        let own = self.all_named(users[0]);
+        for (_, ids) in own.filter(|(name, _)| !hidden.contains(name)) {
+            for id in ids {
                 if !self.is_visible(id, users)? {
                     continue;
                 }
                 let Some(binding) = self.names.binding(id, Namespace::Type, users[0], 0)? else {
                     continue;
                 };
-                if binding.is_off() {
+
+                if binding.is_undecided() {
                     found.outside.extend(self.names.path_of(id));
                     continue;
                 }
@@ -90,14 +92,19 @@ impl<'a> Place<'a> {
             }
         }
         let mut inner_hidden = hidden.clone();
-        inner_hidden.extend(self.own_names());
+        inner_hidden.extend(self.own_names(users[0]));
         let inner_users = [users, &[self]].concat();
-        for &glob in self.globs() {
+        for glob in self.globs(users[0]) {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
             }
             match self.names.read_by(glob) {
-                Some(inner) if inner.names.off_for(inner.module.into(), users[0]).is_some() => {
+                Some(inner)
+                    if inner
+                        .names
+                        .undecided_for(inner.module.into(), users[0])
+                        .is_some() =>
+                {
                     found.globs.extend(self.names.path_of(glob.into()));
                 }
                 Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,

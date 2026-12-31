@@ -242,7 +242,7 @@ impl OutsideNames {
 /// `macro_gap` tells of it.
 fn open_cause(cause: &Cause) -> Option<&'static str> {
     match cause {
-        // What is in such a module counts like something that a macro could make.
+        // A module that can be there or not counts like something that a macro could make.
         Cause::MaybeFromMacro { .. } | Cause::SwitchedOff { .. } => Some("MaybeFromMacro"),
         Cause::MaybeFromGlob { .. } => Some("MaybeFromGlob"),
         Cause::Ambiguous(_) => Some("Ambiguous"),

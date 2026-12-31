@@ -348,10 +348,17 @@ impl Home {
 }
 
 impl<'a> Methods<'a> {
-    pub(super) fn add_impl(&mut self, node: &'a ImplNode) {
+    /// Only what is in the impl, so that no name leads there.
+    pub(super) fn add_items(&mut self, node: &'a ImplNode) {
         for own in AssocNode::of_impl(node) {
             self.owners.insert(own.id(), Home::Impl(node.id));
             self.nodes.insert(own.id(), own);
+        }
+    }
+
+    pub(super) fn add_impl(&mut self, node: &'a ImplNode) {
+        self.add_items(node);
+        for own in AssocNode::of_impl(node) {
             if node.trait_type.is_none() {
                 let same = self.inherent.entry(own.name()).or_default();
                 same.push((node.id, own));

@@ -5,7 +5,10 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use ploke_db::Database;
+use ploke_core::Answer;
+use ploke_db::code_uses::{Target, uses_of};
+use ploke_db::{Database, to_uuid};
+use syn_parser::parser::bodies::UseKind;
 use syn_parser::{KnownPackages, parse_crate_with_packages};
 use tempfile::TempDir;
 
@@ -199,6 +202,85 @@ fn a_feature_is_seen() {
     let all = names(["base", "middle", "top"]);
     let done = edited("base/Cargo.toml", "default = []", "default = [\"loud\"]");
     assert_eq!(done, [all.clone(), all]);
+}
+
+/// The docs of what the calls in a function lead to. Nothing may be open.
+fn docs_of(db: &Database, name: &str) -> Vec<String> {
+    let rows = |script: &str| db.raw_query(script).expect("rows").rows;
+    let found = rows(&format!(
+        "?[id] := *function{{ id, name: '{name}' @ 'NOW' }}"
+    ));
+    let id = to_uuid(&found[0][0]).expect("an ID");
+    let Answer::All(uses) = uses_of(db, id).expect("an answer") else {
+        panic!("`{name}` is open");
+    };
+    let calls = uses
+        .into_iter()
+        .filter(|one| matches!(one.kind, UseKind::Call | UseKind::MethodCall));
+    let mut docs: Vec<_> = calls
+        .map(|one| {
+            let Target::Item(id) = one.target else {
+                panic!("{one:?}");
+            };
+            let found = rows(&format!(
+                "?[text] := *function{{ id, docstring: text @ 'NOW' }}, id = to_uuid('{id}')
+                 ?[text] := *method{{ id, docstring: text @ 'NOW' }}, id = to_uuid('{id}')"
+            ));
+            found[0][0].get_str().expect("docs").trim().to_string()
+        })
+        .collect();
+    docs.sort();
+    docs
+}
+
+/// A file that no build has gives no name and no impl, for `base` and for `middle`. With the feature it is as any other, also
+/// if `middle` turns it on.
+#[test]
+fn a_file_that_a_feature_switches_on_is_seen() {
+    let folder = workspace();
+    let root = folder.path();
+    let base = "pub struct Lamp;\n\
+        pub trait Shine { /// shine of the trait\n fn shine(&self) {} }\n\
+        impl Shine for Lamp {}\n\
+        mod other { pub mod tint { /// other\n pub fn go() {} } }\n\
+        pub use other::*;\n\
+        pub mod tint;\n\
+        pub fn own() { Lamp.shine(); tint::go(); }\n";
+    write(root, "base/src/lib.rs", base);
+    let tint = "#![cfg(feature = \"loud\")]\n\
+        impl crate::Lamp { /// shine of the type\n pub fn shine(&self) {} }\n\
+        /// tint\npub fn go() {}\n";
+    write(root, "base/src/tint.rs", tint);
+    let middle = "use base::{Shine, tint};\npub fn next() { base::Lamp.shine(); tint::go(); }\n";
+    write(root, "middle/src/lib.rs", middle);
+    write(root, "top/src/lib.rs", "");
+    let db = index(root);
+    let off = ["other", "shine of the trait"];
+    let on = ["shine of the type", "tint"];
+    let assert_docs = |wanted: [&str; 2]| {
+        for name in ["own", "next"] {
+            assert_eq!(docs_of(&db, name), wanted, "{name}");
+        }
+        assert_like_new(&db, root);
+    };
+    assert_docs(off);
+    for (member, from, to) in [
+        ("base", "default = []", "default = [\"loud\"]"),
+        (
+            "middle",
+            "\"../base\"",
+            "\"../base\", features = [\"loud\"]",
+        ),
+    ] {
+        let file = format!("{member}/Cargo.toml");
+        let manifest = std::fs::read_to_string(root.join(&file)).expect("a file");
+        assert_eq!(manifest.matches(from).count(), 1);
+        for (text, wanted) in [(manifest.replace(from, to), on), (manifest.clone(), off)] {
+            write(root, &file, &text);
+            store(&db, &root.join(member));
+            assert_docs(wanted);
+        }
+    }
 }
 
 /// What the code of a function of `top` leads to.

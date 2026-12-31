@@ -1,5 +1,5 @@
-//! What is in a file whose own `#![cfg(..)]` is false exists for no build. ploke keeps it, so no code outside may be led there
-//! for certain, and it may not hide what rustc takes. rustc 1.101 says for each program here what the calls run.
+//! What is in a file whose own `#![cfg(..)]` is false exists for no build. ploke keeps it, but nothing outside gets a name or an
+//! impl from there. rustc 1.101 says for each program here what the calls run.
 
 use ploke_core::Answer;
 use syn_parser::{
@@ -89,7 +89,7 @@ fn an_impl_for_some_arguments() {
     assert_eq!(both_ways(lib, off, on), ["on"]);
     let on = "impl crate::Cup<u8> { /// on\n pub fn take(&self) {} }";
     let off = "impl<T> crate::Cup<T> { /// off\n pub fn take(&self) {} }";
-    assert_eq!(both_ways(lib, off, on), ["?"]);
+    assert_eq!(both_ways(lib, off, on), ["on"]);
 }
 
 // A method of the type goes before that of a trait, and one of `Lid` before that of the `Cup` in it.
@@ -100,16 +100,14 @@ fn what_would_hide_another_method() {
     let lib = format!(
         "{CUP} pub trait Fill {{ fn fill(&self); }} pub fn ask(cup: &Cup) {{ cup.fill(); }}"
     );
-    assert_eq!(both_ways(&lib, off, on), ["?"]);
-    assert_eq!(both_ways(&lib, "", on), ["on"]);
+    assert_eq!(both_ways(&lib, off, on), ["on"]);
 
     let on = "impl crate::Cup { /// on\n pub fn fill(&self) {} }";
     let off = "impl crate::Lid { /// off\n pub fn fill(&self) {} }";
     let lib = format!(
         "{CUP} pub struct Lid(Cup); impl std::ops::Deref for Lid {{ type Target = Cup; fn deref(&self) -> &Cup {{ &self.0 }} }} pub fn ask(lid: &Lid) {{ lid.fill(); }}"
     );
-    assert_eq!(both_ways(&lib, off, on), ["?"]);
-    assert_eq!(both_ways(&lib, "", on), ["on"]);
+    assert_eq!(both_ways(&lib, off, on), ["on"]);
 }
 
 // For rustc nothing has `Has`, so `Cup` has only one `show`.
@@ -121,9 +119,8 @@ fn a_trait_that_only_such_a_file_implements() {
     let on = "impl crate::Show for crate::Cup { /// on\n fn show(&self) {} }";
     assert_eq!(
         both_ways(&lib, "impl crate::Has for crate::Cup {}", on),
-        ["?"]
+        ["on"]
     );
-    assert_eq!(both_ways(&lib, "", on), ["on"]);
 }
 
 #[test]
@@ -133,13 +130,13 @@ fn a_module_below_such_a_file() {
     );
     let on = "impl crate::Fill for crate::Cup { /// on\n fn fill(&self) {} }";
     let off = "mod below { impl crate::Cup { /// off\n pub fn fill(&self) {} } }";
-    assert_eq!(both_ways(&lib, off, on), ["?"]);
+    assert_eq!(both_ways(&lib, off, on), ["on"]);
     let text = format!("mod extra; {lib} {on}");
     let extra = "#![cfg(feature = \"absent\")] #[path = \"below.rs\"] mod below;";
     let below = "impl crate::Cup { /// off\n pub fn fill(&self) {} }";
     assert_eq!(
         calls(&text, &[("extra.rs", extra), ("below.rs", below)]),
-        ["?"]
+        ["on"]
     );
 }
 
@@ -163,17 +160,18 @@ fn a_name_that_leads_into_such_a_file() {
         for lines in [["mod extra;", other], [other, "mod extra;"]] {
             let lib = format!("{} {code}", lines.concat());
             let found = calls(&lib, &[("extra.rs", off)]);
-            assert_eq!(found, vec!["?"; wanted], "{lib}");
+            assert_eq!(found, vec!["on"; wanted], "{lib}");
         }
     }
     // `std` is the package.
     let off = "#![cfg(feature = \"absent\")] pub mod process { /// off\n pub fn id() {} }";
     let lib = "mod std; pub fn ask() { std::process::id(); }";
-    assert_eq!(calls(lib, &[("std.rs", off)]), ["?"]);
+    let std = "Outside([\"std\", \"process\", \"id\"])";
+    assert_eq!(calls(lib, &[("std.rs", off)]), [std]);
 }
 
 #[test]
-fn a_trait_that_such_a_file_could_have() {
+fn a_trait_of_the_same_name_as_in_such_a_file() {
     let lib = "mod extra; pub struct Cup; pub struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } impl Cup { /// far\n pub fn go(&self) {} } pub mod other { pub mod extra { pub trait Tr { /// on\n fn go(&self) {} } impl Tr for crate::Lid {} } } pub use other::*;";
     let off = "#![cfg(feature = \"absent\")] pub struct Tr;";
     for code in [
@@ -184,7 +182,7 @@ fn a_trait_that_such_a_file_could_have() {
     ] {
         assert_eq!(
             calls(&format!("{lib} {code}"), &[("extra.rs", off)]),
-            ["?"],
+            ["on"],
             "{code}"
         );
     }
@@ -205,6 +203,97 @@ fn a_macro_of_such_a_file_is_not_called() {
         );
         assert_eq!(found, ["on", "on"], "{lines}");
     }
+}
+
+// Each of these could make another `fill` if it were there: a call that is not expanded, an impl in a function, and one from a
+// macro of the file.
+#[test]
+fn what_could_make_an_impl_in_such_a_file() {
+    let lib = format!(
+        "{CUP} pub trait Fill {{ fn fill(&self); }} impl Fill for Cup {{ /// on\n fn fill(&self) {{}} }} mod extra; pub fn ask(cup: &Cup) {{ cup.fill(); }}"
+    );
+    for text in [
+        "absent!{}",
+        "fn inside() { absent!(); }",
+        "fn inside() { impl crate::Cup { /// off\n pub fn fill(&self) {} } }",
+        "mod below { absent!{} }",
+        "macro_rules! make { () => { impl crate::Cup { /// off\n pub fn fill(&self) {} } } } make!();",
+    ] {
+        assert_eq!(calls(&lib, &[("extra.rs", text)]).len(), 1);
+        let off = format!("#![cfg(feature = \"absent\")] {text}");
+        assert_eq!(calls(&lib, &[("extra.rs", &off)]), ["on"], "{text}");
+    }
+}
+
+// What the script says is not known, so both can be: a method of the type and of the trait, and the module or the one behind `*`.
+#[test]
+fn what_a_build_script_could_switch_on_is_a_doubt() {
+    let lib = format!(
+        "{CUP} pub trait Fill {{ fn fill(&self); }} impl Fill for Cup {{ /// on\n fn fill(&self) {{}} }} pub mod other {{ pub mod extra {{ /// on\n pub fn go() {{}} }} }} pub use other::*; mod extra; pub fn ask(cup: &Cup) {{ cup.fill(); extra::go(); }}"
+    );
+    let text = "impl crate::Cup { /// extra\n pub fn fill(&self) {} } /// extra\n pub fn go() {}";
+    let script = ("../build.rs", "fn main() {}");
+    for (condition, wanted) in [
+        ("#![cfg(has_door)]", "?"),
+        ("#![cfg(not(has_door))]", "?"),
+        // Decided, whatever the script says
+        ("#![cfg(all(has_door, feature = \"absent\"))]", "on"),
+        ("#![cfg(has_door)] #![cfg(feature = \"absent\")]", "on"),
+        ("#![cfg(any(has_door, unix))]", "extra"),
+        // Off in the build that is assumed. Another profile or flag has it.
+        ("#![cfg(not(debug_assertions))]", "?"),
+        ("#![cfg(panic = \"abort\")]", "?"),
+        ("#![cfg(target_feature = \"avx2\")]", "?"),
+        ("#![cfg(docsrs)]", "?"),
+        (
+            "#![cfg(all(not(debug_assertions), feature = \"absent\"))]",
+            "on",
+        ),
+    ] {
+        let file = format!("{condition} {text}");
+        let found = calls(&lib, &[("extra.rs", &file), script]);
+        assert_eq!(found, [wanted; 2], "{condition}");
+    }
+    // A name and an impl can be there, also if nothing else is.
+    let lib =
+        format!("{CUP} mod extra; use extra::*; pub fn ask(cup: &Cup) {{ go(); cup.fill(); }}");
+    let file = format!("#![cfg(has_door)] {text}");
+    assert_eq!(calls(&lib, &[("extra.rs", &file), script]), ["?", "?"]);
+    // A trait that is in scope or not.
+    let lib = format!(
+        "{CUP} pub struct Lid(Cup); impl std::ops::Deref for Lid {{ type Target = Cup; fn deref(&self) -> &Cup {{ &self.0 }} }} impl Cup {{ /// far\n pub fn dim(&self) {{}} }} mod extra; use extra::*; pub fn ask(lid: &Lid) {{ lid.dim(); }}"
+    );
+    let file = "#![cfg(has_door)] pub trait Dim { /// extra\n fn dim(&self) {} } impl Dim for crate::Lid {}";
+    assert_eq!(calls(&lib, &[("extra.rs", file), script]), ["?"]);
+}
+
+// Macros are expanded as if nothing were set that the script did not say, in a file and for one item. So the call is certain,
+// and nobody knows whether it is.
+#[test]
+#[ignore = "macros that only a build script could decide count as not there"]
+fn a_macro_that_a_build_script_could_switch_on_is_a_doubt() {
+    let script = ("../build.rs", "fn main() {}");
+    let lib = "macro_rules! make { () => { crate::on() } } #[macro_use] mod extra; /// on\n pub fn on() {} /// extra\n pub fn off() {} pub fn ask() { make!(); }";
+    let file = "#![cfg(has_door)] macro_rules! make { () => { crate::off() } }";
+    assert_eq!(
+        calls(lib, &[("extra.rs", file), script]),
+        Vec::<String>::new()
+    );
+}
+
+// Each target has its own answer: the unit tests have `probe`, and a program uses the library without it.
+#[test]
+fn a_file_for_the_unit_tests_only() {
+    let lib = format!(
+        "{CUP} pub trait Fill {{ fn fill(&self); }} impl Fill for Cup {{ /// on\n fn fill(&self) {{}} }} pub mod other {{ pub mod probe {{ /// on\n pub fn go() {{}} }} }} pub use other::*; pub mod probe;"
+    );
+    let probe = "#![cfg(test)] impl crate::Cup { /// probe\n pub fn fill(&self) {} } /// probe\n pub fn go() {}";
+    let ask = "fn ask(cup: &Cup) { cup.fill(); probe::go(); }";
+    let inside = format!("{lib} #[cfg(test)] mod tests {{ use crate::*; {ask} }}");
+    assert_eq!(calls(&inside, &[("probe.rs", probe)]), ["probe", "probe"]);
+    let outside = format!("use impls::*; {ask} fn main() {{}}");
+    let files = [("probe.rs", probe), ("main.rs", &outside[..])];
+    assert_eq!(calls(&lib, &files), ["on", "on"]);
 }
 
 // Nobody compiles it.
