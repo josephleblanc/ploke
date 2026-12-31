@@ -506,6 +506,14 @@ impl Goal {
         }
     }
 
+    /// A bound of [`Ty::Object`] as one of `ty`.
+    pub fn of_object(&self, ty: &Ty) -> Goal {
+        self.replace(&|leaf| match leaf {
+            Leaf::Param(ParamKey::Object) => Some(Arg::Type(ty.clone())),
+            _ => None,
+        })
+    }
+
     /// The goal with each type directly in it changed.
     pub(super) fn each(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
         self.rebuild(&Parts {

@@ -10,10 +10,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 
 use serde_json::Value;
+use syn_parser::error::SynParserError;
+use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::std_source::{Compiler, StdSource, StdVersion};
-use syn_parser::resolve::impls::StdRecord;
+use syn_parser::resolve::impls::{Impls, Member, OutsideLinks, StdRecord};
+use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::{XtaskError, failed};
 
@@ -27,23 +31,62 @@ const EXPLAINED: &str = include_str!("standard.txt");
 /// How often each line is there.
 type Lines = BTreeMap<String, usize>;
 
+/// Where the record is kept.
+const WORK: &str = "target/compare-rustc/std";
+
+/// What the source of `std` says, if the questions are to be asked with it.
+static WHOLE: OnceLock<StdRecord> = OnceLock::new();
+
+/// From now on ploke knows all of `std`, not only the part that is written in `std_items.rs`. Needs `rust-src`.
+pub fn use_whole() -> Result<(), XtaskError> {
+    let error = |e: &dyn std::fmt::Display| XtaskError::new(e.to_string());
+    let rustc = Path::new("rustc");
+    let version = StdVersion::ask(rustc, None).map_err(|e| error(&e))?;
+    let library = sysroot()?.join("lib/rustlib/src/rust/library");
+    let source = source_of(rustc, &version, &library)?;
+    let record = StdRecord::make(Path::new(WORK), &version, &source).map_err(|e| error(&e))?;
+    let _ = WHOLE.set(record);
+    Ok(())
+}
+
+/// The impls that each target can use.
+pub fn impls_of_trees<'a>(
+    graph: &'a ParsedCodeGraph,
+    trees: &'a [ModuleTree],
+) -> Result<Vec<Impls<'a>>, SynParserError> {
+    // rustc is asked about the library as it is without tests.
+    let package = Member::read(graph, trees, OutsideLinks::default())?.without_tests();
+    match WHOLE.get() {
+        Some(record) => package.impls_with(&[], record),
+        None => package.impls(&[]),
+    }
+}
+
+fn sysroot() -> Result<PathBuf, XtaskError> {
+    let root = Command::new("rustc").arg("--print=sysroot").output();
+    let root = root.map_err(|e| failed("rustc", e))?.stdout;
+    let root = String::from_utf8(root).map_err(|e| failed("rustc", e))?;
+    Ok(PathBuf::from(root.trim()))
+}
+
+fn source_of(rustc: &Path, version: &StdVersion, library: &Path) -> Result<StdSource, XtaskError> {
+    let libraries = sysroot()?.join("lib/rustlib").join(&version.target);
+    Ok(StdSource {
+        folder: library.to_path_buf(),
+        libraries: libraries.join("lib"),
+        compiler: Compiler::ask(rustc, version).map_err(|e| XtaskError::new(e.to_string()))?,
+    })
+}
+
 pub fn run(library: &str) -> Result<(), XtaskError> {
     let library = Path::new(library);
-    let work = Path::new("target/compare-rustc/std");
+    let work = Path::new(WORK);
     std::fs::create_dir_all(work).map_err(|e| failed(work.display(), e))?;
     let error = |e: &dyn std::fmt::Display| XtaskError::new(e.to_string());
 
     let rustc = Path::new("rustc");
     let version = StdVersion::ask(rustc, None).map_err(|e| error(&e))?;
-    let root = Command::new("rustc").arg("--print=sysroot").output();
-    let root = root.map_err(|e| failed("rustc", e))?.stdout;
-    let root = String::from_utf8(root).map_err(|e| failed("rustc", e))?;
-    let libraries = Path::new(root.trim()).join("lib/rustlib");
-    let source = StdSource {
-        folder: library.to_path_buf(),
-        libraries: libraries.join(&version.target).join("lib"),
-        compiler: Compiler::ask(rustc, &version).map_err(|e| error(&e))?,
-    };
+    let source = source_of(rustc, &version, library)?;
     let mut seen = Lines::new();
     for name in source.packages().map_err(|e| error(&e))? {
         let files = source.read(name).map_err(|e| error(&e))?.files;
