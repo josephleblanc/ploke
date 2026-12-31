@@ -146,6 +146,8 @@ struct Home {
     /// The modules without one above, one for each target.
     roots: BTreeSet<Id>,
     is_test: bool,
+    /// An attribute macro on the item or on something around it. Then nothing of the item is certain to be as it is written:
+    /// not its code, its signature or its fields. The resolver links no `use` with one.
     attribute: Option<String>,
 }
 
@@ -204,7 +206,7 @@ struct Body {
 struct Graph {
     packages: HashMap<Id, Package>,
     modules: HashMap<Id, Module>,
-    /// The item around each impl, trait, const and static.
+    /// The item around each impl, trait, type, const and static.
     around: HashMap<Id, Id>,
     files: BTreeMap<Id, File>,
     impls: HashMap<Id, Impl>,
@@ -461,6 +463,12 @@ impl Graph {
             around.insert(id(&row[0])?, id(&row[1])?);
             traits.insert(id(&row[0])?, text(&row[2]));
         }
+        let script = "?[id, above] := *struct{id, module_id: above @ 'NOW'}
+            ?[id, above] := *union{id, module_id: above @ 'NOW'}
+            ?[id, above] := *enum{id, module_id: above @ 'NOW'}";
+        for row in rows.of(script)? {
+            around.insert(id(&row[0])?, id(&row[1])?);
+        }
         let mut attributes = HashMap::new();
         for row in rows.of(
             "?[on, path] := *macro_call{id, place: 'Attribute', outcome: 'Gap', on_id: on, path @ 'NOW'}, !is_null(on)",
@@ -671,6 +679,9 @@ impl Graph {
         let mut signatures = HashMap::new();
         for owner in self.owners.iter().filter(|owner| self.is_read(owner)) {
             let home = self.home(owner.id);
+            if home.attribute.is_some() {
+                continue;
+            }
             let code = self
                 .text_of(owner.id, &owner.span, &home)
                 .and_then(|(text, _)| parse(owner, text).ok());
@@ -705,13 +716,16 @@ impl Graph {
         }
         let mut fields = HashMap::new();
         for script in [
-            "?[id, above, span] := *struct{id, module_id: above, span @ 'NOW'}",
-            "?[id, above, span] := *union{id, module_id: above, span @ 'NOW'}",
+            "?[id, span] := *struct{id, span @ 'NOW'}",
+            "?[id, span] := *union{id, span @ 'NOW'}",
         ] {
             for row in rows.of(script)? {
-                let (item, above) = (id(&row[0])?, id(&row[1])?);
-                let home = self.home(above);
-                if let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) {
+                let item = id(&row[0])?;
+                let home = self.home(item);
+                if home.attribute.is_some() {
+                    continue;
+                }
+                if let Some((text, _)) = self.text_of(item, &range(&row[1]), &home) {
                     fields.insert(item, source::fields(text, names.at(&home, None)));
                 }
             }
@@ -723,10 +737,13 @@ impl Graph {
                 .or_default()
                 .insert(text(&row[2]), id(&row[0])?);
         }
-        for row in rows.of("?[id, above, span] := *enum{id, module_id: above, span @ 'NOW'}")? {
-            let (item, above) = (id(&row[0])?, id(&row[1])?);
-            let home = self.home(above);
-            let Some((text, _)) = self.text_of(item, &range(&row[2]), &home) else {
+        for row in rows.of("?[id, span] := *enum{id, span @ 'NOW'}")? {
+            let item = id(&row[0])?;
+            let home = self.home(item);
+            if home.attribute.is_some() {
+                continue;
+            }
+            let Some((text, _)) = self.text_of(item, &range(&row[1]), &home) else {
                 continue;
             };
             for (name, own) in source::variants(text, names.at(&home, None)) {
@@ -1942,9 +1959,41 @@ fn is_name(one: &Missing) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::super::listed::tests::verdicts;
+    use super::super::listed::tests::{facts as facts_of, verdicts};
     use super::super::spread::Verdict;
     use super::*;
+
+    /// Without protection the function with the attribute has this gap itself, and who calls it too. If it is protected, only
+    /// what the others trust of it counts.
+    #[test]
+    fn a_signature_under_an_attribute_says_nothing() {
+        let app = "#[ext::odd] fn one() -> u8 { 1 } #[ext::odd] mod m { pub fn two() -> u8 { 1 } pub const THREE: u8 = 1; }
+            #[inline] fn four() -> u8 { 1 } #[allow(unused)] mod n { pub fn five() -> u8 { 1 } }
+            fn open_one() -> bool { one() == 1 } fn open_two() -> bool { m::two() == 1 } fn open_three() -> bool { m::THREE == 1 }
+            fn quiet_four() -> bool { four() == 1 } fn quiet_five() -> bool { n::five() == 1 }";
+        let (facts, _) = facts_of("[tasks]\nelsewhere::go", &[], app).expect("the facts");
+        let asked = facts.pieces.iter().filter_map(|piece| {
+            let name = piece.path.rsplit("::").next()?;
+            let is_open = match &piece.runs {
+                Answer::All(_) => false,
+                Answer::AtLeast(part) => {
+                    part.gaps().iter().any(|gap| gap.reason == Reason::Operator)
+                }
+            };
+            name.contains('_').then_some((name, is_open))
+        });
+        let wanted = [
+            ("open_one", true),
+            ("open_two", true),
+            ("open_three", true),
+            ("quiet_four", false),
+            ("quiet_five", false),
+        ];
+        assert_eq!(
+            asked.sorted().collect_vec(),
+            wanted.into_iter().sorted().collect_vec()
+        );
+    }
 
     /// Such a glob can also bring a type that is called as a built-in one.
     #[test]

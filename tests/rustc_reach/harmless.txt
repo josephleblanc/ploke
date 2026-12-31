@@ -190,3 +190,10 @@ version = "0.1.0"
 edition = "2021"
 --- ext/src/lib.rs
 #[allow(non_camel_case_types)] pub struct u8; pub fn free() {}
+
+== quiet_known_attributes
+--- src/main.rs
+#[rustfmt::skip] #[derive(Default)] #[repr(C)] struct L { a: u8 } #[allow(unused)] mod m { #[doc(inline)] pub(super) use super::go; pub struct T(pub u8); }
+fn go() {} impl L { fn start(&self) -> m::T { m::go(); let _ = self.a == 1; m::T(self.a) } }
+#[allow(dead_code)] fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { L::default().start(); }
