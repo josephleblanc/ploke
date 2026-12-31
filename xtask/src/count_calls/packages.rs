@@ -163,9 +163,24 @@ pub fn run(dir: &str) -> Result<(), XtaskError> {
             packages: folder.into(),
         };
         let this = std::env::current_exe().map_err(|e| failed("xtask", e))?;
-        folders.make_by(&this, &root).map_err(|e| failed(dir, e))?;
+        folders
+            .make_by(&this, std::slice::from_ref(&root))
+            .map_err(|e| failed(dir, e))?;
         println!("process done in {:.1} s", start.elapsed().as_secs_f64());
         records = records.with_files(folders.packages, &context.crate_context);
+    }
+    if std::env::var_os("PLOKE_XTASK_TOGETHER").is_some() {
+        let graphs = parsed.crates.iter_mut();
+        let graphs = graphs.filter_map(|of| of.parser_output.merged_graph.as_mut());
+        let added = records.add_to_members(&mut graphs.collect::<Vec<_>>());
+        added.map_err(|e| failed(dir, e))?;
+        println!(
+            "for members together in {:.1} s",
+            start.elapsed().as_secs_f64()
+        );
+        println!("{} records", records.counts().count());
+        records.missing().for_each(|one| println!("{one:?}"));
+        return Ok(());
     }
     for package in &mut parsed.crates {
         let name = &package.crate_context.name;

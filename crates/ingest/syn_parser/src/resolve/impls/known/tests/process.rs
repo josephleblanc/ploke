@@ -3,7 +3,7 @@
 use std::{collections::BTreeMap, path::Path, time::SystemTime};
 
 use super::{
-    super::{NoRecord, process::make},
+    super::{NoRecord, PackageRecords, process::make},
     in_folder::built_with,
     packages::{download, locked},
     *,
@@ -77,7 +77,7 @@ fn all_that_can_be_made_is_made_once() {
 
     let kept = folder.join("kept");
     let run = || {
-        let missing = make(&app, &known, &kept).expect("records");
+        let missing = make(std::slice::from_ref(&app), &known, &kept).expect("records");
         let [NoRecord { from, name, why }] = &missing[..] else {
             panic!("{missing:?}");
         };
@@ -85,9 +85,32 @@ fn all_that_can_be_made_is_made_once() {
         assert!(matches!(why, Unrecorded::Refused(_)), "{why:?}");
         records_in(&kept)
     };
+    // What a program can say that reads no package itself.
+    let look = || {
+        let found = run_discovery_phase(None, std::slice::from_ref(&app.join("two")));
+        let mut context = found.expect("the package").crate_contexts[&app.join("two")].clone();
+        context.read_with(known.std_record(&context).expect("a record"));
+        let records = PackageRecords::new(&known, &context);
+        let mut records = records.with_files(kept.clone(), &context).only_files();
+        records.make_below(&context).expect("an answer");
+        let missing = records
+            .missing()
+            .map(|one| (one.name.clone(), one.why.clone()));
+        missing.collect::<Vec<_>>()
+    };
+    let not_made = look();
+    let is_unmade = |why: &Unrecorded| matches!(why, Unrecorded::NotMade(_));
+    assert!(not_made.iter().all(|(_, why)| is_unmade(why)));
+    assert_eq!(not_made.len(), 2, "{not_made:?}");
+
     let first = run();
-    assert_eq!(first.len(), 3, "{first:?}");
+    // That of `broken` says why there is none.
+    assert_eq!(first.len(), 4, "{first:?}");
     assert_eq!(run(), first);
+    let [(name, Unrecorded::Refused(_))] = &look()[..] else {
+        panic!("{:?}", look());
+    };
+    assert_eq!(name, "broken");
 
     // Stopped while it wrote one of them.
     let lost = first.keys().next().expect("a record");

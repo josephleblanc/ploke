@@ -33,11 +33,12 @@ pub struct RecordFolders {
 
 impl RecordFolders {
     /// Starts `program`, which has to begin with [`make_if_asked`](crate::parser::std_source::make_if_asked), and waits until
-    /// it has made all records that the workspace or package at `root` needs.
-    pub fn make_by(&self, program: &Path, root: &Path) -> Result<(), SynParserError> {
+    /// it has made all records that the code in `roots` needs. Each is a package, or a workspace with all its members. None
+    /// of them gets a record itself.
+    pub fn make_by(&self, program: &Path, roots: &[PathBuf]) -> Result<(), SynParserError> {
         let mut command = Command::new(program);
         command.args([ARGUMENT, READER]);
-        command.args([&self.std, &self.packages, root]);
+        command.args([&self.std, &self.packages]).args(roots);
         command.stdin(Stdio::null()).stdout(Stdio::null());
         let failed = |why: String| {
             SynParserError::InternalState(format!("the records of packages were not made: {why}"))
@@ -58,7 +59,7 @@ impl RecordFolders {
 /// `arguments`: as [`RecordFolders::make_by`] gives them. The result names the packages without a record.
 pub(crate) fn make_as_told(arguments: &[OsString]) -> Result<Vec<String>, SynParserError> {
     let wrong = |why: &str| SynParserError::InternalState(why.to_string());
-    let [reader, std, packages, root] = arguments else {
+    let [reader, std, packages, roots @ ..] = arguments else {
         return Err(wrong("ploke starts itself with this. It is no command"));
     };
     if reader != READER {
@@ -67,7 +68,8 @@ pub(crate) fn make_as_told(arguments: &[OsString]) -> Result<Vec<String>, SynPar
         ));
     }
     let known = KnownPackages::default().with_std(StdRecords::in_folder(std.into()));
-    let missing = make(Path::new(root), &known, Path::new(packages))?;
+    let roots: Vec<_> = roots.iter().map(PathBuf::from).collect();
+    let missing = make(&roots, &known, Path::new(packages))?;
     let missing = missing.iter();
     let lines = missing.map(|NoRecord { from, name, why }| {
         format!("no record of `{name}`, which `{from}` uses: {why:?}")
@@ -77,23 +79,33 @@ pub(crate) fn make_as_told(arguments: &[OsString]) -> Result<Vec<String>, SynPar
 
 /// Of several processes one works, and the others wait and then find what it has made.
 pub(super) fn make(
-    root: &Path,
+    roots: &[PathBuf],
     known: &KnownPackages,
     folder: &Path,
 ) -> Result<Vec<NoRecord>, SynParserError> {
     let locked = lock(folder).and_then(|lock| remove_parts(folder).map(|()| lock));
     let _lock = locked.map_err(|error| SynParserError::InternalState(error.to_string()))?;
-    let workspace = try_parse_manifest(root, ManifestKind::WorkspaceRoot)?.workspace;
-    let members = workspace.map_or_else(|| vec![root.to_path_buf()], |all| all.members);
-    let mut records: Option<PackageRecords> = None;
+    let mut members = Vec::new();
+    for root in roots {
+        let workspace = try_parse_manifest(root, ManifestKind::WorkspaceRoot)?.workspace;
+        members.extend(workspace.map_or_else(|| vec![root.clone()], |all| all.members));
+    }
+    let mut contexts = Vec::new();
     for member in members {
         for (_, mut context) in discover_with_packages(&member, known)?.crate_contexts {
             let std = known.std_record(&context);
             let std = std.map_err(|unread| SynParserError::InternalState(unread.error))?;
             context.read_with(std);
-            let new = || PackageRecords::new(known, &context).with_files(folder.into(), &context);
-            records.get_or_insert_with(new).make_below(&context)?;
+            contexts.push(context);
         }
     }
-    Ok(records.map_or_else(Vec::new, |all| all.missing().cloned().collect()))
+    let Some(first) = contexts.first() else {
+        return Ok(Vec::new());
+    };
+    let records = PackageRecords::new(known, first).with_files(folder.into(), first);
+    let mut records = records.beside_code(contexts.iter());
+    for context in &contexts {
+        records.make_below(context)?;
+    }
+    Ok(records.missing().cloned().collect())
 }

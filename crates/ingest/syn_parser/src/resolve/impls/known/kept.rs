@@ -1,8 +1,9 @@
-//! The files with the records of downloaded packages. Cargo never changes a finished download, so its record is made once.
+//! The files with the records of outside packages. Cargo never changes a finished download, so its record is made once.
 //!
 //! The name of a file is the hash of all that decides what is in it: [`Packages::key_text`], the same of all packages below,
-//! the standard library and the code of ploke that reads. The files that the package reads outside of its folder are only known
-//! afterwards. So they stand in the file with their hashes, as in the dep-info of Cargo, and are compared before it is used.
+//! the standard library and the code of ploke that reads. Some files are only known to be read afterwards, by `include!` or a
+//! `mod` line that leads elsewhere. So they stand in the file with their hashes, as in the dep-info of Cargo, and are compared
+//! before it is used.
 
 use std::{
     io::ErrorKind,
@@ -13,6 +14,7 @@ use ploke_core::file_hash::FileHash;
 
 use super::file::{READER, write_whole};
 use crate::{
+    discovery::CrateContext,
     error::SynParserError,
     parser::{ParsedCodeGraph, std_source::md5::md5},
 };
@@ -20,8 +22,7 @@ use crate::{
 #[cfg(doc)]
 use crate::parser::expand::Packages;
 
-/// The hash of what decides a record. A package that somebody can edit has none, and neither has one above it: the text of
-/// its macros is in no record, so nothing here would say that it has changed.
+/// The hash of what decides a record.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(super) struct Key(String);
 
@@ -50,18 +51,19 @@ pub(super) struct Kept {
     pub(super) packages: Vec<Key>,
     /// See [`Reach::loaded`](super::Reach::loaded).
     pub(super) loaded: Vec<Key>,
-    pub(super) read: Vec<ReadOutside>,
-    pub(super) bytes: Vec<u8>,
+    pub(super) read: Vec<AlsoRead>,
+    /// The bytes of the record, or why ploke cannot read the package, so that nobody tries it again.
+    pub(super) record: Result<Vec<u8>, String>,
 }
 
-/// A file outside of the folder of the package, as it was. `None` if it was not there.
+/// A file that the key does not cover, as it was. `None` if it was not there.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct ReadOutside {
+pub(super) struct AlsoRead {
     path: String,
     hash: Option<String>,
 }
 
-impl ReadOutside {
+impl AlsoRead {
     fn now(path: &Path) -> Result<Option<String>, SynParserError> {
         match std::fs::read(path) {
             Ok(bytes) => Ok(Some(hex(&FileHash::from_bytes(&bytes).0))),
@@ -70,17 +72,32 @@ impl ReadOutside {
         }
     }
 
-    /// Those of `graph`, whose package is in `folder`. `None` if one has a path that cannot be written down.
-    pub(super) fn of(graph: &ParsedCodeGraph, folder: &Path) -> Option<Vec<Self>> {
+    /// Those of `graph`. `found`: what discovery says of the package. `is_download`: whether nothing in its folder changes.
+    /// `None` if one has a path that cannot be written down, or cannot be read again.
+    pub(super) fn of(
+        graph: &ParsedCodeGraph,
+        found: &CrateContext,
+        is_download: bool,
+    ) -> Option<Vec<Self>> {
+        let is_covered = |path: &Path| match is_download {
+            true => path.starts_with(&found.root_path),
+            false => found.files.iter().any(|file| file == path),
+        };
         let calls = graph.graph.macro_calls.iter();
         let included = calls.filter_map(|call| call.included.as_ref());
-        let outside = included.filter(|file| !file.path.starts_with(folder));
-        let all = outside.map(|file| {
-            let path = file.path.to_str().filter(|path| !path.contains('\n'))?;
-            Some(Self {
-                path: path.to_string(),
-                hash: file.hash.map(|hash| hex(&hash.0)),
-            })
+        let included = included.map(|file| (&*file.path, file.hash.map(|hash| hex(&hash.0))));
+        let mut all = Vec::new();
+        for (path, hash) in included.filter(|(path, _)| !is_covered(path)) {
+            all.push((path, hash));
+        }
+        let files = graph.crate_context.iter().flat_map(|of| &of.files);
+        for path in files.filter(|path| !is_covered(path)) {
+            all.push((path, Self::now(path).ok()?));
+        }
+        let all = all.into_iter().map(|(path, hash)| {
+            let path = path.to_str().filter(|path| !path.contains('\n'))?;
+            let path = path.to_string();
+            Some(Self { path, hash })
         });
         all.collect()
     }
@@ -107,7 +124,7 @@ impl Kept {
             return Ok(None);
         };
         for file in &kept.read {
-            if ReadOutside::now(Path::new(&file.path))? != file.hash {
+            if AlsoRead::now(Path::new(&file.path))? != file.hash {
                 return Ok(None);
             }
         }
@@ -124,13 +141,19 @@ impl Kept {
             packages,
             loaded,
             read,
-            bytes,
+            record,
         } = self;
-        let mut rest = format!("{} {} {}\n", packages.len(), loaded.len(), read.len());
+        let bytes = match record {
+            Ok(bytes) => bytes,
+            Err(why) => why.as_bytes(),
+        };
+        let is_refused = usize::from(record.is_err());
+        let counts = [packages.len(), loaded.len(), read.len(), is_refused];
+        let mut rest = format!("{}\n", counts.map(|count| count.to_string()).join(" "));
         for key in packages.iter().chain(loaded) {
             rest += &format!("{}\n", key.0);
         }
-        for ReadOutside { path, hash } in read {
+        for AlsoRead { path, hash } in read {
             rest += &format!("{} {path}\n", hash.as_deref().unwrap_or("-"));
         }
         let mut rest = rest.into_bytes();
@@ -156,7 +179,7 @@ impl Kept {
         };
         let counts = line()?.split(' ').map(str::parse);
         let counts: Vec<usize> = counts.collect::<Result<_, _>>().ok()?;
-        let [packages, loaded, read] = counts[..] else {
+        let [packages, loaded, read, is_refused] = counts[..] else {
             return None;
         };
         let mut keys = |count| {
@@ -166,7 +189,7 @@ impl Kept {
         let (packages, loaded) = (keys(packages)?, keys(loaded)?);
         let read = (0..read).map(|_| {
             let (hash, path) = line()?.split_once(' ')?;
-            Some(ReadOutside {
+            Some(AlsoRead {
                 path: path.to_string(),
                 hash: (hash != "-").then(|| hash.to_string()),
             })
@@ -179,7 +202,10 @@ impl Kept {
             packages,
             loaded,
             read,
-            bytes: all,
+            record: match is_refused {
+                0 => Ok(all),
+                _ => Err(String::from_utf8(all).ok()?),
+            },
         })
     }
 }
@@ -198,18 +224,28 @@ mod tests {
         let read = folder.path().join("made by a script");
         std::fs::write(&read, "1").expect("a file");
         let key = Key::of(&["a"]);
-        let hash = ReadOutside::now(&read).expect("it can be read");
+        let hash = AlsoRead::now(&read).expect("it can be read");
         let path = read.to_str().expect("a path").to_string();
         let kept = Kept {
             packages: vec![key.clone(), Key::of(&["b"])],
             loaded: vec![Key::of(&["b"])],
-            read: vec![ReadOutside { path, hash }],
-            bytes: b"any\nbytes\n".to_vec(),
+            read: vec![AlsoRead { path, hash }],
+            record: Ok(b"any\nbytes\n".to_vec()),
         };
         kept.store(folder.path(), &key).expect("it is written");
         let load = |key: &Key| Kept::load(folder.path(), key).expect("it can be read");
         assert_eq!(load(&key), Some(kept));
         assert_eq!(load(&Key::of(&["b"])), None);
+
+        let other = Key::of(&["c"]);
+        let refused = Kept {
+            packages: Vec::new(),
+            loaded: Vec::new(),
+            read: Vec::new(),
+            record: Err("expected `;`\nin a file".to_string()),
+        };
+        refused.store(folder.path(), &other).expect("it is written");
+        assert_eq!(load(&other), Some(refused));
 
         // One byte is another.
         let path = Kept::path(folder.path(), &key);

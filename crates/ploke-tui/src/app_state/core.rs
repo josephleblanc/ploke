@@ -112,12 +112,22 @@ impl SystemState {
         )
     }
 
-    /// Uses the records of the standard library in the cache of the user. `maker` makes those that are missing.
+    /// Uses the records of the standard library and of outside packages in the cache of the user. `maker` makes those that
+    /// are missing.
     pub fn with_std_of_user(self, maker: StdMaker) -> Self {
         match StdRecords::of_user() {
-            Some(records) => self.with_std(records.made_by(maker)),
+            Some(records) => {
+                let packages = records.folder().with_file_name("packages");
+                self.with_std(records.made_by(maker))
+                    .with_packages(packages)
+            }
             None => self,
         }
+    }
+
+    /// Uses the records of outside packages in this folder.
+    pub fn with_packages(self, folder: PathBuf) -> Self {
+        Self(self.0, self.1.with_records(folder), self.2)
     }
 
     pub fn with_std(self, records: StdRecords) -> Self {

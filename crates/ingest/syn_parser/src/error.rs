@@ -504,6 +504,17 @@ impl From<NodeError> for SynParserError {
 }
 
 impl SynParserError {
+    /// Whether it comes from what is written in the source alone, so that the same text gives it each time.
+    pub(crate) fn is_of_text(&self) -> bool {
+        match self {
+            Self::Syn { .. } | Self::SharedId { .. } => true,
+            Self::MultipleErrors(errors) | Self::PartialParsing { errors, .. } => {
+                errors.iter().all(Self::is_of_text)
+            }
+            _ => false,
+        }
+    }
+
     #[track_caller]
     pub fn syn_parse_in_file(source_path: PathBuf, err: syn::Error) -> Self {
         let emission_site = DiagnosticSite::from_location(Location::caller());

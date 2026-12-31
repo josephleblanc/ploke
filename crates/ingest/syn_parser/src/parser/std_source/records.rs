@@ -29,6 +29,9 @@ pub struct Used {
     /// The same with the other packages: see [`PackageRecords::add_to`](crate::resolve::impls::PackageRecords::add_to).
     /// `None` if they were not read: then nothing is known of them.
     pub packages: Option<Arc<StdRecord>>,
+    /// What decides what is in `packages`, if that came from files: see
+    /// [`RecordScan::add_to`](crate::resolve::impls::RecordScan::add_to).
+    pub(crate) keys: Option<String>,
 }
 
 /// The standard library that a package is read with.
@@ -79,6 +82,12 @@ impl StdRecords {
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// The folder, and the program that makes records.
+    pub(crate) fn program(&self) -> Option<(&Path, &Path)> {
+        let maker = self.maker.as_ref()?;
+        Some((&self.folder, maker.program()))
     }
 
     /// Takes `version` for a package where Cargo has not built anything, so nothing says with what it will be. Only for tools

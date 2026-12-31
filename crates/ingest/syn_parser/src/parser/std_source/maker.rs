@@ -72,6 +72,10 @@ impl StdMaker {
         }
     }
 
+    pub(super) fn program(&self) -> &Path {
+        &self.program
+    }
+
     /// Uses only the toolchains that rustup has in this folder.
     pub fn in_rustup(self, folder: PathBuf) -> Self {
         Self {

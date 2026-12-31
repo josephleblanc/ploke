@@ -167,7 +167,8 @@ fn with_packages_called(
         assert_eq!(missing.why, Unrecorded::NotOnDisk);
     }
     let made: Vec<_> = records.counts().map(|(name, ..)| name).collect();
-    assert_eq!(made.len(), 12, "{made:?}");
+    // `top` twice: only the tests need `helper`, and that needs `top` too.
+    assert_eq!(made.len(), 13, "{made:?}");
 
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let impls = member.impls(&[]).expect("impls").remove(0);
@@ -738,6 +739,64 @@ fn the_record_of_a_download_is_made_once() {
     let (named, answer) = read();
     assert_eq!(answer, Ok(false));
     assert_eq!(named.len(), 8, "{named:?}");
+}
+
+/// The tests of `top` turn on a feature of `lowest`, so Cargo builds that twice. Code that is in both builds of `top` meets
+/// each form of it.
+#[test]
+fn what_only_one_build_has_of_a_package_is_open() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let folder = folder.path();
+    let home = folder.join("cargo");
+    let kept = folder.join("kept");
+    // A trait with another method keeps nothing else open.
+    let lowest = "pub trait Shine {} pub trait Hum {} pub struct Lamp; pub struct Bulb;\n\
+        impl Shine for Bulb {} impl Hum for Bulb {}\n\
+        #[cfg(feature = \"glow\")] pub type Value = u8;\n\
+        #[cfg(not(feature = \"glow\"))] pub type Value = u16;\n\
+        pub trait Give { fn give(&self) -> Value; fn same(&self) -> u8; }\n\
+        impl Give for Bulb { fn give(&self) -> Value { 1 } fn same(&self) -> u8 { 1 } }\n\
+        #[cfg(feature = \"glow\")] impl Shine for Lamp {}\n\
+        #[cfg(not(feature = \"glow\"))] impl Hum for Lamp {}";
+    download(&home, "lowest", &[], "glow = []", lowest);
+    let top = |more: &str| {
+        let library = "fn both() where lowest::Bulb: lowest::Shine {}\n\
+            fn neither() where lowest::Lamp: Copy {}\n\
+            fn tests() where lowest::Lamp: lowest::Shine {}\n\
+            fn normal() where lowest::Lamp: lowest::Hum {}";
+        write(folder, "top", &[], library);
+        let manifest = format!(
+            "[package]\nname = \"top\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\
+             [dependencies]\nlowest = \"1\"\n{more}"
+        );
+        std::fs::write(folder.join("top/Cargo.toml"), manifest).expect("a file");
+        let lock = [
+            "version = 4\n".to_string(),
+            locked("lowest", ""),
+            "[[package]]\nname = \"top\"\nversion = \"0.1.0\"\ndependencies = [\"lowest\"]\n"
+                .to_string(),
+        ];
+        std::fs::write(folder.join("top/Cargo.lock"), lock.concat()).expect("a file");
+    };
+    let answers = || {
+        ["both", "neither", "tests", "normal"].map(|ask| {
+            let (_, answer) = kept_after(folder, &kept, ask);
+            answer.ok()
+        })
+    };
+
+    // One form only, so all of it is known.
+    top("");
+    assert_eq!(
+        answers(),
+        [Some(true), Some(false), Some(false), Some(true)]
+    );
+
+    top("[dev-dependencies]\nlowest = { version = \"1\", features = [\"glow\"] }\n");
+    let two = [Some(true), Some(false), None, None];
+    assert_eq!(answers(), two);
+    // The same from the files.
+    assert_eq!(answers(), two);
 }
 
 #[test]

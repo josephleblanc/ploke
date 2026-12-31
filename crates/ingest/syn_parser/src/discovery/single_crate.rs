@@ -740,8 +740,15 @@ impl CrateContext {
         self.inputs_hash = Self::with_std(self.inputs_hash, std.as_ref());
         self.used = Used {
             std,
-            packages: None,
+            ..Used::default()
         };
+    }
+
+    /// The hash of all that was read for the package: [`Self::inputs_hash`], and what is known of outside packages.
+    pub fn used_hash(&self) -> Option<InputsHash> {
+        let keys = self.used.keys.as_ref();
+        self.inputs_hash
+            .map(|hash| keys.map_or(hash, |keys| hash.with(keys)))
     }
 
     /// `hash` as it is without a record, so that nothing changes for who has none.
@@ -775,6 +782,13 @@ impl CrateContext {
             true => self.inputs_hash,
             false => self.inputs_hash?.with_files(others).ok(),
         }
+    }
+
+    /// The hash of the files that discovery has found, as they are now, and of the manifest.
+    pub(crate) fn inputs_hash_now(&self) -> Option<InputsHash> {
+        let manifest = self.root_path.join("Cargo.toml");
+        let files = self.files.iter().map(PathBuf::as_path);
+        InputsHash::of_files(files.chain([&*manifest])).ok()
     }
 
     /// What `env!` gives in the package, as far as it is known. `None` if nothing says that there is such a

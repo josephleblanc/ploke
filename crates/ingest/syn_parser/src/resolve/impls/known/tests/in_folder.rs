@@ -1,8 +1,11 @@
 //! Which record a package is read with. Each test says where its records are, so none of them depends on what the machine has.
 
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
-use super::*;
+use super::{
+    packages::{download, locked},
+    *,
+};
 use crate::{
     KnownPackages, ParsedCodeGraph,
     discovery::run_discovery_phase,
@@ -74,7 +77,8 @@ fn a_crate_is_read_again_when_a_record_comes_or_goes() {
         let roots = [app.path().to_path_buf()];
         let found = run_discovery_phase(None, &roots).expect("the package");
         let now = &found.crate_contexts[app.path()];
-        let hash = of.inputs_hash(now, []).expect("a hash");
+        let mut scan = of.scan_records(BTreeSet::new());
+        let hash = scan.inputs_hash(now, []).expect("a hash");
         let (graph, _) = read(app.path(), of);
         assert_eq!(context(&graph).inputs_hash, Some(hash));
         (graph, hash)
@@ -108,6 +112,67 @@ fn a_crate_is_read_again_when_a_record_comes_or_goes() {
     let records = StdRecords::in_folder(records.path().to_path_buf()).for_unbuilt(version);
     let (graph, _) = hash(&KnownPackages::default().with_std(records));
     assert!(context(&graph).used.std.is_some());
+}
+
+/// No file of the crate itself changes in any of these.
+#[test]
+fn a_crate_is_read_again_when_a_package_below_changes() {
+    let (app, records) = (package(), tempfile::tempdir().expect("a folder"));
+    let folder = tempfile::tempdir().expect("a folder");
+    let home = folder.path().join("cargo");
+    make_record(records.path(), &read(app.path(), &known(records.path())).0);
+    let known = || {
+        let known = KnownPackages::in_home(home.clone());
+        let known = known.with_std(StdRecords::in_folder(records.path().to_path_buf()));
+        known.with_records(folder.path().join("packages"))
+    };
+    let hash = || {
+        let roots = [app.path().to_path_buf()];
+        let found = run_discovery_phase(None, &roots).expect("the package");
+        let known = known();
+        let mut scan = known.scan_records(BTreeSet::from(roots));
+        let hash = scan.inputs_hash(&found.crate_contexts[app.path()], []);
+        hash.expect("a hash")
+    };
+    let lock = |other: &str, below: &str| {
+        let own = "[[package]]\nname = \"app\"\nversion = \"0.1.0\"\ndependencies = [\"other\"]\n";
+        let text = ["version = 4\n", own, other, below].concat();
+        std::fs::write(app.path().join("Cargo.lock"), text).expect("a file");
+    };
+    // The next version of a download, with the same text.
+    let next = |name: &str| {
+        let of =
+            |version: &str| home.join(format!("registry/src/index.crates.io-1/{name}-{version}"));
+        std::fs::create_dir_all(of("1.0.1").join("src")).expect("a folder");
+        for file in ["Cargo.toml", "src/lib.rs", ".cargo-ok"] {
+            let text = std::fs::read_to_string(of("1.0.0").join(file)).expect("a file");
+            let text = text.replace("\"1.0.0\"", "\"1.0.1\"");
+            std::fs::write(of("1.0.1").join(file), text).expect("a file");
+        }
+        locked(name, if name == "other" { "\"below\"" } else { "" }).replace("1.0.0", "1.0.1")
+    };
+    download(&home, "below", &[], "", "pub struct Lamp;");
+    download(
+        &home,
+        "other",
+        &["below = \"1\""],
+        "",
+        "pub use below::Lamp;",
+    );
+    let (other, below) = (locked("other", "\"below\""), locked("below", ""));
+
+    lock(&other, &below);
+    let first = hash();
+    assert_eq!(hash(), first);
+    lock(&next("other"), &below);
+    let of_other = hash();
+    assert_ne!(of_other, first);
+    // Of a package that `app` cannot name itself.
+    lock(&other, &next("below"));
+    let of_below = hash();
+    assert!(of_below != first && of_below != of_other);
+    lock(&other, &below);
+    assert_eq!(hash(), first);
 }
 
 /// No caller has to choose, so none can ask the list of ploke about a type of the record.

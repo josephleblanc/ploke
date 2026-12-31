@@ -23,6 +23,8 @@ type Scope = (ModuleNodeId, Option<InitializerId>);
 
 /// `here` with the traits of other members of the workspace among its own.
 fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
+    let (known, own) = others.known;
+    let path_here = |path: &[String]| known.path_here(own, path);
     let in_one = here.in_one.as_ref();
     let mut found = TraitsHere {
         own: here.own.clone(),
@@ -40,7 +42,7 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
                     .filter_map(|item| TraitNodeId::try_from(*item).ok());
                 found.own.extend(traits);
             }
-            None => found.outside.push((*id, path.clone())),
+            None => found.outside.push((*id, path_here(path))),
         }
     }
     for (id, glob) in &here.globs {
@@ -56,7 +58,9 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
             others.add_traits_of(module, (*id, glob), &mut found);
         }
         if !is_known {
-            found.globs.push((*id, glob.clone()));
+            let mut glob = glob.clone();
+            glob.set_names(&path_here);
+            found.globs.push((*id, glob));
         }
     }
     found

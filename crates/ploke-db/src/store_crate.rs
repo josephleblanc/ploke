@@ -14,6 +14,7 @@ use ploke_transform::transform::{
 };
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::BuildFeatures;
+use syn_parser::resolve::impls::RecordScan;
 use syn_parser::resolve::module_tree::PathNormalize as _;
 use syn_parser::{KnownPackages, ModuleTree, ParsedCodeGraph, ParsedFiles, ParsedWorkspace};
 use uuid::Uuid;
@@ -68,11 +69,22 @@ impl Database {
         context: &CrateContext,
         known: &KnownPackages,
     ) -> Result<bool, DbError> {
+        let code = self.list_crate_context_rows()?.into_iter();
+        let code = code.map(|one| PathBuf::from(one.root_path).normalize());
+        self.is_current_in(context, &mut known.scan_records(code.collect()))
+    }
+
+    /// The same for one of several.
+    pub(crate) fn is_current_in(
+        &self,
+        context: &CrateContext,
+        scan: &mut RecordScan<'_>,
+    ) -> Result<bool, DbError> {
         let Some((stored, files)) = self.crate_inputs(context.namespace)? else {
             return Ok(false);
         };
-        let now = known.inputs_hash(context, files.iter().map(PathBuf::as_path));
-        if Some(stored) != stored_inputs_hash(now) {
+        let files = files.iter().map(PathBuf::as_path);
+        if Some(stored) != stored_inputs_hash(scan.inputs_hash(context, files)) {
             return Ok(false);
         }
         let root = context.root_path.normalize();
@@ -85,7 +97,7 @@ impl Database {
         }
         Ok(!outdated_users(self)?.contains(&root)
             && !uses_changed_file(self, context.namespace)?
-            && self.features_in_build(context.namespace)? == known.features_in_build(context))
+            && self.features_in_build(context.namespace)? == scan.features_in_build(context))
     }
 
     /// The folders of the crates that were read with other features than the build around them has now. The manifest of

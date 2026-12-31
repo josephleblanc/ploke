@@ -1,7 +1,7 @@
 //! Where an impl or a method in a record can be. There are thousands of them, and almost none fits.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
 
@@ -151,10 +151,16 @@ pub(super) struct Index {
 impl Index {
     /// Without the items, which have a place only by the numbers of their names.
     pub(super) fn of(impls: &List<ImplDef>) -> Self {
+        Self::without(impls, &HashSet::new())
+    }
+
+    /// The same without these impls.
+    pub(super) fn without(impls: &List<ImplDef>, hidden: &HashSet<StdId>) -> Self {
         let mut by_trait: BTreeMap<StdId, ByHead<StdId>> = BTreeMap::new();
         for def in impls.iter() {
             if let Some(TraitRef { key, .. }) = &def.of_trait
                 && let (TraitKey::Std(of_trait), ImplKey::Std(id)) = (key, def.key)
+                && !hidden.contains(&id)
             {
                 by_trait
                     .entry(*of_trait)

@@ -13,7 +13,9 @@ use crate::EventBus;
 use crate::INDEXING_FAILURE_CONTAINMENT_NOTE;
 use crate::app_state::{AppState, IndexTarget, IndexTargetDir, handlers};
 use crate::chat_history::MessageKind;
-use crate::parser::{read_apart, resolve_index_target, run_parse_with_packages};
+use crate::parser::{
+    ResolvedIndexTarget, read_apart, resolve_index_target, run_parse_with_packages,
+};
 use crate::tools::macro_info::gaps_note;
 use crate::utils::parse_errors::{
     extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
@@ -288,6 +290,7 @@ pub async fn index_workspace(
     let callback_handler = std::thread::spawn(move || callback_manager.run());
     let indexer_task = Arc::clone(&indexer_task);
     let watcher_bus = Arc::clone(event_bus);
+    let target = resolved.clone();
     let res = tokio::spawn(async move {
         let indexing_result = ploke_embed::indexer::IndexerTask::index_workspace(
             indexer_task,
@@ -332,6 +335,55 @@ pub async fn index_workspace(
         }
     }
     tracing::info!("Indexer task returned");
+    if needs_parse {
+        read_outside_packages(state, event_bus, &target).await;
+    }
+}
+
+/// Makes the records of outside packages that were missing when `target` was read, and reads it again with them. After the
+/// first index, so that search does not wait for this, and the memory for both is not needed at once.
+async fn read_outside_packages(
+    state: &Arc<AppState>,
+    event_bus: &Arc<EventBus>,
+    target: &ResolvedIndexTarget,
+) {
+    let unmade = state.system.known_packages().take_unmade();
+    if unmade.is_empty() {
+        return;
+    }
+    let message = "Reading the packages that the code uses. Until that is done, calls into them are not known.";
+    add_msg_immediate(
+        state,
+        event_bus,
+        Uuid::new_v4(),
+        message.to_string(),
+        MessageKind::SysInfo,
+    )
+    .await;
+    let (app, target) = (Arc::clone(state), target.clone());
+    let read = move || {
+        let known = app.system.known_packages();
+        known.make(&unmade)?;
+        run_parse_with_packages(Arc::clone(&app.db), known, &target)
+    };
+    let message = match read_apart(read).await {
+        Ok(_) => "The packages that the code uses are read.".to_string(),
+        Err(error) => {
+            event_bus.send(crate::AppEvent::Error(crate::event_bus::ErrorEvent {
+                message: format!("The packages that the code uses could not be read: {error}"),
+                severity: crate::error::ErrorSeverity::Warning,
+            }));
+            return;
+        }
+    };
+    add_msg_immediate(
+        state,
+        event_bus,
+        Uuid::new_v4(),
+        message,
+        MessageKind::SysInfo,
+    )
+    .await;
 }
 
 pub async fn index_target(

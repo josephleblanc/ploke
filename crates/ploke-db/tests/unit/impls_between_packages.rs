@@ -9,9 +9,11 @@ use ploke_db::Database;
 use ploke_transform::transform::outside_links;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Member, OutsideLinks, Runs};
+use syn_parser::resolve::impls::{
+    AssocId, CodeOwner, Declared, Doubt, Member, OutsideLinks, PackageRecords, Runs,
+};
 use syn_parser::resolve::module_tree::ModuleTree;
-use syn_parser::{ParsedCodeGraph, parse_workspace, try_run_phases_and_merge};
+use syn_parser::{KnownPackages, ParsedCodeGraph, parse_workspace, try_run_phases_and_merge};
 
 const CORE: &str = r#"
 pub mod light {
@@ -197,4 +199,86 @@ fn impls_of_other_members_count() {
     // No trait of the other member is in scope here.
     assert_eq!(method("Holder", "shine"), "nothing");
     assert_eq!(method("Holder", "dim"), "impl, here");
+}
+
+const LAMPS: &str = r#"
+pub type Slot = bits::Bit;
+pub trait Same {}
+impl Same for bits::Bit {}
+pub trait Other {}
+impl<T: bits::Count> Other for T {}
+"#;
+
+/// `bits` is another package here than in `LAMPS`.
+const DESK: &str = r#"
+use lamps::{Other, Same, Slot};
+pub struct Yes1 where Slot: Same;
+pub struct Yes2 where Slot: Other;
+pub struct Yes3 where bits::Bit: Clone;
+pub struct Yes4 where bits::Bit: bits::Count;
+pub struct No1 where bits::Bit: Same;
+pub struct No2 where bits::Bit: Other;
+pub struct No3 where Slot: Clone;
+pub struct No4 where Slot: bits::Count;
+"#;
+
+/// The records of outside packages are made once for all members, and each member calls them by its own names.
+#[test]
+fn a_name_means_the_package_of_the_member_that_writes_it() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let write = |name: &str, version: &str, uses: &str, text: &str| {
+        let own = root.join(name);
+        std::fs::create_dir_all(own.join("src")).expect("folders");
+        let package = name.rsplit('/').next().expect("a name");
+        let package = package.trim_end_matches(char::is_numeric);
+        let manifest = format!(
+            "[package]\nname = \"{package}\"\nversion = \"{version}\"\nedition = \"2021\"\n\
+             [dependencies]\n{uses}"
+        );
+        std::fs::write(own.join("Cargo.toml"), manifest).expect("write file");
+        std::fs::write(own.join("src/lib.rs"), text).expect("write file");
+    };
+    let bits = "pub struct Bit; pub trait Count {} impl Count for Bit {}";
+    write("bits1", "1.0.0", "", bits);
+    let text = format!("{bits} impl Clone for Bit {{ fn clone(&self) -> Self {{ Bit }} }}");
+    write("bits2", "2.0.0", "", &text);
+    let uses = "bits = { path = \"../../bits1\" }\n";
+    write("own/lamps", "0.1.0", uses, LAMPS);
+    let uses = "bits = { path = \"../../bits2\" }\nlamps = { path = \"../lamps\" }\n";
+    write("own/desk", "0.1.0", uses, DESK);
+    let root = root.join("own");
+    let members = "[workspace]\nresolver = \"2\"\nmembers = [\"desk\", \"lamps\"]\n";
+    std::fs::write(root.join("Cargo.toml"), members).expect("write file");
+    std::fs::write(root.join("rust-toolchain"), "1.101.0\n").expect("write file");
+
+    let db = Database::init_with_schema().expect("database");
+    let parsed = parse_workspace(&root, None).expect("the workspace parses");
+    db.store_workspace(parsed).expect("stored");
+    let (mut desk, mut lamps) = (parse(&root.join("desk")), parse(&root.join("lamps")));
+    let known = KnownPackages::default();
+    let context = desk.graph.crate_context.as_ref().expect("a context");
+    let mut records = PackageRecords::new(&known, context);
+    let added = records.add_to_members(&mut [&mut desk.graph, &mut lamps.graph]);
+    added.expect("records");
+    let missing = records.missing().map(|one| format!("{one:?}"));
+    assert_eq!(missing.collect::<Vec<_>>(), Vec::<String>::new());
+    // Both kinds of `bits`, and no record of a member.
+    assert_eq!(records.counts().count(), 2);
+
+    let read = |package: &Package| {
+        let context = package.graph.crate_context.as_ref().expect("a context");
+        outside_links(&db, context.namespace).expect("links")
+    };
+    let of_desk = Member::read(&desk.graph, &desk.trees, read(&desk)).expect("a member");
+    let of_lamps = Member::read(&lamps.graph, &lamps.trees, read(&lamps)).expect("a member");
+    let impls = of_desk.impls(&[&of_lamps]).expect("impls").remove(0);
+    let names = ["Yes1", "Yes2", "Yes3", "Yes4", "No1", "No2", "No3", "No4"];
+    let answers = names.map(|name| {
+        let goals = impls.asked_by(struct_named(&desk.graph, name).id.into());
+        let answer = impls.hold(&[], &goals.expect("a question"));
+        format!("{name} {:?}", answer.expect("an answer"))
+    });
+    let expected = names.map(|name| format!("{name} Ok({})", name.starts_with("Yes")));
+    assert_eq!(answers, expected);
 }

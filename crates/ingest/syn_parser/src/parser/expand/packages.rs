@@ -29,9 +29,11 @@ use crate::discovery::build_script::{BuildScript, cargo_home, config_files, know
 use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
-use crate::parser::std_source::{StdCfg, StdRecords, UsedStd};
+use crate::error::SynParserError;
+use crate::parser::std_source::{StdCfg, StdRecords, ToBeMade, UsedStd};
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{AskedFeatures, read_macros};
+use crate::resolve::impls::{NoRecord, RecordFolders, Unmade};
 use crate::resolve::module_tree::PathNormalize as _;
 
 /// The number of a package in [`Packages`].
@@ -99,6 +101,10 @@ pub struct KnownPackages {
     cargo_home: Option<PathBuf>,
     kept: Mutex<Vec<Packages>>,
     std: Option<StdRecords>,
+    records: Option<PathBuf>,
+    unmade: Mutex<Vec<Unmade>>,
+    /// Those that a process was started for already.
+    tried: Mutex<BTreeSet<NoRecord>>,
 }
 
 impl Default for KnownPackages {
@@ -109,6 +115,9 @@ impl Default for KnownPackages {
             cargo_home: cargo_home(),
             kept: Mutex::default(),
             std: None,
+            records: None,
+            unmade: Mutex::default(),
+            tried: Mutex::default(),
         }
     }
 }
@@ -126,6 +135,59 @@ impl KnownPackages {
             cargo_home: Some(cargo_home),
             kept: Mutex::default(),
             std: None,
+            records: None,
+            unmade: Mutex::default(),
+            tried: Mutex::default(),
+        }
+    }
+
+    /// Takes the records of outside packages from this folder: see [`RecordFolders`](crate::resolve::impls::RecordFolders).
+    /// Without this and where there is none, nothing is known of a package but its names and macros.
+    pub fn with_records(self, folder: PathBuf) -> Self {
+        Self {
+            records: Some(folder),
+            ..self
+        }
+    }
+
+    pub(crate) fn records(&self) -> Option<&Path> {
+        self.records.as_deref()
+    }
+
+    /// The records that [`Self::scan_records`] did not find since this was last asked, and that [`Self::make`] can make. What
+    /// could not be made is only here again after a change of the package, or for the next ploke.
+    pub fn take_unmade(&self) -> Vec<Unmade> {
+        if self.std.as_ref().and_then(StdRecords::program).is_none() {
+            return Vec::new();
+        }
+        let mut unmade =
+            std::mem::take(&mut *self.unmade.lock().expect("no thread stops in between"));
+        let mut tried = self.tried.lock().expect("no thread stops in between");
+        unmade.retain(|one| !one.missing.is_subset(&tried));
+        tried.extend(unmade.iter().flat_map(|one| one.missing.iter().cloned()));
+        unmade
+    }
+
+    /// Makes these records in another process, and waits for it. The members have to be read again after that.
+    pub fn make(&self, unmade: &[Unmade]) -> Result<(), SynParserError> {
+        let maker = self.std.as_ref().and_then(StdRecords::program);
+        let (Some((std, program)), Some(packages)) = (maker, &self.records) else {
+            return Ok(());
+        };
+        let folders = RecordFolders {
+            std: std.to_path_buf(),
+            packages: packages.clone(),
+        };
+        unmade
+            .iter()
+            .try_for_each(|one| folders.make_by(program, &one.members))
+    }
+
+    pub(crate) fn note_unmade(&self, members: Vec<PathBuf>, missing: BTreeSet<NoRecord>) {
+        let mut all = self.unmade.lock().expect("no thread stops in between");
+        all.retain(|one| one.members != members);
+        if !missing.is_empty() {
+            all.push(Unmade { members, missing });
         }
     }
 
@@ -147,18 +209,12 @@ impl KnownPackages {
         }
     }
 
-    /// As [`CrateContext::inputs_hash_with`], with what this has of the standard library. This makes no record. `None` also if
-    /// there is one to be made: nothing that was read before is up to date then.
-    pub fn inputs_hash<'a>(
-        &self,
-        package: &CrateContext,
-        parsed: impl IntoIterator<Item = &'a Path>,
-    ) -> Option<InputsHash> {
-        let std = match &self.std {
-            Some(records) => records.look_for(&package.std_version).ok()?,
-            None => None,
-        };
-        CrateContext::with_std(package.inputs_hash_with(parsed), std.as_ref())
+    /// The same without making it.
+    pub(crate) fn kept_std(&self, package: &CrateContext) -> Result<Option<UsedStd>, ToBeMade> {
+        match &self.std {
+            Some(records) => records.look_for(&package.std_version),
+            None => Ok(None),
+        }
     }
 
     /// See [`CrateContext::features_in_build`]. The manifests of other packages decide this too, so it can change while
@@ -443,6 +499,12 @@ pub enum Unrecorded {
     Setting(PathBuf),
     /// ploke could not read it.
     Refused(String),
+    /// It uses this member of the workspace, which is read as code. A record names nothing of that.
+    OverMember(String),
+    /// Nobody has read it yet, and whoever asked does not do that: see
+    /// [`PackageRecords::only_files`](crate::resolve::impls::PackageRecords::only_files). With its version and the name of
+    /// the file, so that it is another one after a change.
+    NotMade(String),
 }
 
 /// What code can use as the package that it calls by a name.
@@ -652,8 +714,8 @@ impl Packages {
         })
     }
 
-    /// All that decides what is read as this package, but for the packages below it. `None` if it is no finished download:
-    /// then its files can change at any time.
+    /// All that decides what is read as this package, but for the packages below it. Of a finished download its files are not
+    /// opened, of any other package each one counts that discovery finds. `None` if one of them cannot be read.
     pub(crate) fn key_text(&self, number: Number) -> Option<String> {
         let package = self.get(number);
         let Package {
@@ -668,12 +730,16 @@ impl Packages {
             names: _,
             declared: _,
         } = &*package;
-        let context = context.as_ref().filter(|_| source.is_final)?;
+        let context = context.as_ref()?;
+        let files = match source.is_final {
+            true => None,
+            false => Some(context.inputs_hash_now()?),
+        };
         // A macro is also looked for with all features: see [`Reading::AllFeatures`].
         let full = self.context_of(&source.folder, &AskedFeatures::All).ok()?;
         let full = Script::of(full.as_ref());
         let mut text = format!(
-            "{source:?}\n{asked:?} {part:?} {is_sure}\n{:?} {}\n{}",
+            "{source:?} {files:?}\n{asked:?} {part:?} {is_sure}\n{:?} {}\n{}",
             context.release,
             self.known_rustc().is_some(),
             context.cfg.key_text()
@@ -765,10 +831,12 @@ impl Packages {
     }
 
     /// The packages that `context` can name, each with that name. `number`: its own number if it is a dependency itself.
+    /// `in_tests`: of a member, whether as the build of its tests has them.
     pub(crate) fn below(
         &self,
         context: &CrateContext,
         number: Option<Number>,
+        in_tests: bool,
     ) -> Vec<(String, Result<Number, Unrecorded>)> {
         let dependent = Dependent {
             name: &context.name,
@@ -777,11 +845,11 @@ impl Packages {
         };
         let normal = context.dependencies.inner_map();
         let dev = context.dev_dependencies.inner_map().iter();
-        let dev = dev.filter(|(name, _)| number.is_none() && !normal.contains_key(*name));
-        // The code of a member is read with its tests, and in their build each package is there once.
+        let dev =
+            dev.filter(|(name, _)| in_tests && number.is_none() && !normal.contains_key(*name));
         let part = match number {
             Some(number) => self.get(number).part,
-            None => self.part(None, &context.root_path, true),
+            None => self.part(None, &context.root_path, in_tests),
         };
         // Always in the same order: records get their numbers in it, and a doubt can depend on which of two is lower.
         let mut all: Vec<_> = normal.iter().chain(dev).collect();
@@ -853,6 +921,39 @@ impl Packages {
             }
             None => (asked.clone(), false, from),
         };
+        self.numbered(name, source, (asked, is_sure, part))
+    }
+
+    /// The other form of a package that the build has once more without tests, with other features for it or for something
+    /// below it. `None` if there is only one.
+    pub(crate) fn in_normal_build(&self, number: Number) -> Option<Result<Number, Unrecorded>> {
+        let package = self.get(number);
+        if !package.part.for_tests {
+            return None;
+        }
+        let normal = Part {
+            for_tests: false,
+            ..package.part
+        };
+        let (enabled, part) = self.build().find(&package.source.folder, normal)?;
+        if part.for_tests {
+            return None;
+        }
+        let names = enabled.names.clone();
+        let default = false;
+        let asked = AskedFeatures::These { names, default };
+        let source = package.source.clone();
+        let found = self.numbered(&package.label(), source, (asked, enabled.is_sure, part));
+        Some(found.map_err(|why| Unrecorded::Refused(format!("{why:?}"))))
+    }
+
+    /// The number of a package in one part of the build. It gets one if nobody has asked for it yet.
+    fn numbered(
+        &self,
+        name: &str,
+        source: Source,
+        (asked, is_sure, part): (AskedFeatures, bool, Part),
+    ) -> Result<Number, Elsewhere> {
         let is_same = |package: &Option<Arc<Package>>| {
             package.as_ref().is_some_and(|package| {
                 (&package.source, &package.asked, package.part) == (&source, &asked, part)

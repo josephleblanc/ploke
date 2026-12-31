@@ -1459,6 +1459,16 @@ async fn scan_for_change_target(
             unread: Vec::new(),
         },
     };
+    let unmade = state.system.known_packages().take_unmade();
+    if !unmade.is_empty() {
+        // The scan does not wait for it. The next one sees the new records, and reads the package again.
+        let app = Arc::clone(state);
+        std::thread::spawn(move || {
+            if let Err(error) = app.system.known_packages().make(&unmade) {
+                tracing::warn!("Outside packages could not be read: {error}");
+            }
+        });
+    }
     let mut tell = |message: String| {
         if told.insert(message.clone()) {
             event_bus.send(AppEvent::Error(crate::event_bus::ErrorEvent {

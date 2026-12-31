@@ -100,8 +100,8 @@ pub use in_code::{Within, take_codes};
 pub(in crate::resolve) use known::tests::{read_with, whole::WHOLE};
 pub(crate) use known::{ARGUMENT, READER, make_as_told};
 pub use known::{
-    Gap, NoRecord, PackageRecords, RecordFolders, StdItem, StdRecord, Unfit, is_beside_type,
-    is_in_std_trait, items_of_std_traits,
+    Gap, NoRecord, PackageRecords, RecordFolders, RecordScan, StdItem, StdRecord, Unfit, Unmade,
+    is_beside_type, is_in_std_trait, items_of_std_traits,
 };
 use lower::{AssocHome, IfThere, Links, OtherBuild, Place, internal, own_args, params_of};
 pub use methods::{
@@ -482,7 +482,7 @@ impl<'a> Links<'a> {
 
     /// `x: Bytes` says that the name is that of a type, so a `use` of it brings no trait. Before edition 2021 it could
     /// also stand for `dyn Bytes`.
-    fn add_types_outside(&mut self, target: &Target<'a>) {
+    fn add_types_outside(&mut self, target: &Target<'a>, others: &Others<'_, '_>) {
         if target
             .scopes
             .trees
@@ -495,7 +495,8 @@ impl<'a> Links<'a> {
             if let (UnresolvedTypeSource::Ordinary(_), [path]) =
                 (missed.source, &missed.outside[..])
             {
-                self.types_outside.insert(path.clone());
+                let (here, own) = others.known;
+                self.types_outside.insert(here.path_here(own, path));
             }
         }
     }
@@ -548,8 +549,9 @@ impl<'a> Links<'a> {
                 UnresolvedTypeSource::Macro(_) => {}
             }
             self.unlinked.entry(source).or_insert_with(|| {
-                let all = &missed.outside;
+                let all = &others.paths_here(&missed.outside);
                 let mut missed = missed.clone();
+                missed.outside = all.clone();
                 missed
                     .outside
                     .retain(|path| others.can_be(source.uuid(), path, all));
@@ -612,6 +614,8 @@ struct Others<'m, 'a> {
     members: &'m [&'m Member<'a>],
     /// The name of the library of the member itself.
     library: Option<&'m str>,
+    /// What the target that is asked about knows, and what this member does. Both can call a package by another name.
+    known: (&'m known::Known, &'m known::Known),
 }
 
 impl Others<'_, '_> {
@@ -626,6 +630,12 @@ impl Others<'_, '_> {
         !self.links.of_std.contains(&source) || is_of_std(path, all)
     }
 
+    /// Paths of this member with the names that packages have for the target.
+    fn paths_here(&self, paths: &[Vec<String>]) -> Vec<Vec<String>> {
+        let (here, own) = self.known;
+        paths.iter().map(|path| here.path_here(own, path)).collect()
+    }
+
     /// The traits that `use module::*` brings, and what else it can bring. `glob` is this import.
     fn add_traits_of(
         &self,
@@ -635,7 +645,12 @@ impl Others<'_, '_> {
     ) {
         let mut more = ModuleTraits::default();
         for member in self.members {
-            member.add_traits_of(module, &mut more);
+            let mut found = ModuleTraits::default();
+            member.add_traits_of(module, &mut found);
+            found.set_names(|path| self.known.0.path_here(member.known(), path));
+            more.own.extend(found.own);
+            more.outside.extend(found.outside);
+            more.globs.extend(found.globs);
         }
         more.leave_out(glob);
         found.own.extend(more.own.into_iter().map(|(_, id)| id));
@@ -658,6 +673,16 @@ pub struct ModuleTraits {
 }
 
 impl ModuleTraits {
+    /// Puts other names in the place of those that the paths of the module have.
+    fn set_names(&mut self, here: impl Fn(&[String]) -> Vec<String>) {
+        for (_, path) in &mut self.outside {
+            *path = here(path);
+        }
+        for glob in &mut self.globs {
+            glob.set_names(&here);
+        }
+    }
+
     /// Leaves out what `glob`, which leads to this module, does not bring.
     pub fn leave_out(&mut self, glob: &OutsideGlob) {
         let mut unsure = Vec::new();
@@ -985,10 +1010,14 @@ impl<'a> Impls<'a> {
                 items,
                 members,
                 library: library.map(|(name, _)| &name[..]),
+                known: match std::ptr::eq(member.graph, parts[0].0.graph) {
+                    true => (known, known),
+                    false => (known, member.known()),
+                },
             };
             scopes.add(&target.scopes, &others);
             links.add_links(&target.report, &others)?;
-            links.add_types_outside(target);
+            links.add_types_outside(target, &others);
             links.add_changed(member.graph, &target.scopes.trees);
             if !graphs
                 .iter()
@@ -1008,6 +1037,8 @@ impl<'a> Impls<'a> {
         let mut some: HashMap<AnyNodeId, Builds> = HashMap::new();
         // Of the target that is asked about, and of the library beside it.
         let mut words: Vec<HashSet<String>> = Vec::new();
+        // The packages that the other members name.
+        let mut named: HashSet<ty::PackageId> = HashSet::new();
         let contained = |tree: &ModuleTree, is_so: &dyn Fn(&ModuleNodeId) -> bool| {
             let relations = tree.tree_relations().iter();
             let relations = relations.filter_map(|relation| match relation.rel() {
@@ -1044,8 +1075,10 @@ impl<'a> Impls<'a> {
                 let modules = undecided(member.graph, tree);
                 open.extend(contained(tree, &|id| modules.contains_key(id)));
                 let own = named::items_of(tree, &without);
-                if std::ptr::eq(member.graph, parts[0].0.graph) {
-                    let mut found = named::first_words(member.graph, tree, &own, &without);
+                let mut found = named::first_words(member.graph, tree, &own, &without);
+                if !std::ptr::eq(member.graph, parts[0].0.graph) {
+                    named.extend(member.known().named_by_words(&found));
+                } else {
                     // Of the library beside a target, the types can be in its tests, which that target does not have.
                     let types = target.report.unresolved.iter().filter(|_| at == 0);
                     found.extend(types.filter_map(|missed| match &missed.cause {
@@ -1065,7 +1098,11 @@ impl<'a> Impls<'a> {
         {
             words.truncate(1);
         }
-        let unnamed = known.not_loaded(words.iter().flatten());
+        named.extend(words.iter().flat_map(|words| known.named_by_words(words)));
+        let mut unnamed = known.not_loaded(&named);
+        if asks.is_none_or(|asks| asks.normal) {
+            unnamed.extend(known.only_tests());
+        }
         let mut impls = Self {
             links,
             own: Vec::new(),

@@ -106,17 +106,29 @@ impl Run<'_> {
     fn store_all(&mut self, wanted: &BTreeSet<PathBuf>) -> Result<Vec<PathBuf>, TransformError> {
         let (mut roots, mut beside) = (Vec::new(), Vec::new());
         let mut stored_before = BTreeSet::new();
-        for root in self.with_used(wanted)? {
+        let all = self.with_used(wanted)?;
+        let known = self.roots()?.into_values();
+        let mut scan = self
+            .known
+            .scan_records(known.chain(self.parsed.keys().cloned()).collect());
+        for root in all {
             let (graph, _) = &self.parsed[&root];
             let context = context_of(graph)?;
             // A type must not come from a text that the database does not have.
-            if wanted.contains(&root) || !self.db.is_crate_current(context, self.known)? {
+            if wanted.contains(&root) || !self.db.is_current_in(context, &mut scan)? {
                 roots.push(root);
             } else {
                 stored_before.insert(context.namespace);
                 beside.push(root);
             }
         }
+        let read = roots.iter().chain(&beside).collect::<BTreeSet<_>>();
+        let graphs = self.parsed.iter_mut();
+        for (_, (graph, _)) in graphs.filter(|(root, _)| read.contains(root)) {
+            let added = scan.add_to(graph);
+            added.map_err(|error| TransformError::Transformation(error.to_string()))?;
+        }
+        drop(scan);
         let of = |roots: &[PathBuf]| -> Vec<_> {
             let parsed = roots.iter().map(|root| &self.parsed[root]);
             parsed.map(|(graph, trees)| (graph, &trees[..])).collect()

@@ -243,12 +243,23 @@ Measured on ploke: 146 outside packages are there in two forms, and in two of th
 | Differs | In the record |
 |---|---|
 | An impl that only the form of the tests has, or that says something else there | a hidden impl, so a doubt wherever it could match |
-| An impl, or code that is not read, that only the normal form has | the package has something that is not read |
+| An impl that only the normal form has | a hidden impl too. A type or trait in its header that this form does not have can be any |
+| Code that is not read, and that only the normal form has | the package has something that is not read |
+| A method or constant of a trait | the trait has items that are not known, and this one is not found |
+| Anything else of a trait | the package has something that is not read |
 | A type | its fields and what an alias stands for are open |
-| A trait | the package has something that is not read |
 | A function, const or name in a module | the name is there, and what it stands for is not known |
 
 An impl about a type or trait that only the form of the tests has stays as it is. The key of the record has that of the other form in it. A package that only tests can reach counts as one that normal code does not name.
+
+**Step 7, the app (built 31 Dec).** `KnownPackages` has a folder for the records, `~/.cache/ploke/packages`, beside those of `std`. **The table `read_with` of section 5 is not built.** The hash in point 4 already makes a member out of date when anything changes that it was read with. The table would only say *why*, and keep that as history. No later step needs it.
+
+1. Before members are read together, `RecordScan` adds what the files say. It never reads a package itself. One without a file is `NotMade`, and calls that need it are open. The check whether members have changed asks the same `RecordScan`, so that each file is read once for all of them.
+2. After the first index the app starts the process for what is `NotMade`, waits for it, and reads the members again. After a scan it only starts the process, and the next scan reads them. What the process could not make is not tried again before the package changes or ploke starts anew.
+3. A package that does not parse gets a file with the reason, so that it is not read again and again, and the packages above it have a key. Only for an error that comes from the text alone, never for one of the disk.
+4. The hash with which ploke sees that a member has changed (`used_hash`) has in it, for each package that the member can name, the key of its record or why there is none. With the key come the lock file, features, Cargo's settings and edits in a `path` package, also of packages further below.
+5. Members are read as code and have no record. So the process is told which folders the app reads as code, and both look for the same files. A package above a member, as in a cycle through tests, has none (`OverMember`).
+6. Two members can call different packages by one name. What a member says is written with the names that the asker has. If the numbers of the packages come from another workspace, they are "not known" there.
 
 **Judge.** `compare-rustc --between` compares our types and calls with those of rustc for ploke itself. It has to go through the app's way, on the stored graph, with 0 wrong, and with the 80.7% that the measuring tool has now. Results are counted as resolved, open and missed, never added together.
 

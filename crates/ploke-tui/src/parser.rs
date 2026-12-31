@@ -18,6 +18,7 @@ use syn_parser::{
     },
     error::SynParserError,
     parse_crate_with_packages, parse_union_with_packages, parse_workspace_with_packages,
+    resolve::module_tree::PathNormalize,
 };
 use tracing::instrument;
 
@@ -247,11 +248,21 @@ fn parse_target(
             changes.collect::<Result<_, _>>()?
         }
         IndexTargetKind::Workspace => {
-            let parsed_workspace = parse_workspace_with_packages(
+            let mut parsed_workspace = parse_workspace_with_packages(
                 &resolved.workspace_root,
                 &ParseWorkspaceConfig::default(),
                 known,
             )?;
+            let graphs = parsed_workspace.crates.iter_mut();
+            let graphs = graphs.filter_map(|one| one.parser_output.merged_graph.as_mut());
+            let mut graphs: Vec<_> = graphs.collect();
+            let members = graphs.iter().filter_map(|one| one.crate_context.as_ref());
+            let members = members.map(|one| one.root_path.normalize()).collect();
+            let mut scan = known.scan_records(members);
+            for graph in &mut graphs {
+                scan.add_to(graph)?;
+            }
+            drop(scan);
             db.store_workspace(parsed_workspace).map_err(|err| {
                 SynParserError::InternalState(format!(
                     "Failed to transform parsed workspace: {err}"

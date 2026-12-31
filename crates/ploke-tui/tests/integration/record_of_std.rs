@@ -56,13 +56,18 @@ impl Machine {
 
     /// Starts ploke with an empty database.
     fn start(&self) -> Running {
-        let system = |bus: &Arc<EventBus>| {
-            let bus = Arc::clone(bus);
-            let maker = StdMaker::of_program(PLOKE.into())
-                .in_rustup(self.folder.path().to_path_buf())
-                .telling(move |version| bus.send(making_std(version)));
-            SystemState::default().with_std(StdRecords::in_folder(self.cache()).made_by(maker))
-        };
+        self.start_with(|bus| self.system(bus))
+    }
+
+    fn system(&self, bus: &Arc<EventBus>) -> SystemState {
+        let bus = Arc::clone(bus);
+        let maker = StdMaker::of_program(PLOKE.into())
+            .in_rustup(self.folder.path().to_path_buf())
+            .telling(move |version| bus.send(making_std(version)));
+        SystemState::default().with_std(StdRecords::in_folder(self.cache()).made_by(maker))
+    }
+
+    fn start_with(&self, system: impl FnOnce(&Arc<EventBus>) -> SystemState) -> Running {
         let indexed = self.package.with_system(system);
         let events = [EventPriority::Background, EventPriority::Realtime];
         let events = events.map(|priority| indexed.event_bus.subscribe(priority));
@@ -229,4 +234,75 @@ fn the_program_makes_nothing_for_other_code() {
         "{said}"
     );
     assert!(!cache.exists());
+}
+
+/// Whether ploke knows that `light` calls the method `shine`.
+fn knows_the_call(ploke: &Running) -> bool {
+    let script = "?[owner] := *body_user { target_id, owner_id: owner @ 'NOW' }, \
+        *method { id: target_id, name: 'shine' @ 'NOW' }, *function { id: owner, name: 'light' @ 'NOW' }";
+    let db = &ploke.indexed.state.db;
+    !db.raw_query(script).expect("an answer").rows.is_empty()
+}
+
+/// The call leads to a method of the package itself, but only the signature in the other package says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_package_beside_is_read_after_the_index() {
+    let machine = Machine::new().await;
+    let beside = machine.folder.path().join("beside");
+    let packages = machine.folder.path().join("packages");
+    std::fs::create_dir_all(beside.join("src")).expect("a folder");
+    let manifest = |name: &str, more: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{more}")
+    };
+    std::fs::write(beside.join("Cargo.toml"), manifest("beside", "")).expect("a file");
+    let library = beside.join("src/lib.rs");
+    std::fs::write(&library, "pub fn pass<T>(it: T) -> T { it }").expect("a file");
+    let needs = format!("[dependencies]\nbeside = {{ path = {beside:?} }}\n");
+    let root = machine.package.root();
+    std::fs::write(root.join("Cargo.toml"), manifest("lamps", &needs)).expect("a file");
+    let source = "pub struct Lamp; impl Lamp { pub fn shine(&self) {} }\n\
+        pub fn light() { beside::pass(Lamp).shine() }";
+    std::fs::write(&machine.package.source_file, source).expect("a file");
+    let start = || machine.start_with(|bus| machine.system(bus).with_packages(packages.clone()));
+    let files = || {
+        let files = std::fs::read_dir(&packages).into_iter().flatten();
+        let names = files.map(|file| file.expect("a file").file_name());
+        names.filter(|name| name != "lock").count()
+    };
+
+    let first = start();
+    first.indexed.index(true).await;
+    assert_eq!(files(), 1);
+    assert!(knows_the_call(&first));
+    assert!(first.is_current());
+
+    // Another program with an empty database has all of it at once.
+    let second = start();
+    second.indexed.index(true).await;
+    assert_eq!(files(), 1);
+    assert!(knows_the_call(&second));
+    assert!(second.is_current());
+
+    // The type is another one now, and no file of `lamps` has changed.
+    std::fs::write(&library, "pub fn pass<T>(it: T) -> Option<T> { Some(it) }").expect("a file");
+    assert!(!second.is_current());
+    second.scan().await;
+    assert!(!knows_the_call(&second));
+    for _ in 0..600 {
+        if files() == 2 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(files(), 2);
+    assert!(!second.is_current());
+    second.scan().await;
+    assert!(second.is_current());
+    assert!(!knows_the_call(&second));
+
+    // As it was: the first file fits again.
+    std::fs::write(&library, "pub fn pass<T>(it: T) -> T { it }").expect("a file");
+    second.scan().await;
+    assert!(knows_the_call(&second));
+    assert_eq!(files(), 2);
 }

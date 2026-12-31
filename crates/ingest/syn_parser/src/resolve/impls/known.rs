@@ -26,6 +26,7 @@ use crate::{
     resolve::unresolved::{BUILTIN_TYPES, Importable, outside::OutsideGlob},
 };
 
+mod both_builds;
 mod file;
 mod index;
 mod items;
@@ -43,7 +44,7 @@ mod tree;
 pub(crate) use file::READER;
 pub use file::Unfit;
 use index::{ByHead, Index};
-pub use packages::{NoRecord, PackageRecords};
+pub use packages::{NoRecord, PackageRecords, RecordScan, Unmade};
 pub use process::RecordFolders;
 pub(crate) use process::{ARGUMENT, make_as_told};
 use shared::Shared;
@@ -355,6 +356,10 @@ pub(super) struct Known {
     reach: HashMap<PackageId, Arc<Reach>>,
     /// Whether the code depends on a package of which not all is known.
     has_gaps: bool,
+    /// Those that only the tests of the code have. Normal code is built without them.
+    only_tests: HashSet<PackageId>,
+    /// Which [`PackageRecords`] gave the numbers. Those of others mean other packages.
+    origin: usize,
     /// What targets beside the library know, if a package that the tests use depends on the code itself.
     ///
     /// Cargo builds the library once for them, so an item of it is the same however it is named. The unit tests are in
@@ -752,6 +757,8 @@ impl Known {
             names: BTreeMap::new(),
             reach: HashMap::new(),
             has_gaps: false,
+            only_tests: HashSet::new(),
+            origin: 0,
             beside: None,
             ours: None,
             by_own_trait: HashMap::new(),
@@ -1659,18 +1666,50 @@ impl Known {
         self.record_of(package).map_or(&[], |record| &record.hidden)
     }
 
-    /// The packages that rustc perhaps does not load for code whose paths start with these words.
-    pub(super) fn not_loaded<'w>(
+    /// A path of a member that was read with `own`, as code that is read with this would write it. Two members can call
+    /// different packages by the same name.
+    pub(super) fn path_here(&self, own: &Known, path: &[String]) -> Vec<String> {
+        let mut path = path.to_vec();
+        let Some(library) = path.first_mut() else {
+            return path;
+        };
+        let meant = own.names.get(library);
+        let has_number = meant.is_some_and(Option::is_some);
+        if meant == self.names.get(library) && (own.origin == self.origin || !has_number) {
+            return path;
+        }
+        let is_same = own.origin == self.origin;
+        let mut names = self.names.iter().filter(|_| is_same);
+        let name = names.find(|(_, package)| package.is_some() && Some(*package) == meant);
+        *library = match name {
+            Some((name, _)) => name.clone(),
+            // No package is called this, so it leads nowhere, and not to one that is another package here.
+            None => format!("{library}·"),
+        };
+        path
+    }
+
+    /// The packages that paths lead to which start with these words.
+    pub(super) fn named_by_words<'w>(
         &self,
-        words: impl Iterator<Item = &'w String>,
-    ) -> HashSet<PackageId> {
-        let named = words.filter_map(|word| *self.names.get(word)?);
-        let reach = named.filter_map(|package| self.reach.get(&package));
+        words: impl IntoIterator<Item = &'w String>,
+    ) -> impl Iterator<Item = PackageId> {
+        let words = words.into_iter();
+        words.filter_map(|word| *self.names.get(word)?)
+    }
+
+    /// The packages that rustc perhaps does not load for code that names these.
+    pub(super) fn not_loaded(&self, named: &HashSet<PackageId>) -> HashSet<PackageId> {
+        let reach = named.iter().filter_map(|package| self.reach.get(package));
         let loaded: HashSet<_> = reach.flat_map(|reach| &reach.loaded).collect();
         let all = self.reach.keys();
         all.filter(|package| !loaded.contains(package))
             .copied()
             .collect()
+    }
+
+    pub(super) fn only_tests(&self) -> impl Iterator<Item = PackageId> {
+        self.only_tests.iter().copied()
     }
 
     fn loaded_without(&self, unnamed: &HashSet<PackageId>) -> BTreeSet<PackageId> {

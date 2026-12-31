@@ -21,8 +21,8 @@ use super::{
             TraitKey, TraitRef, Ty, TypeKey,
         },
     },
-    AssocType, Code, Field, Gap, Home, Index, Items, KnownConst, KnownFn, KnownTrait, KnownType,
-    Param, Record, StdItem,
+    AssocType, Code, Field, Gap, Home, Index, Items, Known, KnownConst, KnownFn, KnownTrait,
+    KnownType, Param, Record, StdItem,
     tree::{Module, NamedItem, Tree},
 };
 use crate::{
@@ -164,6 +164,23 @@ enum Names {
     /// The first time, only the names are looked for.
     Found(BTreeSet<String>),
     Numbers(HashMap<String, usize>),
+    /// Names stand in the bytes themselves, and also in the place of all numbers. See [`Known::text_of`].
+    Text(Arc<Known>),
+}
+
+impl Known {
+    /// What a record has of `one`, with names for what is a number there. So two builds of a package, which have other
+    /// numbers, have the same bytes for what is the same in both.
+    pub(super) fn text_of(self: &Arc<Self>, one: &impl Stored) -> Vec<u8> {
+        let mut out = Out {
+            bytes: Vec::new(),
+            names: Names::Text(self.clone()),
+            packages: Vec::new(),
+            wrong: None,
+        };
+        one.put(&mut out);
+        out.bytes
+    }
 }
 
 impl Out {
@@ -182,8 +199,21 @@ impl Out {
                 0
             }
             Names::Numbers(all) => all[name],
+            Names::Text(_) => {
+                self.bytes.extend(name.as_bytes());
+                self.bytes.push(0);
+                return;
+            }
         };
         self.number(number);
+    }
+
+    /// `None` if numbers are written.
+    fn text(&self) -> Option<Arc<Known>> {
+        match &self.names {
+            Names::Text(known) => Some(known.clone()),
+            Names::Found(_) | Names::Numbers(_) => None,
+        }
     }
 
     fn fixed(&mut self, at: usize, number: usize) {
@@ -680,6 +710,10 @@ never_stored!(
 /// Only the place in the package, whose number is another one in each run.
 impl Stored for StdId {
     fn put(&self, to: &mut Out) {
+        // Whoever has a name for it writes that.
+        if to.text().is_some() {
+            return;
+        }
         let known = to.packages.iter().position(|own| *own == self.package);
         let package = known.unwrap_or_else(|| {
             to.packages.push(self.package);
@@ -722,9 +756,10 @@ impl Stored for Doubt {
 /// As `stored!`, but for what is an item of the code itself.
 impl Stored for TypeKey {
     fn put(&self, to: &mut Out) {
-        match self {
-            Self::Own(id) => id.put(to),
-            Self::Std(id) => id.put(to),
+        match (self, to.text()) {
+            (Self::Own(id), _) => id.put(to),
+            (Self::Std(id), Some(known)) => to.name(&known.type_of(*id).home_path()),
+            (Self::Std(id), None) => id.put(to),
         }
     }
 
@@ -740,7 +775,10 @@ impl Stored for TraitKey {
             Self::Own(id) => id.put(to),
             Self::Std(id) => {
                 to.bytes.push(0);
-                id.put(to);
+                match to.text() {
+                    Some(known) => to.name(&known.trait_of(*id).home_path()),
+                    None => id.put(to),
+                }
             }
             Self::Outside { path } => {
                 to.bytes.push(1);
@@ -767,10 +805,81 @@ impl Stored for TraitKey {
         }
     }
 }
-stored!(enum ParamKey { 0 = Own(id), 1 = Std(number), 2 = SelfOf(key), 3 = Object });
+
+/// As `stored!`, but as text it is a name.
+impl Stored for ParamKey {
+    fn put(&self, to: &mut Out) {
+        match self {
+            Self::Own(id) => {
+                to.bytes.push(0);
+                id.put(to);
+            }
+            Self::Std(id) => {
+                to.bytes.push(1);
+                match to.text() {
+                    Some(known) => to.name(known.param_name(*id)),
+                    None => id.put(to),
+                }
+            }
+            Self::SelfOf(key) => {
+                to.bytes.push(2);
+                key.put(to);
+            }
+            Self::Object => to.bytes.push(3),
+        }
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        match from.byte() {
+            0 => Self::Own(Stored::take(from)),
+            1 => Self::Std(Stored::take(from)),
+            2 => Self::SelfOf(Stored::take(from)),
+            3 => Self::Object,
+            tag => panic!("{tag} is no parameter"),
+        }
+    }
+}
+
+/// As `stored!`, but as text it is the reason.
+impl Stored for OpenId {
+    fn put(&self, to: &mut Out) {
+        match self {
+            Self::Written(id) => {
+                to.bytes.push(0);
+                id.put(to);
+            }
+            Self::Code(number) => {
+                to.bytes.push(1);
+                number.put(to);
+            }
+            Self::Std(id) => {
+                to.bytes.push(2);
+                match to.text() {
+                    Some(known) => known.gap(*id).put(to),
+                    None => id.put(to),
+                }
+            }
+            Self::Unread => to.bytes.push(3),
+            Self::Macro(id) => {
+                to.bytes.push(4);
+                id.put(to);
+            }
+        }
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        match from.byte() {
+            0 => Self::Written(Stored::take(from)),
+            1 => Self::Code(Stored::take(from)),
+            2 => Self::Std(Stored::take(from)),
+            3 => Self::Unread,
+            4 => Self::Macro(Stored::take(from)),
+            tag => panic!("{tag} is no open type"),
+        }
+    }
+}
 stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
 stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });
-stored!(enum OpenId { 0 = Written(id), 1 = Code(number), 2 = Std(id), 3 = Unread, 4 = Macro(id) });
 stored!(enum Gap { 0 = Name(name, why), 1 = Macro(name), 2 = Form });
 stored!(enum Ty {
     0 = Item(key, args),

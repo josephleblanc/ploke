@@ -61,6 +61,16 @@ impl OutsideGlob {
         }
     }
 
+    /// Puts other names in the place of those that its paths have.
+    pub(in crate::resolve) fn set_names(&mut self, here: &impl Fn(&[String]) -> Vec<String>) {
+        self.path = here(&self.path);
+        for (_, hidden) in &mut self.without {
+            if let Hidden::Outside(path) = hidden {
+                *path = here(path);
+            }
+        }
+    }
+
     /// Whether it does not bring the trait `name`. `is_type`: whether there is a type, trait or module at a path of another
     /// package. `None` if that is not known.
     pub(in crate::resolve) fn hides(
