@@ -8,6 +8,7 @@ use ploke_core::Answer;
 use super::{
     Adjust, AssocId, CodeSite, ImplKey, Impls,
     handed::{Running, method_of_std},
+    known::Known,
     methods::{Method, Runs},
     solve::{AssocValue, By, Choice, Eval, Solver},
     ty::{Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
@@ -20,7 +21,7 @@ use crate::{
 /// How often `x` can be taken apart by `*`.
 const MAX_STEPS: usize = 32;
 
-/// The types for which `std` has an `Index`, and of which `std_items.rs` does not say so.
+/// The types for which `std` has an `Index`, and of which `std_items.rs` does not say so. Not asked with a record of `std`.
 const INDEXED: [&str; 6] = [
     "collections::VecDeque",
     "collections::HashMap",
@@ -31,6 +32,24 @@ const INDEXED: [&str; 6] = [
 ];
 
 type Found<T> = Result<T, SynParserError>;
+
+/// Whether a type has some `Index`.
+enum HasIndex {
+    Yes,
+    No,
+    /// One that nobody has read can be there.
+    Perhaps(Vec<Doubt>),
+}
+
+/// Whether a value of this type is never made another one where another one is needed (`Coerce::coerce` in
+/// `rustc_hir_typeck/src/coercion.rs`). False if it is not listed here.
+fn stays_as_it_is(known: &Known, ty: &Ty) -> bool {
+    match ty {
+        Ty::Builtin(_) | Ty::Tuple(_) => true,
+        Ty::Item(TypeKey::Std(id), _) => known.type_of(*id).std_path().starts_with("ops::Range"),
+        _ => false,
+    }
+}
 
 /// What is done with a value, and the types that it depends on besides that of the value.
 #[derive(Debug, Clone, Copy)]
@@ -573,8 +592,24 @@ impl<'a> Impls<'a> {
             if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
                 return Ok(Outcome::new(running, given_as(solver, inner)?));
             }
-            if self.has_index(solver, &of, at)? {
-                return self.index_of(solver, &of, at, is_written, running);
+            // Rule I1 of `design-trait-resolution.md`: rustc takes the first type that has one and goes no further. As it
+            // takes the code, one that nobody has read and that does not fit is not there.
+            match self.has_index(solver, &of)? {
+                HasIndex::Yes => return self.index_of(solver, &of, at, is_written, running),
+                HasIndex::Perhaps(doubts) => {
+                    let mark = solver.mark();
+                    let found = self.index_of(solver, &of, at, is_written, running.clone())?;
+                    let is_none = matches!(&found.ty, Answer::AtLeast(some) if some.gaps() == [Doubt::NothingFits]);
+                    if !is_none {
+                        return Ok(found);
+                    }
+                    solver.undo(mark);
+                    if !stays_as_it_is(self.links.known, at) {
+                        running.doubt(doubts.iter().cloned());
+                        return Ok(Outcome::new(running, (Ty::Open(None), doubts)));
+                    }
+                }
+                HasIndex::No => {}
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
                 running.doubt([Doubt::NothingFits]);
@@ -598,8 +633,7 @@ impl<'a> Impls<'a> {
         ))
     }
 
-    /// Whether this type can have some `Index`. `at` only decides if that is in doubt.
-    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty, at: &Ty) -> Found<bool> {
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<HasIndex> {
         let any = TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
@@ -608,26 +642,18 @@ impl<'a> Impls<'a> {
         let choice = solver.choose(of, &any)?;
         solver.undo(mark);
         Ok(match choice {
-            Choice::Found { .. } => true,
-            Choice::No => false,
+            Choice::Found { .. } => HasIndex::Yes,
+            Choice::No => HasIndex::No,
+            Choice::Maybe(doubts) if self.links.known.is_whole() => HasIndex::Perhaps(doubts),
             // The list of `std` says that it does not have all, and `INDEXED` has the rest.
             Choice::Maybe(doubts) => {
-                let mut doubts = doubts.iter();
-                let is_partial = doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)));
-                if !self.own_fitting(solver, of, &any)?.is_empty()
-                    || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path))
-                {
-                    true
-                } else if is_partial {
-                    false
-                } else {
-                    // The impl in doubt would be for another index, and the code would not compile. A reference could still
-                    // become what that impl asks for.
-                    let exact = self.trait_for("ops::Index", Some(at), of);
-                    let mark = solver.mark();
-                    let choice = solver.choose(of, &exact)?;
-                    solver.undo(mark);
-                    matches!(at, Ty::Reference(..)) || !matches!(choice, Choice::No)
+                let mut all = doubts.iter();
+                let can_have = !all.all(|doubt| matches!(doubt, Doubt::Partial(_)))
+                    || !self.own_fitting(solver, of, &any)?.is_empty()
+                    || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path));
+                match can_have {
+                    true => HasIndex::Perhaps(doubts),
+                    false => HasIndex::No,
                 }
             }
         })

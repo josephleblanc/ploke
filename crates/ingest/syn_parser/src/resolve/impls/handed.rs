@@ -16,7 +16,7 @@ use crate::{error::SynParserError, parser::nodes::ImplNodeId};
 const MOST: usize = 500;
 
 /// What can run, and why there can be more.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Running {
     pub(super) methods: Vec<Method>,
     pub(super) gaps: Vec<Doubt>,
