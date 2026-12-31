@@ -1,9 +1,9 @@
 # Which code is there, and what a name means
 
 2026-12-31. Covers **A1** (read all files and modules of our packages, with the settings of the build) and **A2** (follow names and imports, also into other packages).
-**Built:** both. This page states their rule in one place and compares it with rustc. **Not built:** the repairs in section 8. Section 7 lists 13 places where ploke does something else than rustc.
+**Built:** both. This page states their rule in one place and compares it with rustc. **Not built:** the repairs in section 8. Section 7 lists 13 places where ploke does something else than rustc. Nine of them give a wrong "clear" today.
 
-**How far to trust this page.** The programs of rows 1 to 11 in section 7 were run with rustc 1.101.0, and each opens the door. What *ploke* does with them was **read in its code and not run**. So each "wrong clear" below is a strong suspicion until its test has failed once.
+**How far to trust this page.** The programs of rows 1 to 11 in section 7 are in `tests/rustc_reach/fool.txt`. rustc 1.101.0 ran each one, and each opens the door. `check-reach` judged each one too, so what the table says of ploke was seen, not only read. Rows 12 and 13 were read in the code.
 
 Words: a **door** is a function on the forbidden list. A **glob** is `use b::*`. A **namespace** is one of three separate sets of names: types (also modules, traits, packages), values (functions, consts, constructors), macros. A **constructor** is the function that `struct Lamp(u8);` makes, so that one can write `Lamp(1)`. A **prelude** is a set of names that is there without a `use`.
 
@@ -133,7 +133,7 @@ What an open answer says as its cause (`Cause` in `resolve/unresolved.rs`), grou
 
 ## 7. Where ploke differs, and what it must never do
 
-"Clear?" says if a wrong "clear" is likely *by reading*. `{..}` is where the door stands.
+"Clear?" is what `check-reach` said on 2026-12-31. **Yes** is a wrong "clear". `{..}` is where the door stands.
 
 | # | Program | rustc | ploke | Clear? |
 |---|---|---|---|---|
@@ -143,13 +143,15 @@ What an open answer says as its cause (`Cause` in `resolve/unresolved.rs`), grou
 | 4 | Own library `mylib`; in the program `use other as mylib; mylib::run()`; or an own `enum mylib {}` with a `fn run` | `other::run`; the enum's | `start_of_path` looks for a *module* of that name, then takes the library | **Yes** |
 | 5 | Edition 2015, `mod mylib { pub fn run() {..} }` in the program, `::mylib::run()` | The module | Takes the library, as in 2018 | **Yes** |
 | 6 | `use dep::*; quiet::run()`, where `dep` has `pub mod quiet` and `quiet` is a package too | The module from the glob | `outside_paths` takes the package before it looks at globs of other packages | **Yes** |
-| 7 | `fn run() {}`; in `m`: `#[cfg(test)] pub fn run() {}` and `#[cfg(not(test))] pub fn run() {..}`; `fn start() { use m::*; run() }` | `m::run` | Two found gives `OtherKind`, `is_nothing` counts that as nothing, and the outer `run` is taken | **Yes** |
-| 8 | `#![no_implicit_prelude]`, own trait with `into_iter(&self)`, `Row` also has `IntoIterator`; `Row.into_iter()` | The own trait | The attribute is known by name and has no effect; `IntoIterator` is in scope | **Yes** |
-| 9 | `#![no_std]`, own trait with `to_string(self: &&Self)`, `Lamp` has `Display`; `(&Lamp).to_string()` | The own trait: `ToString` is not in the prelude of `core` | `prelude_traits` takes the prelude of `std` | **Yes** |
-| 10 | Macro package: `#[cfg(proc_macro)] fn run() {..}`, `#[cfg(not(proc_macro))] fn run() {}` | The first | `cfg(proc_macro)` counts as false | **Yes** |
-| 11 | `#[path = "../../shared/extra.rs"] mod extra;`, in it `impl crate::Cup { pub fn fill(&self) {..} }`; a trait has a harmless `fill`; `Cup.fill()` | The method of the type | A file outside of the package is not read, only listed. No doubt was found that reaches the call | **Yes** |
+| 7 | `fn run() {}`; in `m`: `#[cfg(test)] pub fn run() {}` and `#[cfg(not(test))] pub fn run() {..}`; `fn start() { use m::*; run() }` | `m::run` | Two found gives `OtherKind`, `is_nothing` counts that as nothing, and the outer `run` is taken | **Yes** with `use crate::m::*`. With `use m::*` "can't tell", by luck |
+| 8 | `#![no_implicit_prelude]`, own trait with `into_iter(&self)`, `Row` also has `IntoIterator`; `Row.into_iter()` | The own trait | The attribute is known by name and has no effect. The call leads to `IntoIterator`, without a doubt | Not today, by luck |
+| 9 | `#![no_std]`, own trait with `to_string(self: &&Self)`, `Lamp` has `Display`; `(&Lamp).to_string()` | The own trait: `ToString` is not in the prelude of `core` | `prelude_traits` takes the prelude of `std`, and the call leads to `ToString` | Not today, by luck |
+| 10 | Macro package: `#[cfg(proc_macro)] fn run() {..}`, `#[cfg(not(proc_macro))] fn run() {}` | The first | `ActiveCfg` takes `cfg(proc_macro)` for one that only a build script sets, and without a script it is false | **Yes** |
+| 11 | `#[path = "../../shared/extra.rs"] mod extra;`, in it `impl crate::Cup { pub fn fill(&self) {..} }`; a trait has a harmless `fill`; `Cup.fill()` | The method of the type | A file outside of the package is not read, only listed. No doubt reaches the call | **Yes** for `Cup::fill()`. For `Cup.fill()` "can't tell", by luck |
 | 12 | Code under `cfg(not(debug_assertions))`, for another system, or for a `--cfg` from `RUSTFLAGS` or `.cargo/config.toml` | As the build is | Fixed: development profile, `$TARGET` or 64-bit Linux, no flags. Items that are left out are only counted | If the build differs |
 | 13 | `mod x` once for tests and once for the rest | One in each build | The package is refused | No |
+
+**"By luck"** means: the link is wrong and has no doubt, and the check says "can't tell" for another reason. It says so for *every* `x.name()`, for many drops, and for every glob inside of a function whose path does not start with `crate`, `self` or `super`. These general doubts go away one by one as methods and drops get their answers (boxes E3 and F7). Then rows 8 and 9 become wrong "clears". For rows 7 and 8 this was tried with the doors swapped: the check then finds a door behind the function that rustc does not run.
 
 Rows 1 to 3 are one fault: **the constructor is not a name of its own.** Rows 4 to 6: **package names are asked too early.** Rows 7 and 13: **a name does not say in which build it exists.** Rows 8 and 9: **the prelude depends on more than the edition.** Rows 10 to 12: **the settings or files are not those of the build.**
 
@@ -159,19 +161,19 @@ Rows 1 to 3 are one fault: **the constructor is not a name of its own.** Rows 4 
 
 ## 8. Steps
 
-Each program of rows 1 to 11 becomes one in `tests/rustc_reach/fool.txt`; `check-reach` must not say "clear" there. They come first, since they also show which rows of the table are wrong. A step is done when its programs lead to the *right* item, unless the table says "open".
+The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 20 in all, and 16 of them are "clear". So the test `no_hidden_door_is_missed` fails until steps 1 to 3, 5 and 6 are done. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
 
 | # | Step | Fails first | Judge |
 |---|---|---|---|
 | 1 | "Several" becomes its own answer, and `is_nothing` is true only for "certainly empty" | 7 (then open) | rustc runs each program |
 | 2 | The constructor as its own name: form of the fields (`Unit`, `Tuple`, `Named`) stored for structs and variants, visibility as in rustc | 1, 2, 3 | `compare-rustc`: the value names of each module, with visibility |
 | 3 | One function for the order of scopes, used by paths, imports and bodies: package names after all globs, `::` by edition | 4, 5, 6 | `compare-rustc` on imports, with a package of edition 2015 |
-| 4 | The prelude is a property of the module: edition, `no_std`, `no_core`, `no_implicit_prelude` (inherited by inner modules) | 8, 9 | rustc runs each program |
+| 4 | The prelude is a property of the module: edition, `no_std`, `no_core`, `no_implicit_prelude` (inherited by inner modules) | 8, 9: the link of the call | The names that rustc compiles into each program |
 | 5 | Settings from `rustc --print cfg` for target, profile and crate type; flags read or refused | 10, 12 | Our set equals rustc's, for a library and a macro package |
-| 6 | A file that is not read is a doubt for all impls and globs of its package; then read it (section 10) | 11 (first open) | `compare-rustc`: no file missing |
+| 6 | A file that is not read is a doubt for all impls and globs of its package (decided, section 10) | 11 (first open) | `compare-rustc`: no file missing |
 | 7 | Each name carries its `Builds`, and the asker's build picks | 13, and 7 without a doubt | `tokio` with its tests on is read |
 
-Steps 1 to 3 close seven of the eleven likely wrong "clears". The general judge stays `cargo xtask compare-rustc`, with `--record-reach` for calls.
+Steps 1 to 3 close seven of the nine wrong "clears". The general judge stays `cargo xtask compare-rustc`, with `--record-reach` for calls.
 
 ## 9. Cost
 
@@ -181,10 +183,9 @@ Steps 1 to 3 close seven of the eleven likely wrong "clears". The general judge 
 
 ## 10. To decide by the owner
 
-**May ploke read a source file that lies outside of its package's folder?** `#[path = "../../shared/extra.rs"] mod extra;` is normal Rust, and rustc compiles the file. Today ploke lists it as missing.
-- (a) Read it, and store it with the package that names it. Then the graph is whole. IDs hold the path inside of the package, so such a file needs a path with `..` in it.
-- (b) Do not read it, and let the check answer "can't tell" for everything in that package that such a file could change. Simple and safe, but one line spoils a package.
+**Nothing now.** One question was open: may ploke read a source file that lies outside of its package's folder? `#[path = "../../shared/extra.rs"] mod extra;` is normal Rust, and rustc compiles the file.
 
-This page recommends (b) at once, as it closes the hole, and (a) when a package that we need has such a line.
+- **Now:** ploke does not read it, and the check answers "can't tell" for everything in that package that such a file could change. This only makes the check stricter. One such line spoils a package.
+- **When a package that we need has such a line:** read it, and store it with the package that names it. IDs hold the path inside of the package, so such a file then needs a path with `..` in it.
 
 Which build is checked is no question of this page: it follows from what the loop builds (box I5).
