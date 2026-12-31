@@ -1580,16 +1580,32 @@ impl Known {
         on_it.or_else(|| self.unread_beside(id))
     }
 
+    /// Why this trait of another package can have items that are not known.
+    pub(super) fn unread_items(&self, id: StdId) -> Option<String> {
+        let of = self.trait_of(id);
+        let is_unread = of.is_partial && id.package != PackageId::STD;
+        is_unread.then(|| format!("macro call in {}", of.shown()))
+    }
+
     /// The same for the methods that the package of `ty` gives to it, or to a pointer to it.
     pub(super) fn unread_of(&self, ty: &Ty) -> Option<String> {
+        match (self.behind_pointer(ty), ty) {
+            (Some(inner), _) => self.unread_of(inner),
+            (None, Ty::Item(TypeKey::Std(id), _)) => self.unread_on(*id),
+            (None, _) => None,
+        }
+    }
+
+    /// `Lamp` for `self: Rc<Lamp>`: what `Self` can be where `self` has this type, besides the type itself.
+    pub(super) fn behind_pointer<'t>(&self, ty: &'t Ty) -> Option<&'t Ty> {
         const POINTERS: [&str; 4] = ["boxed::Box", "rc::Rc", "sync::Arc", "pin::Pin"];
         match ty {
-            Ty::Reference(_, inner) => self.unread_of(inner),
+            Ty::Reference(_, inner) => Some(inner),
             Ty::Item(TypeKey::Std(id), args) => match args.first() {
                 Some(Arg::Type(inner)) if POINTERS.contains(&self.type_of(*id).std_path()) => {
-                    self.unread_of(inner)
+                    Some(inner)
                 }
-                _ => self.unread_on(*id),
+                _ => None,
             },
             _ => None,
         }

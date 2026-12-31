@@ -88,6 +88,9 @@ pub(super) struct InCode {
     hidden: Vec<Hidden>,
     /// Where any impl can be, as nobody knows what is there, with the number of the package.
     unread: Vec<(usize, Within)>,
+    /// Code with an attribute that is not read, on an item or a part of one. It can make a trait for this code, or give one more
+    /// items.
+    open_traits: Vec<(usize, Within)>,
     packages: usize,
 }
 
@@ -109,6 +112,7 @@ impl InCode {
             in_impls: HashSet::new(),
             hidden: Vec::new(),
             unread: Vec::new(),
+            open_traits: Vec::new(),
             packages: graphs.len(),
         };
         for (package, graph) in graphs.iter().enumerate() {
@@ -144,6 +148,10 @@ impl InCode {
             || items.any(|item| matches!(item.kind, ItemKind::Unread))
         {
             self.unread.push((package, Within::Code(code.owner)));
+        }
+        if code.attributes.iter().any(|one| one.is_open) {
+            let within = Within::Code(code.owner);
+            self.open_traits.push((package, within));
         }
         let names = |items: &[Item]| {
             let names = items.iter().filter_map(|item| item.name);
@@ -267,7 +275,8 @@ impl InCode {
         let hidden = hidden
             .map(|hidden| format!("{:?} {:?} {}", hidden.of, hidden.names, hidden.has_unread));
         names.extend(hidden);
-        names.extend(self.unread.iter().map(|unread| format!("{unread:?}")));
+        let unread = self.unread.iter().chain(&self.open_traits);
+        names.extend(unread.map(|unread| format!("{unread:?}")));
         names
     }
 
@@ -296,7 +305,8 @@ impl InCode {
     /// Why there can be a trait that the code of `owner` has in scope. One that is made in a function is only in scope there,
     /// but in the block of a const there can be functions too.
     pub(super) fn unread_beside(&self, owner: CodeOwner) -> Option<Doubt> {
-        let unread = self.unread.iter().filter(|(package, _)| *package == 0);
+        let unread = self.unread.iter().chain(&self.open_traits);
+        let unread = unread.filter(|(package, _)| *package == 0);
         let beside = unread
             .map(|(_, within)| within)
             .find(|within| match within {
