@@ -15,15 +15,18 @@ use ploke_db::code_uses::{Cause, Target, uses_of_all};
 use ploke_db::package_links::LinkGap;
 use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::Meant;
-use syn_parser::parse_workspace;
+use ploke_transform::transform::Together;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::code::Expanded;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyReport, CodeUse, LeadTo, TypeGap, resolve_types_and_bodies,
+    BodyCause, BodyReport, CodeUse, LeadTo, TypeGap,
 };
+use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use crate::XtaskError;
 use crate::compare_rustc::failed;
+use crate::reach::crates_of;
+use crate::std_record::known_packages;
 
 mod packages;
 
@@ -61,17 +64,17 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
     };
     let root = Path::new(dir).canonicalize().map_err(|e| failed(dir, e))?;
-    let parsed = parse_workspace(&root, None).map_err(|e| failed(dir, e))?;
+    let known = known_packages()?;
+    let parsed = parse_workspace_with_packages(&root, &ParseWorkspaceConfig::default(), known);
+    let parsed = parsed.map_err(|e| failed(dir, e))?;
 
     let mut counts = Counts::new();
     let mut lines = Vec::new();
     let mut types = Types::default();
     let mut expanded: BTreeMap<String, usize> = BTreeMap::new();
-    for package in &parsed.crates {
-        let output = &package.parser_output;
-        let Some(graph) = &output.merged_graph else {
-            return Err(failed(&package.crate_context.name, "no graph"));
-        };
+    let crates = crates_of(&parsed)?;
+    let together = Together::read(&crates).map_err(|e| failed(dir, e))?;
+    for (at, (package, (graph, _))) in parsed.crates.iter().zip(&crates).enumerate() {
         for (_, call) in graph
             .graph
             .codes
@@ -84,7 +87,8 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
             };
             *expanded.entry(outcome).or_default() += 1;
         }
-        let (_, code) = resolve_types_and_bodies(graph, &output.module_trees)
+        let code = together
+            .code_of(at)
             .map_err(|e| failed(&package.crate_context.name, e))?;
         code.bodies.iter().for_each(|body| types.add(body));
         if uses.is_some() {
@@ -121,6 +125,8 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         *counts.entry(key).or_default() += inner.count();
     }
 
+    drop(together);
+    drop(crates);
     if let Some(file) = uses {
         lines.sort_unstable();
         std::fs::write(file, lines.join("\n") + "\n").map_err(|e| failed(file, e))?;
@@ -301,6 +307,9 @@ fn count_stored(
                 }
                 (Some(UseKind::Call), Cause::Outside(_) | Cause::ThroughAlias) => {
                     (Outcome::Unknown, "not found in another package")
+                }
+                (Some(UseKind::Call), Cause::OldTypes(_)) => {
+                    (Outcome::Unknown, "of types that have changed since")
                 }
                 (
                     None

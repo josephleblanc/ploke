@@ -293,8 +293,9 @@ impl<'i, 'a> Maker<'i, 'a> {
             }
             // An attribute on an impl can change all of it.
             let calls = graph.macro_calls().iter().filter(|call| {
-                let mut in_impls = unread.in_impls.values();
-                unread.calls.contains(&call.id) || in_impls.any(|id| *id == call.id)
+                let calls = unread.calls.iter().map(|(_, id)| id);
+                let mut all = calls.chain(unread.in_impls.values());
+                all.any(|id| *id == call.id)
             });
             known.unread.extend(calls.map(|call| call.path.join("::")));
             for node in graph.functions() {
@@ -388,11 +389,11 @@ impl<'i, 'a> Maker<'i, 'a> {
                     return Err(internal(&format!("the source has no trait `{path}`")));
                 }
             },
-            TraitKey::Outside { path, .. } => {
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => {
                 self.note(self.impls.reason(&Doubt::ForeignTrait(key.clone())));
-                TraitKey::Outside {
-                    id: None,
-                    path: path.clone(),
+                match key {
+                    TraitKey::Unnamed(_) => TraitKey::Unnamed(None),
+                    key => key.clone(),
                 }
             }
         })
@@ -525,7 +526,9 @@ impl<'i, 'a> Maker<'i, 'a> {
                 is_unsafe,
                 is_variadic,
                 abi,
+                lives,
             } => Ty::Function {
+                lives: *lives,
                 parameters: types(parameters)?,
                 output: boxed(output)?,
                 is_unsafe: *is_unsafe,
@@ -569,6 +572,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         Ok(TraitRef {
             key: self.trait_key(&of.key)?,
             args: self.args(&of.args)?,
+            lives: of.lives,
         })
     }
 
@@ -586,6 +590,11 @@ impl<'i, 'a> Maker<'i, 'a> {
                 Goal::Has(ty, of) => Goal::Has(self.ty(ty)?, self.trait_ref(of)?),
                 Goal::Equal(of, ty) => Goal::Equal(self.assoc(of)?, self.ty(ty)?),
                 Goal::Unknown(Doubt::Type(id)) => Goal::Unknown(Doubt::Type(Some(self.open(*id)))),
+                // What an item asks that an attribute macro gets.
+                Goal::Unknown(Doubt::Macro(id)) => {
+                    let id = self.open(Some(OpenId::Macro(*id)));
+                    Goal::Unknown(Doubt::Type(Some(id)))
+                }
                 Goal::Unknown(doubt) => {
                     return Err(internal(format!("a bound with {doubt:?} in the source")));
                 }
@@ -752,6 +761,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             assoc,
             hidden_for: hidden_for(&node.attributes)?,
             is_auto: node.is_auto,
+            is_unsafe: node.is_unsafe,
             is_partial: false,
             is_open: self.is_std() && is_open(node),
         })
@@ -763,6 +773,7 @@ impl<'i, 'a> Maker<'i, 'a> {
         let of_trait = def.of_trait.as_ref().map(|of| self.trait_ref(of));
         Ok(ImplDef {
             key: ImplKey::Std(at),
+            lives: def.lives,
             params: self.args(&def.params)?,
             self_type: self.ty(&def.self_type)?,
             of_trait: of_trait.transpose()?,
@@ -921,7 +932,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             let at = place_of(root, &mut tree);
             tree.roots.insert(library.to_string(), at);
             let mut seen = HashSet::from([root]);
-            // The shortest path comes first, and among these the first by its letters.
+            // The shortest path comes first. Among these it is the one next to the definition, then the first by its letters.
             while let Some((module, before)) = next.pop_front() {
                 let at = place_of(module, &mut tree).at();
                 let mut names = BTreeMap::new();

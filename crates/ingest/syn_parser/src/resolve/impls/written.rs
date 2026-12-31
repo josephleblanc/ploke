@@ -1,7 +1,9 @@
 //! Types and traits that code names. Who asks has looked up the names in them, since only the code has its own scopes.
 
 use super::{
+    lives::Lives,
     lower::{by_param, known_in},
+    methods::Meant,
     *,
 };
 
@@ -35,7 +37,7 @@ impl<'a> Impls<'a> {
     ) -> Result<Ty, SynParserError> {
         let node = self.links.def(id)?;
         if self.links.by_script.contains(&id) {
-            return Ok(Ty::Open(None));
+            return Ok(Ty::UNREAD);
         }
         let inside = self.links.in_def(id)?;
         let args = args.into_iter().map(Some).collect();
@@ -59,7 +61,7 @@ impl<'a> Impls<'a> {
     /// The type of another package at `path`.
     pub fn outside_type(&self, path: &[String], args: Vec<Arg>, missing: Missing) -> Ty {
         match self.links.known.type_at(path) {
-            Some(known) => known.with_missing(args, missing).unwrap_or(Ty::Open(None)),
+            Some(known) => known.with_missing(args, missing).unwrap_or(Ty::UNREAD),
             None => Ty::Outside {
                 path: path.to_vec(),
                 args,
@@ -84,6 +86,7 @@ impl<'a> Impls<'a> {
         Ok(TraitRef {
             key: TraitKey::Own(id),
             args,
+            lives: Lives::NONE,
         })
     }
 
@@ -93,13 +96,14 @@ impl<'a> Impls<'a> {
             Some(id) => TraitRef {
                 key: TraitKey::Std(id),
                 args: self.links.known.trait_args(id, args, subject),
+                lives: Lives::NONE,
             },
             None => TraitRef {
                 key: TraitKey::Outside {
-                    id: None,
                     path: path.to_vec(),
                 },
                 args,
+                lives: Lives::NONE,
             },
         }
     }
@@ -127,7 +131,7 @@ impl<'a> Impls<'a> {
                 }
             }
         };
-        Ok(of_trait.map_or(Ty::Open(Some(OpenId::Unread)), |of_trait| {
+        Ok(of_trait.map_or(Ty::UNREAD, |of_trait| {
             Ty::Assoc(Box::new(AssocOf {
                 subject,
                 of_trait,
@@ -160,5 +164,30 @@ impl<'a> Impls<'a> {
     /// Whether an impl of this package can have an item of this name for a type of another one.
     pub fn may_have(&self, name: &str) -> bool {
         self.methods.is_given(name)
+    }
+
+    /// Whether `ty::name` is no function of this package, whichever of `found` it is. For a type of another package, the
+    /// path itself is then all there is to say.
+    pub fn is_elsewhere(&self, found: &Meant, ty: &Ty, name: &str) -> bool {
+        let (all, gaps) = match found {
+            Meant::All(all) => (all, &[][..]),
+            Meant::AtLeast(some) => (&some.found, some.gaps()),
+        };
+        let known = self.links.known;
+        let mut traits = self.own.iter().flat_map(|def| &def.of_trait);
+        let is_given = self.methods.has_foreign(name)
+            // What nobody has read can also be a trait of `std`. Then an impl of that trait can be meant.
+            || !matches!(ty, Ty::Item(..))
+                && traits.any(|of| matches!(of.key, TraitKey::Std(id) if known.declares_item(id, name)));
+        let can_hide = |gap: &Doubt| match gap {
+            Doubt::NothingFits => false,
+            // `Paths` is about one of the candidates. The others are about traits of other packages.
+            Doubt::Paths(..) | Doubt::Names(_) | Doubt::ForeignTrait(_) | Doubt::ForeignType(_) => {
+                is_given
+            }
+            _ => true,
+        };
+        !all.methods.iter().any(Method::can_be_ours)
+            && (all.outside.is_some() || !gaps.iter().any(can_hide))
     }
 }

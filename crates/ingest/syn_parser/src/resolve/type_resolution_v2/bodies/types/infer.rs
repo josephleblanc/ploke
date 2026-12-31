@@ -385,7 +385,7 @@ impl<'a> Typing<'_, 'a, '_> {
             Hole::Type(Ty::Open(Some(OpenId::Code(_)))) => None,
             Hole::Type(Ty::Open(id)) => {
                 let gap = match id {
-                    Some(OpenId::Written(_) | OpenId::Std(_)) => {
+                    Some(OpenId::Written(_) | OpenId::Std(_) | OpenId::Macro(_)) => {
                         TypeGap::doubted(self.impls, &[Doubt::Type(*id)])
                     }
                     _ => TypeGap::Written,
@@ -395,12 +395,10 @@ impl<'a> Typing<'_, 'a, '_> {
             Hole::Type(Ty::Assoc(of)) => {
                 let of = AssocOf {
                     subject: self.fresh(&of.subject, gap),
-                    of_trait: TraitRef {
-                        key: of.of_trait.key.clone(),
-                        args: {
-                            let args = of.of_trait.args.iter();
-                            args.map(|arg| self.fresh_arg(arg, gap)).collect()
-                        },
+                    of_trait: {
+                        let args = of.of_trait.args.iter();
+                        let args = args.map(|arg| self.fresh_arg(arg, gap));
+                        of.of_trait.with_args(args.collect())
                     },
                     name: of.name.clone(),
                 };
@@ -1294,10 +1292,9 @@ impl<'a> Typing<'_, 'a, '_> {
                     };
                     let of = AssocOf {
                         subject,
-                        of_trait: TraitRef {
-                            key: of.of_trait.key.clone(),
-                            args: of.of_trait.args.iter().map(own).collect(),
-                        },
+                        of_trait: of
+                            .of_trait
+                            .with_args(of.of_trait.args.iter().map(own).collect()),
                         name: of.name.clone(),
                     };
                     let value = typing.add_unknown(State::Open, VarKind::Any, TypeGap::Later);

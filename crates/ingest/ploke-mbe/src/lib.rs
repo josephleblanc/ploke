@@ -19,7 +19,7 @@ pub use derive::{
     Around, BuiltinDerive, ComparedRustc, DeriveError, DeriveInput, DeriveItem, DerivePath,
 };
 pub use error::{DefinitionError, DeriveFault, ExpandError};
-pub use fragment::{Edition, Fragment};
+pub use fragment::{Edition, Fragment, is_reserved};
 pub use modelled::ModelledDerive;
 pub use rules::{Rules, Toolchain};
 pub use standard::{

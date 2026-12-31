@@ -297,6 +297,10 @@ impl<'t> Reader<'t> {
             }
             let mut args = inside.list("]")?.into_iter();
             let (of_trait, name) = path.rsplit_once("::")?;
+            // `-> impl Shape` of a method of a trait is a type of the trait without a name
+            if name.starts_with("{anon_assoc") {
+                return Some(Shape::Hidden(Hidden::Opaque, of_trait.to_string()));
+            }
             let of = args.next()?;
             let of_trait = Shape::Named(of_trait.to_string(), args.collect());
             return (kind == "Projection")

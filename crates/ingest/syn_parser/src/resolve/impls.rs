@@ -7,7 +7,10 @@
 //! Where the source does not say something, the answer names that place as a doubt. A type of another package is never taken
 //! for one of this package. Lifetimes are not compared.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, HashSet},
+};
 
 use itertools::Itertools as _;
 use ploke_core::IdTrait;
@@ -20,9 +23,10 @@ use crate::{
         graph::GraphAccess,
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
-            FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId, GraphNode,
-            ImplNodeId, ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId,
-            OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
+            FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
+            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, MacroCallOwner, ModuleNodeId,
+            OrdinaryTypeDefId, OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId,
+            TypeDefNode,
         },
         relations::{SyntacticRelation, TypeRelation},
         types::{GenericParamKind, TypeNode},
@@ -68,6 +72,7 @@ mod given;
 mod handed;
 mod in_code;
 mod known;
+mod lives;
 mod lower;
 mod methods;
 mod not_in_library;
@@ -82,15 +87,18 @@ mod ty;
 mod values;
 mod written;
 
+use super::switched_off::switched_off;
 pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::Within;
+#[cfg(test)]
+pub(in crate::resolve) use known::tests::whole::WHOLE;
 pub use known::{
     Gap, NoRecord, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait,
     items_of_std_traits,
 };
-use lower::{AssocHome, Links, Place, internal, own_args, params_of};
+use lower::{AssocHome, IfThere, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, MethodName,
     OutsideMethod, Runs, Unlisted,
@@ -116,8 +124,11 @@ pub enum ImplKey {
 }
 
 /// The header of an impl with what it asks and gives.
+#[derive(Clone)]
 struct ImplDef {
     key: ImplKey,
+    /// Of the header.
+    lives: lives::Lives,
     /// Its parameters, each as what it is in the header.
     params: Vec<Arg>,
     self_type: Ty,
@@ -126,6 +137,57 @@ struct ImplDef {
     is_negative: bool,
     asks: Vec<Goal>,
     assoc: HashMap<String, Ty>,
+}
+
+impl ImplDef {
+    fn opened(&self, items: &[IfThere]) -> Cow<'_, ImplDef> {
+        if items.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let change = |ty: &Ty| ty.opened(items);
+        Cow::Owned(ImplDef {
+            self_type: change(&self.self_type),
+            of_trait: self.of_trait.as_ref().map(|of| of.with_types(&change)),
+            asks: self
+                .asks
+                .iter()
+                .map(|goal| goal.with_types(&change))
+                .collect(),
+            ..self.clone()
+        })
+    }
+
+    /// Whether it is an impl of the type itself, `impl<T> Cup<T>`, that counts for `ty`, the header of another one. Then rustc
+    /// refuses a name that both have (E0592). `false` if it asks for more than `T: Sized`, the trait `sized`.
+    fn is_for_all_of(&self, ty: &Ty, sized: StdId) -> bool {
+        let is_sized =
+            |goal: &Goal| matches!(goal, Goal::Has(_, of) if of.key == TraitKey::Std(sized));
+        if self.of_trait.is_some() || !self.asks.iter().all(is_sized) {
+            return false;
+        }
+        match (&self.self_type, ty) {
+            (own, other) if own == other => true,
+            (Ty::Item(own, args), Ty::Item(other, others)) => {
+                let is_param = |arg: &Arg| {
+                    matches!(arg, Arg::Type(Ty::Param(_)) | Arg::Const(Const::Param(_)))
+                };
+                // Of a struct with arguments only its fields say it.
+                let is_sized = |arg: &Arg| match arg {
+                    Arg::Const(_) => true,
+                    Arg::Type(ty) => match ty {
+                        Ty::Builtin(name) => *name != "str",
+                        Ty::Param(_) | Ty::Reference(..) | Ty::Tuple(_) | Ty::Array(..) => true,
+                        _ => false,
+                    },
+                };
+                let mut all = args.iter().enumerate();
+                own == other
+                    && all.all(|(at, arg)| is_param(arg) && !args[..at].contains(arg))
+                    && others.iter().all(is_sized)
+            }
+            _ => false,
+        }
+    }
 }
 
 /// An impl that applies to a type, if its `conditions` hold.
@@ -162,8 +224,9 @@ pub enum Proof {
 /// Macro calls that are not expanded, and so can make impls.
 #[derive(Default)]
 struct Unread {
-    calls: Vec<MacroCallNodeId>,
-    /// Those of `#[derive(..)]`, and attributes, are taken to be about their item only.
+    /// Each with its package, as in `Links::packages`.
+    calls: Vec<(usize, MacroCallNodeId)>,
+    /// Derives and attributes on a struct, enum, union or trait.
     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
     /// Those in an impl or on it, which can give it more methods.
     in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
@@ -178,9 +241,12 @@ pub struct Impls<'a> {
     /// Those of traits of other packages.
     outside: ByType,
     places: HashMap<ImplNodeId, usize>,
+    /// The impls whose header can be about other types in another build, see [`Links::if_there`].
+    if_there: HashMap<ImplNodeId, Vec<IfThere>>,
     unread: Unread,
     functions: HashMap<FunctionNodeId, &'a FunctionNode>,
     methods: methods::Methods<'a>,
+    /// Of each package, as in `Links::packages`.
     in_code: InCode,
     /// Whether other packages can use this target.
     has_users: bool,
@@ -201,9 +267,11 @@ struct ByType {
 }
 
 impl ByType {
-    fn add(&mut self, def: &ImplDef) {
+    fn add(&mut self, def: &ImplDef, is_open: bool) {
         match &def.self_type {
-            Ty::Item(TypeKey::Own(id), _) if !matches!(id, OrdinaryTypeDefId::TypeAlias(_)) => {
+            Ty::Item(TypeKey::Own(id), _)
+                if !is_open && !matches!(id, OrdinaryTypeDefId::TypeAlias(_)) =>
+            {
                 self.of_item.entry(*id).or_default().push(def.key);
             }
             _ => self.more.push(def.key),
@@ -246,10 +314,6 @@ pub fn known_traits() -> Vec<(String, usize)> {
         .collect()
 }
 
-fn is_about_own(goal: &Goal) -> bool {
-    matches!(goal, Goal::Has(_, of_trait) if matches!(of_trait.key, TraitKey::Own(_)))
-}
-
 /// Whether `std` can have an impl for this type that is not listed. It does not know this package, and its impls for
 /// `dyn` are all there.
 fn can_be_std(ty: &Ty) -> bool {
@@ -282,6 +346,15 @@ fn def_id(node: &TypeDefNode) -> OrdinaryTypeDefId {
     }
 }
 
+fn node_id(id: OrdinaryTypeDefId) -> AnyNodeId {
+    match id {
+        OrdinaryTypeDefId::Struct(id) => id.into(),
+        OrdinaryTypeDefId::Enum(id) => id.into(),
+        OrdinaryTypeDefId::Union(id) => id.into(),
+        OrdinaryTypeDefId::TypeAlias(id) => id.into(),
+    }
+}
+
 impl<'a> Links<'a> {
     fn new(known: &'a known::Known) -> Self {
         Self {
@@ -293,13 +366,19 @@ impl<'a> Links<'a> {
             trait_nodes: HashMap::new(),
             impl_nodes: HashMap::new(),
             assoc_homes: HashMap::new(),
+            packages: HashMap::new(),
             by_script: HashSet::new(),
+            changed: HashMap::new(),
             types_outside: HashSet::new(),
             known,
         }
     }
 
-    fn add_nodes(&mut self, graph: &'a ParsedCodeGraph) {
+    fn add_nodes(&mut self, graph: &'a ParsedCodeGraph, package: usize) {
+        let types = graph.defined_types().iter().map(|node| node.any_id());
+        let own = types.chain(graph.traits().iter().map(|node| node.id.into()));
+        let own = own.chain(graph.impls().iter().map(|node| node.id.into()));
+        self.packages.extend(own.map(|id| (id, package)));
         for node in graph.traits() {
             for own in &node.assoc_types {
                 let home = (AssocHome::Trait, &own.name[..]);
@@ -325,6 +404,51 @@ impl<'a> Links<'a> {
             .extend(graph.traits().iter().map(|n| (n.id, n)));
         self.impl_nodes
             .extend(graph.impls().iter().map(|n| (n.id, n)));
+    }
+
+    /// Fills [`Links::changed`]: the items under the attributes of `graph`, and what is in them.
+    fn add_changed(&mut self, graph: &ParsedCodeGraph, trees: &[&ModuleTree]) {
+        let mut next = Vec::new();
+        for call in graph.macro_calls() {
+            if let (Some(on), CallOutcome::Gap(_)) = (call.place.attribute_on(), &call.outcome) {
+                next.push((on.as_any(), call.id));
+            }
+        }
+        if next.is_empty() {
+            return;
+        }
+        let mut inside: HashMap<AnyNodeId, Vec<AnyNodeId>> = HashMap::new();
+        for relation in trees.iter().flat_map(|tree| tree.tree_relations()) {
+            let (home, item) = match *relation.rel() {
+                SyntacticRelation::Contains { source, target } => {
+                    (source.as_any(), target.as_any())
+                }
+                SyntacticRelation::ResolvesToDefinition { source, target }
+                | SyntacticRelation::CustomPath { source, target } => {
+                    (source.into(), target.into())
+                }
+                SyntacticRelation::InitializerItem { source, target } => {
+                    (source.as_any(), target.as_any())
+                }
+                SyntacticRelation::ImplAssociatedItem { source, target } => {
+                    (source.into(), target.as_any())
+                }
+                SyntacticRelation::TraitAssociatedItem { source, target } => {
+                    (source.into(), target.as_any())
+                }
+                _ => continue,
+            };
+            inside.entry(home).or_default().push(item);
+        }
+        // Another target of the package can have marked an item without what this one has in it.
+        let mut seen = HashSet::new();
+        while let Some((item, call)) = next.pop() {
+            if seen.insert(item) {
+                self.changed.entry(item).or_insert(call);
+                let items = inside.get(&item).into_iter().flatten();
+                next.extend(items.map(|item| (*item, call)));
+            }
+        }
     }
 
     /// `x: Bytes` says that the name is that of a type, so a `use` of it brings no trait. Before edition 2021 it could
@@ -462,30 +586,25 @@ impl Others<'_, '_> {
 
     /// The traits that `use module::*` brings, and what else it can bring.
     fn add_traits_of(&self, module: ModuleNodeId, import: ImportNodeId, found: &mut TraitsHere) {
-        let exports = self
-            .members
-            .iter()
-            .filter_map(|member| member.exports.as_ref());
-        for exports in exports {
-            let names = exports.names.iter();
-            for export in names.filter(|export| export.module == module) {
-                match &export.to {
-                    ExportTo::Type(Importable::Item(PrimaryNodeId::Trait(id))) => {
-                        found.own.push(*id);
-                    }
-                    ExportTo::Outside(path) => found.outside.push((import, path.clone())),
-                    _ => {}
-                }
-            }
-            for (_, more) in exports.more.iter().filter(|(of, _)| *of == module) {
-                let path = match more {
-                    MoreNames::Glob(path) => path.clone(),
-                    MoreNames::Macro => Vec::new(),
-                };
-                found.globs.push((import, path));
-            }
+        let mut more = ModuleTraits::default();
+        for member in self.members {
+            member.add_traits_of(module, &mut more);
         }
+        found.own.extend(more.own);
+        let outside = more.outside.into_iter();
+        found.outside.extend(outside.map(|path| (import, path)));
+        let globs = more.globs.into_iter();
+        found.globs.extend(globs.map(|path| (import, path)));
     }
+}
+
+/// The traits that a module of the library offers, and the paths that can lead to more. A path is empty for a macro call that
+/// is not expanded.
+#[derive(Debug, Default)]
+pub struct ModuleTraits {
+    pub own: Vec<TraitNodeId>,
+    pub outside: Vec<Vec<String>>,
+    pub globs: Vec<Vec<String>>,
 }
 
 /// A package of the workspace, with the links of each target.
@@ -560,8 +679,12 @@ impl<'a> Member<'a> {
     }
 
     /// The impls that each target can use, in the order of the trees. `others` are the members that this one depends on, also
-    /// through others.
+    /// through others. What the standard library has is taken from the record that the package was read with. Without one,
+    /// ploke knows a part of that.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
+        if let Some(record) = self.record() {
+            return self.impls_with(others, record);
+        }
         let context = self.graph.crate_context.as_ref();
         let release = context.and_then(|context| context.release.as_deref());
         let doubt = match release {
@@ -576,7 +699,14 @@ impl<'a> Member<'a> {
         Ok(impls)
     }
 
-    /// The same, where `std` says what the standard library has. Without it, ploke knows a part of that.
+    /// What the package was read with.
+    fn record(&self) -> Option<&'a StdRecord> {
+        let graph: &'a ParsedCodeGraph = self.graph;
+        let std = graph.crate_context.as_ref()?.used_std.as_ref()?;
+        Some(&std.record)
+    }
+
+    /// The same, where `std` says what the standard library has.
     pub fn impls_with(
         &self,
         others: &[&Member<'a>],
@@ -609,8 +739,91 @@ impl<'a> Member<'a> {
         impls.collect()
     }
 
+    pub fn graph(&self) -> &'a ParsedCodeGraph {
+        self.graph
+    }
+
+    /// What the code of its library has that others can see, in a fixed order. rustc writes the same into the metadata of a
+    /// library, whose hash is that of the crate (`crate_hash` in rustc_middle/src/hir/map.rs): the impls in a body, the type
+    /// behind an `impl Trait` that a function returns, what a `const fn` computes, and what a macro makes. ploke has no answer
+    /// for the last three, so their code counts as it is written.
+    pub fn seen_in_code(&self) -> Result<Vec<String>, SynParserError> {
+        let Some(library) = self.library else {
+            return Ok(Vec::new());
+        };
+        let target = &self.targets[library];
+        let parts = [(self, target)];
+        let known = match self.record() {
+            Some(record) => &record.0,
+            None => known::known(),
+        };
+        let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], known)?;
+        impls.read_headers(&parts)?;
+        let mut seen = impls.in_code.describe();
+
+        let mut without = HashSet::new();
+        for tree in &target.scopes.trees {
+            without.extend(not_in_library(self.graph, tree));
+        }
+        let is_hidden = |header: &FnHeader, output: Option<OrdinaryTypeUseId>| {
+            let is_opaque = output.is_some_and(|id| impls.links.has_opaque(id.into()));
+            header.is_const || header.is_async || is_opaque
+        };
+        let functions = self.graph.functions().iter();
+        let functions = functions.filter(|node| is_hidden(&node.header, node.return_type));
+        let functions = functions.map(|node| (AnyNodeId::from(node.id), node.tracking_hash));
+        let of_impls = self.graph.impls().iter().flat_map(|node| &node.methods);
+        let of_traits = self.graph.traits().iter().flat_map(|node| &node.methods);
+        let methods = of_impls.chain(of_traits);
+        let methods = methods.filter(|node| is_hidden(&node.header, node.return_type));
+        let methods = methods.map(|node| (AnyNodeId::from(node.id), node.tracking_hash));
+        let macros = self.graph.macros().iter();
+        let macros = macros.map(|node| (AnyNodeId::from(node.id), node.tracking_hash));
+        let written = functions.chain(methods).chain(macros);
+        let written = written.filter(|(id, _)| !without.contains(id));
+        let mut written: Vec<_> = written
+            .map(|(id, hash)| format!("{} {hash:?}", id.uuid()))
+            .collect();
+        written.sort_unstable();
+        seen.extend(written);
+        Ok(seen)
+    }
+
+    /// The items of its traits and impls.
+    pub(super) fn parts(&self) -> impl Iterator<Item = AssocId> {
+        let impls = self.graph.impls().iter();
+        let impls = impls.map(|node| (&node.methods, &node.assoc_consts));
+        let traits = self.graph.traits().iter();
+        let traits = traits.map(|node| (&node.methods, &node.assoc_consts));
+        impls.chain(traits).flat_map(|(methods, consts)| {
+            let methods = methods.iter().map(|node| AssocId::Method(node.id));
+            methods.chain(consts.iter().map(|node| AssocId::Const(node.id)))
+        })
+    }
+
+    /// See [`ModuleTraits`]. Nothing if the module is in another package.
+    pub(super) fn add_traits_of(&self, module: ModuleNodeId, found: &mut ModuleTraits) {
+        let Some(exports) = &self.exports else {
+            return;
+        };
+        let names = exports.names.iter();
+        for export in names.filter(|export| export.module == module) {
+            match &export.to {
+                ExportTo::Type(Importable::Item(PrimaryNodeId::Trait(id))) => found.own.push(*id),
+                ExportTo::Outside(path) => found.outside.push(path.clone()),
+                _ => {}
+            }
+        }
+        for (_, more) in exports.more.iter().filter(|(of, _)| *of == module) {
+            found.globs.push(match more {
+                MoreNames::Glob(path) => path.clone(),
+                MoreNames::Macro => Vec::new(),
+            });
+        }
+    }
+
     /// What a name in another package can lead to.
-    fn items(&self) -> impl Iterator<Item = (Uuid, AnyNodeId)> {
+    pub(super) fn items(&self) -> impl Iterator<Item = (Uuid, AnyNodeId)> {
         let graph = self.graph;
         let trees = self.targets.iter().flat_map(|target| &target.scopes.trees);
         let modules = trees.flat_map(|tree| tree.modules().keys());
@@ -628,6 +841,16 @@ impl<'a> Member<'a> {
         let ids = ids.chain(graph.macros().iter().map(|node| node.id.into()));
         ids.map(|id| (id.uuid(), id))
     }
+}
+
+fn own_traits(goals: &[Goal]) -> impl Iterator<Item = TraitNodeId> {
+    goals.iter().filter_map(|goal| match goal {
+        Goal::Has(_, of) => match of.key {
+            TraitKey::Own(id) => Some(id),
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 impl<'a> Impls<'a> {
@@ -652,21 +875,35 @@ impl<'a> Impls<'a> {
             scopes.add(&target.scopes, &others);
             links.add_links(&target.report, &others)?;
             links.add_types_outside(target);
+            links.add_changed(member.graph, &target.scopes.trees);
             if !graphs
                 .iter()
                 .any(|graph| std::ptr::eq(*graph, member.graph))
             {
-                links.add_nodes(member.graph);
+                links.add_nodes(member.graph, graphs.len());
                 graphs.push(member.graph);
             }
         }
         let mut items: HashSet<AnyNodeId> = HashSet::new();
         let mut without: HashSet<AnyNodeId> = HashSet::new();
+        // The impls in files that no build has.
+        let mut off: HashSet<AnyNodeId> = HashSet::new();
         for (at, (member, target)) in parts.iter().enumerate() {
             for tree in &target.scopes.trees {
                 if at > 0 || !has_tests {
                     without.extend(not_in_library(member.graph, tree));
                 }
+                let modules = switched_off(member.graph, tree);
+                off.extend(tree.tree_relations().iter().filter_map(
+                    |relation| match relation.rel() {
+                        SyntacticRelation::Contains { source, target }
+                            if modules.contains(source) =>
+                        {
+                            Some(target.as_any())
+                        }
+                        _ => None,
+                    },
+                ));
                 let modules = tree.modules().keys();
                 let modules = modules.filter(|id| !without.contains(&AnyNodeId::from(**id)));
                 items.extend(modules.map(|id| AnyNodeId::from(*id)));
@@ -686,6 +923,7 @@ impl<'a> Impls<'a> {
             by_trait: HashMap::new(),
             outside: ByType::default(),
             places: HashMap::new(),
+            if_there: HashMap::new(),
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
@@ -704,10 +942,12 @@ impl<'a> Impls<'a> {
                 impls.methods.add_trait(node);
             }
         }
+        let mut off_impls = Vec::new();
         let nodes = graphs.iter().flat_map(|graph| graph.impls());
         for node in nodes.filter(|n| items.contains(&n.id.into())) {
             impls.methods.add_impl(node);
             let place = impls.links.in_impl(node)?;
+            let if_there = impls.links.if_there(node, &place);
             let mut assoc = HashMap::new();
             for given in &node.assoc_types {
                 let has_values = given
@@ -715,11 +955,14 @@ impl<'a> Impls<'a> {
                     .iter()
                     .any(|param| !matches!(param.kind, GenericParamKind::Lifetime { .. }));
                 if let (Some(id), false) = (given.type_id, has_values) {
+                    let place = impls.links.in_item(place.clone(), given.id);
                     assoc.insert(given.name.clone(), impls.links.lower(id, &place)?);
                 }
             }
+            let place = place.from_inside();
             let def = ImplDef {
                 key: ImplKey::Own(node.id),
+                lives: impls.links.lives_of_impl(node, &place)?,
                 params: own_args(&node.generic_params),
                 asks: impls.links.asked_in(&place)?,
                 self_type: place.self_type.expect("the type of the header"),
@@ -727,28 +970,42 @@ impl<'a> Impls<'a> {
                 is_negative: node.is_negative,
                 assoc,
             };
+            if off.contains(&node.id.into()) {
+                off_impls.push((node, def));
+                continue;
+            }
             if let Some(of_trait) = &def.of_trait {
                 let known = impls.links.known;
                 impls.methods.add_foreign(node, &of_trait.key, known);
             }
             impls.places.insert(node.id, impls.own.len());
+            if !if_there.is_empty() {
+                impls.if_there.insert(node.id, if_there);
+            }
             impls.index(&def);
             impls.own.push(def);
         }
 
-        for call in graphs.iter().flat_map(|graph| graph.macro_calls()) {
+        let calls = graphs.iter().enumerate();
+        let calls =
+            calls.flat_map(|(at, graph)| graph.macro_calls().iter().map(move |call| (at, call)));
+        for (package, call) in calls {
             if !matches!(call.outcome, CallOutcome::Gap(_)) || without.contains(&call.id.into()) {
                 continue;
             }
+            // A derive or an attribute can put any item beside its own, just as `name!` can. That is not counted yet: the programs
+            // in `KNOWN_HOLES` of `check-reach`.
             let owner = match call.place {
                 CallPlace::Items(owner) => owner,
                 CallPlace::Type { .. } => continue,
                 CallPlace::Derive { owner, on } | CallPlace::Attribute { owner, on, .. } => {
+                    // What the item says is in [`Links::changed`]. This is what there can be more of.
                     match on {
                         Some(AttributeInputId::Impl(id)) => {
                             impls.unread.in_impls.insert(id, call.id);
                             continue;
                         }
+                        // Impls that `Drop` and `Send` ask for, those of the trait, and fields
                         Some(
                             AttributeInputId::Struct(_)
                             | AttributeInputId::Enum(_)
@@ -759,9 +1016,31 @@ impl<'a> Impls<'a> {
                             impls.unread.on_items.entry(item).or_default().push(call.id);
                             continue;
                         }
-                        None | Some(AttributeInputId::Module(_)) => owner,
-                        // An attribute on a function or a method, such as `#[instrument]`
-                        Some(_) => continue,
+                        // The impl can get more items.
+                        Some(
+                            AttributeInputId::Method(_)
+                            | AttributeInputId::AssocConst(_)
+                            | AttributeInputId::AssocType(_),
+                        ) => {
+                            if let MacroCallOwner::Impl(id) = owner {
+                                impls.unread.in_impls.insert(id, call.id);
+                            }
+                            continue;
+                        }
+                        // Its parameters, what it gives and what it asks
+                        Some(AttributeInputId::Function(_))
+                        // What it stands for
+                        | Some(AttributeInputId::TypeAlias(_))
+                        // Its type. Nobody reads the value: `[u8; N]` is the same type as itself, and whether it is one with
+                        // another length is a doubt.
+                        | Some(AttributeInputId::Const(_) | AttributeInputId::Static(_))
+                        // Its names: `ModuleNames` and the scopes of `macro_rules!` do not link them. An `extern crate` is an
+                        // import too.
+                        | Some(AttributeInputId::Import(_) | AttributeInputId::Macro(_)) => continue,
+                        // Everything in it
+                        Some(AttributeInputId::Module(_))
+                        // An `extern` block, another macro call, or an item whose name occurs twice: no node, so no link
+                        | None => owner,
                     }
                 }
             };
@@ -772,27 +1051,68 @@ impl<'a> Impls<'a> {
             {
                 continue;
             } else if items.contains(&owner.into()) {
-                impls.unread.calls.push(call.id);
+                impls.unread.calls.push((package, call.id));
                 if let AnyNodeId::Impl(id) = owner.into() {
                     impls.unread.in_impls.insert(id, call.id);
                 }
             }
         }
+        for (node, def) in off_impls {
+            let has_unread = impls.unread.in_impls.contains_key(&node.id);
+            let ty = def.self_type.clone();
+            let is_there = |name: &str| {
+                let own = impls.own.iter();
+                let own = own.filter(|own| own.is_for_all_of(&ty, impls.links.known.sized()));
+                own.flat_map(|own| match own.key {
+                    ImplKey::Own(id) => Some(impls.links.impl_nodes[&id]),
+                    ImplKey::Std(_) => None,
+                })
+                .flat_map(methods::AssocNode::of_impl)
+                .any(|own| own.name() == name)
+            };
+            impls
+                .in_code
+                .add_switched_off(node, def, is_there, has_unread);
+        }
         Ok(impls)
     }
 
     fn index(&mut self, def: &ImplDef) {
+        // It can be about any type if the one that it names is not there.
+        let is_open = match def.key {
+            ImplKey::Own(id) => self.if_there.contains_key(&id),
+            ImplKey::Std(_) => false,
+        };
         match &def.of_trait {
-            Some(TraitRef {
-                key: TraitKey::Outside { .. },
-                ..
-            }) => self.outside.add(def),
+            Some(of_trait) if of_trait.key.is_unread() => self.outside.add(def, is_open),
             Some(of_trait) => {
                 let of_trait = self.by_trait.entry(of_trait.key.clone()).or_default();
-                of_trait.add(def);
+                of_trait.add(def, is_open);
             }
             None => {}
         }
+    }
+
+    /// The types in the header of `def` that are open in a question about `asked`. In a build where a type is there that this
+    /// is about, its name in the header is that type. Otherwise nobody knows what the name stands for.
+    fn not_there(&self, def: &ImplDef, asked: impl IntoIterator<Item = Ty>) -> Vec<IfThere> {
+        let named = match def.key {
+            ImplKey::Own(id) => self.if_there.get(&id),
+            ImplKey::Std(_) => None,
+        };
+        let Some(named) = named else {
+            return Vec::new();
+        };
+        let mut open = named.clone();
+        for ty in asked {
+            ty.any(&mut |part| {
+                if let Ty::Item(TypeKey::Own(own), _) = part {
+                    open.retain(|(id, _)| id != own);
+                }
+                false
+            });
+        }
+        open
     }
 
     fn def(&self, key: ImplKey) -> &ImplDef {
@@ -849,6 +1169,25 @@ impl<'a> Impls<'a> {
         of.can_be_of(&names, self.unread.in_impls.contains_key(&id))
     }
 
+    /// Whether `def` can be an impl of the auto trait `of_trait` for `ty` although its header does not say it: nobody has read
+    /// what its trait is, or its type is open. Rust allows an impl of an auto trait of another package only for a struct, enum or
+    /// union of the own package (E0321), and one of `Send` only with `unsafe` (E0200).
+    fn may_replace_parts(&self, def: &ImplDef, ty: &Ty, of_trait: &TraitRef) -> bool {
+        let (ImplKey::Own(id), Some(header)) = (def.key, &def.of_trait) else {
+            return false;
+        };
+        let is_unread = header.key.is_unread();
+        if !is_unread && !matches!(def.self_type, Ty::Open(_)) {
+            return false;
+        }
+        let (TraitKey::Std(asked), Ty::Item(TypeKey::Own(of), _)) = (&of_trait.key, ty) else {
+            return false;
+        };
+        let is_near = self.packages_of(id.into()) == self.packages_of((*of).into());
+        let asked = self.links.known.trait_of(*asked);
+        is_near && self.links.impl_nodes[&id].is_unsafe == asked.is_unsafe
+    }
+
     /// The types in the fields of a struct, enum or union.
     fn parts_of(&self, id: OrdinaryTypeDefId, args: &[Arg]) -> Result<Vec<Ty>, SynParserError> {
         let node = self.links.def(id)?;
@@ -864,7 +1203,7 @@ impl<'a> Impls<'a> {
         let is_open = self.links.by_script.contains(&id);
         let types = fields.into_iter().map(|field| {
             if is_open {
-                return Ok(Ty::Open(None));
+                return Ok(Ty::UNREAD);
             }
             let ty = self.links.lower(field.type_id, &place)?;
             Ok(ty.replace(&|leaf| ty::put_for(&own, args, &leaf)))
@@ -872,28 +1211,67 @@ impl<'a> Impls<'a> {
         types.collect()
     }
 
-    /// Why the package can have any impl that has no node. [`Self::hidden_impl`] has those with a header besides.
-    fn without_node(&self) -> Option<Doubt> {
-        let call = self.unread.calls.first();
-        let call = call.map(|call| Doubt::Macro(*call));
-        call.or_else(|| self.in_code.unread())
+    /// Why this package can have any impl that has no node. [`Self::hidden_impl`] has those with a header besides.
+    fn hidden_in(&self, package: usize) -> Option<Doubt> {
+        let call = self.macro_in(package);
+        call.or_else(|| self.in_code.unread_in(package))
     }
 
-    /// Why there can be a trait without a node that the code of `owner` has in scope.
+    fn macro_in(&self, package: usize) -> Option<Doubt> {
+        let mut calls = self.unread.calls.iter();
+        let call = calls.find(|(of, _)| *of == package);
+        call.map(|(_, call)| Doubt::Macro(*call))
+    }
+
+    /// Why there can be a trait without a node that the code of `owner` has in scope. One of another package is in scope only
+    /// by a name, and that has a doubt of its own.
     fn trait_without_node(&self, owner: CodeOwner) -> Option<Doubt> {
-        let call = self.unread.calls.first();
-        let call = call.map(|call| Doubt::Macro(*call));
+        let call = self.macro_in(0);
         call.or_else(|| self.in_code.unread_beside(owner))
     }
 
-    fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
-        let id = match id {
-            OrdinaryTypeDefId::Struct(id) => id.into(),
-            OrdinaryTypeDefId::Enum(id) => id.into(),
-            OrdinaryTypeDefId::Union(id) => id.into(),
-            OrdinaryTypeDefId::TypeAlias(id) => AnyNodeId::from(id),
+    fn packages(&self) -> std::ops::Range<usize> {
+        0..self.in_code.packages()
+    }
+
+    /// The packages that a type or trait can be of.
+    fn packages_of(&self, id: AnyNodeId) -> std::ops::Range<usize> {
+        match self.links.packages.get(&id) {
+            Some(own) => *own..*own + 1,
+            None => self.packages(),
+        }
+    }
+
+    /// The packages that can have an impl without a trait for the type `ours` of [`Self::ours_in`]. Rust allows it only in that
+    /// of the type.
+    fn packages_with(&self, ours: &Ty) -> Vec<usize> {
+        match ours {
+            Ty::Item(TypeKey::Own(id), _) => self.packages_of((*id).into()).collect(),
+            Ty::Object(goals) => {
+                let traits = own_traits(goals);
+                traits.flat_map(|id| self.packages_of(id.into())).collect()
+            }
+            Ty::Outside { .. } => self.packages().skip(1).collect(),
+            _ => self.packages().collect(),
+        }
+    }
+
+    /// The derives and attributes that can write such an impl: those on the type or trait itself.
+    fn macro_on(&self, ours: &Ty) -> Option<Doubt> {
+        let on_items = &self.unread.on_items;
+        let call = match ours {
+            Ty::Item(TypeKey::Own(id), _) => self.macros_on(*id).min(),
+            Ty::Object(goals) => {
+                let calls = own_traits(goals).filter_map(|id| on_items.get(&id.into()));
+                calls.flatten().copied().min()
+            }
+            _ => on_items.values().flatten().copied().min(),
         };
-        let own = self.unread.on_items.get(&id);
+        call.map(Doubt::Macro)
+    }
+
+    fn macros_on(&self, id: OrdinaryTypeDefId) -> impl Iterator<Item = MacroCallNodeId> {
+        let own = self.unread.on_items.get(&node_id(id));
         own.into_iter().flatten().copied()
     }
 
@@ -910,14 +1288,22 @@ impl<'a> Impls<'a> {
                 let known = self.links.known;
                 return Ok(known.default_of(id, &of_trait.args, subject, name));
             }
-            TraitKey::Outside { .. } => return Ok(None),
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(None),
         };
         let node = self.links.trait_node(id)?;
         let given = node.assoc_types.iter().find(|own| own.name == name);
+        let place = self.links.in_trait(id)?;
+        let place = match given {
+            Some(given) => self.links.in_item(place, given.id),
+            None => place,
+        };
+        if let Some(made) = place.made_type() {
+            return Ok(Some(made));
+        }
         let Some(default) = given.and_then(|own| own.type_id) else {
             return Ok(None);
         };
-        let ty = self.links.lower(default, &self.links.in_trait(id)?)?;
+        let ty = self.links.lower(default, &place)?;
         let put = self.links.trait_values(id, &of_trait.args, subject)?;
         Ok(Some(ty.replace(&put)))
     }
@@ -948,25 +1334,31 @@ impl<'a> Impls<'a> {
         Ok(all)
     }
 
-    /// Why the package itself can have an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package
-    /// of the trait or of a type in the header. `Vec<Lamp>` is not such a type.
+    /// Why there can be an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package of the trait or
+    /// of a type in the header. `Vec<Lamp>` is not such a type.
     fn hidden_impl(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Option<Doubt> {
-        let doubt = self.without_node();
-        let doubt = doubt.or_else(|| self.impl_in_code(ty, of_trait))?;
         let is_function = self.links.known.is_function_trait(&of_trait.key);
         let args = of_trait.args.iter().filter_map(|arg| match arg {
             Arg::Type(ty) if !is_function => Some(ty),
             _ => None,
         });
-        let is_own = |part: &Ty| match self.without_wrappers(part) {
-            Ty::Item(TypeKey::Own(_), _) => true,
-            Ty::Var(var) => !numbers.contains_key(var),
-            Ty::Object(goals) => goals.iter().any(is_about_own),
-            _ => false,
+        let of_part = |part: &Ty| match self.without_wrappers(part) {
+            part @ (Ty::Item(TypeKey::Own(_), _) | Ty::Object(_)) => self.packages_with(part),
+            Ty::Var(var) if !numbers.contains_key(var) => self.packages().collect(),
+            _ => Vec::new(),
         };
-        let can_be =
-            matches!(of_trait.key, TraitKey::Own(_)) || std::iter::once(ty).chain(args).any(is_own);
-        can_be.then_some(doubt)
+        let of_key = match of_trait.key {
+            TraitKey::Own(id) => self.packages_of(id.into()),
+            _ => 0..0,
+        };
+        let parts = std::iter::once(ty).chain(args).flat_map(of_part);
+        let packages: Vec<_> = of_key.chain(parts).collect();
+        if packages.is_empty() {
+            return None;
+        }
+        let mut packages = packages.into_iter();
+        let hidden = packages.find_map(|package| self.hidden_in(package));
+        hidden.or_else(|| self.impl_in_code(ty, of_trait))
     }
 
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
@@ -1011,7 +1403,7 @@ impl<'a> Impls<'a> {
         });
         let is_deref = self.links.known.is_deref(&of_trait.key);
         let is_own_trait = matches!(of_trait.key, TraitKey::Own(_));
-        if let TraitKey::Outside { .. } = of_trait.key {
+        if of_trait.key.is_unread() {
             add(Doubt::ForeignTrait(of_trait.key.clone()));
         }
         for part in std::iter::once(ty).chain(args.clone()) {
@@ -1130,7 +1522,7 @@ impl<'a> Impls<'a> {
         let id = match id {
             Some(OpenId::Written(id)) => id,
             Some(OpenId::Std(id)) => return self.links.known.gap(id).clone(),
-            Some(OpenId::Code(_) | OpenId::Unread) | None => return Gap::Form,
+            Some(OpenId::Code(_) | OpenId::Unread | OpenId::Macro(_)) | None => return Gap::Form,
         };
         if let Some(missed) = self.links.unlinked.get(&id) {
             return Gap::Name(missed.path.join("::"), missed.cause.label().to_string());
@@ -1143,8 +1535,13 @@ impl<'a> Impls<'a> {
 
     /// The kind of a doubt, with the name that it is about.
     pub fn reason(&self, doubt: &Doubt) -> String {
+        let missed_trait = |id: &Option<AnyTypeId>| {
+            let missed = id.and_then(|id| self.links.unlinked.get(&id));
+            missed.map(|of| (of.path.join("::"), of.cause.label(), &of.outside))
+        };
         match doubt {
             Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
+            Doubt::Type(Some(OpenId::Macro(_))) => "macro call".to_string(),
             Doubt::Type(Some(id)) if self.links.is_by_script_at(Some(*id)) => {
                 "type that the build script decides".to_string()
             }
@@ -1152,12 +1549,16 @@ impl<'a> Impls<'a> {
             Doubt::Consts(..) => "constants".to_string(),
             Doubt::Paths(a, b) if b.is_empty() => format!("which type? {}", a.join("::")),
             Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
-            Doubt::ForeignTrait(TraitKey::Outside { path, id }) if path.is_empty() => {
-                let missed = id.and_then(|id| self.links.unlinked.get(&id));
-                let missed = missed.map(|of| (of.path.join("::"), of.cause.label(), &of.outside));
-                format!("trait without one path: {missed:?}")
+            Doubt::ForeignTrait(TraitKey::Unnamed(id)) => {
+                format!("trait without one path: {:?}", missed_trait(id))
             }
-            Doubt::ForeignTrait(TraitKey::Outside { path, .. }) => {
+            Doubt::Unnamed(id) => {
+                format!(
+                    "methods of a trait without one path: {:?}",
+                    missed_trait(id)
+                )
+            }
+            Doubt::ForeignTrait(TraitKey::Outside { path }) => {
                 format!("trait {}", path.join("::"))
             }
             Doubt::ForeignTrait(_) => "default in a trait of std".to_string(),
@@ -1172,9 +1573,13 @@ impl<'a> Impls<'a> {
             Doubt::Hidden(_) => "what is behind `impl Trait`".to_string(),
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl or trait inside of code has `{name}`"),
+            Doubt::Within(Within::SwitchedOff(_)) => {
+                "an impl is in a file that is switched off".to_string()
+            }
             Doubt::Within(_) => "an impl can be inside of code".to_string(),
             Doubt::TooDeep => "too deep".to_string(),
             Doubt::Circle => "a circle of open types".to_string(),
+            Doubt::Lifetimes => "for every lifetime?".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
             Doubt::Dropped(_) => "what is dropped is not in the type".to_string(),
             Doubt::Signature(item) => {
@@ -1220,6 +1625,7 @@ impl<'a> Impls<'a> {
         TraitRef {
             key: TraitKey::Own(id),
             args,
+            lives: lives::Lives::NONE,
         }
     }
 
@@ -1231,6 +1637,7 @@ impl<'a> Impls<'a> {
         Some(TraitRef {
             key: TraitKey::Std(id),
             args: self.links.known.trait_args(id, args, subject),
+            lives: lives::Lives::NONE,
         })
     }
 
@@ -1390,6 +1797,8 @@ impl<'a> Impls<'a> {
             solver.of_vars = goals.map(open).collect();
         }
 
+        let not_there = self.not_there(def, [solver.resolve(&open)]);
+        let def = &*def.opened(&not_there);
         let values = solver.with_vars(def);
         let put = |leaf: ty::Leaf<'_>| match leaf {
             ty::Leaf::Param(key) => values.get(key).cloned(),

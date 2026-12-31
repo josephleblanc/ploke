@@ -1,9 +1,7 @@
 //! Links from code to the items of other packages: from the paths in `body` to `body_outside`.
 
 use super::*;
-use crate::schema::body_uses::{
-    GapCause, Limit, METHOD_CALL, Meant, STANDARD_LIBRARY, TARGET_TABLES,
-};
+use crate::schema::body_uses::{GapCause, Limit, METHOD_CALL, Meant, TARGET_TABLES, is_of_std};
 use std::collections::HashSet;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::resolve::impls::{is_beside_type, is_in_std_trait, items_of_std_traits};
@@ -200,7 +198,7 @@ fn names_of(one: &Use) -> Result<Vec<String>, TransformError> {
 }
 
 /// Whether nothing can have the name at this path. Then another meaning of the same use is the right one.
-fn is_nowhere(gap: &Gap) -> bool {
+pub(super) fn is_nowhere(gap: &Gap) -> bool {
     match gap {
         Gap::NotExported(_) | Gap::OtherKind(_) => true,
         // A type gets the name from a trait. A trait has it or not.
@@ -310,6 +308,7 @@ pub(super) fn link_code(
     let column = |name: &str| table.val_index(name);
     let (links_at, outside_at) = (column(schema.links())?, column(schema.outside())?);
     let (gaps_at, kind_at) = (column(schema.gaps())?, column(schema.owner_kind())?);
+    let members_at = column(schema.in_members())?;
     let mut open = OpenCode::default();
     // Code names the same item again and again
     let mut known: HashMap<(String, Vec<String>), Result<Uuid, Gap>> = HashMap::new();
@@ -322,7 +321,11 @@ pub(super) fn link_code(
         let mut targets = BTreeSet::new();
         // The uses with a list of meanings, of which one is there
         let own = read_uses(&vals[links_at])?;
-        let own = own.iter().filter(|one| one.is_one_of);
+        let in_members = read_uses(&vals[members_at])?;
+        for one in &in_members {
+            targets.insert(first_id(std::slice::from_ref(one.to))?);
+        }
+        let own = own.iter().chain(&in_members).filter(|one| one.is_one_of);
         let mut found: HashSet<_> = own
             .flat_map(|one| one.places.iter().map(|place| (one.kind, place)))
             .collect();
@@ -343,7 +346,7 @@ pub(super) fn link_code(
             let names = has_it.clone().find_map(|at| in_types.get(&at));
             let is_glob = names.is_some_and(|names| path.ends_with(names));
             let is_of_type = names.is_some() && (!is_glob || in_built_in(&path).is_some());
-            if STANDARD_LIBRARY.contains(&&path[0][..]) {
+            if is_of_std(&path) {
                 ends.push((None, is_of_type));
                 continue;
             }
@@ -428,11 +431,6 @@ pub(super) fn link_code(
             }
         }
         open.add_outside(owner, &gaps, &outside)?;
-        let lists = [links, in_std, gaps, unmeant];
-        if lists.iter().all(Vec::is_empty) {
-            continue;
-        }
-
         let owner = uuid_value(owner);
         for target in targets {
             let row = vec![
@@ -442,6 +440,10 @@ pub(super) fn link_code(
                 vals[kind_at].clone(),
             ];
             add(BodyOutsideUserSchema::SCHEMA.relation, row, 3);
+        }
+        let lists = [links, in_std, gaps, unmeant];
+        if lists.iter().all(Vec::is_empty) {
+            continue;
         }
         let row = [vec![owner], lists.map(DataValue::List).to_vec()].concat();
 

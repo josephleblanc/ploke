@@ -10,6 +10,7 @@ fn main() {
     for dir in [
         "src",
         "../syn_parser/src",
+        "../ploke-mbe/src",
         "../../ploke-core/src",
         "../../../proc_macros/syn_parser",
         "../../../Cargo.lock",

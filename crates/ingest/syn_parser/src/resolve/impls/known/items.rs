@@ -22,7 +22,8 @@ impl StdRecord {
         for (def, items) in known.impls.iter().zip(known.items.iter()) {
             let of_trait = def.of_trait.as_ref().map(|of| match &of.key {
                 TraitKey::Std(id) => last(&self.0.trait_of(*id).path),
-                TraitKey::Outside { path, .. } => path.last().cloned().unwrap_or_default(),
+                TraitKey::Outside { path } => path.last().cloned().unwrap_or_default(),
+                TraitKey::Unnamed(_) => "?".to_string(),
                 TraitKey::Own(_) => unreachable!("a record has no items of a package"),
             });
             let of_trait = of_trait.map(|name| {

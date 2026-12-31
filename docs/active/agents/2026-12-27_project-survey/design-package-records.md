@@ -244,6 +244,31 @@ For 4 there is a cheap test that needs no rustc: `calls` in a full index asks th
 
 **What I am least sure of:** how many names of other packages are found once they are followed; macros that make items (921 calls) sit in 76 packages, and `cozo` is one of them; and rule 3 of section 4, for which I have no count.
 
+### Where the time goes, and what can be kept (measured 2026-12-31, nothing of it built)
+
+All 927 records of a full run over ploke (`count-calls --packages`), one after the other, release build, 4 cores:
+
+| Step | Seconds |
+|---|---|
+| Reading the packages (870 of the 927; the others have only macros) and expanding their macros | 81.3 |
+| Making the records out of the graphs | 13.0 |
+| Looking up what each package can reach | 1.0 |
+| Writing the records as bytes, 47 MB | 0.65 |
+| Loading them from the bytes | 0.02 |
+| Not measured | about 6 |
+
+It is spread widely: the 20 slowest packages take 23 s, the 100 slowest 49 s. Some are read twice, because they are built with different features or in two versions (`chrono-tz` 3.2 and 2.9 s).
+
+**What a record depends on.** If all of these are the same, the record is:
+- the package: name, version and checksum from the lock file, or for a path the content of its files
+- the features and the `cfg`s that are on, and the target
+- the release of the compiler, as `std` and `cfg(version(..))` depend on it
+- what its build script has printed (`cfg`s) and the files that it has written
+- the records of the packages below it, by their own sums (section 4 has the finer rule: only the names in them)
+- the form of the records and the state of the reader, as another reader finds more
+
+For downloaded packages only the last one changes while somebody works on their own code. So a second run would have to make those of ploke's own packages alone. The numbers of packages in a record are its own (`Record::from_bytes` puts in those of the run), so a file does not depend on the order in which packages were read.
+
 ## Found on the way
 
 - **`tokio` with the feature `fs` cannot be read as a package of its own** (`resolve_types_and_bodies`): "multiple type candidates for `JoinHandle`". `src/fs/file.rs` has `use super::mocks::JoinHandle;` under `cfg(test)` and `use crate::blocking::JoinHandle;` under `cfg(not(test))`. Both are kept for a package with tests. Without tests it is read. The same pair in a project of a user would stop its index, so this is a fault and not only a gap. It is in the lane of `calls`.

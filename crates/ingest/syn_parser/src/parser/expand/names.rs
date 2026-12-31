@@ -20,15 +20,6 @@ use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
 
-/// Packages from crates.io that `std` is made of depend on these. Each has only `pub use core::*;`, or the same of `alloc`.
-fn standard_as(package: &str) -> Option<&'static str> {
-    match package {
-        "rustc-std-workspace-core" => Some("core"),
-        "rustc-std-workspace-alloc" => Some("alloc"),
-        _ => None,
-    }
-}
-
 /// The number of a target of the package. Each target is a crate of its own.
 pub(crate) type Target = usize;
 
@@ -583,6 +574,7 @@ struct Dependency {
     spec: DependencySpec,
     asked: AskedFeatures,
     is_renamed: bool,
+    there: Builds,
     /// Without tests, and in them.
     found: [OnceLock<Result<Number, Elsewhere>>; 2],
 }
@@ -595,6 +587,8 @@ pub(crate) struct Names {
     as_dependency: Option<AsDependency>,
     targets: Vec<HashMap<Vec<String>, Contents>>,
     library: Option<(String, Target)>,
+    /// Whether each target is the library or a program.
+    are_products: Vec<bool>,
     /// Whether names lead to other packages. Not while a dependency is read by itself.
     asks_others: bool,
     /// Of a dependency: the calls that are not expanded, since their macro is of another package or not known.
@@ -642,10 +636,14 @@ impl Names {
         let dev = dev.filter(|_| as_dependency.is_none());
         let mut dependencies: BTreeMap<String, Dependency> = BTreeMap::new();
         for (name, spec) in normal.chain(dev) {
+            let there = package.builds_with(name);
             let more = asked_of(package, name, spec);
             match dependencies.entry(name.replace('-', "_")) {
                 // The same package for tests, too
                 Place::Occupied(mut known) => {
+                    let own = &mut known.get_mut().there;
+                    own.normal |= there.normal;
+                    own.test |= there.test;
                     if let AskedFeatures::These { names, default } = &mut known.get_mut().asked
                         && let AskedFeatures::These {
                             names: more,
@@ -662,6 +660,7 @@ impl Names {
                         spec: spec.clone(),
                         asked: more,
                         is_renamed: spec.package().is_some(),
+                        there,
                         found: Default::default(),
                     });
                 }
@@ -677,6 +676,9 @@ impl Names {
             folder: package.root_path.clone(),
             as_dependency,
             targets: package.targets.iter().map(|_| HashMap::new()).collect(),
+            are_products: (package.targets.iter())
+                .map(|target| target.kind.is_product())
+                .collect(),
             library,
             asks_others,
             outside: Vec::new(),
@@ -1046,13 +1048,9 @@ impl Names {
             let part = packages.part(self.as_dependency.as_ref(), &self.folder, in_tests);
             packages.find(package, spec, &dependency.asked, (&dependent, part))
         });
-        let is_listed = dependency.spec.path().is_none() && dependency.spec.git().is_none();
         match found {
             Ok(number) => Way::Package(*number, Vec::new()),
-            Err(why) => Way::Closed(match standard_as(&dependency.package) {
-                Some(name) if is_listed => Elsewhere::Standard(name.to_string()),
-                _ => why.clone(),
-            }),
+            Err(why) => Way::Closed(why.clone()),
         }
     }
 }
@@ -1464,6 +1462,19 @@ impl<'a> Search<'a> {
         }
     }
 
+    /// Whether the code that asks has this dependency.
+    fn has_dependency(&self, dependency: &Dependency) -> bool {
+        let Builds { normal, test } = self.builds;
+        let there = dependency.there;
+        match self.names.are_products[self.target] {
+            // A file under `#![cfg(..)]` can be in no build, and names what its build would have.
+            _ if !normal && !test => true,
+            true if normal => there.normal,
+            // Tests, examples and benchmarks have what is for tests.
+            _ => there.test,
+        }
+    }
+
     /// The library of this package, or another one from the manifest.
     fn listed(&self, name: &str) -> Option<Way> {
         if let Some((library, target)) = &self.names.library
@@ -1472,11 +1483,17 @@ impl<'a> Search<'a> {
             return Some(Way::Module(Module::root(*target)));
         }
         let dependencies = &self.names.dependencies;
-        if let Some(dependency) = dependencies.get(name) {
+        let of_name = dependencies.get(name);
+        let of_name = |is_there: bool| of_name.filter(|own| self.has_dependency(own) == is_there);
+        if let Some(dependency) = of_name(true) {
             return Some(self.names.way_to(dependency, self.packages, self.builds));
         }
         if BUILT_IN.contains(&name) {
             return Some(Way::Closed(Elsewhere::Standard(name.to_string())));
+        }
+        // What names one that is not there is in no build, such as an example with `required-features`.
+        if let Some(dependency) = of_name(false) {
+            return Some(self.names.way_to(dependency, self.packages, self.builds));
         }
         // A library can have another name than its package.
         let mut others = dependencies.values().filter(|other| !other.is_renamed);

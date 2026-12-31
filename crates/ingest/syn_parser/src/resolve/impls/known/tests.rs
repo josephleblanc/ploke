@@ -13,13 +13,12 @@ use super::super::{
     solve::Solver,
     ty::{Arg, Const, PackageId, TypeKey},
 };
-use super::{Home, KnownType, Record, Unfit, file::FORM};
+use super::{Home, KnownType, Record, Unfit, file::READER, known};
 use crate::{
     parser::{
         graph::GraphAccess,
         std_source::{
             LINKED, StdSource, StdVersion,
-            md5::md5,
             tests::{small, whole},
         },
     },
@@ -27,8 +26,9 @@ use crate::{
 };
 
 mod given;
+mod in_folder;
 mod packages;
-mod whole;
+pub(in crate::resolve) mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&[
@@ -478,22 +478,67 @@ fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
     });
 }
 
-/// If this fails, the record has another content or form than before. Then files that were made before must not be used any
-/// more: put the new sum into `FORM` in `file.rs`. The text of `stored.rs` is in it because the small source does not have
-/// each kind of type.
 #[test]
-fn a_record_of_another_form_has_another_name() {
-    let mut all = include_bytes!("stored.rs").to_vec();
-    all.extend(
-        SMALL
-            .0
-            .std()
-            .to_bytes(PackageId::STD)
-            .expect("only items of `std`")
-            .0,
+fn a_record_that_other_code_has_made_is_not_used() {
+    let (folder, source) = small_source();
+    let cache = folder.path().join("cache");
+    let version = StdVersion {
+        release: "1.2.3".to_string(),
+        commit: "abc".to_string(),
+        target: "x86".to_string(),
+    };
+    let load = || StdRecord::load(&cache, &version).expect("a folder");
+    let make = || StdRecord::load_or_make(&cache, &version, || Ok(source.clone()));
+    assert!(make().is_ok() && load().is_ok());
+
+    let [own, other] = [READER, "0123456789abcdef"].map(|code| version.file_by(&cache, code));
+    assert_ne!(own, other);
+    std::fs::rename(&own, &other).expect("the file has the name of its code");
+    assert!(matches!(load(), Err(Unfit::Missing)));
+    assert!(make().is_ok() && load().is_ok());
+    assert!(own.exists() && other.exists());
+
+    // The same if a file has the name of this code, and its first lines say that another one has made it.
+    let text = std::fs::read(&own).expect("the file");
+    let [head, wrong] = [READER, "0123456789abcdef"].map(|code| version.head_by(code));
+    let rest = text.strip_prefix(head.as_bytes()).expect("the first lines");
+    std::fs::write(&own, [wrong.as_bytes(), rest].concat()).expect("the file");
+    assert!(matches!(load(), Err(Unfit::Other(_))));
+}
+
+#[test]
+fn a_variant_is_found_by_its_type_and_by_a_name_of_its_own() {
+    let found = |path: &str| {
+        let path: Vec<_> = path.split("::").map(str::to_string).collect();
+        let found = SMALL.0.variant_at(&path);
+        found.map(|(of, name)| format!("{} {name}", of.path))
+    };
+    let some = Some("option::Option Some".to_string());
+    assert_eq!(found("std::option::Option::Some"), some);
+    assert_eq!(found("core::option::Option::Some"), some);
+    assert_eq!(found("std::prelude::v1::Some"), some);
+    assert_eq!(found("std::option::Option::is_some"), None);
+    assert_eq!(found("std::option::Option"), None);
+    // `thin-vec` has a path of one name, and is read without a record
+    assert_eq!(
+        known()
+            .variant_at(&["std".to_string()])
+            .map(|(_, name)| name),
+        None
     );
-    let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
-    assert_eq!(FORM, sum);
+}
+
+/// `std::collections` still has `Bound` from the time before it moved to `std::ops`.
+#[test]
+fn an_item_is_called_by_the_public_path_next_to_its_definition() {
+    let found = |path: &str| {
+        let path: Vec<_> = path.split("::").map(str::to_string).collect();
+        SMALL.0.type_at(&path).map(|of| of.path.clone())
+    };
+    let range = Some("ops::Range".to_string());
+    assert_eq!(found("std::ops::Range"), range);
+    assert_eq!(found("std::collections::Range"), range);
+    assert_eq!(found("core::ops::Range"), range);
 }
 
 #[test]
@@ -527,7 +572,7 @@ fn a_file_that_does_not_fit_is_not_used() {
     assert!(again.is_ok());
 
     // One bit, a part that is missing, and the file of another version under this name
-    let path = cache.join(format!("1.2.3-abc-x86-{FORM}"));
+    let path = cache.join(format!("1.2.3-abc-x86-{READER}"));
     let good = std::fs::read(&path).expect("the file");
     let mut changed = good.clone();
     *changed.last_mut().expect("a byte") ^= 1;
@@ -848,5 +893,34 @@ fn a_gap_in_a_record_has_its_cause() {
         assert_eq!(b.1, "name NoSuch (not found)");
         assert_eq!(b.1, c.1);
         assert_ne!(b.0, c.0);
+    });
+}
+
+/// `x[i]` where nobody has read an impl. A conversion of `i` could make it fit that one, and rustc converts a struct only if
+/// it has `CoerceUnsized`, so for `std::range::Range` the way goes on to the slice.
+#[test]
+fn an_index_that_is_never_converted_does_not_fit_an_unread_impl() {
+    let library = "fn hides() { http::make!(Lamp); }";
+    let types = [
+        "&'static [u8]",
+        "std::ops::Range<usize>",
+        "std::range::Range<usize>",
+        "Box<u8>",
+        "&'static u8",
+    ];
+    with_types("2021", library, &types, |impls, types| {
+        let site = impls.functions.values().find(|node| node.name == "ask0");
+        let site = impls.site(CodeOwner::Function(site.expect("the question").id));
+        let site = site.expect("a site");
+        let ends = types[1..].iter().map(|at| {
+            let end = impls.index_step(&site, &types[0], (at, &[]));
+            match end.expect("an answer") {
+                Ok(end) => impls.text(&end),
+                Err(gaps) => gaps.iter().map(|gap| impls.reason(gap)).collect(),
+            }
+        });
+        let unread = "an impl can be inside of code";
+        let ends: Vec<_> = ends.collect();
+        assert_eq!(ends, ["[u8]", "[u8]", unread, unread]);
     });
 }

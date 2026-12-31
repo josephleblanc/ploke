@@ -70,6 +70,7 @@ impl Text<'_> {
                 is_unsafe,
                 is_variadic,
                 abi,
+                lives: _,
             } => {
                 let start = if *is_unsafe { "unsafe " } else { "" };
                 let abi = abi.iter().map(|abi| format!("extern \"{abi}\" "));
@@ -150,7 +151,8 @@ impl Text<'_> {
         match key {
             TraitKey::Own(id) => (self.own)((*id).into()),
             TraitKey::Std(id) => self.known.trait_of(*id).home_path(),
-            TraitKey::Outside { path, .. } => path.join("::"),
+            TraitKey::Outside { path } => path.join("::"),
+            TraitKey::Unnamed(_) => "?".to_string(),
         }
     }
 

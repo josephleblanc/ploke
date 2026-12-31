@@ -59,6 +59,8 @@ pub struct Names<'i, 'a> {
     pub impls: &'i Impls<'a>,
     /// The full path of each type of the package.
     pub types: HashMap<AnyNodeId, String>,
+    /// Those of other members of the workspace, each with its crate.
+    pub elsewhere: HashMap<AnyNodeId, String>,
     params: HashMap<GenericParamNodeId, String>,
 }
 
@@ -105,6 +107,7 @@ impl<'i, 'a> Names<'i, 'a> {
         Self {
             impls,
             types: types.collect(),
+            elsewhere: HashMap::new(),
             params,
         }
     }
@@ -159,6 +162,9 @@ impl<'i, 'a> Names<'i, 'a> {
                             OrdinaryTypeDefId::Union(id) => id.into(),
                             OrdinaryTypeDefId::TypeAlias(id) => id.into(),
                         };
+                        if let Some(name) = self.elsewhere.get(&id) {
+                            return Shape::Outside(name.clone(), self.args(args));
+                        }
                         self.types
                             .get(&id)
                             .cloned()

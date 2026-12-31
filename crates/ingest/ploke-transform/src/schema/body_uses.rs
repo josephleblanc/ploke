@@ -18,9 +18,30 @@ define_schema!(BodySchema {
     links: "[(String, String, Uuid, [[Int; 2]])]",
     // The same for what is in other packages, by its full path as in `outside_name`. `body_outside` says where it is.
     outside: "[(String, String, [String], [[Int; 2]])]",
+    // As `links`, for items of other members of the workspace that were found by types: `glow` in `make().glow()`, where
+    // `make` is of the other member. A path never leads here. See `typed_with`.
+    in_members: "[(String, String, Uuid, [[Int; 2]])]",
     // Where more can be meant than that: the kind of use, the cause (`GapCause`), more about it, the path as it is written,
     // and the places.
     gaps: "[(String, String, String?, String, [[Int; 2]])]",
+});
+
+// What the code of other packages can see of a package: the fingerprint of all its rows but those about its own code.
+define_schema!(SignaturesSchema {
+    "signatures" keyed_by [namespace],
+    namespace: "Uuid",
+    signatures_hash: "Uuid",
+});
+
+// The packages whose signatures say what types are in the code of `namespace`, with their `signatures_hash` at that time. If one of
+// them has others by now or is gone, no answer that comes from a type is known until the package is read again: a method
+// that returns another type leads to another method. Only `code_uses` in `ploke-db` reads `body`, and does that.
+define_schema!(TypedWithSchema {
+    "typed_with" keyed_by [namespace, package_id],
+    namespace: "Uuid",
+    package_id: "Uuid",
+    // Nil if they were not known when the package was stored. No package has that.
+    signatures_hash: "Uuid",
 });
 
 // The way back from the links in `body`.
@@ -31,8 +52,8 @@ define_schema!(BodyUserSchema {
     owner_kind: "String",
 });
 
-// Where the paths in `body.outside` lead. Made when packages are linked. Each path that does not start with a name in
-// `STANDARD_LIBRARY` is in one of the four lists, by its position in `body.outside`. One that is in none was never looked up.
+// Where the paths in `body.outside` lead. Made when packages are linked. Each path but those of `is_of_std` is in one of the
+// four lists, by its position in `body.outside`. One that is in none was never looked up.
 
 define_schema!(BodyOutsideSchema {
     "body_outside",
@@ -145,6 +166,12 @@ impl GapCause {
 /// The packages of the standard library.
 pub const STANDARD_LIBRARY: [&str; 3] = ["std", "core", "alloc"];
 
+/// Whether `path` in `body.outside` is an item of the standard library. `std::io::*::read` is one of what the module brings in,
+/// so it is looked up like a path into another package.
+pub fn is_of_std(path: &[String]) -> bool {
+    STANDARD_LIBRARY.contains(&&path[0][..]) && !path.iter().any(|name| name == "*")
+}
+
 stored_names! {
     /// How an item is meant that code names.
     Meant {
@@ -216,5 +243,7 @@ pub(super) fn create_body_tables(db: &Db<MemStorage>) -> Result<(), TransformErr
     BodyOutsideUserSchema::create_and_insert_schema(db)?;
     OpenCodeAtSchema::create_and_insert_schema(db)?;
     OpenCodeTotalSchema::create_and_insert_schema(db)?;
+    SignaturesSchema::create_and_insert_schema(db)?;
+    TypedWithSchema::create_and_insert_schema(db)?;
     ExportedMemberSchema::create_and_insert_schema(db)
 }

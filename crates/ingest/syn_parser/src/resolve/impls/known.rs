@@ -14,6 +14,7 @@ use quote::ToTokens;
 
 use super::{
     ImplDef, ImplKey, Missing,
+    lives::Lives,
     ty::{
         Arg, AssocOf, Const, Goal, Leaf, PackageId, ParamKey, StdId, TraitKey, TraitRef, Ty,
         TypeKey,
@@ -29,7 +30,7 @@ mod names;
 mod packages;
 mod stored;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 mod tree;
 
 pub use file::Unfit;
@@ -259,6 +260,8 @@ pub(super) struct KnownTrait {
     /// Types for which `x.name()` does not find its methods before edition 2021 or 2024.
     hidden_for: Vec<String>,
     pub(super) is_auto: bool,
+    /// An impl of it needs `unsafe`.
+    pub(super) is_unsafe: bool,
     /// Types of `std` have it that the file does not name.
     is_partial: bool,
     /// The compiler has impls of it that are written nowhere, also for types of other packages.
@@ -458,14 +461,10 @@ pub fn is_in_std_trait(path: &[String], name: &str) -> Option<bool> {
 /// not know which traits it has.
 pub fn items_of_std_traits(module: &[String], name: &str) -> Option<Vec<Vec<String>>> {
     let known = known();
-    let traits = match module {
-        // The last one has all that the others have.
-        [_, prelude, _] if prelude == "prelude" => known.prelude_traits(Edition::E2024),
-        _ => match known.traits_in(module) {
-            (traits, unread) if unread.is_empty() => traits,
-            _ => return None,
-        },
-    };
+    let (traits, unread) = known.traits_in(module);
+    if !unread.is_empty() {
+        return None;
+    }
     let ids = traits.into_iter().filter_map(|key| match key {
         TraitKey::Std(id) => Some(id),
         _ => None,
@@ -793,6 +792,7 @@ impl Known {
                         assoc: HashMap::new(),
                         hidden_for: Vec::new(),
                         is_auto: node.auto_token.is_some(),
+                        is_unsafe: node.unsafety.is_some(),
                         is_partial: is_partial(&node.attrs),
                         is_open: false,
                     });
@@ -912,6 +912,7 @@ impl Known {
         names.of_trait = Some(TraitRef {
             key: TraitKey::Std(id),
             args: args.collect(),
+            lives: Lives::NONE,
         });
         let mut assoc = HashMap::new();
         for item in &node.items {
@@ -994,6 +995,7 @@ impl Known {
         let own = self.std_mut();
         own.impls.push(ImplDef {
             key: ImplKey::Std(StdId::std(own.impls.len())),
+            lives: ImplDef::lives_in_record(&self_type, Some(&of_trait)),
             params: params.iter().map(Param::as_arg).collect(),
             self_type,
             of_trait: Some(of_trait),
@@ -1097,6 +1099,7 @@ impl Known {
         let args = self.trait_args(id, args, subject);
         let of_trait = TraitRef {
             key: TraitKey::Std(id),
+            lives: Lives::in_record(&args),
             args,
         };
         let equal = equal.into_iter().map(|(name, ty)| {
@@ -1126,7 +1129,7 @@ impl Known {
         if self.declares(id, name) {
             return Some(of_trait.clone());
         }
-        let above = self.supertraits(id, &of_trait.args, subject);
+        let above = self.supertraits(id, of_trait, subject);
         above.iter().find_map(|goal| match goal {
             Goal::Has(_, above) => self.declaring(above, subject, name),
             _ => None,
@@ -1206,6 +1209,7 @@ impl Known {
                 is_unsafe: false,
                 is_variadic: false,
                 abi: None,
+                lives: Lives::UNSEEN,
             },
             syn::Type::Never(_) => Ty::Never,
             syn::Type::Infer(_) => Ty::Open(None),
@@ -1310,21 +1314,27 @@ impl Known {
     /// type has such a variant.
     pub(super) fn variant_at<'p>(&'p self, path: &'p [String]) -> Option<(&'p KnownType, &'p str)> {
         if self.has_names(path) {
-            return self.at(path).iter().find_map(|item| match item {
+            let found = self.at(path).iter().find_map(|item| match item {
                 NamedItem::Constructor(id, Some(at)) => {
                     let of = self.type_of(*id);
                     Some((of, &of.variants[*at as usize][..]))
                 }
                 _ => None,
             });
+            // The tree has modules only, and an enum is none. So `Ordering::Less` is asked for by its type
+            return found.or_else(|| {
+                let (name, of) = path.split_last()?;
+                let of = self.type_at(of)?;
+                of.variants.contains(name).then_some((of, &name[..]))
+            });
         }
         let (name, of) = path.split_last()?;
         if let Some(of) = self.type_at(of) {
             return Some((of, name));
         }
-        let of = match (&Self::canonical(path)?[..], &of[1..]) {
-            ("Some" | "None", [_, _]) => "option::Option",
-            ("Ok" | "Err", [_, _]) => "result::Result",
+        let of = match (&Self::canonical(path)?[..], of) {
+            ("Some" | "None", [_, _, _]) => "option::Option",
+            ("Ok" | "Err", [_, _, _]) => "result::Result",
             _ => return None,
         };
         Some((self.type_of(self.type_named(of)), name))
@@ -1381,11 +1391,15 @@ impl Known {
                 .map(|name| [path, &[name.to_string()]].concat());
             return (traits.map(TraitKey::Std).collect(), unread.collect());
         }
+        // The list has one prelude, with what the last edition has.
+        if matches!(path, [_, prelude, _] if prelude == "prelude") {
+            return (self.prelude_traits(Edition::E2024), Vec::new());
+        }
         let traits = match Self::canonical(path).as_deref() {
             // At the root there are only modules, macros and built-in types.
             Some("") => &[][..],
             Some("io::prelude") => &["io::Read", "io::Write", "io::Seek", "io::BufRead"],
-            _ => return (Vec::new(), vec![path.to_vec()]),
+            _ => return (Vec::new(), vec![[path, &["*".to_string()]].concat()]),
         };
         let traits = traits
             .iter()
@@ -1825,7 +1839,7 @@ impl Known {
         methods.position(|method| method.name == name)
     }
 
-    fn declares_item(&self, id: StdId, name: &str) -> bool {
+    pub(super) fn declares_item(&self, id: StdId, name: &str) -> bool {
         let mut consts = self.trait_of(id).consts.iter();
         self.method(id, name).is_some() || consts.any(|own| own.name == name)
     }
@@ -1966,10 +1980,16 @@ impl Known {
         filled(params, args.clone(), Some(subject)).unwrap_or(args)
     }
 
-    pub(super) fn supertraits(&self, id: StdId, args: &[Arg], subject: &Ty) -> Vec<Goal> {
+    pub(super) fn supertraits(&self, id: StdId, of_trait: &TraitRef, subject: &Ty) -> Vec<Goal> {
         let of = self.trait_of(id);
         let goals = of.above.iter();
-        let goals = goals.map(|goal| goal.replace(&|leaf| of.value(id, args, subject, &leaf)));
+        let goals = goals.map(|goal| {
+            let goal = goal.replace(&|leaf| of.value(id, &of_trait.args, subject, &leaf));
+            goal.with_lives(&|above| {
+                let is_same = above.args == of_trait.args;
+                of_trait.lives.of_above(above.lives, is_same)
+            })
+        });
         goals.collect()
     }
 

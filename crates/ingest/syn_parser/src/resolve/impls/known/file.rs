@@ -1,7 +1,10 @@
 //! The file with the record of a toolchain. Reading the source takes seconds and a gigabyte, and the source of a toolchain
 //! never changes. So it is read once, and every program and project after that uses the file.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
 use super::{
     super::ty::PackageId,
@@ -13,9 +16,9 @@ use crate::{
     parser::std_source::{StdError, StdSource, StdVersion, md5::md5},
 };
 
-/// Which form the files have: the MD5 of the text of `stored.rs` and of the record of the source in `small/`. A test
-/// compares it, so no file of another form is used, and two branches cannot give one name to two forms.
-pub(super) const FORM: &str = "f1ff4389234ee6b1f7e606f8f39152d8";
+/// The hash of the code that makes a record: see `build.rs`. A file that other code has made can lack what this code finds, or
+/// have another form. So it has another name, and is not used.
+pub(super) const READER: &str = env!("READER_HASH");
 
 /// Why there is no record in a file.
 #[derive(Debug)]
@@ -25,24 +28,40 @@ pub enum Unfit {
     Other(PathBuf),
 }
 
+impl fmt::Debug for StdRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StdRecord").finish_non_exhaustive()
+    }
+}
+
 impl StdVersion {
-    /// Different for each toolchain, target and form of the record.
-    fn head(&self) -> String {
-        let Self {
-            release,
-            commit,
-            target,
-        } = self;
-        format!("ploke std {FORM}\n{release}\n{commit}\n{target}\n")
+    /// Different for each toolchain, target and code that makes a record.
+    pub fn label(&self) -> String {
+        self.head_by(READER)
     }
 
-    fn file_in(&self, folder: &Path) -> PathBuf {
+    /// The file with the record in `folder`.
+    pub fn file_in(&self, folder: &Path) -> PathBuf {
+        self.file_by(folder, READER)
+    }
+
+    /// The first lines of the file. Different for each toolchain, target and `reader`.
+    pub(super) fn head_by(&self, reader: &str) -> String {
         let Self {
             release,
             commit,
             target,
         } = self;
-        folder.join(format!("{release}-{commit}-{target}-{FORM}"))
+        format!("ploke std {reader}\n{release}\n{commit}\n{target}\n")
+    }
+
+    pub(super) fn file_by(&self, folder: &Path, reader: &str) -> PathBuf {
+        let Self {
+            release,
+            commit,
+            target,
+        } = self;
+        folder.join(format!("{release}-{commit}-{target}-{reader}"))
     }
 }
 
@@ -56,7 +75,7 @@ impl StdRecord {
 
     /// The record of `version` in `folder`.
     pub fn load(folder: &Path, version: &StdVersion) -> Result<Result<Self, Unfit>, StdError> {
-        let path = version.file_in(folder);
+        let path = version.file_by(folder, READER);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -99,11 +118,11 @@ impl StdRecord {
         drop(known);
         drop(packages);
 
-        let mut all = version.head().into_bytes();
+        let mut all = version.head_by(READER).into_bytes();
         all.extend(md5(&bytes));
         all.extend(&bytes);
         std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
-        let path = version.file_in(folder);
+        let path = version.file_by(folder, READER);
         // Whoever reads at the same time sees the old file or the new one, never a part.
         let part = path.with_extension(format!("part{}", std::process::id()));
         std::fs::write(&part, all).map_err(|error| StdError::at(&part, error))?;
@@ -140,7 +159,7 @@ fn bytes_of_std(record: &Record) -> Result<Vec<u8>, SynParserError> {
 
 /// The bytes of the record, if the file is that of `version` and nothing in it has changed.
 fn inside(mut all: Vec<u8>, version: &StdVersion) -> Option<Vec<u8>> {
-    let rest = all.strip_prefix(version.head().as_bytes())?;
+    let rest = all.strip_prefix(version.head_by(READER).as_bytes())?;
     let (sum, bytes) = rest.split_first_chunk::<16>()?;
     if md5(bytes) != *sum {
         return None;

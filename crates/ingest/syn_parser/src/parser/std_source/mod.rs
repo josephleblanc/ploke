@@ -10,6 +10,7 @@ mod gaps;
 mod library;
 pub(crate) mod md5;
 mod names;
+mod records;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -30,6 +31,7 @@ pub use forms::{Form, Mark};
 pub(crate) use gaps::has_same_names;
 pub use library::{LibraryFiles, Origin};
 use names::CfgNames;
+pub use records::{StdRecords, UsedStd};
 
 /// Why the source of the standard library cannot be read.
 #[derive(Debug, thiserror::Error)]
@@ -50,6 +52,11 @@ pub enum StdError {
     Compiler(String),
     #[error("the compiled library is not made from what was read: {}", .0.join("\n"))]
     OtherSource(Vec<String>),
+    #[error(
+        "the source of the standard library of Rust {release} is not in `{}`. It is the component `rust-src` of the toolchain",
+        folder.display()
+    )]
+    NoSource { folder: PathBuf, release: String },
     #[error("the source is that of rustc {found}, and not of {expected}")]
     OtherVersion { expected: String, found: String },
     #[error("`{0}` is no package with a library")]
@@ -70,7 +77,7 @@ impl StdError {
 }
 
 /// The toolchain and target that a standard library belongs to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StdVersion {
     /// `1.101.0`
     pub release: String,
@@ -82,10 +89,14 @@ pub struct StdVersion {
 impl StdVersion {
     /// Runs `rustc -vV`. Without a `target` it is the system that rustc runs on.
     pub fn ask(rustc: &Path, target: Option<&str>) -> Result<Self, StdError> {
-        let error = |error: String| StdError::Compiler(error);
         let done = Command::new(rustc).arg("-vV").stdin(Stdio::null()).output();
-        let done = done.map_err(|e| error(e.to_string()))?;
-        let text = String::from_utf8_lossy(&done.stdout);
+        let done = done.map_err(|error| StdError::Compiler(error.to_string()))?;
+        Self::of_text(&String::from_utf8_lossy(&done.stdout), target)
+    }
+
+    /// `text`: what `rustc -vV` has printed. `target`: as in [`Self::ask`].
+    pub fn of_text(text: &str, target: Option<&str>) -> Result<Self, StdError> {
+        let error = |error: String| StdError::Compiler(error);
         let value = |name: &str| text.lines().find_map(|line| line.strip_prefix(name));
         // The parts become the name of a file. A rustc that is built by hand can have the commit `unknown`.
         let plain = |name: &str, value: Option<&str>| {
@@ -215,6 +226,33 @@ pub struct StdSource {
 }
 
 impl StdSource {
+    /// That of the toolchain of `rustc`, which is of `version`. `folder` is its source if the toolchain has none. An error
+    /// if it is nowhere: nothing is downloaded.
+    pub fn of_toolchain(
+        rustc: &Path,
+        version: &StdVersion,
+        folder: Option<PathBuf>,
+    ) -> Result<Self, StdError> {
+        let error = |error: String| StdError::Compiler(error);
+        let mut command = Command::new(rustc);
+        command.arg("--print=sysroot").stdin(Stdio::null());
+        let done = command.output().map_err(|e| error(e.to_string()))?;
+        let root = String::from_utf8(done.stdout).map_err(|e| error(e.to_string()))?;
+        let root = PathBuf::from(root.trim());
+        let folder = folder.unwrap_or_else(|| root.join("lib/rustlib/src/rust/library"));
+        if !folder.join("std/src/lib.rs").is_file() {
+            return Err(StdError::NoSource {
+                folder,
+                release: version.release.clone(),
+            });
+        }
+        Ok(Self {
+            folder,
+            libraries: root.join("lib/rustlib").join(&version.target).join("lib"),
+            compiler: Compiler::ask(rustc, version)?,
+        })
+    }
+
     /// The packages to read, in an order in which each uses only those before it.
     pub fn packages(&self) -> Result<Vec<&'static str>, StdError> {
         let used = self.used_by_std()?;
@@ -668,19 +706,10 @@ pub(crate) mod tests {
 
     /// The source of the installed rustc. `PLOKE_RUST_LIBRARY` is its `library`, if that is not in the toolchain.
     pub(crate) fn whole() -> StdSource {
-        let print = |argument: &str| {
-            let done = Command::new("rustc").arg(argument).output();
-            String::from_utf8(done.expect("rustc runs").stdout).expect("text")
-        };
-        let root = PathBuf::from(print("--print=sysroot").trim());
         let rustc = Path::new("rustc");
         let version = StdVersion::ask(rustc, None).expect("rustc answers");
         let folder = std::env::var_os("PLOKE_RUST_LIBRARY").map(PathBuf::from);
-        StdSource {
-            folder: folder.unwrap_or_else(|| root.join("lib/rustlib/src/rust/library")),
-            libraries: root.join("lib/rustlib").join(&version.target).join("lib"),
-            compiler: Compiler::ask(rustc, &version).expect("rustc answers"),
-        }
+        StdSource::of_toolchain(rustc, &version, folder).expect("the source")
     }
 
     #[test]

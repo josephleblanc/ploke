@@ -19,6 +19,7 @@ pub mod marker {
     #[rustc_deny_explicit_impl]
     pub trait Tuple {}
     pub trait StructuralPartialEq {}
+    pub trait Unsize<T: PointeeSized>: PointeeSized {}
     impl<T: PointeeSized> !Send for *const T {}
     #[lang = "phantom_data"]
     pub struct PhantomData<T: PointeeSized>;
@@ -78,6 +79,14 @@ pub mod ops {
     impl Iterator for Range<usize> {
         type Item = usize;
         fn next(&mut self) -> Option<usize> { None }
+    }
+    pub trait CoerceUnsized<T: crate::marker::PointeeSized> {}
+}
+
+pub mod range {
+    pub struct Range<Idx> {
+        pub start: Idx,
+        pub end: Idx,
     }
 }
 
@@ -182,6 +191,22 @@ pub mod slice {
     impl<'a, T> Iterator for Iter<'a, T> {
         type Item = &'a T;
         fn next(&mut self) -> Option<&'a T> { None }
+    }
+    pub trait SliceIndex<T: ?Sized> {
+        type Output: ?Sized;
+    }
+    impl<T> SliceIndex<[T]> for usize {
+        type Output = T;
+    }
+    impl<T> SliceIndex<[T]> for crate::ops::Range<usize> {
+        type Output = [T];
+    }
+    impl<T> SliceIndex<[T]> for crate::range::Range<usize> {
+        type Output = [T];
+    }
+    impl<T, I: SliceIndex<[T]>> crate::ops::Index<I> for [T] {
+        type Output = I::Output;
+        fn index(&self, index: I) -> &I::Output { loop {} }
     }
     impl<T> [T] {
         pub const fn len(&self) -> usize { 0 }

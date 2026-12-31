@@ -1,7 +1,8 @@
 //! Questions inside of the generic code of a package, with the bounds that are in scope there.
 //!
 //! The parameters and `where` lines are those of real functions, methods, impls and traits, and most types are from their
-//! signatures. The questions themselves are drawn from these with fixed numbers, so each run asks the same.
+//! signatures. The questions themselves are drawn from these with fixed numbers, so each run asks the same. A new trait in
+//! ploke's list of `std` gives other questions, so one draw says little: each package is asked with several.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -93,8 +94,10 @@ struct Scope {
 }
 
 type Scopes = BTreeMap<(ModulePlace, Around), Scope>;
+type ScopeAt<'s> = (&'s (ModulePlace, Around), &'s Scope);
 
-pub fn compare(package: &str) -> Result<(Counts, methods::Counts), XtaskError> {
+/// The answers for each of `seeds`.
+pub fn compare(package: &str, seeds: &[u64]) -> Result<Vec<(Counts, methods::Counts)>, XtaskError> {
     let folder = std::path::absolute("target/compare-inside");
     let folder = folder.map_err(|e| failed("target/compare-inside", e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
@@ -115,13 +118,29 @@ pub fn compare(package: &str) -> Result<(Counts, methods::Counts), XtaskError> {
     let (generic, plain): (Vec<_>, Vec<_>) = scopes
         .iter()
         .partition(|((_, around), _)| !around.params.is_empty());
-    let mut dice = Dice::new(1);
-    let mut questions = own.questions(&generic, MOST.0, &mut dice);
-    questions.extend(own.questions(&plain, MOST.1, &mut dice));
-    let counts = asked::compare(package, &copy, &questions)?;
+    let found = seeds.iter().map(|seed| {
+        let dice = Dice::new(*seed);
+        judge(package, &copy, &own, (&generic, &plain), dice)
+    });
+    let found = found.collect::<Result<_, _>>()?;
+    std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
+    Ok(found)
+}
+
+/// Asks about the scopes with parameters and those without in `copy`.
+fn judge(
+    package: &str,
+    copy: &Path,
+    own: &Own,
+    (generic, plain): (&[ScopeAt<'_>], &[ScopeAt<'_>]),
+    mut dice: Dice,
+) -> Result<(Counts, methods::Counts), XtaskError> {
+    let mut questions = own.questions(generic, MOST.0, &mut dice);
+    questions.extend(own.questions(plain, MOST.1, &mut dice));
+    let counts = asked::compare(package, copy, &questions)?;
 
     let mut subjects = Vec::new();
-    for ((place, around), scope) in &generic {
+    for ((place, around), scope) in generic {
         let mut types = own.types(scope, &mut dice);
         types.truncate(12);
         let bounds = scope.bounds.iter().take(2);
@@ -133,8 +152,7 @@ pub fn compare(package: &str) -> Result<(Counts, methods::Counts), XtaskError> {
             ty,
         }));
     }
-    let methods = methods::judge(package, &copy, &some_of(subjects, MOST_SUBJECTS), None)?;
-    std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
+    let methods = methods::judge(package, copy, &some_of(subjects, MOST_SUBJECTS), None)?;
     Ok((counts, methods))
 }
 
@@ -556,12 +574,7 @@ impl Own {
         (format!("{}{args}", of.path), dice.pick(&of.assoc).clone())
     }
 
-    fn questions(
-        &self,
-        scopes: &[(&(ModulePlace, Around), &Scope)],
-        most: usize,
-        dice: &mut Dice,
-    ) -> Vec<Question> {
+    fn questions(&self, scopes: &[ScopeAt<'_>], most: usize, dice: &mut Dice) -> Vec<Question> {
         let mut questions = BTreeSet::new();
         // About three times as many as needed, as many are refused or the same.
         let each = (3 * most).div_ceil(scopes.len().max(1)).clamp(6, 400);

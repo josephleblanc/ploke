@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use cozo::DataValue;
 use ploke_core::Answer;
@@ -12,7 +12,8 @@ use ploke_db::package_links::{
 };
 use ploke_db::{Database, to_uuid};
 use ploke_transform::transform::rows_of_crate;
-use syn_parser::{parse_workspace, try_run_phases_and_merge};
+use syn_parser::error::SynParserError;
+use syn_parser::{KnownPackages, parse_crate_with_packages, parse_workspace};
 use tempfile::TempDir;
 use uuid::Uuid;
 
@@ -129,11 +130,31 @@ pub(super) fn index(root: &Path) -> Database {
     db
 }
 
-pub(super) fn store(db: &Database, root: &Path) {
-    let mut parsed = try_run_phases_and_merge(root).expect("the package parses");
-    let graph = parsed.extract_merged_graph().expect("a graph");
-    db.store_crate(graph, &parsed.extract_module_trees())
-        .expect("stored");
+/// Returns how many rows were written, for each package that was stored.
+pub(super) fn store(db: &Database, root: &Path) -> BTreeMap<String, usize> {
+    store_beside(db, root, &[])
+}
+
+/// The same while the files of the packages in the folders `broken` cannot be read.
+pub(super) fn store_beside(
+    db: &Database,
+    root: &Path,
+    broken: &[PathBuf],
+) -> BTreeMap<String, usize> {
+    let known = KnownPackages::default();
+    let read = |root: &Path| match broken.iter().any(|one| one == root) {
+        true => Err(SynParserError::InternalState("broken".to_string())),
+        false => parse_crate_with_packages(root, &known),
+    };
+    let stored = db.store_member(root, &known, &read).expect("stored");
+    let unread: BTreeSet<_> = stored.unread.into_iter().map(|(root, _)| root).collect();
+    assert_eq!(unread, broken.iter().cloned().collect());
+    let packages = stored.packages.into_iter().map(|(root, change)| {
+        let change = change.unwrap_or_else(|error| panic!("{}: {error}", root.display()));
+        let folder = root.file_name().expect("a folder").to_string_lossy();
+        (folder.into_owned(), change.rows)
+    });
+    packages.collect()
 }
 
 pub(super) fn text(value: &DataValue) -> String {
@@ -751,10 +772,8 @@ fn links_follow_when_a_member_is_stored_again() {
 
     // Nothing changed: no row is written.
     for member in ["app", "core", "middle"] {
-        let mut parsed = try_run_phases_and_merge(&root.join(member)).expect("parses");
-        let graph = parsed.extract_merged_graph().expect("a graph");
-        let again = db.store_crate(graph, &parsed.extract_module_trees());
-        assert_eq!(again.expect("stored again").rows, 0, "{member}");
+        let again = store(&db, &root.join(member));
+        assert_eq!(again, BTreeMap::from([(member.to_string(), 0)]));
     }
 
     // The user changes.

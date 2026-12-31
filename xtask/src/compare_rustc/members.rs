@@ -85,14 +85,19 @@ pub(super) fn expanded(folder: &Path, name: &str) -> Result<Vec<Expanded>, Xtask
         }
         let text = std::fs::read_to_string(&path).map_err(|e| failed(path.display(), e))?;
         let arguments = text.lines().next().unwrap_or_default();
-        let features = arguments.split("--cfg feature=\"").skip(1);
-        let features = features.filter_map(|rest| Some(rest.split_once('"')?.0.to_string()));
         all.push(Expanded {
-            features: features.collect(),
+            features: features_in(arguments),
             text,
         });
     }
     Ok(all)
+}
+
+/// Those in the arguments of rustc.
+pub(super) fn features_in(arguments: &str) -> BTreeSet<String> {
+    let features = arguments.split("--cfg feature=\"").skip(1);
+    let features = features.filter_map(|rest| Some(rest.split_once('"')?.0.to_string()));
+    features.collect()
 }
 
 /// The members of the workspace in `root`, each with its name.

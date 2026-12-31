@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
-use ploke_core::file_hash::FileHash;
+use ploke_core::file_hash::{FileHash, InputsHash};
 use ploke_mbe::ComparedRustc;
 use serde::Deserialize;
 use walkdir::WalkDir;
@@ -28,7 +28,7 @@ use crate::discovery::build_script::{BuildScript, cargo_home, known_rustc};
 use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
-use crate::parser::std_source::StdCfg;
+use crate::parser::std_source::{StdCfg, StdRecords, UsedStd};
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
@@ -37,7 +37,7 @@ use crate::resolve::module_tree::PathNormalize as _;
 pub(crate) type Number = u32;
 
 /// Packages that need no line in a manifest.
-pub(super) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "test"];
+pub(crate) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "test"];
 
 /// How a package is read. A later way costs more, and is only tried for a name that the ones before do not give
 /// and that it can give.
@@ -60,11 +60,21 @@ const READINGS: [Reading; 3] = [Reading::Alone, Reading::WithOthers, Reading::Al
 /// A package to be read, and how.
 pub(super) type Needed = (Number, Reading);
 
-/// A `Cargo.lock` or `Cargo.toml` that is there and cannot be read.
+/// A file that is there and cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct UnreadFile {
     pub path: PathBuf,
     pub error: String,
+    pub lost: Lost,
+}
+
+/// What ploke knows less of without a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Lost {
+    /// `Cargo.lock` or `Cargo.toml`: which versions and features of other packages are used.
+    Packages,
+    /// The record of the standard library.
+    StdTypes,
 }
 
 /// What was read of the packages that others depend on, kept from one scan to the next for as long as the caller
@@ -78,14 +88,17 @@ pub struct UnreadFile {
 pub struct KnownPackages {
     cargo_home: Option<PathBuf>,
     kept: Mutex<Vec<Packages>>,
+    std: Option<StdRecords>,
 }
 
 impl Default for KnownPackages {
-    /// Those in the folder of Cargo that the environment names.
+    /// Those in the folder of Cargo that the environment names. Without records of the standard library, so that the result
+    /// is the same on each machine: see [`Self::with_std`].
     fn default() -> Self {
         Self {
             cargo_home: cargo_home(),
             kept: Mutex::default(),
+            std: None,
         }
     }
 }
@@ -102,7 +115,35 @@ impl KnownPackages {
         Self {
             cargo_home: Some(cargo_home),
             kept: Mutex::default(),
+            std: None,
         }
+    }
+
+    /// Crates are read with these records of the standard library, where one fits. For the others and without this, ploke
+    /// knows only a part of it, and says so in each answer that depends on it.
+    pub fn with_std(self, records: StdRecords) -> Self {
+        Self {
+            std: Some(records),
+            ..self
+        }
+    }
+
+    /// The record for the standard library that `package` is built with. An error if it is there and cannot be used.
+    pub(crate) fn std_record(&self, package: &CrateContext) -> Result<Option<UsedStd>, UnreadFile> {
+        match &self.std {
+            Some(records) => records.load(package.std_version.as_ref()),
+            None => Ok(None),
+        }
+    }
+
+    /// As [`CrateContext::inputs_hash_with`], with what this has of the standard library.
+    pub fn inputs_hash<'a>(
+        &self,
+        package: &CrateContext,
+        parsed: impl IntoIterator<Item = &'a Path>,
+    ) -> Option<InputsHash> {
+        let std = self.std_record(package).ok().flatten();
+        CrateContext::with_std(package.inputs_hash_with(parsed), std.as_ref())
     }
 
     /// See [`CrateContext::features_in_build`]. The manifests of other packages decide this too, so it can change while
@@ -163,6 +204,11 @@ impl<'a> Scan<'a> {
 }
 
 impl Scan<'_> {
+    /// See [`KnownPackages::std_record`].
+    pub(crate) fn std_record(&self, package: &CrateContext) -> Result<Option<UsedStd>, UnreadFile> {
+        self.known.std_record(package)
+    }
+
     /// The packages that this one can depend on.
     pub(crate) fn packages_of(&self, package: &CrateContext) -> Arc<Packages> {
         let std = package.cfg.std();
@@ -934,6 +980,7 @@ impl Packages {
             let unread = |error: String| UnreadFile {
                 path: path.clone(),
                 error,
+                lost: Lost::Packages,
             };
             let text = std::fs::read_to_string(path).map_err(|error| unread(error.to_string()))?;
             let lock: Lock = toml::from_str(&text).map_err(|error| unread(error.to_string()))?;

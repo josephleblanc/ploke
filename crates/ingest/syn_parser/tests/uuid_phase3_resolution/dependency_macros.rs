@@ -162,6 +162,37 @@ fn a_dependency_can_have_another_name() {
     assert_eq!(functions(&graph), names(&expected));
 }
 
+/// No lock file says which features `facade` has, so it is read with all of them. Then it has `base` too.
+#[test]
+fn a_package_read_with_all_features_has_its_optional_dependencies() {
+    let registry = "home/registry/src/index";
+    let dir = tempfile::tempdir().expect("a folder");
+    let facade = "facade 2021\n[features]\nmore = [\"base\"]\n[dependencies]\nbase = { version = \"0.1\", optional = true }\n";
+    let files = [
+        (
+            "app/Cargo.toml",
+            "app 2021\n[dependencies]\nfacade = \"0.1\"\n",
+        ),
+        ("app/src/lib.rs", "facade::one! {}\n"),
+        (&format!("{registry}/facade-0.1.0/Cargo.toml"), facade),
+        (
+            &format!("{registry}/facade-0.1.0/src/lib.rs"),
+            "#[cfg(feature = \"more\")]\npub use base::one;\n",
+        ),
+        (&format!("{registry}/base-0.1.0/Cargo.toml"), "base 2021"),
+        (
+            &format!("{registry}/base-0.1.0/src/lib.rs"),
+            &exported("one", "one"),
+        ),
+    ];
+    write_files(dir.path(), &files);
+    let known = KnownPackages::in_home(dir.path().join("home"));
+    let output = parse_crate_with_packages(&dir.path().join("app"), &known);
+    let graph = output.expect("parses").extract_merged_graph();
+    let graph = graph.expect("a graph");
+    assert_eq!(functions(&graph), names(&["lib.rs crate::one"]));
+}
+
 /// `facade` has no macro of its own: it passes on one of `base`, and one that a macro of `base` makes.
 #[test]
 fn a_macro_can_come_through_another_package() {

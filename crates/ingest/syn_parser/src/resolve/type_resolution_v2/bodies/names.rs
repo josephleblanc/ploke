@@ -22,8 +22,8 @@ use crate::parser::code::{
 };
 use crate::parser::nodes::OrdinaryTypeDefId;
 
-/// What is written and not read. A `_` is `Ty::Open(None)`: the rest of the code says what it is.
-pub(super) const UNREAD: Ty = Ty::Open(Some(OpenId::Unread));
+/// What is written and not read.
+pub(super) const UNREAD: Ty = Ty::UNREAD;
 
 /// Imports in code that lead to each other.
 const MAX_IMPORTS: usize = 32;
@@ -146,7 +146,7 @@ impl Leads {
         let is_std = |lead: &Lead| match &lead.to {
             LeadTo::Std(_) => true,
             LeadTo::Outside(path) => ["std", "core", "alloc"].contains(&&path[0][..]),
-            LeadTo::Item(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::InCode | LeadTo::Foreign(_) => false,
         };
         let is_missing = |gap: &BodyCause| matches!(gap, BodyCause::Name(Cause::NotFound { .. }));
         self.found.iter().all(is_std) && self.gaps.iter().all(is_missing)
@@ -180,6 +180,7 @@ pub(super) struct Names<'r, 'a> {
     /// Constants and the like whose name does not start with a capital.
     pub(super) small: &'r HashSet<&'a str>,
     pub(super) values: &'r Values,
+    pub(super) elsewhere: &'r Elsewhere<'r>,
 }
 
 /// What the graph says about constants and variants.
@@ -586,10 +587,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             // What `use other::*` brings in comes before the built-in type.
             let names = &self.names.names.names;
             let paths = names.all_outside(user, path, &[namespace])?;
-            return Ok(match paths.is_empty() {
-                true => built_in(path),
-                false => End::Either(vec![End::Outside(paths), built_in(path)]),
-            });
+            return Ok(self.before_built_in(paths, path));
         }
         if let Some(place) = self.module_named(of)? {
             let mut found: Vec<Importable> = Vec::new();
@@ -768,8 +766,28 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             let asked = (&path[..], Namespace::Type);
             match self.find(&ribs[..=at], asked, None, &mut open)? {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
-                End::Outside(paths) if import.brings == Brings::All => globs.extend(paths),
-                End::Outside(paths) => outside.extend(paths),
+                End::Outside(paths) => {
+                    let elsewhere = self.names.elsewhere;
+                    let is_glob = import.brings == Brings::All;
+                    match elsewhere.item(&paths, Namespace::Type) {
+                        Some(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
+                        Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
+                            let more = elsewhere.traits_in(id);
+                            own.extend(more.own);
+                            outside.extend(more.outside);
+                            globs.extend(more.globs);
+                        }
+                        // It brings in no trait.
+                        Some(_) => {}
+                        None if is_glob => globs.extend(paths),
+                        None => outside.extend(paths),
+                    }
+                }
+                // It can be any trait.
+                End::Gap(BodyCause::Name(Cause::SwitchedOff { .. })) => match import.brings {
+                    Brings::All => globs.push(path.clone()),
+                    _ => outside.push(path.clone()),
+                },
                 _ => {}
             }
         }
@@ -785,16 +803,10 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
     fn type_at_end(&self, end: &End<'g>, args: Option<&'g Args>, missing: Missing) -> Known<Ty> {
         let open = UNREAD;
         Ok(match end {
-            End::Own(Importable::Item(id)) => {
-                let id = match *id {
-                    PrimaryNodeId::Struct(id) => OrdinaryTypeDefId::from(id),
-                    PrimaryNodeId::Enum(id) => id.into(),
-                    PrimaryNodeId::Union(id) => id.into(),
-                    PrimaryNodeId::TypeAlias(id) => id.into(),
-                    _ => return Ok(open),
-                };
-                self.names.impls.item_type(id, self.args(args)?, missing)?
-            }
+            End::Own(Importable::Item(id)) => match type_def(*id) {
+                Some(id) => self.names.impls.item_type(id, self.args(args)?, missing)?,
+                None => open,
+            },
             End::OwnSelf => {
                 let around = self.around()?;
                 self.names.impls.self_type(&around).cloned().unwrap_or(open)
@@ -804,13 +816,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let mut names = BUILTIN_TYPES.into_iter();
                 names.find(|own| own == name).map_or(open, Ty::Builtin)
             }
-            End::Outside(paths) => match &paths[..] {
-                [path] => {
-                    let args = self.args(args)?;
-                    self.names.impls.outside_type(path, args, missing)
-                }
-                _ => open,
-            },
+            End::Outside(paths) => self.type_outside(paths, args, missing)?,
             End::Header(item) => match &item.kind {
                 ItemKind::Impl { of, .. } => self.type_of(*of)?,
                 _ => open,
@@ -828,6 +834,26 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             | End::CodeParam
             | End::Either(_)
             | End::Gap(_) => open,
+        })
+    }
+
+    /// The type of another package at `paths`, which are all that it can mean.
+    fn type_outside(
+        &self,
+        paths: &[OutsidePath],
+        args: Option<&'g Args>,
+        missing: Missing,
+    ) -> Known<Ty> {
+        let args = self.args(args)?;
+        let impls = self.names.impls;
+        if let Some(Importable::Item(id)) = self.names.elsewhere.item(paths, Namespace::Type)
+            && let Some(id) = type_def(id)
+        {
+            return impls.item_type(id, args, missing);
+        }
+        Ok(match paths {
+            [path] => impls.outside_type(path, args, missing),
+            _ => UNREAD,
         })
     }
 
@@ -956,10 +982,18 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => {
                     Some(impls.own_trait(id, args, subject)?)
                 }
-                End::Outside(paths) => match &paths[..] {
-                    [path] => Some(impls.outside_trait(path, args, subject)),
-                    _ => None,
-                },
+                End::Outside(paths) => {
+                    match (
+                        self.names.elsewhere.item(&paths, Namespace::Type),
+                        &paths[..],
+                    ) {
+                        (Some(Importable::Item(PrimaryNodeId::Trait(id))), _) => {
+                            Some(impls.own_trait(id, args, subject)?)
+                        }
+                        (None, [path]) => Some(impls.outside_trait(path, args, subject)),
+                        _ => None,
+                    }
+                }
                 _ => None,
             },
         )
@@ -1068,6 +1102,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         )
     }
 
+    /// `names` starts with the name of a built-in type, and `paths` are what globs make of it. rustc asks the globs before
+    /// it asks for built-in types (`visit_scopes` in `rustc_resolve/src/ident.rs`), so another package that has no such name
+    /// has no part in it.
+    fn before_built_in(&self, mut paths: Vec<OutsidePath>, names: &[String]) -> End<'g> {
+        let elsewhere = self.names.elsewhere;
+        let first = |path: &OutsidePath| path[..path.len() + 1 - names.len()].to_vec();
+        paths.retain(|path| !elsewhere.is_absent(&first(path)));
+        // A module leaves the type of its name in place, see `or_built_in`.
+        let is_type = |path| match elsewhere.item(&[first(path)], Namespace::Type) {
+            Some(Importable::Item(id)) => !matches!(id, PrimaryNodeId::Module(_)),
+            _ => false,
+        };
+        match paths.is_empty() {
+            true => built_in(names),
+            false if paths.iter().all(is_type) => End::Outside(paths),
+            false => End::Either(vec![End::Outside(paths), built_in(names)]),
+        }
+    }
+
     /// Modules can have the name of a built-in type. As in rustc, `names` leads into the type if it does not lead to an
     /// item through the module: with `use std::str;`, `str::from_utf8` is in the module, and `str::len` and `str` are not.
     fn or_built_in(&self, end: End<'g>, names: &[String]) -> End<'g> {
@@ -1084,24 +1137,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 paths.retain(|path| known(path) != Some(false));
                 // The import of another package can be for a macro: `use snapbox::str;`.
                 let is_sure = paths.iter().any(|path| known(path) == Some(true));
-                match paths.is_empty() {
-                    true => built_in(names),
-                    false if is_sure => End::Outside(paths),
-                    false => End::Either(vec![End::Outside(paths), built_in(names)]),
+                match is_sure {
+                    true => End::Outside(paths),
+                    false => self.before_built_in(paths, names),
                 }
             }
             End::Either(ends) => {
-                let ends = ends.into_iter();
-                let ends = ends.flat_map(|end| match self.or_built_in(end, names) {
-                    End::Either(ends) => ends,
-                    end => vec![end],
-                });
-                let mut ends: Vec<_> = ends.collect();
-                let is_sure = |end: &End<'g>| match end {
-                    End::Outside(paths) => paths.iter().all(|path| known(path) == Some(true)),
-                    _ => false,
-                };
-                let mut is_there = ends.iter().any(is_sure);
+                let mut found = Vec::new();
+                let mut is_there = false;
+                for end in ends {
+                    match self.or_built_in(end, names) {
+                        End::Either(ends) => found.extend(ends),
+                        end => {
+                            // It would have the built-in type beside it if it could be absent.
+                            is_there |= matches!(end, End::Outside(_));
+                            found.push(end);
+                        }
+                    }
+                }
+                let mut ends = found;
                 // Once is enough, and not at all beside the module.
                 ends.retain(|end| !end.is_built_in() || !std::mem::replace(&mut is_there, true));
                 match ends.len() {
@@ -1494,6 +1548,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let outside = |declared: &Declared| match declared {
             Declared::Here(id) => target_of(*id),
             Declared::Outside(path) => LeadTo::Outside(path.clone()),
+            Declared::Unnamed(name) => {
+                unreachable!("`{name}` was found in an impl, so it is known what runs")
+            }
         };
 
         let (how, to) = match method.runs {
@@ -1558,16 +1615,32 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let impls = self.names.impls;
                 // `Option::<u8>::None` or `None::<u8>`
                 let of_enum = self.args(args.of.or(args.own))?;
-                match impls.variant_of_std(own, of_enum) {
-                    Some((of, variant)) => (of, Some(variant)),
-                    None => match impls.outside_type(own, self.args(args.own)?, open) {
-                        of @ Ty::Item(..) => (of, None),
-                        _ => return Ok(Err(TypeGap::Package)),
+                let own_paths = std::slice::from_ref(own);
+                match self.names.elsewhere.item(own_paths, namespace) {
+                    Some(Importable::Variant(id)) => {
+                        let home = self.names.values.enums[&id];
+                        let of = impls.item_type(home.into(), of_enum, open)?;
+                        let mut variants = self.names.enums[&home].variants.iter();
+                        let variant = variants.find(|own| own.id == id);
+                        (of, variant.map(|own| own.name.clone()))
+                    }
+                    Some(Importable::Item(id)) => match type_def(id) {
+                        Some(id) => (impls.item_type(id, self.args(args.own)?, open)?, None),
+                        None => return Ok(Err(TypeGap::Missed)),
+                    },
+                    None => match impls.variant_of_std(own, of_enum) {
+                        Some((of, variant)) => (of, Some(variant)),
+                        None => match impls.outside_type(own, self.args(args.own)?, open) {
+                            of @ Ty::Item(..) => (of, None),
+                            _ => return Ok(Err(TypeGap::Package)),
+                        },
                     },
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => return Ok(Err(TypeGap::InCode)),
-            LeadTo::Item(_) | LeadTo::Std(_) => return Ok(Err(TypeGap::Missed)),
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::Std(_) => {
+                return Ok(Err(TypeGap::Missed));
+            }
         };
         Ok(match of {
             Ty::Open(_) => Err(TypeGap::Written),
@@ -1624,6 +1697,16 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             LeadTo::Outside(own) => {
+                let elsewhere = self.names.elsewhere;
+                match elsewhere.item(std::slice::from_ref(own), Namespace::Value) {
+                    Some(Importable::Item(PrimaryNodeId::Function(id))) => {
+                        return item(impls.scheme_of_function(id)?, None);
+                    }
+                    Some(Importable::Item(
+                        id @ (PrimaryNodeId::Const(_) | PrimaryNodeId::Static(_)),
+                    )) => return self.type_of_value(id),
+                    _ => {}
+                }
                 // `Default::default()`, and functions.
                 if args.of.is_none()
                     && let Some(scheme) = impls.scheme_of_std(own)?
@@ -1633,7 +1716,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 let Some((name, of)) = own.split_last() else {
                     return Ok(Err(TypeGap::Package));
                 };
-                let of = impls.outside_type(of, self.args(args.of)?, Missing::Open);
+                let of = self.type_outside(&[of.to_vec()], args.of, Missing::Open)?;
                 if !matches!(of, Ty::Item(..)) {
                     return Ok(Err(TypeGap::Package));
                 }
@@ -1651,7 +1734,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 }
             }
             LeadTo::InCode | LeadTo::Foreign(_) => Err(TypeGap::InCode),
-            LeadTo::Item(_) | LeadTo::Std(_) => Err(constructor.err().unwrap_or(TypeGap::Missed)),
+            LeadTo::Item(_) | LeadTo::Elsewhere(_) | LeadTo::Std(_) => {
+                Err(constructor.err().unwrap_or(TypeGap::Missed))
+            }
         })
     }
 
@@ -1722,7 +1807,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     fn type_of_value(&self, id: PrimaryNodeId) -> Known<Result<Named, TypeGap>> {
         let ty = self.names.values.types[&id];
-        let ty = self.names.impls.plain_type(ty)?;
+        let ty = self.names.impls.type_of_value(id, ty)?;
         Ok(Ok(Named::Is(ty)))
     }
 
@@ -1743,6 +1828,28 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 one: None,
             });
         }
+        let elsewhere = self.names.elsewhere;
+        // `other::Lamp::new`, or what a trait gives to `Lamp`. Variants and items of modules are linked by their path.
+        if elsewhere.item(&paths, Namespace::Value).is_none()
+            && let [path] = &paths[..]
+            && let Some((name, of)) = path.split_last()
+            && let Some(Importable::Item(id)) = elsewhere.item(&[of.to_vec()], Namespace::Type)
+            && let Some(id) = type_def(id)
+        {
+            let of = self.args(args.of)?;
+            let ty = self.names.impls.item_type(id, of, Missing::Open)?;
+            let site = self.site_at(&self.ribs)?;
+            let args = self.args(args.own)?;
+            let found = self.names.impls.item(&site, &ty, None, name, &args)?;
+            // Without a known release of Rust no answer by a type is whole. The path alone still leads to what the type has
+            // itself, which comes before all traits.
+            if !is_of_no_release(&found) {
+                let leads = self.leads_of(found, name, &[]);
+                if !leads.found.is_empty() {
+                    return Ok(leads);
+                }
+            }
+        }
         let own = match &paths[..] {
             [path] => match path.split_last() {
                 Some((name, of))
@@ -1760,28 +1867,43 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             _ => None,
         };
         let leads = Leads::one_of(paths.into_iter().map(LeadTo::Outside).collect());
-        let Some((found, name, ty)) = own else {
+        let Some((mut found, name, ty)) = own else {
             return Ok(leads);
         };
-        let (is_ours, is_one) = match &found {
-            Answer::All(all) => (!all.methods.is_empty(), all.one().is_some()),
-            Answer::AtLeast(some) => {
-                let Candidates {
-                    methods, outside, ..
-                } = &some.found;
-                let is_outside = outside.is_some() || some.gaps() == [Doubt::NothingFits];
-                let is_release = |gap| matches!(gap, &Doubt::OtherRelease | &Doubt::UnknownRelease);
-                let is_unsure = some.gaps().iter().any(is_release);
-                (!methods.is_empty() || !is_outside || is_unsure, false)
-            }
-        };
-        Ok(match (is_ours, is_one, ty) {
-            (false, ..) => leads,
+        let is_one = matches!(&found, Answer::All(all) if all.one().is_some());
+        let is_elsewhere =
+            !is_of_no_release(&found) && self.names.impls.is_elsewhere(&found, &ty, &name);
+        Ok(match (is_elsewhere, is_one, ty) {
+            (true, ..) => leads,
             // Of a type of `std` it is known what it has itself.
-            (true, true, Ty::Item(..)) => self.leads_of(found, &name, &[]),
-            _ => leads.or(self.leads_of(found, &name, &[])),
+            (false, true, Ty::Item(..)) => self.leads_of(found, &name, &[]),
+            _ => {
+                // `leads` has it already, if it is one of these.
+                let methods = match &mut found {
+                    Answer::All(all) => &mut all.methods,
+                    Answer::AtLeast(some) => &mut some.found.methods,
+                };
+                methods.retain(|method| !method.is_of_std_type());
+                leads.or(self.leads_of(found, &name, &[]))
+            }
         })
     }
+}
+
+/// Whether an answer is open because the release of Rust is another one than that of the list, or is not known.
+fn is_of_no_release(found: &Answer<Candidates, Doubt>) -> bool {
+    let is_release = |gap: &Doubt| matches!(gap, Doubt::OtherRelease | Doubt::UnknownRelease);
+    matches!(found, Answer::AtLeast(some) if some.gaps().iter().any(is_release))
+}
+
+fn type_def(id: PrimaryNodeId) -> Option<OrdinaryTypeDefId> {
+    Some(match id {
+        PrimaryNodeId::Struct(id) => id.into(),
+        PrimaryNodeId::Enum(id) => id.into(),
+        PrimaryNodeId::Union(id) => id.into(),
+        PrimaryNodeId::TypeAlias(id) => id.into(),
+        _ => return None,
+    })
 }
 
 /// The type that has the method, with the arguments of the trait.

@@ -6,9 +6,9 @@ use std::{
 };
 
 use ploke_core::panics::panic_text;
-use ploke_db::Database;
+use ploke_db::{Database, StoreCrateError, StoredMembers};
 use ploke_io::path_policy::{PathPolicy, normalize_target_path};
-use ploke_transform::{error::TransformError, transform::CrateChange};
+use ploke_transform::transform::CrateChange;
 use syn_parser::{
     KnownPackages, ManifestKind, ParseWorkspaceConfig,
     compilation_unit::CompilationUnitDimensionRequest,
@@ -17,8 +17,7 @@ use syn_parser::{
         WorkspaceMetadataSection, locate_workspace_manifest, try_parse_manifest,
     },
     error::SynParserError,
-    parse_crate_with_packages, parse_workspace_with_packages,
-    try_run_phases_union_for_crate_with_dimensions,
+    parse_crate_with_packages, parse_union_with_packages, parse_workspace_with_packages,
 };
 use tracing::instrument;
 
@@ -234,11 +233,18 @@ fn parse_target(
 
     let changes = match resolved.kind {
         IndexTargetKind::Crate => {
-            let change = parse_and_store_crate(db, known, &resolved.focused_root);
-            vec![change.map_err(|err| match err {
+            let failed = |err| match err {
                 StoreCrateError::Parse(err) => err,
                 StoreCrateError::Store(_) => SynParserError::InternalState(err.to_string()),
-            })?]
+            };
+            let stored = parse_and_store_crate(db, known, &resolved.focused_root);
+            let stored = stored.map_err(failed)?;
+            for (root, err) in &stored.unread {
+                tracing::warn!("{} stays as it was stored: {err}", root.display());
+            }
+            let packages = stored.packages.into_iter();
+            let changes = packages.map(|(_, change)| change.map_err(failed));
+            changes.collect::<Result<_, _>>()?
         }
         IndexTargetKind::Workspace => {
             let parsed_workspace = parse_workspace_with_packages(
@@ -267,21 +273,12 @@ fn compilation_union_ingest_enabled() -> bool {
         .unwrap_or(false)
 }
 
-/// Why a crate could not be brought up to date.
-#[derive(Debug, thiserror::Error)]
-pub enum StoreCrateError {
-    #[error(transparent)]
-    Parse(#[from] SynParserError),
-    #[error("Failed to store the parsed crate: {0}")]
-    Store(#[from] TransformError),
-}
-
-/// Parses the crate at `root` and makes the rows of the database equal to it.
+/// Brings the crate at `root` up to date with its files, and with it the loaded ones that see its change.
 pub fn parse_and_store_crate(
     db: &Database,
     known: &KnownPackages,
     root: &Path,
-) -> Result<CrateChange, StoreCrateError> {
+) -> Result<StoredMembers, StoreCrateError> {
     or_panic(root, || parse_and_store(db, known, root))
 }
 
@@ -304,11 +301,12 @@ fn parse_and_store(
     db: &Database,
     known: &KnownPackages,
     root: &Path,
-) -> Result<CrateChange, StoreCrateError> {
+) -> Result<StoredMembers, StoreCrateError> {
     if compilation_union_ingest_enabled() {
-        let mut parser_output = try_run_phases_union_for_crate_with_dimensions(
+        let mut parser_output = parse_union_with_packages(
             root,
             &CompilationUnitDimensionRequest::from_env_or_default(),
+            known,
         )?;
         let graphs = parser_output
             .extract_parsed_graphs_for_masks()
@@ -316,18 +314,24 @@ fn parse_and_store(
                 SynParserError::InternalState("Missing parsed graphs for CU masks".to_string())
             })?;
         let compilation_units = parser_output.extract_compilation_units();
-        Ok(db.store_crate_with_units(graphs, compilation_units)?)
+        let change = db.store_crate_with_units(graphs, compilation_units)?;
+        Ok(StoredMembers {
+            packages: vec![(root.to_path_buf(), Ok(change))],
+            unread: Vec::new(),
+        })
     } else {
-        #[cfg(test)]
-        planted_panic(root, "parse");
-        let mut parser_output = parse_crate_with_packages(root, known)?;
-        let merged = parser_output.extract_merged_graph().ok_or_else(|| {
-            SynParserError::InternalState("Missing parsed code graph".to_string())
-        })?;
-        let trees = parser_output.extract_module_trees();
-        #[cfg(test)]
-        planted_panic(root, "store");
-        Ok(db.store_crate(merged, &trees)?)
+        // Each by itself, so that a panic for one does not lose what is stored of the others.
+        let read = |root: &Path| {
+            or_panic(root, || {
+                #[cfg(test)]
+                planted_panic(root, "parse");
+                let parsed = parse_crate_with_packages(root, known);
+                #[cfg(test)]
+                planted_panic(root, "store");
+                parsed
+            })
+        };
+        Ok(db.store_member(root, known, &read)?)
     }
 }
 
