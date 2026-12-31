@@ -629,7 +629,7 @@ impl Stored for Doubt {
 }
 
 stored!(enum TypeKey { 0 = Own(id), 1 = Std(id) });
-stored!(enum TraitKey { 0 = Own(id), 1 = Std(id), 2 = Outside { id, path } });
+stored!(enum TraitKey { 0 = Own(id), 1 = Std(id), 2 = Outside { path }, 3 = Unnamed(id) });
 stored!(enum ParamKey { 0 = Own(id), 1 = Std(number), 2 = SelfOf(key), 3 = Object });
 stored!(enum OpaqueId { 0 = Written(id), 1 = Async(id), 2 = Std(number) });
 stored!(enum ImplKey { 0 = Own(id), 1 = Std(number) });

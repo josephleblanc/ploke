@@ -310,11 +310,11 @@ impl<'i, 'a> Maker<'i, 'a> {
                     return Err(internal(&format!("the source has no trait `{path}`")));
                 }
             },
-            TraitKey::Outside { path, .. } => {
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => {
                 self.note(self.impls.reason(&Doubt::ForeignTrait(key.clone())));
-                TraitKey::Outside {
-                    id: None,
-                    path: path.clone(),
+                match key {
+                    TraitKey::Unnamed(_) => TraitKey::Unnamed(None),
+                    key => key.clone(),
                 }
             }
         })

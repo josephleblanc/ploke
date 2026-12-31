@@ -1524,6 +1524,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
         let outside = |declared: &Declared| match declared {
             Declared::Here(id) => target_of(*id),
             Declared::Outside(path) => LeadTo::Outside(path.clone()),
+            Declared::Unnamed(name) => {
+                unreachable!("`{name}` was found in an impl, so it is known what runs")
+            }
         };
 
         let (how, to) = match method.runs {

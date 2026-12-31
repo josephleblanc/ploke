@@ -13,7 +13,8 @@ use itertools::Itertools;
 use super::{
     ImplDef, ImplKey, Impls,
     ty::{
-        Arg, AssocOf, Const, Doubt, Goal, Leaf, ParamKey, PutIn, TraitKey, TraitRef, Ty, TypeKey,
+        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpenId, ParamKey, PutIn, TraitKey, TraitRef, Ty,
+        TypeKey,
     },
 };
 use crate::{error::SynParserError, parser::nodes::TypeDefNode};
@@ -574,7 +575,7 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     fn unify_traits(&mut self, a: &TraitRef, b: &TraitRef) -> Solved<bool> {
         let mut args = (&a.args[..], &b.args[..]);
-        if let (TraitKey::Outside { .. }, _) | (_, TraitKey::Outside { .. }) = (&a.key, &b.key) {
+        if a.key.is_unread() || b.key.is_unread() {
             // `impl other::BitOr for Lamp`: only that package knows the defaults.
             let least = args.0.len().min(args.1.len());
             args = (&args.0[..least], &args.1[..least]);
@@ -584,19 +585,18 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     fn is_same_trait(&mut self, a: &TraitKey, b: &TraitKey) -> bool {
         match (a, b) {
-            (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
-                a == b && !a.is_empty() || self.doubt(Doubt::Paths(a.clone(), b.clone()))
+            (TraitKey::Unnamed(id), _) | (_, TraitKey::Unnamed(id)) => {
+                self.doubt(Doubt::Type(id.map(OpenId::Written)))
+            }
+            (TraitKey::Outside { path: a }, TraitKey::Outside { path: b }) => {
+                a == b || self.doubt(Doubt::Paths(a.clone(), b.clone()))
             }
             // It can pass on a trait of `std` with another name, or have it above its own. See `Impls::has_items_of`.
-            (TraitKey::Outside { path, .. }, TraitKey::Std(id))
-            | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
+            (TraitKey::Outside { path }, TraitKey::Std(id))
+            | (TraitKey::Std(id), TraitKey::Outside { path }) => {
                 let known = self.impls.links.known.trait_of(*id);
                 let known: Vec<_> = known.path.split("::").map(str::to_string).collect();
                 self.doubt(Doubt::Paths(path.clone(), known))
-            }
-            (TraitKey::Outside { path, .. }, TraitKey::Own(_))
-            | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => {
-                path.is_empty() && self.doubt(Doubt::Paths(Vec::new(), Vec::new()))
             }
             _ => a == b,
         }
@@ -973,7 +973,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let mut doubts = Vec::new();
         let mut inner = ty;
         while let Ty::Assoc(of) = inner {
-            if let TraitKey::Outside { .. } = of.of_trait.key {
+            if of.of_trait.key.is_unread() {
                 add_doubts(&mut doubts, [Doubt::ForeignTrait(of.of_trait.key.clone())]);
             }
             inner = &of.subject;
@@ -982,7 +982,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             let Goal::Has(subject, bound) = goal else {
                 continue;
             };
-            if !matches!(bound.key, TraitKey::Outside { .. }) {
+            if !bound.key.is_unread() {
                 continue;
             }
             let mark = self.mark();

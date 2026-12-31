@@ -807,10 +807,7 @@ impl<'a> Impls<'a> {
 
     fn index(&mut self, def: &ImplDef) {
         match &def.of_trait {
-            Some(TraitRef {
-                key: TraitKey::Outside { .. },
-                ..
-            }) => self.outside.add(def),
+            Some(of_trait) if of_trait.key.is_unread() => self.outside.add(def),
             Some(of_trait) => {
                 let of_trait = self.by_trait.entry(of_trait.key.clone()).or_default();
                 of_trait.add(def);
@@ -979,7 +976,7 @@ impl<'a> Impls<'a> {
                 let known = self.links.known;
                 return Ok(known.default_of(id, &of_trait.args, subject, name));
             }
-            TraitKey::Outside { .. } => return Ok(None),
+            TraitKey::Outside { .. } | TraitKey::Unnamed(_) => return Ok(None),
         };
         let node = self.links.trait_node(id)?;
         let given = node.assoc_types.iter().find(|own| own.name == name);
@@ -1060,7 +1057,7 @@ impl<'a> Impls<'a> {
         });
         let is_deref = self.links.known.is_deref(&of_trait.key);
         let is_own_trait = matches!(of_trait.key, TraitKey::Own(_));
-        if let TraitKey::Outside { .. } = of_trait.key {
+        if of_trait.key.is_unread() {
             add(Doubt::ForeignTrait(of_trait.key.clone()));
         }
         for part in std::iter::once(ty).chain(args.clone()) {
@@ -1146,6 +1143,10 @@ impl<'a> Impls<'a> {
 
     /// The kind of a doubt, with the name that it is about.
     pub fn reason(&self, doubt: &Doubt) -> String {
+        let missed_trait = |id: &Option<AnyTypeId>| {
+            let missed = id.and_then(|id| self.links.unlinked.get(&id));
+            missed.map(|of| (of.path.join("::"), of.cause.label(), &of.outside))
+        };
         match doubt {
             Doubt::Type(Some(OpenId::Code(_))) => "a type in the code".to_string(),
             Doubt::Type(id) => match self.missed(*id) {
@@ -1160,12 +1161,16 @@ impl<'a> Impls<'a> {
             Doubt::Consts(..) => "constants".to_string(),
             Doubt::Paths(a, b) if b.is_empty() => format!("which type? {}", a.join("::")),
             Doubt::Paths(a, b) => format!("same type? {} and {}", a.join("::"), b.join("::")),
-            Doubt::ForeignTrait(TraitKey::Outside { path, id }) if path.is_empty() => {
-                let missed = id.and_then(|id| self.links.unlinked.get(&id));
-                let missed = missed.map(|of| (of.path.join("::"), of.cause.label(), &of.outside));
-                format!("trait without one path: {missed:?}")
+            Doubt::ForeignTrait(TraitKey::Unnamed(id)) => {
+                format!("trait without one path: {:?}", missed_trait(id))
             }
-            Doubt::ForeignTrait(TraitKey::Outside { path, .. }) => {
+            Doubt::Unnamed(id) => {
+                format!(
+                    "methods of a trait without one path: {:?}",
+                    missed_trait(id)
+                )
+            }
+            Doubt::ForeignTrait(TraitKey::Outside { path }) => {
                 format!("trait {}", path.join("::"))
             }
             Doubt::ForeignTrait(_) => "default in a trait of std".to_string(),

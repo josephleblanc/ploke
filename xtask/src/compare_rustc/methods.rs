@@ -330,7 +330,9 @@ fn questions(
                     .iter()
                     .filter_map(|method| match method.declared {
                         Declared::Here(AssocId::Method(id)) => Some(id),
-                        Declared::Here(AssocId::Const(_)) | Declared::Outside(_) => None,
+                        Declared::Here(AssocId::Const(_))
+                        | Declared::Outside(_)
+                        | Declared::Unnamed(_) => None,
                     });
                 // rustc is asked about the package without its tests.
                 if ids.any(|id| in_tests.contains(&id)) {
@@ -339,7 +341,9 @@ fn questions(
                 }
                 let place = |method: &Method| match &method.declared {
                     Declared::Here(AssocId::Method(id)) => places.get(id).cloned(),
-                    Declared::Here(AssocId::Const(_)) | Declared::Outside(_) => None,
+                    Declared::Here(AssocId::Const(_))
+                    | Declared::Outside(_)
+                    | Declared::Unnamed(_) => None,
                 };
                 let because = gaps.iter().chain(&all.undecided).next();
                 let some = || Answer::Some {

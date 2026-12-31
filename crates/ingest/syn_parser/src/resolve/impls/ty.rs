@@ -19,12 +19,28 @@ pub enum TypeKey {
 pub enum TraitKey {
     Own(TraitNodeId),
     Std(StdId),
-    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait.
+    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait. It has at least one name.
     Outside {
-        /// Where it is written, if it has no path. The same path is the same trait in each place.
-        id: Option<AnyTypeId>,
         path: Vec<String>,
     },
+    /// Any trait: what is written here has no end that is known, or several. The record of `std` does not keep the place.
+    Unnamed(Option<AnyTypeId>),
+}
+
+impl TraitKey {
+    /// Whether nobody here has read what the trait declares.
+    pub fn is_unread(&self) -> bool {
+        matches!(self, Self::Outside { .. } | Self::Unnamed(_))
+    }
+
+    /// The question whether such a trait has a method, by its name in the place that asks.
+    pub(super) fn has_method(&self) -> Option<Doubt> {
+        match self {
+            Self::Outside { path } => Some(Doubt::Names(path.clone())),
+            Self::Unnamed(id) => Some(Doubt::Unnamed(*id)),
+            Self::Own(_) | Self::Std(_) => None,
+        }
+    }
 }
 
 /// A parameter as the item that declares it sees it: some type that nobody knows.
@@ -171,6 +187,8 @@ pub enum Doubt {
     Hidden(OpaqueId),
     /// Whether this name from another package is a trait with such a method.
     Names(Vec<String>),
+    /// Whether the trait that is written here has such a method. Which one it is, is not known. See [`TraitKey::Unnamed`].
+    Unnamed(Option<AnyTypeId>),
     /// An impl or trait inside of code has an item of this name.
     Local(String),
     /// An impl can be there, and has no node.
