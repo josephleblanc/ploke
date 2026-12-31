@@ -534,7 +534,8 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                 let call = &self.code[*call];
                 if let Expr::Path(path) = &self.code[call.callee]
                     && let Meaning::Leads(leads) =
-                        self.scope.meaning(*path, UseKind::Pattern, Namespace::Value)?
+                        self.scope
+                            .meaning(*path, UseKind::Pattern, Namespace::Value)?
                 {
                     let own = self.scope.constructor(*path, &leads, Namespace::Value)?;
                     self.meant.constructors.insert(*path, own);

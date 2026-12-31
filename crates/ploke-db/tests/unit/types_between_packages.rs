@@ -278,7 +278,8 @@ fn a_macro_call_makes_only_types_of_its_own_package_open() {
 #[test]
 fn a_derive_on_a_type_of_a_member_leaves_paths_into_std() {
     let folder = workspace();
-    let derived = "#[derive(unknown::Make)] pub struct Lit; pub trait New { fn new(of: u8) -> Self; }";
+    let derived =
+        "#[derive(unknown::Make)] pub struct Lit; pub trait New { fn new(of: u8) -> Self; }";
     write(
         folder.path(),
         "core/src/lib.rs",

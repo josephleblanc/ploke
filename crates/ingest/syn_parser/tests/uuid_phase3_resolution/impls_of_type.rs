@@ -133,7 +133,11 @@ fn compare(lib: &str, asked: &[&str]) {
         .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
         .arg("--out-dir")
         .args([dir.path(), &file])
-        .envs(judged.contains("#![feature").then_some(("RUSTC_BOOTSTRAP", "1")))
+        .envs(
+            judged
+                .contains("#![feature")
+                .then_some(("RUSTC_BOOTSTRAP", "1")),
+        )
         .output()
         .expect("rustc runs");
     let errors = String::from_utf8_lossy(&output.stderr);

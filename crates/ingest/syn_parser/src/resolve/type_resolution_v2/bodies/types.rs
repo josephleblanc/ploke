@@ -933,12 +933,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     }
 
     /// Finds the places in `to` that get a part of a `ty`. Such a pattern does not look through a `&`.
-    fn take_apart(
-        &mut self,
-        to: ExprId,
-        ty: TyAt,
-        places: &mut Vec<(ExprId, TyAt)>,
-    ) -> Found<()> {
+    fn take_apart(&mut self, to: ExprId, ty: TyAt, places: &mut Vec<(ExprId, TyAt)>) -> Found<()> {
         let code = self.code;
         if !self.is_taken_apart(to) {
             places.push((to, ty));
