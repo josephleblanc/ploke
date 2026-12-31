@@ -2763,6 +2763,9 @@ impl<'a, 'ast> Visit<'ast> for CodeVisitor<'a> {
         let module_index = self.state.code_graph.modules.len();
         self.state.code_graph.modules.push(module_node);
         self.record_attributes(module_typed_id, &module.attrs, &[]);
+        if self.state.unclear_attribute(&module.attrs).is_some() {
+            self.state.unclear_modules.insert(module_typed_id.into());
+        }
 
         // Add the Contains relation for the module itself
         let contains_relation = SyntacticRelation::Contains {
@@ -2948,7 +2951,7 @@ use statement ident: {:?}
         let mut parts = Vec::new();
         parts_of_use(&use_item.tree, &mut parts);
         self.state
-            .record_uses(first, &parts, &provisional_effective_cfgs);
+            .record_uses(first, &parts, &provisional_effective_cfgs, &use_item.attrs);
         if let Some(node) = self.state.code_graph.use_statements.get(first) {
             self.record_attributes(node.id, &use_item.attrs, &[]);
         } else {
@@ -3050,8 +3053,12 @@ use statement ident: {:?}
         let first = self.state.code_graph.use_statements.len();
         self.state.code_graph.use_statements.push(import_node);
         // A macro cannot put `$crate` here.
-        self.state
-            .record_uses(first, &[(1, 0)], &provisional_effective_cfgs);
+        self.state.record_uses(
+            first,
+            &[(1, 0)],
+            &provisional_effective_cfgs,
+            &extern_crate.attrs,
+        );
         self.record_attributes(typed_import_id, &extern_crate.attrs, &[]);
 
         // Add Contains relation (Import is a PrimaryNode)
@@ -3266,7 +3273,7 @@ use statement ident: {:?}
             body: item_macro.mac.tokens.to_string(),
             rules: inside(&item_macro.mac.delimiter),
             marks: Marks {
-                is_sure: self.state.unclear_attribute(&item_macro.attrs).is_none(),
+                is_sure: self.state.is_as_written(&item_macro.attrs),
                 is_exported,
                 calls_own,
                 std,
