@@ -289,15 +289,21 @@ impl KnownTrait {
     }
 
     /// Whether an impl of it can have an item with this name.
-    pub(super) fn can_have(&self, name: &str) -> bool {
+    fn can_have(&self, name: &str) -> bool {
         self.is_partial
             || self.methods.iter().any(|own| own.name == name)
             || self.consts.iter().any(|own| own.name == name)
             || self.assoc.contains_key(name)
     }
 
+    /// Whether an impl with these items can be one of it. `has_more`: it can have others besides.
+    pub(super) fn can_be_of(&self, names: &[&str], has_more: bool) -> bool {
+        names.iter().all(|name| self.can_have(name))
+            && (has_more || self.asked_items().all(|name| names.contains(&name)))
+    }
+
     /// The items that each impl has to give. The file does not say it of methods.
-    pub(super) fn asked_items(&self) -> impl Iterator<Item = &str> {
+    fn asked_items(&self) -> impl Iterator<Item = &str> {
         let methods = self.methods.iter().filter(|own| own.code == Code::None);
         let consts = self.consts.iter().filter(|own| !own.has_value);
         let types = self.assoc.iter().filter(|(_, own)| own.default.is_none());

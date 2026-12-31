@@ -72,7 +72,9 @@ pub(super) fn expanded(folder: &Path, name: &str) -> Result<Vec<Expanded>, Xtask
         let path = entry.map_err(|e| failed(folder.display(), e))?.path();
         let file = path.file_stem().and_then(|file| file.to_str());
         let of = file.and_then(|file| file.rsplit_once('-'));
-        if of.is_none_or(|(package, _)| package != name) || path.extension().is_none_or(|end| end != "rs") {
+        if of.is_none_or(|(package, _)| package != name)
+            || path.extension().is_none_or(|end| end != "rs")
+        {
             continue;
         }
         let text = std::fs::read_to_string(&path).map_err(|e| failed(path.display(), e))?;

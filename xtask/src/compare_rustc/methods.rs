@@ -10,12 +10,14 @@ use std::time::Instant;
 use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::{AnyNodeId, GraphNode, ItemSpan, MethodNodeId, TypeDefNode};
+use syn_parser::parser::nodes::{AnyNodeId, ItemSpan, MethodNodeId};
 use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Method, StdRecord};
 use syn_parser::resolve::module_tree::ModuleTree;
 
+use super::asked::Around;
 use super::impls::{
-    ModulePlace, RustcError, check, own_types, parents, place_of, some_of, sources, write_questions,
+    ModulePlace, RustcError, check, own_types, parents, place_of, some_of, sources, with_std,
+    write_questions,
 };
 use super::{XtaskError, copy_package, failed, impls_of, known_to};
 
@@ -60,6 +62,27 @@ const STANDARD: [&str; 16] = [
 
 /// The bytes of a method, or of the macro call that made it.
 type Place = (PathBuf, std::ops::Range<usize>);
+
+/// The type of an `x`, in code with these parameters.
+#[derive(Debug, Clone)]
+pub(super) struct Subject {
+    pub(super) place: ModulePlace,
+    pub(super) around: Around,
+    pub(super) ty: String,
+}
+
+impl Subject {
+    /// A function with an `x` of this type.
+    fn function(&self, at: usize, code: &str) -> String {
+        let Around {
+            params, predicates, ..
+        } = &self.around;
+        format!(
+            "pub fn ploke_ask{at}{params}(x: {}) {predicates} {{ {code} }}",
+            self.ty
+        )
+    }
+}
 
 struct Question {
     ty: usize,
@@ -117,34 +140,47 @@ pub fn compare(package: &str, std: Option<&StdRecord>) -> Result<Counts, XtaskEr
         let types = own_types(graph, tree, &parents(tree));
         let types = types.into_iter().flat_map(|(place, fillings)| {
             let forms = fillings.into_iter().cartesian_product(FORMS);
-            forms.map(move |(ty, form)| (place.clone(), form.replace("{}", &ty)))
+            forms.map(move |(ty, form)| Subject {
+                place: place.clone(),
+                around: Around::default(),
+                ty: form.replace("{}", &ty),
+            })
         });
         Ok(some_of(types.collect(), MOST_TYPES))
     })?;
-    let places: Vec<ModulePlace> = types.iter().map(|(place, _)| place.clone()).collect();
+    let counts = judge(package, &copy, &types, std)?;
+    std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
+    Ok(counts)
+}
+
+/// Asks for methods of each of `types` in `copy`, a package that Cargo can check.
+pub(super) fn judge(
+    package: &str,
+    copy: &Path,
+    types: &[Subject],
+    std: Option<&StdRecord>,
+) -> Result<Counts, XtaskError> {
+    let places: Vec<ModulePlace> = types.iter().map(|of| of.place.clone()).collect();
     let sources = sources(&places)?;
     let all = (0..types.len()).collect_vec();
-    let for_ploke = |at: usize| format!("pub struct PlokeAsk{at}({});", types[at].1);
+    let for_ploke = |at: usize| types[at].function(at, "");
     let lines = write_questions(&sources, &places, &all, "", for_ploke)?;
     let mut counts = Counts::default();
-    let questions = questions(&copy, &types, &Added::new(&lines)?, std, &mut counts)?;
+    let questions = questions(copy, types, &Added::new(&lines)?, std, &mut counts)?;
 
     let places = questions.iter().map(|asked| places[asked.ty].clone());
     let places = places.collect_vec();
     let units = vec!["()"; 40].join(", ");
     let for_rustc = |at: usize| {
         let Question { ty, name, .. } = &questions[at];
-        format!(
-            "fn ploke_ask{at}(x: {}) {{ x.{name}({units}); }}",
-            with_std(&types[*ty].1)
-        )
+        with_std(&types[*ty].function(at, &format!("x.{name}({units});")))
     };
     let helper = "extern crate std as ploke_std;";
     let all = (0..questions.len()).collect_vec();
     let lines = write_questions(&sources, &places, &all, helper, for_rustc)?;
     let added = Added::new(&lines)?;
     let mut errors: BTreeMap<usize, Vec<RustcError>> = BTreeMap::new();
-    for error in check(&copy)? {
+    for error in check(copy)? {
         let at = error.places.iter().find_map(|place| lines.get(place));
         let Some(at) = at else {
             return Err(failed(package, error.text));
@@ -152,7 +188,10 @@ pub fn compare(package: &str, std: Option<&StdRecord>) -> Result<Counts, XtaskEr
         errors.entry(*at).or_default().push(error);
     }
     for (at, asked) in questions.iter().enumerate() {
-        let text = format!("({}).{}()", types[asked.ty].1, asked.name);
+        let Subject { ty, around, .. } = &types[asked.ty];
+        let (params, predicates) = (&around.params, &around.predicates);
+        let text = format!("({ty}).{}() {params} {predicates}", asked.name);
+        let text = text.trim_end().to_string();
         let errors = errors.remove(&at).unwrap_or_default();
         let codes: BTreeSet<_> = errors.iter().filter_map(|e| e.code.as_deref()).collect();
         // The places of the method that rustc takes, from the name to the outermost macro call
@@ -174,7 +213,7 @@ pub fn compare(package: &str, std: Option<&StdRecord>) -> Result<Counts, XtaskEr
         let is_same = |method: &Option<Place>| match (method, &taken) {
             // "Outside" only says that it is none of the package.
             (own, None) => own.is_none() && matches!(asked.answer, Answer::One(_)),
-            (None, Some(taken)) => !taken.iter().any(|(file, _)| file.starts_with(&copy)),
+            (None, Some(taken)) => !taken.iter().any(|(file, _)| file.starts_with(copy)),
             (Some((own, range)), Some(taken)) => taken
                 .iter()
                 .any(|(file, byte)| *file == own && range.contains(byte)),
@@ -223,24 +262,20 @@ pub fn compare(package: &str, std: Option<&StdRecord>) -> Result<Counts, XtaskEr
             Answer::Some { .. } => {}
         }
     }
-    std::fs::remove_dir_all(&copy).map_err(|e| failed(copy.display(), e))?;
+    let files = sources.iter();
+    let restore = |(file, text): (&PathBuf, &String)| {
+        std::fs::write(file, text).map_err(|e| failed(file.display(), e))
+    };
+    files.map(restore).collect::<Result<(), _>>()?;
     Ok(counts)
 }
 
-fn with_std(ty: &str) -> String {
-    ty.replace("<::std::", "<ploke_std::")
-        .replace(" ::std::", " ploke_std::")
-}
-
-fn with_graph<T>(
+pub(super) fn with_graph<T>(
     copy: &Path,
     read: impl FnOnce(&ParsedCodeGraph, &[ModuleTree], &ModuleTree) -> Result<T, XtaskError>,
 ) -> Result<T, XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
-    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| error(&e))?;
-    let trees = output.extract_module_trees();
-    let graph = output.extract_merged_graph();
-    let graph = graph.ok_or_else(|| error(&"no graph"))?;
+    let (graph, trees) = super::asked::graph_of(copy)?;
     let tree = graph.library_tree(&trees);
     read(&graph, &trees, tree.ok_or_else(|| error(&"no library"))?)
 }
@@ -248,7 +283,7 @@ fn with_graph<T>(
 /// Asks ploke for each type in the package and each name, and takes some of all kinds.
 fn questions(
     copy: &Path,
-    types: &[(ModulePlace, String)],
+    types: &[Subject],
     added: &Added,
     std: Option<&StdRecord>,
     counts: &mut Counts,
@@ -272,9 +307,9 @@ fn questions(
 
         // A test can read a file of the library again (`tests/test_precedence.rs` of `syn`), and that is another item.
         let parents = parents(tree);
-        let asked = graph.defined_types().iter();
-        let asked = asked.filter(|node| parents.contains_key(&node.any_id()));
-        let asked = asked.filter(|node| node.name().starts_with("PlokeAsk"));
+        let asked = graph.functions().iter();
+        let asked = asked.filter(|node| parents.contains_key(&node.id.into()));
+        let asked = asked.filter(|node| node.name.starts_with("ploke_ask"));
         let asked = asked.collect_vec();
         // One of so many, and for each type other ones
         let step = (asked.len() * names.len()).div_ceil(MOST_LOOKUPS);
@@ -283,18 +318,15 @@ fn questions(
         let start = Instant::now();
         let mut slowest = Vec::new();
         for node in asked {
-            let TypeDefNode::Struct(node) = node else {
-                continue;
-            };
-            let Some(number) = node.name.strip_prefix("PlokeAsk") else {
+            let Some(number) = node.name.strip_prefix("ploke_ask") else {
                 continue;
             };
             let number: usize = number.parse().map_err(|e| error(&e))?;
             let site = impls
-                .site(CodeOwner::Item(node.id.into()))
+                .site(CodeOwner::Function(node.id))
                 .map_err(|e| error(&e))?;
             let ty = impls
-                .type_at(&site, node.fields[0].type_id)
+                .type_at(&site, node.parameters[0].type_id)
                 .map_err(|e| error(&e))?;
             for name in names.iter().skip(number % step).step_by(step) {
                 let one = Instant::now();
@@ -355,7 +387,7 @@ fn questions(
         );
         slowest.sort_unstable_by(|a, b| b.cmp(a));
         for (time, at, name) in slowest.iter().step_by(slowest.len() / 200 + 1).take(8) {
-            eprintln!("  {time:?} ({}).{name}()", types[*at].1);
+            eprintln!("  {time:?} ({}).{name}()", types[*at].ty);
         }
         let mut questions = some_of(found, MOST.0);
         questions.extend(some_of(rest, MOST.1));

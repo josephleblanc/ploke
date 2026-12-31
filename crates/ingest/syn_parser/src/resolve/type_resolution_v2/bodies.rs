@@ -16,12 +16,12 @@ use std::sync::Arc;
 use ploke_core::Answer;
 
 use super::super::impls::{
-    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, StdRecord, Ty, TypeKey,
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, StdRecord, TraitRef, Ty, TypeKey,
 };
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
-use crate::parser::code::{Code, LocalId, PathId};
+use crate::parser::code::{Code, Item, LocalId, PathId};
 use crate::parser::nodes::{
     DerivedBy, DerivedCode, EnumNode, EnumNodeId, FunctionNodeId, InitializerId, MacroKind,
     MethodNodeId, OrdinaryTypeDefId, StructNodeId, TypeAliasNodeId, TypeDefNode, UnionNodeId,
@@ -331,6 +331,96 @@ fn uses_in_target<'g>(
     parse_threads()?.install(|| uses.collect())
 }
 
+/// What the names in the code of a package need besides the modules.
+pub(in crate::resolve) struct Tables<'a> {
+    enums: HashMap<EnumNodeId, &'a EnumNode>,
+    small: HashSet<&'a str>,
+    values: Values,
+}
+
+impl<'a> Tables<'a> {
+    pub(in crate::resolve) fn read(graph: &'a ParsedCodeGraph) -> Self {
+        let mut enums = HashMap::new();
+        let mut small = HashSet::new();
+        for node in graph.defined_types() {
+            match node {
+                TypeDefNode::Enum(node) => {
+                    enums.insert(node.id, node);
+                }
+                TypeDefNode::Struct(node) => {
+                    small.insert(&node.name[..]);
+                }
+                TypeDefNode::Union(_) | TypeDefNode::TypeAlias(_) => {}
+            }
+        }
+        let mut values = Values::default();
+        for (id, node) in &enums {
+            let variants = node.variants.iter();
+            values.enums.extend(variants.map(|own| (own.id, *id)));
+        }
+        let consts = graph.consts().iter();
+        values
+            .types
+            .extend(consts.map(|node| (node.id.into(), node.type_id)));
+        let statics = graph.statics().iter();
+        values
+            .types
+            .extend(statics.map(|node| (node.id.into(), node.type_id)));
+        small.extend(graph.consts().iter().map(|node| &node.name[..]));
+        small.extend(graph.statics().iter().map(|node| &node.name[..]));
+        small.retain(|name| !name.starts_with(char::is_uppercase));
+        Self {
+            enums,
+            small,
+            values,
+        }
+    }
+
+    fn names<'r>(
+        &'r self,
+        names: &'r TypeRelationResolver<'a>,
+        impls: &'r Impls<'a>,
+    ) -> Names<'r, 'a> {
+        Names {
+            names,
+            impls,
+            enums: &self.enums,
+            small: &self.small,
+            values: &self.values,
+        }
+    }
+}
+
+/// The header of an impl in the code.
+pub(in crate::resolve) struct Header<'g> {
+    pub item: &'g Item,
+    pub of_trait: Option<HeaderTrait>,
+    /// Open where a name is not known for certain, and for a parameter.
+    pub self_type: Ty,
+}
+
+pub(in crate::resolve) enum HeaderTrait {
+    Known(TraitRef),
+    /// One that stands in the code too, so that nothing outside can name it.
+    InCode,
+    /// The name does not say for certain which one it is.
+    Open,
+}
+
+/// Those in `code`, or none if it is not in the target of `names`.
+pub(in crate::resolve) fn headers_in<'g, 'a>(
+    tables: &Tables<'a>,
+    names: &TypeRelationResolver<'a>,
+    impls: &Impls<'a>,
+    code: &'g Code,
+) -> Result<Vec<Header<'g>>, SynParserError> {
+    let Some(site) = Site::of(names, code) else {
+        return Ok(Vec::new());
+    };
+    let names = tables.names(names, impls);
+    parse_threads()?.install(|| walk::headers_in(&names, site, code))
+}
+
 /// What other packages can name of the types and traits of the library. As in rustc, an item that they cannot see is as if it
 /// were not there.
 fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>, SynParserError> {
@@ -417,35 +507,7 @@ pub fn resolve_with<'g>(
     let library = graph.library_tree(trees);
     let library = library.and_then(|own| trees.iter().position(|tree| tree.root() == own.root()));
     let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));
-    let mut enums = HashMap::new();
-    let mut small = HashSet::new();
-    for node in graph.defined_types() {
-        match node {
-            TypeDefNode::Enum(node) => {
-                enums.insert(node.id, node);
-            }
-            TypeDefNode::Struct(node) => {
-                small.insert(&node.name[..]);
-            }
-            TypeDefNode::Union(_) | TypeDefNode::TypeAlias(_) => {}
-        }
-    }
-    let mut values = Values::default();
-    for (id, node) in &enums {
-        let variants = node.variants.iter();
-        values.enums.extend(variants.map(|own| (own.id, *id)));
-    }
-    let consts = graph.consts().iter();
-    values
-        .types
-        .extend(consts.map(|node| (node.id.into(), node.type_id)));
-    let statics = graph.statics().iter();
-    values
-        .types
-        .extend(statics.map(|node| (node.id.into(), node.type_id)));
-    small.extend(graph.consts().iter().map(|node| &node.name[..]));
-    small.extend(graph.statics().iter().map(|node| &node.name[..]));
-    small.retain(|name| !name.starts_with(char::is_uppercase));
+    let tables = Tables::read(graph);
 
     let codes = &graph.graph.codes;
     let mut all: Vec<Option<BodyReport>> = vec![None; codes.len()];
@@ -458,13 +520,7 @@ pub fn resolve_with<'g>(
                 &other
             }
         };
-        let names = Names {
-            names,
-            impls: &impls[at],
-            enums: &enums,
-            small: &small,
-            values: &values,
-        };
+        let names = tables.names(names, &impls[at]);
         let found = uses_in_target(&names, codes)?;
         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
             match (known, found) {

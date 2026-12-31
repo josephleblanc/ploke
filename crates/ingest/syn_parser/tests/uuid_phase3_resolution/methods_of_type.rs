@@ -945,3 +945,158 @@ struct Lamp; impl Future for Lamp { type Output = u8; fn poll(self: std::pin::Pi
     // For a trait of ours without an impl there is no value, so nothing runs.
     assert_eq!(reach(3, "a"), Answer::All(Vec::new()));
 }
+
+/// As rustc looks for a method, one in no trait does not count if a part of what it gives has no value here.
+#[test]
+fn a_method_without_an_output_in_generic_code() {
+    let lib = "pub struct Lamp<I>(I); pub struct Desk; pub trait Below { fn name(&self) -> u16; } impl<I> Below for Lamp<I> { fn name(&self) -> u16 { 0 } }
+impl<I: Iterator> Iterator for Lamp<I> where I::Item: Clone { type Item = u8; fn next(&mut self) -> Option<u8> { None } }
+impl<I: Iterator> Lamp<I> { fn name(&self) -> <Self as Iterator>::Item where I::Item: Clone { todo!() } fn other(&self) -> <Self as Iterator>::Item where I::Item: Clone { todo!() } }";
+    check(
+        &format!("{lib}\nfn ask() {{}}"),
+        &[
+            "Lamp<std::vec::IntoIter<u8>>.name = u8",
+            "Lamp<std::vec::IntoIter<Desk>>.name = u16",
+            "Lamp<std::vec::IntoIter<Desk>>.other = none",
+        ],
+    );
+}
+
+#[test]
+fn a_method_of_a_hidden_type() {
+    // Of these traits only `Clone` is in scope.
+    let (graph, trees) = parse(
+        "use std::fmt; mod inner { pub trait Shape { fn area(&self) -> u8; } }
+pub fn ask(x: impl fmt::Debug, y: impl fmt::Display + Clone, z: impl inner::Shape) { x.fmt(todo!()); y.fmt(todo!()); y.clone(); z.area(); }",
+    );
+    let mut impls = impls_of_trees(&graph, &trees).expect("impls");
+    let impls = impls.remove(0);
+    let ask = graph.functions().iter().find(|node| node.name == "ask");
+    let ask = ask.expect("`fn ask`");
+    let site = impls.site(CodeOwner::Function(ask.id)).expect("a site");
+    for (at, name) in [(0, "fmt"), (1, "fmt"), (1, "clone"), (2, "area")] {
+        let ty = impls.type_at(&site, ask.parameters[at].type_id);
+        let ty = ty.expect("a type");
+        let found = impls.method(&site, &ty, name, &[]);
+        match found.expect("an answer") {
+            Answer::All(found) => assert!(found.one().is_some(), "{name}: {found:?}"),
+            open => panic!("{name} of {ty:?}: {open:?}"),
+        }
+    }
+}
+
+/// Each `x.area()` is asked of ploke in the site of its function. rustc judges: it refuses the functions in `refused`, since
+/// the trait is not in scope there.
+#[test]
+fn a_trait_has_to_be_in_scope() {
+    let lib = "pub mod inner {
+    pub trait Shape { fn area(&self) -> u8 { 0 } }
+    pub trait Lamp { type Out: Shape; }
+    pub trait Two: Shape { fn two(&self) {} }
+    impl Shape for super::Low {} impl Two for super::Low {}
+    pub fn make() -> impl Shape { super::Low }
+}
+pub struct Dim; pub struct Low;
+pub fn param<T: inner::Shape>(x: T) { x.area(); }
+pub fn part<T: inner::Lamp>(x: T::Out) { x.area(); }
+pub fn argument(x: impl inner::Shape) { x.area(); }
+pub fn behind<T: inner::Lamp>(x: &T::Out) { x.area(); }
+pub fn list<T>(x: Vec<T>) where Vec<T>: inner::Shape { x.area(); }
+pub fn object(x: &dyn inner::Shape) { x.area(); }
+pub fn over<T: Iterator>(x: T::Item) where T::Item: inner::Two { x.area(); }
+pub fn equal<T: Iterator<Item = U>, U: inner::Shape>(x: T::Item) { x.area(); }
+impl inner::Shape for Dim { fn area(&self) -> u8 { let x = Low; x.area() } }
+impl inner::Two for Dim { fn two(&self) { let x = Low; x.area(); } }
+impl std::fmt::Display for Low { #[allow(unconditional_recursion)] fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { let x = Low; x.fmt(f) } }
+impl Low { pub fn own(&self) { let x = Low; x.area(); } }";
+    let refused = ["part", "behind", "list", "over", "two", "own"];
+
+    let (graph, trees) = parse(lib);
+    let mut impls = impls_of_trees(&graph, &trees).expect("impls");
+    let impls = impls.remove(0);
+    let mut wrong = Vec::new();
+    let mut check = |name: &str, site, ty: Ty, method: &str| {
+        let found = impls.method(&site, &ty, method, &[]).expect("an answer");
+        let is_there = match &found {
+            // The list of `std` does not have all methods of `Vec`, so it can be one of these.
+            Answer::All(all) if name == "list" => all.one().is_some(),
+            Answer::All(all) => all.one().is_some() || all.outside.is_some(),
+            Answer::AtLeast(some) => {
+                assert_eq!(some.gaps(), [Doubt::NothingFits], "{name}: {found:?}");
+                false
+            }
+        };
+        if is_there == refused.contains(&name) {
+            wrong.push(format!("{name}: {found:?}"));
+        }
+    };
+    for node in graph.functions() {
+        if node.name == "make" {
+            continue;
+        }
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        check(&node.name, site, ty.expect("a type"), "area");
+    }
+    let methods = || graph.impls().iter().flat_map(|node| &node.methods);
+    let own = methods().find(|node| node.name == "own").expect("`own`");
+    let own = impls.site(CodeOwner::Method(own.id)).expect("a site");
+    let low = impls.self_type(&own).expect("`Low`");
+    for node in methods() {
+        let site = impls.site(CodeOwner::Method(node.id)).expect("a site");
+        let method = if node.name == "fmt" { "fmt" } else { "area" };
+        check(&node.name, site, low.clone(), method);
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let file = dir.path().join("lib.rs");
+    std::fs::write(&file, lib).expect("source");
+    let output = Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+        .arg("--out-dir")
+        .args([dir.path(), &file])
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    for (at, line) in lib.lines().enumerate() {
+        let Some(name) = line.split("fn ").nth(1).filter(|_| !line.starts_with(' ')) else {
+            continue;
+        };
+        let name = name.split(['<', '(']).next().expect("a name");
+        let is_refused = errors.contains(&format!("lib.rs:{}:", at + 1));
+        assert_eq!(is_refused, refused.contains(&name), "{line}\n{errors}");
+    }
+}
+
+/// `http::Shine` can have `Deref` above it. A method of ours is behind that only if a trait of ours has it, or if the bound
+/// names a type of ours.
+#[test]
+fn a_trait_outside_can_lead_to_another_type() {
+    let lib = "pub struct Bulb; impl Bulb { pub fn glow(&self) {} } pub trait Near { fn near(&self); } impl Near for str { fn near(&self) {} }";
+    for (bound, name, is_open) in [
+        ("T: http::Shine", "glow", false),
+        ("T: http::Shine<Bulb>", "glow", true),
+        ("T: http::Shine<Out = Bulb>", "glow", true),
+        ("T: http::Shine", "near", true),
+    ] {
+        let lib = format!("{lib} fn ask<{bound}>(x: T) {{}}");
+        let (graph, trees) = parse(&lib);
+        let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+        let node = graph.functions().iter().find(|node| node.name == "ask");
+        let node = node.expect("the question");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        let found = impls.method(&site, &ty.expect("a type"), name, &[]);
+        // Which type outside it is stays open: `Shine` says it.
+        let found = found.expect("an answer");
+        let (is_outside, has_gap) = match &found {
+            Answer::All(all) => (all.outside.is_some(), !all.undecided.is_empty()),
+            Answer::AtLeast(some) => (some.found.outside.is_some(), true),
+        };
+        match is_open {
+            true => assert!(has_gap, "{bound} {name}: {found:?}"),
+            false => assert!(is_outside, "{bound} {name}: {found:?}"),
+        }
+    }
+}

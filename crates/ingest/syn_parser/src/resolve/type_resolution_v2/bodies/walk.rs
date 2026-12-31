@@ -19,6 +19,7 @@ pub(super) struct Walk<'w, 'r, 'a, 'g> {
     scope: Scope<'w, 'r, 'a, 'g>,
     code: &'g Code,
     found: Named<'g>,
+    headers: Vec<Header<'g>>,
     meant: Meant<'a>,
     /// The number of the use of each `x.name()`, whose lead comes with the types.
     methods: HashMap<MethodCallId, usize>,
@@ -38,10 +39,41 @@ pub(super) fn uses_in<'g, 'a>(
     site: Site<'_>,
     code: &'g Code,
 ) -> Result<Named<'g>, SynParserError> {
+    let mut walk = walk_of(names, site, code)?;
+    walk.meant.locals = walk.found.locals.iter().copied().collect();
+    let typed = types::types_in(names.impls, code, &walk.meant)?;
+    let mut found = walk.found;
+    for (id, meant) in typed.methods {
+        let own = &mut found.uses[walk.methods[&id]];
+        let name = code.text(code[id].name);
+        let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
+        own.leads = Answer::new(found, gaps);
+    }
+    found.types = typed.types;
+    found.uses.sort_by_key(|one| (one.place, one.kind));
+    found.locals.sort_unstable();
+    Ok(found)
+}
+
+/// The headers of the impls. No type of an expression is asked for: that needs the impls.
+pub(super) fn headers_in<'g>(
+    names: &Names<'_, '_>,
+    site: Site<'_>,
+    code: &'g Code,
+) -> Result<Vec<Header<'g>>, SynParserError> {
+    walk_of(names, site, code).map(|walk| walk.headers)
+}
+
+fn walk_of<'w, 'r, 'a, 'g>(
+    names: &'w Names<'r, 'a>,
+    site: Site<'r>,
+    code: &'g Code,
+) -> Result<Walk<'w, 'r, 'a, 'g>, SynParserError> {
     let mut walk = Walk {
         scope: Scope::new(names, site, code),
         code,
         found: Named::default(),
+        headers: Vec::new(),
         meant: Meant::default(),
         methods: HashMap::new(),
     };
@@ -56,19 +88,7 @@ pub(super) fn uses_in<'g, 'a>(
         Root::Code(id) | Root::ItemsInGraph(id) => walk.expr(id)?,
         Root::Unread => {}
     }
-    walk.meant.locals = walk.found.locals.iter().copied().collect();
-    let typed = types::types_in(names.impls, code, &walk.meant)?;
-    let mut found = walk.found;
-    for (id, meant) in typed.methods {
-        let own = &mut found.uses[walk.methods[&id]];
-        let name = code.text(code[id].name);
-        let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
-        own.leads = Answer::new(found, gaps);
-    }
-    found.types = typed.types;
-    found.uses.sort_by_key(|one| (one.place, one.kind));
-    found.locals.sort_unstable();
-    Ok(found)
+    Ok(walk)
 }
 
 impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
@@ -615,6 +635,12 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                         walk.path(id, UseKind::Impl, Namespace::Type)
                     })?;
                     walk.subject(*of)?;
+                    let (of_trait, self_type) = walk.scope.header(*of_trait, *of)?;
+                    walk.headers.push(Header {
+                        item,
+                        of_trait,
+                        self_type,
+                    });
 
                     items.iter().try_for_each(|item| walk.inner_item(item))
                 }

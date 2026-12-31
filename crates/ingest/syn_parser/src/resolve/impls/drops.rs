@@ -157,7 +157,12 @@ impl<'a> Impls<'a> {
         // An attribute can also change the fields.
         running.doubt(self.macros_on(id).map(Doubt::Macro));
         if !has_one {
-            running.doubt(self.without_node());
+            let of_trait = TraitRef {
+                key: self.trait_of_std("ops", "Drop"),
+                args: Vec::new(),
+            };
+            let ty = Ty::Item(TypeKey::Own(id), Vec::new());
+            running.doubt(self.hidden_impl(&ty, &of_trait));
         }
     }
 

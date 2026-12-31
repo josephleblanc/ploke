@@ -9,16 +9,19 @@
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
+mod asked;
 mod bodies;
 mod calls;
 mod derived;
 mod impls;
+mod inside;
 mod links;
 mod made;
 mod members;
 mod methods;
 pub mod reach;
 mod shape;
+mod shapes;
 mod signatures;
 mod standard;
 mod typed;
@@ -30,6 +33,7 @@ use std::io::BufReader;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::Ordering;
 
 use itertools::Itertools;
 use quote::ToTokens;
@@ -78,6 +82,10 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     }
     match args[..] {
         [] => compare_all(),
+        ["--whole-std", _, ..] => {
+            standard::use_whole()?;
+            run(args[1..].iter().map(ToString::to_string).collect())
+        }
         ["--record", ref packages @ ..] if !packages.is_empty() => {
             packages.iter().try_for_each(|package| record(package))
         }
@@ -106,8 +114,18 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--std", library] => standard::run(library),
         ["--impls", ref packages @ ..] => list_impls(packages),
         ["--methods", ref packages @ ..] => list_methods(packages, std.as_ref()),
+        ["--inside", "--newer", ref packages @ ..] => {
+            impls::IS_NEWER.store(true, Ordering::Relaxed);
+            list_inside(packages)
+        }
+        ["--inside", ref packages @ ..] => list_inside(packages),
+        ["--shapes", "--newer", ref seeds @ ..] => {
+            impls::IS_NEWER.store(true, Ordering::Relaxed);
+            list_shapes(seeds)
+        }
+        ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records <library>] [<name-version>...] | --calls <library> | --members | --std <library> | --types [--records <library>] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records <library>] [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls <library> | --members | --std <library> | --types [--records <library>] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -305,11 +323,11 @@ fn impls_of<'a>(
     trees: &'a [ModuleTree],
     known: Option<&'a StdRecord>,
 ) -> Result<Vec<Impls<'a>>, SynParserError> {
+    let Some(known) = known else {
+        return standard::impls_of_trees(graph, trees);
+    };
     let package = Member::read(graph, trees, OutsideLinks::default())?;
-    match known {
-        Some(known) => package.impls_with(&[], known),
-        None => package.impls(&[]),
-    }
+    package.without_tests().impls_with(&[], known)
 }
 
 /// What is known of all that the package can use.
@@ -593,6 +611,107 @@ fn list_methods(packages: &[&str], std: Option<&StdRecord>) -> Result<(), XtaskE
     );
     lines.iter().for_each(|line| println!("{line}"));
     Ok(())
+}
+
+/// Compares questions in generic code: whether a type has a trait and by which impl, associated types and methods.
+/// A wrong answer, or one that depends on the order or the limits, fails.
+fn list_inside(packages: &[&str]) -> Result<(), XtaskError> {
+    let mut all = asked::Counts::default();
+    let mut wrong = 0;
+    for package in chosen(packages)? {
+        let (found, methods) = inside::compare(&package)?;
+        eprintln!("{package}");
+        print_kinds(&found);
+        for line in &methods.wrong {
+            println!("{package}\twrong method\t{line}");
+        }
+        wrong += methods.wrong.len();
+        println!(
+            "{package}\tmethods in generic code\tone {}\toutside {}\tnone {}\topen, rustc's among them {}\topen, not among them {}\twrong {}\trefused {}\tus {}",
+            methods.one,
+            methods.outside,
+            methods.none,
+            methods.first,
+            methods.other,
+            methods.wrong.len(),
+            methods.refused,
+            methods.micros
+        );
+        print_asked(&package, &found);
+        all.add(found);
+    }
+    println!("all packages");
+    print_kinds(&all);
+    print_open(&all);
+    end_of(&all, wrong)
+}
+
+/// The same about made-up modules, 150 for each seed.
+fn list_shapes(seeds: &[&str]) -> Result<(), XtaskError> {
+    let seeds = if seeds.is_empty() {
+        &["1", "2", "3", "4"]
+    } else {
+        seeds
+    };
+    let mut all = asked::Counts::default();
+    for seed in seeds {
+        let number = seed.parse().map_err(|e| failed(seed, e))?;
+        let found = shapes::compare(number, 150)?;
+        eprintln!("shapes {seed}");
+        print_asked(&format!("shapes {seed}"), &found);
+        all.add(found);
+    }
+    println!("all shapes");
+    print_kinds(&all);
+    print_open(&all);
+    end_of(&all, 0)
+}
+
+fn print_kinds(counts: &asked::Counts) {
+    println!(
+        "{:<24} {:>7} {:>7} {:>7} {:>8}",
+        "kind", "right", "open", "wrong", "refused"
+    );
+    for (kind, tally) in &counts.kinds {
+        let asked::Tally {
+            right,
+            open,
+            wrong,
+            refused,
+        } = tally;
+        println!("{kind:<24} {right:>7} {open:>7} {wrong:>7} {refused:>8}");
+    }
+}
+
+fn print_open(counts: &asked::Counts) {
+    let causes = counts.open.iter();
+    for (cause, asked) in causes.sorted_by_key(|(_, asked)| std::cmp::Reverse(asked.len())) {
+        println!("open\t{}\t{cause}\t{}", asked.len(), asked[0]);
+    }
+}
+
+fn print_asked(name: &str, counts: &asked::Counts) {
+    print_kinds(counts);
+    for (sign, lines) in [
+        ("wrong", &counts.wrong),
+        ("unsteady", &counts.unsteady),
+        ("deep", &counts.deep),
+        ("cost", &counts.costs),
+    ] {
+        lines
+            .iter()
+            .for_each(|line| println!("{name}\t{sign}\t{line}"));
+    }
+}
+
+fn end_of(counts: &asked::Counts, wrong: usize) -> Result<(), XtaskError> {
+    let wrong = wrong + counts.wrong.len();
+    match (wrong, counts.unsteady.len()) {
+        (0, 0) => Ok(()),
+        (wrong, unsteady) => Err(XtaskError::new(format!(
+            "{wrong} wrong answers, {unsteady} that depend on the order or the limits"
+        ))),
+    }
 }
 
 /// Prints each part of a signature that is not the same: package, part, item, then what rustc and what ploke has.

@@ -66,3 +66,8 @@ Found by searching each crate for the name, not by building without them. Used o
 4. One test program for each crate.
 5. Put local models and Google login behind features, if the owner agrees.
 6. The numbers above in the performance tracking of phase 10, so that a new dependency shows.
+
+## To decide again later: no embedding model in a normal build
+
+Local models are behind a feature that is off by default, and the default model was a local one. So a normal build of `ploke` cannot make embeddings: keyword search works, embedding ends with an error that names the feature and `/embedding search`, and a config that names a local model is refused at the start.
+The owner on 2026-12-30: fine while the work is on parsing and the deny list, and almost certainly to be changed when work on embeddings starts again. Then choose the default: local models on, a smaller one, or a remote one.

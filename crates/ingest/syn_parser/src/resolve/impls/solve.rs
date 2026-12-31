@@ -24,6 +24,31 @@ const MAX_DEPTH: usize = 48;
 /// How many goals one question may have in all.
 const MAX_WORK: usize = 20_000;
 
+/// Where a question ends without an answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    /// At most 63.
+    pub depth: usize,
+    pub work: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            depth: MAX_DEPTH,
+            work: MAX_WORK,
+        }
+    }
+}
+
+/// The steps of one question.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Spent {
+    pub work: usize,
+    /// The most goals inside of each other.
+    pub depth: usize,
+}
+
 /// How many types can be in a type. What an associated type stands for can have that type in it again.
 pub(super) const MAX_SIZE: usize = 400;
 
@@ -85,7 +110,7 @@ pub(super) enum Choice {
 /// What the parameters of the chosen impl stand for.
 pub(super) type Values = HashMap<ParamKey, Arg>;
 
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) enum AssocValue {
     Known(Ty),
     /// It is some type, and nobody knows which: `T::Unit` for `T: Shape`.
@@ -182,8 +207,12 @@ pub(super) struct Solver<'s, 'a> {
     settled_assoc: HashMap<AssocOf, AssocValue>,
     /// The circles met since the innermost open goal was asked. What is inside of a circle is only true there.
     circles: Circles,
+    /// The associated types whose value is looked for, with what they are taken for if the way leads to them again.
+    open_values: Vec<(AssocOf, AssocValue)>,
+    /// Those of `open_values` that were met again, one bit for each. What follows is only true as long as they are open.
+    value_circles: u64,
     depth: usize,
-    work: usize,
+    pub(super) spent: Spent,
 }
 
 /// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again.
@@ -231,8 +260,10 @@ impl<'s, 'a> Solver<'s, 'a> {
             passing: Vec::new(),
             settled_assoc: HashMap::new(),
             circles: Circles::default(),
+            open_values: Vec::new(),
+            value_circles: 0,
             depth: 0,
-            work: 0,
+            spent: Spent::default(),
         }
     }
 
@@ -366,7 +397,13 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             (Ty::Assoc(own), Ty::Assoc(other)) if self.is_same_assoc(own, other)? => true,
             (Ty::Assoc(of), other) | (other, Ty::Assoc(of)) => match self.value_of(of)? {
-                AssocValue::Known(ty) => self.unify(&ty, other)?,
+                // The value can have the same associated type in it: `type Out = <T as Shape>::Out`.
+                AssocValue::Known(ty) => {
+                    self.depth += 1;
+                    let is_same = self.unify(&ty, other);
+                    self.depth -= 1;
+                    is_same?
+                }
                 AssocValue::None => false,
                 AssocValue::Fixed => match other {
                     Ty::Assoc(of) => match self.value_of(of)? {
@@ -629,9 +666,16 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
+    /// Counts a step. Whether it may be taken.
+    fn has_steps(&mut self) -> bool {
+        self.spent.work += 1;
+        self.spent.depth = self.spent.depth.max(self.depth);
+        let limits = self.impls.limits;
+        self.depth < limits.depth && self.spent.work < limits.work
+    }
+
     fn prove_one(&mut self, goal: &Goal) -> Solved<Eval> {
-        self.work += 1;
-        if self.depth >= MAX_DEPTH || self.work >= MAX_WORK {
+        if !self.has_steps() {
             return Ok(Eval::Maybe(vec![Doubt::TooDeep]));
         }
         self.depth += 1;
@@ -734,6 +778,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             is_auto,
         });
         let outer = std::mem::take(&mut self.circles);
+        let outer_values = std::mem::take(&mut self.value_circles);
         let found = match self.choose_among(&ty, &of_trait)? {
             Choice::Found {
                 eval: Some(eval), ..
@@ -756,8 +801,10 @@ impl<'s, 'a> Solver<'s, 'a> {
         let circles = self.circles.below(at);
         self.circles = outer;
         self.circles.add(circles);
+        let is_passing = self.value_circles != 0;
+        self.value_circles |= outer_values;
         let has_end = !matches!(&found, Eval::Maybe(doubts) if !has_end(doubts));
-        if !self.of_vars.is_empty() || !has_end || circles.bound != 0 {
+        if !self.of_vars.is_empty() || !has_end || circles.bound != 0 || is_passing {
             return Ok(found);
         }
         if circles.to != 0 || goal.has_vars() {
@@ -906,6 +953,47 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn choose_among(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<Choice> {
+        match self.choose_from(ty, of_trait)? {
+            Choice::No => {
+                let own = self.bounds_about(ty)?;
+                let above = self.above_outside(ty, &own)?;
+                Ok(match above.is_empty() {
+                    true => Choice::No,
+                    false => Choice::Maybe(above),
+                })
+            }
+            choice => Ok(choice),
+        }
+    }
+
+    /// The traits outside that can say more of `ty`: those that it is bound by, as nobody knows what stands above them, and
+    /// that of `<T as http::Service>::Error`, which can promise something of it.
+    fn above_outside(&mut self, ty: &Ty, own: &[Goal]) -> Solved<Vec<Doubt>> {
+        let mut doubts = Vec::new();
+        let mut inner = ty;
+        while let Ty::Assoc(of) = inner {
+            if let TraitKey::Outside { .. } = of.of_trait.key {
+                add_doubts(&mut doubts, [Doubt::ForeignTrait(of.of_trait.key.clone())]);
+            }
+            inner = &of.subject;
+        }
+        for goal in own.iter().chain(self.known) {
+            let Goal::Has(subject, bound) = goal else {
+                continue;
+            };
+            if !matches!(bound.key, TraitKey::Outside { .. }) {
+                continue;
+            }
+            let mark = self.mark();
+            if self.unify(subject, ty)? {
+                add_doubts(&mut doubts, [Doubt::ForeignTrait(bound.key.clone())]);
+            }
+            self.undo(mark);
+        }
+        Ok(doubts)
+    }
+
+    fn choose_from(&mut self, ty: &Ty, of_trait: &TraitRef) -> Solved<Choice> {
         let goal = ty.clone().has(of_trait.clone());
         if !self.of_vars.is_empty() && {
             let of_vars = self.of_vars.iter();
@@ -915,10 +1003,14 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         let mut doubts = Vec::new();
         // Bounds come first, as in rustc: `T: Shape` counts more than `impl<T> Shape for T`.
-        let bounds = self.bounds_about(ty)?;
-        let bounds = bounds.iter().chain(self.known);
+        let own = self.bounds_about(ty)?;
+        let of_object = match ty {
+            Ty::Object(_) => own.len(),
+            _ => 0,
+        };
+        let bounds = own.iter().chain(self.known).enumerate();
         let mut fitting = Vec::new();
-        for goal in bounds {
+        for (at, goal) in bounds {
             let Goal::Has(subject, bound) = goal else {
                 continue;
             };
@@ -931,8 +1023,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             let more = self.doubts[mark.doubts..].to_vec();
             self.undo(mark);
             match (is_same, is_exact) {
-                (true, true) if !has_changes => return Ok(by_language(By::Bound, Vec::new())),
-                (true, true) => fitting.push((subject, bound)),
+                (true, true) if !has_changes => {
+                    let more = match at < of_object {
+                        true => self.asked_of_object(ty, bound, &own)?,
+                        false => Vec::new(),
+                    };
+                    return Ok(by_language(By::Bound, more));
+                }
+                (true, true) => fitting.push((at, subject, bound)),
                 (true, false) => add_doubts(&mut doubts, more),
                 (false, _) => {}
             }
@@ -942,10 +1040,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
         }
         match &fitting[..] {
-            [(subject, bound)] if doubts.is_empty() => {
+            [(at, subject, bound)] if doubts.is_empty() => {
                 self.unify(subject, ty)?;
                 self.unify_traits(bound, of_trait)?;
-                return Ok(by_language(By::Bound, Vec::new()));
+                let more = match *at < of_object {
+                    true => self.asked_of_object(ty, bound, &own)?,
+                    false => Vec::new(),
+                };
+                return Ok(by_language(By::Bound, more));
             }
             [] => {}
             _ => return Ok(Choice::Maybe(vec![Doubt::Several])),
@@ -961,6 +1063,23 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
         }
         self.among_impls(ty, of_trait, doubts)
+    }
+
+    /// `dyn Shape<Unit = str>` is no `Shape` if a `Unit` has to be more than a `str` is, or the same is wrong further up
+    /// (`confirm_object_candidate` of rustc).
+    fn asked_of_object(&self, ty: &Ty, of_trait: &TraitRef, own: &[Goal]) -> Solved<Vec<Goal>> {
+        let mut goals = self.impls.links.supertraits(of_trait, ty)?;
+        for goal in own {
+            if let Goal::Equal(of, value) = goal
+                && of.of_trait == *of_trait
+            {
+                // About the value itself: of `<dyn Shape as Shape>::Unit`, the trait would say it.
+                let whole = Ty::Assoc(Box::new(of.clone()));
+                let bounds = self.impls.links.assoc_bounds(of)?.into_iter();
+                goals.extend(bounds.map(|bound| bound.with_types(&|ty| swap(ty, &whole, value))));
+            }
+        }
+        Ok(goals)
     }
 
     fn among_impls(
@@ -1111,7 +1230,20 @@ impl<'s, 'a> Solver<'s, 'a> {
                 bounds.iter().map(|goal| goal.replace(&put)).collect()
             }
             Ty::Opaque(_, bounds) => bounds.clone(),
-            Ty::Assoc(of) => self.impls.links.assoc_bounds(of)?,
+            Ty::Assoc(of) => {
+                let mut goals = self.impls.links.assoc_bounds(of)?;
+                // `type Inner: Iterator<Item: Shape>` says something of `<T::Inner as Iterator>::Item`
+                // (`for_each_item_bound` of rustc).
+                let mut inner = &of.subject;
+                while let Ty::Assoc(of) = inner {
+                    goals.extend(self.impls.links.assoc_bounds(of)?);
+                    inner = &of.subject;
+                }
+                if let Ty::Opaque(_, bounds) = inner {
+                    goals.extend(bounds.iter().cloned());
+                }
+                goals
+            }
             _ => return Ok(Vec::new()),
         };
         self.impls.with_supertraits(goals)
@@ -1314,14 +1446,22 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     /// What `<X as Shape>::Unit` is.
     pub(super) fn value_of(&mut self, of: &AssocOf) -> Solved<AssocValue> {
-        self.work += 1;
-        if self.depth >= MAX_DEPTH || self.work >= MAX_WORK {
+        if !self.has_steps() {
             return Ok(AssocValue::Unknown(vec![Doubt::TooDeep]));
         }
-        let whole = Ty::Assoc(Box::new(of.clone()));
-        let is_closed = self.of_vars.is_empty() && !self.resolve(&whole).any(&mut is_var);
+        let Ty::Assoc(whole) = self.resolve(&Ty::Assoc(Box::new(of.clone()))) else {
+            unreachable!("an associated type stays one");
+        };
+        let is_closed = self.of_vars.is_empty() && !Ty::Assoc(whole.clone()).any(&mut is_var);
+        let of = &*whole;
         if is_closed && let Some(known) = self.settled_assoc.get(of) {
             return Ok(known.clone());
+        }
+        // `<T::Out as Shape>::Unit = u8` in scope: to know whether that is about a `T`, `T::Out` has to be known.
+        let mut open = self.open_values.iter();
+        if is_closed && let Some(at) = open.position(|(own, _)| own == of) {
+            self.value_circles |= 1 << at;
+            return Ok(self.open_values[at].1.clone());
         }
         let is_shared = is_closed && self.is_general && {
             let consts = of.of_trait.args.iter();
@@ -1341,11 +1481,33 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         self.depth += 1;
         let outer = std::mem::take(&mut self.circles);
-        let found = self.value_inside(of);
+        let outer_values = std::mem::take(&mut self.value_circles);
+        let at = self.open_values.len();
+        if is_closed {
+            // First as a type of its own. If that is wrong, what came out instead has to lead to itself.
+            self.open_values.push((of.clone(), AssocValue::Fixed));
+        }
+        let mut found = self.value_inside(of)?;
+        if is_closed {
+            for round in 0.. {
+                let is_met = self.value_circles >> at & 1 == 1;
+                if !is_met || found == self.open_values[at].1 {
+                    break;
+                }
+                if round == 2 {
+                    found = AssocValue::Unknown(vec![Doubt::Circle]);
+                    break;
+                }
+                self.open_values[at].1 = found;
+                found = self.value_inside(of)?;
+            }
+            self.open_values.pop();
+            self.value_circles &= !(1 << at);
+        }
         self.depth -= 1;
-        let found = found?;
-        let is_whole = self.circles.to == 0;
+        let is_whole = self.circles.to == 0 && self.value_circles == 0;
         self.circles.add(outer);
+        self.value_circles |= outer_values;
         // As for a goal: the next question that gets this reason has other unknowns.
         let found = match found {
             AssocValue::Unknown(doubts) if is_closed => {
@@ -1370,6 +1532,8 @@ impl<'s, 'a> Solver<'s, 'a> {
         let (subject, of_trait) = self.settled(&of.subject, &of.of_trait)?;
         let bounds = self.bounds_about(&subject)?;
         let mut doubts = Vec::new();
+        let is_closed = !subject.clone().has(of_trait.clone()).has_vars();
+        let mut first: Option<&Ty> = None;
         for goal in bounds.iter().chain(self.known) {
             let Goal::Equal(known, value) = goal else {
                 continue;
@@ -1384,12 +1548,28 @@ impl<'s, 'a> Solver<'s, 'a> {
             // A bound does not say what a type is that nobody knows, as in `choose_among`.
             let is_guess = matches!(subject, Ty::Var(_)) && self.changes.len() != mark.changes;
             if is_same && more.is_empty() && !is_guess {
-                return Ok(AssocValue::Known(value.clone()));
+                if !is_closed {
+                    return Ok(AssocValue::Known(value.clone()));
+                }
+                // `T: Shape<Unit = u8> + Shape<Unit = u16>`: no type is like that, and rustc takes both as given.
+                let Some(first) = first else {
+                    first = Some(value);
+                    continue;
+                };
+                let can_be_same = self.unify(first, value)?;
+                self.undo(mark);
+                if !can_be_same {
+                    return Ok(AssocValue::Unknown(vec![Doubt::Several]));
+                }
+                continue;
             }
             self.undo(mark);
             if is_same {
                 add_doubts(&mut doubts, more);
             }
+        }
+        if let Some(value) = first {
+            return Ok(AssocValue::Known(value.clone()));
         }
         if !doubts.is_empty() {
             return Ok(AssocValue::Unknown(doubts));
@@ -1413,6 +1593,13 @@ impl<'s, 'a> Solver<'s, 'a> {
             Choice::No => return Ok(AssocValue::None),
             Choice::Maybe(doubts) => return Ok(AssocValue::Unknown(doubts)),
         };
+        // `trait Far: Iterator<Item = u8>` outside would say the value, also where an impl fits.
+        // What the trait itself says of it is no value.
+        let mut above = self.above_outside(&subject, &bounds)?;
+        above.retain(|doubt| *doubt != Doubt::ForeignTrait(of_trait.key.clone()));
+        if !above.is_empty() {
+            return Ok(AssocValue::Unknown(above));
+        }
         let By::Impl(key) = by else {
             return Ok(match &subject {
                 Ty::Object(_) => AssocValue::Unknown(vec![Doubt::Several]),
@@ -1445,7 +1632,8 @@ impl<'s, 'a> Solver<'s, 'a> {
         let made: Vec<_> = values.values().cloned().collect();
         let is_open =
             value.any(&mut |ty| matches!(ty, Ty::Var(_)) && made.contains(&Arg::Type(ty.clone())));
-        Ok(match is_open && !doubts.is_empty() {
+        // With an unknown in the question, the doubts are about that, and it is asked again when more is known.
+        Ok(match (is_open || is_closed) && !doubts.is_empty() {
             true => AssocValue::Unknown(doubts),
             false => AssocValue::Known(value),
         })
@@ -1529,11 +1717,37 @@ fn is_var(ty: &Ty) -> bool {
         || matches!(ty, Ty::Item(_, args) | Ty::Outside { args, .. } if args.iter().any(is_const_var))
 }
 
-fn is_const_var(arg: &Arg) -> bool {
+pub(super) fn is_const_var(arg: &Arg) -> bool {
     matches!(arg, Arg::Const(Const::Var(_)))
 }
 
 impl Goal {
+    fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
+        let in_trait = |of: &TraitRef| TraitRef {
+            key: of.key.clone(),
+            args: of
+                .args
+                .iter()
+                .map(|arg| match arg {
+                    Arg::Type(ty) => Arg::Type(change(ty)),
+                    Arg::Const(_) => arg.clone(),
+                })
+                .collect(),
+        };
+        match self {
+            Goal::Has(ty, of) => change(ty).has(in_trait(of)),
+            Goal::Equal(of, ty) => Goal::Equal(
+                AssocOf {
+                    subject: change(&of.subject),
+                    of_trait: in_trait(&of.of_trait),
+                    name: of.name.clone(),
+                },
+                change(ty),
+            ),
+            Goal::Unknown(_) => self.clone(),
+        }
+    }
+
     fn has_vars(&self) -> bool {
         let of_trait = match self {
             Goal::Has(_, of_trait) => of_trait,
