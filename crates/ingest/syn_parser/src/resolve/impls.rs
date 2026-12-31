@@ -19,8 +19,8 @@ use crate::{
         graph::GraphAccess,
         nodes::{
             AnyNodeId, AnyTypeId, AsAnyNodeId, AttributeInputId, CallGap, CallOutcome, CallPlace,
-            FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId, GraphNode,
-            ImplNodeId, ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId,
+            FnHeader, FunctionNode, FunctionNodeId, GenericParamNodeId, GenericParamOwnerId,
+            GraphNode, ImplNodeId, ImportNodeId, MacroCallNodeId, ModuleNodeId, OrdinaryTypeDefId,
             OrdinaryTypeTargetId, OrdinaryTypeUseId, PrimaryNodeId, TraitNodeId, TypeDefNode,
         },
         relations::{SyntacticRelation, TypeRelation},
@@ -576,15 +576,46 @@ impl<'a> Member<'a> {
         self.graph
     }
 
-    /// What the code of its library has that matters for the impls of whoever uses it, in a fixed order.
-    pub fn impls_in_code(&self) -> Result<Vec<String>, SynParserError> {
+    /// What the code of its library has that others can see, in a fixed order. rustc writes the same into the metadata of a
+    /// library, whose hash is that of the crate (`crate_hash` in rustc_middle/src/hir/map.rs): the impls in a body, the type
+    /// behind an `impl Trait` that a function returns, what a `const fn` computes, and what a macro makes. ploke has no answer
+    /// for the last three, so their code counts as it is written.
+    pub fn seen_in_code(&self) -> Result<Vec<String>, SynParserError> {
         let Some(library) = self.library else {
             return Ok(Vec::new());
         };
-        let parts = [(self, &self.targets[library])];
+        let target = &self.targets[library];
+        let parts = [(self, target)];
         let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], known::known())?;
         impls.read_headers(&parts)?;
-        Ok(impls.in_code.describe())
+        let mut seen = impls.in_code.describe();
+
+        let mut without = HashSet::new();
+        for tree in &target.scopes.trees {
+            without.extend(not_in_library(self.graph, tree));
+        }
+        let is_hidden = |header: &FnHeader, output: Option<OrdinaryTypeUseId>| {
+            let is_opaque = output.is_some_and(|id| impls.links.has_opaque(id.into()));
+            header.is_const || header.is_async || is_opaque
+        };
+        let functions = self.graph.functions().iter();
+        let functions = functions.filter(|node| is_hidden(&node.header, node.return_type));
+        let functions = functions.map(|node| (AnyNodeId::from(node.id), node.tracking_hash));
+        let of_impls = self.graph.impls().iter().flat_map(|node| &node.methods);
+        let of_traits = self.graph.traits().iter().flat_map(|node| &node.methods);
+        let methods = of_impls.chain(of_traits);
+        let methods = methods.filter(|node| is_hidden(&node.header, node.return_type));
+        let methods = methods.map(|node| (AnyNodeId::from(node.id), node.tracking_hash));
+        let macros = self.graph.macros().iter();
+        let macros = macros.map(|node| (AnyNodeId::from(node.id), node.tracking_hash));
+        let written = functions.chain(methods).chain(macros);
+        let written = written.filter(|(id, _)| !without.contains(id));
+        let mut written: Vec<_> = written
+            .map(|(id, hash)| format!("{} {hash:?}", id.uuid()))
+            .collect();
+        written.sort_unstable();
+        seen.extend(written);
+        Ok(seen)
     }
 
     /// The items of its traits and impls.

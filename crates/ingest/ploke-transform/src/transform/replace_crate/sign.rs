@@ -24,7 +24,7 @@ const WITHOUT_SIGNATURES: [&str; 11] = [
 ];
 
 /// The columns with a place, a text with docs or code in it, or the hash of one, in any table.
-const WITHOUT_SIGNATURE: [&str; 11] = [
+const WITHOUT_SIGNATURE: [&str; 13] = [
     "span",
     "outer_span",
     "made_span",
@@ -36,8 +36,26 @@ const WITHOUT_SIGNATURE: [&str; 11] = [
     // Of the package
     "files",
     "inputs_hash",
+    // Where it is on this machine. What an included file has gives rows of its own, and for a dependency see `paths_of`.
     "root_path",
+    "included_path",
+    "folder",
 ];
+
+/// The dependencies with a `path`, seen from the folder of the package.
+pub(in crate::transform) fn paths_of(context: &CrateContext) -> Vec<String> {
+    let root: Vec<_> = context.root_path.components().collect();
+    let packages = context.packages.iter().flatten();
+    let own = packages.filter(|package| package.source == PackageSource::Path);
+    let paths = own.filter_map(|package| {
+        let folder: Vec<_> = package.folder.as_ref()?.components().collect();
+        let same = root.iter().zip(&folder).take_while(|(a, b)| a == b).count();
+        let down: PathBuf = folder[same..].iter().collect();
+        let up = root.len() - same;
+        Some(format!("{} {up} {}", package.name, down.display()))
+    });
+    paths.sorted().collect()
+}
 
 /// One hash for each table.
 #[derive(Default)]
@@ -71,22 +89,21 @@ fn is_signature(table: &str) -> bool {
 }
 
 impl ParsedRows<'_> {
-    /// Completes the tables with signatures and puts the row of `signatures`. `hidden` is what the code of the package has
-    /// that others can see.
+    /// Completes the tables with signatures and puts the row of `signatures`. `seen` is what others can see and no row says.
     pub(in crate::transform) fn sign(
         &self,
         namespace: Uuid,
-        hidden: &[String],
+        seen: &[String],
     ) -> Result<(), TransformError> {
         let open = self.open.borrow().keys().cloned().collect_vec();
         let open = open.into_iter().filter(|table| is_signature(table));
         self.complete(&open.collect_vec())?;
         let mut hasher = Chain::default();
-        (&self.signatures.borrow().0, hidden).hash(&mut hasher);
+        (&self.signatures.borrow().0, seen).hash(&mut hasher);
         let schema = SignaturesSchema::SCHEMA;
         let row = [
             (schema.namespace(), uuid_value(namespace)),
-            (schema.signatures(), uuid_value(hasher.end())),
+            (schema.signatures_hash(), uuid_value(hasher.end())),
         ];
         self.put_row(schema.relation, row)
     }

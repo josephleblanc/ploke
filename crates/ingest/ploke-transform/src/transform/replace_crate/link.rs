@@ -7,7 +7,9 @@
 //! The hashes of the files that have the macros of other crates are brought up to date here too.
 
 use std::collections::HashMap;
+use std::path::Path;
 
+use syn_parser::discovery::derive_crate_namespace;
 use syn_parser::resolve::impls::OutsideLinks;
 
 #[cfg(feature = "body_uses")]
@@ -27,6 +29,8 @@ use crate::schema::body_uses::{
     BodyOutsideSchema, BodyOutsideUserSchema, BodySchema, ExportedMemberSchema, OpenCodeAtSchema,
     OpenCodeTotalSchema, SignaturesSchema, TypedWithSchema,
 };
+#[cfg(feature = "body_uses")]
+use crate::transform::workspace;
 
 use crate::schema::packages::{
     CrateFeatureSchema, DependencySchema, ExportedMoreSchema, ExportedNameSchema, OPEN_CAUSES,
@@ -86,10 +90,12 @@ pub(super) fn is_seen_by_others(writes: &BTreeMap<String, NamedRows>) -> bool {
         .any(|table| writes.contains_key(*table))
 }
 
-/// Brings the links between packages up to date after `changes`. Returns how many rows were written.
+/// Brings the links between packages up to date after `changes`. Returns how many rows were written. The changed packages were
+/// read together, and with those `beside`, which are stored as they were read.
 pub fn link_packages(
     db: &Db<MemStorage>,
     changes: &[CrateChange],
+    beside: &BTreeSet<Uuid>,
 ) -> Result<usize, TransformError> {
     let mut to_link: BTreeSet<Uuid> = BTreeSet::new();
     let mut changed_offers: BTreeSet<Uuid> = BTreeSet::new();
@@ -104,12 +110,19 @@ pub fn link_packages(
     let mut offers = HashMap::new();
     let mut rows = 0;
     #[cfg(feature = "body_uses")]
-    let signatures = signatures_of(db, changes)?;
+    let signatures = {
+        let stored = changes.iter().flat_map(|change| &change.crates);
+        signatures_of(db, &stored.chain(beside).copied().collect())?
+    };
+    #[cfg(not(feature = "body_uses"))]
+    let _ = beside;
     for user in to_link.iter().filter(|id| packages.roots.contains_key(id)) {
         rows += link_crate(db, &packages, &mut offers, *user)?;
         #[cfg(feature = "body_uses")]
-        if let Some(change) = changes.iter().find(|change| change.crates.contains(user)) {
-            rows += put_typed_with(db, *user, change, &signatures)?;
+        if let Some(change) = changes.iter().find(|change| change.crates.contains(user))
+            && let Some(with) = &change.typed_with
+        {
+            rows += put_typed_with(db, *user, with, &signatures)?;
         }
     }
     Ok(rows + update_macro_files(db, changes)?)
@@ -309,16 +322,46 @@ fn push_links(
     Ok(count)
 }
 
-/// What is stored in `signatures` for the crates that were stored in this run.
+/// The packages whose code was read with other packages than it needs now, or with other signatures of them: which ones these
+/// are, by the package that needs them.
+#[cfg(feature = "body_uses")]
+pub fn outdated_types(
+    db: &Db<MemStorage>,
+) -> Result<BTreeMap<Uuid, BTreeSet<Uuid>>, TransformError> {
+    let crates: BTreeSet<_> = workspace::stored_crates(db)?.into_keys().collect();
+    let packages = Packages::read(db, &crates)?;
+    let signatures = signatures_of(db, &crates)?;
+    let table = table_named(TypedWithSchema::SCHEMA.relation)?;
+    let at = table.val_index(TypedWithSchema::SCHEMA.signatures_hash())?;
+    let mut read_with: BTreeMap<Uuid, BTreeMap<Uuid, DataValue>> = BTreeMap::new();
+    for (key, mut vals) in table.rows_starting_with(db, &crates)? {
+        let of_user = read_with.entry(first_id(&key)?).or_default();
+        of_user.insert(first_id(&key[1..])?, vals.swap_remove(at));
+    }
+    let mut outdated = BTreeMap::new();
+    for user in crates {
+        let mut before = read_with.remove(&user).unwrap_or_default();
+        let used = packages.used_by(user).into_iter();
+        let mut other: BTreeSet<_> = used
+            .filter(|id| before.remove(id).as_ref() != signatures.get(id))
+            .collect();
+        other.extend(before.into_keys());
+        if !other.is_empty() {
+            outdated.insert(user, other);
+        }
+    }
+    Ok(outdated)
+}
+
+/// What is stored in `signatures` for `crates`.
 #[cfg(feature = "body_uses")]
 fn signatures_of(
     db: &Db<MemStorage>,
-    changes: &[CrateChange],
+    crates: &BTreeSet<Uuid>,
 ) -> Result<BTreeMap<Uuid, DataValue>, TransformError> {
-    let crates = changes.iter().flat_map(|change| &change.crates);
     let table = table_named(SignaturesSchema::SCHEMA.relation)?;
-    let rows = table.rows_starting_with(db, &crates.copied().collect())?;
-    let at = table.val_index(SignaturesSchema::SCHEMA.signatures())?;
+    let rows = table.rows_starting_with(db, crates)?;
+    let at = table.val_index(SignaturesSchema::SCHEMA.signatures_hash())?;
     let found = rows.into_iter();
     let found = found.map(|(key, mut vals)| Ok((first_id(&key)?, vals.swap_remove(at))));
     found.collect()
@@ -329,12 +372,12 @@ fn signatures_of(
 fn put_typed_with(
     db: &Db<MemStorage>,
     user: Uuid,
-    change: &CrateChange,
+    with: &BTreeSet<Uuid>,
     signatures: &BTreeMap<Uuid, DataValue>,
 ) -> Result<usize, TransformError> {
     let table = TypedWithSchema::SCHEMA.relation;
     let stored = StoredCrates::read_tables(db, user, &[table])?;
-    let rows = change.typed_with.iter().map(|id| {
+    let rows = with.iter().map(|id| {
         let signatures = signatures.get(id).cloned();
         let signatures = signatures.unwrap_or(uuid_value(Uuid::nil()));
         (vec![uuid_value(user), uuid_value(*id)], vec![signatures])
@@ -477,6 +520,25 @@ impl Packages {
         Ok(used)
     }
 
+    /// The packages that `user` depends on, also through others.
+    #[cfg(feature = "body_uses")]
+    fn used_by(&self, user: Uuid) -> BTreeSet<Uuid> {
+        let mut found = BTreeSet::from([user]);
+        let mut next = vec![user];
+        while let Some(at) = next.pop() {
+            for dependency in self.dependencies.get(&at).into_iter().flatten() {
+                if let Ok(id) = self.named(at, &dependency.name)
+                    && found.insert(id)
+                {
+                    next.push(id);
+                }
+            }
+        }
+        // With a dev-dependency it can lead back.
+        found.remove(&user);
+        found
+    }
+
     /// The crate that `name` means in `user`. The namespace of a crate comes from its name alone, so the folder or, if
     /// the source is not on this machine, the version has to be the same too.
     fn named(&self, user: Uuid, name: &str) -> Result<Uuid, Gap> {
@@ -493,9 +555,8 @@ impl Packages {
                 missing = format!("{missing} {version}");
             }
             let stored = self.roots.get(&dependency.id);
-            stored.is_some_and(|(root, version)| match &dependency.folder {
-                Some(folder) => folder == root,
-                None => dependency.locked.as_ref() == Some(version),
+            stored.is_some_and(|stored| {
+                is_meant(dependency.folder.as_deref(), &dependency.locked, stored)
             })
         });
         stored
@@ -508,6 +569,40 @@ impl Packages {
                 _ => Gap::NotStored(missing),
             })
     }
+}
+
+/// Whether a stored package, with its folder and version, is the one of a dependency.
+fn is_meant(folder: Option<&Path>, locked: &Option<String>, stored: &(PathBuf, String)) -> bool {
+    let (root, version) = stored;
+    match folder {
+        Some(folder) => folder == root,
+        None => locked.as_ref() == Some(version),
+    }
+}
+
+/// Whether a stored package depends on the one of `context`, or that one on a stored one.
+pub fn has_neighbours(db: &Db<MemStorage>, context: &CrateContext) -> Result<bool, TransformError> {
+    let mut near = users_of(db, &BTreeSet::from([context.namespace]))?;
+    near.remove(&context.namespace);
+    Ok(!near.is_empty() || !stored_dependencies(db, context)?.is_empty())
+}
+
+/// The folders of the stored packages that the one of `context` depends on.
+pub fn stored_dependencies(
+    db: &Db<MemStorage>,
+    context: &CrateContext,
+) -> Result<BTreeSet<PathBuf>, TransformError> {
+    let packages = context.packages.iter().flatten();
+    let packages = packages.map(|one| (derive_crate_namespace(&one.package, ""), one));
+    let packages = packages.collect_vec();
+    let ids: BTreeSet<_> = packages.iter().map(|(id, _)| *id).collect();
+    let mut stored = Packages::default();
+    stored.add(db, &ids)?;
+    let found = packages.into_iter().filter_map(|(id, one)| {
+        let stored = stored.roots.get(&id)?;
+        is_meant(one.folder.as_deref(), &one.locked, stored).then(|| stored.0.clone())
+    });
+    Ok(found.collect())
 }
 
 /// What a crate offers, by module and name.

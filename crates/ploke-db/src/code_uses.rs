@@ -617,8 +617,8 @@ impl Bodies {
 
 /// The packages that `typed_with` has with other signatures than they have now, by whoever was read with them.
 const OLD_TYPES: &str = "
-is[package, signatures] := *signatures{ namespace: package, signatures @ 'NOW' }
-old[user, package] := *typed_with{ namespace: user, package_id: package, signatures @ 'NOW' }, not is[package, signatures]
+is[package, signatures] := *signatures{ namespace: package, signatures_hash: signatures @ 'NOW' }
+old[user, package] := *typed_with{ namespace: user, package_id: package, signatures_hash: signatures @ 'NOW' }, not is[package, signatures]
 named[package, name] := *dependency{ package: name, package_id: package @ 'NOW' }
 ?[user, name] := old[user, package], named[package, name]
 ?[user, name] := old[user, package], not named[package, _], name = 'a package'

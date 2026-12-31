@@ -26,9 +26,9 @@ pub struct Typed {
     pub(super) names: Names,
     #[cfg(feature = "body_uses")]
     pub(super) code: CodeRows,
-    /// See `Package::impls_in_code`.
+    /// See `Package::seen_in_code`.
     #[cfg(feature = "body_uses")]
-    pub(super) hidden: Vec<String>,
+    pub(super) seen: Vec<String>,
     /// The packages that types can come from.
     #[cfg(feature = "body_uses")]
     pub(super) with: BTreeSet<Uuid>,
@@ -67,9 +67,9 @@ impl Names {
     }
 }
 
-/// Reads packages that are stored in one run, in this order.
+/// Reads packages that are stored in one run, in this order. Of the packages `beside`, their code needs the signatures.
 #[cfg(not(feature = "body_uses"))]
-pub fn read_together(crates: &[Parsed]) -> Result<Vec<Typed>, TransformError> {
+pub fn read_together(crates: &[Parsed], _beside: &[Parsed]) -> Result<Vec<Typed>, TransformError> {
     let typed = crates.iter().map(|one| {
         let names = Names::read(*one)?;
         Ok(Typed { names })
@@ -77,19 +77,21 @@ pub fn read_together(crates: &[Parsed]) -> Result<Vec<Typed>, TransformError> {
     typed.collect()
 }
 
-/// Reads packages that are stored in one run, in this order.
+/// Reads packages that are stored in one run, in this order. Of the packages `beside`, their code needs the signatures.
 #[cfg(feature = "body_uses")]
-pub fn read_together(crates: &[Parsed]) -> Result<Vec<Typed>, TransformError> {
-    let names = crates.iter().map(|one| Names::read(*one));
+pub fn read_together(crates: &[Parsed], beside: &[Parsed]) -> Result<Vec<Typed>, TransformError> {
+    let all = [crates, beside].concat();
+    let names = all.iter().map(|one| Names::read(*one));
     let names = names.collect::<Result<Vec<_>, _>>()?;
-    let together = Together::link(crates, &names)?;
-    let typed = names.into_iter().enumerate().map(|(at, names)| {
+    let together = Together::link(&all, &names)?;
+    let names = names.into_iter().take(crates.len());
+    let typed = names.enumerate().map(|(at, names)| {
         let code = CodeRows::of(together.code_of(at)?);
         let package = &together.packages[at];
         Ok(Typed {
             names,
             code,
-            hidden: package.impls_in_code().map_err(unresolved)?,
+            seen: package.seen_in_code().map_err(unresolved)?,
             with: together.used_by(at)?,
         })
     });
@@ -202,7 +204,7 @@ fn link(crates: &[Parsed], names: &[Names]) -> Result<Linked, TransformError> {
         changes.push(compare_crate(rows)?.write_unlinked(&db)?);
         namespaces.insert(context.namespace);
     }
-    link_packages(&db, &changes)?;
+    link_packages(&db, &changes, &BTreeSet::new())?;
     Linked::read(db, &namespaces)
 }
 

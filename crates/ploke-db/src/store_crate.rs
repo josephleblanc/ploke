@@ -6,9 +6,12 @@ use std::path::PathBuf;
 use cozo::{DataValue, ScriptMutability, UuidWrapper};
 use ploke_core::{CompilationUnitKey, file_hash::ParsedHash};
 use ploke_transform::error::TransformError;
+#[cfg(feature = "body_uses")]
+use ploke_transform::transform::outdated_types;
 use ploke_transform::transform::{
     CrateChange, CrateUpdate, compare_parsed_graph, compare_typed_graph,
-    compare_union_crate_and_structural_masks, store_parsed_workspace, stored_inputs_hash,
+    compare_union_crate_and_structural_masks, has_neighbours, store_parsed_workspace,
+    stored_inputs_hash,
 };
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::BuildFeatures;
@@ -23,11 +26,17 @@ use crate::macro_calls::{outdated_users, uses_changed_file};
 use crate::multi_embedding::db_ext::FILE_CONTENTS_RULES;
 
 impl Database {
+    /// For a package that has nothing to do with the stored ones. See [`Self::store_member`] for the others.
     pub fn store_crate(
         &self,
         graph: ParsedCodeGraph,
         trees: &[ModuleTree],
     ) -> Result<CrateChange, TransformError> {
+        if let Some(context) = &graph.crate_context
+            && has_neighbours(self, context)?
+        {
+            return Err(TransformError::HasNeighbours(context.name.clone()));
+        }
         let update = compare_parsed_graph(self, graph, trees)?;
         self.write_update(update, |update| update.write(self))
     }
@@ -53,8 +62,8 @@ impl Database {
         })
     }
 
-    /// Whether the stored rows of a crate were made from its files as they are now, by this code, with the macros that
-    /// other packages have, and with the features that they ask for.
+    /// Whether the stored rows of a crate were made from its files as they are now, by this code, with the macros and the
+    /// signatures that other packages have, and with the features that they ask for.
     pub fn is_crate_current(
         &self,
         context: &CrateContext,
@@ -68,6 +77,13 @@ impl Database {
             return Ok(false);
         }
         let root = context.root_path.normalize();
+        #[cfg(feature = "body_uses")]
+        if outdated_types(self)
+            .map_err(|error| DbError::QueryExecution(error.to_string()))?
+            .contains_key(&context.namespace)
+        {
+            return Ok(false);
+        }
         Ok(!outdated_users(self)?.contains(&root)
             && !uses_changed_file(self, context.namespace)?
             && self.features_in_build(context.namespace)? == known.features_in_build(context))
@@ -158,7 +174,7 @@ impl Database {
 
     /// Writes the rows of a crate with `write` and, in the same transaction, the removal of the embeddings and keyword
     /// search rows that become outdated: those of removed items, of items with another text, and of every item in a changed file.
-    fn write_update<T>(
+    pub(crate) fn write_update<T>(
         &self,
         mut update: CrateUpdate,
         write: impl FnOnce(CrateUpdate) -> Result<T, TransformError>,

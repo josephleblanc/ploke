@@ -27,3 +27,4 @@ exported_member: item_id=taken@lib:47 item_table="method" name="taken" owner_id=
 open_code_at: crate_id=fixture_lamps name="SIDES" owner_id=double@shapes:7
 open_code_at: crate_id=fixture_lamps name="Self" owner_id=double@shapes:7
 open_code_total: cause="Derived" count=2 crate_id=fixture_lamps detail="the last build was not with rustc 1.101.0" package=""
+signatures: namespace=fixture_lamps signatures_hash=NOWHERE

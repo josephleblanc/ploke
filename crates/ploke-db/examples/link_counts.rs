@@ -89,7 +89,7 @@ fn main() {
         ..CrateChange::default()
     };
     let start = Instant::now();
-    let rows = link_packages(&db, &[all]).expect("linked");
+    let rows = link_packages(&db, &[all], &Default::default()).expect("linked");
     let time = start.elapsed().as_millis();
     eprintln!("link again {time} ms, {rows} rows changed");
     // What a rescan of one member adds.
@@ -103,7 +103,7 @@ fn main() {
                     ..CrateChange::default()
                 };
                 let start = Instant::now();
-                link_packages(&db, &[one]).expect("linked");
+                link_packages(&db, &[one], &Default::default()).expect("linked");
                 start.elapsed().as_millis()
             })
             .collect();

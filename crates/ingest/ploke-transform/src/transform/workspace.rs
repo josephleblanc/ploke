@@ -48,7 +48,7 @@ pub fn store_parsed_workspace(
         crates.push((merged_graph, parser_output.extract_module_trees()));
     }
     let parsed = crates.iter().map(|(graph, trees)| (graph, &trees[..]));
-    let typed = read_together(&parsed.collect_vec())?;
+    let typed = read_together(&parsed.collect_vec(), &[])?;
     let mut changes = Vec::new();
     let store_all = || {
         for ((graph, trees), typed) in crates.into_iter().zip(typed) {
@@ -58,7 +58,7 @@ pub fn store_parsed_workspace(
     };
     let stored = store_all();
     // Also if a crate is refused, since those before it are stored.
-    let linked = link_packages(db, &changes);
+    let linked = link_packages(db, &changes, &BTreeSet::new());
     let stored = stored.and(linked);
     let stored = stored.and_then(|_| transform_workspace_metadata(db, &parsed_workspace.workspace));
     if let Err(error) = stored {
@@ -73,7 +73,7 @@ pub fn store_parsed_workspace(
 }
 
 /// The root of each stored crate, by its namespace.
-fn stored_crates(db: &Db<MemStorage>) -> Result<BTreeMap<Uuid, String>, TransformError> {
+pub(super) fn stored_crates(db: &Db<MemStorage>) -> Result<BTreeMap<Uuid, String>, TransformError> {
     let script = format!(
         "?[id, root_path] := *{} {{ id, root_path @ 'NOW' }}",
         CrateContextSchema::SCHEMA.relation

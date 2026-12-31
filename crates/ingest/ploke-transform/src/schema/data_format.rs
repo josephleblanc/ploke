@@ -30,6 +30,8 @@ const FORMATS: &[&str] = &[
     "78032437-1b57-5187-92c3-ef7b7617a3e6",
     // A member has the features of the build around it. `crate_feature.in_tests`
     "3369da91-cfed-528d-9e0a-9e95f136cb23",
+    // Types in code can come from other packages: `signatures`, `typed_with`, `exported_member`
+    "ac03ccf5-e866-524a-80c4-3fa46c0e5413",
 ];
 
 /// What the stored rows mean, IDs and values, and which columns there are. Tables and columns are also compared by themselves.

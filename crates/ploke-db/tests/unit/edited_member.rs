@@ -1,0 +1,212 @@
+//! A member is edited. What the others see of it decides whether they are stored again, and the database is like a new one either
+//! way. `top` uses `base` only through `middle`.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::path::Path;
+
+use ploke_db::Database;
+use syn_parser::{KnownPackages, parse_crate_with_packages};
+use tempfile::TempDir;
+
+use super::links_between_packages::{assert_like_new, index, write};
+
+const BASE: &str = "\
+pub struct Lamp;
+impl Lamp { pub fn glow(&self) {} }
+pub struct Cord;
+impl Cord { pub fn glow(&self) {} }
+pub trait Shine { fn shine(&self) {} }
+impl Shine for Lamp {}
+impl Shine for Cord {}
+pub type Made = Lamp;
+pub fn hidden() -> impl Shine { Lamp }
+pub async fn later() { first(); }
+pub const SIZE: usize = 1;
+pub const fn size() -> usize { 1 }
+pub static COUNT: [u8; SIZE] = [0; SIZE];
+pub fn plain() { first(); }
+fn first() {}
+fn second() {}
+mod light { pub struct Red; impl Red { pub fn glow(&self) {} } pub struct Blue; impl Blue { pub fn glow(&self) {} } }
+pub use light::Red as Colour;
+#[macro_export] macro_rules! pick { () => { $crate::Lamp } }
+#[cfg(feature = \"loud\")] impl Lamp { pub fn ring(&self) {} }
+";
+
+const MIDDLE: &str = "\
+pub use base;
+pub fn lamp() -> base::Made { loop {} }
+pub fn colour() -> base::Colour { loop {} }
+pub fn quiet() { lamp().glow(); }
+";
+
+const TOP: &str = "\
+pub fn by_type() { middle::lamp().glow(); middle::colour().glow(); middle::base::hidden().shine(); }
+pub fn by_macro() { let lamp = middle::base::pick!(); lamp.glow(); }
+pub fn by_const() -> [u8; middle::base::SIZE] { [0; middle::base::size()] }
+";
+
+fn workspace() -> TempDir {
+    let folder = tempfile::tempdir().expect("a folder");
+    let root = folder.path();
+    let shared = "[workspace]\nresolver = \"2\"\nmembers = [\"base\", \"middle\", \"top\"]\n";
+    write(root, "Cargo.toml", shared);
+    write(root, "rust-toolchain", "1.101.0\n");
+    let middle = "[dependencies]\nbase = { path = \"../base\" }\n";
+    let top = "[dependencies]\nmiddle = { path = \"../middle\" }\n";
+    for (name, rest, text) in [
+        ("base", "[features]\ndefault = []\nloud = []\n", BASE),
+        ("middle", middle, MIDDLE),
+        ("top", top, TOP),
+    ] {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n{rest}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &manifest);
+        write(root, &format!("{name}/src/lib.rs"), text);
+    }
+    folder
+}
+
+/// Stores the member. Returns which packages were read, and which were stored.
+fn store(db: &Database, root: &Path) -> [BTreeSet<String>; 2] {
+    let name = |root: &Path| {
+        let name = root.file_name().expect("a folder");
+        name.to_string_lossy().into_owned()
+    };
+    let known = KnownPackages::default();
+    let was_read = RefCell::new(BTreeSet::new());
+    let read = |root: &Path| {
+        let is_new = was_read.borrow_mut().insert(name(root));
+        assert!(is_new, "{} is read twice", root.display());
+        parse_crate_with_packages(root, &known)
+    };
+    let stored = db.store_member(root, &known, &read).expect("stored");
+    assert!(stored.unread.is_empty(), "{:?}", stored.unread);
+    let packages = stored.packages.into_iter().map(|(root, change)| {
+        change.unwrap_or_else(|error| panic!("{}: {error}", root.display()));
+        name(&root)
+    });
+    let stored = packages.collect();
+    [was_read.into_inner(), stored]
+}
+
+fn names<const N: usize>(names: [&str; N]) -> BTreeSet<String> {
+    names.map(str::to_string).into()
+}
+
+/// Edits a file of a member, stores the member, and undoes both. The database is like a new one each time.
+#[track_caller]
+fn edited(file: &str, from: &str, to: &str) -> [BTreeSet<String>; 2] {
+    let folder = workspace();
+    let root = folder.path();
+    let db = index(root);
+    let before = std::fs::read_to_string(root.join(file)).expect("a file");
+    assert_eq!(before.matches(from).count(), 1, "`{from}` in {file}");
+    write(root, file, &before.replace(from, to));
+    let member = root.join(file.split('/').next().expect("a member"));
+    let done = store(&db, &member);
+    assert_like_new(&db, root);
+    write(root, file, &before);
+    assert_eq!(store(&db, &member), done, "undone");
+    assert_like_new(&db, root);
+    done
+}
+
+#[test]
+fn an_edit_that_nobody_sees_is_not_looked_at_by_others() {
+    for (from, to) in [
+        ("plain() { first(); }", "plain() { second(); }"),
+        (
+            "plain() { first(); }",
+            "plain() { let lamp = Lamp; lamp.glow(); }",
+        ),
+        ("fn second() {}", "// Not a doc.\n\nfn second() {}"),
+        ("fn second() {}", "/// Docs.\nfn second() {}"),
+    ] {
+        let done = edited("base/src/lib.rs", from, to);
+        assert_eq!(done, [names(["base"]), names(["base"])], "{to}");
+    }
+    // Its own code needs the signatures of `base`.
+    let done = edited(
+        "middle/src/lib.rs",
+        "{ lamp().glow(); }",
+        "{ colour().glow(); }",
+    );
+    assert_eq!(done, [names(["base", "middle"]), names(["middle"])]);
+}
+
+#[track_caller]
+fn assert_seen(from: &str, to: &str) {
+    let all = names(["base", "middle", "top"]);
+    assert_eq!(
+        edited("base/src/lib.rs", from, to),
+        [all.clone(), all],
+        "{to}"
+    );
+}
+
+/// The signatures of `middle` stay the same.
+#[test]
+fn a_type_that_comes_through_another_member_is_seen() {
+    assert_seen("type Made = Lamp;", "type Made = Cord;");
+}
+
+#[test]
+fn an_impl_in_a_body_is_seen() {
+    let to = "plain() { impl Lamp { pub fn dim(&self) {} } }";
+    assert_seen("plain() { first(); }", to);
+    let to = "plain() { impl std::ops::Deref for Cord { type Target = Lamp; fn deref(&self) -> &Lamp { &Lamp } } }";
+    assert_seen("plain() { first(); }", to);
+}
+
+/// rustc tells others whether it is `Send`.
+#[test]
+fn the_type_behind_an_opaque_one_is_seen() {
+    assert_seen("impl Shine { Lamp }", "impl Shine { Cord }");
+    assert_seen("later() { first(); }", "later() { second(); }");
+}
+
+#[test]
+fn a_value_that_a_type_can_need_is_seen() {
+    assert_seen("SIZE: usize = 1", "SIZE: usize = 2");
+    assert_seen("size() -> usize { 1 }", "size() -> usize { 2 }");
+}
+
+#[test]
+fn what_a_macro_makes_is_seen() {
+    assert_seen("{ $crate::Lamp }", "{ $crate::Cord }");
+    // Nobody knows what it makes.
+    assert_seen("fn second() {}", "fn second() {} absent!();");
+}
+
+#[test]
+fn another_name_for_others_is_seen() {
+    assert_seen("light::Red as Colour", "light::Blue as Colour");
+}
+
+#[test]
+fn a_feature_is_seen() {
+    let all = names(["base", "middle", "top"]);
+    let done = edited("base/Cargo.toml", "default = []", "default = [\"loud\"]");
+    assert_eq!(done, [all.clone(), all]);
+}
+
+/// Its fingerprint is the same where it lies in another folder: worktrees can share what is stored.
+#[test]
+fn the_folder_is_not_seen() {
+    let fingerprints = || {
+        let folder = workspace();
+        let more = "pub fn more() {}";
+        write(folder.path(), "base/src/more.in", more);
+        let text = format!("{BASE}include!(\"more.in\");\n");
+        write(folder.path(), "base/src/lib.rs", &text);
+        let script = "?[id, hash] := *signatures { namespace: id, signatures_hash: hash @ 'NOW' }";
+        let found = index(folder.path()).raw_query(script);
+        found.expect("fingerprints").rows
+    };
+    let found = fingerprints();
+    assert_eq!(found.len(), 3);
+    assert_eq!(found, fingerprints());
+}

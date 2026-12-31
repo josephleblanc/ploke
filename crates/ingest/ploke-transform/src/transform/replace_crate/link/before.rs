@@ -23,21 +23,7 @@ impl Linked {
 
     /// The packages that `user` depends on, also through others.
     pub fn used_by(&self, user: Uuid) -> BTreeSet<Uuid> {
-        let mut found = BTreeSet::from([user]);
-        let mut next = vec![user];
-        while let Some(at) = next.pop() {
-            let dependencies = self.packages.dependencies.get(&at).into_iter().flatten();
-            for dependency in dependencies {
-                if let Ok(id) = self.packages.named(at, &dependency.name)
-                    && found.insert(id)
-                {
-                    next.push(id);
-                }
-            }
-        }
-        // With a dev-dependency it can lead back.
-        found.remove(&user);
-        found
+        self.packages.used_by(user)
     }
 
     pub fn names_in(&self, user: Uuid) -> NamesIn<'_> {

@@ -30,10 +30,10 @@ define_schema!(BodySchema {
 define_schema!(SignaturesSchema {
     "signatures" keyed_by [namespace],
     namespace: "Uuid",
-    signatures: "Uuid",
+    signatures_hash: "Uuid",
 });
 
-// The packages whose signatures say what types are in the code of `namespace`, with their `signatures` at that time. If one of
+// The packages whose signatures say what types are in the code of `namespace`, with their `signatures_hash` at that time. If one of
 // them has others by now or is gone, no answer that comes from a type is known until the package is read again: a method
 // that returns another type leads to another method. Only `code_uses` in `ploke-db` reads `body`, and does that.
 define_schema!(TypedWithSchema {
@@ -41,7 +41,7 @@ define_schema!(TypedWithSchema {
     namespace: "Uuid",
     package_id: "Uuid",
     // Nil if they were not known when the package was stored. No package has that.
-    signatures: "Uuid",
+    signatures_hash: "Uuid",
 });
 
 // The way back from the links in `body`.

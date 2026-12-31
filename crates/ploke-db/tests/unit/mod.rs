@@ -2,6 +2,7 @@
 mod body_uses;
 #[cfg(feature = "body_uses")]
 mod code_uses;
+mod edited_member;
 mod callsite_logging_tests;
 pub mod database_tests;
 pub mod debug_cozo;

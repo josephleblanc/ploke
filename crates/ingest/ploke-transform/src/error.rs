@@ -44,6 +44,11 @@ pub enum TransformError {
         contents: [String; 2],
     },
 
+    #[error(
+        "`{0}` has to be stored together with the packages that it depends on and those that depend on it"
+    )]
+    HasNeighbours(String),
+
     #[error("Data transformation failed: {0}")]
     Transformation(String),
 

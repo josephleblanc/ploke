@@ -13,7 +13,7 @@ use syn_parser::parser::bodies::UseKind;
 use tempfile::TempDir;
 use uuid::Uuid;
 
-use super::links_between_packages::{index, store, write};
+use super::links_between_packages::{index, store, store_beside, write};
 
 const CORE: &str = "\
 pub struct Lamp { pub cord: Cord }
@@ -205,7 +205,9 @@ fn another_return_type_makes_all_open_that_came_from_types() {
         "pub fn make() -> Lamp { build() }",
         "pub fn make() -> Cord { Cord }",
     );
-    store(&db, &folder.path().join("core"));
+    // `app` cannot be read again now.
+    let [core, app] = ["core", "app"].map(|name| folder.path().join(name));
+    store_beside(&db, &core, std::slice::from_ref(&app));
     assert_none_known(&db);
     // A name leads there without a type.
     let (uses, gaps) = of(&db, "by_name");
@@ -224,9 +226,8 @@ fn another_return_type_makes_all_open_that_came_from_types() {
         "{gaps:?}"
     );
 
-    // Read together again, all is known.
-    let parsed = syn_parser::parse_workspace(folder.path(), None).expect("the workspace parses");
-    db.store_workspace(parsed).expect("stored");
+    // Read again, all is known.
+    store(&db, &app);
     let found = called(&db, "by_result");
     let glow = Target::Item(method(&db, "Cord", "glow"));
     assert_eq!(found, (vec![glow], vec![]));
@@ -302,7 +303,8 @@ fn an_impl_inside_of_code_makes_types_old_too() {
         "{ build() }",
         "{ impl Lamp { pub fn dim(&self) {} } build() }",
     );
-    store(&db, &folder.path().join("core"));
+    let [core, app] = ["core", "app"].map(|name| folder.path().join(name));
+    store_beside(&db, &core, &[app]);
     assert_none_known(&db);
 }
 
@@ -320,12 +322,13 @@ fn types_of_a_package_that_is_gone_are_old() {
     assert_eq!((found, gaps), (vec![], vec![old]));
 }
 
-/// It is read without the others then.
+/// Nothing tells what `core` has while its files cannot be read.
 #[test]
-fn a_member_that_is_read_alone_has_open_types() {
+fn a_member_beside_a_broken_one_has_open_types() {
     let folder = workspace();
     let db = index(folder.path());
-    store(&db, &folder.path().join("app"));
+    let [core, app] = ["core", "app"].map(|name| folder.path().join(name));
+    store_beside(&db, &app, std::slice::from_ref(&core));
     for name in BY_TYPES {
         let (found, gaps) = called(&db, name);
         assert_eq!(found, [], "{name}");
@@ -335,6 +338,9 @@ fn a_member_that_is_read_alone_has_open_types() {
             "{name}: {gaps:?}"
         );
     }
+    // It has not changed, but what needs it is read again.
+    store(&db, &core);
+    assert_all_known(&db);
 }
 
 #[test]

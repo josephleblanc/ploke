@@ -226,6 +226,15 @@ impl<'a> Links<'a> {
         node.ok_or_else(|| internal(format!("type {id} is not in the graph")))
     }
 
+    /// Whether an `impl Trait` is in this type.
+    pub(super) fn has_opaque(&self, id: AnyTypeId) -> bool {
+        let Some(node) = self.types.get(&id) else {
+            return false;
+        };
+        let mut inner = node.child_type_ids().into_iter();
+        matches!(node, TypeNode::ImplTrait(_)) || inner.any(|id| self.has_opaque(id))
+    }
+
     pub(super) fn in_def(&self, id: OrdinaryTypeDefId) -> Lowered<Place<'a>> {
         let node = self.def(id)?;
         let mut place = Place::of(params_of(node), predicates_of(node));

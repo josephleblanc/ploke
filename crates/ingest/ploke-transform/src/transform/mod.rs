@@ -58,11 +58,11 @@ mod crate_context;
 pub use crate_context::stored_inputs_hash;
 mod replace_crate;
 pub use replace_crate::{
-    CrateChange, CrateRows, CrateUpdate, PutRow, link_packages, outside_links, remove_crate,
-    rows_of_crate,
+    CrateChange, CrateRows, CrateUpdate, PutRow, has_neighbours, link_packages, outside_links,
+    remove_crate, rows_of_crate, stored_dependencies,
 };
 #[cfg(feature = "body_uses")]
-pub use replace_crate::{NamedItems, items_named};
+pub use replace_crate::{NamedItems, items_named, outdated_types};
 mod typed;
 #[cfg(feature = "body_uses")]
 pub use typed::Together;
@@ -168,8 +168,8 @@ pub fn transform_parsed_graph(
     compare_parsed_graph(db, parsed_graph, trees)?.write(db)
 }
 
-/// Compares a parsed crate with the stored one. Nothing is written yet. It is read alone, so what is only known with the types
-/// of others stays open.
+/// Compares a parsed crate with the stored one. Nothing is written yet. It is read alone, so this is only for a package that has
+/// nothing to do with the other stored ones.
 pub fn compare_parsed_graph(
     db: &Db<MemStorage>,
     parsed_graph: ParsedCodeGraph,
@@ -180,7 +180,7 @@ pub fn compare_parsed_graph(
 }
 
 fn read_alone(graph: &ParsedCodeGraph, trees: &[ModuleTree]) -> Result<Typed, TransformError> {
-    let mut typed = read_together(&[(graph, trees)])?;
+    let mut typed = read_together(&[(graph, trees)], &[])?;
     Ok(typed.pop().expect("as many as were given"))
 }
 
@@ -204,7 +204,7 @@ pub fn compare_typed_graph(
     let mut update = compare_crate(parsed)?;
     #[cfg(feature = "body_uses")]
     {
-        update.change.typed_with = typed_with;
+        update.change.typed_with = Some(typed_with);
     }
     update.change.skipped_targets = skipped_targets;
     update.change.build_script_problem = build_script_problem;
@@ -388,7 +388,10 @@ fn write_graph(
     }
     transform_dependencies(db, &crate_context)?;
     #[cfg(feature = "body_uses")]
-    db.sign(namespace, &typed.hidden)?;
+    {
+        let seen = [typed.seen, replace_crate::sign::paths_of(&crate_context)].concat();
+        db.sign(namespace, &seen)?;
+    }
 
     Ok(())
 }

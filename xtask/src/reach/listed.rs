@@ -285,10 +285,16 @@ pub mod tests {
 
             let far_folder = folder.path().join("far");
             std::fs::write(far_folder.join("src/lib.rs"), far(then)).expect("write");
-            let mut parsed = syn_parser::try_run_phases_and_merge(&far_folder).expect("far");
-            let graph = parsed.extract_merged_graph().expect("a graph");
-            db.store_crate(graph, &parsed.extract_module_trees())
-                .expect("stored");
+            // `app` cannot be read again now.
+            let known = syn_parser::KnownPackages::default();
+            let read = |root: &std::path::Path| match root.ends_with("app") {
+                true => Err(syn_parser::error::SynParserError::InternalState(
+                    "broken".into(),
+                )),
+                false => syn_parser::parse_crate_with_packages(root, &known),
+            };
+            let stored = db.store_member(&far_folder, &known, &read).expect("stored");
+            assert_eq!((stored.packages.len(), stored.unread.len()), (1, 1));
             let (_, trees) = crate::reach::index(folder.path()).expect("an index");
             let [by_type, others @ ..] = judged(&trees);
             assert_eq!((by_type, others), (Verdict::CannotTell, by_names), "{then}");
