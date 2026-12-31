@@ -252,6 +252,8 @@ pub(super) struct Meant<'a> {
     pub(super) args: HashMap<MethodCallId, Vec<Arg>>,
     /// Code that stands for itself, the owner first.
     pub(super) roots: Vec<CodeStart<'a>>,
+    /// The macro calls that stand among the items of a `mod`, so they are no values.
+    pub(super) item_calls: Vec<ExprId>,
 }
 
 impl Meant<'_> {
@@ -428,6 +430,9 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
     };
     for start in &meant.roots {
         typing.start(start)?;
+    }
+    for call in &meant.item_calls {
+        typing.exprs[code.number_of(*call)] = Some(typing.basic.unit);
     }
     typing.finish()
 }
@@ -1309,6 +1314,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         self.known(item)
     }
 
+    /// What an operator gives if its trait says it. It is a goal and not a question, since rustc also takes the output of the
+    /// method as it is and proves the rest later (`lookup_method_for_operator`, `rustc_hir_typeck/src/method/mod.rs`): an
+    /// unknown in `ty` or `other` can get its type from code that follows.
+    fn given_later(&mut self, ty: TyAt, of_trait: (&str, Option<TyAt>), name: &str) -> TyAt {
+        match self.is_withheld(ty) {
+            true => self.hole_like(ty),
+            false => self.given_by(ty, of_trait, name),
+        }
+    }
+
     /// `<ty as of_trait<other>>::name`
     fn given_by(&mut self, ty: TyAt, (of_trait, other): (&str, Option<TyAt>), name: &str) -> TyAt {
         let value = self.open();
@@ -1333,24 +1348,45 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             OperatorKind::Equal(_) => ("cmp::PartialEq", None),
             OperatorKind::Order(_) => ("cmp::PartialOrd", None),
             OperatorKind::Deref => {
-                return self.operation(of, Operation::Deref { is_written: false });
+                let of = self.known(of)?;
+                return Ok(match self.kind(of) {
+                    Kind::Reference(_) | Kind::Pointer(_) => self.inner(of),
+                    _ => self.given_later(of, ("ops::Deref", None), "Target"),
+                });
             }
-            OperatorKind::Not | OperatorKind::Neg if self.is_number(of) => return Ok(of),
-            OperatorKind::Not => return self.operation(of, Operation::Not),
-            OperatorKind::Neg => return self.operation(of, Operation::Neg),
+            OperatorKind::Not | OperatorKind::Neg => {
+                let of = self.known(of)?;
+                let is_language = self.is_number(of) || self.builtin(of) == Some("bool");
+                let name = match own.kind {
+                    OperatorKind::Not => "ops::Not",
+                    _ => "ops::Neg",
+                };
+                return Ok(match is_language {
+                    true => of,
+                    false => self.given_later(of, (name, None), "Output"),
+                });
+            }
             OperatorKind::Try => {
                 let given = Ty::Open(None);
                 return self.operation(of, Operation::Try { given: &given });
             }
-            OperatorKind::Await => return self.operation(of, Operation::Await),
+            OperatorKind::Await => {
+                let of = self.known(of)?;
+                return Ok(self.given_later(of, ("future::IntoFuture", None), "Output"));
+            }
             OperatorKind::Index => {
                 let Some(at) = own.other else {
                     return Ok(self.hole(TypeGap::Missed));
                 };
                 let at = self.free(at)?;
                 let of = self.known_deep(of)?;
-                let at = self.index(of, at)?;
+                let (at, step) = self.index(of, at)?;
                 let at = self.known_deep(at)?;
+                if let Some(step) = step
+                    && !self.unknowns_in(at).is_empty()
+                {
+                    return Ok(self.given_later(step, ("ops::Index", Some(at)), "Output"));
+                }
                 let at = self.tree(at);
                 return self.operation(
                     of,
@@ -1430,12 +1466,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         None
     }
 
-    /// What the index of `x[i]` is converted to. As in rustc (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type
-    /// is chosen before the index says anything, and it is asked for an open type: one impl says what the index is, and with
-    /// several the index is what it is.
-    fn index(&mut self, of: TyAt, at: TyAt) -> Found<TyAt> {
+    /// What the index of `x[i]` is converted to, and the type that has the `Index`, if the index is still open. As in rustc
+    /// (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type is chosen before the index says anything, and it is
+    /// asked for an open type: one impl says what the index is, and with several the index is what it is.
+    fn index(&mut self, of: TyAt, at: TyAt) -> Found<(TyAt, Option<TyAt>)> {
         if self.unknowns_in(at).is_empty() {
-            return Ok(at);
+            return Ok((at, None));
         }
         let of = self.tree(of);
         let (own, question) = self.question(at);
@@ -1447,14 +1483,15 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Err(doubts) => {
                 let gap = self.gap_from(&doubts);
                 self.withhold(at, &gap);
-                return Ok(at);
+                return Ok((at, None));
             }
         };
         if matches!(step, Ty::Array(..) | Ty::Slice(_)) && self.open_kind(at) == Some(VarKind::Int)
         {
             self.equal(at, self.basic.usize);
-            return Ok(at);
+            return Ok((at, None));
         }
+        let place = self.take(&step, &TypeGap::Later);
         let input = self.open();
         let other = Arg::Type(self.tree(input));
         let goal = self.impls.goal_of_std(step, "ops::Index", vec![other]);
@@ -1463,7 +1500,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         if !is_known {
             self.add_goal(goal);
         }
-        Ok(input)
+        Ok((input, Some(place)))
     }
 
     fn literal_of(

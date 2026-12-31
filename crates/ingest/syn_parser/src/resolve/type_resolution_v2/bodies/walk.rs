@@ -657,6 +657,14 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                 }
                 ItemKind::Module(block) => {
                     walk.scope.ribs.push(Rib::Module);
+                    // Only macro calls that make items
+                    let calls = walk.code[*block].statements.iter();
+                    walk.meant
+                        .item_calls
+                        .extend(calls.filter_map(|call| match call {
+                            Statement::Expr { code, .. } => Some(*code),
+                            _ => None,
+                        }));
                     walk.block(*block)
                 }
                 ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),

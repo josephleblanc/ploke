@@ -844,3 +844,56 @@ fn go() { let known = unit(Lamp(Own)); let open = new(); let late = unit(Lamp(op
     assert_eq!(hidden[0], known);
     assert!(hidden[2].starts_with("late: ?"), "{hidden:?}");
 }
+
+/// What `all[at]` gives waits for the type of `at`.
+#[test]
+fn an_index_that_is_known_later_gives_its_part_later() {
+    let text = "\
+fn go(all: &[String], at: usize) {
+    let mut last = None;
+    loop {
+        if let Some(last) = last { let before = &all[last]; }
+        last = Some(at);
+    }
+}";
+    let found = with_types(text);
+    for own in ["before: &String", "last: usize"] {
+        assert!(found.iter().any(|found| found == own), "{own}: {found:?}");
+    }
+}
+
+/// So does what the other operators give: `!`, `-` and `*` of a type with a part that later code says.
+#[test]
+fn an_operator_gives_its_type_later() {
+    let text = "\
+pub struct Own<T>(T);
+impl std::ops::Not for Own<u8> { type Output = bool; fn not(self) -> bool { true } }
+impl std::ops::Not for Own<u16> { type Output = char; fn not(self) -> char { 'a' } }
+impl std::ops::Neg for Own<u8> { type Output = bool; fn neg(self) -> bool { true } }
+impl std::ops::Neg for Own<u16> { type Output = char; fn neg(self) -> char { 'a' } }
+impl std::ops::Deref for Own<u8> { type Target = bool; fn deref(&self) -> &bool { &true } }
+impl std::ops::Deref for Own<u16> { type Target = char; fn deref(&self) -> &char { &'a' } }
+fn open<T>() -> Option<T> { None }
+fn part<T>(_: &Option<T>) -> Own<T> { loop {} }
+fn same<T>(_: &Option<T>, _: T) {}
+fn go() {
+    let (a, b, c) = (open(), open(), open());
+    let (x, y, z) = (part(&a), part(&b), part(&c));
+    let not = !x; let neg = -y; let part = *z;
+    same(&a, 1u16); same(&b, 1u8); same(&c, 1u16);
+}";
+    let found = with_types(text);
+    for own in ["not: char", "neg: bool", "part: char"] {
+        assert!(found.iter().any(|found| found == own), "{own}: {found:?}");
+    }
+}
+
+/// A macro call among the items of a `mod` in a body makes items and is no value.
+#[test]
+fn a_macro_among_the_items_of_an_inner_module_is_no_value() {
+    let text = "\
+macro_rules! lamp { () => { pub struct Lamp; } }
+fn go() { mod inner { lamp!(); #[derive(Debug)] pub enum Out { One } } let own = inner::Out::One; }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "lamp!()"), ["()"]);
+}
