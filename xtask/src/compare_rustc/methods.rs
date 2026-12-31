@@ -11,15 +11,13 @@ use itertools::Itertools;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{AnyNodeId, GraphNode, ItemSpan, MethodNodeId, TypeDefNode};
-use syn_parser::resolve::impls::{
-    AssocId, CodeOwner, Declared, Doubt, Member, Method, OutsideLinks, StdRecord,
-};
+use syn_parser::resolve::impls::{AssocId, CodeOwner, Declared, Doubt, Method, StdRecord};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::impls::{
     ModulePlace, RustcError, check, own_types, parents, place_of, some_of, sources, write_questions,
 };
-use super::{XtaskError, copy_package, failed, known_to};
+use super::{XtaskError, copy_package, failed, impls_of, known_to};
 
 /// The most questions about one package for which ploke has a method, and for which it has none.
 const MOST: (usize, usize) = (3000, 1500);
@@ -263,12 +261,7 @@ fn questions(
             (Some(context), Some(std)) => Some(known_to(context, std.clone())?),
             _ => None,
         };
-        let member = Member::read(graph, trees, OutsideLinks::default()).map_err(|e| error(&e))?;
-        let impls = match &known {
-            Some(known) => member.impls_with(&[], known),
-            None => member.impls(&[]),
-        };
-        let impls = impls.map_err(|e| error(&e))?;
+        let impls = impls_of(graph, trees, known.as_ref()).map_err(|e| error(&e))?;
         let impls = &impls[at.expect("the tree is one of them")];
         let places = methods(graph, tree, added);
         let in_tests = in_tests(graph);

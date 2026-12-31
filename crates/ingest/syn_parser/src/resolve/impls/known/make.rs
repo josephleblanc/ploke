@@ -6,6 +6,7 @@
 
 use std::{
     cell::{Cell, RefCell},
+    cmp::Reverse,
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
 };
 
@@ -903,6 +904,7 @@ impl<'i, 'a> Maker<'i, 'a> {
     fn tree(&self) -> Made<(Tree, Paths)> {
         let mut tree = Tree::default();
         let mut paths = HashMap::new();
+        let homes = self.homes()?;
         let mut places: HashMap<ModuleNodeId, StdId> = HashMap::new();
         // `std` first, as an item is called by its path there.
         let libraries = match self.is_std() {
@@ -952,9 +954,18 @@ impl<'i, 'a> Maker<'i, 'a> {
                         if self.is_std() && path.starts_with("prelude::") {
                             continue;
                         }
-                        paths
-                            .entry(id)
-                            .or_insert_with(|| (Home::Public(library.to_string()), path.clone()));
+                        let home = Home::Public(library.to_string());
+                        let entry = paths.entry(id);
+                        let (own_home, own) = entry.or_insert_with(|| (home.clone(), path.clone()));
+                        // `Bound` is `ops::Bound` and not `collections::Bound`, as its module is in `ops`.
+                        let modules = homes.get(&id).map_or(&[][..], |(_, modules)| modules);
+                        let nearness = |path: &str| {
+                            let names = path.split("::").filter(|name| modules.contains(name));
+                            (Reverse(path.split("::").count()), names.count())
+                        };
+                        if *own_home == home && nearness(&path) > nearness(own) {
+                            *own = path.clone();
+                        }
                     }
                     // All of `std` is read, and what has no node there are macros of the form `pub macro name`. rustdoc
                     // would have the type or trait that is taken for one.
@@ -971,12 +982,17 @@ impl<'i, 'a> Maker<'i, 'a> {
                 };
             }
         }
-        self.add_private(&mut paths)?;
+        // An item without a public path is called by the place where it is.
+        for (id, (library, modules)) in homes {
+            let path = || (Home::Private(library), modules.join("::"));
+            paths.entry(id).or_insert_with(path);
+        }
         Ok((tree, Paths(paths)))
     }
 
-    /// An item without a public path is called by the place where it is.
-    fn add_private(&self, paths: &mut HashMap<AnyNodeId, (Home, String)>) -> Made<()> {
+    /// Where each item is: the library, and the names of the modules with that of the item.
+    fn homes(&self) -> Made<HashMap<AnyNodeId, (String, Vec<&'a str>)>> {
+        let mut homes = HashMap::new();
         for (graph, trees) in self.sources {
             let library = graph.library_tree(trees);
             let library = library.ok_or_else(|| internal("a package without a library"))?;
@@ -1006,18 +1022,14 @@ impl<'i, 'a> Maker<'i, 'a> {
                 .chain(consts)
                 .chain(statics);
             for (id, name) in items {
-                if paths.contains_key(&id) {
-                    continue;
-                }
                 let (module, _) = self.impls.scopes.of(id)?;
                 let module = library.modules().get(&module);
                 let module = module.ok_or_else(|| internal(format!("no module of {id}")))?;
                 let names = module.path.iter().skip(1).map(String::as_str);
-                let names: Vec<_> = names.chain([name]).collect();
-                let home = Home::Private(context.name.replace('-', "_"));
-                paths.insert(id, (home, names.join("::")));
+                let library = context.name.replace('-', "_");
+                homes.insert(id, (library, names.chain([name]).collect()));
             }
         }
-        Ok(())
+        Ok(homes)
     }
 }

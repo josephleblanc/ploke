@@ -16,17 +16,20 @@ use ploke_core::Answer;
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
+use syn_parser::parser::nodes::{
+    AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode,
+};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::TypeNode;
-use syn_parser::resolve::impls::{StdRecord, impls_of_trees};
+use syn_parser::resolve::impls::{CodeOwner, StdRecord, Ty};
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyTargetId, CodeUse, Lead, LeadTo, resolve_with,
 };
 
-use super::{failed, stored_label};
 use super::links::{definition, end_of};
+use super::shape::Shape;
 use super::typed::{self, AllSaid};
+use super::{failed, impls_of, stored_label};
 use crate::error::XtaskError;
 
 const SAVED: &str = "tests/rustc_bodies";
@@ -404,8 +407,13 @@ impl Lines {
 /// The item that a call leads to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
-    /// Its name with that of its trait, if a trait of the package or an impl has it.
-    Here(Option<String>, String),
+    Here {
+        /// The name of its trait, if a trait of the package or an impl of one has it.
+        of_trait: Option<String>,
+        name: String,
+        /// The type that has the impl, if that is not one for any type.
+        of: Option<Shape>,
+    },
     Outside(Vec<String>),
     Other,
 }
@@ -425,6 +433,8 @@ pub struct Code {
     /// Links in code that a macro made. It is in no file, so these are not compared.
     pub made: usize,
     pub functions: Vec<Function>,
+    /// The records that were asked.
+    pub known: Option<StdRecord>,
 }
 
 /// `known_to`: the records of the packages that this one uses, if they are asked too.
@@ -551,8 +561,13 @@ pub fn of_ploke(
         methods.map(|own| (AnyNodeId::from(own.id), node.name.clone()))
     });
     let mut in_trait: HashMap<_, _> = of_traits.collect();
-    let all_types: HashMap<_, &TypeNode> =
-        graph.type_graph().iter().map(|node| (node.id(), node)).collect();
+    let all_types: HashMap<_, &TypeNode> = graph
+        .type_graph()
+        .iter()
+        .map(|node| (node.id(), node))
+        .collect();
+    let context = graph.crate_context.as_ref();
+    let known = known_to(context.ok_or_else(|| failed(&package, "no manifest"))?)?;
     for node in graph.impls() {
         let name = node.trait_type.map(|id| stored_label(id.into(), &all_types));
         let methods = node.methods.iter().map(|own| AnyNodeId::from(own.id));
@@ -572,8 +587,6 @@ pub fn of_ploke(
     let methods = methods.chain(graph.traits().iter().flat_map(|node| &node.methods));
     let methods = methods.map(|node| (AnyNodeId::from(node.id), node.name.clone()));
     let function_names: HashMap<_, _> = functions.chain(methods).collect();
-    let context = graph.crate_context.as_ref();
-    let known = known_to(context.ok_or_else(|| failed(&package, "no manifest"))?)?;
     let has_records = known.is_some();
     let found = resolve_with(&graph, &trees, known.as_ref());
     let (_, code) = found.map_err(|e| failed(&package, e))?;
@@ -637,12 +650,28 @@ pub fn of_ploke(
         }
     }
     let own = trees.iter().position(|other| other.root() == tree.root());
-    let impls = impls_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
+    let impls = impls_of(&graph, &trees, known.as_ref()).map_err(|e| failed(&package, e))?;
     let types = typed::Names::new(
         &graph,
         &impls[own.expect("the library is one of them")],
         path_of,
     );
+    let mut has_impl = HashMap::new();
+    for node in graph.impls() {
+        // `lazy_static::__Deref` is `std::ops::Deref`.
+        let name = types.impls.foreign_trait_of(node.id).and_then(|mut path| path.pop());
+        for method in &node.methods {
+            let id = AnyNodeId::from(method.id);
+            in_trait.extend(name.clone().map(|name| (id, name)));
+            // Those of the tests are not in the library.
+            if let Ok(site) = types.impls.site(CodeOwner::Method(method.id))
+                && let Some(ty) = types.impls.self_type(&site)
+                && !matches!(ty, Ty::Param(_) | Ty::Assoc(_) | Ty::Open(_))
+            {
+                has_impl.insert(id, types.shape(ty));
+            }
+        }
+    }
     for report in reports {
         let made = places_of_calls(report.code);
         typed::add(&mut code.types, &report, &types, &made, |place| {
@@ -718,8 +747,11 @@ pub fn of_ploke(
                 let target = |lead: &Lead| match &lead.to {
                     LeadTo::Item(target) => {
                         let id = AnyNodeId::from(*target);
-                        let of = in_trait.get(&id).cloned();
-                        Target::Here(of, one.path.join("::"))
+                        Target::Here {
+                            of_trait: in_trait.get(&id).cloned(),
+                            name: one.path.join("::"),
+                            of: has_impl.get(&id).cloned(),
+                        }
                     }
                     LeadTo::Outside(path) => Target::Outside(path.clone()),
                     _ => Target::Other,
@@ -734,6 +766,7 @@ pub fn of_ploke(
             code.said.extend(place.map(|place| (place, said)));
         }
     }
+    code.known = known;
     Ok(code)
 }
 

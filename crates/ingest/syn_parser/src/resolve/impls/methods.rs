@@ -448,9 +448,13 @@ fn name_in_std(ty: &Ty, known: &Known) -> Option<Vec<String>> {
         Ty::Pointer(..) => built_in("pointer"),
         // `dyn Any` has methods of its own.
         Ty::Object(goals) => goals.iter().find_map(|goal| match goal {
-            Goal::Has(_, TraitRef { key: TraitKey::Std(id), .. }) => {
-                Some(known.trait_of(*id).full_path())
-            }
+            Goal::Has(
+                _,
+                TraitRef {
+                    key: TraitKey::Std(id),
+                    ..
+                },
+            ) => Some(known.trait_of(*id).full_path()),
             _ => None,
         }),
         _ => None,
@@ -677,6 +681,13 @@ impl<'a> Impls<'a> {
     /// `Self`.
     pub fn self_type<'s>(&self, site: &'s CodeSite<'a>) -> Option<&'s Ty> {
         site.place.self_type.as_ref()
+    }
+
+    /// The path of the trait of this impl, if another package has the trait.
+    pub fn foreign_trait_of(&self, id: ImplNodeId) -> Option<Vec<String>> {
+        let def = &self.own[*self.places.get(&id)?];
+        let key = &def.of_trait.as_ref()?.key;
+        (!matches!(key, TraitKey::Own(_))).then(|| self.path_of(key))
     }
 
     fn path_of(&self, key: &TraitKey) -> Vec<String> {
@@ -1463,6 +1474,11 @@ impl<'a> Impls<'a> {
                     Eval::Yes => {}
                     Eval::No => return Ok(None),
                     Eval::Maybe(more) => doubts.extend(more),
+                }
+                if let Candidate::Inherent(..) = candidate
+                    && self.has_no_output(solver, &output.replace(&put))?
+                {
+                    return Ok(None);
                 }
                 let method = Method {
                     declared: match candidate {

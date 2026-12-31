@@ -104,8 +104,9 @@ impl TypeGap {
         let mut homes = outside.types.iter().chain(&outside.traits);
         match (homes.next(), homes.next()) {
             (Some(path), None) if all.methods.is_empty() => {
-                // `str` and `slice` have no path.
-                let is_std = matches!(&path[0][..], "std" | "core" | "alloc") || path.len() == 1;
+                // `str` and `slice` have no path. A trait that several names can mean has not even one name.
+                let is_library = |name: &String| matches!(&name[..], "std" | "core" | "alloc");
+                let is_std = path.first().is_some_and(is_library) || path.len() == 1;
                 if is_std { Self::Std } else { Self::Package }
             }
             _ => Self::Several,
@@ -385,10 +386,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     fn filled(&mut self, ty: &Ty, gap: TypeGap) -> Ty {
         let mut has_open = false;
         ty.each_hole(&mut |hole| has_open |= hole.is_none());
-        match has_open {
-            true => ty.with_holes(self.hole(gap)),
-            false => ty.clone(),
-        }
+        let hole = match has_open {
+            true => self.hole(gap),
+            false => Ty::Open(None),
+        };
+        ty.with_holes(hole)
     }
 
     /// The hole that these doubts are about, or a new one.
@@ -983,6 +985,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         };
         let name = self.code.text(call.name);
         let found = self.impls.method(&self.site, &of, name, args)?;
+
         let output = match &found {
             Answer::All(all) => match all.meant() {
                 Some(method) => self.filled(&method.output, TypeGap::Later),
@@ -1001,6 +1004,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             return Ok(of.clone());
         }
         let Outcome { ty, .. } = self.impls.operation(&self.site, of, operation)?;
+
         Ok(match ty {
             Answer::All(ty) => self.filled(&ty, TypeGap::Later),
             Answer::AtLeast(some) => match is_hole(&some.found) {

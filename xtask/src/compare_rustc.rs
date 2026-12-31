@@ -34,7 +34,7 @@ use std::process::{Command, Stdio};
 use itertools::Itertools;
 use quote::ToTokens;
 use syn_parser::discovery::{CrateContext, TargetKind};
-use syn_parser::parser::KnownPackages;
+use syn_parser::error::SynParserError;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
     AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, FunctionNode, GraphNode,
@@ -43,7 +43,8 @@ use syn_parser::parser::nodes::{
 use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::type_nodes::Bound;
 use syn_parser::parser::types::TypeNode;
-use syn_parser::resolve::impls::{PackageRecords, StdRecord};
+use syn_parser::parser::{KnownPackages, ParsedCodeGraph};
+use syn_parser::resolve::impls::{Impls, Member, OutsideLinks, PackageRecords, StdRecord};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
@@ -65,7 +66,13 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     // `--bodies --records <library> ..`: ploke also asks the records of the packages that these use. `library` is the source
     // of `std`.
     let mut std = None;
-    if let ["--bodies" | "--types" | "--methods", "--records", library, ..] = args[..] {
+    if let [
+        "--bodies" | "--types" | "--methods",
+        "--records",
+        library,
+        ..,
+    ] = args[..]
+    {
         std = Some(std_of(Path::new(library))?);
         args.drain(1..3);
     }
@@ -292,6 +299,19 @@ fn with_records(copy: &Path, std: Option<&StdRecord>) -> Result<bodies::Code, Xt
     })
 }
 
+/// The impls of each target, with records of other packages if there are some.
+fn impls_of<'a>(
+    graph: &'a ParsedCodeGraph,
+    trees: &'a [ModuleTree],
+    known: Option<&'a StdRecord>,
+) -> Result<Vec<Impls<'a>>, SynParserError> {
+    let package = Member::read(graph, trees, OutsideLinks::default())?;
+    match known {
+        Some(known) => package.impls_with(&[], known),
+        None => package.impls(&[]),
+    }
+}
+
 /// What is known of all that the package can use.
 fn known_to(context: &CrateContext, std: StdRecord) -> Result<StdRecord, XtaskError> {
     let mut records = PackageRecords::new(&KnownPackages::default(), context, Some(std));
@@ -314,8 +334,18 @@ fn list_types(packages: &[&str], std: Option<&StdRecord>) -> Result<(), XtaskErr
             None => copy_source(&package, work.path())?,
         };
         name_compiler(&copy)?;
-        let ploke = with_records(&copy, std)?.types;
-        let rustc = types::saved(&package)?;
+        let bodies::Code { types, known, .. } = with_records(&copy, std)?;
+        let ploke = types;
+        let mut rustc = types::saved(&package)?;
+        // rustc names an item of a package below by the way that this package can take to it.
+        if let Some(known) = known {
+            let typed = rustc.exprs.values_mut().chain(rustc.names.values_mut());
+            for own in typed.flat_map(|own| [Some(&mut own.ty), own.after.as_mut()]) {
+                if let Some(own) = own {
+                    own.rename(&|path| known.name_of_type(path));
+                }
+            }
+        }
         let mut of_package: HashMap<typed::HoleId, typed::Hole> = HashMap::new();
         for (what, own, said) in [
             ("expression", &rustc.exprs, &ploke.exprs),

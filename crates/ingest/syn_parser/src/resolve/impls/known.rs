@@ -477,6 +477,18 @@ impl StdRecord {
     pub fn open(&self) -> &BTreeMap<String, usize> {
         &self.0.std().open
     }
+
+    /// The path by which ploke calls the type or trait at `path`, which can have several.
+    pub fn name_of_type(&self, path: &str) -> Option<String> {
+        let names: Vec<_> = path.split("::").map(str::to_string).collect();
+        let of_type = self.0.type_at(&names).map(KnownType::full_path);
+        let of_trait = || {
+            self.0
+                .trait_at(&names)
+                .map(|id| self.0.trait_of(id).full_path())
+        };
+        of_type.or_else(of_trait).map(|names| names.join("::"))
+    }
 }
 
 #[derive(Clone)]

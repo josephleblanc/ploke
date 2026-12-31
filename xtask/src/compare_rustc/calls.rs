@@ -4,7 +4,7 @@
 //! Only what ploke gives as a complete answer is judged, once for all of them and once for those that are only complete with
 //! the records of other packages. rustc names a method by its path in the package that has it. In an impl without a trait
 //! that path says the module and not the type, so there the package, the name and the module are compared. The rest is
-//! printed as `unclear`.
+//! printed as `unclear`. For an impl of a trait rustc says the trait and the type.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -16,6 +16,7 @@ use syn_parser::resolve::impls::{PackageRecords, StdRecord};
 use super::bodies::{Place, Target, is_in, of_ploke, place_of};
 use super::links::definition;
 use super::members::{check_workspace, expanded, members};
+use super::shape::Shape;
 use super::{XtaskError, failed};
 
 /// Runs rustc, and once more for its typed code. Of that only the functions are kept, each behind its place.
@@ -30,7 +31,8 @@ for argument in "$@"; do
     case "$argument" in metadata=*) unit=${argument#metadata=};; esac
 done
 file="$(dirname "$0")/$CARGO_PKG_NAME-$unit.rs"
-{ echo "// $*"; RUSTC_BOOTSTRAP=1 "$@" -Zunpretty=thir-tree | awk '
+{ echo "// $*"; { RUSTC_BOOTSTRAP=1 "$@" -Zunpretty=thir-tree 2> "$file.err" || echo "failed: $?"; } | awk '
+    /^failed: / { print }
     /^ *ty: / { function_type = /^ *ty: FnDef\(/ ? substr($0, 1, 2000) : "" }
     /^ *span: / { place = $0 }
     /^ *ZstLiteral\(/ && function_type { print place "\t" function_type; function_type = "" }
@@ -75,9 +77,14 @@ impl Counts {
     }
 }
 
-/// `rustc`: as [`definition`] gives it.
-fn judge(rustc: &str, own: &Target, library: &str) -> Judged {
-    let names = rustc.split("::").collect_vec();
+/// The method that rustc calls: its path as [`definition`] gives it, and the first of its types. In a trait that is `Self`.
+struct Called {
+    path: String,
+    first: Option<Shape>,
+}
+
+fn judge(rustc: &Called, own: &Target, library: &str) -> Judged {
+    let names = rustc.path.split("::").collect_vec();
     let [package, modules @ .., above, name] = &names[..] else {
         return Judged::Wrong;
     };
@@ -87,13 +94,21 @@ fn judge(rustc: &str, own: &Target, library: &str) -> Judged {
         false => Judged::Wrong,
     };
     match own {
-        Target::Here(of_trait, own) => {
-            let same_trait = match of_trait {
-                Some(of_trait) => of_trait == above,
-                None => in_impl,
+        Target::Here {
+            of_trait: Some(of_trait),
+            name: own,
+            of,
+        } => {
+            // `impl Clone for Lamp` is here, and the trait is in another package.
+            let is_place = *package == "crate" || of.is_some();
+            let is_type = match (of, &rustc.first) {
+                (Some(of), Some(first)) => first.is_alike(of),
+                (Some(_), None) => false,
+                (None, _) => true,
             };
-            is_right(*package == "crate" && own == name && same_trait)
+            is_right(is_place && own == name && of_trait == above && is_type)
         }
+        Target::Here { name: own, .. } => is_right(*package == "crate" && own == name && in_impl),
         Target::Outside(path) => {
             let [own_package, own_modules @ .., own_above, own_name] = &path[..] else {
                 return Judged::Wrong;
@@ -123,12 +138,17 @@ fn judge(rustc: &str, own: &Target, library: &str) -> Judged {
 }
 
 /// What rustc calls at each place of a file of the member in `folder`, which is below the workspace.
-fn of_rustc(text: &str, folder: &Path) -> BTreeMap<Place, String> {
+fn of_rustc(text: &str, folder: &Path) -> BTreeMap<Place, Called> {
     let lines = text.lines().skip(1).filter_map(|line| {
         let (span, function) = line.split_once('\t')?;
         let (file, place) = place_of(span.trim().strip_prefix("span: ")?)?;
         let file = Path::new(&file).strip_prefix(folder).ok()?.to_str()?;
-        Some(((file.to_string(), place), definition(function)?))
+        let types = function.split_once("Binder { value: [");
+        let called = Called {
+            path: definition(function)?,
+            first: types.and_then(|(_, types)| Shape::first_of(types)),
+        };
+        Some(((file.to_string(), place), called))
     });
     lines.collect()
 }
@@ -140,9 +160,13 @@ pub(super) fn compare(std: StdRecord) -> Result<(), XtaskError> {
     let mut records = None;
     let mut lines = Vec::new();
     let mut unclear: BTreeMap<String, usize> = BTreeMap::new();
+    // The types that ploke names for the methods of each `{impl#3}` of another package.
+    let mut of_impls: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
     let mut sums = [Counts::default(), Counts::default()];
     for (member, name) in members(&root)? {
-        let features = packages.features_of_builds([(&*member, &*name, "")]).remove(0);
+        let features = packages
+            .features_of_builds([(&*member, &*name, "")])
+            .remove(0);
         let features = features.ok_or_else(|| failed(&name, "not in the build"))?;
         let rustc = expanded(&folder, &name)?;
         let rustc = rustc.iter().find(|one| one.features == features.normal);
@@ -150,6 +174,10 @@ pub(super) fn compare(std: StdRecord) -> Result<(), XtaskError> {
             lines.push(format!("{name:<20} no library with these features"));
             continue;
         };
+        if let Some(status) = rustc.text.lines().find(|line| line.starts_with("failed: ")) {
+            lines.push(format!("{name:<20} rustc gave no typed code, {status}"));
+            continue;
+        }
         let below = member.strip_prefix(&root).unwrap_or(&member);
         let rustc = of_rustc(&rustc.text, below);
         let before = of_ploke(&member, |_| Ok(None))?.method_calls;
@@ -173,6 +201,15 @@ pub(super) fn compare(std: StdRecord) -> Result<(), XtaskError> {
             };
             let judged = targets.iter().map(|own| judge(wanted, own, &library));
             let judged = judged.max().unwrap_or(Judged::Wrong);
+            if let [Target::Outside(path)] = &targets[..]
+                && let [.., of, _] = &path[..]
+                && let Some((home, _)) = wanted.path.rsplit_once("::")
+                && home.ends_with('}')
+            {
+                let home = home.replacen("crate::", &format!("{library}::"), 1);
+                let types = of_impls.entry(home).or_default();
+                *types.entry(of.clone()).or_default() += 1;
+            }
             let is_list = targets.len() != 1;
             let is_new = !matches!(before.get(place), Some(Some(_)));
             all.add(judged, is_list);
@@ -183,9 +220,17 @@ pub(super) fn compare(std: StdRecord) -> Result<(), XtaskError> {
             }
             let (file, place) = place;
             let sign = if is_new { "new" } else { "old" };
+            let Called {
+                path: wanted,
+                first,
+            } = wanted;
             match judged {
                 Judged::Wrong => {
-                    println!("{name}\twrong\t{sign}\t{file}:{place}\t{wanted}\t{targets:?}");
+                    let first = first.as_ref().map(Shape::to_string);
+                    let first = first.unwrap_or_default();
+                    println!(
+                        "{name}\twrong\t{sign}\t{file}:{place}\t{wanted}\t{first}\t{targets:?}"
+                    );
                 }
                 Judged::Unclear => {
                     *unclear.entry(format!("{wanted}\t{targets:?}")).or_default() += 1;
@@ -205,6 +250,10 @@ pub(super) fn compare(std: StdRecord) -> Result<(), XtaskError> {
     {
         println!("unclear\t{count}\t{text}");
     }
+    // An impl is for one type, so with two names at least one is wrong.
+    let several = of_impls.iter().filter(|(_, types)| types.len() > 1);
+    several.for_each(|(home, types)| println!("several\t{home}\t{types:?}"));
+    println!("{} impls without a trait in other packages", of_impls.len());
     println!(
         "{:<20} {:^30} {:^30}\n{:<20} {}{} {:>7} {:>7}",
         "",
@@ -233,21 +282,42 @@ mod tests {
     #[test]
     fn a_wrong_method_is_found() {
         let outside = |path: &str| Target::Outside(path.split("::").map(str::to_string).collect());
-        let judged = |rustc: &str, own: &str| judge(rustc, &outside(own), "own");
+        let called = |path: &str, first: Option<&str>| Called {
+            path: path.to_string(),
+            first: first.and_then(Shape::first_of),
+        };
+        let judged = |rustc: &str, own: &str| judge(&called(rustc, None), &outside(own), "own");
         let iterator = "core::iter::traits::iterator::Iterator::map";
         assert_eq!(judged(iterator, "std::iter::Iterator::map"), Judged::Same);
         assert_eq!(judged(iterator, "std::iter::Iterator::zip"), Judged::Wrong);
         assert_eq!(judged(iterator, "std::option::Option::map"), Judged::Wrong);
-        assert_eq!(judged(iterator, "rayon::iter::Iterator::map"), Judged::Wrong);
+        assert_eq!(
+            judged(iterator, "rayon::iter::Iterator::map"),
+            Judged::Wrong
+        );
         let option = "core::option::{impl#0}::map";
         assert_eq!(judged(option, "std::option::Option::map"), Judged::Same);
         assert_eq!(judged(option, "std::result::Result::map"), Judged::Unclear);
-        let here = |of: Option<&str>| Target::Here(of.map(str::to_string), "go".to_string());
-        let judged = |rustc: &str, of| judge(rustc, &here(of), "own");
+        let here = |of_trait: Option<&str>, of: Option<&str>| Target::Here {
+            of_trait: of_trait.map(str::to_string),
+            name: "go".to_string(),
+            of: of.and_then(Shape::first_of),
+        };
+        let judged = |rustc: &str, of| judge(&called(rustc, None), &here(of, None), "own");
         assert_eq!(judged("crate::a::Walk::go", Some("Walk")), Judged::Same);
         assert_eq!(judged("crate::a::Walk::go", Some("Run")), Judged::Wrong);
         assert_eq!(judged("crate::a::Walk::go", None), Judged::Wrong);
         assert_eq!(judged("crate::a::{impl#1}::go", None), Judged::Same);
         assert_eq!(judged("core::ops::Walk::go", Some("Walk")), Judged::Wrong);
+        let judged = |first, of| {
+            let own = here(Some("Walk"), Some(of));
+            judge(&called("core::ops::Walk::go", Some(first)), &own, "own")
+        };
+        assert_eq!(judged("a::Lamp, u8]", "crate::a::Lamp"), Judged::Same);
+        assert_eq!(judged("a::Cup]", "crate::a::Lamp"), Judged::Wrong);
+        assert_eq!(
+            judged("&'{erased} a::Lamp]", "crate::a::Lamp"),
+            Judged::Wrong
+        );
     }
 }

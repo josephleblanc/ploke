@@ -367,12 +367,22 @@ impl Ty {
         });
     }
 
-    /// The type with `hole` in place of each hole without a cause.
+    /// The type with `hole` in place of each hole without a cause. `<_ as Shape>::Unit` can be any type, so it is a hole too.
     pub fn with_holes(&self, hole: Ty) -> Ty {
-        match self {
-            Ty::Open(None) => hole,
+        let filled = match self {
+            Ty::Open(None) => return hole,
             ty => ty.each(&|part| part.with_holes(hole.clone())),
+        };
+        let mut inside = None;
+        if let Ty::Assoc(_) = &filled {
+            filled.any(&mut |part| {
+                if let Ty::Open(_) = part {
+                    inside.get_or_insert_with(|| part.clone());
+                }
+                inside.is_some()
+            });
         }
+        inside.unwrap_or(filled)
     }
 
     /// The same, where the real type behind each `impl Shape` is still looked for.
