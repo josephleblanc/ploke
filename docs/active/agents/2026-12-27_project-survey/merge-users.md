@@ -146,10 +146,10 @@ Measured on `9b069e8e7` (before) and `9001317ae`, release, 4 cores; the pieces o
 "forbidden" to "clear" or from "clear" to anything else. The time goes into the items that were missing, and into asking for the features of
 all members at each scan.
 
-`check-reach --binary ploke-tui ploke-eval`: 463 clear functions compared, none reaches the list. It still ends with an error for two groups of
-closures, in `Impls::at_place` and `Impls::fits`: the judge has one name for all closures of a function, and one of the group is clear (only a
-`matches!`: #4 and #1), while another one uses a `HashMap` (#5 and #0). Before, no closure there was clear. The judge can tell them
-apart by the number that rustc gives them.
+`check-reach --binary ploke-tui ploke-eval`: 463 clear functions compared, none reaches the list. It ended with an error for two groups of
+closures, in `Impls::at_place` and `Impls::fits`: the judge had one name for all closures of a function, and one of the group is clear (only a
+`matches!`: #4 and #1), while another one uses a `HashMap` (#5 and #0). Since `308a451fb` it takes each by the number that rustc gives it. Compared
+with the MIR of 15 libraries of ploke, 8,751 numbers are the same and none is wrong; 1,307 closures that macros make are judged as a group.
 
 **Compared with rustc:** `cargo xtask compare-rustc --members` checks the workspace and takes what rustc makes of each member. For
 all 27 members with a library, ploke reads with the features that rustc was called with. No item is missing or extra because of a
@@ -177,6 +177,52 @@ these are the 7 items of `syn_parser_fixtures`, in `debug_printers.rs` and `para
 
 **While others are compiled**, `syn_parser`, `ploke-core` and `ploke-error` also run with fewer features. The graph has them once, with
 those of the program.
+
+## The record of `std` in the types
+
+`parse_*_with_packages` takes a `KnownPackages` that can have a folder of records (`with_std`). If a package was built with a toolchain whose
+record is there, all of its answers about `std` come from that record, and each process loads it once. If there is none, the list that is
+written by hand stays, with its answers "at least".
+
+| | |
+|---|---|
+| Which toolchain | What Cargo wrote down after the last build, `target/.rustc_info.json`. Without a build: none in the app, and in `xtask` that of its own `rustc` |
+| Who makes a record | Only `xtask` (`make-std-record`, or `with-std <command>` if it is missing), in a process of its own. **The app only uses a file that is there; it never makes or downloads one.** Whether `rust-src` may be required is question 21 for the owner |
+| A record comes, goes, or is of another toolchain | It is part of `inputs_hash`, so the package is read again, as with another compiler |
+| A damaged file | Is not used, and the user is told (`Lost::StdTypes`) |
+| Who chooses | `Member::impls`, so no caller can mix the list with a record. A tool did, and stopped with an index that the list does not have |
+
+**Measured** on `28e7c3ec6`, release, 4 cores. `check-reach`, `read-packages` and `compare-rustc` are each once by hand and once with the record.
+
+| | By hand | With the record |
+|---|---:|---:|
+| Pieces of ploke that change in `check-reach` | 0 | 3, from "can't tell" to "clear", each read in the source and right |
+| `check-reach --binary ploke-tui ploke-eval` | exit 0, 313 clear compared | exit 0, 314 clear compared |
+| Paths in code against rustc, 13 packages | 0 wrong | 0 wrong; 9 more are the same |
+| 1,054 packages: code with another answer | 155 in 28 packages: "nothing fits" became the function of the package that is not stored | 111,278 in 901 packages, nearly all with fewer gaps |
+| Rows of `open_code_at`, the names that open code could mean | 181 new | 298,395 gone, 71 new |
+| Time of the middle package | 1.02 times | 1.19 times, eight of them more than twice (`csv-core` 0.4 s to 3.0 s) |
+
+**What it does for the types.** NUMBERS
+
+Against rustc, the record first showed 5 wrong types and 86 places where nothing fits. What was wrong, by the rule of rustc:
+
+| Places | What ploke had wrong | The rule in rustc | Repaired in |
+|---|---|---|---|
+| 4 "wrong" types in `indexmap` | Nothing about types: `std::collections::Bound` is `std::ops::Bound`. The comparison goes by paths, and the record called it by the old one | None. An item is its `DefId`, and a path is only printed (`visible_parent_map`, `rustc_metadata/src/rmeta/decoder/cstore_impl.rs`: the shortest, then the first that is met). **That the record takes the path next to the definition is a choice of ploke** | `Maker::tree` |
+| 1 wrong type and 4 faults in `petgraph`, 2 faults in `syn` | `<usize as TryFrom<_>>::Error` counted as a type | An associated type of something open is a new unknown until that is known (`normalize_projection_term`, `rustc_trait_selection/src/traits/project.rs`) | `Ty::with_holes`, the only way from the solver into the types of code |
+| 4 faults in `rayon-core` | `x.fmt(f)` in `impl fmt::Display` found no trait | The trait of an impl is in scope in it (`traits_in_scope`, `rustc_resolve/src/lib.rs`) | `Impls::site`, by lane `calls` |
+| 9 faults in `tokio` | The way from `&mut [T]` to `[T]` ended at an impl that nobody has read | rustc has no unread code. Rule I1 in [design-trait-resolution.md](design-trait-resolution.md), with its conditions | `Impls::indexed` |
+| The other 67, and all but 108 of 5,380 expressions in ploke | A variant by the type, such as `Ordering::Less`, was not found in the record | A path goes through an enum as through a module (`rustc_resolve`) | `Known::variant_at`, by lane `calls` |
+
+**With a record, the list written by hand is not asked.** Three places still did: `Member::impls_in_code`, `VARIANTS` and `INDEXED`.
+
+**Open:**
+
+1. `target/.rustc_info.json` is taken as it is. A build, and so a child, can write there. Cargo keeps a fingerprint of the `rustc` it asked, and ploke
+   does not compare it. Where an answer protects something, `rustc` itself has to be asked.
+2. A path into a package that was not read can also mean a trait (`other::Light::shine()`). It is taken for a function of that package.
+3. The slow packages. Read and not measured: each `from` on a type that was not read is tried against all `From` impls of `std`.
 
 ## One answer for types and code
 

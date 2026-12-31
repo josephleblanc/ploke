@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use cargo_toml::{DepsSet, Edition, Manifest, Resolver};
 
-use super::packages::{Dependent, Mark, Packages, UnreadFile};
+use super::packages::{Dependent, Lost, Mark, Packages, UnreadFile};
 use crate::discovery::single_crate::{dependencies_from_cargo_toml, features_from_cargo_toml};
 use crate::discovery::{CrateContext, DependencySpec, Features, locate_workspace_manifest};
 use crate::parser::visitor::{ActiveCfg, all_features};
@@ -494,6 +494,7 @@ impl Resolution<'_> {
             let listed = Listed::read(&folder, is_final).map_err(|error| UnreadFile {
                 path: folder.join("Cargo.toml"),
                 error: error.to_string(),
+                lost: Lost::Packages,
             });
             (folder, mark, listed)
         };

@@ -76,6 +76,9 @@ pub(in crate::transform) fn seen_of(
         unread_files,
         features_in_build,
         release,
+        // `used_std` has it, if there is a record for it.
+        std_version: _,
+        used_std,
         workspace_path: _,
         // A target can have its own.
         edition: _,
@@ -90,6 +93,7 @@ pub(in crate::transform) fn seen_of(
         format!("names {library_names:?}"),
         format!("build {features_in_build:?}"),
         format!("undecided {undecided:?}"),
+        format!("std {:?}", used_std.as_ref().map(|std| &std.version)),
     ];
     let features = features.iter().sorted();
     seen.extend(features.map(|feature| format!("feature {feature:?}")));
@@ -137,8 +141,9 @@ pub(in crate::transform) fn seen_of(
             path,
             // Its text can have the folder.
             error: _,
+            lost,
         } = file;
-        seen.push(format!("unread {}", seen_from(root_path, path)));
+        seen.push(format!("unread {lost:?} {}", seen_from(root_path, path)));
     }
     if let Some(script) = build_script {
         seen.push(format!("script {}", script.kind_str()));

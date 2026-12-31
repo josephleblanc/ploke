@@ -42,6 +42,7 @@ use itertools::Itertools;
 use quote::ToTokens;
 use syn_parser::discovery::{CrateContext, TargetKind};
 use syn_parser::error::SynParserError;
+use syn_parser::parse_crate_with_packages;
 use syn_parser::parser::graph::GraphAccess;
 use syn_parser::parser::nodes::{
     AnyNodeId, AnyTypeId, AsAnyNodeId, AssocConstNode, AssocTypeNode, FunctionNode, GraphNode,
@@ -57,6 +58,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::TypeGap;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 use crate::error::XtaskError;
+use crate::std_record::known_packages;
 use links::{Links, Name};
 use signatures::{Printer, signature};
 pub use standard::source_in;
@@ -1462,7 +1464,8 @@ fn ploke_items(dir: &Path) -> Result<Items, XtaskError> {
 /// The items, and what the names in their signatures and in imports lead to.
 fn ploke_package(dir: &Path) -> Result<(Items, Links), XtaskError> {
     let package = dir.display();
-    let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
+    let output = parse_crate_with_packages(dir, known_packages()?);
+    let mut output = output.map_err(|e| failed(&package, e))?;
     let graph = output
         .extract_merged_graph()
         .ok_or_else(|| failed(&package, "no graph"))?;

@@ -1862,25 +1862,25 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
             _ => None,
         };
         let leads = Leads::one_of(paths.into_iter().map(LeadTo::Outside).collect());
-        let Some((found, name, ty)) = own else {
+        let Some((mut found, name, ty)) = own else {
             return Ok(leads);
         };
-        let (is_ours, is_one) = match &found {
-            Answer::All(all) => (!all.methods.is_empty(), all.one().is_some()),
-            Answer::AtLeast(some) => {
-                let Candidates {
-                    methods, outside, ..
-                } = &some.found;
-                let is_outside = outside.is_some() || some.gaps() == [Doubt::NothingFits];
-                let is_unsure = is_of_no_release(&found);
-                (!methods.is_empty() || !is_outside || is_unsure, false)
-            }
-        };
-        Ok(match (is_ours, is_one, ty) {
-            (false, ..) => leads,
+        let is_one = matches!(&found, Answer::All(all) if all.one().is_some());
+        let is_elsewhere =
+            !is_of_no_release(&found) && self.names.impls.is_elsewhere(&found, &ty, &name);
+        Ok(match (is_elsewhere, is_one, ty) {
+            (true, ..) => leads,
             // Of a type of `std` it is known what it has itself.
-            (true, true, Ty::Item(..)) => self.leads_of(found, &name, &[]),
-            _ => leads.or(self.leads_of(found, &name, &[])),
+            (false, true, Ty::Item(..)) => self.leads_of(found, &name, &[]),
+            _ => {
+                // `leads` has it already, if it is one of these.
+                let methods = match &mut found {
+                    Answer::All(all) => &mut all.methods,
+                    Answer::AtLeast(some) => &mut some.found.methods,
+                };
+                methods.retain(|method| !method.is_of_std_type());
+                leads.or(self.leads_of(found, &name, &[]))
+            }
         })
     }
 }

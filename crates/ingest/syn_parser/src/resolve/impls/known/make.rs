@@ -926,7 +926,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             let at = place_of(root, &mut tree);
             tree.roots.insert(library.to_string(), at);
             let mut seen = HashSet::from([root]);
-            // The shortest path comes first, and among these the first by its letters.
+            // The shortest path comes first. Among these it is the one next to the definition, then the first by its letters.
             while let Some((module, before)) = next.pop_front() {
                 let at = place_of(module, &mut tree).at();
                 let mut names = BTreeMap::new();

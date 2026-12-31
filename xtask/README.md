@@ -122,6 +122,11 @@ The original multi-command `xtask` expansion spec is currently **paused** after 
     its own, and compares states, times, memory and rows with an earlier run. When
     to run it and what counts as passed:
     `docs/active/agents/2026-12-27_project-survey/merge-packages.md`.
+- `cargo run --release -p xtask -- with-std <command> [arguments]`
+  - Runs another command with the record of the standard library of this machine's
+    `rustc`, and makes it first if it is missing (7 to 11 s, 1.1 GB). It needs the
+    component `rust-src`, or its folder `library` in `PLOKE_RUST_LIBRARY`, and
+    downloads nothing. Without it, commands know a part of the standard library.
 
 If a file is missing the command prints a remediation hint and exits non-zero,
 making it safe to gate test runs or CI hooks on this helper.

@@ -16,16 +16,17 @@ use ploke_db::package_links::LinkGap;
 use ploke_db::{Database, DbError, to_uuid};
 use ploke_transform::schema::body_uses::Meant;
 use ploke_transform::transform::Together;
-use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::code::Expanded;
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, BodyReport, CodeUse, LeadTo, TypeGap,
 };
+use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use crate::XtaskError;
 use crate::compare_rustc::failed;
 use crate::reach::crates_of;
+use crate::std_record::known_packages;
 
 mod packages;
 
@@ -63,7 +64,9 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
     };
     let root = Path::new(dir).canonicalize().map_err(|e| failed(dir, e))?;
-    let parsed = parse_workspace(&root, None).map_err(|e| failed(dir, e))?;
+    let known = known_packages()?;
+    let parsed = parse_workspace_with_packages(&root, &ParseWorkspaceConfig::default(), known);
+    let parsed = parsed.map_err(|e| failed(dir, e))?;
 
     let mut counts = Counts::new();
     let mut lines = Vec::new();

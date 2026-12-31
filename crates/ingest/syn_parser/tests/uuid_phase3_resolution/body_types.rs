@@ -33,6 +33,9 @@ pub fn first(&self) -> &T { &self.0 }
 impl std::ops::Add<u8> for Lamp { type Output = Mode; fn add(self, by: u8) -> Mode { Mode::Dim(by) } }
 pub trait Shape { fn area(&self) -> f32; }
 impl Shape for Lamp { fn area(&self) -> f32 { 1.0 } }
+pub trait Give<T> { type Out; fn give(&self, by: T) -> Self::Out; }
+impl Give<u8> for Lamp { type Out = Mode; fn give(&self, by: u8) -> Mode { Mode::Dim(by) } }
+impl Give<u16> for Lamp { type Out = Pair<u8>; fn give(&self, by: u16) -> Pair<u8> { Pair(1, by) } }
 pub fn glow() -> Lamp { Lamp::new() }
 pub fn same<T>(x: T) -> T { x }
 pub fn find(x: u8) -> Option<Lamp> { None }
@@ -369,6 +372,34 @@ fn code_that_is_not_known_can_say_a_type() {
         assert_eq!(name, "n");
         assert!(ty.starts_with("? "), "{body}: {ty}");
     }
+}
+
+/// What `give` gives depends on the argument.
+#[test]
+fn an_argument_decides_an_associated_type() {
+    check(
+        "\
+let a = by.give(1u8); // a: Mode
+if let Mode::Dim(b) = by.give(2u8) {
+let c = b; // c: u8
+}
+let Pair(d, e) = by.give(3u16);
+let f = (d, e); // f: (u8, u16)",
+    );
+}
+
+/// The macro can make `Shine`, so nobody knows what this trait has. It is in scope in its impl, and the bound names it.
+#[test]
+fn a_trait_whose_name_leads_nowhere_is_a_doubt() {
+    let code = "\
+pub struct Lamp(u8);
+other::make! {}
+impl Shine for Lamp { fn go(&self) { self.0.glow(); } }
+fn go<T: Shine>(x: T) { x.glow(); }
+";
+    let output = parse_in("2021", code);
+    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+    assert_eq!(found, ["glow MethodCall ? doubt"; 2]);
 }
 
 /// `x.name()` leads to the method of the type, and is open where the type is.

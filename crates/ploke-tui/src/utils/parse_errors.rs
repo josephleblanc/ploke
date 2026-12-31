@@ -6,8 +6,8 @@ use serde::{Deserialize, Serialize};
 use syn_parser::{
     SkippedTarget, UnparsedFile,
     error::SynParserError,
-    parser::UnreadFile,
     parser::nodes::{ItemSpan, UnreadCause, UnreadItem},
+    parser::{Lost, UnreadFile},
 };
 
 const PARSE_NEXT_STEPS: &str = "Next steps:\n\
@@ -38,8 +38,16 @@ pub fn format_left_out(change: &CrateChange) -> Vec<String> {
 
 /// Without the name of the crate, so that it is the same for all crates of a workspace.
 fn format_unread_file(file: &UnreadFile) -> String {
+    let lost = match file.lost {
+        Lost::Packages => {
+            "ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing."
+        }
+        Lost::StdTypes => {
+            "ploke knows only a part of the standard library. More calls stay open. To solve it, delete the file or make it again."
+        }
+    };
     format!(
-        "Cannot read {path}: {error}\nUntil this is solved, ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing.",
+        "Cannot read {path}: {error}\nUntil this is solved, {lost}",
         path = file.path.display(),
         error = file.error.trim_end(),
     )
@@ -183,8 +191,13 @@ fn flatten_parser_diagnostics(
 mod left_out_tests {
     use ploke_db::Database;
 
+    use syn_parser::{
+        KnownPackages,
+        parser::std_source::{StdRecords, StdVersion},
+    };
+
     use super::format_left_out;
-    use crate::parser::parse_and_store_crate;
+    use crate::parser::{is_crate_current, parse_and_store_crate};
 
     const LIB: &str = "pub struct Bus;
 impl Bus {
@@ -242,5 +255,41 @@ mod lost;
             table.display()
         );
         assert!(messages[4].starts_with(&unused), "{}", messages[4]);
+    }
+
+    /// The record is in a folder of the test, and not that of this machine.
+    #[test]
+    fn the_user_is_told_of_a_damaged_record_of_the_standard_library() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let said = "rustc 1.101.0 (abc 2026-12-22)\ncommit-hash: abc\nhost: x86_64-unknown-linux-gnu\nrelease: 1.101.0\n";
+        let info = serde_json::json!({ "outputs": { "1": { "stdout": said } } });
+        let files = [
+            (
+                "Cargo.toml",
+                "[package]\nname = \"signals\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("src/lib.rs", "pub fn go() {}\n"),
+            ("target/.rustc_info.json", &info.to_string()),
+        ];
+        for (file, text) in files {
+            let file = folder.path().join(file);
+            std::fs::create_dir_all(file.parent().expect("a folder")).expect("a folder");
+            std::fs::write(file, text).expect("a file");
+        }
+        let records = tempfile::tempdir().expect("a folder");
+        let version = StdVersion::of_text(said, None).expect("a version");
+        let file = version.file_in(records.path());
+        std::fs::write(&file, "damaged").expect("a file");
+        let known = KnownPackages::default().with_std(StdRecords::in_folder(records.path().into()));
+
+        let db = Database::init_with_schema().expect("a database");
+        let change = parse_and_store_crate(&db, &known, folder.path()).expect("stored");
+        let messages = format_left_out(&change);
+        let start = format!("Cannot read {}: it is damaged", file.display());
+        assert_eq!(messages.len(), 1, "{messages:#?}");
+        assert!(messages[0].starts_with(&start), "{}", messages[0]);
+        assert!(messages[0].contains("only a part of the standard library"));
+        // It is not read again at each scan because of that.
+        assert!(is_crate_current(&db, &known, folder.path()).expect("an answer"));
     }
 }

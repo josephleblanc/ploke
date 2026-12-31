@@ -78,11 +78,13 @@ impl<'a> CodeSite<'a> {
         }
     }
 
-    /// Whether the name of this trait of another package is in scope.
+    /// Whether the name of this trait of another package is in scope. The prelude always is.
     fn has_name_of(&self, of_trait: &TraitKey) -> bool {
+        let is_prelude = matches!(of_trait, TraitKey::Outside { path } if path.starts_with(&["std".into(), "prelude".into()]));
         let asked = of_trait.has_method();
-        asked.is_some_and(|asked| self.unread.contains(&asked))
+        is_prelude || asked.is_some_and(|asked| self.unread.contains(&asked))
     }
+
     pub(super) fn place(&self) -> &Place<'a> {
         &self.place
     }
@@ -184,6 +186,19 @@ impl Method {
         (&self.declared, &self.runs, &self.by, &self.output)
             == (&other.declared, &other.runs, &other.by, &other.output)
     }
+
+    /// Whether it can run a method of this package. For `T: From<Lamp>` that is one of any impl.
+    pub fn can_be_ours(&self) -> bool {
+        !matches!(self.runs, Runs::Outside) || matches!(self.declared, Declared::Here(_))
+    }
+
+    /// Whether a type of `std` has it without a trait.
+    pub fn is_of_std_type(&self) -> bool {
+        matches!(
+            self.of_std,
+            Some(StdItem::OfImpl(..) | StdItem::ConstOfImpl(..))
+        )
+    }
 }
 
 /// The method that runs.
@@ -277,7 +292,7 @@ impl Candidates {
     }
 }
 
-type Meant = Answer<Candidates, Doubt>;
+pub(super) type Meant = Answer<Candidates, Doubt>;
 
 fn nothing_fits() -> Meant {
     Answer::new(Candidates::default(), vec![Doubt::NothingFits])
@@ -369,6 +384,11 @@ impl<'a> Methods<'a> {
                 same.push((node.id, own, of_trait.clone()));
             }
         }
+    }
+
+    /// Whether an impl of the package has it for a trait of another one, or for one that ploke does not know.
+    pub(super) fn has_foreign(&self, name: &str) -> bool {
+        self.foreign.contains_key(name)
     }
 
     /// Whether the impl of a trait can have it. The traits themselves count, for what they give to every type.
@@ -1211,7 +1231,15 @@ impl<'a> Impls<'a> {
         };
         Ok(match of_trait {
             Some(of) => in_trait(found, of),
-            None => self.with_names(found, &site, &steps, &candidates),
+            None => {
+                // Such a type can be another name of any type of `std`. Its own name says it all.
+                let is_unread = matches!(ty, Ty::Outside { .. });
+                let found = match is_unread && self.is_elsewhere(&found, &ty, name) {
+                    true => Answer::All(Candidates::outside()),
+                    false => found,
+                };
+                self.with_names(found, &site, &steps, &candidates)
+            }
         })
     }
 
@@ -1220,7 +1248,7 @@ impl<'a> Impls<'a> {
         let name = search.name;
         search.unread = self.hidden_in(0);
         search.unread_trait = self.trait_without_node(site.owner);
-        search.can_be_foreign = self.methods.foreign.contains_key(name);
+        search.can_be_foreign = self.methods.has_foreign(name);
         // Which one of `std` it is, only the type says.
         if self.methods.has(name)
             || search.can_be_foreign

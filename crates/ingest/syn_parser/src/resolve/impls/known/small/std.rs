@@ -12,6 +12,8 @@ pub mod alloc {
 }
 
 pub mod collections {
+    // An old way to it, which comes before `ops` by its letters
+    pub use crate::ops::Range;
     pub struct HashMap<K, V> {
         base: hashbrown::HashMap<K, V>,
     }

@@ -27,6 +27,7 @@ use crate::{
 };
 
 mod given;
+mod in_folder;
 mod packages;
 mod whole;
 
@@ -509,6 +510,19 @@ fn a_variant_is_found_by_its_type_and_by_a_name_of_its_own() {
     assert_eq!(found("std::prelude::v1::Some"), some);
     assert_eq!(found("std::option::Option::is_some"), None);
     assert_eq!(found("std::option::Option"), None);
+}
+
+/// `std::collections` still has `Bound` from the time before it moved to `std::ops`.
+#[test]
+fn an_item_is_called_by_the_public_path_next_to_its_definition() {
+    let found = |path: &str| {
+        let path: Vec<_> = path.split("::").map(str::to_string).collect();
+        SMALL.0.type_at(&path).map(|of| of.path.clone())
+    };
+    let range = Some("ops::Range".to_string());
+    assert_eq!(found("std::ops::Range"), range);
+    assert_eq!(found("std::collections::Range"), range);
+    assert_eq!(found("core::ops::Range"), range);
 }
 
 #[test]

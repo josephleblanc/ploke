@@ -7,8 +7,13 @@ use quote::ToTokens;
 use super::super::super::ty::{Goal, TraitKey, TypeKey};
 use super::super::{Known, flat, known};
 use super::*;
+use crate::{
+    parser::std_source::UsedStd,
+    resolve::{impls::impls_of_trees, type_resolution_v2::bodies::resolve_types_and_bodies},
+};
+use std::sync::Arc;
 
-static WHOLE: LazyLock<StdRecord> = LazyLock::new(|| record_of(&whole()));
+static WHOLE: LazyLock<Arc<StdRecord>> = LazyLock::new(|| Arc::new(record_of(&whole())));
 
 /// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
 ///
@@ -345,4 +350,91 @@ fn the_list_has_no_impl_in_more_pieces_than_the_source() {
     // One impl is in no pieces. The source has none by this name where the compiler says it by itself, as `Send` for `Box`.
     listed.retain(|paths, count| *count > whole.get(paths).copied().unwrap_or(0).max(1));
     assert_eq!(listed, BTreeMap::new());
+}
+
+const CODE: &str = "
+use std::fmt;
+use std::mem::MaybeUninit;
+pub struct Edge<E> { pub weight: Option<E>, pub next: [usize; 2] }
+pub struct Edges<'a, E> { edges: &'a [Edge<E>], next: [usize; 2], pairs: Vec<(E, u8)> }
+pub struct Buffer<'a> { buf: &'a mut [MaybeUninit<u8>], filled: usize }
+impl<'a, E> Edges<'a, E> {
+    fn edges(&mut self) {
+        let i = self.next[0];
+        let got = self.edges.get(i);
+        if let Some(Edge { weight, next }) = self.edges.get(i) { let first = next[0]; }
+        if let Some((value, small)) = self.pairs.get(i) {}
+    }
+}
+impl<'a> Buffer<'a> {
+    fn filled(&self) { let filled = &self.buf[..self.filled]; let own = &*self.buf; let part = &own[..self.filled]; }
+}
+const TEXT: &str = \"text\";
+impl fmt::Display for Buffer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { let shown = TEXT.fmt(f); shown }
+}
+fn numbers(n: u64) { let tried = usize::try_from(n); let small = [1u64].iter().map(|n| usize::try_from(*n).ok()); }
+";
+
+/// `text` with `E`, the only parameter in [`CODE`], in place of its ID.
+fn with_param(text: &str) -> String {
+    let mut parts = text.split("AnyNodeId::GenericParam(");
+    let first = parts.next().unwrap_or_default().to_string();
+    parts.fold(first, |before, part| {
+        let after = part.split_once(')').expect("an ID").1;
+        before + "E" + after
+    })
+}
+
+/// The types of the names in code. What only a closure says is still open.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn names_in_code_have_the_types_of_the_record() {
+    let folder = tempfile::tempdir().expect("a folder");
+    std::fs::create_dir(folder.path().join("src")).expect("a folder");
+    let manifest = "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
+    std::fs::write(folder.path().join("src/lib.rs"), CODE).expect("a file");
+    let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
+    let mut graph = output.extract_merged_graph().expect("a graph");
+    let trees = output.extract_module_trees();
+    let context = graph.crate_context.as_mut().expect("a context");
+    context.used_std = Some(UsedStd {
+        version: StdVersion {
+            release: "1.101.0".into(),
+            commit: "abc".into(),
+            target: "x".into(),
+        },
+        record: WHOLE.clone(),
+    });
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let (_, code) = resolve_types_and_bodies(&graph, &trees).expect("the code");
+    let mut found = Vec::new();
+    for report in &code.bodies {
+        let params = report.code.params.len();
+        for (id, local) in report.code.locals.iter().skip(params) {
+            let ty = match report.types.local(report.code, id) {
+                ploke_core::Answer::All(ty) => with_param(&impls.text(&ty)),
+                ploke_core::Answer::AtLeast(more) => format!("{:?}", more.gaps()),
+            };
+            found.push(format!("{}: {ty}", report.code.text(local.name)));
+        }
+    }
+    let wanted = [
+        "i: usize",
+        "got: std::option::Option<&Edge<E>>",
+        "weight: &std::option::Option<E>",
+        "next: &[usize; 2]",
+        "first: usize",
+        "value: &E",
+        "small: &u8",
+        "filled: &[std::mem::MaybeUninit<u8>]",
+        "own: &[std::mem::MaybeUninit<u8>]",
+        "part: &[std::mem::MaybeUninit<u8>]",
+        "shown: std::result::Result<(), std::fmt::Error>",
+        "tried: std::result::Result<usize, std::num::TryFromIntError>",
+        "n: [Closure]",
+        "small: [Closure]",
+    ];
+    assert_eq!(found, wanted);
 }

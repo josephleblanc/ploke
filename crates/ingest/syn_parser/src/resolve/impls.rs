@@ -588,8 +588,12 @@ impl<'a> Member<'a> {
     }
 
     /// The impls that each target can use, in the order of the trees. `others` are the members that this one depends on, also
-    /// through others.
+    /// through others. What the standard library has is taken from the record that the package was read with. Without one,
+    /// ploke knows a part of that.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
+        if let Some(record) = self.record() {
+            return self.impls_with(others, record);
+        }
         let context = self.graph.crate_context.as_ref();
         let release = context.and_then(|context| context.release.as_deref());
         let doubt = match release {
@@ -604,7 +608,14 @@ impl<'a> Member<'a> {
         Ok(impls)
     }
 
-    /// The same, where `std` says what the standard library has. Without it, ploke knows a part of that.
+    /// What the package was read with.
+    fn record(&self) -> Option<&'a StdRecord> {
+        let graph: &'a ParsedCodeGraph = self.graph;
+        let std = graph.crate_context.as_ref()?.used_std.as_ref()?;
+        Some(&std.record)
+    }
+
+    /// The same, where `std` says what the standard library has.
     pub fn impls_with(
         &self,
         others: &[&Member<'a>],
@@ -651,7 +662,11 @@ impl<'a> Member<'a> {
         };
         let target = &self.targets[library];
         let parts = [(self, target)];
-        let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], known::known())?;
+        let known = match self.record() {
+            Some(record) => &record.0,
+            None => known::known(),
+        };
+        let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], known)?;
         impls.read_headers(&parts)?;
         let mut seen = impls.in_code.describe();
 

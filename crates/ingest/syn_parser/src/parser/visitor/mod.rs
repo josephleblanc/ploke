@@ -63,7 +63,7 @@ use crate::{
             MacroCallOwner, ModuleNodeId, ModuleNodeInfo, PrimaryNodeId,
         },
         relations::SyntacticRelation,
-        std_source::blank,
+        std_source::{UsedStd, blank},
     },
     resolve::{
         module_files::declared_files,
@@ -1809,7 +1809,13 @@ pub(crate) fn analyze_files(
     let contexts = &discovery_output.crate_contexts;
     let parsed_results: Vec<Result<ParsedCodeGraph, SynParserError>> = threads.install(|| {
         let contexts = contexts.values().par_bridge();
-        let parse = |context| parse_package(context, &scan.packages_of(context));
+        let parse = |context| {
+            parse_package(
+                context,
+                &scan.packages_of(context),
+                scan.std_record(context),
+            )
+        };
         contexts.flat_map(parse).collect()
     });
 
@@ -1834,20 +1840,22 @@ pub(crate) fn analyze_files(
     parsed_results
 }
 
-/// Parses the files of a package.
-/// Reads one package by itself, with macros from `packages`.
+/// Reads one package by itself, with macros from `packages`. For a record of it, which is made on top of that of the
+/// standard library, so the package gets none of its own.
 pub(crate) fn read_package(
     context: &CrateContext,
     packages: &expand::Packages,
 ) -> Result<crate::ParserOutput, SynParserError> {
-    let parsed = parse_threads()?.install(|| parse_package(context, packages));
+    let parsed = parse_threads()?.install(|| parse_package(context, packages, Ok(None)));
     let files = crate::ParsedFiles::collect(parsed)?.all_parsed()?;
     crate::merge_parsed_files(files)
 }
 
+/// Parses the files of a package.
 fn parse_package(
     crate_context: &CrateContext,
     packages: &expand::Packages,
+    std: Result<Option<UsedStd>, expand::UnreadFile>,
 ) -> Vec<Result<ParsedCodeGraph, SynParserError>> {
     let inputs = build_parse_inputs(crate_context);
     let mut expansion = cfg!(feature = "expand_macros")
@@ -1867,8 +1875,13 @@ fn parse_package(
     context.library_names.extend(downloaded);
     context.packages = Some(packages.dependencies_of(&context));
     context.unread_files = packages.unread_files();
+    let std = std.unwrap_or_else(|unread| {
+        context.unread_files.push(unread);
+        None
+    });
     context.features_in_build = Some(packages.features_in_build(&context));
     context.read_also(found);
+    context.read_with(std);
     let mut parsed: Vec<_> = errors.into_iter().map(Err).collect();
     parsed.extend(files.into_iter().zip(read_modules).map(|(file, modules)| {
         let mut file = file.close();

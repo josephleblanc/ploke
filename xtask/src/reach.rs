@@ -25,7 +25,7 @@ use std::time::Instant;
 
 use ploke_db::Database;
 use serde_json::json;
-use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_config};
+use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use self::facts::Facts;
 use self::lists::{Forbidden, Guard};
@@ -34,6 +34,7 @@ use self::stored::Trees;
 pub use self::stored::crates_of;
 use crate::XtaskError;
 use crate::compare_rustc::failed;
+use crate::std_record::known_packages;
 
 const FORBIDDEN: &str = "xtask/reach/forbidden.txt";
 const PROTECTED: &str = "xtask/reach/protected.txt";
@@ -183,7 +184,8 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
 /// `config`: which packages, and with which features besides those of the build.
 fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees), XtaskError> {
     let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
-    let parsed = parse_workspace_with_config(&root, config);
+    let known = known_packages()?;
+    let parsed = parse_workspace_with_packages(&root, config, known);
     let parsed = parsed.map_err(|e| failed(dir.display(), e))?;
     let trees = stored::trees(&parsed)?;
     let db = Database::init_with_schema().map_err(|e| failed("the database", e))?;
