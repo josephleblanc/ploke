@@ -600,6 +600,43 @@ impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; 
     assert_eq!(inner, [false]);
 }
 
+/// The same for each type that the header names, wherever it does. With a type that is not the one of this package, the impl
+/// can be there too: the name can be an import in another build.
+#[test]
+fn a_header_names_types_that_only_the_build_script_decides() {
+    let text = "\
+#[cfg(by_script)] pub use std::string::String as Cup;
+#[cfg(not(by_script))] pub struct Cup;
+pub struct Lamp; impl Lamp { fn on(&self) {} }
+pub struct Pair<A, B>(A, B);
+trait Shape: Sized { fn go(self) {} }
+impl Shape for &Cup {}
+impl Shape for Pair<u8, Vec<Cup>> {}
+impl From<Cup> for Lamp { fn from(cup: Cup) -> Lamp { Lamp } }
+impl Pair<Cup, u8> { fn fill(&self) {} }
+impl Cup {
+    fn own(self) { (&self).go(); }
+    fn deep(all: Pair<u8, Vec<Cup>>) { all.go(); }
+    fn into(self) { Lamp::from(self).on(); }
+    fn full(all: Pair<Cup, u8>) { all.fill(); }
+    fn with(other: Cup) { other.own(); }
+}
+fn other(a: String, b: Pair<String, u8>, c: Pair<u8, Vec<String>>, d: Lamp) { (&a).go(); b.fill(); c.go(); (&d).go(); }
+";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let uses = uses_of_parsed(&output, text, |kind| kind == UseKind::MethodCall);
+    let (known, open) = uses.split_at(5);
+    let wanted = [("go", 5), ("go", 5), ("on", 3), ("fill", 9), ("own", 11)];
+    let wanted = wanted.map(|(name, line)| format!("{name} MethodCall Method@{line}"));
+    assert_eq!(known, wanted);
+    // Open: what `Cup` is in the other build.
+    assert_eq!(open.len(), 4);
+    assert!(open.iter().all(|one| one.ends_with("? doubt")), "{open:?}");
+}
+
 /// A `use` with the name comes before each `*`, also if nobody knows where it leads: a derive can have made `LampInfo`.
 #[test]
 fn a_name_with_its_own_import_is_not_from_a_glob() {

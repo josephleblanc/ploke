@@ -1628,6 +1628,8 @@ impl<'a> Impls<'a> {
         match candidate {
             Candidate::Inherent(id, node) | Candidate::Foreign(id, node, _) => {
                 let def = self.def(ImplKey::Own(*id));
+                let not_there = self.not_there(def, [solver.resolve(own)]);
+                let def = &*def.opened(&not_there);
                 let values = solver.with_vars(def);
                 let put = |leaf: Leaf<'_>| match leaf {
                     Leaf::Param(key) => values.get(key).cloned(),
@@ -1642,7 +1644,8 @@ impl<'a> Impls<'a> {
                         None => return Ok(None),
                     },
                 };
-                let Some(mut doubts) = solver.equate(&receiver.replace(&put), own)? else {
+                let receiver = receiver.opened(&not_there).replace(&put);
+                let Some(mut doubts) = solver.equate(&receiver, own)? else {
                     return Ok(None);
                 };
                 let asks = def.asks.iter().map(|goal| goal.replace(&put)).collect();

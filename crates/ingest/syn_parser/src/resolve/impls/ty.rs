@@ -1,6 +1,6 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
-use super::{in_code::Within, known::StdItem};
+use super::{in_code::Within, known::StdItem, lower::IfThere};
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
@@ -360,6 +360,15 @@ impl Ty {
         match self {
             Ty::Open(None) => hole,
             ty => ty.each(&|part| part.with_holes(hole.clone())),
+        }
+    }
+
+    /// The type without these items. It is open what stands where each is named.
+    pub(super) fn opened(&self, items: &[IfThere]) -> Ty {
+        let is_open = |own: &IfThere| matches!(self, Ty::Item(TypeKey::Own(id), _) if *id == own.0);
+        match items.iter().find(|own| is_open(own)) {
+            Some((_, place)) => Ty::Open(Some((*place).into())),
+            None => self.each(&|part| part.opened(items)),
         }
     }
 

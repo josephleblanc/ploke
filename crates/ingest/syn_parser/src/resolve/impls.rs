@@ -7,7 +7,10 @@
 //! Where the source does not say something, the answer names that place as a doubt. A type of another package is never taken
 //! for one of this package. Lifetimes are not compared.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap, HashSet},
+};
 
 use ploke_core::IdTrait;
 use uuid::Uuid;
@@ -85,7 +88,7 @@ pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::Within;
 pub use known::{StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait, items_of_std_traits};
-use lower::{AssocHome, Links, Place, internal, own_args, params_of};
+use lower::{AssocHome, IfThere, Links, Place, internal, own_args, params_of};
 pub use methods::{
     Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
     Runs, Unlisted,
@@ -109,6 +112,7 @@ pub enum ImplKey {
 }
 
 /// The header of an impl with what it asks and gives.
+#[derive(Clone)]
 struct ImplDef {
     key: ImplKey,
     /// Its parameters, each as what it is in the header.
@@ -119,6 +123,25 @@ struct ImplDef {
     is_negative: bool,
     asks: Vec<Goal>,
     assoc: HashMap<String, Ty>,
+}
+
+impl ImplDef {
+    fn opened(&self, items: &[IfThere]) -> Cow<'_, ImplDef> {
+        if items.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let change = |ty: &Ty| ty.opened(items);
+        Cow::Owned(ImplDef {
+            self_type: change(&self.self_type),
+            of_trait: self.of_trait.as_ref().map(|of| of.with_types(&change)),
+            asks: self
+                .asks
+                .iter()
+                .map(|goal| goal.with_types(&change))
+                .collect(),
+            ..self.clone()
+        })
+    }
 }
 
 /// An impl that applies to a type, if its `conditions` hold.
@@ -172,6 +195,8 @@ pub struct Impls<'a> {
     /// Those of traits of other packages.
     outside: ByType,
     places: HashMap<ImplNodeId, usize>,
+    /// The impls whose header can be about other types in another build, see [`Links::if_there`].
+    if_there: HashMap<ImplNodeId, Vec<IfThere>>,
     unread: Unread,
     functions: HashMap<FunctionNodeId, &'a FunctionNode>,
     methods: methods::Methods<'a>,
@@ -195,9 +220,11 @@ struct ByType {
 }
 
 impl ByType {
-    fn add(&mut self, def: &ImplDef) {
+    fn add(&mut self, def: &ImplDef, is_open: bool) {
         match &def.self_type {
-            Ty::Item(TypeKey::Own(id), _) if !matches!(id, OrdinaryTypeDefId::TypeAlias(_)) => {
+            Ty::Item(TypeKey::Own(id), _)
+                if !is_open && !matches!(id, OrdinaryTypeDefId::TypeAlias(_)) =>
+            {
                 self.of_item.entry(*id).or_default().push(def.key);
             }
             _ => self.more.push(def.key),
@@ -738,6 +765,7 @@ impl<'a> Impls<'a> {
             by_trait: HashMap::new(),
             outside: ByType::default(),
             places: HashMap::new(),
+            if_there: HashMap::new(),
             unread: Unread::default(),
             functions: HashMap::new(),
             methods: methods::Methods::default(),
@@ -759,6 +787,7 @@ impl<'a> Impls<'a> {
         for node in nodes.filter(|n| items.contains(&n.id.into())) {
             impls.methods.add_impl(node);
             let place = impls.links.in_impl(node)?;
+            let if_there = impls.links.if_there(node, &place);
             let mut assoc = HashMap::new();
             for given in &node.assoc_types {
                 let has_values = given
@@ -783,6 +812,9 @@ impl<'a> Impls<'a> {
                 impls.methods.add_foreign(node, &of_trait.key, known);
             }
             impls.places.insert(node.id, impls.own.len());
+            if !if_there.is_empty() {
+                impls.if_there.insert(node.id, if_there);
+            }
             impls.index(&def);
             impls.own.push(def);
         }
@@ -837,14 +869,41 @@ impl<'a> Impls<'a> {
     }
 
     fn index(&mut self, def: &ImplDef) {
+        // It can be about any type if the one that it names is not there.
+        let is_open = match def.key {
+            ImplKey::Own(id) => self.if_there.contains_key(&id),
+            ImplKey::Std(_) => false,
+        };
         match &def.of_trait {
-            Some(of_trait) if of_trait.key.is_unread() => self.outside.add(def),
+            Some(of_trait) if of_trait.key.is_unread() => self.outside.add(def, is_open),
             Some(of_trait) => {
                 let of_trait = self.by_trait.entry(of_trait.key.clone()).or_default();
-                of_trait.add(def);
+                of_trait.add(def, is_open);
             }
             None => {}
         }
+    }
+
+    /// The types in the header of `def` that are open in a question about `asked`. In a build where a type is there that this
+    /// is about, its name in the header is that type. Otherwise nobody knows what the name stands for.
+    fn not_there(&self, def: &ImplDef, asked: impl IntoIterator<Item = Ty>) -> Vec<IfThere> {
+        let named = match def.key {
+            ImplKey::Own(id) => self.if_there.get(&id),
+            ImplKey::Std(_) => None,
+        };
+        let Some(named) = named else {
+            return Vec::new();
+        };
+        let mut open = named.clone();
+        for ty in asked {
+            ty.any(&mut |part| {
+                if let Ty::Item(TypeKey::Own(own), _) = part {
+                    open.retain(|(id, _)| id != own);
+                }
+                false
+            });
+        }
+        open
     }
 
     fn def(&self, key: ImplKey) -> &ImplDef {
@@ -1433,6 +1492,8 @@ impl<'a> Impls<'a> {
             solver.of_vars = goals.map(open).collect();
         }
 
+        let not_there = self.not_there(def, [solver.resolve(&open)]);
+        let def = &*def.opened(&not_there);
         let values = solver.with_vars(def);
         let put = |leaf: ty::Leaf<'_>| match leaf {
             ty::Leaf::Param(key) => values.get(key).cloned(),

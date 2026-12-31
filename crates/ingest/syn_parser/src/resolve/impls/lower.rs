@@ -78,7 +78,12 @@ pub(super) struct Place<'a> {
     pub(super) asks: Vec<Asks<'a>>,
     /// For which questions the types here are read.
     asked: Asked,
+    /// Of [`Links::by_script`], those that a name stands for here.
+    are_there: Vec<OrdinaryTypeDefId>,
 }
+
+/// A struct, enum or union of [`Links::by_script`], and where a header names it.
+pub(super) type IfThere = (OrdinaryTypeDefId, AnyTypeId);
 
 impl<'a> Place<'a> {
     pub(super) fn of(params: &'a [GenericParamNode], predicates: &'a [WherePredicate]) -> Self {
@@ -87,6 +92,7 @@ impl<'a> Place<'a> {
             of_trait: None,
             asks: vec![Asks { params, predicates }],
             asked: Asked::default(),
+            are_there: Vec::new(),
         }
     }
 
@@ -263,27 +269,85 @@ impl<'a> Links<'a> {
     fn in_impl_for(&self, node: &'a ImplNode, asked: &Asked) -> Lowered<Place<'a>> {
         let place = Place::of(&node.generic_params, &node.where_predicates);
         let mut place = place.asked_for(asked);
-        let self_type = self.lower_header(node.self_type, &place)?;
+        let named = self.by_script_in(node);
+        place.are_there = named.iter().map(|(id, _)| *id).collect();
+        let self_type = self.lower(node.self_type, &place)?;
         // `impl Add<Self> for Lamp`
         place.self_type = Some(self_type.clone());
         if let Some(of_trait) = node.trait_type {
             let (of_trait, _) = self.lower_trait(of_trait, &self_type, &place)?;
             place.of_trait = Some(of_trait);
         }
+        let open = self.if_there(node, &place);
+        place
+            .are_there
+            .retain(|id| open.iter().all(|(other, _)| id != other));
         Ok(place)
     }
 
-    /// The type that an impl is for. The impl is there only if the type is, so it is this one, also if only the build script
-    /// decides about both.
-    fn lower_header(&self, id: OrdinaryTypeUseId, place: &Place<'a>) -> Lowered<Ty> {
-        if let TypeNode::Named(node) = self.node(id)?
-            && let Some(id @ OrdinaryTypeDefId::Struct(_))
-            | Some(id @ OrdinaryTypeDefId::Enum(_))
-            | Some(id @ OrdinaryTypeDefId::Union(_)) = self.def_at(node.id().into())
-        {
-            return self.lower_item(node, place, id);
+    /// The types of [`Self::by_script`] that the header names, not through an alias. A struct with the name is a type of its
+    /// own, so whatever is said of this one cannot be wrong where there is another one instead.
+    fn by_script_in(&self, node: &ImplNode) -> Vec<IfThere> {
+        let mut found: Vec<IfThere> = Vec::new();
+        if self.by_script.is_empty() {
+            return found;
         }
-        self.lower(id, place)
+        let mut next = vec![AnyTypeId::from(node.self_type)];
+        next.extend(node.trait_type.map(AnyTypeId::from));
+        while let Some(any) = next.pop() {
+            let Some(node) = self.types.get(&any) else {
+                continue;
+            };
+            next.extend(node.child_type_ids());
+            if let TypeNode::Named(node) = node
+                && let Some(id) = self.def_at(node.id().into())
+                && !matches!(id, OrdinaryTypeDefId::TypeAlias(_))
+                && self.by_script.contains(&id)
+                && found.iter().all(|(other, _)| *other != id)
+            {
+                found.push((id, any));
+            }
+        }
+        found
+    }
+
+    /// Those of [`Self::by_script_in`] that can be a type of another package with the same name in another build. For a type
+    /// that nobody else defines there are the methods of an impl without a trait (E0116), and an impl of a trait of another
+    /// package that has no other type of this one in its header (E0117, `orphan_check_impl` in
+    /// rustc_hir_analysis/src/coherence/orphan.rs).
+    pub(super) fn if_there(&self, node: &ImplNode, header: &Place<'_>) -> Vec<IfThere> {
+        let mut named = self.by_script_in(node);
+        let is_own = |ty: &Ty| match ty {
+            Ty::Item(TypeKey::Own(_), _) => true,
+            Ty::Object(goals) => goals.iter().any(|goal| match goal {
+                Goal::Has(_, of) => matches!(of.key, TraitKey::Own(_) | TraitKey::Unnamed(_)),
+                _ => false,
+            }),
+            _ => false,
+        };
+        match (&header.of_trait, &header.self_type) {
+            (None, Some(Ty::Item(TypeKey::Own(own), _))) => named.retain(|(id, _)| id != own),
+            (Some(of), Some(own))
+                if matches!(of.key, TraitKey::Std(_) | TraitKey::Outside { .. }) =>
+            {
+                let mut count = 0;
+                let mut add = |ty: &Ty| {
+                    count += usize::from(is_own(ty));
+                    false
+                };
+                own.any(&mut add);
+                for arg in &of.args {
+                    if let Arg::Type(ty) = arg {
+                        ty.any(&mut add);
+                    }
+                }
+                if count == 1 {
+                    named.clear();
+                }
+            }
+            _ => {}
+        }
+        named
     }
 
     /// The type written as `id` in `place`.
@@ -355,7 +419,8 @@ impl<'a> Links<'a> {
             return Ok(own.clone());
         }
         let source = OrdinaryTypeSourceId::from(node.id());
-        if self.is_by_script(source) {
+        let is_there = |id| place.are_there.contains(&id);
+        if self.is_by_script(source) && !self.def_at(source).is_some_and(is_there) {
             return Ok(Ty::Open(Some(any.into())));
         }
         let item = |id| self.lower_item(node, place, id);

@@ -1194,6 +1194,12 @@ impl<'s, 'a> Solver<'s, 'a> {
         ty: &Ty,
         of_trait: &TraitRef,
     ) -> Solved<Option<(Values, Vec<Goal>)>> {
+        let args = of_trait.args.iter().filter_map(|arg| match arg {
+            Arg::Type(ty) => Some(ty),
+            Arg::Const(_) => None,
+        });
+        let asked = std::iter::once(ty).chain(args).map(|ty| self.resolve(ty));
+        let def = &*def.opened(&self.impls.not_there(def, asked));
         let values = self.with_vars(def);
         let put = |leaf: Leaf<'_>| match leaf {
             Leaf::Param(key) => values.get(key).cloned(),
@@ -1722,25 +1728,27 @@ pub(super) fn is_const_var(arg: &Arg) -> bool {
     matches!(arg, Arg::Const(Const::Var(_)))
 }
 
+impl TraitRef {
+    pub(super) fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> TraitRef {
+        let args = self.args.iter().map(|arg| match arg {
+            Arg::Type(ty) => Arg::Type(change(ty)),
+            Arg::Const(_) => arg.clone(),
+        });
+        TraitRef {
+            key: self.key.clone(),
+            args: args.collect(),
+        }
+    }
+}
+
 impl Goal {
-    fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
-        let in_trait = |of: &TraitRef| TraitRef {
-            key: of.key.clone(),
-            args: of
-                .args
-                .iter()
-                .map(|arg| match arg {
-                    Arg::Type(ty) => Arg::Type(change(ty)),
-                    Arg::Const(_) => arg.clone(),
-                })
-                .collect(),
-        };
+    pub(super) fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
         match self {
-            Goal::Has(ty, of) => change(ty).has(in_trait(of)),
+            Goal::Has(ty, of) => change(ty).has(of.with_types(change)),
             Goal::Equal(of, ty) => Goal::Equal(
                 AssocOf {
                     subject: change(&of.subject),
-                    of_trait: in_trait(&of.of_trait),
+                    of_trait: of.of_trait.with_types(change),
                     name: of.name.clone(),
                 },
                 change(ty),
