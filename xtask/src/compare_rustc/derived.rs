@@ -12,6 +12,7 @@ use syn_parser::parser::nodes::{
 
 use super::{failed, workplace};
 use crate::XtaskError;
+use crate::std_record::known_packages;
 
 /// The texts of impls by [`header`], sorted.
 type Impls = BTreeMap<String, Vec<String>>;
@@ -84,7 +85,7 @@ fn compare_one(package: &str) -> Result<Counts, XtaskError> {
     let mut rustc = Impls::new();
     add_impls(expanded.items, &mut rustc);
 
-    let parsed = syn_parser::try_run_phases_and_merge(&place.copy);
+    let parsed = syn_parser::parse_crate_with_packages(&place.copy, known_packages()?);
     let mut parsed = parsed.map_err(|error| failed(package, error))?;
     let graph = parsed.extract_merged_graph();
     let graph = graph.ok_or_else(|| failed(package, "no graph"))?;

@@ -1,4 +1,4 @@
-use super::super::super::impls::WHOLE;
+use super::super::super::impls::{WHOLE, read_with};
 use super::*;
 use crate::try_run_phases_and_merge;
 
@@ -43,15 +43,16 @@ fn a_body_gets_the_same_in_any_order() {
     std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
     std::fs::write(folder.path().join("src/lib.rs"), ASKS).expect("a file");
     let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
-    let graph = output.extract_merged_graph().expect("a graph");
+    let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
+    read_with(&mut graph, &WHOLE);
     let index = GraphIndex::new(&graph);
     let package = Package::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let resolver = TypeRelationResolver::new(&index, &trees[0], None);
     let tables = Tables::read(&[&graph]);
     // What each of `codes` gets, one after the other, if nobody has asked before.
     let ask = |codes: &[&Arc<Code>]| -> Vec<String> {
-        let impls = package.impls_with(&[], &WHOLE).expect("impls").remove(0);
+        let impls = package.impls(&[]).expect("impls").remove(0);
         let elsewhere = Elsewhere::default();
         let names = tables.names(&resolver, &impls, &elsewhere);
         let found = codes.iter().map(|code| {

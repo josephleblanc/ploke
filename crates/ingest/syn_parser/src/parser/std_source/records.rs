@@ -20,11 +20,30 @@ pub struct StdRecords {
     failed: Mutex<HashMap<StdVersion, UnreadFile>>,
 }
 
-/// What a package is read with.
+/// What is known of the packages that one can use. The other members of its workspace are not among them.
+#[derive(Debug, Clone, Default)]
+pub struct Used {
+    /// `None` before the files are parsed, and if whoever parses has no record of it: then ploke knows only a part of the
+    /// standard library.
+    pub std: Option<UsedStd>,
+    /// The same with the other packages: see [`PackageRecords::add_to`](crate::resolve::impls::PackageRecords::add_to).
+    /// `None` if they were not read: then nothing is known of them.
+    pub packages: Option<Arc<StdRecord>>,
+}
+
+/// The standard library that a package is read with.
 #[derive(Debug, Clone)]
 pub struct UsedStd {
     pub version: StdVersion,
     pub record: Arc<StdRecord>,
+}
+
+impl Used {
+    /// All of it in one.
+    pub(crate) fn record(&self) -> Option<&StdRecord> {
+        let std = self.std.as_ref().map(|std| &*std.record);
+        self.packages.as_deref().or(std)
+    }
 }
 
 /// A record is missing and can be made.

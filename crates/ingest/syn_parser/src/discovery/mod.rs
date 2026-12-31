@@ -336,7 +336,7 @@ pub(crate) fn discover(
             features_in_build: None,
             release,
             std_version: build_script::standard_of(builds_in, cfg.triple()),
-            used_std: None,
+            used: Default::default(),
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
@@ -585,7 +585,7 @@ pub(crate) fn library_context(
         features_in_build: None,
         release: build_script::release_of(builds_in),
         std_version: build_script::standard_of(builds_in, cfg.triple()),
-        used_std: None,
+        used: Default::default(),
         features,
         dependencies,
         dev_dependencies,

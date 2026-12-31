@@ -8,7 +8,7 @@ use syn_parser::{
     parser::{bodies::UseKind, graph::GraphAccess, nodes::AnyNodeId},
     resolve::{
         impls::PackageRecords,
-        type_resolution_v2::bodies::{BodyCause, LeadTo, resolve_with},
+        type_resolution_v2::bodies::{BodyCause, LeadTo, resolve_types_and_bodies},
     },
     try_run_phases_and_merge,
 };
@@ -67,6 +67,7 @@ fn calls(place: &str, code: &str) -> Vec<String> {
     let near = "near 2024\n[dependencies]\napp = { path = \"../app\" }\n";
     let next = "next 2024\n[dependencies]\nnear = { path = \"../near\" }\n";
     let mut files = vec![
+        ("rust-toolchain", "1.101.0\n"),
         ("app/Cargo.toml", app),
         ("app/src/lib.rs", &library),
         ("near/Cargo.toml", near),
@@ -80,16 +81,13 @@ fn calls(place: &str, code: &str) -> Vec<String> {
     }
     write_files(folder.path(), &files);
     let mut output = try_run_phases_and_merge(&folder.path().join("app")).expect("a package");
-    let graph = output.extract_merged_graph().expect("a graph");
+    let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
     let context = graph.crate_context.as_ref().expect("a manifest");
-    let packages = KnownPackages::default();
-    let mut records = PackageRecords::new(&packages, context, None);
-    let known = records.known_to(&graph).expect("records");
+    let mut records = PackageRecords::new(&KnownPackages::default(), context);
+    records.add_to(&mut graph).expect("records");
     assert_eq!(records.missing().count(), 0);
-    let bodies = resolve_with(&graph, &trees, Some(&known))
-        .expect("bodies")
-        .1;
+    let (_, bodies) = resolve_types_and_bodies(&graph, &trees).expect("bodies");
 
     let functions = graph.functions().iter();
     let mut docs: Vec<_> = functions

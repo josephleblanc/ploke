@@ -10,14 +10,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
 
 use serde_json::Value;
-use syn_parser::error::SynParserError;
-use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::std_source::{Compiler, StdSource, StdVersion};
-use syn_parser::resolve::impls::{Impls, Member, OutsideLinks, StdRecord};
-use syn_parser::resolve::module_tree::ModuleTree;
+use syn_parser::resolve::impls::StdRecord;
 
 use super::{XtaskError, failed};
 
@@ -33,34 +29,6 @@ type Lines = BTreeMap<String, usize>;
 
 /// Where the record is kept.
 const WORK: &str = "target/compare-rustc/std";
-
-/// What the source of `std` says, if the questions are to be asked with it.
-static WHOLE: OnceLock<StdRecord> = OnceLock::new();
-
-/// From now on ploke knows all of `std`, not only the part that is written in `std_items.rs`. Needs `rust-src`.
-pub fn use_whole() -> Result<(), XtaskError> {
-    let error = |e: &dyn std::fmt::Display| XtaskError::new(e.to_string());
-    let rustc = Path::new("rustc");
-    let version = StdVersion::ask(rustc, None).map_err(|e| error(&e))?;
-    let library = sysroot()?.join("lib/rustlib/src/rust/library");
-    let source = source_of(rustc, &version, &library)?;
-    let record = StdRecord::make(Path::new(WORK), &version, &source).map_err(|e| error(&e))?;
-    let _ = WHOLE.set(record);
-    Ok(())
-}
-
-/// The impls that each target can use.
-pub fn impls_of_trees<'a>(
-    graph: &'a ParsedCodeGraph,
-    trees: &'a [ModuleTree],
-) -> Result<Vec<Impls<'a>>, SynParserError> {
-    // rustc is asked about the library as it is without tests.
-    let package = Member::read(graph, trees, OutsideLinks::default())?.without_tests();
-    match WHOLE.get() {
-        Some(record) => package.impls_with(&[], record),
-        None => package.impls(&[]),
-    }
-}
 
 fn sysroot() -> Result<PathBuf, XtaskError> {
     let root = Command::new("rustc").arg("--print=sysroot").output();
@@ -79,7 +47,7 @@ fn source_of(rustc: &Path, version: &StdVersion, library: &Path) -> Result<StdSo
 }
 
 /// The source of `std` in `library`, for the installed `rustc`.
-pub fn source_in(library: &Path) -> Result<(StdVersion, StdSource), XtaskError> {
+fn source_in(library: &Path) -> Result<(StdVersion, StdSource), XtaskError> {
     let rustc = Path::new("rustc");
     let version = StdVersion::ask(rustc, None).map_err(|e| failed("rustc", e))?;
     let source = source_of(rustc, &version, library)?;

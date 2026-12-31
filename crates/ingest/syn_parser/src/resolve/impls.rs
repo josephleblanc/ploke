@@ -97,7 +97,7 @@ use in_code::InCode;
 pub use in_code::{Within, take_codes};
 pub(crate) use known::READER;
 #[cfg(test)]
-pub(in crate::resolve) use known::tests::whole::WHOLE;
+pub(in crate::resolve) use known::tests::{read_with, whole::WHOLE};
 pub use known::{
     Gap, NoRecord, PackageRecords, StdItem, StdRecord, Unfit, is_beside_type, is_in_std_trait,
     items_of_std_traits,
@@ -767,51 +767,39 @@ impl<'a> Member<'a> {
     }
 
     /// The impls that each target can use, in the order of the trees. `others` are the members that this one depends on, also
-    /// through others. What the standard library has is taken from the record that the package was read with. Without one,
-    /// ploke knows a part of that.
+    /// through others. What the standard library and other packages have is taken from what the package was read with
+    /// ([`CrateContext::used`](crate::discovery::CrateContext::used)). Without that, ploke knows a part of the standard
+    /// library.
     pub fn impls(&self, others: &[&Member<'a>]) -> Result<Vec<Impls<'a>>, SynParserError> {
         self.with_others(others).all()
     }
 
     /// The same for one target at a time, since the impls of all of them need much memory.
     pub fn with_others<'m>(&'m self, others: &'m [&'m Member<'a>]) -> Targets<'m, 'a> {
-        if let Some(record) = self.record() {
-            return Targets::new(self, others, &record.0);
-        }
         let context = self.graph.crate_context.as_ref();
+        let has_std = context.is_some_and(|context| context.used.std.is_some());
         let release = context.and_then(|context| context.release.as_deref());
         let doubt = match release {
+            _ if has_std => None,
             Some(known::RELEASE) => None,
             Some(_) => Some(Doubt::OtherRelease),
             None => Some(Doubt::UnknownRelease),
         };
-        let known = Targets::new(self, others, known::known());
+        let known = Targets::new(self, others, self.known());
         Targets { doubt, ..known }
     }
 
     /// What the package was read with.
-    fn record(&self) -> Option<&'a StdRecord> {
+    fn known(&self) -> &'a known::Known {
         let graph: &'a ParsedCodeGraph = self.graph;
-        let std = graph.crate_context.as_ref()?.used_std.as_ref()?;
-        Some(&std.record)
+        let context = graph.crate_context.as_ref();
+        let record = context.and_then(|context| context.used.record());
+        record.map_or_else(|| known::known(), |record| &record.0)
     }
 
-    /// The same, where `std` says what the standard library has.
-    pub fn impls_with(
-        &self,
-        others: &[&Member<'a>],
-        std: &'a StdRecord,
-    ) -> Result<Vec<Impls<'a>>, SynParserError> {
-        self.with_std(others, std).all()
-    }
-
-    /// [`Self::with_others`], where `std` says what the standard library has.
-    pub fn with_std<'m>(
-        &'m self,
-        others: &'m [&'m Member<'a>],
-        std: &'a StdRecord,
-    ) -> Targets<'m, 'a> {
-        Targets::new(self, others, &std.0)
+    /// The items of its library that `path` leads to through another package, for a target beside the library.
+    pub(in crate::resolve) fn items_of_library(&self, path: &[String]) -> Vec<Importable> {
+        self.known().items_of_library(path)
     }
 
     pub fn graph(&self) -> &'a ParsedCodeGraph {
@@ -828,11 +816,7 @@ impl<'a> Member<'a> {
         };
         let target = &self.targets[library];
         let parts = [(self, target)];
-        let known = match self.record() {
-            Some(record) => &record.0,
-            None => known::known(),
-        };
-        let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], known)?;
+        let mut impls = Impls::new(&parts, false, &HashMap::new(), &[], self.known())?;
         impls.read_headers(&parts)?;
         let mut seen = impls.in_code.describe();
 

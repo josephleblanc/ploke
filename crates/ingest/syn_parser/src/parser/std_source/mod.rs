@@ -36,7 +36,7 @@ pub(crate) use gaps::has_same_names;
 pub use library::{LibraryFiles, Origin};
 pub use maker::{StdMaker, make_if_asked};
 use names::CfgNames;
-pub use records::{StdRecords, UsedStd};
+pub use records::{StdRecords, Used, UsedStd};
 
 /// Why the source of the standard library cannot be read.
 #[derive(Debug, thiserror::Error)]

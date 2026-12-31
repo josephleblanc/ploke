@@ -10,10 +10,10 @@ use std::fmt::Write as _;
 use std::io::BufRead;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use itertools::Itertools;
 use ploke_core::Answer;
-use syn_parser::discovery::CrateContext;
 use syn_parser::parse_crate_with_packages;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
@@ -26,7 +26,7 @@ use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::impls::{CodeOwner, Impls, StdRecord, Ty};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyTargetId, CodeReport, CodeUse, Lead, LeadTo, resolve_with,
+    BodyCause, BodyTargetId, CodeReport, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
 };
 
 use super::links::{definition, end_of};
@@ -571,35 +571,35 @@ pub struct Code {
     /// Links in code that a macro made. It is in no file, so these are not compared.
     pub made: usize,
     pub functions: Vec<Function>,
-    /// The records that were asked.
-    pub known: Option<StdRecord>,
+    /// What is known of the packages that this one uses, if they were read.
+    pub packages: Option<Arc<StdRecord>>,
 }
 
-/// `known_to`: the records of the packages that this one uses, if they are asked too.
+/// `add`: puts what is known of the packages that this one uses into the graph, if they are asked too.
 pub fn of_ploke(
     dir: &Path,
-    known_to: impl FnOnce(&ParsedCodeGraph, &CrateContext) -> Result<Option<StdRecord>, XtaskError>,
+    add: impl FnOnce(&mut ParsedCodeGraph) -> Result<(), XtaskError>,
 ) -> Result<Code, XtaskError> {
     let package = dir.display();
     let output = parse_crate_with_packages(dir, known_packages()?);
     let mut output = output.map_err(|e| failed(&package, e))?;
-    let graph = output
+    let mut graph = output
         .extract_merged_graph()
         .ok_or_else(|| failed(&package, "no graph"))?;
     let trees = output.extract_module_trees();
+    add(&mut graph)?;
     let library = Library::read(dir, &graph, &trees)?;
     let context = graph.crate_context.as_ref();
-    let context = context.ok_or_else(|| failed(&package, "no manifest"))?;
-    let known = known_to(&graph, context)?;
-    let found = resolve_with(&graph, &trees, known.as_ref());
+    let packages = context.and_then(|context| context.used.packages.clone());
+    let found = resolve_types_and_bodies(&graph, &trees);
     let (_, code) = found.map_err(|e| failed(&package, e))?;
-    let impls = impls_of(&graph, &trees, known.as_ref()).map_err(|e| failed(&package, e))?;
+    let impls = impls_of(&graph, &trees).map_err(|e| failed(&package, e))?;
     let elsewhere = Elsewhere {
-        has_records: known.is_some(),
+        has_records: packages.is_some(),
         ..Elsewhere::default()
     };
     let mut code = library.code(code, &impls, &elsewhere)?;
-    code.known = known;
+    code.packages = packages;
     Ok(code)
 }
 

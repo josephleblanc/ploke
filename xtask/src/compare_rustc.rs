@@ -42,7 +42,7 @@ use std::time::Instant;
 
 use itertools::Itertools;
 use quote::ToTokens;
-use syn_parser::discovery::{CrateContext, TargetKind};
+use syn_parser::discovery::TargetKind;
 use syn_parser::error::SynParserError;
 use syn_parser::parse_crate_with_packages;
 use syn_parser::parser::graph::GraphAccess;
@@ -54,7 +54,7 @@ use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::type_nodes::Bound;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::parser::{KnownPackages, ParsedCodeGraph};
-use syn_parser::resolve::impls::{Impls, Member, OutsideLinks, PackageRecords, StdRecord};
+use syn_parser::resolve::impls::{Impls, Member, OutsideLinks, PackageRecords};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::type_resolution_v2::bodies::TypeGap;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
@@ -63,7 +63,6 @@ use crate::error::XtaskError;
 use crate::std_record::known_packages;
 use links::{Links, Name};
 use signatures::{Printer, signature};
-pub use standard::source_in;
 
 const SAVED: &str = "tests/rustc_items";
 /// Ends the line of an item that a built-in derive wrote. ploke leaves out the traits `StructuralPartialEq` and
@@ -75,34 +74,25 @@ type Items = BTreeMap<String, usize>;
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     let mut args = args.iter().map(String::as_str).collect_vec();
-    // `--bodies --records <library> ..`: ploke also asks the records of the packages that these use. `library` is the source
-    // of `std`.
-    let mut std = None;
-    if let [
-        "--bodies" | "--types" | "--methods",
-        "--records",
-        library,
-        ..,
-    ] = args[..]
-    {
-        std = Some(std_of(Path::new(library))?);
-        args.drain(1..3);
+    // `--bodies --records ..`: ploke also reads the packages that these use.
+    let records = matches!(
+        args[..],
+        ["--bodies" | "--types" | "--methods", "--records", ..]
+    );
+    if records {
+        args.remove(1);
     }
     match args[..] {
         [] => compare_all(),
-        ["--whole-std", _, ..] => {
-            standard::use_whole()?;
-            run(args[1..].iter().map(ToString::to_string).collect())
-        }
         ["--record", ref packages @ ..] if !packages.is_empty() => {
             packages.iter().try_for_each(|package| record(package))
         }
         ["--list", package] => list_differences(package),
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
-        ["--bodies", ref packages @ ..] => list_bodies(packages, std.as_ref()),
-        ["--calls", library] => calls::compare(std_of(Path::new(library))?, false),
-        ["--calls", library, "--tests"] => calls::compare(std_of(Path::new(library))?, true),
+        ["--bodies", ref packages @ ..] => list_bodies(packages, records),
+        ["--calls"] => calls::compare(false),
+        ["--calls", "--tests"] => calls::compare(true),
         #[cfg(feature = "body_uses")]
         ["--made", ref packages @ ..] => list_made(packages),
         #[cfg(not(feature = "body_uses"))]
@@ -114,7 +104,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
                 .iter()
                 .try_for_each(|package| record_bodies(package))
         }
-        ["--types", ref packages @ ..] => list_types(packages, std.as_ref()),
+        ["--types", ref packages @ ..] => list_types(packages, records),
         ["--record-types", ref packages @ ..] => {
             let packages = chosen(packages)?;
             packages
@@ -127,7 +117,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--record-reach"] => reach::record(),
         ["--std", library] => standard::run(library),
         ["--impls", ref packages @ ..] => list_impls(packages),
-        ["--methods", ref packages @ ..] => list_methods(packages, std.as_ref()),
+        ["--methods", ref packages @ ..] => list_methods(packages, records),
         ["--inside", "--newer", ..] => {
             impls::IS_NEWER.store(true, Ordering::Relaxed);
             let rest = args.iter().filter(|arg| **arg != "--newer");
@@ -142,7 +132,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records <library>] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls <library> [--tests] | --members | --between [<member>...] | --std <library> | --types [--records <library>] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask [with-std] compare-rustc [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records] [<name-version>...] | --inside [--newer] [--seeds 1,2,3] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls [--tests] | --members | --between [<member>...] | --std <library> | --types [--records] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }
@@ -259,7 +249,7 @@ fn without_code() -> XtaskError {
 }
 
 /// Prints each path in code that ploke links wrongly or not at all, and at the end the counts.
-fn list_bodies(packages: &[&str], std: Option<&StdRecord>) -> Result<(), XtaskError> {
+fn list_bodies(packages: &[&str], records: bool) -> Result<(), XtaskError> {
     if !cfg!(feature = "body_uses") {
         return Err(without_code());
     }
@@ -269,7 +259,7 @@ fn list_bodies(packages: &[&str], std: Option<&StdRecord>) -> Result<(), XtaskEr
         let work = tempfile::tempdir().map_err(|e| failed(&package, e))?;
         let copy = copy_package(&package, work.path())?;
         name_compiler(&copy)?;
-        let ploke = with_records(&copy, std)?;
+        let ploke = with_records(&copy, records)?;
         let found = bodies::compare(&bodies::saved(&package)?, &ploke.said, &ploke.calls);
         for ((file, place), ploke) in &found.unknown {
             println!("{package}\tunknown\t{file}:{place}\t-\t{ploke}");
@@ -320,67 +310,54 @@ fn count_bodies(package: &str, ploke: &bodies::Code, found: &bodies::Difference)
     )
 }
 
-/// The record of `std` from its source in `library`, for the installed `rustc`. Made anew each time: one that is there can come
-/// from another state of the reader.
-fn std_of(library: &Path) -> Result<StdRecord, XtaskError> {
-    let folder = Path::new("target/compare-rustc/std");
-    let (version, source) = source_in(library)?;
-    StdRecord::make(folder, &version, &source).map_err(|e| failed(folder.display(), e))
-}
-
-/// What ploke says of a package without a lock file, with records of what it uses if there is one of `std`.
-fn with_records(copy: &Path, std: Option<&StdRecord>) -> Result<bodies::Code, XtaskError> {
-    if std.is_some() {
+/// What ploke says of a package without a lock file, with `records` also of the packages that it uses.
+fn with_records(copy: &Path, records: bool) -> Result<bodies::Code, XtaskError> {
+    if records {
         // The lock file of ploke says which versions of other packages are on disk, and this package is in it too.
         std::fs::copy("Cargo.lock", copy.join("Cargo.lock"))
             .map_err(|e| failed(copy.display(), e))?;
     }
-    bodies::of_ploke(copy, |graph, context| {
-        let known = std.map(|std| known_to(graph, context, std.clone()));
-        known.transpose()
+    bodies::of_ploke(copy, |graph| match records {
+        true => add_packages(graph),
+        false => Ok(()),
     })
 }
 
-/// The impls of each target, with records of other packages if there are some.
+/// The impls that each target can use.
 fn impls_of<'a>(
     graph: &'a ParsedCodeGraph,
     trees: &'a [ModuleTree],
-    known: Option<&'a StdRecord>,
 ) -> Result<Vec<Impls<'a>>, SynParserError> {
-    let Some(known) = known else {
-        return standard::impls_of_trees(graph, trees);
-    };
+    // rustc is asked about the library as it is without tests.
     let package = Member::read(graph, trees, OutsideLinks::default())?;
-    package.without_tests().impls_with(&[], known)
+    package.without_tests().impls(&[])
 }
 
-/// What is known of all that the package can use.
-fn known_to(
-    graph: &ParsedCodeGraph,
-    context: &CrateContext,
-    std: StdRecord,
-) -> Result<StdRecord, XtaskError> {
-    let mut records = PackageRecords::new(&KnownPackages::default(), context, Some(std));
-    let known = records.known_to(graph);
-    known.map_err(|e| failed(&context.name, e))
+/// Reads the packages that the one in `graph` uses.
+fn add_packages(graph: &mut ParsedCodeGraph) -> Result<(), XtaskError> {
+    let context = graph.crate_context.as_ref();
+    let context = context.ok_or_else(|| failed("a package", "no manifest"))?;
+    let name = context.name.clone();
+    let mut records = PackageRecords::new(&KnownPackages::default(), context);
+    records.add_to(graph).map_err(|e| failed(&name, e))
 }
 
 /// Prints each expression whose type is another one for rustc, and at the end the counts. Then what the holes start with.
-fn list_types(packages: &[&str], std: Option<&StdRecord>) -> Result<(), XtaskError> {
+fn list_types(packages: &[&str], records: bool) -> Result<(), XtaskError> {
     let mut all = TypeCounts::default();
     for package in chosen(packages)? {
         let work = tempfile::tempdir().map_err(|e| failed(&package, e))?;
         // Packages that only tests use are not on disk, so nothing would be known for sure of the others.
-        let copy = match std {
-            Some(_) => copy_package(&package, work.path())?,
-            None => copy_source(&package, work.path())?,
+        let copy = match records {
+            true => copy_package(&package, work.path())?,
+            false => copy_source(&package, work.path())?,
         };
         name_compiler(&copy)?;
         let bodies::Code {
             types: ploke,
-            known,
+            packages: known,
             ..
-        } = with_records(&copy, std)?;
+        } = with_records(&copy, records)?;
         let mut rustc = types::saved(&package)?;
         // rustc names an item of a package below by the way that this package can take to it.
         if let Some(known) = known {
@@ -571,7 +548,7 @@ fn list_made(packages: &[&str]) -> Result<(), XtaskError> {
         let built = place.work.path().join("target");
         std::os::unix::fs::symlink(&built, place.copy.join("target"))
             .map_err(|e| failed(built.display(), e))?;
-        let ploke = bodies::of_ploke(&place.copy, |_, _| Ok(None))?;
+        let ploke = bodies::of_ploke(&place.copy, |_| Ok(()))?;
         let found = made::compare(&ploke.functions, &rustc);
         for (sign, all) in [("extra", &found.extra), ("missing", &found.missing)] {
             for (name, places) in all {
@@ -642,11 +619,11 @@ fn list_impls(packages: &[&str]) -> Result<(), XtaskError> {
 }
 
 /// Prints each `x.name()` for which ploke names another method than rustc, and how many ploke cannot tell, by cause.
-fn list_methods(packages: &[&str], std: Option<&StdRecord>) -> Result<(), XtaskError> {
+fn list_methods(packages: &[&str], records: bool) -> Result<(), XtaskError> {
     let mut lines = Vec::new();
     let mut causes: BTreeMap<String, (usize, String)> = BTreeMap::new();
     for package in chosen(packages)? {
-        let found = methods::compare(&package, std)?;
+        let found = methods::compare(&package, records)?;
         for wrong in &found.wrong {
             println!("{package}\twrong\t{wrong}");
         }

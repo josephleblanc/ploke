@@ -64,26 +64,30 @@ struct Made {
 type Names = BTreeMap<String, Option<PackageId>>;
 
 impl PackageRecords {
-    /// For the workspace that `context` is in. Without a record of the standard library, that part of it is used which ploke
-    /// always knows.
-    pub fn new(known: &KnownPackages, context: &CrateContext, std: Option<StdRecord>) -> Self {
+    /// For the workspace that `context` is in, with the standard library that it was read with. Without a record of that,
+    /// the part of it is used which ploke always knows.
+    pub fn new(known: &KnownPackages, context: &CrateContext) -> Self {
+        let std = context.used.std.as_ref();
         Self {
             packages: known.scan().packages_of(context),
-            std: std.map_or_else(|| super::known().clone(), |std| std.0),
+            std: std.map_or_else(|| super::known().clone(), |std| std.record.0.clone()),
             made: Vec::new(),
             numbers: HashMap::new(),
             missing: BTreeSet::new(),
         }
     }
 
-    /// What is known of all that the package in `graph` can use, with its tests.
-    pub fn known_to(&mut self, graph: &ParsedCodeGraph) -> Result<StdRecord, SynParserError> {
-        let context = graph.crate_context.as_ref();
-        let context = context.ok_or_else(|| internal("a package without a manifest"))?;
+    /// Adds to `graph` what is known of all that its package can use, with its tests. From then on each question about it
+    /// takes that into account.
+    pub fn add_to(&mut self, graph: &mut ParsedCodeGraph) -> Result<(), SynParserError> {
+        let none = || internal("a package without a manifest");
+        let context = graph.crate_context.as_ref().ok_or_else(none)?;
         let (names, has_gaps) = self.names_in(context, None)?;
         let mut known = self.known(names, has_gaps);
         known.beside = self.beside(&known, graph, &context.root_path).map(Arc::new);
-        Ok(StdRecord(known))
+        let context = graph.crate_context.as_mut().ok_or_else(none)?;
+        context.used.packages = Some(Arc::new(StdRecord(known)));
+        Ok(())
     }
 
     /// See [`Known::beside`]. `root`: the folder of the package in `graph`.

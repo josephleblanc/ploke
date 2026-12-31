@@ -522,18 +522,6 @@ impl StdRecord {
         &self.0.std().open
     }
 
-    /// The items of the library that `path` leads to through another package, for a target beside the library.
-    pub(crate) fn items_of_library(&self, path: &[String]) -> Vec<Importable> {
-        let known = self.0.beside();
-        let Some(ours) = &known.ours else {
-            return Vec::new();
-        };
-        let items = known.at(path).into_iter();
-        items
-            .filter_map(|item| ours.items.get(&item).copied())
-            .collect()
-    }
-
     /// The path by which ploke calls the type or trait at `path`, which can have several.
     pub fn name_of_type(&self, path: &str) -> Option<String> {
         let names: Vec<_> = path.split("::").map(str::to_string).collect();
@@ -771,6 +759,18 @@ impl Known {
     /// What a target beside the library knows.
     pub(super) fn beside(&self) -> &Self {
         self.beside.as_deref().unwrap_or(self)
+    }
+
+    /// The items of the library that `path` leads to through another package, for a target beside the library.
+    pub(super) fn items_of_library(&self, path: &[String]) -> Vec<Importable> {
+        let known = self.beside();
+        let Some(ours) = &known.ours else {
+            return Vec::new();
+        };
+        let items = known.at(path).into_iter();
+        items
+            .filter_map(|item| ours.items.get(&item).copied())
+            .collect()
     }
 
     pub(super) fn trait_key(&self, id: StdId) -> TraitKey {

@@ -80,26 +80,26 @@ fn a_crate_is_read_again_when_a_record_comes_or_goes() {
         (graph, hash)
     };
     let (graph, before) = hash(&by_hand);
-    assert!(context(&graph).used_std.is_none());
+    assert!(context(&graph).used.std.is_none());
     // A folder without a file is the same as none.
     assert_eq!(hash(&known).1, before);
 
     make_record(records.path(), &graph);
     let (graph, with) = hash(&known);
-    assert!(context(&graph).used_std.is_some());
+    assert!(context(&graph).used.std.is_some());
     assert_ne!(with, before);
     assert_eq!(hash(&by_hand).1, before);
 
     // Another toolchain, of which there is no record.
     built_with(app.path(), "abd");
     let (graph, other) = hash(&known);
-    assert!(context(&graph).used_std.is_none());
+    assert!(context(&graph).used.std.is_none());
     assert_ne!(other, with);
 
     // Without a build nothing names one.
     std::fs::remove_dir_all(app.path().join("target")).expect("removed");
     let (graph, _) = hash(&known);
-    assert!(context(&graph).used_std.is_none());
+    assert!(context(&graph).used.std.is_none());
     let version = StdVersion {
         release: "1.101.0".to_string(),
         commit: "abc".to_string(),
@@ -107,7 +107,7 @@ fn a_crate_is_read_again_when_a_record_comes_or_goes() {
     };
     let records = StdRecords::in_folder(records.path().to_path_buf()).for_unbuilt(version);
     let (graph, _) = hash(&KnownPackages::default().with_std(records));
-    assert!(context(&graph).used_std.is_some());
+    assert!(context(&graph).used.std.is_some());
 }
 
 /// No caller has to choose, so none can ask the list of ploke about a type of the record.
@@ -121,7 +121,7 @@ fn the_impls_of_a_package_are_those_of_its_record() {
 
     make_record(records.path(), &graph);
     let (graph, trees) = read(app.path(), &known);
-    let used = context(&graph).used_std.as_ref().expect("a record");
+    let used = context(&graph).used.std.as_ref().expect("a record");
     let impls = impls_of_trees(&graph, &trees).expect("impls");
     assert!(std::ptr::eq(impls[0].links.known, &used.record.0));
 }
@@ -134,7 +134,7 @@ fn all_packages_share_one_record() {
     make_record(records.path(), &read(app.path(), &known).0);
     let record = |folder: &Path| {
         let (graph, _) = read(folder, &known);
-        let used = context(&graph).used_std.clone().expect("a record");
+        let used = context(&graph).used.std.clone().expect("a record");
         used.record
     };
     let first = record(app.path());
@@ -156,7 +156,7 @@ fn a_damaged_record_is_not_used_and_is_named() {
 
     let (graph, _) = read(app.path(), &known(records.path()));
     let context = context(&graph);
-    assert!(context.used_std.is_none());
+    assert!(context.used.std.is_none());
     let unread: Vec<_> = context.unread_files.iter().collect();
     assert_eq!(unread.len(), 1);
     assert_eq!((&unread[0].path, unread[0].lost), (&file, Lost::StdTypes));

@@ -13,8 +13,6 @@ pub struct Around<'m, 'g> {
     /// The items of other packages at these paths, which are all that a name in the code can mean. `None` if one of the paths
     /// can lead to something that is not known.
     pub lookup: &'m (dyn Fn(&[OutsidePath]) -> Option<Vec<Uuid>> + Sync),
-    /// What the packages have that are no members. `None` for what [`Package::impls`] knows of them.
-    pub known: Option<&'m StdRecord>,
 }
 
 /// The same with the items by their IDs.
@@ -25,8 +23,8 @@ pub(super) struct Elsewhere<'m> {
     variants: HashMap<(EnumNodeId, &'m str), VariantNodeId>,
     /// Items of types and traits.
     parts: HashSet<AssocId>,
-    /// Whether it is for a target beside the library, which can also be named through other packages.
-    is_beside: bool,
+    /// The package itself, for a target beside the library, which can also be named through other packages.
+    beside: Option<&'m Package<'m>>,
 }
 
 impl<'m> Elsewhere<'m> {
@@ -56,9 +54,9 @@ impl<'m> Elsewhere<'m> {
         found
     }
 
-    pub(super) fn beside_library(self) -> Self {
+    pub(super) fn beside_library(self, package: &'m Package<'m>) -> Self {
         Self {
-            is_beside: true,
+            beside: Some(package),
             ..self
         }
     }
@@ -70,9 +68,8 @@ impl<'m> Elsewhere<'m> {
     }
 
     fn item_of_library(&self, paths: &[OutsidePath], namespace: Namespace) -> Option<Importable> {
-        let known = self.around?.known.filter(|_| self.is_beside)?;
         let [path] = paths else { return None };
-        let items = known.items_of_library(path).into_iter();
+        let items = self.beside?.items_of_library(path).into_iter();
         let mut items = items.filter(|item| is_in(*item, namespace));
         let first = items.next()?;
         // A struct is there as a type and as what makes its value.

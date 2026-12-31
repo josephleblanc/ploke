@@ -48,10 +48,10 @@ const MOST_CAUSES: usize = 60;
 const VALUES: &str = "functions that are named and not called";
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
-    if let [dir, option, library] = &args[..]
+    if let [dir, option] = &args[..]
         && option == "--packages"
     {
-        return packages::run(dir, library);
+        return packages::run(dir);
     }
     let (dir, uses) = match &args[..] {
         [] => (".", None),
@@ -59,7 +59,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         [dir, option, file] if option == "--uses" => (&dir[..], Some(file)),
         _ => {
             return Err(XtaskError::new(
-                "Usage: cargo xtask count-calls [dir] [--uses <file> | --packages <library>]",
+                "Usage: cargo xtask count-calls [dir] [--uses <file> | --packages]",
             ));
         }
     };

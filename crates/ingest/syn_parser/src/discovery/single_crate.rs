@@ -24,7 +24,7 @@ use uuid::Uuid;
 use super::build_script::{BuildScript, ScriptGap, absolute};
 use crate::parser::UnreadFile;
 use crate::parser::expand::{Builds, Dependency};
-use crate::parser::std_source::{StdVersion, UsedStd};
+use crate::parser::std_source::{StdVersion, Used, UsedStd};
 use crate::parser::visitor::ActiveCfg;
 
 // PROJECT_NAMESPACE_UUID is now defined in ploke_core
@@ -673,10 +673,9 @@ pub struct CrateContext {
     /// The standard library of that build, with its target. The error says why nothing names it.
     #[serde(skip)]
     pub std_version: Result<StdVersion, UnreadFile>,
-    /// What the source of that standard library says. `None` before the files are parsed, and if whoever parses has no
-    /// record of it: then ploke knows only a part of the standard library.
+    /// What the source of that standard library says, and that of the other packages.
     #[serde(skip)]
-    pub used_std: Option<UsedStd>,
+    pub used: Used,
     /// Location of workspace, if present.
     #[serde(skip)]
     pub workspace_path: Option<PathBuf>,
@@ -739,7 +738,10 @@ impl CrateContext {
     /// What is stored depends on the record, so a crate has to be parsed again if there is one now, or another one.
     pub(crate) fn read_with(&mut self, std: Option<UsedStd>) {
         self.inputs_hash = Self::with_std(self.inputs_hash, std.as_ref());
-        self.used_std = std;
+        self.used = Used {
+            std,
+            packages: None,
+        };
     }
 
     /// `hash` as it is without a record, so that nothing changes for who has none.

@@ -7,14 +7,10 @@ use quote::ToTokens;
 use super::super::super::ty::{Goal, TraitKey, TypeKey};
 use super::super::{Known, flat, known};
 use super::*;
-use crate::{
-    parser::std_source::UsedStd,
-    resolve::{impls::impls_of_trees, type_resolution_v2::bodies::resolve_types_and_bodies},
-};
-use std::sync::Arc;
+use crate::resolve::{impls::impls_of_trees, type_resolution_v2::bodies::resolve_types_and_bodies};
 
 pub(in crate::resolve) static WHOLE: LazyLock<Arc<StdRecord>> =
-    LazyLock::new(|| Arc::new(record_of(&whole())));
+    LazyLock::new(|| record_of(&whole()));
 
 /// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
 ///
@@ -402,15 +398,7 @@ fn names_in_code_have_the_types_of_the_record() {
     let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
     let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
-    let context = graph.crate_context.as_mut().expect("a context");
-    context.used_std = Some(UsedStd {
-        version: StdVersion {
-            release: "1.101.0".into(),
-            commit: "abc".into(),
-            target: "x".into(),
-        },
-        record: WHOLE.clone(),
-    });
+    read_with(&mut graph, &WHOLE);
     let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
     let (_, code) = resolve_types_and_bodies(&graph, &trees).expect("the code");
     let mut found = Vec::new();

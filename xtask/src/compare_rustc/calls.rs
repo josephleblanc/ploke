@@ -1,5 +1,5 @@
-//! `cargo xtask compare-rustc --calls <library>`: each `x.name()` in the libraries of the workspace in this folder, and
-//! whether ploke names the method that rustc calls. `library` is the source of `std`.
+//! `cargo xtask with-std compare-rustc --calls`: each `x.name()` in the libraries of the workspace in this folder, and
+//! whether ploke names the method that rustc calls.
 //!
 //! Only what ploke gives as a complete answer is judged, once for all of them and once for those that are only complete with
 //! the records of other packages. rustc names a method by its path in the package that has it. In an impl without a trait
@@ -13,7 +13,7 @@ use std::path::Path;
 
 use itertools::Itertools;
 use syn_parser::KnownPackages;
-use syn_parser::resolve::impls::{PackageRecords, StdRecord};
+use syn_parser::resolve::impls::PackageRecords;
 
 use super::bodies::{Place, Target, is_in, of_ploke, place_of};
 use super::links::definition;
@@ -189,7 +189,7 @@ fn of_rustc(text: &str, folder: &Path) -> BTreeMap<Place, Called> {
     lines.collect()
 }
 
-pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError> {
+pub(super) fn compare(has_tests: bool) -> Result<(), XtaskError> {
     let folder = match has_tests {
         true => check_workspace("calls-tests", WRAPPER, &["--lib", "--profile", "test"])?,
         false => check_workspace("calls", WRAPPER, &[])?,
@@ -217,11 +217,11 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
             lines.push(format!("{name:<24}no library with these features"));
             continue;
         };
-        let ploke = of_ploke(&member, |graph, context| {
-            let records = records
-                .get_or_insert_with(|| PackageRecords::new(&packages, context, Some(std.clone())));
-            let known = records.known_to(graph);
-            known.map(Some).map_err(|e| failed(&name, e))
+        let ploke = of_ploke(&member, |graph| {
+            let context = graph.crate_context.as_ref();
+            let context = context.ok_or_else(|| failed(&name, "no manifest"))?;
+            let records = records.get_or_insert_with(|| PackageRecords::new(&packages, context));
+            records.add_to(graph).map_err(|e| failed(&name, e))
         })?;
         if let Some(status) = rustc.text.lines().find(|line| line.starts_with("failed: ")) {
             let calls = ploke.method_calls.values();
@@ -234,7 +234,7 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
         }
         let below = member.strip_prefix(&root).unwrap_or(&member);
         let rustc = of_rustc(&rustc.text, below);
-        let before = of_ploke(&member, |_, _| Ok(None))?.method_calls;
+        let before = of_ploke(&member, |_| Ok(()))?.method_calls;
         let library = name.replace('-', "_");
         let (mut all, mut new) = (Counts::default(), Counts::default());
         for (place, targets) in &ploke.method_calls {

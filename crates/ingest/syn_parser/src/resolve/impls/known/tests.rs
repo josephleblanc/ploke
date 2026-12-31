@@ -1,7 +1,10 @@
 //! The files in `small` have items as they are declared in the standard library. So rustc can judge what ploke makes of
 //! them with the real one.
 
-use std::{process::Command, sync::LazyLock};
+use std::{
+    process::Command,
+    sync::{Arc, LazyLock},
+};
 
 use ploke_core::Answer;
 use ploke_mbe::Edition;
@@ -16,9 +19,10 @@ use super::super::{
 use super::{Home, KnownType, Record, Unfit, file::READER, known};
 use crate::{
     parser::{
+        ParsedCodeGraph,
         graph::GraphAccess,
         std_source::{
-            LINKED, StdSource, StdVersion,
+            LINKED, StdSource, StdVersion, UsedStd,
             small::PACKAGES,
             tests::{small, whole},
         },
@@ -35,12 +39,25 @@ fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&PACKAGES)
 }
 
-static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
+static SMALL: LazyLock<Arc<StdRecord>> = LazyLock::new(|| {
     let (_folder, source) = small_source();
     record_of(&source)
 });
 
-fn record_of(source: &StdSource) -> StdRecord {
+/// As if the package had been read with `record`.
+pub(in crate::resolve) fn read_with(graph: &mut ParsedCodeGraph, record: &Arc<StdRecord>) {
+    let context = graph.crate_context.as_mut().expect("a context");
+    context.used.std = Some(UsedStd {
+        version: StdVersion {
+            release: "1.101.0".into(),
+            commit: "abc".into(),
+            target: "x".into(),
+        },
+        record: record.clone(),
+    });
+}
+
+fn record_of(source: &StdSource) -> Arc<StdRecord> {
     let names = source.packages().expect("the manifest of `std`");
     // One that the reader takes in, and that is not in `small`, would change files without giving them another name.
     let linked = names.iter().filter(|name| LINKED.contains(name));
@@ -55,7 +72,7 @@ fn record_of(source: &StdSource) -> StdRecord {
         (graph, &output.module_trees[..])
     });
     let sources: Vec<_> = sources.collect();
-    StdRecord::of(&sources).unwrap_or_else(|error| panic!("{error}"))
+    Arc::new(StdRecord::of(&sources).unwrap_or_else(|error| panic!("{error}")))
 }
 
 /// Reads `library` with `fn askN(x: Type) {}` for each of `types`, and hands over the impls with the type of each `x`.
@@ -64,7 +81,7 @@ fn with_types(edition: &str, library: &str, types: &[&str], ask: impl FnOnce(&Im
 }
 
 fn with_types_and(
-    (edition, record): (&str, &StdRecord),
+    (edition, record): (&str, &Arc<StdRecord>),
     library: &str,
     types: &[&str],
     ask: impl FnOnce(&Impls<'_>, &[Ty]),
@@ -80,10 +97,11 @@ fn with_types_and(
     let text = format!("{library}\n{}", asks.collect::<String>());
     std::fs::write(folder.path().join("src/lib.rs"), text).expect("a file");
     let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
-    let graph = output.extract_merged_graph().expect("a graph");
+    let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
+    read_with(&mut graph, record);
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
-    let impls = member.impls_with(&[], record).expect("impls").remove(0);
+    let impls = member.impls(&[]).expect("impls").remove(0);
     let types = (0..types.len()).map(|at| {
         let mut nodes = graph.functions().iter();
         let node = nodes.find(|node| node.name == format!("ask{at}"));

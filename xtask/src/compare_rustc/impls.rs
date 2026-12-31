@@ -22,6 +22,7 @@ use syn_parser::resolve::impls::{Doubt, known_traits, known_types};
 use syn_parser::resolve::module_tree::ModuleTree;
 
 use super::{XtaskError, copy_package, copy_place, failed};
+use crate::std_record::known_packages;
 
 /// The most questions about one package. If there are more, some of all kinds are taken.
 const MOST: usize = 3000;
@@ -376,14 +377,15 @@ pub(super) fn write_questions(
 /// What ploke says to each question. `None` if it is in no module that ploke reads.
 fn answers(copy: &Path, count: usize) -> Result<Vec<Option<Answer>>, XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
-    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| error(&e))?;
+    let output = syn_parser::parse_crate_with_packages(copy, known_packages()?);
+    let mut output = output.map_err(|e| error(&e))?;
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph();
     let graph = graph.ok_or_else(|| error(&"no graph"))?;
     let library = graph.library_tree(&trees).map(|tree| tree.root());
     let at = trees.iter().position(|tree| Some(tree.root()) == library);
     let at = at.ok_or_else(|| error(&"no library"))?;
-    let impls = super::standard::impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
+    let impls = super::impls_of(&graph, &trees).map_err(|e| error(&e))?;
     let impls = &impls[at];
     let mut answers: Vec<Option<Answer>> = vec![None; count];
     // A test can read a file of the library again, and that is another item.
@@ -623,7 +625,8 @@ pub(super) fn own_types(
 
 fn questions(copy: &Path) -> Result<Vec<Question>, XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
-    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| error(&e))?;
+    let output = syn_parser::parse_crate_with_packages(copy, known_packages()?);
+    let mut output = output.map_err(|e| error(&e))?;
     let trees = output.extract_module_trees();
     let graph = output.extract_merged_graph();
     let graph = graph.ok_or_else(|| error(&"no graph"))?;

@@ -108,7 +108,7 @@ pub fn compare(package: &str, seeds: &[u64]) -> Result<Vec<(Counts, methods::Cou
     copy_package(package, &folder)?;
     // A build script says which code there is, so it runs before ploke reads the package.
     check(&copy)?;
-    let (mut scopes, own) = with_graph(&copy, |graph, _, tree| {
+    let (mut scopes, own) = with_graph(&copy, false, |graph, _, tree| {
         Ok((scopes(graph, tree)?, Own::read(graph, tree)))
     })?;
     let places = scopes.keys().map(|(place, _)| place.clone()).collect();
@@ -152,7 +152,7 @@ fn judge(
             ty,
         }));
     }
-    let methods = methods::judge(package, copy, &some_of(subjects, MOST_SUBJECTS), None)?;
+    let methods = methods::judge(package, copy, &some_of(subjects, MOST_SUBJECTS), false)?;
     Ok((counts, methods))
 }
 

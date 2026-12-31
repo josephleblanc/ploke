@@ -1,5 +1,4 @@
-//! `cargo xtask count-calls <dir> --packages <library>`: what the records of other packages settle. `library` is the source of
-//! the standard library.
+//! `cargo xtask with-std count-calls <dir> --packages`: what the records of other packages settle.
 //!
 //! First how many names in the signatures of the packages lead into another one, then the method calls of the code itself,
 //! without the records and with them.
@@ -10,18 +9,19 @@ use std::time::Instant;
 
 use itertools::Itertools;
 use ploke_core::Answer;
-use syn_parser::parse_workspace;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
 use syn_parser::parser::{KnownPackages, Unrecorded};
-use syn_parser::resolve::impls::{NoRecord, PackageRecords, StdRecord};
+use syn_parser::resolve::impls::{NoRecord, PackageRecords};
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, CodeReport, TypeGap, resolve_with,
+    BodyCause, CodeReport, TypeGap, resolve_types_and_bodies,
 };
+use syn_parser::{ParseWorkspaceConfig, ParsedCrate, parse_workspace_with_packages};
 
 use super::Types;
 use crate::XtaskError;
-use crate::compare_rustc::{failed, source_in};
+use crate::compare_rustc::failed;
+use crate::std_record::known_packages;
 
 /// The causes that are listed.
 const MOST_CAUSES: usize = 40;
@@ -38,6 +38,20 @@ struct Calls {
 }
 
 impl Calls {
+    fn of(packages: &[ParsedCrate]) -> Result<Self, XtaskError> {
+        let mut calls = Self::default();
+        for package in packages {
+            let output = &package.parser_output;
+            let name = &package.crate_context.name;
+            let graph = output.merged_graph.as_ref();
+            let graph = graph.ok_or_else(|| failed(name, "no graph"))?;
+            let found = resolve_types_and_bodies(graph, &output.module_trees);
+            let (_, code) = found.map_err(|e| failed(name, e))?;
+            calls.add(&code, graph, name);
+        }
+        Ok(calls)
+    }
+
     fn add(&mut self, code: &CodeReport<'_>, graph: &ParsedCodeGraph, package: &str) {
         code.bodies.iter().for_each(|body| self.types.add(body));
         for body in &code.bodies {
@@ -124,14 +138,12 @@ fn print(counts: &BTreeMap<String, usize>) {
     }
 }
 
-pub fn run(dir: &str, library: &str) -> Result<(), XtaskError> {
+pub fn run(dir: &str) -> Result<(), XtaskError> {
     let root = Path::new(dir).canonicalize().map_err(|e| failed(dir, e))?;
-    let parsed = parse_workspace(&root, None).map_err(|e| failed(dir, e))?;
-    let (version, source) = source_in(Path::new(library))?;
-    let folder = Path::new("target/count-calls");
-    // Made anew each time: one that is there can come from another state of the reader.
-    let std = StdRecord::make(folder, &version, &source);
-    let std = std.map_err(|e| failed(library, e))?;
+    let config = ParseWorkspaceConfig::default();
+    let parsed = parse_workspace_with_packages(&root, &config, known_packages()?);
+    let mut parsed = parsed.map_err(|e| failed(dir, e))?;
+    let before = Calls::of(&parsed.crates)?;
 
     let start = Instant::now();
     let packages = KnownPackages::default();
@@ -139,13 +151,12 @@ pub fn run(dir: &str, library: &str) -> Result<(), XtaskError> {
         .crates
         .first()
         .ok_or_else(|| failed(dir, "no package"))?;
-    let mut records = PackageRecords::new(&packages, &context.crate_context, Some(std));
-    let mut known = Vec::new();
-    for package in &parsed.crates {
-        let context = &package.crate_context;
-        let graph = package.parser_output.merged_graph.as_ref();
-        let of = records.known_to(graph.ok_or_else(|| failed(&context.name, "no graph"))?);
-        known.push(of.map_err(|e| failed(&context.name, e))?);
+    let mut records = PackageRecords::new(&packages, &context.crate_context);
+    for package in &mut parsed.crates {
+        let name = &package.crate_context.name;
+        let graph = package.parser_output.merged_graph.as_mut();
+        let added = records.add_to(graph.ok_or_else(|| failed(name, "no graph"))?);
+        added.map_err(|e| failed(name, e))?;
     }
     println!("records made in {:.1} s", start.elapsed().as_secs_f64());
 
@@ -197,19 +208,7 @@ pub fn run(dir: &str, library: &str) -> Result<(), XtaskError> {
         println!("without a record, named by {from}, {why}: {names}");
     }
 
-    let (mut before, mut after) = (Calls::default(), Calls::default());
-    for (package, known) in parsed.crates.iter().zip(&known) {
-        let output = &package.parser_output;
-        let name = &package.crate_context.name;
-        let graph = output.merged_graph.as_ref();
-        let graph = graph.ok_or_else(|| failed(name, "no graph"))?;
-        for (known, calls) in [(None, &mut before), (Some(known), &mut after)] {
-            let found = resolve_with(graph, &output.module_trees, known);
-            let (_, code) = found.map_err(|e| failed(name, e))?;
-            calls.add(&code, graph, name);
-        }
-    }
     before.print("without the records");
-    after.print("with them");
+    Calls::of(&parsed.crates)?.print("with them");
     Ok(())
 }

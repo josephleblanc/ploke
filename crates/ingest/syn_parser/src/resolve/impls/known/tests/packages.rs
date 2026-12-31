@@ -111,13 +111,13 @@ fn with_packages_called(
     std::fs::write(manifest, text + more).expect("a file");
 
     let mut output = try_run_phases_and_merge(&folder.join("top")).expect("a package");
-    let graph = output.extract_merged_graph().expect("a graph");
+    let mut graph = output.extract_merged_graph().expect("a graph");
     let trees = output.extract_module_trees();
+    read_with(&mut graph, &SMALL);
     let context = graph.crate_context.as_ref().expect("a context");
     let packages = KnownPackages::in_home(folder.join("cargo"));
-    let std = StdRecord(SMALL.0.clone());
-    let mut records = PackageRecords::new(&packages, context, Some(std));
-    let known = records.known_to(&graph).expect("records");
+    let mut records = PackageRecords::new(&packages, context);
+    records.add_to(&mut graph).expect("records");
     for missing in records.missing() {
         assert_eq!(&missing.name, "gone");
         assert_eq!(missing.why, Unrecorded::NotOnDisk);
@@ -126,7 +126,7 @@ fn with_packages_called(
     assert_eq!(made.len(), 7, "{made:?}");
 
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
-    let impls = member.impls_with(&[], &known).expect("impls").remove(0);
+    let impls = member.impls(&[]).expect("impls").remove(0);
     let types = (0..types.len()).map(|at| {
         let mut nodes = graph.functions().iter();
         let node = nodes.find(|node| node.name == format!("ask{at}"));

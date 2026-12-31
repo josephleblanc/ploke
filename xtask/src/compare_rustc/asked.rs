@@ -27,6 +27,7 @@ use super::impls::{
     ModulePlace, RustcError, check_with, parents, place_of, sources, with_std, write_questions,
 };
 use super::{XtaskError, failed};
+use crate::std_record::known_packages;
 
 /// The name of the associated type that says which impl it is.
 const WHICH: &str = "PlokeWhich";
@@ -667,7 +668,8 @@ fn judge(
 
 pub(super) fn graph_of(copy: &Path) -> Result<(ParsedCodeGraph, Vec<ModuleTree>), XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(copy.display(), e);
-    let mut output = syn_parser::try_run_phases_and_merge(copy).map_err(|e| {
+    let output = syn_parser::parse_crate_with_packages(copy, known_packages()?);
+    let mut output = output.map_err(|e| {
         // The line is one of our questions, and is gone when somebody reads this.
         let text = e.to_string();
         let place = text.rsplit_once("(file: ").and_then(|(_, place)| {
@@ -702,7 +704,7 @@ fn read(
     let at = trees.iter().position(|tree| tree.root() == library);
     let at = at.expect("the library is one of the trees");
     let new = || -> Result<Impls<'_>, XtaskError> {
-        let mut impls = super::standard::impls_of_trees(&graph, &trees).map_err(|e| error(&e))?;
+        let mut impls = super::impls_of(&graph, &trees).map_err(|e| error(&e))?;
         Ok(impls.swap_remove(at))
     };
     let asker = Asker::new(&graph, &trees[at], questions);
