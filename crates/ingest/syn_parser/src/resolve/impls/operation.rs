@@ -573,7 +573,7 @@ impl<'a> Impls<'a> {
             if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
                 return Ok(Outcome::new(running, given_as(solver, inner)?));
             }
-            if self.has_index(solver, &of)? {
+            if self.has_index(solver, &of, at)? {
                 return self.index_of(solver, &of, at, is_written, running);
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
@@ -598,8 +598,10 @@ impl<'a> Impls<'a> {
         ))
     }
 
-    /// Whether this type can have some `Index`.
-    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<bool> {
+    /// Whether this type can have some `Index`. rustc takes the first type that has one, for whatever index, and refuses the
+    /// code if `at` does not fit that. So one that nobody has seen is not there if it cannot be for `at`. One of ours can be:
+    /// `at` is converted, such as a `&String` for `Index<&str>`.
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty, at: &Ty) -> Found<bool> {
         let any = TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
@@ -613,9 +615,16 @@ impl<'a> Impls<'a> {
             // The list of `std` says that it does not have all, and `INDEXED` has the rest.
             Choice::Maybe(doubts) => {
                 let mut doubts = doubts.iter();
-                !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
-                    || !self.own_fitting(solver, of, &any)?.is_empty()
-                    || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path))
+                let is_possible = !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
+                    || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path));
+                !self.own_fitting(solver, of, &any)?.is_empty()
+                    || is_possible && {
+                        let exact = self.trait_for("ops::Index", Some(at), of);
+                        let mark = solver.mark();
+                        let choice = solver.choose(of, &exact)?;
+                        solver.undo(mark);
+                        !matches!(choice, Choice::No)
+                    }
             }
         })
     }

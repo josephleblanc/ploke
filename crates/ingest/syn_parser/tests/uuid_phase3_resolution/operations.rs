@@ -621,6 +621,28 @@ fn what_is_not_read_is_a_gap() {
         "http::Uri",
         "bool",
     );
+    // Code that is not read can have an `Index<Lamp>` for a reference, but none for `..`: that goes on to the array.
+    let hidden = "fn a() { http::make!(Lamp); }";
+    has(
+        &format!("{lamp} {hidden} pub fn ask(a: &'static [Lamp; 1], b: std::ops::RangeFull) {{}}"),
+        "&a[b]",
+        "",
+        "Slice(Item(Own",
+    );
+    has(
+        &format!("{lamp} {hidden} pub fn ask(a: &'static [u8; 1], b: Lamp) {{}}"),
+        "&a[b]",
+        "? an impl can be inside of code",
+        "? an impl can be inside of code",
+    );
+    // The `&String` is made a `&str`, so this impl counts although it is not for a `&String`.
+    let room = "impl std::ops::Index<&str> for Lamp { type Output = u8; fn index(&self, _: &str) -> &u8 { ran(\"Lamp[str]\"); &0 } }";
+    has(
+        &format!("{lamp} {room} {hidden} pub fn ask(a: Lamp, b: &'static String) {{}}"),
+        "&a[b]",
+        "Lamp[str]",
+        "? an impl can be inside of code",
+    );
     // Something that the code cannot do.
     has(
         &format!("{lamp} pub fn ask(a: Lamp, b: Lamp) {{}}"),
