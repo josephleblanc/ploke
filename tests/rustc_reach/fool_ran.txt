@@ -234,3 +234,4 @@ constant_for_tests_beside_a_glob	door	door; main; start
 feature_for_tests_only	door	main
 feature_that_only_another_member_asks_for	door	main
 glob_of_a_package_for_tests_beside_the_prelude	door	<Loud as std::ops::Drop>::drop; door; main; start
+use_of_what_is_half_hidden	door	door; main; start; thing::f

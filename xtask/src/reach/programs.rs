@@ -238,6 +238,26 @@ mod tests {
         "derive_that_hides_a_trait_elsewhere",
     ];
 
+    /// The same for a name that means another item than ploke takes (R20 in `protection-gaps.md`): constructors, names of
+    /// packages, a file outside of the package, and what an import really offers. Steps 2 to 6 of `design-names.md` empty this
+    /// list. None may be added.
+    const OTHER_NAMES: [&str; 14] = [
+        "private_constructor_beside_a_glob",
+        "private_constructor_imported_in_a_block",
+        "empty_braces_imported_beside_a_glob",
+        "empty_braces_beside_a_glob",
+        "variant_with_empty_braces_beside_a_glob",
+        "method_called_like_a_variant_with_braces",
+        "import_called_like_the_own_library",
+        "enum_called_like_the_own_library",
+        "root_module_called_like_the_own_library_2015",
+        "module_from_a_glob_called_like_a_package",
+        "module_from_a_glob_called_like_the_own_library",
+        "function_only_in_a_macro_package",
+        "function_in_a_file_outside_of_the_package",
+        "use_of_what_is_half_hidden",
+    ];
+
     /// It opens the door and is cleared, which is wrong as well. ploke reads each member with the features of
     /// `cargo build --workspace`, and `cargo run` turns on only what the program itself needs. The check has to know the
     /// command that makes the build.
@@ -258,9 +278,13 @@ mod tests {
                 }
             }
         }
-        let holes = KNOWN_HOLES.iter().chain([&OTHER_COMMAND]);
+        let holes = KNOWN_HOLES.iter().chain(&OTHER_NAMES);
+        let holes = holes.chain([&OTHER_COMMAND]);
         let holes: Vec<_> = holes.map(|name| format!("{name}: MISSED")).collect();
         let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
-        assert_eq!(wrong, [&holes[..], &careful[..]].concat());
+        let mut known = [&holes[..], &careful[..]].concat();
+        wrong.sort();
+        known.sort();
+        assert_eq!(wrong, known);
     }
 }

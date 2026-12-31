@@ -1576,6 +1576,7 @@ fn main() { start() }
 --- src/extra.rs
 #![cfg(windows)]
 pub fn go() {}
+
 == attribute_on_an_alias
 --- Cargo.toml
 [workspace]
@@ -2321,7 +2322,6 @@ proc-macro = true
 --- ext/src/lib.rs
 use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
 
-
 == attribute_on_a_method_of_a_trait
 --- Cargo.toml
 [workspace]
@@ -2939,42 +2939,6 @@ fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
 
 == import_called_like_the_own_library
-== function_for_tests_beside_a_glob
---- src/main.rs
-#![allow(dead_code, unused_imports, non_camel_case_types)]
-mod b { pub fn run() { crate::door() } } #[cfg(test)] fn run() {} use b::*; fn start() { run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== import_for_tests_beside_a_glob
---- src/main.rs
-#![allow(dead_code, unused_imports, non_camel_case_types)]
-mod a { pub fn run() {} } mod b { pub fn run() { crate::door() } } #[cfg(test)] use a::run; use b::*; fn start() { run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== import_for_tests_in_a_block
---- src/main.rs
-#![allow(dead_code, unused_imports, non_camel_case_types)]
-mod a { pub fn run() {} } fn run() { door() } fn start() { #[cfg(test)] use crate::a::run; run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== glob_in_a_block_with_a_function_only_for_tests
---- src/main.rs
-#![allow(dead_code, unused_imports, non_camel_case_types)]
-mod m { #[cfg(test)] pub fn run() {} } fn run() { door() } fn start() { use crate::m::*; run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== type_for_tests_beside_a_glob
---- src/main.rs
-#![allow(dead_code, unused_imports, non_camel_case_types)]
-mod b { pub struct Cup; impl Cup { pub fn fill() { crate::door() } } } #[cfg(test)] struct Cup; #[cfg(test)] impl Cup { fn fill() {} } use b::*; fn start() { Cup::fill() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== module_for_tests_called_like_a_package
 --- Cargo.toml
 [workspace]
 resolver = "2"
@@ -2992,13 +2956,6 @@ other = { path = "../other" }
 pub fn run() {}
 --- app/src/main.rs
 use other as mylib; fn start() { mylib::run() } fn main() { start() }
-[dependencies]
-other = { path = "../other" }
---- app/src/main.rs
-#![allow(dead_code, unused_imports, non_camel_case_types)]
-#[cfg(test)] mod other { pub fn run() {} } fn start() { other::run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
 --- other/Cargo.toml
 [package]
 name = "other"
@@ -3145,141 +3102,10 @@ use proc_macro::TokenStream; #[cfg(proc_macro)] fn run() { println!("DOOR"); let
 fn start() { run() } #[proc_macro] pub fn make(_: TokenStream) -> TokenStream { start(); TokenStream::new() }
 
 == method_in_a_file_outside_of_the_package
-== function_of_a_type_for_tests_hides_a_trait
---- src/main.rs
-#![allow(dead_code, unused_imports, non_camel_case_types)]
-struct Cup; impl Cup { #[cfg(test)] fn fill() {} } trait Fill { fn fill(); } impl Fill for Cup { fn fill() { door() } } fn start() { Cup::fill() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== impl_for_tests_hides_a_trait
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } #[cfg(test)] impl Cup { pub fn fill(&self) {} } fn start() { Cup::fill(&Cup) }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== impl_for_tests_hides_a_trait_by_dot
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } #[cfg(test)] impl Cup { pub fn fill(&self) {} } fn start() { Cup.fill() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== module_for_tests_with_an_impl
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } #[cfg(test)] mod extra { impl crate::Cup { pub fn fill(&self) {} } } fn start() { Cup::fill(&Cup) }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== file_for_tests_with_an_impl
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } mod extra; fn start() { Cup::fill(&Cup) }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
---- src/extra.rs
-#![cfg(test)]
-impl crate::Cup { pub fn fill(&self) {} }
-
-== impl_of_a_trait_for_tests
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } #[cfg(test)] impl Fill for Lid { fn fill(&self) {} } fn start() { Lid(Cup).fill() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== method_of_an_impl_for_tests
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; trait Fill { fn fill(&self) { door() } } impl Fill for Cup { #[cfg(test)] fn fill(&self) {} } fn start() { Fill::fill(&Cup) }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== trait_in_scope_for_tests
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; impl Cup { fn go(&self) { door() } } struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } mod m { pub trait Soft { fn go(&self) {} } impl Soft for crate::Lid {} } #[cfg(test)] use m::Soft; fn start() { Lid(Cup).go() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== trait_in_scope_for_tests_in_a_block
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; impl Cup { fn go(&self) { door() } } struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } mod m { pub trait Soft { fn go(&self) {} } impl Soft for crate::Lid {} } fn start() { #[cfg(test)] use crate::m::Soft; Lid(Cup).go() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== function_for_tests_in_a_function
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-fn run() { door() } fn start() { #[cfg(test)] fn run() {} run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== variable_for_tests
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-fn run() { door() } fn start() { #[cfg(test)] let run = || (); run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== variable_for_tests_of_another_type
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; impl Cup { fn go(&self) { door() } } struct Lid; impl Lid { fn go(&self) {} } fn start() { let cup = Cup; #[cfg(test)] let cup = Lid; cup.go() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== field_for_two_builds
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; impl Cup { fn go(&self) { door() } } struct Lid; impl Lid { fn go(&self) {} } struct Box { #[cfg(test)] it: Lid, #[cfg(not(test))] it: Cup } fn start() { let it = Box { #[cfg(test)] it: Lid, #[cfg(not(test))] it: Cup }; it.it.go() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== parameter_for_two_builds
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-struct Cup; impl Cup { fn go(&self) { door() } } struct Lid; impl Lid { fn go(&self) {} } fn take(#[cfg(test)] it: Lid, #[cfg(not(test))] it: Cup) { it.go() } fn start() { #[cfg(test)] take(Lid); #[cfg(not(test))] take(Cup); }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== derive_for_tests
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-#[cfg_attr(test, derive(Clone))] struct Cup; #[cfg(not(test))] impl Clone for Cup { fn clone(&self) -> Self { door(); Cup } } fn start() { let _ = Clone::clone(&Cup); }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== macro_for_tests
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-macro_rules! run { () => { door() } } #[cfg(test)] macro_rules! run { () => {} } fn start() { run!() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== alias_for_tests_beside_a_glob
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-mod b { pub struct Loud; impl Loud { pub fn go() { crate::door() } } pub type Cup = Loud; } struct Soft; impl Soft { fn go() {} } #[cfg(test)] type Cup = Soft; use b::*; fn start() { Cup::go() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== constant_for_tests_beside_a_glob
---- src/main.rs
-#![allow(dead_code, unused_imports, unused_variables)]
-mod b { pub const RUN: fn() = crate::door; } fn soft() {} #[cfg(test)] const RUN: fn() = soft; use b::*; fn start() { RUN() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-fn main() { start() }
-
-== feature_for_tests_only
 --- Cargo.toml
 [workspace]
 resolver = "2"
 members = ["app"]
-exclude = ["help"]
 --- app/Cargo.toml
 [package]
 name = "app"
@@ -3344,33 +3170,6 @@ pub fn run() {}
 [workspace]
 resolver = "2"
 members = ["app", "other"]
-[features]
-extra = []
-[dev-dependencies]
-help = { path = "../help" }
---- app/src/lib.rs
-#![allow(dead_code, unused_imports)]
-mod b { pub fn run() { crate::door() } } #[cfg(feature = "extra")] fn run() {} use b::*; fn start() { run() }
-fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
-pub fn go() { start() }
---- app/src/main.rs
-fn main() { app::go() }
---- help/Cargo.toml
-[package]
-name = "help"
-version = "0.1.0"
-edition = "2021"
-[dependencies]
-app = { path = "../app", features = ["extra"] }
---- help/src/lib.rs
-pub fn help() {}
-
-
-== feature_that_only_another_member_asks_for
---- Cargo.toml
-[workspace]
-resolver = "2"
-members = ["app", "help"]
 --- app/Cargo.toml
 [package]
 name = "app"
@@ -3653,6 +3452,238 @@ fn main() { start() }
 fn start() { let x = || (); { fn x() { crate::door() } x() } }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== function_for_tests_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod b { pub fn run() { crate::door() } } #[cfg(test)] fn run() {} use b::*; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== import_for_tests_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod a { pub fn run() {} } mod b { pub fn run() { crate::door() } } #[cfg(test)] use a::run; use b::*; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== import_for_tests_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod a { pub fn run() {} } fn run() { door() } fn start() { #[cfg(test)] use crate::a::run; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== glob_in_a_block_with_a_function_only_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod m { #[cfg(test)] pub fn run() {} } fn run() { door() } fn start() { use crate::m::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== type_for_tests_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+mod b { pub struct Cup; impl Cup { pub fn fill() { crate::door() } } } #[cfg(test)] struct Cup; #[cfg(test)] impl Cup { fn fill() {} } use b::*; fn start() { Cup::fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== module_for_tests_called_like_a_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+#[cfg(test)] mod other { pub fn run() {} } fn start() { other::run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== function_of_a_type_for_tests_hides_a_trait
+--- src/main.rs
+#![allow(dead_code, unused_imports, non_camel_case_types)]
+struct Cup; impl Cup { #[cfg(test)] fn fill() {} } trait Fill { fn fill(); } impl Fill for Cup { fn fill() { door() } } fn start() { Cup::fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== impl_for_tests_hides_a_trait
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } #[cfg(test)] impl Cup { pub fn fill(&self) {} } fn start() { Cup::fill(&Cup) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== impl_for_tests_hides_a_trait_by_dot
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } #[cfg(test)] impl Cup { pub fn fill(&self) {} } fn start() { Cup.fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== module_for_tests_with_an_impl
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } #[cfg(test)] mod extra { impl crate::Cup { pub fn fill(&self) {} } } fn start() { Cup::fill(&Cup) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== file_for_tests_with_an_impl
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } mod extra; fn start() { Cup::fill(&Cup) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/extra.rs
+#![cfg(test)]
+impl crate::Cup { pub fn fill(&self) {} }
+
+== impl_of_a_trait_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } #[cfg(test)] impl Fill for Lid { fn fill(&self) {} } fn start() { Lid(Cup).fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== method_of_an_impl_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; trait Fill { fn fill(&self) { door() } } impl Fill for Cup { #[cfg(test)] fn fill(&self) {} } fn start() { Fill::fill(&Cup) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== trait_in_scope_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; impl Cup { fn go(&self) { door() } } struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } mod m { pub trait Soft { fn go(&self) {} } impl Soft for crate::Lid {} } #[cfg(test)] use m::Soft; fn start() { Lid(Cup).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== trait_in_scope_for_tests_in_a_block
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; impl Cup { fn go(&self) { door() } } struct Lid(Cup); impl std::ops::Deref for Lid { type Target = Cup; fn deref(&self) -> &Cup { &self.0 } } mod m { pub trait Soft { fn go(&self) {} } impl Soft for crate::Lid {} } fn start() { #[cfg(test)] use crate::m::Soft; Lid(Cup).go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== function_for_tests_in_a_function
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+fn run() { door() } fn start() { #[cfg(test)] fn run() {} run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== variable_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+fn run() { door() } fn start() { #[cfg(test)] let run = || (); run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== variable_for_tests_of_another_type
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; impl Cup { fn go(&self) { door() } } struct Lid; impl Lid { fn go(&self) {} } fn start() { let cup = Cup; #[cfg(test)] let cup = Lid; cup.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== field_for_two_builds
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; impl Cup { fn go(&self) { door() } } struct Lid; impl Lid { fn go(&self) {} } struct Box { #[cfg(test)] it: Lid, #[cfg(not(test))] it: Cup } fn start() { let it = Box { #[cfg(test)] it: Lid, #[cfg(not(test))] it: Cup }; it.it.go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== parameter_for_two_builds
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+struct Cup; impl Cup { fn go(&self) { door() } } struct Lid; impl Lid { fn go(&self) {} } fn take(#[cfg(test)] it: Lid, #[cfg(not(test))] it: Cup) { it.go() } fn start() { #[cfg(test)] take(Lid); #[cfg(not(test))] take(Cup); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== derive_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+#[cfg_attr(test, derive(Clone))] struct Cup; #[cfg(not(test))] impl Clone for Cup { fn clone(&self) -> Self { door(); Cup } } fn start() { let _ = Clone::clone(&Cup); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== macro_for_tests
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+macro_rules! run { () => { door() } } #[cfg(test)] macro_rules! run { () => {} } fn start() { run!() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== alias_for_tests_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+mod b { pub struct Loud; impl Loud { pub fn go() { crate::door() } } pub type Cup = Loud; } struct Soft; impl Soft { fn go() {} } #[cfg(test)] type Cup = Soft; use b::*; fn start() { Cup::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== constant_for_tests_beside_a_glob
+--- src/main.rs
+#![allow(dead_code, unused_imports, unused_variables)]
+mod b { pub const RUN: fn() = crate::door; } fn soft() {} #[cfg(test)] const RUN: fn() = soft; use b::*; fn start() { RUN() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== feature_for_tests_only
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+exclude = ["help"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[features]
+extra = []
+[dev-dependencies]
+help = { path = "../help" }
+--- app/src/lib.rs
+#![allow(dead_code, unused_imports)]
+mod b { pub fn run() { crate::door() } } #[cfg(feature = "extra")] fn run() {} use b::*; fn start() { run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+pub fn go() { start() }
+--- app/src/main.rs
+fn main() { app::go() }
+--- help/Cargo.toml
+[package]
+name = "help"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+app = { path = "../app", features = ["extra"] }
+--- help/src/lib.rs
+pub fn help() {}
+
+== feature_that_only_another_member_asks_for
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "help"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
 [features]
 extra = []
 --- app/src/lib.rs
@@ -3696,3 +3727,10 @@ version = "0.1.0"
 edition = "2021"
 --- other/src/lib.rs
 pub fn drop<T>(value: T) { std::mem::forget(value) }
+
+== use_of_what_is_half_hidden
+--- src/main.rs
+mod m { mod a { pub fn thing() {} pub(in crate::m) mod thing { pub fn f() {} } } pub use self::a::thing; } mod thing { pub fn f() { crate::door() } }
+fn start() { use m::thing; thing::f() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

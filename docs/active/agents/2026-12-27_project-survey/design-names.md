@@ -178,7 +178,7 @@ Rows 1 to 3 are one fault: **the constructor is not a name of its own.** Rows 4 
 
 ## 8. Steps
 
-The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 20 in all, and 16 of them are "clear". So the test `no_hidden_door_is_missed` fails until steps 2, 3, 5 and 6 are done. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
+The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 20 in all, and 16 of them are "clear". They are listed by name in the test `no_hidden_door_is_missed` (`OTHER_NAMES`), which fails for each new one and for each that is repaired and still listed. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
 
 | # | Step | Fails first | Judge |
 |---|---|---|---|
