@@ -114,8 +114,11 @@ impl TypeGap {
         let mut homes = outside.types.iter().chain(&outside.traits);
         match (homes.next(), homes.next()) {
             (Some(path), None) if all.methods.is_empty() => {
-                // `str` and `slice` have no path.
-                let is_std = matches!(&path[0][..], "std" | "core" | "alloc") || path.len() == 1;
+                // `str` and `slice` have no path, and pointers no name either.
+                let is_std = match &path[..] {
+                    [] | [_] => true,
+                    [home, ..] => matches!(&home[..], "std" | "core" | "alloc"),
+                };
                 if is_std { Self::Std } else { Self::Package }
             }
             _ => Self::Several,

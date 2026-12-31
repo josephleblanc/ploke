@@ -395,6 +395,15 @@ impl<'s, 'a> Solver<'s, 'a> {
         Ok(is_same.then_some(doubts))
     }
 
+    /// Whether `ty` or what is behind this reference is a number of which only `1` or `1.0` is known.
+    pub(super) fn is_open_number(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Reference(_, inner) => self.is_open_number(inner),
+            Ty::Var(var) => self.numbers.contains_key(var),
+            _ => false,
+        }
+    }
+
     fn unify(&mut self, a: &Ty, b: &Ty) -> Solved<bool> {
         let (a, b) = (self.head(a), self.head(b));
         Ok(match (&a, &b) {

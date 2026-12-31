@@ -604,10 +604,7 @@ pub struct Job<B: FnOnce() + Send>(B);
 impl<B: FnOnce() + Send> Job<B> { pub fn new(b: B) -> Box<Self> { Box::new(Job(b)) } }
 fn go<F: FnOnce() + Send>(f: F) { let made = Job::new(|| f()); }";
     let output = parse_in("2021", text);
-    assert_eq!(
-        types_of(&output, text, "Job::new(|| f())"),
-        ["? closure"]
-    );
+    assert_eq!(types_of(&output, text, "Job::new(|| f())"), ["? closure"]);
 }
 
 /// The build script never ran, so nobody knows which of the two types is there.
@@ -664,4 +661,59 @@ impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; 
         .map(|(report, id, _)| matches!(report.types.local(report.code, id), Answer::All(_)))
         .collect::<Vec<_>>();
     assert_eq!(inner, [false]);
+}
+
+fn with_types(text: &str) -> Vec<String> {
+    let of = |(name, ty): (String, String)| format!("{name}: {ty}");
+    let found = locals(&parse_in("2021", text));
+    found.into_iter().map(of).collect()
+}
+
+#[test]
+fn a_number_without_a_suffix_has_the_methods_of_traits() {
+    let text = "\
+trait Says { fn say<S>(&self, value: S) -> S; }
+impl Says for i32 { fn say<S>(&self, value: S) -> S { value } }
+impl Says for u8 { fn say<S>(&self, value: S) -> S { value } }
+fn go() -> u8 { let one = 1; let own = one.say('a'); let next = 2; let more = next.say(true); next }";
+    let wanted = ["one: i32", "own: char", "next: u8", "more: bool"];
+    assert_eq!(with_types(text), wanted);
+}
+
+/// In rustc, `traits_in_scope` begins with the trait of the impl around the code.
+#[test]
+fn the_trait_of_an_impl_needs_no_use_inside_of_it() {
+    let text = "\
+mod far { pub trait Says { fn say(&self) -> u8; } }
+struct Inner;
+struct Outer(Inner);
+impl far::Says for Inner { fn say(&self) -> u8 { 1 } }
+impl far::Says for Outer { fn say(&self) -> u8 { self.0.say() } }";
+    let uses = uses_of_parsed(&parse_in("2021", text), text, |kind| {
+        kind == UseKind::MethodCall
+    });
+    assert_eq!(uses, ["say MethodCall Method@4"]);
+}
+
+/// An impl inside of a function could be one for `&[u8]`. If it takes no range, rustc does not stop there.
+#[test]
+fn an_impl_inside_of_code_does_not_hide_the_index_of_a_slice() {
+    let text = "\
+struct All(Vec<u8>);
+impl std::ops::Index<usize> for All { type Output = u8; fn index(&self, at: usize) -> &u8 { &self.0[at] } }
+fn other() { impl Clone for All { fn clone(&self) -> All { All(Vec::new()) } } }
+fn go(all: &[u8], at: usize) { let rest = &all[at..]; let one = all[at]; }";
+    assert_eq!(
+        with_types(text),
+        ["all: &[u8]", "at: usize", "rest: &[u8]", "one: u8"]
+    );
+}
+
+#[test]
+fn a_loop_over_numbers_takes_them_from_where_they_go() {
+    let text = "\
+fn word(at: usize) {}
+fn go() { for step in 0..64 { let rest = step % 16; word(rest); } for own in 0..=3 { let next = own + 1; } }";
+    let wanted = ["step: usize", "rest: usize", "own: i32", "next: i32"];
+    assert_eq!(with_types(text), wanted);
 }

@@ -340,6 +340,7 @@ mod ops {
 }
 
 mod iter {
+    trait Step: clone::Clone + cmp::PartialOrd<Self> {}
     trait Iterator {
         type Item;
         fn next(&mut self) -> option::Option<Self::Item>;
@@ -726,20 +727,7 @@ ints! {
     impl str::FromStr for N {
         type Err = num::ParseIntError;
     }
-    impl iter::Iterator for ops::Range<N> {
-        type Item = N;
-    }
-    impl iter::DoubleEndedIterator for ops::Range<N> {}
-    impl iter::FusedIterator for ops::Range<N> {}
-    impl iter::Iterator for ops::RangeInclusive<N> {
-        type Item = N;
-    }
-    impl iter::DoubleEndedIterator for ops::RangeInclusive<N> {}
-    impl iter::FusedIterator for ops::RangeInclusive<N> {}
-    impl iter::Iterator for ops::RangeFrom<N> {
-        type Item = N;
-    }
-    impl iter::FusedIterator for ops::RangeFrom<N> {}
+    impl iter::Step for N {}
 }
 short_ints! {
     impl iter::ExactSizeIterator for ops::Range<N> {}
@@ -920,20 +908,21 @@ words! {
     impl cmp::Ord for N {}
     impl hash::Hash for N {}
 }
-impl iter::Iterator for ops::Range<char> {
-    type Item = char;
+impl iter::Step for char {}
+impl<A: iter::Step> iter::Iterator for ops::Range<A> {
+    type Item = A;
 }
-impl iter::DoubleEndedIterator for ops::Range<char> {}
-impl iter::FusedIterator for ops::Range<char> {}
-impl iter::Iterator for ops::RangeInclusive<char> {
-    type Item = char;
+impl<A: iter::Step> iter::DoubleEndedIterator for ops::Range<A> {}
+impl<A: iter::Step> iter::FusedIterator for ops::Range<A> {}
+impl<A: iter::Step> iter::Iterator for ops::RangeInclusive<A> {
+    type Item = A;
 }
-impl iter::DoubleEndedIterator for ops::RangeInclusive<char> {}
-impl iter::FusedIterator for ops::RangeInclusive<char> {}
-impl iter::Iterator for ops::RangeFrom<char> {
-    type Item = char;
+impl<A: iter::Step> iter::DoubleEndedIterator for ops::RangeInclusive<A> {}
+impl<A: iter::Step> iter::FusedIterator for ops::RangeInclusive<A> {}
+impl<A: iter::Step> iter::Iterator for ops::RangeFrom<A> {
+    type Item = A;
 }
-impl iter::FusedIterator for ops::RangeFrom<char> {}
+impl<A: iter::Step> iter::FusedIterator for ops::RangeFrom<A> {}
 
 impl fmt::Debug for str {}
 impl fmt::Display for str {}

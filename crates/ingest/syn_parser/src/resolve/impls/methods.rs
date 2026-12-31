@@ -617,6 +617,12 @@ impl<'a> Impls<'a> {
             traits: self.links.known.prelude_traits(self.scopes.edition()),
             unread: Vec::new(),
         };
+        // As in rustc, the trait of an impl needs no `use` inside of the impl (`traits_in_scope` in `rustc_resolve`).
+        match site.place.of_trait.as_ref().map(|of| of.key.clone()) {
+            Some(TraitKey::Outside { path, .. }) => site.unread.push(Doubt::Names(path)),
+            Some(key) => site.traits.push(key),
+            None => {}
+        }
         let own = scope.own.iter().map(|id| TraitKey::Own(*id));
         self.add_to_site(
             &mut site,
@@ -853,7 +859,9 @@ impl<'a> Impls<'a> {
         }
 
         // Of a type of which nothing is known, the list would have each method with this name, which is what its end says.
-        let known = steps.types.iter().take_while(|step| !is_anything(step));
+        // A number without a suffix has the methods of traits.
+        let is_known = |step: &&Ty| !is_anything(step) || solver.is_open_number(step);
+        let known = steps.types.iter().take_while(is_known);
         let known = &steps.types[..known.count()];
         let candidates = self.candidates(site, &mut solver, known, &mut search)?;
         search.has_all_foreign(&candidates, self);

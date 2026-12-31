@@ -417,7 +417,12 @@ impl<'a> Impls<'a> {
             };
             let any = self.trait_for(path, Some(&open), of);
             let mark = solver.mark();
-            if let Choice::Found { by, more, .. } = solver.choose(of, &any)?
+            let choice = solver.choose(of, &any)?;
+            // An impl for another right side, to which `other` is converted, can be missing.
+            if let (Choice::Maybe(more), []) = (&choice, &doubts[..]) {
+                doubts = more.clone();
+            }
+            if let Choice::Found { by, more, .. } = choice
                 && let wanted = solver.resolve(&open)
                 && !matches!(wanted, Ty::Var(_))
             {
@@ -574,7 +579,7 @@ impl<'a> Impls<'a> {
             if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
                 return Ok(Outcome::new(running, given_as(solver, inner)?));
             }
-            if self.has_index(solver, &of)? {
+            if self.has_index(solver, &of, at)? {
                 return self.index_of(solver, &of, at, is_written, running);
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
@@ -599,8 +604,8 @@ impl<'a> Impls<'a> {
         ))
     }
 
-    /// Whether this type can have some `Index`.
-    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<bool> {
+    /// Whether this type can have some `Index` that takes `at`.
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty, at: &Ty) -> Found<bool> {
         let any = TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
@@ -613,12 +618,32 @@ impl<'a> Impls<'a> {
             Choice::No => false,
             // The list of `std` says that it does not have all, and `INDEXED` has the rest.
             Choice::Maybe(doubts) => {
+                // The code compiles, so rustc did not stop at a type that has no `Index` for `at`.
+                if !self.converts(at) {
+                    let exact = self.trait_for("ops::Index", Some(at), of);
+                    let mark = solver.mark();
+                    let choice = solver.choose(of, &exact)?;
+                    solver.undo(mark);
+                    if let Choice::No = choice {
+                        return Ok(false);
+                    }
+                }
                 let mut doubts = doubts.iter();
                 !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
                     || !self.own_fitting(solver, of, &any)?.is_empty()
                     || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path))
             }
         })
+    }
+
+    /// Whether an index of this type can be converted to another one. Numbers and ranges cannot.
+    fn converts(&self, at: &Ty) -> bool {
+        match at {
+            Ty::Builtin(_) => false,
+            at => !self
+                .of_std(at)
+                .is_some_and(|(path, _)| path.starts_with("ops::Range")),
+        }
     }
 
     fn index_of(
