@@ -47,17 +47,17 @@ pub(in crate::parser) fn can_have_impl(tokens: TokenStream) -> bool {
 
 /// The path of each macro call in the tokens, at any depth, and the byte where it starts. `::name!` has an empty name in front.
 /// `None` if `impl` stands there.
-pub(in crate::parser) fn calls_without_impl(
-    tokens: TokenStream,
-) -> Option<Vec<(Vec<String>, usize)>> {
+pub(crate) fn calls_without_impl(tokens: TokenStream) -> Option<Vec<(Vec<String>, usize)>> {
     let tokens: Vec<_> = tokens.into_iter().collect();
     let sign = |at: usize| match &tokens[at] {
         TokenTree::Punct(sign) => Some((sign.as_char(), sign.spacing())),
         _ => None,
     };
+    // `break 'a !b` is no call of `a!`: a lifetime is one token for rustc, and two here.
+    let is_lifetime = |at: usize| at > 0 && matches!(sign(at - 1), Some(('\'', _)));
     // `if !a` is no call of `if!`. A word that only later editions reserve stays, as it can be a macro in this one.
     let name_at = |at: usize| match &tokens[at] {
-        TokenTree::Ident(name) => {
+        TokenTree::Ident(name) if !is_lifetime(at) => {
             Some(name.to_string()).filter(|name| !is_reserved(name, Edition::E2015))
         }
         _ => None,
