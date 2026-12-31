@@ -135,6 +135,7 @@ fn check_in(before: &str, body: &str) {
         .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
         .arg("--out-dir")
         .args([dir.path(), &file])
+        .envs(judged.contains("#![feature").then_some(("RUSTC_BOOTSTRAP", "1")))
         .output()
         .expect("rustc runs");
     let errors = String::from_utf8_lossy(&output.stderr);
@@ -1477,4 +1478,27 @@ fn what_an_item_under_an_attribute_macro_says_is_open() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What `impl !Walk for Row<T>` asks of an unknown `T` is no reason to wait: `row.end()` is not that of `Walk`.
+#[test]
+fn a_negative_impl_does_not_count_for_an_open_type() {
+    check_in(
+        "\
+#![feature(negative_impls)]
+trait Walk { fn end(self) -> u8 where Self: Sized { 1 } }
+struct Row<T>(Vec<T>);
+impl<T> !Walk for Row<T> {}
+impl<T> Row<T> { fn new() -> Self { Row(Vec::new()) } fn end(&self) -> Option<&T> { None } fn put(&mut self, t: T) {} }
+trait Shine {} struct Few<T>(T); impl Shine for Few<u8> {} impl !Shine for Few<u16> {}
+fn few<T>() -> Few<T> { loop {} }
+fn lit<T>(_: &Few<T>) where Few<T>: Shine {}
+fn go()",
+        "\
+let mut row = Row::new(); // row: Row<char>
+let a = row.end(); // a: Option<&char>
+row.put('a');
+let few = few(); // few: Few<u8>
+lit(&few);",
+    );
 }

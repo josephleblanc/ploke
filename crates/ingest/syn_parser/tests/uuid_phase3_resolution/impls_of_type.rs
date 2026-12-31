@@ -133,6 +133,7 @@ fn compare(lib: &str, asked: &[&str]) {
         .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
         .arg("--out-dir")
         .args([dir.path(), &file])
+        .envs(judged.contains("#![feature").then_some(("RUSTC_BOOTSTRAP", "1")))
         .output()
         .expect("rustc runs");
     let errors = String::from_utf8_lossy(&output.stderr);
@@ -863,4 +864,30 @@ pub struct Ask where <http::Uri as Shape>::Unit: Shine;";
     let first = impls.hold(&[], &goals).expect("an answer");
     assert!(first.is_err(), "{first:?}");
     assert_eq!(impls.hold(&[], &goals).expect("an answer"), first);
+}
+
+/// `impl !Tr for Lamp` is no way to have the trait, whatever it asks, and an impl for other arguments still counts.
+#[test]
+fn negative_impls() {
+    let lib = "#![feature(negative_impls)]
+pub trait Tr {} pub struct Lamp; pub struct Raw; pub struct Gen<T>(T); pub struct Few<T>(T);
+impl !Tr for Lamp {} impl<T: Copy> !Tr for Gen<T> {} impl Tr for Few<u8> {} impl !Tr for Few<u16> {}
+impl !Send for Lamp {}";
+    compare(
+        lib,
+        &[
+            "Lamp: Tr",
+            "Raw: Tr",
+            "Gen<u8>: Tr",
+            "Gen<Raw>: Tr",
+            "Few<u8>: Tr",
+            "Few<u16>: Tr",
+            "Few<u32>: Tr",
+            "Lamp: Send",
+            "Gen<Lamp>: Send",
+            "Raw: Send",
+            "[u8]: Iterator",
+            "Box<[u8]>: Iterator",
+        ],
+    );
 }

@@ -1223,15 +1223,30 @@ impl<'s, 'a> Solver<'s, 'a> {
         // decide it. rustc does not look at it either (`SelectionCandidateSet::ambiguous`).
         let mut candidates: Vec<&ImplDef> = Vec::new();
         let mut is_sure = false;
+        let mut is_denied = false;
         let mut of_headers = Vec::new();
         for def in impls.of_trait(&of_trait.key, ty) {
             let mark = self.mark();
-            if self.fit(def, ty, of_trait)?.is_some() {
+            let fits = self.fit(def, ty, of_trait)?;
+            // `impl !Shape for Lamp` never gives the trait. rustc drops it before it looks at what it asks: `filter_impls` in
+            // `rustc_trait_selection/src/traits/select/mod.rs`. Where it holds for certain, rustc refuses any other impl
+            // (E0751), so places that are not read do not matter.
+            if def.is_negative {
+                if let Some((_, more)) = fits {
+                    let mut changes = self.changes[mark.changes..].iter();
+                    let is_certain =
+                        self.doubts.len() == mark.doubts && !changes.any(|var| *var < asked);
+                    is_denied |= is_certain && self.prove(more)? == Eval::Yes;
+                }
+            } else if fits.is_some() {
                 candidates.push(def);
                 is_sure |= self.doubts.len() == mark.doubts;
                 add_doubts(&mut of_headers, self.doubts[mark.doubts..].iter().cloned());
             }
             self.undo(mark);
+        }
+        if is_denied {
+            return Ok(Choice::No);
         }
         if !is_sure
             && !candidates.is_empty()
@@ -1284,13 +1299,6 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         if let Some(at) = chosen {
             let one = fitting.swap_remove(at);
-            if one.def.is_negative {
-                return Ok(match one.eval_with_own() {
-                    Eval::Yes => Choice::No,
-                    Eval::Maybe(more) => Choice::Maybe(more),
-                    Eval::No => unreachable!("such an impl is left out"),
-                });
-            }
             if !one.own.is_empty() {
                 add_doubts(&mut doubts, one.own);
                 return Ok(Choice::Maybe(doubts));
