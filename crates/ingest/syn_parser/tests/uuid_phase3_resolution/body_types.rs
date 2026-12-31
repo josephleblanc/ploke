@@ -1037,3 +1037,18 @@ fn go(all: Option<u8>) -> Result<(), u8> {
     assert_eq!(types_of(&output, text, "{ return Err(1) }"), ["u8"]);
     assert_eq!(types_of(&output, text, "{ return Err(2); }"), ["!"]);
 }
+
+/// Where nobody knows what a call takes, its arguments can be converted inside of a `&` too.
+#[test]
+fn what_is_in_an_argument_of_an_unknown_call_is_open() {
+    let text = "\
+struct Table { name: String }
+fn go(stored: serde::Stored, table: Table) { stored.add(&[&table.name]); let own = &[&table.name]; }";
+    let output = parse_in("2021", text);
+    let found = types_of(&output, text, "[&table.name]");
+    let [open, own] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(open.contains('?'), "{open}");
+    assert_eq!(own, "[&String; 1]");
+}
