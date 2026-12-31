@@ -11,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use ploke_core::Answer;
+use ploke_mbe::Edition;
 
 use super::{
     By, Choice, ImplKey, Impls, VarKind,
@@ -25,6 +26,7 @@ use super::{
 use crate::{
     error::SynParserError,
     parser::{
+        expand::edition_of,
         graph::GraphNode,
         nodes::{
             AnyNodeId, AsAnyNodeId, AssocConstNode, AssocConstNodeId, FunctionNodeId, ImplNode,
@@ -416,9 +418,27 @@ impl Candidate<'_> {
     }
 }
 
+/// `name` in `x.name()`.
+#[derive(Debug, Clone, Copy)]
+pub struct MethodName<'q> {
+    pub text: &'q str,
+    /// See [`MethodCall::edition`](crate::parser::code::MethodCall::edition).
+    pub edition: Option<Edition>,
+}
+
+impl<'q> From<&'q str> for MethodName<'q> {
+    fn from(text: &'q str) -> Self {
+        Self {
+            text,
+            edition: None,
+        }
+    }
+}
+
 /// A name that is looked for, and what was found that is not sure.
 struct Search<'q> {
     name: &'q str,
+    edition: Option<Edition>,
     args: &'q [Arg],
     /// `Lamp::name` in place of `lamp.name()`
     is_path: bool,
@@ -439,9 +459,14 @@ struct Search<'q> {
 }
 
 impl<'q> Search<'q> {
-    fn new(name: &'q str, args: &'q [Arg], is_path: bool) -> Self {
+    fn new(name: MethodName<'q>, args: &'q [Arg], is_path: bool) -> Self {
+        let MethodName {
+            text: name,
+            edition,
+        } = name;
         Self {
             name,
+            edition,
             args,
             is_path,
             has_trait: false,
@@ -855,14 +880,14 @@ impl<'a> Impls<'a> {
     }
 
     /// What `x.name(..)` means for an `x` of type `ty`. `args` are those of `x.name::<..>(..)`, if they are written.
-    pub fn method(
+    pub fn method<'q>(
         &self,
         site: &CodeSite<'a>,
         ty: &Ty,
-        name: &str,
-        args: &[Arg],
+        name: impl Into<MethodName<'q>>,
+        args: &'q [Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
-        self.method_with(site, (ty, &[]), name, args)
+        self.method_with(site, (ty, &[]), name.into(), args)
     }
 
     /// The same for a type with unknowns of the code: `vars` says what each can be.
@@ -870,7 +895,7 @@ impl<'a> Impls<'a> {
         &self,
         site: &CodeSite<'a>,
         (ty, vars): (&Ty, &[VarKind]),
-        name: &str,
+        name: MethodName<'_>,
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
         let found = self.or_unstable(|has_unstable| {
@@ -1091,7 +1116,7 @@ impl<'a> Impls<'a> {
         args: &[Arg],
     ) -> Found<Answer<Candidates, Doubt>> {
         let found = self.or_unstable(|has_unstable| {
-            let search = Search::new(name, args, true);
+            let search = Search::new(name.into(), args, true);
             self.item_among(
                 site,
                 ty,
@@ -1272,7 +1297,7 @@ impl<'a> Impls<'a> {
         if is_open {
             return Ok(false);
         }
-        let in_path = Search::new(search.name, search.args, true);
+        let in_path = Search::new(search.name.into(), search.args, true);
         for candidate in candidates {
             if matches!(candidate, Candidate::Inherent(..))
                 && let Some(fit) = self.fits(solver, candidate, own, &[], &in_path)?
@@ -1877,7 +1902,11 @@ impl<'a> Impls<'a> {
             }
             TraitMethod::Std(id, at) => {
                 let known = self.links.known;
-                if !search.is_path && known.is_hidden(id, own, self.scopes.edition()) {
+                // As in rustc, whoever has written the name decides, and not the crate that has the call
+                // (`method_name.span.edition()` in `rustc_hir_typeck/src/method/probe.rs`).
+                let edition = search.edition;
+                let edition = edition.unwrap_or_else(|| edition_of(self.scopes.edition()));
+                if !search.is_path && known.is_hidden(id, own, edition) {
                     return Ok(None);
                 }
                 let item = StdItem::OfTrait(id, at as u32);

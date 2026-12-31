@@ -1081,6 +1081,26 @@ impl<'a> Typing<'_, 'a, '_> {
                     let number = typing.numbered(*var, VarKind::Const, question);
                     Some(Arg::Const(Const::Var(number)))
                 }
+                // rustc also takes a new unknown for it, and asks again later (`opt_normalize_projection_term`,
+                // `rustc_trait_selection/src/traits/project.rs`).
+                Hole::Type(ty @ Ty::Assoc(of)) if ty.has_vars() => {
+                    let mut own = |arg: &Arg| typing.answered(arg, question);
+                    let Arg::Type(subject) = own(&Arg::Type(of.subject.clone())) else {
+                        unreachable!("a type gives a type");
+                    };
+                    let of = AssocOf {
+                        subject,
+                        of_trait: TraitRef {
+                            key: of.of_trait.key.clone(),
+                            args: of.of_trait.args.iter().map(own).collect(),
+                        },
+                        name: of.name.clone(),
+                    };
+                    let value = typing.add_unknown(State::Open, VarKind::Any, TypeGap::Later);
+                    let ty = Ty::Open(Some(OpenId::Code(value)));
+                    typing.add_goal(Goal::Equal(of, ty.clone()));
+                    Some(Arg::Type(ty))
+                }
                 // It is what it is: `T::Item` of a bound.
                 Hole::Type(Ty::Assoc(_)) => None,
                 hole => typing.fresh_part(hole, &TypeGap::Written),
@@ -1128,7 +1148,7 @@ impl<'a> Typing<'_, 'a, '_> {
     pub(super) fn method_for(
         &mut self,
         of: TyAt,
-        name: &str,
+        name: MethodName<'_>,
         args: &[Arg],
     ) -> Found<(Answer<Candidates, Doubt>, Option<Callee>)> {
         let (tree, mut question) = self.question(of);

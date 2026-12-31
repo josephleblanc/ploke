@@ -678,7 +678,7 @@ fn enter(module: &mut Module, step: &Step, file: &OpenFile) {
 /// The files that are open, with their number and whether they say `#![macro_use]`.
 type Files = HashMap<PathBuf, (usize, bool)>;
 
-fn edition_of(edition: cargo_toml::Edition) -> Edition {
+pub(crate) fn edition_of(edition: cargo_toml::Edition) -> Edition {
     match edition {
         cargo_toml::Edition::E2015 => Edition::E2015,
         cargo_toml::Edition::E2018 => Edition::E2018,

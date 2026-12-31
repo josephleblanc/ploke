@@ -92,8 +92,8 @@ pub use known::{
 };
 use lower::{AssocHome, Links, Place, internal, own_args, params_of};
 pub use methods::{
-    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, OutsideMethod,
-    Runs, Unlisted,
+    Adjust, AssocId, Candidates, CodeOwner, CodeSite, Declared, FieldLookup, Method, MethodName,
+    OutsideMethod, Runs, Unlisted,
 };
 use not_in_library::not_in_library;
 pub use operation::{Operation, Outcome, math, math_assign};

@@ -24,9 +24,9 @@ use crate::XtaskError;
 use crate::compare_rustc::{failed, package_dir, registries};
 
 const USAGE: &str = "Usage: cargo run --release -p xtask -- read-packages [--out <folder>] [--against <earlier folder>]
-    [--limit <seconds>] [--memory <MB>] [--jobs <count>] [<name-version or folder>...]
+    [--limit <seconds>] [--memory <MB>] [--jobs <count>] [--full] [<name-version or folder>...]
 or: cargo run --release -p xtask -- read-packages --compare <earlier folder> <later folder>
-Without packages, all in Cargo's registry folder are read. Fails if a package was stored in the earlier run and is not now.";
+Without packages, all in Cargo's registry folder are read. `--full` writes long values whole, not cut with a hash. Fails if a package was stored in the earlier run and is not now.";
 
 /// The packages of a run, one in a line.
 const LIST: &str = "packages.jsonl";
@@ -84,6 +84,9 @@ struct Settings {
     seconds: u64,
     memory: u64,
     is_debug: bool,
+    /// Whether long values are written whole. Earlier runs do not say it, and cut them.
+    #[serde(default)]
+    is_full: bool,
 }
 
 pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
@@ -96,13 +99,18 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         seconds: 120,
         memory: 3000,
         is_debug: cfg!(debug_assertions),
+        is_full: false,
     };
     let mut args = args.into_iter();
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| failed(&arg, USAGE));
         let number = |text: String| text.parse::<u64>().map_err(|_| failed(&text, USAGE));
         match arg.as_str() {
-            "--one" => return read_one(&value()?, Path::new(&value()?), Path::new(&value()?)),
+            "--full" => settings.is_full = true,
+            "--one" => {
+                let (name, dir, out) = (value()?, value()?, value()?);
+                return read_one(&name, Path::new(&dir), Path::new(&out), settings.is_full);
+            }
             "--compare" => return compare::run(Path::new(&value()?), Path::new(&value()?)),
             "--out" => out = Some(PathBuf::from(value()?)),
             "--against" => against = Some(PathBuf::from(value()?)),
@@ -116,7 +124,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
     settings.threads = (cores / settings.jobs).max(1);
     if let Some(earlier) = &against {
         // Before minutes are spent
-        compare::check(earlier)?;
+        compare::check(earlier, settings.is_full)?;
     }
     let out = out.unwrap_or_else(|| {
         let now = chrono::Utc::now().format("%Y-%m-%d_%H%M%S");
@@ -241,7 +249,9 @@ fn read_apart(
     let program = std::env::current_exe().map_err(|e| failed("this program", e))?;
     let mut command = Command::new(program);
     command
-        .args(["read-packages", "--one", name])
+        .arg("read-packages")
+        .args(settings.is_full.then_some("--full"))
+        .args(["--one", name])
         .args([dir, out])
         .env("RAYON_NUM_THREADS", settings.threads.to_string())
         .stdout(Stdio::null())
@@ -347,14 +357,14 @@ fn one_line(text: &str) -> String {
 }
 
 /// The work of the process for one package: writes its rows and what came out to the folder.
-fn read_one(name: &str, dir: &Path, out: &Path) -> Result<(), XtaskError> {
+fn read_one(name: &str, dir: &Path, out: &Path, is_full: bool) -> Result<(), XtaskError> {
     let start = Instant::now();
     let read = read_and_store(dir);
     let ms = start.elapsed().as_millis() as u64;
     let mb = most_memory("self").unwrap_or(0);
     let state = match read {
         Ok((db, left_out)) => {
-            let rows = rows::write(&db, &left_out, dir, &rows_file(out, name))?;
+            let rows = rows::write(&db, &left_out, dir, &rows_file(out, name), is_full)?;
             State::Stored { rows }
         }
         Err(error) => State::Refused(one_line(&error)),
@@ -401,6 +411,7 @@ mod tests {
             seconds,
             memory,
             is_debug: true,
+            is_full: false,
         };
         let start = Instant::now();
         let end = watch(Command::new("sh").args(["-c", script]), &settings).expect("sh runs");

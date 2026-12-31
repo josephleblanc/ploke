@@ -1836,6 +1836,19 @@ fn is_var(ty: &Ty) -> bool {
         || matches!(ty, Ty::Item(_, args) | Ty::Outside { args, .. } if args.iter().any(is_const_var))
 }
 
+impl Ty {
+    /// Whether an unknown of the question is in it.
+    pub(in crate::resolve) fn has_vars(&self) -> bool {
+        self.any(&mut |part| {
+            let args = match part {
+                Ty::Assoc(of) => &of.of_trait.args[..],
+                _ => &[],
+            };
+            is_var(part) || args.iter().any(is_const_var)
+        })
+    }
+}
+
 pub(super) fn is_const_var(arg: &Arg) -> bool {
     matches!(arg, Arg::Const(Const::Var(_)))
 }
