@@ -573,7 +573,7 @@ impl<'a> Impls<'a> {
             if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
                 return Ok(Outcome::new(running, given_as(solver, inner)?));
             }
-            if self.has_index(solver, &of)? {
+            if self.has_index(solver, &of, at)? {
                 return self.index_of(solver, &of, at, is_written, running);
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
@@ -598,8 +598,8 @@ impl<'a> Impls<'a> {
         ))
     }
 
-    /// Whether this type can have some `Index`.
-    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<bool> {
+    /// Whether this type can have some `Index`. `at` only decides if that is in doubt.
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty, at: &Ty) -> Found<bool> {
         let any = TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
@@ -613,9 +613,22 @@ impl<'a> Impls<'a> {
             // The list of `std` says that it does not have all, and `INDEXED` has the rest.
             Choice::Maybe(doubts) => {
                 let mut doubts = doubts.iter();
-                !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
-                    || !self.own_fitting(solver, of, &any)?.is_empty()
+                let is_partial = doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)));
+                if !self.own_fitting(solver, of, &any)?.is_empty()
                     || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path))
+                {
+                    true
+                } else if is_partial {
+                    false
+                } else {
+                    // The impl in doubt would be for another index, and the code would not compile. A reference could still
+                    // become what that impl asks for.
+                    let exact = self.trait_for("ops::Index", Some(at), of);
+                    let mark = solver.mark();
+                    let choice = solver.choose(of, &exact)?;
+                    solver.undo(mark);
+                    matches!(at, Ty::Reference(..)) || !matches!(choice, Choice::No)
+                }
             }
         })
     }
