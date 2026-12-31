@@ -18,7 +18,9 @@ use std::time::{Duration, Instant};
 
 use itertools::Itertools;
 use ploke_db::Database;
+use ploke_transform::transform::CrateChange;
 use serde::{Deserialize, Serialize};
+use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_packages};
 
 use crate::XtaskError;
 use crate::compare_rustc::{failed, package_dir, registries};
@@ -26,7 +28,7 @@ use crate::compare_rustc::{failed, package_dir, registries};
 const USAGE: &str = "Usage: cargo run --release -p xtask -- read-packages [--out <folder>] [--against <earlier folder>]
     [--limit <seconds>] [--memory <MB>] [--jobs <count>] [--full] [<name-version or folder>...]
 or: cargo run --release -p xtask -- read-packages --compare <earlier folder> <later folder>
-Without packages, all in Cargo's registry folder are read. `--full` writes long values whole, not cut with a hash. Fails if a package was stored in the earlier run and is not now.";
+Without packages, all in Cargo's registry folder are read. The folder of a workspace stores all its members. `--full` writes long values whole, not cut with a hash. Fails if a package was stored in the earlier run and is not now.";
 
 /// The packages of a run, one in a line.
 const LIST: &str = "packages.jsonl";
@@ -380,15 +382,34 @@ fn read_one(name: &str, dir: &Path, out: &Path, is_full: bool) -> Result<(), Xta
     write_json(&answer, [&package])
 }
 
-/// As the app does it. Also tells what is left out of the package.
+/// As the app does it. Also tells what is left out of the package. Of a workspace, all members are stored together.
 fn read_and_store(dir: &Path) -> Result<(Database, Vec<String>), String> {
     let known = crate::std_record::known_packages().map_err(|e| e.to_string())?;
-    let mut output =
-        syn_parser::parse_crate_with_packages(dir, known).map_err(|e| e.to_string())?;
-    let graph = output.extract_merged_graph().ok_or("no graph")?;
-    let trees = output.extract_module_trees();
     let db = Database::init_with_schema().map_err(|e| e.to_string())?;
-    let change = db.store_crate(graph, &trees).map_err(|e| e.to_string())?;
+    let changes = if is_workspace(dir) {
+        let config = ParseWorkspaceConfig::default();
+        let parsed =
+            parse_workspace_with_packages(dir, &config, known).map_err(|e| e.to_string())?;
+        db.store_workspace(parsed).map_err(|e| e.to_string())?
+    } else {
+        let mut output =
+            syn_parser::parse_crate_with_packages(dir, known).map_err(|e| e.to_string())?;
+        let graph = output.extract_merged_graph().ok_or("no graph")?;
+        let trees = output.extract_module_trees();
+        vec![db.store_crate(graph, &trees).map_err(|e| e.to_string())?]
+    };
+    let left_out = changes.iter().flat_map(left_out_of).collect();
+    Ok((db, left_out))
+}
+
+/// Whether the folder has members and is no package itself.
+fn is_workspace(dir: &Path) -> bool {
+    let manifest = std::fs::read_to_string(dir.join("Cargo.toml")).ok();
+    let manifest = manifest.and_then(|text| toml::from_str::<toml::Table>(&text).ok());
+    manifest.is_some_and(|own| own.contains_key("workspace") && !own.contains_key("package"))
+}
+
+fn left_out_of(change: &CrateChange) -> Vec<String> {
     let targets = change.skipped_targets.iter();
     let targets =
         targets.map(|target| format!("target {}: {}", target.root.display(), target.error));
@@ -398,8 +419,7 @@ fn read_and_store(dir: &Path) -> Result<(Database, Vec<String>), String> {
     let files = files.map(|file| format!("file {}: {}", file.path.display(), file.error));
     let unused = change.unused_files.iter();
     let unused = unused.map(|file| format!("file {}: {}", file.path.display(), file.error));
-    let left_out = targets.chain(script).chain(files).chain(unused).collect();
-    Ok((db, left_out))
+    targets.chain(script).chain(files).chain(unused).collect()
 }
 
 #[cfg(test)]
