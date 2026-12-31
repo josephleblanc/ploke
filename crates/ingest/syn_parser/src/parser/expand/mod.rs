@@ -263,6 +263,8 @@ pub(crate) enum CallKind {
         path_start: usize,
         argument: Range<usize>,
         in_extern_block: bool,
+        /// See [`MacroCall::has_impl`].
+        has_impl: bool,
     },
     /// `#[name]` on an item.
     Attribute {

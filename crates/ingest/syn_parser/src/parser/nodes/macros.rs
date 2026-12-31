@@ -46,6 +46,8 @@ pub struct MacroCall {
     pub cfgs: Vec<String>,
     /// The call that made this one.
     pub outer: Option<MacroCallNodeId>,
+    /// Of a `name!(..)` among items: whether `impl` or another call stands in the brackets.
+    pub has_impl: bool,
     /// What the name means at this place, if ploke has read it.
     pub definition: Option<UsedMacro>,
     /// The package that has the definition, if it is another one, with the version that was read:

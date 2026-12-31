@@ -12,7 +12,7 @@ use std::{
 
 use super::{
     super::{
-        ImplDef, ImplKey, Impls, Member, OutsideLinks, WITHOUT_IMPLS, def_id,
+        ImplDef, ImplKey, Impls, Member, OutsideLinks, def_id,
         lower::{Asks, Place, internal, params_of, predicates_of},
         solve::swap,
         ty::{
@@ -294,11 +294,7 @@ impl<'i, 'a> Maker<'i, 'a> {
             // An attribute on an impl can change all of it.
             let calls = graph.macro_calls().iter().filter(|call| {
                 let mut in_impls = unread.in_impls.values();
-                // Nothing in `alloc` says where `assert` comes from: the compiler adds it.
-                let is_harmless = |name: &String| WITHOUT_IMPLS.contains(&&name[..]);
-                let is_harmless = self.is_std() && call.path.last().is_some_and(is_harmless);
-                !is_harmless
-                    && (unread.calls.contains(&call.id) || in_impls.any(|id| *id == call.id))
+                unread.calls.contains(&call.id) || in_impls.any(|id| *id == call.id)
             });
             known.unread.extend(calls.map(|call| call.path.join("::")));
             for node in graph.functions() {

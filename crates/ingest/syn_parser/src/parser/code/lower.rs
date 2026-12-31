@@ -41,7 +41,7 @@ pub(in crate::parser) struct Lowering<'a> {
 }
 
 /// Whether `impl` or a macro call stands in the tokens.
-fn can_have_impl(tokens: TokenStream) -> bool {
+pub(in crate::parser) fn can_have_impl(tokens: TokenStream) -> bool {
     let mut is_name = false;
     tokens.into_iter().any(|token| {
         let was_name = std::mem::replace(&mut is_name, matches!(token, TokenTree::Ident(_)));

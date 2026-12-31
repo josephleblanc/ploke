@@ -62,20 +62,6 @@ fn has_no_call(ty: &Ty) -> bool {
     }
 }
 
-/// Macros of `std` that can stand among items, and make no impl of a trait that the package can name. Those after the first
-/// three do so in the block of a `const _`.
-const WITHOUT_IMPLS: [&str; 9] = [
-    "thread_local",
-    "compile_error",
-    "global_asm",
-    "assert",
-    "assert_eq",
-    "assert_ne",
-    "debug_assert",
-    "panic",
-    "unreachable",
-];
-
 mod drops;
 mod given;
 mod handed;
@@ -763,11 +749,10 @@ impl<'a> Impls<'a> {
                     }
                 }
             };
+            // As in `in_code::can_make_impl`: no `name!` of `std` makes an impl that is not in its brackets.
             if let CallOutcome::Gap(CallGap::OtherPackage(_)) = call.outcome
-                && call
-                    .path
-                    .last()
-                    .is_some_and(|name| WITHOUT_IMPLS.contains(&&name[..]))
+                && matches!(call.place, CallPlace::Items(_))
+                && !call.has_impl
             {
                 continue;
             } else if items.contains(&owner.into()) {

@@ -935,7 +935,7 @@ impl Names {
     pub(super) fn fallback(&self, packages: &Packages, question: &Question) -> Option<Meant> {
         if let [name] = &question.path[..]
             && question.kind == NameKind::Bang
-            && STANDARD.contains(&plain(name))
+            && is_standard(plain(name))
         {
             return Some(match BuiltIn::from_name(plain(name)) {
                 Some(built_in) => Meant::BuiltIn(built_in),
