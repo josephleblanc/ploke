@@ -60,10 +60,11 @@ const READINGS: [Reading; 3] = [Reading::Alone, Reading::WithOthers, Reading::Al
 /// A package to be read, and how.
 pub(super) type Needed = (Number, Reading);
 
-/// A file that is there and cannot be read.
+/// A file that cannot be read, or is missing.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct UnreadFile {
     pub path: PathBuf,
+    /// For [`Lost::StdTypes`] whole sentences, with what to do about it.
     pub error: String,
     pub lost: Lost,
 }

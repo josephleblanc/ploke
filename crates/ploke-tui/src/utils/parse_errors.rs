@@ -55,19 +55,17 @@ pub fn making_std(version: &StdVersion) -> AppEvent {
 
 /// Without the name of the crate, so that it is the same for all crates of a workspace.
 fn format_unread_file(file: &UnreadFile) -> String {
-    let lost = match file.lost {
-        Lost::Packages => {
-            "ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing."
-        }
-        Lost::StdTypes => {
-            "ploke knows only a part of the standard library, and more calls stay open."
-        }
-    };
-    format!(
-        "Cannot read {path}: {error}\nUntil this is solved, {lost}",
-        path = file.path.display(),
-        error = file.error.trim_end(),
-    )
+    let UnreadFile { path, error, lost } = file;
+    let (path, error) = (path.display(), error.trim_end());
+    match lost {
+        Lost::Packages => format!(
+            "Cannot read {path}: {error}\nUntil this is solved, ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing."
+        ),
+        // What to do comes first: the screen cuts a long message at its end.
+        Lost::StdTypes => format!(
+            "{error}\n{path}\nUntil then ploke knows only a part of the standard library, and more calls stay open."
+        ),
+    }
 }
 
 fn format_unused_file(file: &UnparsedFile) -> String {
@@ -304,7 +302,10 @@ mod lost;
             parse_and_store_crate(&db, &known, folder.path()).expect("the package is read");
         let (_, change) = stored.packages.pop().expect("the package");
         let messages = format_left_out(&change.expect("the package is stored"));
-        let start = format!("Cannot read {}: it is damaged", file.display());
+        let start = format!(
+            "This record of the standard library is damaged. Delete it, and ploke makes it again.\n{}\n",
+            file.display()
+        );
         assert_eq!(messages.len(), 1, "{messages:#?}");
         assert!(messages[0].starts_with(&start), "{}", messages[0]);
         assert!(messages[0].contains("only a part of the standard library"));

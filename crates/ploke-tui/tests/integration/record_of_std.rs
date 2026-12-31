@@ -145,7 +145,9 @@ async fn missing_source_is_told_once_and_found_when_it_comes() {
     let told = ploke.told();
     assert_eq!(told.len(), 1, "{told:#?}");
     let command = "`rustup component add rust-src --toolchain stable-small`";
-    assert!(told[0].contains(command), "{}", told[0]);
+    // The screen shows 220 characters of it.
+    let shown: String = told[0].chars().take(200).collect();
+    assert!(shown.contains(command), "{}", told[0]);
     assert!(told[0].contains("more calls stay open"), "{}", told[0]);
     assert!(ploke.is_current());
     assert!(!machine.cache().exists());
@@ -183,7 +185,7 @@ async fn a_package_is_read_again_when_its_record_goes() {
     assert_eq!(told.len(), 1, "{told:#?}");
     let path = machine.record().display().to_string();
     assert!(
-        told[0].contains(&path) && told[0].contains("You can delete it"),
+        told[0].contains(&path) && told[0].contains("Delete it, and ploke makes it again"),
         "{}",
         told[0]
     );

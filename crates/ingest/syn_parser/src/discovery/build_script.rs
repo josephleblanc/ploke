@@ -611,11 +611,16 @@ pub(crate) fn standard_of(workspace: &Path, target: &str) -> Result<StdVersion, 
     let folders = folders.map_err(|error| unread(workspace.to_path_buf(), error.to_string()))?;
     let file = folders.build.join(RUSTC_INFO);
     let said = folders.compiler().ok_or_else(|| {
-        let error = "it does not say with which Rust the project is built. Any build of the project writes it, such as `cargo check`";
+        let error = "Nothing says with which Rust this project is built. Any build of it does, such as `cargo check`.";
         unread(file.clone(), error.to_string())
     })?;
     // A rustc that somebody has built by hand can have no commit.
-    StdVersion::of_text(&said, Some(target)).map_err(|error| unread(file, error.to_string()))
+    StdVersion::of_text(&said, Some(target)).map_err(|error| {
+        unread(
+            file,
+            format!("The last build does not name its Rust: {error}"),
+        )
+    })
 }
 
 /// What `rustc --version` printed for the last build in `workspace`, without the `rustc` in front.

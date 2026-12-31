@@ -106,7 +106,7 @@ impl StdMaker {
         };
         let toolchain = self.toolchains.find(version).ok_or_else(|| {
             let error = format!(
-                "the last build of the project was with Rust {release} (commit {commit}), and that toolchain is not installed"
+                "The last build of the project was with Rust {release} (commit {commit}), and that toolchain is not installed."
             );
             unread(self.toolchains.folder(), error)
         })?;
@@ -117,12 +117,15 @@ impl StdMaker {
         }
         let how = match &toolchain.name {
             Some(name) => {
-                format!("This installs it: `rustup component add rust-src --toolchain {name}`")
+                format!("Install it with `rustup component add rust-src --toolchain {name}`.")
             }
-            None => "It is the component `rust-src` of the toolchain, which has to be installed in the same way as `rustc`".to_string(),
+            None => {
+                "It is the component `rust-src`, and comes from where `rustc` was installed from."
+                    .to_string()
+            }
         };
         let error =
-            format!("the source of the standard library of Rust {release} is not there. {how}");
+            format!("The source of the standard library of Rust {release} is missing. {how}");
         Err(unread(source, error))
     }
 
@@ -149,7 +152,7 @@ impl StdMaker {
         let failed = |error: String| UnreadFile {
             path: version.file_in(folder),
             error: format!(
-                "it could not be made. ploke tries it again when it is started the next time.\n{error}"
+                "The record of the standard library could not be made. ploke tries it again at its next start.\n{error}"
             ),
             lost: Lost::StdTypes,
         };
@@ -363,7 +366,7 @@ mod tests {
             let error = records.get(&machine.version).expect_err("no source");
             assert_eq!(
                 error.error,
-                "the source of the standard library of Rust 1.101.0 is not there. This installs it: `rustup component add rust-src --toolchain stable-small`"
+                "The source of the standard library of Rust 1.101.0 is missing. Install it with `rustup component add rust-src --toolchain stable-small`."
             );
             assert_eq!(
                 (error.path, error.lost),
@@ -403,7 +406,7 @@ mod tests {
         for (script, reason) in [
             ("echo 'no space left' >&2; exit 1", "\nno space left"),
             ("kill -9 $$", "(signal: 9"),
-            ("exit 0", "it is not there after it was made"),
+            ("exit 0", "is not there after it was made"),
         ] {
             let machine = Machine::new();
             let records = machine.records(script);

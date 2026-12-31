@@ -90,13 +90,17 @@ impl StdRecords {
             lost: Lost::StdTypes,
         };
         let maker = self.maker.as_ref();
-        let maker = maker.ok_or_else(|| missing("it is not there, and this program makes none"))?;
+        let maker = maker.ok_or_else(|| {
+            missing("There is no record of the standard library, and this program makes none.")
+        })?;
         // If something has to be installed first, the next scan sees it.
         let installed = maker.installed(version)?;
         let made = maker.make(&self.folder, version, installed);
         let made = made.and_then(|()| {
             let used = self.load(version)?;
-            used.ok_or_else(|| missing("it is not there after it was made"))
+            used.ok_or_else(|| {
+                missing("The record of the standard library is not there after it was made.")
+            })
         });
         made.inspect_err(|error| {
             failed.insert(version.clone(), error.clone());
@@ -169,7 +173,7 @@ impl StdRecords {
             }
             Ok(Err(Unfit::Missing)) => Ok(None),
             Ok(Err(Unfit::Other(path))) => {
-                let error = "it is damaged, or is not what its name says. You can delete it: then ploke makes it again";
+                let error = "This record of the standard library is damaged. Delete it, and ploke makes it again.";
                 Err(unread(path, error.to_string()))
             }
             Err(error) => Err(unread(self.folder.clone(), error.to_string())),
