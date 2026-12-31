@@ -1366,7 +1366,7 @@ impl<'a> Impls<'a> {
             | Ty::Var(_)
             | Ty::Assoc(_) => Some(own),
             // It can be the name of a type in another member.
-            Ty::Outside { .. } => self.in_code.has_members().then_some(own),
+            Ty::Outside { path, .. } => self.in_code.can_be_member(path).then_some(own),
             // `self: Rc<Self>`
             Ty::Item(TypeKey::Std(_), args) => match args.first() {
                 Some(Arg::Type(inner)) => self.ours_in(inner),

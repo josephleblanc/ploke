@@ -727,7 +727,7 @@ impl<'a> Impls<'a> {
         match ty {
             Ty::Open(id) => Doubt::Type(*id),
             Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
-            // The list has `fmt::Result` as a type of its own
+            // The list does not say of each type what it can do
             Ty::Item(TypeKey::Std(id), _) if !known.is_whole() => {
                 Doubt::Partial(known.type_of(*id).shown())
             }

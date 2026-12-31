@@ -374,6 +374,9 @@ const TEXT: &str = \"text\";
 impl fmt::Display for Buffer<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { let shown = TEXT.fmt(f); shown }
 }
+fn small<T: Into<f32>>(x: T) -> T { x }
+fn large<T: Into<f64>>(x: T) -> T { x }
+fn floats() { let a = small(0.5); let b = large(0.5); let c = 0.5; let d = small(c); let e = [small(0.5), 0.5]; }
 fn numbers(n: u64) { let tried = usize::try_from(n); let small = [1u64].iter().map(|n| usize::try_from(*n).ok()); }
 ";
 
@@ -433,6 +436,12 @@ fn names_in_code_have_the_types_of_the_record() {
         "own: &[std::mem::MaybeUninit<u8>]",
         "part: &[std::mem::MaybeUninit<u8>]",
         "shown: std::result::Result<(), std::fmt::Error>",
+        // `calculate_fallback_to_f32`, `rustc_hir_typeck/src/fallback.rs`
+        "a: f32",
+        "b: f64",
+        "c: f32",
+        "d: f32",
+        "e: [f32; 2]",
         "tried: std::result::Result<usize, std::num::TryFromIntError>",
         "n: [Closure]",
         "small: [Closure]",

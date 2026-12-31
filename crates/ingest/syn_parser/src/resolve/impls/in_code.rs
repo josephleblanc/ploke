@@ -284,9 +284,10 @@ impl InCode {
         self.packages
     }
 
-    /// Whether a name in the code can be that of a package that is known here.
-    pub(super) fn has_members(&self) -> bool {
-        self.packages > 1
+    /// Whether this path into another package can lead to an item of a member that is known here. One into the standard
+    /// library cannot: that depends on no other package.
+    pub(super) fn can_be_member(&self, path: &[String]) -> bool {
+        self.packages > 1 && !matches!(&path[0][..], "std" | "core" | "alloc")
     }
 
     /// Why there can be any impl in this package.
@@ -336,8 +337,8 @@ impl InCode {
             (Ty::Open(_) | Ty::Var(_) | Ty::Assoc(_) | Ty::Param(_) | Ty::Opaque(..), _)
             | (_, Ty::Open(_) | Ty::Var(_) | Ty::Assoc(_)) => true,
             (Ty::Item(own, args), Ty::Item(other, others)) => own == other && all(args, others),
-            (Ty::Outside { .. }, Ty::Item(TypeKey::Own(_), _))
-            | (Ty::Item(TypeKey::Own(_), _), Ty::Outside { .. }) => self.has_members(),
+            (Ty::Outside { path, .. }, Ty::Item(TypeKey::Own(_), _))
+            | (Ty::Item(TypeKey::Own(_), _), Ty::Outside { path, .. }) => self.can_be_member(path),
             // An impl for `Lamp` is none for `T`.
             (_, Ty::Param(_) | Ty::Opaque(..)) => false,
             (Ty::Outside { .. }, _) | (_, Ty::Outside { .. }) => true,
@@ -455,7 +456,6 @@ impl<'a> Impls<'a> {
 
     /// Whether the header can name the trait `asked`, and if that is one of `std`, whether the impl has its items.
     fn can_be_trait(&self, hidden: &Hidden, header: &Option<TraitRef>, asked: &TraitKey) -> bool {
-        let has_members = self.in_code.has_members();
         match (header.as_ref().map(|header| &header.key), asked) {
             (None | Some(TraitKey::Outside { .. } | TraitKey::Unnamed(_)), TraitKey::Std(id)) => {
                 let of = self.links.known.trait_of(*id);
@@ -463,9 +463,9 @@ impl<'a> Impls<'a> {
                 of.can_be_of(&names, hidden.has_unread)
             }
             (None, _) => true,
-            (Some(TraitKey::Outside { .. }), TraitKey::Own(_))
-            | (Some(TraitKey::Own(_)), TraitKey::Outside { .. })
-                if has_members =>
+            (Some(TraitKey::Outside { path }), TraitKey::Own(_))
+            | (Some(TraitKey::Own(_)), TraitKey::Outside { path })
+                if self.in_code.can_be_member(path) =>
             {
                 true
             }

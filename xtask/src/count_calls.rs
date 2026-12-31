@@ -270,10 +270,16 @@ fn count_stored(
             }
         };
         for one in uses {
-            let group = match (one.kind, &one.target) {
-                (UseKind::Call, _) => CALLS,
-                (UseKind::Value, target) if functions.contains(target) => VALUES,
-                _ => continue,
+            let group = match one.kind {
+                UseKind::Call | UseKind::MethodCall => CALLS,
+                UseKind::Value if functions.contains(&one.target) => VALUES,
+                UseKind::Value
+                | UseKind::Literal
+                | UseKind::Pattern
+                | UseKind::MacroCall
+                | UseKind::Operator
+                | UseKind::Type
+                | UseKind::Impl => continue,
             };
             let found = match (one.how, &one.target) {
                 (Meant::AnyImpl, _) => (Outcome::OneOf, "of each impl of a trait"),
@@ -288,10 +294,11 @@ fn count_stored(
                     macros += gap.places.len();
                     continue;
                 }
+                (
+                    Some(UseKind::Call | UseKind::MethodCall),
+                    Cause::Outside(LinkGap::NotLoaded(_)),
+                ) => (Outcome::Outside, "other packages"),
                 (Some(UseKind::MethodCall), _) => (Outcome::Unknown, "`x.name()`"),
-                (Some(UseKind::Call), Cause::Outside(LinkGap::NotLoaded(_))) => {
-                    (Outcome::Outside, "other packages")
-                }
                 (Some(UseKind::Call), Cause::Inside(cause, _)) => {
                     (Outcome::Unknown, cause.as_str())
                 }
@@ -304,7 +311,18 @@ fn count_stored(
                 (Some(UseKind::Call), Cause::OldTypes(_)) => {
                     (Outcome::Unknown, "of types that have changed since")
                 }
-                _ => continue,
+                (
+                    None
+                    | Some(
+                        UseKind::Value
+                        | UseKind::Literal
+                        | UseKind::Pattern
+                        | UseKind::Operator
+                        | UseKind::Type
+                        | UseKind::Impl,
+                    ),
+                    _,
+                ) => continue,
             };
             add(CALLS, &gap.places, found);
         }

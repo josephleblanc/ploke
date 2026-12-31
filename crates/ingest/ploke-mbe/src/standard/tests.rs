@@ -129,7 +129,7 @@ fn a_format_text_says_what_runs() {
     let made_text = |argument| plain(&made(StandardCrate::Core, "format_args", argument));
     assert_eq!(
         made_text(r#""{}{:?}", a, b.c"#),
-        r#"crate::fmt::Arguments::new("{}{:?}",&[crate::fmt::rt::Argument::new_display(&(a)),crate::fmt::rt::Argument::new_debug(&(b.c))])"#
+        r#"crate::fmt::Arguments::new(b"{}{:?}",&[crate::fmt::rt::Argument::new_display(&(a)),crate::fmt::rt::Argument::new_debug(&(b.c))])"#
     );
     assert_eq!(
         made_text(r#""plain""#),

@@ -202,8 +202,14 @@ pub(super) fn arguments(
     let context = literal.get(0).map_or(Context::ROOT, |token| token.context);
     let own = fresh(context);
 
+    // `Arguments::new` takes bytes (`expand_format_args` in `rustc_ast_lowering/src/format.rs`). There they are a code for the
+    // whole text, and here the text itself, which nobody reads.
+    let text = match values.is_empty() {
+        true => format!("{text:?}"),
+        false => format!("b\"{}\"", text.as_bytes().escape_ascii()),
+    };
     let mut made = Writer::default();
-    made.word(TokenKind::Literal, &format!("{text:?}"));
+    made.word(TokenKind::Literal, &text);
     let sign = TokenKind::Punct { joint: false };
     made.word(sign, ";");
     let write_value = |made: &mut Writer, value: &Value| match value {

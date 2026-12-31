@@ -492,6 +492,7 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             }
             Expr::Field { of, .. } | Expr::Ref { of, .. } => self.expr(*of),
             Expr::Assign { to, value } => {
+                self.taken_apart(*to)?;
                 self.expr(*to)?;
                 self.expr(*value)
             }
@@ -519,6 +520,28 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
             Expr::Macro(call) => self.macro_call(*call),
             // The last is in `Code::unread`.
             Expr::Literal(_) | Expr::Continue { .. } | Expr::Underscore | Expr::Unread => Ok(()),
+        }
+    }
+
+    /// `Pair(a, b) = pair;` takes a `Pair` apart, as a pattern does.
+    fn taken_apart(&mut self, to: ExprId) -> Done {
+        match &self.code[to] {
+            Expr::Tuple(parts) | Expr::Array(parts) => self.all(parts, Self::taken_apart),
+            Expr::Struct { fields, .. } => {
+                self.all(fields, |walk, (_, part)| walk.taken_apart(part))
+            }
+            Expr::Call(call) => {
+                let call = &self.code[*call];
+                if let Expr::Path(path) = &self.code[call.callee]
+                    && let Meaning::Leads(leads) =
+                        self.scope.meaning(*path, UseKind::Pattern, Namespace::Value)?
+                {
+                    let own = self.scope.constructor(*path, &leads, Namespace::Value)?;
+                    self.meant.constructors.insert(*path, own);
+                }
+                self.all(&call.args, Self::taken_apart)
+            }
+            _ => Ok(()),
         }
     }
 

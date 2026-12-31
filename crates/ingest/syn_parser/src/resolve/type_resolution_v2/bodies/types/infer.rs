@@ -136,22 +136,30 @@ pub(super) struct Question {
     numbers: Vec<Option<u32>>,
 }
 
-/// The type of a value that comes from one of several places.
-#[derive(Default)]
+/// The type of a value that comes from one of several places (`CoerceMany` in `rustc_hir_typeck/src/coercion.rs`).
+#[derive(Clone, Copy)]
 pub(super) struct Joined {
-    /// What each of them is converted to, if the place says it.
-    wanted: Option<TyAt>,
+    /// What the first one is converted to.
+    place: TyAt,
+    /// Whether the code around says what the place is. Then each of them is converted to that.
+    is_given: bool,
+    /// What all of them are so far.
     found: Option<TyAt>,
-    pub(super) count: usize,
+    count: usize,
 }
 
 impl Joined {
-    pub(super) fn new(wanted: Option<TyAt>) -> Self {
-        Self {
-            wanted,
-            ..Self::default()
-        }
+    pub(super) fn place(&self) -> TyAt {
+        self.place
     }
+
+    pub(super) fn count(&self) -> usize {
+        self.count
+    }
+}
+
+fn doubt_if_same() -> TypeGap {
+    TypeGap::Doubt("whether two types are the same".to_string())
 }
 
 fn number_of(ty: &Ty) -> Option<u32> {
@@ -475,7 +483,7 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     fn withhold_both(&mut self, a: TyAt, b: TyAt) {
-        let gap = TypeGap::Doubt("whether two types are the same".to_string());
+        let gap = doubt_if_same();
         self.withhold(a, &gap);
         self.withhold(b, &gap);
     }
@@ -489,7 +497,8 @@ impl<'a> Typing<'_, 'a, '_> {
         }
     }
 
-    /// What `types` are if `ty` is an `around`. Nothing is learned from it. `None` if it cannot be that.
+    /// What `types` are if `ty` is an `around`. Nothing is learned from it. `None` if it cannot be that. If nobody can tell,
+    /// rustc can have chosen by it, so what is open in `ty` is withheld.
     pub(super) fn tried(&mut self, ty: TyAt, around: TyAt, types: &[TyAt]) -> Option<Vec<TyAt>> {
         assert!(
             self.unknowns.before.is_none(),
@@ -499,15 +508,18 @@ impl<'a> Typing<'_, 'a, '_> {
         let same = self.unify(ty, around);
         let types = types.iter().map(|ty| self.deep(*ty)).collect();
         self.go_back();
+        if same == Same::Maybe {
+            self.withhold(ty, &doubt_if_same());
+        }
         (same == Same::Yes).then_some(types)
     }
 
     /// `found`, but with the unknowns of `ty` where it has only other ones for them (`only_keep_structural_changes`,
-    /// `rustc_hir_typeck/src/fn_ctxt/checks.rs`).
+    /// `rustc_hir_typeck/src/fn_ctxt/checks.rs`). A withheld one stays, since rustc can have a type there.
     pub(super) fn changed(&mut self, ty: TyAt, found: TyAt) -> TyAt {
         let ty = self.head(ty);
-        if ty == found {
-            return ty;
+        if ty == found || self.is_withheld(found) {
+            return found;
         }
         if let (Some(own), Some(other)) = (self.open_kind(ty), self.open_kind(found)) {
             return match own == other {
@@ -696,6 +708,11 @@ impl<'a> Typing<'_, 'a, '_> {
                 return Same::No;
             }
         }
+        // What can say the one that is withheld can say each part of it (R1).
+        if self.unknowns.all[number as usize].state == State::Withheld {
+            let gap = self.unknowns.all[number as usize].gap.clone();
+            self.withhold(ty, &gap);
+        }
         self.set(number, Part::Type(ty));
         Same::Yes
     }
@@ -710,13 +727,25 @@ impl<'a> Typing<'_, 'a, '_> {
             self.unknowns.never.push(number);
         }
         if self.convert(from, to)? == Same::No {
-            match self.is_convertible(from) {
-                // Such as a conversion that is not read yet.
-                true => self.withhold_both(from, to),
-                false => self.fault(from, to),
-            }
+            self.not_converted(from, to);
         }
         Ok(())
+    }
+
+    /// No conversion makes a `to` of a `from`, and the code compiles (R13).
+    fn not_converted(&mut self, from: TyAt, to: TyAt) {
+        let is_read = match (self.kind(from), self.kind(to)) {
+            // `Rc<Lamp>` to `Rc<dyn Shape>`, if nobody has read what `std` says of an `Rc`.
+            (Kind::Item(own), Kind::Item(other)) if own == other => {
+                let from = self.tree(from);
+                self.impls.knows_conversions(&from)
+            }
+            _ => true,
+        };
+        match is_read {
+            true => self.fault(from, to),
+            false => self.withhold_both(from, to),
+        }
     }
 
     /// Whether what the type is itself allows a conversion to another one.
@@ -745,6 +774,11 @@ impl<'a> Typing<'_, 'a, '_> {
             _ => {}
         }
         match (self.table.kind(from), self.table.kind(to)) {
+            // `&mut` to `&` and `*mut` to `*const`, and never the other way (`coerce_mutbls`).
+            (
+                Kind::Reference(false) | Kind::Pointer(false),
+                Kind::Reference(true) | Kind::Pointer(true),
+            ) => Ok(Same::No),
             (Kind::Reference(_), Kind::Reference(_)) => self.convert_inner(from, to, true),
             (Kind::Reference(_) | Kind::Pointer(_), Kind::Pointer(_)) => {
                 self.convert_inner(from, to, false)
@@ -794,6 +828,10 @@ impl<'a> Typing<'_, 'a, '_> {
             return Ok(Some(self.unclear(wanted, own)));
         }
         match (self.table.kind(own), self.table.kind(wanted)) {
+            (
+                Kind::Reference(false) | Kind::Pointer(false),
+                Kind::Reference(true) | Kind::Pointer(true),
+            ) => Ok(Some(Same::No)),
             (Kind::Reference(_) | Kind::Pointer(_), Kind::Reference(_) | Kind::Pointer(_)) => {
                 self.unsize(self.inner(own), self.inner(wanted))
             }
@@ -933,8 +971,8 @@ impl<'a> Typing<'_, 'a, '_> {
     }
 
     /// Whether a value can have this type, as far as it says so: not `str`, `[u8]`, `dyn Shape` or a struct that ends in one
-    /// (`Expectation::rvalue_hint`, `rustc_hir_typeck/src/expectation.rs`). Also not if ploke does not know the end.
-    pub(super) fn has_size(&mut self, ty: TyAt) -> Found<bool> {
+    /// (`Expectation::rvalue_hint`, `rustc_hir_typeck/src/expectation.rs`). `None` if ploke does not know the end.
+    pub(super) fn has_size(&mut self, ty: TyAt) -> Found<Option<bool>> {
         let mut ty = self.head(ty);
         let mut seen = Vec::new();
         // In the list of `std` in ploke, what a `Vec` holds stands for a field of it. Such a type can lead to itself, and what is
@@ -942,12 +980,13 @@ impl<'a> Typing<'_, 'a, '_> {
         while !seen.contains(&ty) && seen.len() < MAX_INSIDE {
             seen.push(ty);
             let next = match self.kind(ty) {
-                Kind::Slice | Kind::Builtin("str") => return Ok(false),
-                Kind::Unknown(_) if self.is_withheld(ty) => return Ok(false),
+                Kind::Slice | Kind::Builtin("str") => return Ok(Some(false)),
+                Kind::Unknown(_) if self.is_withheld(ty) => return Ok(None),
                 Kind::Other(rest) => {
-                    let is_vague = |ty: &Ty| matches!(ty, Ty::Outside { .. } | Ty::Open(_));
-                    let rest = self.table.rest(rest);
-                    return Ok(!matches!(rest, Ty::Object(_)) && !is_vague(rest));
+                    return Ok(match self.table.rest(rest) {
+                        Ty::Outside { .. } | Ty::Open(_) => None,
+                        rest => Some(!matches!(rest, Ty::Object(_))),
+                    });
                 }
                 Kind::Tuple => self.table.types(ty).last(),
                 Kind::Item(_) => {
@@ -959,10 +998,10 @@ impl<'a> Typing<'_, 'a, '_> {
             };
             match next {
                 Some(next) => ty = self.head(next),
-                None => return Ok(true),
+                None => return Ok(Some(true)),
             }
         }
-        Ok(seen.len() < MAX_INSIDE)
+        Ok((seen.len() < MAX_INSIDE).then_some(true))
     }
 
     fn is_object(&self, ty: TyAt) -> bool {
@@ -972,19 +1011,27 @@ impl<'a> Typing<'_, 'a, '_> {
         }
     }
 
-    /// One more of the values of which one is taken (`CoerceMany` in rustc).
+    /// The place of several values, of the type `given` if the code around says one.
+    pub(super) fn place_of(&mut self, given: Option<TyAt>) -> Joined {
+        let place = given.unwrap_or_else(|| self.open());
+        Joined {
+            place,
+            is_given: !self.is_open(place),
+            found: None,
+            count: 0,
+        }
+    }
+
+    /// One more of them. The first one says what the place is if nothing did before. If a later one cannot become what
+    /// there is, all the earlier ones become what it is (`FnCtxt::try_find_coercion_lub`).
     pub(super) fn join(&mut self, all: &mut Joined, ty: TyAt) -> Found<()> {
         all.count += 1;
-        if let Some(wanted) = all.wanted {
-            return self.coerce(ty, wanted);
-        }
-        let ty = self.known(ty)?;
-        if ty == self.basic.never {
-            return Ok(());
-        }
-        let Some(found) = all.found else {
-            all.found = Some(ty);
-            return Ok(());
+        let found = match all.found {
+            Some(found) if !all.is_given => found,
+            _ => {
+                all.found = Some(all.place);
+                return self.coerce(ty, all.place);
+            }
         };
         all.found = Some(match self.convert(ty, found)? {
             Same::Yes => found,
@@ -993,7 +1040,7 @@ impl<'a> Typing<'_, 'a, '_> {
                 Same::Yes => ty,
                 Same::Maybe => self.either(ty, found),
                 Same::No => {
-                    self.withhold_both(ty, found);
+                    self.not_converted(ty, found);
                     self.hole(TypeGap::Join)
                 }
             },
@@ -1010,11 +1057,8 @@ impl<'a> Typing<'_, 'a, '_> {
         }
     }
 
-    pub(super) fn joined(&mut self, all: Joined) -> TyAt {
-        if let Some(ty) = all.wanted.or(all.found) {
-            return ty;
-        }
-        self.never_comes()
+    pub(super) fn joined(&self, all: Joined) -> TyAt {
+        all.found.unwrap_or(all.place)
     }
 
     /// The type of a value that never comes: later code or the edition says it (R7).
@@ -1137,26 +1181,7 @@ impl<'a> Typing<'_, 'a, '_> {
             }));
         }
         let goal = self.with_known(&goal);
-        let question = RefCell::new(Question::default());
-        let all = &self.unknowns.all;
-        let own = goal.put_in(&|hole| {
-            let (number, is_const) = match hole {
-                Hole::Type(ty) => (number_of(ty)?, false),
-                Hole::Const(Const::Var(number)) => (*number, true),
-                Hole::Const(_) => return None,
-            };
-            let own = &all[number as usize];
-            // What is withheld gets no number, so that nothing is chosen because of it.
-            if own.state != State::Open {
-                return is_const.then(|| Arg::Const(Const::Written("_".to_string())));
-            }
-            let at = question.borrow_mut().number(number, own.kind);
-            Some(match is_const {
-                true => Arg::Const(Const::Var(at)),
-                false => Arg::Type(Ty::Var(at)),
-            })
-        });
-        let mut question = question.into_inner();
+        let (own, mut question) = self.numbered_goal(&goal);
         let is_value = |of: &Goal| match of {
             Goal::Equal(_, ty) => number_of(ty).is_some(),
             _ => false,
@@ -1228,6 +1253,64 @@ impl<'a> Typing<'_, 'a, '_> {
             asked: asked + 1,
             is_sure,
         }))
+    }
+
+    /// The goal as a question, and its unknowns.
+    fn numbered_goal(&self, goal: &Goal) -> (Goal, Question) {
+        let question = RefCell::new(Question::default());
+        let all = &self.unknowns.all;
+        let own = goal.put_in(&|hole| {
+            let (number, is_const) = match hole {
+                Hole::Type(ty) => (number_of(ty)?, false),
+                Hole::Const(Const::Var(number)) => (*number, true),
+                Hole::Const(_) => return None,
+            };
+            let own = &all[number as usize];
+            // What is withheld gets no number, so that nothing is chosen because of it.
+            if own.state != State::Open {
+                return is_const.then(|| Arg::Const(Const::Written("_".to_string())));
+            }
+            let at = question.borrow_mut().number(number, own.kind);
+            Some(match is_const {
+                true => Arg::Const(Const::Var(at)),
+                false => Arg::Type(Ty::Var(at)),
+            })
+        });
+        (own, question.into_inner())
+    }
+
+    /// Whether a goal that waits says that the unknown is no `ty`. Nothing is learned from it.
+    fn is_refused(&mut self, number: u32, ty: TyAt) -> Found<bool> {
+        assert!(
+            self.unknowns.before.is_none(),
+            "one thing is tried at a time"
+        );
+        let waiting = std::mem::take(&mut self.unknowns.waiting);
+        let has_news = self.unknowns.has_news;
+        self.unknowns.before = Some(Vec::new());
+        let mut asked = Vec::new();
+        for own in &waiting {
+            let goal = self.with_known(&own.goal);
+            if self.unknowns_of(&goal).contains(&number) {
+                asked.push((own.site.clone(), own.goal.clone()));
+            }
+        }
+        self.set(number, Part::Type(ty));
+        let mut found = Ok(false);
+        for (site, goal) in asked {
+            let goal = self.with_known(&goal);
+            let (own, question) = self.numbered_goal(&goal);
+            found = self
+                .impls
+                .ask(&site, &own, &question.vars)
+                .map(|reply| matches!(reply.holds, Holds::No));
+            if !matches!(found, Ok(false)) {
+                break;
+            }
+        }
+        self.go_back();
+        (self.unknowns.waiting, self.unknowns.has_news) = (waiting, has_news);
+        found
     }
 
     fn unknowns_of(&self, goal: &Goal) -> Vec<u32> {
@@ -1451,8 +1534,14 @@ impl<'a> Typing<'_, 'a, '_> {
 
     // ---- The end ----
 
-    /// No number in a goal that waits for something else is chosen (R6).
+    /// No number in a goal that waits for something else is chosen (R6). Such a goal can say each unknown in it, and so
+    /// what another goal waits for.
     fn withhold_numbers(&mut self) {
+        while self.withhold_waiting() {}
+    }
+
+    /// Says whether something new is withheld.
+    fn withhold_waiting(&mut self) -> bool {
         let mut stopped = Vec::new();
         let waiting = std::mem::take(&mut self.unknowns.waiting);
         for own in &waiting {
@@ -1474,14 +1563,14 @@ impl<'a> Typing<'_, 'a, '_> {
             }
         }
         self.unknowns.waiting = waiting;
+        let mut has_new = false;
         for (all, gap) in stopped {
             for number in all {
-                let kind = self.unknowns.all[number as usize].kind;
-                if matches!(kind, VarKind::Int | VarKind::Float) {
-                    self.withhold_one(number, &gap);
-                }
+                has_new |= self.unknowns.all[number as usize].state == State::Open;
+                self.withhold_one(number, &gap);
             }
         }
+        has_new
     }
 
     /// Nothing more comes for the unknowns of this code.
@@ -1496,13 +1585,18 @@ impl<'a> Typing<'_, 'a, '_> {
         while let Some(own) = self.unknowns.all.get(next) {
             let number = next;
             next += 1;
-            let name = match own.kind {
-                VarKind::Int => "i32",
-                VarKind::Float => "f64",
+            let (state, name) = match own.kind {
+                VarKind::Int => (own.state, "i32"),
+                VarKind::Float => (own.state, "f64"),
                 VarKind::Any | VarKind::Const => continue,
             };
-            if own.state == State::Open {
-                let ty = self.table.builtin(name);
+            if state == State::Open {
+                let mut ty = self.table.builtin(name);
+                // For `f32: From<_>` rustc takes `f32` (`calculate_fallback_to_f32`, `rustc_hir_typeck/src/fallback.rs`). There
+                // are only these two, so it is the same to see that it cannot be the other one.
+                if name == "f64" && self.is_refused(number as u32, ty)? {
+                    ty = self.table.builtin("f32");
+                }
                 self.rule = Rule::Number;
                 self.set(number as u32, Part::Type(ty));
                 self.settle()?;

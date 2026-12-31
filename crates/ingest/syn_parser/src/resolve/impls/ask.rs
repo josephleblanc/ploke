@@ -113,6 +113,11 @@ impl<'a> Impls<'a> {
         }
     }
 
+    /// Whether everything is read that says what [`Self::can_be_converted`] of it.
+    pub fn knows_conversions(&self, ty: &Ty) -> bool {
+        !matches!(ty, Ty::Item(TypeKey::Std(_), _)) || self.links.known.is_whole()
+    }
+
     /// Whether a conversion of `ty` converts its first argument as it is, as for a `Pin<P>`, and not what that is behind a
     /// pointer, as for a `Box<T>`.
     pub fn is_around_pointer(&self, ty: &Ty) -> bool {

@@ -135,6 +135,11 @@ fn check_in(before: &str, body: &str) {
         .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
         .arg("--out-dir")
         .args([dir.path(), &file])
+        .envs(
+            judged
+                .contains("#![feature")
+                .then_some(("RUSTC_BOOTSTRAP", "1")),
+        )
         .output()
         .expect("rustc runs");
     let errors = String::from_utf8_lossy(&output.stderr);
@@ -1533,4 +1538,260 @@ fn what_an_item_under_an_attribute_macro_says_is_open() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What `impl !Walk for Row<T>` asks of an unknown `T` is no reason to wait: `row.end()` is not that of `Walk`.
+#[test]
+fn a_negative_impl_does_not_count_for_an_open_type() {
+    check_in(
+        "\
+#![feature(negative_impls)]
+trait Walk { fn end(self) -> u8 where Self: Sized { 1 } }
+struct Row<T>(Vec<T>);
+impl<T> !Walk for Row<T> {}
+impl<T> Row<T> { fn new() -> Self { Row(Vec::new()) } fn end(&self) -> Option<&T> { None } fn put(&mut self, t: T) {} }
+trait Shine {} struct Few<T>(T); impl Shine for Few<u8> {} impl !Shine for Few<u16> {}
+fn few<T>() -> Few<T> { loop {} }
+fn lit<T>(_: &Few<T>) where Few<T>: Shine {}
+fn go()",
+        "\
+let mut row = Row::new(); // row: Row<char>
+let a = row.end(); // a: Option<&char>
+row.put('a');
+let few = few(); // few: Few<u8>
+lit(&few);",
+    );
+}
+
+/// Whoever takes the value of an `if` or `match` and has no type yet gets the joined type, not that of the first arm.
+#[test]
+fn an_open_type_waits_for_all_arms() {
+    check(
+        "\
+let s: String = String::new();
+let a = same(if lamp.on { &s } else { \"lit\" }); // a: &str
+let b = same(match lamp.level { 1 => &s, 2 => stop(), _ => \"lit\" }); // b: &str
+let c: _; c = if lamp.on { &s } else { \"lit\" }; // c: &str
+let mut d = List::new(); // d: List<&str>
+d.push(if lamp.on { &s } else { \"lit\" });
+let e = same({ if lamp.on { &s } else { \"lit\" } }); // e: &str
+let f: &str = if lamp.on { &s } else { \"lit\" }; // f: &str
+let g = same(if lamp.on { 1 } else { lamp.level }); // g: u8
+let h = same(if lamp.on { None } else if lamp.level == 1 { Some(1) } else { Some(2u16) }); // h: Option<u16>",
+    );
+}
+
+/// The elements of an array and the values of a `loop` or block with a name have one place. The first one says its type,
+/// and each part of the next ones is converted to that.
+#[test]
+fn the_first_of_several_values_says_what_the_next_ones_are() {
+    check(
+        "\
+let s: String = String::new();
+let a = [(\"a\", &*s), (\"b\", &s)]; // a: [(&str, &str); 2]
+let b = [(1, &[1u8, 2][..]), (2, &[3])]; // b: [(i32, &[u8]); 2]
+let c = same([(\"a\", &*s), (\"b\", &s)]); // c: [(&str, &str); 2]
+let d = [&s, \"lit\", &s]; // d: [&str; 3]
+let e = loop { if lamp.on { break (1, &*s); } break (2, &s); }; // e: (i32, &str)
+let g = 'a: { if lamp.on { break 'a (1, &*s); } if lamp.level == 1 { break 'a (2, &s); } (3, \"lit\") }; // g: (i32, &str)
+let h = same(loop { if lamp.on { break &*s; } break &s; }); // h: &str
+let i = [stop(), 1u8]; // i: [u8; 2]
+let j: [(&str, &[u8]); 2] = [(&s, &[1]), (\"b\", &[1, 2])]; // j: [(&str, &[u8]); 2]
+let k: &[(&str, &[u8])] = &[(&s, &[1]), (\"b\", &[1, 2])]; // k: &[(&str, &[u8])]",
+    );
+}
+
+/// `&mut` becomes `&`, and never the other way (`coerce_mutbls`, `rustc_hir_typeck/src/coercion.rs`).
+#[test]
+fn a_conversion_never_makes_a_mut() {
+    check(
+        "\
+let (mut x, y) = (1u8, 2u8);
+let a = if lamp.on { &mut x } else { &y }; // a: &u8
+let b = if lamp.on { &y } else { &mut x }; // b: &u8
+let c = same(if lamp.on { &mut x } else { &y }); // c: &u8
+let d = [&mut x, &y]; // d: [&u8; 2]
+let (p, q) = (&raw mut x, &raw const y);
+let e = if lamp.on { p } else { q }; // e: *const u8
+let f = if lamp.on { q } else { p }; // f: *const u8
+let g = if lamp.on { &mut x } else { p }; // g: *mut u8
+let h = if lamp.on { p } else { &mut x }; // h: *mut u8
+let mut all = [1u8, 2];
+let j: *const [u8] = &mut all; // j: *const [u8]",
+    );
+}
+
+/// rustc reads the patterns of a `match`, and then of each arm the condition and the code (`check_expr_match`,
+/// `rustc_hir_typeck/src/_match.rs`).
+#[test]
+fn the_condition_of_an_arm_comes_after_the_code_of_the_one_before() {
+    check(
+        "\
+let s: String = String::new();
+let mut a = List::new(); // a: List<&str>
+match lamp.level { 0 => a.push(\"a\"), k if { a.push(&s); k > 1 } => {}, _ => {} }
+let mut b = List::new(); // b: List<&String>
+match lamp.level { k if { b.push(&s); k > 1 } => {}, _ => b.push(&s) }",
+    );
+}
+
+/// `as u8` says what a number is, and not through an `if` or `match` (`Expectation::try_structurally_resolve_and_adjust_for_branches`).
+#[test]
+fn a_cast_says_nothing_to_the_arms() {
+    let text = "\
+fn go(on: bool) {
+    let a = (if on { 300 } else { 301 }) as u8;
+    let b = (match on { true => 302, false => 303 }) as u8;
+    let c = 14 as u8;
+    let d = { 15 } as u8;
+    let e = -16 as i8;
+}";
+    let expected = ["300", "301", "302", "303"].map(|own| ("go", own, "i32"));
+    let more = [("go", "14", "u8"), ("go", "15", "u8"), ("go", "16", "i8")];
+    check_types(text, &[&expected[..], &more].concat());
+}
+
+/// What is expected and not known to ploke is known to rustc, which chooses by it.
+#[test]
+fn an_expected_type_that_is_not_known_decides_nothing() {
+    let text = "\
+fn wrap<T>(t: T) -> Option<T> { Some(t) }
+fn go(s: String, on: bool) {
+    let a = 1 as other::Size;
+    let b: other::List = wrap(&s);
+    let c: Option<other::Name> = wrap(&s);
+    let d: other::Pair = (&s, 7);
+    let e: other::Name = if on { &s } else { \"lit\" };
+    let f = -2 as other::Size;
+    let g: other::Many = [&s, &s];
+}";
+    let output = parse_in("2021", text);
+    for piece in ["1", "wrap(&s)", "7", "2", "-2", "[&s, &s]"] {
+        for ty in types_of(&output, text, piece) {
+            assert!(ty.starts_with("? ") || ty.contains('_'), "{piece}: {ty}");
+        }
+    }
+}
+
+/// A macro can `break` out of a block with a name, as out of a `loop`.
+#[test]
+fn a_macro_can_give_the_value_of_a_block() {
+    let text = "\
+fn go(on: bool) {
+    let a = 'a: { if on { other::leave!('a) } 5 };
+    let b = 'b: { if on { break 'b 6u8; } 7 };
+    let c = 'c: { let d = 'd: { other::leave!('c); }; 8 };
+}";
+    let found = with_types(text);
+    for (own, is_known) in [("a: ", false), ("b: u8", true), ("c: ", false)] {
+        let ty = found.iter().find(|found| found.starts_with(own));
+        let ty = ty.unwrap_or_else(|| panic!("{own}: {found:?}"));
+        assert_eq!(!ty.contains("? "), is_known, "{found:?}");
+    }
+}
+
+/// A `fmt::Result` in a trait of the list is a `Result`, whatever stands first in the list.
+#[test]
+fn a_type_with_another_name_is_the_same_type() {
+    check_in(
+        "\
+use std::fmt::{self, Write as _, Display, Error};
+struct Lamp;
+impl Display for Lamp { fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { Ok(()) } }
+fn go(f: &mut fmt::Formatter<'_>, lamp: Lamp) -> fmt::Result",
+        "\
+let a = lamp.fmt(f); // a: Result<(), Error>
+let b = Display::fmt(&lamp, f); // b: Result<(), Error>
+let c: Result<(), fmt::Error> = lamp.fmt(f); // c: Result<(), Error>
+a",
+    );
+}
+
+/// A bound that names no parameter of the function does not go before the impls (`candidate_from_obligation_no_cache`,
+/// `rustc_trait_selection/src/traits/select/mod.rs`).
+#[test]
+fn a_bound_without_a_parameter_says_nothing_new() {
+    check_in(
+        "\
+struct Lamp; struct Room<T>(T);
+trait Give<T> { fn give(&self) -> T; }
+impl Give<u8> for Lamp { fn give(&self) -> u8 { 1 } }
+impl Give<u16> for Lamp { fn give(&self) -> u16 { 1 } }
+impl<T> Give<u8> for Room<T> { fn give(&self) -> u8 { 1 } }
+impl<T> Give<u16> for Room<T> { fn give(&self) -> u16 { 1 } }
+fn is_u16(x: u16) {}
+fn go<S>(lamp: Lamp, room: Room<S>, bool: Room<u8>) where Lamp: Give<u8>, Room<u8>: Give<u8>, Room<S>: Give<u8>",
+        "\
+let a = lamp.give(); // a: u16
+is_u16(a);
+let b = room.give(); // b: u8
+let c = bool.give(); // c: u16
+is_u16(c);",
+    );
+}
+
+/// What goes into a call that nobody knows can be decided by it, also as a part of another type.
+#[test]
+fn a_number_in_a_call_that_is_not_known_has_no_default() {
+    let text = "\
+struct Own<T>(T);
+trait Give<T> { fn give(&self, by: T); }
+fn wrap<T>(t: T) -> Own<T> { Own(t) }
+fn go(all: other::List, own: &dyn Fn()) {
+    let a = (true, 10);
+    all.push(a);
+    let b = Own((11, 'b'));
+    all.push(b);
+    let c = [12];
+    all.push(c);
+    let d = 13;
+    let e = all.map(|| { let f = (d, 14); f });
+    let g = || (15, 'g');
+    all.push(g);
+    all.at = wrap(16);
+    let h = Own(17);
+    all.push(&h);
+    let i = 18;
+    all.push(wrap((i, i)));
+    let j = (19, 20);
+    all.push(j.0);
+    let k: (other::Name, _) = other::pair((21, 22));
+}";
+    let output = parse_in("2021", text);
+    for number in (10..=22).filter(|number| *number != 20) {
+        for ty in types_of(&output, text, &number.to_string()) {
+            assert!(ty.starts_with("? ") || ty.contains('_'), "{number}: {ty}");
+        }
+    }
+    assert_eq!(types_of(&output, text, "20"), ["i32"]);
+}
+
+/// `(a, b) = value` is `let (x, y) = value; a = x; b = y;` (`lower_expr_assign`, `rustc_ast_lowering/src/expr.rs`).
+#[test]
+fn what_an_assignment_takes_apart_is_not_what_the_value_has_to_be() {
+    let text = "\
+struct Pair<T>(T, u16);
+struct Named<T> { a: T, b: u8 }
+fn wrap<T>(t: T) -> Option<T> { Some(t) }
+fn go(s: String) {
+    let (mut a, mut b) = (\"\", 0u16);
+    (a, b) = (&s, 1);
+    [a, _] = [&s, &s];
+    Pair(a, b) = Pair(&s, 2);
+    Named { a, .. } = Named { a: &s, b: 3 };
+    (.., (a, _), b) = ('c', (&s, 4), 5);
+    (a, _) = (wrap(&s).unwrap(), 6);
+    _ = 7;
+    a = &s;
+}";
+    let expected = [
+        ("go", "(&s, 1)", "(&String, u16)"),
+        ("go", "[&s, &s]", "[&String; 2]"),
+        ("go", "Pair(&s, 2)", "Pair<&String>"),
+        ("go", "Named { a: &s, b: 3 }", "Named<&String>"),
+        ("go", "('c', (&s, 4), 5)", "(char, (&String, i32), u16)"),
+        ("go", "6", "i32"),
+        ("go", "7", "i32"),
+    ];
+    check_types(text, &expected);
 }

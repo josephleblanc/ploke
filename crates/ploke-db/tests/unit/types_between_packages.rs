@@ -273,6 +273,26 @@ fn a_macro_call_makes_only_types_of_its_own_package_open() {
     assert!(matches!(gaps[..], [Cause::Inside(..)]), "{gaps:?}");
 }
 
+/// A derive that nobody has read can give more methods to its own type, and a type of `std` is none of a member: `std`
+/// depends on no other package.
+#[test]
+fn a_derive_on_a_type_of_a_member_leaves_paths_into_std() {
+    let folder = workspace();
+    let derived = "#[derive(unknown::Make)] pub struct Lit; pub trait New { fn new(of: u8) -> Self; }";
+    write(
+        folder.path(),
+        "core/src/lib.rs",
+        &format!("{CORE}{derived}\n"),
+    );
+    let go = "pub fn by_path() { std::sync::Barrier::new(1); }";
+    write(folder.path(), "app/src/lib.rs", &format!("{APP}{go}\n"));
+    let (uses, gaps) = of(&index(folder.path()), "by_path");
+    let targets: Vec<_> = uses.into_iter().map(|one| one.target).collect();
+    let new = ["std", "sync", "Barrier", "new"].map(str::to_string);
+    assert_eq!(targets, [Target::Std(new.to_vec())]);
+    assert_eq!(gaps, []);
+}
+
 /// Cargo builds a library without its tests for all others, also for their tests.
 #[test]
 fn what_a_member_has_only_for_its_tests_is_not_there_for_others() {

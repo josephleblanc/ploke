@@ -860,6 +860,22 @@ impl Known {
                 known.add_trait(&format!("{module}{}", node.ident), node);
             }
         }
+        // Another name for a type is that type wherever it stands, so what it means comes before everything that can use it.
+        for (module, item) in &items {
+            if let syn::Item::Struct(node) = item {
+                let (params, names) = known.generics(&node.generics, Names::default());
+                let path = format!("{module}{}", node.ident);
+                known.add_type(&path, (params, names.asks), Vec::new(), None);
+            }
+        }
+        for (module, item) in &items {
+            if let syn::Item::Type(node) = item {
+                let (params, names) = known.generics(&node.generics, Names::default());
+                let alias = known.lower(&node.ty, &names);
+                let path = format!("{module}{}", node.ident);
+                known.add_type(&path, (params, names.asks), Vec::new(), Some(alias));
+            }
+        }
         // A second time, as bounds can name an associated type of a trait further down.
         for (module, item) in &items {
             match item {
@@ -872,12 +888,6 @@ impl Known {
                     let parts = parts.map(|field| known.lower(&field.ty, &names)).collect();
                     let path = format!("{module}{}", node.ident);
                     known.add_type(&path, (params, names.asks), parts, None);
-                }
-                syn::Item::Type(node) => {
-                    let (params, names) = known.generics(&node.generics, Names::default());
-                    let alias = known.lower(&node.ty, &names);
-                    let path = format!("{module}{}", node.ident);
-                    known.add_type(&path, (params, names.asks), Vec::new(), Some(alias));
                 }
                 _ => {}
             }
@@ -1321,7 +1331,14 @@ impl Known {
         let id = self.std().type_paths.get(&name);
         let id = *id.unwrap_or_else(|| panic!("`std_items.rs`: no type `{name}`"));
         let last = &node.path.segments.last().expect("a name").arguments;
-        Ty::Item(TypeKey::Std(id), self.lower_args(last, names).0)
+        let (args, _) = self.lower_args(last, names);
+        let own = self.type_of(id);
+        match own.is_alias() {
+            true => own
+                .with(args)
+                .unwrap_or_else(|| panic!("`std_items.rs`: the arguments of `{name}`")),
+            false => Ty::Item(TypeKey::Std(id), args),
+        }
     }
 
     /// The part of `path` after `std`, `core` or `alloc`, as the file names it.

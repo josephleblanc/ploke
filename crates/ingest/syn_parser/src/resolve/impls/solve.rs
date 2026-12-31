@@ -1116,6 +1116,8 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         let bounds = own.iter().chain(self.known).enumerate();
         let mut fitting: Vec<(usize, &Ty, &TraitRef)> = Vec::new();
+        // Those without a parameter of the function: whether something would be learned from it.
+        let mut global: Vec<(bool, &Ty, &TraitRef)> = Vec::new();
         for (at, goal) in bounds {
             let Goal::Has(subject, bound) = goal else {
                 continue;
@@ -1128,6 +1130,10 @@ impl<'s, 'a> Solver<'s, 'a> {
             );
             let more = self.doubts[mark.doubts..].to_vec();
             self.undo(mark);
+            if is_same && is_exact && at >= own.len() && goal.is_global() {
+                global.push((has_changes, subject, bound));
+                continue;
+            }
             match (is_same, is_exact) {
                 (true, true) if !has_changes => {
                     let more = match at < of_object {
@@ -1157,6 +1163,9 @@ impl<'s, 'a> Solver<'s, 'a> {
             return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
         }
         match &fitting[..] {
+            [_] if doubts.is_empty() && !global.is_empty() => {
+                return Ok(Choice::Maybe(vec![Doubt::Several]));
+            }
             [(at, subject, bound)] if doubts.is_empty() => {
                 self.unify(subject, ty)?;
                 self.unify_traits(bound, of_trait)?;
@@ -1169,6 +1178,34 @@ impl<'s, 'a> Solver<'s, 'a> {
             [] => {}
             _ => return Ok(Choice::Maybe(vec![Doubt::Several])),
         }
+        let choice = self.choose_by_rule(ty, of_trait, doubts)?;
+        // Impls go before such a bound (`candidate_from_obligation_no_cache`, `rustc_trait_selection/src/traits/select/mod.rs`),
+        // which only says that there is one.
+        match (&choice, &global[..]) {
+            (Choice::Found { .. }, _) | (_, []) => return Ok(choice),
+            _ => {}
+        }
+        if global.iter().any(|(has_changes, ..)| !has_changes) {
+            return Ok(by_language(By::Bound, Vec::new()));
+        }
+        match (&choice, &global[..]) {
+            (Choice::No, [(_, subject, bound)]) => {
+                self.unify(subject, ty)?;
+                self.unify_traits(bound, of_trait)?;
+                Ok(by_language(By::Bound, Vec::new()))
+            }
+            (Choice::No, _) => Ok(Choice::Maybe(vec![Doubt::Several])),
+            _ => Ok(choice),
+        }
+    }
+
+    /// The same without the bounds.
+    fn choose_by_rule(
+        &mut self,
+        ty: &Ty,
+        of_trait: &TraitRef,
+        doubts: Vec<Doubt>,
+    ) -> Solved<Choice> {
         // The impls of `<X as Shape>::Unit` are those of its value.
         if let Some(choice) = self.unsettled(ty)? {
             return Ok(choice);
@@ -1223,15 +1260,30 @@ impl<'s, 'a> Solver<'s, 'a> {
         // decide it. rustc does not look at it either (`SelectionCandidateSet::ambiguous`).
         let mut candidates: Vec<&ImplDef> = Vec::new();
         let mut is_sure = false;
+        let mut is_denied = false;
         let mut of_headers = Vec::new();
         for def in impls.of_trait(&of_trait.key, ty) {
             let mark = self.mark();
-            if self.fit(def, ty, of_trait)?.is_some() {
+            let fits = self.fit(def, ty, of_trait)?;
+            // `impl !Shape for Lamp` never gives the trait. rustc drops it before it looks at what it asks: `filter_impls` in
+            // `rustc_trait_selection/src/traits/select/mod.rs`. Where it holds for certain, rustc refuses any other impl
+            // (E0751), so places that are not read do not matter.
+            if def.is_negative {
+                if let Some((_, more)) = fits {
+                    let mut changes = self.changes[mark.changes..].iter();
+                    let is_certain =
+                        self.doubts.len() == mark.doubts && !changes.any(|var| *var < asked);
+                    is_denied |= is_certain && self.prove(more)? == Eval::Yes;
+                }
+            } else if fits.is_some() {
                 candidates.push(def);
                 is_sure |= self.doubts.len() == mark.doubts;
                 add_doubts(&mut of_headers, self.doubts[mark.doubts..].iter().cloned());
             }
             self.undo(mark);
+        }
+        if is_denied {
+            return Ok(Choice::No);
         }
         if !is_sure
             && !candidates.is_empty()
@@ -1284,13 +1336,6 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
         if let Some(at) = chosen {
             let one = fitting.swap_remove(at);
-            if one.def.is_negative {
-                return Ok(match one.eval_with_own() {
-                    Eval::Yes => Choice::No,
-                    Eval::Maybe(more) => Choice::Maybe(more),
-                    Eval::No => unreachable!("such an impl is left out"),
-                });
-            }
             if !one.own.is_empty() {
                 add_doubts(&mut doubts, one.own);
                 return Ok(Choice::Maybe(doubts));
