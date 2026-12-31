@@ -4,9 +4,11 @@
 use std::{process::Command, sync::LazyLock};
 
 use ploke_core::Answer;
+use ploke_mbe::Edition;
 
 use super::super::{
-    CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
+    CodeOwner, Doubt, FieldLookup, Impls, Member, MethodName, OutsideLinks, OutsideMethod,
+    StdRecord, Ty,
     methods::{Declared, Runs},
     solve::Solver,
     ty::{Arg, Const},
@@ -100,14 +102,18 @@ fn with_types_and(
 }
 
 /// What `x.name()` gives for the type of each `ask`, or why that is not known.
-fn given(impls: &Impls<'_>, types: &[Ty], names: &[&str]) -> Vec<String> {
+fn given<'q>(
+    impls: &Impls<'_>,
+    types: &[Ty],
+    names: &[impl Into<MethodName<'q>> + Copy],
+) -> Vec<String> {
     let functions: Vec<_> = impls.functions.values().collect();
     let answers = types.iter().zip(names).enumerate().map(|(at, (ty, name))| {
         let own = functions
             .iter()
             .find(|node| node.name == format!("ask{at}"));
         let site = impls.site(CodeOwner::Function(own.expect("the question").id));
-        let found = impls.method(&site.expect("a site"), ty, name, &[]);
+        let found = impls.method(&site.expect("a site"), ty, *name, &[]);
         match found.expect("an answer") {
             Answer::All(all) => {
                 let of_std = all.outside.as_ref();
@@ -278,6 +284,27 @@ fn into_iter_depends_on_the_edition() {
     let boxed = "Box<[u8]> . into_iter = std::slice::Iter<u8>";
     for edition in ["2018", "2021"] {
         check(edition, "", &[boxed]);
+    }
+}
+
+/// The edition is that of the macro that has written `into_iter`, if one has. rustc 1.101 says the same for a macro of a
+/// package of the other edition.
+#[test]
+fn into_iter_depends_on_the_edition_of_its_author() {
+    let (array, slice) = ("std::array::IntoIter<u16, 3>", "std::slice::Iter<u16>");
+    for (package, author, expected) in [
+        ("2021", None, array),
+        ("2021", Some(Edition::E2018), slice),
+        ("2018", None, slice),
+        ("2018", Some(Edition::E2021), array),
+    ] {
+        with_types(package, "", &["[u16; 3]"], |impls, types| {
+            let name = MethodName {
+                text: "into_iter",
+                edition: author,
+            };
+            assert_eq!(given(impls, types, &[name]), [expected]);
+        });
     }
 }
 

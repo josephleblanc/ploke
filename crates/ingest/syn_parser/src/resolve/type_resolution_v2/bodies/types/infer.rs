@@ -1146,7 +1146,7 @@ impl<'a> Typing<'_, 'a, '_> {
     pub(super) fn method_for(
         &mut self,
         of: TyAt,
-        name: &str,
+        name: MethodName<'_>,
         args: &[Arg],
     ) -> Found<(Answer<Candidates, Doubt>, Option<Callee>)> {
         let (tree, mut question) = self.question(of);

@@ -1400,7 +1400,8 @@ impl Known {
     }
 
     /// Whether `x.name()` does not find methods of the trait for an `x` of this type before edition 2021 or 2024.
-    pub(super) fn is_hidden(&self, id: StdId, ty: &Ty, edition: Edition) -> bool {
+    pub(super) fn is_hidden(&self, id: StdId, ty: &Ty, edition: ploke_mbe::Edition) -> bool {
+        use ploke_mbe::Edition;
         let hidden = &self.trait_of(id).hidden_for;
         let has = |kind: &str| hidden.iter().any(|own| own == kind);
         match ty {

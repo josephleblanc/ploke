@@ -600,6 +600,7 @@ impl<'a> Lowering<'a> {
                 let call = MethodCall {
                     of,
                     name,
+                    edition: self.edition_at(own.method.span()),
                     types,
                     args,
                 };

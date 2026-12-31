@@ -16,8 +16,8 @@ use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
     self, Arg, AssocOf, Called, Candidates, CodeSite, Const, ConstAt, Doubt, FieldLookup, Impls,
-    Kind, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey, Types,
-    VarKind,
+    Kind, MethodName, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey,
+    Types, VarKind,
 };
 use super::names::Constructor;
 use super::*;
@@ -467,7 +467,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     let name = self.code.text(self.code[id].name);
                     let args = self.meant.args.get(&id);
                     let args = args.map_or(&[][..], |args| &args[..]);
-                    let later = self.impls.method(&site, &of, name, args)?;
+                    let asked = MethodName {
+                        text: name,
+                        edition: self.code[id].edition,
+                    };
+                    let later = self.impls.method(&site, &of, asked, args)?;
                     if let (Answer::All(own), Answer::All(later)) = (&found, &later)
                         && let (Some(own), Some(later)) = (own.meant(), later.meant())
                         && own.declared != later.declared
@@ -1240,7 +1244,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let call = &self.code[id];
         let of = self.free(call.of)?;
         let of = self.known_deep(of)?;
-        let name = self.code.text(call.name);
+        let name = MethodName {
+            text: self.code.text(call.name),
+            edition: call.edition,
+        };
         let args = meant.args.get(&id).map_or(&[][..], |args| &args[..]);
         let is_number = self.is_number(of);
         let (found, callee) = match self.is_unknown(of) && !is_number {
