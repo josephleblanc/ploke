@@ -117,7 +117,7 @@ fn with_packages_called(
     let packages = KnownPackages::in_home(folder.join("cargo"));
     let std = StdRecord(SMALL.0.clone());
     let mut records = PackageRecords::new(&packages, context, Some(std));
-    let known = records.known_to(context).expect("records");
+    let known = records.known_to(&graph).expect("records");
     for missing in records.missing() {
         assert_eq!(&missing.name, "gone");
         assert_eq!(missing.why, Unrecorded::NotOnDisk);
@@ -303,26 +303,21 @@ fn the_trait_of_an_impl_is_imported_in_it() {
     });
 }
 
-/// In the tests of `top`, `helper::Mine` is `Mine`. As long as nobody says so, the answer is open.
+/// The unit tests of `top` are in another build of it than the one that `helper` has. So `helper::Mine` is not `Mine`, and
+/// `helper` has no impl for either. For its other tests see `own_library.rs`.
 #[test]
-fn a_package_below_its_own_tests_is_open() {
+fn a_package_below_its_own_unit_tests_has_other_types() {
     let library = "
         pub struct Mine;
         pub trait Far { fn far(&self) -> u8; }
         impl Far for Mine { fn far(&self) -> u8 { 1 } }";
     with_packages(library, &["Mine", "helper::Mine"], |impls, types| {
-        let expected = [
-            "u8",
-            "? package top, which is also a dependency of its tests",
-        ];
-        assert_eq!(given(impls, types, &["far", "far"]), expected);
+        assert_eq!(given(impls, types, &["far", "far"]), ["u8", "nothing"]);
     });
-    // `helper` can have `impl Far for Held`.
     let library = "pub trait Far {} pub struct Mine; fn held() where helper::Held: Far {} fn shown() where Mine: helper::Show {} fn other() where helper::Held: base::Glow {}";
     with_packages(library, &[], |impls, _| {
-        let expected = "package helper, which depends on the package itself";
-        assert_eq!(answer_of(impls, "held"), Err(expected.to_string()));
-        assert_eq!(answer_of(impls, "shown"), Err(expected.to_string()));
-        assert_eq!(answer_of(impls, "other"), Ok(false));
+        for name in ["held", "shown", "other"] {
+            assert_eq!(answer_of(impls, name), Ok(false), "{name}");
+        }
     });
 }

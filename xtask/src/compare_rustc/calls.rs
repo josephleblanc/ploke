@@ -217,10 +217,10 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
             lines.push(format!("{name:<24}no library with these features"));
             continue;
         };
-        let ploke = of_ploke(&member, |context| {
+        let ploke = of_ploke(&member, |graph, context| {
             let records = records
                 .get_or_insert_with(|| PackageRecords::new(&packages, context, Some(std.clone())));
-            let known = records.known_to(context);
+            let known = records.known_to(graph);
             known.map(Some).map_err(|e| failed(&name, e))
         })?;
         if let Some(status) = rustc.text.lines().find(|line| line.starts_with("failed: ")) {
@@ -234,7 +234,7 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
         }
         let below = member.strip_prefix(&root).unwrap_or(&member);
         let rustc = of_rustc(&rustc.text, below);
-        let before = of_ploke(&member, |_| Ok(None))?.method_calls;
+        let before = of_ploke(&member, |_, _| Ok(None))?.method_calls;
         let library = name.replace('-', "_");
         let (mut all, mut new) = (Counts::default(), Counts::default());
         for (place, targets) in &ploke.method_calls {
@@ -250,6 +250,7 @@ pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError>
                 continue;
             };
             let Some(wanted) = rustc.get(place) else {
+                println!("{name}\tsilent\t{}\t{}\t{targets:?}", place.0, place.1);
                 // "There is no such method" is wrong without rustc.
                 count(match targets.is_empty() {
                     true => Judged::Wrong.label(),

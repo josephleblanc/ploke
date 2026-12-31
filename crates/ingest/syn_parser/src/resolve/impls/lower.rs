@@ -981,7 +981,7 @@ impl<'a> Links<'a> {
             return TraitKey::Unnamed(Some(any));
         };
         match self.known.trait_at(path) {
-            Some(id) => TraitKey::Std(id),
+            Some(id) => self.known.trait_key(id),
             None => TraitKey::Outside { path: path.clone() },
         }
     }

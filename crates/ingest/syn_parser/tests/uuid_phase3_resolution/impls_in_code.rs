@@ -92,6 +92,9 @@ fn a_hidden_impl_can_come_first() {
         "thread_local! { static A: u8 = if ::http::make!(Lamp) { 1 } else { 2 }; }",
         "use http::make as r#match; thread_local! { static A: u8 = r#match!(Lamp); }",
         "use http::make as r#match; fn a(_: [u8; r#match!(Lamp)]) {}",
+        "thread_local! { static A: u8 = 'a: { break 'a http::make!(Lamp) }; }",
+        "thread_local! { static A: u8 = 'a: { break 'a ::http::make!(Lamp) }; }",
+        "fn a(_: [u8; 'a: { break 'a http::make!(Lamp) }]) {}",
         // The visitor makes a node for some of these, which is as good.
         "struct Own<const N: usize>; type Other = Own<{ impl Lamp { pub fn go(&self) {} } 1 }>;",
         "struct Own<const N: usize = { impl Lamp { pub fn go(&self) {} } 1 }>;",
@@ -152,6 +155,18 @@ fn what_stays_in_the_code_changes_nothing_outside() {
         "thread_local! { static A: fn(bool) -> bool = |a| { return !(a); }; }",
         "thread_local! { static A: u8 = match !true { _ => 1 }; }",
         "fn a(_: [u8; { if !(1 > 2) { 1 } else { 2 } }]) {}",
+        // Nor is it after a lifetime, whatever its name. With `::`, the path starts after it.
+        "thread_local! { static A: bool = 'a: { break 'a !(1 > 2) }; }",
+        "thread_local! { static A: bool = 'r#if: { break 'r#if !(1 > 2) }; }",
+        "thread_local! { static A: bool = 'vec: { break 'vec !(1 > 2) }; }",
+        "thread_local! { static A: Vec<u8> = 'a: { break 'a vec![1] }; }",
+        "thread_local! { static A: Vec<u8> = 'a: { break 'a ::std::vec![1] }; }",
+        "fn a(_: [u8; 'a: { break 'a !0usize & 3 }]) {}",
+        "fn a(_: [u8; 'vec: { break 'vec !0usize & 3 }]) {}",
+        "fn a(_: [u8; 'r#if: { break 'r#if !0usize & 3 }]) {}",
+        // A text is no code.
+        "thread_local! { static A: &str = \"impl make!()\"; }",
+        "fn a(_: [u8; \"impl make!()\".len()]) {}",
     ] {
         assert_eq!(
             are_of_trait(&format!("{SHAPE} {hidden}")),
