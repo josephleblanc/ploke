@@ -5,8 +5,13 @@ use quote::ToTokens;
 use super::super::super::ty::{Goal, TraitKey};
 use super::super::{flat, known};
 use super::*;
+use crate::{
+    parser::std_source::UsedStd,
+    resolve::{impls::impls_of_trees, type_resolution_v2::bodies::resolve_types_and_bodies},
+};
+use std::sync::Arc;
 
-static WHOLE: LazyLock<StdRecord> = LazyLock::new(|| record_of(&whole()));
+static WHOLE: LazyLock<Arc<StdRecord>> = LazyLock::new(|| Arc::new(record_of(&whole())));
 
 /// What stays open in the signatures of 1.101, how often, and why. Each place gives an open answer.
 ///
@@ -312,4 +317,83 @@ fn each_line_of_the_list_follows_from_the_source() {
         open, 34,
         "lines about which the source leaves something open"
     );
+}
+
+const CODE: &str = "
+use std::fmt;
+use std::mem::MaybeUninit;
+pub struct Edge<E> { pub weight: Option<E>, pub next: [usize; 2] }
+pub struct Edges<'a, E> { edges: &'a [Edge<E>], next: [usize; 2], pairs: Vec<(E, u8)> }
+pub struct Buffer<'a> { buf: &'a mut [MaybeUninit<u8>], filled: usize }
+impl<'a, E> Edges<'a, E> {
+    fn edges(&mut self) {
+        let i = self.next[0];
+        let got = self.edges.get(i);
+        if let Some(Edge { weight, next }) = self.edges.get(i) { let first = next[0]; }
+        if let Some((value, small)) = self.pairs.get(i) {}
+    }
+}
+impl<'a> Buffer<'a> {
+    fn filled(&self) { let filled = &self.buf[..self.filled]; let own = &*self.buf; let part = &own[..self.filled]; }
+}
+const TEXT: &str = \"text\";
+impl fmt::Display for Buffer<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result { let shown = TEXT.fmt(f); shown }
+}
+fn numbers(n: u64) { let tried = usize::try_from(n); let small = [1u64].iter().map(|n| usize::try_from(*n).ok()); }
+";
+
+/// The types of the names in code, and why others have none.
+#[test]
+#[ignore = "needs the component `rust-src` of the toolchain"]
+fn names_in_code_have_the_types_of_the_record() {
+    let folder = tempfile::tempdir().expect("a folder");
+    std::fs::create_dir(folder.path().join("src")).expect("a folder");
+    let manifest = "[package]\nname = \"ask\"\nversion = \"0.1.0\"\nedition = \"2021\"\n";
+    std::fs::write(folder.path().join("Cargo.toml"), manifest).expect("a file");
+    std::fs::write(folder.path().join("src/lib.rs"), CODE).expect("a file");
+    let mut output = try_run_phases_and_merge(folder.path()).expect("a package");
+    let mut graph = output.extract_merged_graph().expect("a graph");
+    let trees = output.extract_module_trees();
+    let context = graph.crate_context.as_mut().expect("a context");
+    context.used_std = Some(UsedStd {
+        version: StdVersion {
+            release: "1.101.0".into(),
+            commit: "abc".into(),
+            target: "x".into(),
+        },
+        record: WHOLE.clone(),
+    });
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let (_, code) = resolve_types_and_bodies(&graph, &trees).expect("the code");
+    let mut found = Vec::new();
+    for report in &code.bodies {
+        let params = report.code.params.len();
+        for (id, local) in report.code.locals.iter().skip(params) {
+            let ty = match report.types.local(report.code, id) {
+                ploke_core::Answer::All(ty) => impls.text(ty),
+                ploke_core::Answer::AtLeast(more) => format!("{:?}", more.gaps()),
+            };
+            found.push(format!("{}: {ty}", report.code.text(local.name)));
+        }
+    }
+    let later = |name: &str| format!("{name}: [Later]");
+    let wanted = [
+        "i: usize".to_string(),
+        // Until the types of arguments are taken
+        later("got"),
+        later("weight"),
+        later("next"),
+        later("first"),
+        later("value"),
+        later("small"),
+        "filled: &[std::mem::MaybeUninit<u8>]".to_string(),
+        "own: &[std::mem::MaybeUninit<u8>]".to_string(),
+        "part: &[std::mem::MaybeUninit<u8>]".to_string(),
+        "shown: std::result::Result<(), std::fmt::Error>".to_string(),
+        later("tried"),
+        "n: [Closure]".to_string(),
+        later("small"),
+    ];
+    assert_eq!(found, wanted);
 }

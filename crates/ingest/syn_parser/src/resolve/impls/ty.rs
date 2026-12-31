@@ -337,10 +337,22 @@ impl Ty {
         });
     }
 
-    /// The type with `hole` in place of each hole without a cause.
+    pub fn has_hole(&self) -> bool {
+        let mut has_hole = false;
+        self.each_hole(&mut |_| has_hole = true);
+        has_hole
+    }
+
+    /// The type with `hole` in place of each hole without a cause. An associated type of something open is open itself:
+    /// `<u8 as Add<_>>::Output`.
     pub fn with_holes(&self, hole: Ty) -> Ty {
         match self {
             Ty::Open(None) => hole,
+            Ty::Assoc(_) if self.has_hole() => {
+                let mut known = None;
+                self.each_hole(&mut |id| known = known.or(id));
+                known.map_or(hole, |id| Ty::Open(Some(id)))
+            }
             ty => ty.each(&|part| part.with_holes(hole.clone())),
         }
     }

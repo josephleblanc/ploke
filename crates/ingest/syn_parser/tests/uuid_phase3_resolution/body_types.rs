@@ -32,6 +32,9 @@ pub fn first(&self) -> &T { &self.0 }
 impl std::ops::Add<u8> for Lamp { type Output = Mode; fn add(self, by: u8) -> Mode { Mode::Dim(by) } }
 pub trait Shape { fn area(&self) -> f32; }
 impl Shape for Lamp { fn area(&self) -> f32 { 1.0 } }
+pub trait Give<T> { type Out; fn give(&self, by: T) -> Self::Out; }
+impl Give<u8> for Lamp { type Out = Mode; fn give(&self, by: u8) -> Mode { Mode::Dim(by) } }
+impl Give<u16> for Lamp { type Out = Pair<u8>; fn give(&self, by: u16) -> Pair<u8> { Pair(1, by) } }
 pub fn glow() -> Lamp { Lamp::new() }
 pub fn same<T>(x: T) -> T { x }
 pub fn find(x: u8) -> Option<Lamp> { None }
@@ -252,6 +255,20 @@ let b = match lamp.level { 1 => 2u8, _ => same(1) }; // b: ? type from later cod
 let c = [1u8, same(2)]; // c: ? type from later code = [u8; 2]
 let d = (1u8, same(2u8)); // d: ? type from later code = (u8, u8)
 let e = d.0; // e: u8",
+    );
+}
+
+/// What `give` gives depends on an argument, whose type is not taken yet. Then nobody knows the parts of it either.
+#[test]
+fn an_associated_type_of_something_open_is_open() {
+    check(
+        "\
+let a = by.give(1u8); // a: ? type from later code = Mode
+if let Mode::Dim(b) = by.give(2u8) {
+let c = b; // c: ? type from later code = u8
+}
+let Pair(d, e) = by.give(3u16);
+let f = (d, e); // f: ? type from later code = (u8, u16)",
     );
 }
 

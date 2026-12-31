@@ -306,12 +306,6 @@ fn is_hole(ty: &Ty) -> bool {
     matches!(ty, Ty::Open(_))
 }
 
-fn has_hole(ty: &Ty) -> bool {
-    let mut found = false;
-    ty.each_hole(&mut |_| found = true);
-    found
-}
-
 fn is_int(ty: &Ty) -> bool {
     let Ty::Builtin(name) = ty else { return false };
     let mut letters = name.chars();
@@ -386,7 +380,8 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         ty.each_hole(&mut |hole| has_open |= hole.is_none());
         match has_open {
             true => ty.with_holes(self.hole(gap)),
-            false => ty.clone(),
+            // One with a cause can still be in an associated type.
+            false => ty.with_holes(Ty::Open(None)),
         }
     }
 
@@ -453,7 +448,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             } else if is_hole(&ty) {
                 found = ty;
                 break;
-            } else if found != ty || has_hole(&found) {
+            } else if found != ty || found.has_hole() {
                 found = self.hole(TypeGap::Join);
                 break;
             }
