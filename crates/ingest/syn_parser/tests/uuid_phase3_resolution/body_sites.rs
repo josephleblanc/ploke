@@ -42,6 +42,7 @@ fn sites(text: &str) -> Vec<String> {
                 SiteKind::LeftOut(at) => {
                     format!("left out {}", code.left_out[at].conditions.join(", "))
                 }
+                SiteKind::InOneBuild => "in one build".to_string(),
                 SiteKind::Unread => "unread".to_string(),
             };
             let around = match site.around {

@@ -61,8 +61,10 @@ impl Row {
         if code.root == Root::Unread {
             of_code(GapCause::Unread, &[]);
         }
-        if !code.unread.is_empty() {
-            of_code(GapCause::UnreadPart, &code.unread);
+        // Of a part that only one of two builds has, the other build is not read.
+        let unread = [&code.unread[..], &code.in_one].concat();
+        if !unread.is_empty() {
+            of_code(GapCause::UnreadPart, &unread);
         }
         let open = code.attributes.iter().filter(|one| one.is_open);
         let open: Vec<_> = open.map(|one| one.place).collect();

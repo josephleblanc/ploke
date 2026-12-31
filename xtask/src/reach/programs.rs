@@ -238,6 +238,11 @@ mod tests {
         "derive_that_hides_a_trait_elsewhere",
     ];
 
+    /// It opens the door and is cleared, which is wrong as well. ploke reads each member with the features of
+    /// `cargo build --workspace`, and `cargo run` turns on only what the program itself needs. The check has to know the
+    /// command that makes the build.
+    const OTHER_COMMAND: &str = "feature_that_only_another_member_asks_for";
+
     /// The one thing that this check must not do is to clear a program that opens the door.
     #[test]
     fn no_hidden_door_is_missed() {
@@ -253,7 +258,8 @@ mod tests {
                 }
             }
         }
-        let holes = KNOWN_HOLES.map(|name| format!("{name}: MISSED"));
+        let holes = KNOWN_HOLES.iter().chain([&OTHER_COMMAND]);
+        let holes: Vec<_> = holes.map(|name| format!("{name}: MISSED")).collect();
         let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
         assert_eq!(wrong, [&holes[..], &careful[..]].concat());
     }

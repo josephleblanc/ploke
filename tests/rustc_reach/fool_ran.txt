@@ -207,3 +207,30 @@ glob_through_a_name_for_two_builds_of_this_package	door	door; m::run; main; star
 trait_from_a_module_that_a_block_imports	door	door; main; start
 glob_of_an_inner_block_beside_a_local_variable	door	door; g::x; main; start
 function_of_an_inner_block_beside_a_local_variable	door	door; main; start; start::x
+function_for_tests_beside_a_glob	door	b::run; door; main; start
+import_for_tests_beside_a_glob	door	b::run; door; main; start
+import_for_tests_in_a_block	door	door; main; run; start
+glob_in_a_block_with_a_function_only_for_tests	door	door; main; run; start
+type_for_tests_beside_a_glob	door	b::Cup::fill; door; main; start
+module_for_tests_called_like_a_package	door	main; start
+function_of_a_type_for_tests_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
+impl_for_tests_hides_a_trait	door	<Cup as Fill>::fill; door; main; start
+impl_for_tests_hides_a_trait_by_dot	door	<Cup as Fill>::fill; door; main; start
+module_for_tests_with_an_impl	door	<Cup as Fill>::fill; door; main; start
+file_for_tests_with_an_impl	door	<Cup as Fill>::fill; door; main; start
+impl_of_a_trait_for_tests	door	<Cup as Fill>::fill; <Lid as std::ops::Deref>::deref; door; main; start
+method_of_an_impl_for_tests	door	<Cup as Fill>::fill; door; main; start
+trait_in_scope_for_tests	door	<Lid as std::ops::Deref>::deref; Cup::go; door; main; start
+trait_in_scope_for_tests_in_a_block	door	<Lid as std::ops::Deref>::deref; Cup::go; door; main; start
+function_for_tests_in_a_function	door	door; main; run; start
+variable_for_tests	door	door; main; run; start
+variable_for_tests_of_another_type	door	Cup::go; door; main; start
+field_for_two_builds	door	Cup::go; door; main; start
+parameter_for_two_builds	door	Cup::go; door; main; start; take
+derive_for_tests	door	<Cup as std::clone::Clone>::clone; door; main; start
+macro_for_tests	door	door; main; start
+alias_for_tests_beside_a_glob	door	b::Loud::go; door; main; start
+constant_for_tests_beside_a_glob	door	door; main; start
+feature_for_tests_only	door	main
+feature_that_only_another_member_asks_for	door	main
+glob_of_a_package_for_tests_beside_the_prelude	door	<Loud as std::ops::Drop>::drop; door; main; start

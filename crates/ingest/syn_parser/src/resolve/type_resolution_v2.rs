@@ -488,14 +488,15 @@ impl<'a> TypeRelationResolver<'a> {
         if let Some(id) = self.const_param(context, path) {
             return Ok(Cause::ConstParam(id));
         }
-        self.names.explain(module, path, None, |id| match source {
-            UnresolvedTypeSource::Ordinary(_) => {
-                self.prove_ordinary_target(id.as_any()).is_some()
-                    || (self.tree.has_bare_traits() && matches!(id, PrimaryNodeId::Trait(_)))
-            }
-            UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
-            UnresolvedTypeSource::Macro(_) => false,
-        })
+        self.names
+            .explain(self.names.at(module), path, None, |id| match source {
+                UnresolvedTypeSource::Ordinary(_) => {
+                    self.prove_ordinary_target(id.as_any()).is_some()
+                        || (self.tree.has_bare_traits() && matches!(id, PrimaryNodeId::Trait(_)))
+                }
+                UnresolvedTypeSource::Trait(_) => self.prove_trait_target(id.as_any()).is_some(),
+                UnresolvedTypeSource::Macro(_) => false,
+            })
     }
 
     /// What `Self` stands for, as in rustc: in an impl the type of its header, and in a struct, enum or
@@ -606,6 +607,7 @@ impl<'a> TypeRelationResolver<'a> {
             Some(item) => self.names.around(item, module),
             None => self.names.at(module),
         }
+        .of_part(context.resolution_context_owner.as_any())
     }
 
     /// Whether `path`, for which `user` has no type, is a primitive type.
@@ -749,10 +751,12 @@ impl<'a> TypeRelationResolver<'a> {
         base: ModuleNodeId,
         import: &ImportNode,
     ) -> Result<Cause, SynParserError> {
-        self.names
-            .explain(base, import.source_path(), Some(import.id), |id| {
-                !import.is_self_import || has_own_names(id)
-            })
+        self.names.explain(
+            self.names.at(base),
+            import.source_path(),
+            Some(import.id),
+            |id| !import.is_self_import || has_own_names(id),
+        )
     }
 
     /// The module that the glob import `import`, written in `module`, reads.

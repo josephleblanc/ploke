@@ -36,6 +36,7 @@ use crate::{
         },
         types::{GenericParamNode, VisibilityKind},
     },
+    resolve::unresolved::traits_here::TraitsHere,
 };
 
 /// How often `x` can be taken apart by `*`. rustc stops at 128.
@@ -129,6 +130,13 @@ impl<'a> AssocNode<'a> {
         match self {
             Self::Method(node) => AssocId::Method(node.id),
             Self::Const(node) => AssocId::Const(node.id),
+        }
+    }
+
+    pub(super) fn any_id(self) -> AnyNodeId {
+        match self {
+            Self::Method(node) => node.id.into(),
+            Self::Const(node) => node.id.into(),
         }
     }
 
@@ -356,9 +364,13 @@ impl<'a> Methods<'a> {
         }
     }
 
-    pub(super) fn add_impl(&mut self, node: &'a ImplNode) {
+    /// Without the items `perhaps`, which are not always there.
+    pub(super) fn add_impl(&mut self, node: &'a ImplNode, perhaps: &[AssocNode<'a>]) {
         self.add_items(node);
         for own in AssocNode::of_impl(node) {
+            if perhaps.iter().any(|one| one.id() == own.id()) {
+                continue;
+            }
             if node.trait_type.is_none() {
                 let same = self.inherent.entry(own.name()).or_default();
                 same.push((node.id, own));
@@ -739,15 +751,39 @@ impl<'a> Impls<'a> {
                 None => site.traits.push(of.key.clone()),
             }
         }
-        let own = scope.own.iter().map(|id| TraitKey::Own(*id));
-
-        self.add_to_site(
-            &mut site,
-            own,
-            scope.outside.iter().map(|(_, path)| path),
-            scope.globs.iter().map(|(_, path)| path),
-        );
+        self.add_here(&mut site, scope);
+        if let Some(some) = &scope.in_one {
+            let mut other = CodeSite {
+                traits: Vec::new(),
+                unread: Vec::new(),
+                ..site.clone()
+            };
+            self.add_here(&mut other, some);
+            other.traits.retain(|key| !site.traits.contains(key));
+            site.unread.extend(other.unread);
+            // The other build does not have its methods.
+            for key in other.traits {
+                site.unread.push(match key {
+                    TraitKey::Own(id) => {
+                        Doubt::Names(vec![self.links.trait_nodes[&id].name.clone()])
+                    }
+                    TraitKey::Std(id) => Doubt::Names(self.links.known.trait_of(id).full_path()),
+                    TraitKey::Outside { path } => Doubt::Names(path),
+                    TraitKey::Unnamed(id) => Doubt::Unnamed(id),
+                });
+            }
+        }
         Ok(site)
+    }
+
+    fn add_here(&self, site: &mut CodeSite<'a>, here: &TraitsHere) {
+        let own = here.own.iter().map(|id| TraitKey::Own(*id));
+        self.add_to_site(
+            site,
+            own,
+            here.outside.iter().map(|(_, path)| path),
+            here.globs.iter().map(|(_, path)| path),
+        );
     }
 
     fn arguments_of(&self, owner: CodeOwner, place: &Place<'a>) -> Found<Vec<OpaqueId>> {

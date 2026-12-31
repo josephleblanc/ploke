@@ -107,6 +107,9 @@ pub struct Code {
     pub attributes: Vec<Attribute>,
     /// What a `cfg` leaves out of the build that is read. Another build can have it.
     pub left_out: Vec<LeftOut>,
+    /// Where a `cfg` stands under which only one of two builds has something: the normal one, or that of the unit tests. The
+    /// tree has the code of both, so nothing that a name or a type in it leads to is all.
+    pub in_one: Vec<BodyPlace>,
     pub exprs: List<ExprId, Expr, ExprPlace>,
     pub pats: List<PatId, Pat, BodyPlace>,
     pub locals: List<LocalId, Local>,
@@ -160,6 +163,7 @@ impl Code {
             unread: Vec::new(),
             attributes: Vec::new(),
             left_out: Vec::new(),
+            in_one: Vec::new(),
             exprs: List::default(),
             pats: List::default(),
             locals: List::default(),
@@ -819,6 +823,7 @@ impl Code {
             unread: self.unread.len(),
             attributes: self.attributes.len(),
             left_out: self.left_out.len(),
+            in_one: self.in_one.len(),
             exprs: self.exprs.len(),
             pats: self.pats.len(),
             blocks: self.blocks.len(),
@@ -836,6 +841,7 @@ impl Code {
             unread,
             attributes,
             left_out,
+            in_one,
             exprs,
             pats,
             locals: _,
@@ -853,6 +859,7 @@ impl Code {
         } = self;
         let places = [
             &mut unread[first.unread..],
+            &mut in_one[first.in_one..],
             &mut pats.places[first.pats..],
             &mut blocks.places[first.blocks..],
             &mut paths.places[first.paths..],
@@ -880,6 +887,7 @@ struct Counts {
     unread: usize,
     attributes: usize,
     left_out: usize,
+    in_one: usize,
     exprs: usize,
     pats: usize,
     blocks: usize,

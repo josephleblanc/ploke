@@ -189,7 +189,7 @@ impl<'a> Impls<'a> {
         let own = own_args(params_of(node));
         let mut solver = Solver::new(self, &[]);
         let fields = fields.iter().map(|field| {
-            let ty = self.links.lower(field.type_id, &place)?;
+            let ty = self.links.lower_field(field, &place)?;
             let ty = ty.replace(&|leaf| ty::put_for(&own, args, &leaf));
             Ok((field.name.clone(), self.as_written(&mut solver, &ty)?))
         });

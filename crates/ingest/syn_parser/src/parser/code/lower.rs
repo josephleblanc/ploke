@@ -215,6 +215,9 @@ impl<'a> Lowering<'a> {
                 place: self.at_some(span_of(first)),
                 conditions: conditions.into_iter().map(String::into).collect(),
             });
+        } else if self.active_cfg.builds(&conditions) != self.active_cfg.all_builds() {
+            let place = self.at_some(span_of(first));
+            self.code.in_one.push(place);
         }
         is_active
     }

@@ -369,6 +369,34 @@ impl ActiveCfg {
         }
     }
 
+    /// Those of all things without a condition.
+    pub(crate) fn all_builds(&self) -> Builds {
+        self.builds::<&str>(&[])
+    }
+
+    /// The same as [`Self::builds`] for others that use the package: they never get its tests, but their own tests can ask for
+    /// more features.
+    ///
+    /// # Panics
+    /// As [`Self::includes`].
+    pub(crate) fn builds_for_others<S: AsRef<str>>(&self, conditions: &[S]) -> Builds {
+        if self.std.is_some() {
+            return self.builds(conditions);
+        }
+        let holds = |text: &S, in_tests: bool| {
+            let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
+            let holds = condition.eval(|predicate| match predicate {
+                Predicate::Test => Some(false),
+                other => self.holds(other, in_tests, Some(false)),
+            });
+            holds == Some(true)
+        };
+        Builds {
+            normal: conditions.iter().all(|text| holds(text, false)),
+            test: self.has_tests && conditions.iter().all(|text| holds(text, true)),
+        }
+    }
+
     fn includes_when<S: AsRef<str>>(&self, conditions: &[S], test: bool) -> bool {
         conditions.iter().all(|text| {
             let holds = self.decide(text.as_ref(), test);

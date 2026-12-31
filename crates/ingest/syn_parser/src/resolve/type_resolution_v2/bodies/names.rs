@@ -223,8 +223,6 @@ pub(super) struct Site<'r> {
     pub(super) owner: CodeOwner,
     /// `None` for a procedural macro, which has no parameters and no `Self`.
     pub(super) context: Option<ResolutionContext>,
-
-    pub(super) module: ModuleNodeId,
     pub(super) user: Place<'r>,
 }
 
@@ -718,7 +716,7 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
 
     fn explain(&self, path: &[String]) -> Known<Cause> {
         let names = &self.names.names.names;
-        let cause = names.explain(self.site.module, path, None, |_| false)?;
+        let cause = names.explain(self.site.user, path, None, |_| false)?;
         let is_nowhere = matches!(
             cause,
             Cause::NotFound { .. } | Cause::MaybeFromMacro { .. } | Cause::MaybeFromGlob { .. }
@@ -833,6 +831,8 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     own.extend(here.own);
                     outside.extend(here.outside.into_iter().map(|(_, path)| path));
                     globs.extend(here.globs.into_iter().map(|(_, path)| path));
+                    // What it brings to only one build can be any trait.
+                    globs.extend(here.in_one.map(|_| path.to_vec()));
                     continue;
                 }
             }

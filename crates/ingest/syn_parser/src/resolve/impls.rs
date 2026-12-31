@@ -87,7 +87,9 @@ mod ty;
 mod values;
 mod written;
 
+use super::builds::{Has, OfModules, has, not_in_all};
 use super::switched_off::{switched_off, undecided};
+use crate::parser::expand::Builds;
 pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
@@ -140,6 +142,27 @@ struct ImplDef {
 }
 
 impl ImplDef {
+    /// The types and traits of the packages in its header.
+    fn items(&self) -> Vec<AnyNodeId> {
+        let mut found = Vec::new();
+        let mut add = |ty: &Ty| {
+            match ty {
+                Ty::Item(TypeKey::Own(id), _) => found.push(node_id(*id)),
+                Ty::Object(goals) => found.extend(own_traits(goals).map(AnyNodeId::from)),
+                _ => {}
+            }
+            false
+        };
+        self.self_type.any(&mut add);
+        if let Some(of_trait) = &self.of_trait {
+            of_trait.any(&mut add);
+            if let TraitKey::Own(id) = of_trait.key {
+                found.push(id.into());
+            }
+        }
+        found
+    }
+
     fn opened(&self, items: &[IfThere]) -> Cow<'_, ImplDef> {
         if items.is_empty() {
             return Cow::Borrowed(self);
@@ -339,6 +362,7 @@ impl<'a> Links<'a> {
             assoc_homes: HashMap::new(),
             packages: HashMap::new(),
             by_script: HashSet::new(),
+            in_one: HashSet::new(),
             changed: HashMap::new(),
             types_outside: HashSet::new(),
             known,
@@ -370,6 +394,18 @@ impl<'a> Links<'a> {
             let defs = graph.defined_types().iter();
             let open = defs.filter(|node| context.cfg.is_by_script(node.cfgs()));
             self.by_script.extend(open.map(def_id));
+            let all = context.cfg.all_builds();
+            let fields = graph.defined_types().iter().flat_map(|node| match node {
+                TypeDefNode::Struct(node) => node.fields.iter().collect::<Vec<_>>(),
+                TypeDefNode::Union(node) => node.fields.iter().collect(),
+                TypeDefNode::Enum(node) => {
+                    let variants = node.variants.iter();
+                    variants.flat_map(|own| &own.fields).collect()
+                }
+                TypeDefNode::TypeAlias(_) => Vec::new(),
+            });
+            let some = fields.filter(|own| context.cfg.builds(&own.cfgs) != all);
+            self.in_one.extend(some.map(|own| own.id));
         }
         self.trait_nodes
             .extend(graph.traits().iter().map(|n| (n.id, n)));
@@ -864,6 +900,9 @@ impl<'a> Impls<'a> {
         // What is in files that no build has, and in those of which nobody knows.
         let mut off: HashSet<AnyNodeId> = HashSet::new();
         let mut open: HashSet<AnyNodeId> = HashSet::new();
+        // The builds of the code that asks, and those of what not all of them have.
+        let mut asks = None;
+        let mut some: HashMap<AnyNodeId, Builds> = HashMap::new();
         let contained = |tree: &ModuleTree, is_so: &dyn Fn(&ModuleNodeId) -> bool| {
             let relations = tree.tree_relations().iter();
             let relations = relations.filter_map(|relation| match relation.rel() {
@@ -876,6 +915,20 @@ impl<'a> Impls<'a> {
         };
         for (at, (member, target)) in parts.iter().enumerate() {
             for tree in &target.scopes.trees {
+                let of_modules = OfModules::new(member.graph, tree);
+                let asks = *asks.get_or_insert(of_modules.of_target());
+                let is_for_others = at > 0 || !has_tests;
+                for (id, builds) in not_in_all(member.graph, tree, &of_modules, is_for_others) {
+                    match has(builds, asks) {
+                        Has::Yes => {}
+                        Has::OneOfTwo => {
+                            some.insert(id, builds);
+                        }
+                        Has::No => {
+                            without.insert(id);
+                        }
+                    }
+                }
                 if at > 0 || !has_tests {
                     without.extend(not_in_library(member.graph, tree));
                 } else {
@@ -923,6 +976,24 @@ impl<'a> Impls<'a> {
                 impls.methods.add_trait(node);
             }
         }
+        let asks = asks.unwrap_or(Builds {
+            normal: true,
+            test: true,
+        });
+        let builds_of = |id: AnyNodeId| some.get(&id).copied().unwrap_or(asks);
+        for node in graphs.iter().flat_map(|graph| graph.traits()) {
+            let of_trait = builds_of(node.id.into());
+            let methods = node.methods.iter().map(|own| (own.id.as_any(), &own.name));
+            let consts = node
+                .assoc_consts
+                .iter()
+                .map(|own| (own.id.as_any(), &own.name));
+            for (id, name) in methods.chain(consts) {
+                if has(builds_of(id), of_trait) != Has::Yes {
+                    impls.in_code.add_name(name);
+                }
+            }
+        }
         let mut open_impls = Vec::new();
         let nodes = graphs.iter().flat_map(|graph| graph.impls());
         for node in nodes {
@@ -933,7 +1004,6 @@ impl<'a> Impls<'a> {
             if !items.contains(&node.id.into()) {
                 continue;
             }
-            impls.methods.add_impl(node);
             let place = impls.links.in_impl(node)?;
             let if_there = OtherBuild {
                 all: impls.links.by_script_in(node),
@@ -962,9 +1032,33 @@ impl<'a> Impls<'a> {
                 assoc,
             };
 
-            if open.contains(&node.id.into()) {
-                open_impls.push((node, def));
+            // Who asks about a type or a trait has it, so an impl that is in all of their builds is there.
+            let of_header = def.items().into_iter();
+            let who_asks = of_header.fold(asks, |all, id| all.and(builds_of(id)));
+            let is_perhaps = |id: AnyNodeId| has(builds_of(id), who_asks) != Has::Yes;
+            let perhaps = methods::AssocNode::of_impl(node).filter(|own| is_perhaps(own.any_id()));
+            let perhaps: Vec<_> = perhaps.collect();
+            let mut types = node.assoc_types.iter();
+            let is_in_one = is_perhaps(node.id.into())
+                || node.trait_type.is_some()
+                    && (!perhaps.is_empty() || types.any(|own| is_perhaps(own.id.as_any())));
+            let is_open = open.contains(&node.id.into());
+            if is_open || is_in_one {
+                let within = match is_open {
+                    true => Within::Undecided(node.id),
+                    false => Within::InOneBuild(node.id),
+                };
+                let items = methods::AssocNode::of_impl(node).map(methods::AssocNode::name);
+                let items = items.chain(def.assoc.keys().map(String::as_str));
+                let names: Vec<_> = items.map(str::to_string).collect();
+                impls.methods.add_items(node);
+                open_impls.push((node, within, names, def));
                 continue;
+            }
+            impls.methods.add_impl(node, &perhaps);
+            if !perhaps.is_empty() {
+                let names = perhaps.iter().map(|own| own.name().to_string()).collect();
+                open_impls.push((node, Within::InOneBuild(node.id), names, def.clone()));
             }
             if let Some(of_trait) = &def.of_trait {
                 let known = impls.links.known;
@@ -1071,9 +1165,9 @@ impl<'a> Impls<'a> {
                 }
             }
         }
-        for (node, def) in open_impls {
+        for (node, within, names, def) in open_impls {
             let has_unread = impls.unread.in_impls.contains_key(&node.id);
-            impls.in_code.add_undecided(node, def, has_unread);
+            impls.in_code.add_perhaps(within, names, def, has_unread);
         }
         Ok(impls)
     }
@@ -1243,7 +1337,7 @@ impl<'a> Impls<'a> {
             if is_open {
                 return Ok(Ty::UNREAD);
             }
-            let ty = self.links.lower(field.type_id, &place)?;
+            let ty = self.links.lower_field(field, &place)?;
             Ok(ty.replace(&|leaf| ty::put_for(&own, args, &leaf)))
         });
         types.collect()
@@ -1622,6 +1716,9 @@ impl<'a> Impls<'a> {
             Doubt::Names(path) => format!("methods of {}", path.join("::")),
             Doubt::Local(name) => format!("an impl or trait inside of code has `{name}`"),
 
+            Doubt::Within(Within::InOneBuild(_)) => {
+                "an impl is only in the normal build, or only in that of the unit tests".to_string()
+            }
             Doubt::Within(Within::Undecided(_)) => {
                 "an impl is there or not, as the build says".to_string()
             }

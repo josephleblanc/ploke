@@ -13,6 +13,38 @@ pub(in crate::resolve) struct TraitsHere {
     pub(in crate::resolve) outside: Vec<OutsideImport>,
     /// Modules of other packages whose names are all here.
     pub(in crate::resolve) globs: Vec<OutsideImport>,
+    /// What only one of the two builds of the code here has in scope.
+    pub(in crate::resolve) in_one: Option<Box<TraitsHere>>,
+}
+
+impl TraitsHere {
+    /// What both have, and the rest in `in_one`.
+    fn of_both([one, other]: [Self; 2]) -> Self {
+        fn split<T: Clone + PartialEq>(one: Vec<T>, other: Vec<T>) -> (Vec<T>, Vec<T>) {
+            let more = other.iter().filter(|own| !one.contains(own)).cloned();
+            let more: Vec<T> = more.collect();
+            let (both, mut some): (Vec<T>, Vec<T>) =
+                one.into_iter().partition(|own| other.contains(own));
+            some.extend(more);
+            (both, some)
+        }
+        let (own, some_own) = split(one.own, other.own);
+        let (outside, some_outside) = split(one.outside, other.outside);
+        let (globs, some_globs) = split(one.globs, other.globs);
+        let some = Self {
+            own: some_own,
+            outside: some_outside,
+            globs: some_globs,
+            in_one: None,
+        };
+        let is_empty = some.own.is_empty() && some.outside.is_empty() && some.globs.is_empty();
+        Self {
+            own,
+            outside,
+            globs,
+            in_one: (!is_empty).then(|| Box::new(some)),
+        }
+    }
 }
 
 impl<'a> ModuleNames<'a> {
@@ -21,6 +53,21 @@ impl<'a> ModuleNames<'a> {
         &'a self,
         place: Place<'a>,
     ) -> Result<TraitsHere, SynParserError> {
+        let builds = place.builds();
+        if !(builds.normal && builds.test) {
+            return self.traits_of(place);
+        }
+        let [normal, test] = [true, false].map(|normal| {
+            let only = Some(Builds {
+                normal,
+                test: !normal,
+            });
+            self.traits_of(Place { only, ..place })
+        });
+        Ok(TraitsHere::of_both([normal?, test?]))
+    }
+
+    fn traits_of(&'a self, place: Place<'a>) -> Result<TraitsHere, SynParserError> {
         let mut found = TraitsHere::default();
         let mut hidden = FxHashSet::default();
         let user = place;
@@ -51,8 +98,11 @@ impl<'a> ModuleNames<'a> {
 }
 
 impl<'a> Place<'a> {
+    /// Those that hide the same name from others. What is perhaps not there hides nothing.
     fn own_names(self, user: Place<'a>) -> impl Iterator<Item = &'a str> {
-        let own = self.all_named(user).map(|(name, _)| name);
+        let is_there = move |id| self.names.undecided_for(id, user).is_none();
+        let own = self.all_named(user);
+        let own = own.filter_map(move |(name, mut ids)| ids.any(is_there).then_some(name));
         own.filter(|name| *name != "_")
     }
 
