@@ -46,7 +46,8 @@ pub struct MacroCall {
     pub cfgs: Vec<String>,
     /// The call that made this one.
     pub outer: Option<MacroCallNodeId>,
-    /// Of a `name!(..)` among items: whether `impl` stands in the brackets, or a call of a macro that is not one of `std`.
+    /// Of a `name!(..)` among items: whether `impl` stands in the brackets, or a call of a macro that is not one of `std`. That
+    /// is so too if ploke has the rules of that macro, as it does not expand it there.
     pub has_impl: bool,
     /// What the name means at this place, if ploke has read it.
     pub definition: Option<UsedMacro>,
