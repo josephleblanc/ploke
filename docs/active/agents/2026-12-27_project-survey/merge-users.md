@@ -203,13 +203,19 @@ written by hand stays, with its answers "at least".
 | Rows of `open_code_at`, the names that open code could mean | 181 new | 298,395 gone, 71 new |
 | Time of the middle package | 1.02 times | 1.19 times, eight of them more than twice (`csv-core` 0.4 s to 3.0 s) |
 
-**What it does for the types** (a trial with `wren/m-calls`, not merged): 61,415 of 240,135 calls `x.name()` in ploke (25.6%) get a complete answer,
-18,165 (7.6%) without the record. Against rustc in 13 packages it shows two faults that nobody saw while the types only knew the list:
+**What it does for the types.** NUMBERS
 
-- A variant of an enum of `std` by its type, such as `Ordering::Less`, is not found in a record: `Tree::at` goes through modules only, and an enum is none.
-  ploke then says that nothing fits, for 5,380 expressions in ploke. With six lines in `Known::variant_at`, tried there, 108 are left, and 19 of 111 in the 13 packages.
-- 5 types are not those of rustc. Four are one type under two paths (`std::collections::Bound`, `core::ops::Bound`). In one, `<usize as TryFrom<_>>::Error` is
-  not worked out.
+Against rustc, the record first showed 5 wrong types and 86 places where nothing fits. What was wrong, by the rule of rustc:
+
+| Places | What ploke had wrong | The rule in rustc | Repaired in |
+|---|---|---|---|
+| 4 "wrong" types in `indexmap` | Nothing about types: `std::collections::Bound` is `std::ops::Bound`. The comparison goes by paths, and the record called it by the old one | None. An item is its `DefId`, and a path is only printed (`visible_parent_map`, `rustc_metadata/src/rmeta/decoder/cstore_impl.rs`: the shortest, then the first that is met). **That the record takes the path next to the definition is a choice of ploke** | `Maker::tree` |
+| 1 wrong type and 4 faults in `petgraph`, 2 faults in `syn` | `<usize as TryFrom<_>>::Error` counted as a type | An associated type of something open is a new unknown until that is known (`normalize_projection_term`, `rustc_trait_selection/src/traits/project.rs`) | `Ty::with_holes`, the only way from the solver into the types of code |
+| 4 faults in `rayon-core` | `x.fmt(f)` in `impl fmt::Display` found no trait | The trait of an impl is in scope in it (`traits_in_scope`, `rustc_resolve/src/lib.rs`) | `Impls::site`, by lane `calls` |
+| 9 faults in `tokio` | The way from `&mut [T]` to `[T]` ended at an impl that nobody has read | rustc has no unread code. Rule I1 in [design-trait-resolution.md](design-trait-resolution.md), with its conditions | `Impls::indexed` |
+| The other 67, and all but 108 of 5,380 expressions in ploke | A variant by the type, such as `Ordering::Less`, was not found in the record | A path goes through an enum as through a module (`rustc_resolve`) | `Known::variant_at`, by lane `calls` |
+
+**With a record, the list written by hand is not asked.** Three places still did: `Member::impls_in_code`, `VARIANTS` and `INDEXED`.
 
 **Open:**
 
