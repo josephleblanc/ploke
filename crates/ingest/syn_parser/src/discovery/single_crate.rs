@@ -653,6 +653,9 @@ pub struct CrateContext {
     /// The names in the source for the dependencies whose library is not called like the package: `md5` for `md-5`.
     /// Discovery has those with a `path`, parsing adds the others.
     pub library_names: BTreeMap<String, String>,
+    /// The keys of the dependencies that no build here has: no feature turns them on, or they are for other platforms.
+    #[serde(skip)]
+    pub absent: BTreeSet<String>,
     /// The packages that `Cargo.lock` gives for the dependencies, and where they are. `None` before the files are parsed.
     #[serde(skip)]
     pub packages: Option<Vec<Dependency>>,

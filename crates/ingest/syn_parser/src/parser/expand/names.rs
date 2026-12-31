@@ -20,15 +20,6 @@ use crate::parser::nodes::{ImportKind, ImportNode, ModuleNode};
 use crate::parser::types::VisibilityKind;
 use crate::parser::visitor::AskedFeatures;
 
-/// Packages from crates.io that `std` is made of depend on these. Each has only `pub use core::*;`, or the same of `alloc`.
-fn standard_as(package: &str) -> Option<&'static str> {
-    match package {
-        "rustc-std-workspace-core" => Some("core"),
-        "rustc-std-workspace-alloc" => Some("alloc"),
-        _ => None,
-    }
-}
-
 /// The number of a target of the package. Each target is a crate of its own.
 pub(crate) type Target = usize;
 
@@ -583,6 +574,8 @@ struct Dependency {
     spec: DependencySpec,
     asked: AskedFeatures,
     is_renamed: bool,
+    /// No build here has it.
+    is_absent: bool,
     /// Without tests, and in them.
     found: [OnceLock<Result<Number, Elsewhere>>; 2],
 }
@@ -639,6 +632,7 @@ impl Names {
             match dependencies.entry(name.replace('-', "_")) {
                 // The same package for tests, too
                 Place::Occupied(mut known) => {
+                    known.get_mut().is_absent &= package.absent.contains(name);
                     if let AskedFeatures::These { names, default } = &mut known.get_mut().asked {
                         names.extend(features);
                         *default |= has_default;
@@ -653,6 +647,7 @@ impl Names {
                             default: has_default,
                         },
                         is_renamed: spec.package().is_some(),
+                        is_absent: package.absent.contains(name),
                         found: Default::default(),
                     });
                 }
@@ -1037,13 +1032,9 @@ impl Names {
             let part = packages.part(self.as_dependency.as_ref(), &self.folder, in_tests);
             packages.find(package, spec, &dependency.asked, (&dependent, part))
         });
-        let is_listed = dependency.spec.path().is_none() && dependency.spec.git().is_none();
         match found {
             Ok(number) => Way::Package(*number, Vec::new()),
-            Err(why) => Way::Closed(match standard_as(&dependency.package) {
-                Some(name) if is_listed => Elsewhere::Standard(name.to_string()),
-                _ => why.clone(),
-            }),
+            Err(why) => Way::Closed(why.clone()),
         }
     }
 }
@@ -1463,14 +1454,18 @@ impl<'a> Search<'a> {
             return Some(Way::Module(Module::root(*target)));
         }
         let dependencies = &self.names.dependencies;
-        if let Some(dependency) = dependencies.get(name) {
+        // A file under `#![cfg(..)]` can be in no build, and names there what its build would have.
+        let is_built = self.builds.normal || self.builds.test;
+        let is_there = |dependency: &&Dependency| !(is_built && dependency.is_absent);
+        if let Some(dependency) = dependencies.get(name).filter(is_there) {
             return Some(self.names.way_to(dependency, self.packages, self.builds));
         }
         if BUILT_IN.contains(&name) {
             return Some(Way::Closed(Elsewhere::Standard(name.to_string())));
         }
         // A library can have another name than its package.
-        let mut others = dependencies.values().filter(|other| !other.is_renamed);
+        let others = dependencies.values().filter(is_there);
+        let mut others = others.filter(|other| !other.is_renamed);
         others.find_map(|dependency| {
             let way = self.names.way_to(dependency, self.packages, self.builds);
             match way {

@@ -511,3 +511,23 @@ impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; 
         .collect::<Vec<_>>();
     assert_eq!(inner, [false]);
 }
+/// A module has the name of an optional dependency that is off.
+#[test]
+fn a_dependency_that_is_off_hides_no_module() {
+    let text = "\
+pub use tools::Lamp;
+pub use tools::make as other;
+pub mod tools { pub struct Lamp; pub fn make() -> Lamp { Lamp } }
+pub mod user { pub fn all(a: crate::Lamp) {} }
+fn go(a: Lamp, b: tools::Lamp) { let c = other(); let d = tools::make(); }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        let path = folder.join("Cargo.toml");
+        let manifest = std::fs::read_to_string(&path).expect("the manifest");
+        let line = "tools = { version = \"1\", optional = true }\n";
+        std::fs::write(&path, manifest + line).expect("the manifest");
+    });
+    let of = |(name, ty): (String, String)| format!("{name}: {ty}");
+    let found: Vec<_> = locals(&output).into_iter().map(of).collect();
+    assert_eq!(found, ["a: Lamp", "b: Lamp", "c: Lamp", "d: Lamp"]);
+}

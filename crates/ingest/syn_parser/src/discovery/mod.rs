@@ -4,7 +4,7 @@ pub mod single_crate;
 pub mod workspace;
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet, hash_map::Entry},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, hash_map::Entry},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -124,19 +124,22 @@ pub(crate) fn discover(
         let crate_version = package.version().to_string();
 
         let namespace = derive_crate_namespace(&crate_name, &crate_version);
+        let tables = Tables::of(&manifest, package, crate_root_path)?;
+        let packages = scan.packages_around(crate_root_path, &crate_name, &crate_version);
+        let in_build = packages.compiled_with(crate_root_path);
+        let cfg = ActiveCfg::of_package(&tables.features, &tables.dependencies)?;
+        let cfg = match &in_build {
+            Some(features) => cfg.in_build(features.clone()),
+            None => cfg,
+        };
+        let absent = tables.absent(&cfg, true);
         let Tables {
             features,
             dependencies,
             dev_dependencies,
             build_script,
-        } = Tables::of(&manifest, package, crate_root_path)?;
-        let packages = scan.packages_around(crate_root_path, &crate_name, &crate_version);
-        let in_build = packages.compiled_with(crate_root_path);
-        let cfg = ActiveCfg::of_package(&features, &dependencies)?;
-        let cfg = match &in_build {
-            Some(features) => cfg.in_build(features.clone()),
-            None => cfg,
-        };
+            ..
+        } = tables;
         let found = workspace_root
             .is_none()
             .then(|| workspace_folder(crate_root_path));
@@ -325,6 +328,7 @@ pub(crate) fn discover(
             targets: target_specs,
             same_root,
             features, // Add the parsed features
+            absent,
             library_names,
             packages: None,
             unread_files: Vec::new(),
@@ -388,8 +392,29 @@ struct Tables {
     features: Features,
     dependencies: Dependencies,
     dev_dependencies: DevDependencies,
+    /// The keys of the dependencies in the tables that count on this platform.
+    here: [Counted; 2],
     /// The file.
     build_script: Option<PathBuf>,
+}
+
+/// Of the normal dependencies, or of those for tests. The same key can be in both, through two tables.
+#[derive(Default)]
+struct Counted {
+    optional: BTreeSet<String>,
+    needed: BTreeSet<String>,
+}
+
+impl Counted {
+    fn add(&mut self, table: &DepsSet) {
+        for (name, dependency) in table {
+            let list = match dependency.optional() {
+                true => &mut self.optional,
+                false => &mut self.needed,
+            };
+            list.insert(name.clone());
+        }
+    }
 }
 
 impl Tables {
@@ -407,6 +432,9 @@ impl Tables {
             manifest.dependencies.clone(),
             manifest.dev_dependencies.clone(),
         );
+        let mut here = [Counted::default(), Counted::default()];
+        here[0].add(&normal);
+        here[1].add(&dev);
         let mut others = Vec::new();
         for (key, target) in &manifest.target {
             let counts = ActiveCfg::has_table(key).map_err(|reason| {
@@ -425,6 +453,8 @@ impl Tables {
                 true => {
                     add_up(&mut normal, &target.dependencies);
                     add_up(&mut dev, &target.dev_dependencies);
+                    here[0].add(&target.dependencies);
+                    here[1].add(&target.dev_dependencies);
                 }
                 false => others.push(target),
             }
@@ -446,8 +476,23 @@ impl Tables {
             features: features_from_cargo_toml(manifest.features.clone()),
             dependencies: dependencies_from_cargo_toml(normal),
             dev_dependencies: dev_dependencies_from_cargo_toml(dev),
+            here,
             build_script,
         })
+    }
+
+    /// [`CrateContext::absent`]. `has_tests`: whether the package is built with its tests too.
+    fn absent(&self, cfg: &ActiveCfg, has_tests: bool) -> BTreeSet<String> {
+        let [normal, tests] = &self.here;
+        let is_there = |key: &String| {
+            normal.needed.contains(key)
+                || (has_tests && tests.needed.contains(key))
+                || (normal.optional.contains(key)
+                    && cfg.turns_on(&self.features, &self.dependencies, key))
+        };
+        let all = self.dependencies.names();
+        let all = all.chain(self.dev_dependencies.names());
+        all.filter(|key| !is_there(key)).cloned().collect()
     }
 }
 
@@ -542,13 +587,16 @@ pub(crate) fn library_context(
     let Some(library) = targets.first() else {
         return Ok(None);
     };
+    let tables = Tables::of(&manifest, package, root)?;
+    let cfg = ActiveCfg::of_dependency(&tables.features, &tables.dependencies, asked)?;
+    let absent = tables.absent(&cfg, false);
     let Tables {
         features,
         dependencies,
         dev_dependencies,
         build_script,
-    } = Tables::of(&manifest, package, root)?;
-    let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
+        ..
+    } = tables;
     let (cfg, build_script) = with_script(cfg, build_script, package, root, builds_in);
     let (cfg, _) = with_versions(cfg, &dependencies, &dev_dependencies, builds_in);
     Ok(Some(CrateContext {
@@ -561,6 +609,7 @@ pub(crate) fn library_context(
         files: vec![library.root.clone()],
         targets,
         same_root: Vec::new(),
+        absent,
         library_names: Default::default(),
         packages: None,
         unread_files: Vec::new(),
