@@ -433,7 +433,7 @@ fn judge_path(path: &[String], whole: &str) -> &'static str {
     }
     let home: Vec<&str> = match home {
         [home] if home == "primitive" => match &of[..] {
-            "bool" | "char" | "str" | "slice" | "array" => vec![of],
+            "bool" | "char" | "str" | "slice" | "array" | "f32" | "f64" => vec![of],
             "pointer" => vec!["ptr"],
             _ => vec!["num"],
         },
@@ -1076,6 +1076,11 @@ mod tests {
                 "std::option::Option::map",
                 "core::result::{impl#0}::map",
                 "another module",
+            ),
+            (
+                "std::primitive::f64::abs",
+                "core::f64::{impl#0}::abs",
+                "same module",
             ),
             (
                 "std::primitive::u8::pow",

@@ -185,7 +185,7 @@ pub(super) fn compare(chosen: &[&str]) -> Result<(), XtaskError> {
         let whole = own.read("thir", bodies::read_whole_paths)?;
         for (place, answer) in bodies::judge_methods(&rustc, &whole, &ploke) {
             *methods.entry(answer).or_default() += 1;
-            if answer == "known, another module" || answer == "known, WRONG" {
+            if !answer.starts_with("known, same") && answer.starts_with("known, ") {
                 let (file, at) = place;
                 let path = ploke.methods[place].join("::");
                 let wanted = whole.get(place).or_else(|| rustc.get(place));
