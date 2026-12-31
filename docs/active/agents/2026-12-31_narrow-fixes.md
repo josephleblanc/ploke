@@ -13,6 +13,7 @@ and never go into Git.
 | 2026-12-31 01:46, commits since 30 Dec 21:00 UTC | 35 of 51 | 10 (29%) | 4 | 0 |
 | 2026-12-31 02:46, most of them repairs of what the first review found | 17 of 21, 2 of them measuring tools | 3 (18%) as a whole, 7 more in one part; four of the 7 are one repair on four branches | 0 | 0 |
 | 2026-12-31 03:45, most of them after the order of 02:58 or its first form at 02:50 | 13 of 21; the others are 4 measuring tools, 1 comment, 3 that change no answer | 0 as a whole, 5 in one part, 1 of them repaired before the review | 0 | 0 |
+| 2026-12-31 06:48, 29 commits, two unfinished ones not read | 19 of 27; the others are 7 tools, tests and a format line, and 1 left open on purpose | 0 as a whole, 3 in one part | 0 | 0 |
 
 **After the order of 01:26** fewer repairs are narrow as a whole, but most leave out one part of the rule, and the numbers are too small to say that the order helped. Repaired since the first review: cases 1, 2, 3, 5, 7 and 8; 4 and 6 only for the form that was shown.
 
@@ -48,6 +49,9 @@ Four of the ten are one repair, made on four branches that did not know of each 
 | 18 | `ebbe3060b` | macro calls in tokens | Each word before `!` counts as a macro, so `if !x` does too. | A reserved word is no path of a macro (`parser/path.rs`). | `agent-a2ea0686d2fded945` | rustc takes the program; leaves things open only |
 | 19 | `3772c79a5` | types that only the build script decides | Only the two types of an impl's header are looked at, not its bounds and associated types. | Its own rule, rustc has none: the name is that type wherever the impl names it. | `agent-a71097cefebe2cdba` | rustc takes the program; leaves things open only |
 | 20 | `1070f02e8` (unfinished) | derived code under an attribute macro | A macro on a module around the type was not asked. | As in 17. | `agent-a67c3ef2df6a3d51a` | Repaired by `a1e5cbeec` |
+| 21 | `97b9c2e61` | items under an attribute macro | A macro on a method can add items only if the method stands in an impl. For a trait nothing is recorded. An earlier form (`1b76e5c64`) had both. | A macro can give a trait more items, as it can an impl (`AstFragmentKind::TraitItems`, `rustc_expand`). | `agent-a67c3ef2df6a3d51a` 6723-7577 | rustc runs the macro's method; our side read. **Wrong "clear"**, blocks the merge. Not repaired yet |
+| 22 | `a89f7fb8b` | `x[i]` | It waits for an open `i`, but not for an open `x`. The message claims both. | What an operator gives is a new unknown, whichever side is open (`try_index_step`, `lookup_method_for_operator`). | `agent-a13a12fe852e0b136` 7849-8204 | rustc says `&char`; our side read. Leaves things open only. Not repaired yet |
+| 23 | `59b50d5cb` | macro calls in tokens | Reserved words before `!` are no macro any more, but the name of a label still is one: `break 'a !x`. The second try at case 18. | A lifetime is one token and never part of a path (`rustc_lexer`, `parse_expr_break`). | `agent-a2ea0686d2fded945` 14164-14277 | rustc takes the program; our side read. Leaves things open only. Not repaired yet |
 
 Cases 1 to 5 can give a wrong type or a wrong target. In 5, a call to our own function looks like a call to another package, which matters for the deny list. Case 6 leaves something open that could be known.
 
@@ -62,6 +66,7 @@ Cases 1 to 5 can give a wrong type or a wrong target. In 5, a call to our own fu
 5. Branches repair the same fault without knowing it: `Index` four times, "the trait of an impl is in scope" three times.
 6. **The second try repairs the form that the review had shown** (cases 9 and 10), and leaves out another one that was on the screen, without saying so (also 12 to 14). The review had given one program for each case.
 7. **A list by hand where the rule is "everything"** (cases 13, 16, 17, 18, 19). What is not in the list is passed over silently, often by `_ => continue`. Nobody sees the gap when it is written, so a note in the commit message cannot help.
+8. **One side of a rule with two sides** (cases 21 to 23, also 9 and 10): impl but not trait, `i` but not `x`, words but not labels. Only the side that was done has a test, so nothing shows that the other is missing.
 
 Points 4 and 5 come from how the code and the work are divided, so no instruction to an agent repairs them.
 
@@ -73,3 +78,4 @@ Points 4 and 5 come from how the code and the work are divided, so no instructio
 | 2026-12-31 01:27 | Recurring review |
 | 2026-12-31 02:58 | A repair that leaves out a part of the rule says so in its commit message, with the program that shows it. Entries of a review go to the lanes with the rule first and two programs of different form |
 | 2026-12-31 03:50 | Where the rule is "everything", the `match` has no `_` and a struct is taken apart without `..`, so that a new kind does not compile until somebody has decided |
+| 2026-12-31 06:52 | Before a repair, write down every kind or side that the rule names (impl and trait, left and right, word and label), and give each one a test, also those that should already work |
