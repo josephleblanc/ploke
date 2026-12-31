@@ -308,8 +308,7 @@ pub(super) struct Methods<'a> {
     owners: HashMap<AssocId, Home>,
     /// Those of impls of traits that are not in the package. `std_items.rs` has most methods of `std`, and these not.
     foreign: HashMap<&'a str, Vec<(ImplNodeId, AssocNode<'a>, TraitKey)>>,
-    /// What a method takes as `self` and gives, as it is written. For a const, its type.
-    signatures: RwLock<HashMap<AssocId, Arc<(Option<Ty>, Ty)>>>,
+    signatures: RwLock<HashMap<AssocId, Arc<Written>>>,
     nodes: HashMap<AssocId, AssocNode<'a>>,
     /// The names in impls of traits.
     given: HashSet<&'a str>,
@@ -537,7 +536,7 @@ const WITHOUT_IMPL: [&str; 7] = [
 ];
 
 /// The bounds of an `impl Shape` name it without its bounds.
-fn is_same_type(a: &Ty, b: &Ty) -> bool {
+pub(super) fn is_same_type(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
         (Ty::Opaque(a, _), Ty::Opaque(b, _)) => a == b,
         _ => a == b,
@@ -564,6 +563,16 @@ pub(super) fn can_be_same(a: &TraitKey, b: &TraitKey) -> bool {
         | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => path.is_empty(),
         _ => a == b,
     }
+}
+
+/// What a method takes as `self` and gives, as it is written. For a const, its type.
+#[derive(Clone)]
+struct Written {
+    receiver: Option<Ty>,
+    output: Ty,
+    /// What the method itself asks, if a part of the output is not known. That can be a `T::Unit` of a trait of another
+    /// package, and then the line `where T: http::Layer` says whether there is one.
+    asks: Vec<Goal>,
 }
 
 /// A candidate that fits at some place.
@@ -1421,7 +1430,8 @@ impl<'a> Impls<'a> {
                 continue;
             }
             // Each impl has the kind of `self` that the trait has.
-            let (receiver, _) = self.signature(solver, Home::Impl(*id), *node, search.args)?;
+            let Written { receiver, .. } =
+                self.signature(solver, Home::Impl(*id), *node, search.args)?;
             let self_type = &self.def(ImplKey::Own(*id)).self_type;
             can_take = Some(
                 search.is_path
@@ -1638,8 +1648,11 @@ impl<'a> Impls<'a> {
                     Leaf::Param(key) => values.get(key).cloned(),
                     Leaf::Var(_) | Leaf::ConstVar(_) => None,
                 };
-                let (receiver, output) =
-                    self.signature(solver, Home::Impl(*id), *node, search.args)?;
+                let Written {
+                    receiver,
+                    output,
+                    asks: own_asks,
+                } = self.signature(solver, Home::Impl(*id), *node, search.args)?;
                 let receiver = match search.is_path {
                     true => &def.self_type,
                     false => match &receiver {
@@ -1657,10 +1670,13 @@ impl<'a> Impls<'a> {
                     Eval::Maybe(more) => doubts.extend(more),
                 }
                 let output = output.replace(&put);
-                if matches!(candidate, Candidate::Inherent(..))
-                    && self.has_no_output(solver, &output)?
-                {
-                    return Ok(None);
+                if let Candidate::Inherent(..) = candidate {
+                    let asks = own_asks.iter().map(|goal| goal.replace(&put));
+                    match self.has_output(solver, &output, asks.collect())? {
+                        Eval::Yes => {}
+                        Eval::No => return Ok(None),
+                        Eval::Maybe(more) => doubts.extend(more),
+                    }
                 }
                 let method = Method {
                     declared: match candidate {
@@ -1694,8 +1710,10 @@ impl<'a> Impls<'a> {
                     Eval::No => return Ok(None),
                     Eval::Maybe(more) => doubts.extend(more),
                 }
-                if self.has_no_output(solver, &of.output)? {
-                    return Ok(None);
+                match self.has_output(solver, &of.output, Vec::new())? {
+                    Eval::Yes => {}
+                    Eval::No => return Ok(None),
+                    Eval::Maybe(more) => doubts.extend(more),
                 }
                 let known = self.links.known;
                 let path = name_in_std(&own_type, known).unwrap_or_default();
@@ -1712,7 +1730,8 @@ impl<'a> Impls<'a> {
             }
             Candidate::ForeignBound(subject, id, node, key) => {
                 // Each impl has the kind of `self` that the trait has.
-                let (receiver, _) = self.signature(solver, Home::Impl(*id), *node, search.args)?;
+                let Written { receiver, .. } =
+                    self.signature(solver, Home::Impl(*id), *node, search.args)?;
                 let self_type = &self.def(ImplKey::Own(*id)).self_type;
                 let mut doubts = Vec::new();
                 let receiver = match receiver {
@@ -1767,22 +1786,45 @@ impl<'a> Impls<'a> {
         }
     }
 
-    /// Whether the output has a `T::Target` for a `T` that has none, as `as_deref` of an `Option<u8>`. For methods that are
+    /// `No` if the output has a `T::Target` for a `T` that has none, as `as_deref` of an `Option<u8>`. For methods that are
     /// in no trait, rustc looks at that before it takes one (`consider_probe` in `rustc_hir_typeck/src/method/probe.rs`).
-    fn has_no_output(&self, solver: &mut Solver<'_, 'a>, output: &Ty) -> Found<bool> {
+    /// `asks` are those of the method itself, see `Written`.
+    fn has_output(&self, solver: &mut Solver<'_, 'a>, output: &Ty, asks: Vec<Goal>) -> Found<Eval> {
         let mut parts = Vec::new();
+        let mut open = None;
         output.any(&mut |part| {
-            if let Ty::Assoc(of) = part {
-                parts.push(of.clone());
+            match part {
+                Ty::Assoc(of) => parts.push(of.clone()),
+                Ty::Open(id) => open = Some(*id),
+                _ => {}
             }
             false
         });
+        let mut doubts = Vec::new();
         for of in parts {
-            if let AssocValue::None = solver.value_of(&of)? {
-                return Ok(true);
+            match solver.value_of(&of)? {
+                AssocValue::None => return Ok(Eval::No),
+                AssocValue::Known(_) | AssocValue::Fixed => {}
+                // It is enough that there is one.
+                AssocValue::Unknown(_) => match solver.prove(vec![of.subject.has(of.of_trait)])? {
+                    Eval::Yes => {}
+                    Eval::No => return Ok(Eval::No),
+                    Eval::Maybe(more) => doubts.extend(more),
+                },
             }
         }
-        Ok(false)
+        // It can be a `T::Unit` of a trait that is not read, and there is one only if what the method asks holds.
+        if let Some(open) = open {
+            match solver.prove(asks)? {
+                Eval::Yes => {}
+                Eval::No => doubts.push(Doubt::Type(open)),
+                Eval::Maybe(more) => doubts.extend(more),
+            }
+        }
+        Ok(match doubts.is_empty() {
+            true => Eval::Yes,
+            false => Eval::Maybe(doubts),
+        })
     }
 
     fn fits_trait(
@@ -1801,7 +1843,9 @@ impl<'a> Impls<'a> {
         let (receiver, output, declared) = match method {
             TraitMethod::Own(id, node) => {
                 let home = Home::Trait(id);
-                let (receiver, output) = self.signature(solver, home, node, search.args)?;
+                let Written {
+                    receiver, output, ..
+                } = self.signature(solver, home, node, search.args)?;
                 let put = self.links.trait_values(id, &of_trait.args, &subject)?;
                 (
                     receiver.map(|receiver| receiver.replace(&put)),
@@ -1996,7 +2040,7 @@ impl<'a> Impls<'a> {
         home: Home,
         node: AssocNode<'a>,
         args: &[Arg],
-    ) -> Found<(Option<Ty>, Ty)> {
+    ) -> Found<Written> {
         let signatures = &self.methods.signatures;
         let known = signatures
             .read()
@@ -2012,26 +2056,37 @@ impl<'a> Impls<'a> {
                 signature
             }
         };
-        let (receiver, output) = &*signature;
         let params = match node {
             AssocNode::Method(node) => &node.generic_params[..],
             AssocNode::Const(_) => &[],
         };
         if params.is_empty() {
-            return Ok((receiver.clone(), output.clone()));
+            return Ok((*signature).clone());
         }
         let (names, values) = self.arguments(solver, params, args);
         let put = |leaf: Leaf<'_>| ty::put_for(&names, &values, &leaf);
-        let receiver = receiver.as_ref().map(|receiver| receiver.replace(&put));
-        Ok((receiver, output.replace(&put)))
+        let receiver = signature.receiver.as_ref();
+        Ok(Written {
+            receiver: receiver.map(|receiver| receiver.replace(&put)),
+            output: signature.output.replace(&put),
+            asks: signature
+                .asks
+                .iter()
+                .map(|goal| goal.replace(&put))
+                .collect(),
+        })
     }
 
-    fn written_signature(&self, home: Home, node: AssocNode<'a>) -> Found<(Option<Ty>, Ty)> {
+    fn written_signature(&self, home: Home, node: AssocNode<'a>) -> Found<Written> {
         let node = match node {
             AssocNode::Method(node) => node,
             AssocNode::Const(node) => {
                 let ty = self.links.lower(node.type_id, &self.in_home(home)?)?;
-                return Ok((None, ty));
+                return Ok(Written {
+                    receiver: None,
+                    output: ty,
+                    asks: Vec::new(),
+                });
             }
         };
         let place = self.in_method(home, node)?;
@@ -2039,7 +2094,15 @@ impl<'a> Impls<'a> {
         let receiver = receiver.map(|param| self.links.lower(param.type_id, &place));
         let (output, is_async) = (node.return_type, node.header.is_async);
         let output = self.output_of(node.id.into(), &place, output, is_async)?;
-        Ok((receiver.transpose()?, output))
+        let asks = match output.any(&mut |part| matches!(part, Ty::Open(_))) {
+            true => self.links.asked_by(&place.asks[0], &place)?,
+            false => Vec::new(),
+        };
+        Ok(Written {
+            receiver: receiver.transpose()?,
+            output,
+            asks,
+        })
     }
 
     /// The parameters in `params`, and what each stands for.
@@ -2174,7 +2237,7 @@ impl<'a> Impls<'a> {
     /// What the method gives, or the type of the const, as it is written.
     pub(super) fn declared_type(&self, id: AssocId) -> Found<Ty> {
         let (home, node) = self.item_node(id)?;
-        let (_, ty) = self.written_signature(home, node)?;
+        let ty = self.written_signature(home, node)?.output;
         Ok(ty)
     }
 

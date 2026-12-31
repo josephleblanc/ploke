@@ -12,6 +12,7 @@ use itertools::Itertools;
 
 use super::{
     ImplDef, ImplKey, Impls, VarKind,
+    methods::is_same_type,
     ty::{
         Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, PutIn, TraitKey,
         TraitRef, Ty, TypeKey,
@@ -1080,7 +1081,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             _ => 0,
         };
         let bounds = own.iter().chain(self.known).enumerate();
-        let mut fitting = Vec::new();
+        let mut fitting: Vec<(usize, &Ty, &TraitRef)> = Vec::new();
         for (at, goal) in bounds {
             let Goal::Has(subject, bound) = goal else {
                 continue;
@@ -1101,7 +1102,13 @@ impl<'s, 'a> Solver<'s, 'a> {
                     };
                     return Ok(by_language(By::Bound, more));
                 }
-                (true, true) => fitting.push((at, subject, bound)),
+                // `x: impl Shape<u8>` says it of its type, and the function says it again.
+                (true, true) => {
+                    let mut same = fitting.iter();
+                    if !same.any(|(_, own, other)| is_same_type(own, subject) && *other == bound) {
+                        fitting.push((at, subject, bound));
+                    }
+                }
                 (true, false) => add_doubts(&mut doubts, more),
                 (false, _) => {}
             }
