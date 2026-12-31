@@ -1353,3 +1353,33 @@ edition = "2021"
 proc-macro = true
 --- ext/src/lib.rs
 use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== switched_off_same_method
+--- src/main.rs
+mod a_windows; mod on_unix; struct Cup; fn start() { Cup.take() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/a_windows.rs
+#![cfg(windows)]
+impl crate::Cup { pub fn take(&self) {} }
+--- src/on_unix.rs
+#![cfg(unix)]
+impl crate::Cup { pub fn take(&self) { crate::door() } }
+
+== switched_off_method_hides_a_trait
+--- src/main.rs
+mod extra; struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } fn start() { Cup.fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/extra.rs
+#![cfg(windows)]
+impl crate::Cup { pub fn fill(&self) {} }
+
+== switched_off_module_of_one_name
+--- src/main.rs
+mod other { pub mod extra { pub fn go() { crate::door() } } } mod extra; use other::*; fn start() { extra::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/extra.rs
+#![cfg(windows)]
+pub fn go() {}

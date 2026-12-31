@@ -3,6 +3,8 @@
 //!
 //! [`InCode::read`] finds them, and each can then be for any trait and type. [`Impls::read_headers`] looks up what their
 //! headers say, and what cannot be looked up for certain stays open. So a step that is forgotten makes more doubts, not less.
+//!
+//! An impl in a file that no build has counts in the same way.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -10,8 +12,9 @@ use std::sync::Arc;
 use ploke_mbe::{Edition, is_reserved};
 
 use super::{
-    Arg, CodeOwner, Doubt, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey, lower::internal,
-    methods::can_be_same,
+    Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
+    lower::internal,
+    methods::{AssocNode, can_be_same},
 };
 use crate::{
     error::SynParserError,
@@ -23,7 +26,7 @@ use crate::{
             PathStart, Root, TypeRef, TypeRefId,
         },
         graph::GraphAccess,
-        nodes::{AnyNodeId, AsAnyNodeId, TypeDefNode},
+        nodes::{AnyNodeId, AsAnyNodeId, ImplNode, ImplNodeId, TypeDefNode},
         type_nodes::{AssocValue, GenericArg, GenericArgs, SegmentArgs, TypeNode},
         types::{GenericParamKind, GenericParamNode},
     },
@@ -42,13 +45,20 @@ pub enum Within {
     Code(BodyOwnerId),
     /// The length of an array, the number of a variant and the like, which are kept as they are written.
     Text(String),
+    /// A file that no build has: [`crate::resolve::switched_off`]. The impl has a node.
+    SwitchedOff(ImplNodeId),
 }
 
-/// An impl in the code.
+/// An impl in the code, or in a file that is switched off.
 struct Hidden {
-    code: Arc<Code>,
-    place: (BlockId, usize),
+    within: Within,
+    /// Where its header is still to be looked up.
+    place: Option<(Arc<Code>, (BlockId, usize))>,
     of: Of,
+    /// Of its items.
+    names: Vec<String>,
+    /// Whether it can have more items than those that are read.
+    has_unread: bool,
     /// Whether its type is one of the same block. Nothing outside can ask about that.
     is_of_block: bool,
 }
@@ -63,30 +73,8 @@ enum Of {
 }
 
 impl Hidden {
-    fn item(&self) -> &Item {
-        &self.code[self.place.0].items[self.place.1]
-    }
-
     fn within(&self) -> Doubt {
-        Doubt::Within(Within::Code(self.code.owner))
-    }
-
-    fn items(&self) -> &[Item] {
-        match &self.item().kind {
-            ItemKind::Impl { items, .. } => items,
-            _ => &[],
-        }
-    }
-
-    fn names(&self) -> Vec<&str> {
-        let names = self.items().iter().filter_map(|item| item.name);
-        names.map(|name| self.code.text(name)).collect()
-    }
-
-    /// Whether it can have more items than those that are read.
-    fn has_unread(&self) -> bool {
-        let mut items = self.items().iter();
-        items.any(|item| item.name.is_none() || matches!(item.kind, ItemKind::Unread))
+        Doubt::Within(self.within.clone())
     }
 }
 
@@ -172,13 +160,18 @@ impl InCode {
                         items,
                     } => {
                         self.in_impls.extend(names(items));
+                        let is_unread = |item: &Item| {
+                            item.name.is_none() || matches!(item.kind, ItemKind::Unread)
+                        };
                         self.hidden.push(Hidden {
-                            code: Arc::clone(code),
-                            place: (id, at),
+                            within: Within::Code(code.owner),
+                            place: Some((Arc::clone(code), (id, at))),
                             of: match of_trait {
                                 Some(_) => Of::Trait(None, Ty::Open(None)),
                                 None => Of::Type(Ty::Open(None)),
                             },
+                            names: names(items),
+                            has_unread: items.iter().any(is_unread),
                             is_of_block: is_of_block(code, block, item, *of),
                         });
                     }
@@ -195,6 +188,33 @@ impl InCode {
                 }
             }
         }
+    }
+
+    /// An impl in a file that is switched off. `is_there`: that an inherent item is there for the same type too, so that this
+    /// one cannot be. `has_unread`: a macro call in the impl is not expanded.
+    pub(super) fn add_switched_off(
+        &mut self,
+        node: &ImplNode,
+        def: ImplDef,
+        is_there: impl Fn(&str) -> bool,
+        has_unread: bool,
+    ) {
+        let items = AssocNode::of_impl(node).map(AssocNode::name);
+        let items = items.filter(|name| def.of_trait.is_some() || !is_there(name));
+        let items = items.chain(def.assoc.keys().map(String::as_str));
+        let names: Vec<String> = items.map(str::to_string).collect();
+        self.in_impls.extend(names.iter().cloned());
+        self.hidden.push(Hidden {
+            within: Within::SwitchedOff(node.id),
+            place: None,
+            of: match def.of_trait {
+                Some(of_trait) => Of::Trait(Some(of_trait), def.self_type),
+                None => Of::Type(def.self_type),
+            },
+            names,
+            has_unread,
+            is_of_block: false,
+        });
     }
 
     fn add_texts(&mut self, graph: &ParsedCodeGraph) {
@@ -255,7 +275,7 @@ impl InCode {
             Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
             Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
             Within::Code(_) => true,
-            Within::Text(_) => false,
+            Within::Text(_) | Within::SwitchedOff(_) => false,
         });
         beside.cloned().map(Doubt::Within)
     }
@@ -337,13 +357,16 @@ impl<'a> Impls<'a> {
                 codes.any(|own| Arc::ptr_eq(own, code))
             };
             let mut codes: Vec<&Arc<Code>> = Vec::new();
-            for hidden in &self.in_code.hidden {
+            for (code, _) in self
+                .in_code
+                .hidden
+                .iter()
+                .filter_map(|of| of.place.as_ref())
+            {
                 // Those of one code are one after the other.
-                let is_known = codes
-                    .last()
-                    .is_some_and(|own| Arc::ptr_eq(own, &hidden.code));
-                if !is_known && of_graph(&hidden.code) {
-                    codes.push(&hidden.code);
+                let is_known = codes.last().is_some_and(|own| Arc::ptr_eq(own, code));
+                if !is_known && of_graph(code) {
+                    codes.push(code);
                 }
             }
             if codes.is_empty() {
@@ -379,7 +402,10 @@ impl<'a> Impls<'a> {
             }
         }
         for hidden in &mut self.in_code.hidden {
-            let item: *const Item = hidden.item();
+            let Some((code, (block, at))) = &hidden.place else {
+                continue;
+            };
+            let item: *const Item = &code[*block].items[*at];
             if let Some(of) = found.remove(&item) {
                 hidden.of = of;
             }
@@ -395,7 +421,8 @@ impl<'a> Impls<'a> {
         match (header.as_ref().map(|header| &header.key), asked) {
             (None | Some(TraitKey::Outside { .. }), TraitKey::Std(id)) => {
                 let of = self.links.known.trait_of(*id);
-                of.can_be_of(&hidden.names(), hidden.has_unread())
+                let names: Vec<_> = hidden.names.iter().map(String::as_str).collect();
+                of.can_be_of(&names, hidden.has_unread)
             }
             (None, _) => true,
             (Some(TraitKey::Outside { .. }), TraitKey::Own(_))
@@ -442,25 +469,26 @@ impl<'a> Impls<'a> {
     /// Why `name` of one of `types` can be something in an impl or trait without a node. For a trait that is known, the
     /// question whether the type has it says that.
     pub(super) fn named_in_code(&self, name: &str, types: &[Ty]) -> Option<Doubt> {
-        let mut hidden = self.in_code.hidden.iter();
-        let is_there = self.in_code.names.contains(name)
-            || hidden.any(|hidden| {
-                let ty = match &hidden.of {
-                    Of::Type(ty) => ty,
-                    Of::Trait(Some(header), ty)
-                        if matches!(header.key, TraitKey::Outside { .. }) =>
-                    {
-                        ty
-                    }
-                    Of::Trait(None, ty) => ty,
-                    Of::Trait(..) | Of::TraitInCode => return false,
-                };
-                let mut types = types.iter();
-                !hidden.is_of_block
-                    && hidden.names().contains(&name)
-                    && types.any(|asked| self.in_code.can_be_called(ty, asked))
-            });
-        is_there.then(|| Doubt::Local(name.to_string()))
+        let local = || Doubt::Local(name.to_string());
+        if self.in_code.names.contains(name) {
+            return Some(local());
+        }
+        let hidden = self.in_code.hidden.iter().find(|hidden| {
+            let ty = match &hidden.of {
+                Of::Type(ty) => ty,
+                Of::Trait(Some(header), ty) if matches!(header.key, TraitKey::Outside { .. }) => ty,
+                Of::Trait(None, ty) => ty,
+                Of::Trait(..) | Of::TraitInCode => return false,
+            };
+            let mut types = types.iter();
+            !hidden.is_of_block
+                && hidden.names.iter().any(|own| own == name)
+                && types.any(|asked| self.in_code.can_be_called(ty, asked))
+        })?;
+        Some(match hidden.within {
+            Within::SwitchedOff(_) => hidden.within(),
+            Within::Code(_) | Within::Text(_) => local(),
+        })
     }
 }
 

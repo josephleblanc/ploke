@@ -18,6 +18,7 @@ use ploke_core::Answer;
 use super::super::impls::{
     AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, StdRecord, TraitRef, Ty, TypeKey,
 };
+use super::super::switched_off::switched_off;
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
@@ -520,8 +521,22 @@ pub fn resolve_with<'g>(
                 &other
             }
         };
+        let off = switched_off(graph, tree);
         let names = tables.names(names, &impls[at]);
-        let found = uses_in_target(&names, codes)?;
+        let mut found = uses_in_target(&names, codes)?;
+        if !off.is_empty() {
+            for (found, code) in found.iter_mut().zip(codes) {
+                let module = names.names.containing_module(code.owner.into());
+                if let (Some(found), Some(module)) = (found, module)
+                    && off.contains(&module)
+                {
+                    let cause = BodyCause::Name(Cause::SwitchedOff { module });
+                    for own in &mut found.uses {
+                        own.leads = Answer::new(Vec::new(), vec![cause.clone()]);
+                    }
+                }
+            }
+        }
         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
             match (known, found) {
                 (Some(_), Some(_)) => {

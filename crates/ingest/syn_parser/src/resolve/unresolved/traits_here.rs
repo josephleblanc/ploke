@@ -38,6 +38,15 @@ impl<'a> ModuleNames<'a> {
         }
         Ok(found)
     }
+
+    /// The path of an import as it is written. It leads to no known package, so what it brings in can be any trait.
+    fn path_of(&self, id: PrimaryNodeId) -> Option<OutsideImport> {
+        let PrimaryNodeId::Import(id) = id else {
+            return None;
+        };
+        let import = self.import(id)?;
+        Some((id, import.source_path().to_vec()))
+    }
 }
 
 impl<'a> Place<'a> {
@@ -60,9 +69,13 @@ impl<'a> Place<'a> {
                 if !self.is_visible(id, users)? {
                     continue;
                 }
-                let Some(binding) = self.names.binding(id, Namespace::Type, 0)? else {
+                let Some(binding) = self.names.binding(id, Namespace::Type, users[0], 0)? else {
                     continue;
                 };
+                if binding.is_off() {
+                    found.outside.extend(self.names.path_of(id));
+                    continue;
+                }
                 for (_, item) in &binding.items {
                     if let Importable::Item(PrimaryNodeId::Trait(id)) = item {
                         found.own.push(*id);
@@ -84,6 +97,9 @@ impl<'a> Place<'a> {
                 continue;
             }
             match self.names.read_by(glob) {
+                Some(inner) if inner.names.off_for(inner.module.into(), users[0]).is_some() => {
+                    found.globs.extend(self.names.path_of(glob.into()));
+                }
                 Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,
                 None => {
                     let ends = self.names.ends_of_import(glob)?.into_iter();

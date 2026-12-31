@@ -6,10 +6,10 @@ use crate::{
     parser::{
         ParsedCodeGraph,
         graph::GraphAccess,
-        nodes::{AnyNodeId, AsAnyNodeId, Attribute, CallPlace, ModuleNode},
+        nodes::{AnyNodeId, AsAnyNodeId, Attribute, CallPlace},
         relations::SyntacticRelation,
     },
-    resolve::module_tree::ModuleTree,
+    resolve::{module_tree::ModuleTree, switched_off::modules_where},
 };
 
 /// The modules of `tree` that a build without tests does not have, and what else of `graph` says so itself: items,
@@ -23,24 +23,8 @@ pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> Hash
     let is_test = |cfgs: &[String]| !cfg.includes_without_tests(cfgs);
     let has_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
 
-    let is_in_test = |module: &ModuleNode| {
-        let mut next = Some(module.id);
-        while let Some(id) = next {
-            let line = tree.declaration_of(id);
-            let mut both = [Some(id), line].into_iter().flatten();
-            if both.any(|id| {
-                tree.modules()
-                    .get(&id)
-                    .is_some_and(|own| is_test(&own.cfgs))
-            }) {
-                return true;
-            }
-            next = tree.get_parent_module_id(id);
-        }
-        false
-    };
-    let modules = tree.modules().values().filter(|node| is_in_test(node));
-    let mut found: HashSet<AnyNodeId> = modules.map(|node| node.id.into()).collect();
+    let modules = modules_where(tree, is_test).into_iter();
+    let mut found: HashSet<AnyNodeId> = modules.map(AnyNodeId::from).collect();
 
     // The graph has the items of other targets too.
     let mut held: HashSet<AnyNodeId> = tree.modules().keys().map(|id| (*id).into()).collect();

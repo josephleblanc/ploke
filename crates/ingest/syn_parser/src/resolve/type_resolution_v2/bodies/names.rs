@@ -770,6 +770,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                 End::Own(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
                 End::Outside(paths) if import.brings == Brings::All => globs.extend(paths),
                 End::Outside(paths) => outside.extend(paths),
+                // It can be any trait.
+                End::Gap(BodyCause::Name(Cause::SwitchedOff { .. })) => match import.brings {
+                    Brings::All => globs.push(path.clone()),
+                    _ => outside.push(path.clone()),
+                },
                 _ => {}
             }
         }
