@@ -31,6 +31,8 @@ fn second() {}
 mod light { pub struct Red; impl Red { pub fn glow(&self) {} } pub struct Blue; impl Blue { pub fn glow(&self) {} } }
 pub use light::Red as Colour;
 #[macro_export] macro_rules! pick { () => { $crate::Lamp } }
+#[macro_export] macro_rules! block { ($e:expr) => { 1u8 }; (const $b:block) => { \"a\" } }
+#[macro_export] macro_rules! either { ($p:pat) => { 1u8 }; ($($t:tt)*) => { \"a\" } }
 #[cfg(feature = \"loud\")] impl Lamp { pub fn ring(&self) {} }
 ";
 
@@ -42,9 +44,15 @@ pub fn quiet() { lamp().glow(); }
 ";
 
 const TOP: &str = "\
+use middle::base::Shine;
 pub fn by_type() { middle::lamp().glow(); middle::colour().glow(); middle::base::hidden().shine(); }
 pub fn by_macro() { let lamp = middle::base::pick!(); lamp.glow(); }
 pub fn by_const() -> [u8; middle::base::SIZE] { [0; middle::base::size()] }
+pub trait Kind { fn kind(&self) {} }
+impl Kind for u8 { fn kind(&self) {} }
+impl Kind for &str { fn kind(&self) {} }
+pub fn by_block() { middle::base::block!(const { 3 }).kind(); }
+pub fn by_either() { middle::base::either!(1 | 2).kind(); }
 ";
 
 fn workspace() -> TempDir {
@@ -193,18 +201,82 @@ fn a_feature_is_seen() {
     assert_eq!(done, [all.clone(), all]);
 }
 
+/// What the code of a function of `top` leads to.
+fn code_of(db: &Database, name: &str) -> String {
+    let script = format!(
+        "?[links, gaps] := *function{{ id, name: '{name}' @ 'NOW' }}, *body{{ owner_id: id, links, gaps @ 'NOW' }}"
+    );
+    let found = db.raw_query(&script).expect("the code").rows;
+    assert_eq!(found.len(), 1);
+    format!("{found:?}")
+}
+
+/// `const { 3 }` is an `expr` from 2024 on, and `1 | 2` is a `pat` from 2021 on, by the edition of the package with the macro.
+#[test]
+fn the_edition_of_a_macro_is_seen() {
+    let all = names(["base", "middle", "top"]);
+    for (edition, changed, same) in [
+        ("2024", "by_block", "by_either"),
+        ("2018", "by_either", "by_block"),
+    ] {
+        let folder = workspace();
+        let root = folder.path();
+        let db = index(root);
+        let before = [changed, same].map(|name| code_of(&db, name));
+        let manifest = std::fs::read_to_string(root.join("base/Cargo.toml")).expect("a file");
+        let library = format!("{manifest}[lib]\nedition = \"{edition}\"\n");
+        let package = manifest.replace("\"2021\"", &format!("\"{edition}\""));
+        for text in [library, manifest, package] {
+            let is_before = text.contains("\"2021\"") && !text.contains("[lib]");
+            write(root, "base/Cargo.toml", &text);
+            let stored = store(&db, &root.join("base"));
+            assert_eq!(stored, [all.clone(), all.clone()], "{text}");
+            let now = [changed, same].map(|name| code_of(&db, name));
+            assert_eq!(now[0] == before[0], is_before, "{text}");
+            assert_eq!(now[1], before[1], "{text}");
+            assert_like_new(&db, root);
+        }
+    }
+}
+
+const SCRIPT: &str = r#"
+fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rustc-cfg=probed");
+    let out = std::env::var("OUT_DIR").unwrap();
+    println!("cargo:rustc-env=MADE={out}/made.rs");
+    std::fs::write(format!("{out}/made.rs"), "pub fn made() {}").unwrap();
+}
+"#;
+
 /// Its fingerprint is the same where it lies in another folder: worktrees can share what is stored.
 #[test]
 fn the_folder_is_not_seen() {
     let fingerprints = || {
         let folder = workspace();
+        write(folder.path(), "base/build.rs", SCRIPT);
         let more = "pub fn more() {}";
         write(folder.path(), "base/src/more.in", more);
-        let text = format!("{BASE}include!(\"more.in\");\n");
+        let made =
+            "include!(concat!(env!(\"OUT_DIR\"), \"/made.rs\")); #[cfg(probed)] pub fn probed() {}";
+        let text = format!("{BASE}include!(\"more.in\");\n{made}\n");
         write(folder.path(), "base/src/lib.rs", &text);
+        let mut build = std::process::Command::new("cargo");
+        build.args(["check", "--offline"]).env_remove("RUSTFLAGS");
+        let build = build.current_dir(folder.path()).output();
+        let build = build.expect("it runs");
+        let said = String::from_utf8_lossy(&build.stderr);
+        assert!(build.status.success(), "{said}");
         let script = "?[id, hash] := *signatures { namespace: id, signatures_hash: hash @ 'NOW' }";
-        let found = index(folder.path()).raw_query(script);
-        found.expect("fingerprints").rows
+        let db = index(folder.path());
+        let ran = "?[state, name] := *build_script{ state @ 'NOW' }, *function{ name @ 'NOW' }, name in ['made', 'probed']";
+        let ran = db.raw_query(ran).expect("the script").rows;
+        assert_eq!(ran.len(), 2, "{ran:?}");
+        assert!(
+            ran.iter().all(|row| row[0].get_str() == Some("Read")),
+            "{ran:?}"
+        );
+        db.raw_query(script).expect("fingerprints").rows
     };
     let found = fingerprints();
     assert_eq!(found.len(), 3);

@@ -15,7 +15,6 @@ use itertools::Itertools;
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::UnreadFile;
 use syn_parser::parser::nodes::UnreadItem;
-use syn_parser::resolve::unresolved::outside::PackageSource;
 use syn_parser::{SkippedTarget, UnparsedFile};
 use uuid::Uuid;
 

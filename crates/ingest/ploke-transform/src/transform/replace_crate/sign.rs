@@ -2,12 +2,19 @@
 
 use std::hash::{Hash as _, Hasher};
 
+use std::path::Path;
+
+use syn_parser::discovery::{ScriptRun, TargetKind, TargetSpec};
+use syn_parser::resolve::unresolved::outside::{Dependency, DependencyKind, PackageSource};
+
 use super::*;
 use crate::schema::body_uses::{BodySchema, BodyUserSchema, SignaturesSchema};
+use crate::schema::crate_node::BuildScriptSchema;
 use crate::schema::macro_calls::{IncludedFileSchema, UsedMacroSchema};
+use crate::schema::packages::{CrateFeatureSchema, DependencySchema};
 
 /// The tables that say nothing about signatures. One that is missing here makes types outdated too often, never too seldom.
-const WITHOUT_SIGNATURES: [&str; 11] = [
+const WITHOUT_SIGNATURES: [&str; 15] = [
     BodySchema::SCHEMA.relation,
     BodyUserSchema::SCHEMA.relation,
     SignaturesSchema::SCHEMA.relation,
@@ -15,6 +22,11 @@ const WITHOUT_SIGNATURES: [&str; 11] = [
     // What a macro makes has rows of its own.
     UsedMacroSchema::SCHEMA.relation,
     IncludedFileSchema::SCHEMA.relation,
+    // `seen_of` has what others see of these.
+    CrateContextSchema::SCHEMA.relation,
+    BuildScriptSchema::SCHEMA.relation,
+    DependencySchema::SCHEMA.relation,
+    CrateFeatureSchema::SCHEMA.relation,
     // They are not written with the graph.
     "compilation_unit",
     "compilation_unit_enabled_node",
@@ -24,7 +36,7 @@ const WITHOUT_SIGNATURES: [&str; 11] = [
 ];
 
 /// The columns with a place, a text with docs or code in it, or the hash of one, in any table.
-const WITHOUT_SIGNATURE: [&str; 13] = [
+const WITHOUT_SIGNATURE: [&str; 9] = [
     "span",
     "outer_span",
     "made_span",
@@ -33,28 +45,125 @@ const WITHOUT_SIGNATURE: [&str; 13] = [
     "docstring",
     "tracking_hash",
     "body",
-    // Of the package
-    "files",
-    "inputs_hash",
-    // Where it is on this machine. What an included file has gives rows of its own, and for a dependency see `paths_of`.
-    "root_path",
+    // Where it is on this machine. What the file has gives rows of its own.
     "included_path",
-    "folder",
 ];
 
-/// The dependencies with a `path`, seen from the folder of the package.
-pub(in crate::transform) fn paths_of(context: &CrateContext) -> Vec<String> {
-    let root: Vec<_> = context.root_path.components().collect();
-    let packages = context.packages.iter().flatten();
-    let own = packages.filter(|package| package.source == PackageSource::Path);
-    let paths = own.filter_map(|package| {
-        let folder: Vec<_> = package.folder.as_ref()?.components().collect();
-        let same = root.iter().zip(&folder).take_while(|(a, b)| a == b).count();
-        let down: PathBuf = folder[same..].iter().collect();
-        let up = root.len() - same;
-        Some(format!("{} {up} {}", package.name, down.display()))
-    });
-    paths.sorted().collect()
+/// What others can see of a package besides its items. Each field is named here, so that a new one needs a decision. Where the
+/// package or a file is on this machine is nothing that they see.
+pub(in crate::transform) fn seen_of(
+    context: &CrateContext,
+    undecided: &BTreeSet<String>,
+) -> Vec<String> {
+    let CrateContext {
+        id: _,
+        name,
+        version,
+        namespace: _,
+        root_path,
+        files: _,
+        targets,
+        // They are not read.
+        same_root: _,
+        features,
+        // `packages` has where they lead.
+        dependencies: _,
+        dev_dependencies: _,
+        library_names,
+        packages,
+        unread_files,
+        features_in_build,
+        release,
+        workspace_path: _,
+        // A target can have its own.
+        edition: _,
+        // It is made of the features, of what the script said, and of what is the same for all packages of a build. Which items it
+        // leaves is in their rows.
+        cfg: _,
+        build_script,
+        inputs_hash: _,
+    } = context;
+    let mut seen = vec![
+        format!("package {name:?} {version:?} {release:?}"),
+        format!("names {library_names:?}"),
+        format!("build {features_in_build:?}"),
+        format!("undecided {undecided:?}"),
+    ];
+    let features = features.iter().sorted();
+    seen.extend(features.map(|feature| format!("feature {feature:?}")));
+    for target in targets {
+        let TargetSpec {
+            kind,
+            name,
+            root,
+            // The macros of the package are read with it.
+            edition,
+        } = target;
+        // Nobody can name the others.
+        if *kind == TargetKind::Lib {
+            let root = seen_from(root_path, root);
+            seen.push(format!("library {name:?} {root} {edition:?}"));
+        }
+    }
+    for package in packages.iter().flatten() {
+        let Dependency {
+            kind,
+            name,
+            package,
+            requirement,
+            locked,
+            source,
+            folder,
+            is_optional,
+            features,
+        } = package;
+        // Tests use it.
+        if *kind == DependencyKind::Dev {
+            continue;
+        }
+        let folder = match (source, folder) {
+            (PackageSource::Path, Some(folder)) => seen_from(root_path, folder),
+            // Other sources are in the folder of Cargo, and the version says which one it is.
+            (_, folder) => folder.is_some().to_string(),
+        };
+        seen.push(format!(
+            "dependency {name:?} {package:?} {requirement:?} {locked:?} {source:?} {folder} {is_optional} {features:?}"
+        ));
+    }
+    for file in unread_files {
+        let UnreadFile {
+            path,
+            // Its text can have the folder.
+            error: _,
+        } = file;
+        seen.push(format!("unread {}", seen_from(root_path, path)));
+    }
+    if let Some(script) = build_script {
+        seen.push(format!("script {}", script.kind_str()));
+        if let Some(run) = script.run() {
+            let ScriptRun {
+                settings,
+                // `env!` is a `&str` with each value.
+                variables: _,
+                // What is used of its files gives rows.
+                out_dir: _,
+                output: _,
+                // `kind_str` says it.
+                doubt: _,
+            } = run;
+            seen.push(format!("settings {settings:?}"));
+        }
+    }
+    seen
+}
+
+/// The path of a file or folder from that of the package.
+fn seen_from(root: &Path, path: &Path) -> String {
+    let same = root.components().zip(path.components());
+    let same = same.take_while(|(a, b)| a == b).count();
+    let up = root.components().count() - same;
+    let down: PathBuf = path.components().skip(same).collect();
+    format!("{up} {:?}", down.display().to_string())
 }
 
 /// One hash for each table.

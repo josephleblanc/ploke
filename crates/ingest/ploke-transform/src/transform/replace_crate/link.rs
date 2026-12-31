@@ -900,7 +900,7 @@ impl Lookup<'_> {
     }
 
     fn follow_open(&mut self, user: Uuid, path: &[String]) -> Result<Found, TransformError> {
-        let [name, names @ ..] = path else {
+        let [name, ..] = path else {
             return Ok(Err(Gap::NotExported(String::new())));
         };
         let package = match self.packages.named(user, name) {

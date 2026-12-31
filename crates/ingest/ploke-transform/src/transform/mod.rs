@@ -389,7 +389,8 @@ fn write_graph(
     transform_dependencies(db, &crate_context)?;
     #[cfg(feature = "body_uses")]
     {
-        let seen = [typed.seen, replace_crate::sign::paths_of(&crate_context)].concat();
+        let of_package = replace_crate::sign::seen_of(&crate_context, &parsed_graph.undecided_cfgs);
+        let seen = [typed.seen, of_package].concat();
         db.sign(namespace, &seen)?;
     }
 
