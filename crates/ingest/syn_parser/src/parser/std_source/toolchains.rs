@@ -64,14 +64,16 @@ impl Toolchains {
         folder.unwrap_or_else(|| PathBuf::from("toolchains"))
     }
 
-    /// The one whose rustc is of the commit of `version`.
-    pub(super) fn find(&self, version: &StdVersion) -> Option<Toolchain> {
+    /// Those whose rustc is of the commit of `version`. rustup can have one release under several names, such as `stable` and
+    /// `1.101.0`, each with components of its own.
+    pub(super) fn find(&self, version: &StdVersion) -> Vec<Toolchain> {
         let mut all = self.of_rustup();
         all.extend(self.of_path().map(|rustc| (rustc, None)));
-        all.into_iter().find_map(|(rustc, name)| {
+        let same = all.into_iter().filter_map(|(rustc, name)| {
             let (commit, root) = self.ask(&rustc)?;
             (commit == version.commit).then_some(Toolchain { rustc, root, name })
-        })
+        });
+        same.collect()
     }
 
     fn of_rustup(&self) -> Vec<(PathBuf, Option<String>)> {
@@ -139,10 +141,13 @@ mod tests {
         let folder = tempfile::tempdir().expect("a folder");
         small::toolchain(folder.path(), "stable-small");
         let toolchains = Toolchains::in_folder(folder.path().to_path_buf());
-        let found = toolchains.find(&version("abc")).expect("it is there");
+        let found = toolchains.find(&version("abc"));
+        let [found] = &found[..] else {
+            panic!("{found:?}");
+        };
         assert_eq!(found.name.as_deref(), Some("stable-small"));
         assert_eq!(found.root, folder.path().join("toolchains/stable-small"));
-        assert_eq!(toolchains.find(&version("abd")), None);
+        assert_eq!(toolchains.find(&version("abd")), []);
     }
 
     /// `$PATH` has the rustc of a system without rustup. rustup's own one is left out.
@@ -156,16 +161,17 @@ mod tests {
             path: Some(bin.into()),
             answers: Arc::default(),
         };
-        let found = of_path(&bin).find(&version("abc")).expect("it is there");
-        assert_eq!((found.rustc, found.name), (bin.join("rustc"), None));
+        let found = of_path(&bin).find(&version("abc"));
+        let found: Vec<_> = found.into_iter().map(|one| (one.rustc, one.name)).collect();
+        assert_eq!(found, [(bin.join("rustc"), None)]);
 
         let copies = folder.path().join("copies");
         std::fs::create_dir(&copies).expect("a folder");
         std::fs::copy(bin.join("rustc"), copies.join("rustup")).expect("a file");
         symlink("rustup", copies.join("rustc")).expect("a link");
-        assert_eq!(of_path(&copies).find(&version("abc")), None);
+        assert_eq!(of_path(&copies).find(&version("abc")), []);
         std::fs::remove_file(copies.join("rustc")).expect("removed");
         std::fs::copy(bin.join("rustc"), copies.join("rustc")).expect("a file");
-        assert_eq!(of_path(&copies).find(&version("abc")), None);
+        assert_eq!(of_path(&copies).find(&version("abc")), []);
     }
 }

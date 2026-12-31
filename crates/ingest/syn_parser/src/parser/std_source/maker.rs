@@ -97,22 +97,36 @@ impl StdMaker {
     /// The source of `version`. If it is missing, the error says how to get it. Nothing is downloaded.
     pub(super) fn installed(&self, version: &StdVersion) -> Result<Installed, UnreadFile> {
         let StdVersion {
-            release, commit, ..
+            release,
+            commit,
+            target,
         } = version;
         let unread = |path: PathBuf, error: String| UnreadFile {
             path,
             error,
             lost: Lost::StdTypes,
         };
-        let toolchain = self.toolchains.find(version).ok_or_else(|| {
+        let source_of = |toolchain: &Toolchain| {
+            let own = || toolchain.root.join("lib/rustlib/src/rust/library");
+            self.source.clone().unwrap_or_else(own)
+        };
+        let has_source =
+            |toolchain: &Toolchain| source_of(toolchain).join("std/src/lib.rs").is_file();
+        let has_target = |toolchain: &Toolchain| {
+            let libraries = toolchain.root.join("lib/rustlib").join(target);
+            libraries.is_dir()
+        };
+        // They are the same release, so the first that has all that is needed is as good as the one of the build.
+        let same = self.toolchains.find(version).into_iter().rev();
+        let best = same.max_by_key(|one| (has_source(one), has_target(one)));
+        let toolchain = best.ok_or_else(|| {
             let error = format!(
                 "The last build of the project was with Rust {release} (commit {commit}), and that toolchain is not installed."
             );
             unread(self.toolchains.folder(), error)
         })?;
-        let own = || toolchain.root.join("lib/rustlib/src/rust/library");
-        let source = self.source.clone().unwrap_or_else(own);
-        if source.join("std/src/lib.rs").is_file() {
+        let source = source_of(&toolchain);
+        if has_source(&toolchain) {
             return Ok(Installed { toolchain, source });
         }
         let how = match &toolchain.name {
@@ -378,6 +392,32 @@ mod tests {
         std::fs::rename(&away, &machine.library).expect("moved");
         assert!(matches!(records.look_for(&version), Err(ToBeMade)));
         assert_eq!(machine.runs(), 0);
+    }
+
+    /// rustup has a release that is pinned beside `stable`, although they are the same.
+    #[test]
+    fn the_source_of_any_toolchain_of_the_same_commit_will_do() {
+        let machine = Machine::new();
+        let rustup = machine.folder.path();
+        // Before and after it by name
+        let libraries = |name: &str| {
+            let root = rustup.join("toolchains").join(name);
+            root.join("lib/rustlib/x86_64-unknown-linux-gnu")
+        };
+        for name in ["1.101.0-small", "zz-small"] {
+            let library = small::toolchain(rustup, name);
+            std::fs::remove_dir_all(library).expect("removed");
+        }
+        let maker = StdMaker::of_program("none".into()).in_rustup(rustup.to_path_buf());
+        let installed = maker.installed(&machine.version).expect("one has it");
+        assert_eq!(installed.source, machine.library);
+        assert_eq!(installed.toolchain.name.as_deref(), Some("stable-small"));
+
+        // The source alone is not enough.
+        let library = small::toolchain(rustup, "1.101.0-small");
+        std::fs::remove_dir_all(libraries("stable-small")).expect("removed");
+        let installed = maker.installed(&machine.version).expect("one has both");
+        assert_eq!(installed.source, library);
     }
 
     #[test]
