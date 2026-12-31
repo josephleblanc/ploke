@@ -3,7 +3,7 @@
 use ploke_core::Answer;
 
 use super::{
-    methods::Found,
+    methods::{AssocNode, Found},
     solve::Solver,
     ty::{self, Arg, Ty, TypeKey},
     *,
@@ -62,7 +62,8 @@ impl<'a> Impls<'a> {
             }
             CodeOwner::Method(id) => {
                 let node = self.method_node(id)?;
-                (self.around_method(id)?, &node.parameters, node.return_type)
+                let place = self.around_method(id)?.from_inside();
+                (place, &node.parameters, node.return_type)
             }
             CodeOwner::AssocConst(_) | CodeOwner::Item(_) | CodeOwner::Inside(_) => {
                 return Ok(None);
@@ -83,14 +84,28 @@ impl<'a> Impls<'a> {
 
     /// The type of the constant of an impl or trait, for its own code.
     pub fn assoc_const_type(&self, site: &CodeSite<'a>, id: AssocConstNodeId) -> Found<Ty> {
-        let ty = self.declared_type(AssocId::Const(id))?;
+        let (home, node) = self.item_node(AssocId::Const(id))?;
+        let AssocNode::Const(node) = node else {
+            return Err(internal(format!("{id} is not a const")));
+        };
+        let ty = self
+            .links
+            .lower(node.type_id, &self.in_home(home)?.from_inside())?;
         self.as_written(&mut Solver::new(self, site.known()), &ty)
     }
 
-    /// The type written as `id` where no parameter can be named, as for a const or static.
+    /// The type written as `id` where no parameter can be named, as for a const or static, for its own code.
     pub fn plain_type(&self, id: OrdinaryTypeUseId) -> Found<Ty> {
         let ty = self.links.lower(id, &Place::of(&[], &[]))?;
         self.as_written(&mut Solver::new(self, &[]), &ty)
+    }
+
+    /// The type of the const or static `of`, written as `id`, for who uses it.
+    pub fn type_of_value(&self, of: PrimaryNodeId, id: OrdinaryTypeUseId) -> Found<Ty> {
+        match self.links.changed.get(&of.as_any()) {
+            Some(call) => Ok(Ty::Open(Some(OpenId::Macro(*call)))),
+            None => self.plain_type(id),
+        }
     }
 
     /// The enum of `std` with `args`, and its variant, that `path` leads to.
