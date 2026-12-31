@@ -163,8 +163,13 @@ debug = false
 [profile.test]
 debug = "line-tables-only"
 
+# The programs of `xtask` run in release. After an edit they are built in about half the time with this (81 s in place of 143).
+[profile.release]
+incremental = true
+
 [profile.bench]
 debug = false
+incremental = false
 lto = "thin"
 codegen-units = 1
 
