@@ -13,6 +13,7 @@ use std::{
 use super::{
     super::{
         ImplDef, ImplKey,
+        lives::Lives,
         lower::internal,
         ty::{
             Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey,
@@ -644,7 +645,7 @@ stored!(enum Ty {
     7 = Slice(inner),
     8 = Array(inner, length),
     9 = Tuple(parts),
-    10 = Function { parameters, output, is_unsafe, is_variadic, abi },
+    10 = Function { parameters, output, is_unsafe, is_variadic, abi, lives },
     11 = Never,
     12 = Object(goals),
     13 = Opaque(id, goals),
@@ -652,7 +653,7 @@ stored!(enum Ty {
     15 = Open(id),
 });
 stored!(struct AssocOf { subject, of_trait, name });
-stored!(struct TraitRef { key, args });
+
 stored!(enum Arg { 0 = Type(ty), 1 = Const(value) });
 stored!(enum Const { 0 = Param(key), 1 = Var(number), 2 = Written(text) });
 stored!(enum Goal { 0 = Has(ty, of_trait), 1 = Equal(of, ty), 2 = Unknown(doubt) });
@@ -663,7 +664,74 @@ stored!(struct Field { variant, name, ty, is_public });
 stored!(struct AssocType { bounds, default });
 stored!(struct KnownConst { name, ty, feature, is_public, has_value });
 stored!(struct Items { methods, consts });
-stored!(struct ImplDef { key, params, self_type, of_trait, is_negative, asks, assoc });
+
+/// The record has no lifetimes, so nothing is written.
+impl Stored for Lives {
+    fn put(&self, _: &mut Out) {}
+
+    fn take(_: &mut In<'_>) -> Self {
+        Self::UNSEEN
+    }
+}
+
+impl Stored for TraitRef {
+    fn put(&self, to: &mut Out) {
+        let Self {
+            key,
+            args,
+            lives: _,
+        } = self;
+        key.put(to);
+        args.put(to);
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        let key = Stored::take(from);
+        let args: Vec<Arg> = Stored::take(from);
+        Self {
+            key,
+            lives: Lives::in_record(&args),
+            args,
+        }
+    }
+}
+
+impl Stored for ImplDef {
+    fn put(&self, to: &mut Out) {
+        let Self {
+            key,
+            params,
+            self_type,
+            of_trait,
+            is_negative,
+            asks,
+            assoc,
+            lives: _,
+        } = self;
+        key.put(to);
+        params.put(to);
+        self_type.put(to);
+        of_trait.put(to);
+        is_negative.put(to);
+        asks.put(to);
+        assoc.put(to);
+    }
+
+    fn take(from: &mut In<'_>) -> Self {
+        let mut def = Self {
+            key: Stored::take(from),
+            params: Stored::take(from),
+            self_type: Stored::take(from),
+            of_trait: Stored::take(from),
+            is_negative: Stored::take(from),
+            asks: Stored::take(from),
+            assoc: Stored::take(from),
+            lives: Lives::UNSEEN,
+        };
+        def.lives = Self::lives_in_record(&def.self_type, def.of_trait.as_ref());
+        def
+    }
+}
 stored!(struct KnownFn {
     name, params, asks, receiver, inputs, output, is_unsafe, feature, is_public, code,
 });

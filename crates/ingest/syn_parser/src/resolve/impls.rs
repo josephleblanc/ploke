@@ -69,6 +69,7 @@ mod given;
 mod handed;
 mod in_code;
 mod known;
+mod lives;
 mod lower;
 mod methods;
 mod not_in_library;
@@ -111,6 +112,8 @@ pub enum ImplKey {
 /// The header of an impl with what it asks and gives.
 struct ImplDef {
     key: ImplKey,
+    /// Of the header.
+    lives: lives::Lives,
     /// Its parameters, each as what it is in the header.
     params: Vec<Arg>,
     self_type: Ty,
@@ -685,6 +688,7 @@ impl<'a> Impls<'a> {
             }
             let def = ImplDef {
                 key: ImplKey::Own(node.id),
+                lives: impls.links.lives_of_impl(node, &place)?,
                 params: own_args(&node.generic_params),
                 asks: impls.links.asked_in(&place)?,
                 self_type: place.self_type.expect("the type of the header"),
@@ -1072,6 +1076,7 @@ impl<'a> Impls<'a> {
             Doubt::Within(_) => "an impl can be inside of code".to_string(),
             Doubt::TooDeep => "too deep".to_string(),
             Doubt::Circle => "a circle of open types".to_string(),
+            Doubt::Lifetimes => "for every lifetime?".to_string(),
             Doubt::NothingFits => "nothing fits".to_string(),
             Doubt::Dropped(_) => "what is dropped is not in the type".to_string(),
             Doubt::Signature(item) => {
@@ -1117,6 +1122,7 @@ impl<'a> Impls<'a> {
         TraitRef {
             key: TraitKey::Own(id),
             args,
+            lives: lives::Lives::NONE,
         }
     }
 
@@ -1128,6 +1134,7 @@ impl<'a> Impls<'a> {
         Some(TraitRef {
             key: TraitKey::Std(id),
             args: self.links.known.trait_args(id, args, subject),
+            lives: lives::Lives::NONE,
         })
     }
 

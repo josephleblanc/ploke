@@ -75,6 +75,7 @@ impl Text<'_> {
                 is_unsafe,
                 is_variadic,
                 abi,
+                lives: _,
             } => {
                 let start = if *is_unsafe { "unsafe " } else { "" };
                 let abi = abi.iter().map(|abi| format!("extern \"{abi}\" "));

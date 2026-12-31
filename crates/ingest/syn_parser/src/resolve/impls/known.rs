@@ -14,6 +14,7 @@ use quote::ToTokens;
 
 use super::{
     ImplDef, ImplKey, Missing,
+    lives::Lives,
     ty::{Arg, AssocOf, Const, Goal, Leaf, ParamKey, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::resolve::unresolved::BUILTIN_TYPES;
@@ -657,6 +658,7 @@ impl Known {
         names.of_trait = Some(TraitRef {
             key: TraitKey::Std(id),
             args: args.collect(),
+            lives: Lives::NONE,
         });
         let mut assoc = HashMap::new();
         for item in &node.items {
@@ -738,6 +740,7 @@ impl Known {
         }
         self.impls.push(ImplDef {
             key: ImplKey::Std(self.impls.len() as u32),
+            lives: ImplDef::lives_in_record(&self_type, Some(&of_trait)),
             params: params.iter().map(Param::as_arg).collect(),
             self_type,
             of_trait: Some(of_trait),
@@ -841,6 +844,7 @@ impl Known {
         let args = self.trait_args(id, args, subject);
         let of_trait = TraitRef {
             key: TraitKey::Std(id),
+            lives: Lives::in_record(&args),
             args,
         };
         let equal = equal.into_iter().map(|(name, ty)| {
@@ -870,7 +874,7 @@ impl Known {
         if self.declares(id, name) {
             return Some(of_trait.clone());
         }
-        let above = self.supertraits(id, &of_trait.args, subject);
+        let above = self.supertraits(id, of_trait, subject);
         above.iter().find_map(|goal| match goal {
             Goal::Has(_, above) => self.declaring(above, subject, name),
             _ => None,
@@ -950,6 +954,7 @@ impl Known {
                 is_unsafe: false,
                 is_variadic: false,
                 abi: None,
+                lives: Lives::UNSEEN,
             },
             syn::Type::Never(_) => Ty::Never,
             syn::Type::Infer(_) => Ty::Open(None),
@@ -1563,10 +1568,16 @@ impl Known {
         filled(params, args.clone(), Some(subject)).unwrap_or(args)
     }
 
-    pub(super) fn supertraits(&self, id: StdId, args: &[Arg], subject: &Ty) -> Vec<Goal> {
+    pub(super) fn supertraits(&self, id: StdId, of_trait: &TraitRef, subject: &Ty) -> Vec<Goal> {
         let of = &self.traits[id.0 as usize];
         let goals = of.above.iter();
-        let goals = goals.map(|goal| goal.replace(&|leaf| of.value(id, args, subject, &leaf)));
+        let goals = goals.map(|goal| {
+            let goal = goal.replace(&|leaf| of.value(id, &of_trait.args, subject, &leaf));
+            goal.with_lives(&|above| {
+                let is_same = above.args == of_trait.args;
+                of_trait.lives.of_above(above.lives, is_same)
+            })
+        });
         goals.collect()
     }
 

@@ -15,6 +15,7 @@ use ploke_core::Answer;
 use super::{
     By, Choice, ImplKey, Impls,
     known::{Known, StdItem},
+    lives::Lives,
     lower::{Asks, Place, internal, own_args},
     solve::{AssocValue, Eval, Solver, is_const_var},
     ty::{
@@ -1504,6 +1505,7 @@ impl<'a> Impls<'a> {
                         .iter()
                         .map(|param| solver.new_var_for(param))
                         .collect(),
+                    lives: Lives::NONE,
                 };
                 found.push(Candidate::Trait(of_trait, method));
             }

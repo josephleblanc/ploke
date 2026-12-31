@@ -8,6 +8,7 @@ use ploke_core::Answer;
 use super::{
     Adjust, AssocId, CodeSite, ImplKey, Impls,
     handed::{Running, method_of_std},
+    lives::Lives,
     methods::{Method, Runs},
     solve::{AssocValue, By, Choice, Eval, Solver},
     ty::{Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
@@ -383,6 +384,7 @@ impl<'a> Impls<'a> {
         TraitRef {
             key: TraitKey::Std(id),
             args: known.trait_args(id, args, subject),
+            lives: Lives::NONE,
         }
     }
 
@@ -603,6 +605,7 @@ impl<'a> Impls<'a> {
         let any = TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
+            lives: Lives::NONE,
         };
         let mark = solver.mark();
         let choice = solver.choose(of, &any)?;
