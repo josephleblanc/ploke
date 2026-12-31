@@ -918,6 +918,8 @@ struct Lamp; impl Future for Lamp { type Output = u8; fn poll(self: std::pin::Pi
             of_std: None,
             runs: Runs::Open(key.expect("a trait")),
             by: Vec::new(),
+            on: Ty::Open(None),
+            of_trait: None,
             output: Ty::Open(None),
         };
         impls.reach(&method)

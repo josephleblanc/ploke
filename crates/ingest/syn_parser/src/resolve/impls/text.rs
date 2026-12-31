@@ -206,12 +206,20 @@ impl<'a> Impls<'a> {
     /// `ty` as Rust writes it: items of `std` with their full path, those of the package with their name, and `_` for what
     /// is not known.
     pub fn text(&self, ty: &Ty) -> String {
+        self.texts(|text| text.ty(ty))
+    }
+
+    pub fn text_of_goal(&self, goal: &Goal) -> String {
+        self.texts(|text| text.goal(goal))
+    }
+
+    fn texts(&self, of: impl FnOnce(&Text<'_>) -> String) -> String {
         let name = |id: AnyNodeId| self.name_of(id).unwrap_or_else(|| id.to_string());
         let text = Text {
             known: self.links.known,
             own: &name,
         };
-        text.ty(ty)
+        of(&text)
     }
 
     /// The same with other names for the items and parameters of the package.

@@ -46,6 +46,7 @@ use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::type_nodes::Bound;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::module_tree::ModuleTree;
+use syn_parser::resolve::type_resolution_v2::bodies::TypeGap;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 use crate::error::XtaskError;
@@ -279,7 +280,7 @@ fn list_bodies(packages: &[&str]) -> Result<(), XtaskError> {
 /// Prints each expression whose type is another one for rustc, and at the end the counts. Then what the holes start with.
 fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
     let mut counts = Vec::new();
-    let mut wrong = 0;
+    let (mut wrong, mut faults) = (0, 0);
     let mut holes: BTreeMap<(&str, &str), [usize; 3]> = BTreeMap::new();
     let mut kinds: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     let mut steps: BTreeMap<types::Step, (usize, usize)> = BTreeMap::new();
@@ -289,6 +290,10 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
         name_compiler(&copy)?;
         let ploke = bodies::of_ploke(&copy)?.types;
         let rustc = types::saved(&package)?;
+        for fault in &ploke.faults {
+            println!("{package}\tfault\t{fault}");
+        }
+        faults += ploke.faults.len();
         let mut of_package: HashMap<typed::HoleId, typed::Hole> = HashMap::new();
         for (what, own, said) in [
             ("expression", &rustc.exprs, &ploke.exprs),
@@ -394,17 +399,17 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
         let (count, known) = steps.get(&step).copied().unwrap_or_default();
         eprintln!("{name:<26} {count:>7} {known:>7}");
     }
-    let faults = holes
+    let later = holes
         .iter()
-        .filter(|((cause, _), _)| *cause == typed::FAULT);
-    let faults: usize = faults.map(|(_, [count, ..])| count).sum();
+        .filter(|((cause, _), _)| *cause == TypeGap::Later.label());
+    let later: usize = later.map(|(_, [count, ..])| count).sum();
     eprintln!(
-        "\n{faults} faults: rustc takes the code, and for ploke nothing fits. Each has a line with `fault`"
+        "\n{faults} bodies with types that contradict each other, {later} types that no code says"
     );
-    match wrong {
+    match wrong + faults {
         0 => Ok(()),
         _ => Err(XtaskError::new(format!(
-            "{wrong} types are not those of rustc"
+            "{wrong} types are not those of rustc, and {faults} bodies have a fault"
         ))),
     }
 }

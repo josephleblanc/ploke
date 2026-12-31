@@ -6,8 +6,9 @@
 use ploke_core::Answer;
 
 use super::{
-    Adjust, AssocId, CodeSite, ImplKey, Impls,
+    Adjust, AssocId, CodeSite, ImplKey, Impls, VarKind,
     handed::{Running, method_of_std},
+    known::Known,
     methods::{Method, Runs},
     solve::{AssocValue, By, Choice, Eval, Solver},
     ty::{Arg, AssocOf, Doubt, Goal, Leaf, OpaqueId, ParamKey, TraitKey, TraitRef, Ty, TypeKey},
@@ -20,7 +21,7 @@ use crate::{
 /// How often `x` can be taken apart by `*`.
 const MAX_STEPS: usize = 32;
 
-/// The types for which `std` has an `Index`, and of which `std_items.rs` does not say so.
+/// The types for which `std` has an `Index`, and of which `std_items.rs` does not say so. Not asked with a record of `std`.
 const INDEXED: [&str; 6] = [
     "collections::VecDeque",
     "collections::HashMap",
@@ -31,6 +32,24 @@ const INDEXED: [&str; 6] = [
 ];
 
 type Found<T> = Result<T, SynParserError>;
+
+/// Whether a type has some `Index`.
+enum HasIndex {
+    Yes,
+    No,
+    /// One that nobody has read can be there, or there are several.
+    Perhaps,
+}
+
+/// Whether a value of this type is never made another one where another one is needed (`Coerce::coerce` in
+/// `rustc_hir_typeck/src/coercion.rs`). False if it is not listed here.
+fn stays_as_it_is(known: &Known, ty: &Ty) -> bool {
+    match ty {
+        Ty::Builtin(_) | Ty::Tuple(_) => true,
+        Ty::Item(TypeKey::Std(id), _) => known.type_of(*id).path.starts_with("ops::Range"),
+        _ => false,
+    }
+}
 
 /// What is done with a value, and the types that it depends on besides that of the value.
 #[derive(Debug, Clone, Copy)]
@@ -94,9 +113,9 @@ impl Outcome {
 }
 
 /// The path of a trait in `std_items.rs`, and its method.
-type Named = (&'static str, &'static str);
+pub type Named = (&'static str, &'static str);
 
-fn math(op: MathOp) -> Named {
+pub fn math(op: MathOp) -> Named {
     match op {
         MathOp::Add => ("ops::Add", "add"),
         MathOp::Sub => ("ops::Sub", "sub"),
@@ -111,7 +130,7 @@ fn math(op: MathOp) -> Named {
     }
 }
 
-fn math_assign(op: MathOp) -> Named {
+pub fn math_assign(op: MathOp) -> Named {
     match op {
         MathOp::Add => ("ops::AddAssign", "add_assign"),
         MathOp::Sub => ("ops::SubAssign", "sub_assign"),
@@ -188,9 +207,10 @@ fn given_as(solver: &mut Solver<'_, '_>, ty: &Ty) -> Found<Given> {
         },
         _ => Vec::new(),
     };
-    Ok(match gaps.is_empty() {
-        true => (ty, gaps),
-        false => (Ty::Open(None), gaps),
+    Ok(match (gaps.is_empty(), &ty) {
+        // It is just this unknown.
+        (true, _) | (false, Ty::Open(_)) => (ty, gaps),
+        (false, _) => (Ty::Open(None), gaps),
     })
 }
 
@@ -225,6 +245,7 @@ impl<'a> Impls<'a> {
         operation: Operation<'_>,
     ) -> Found<Outcome> {
         let mut solver = Solver::new(self, site.known());
+        solver.is_in_code = true;
         let Outcome { runs, ty } = self.operation_in(&mut solver, of, operation)?;
         let (methods, gaps) = opened(runs);
         let methods = methods.into_iter().map(without_vars).collect();
@@ -416,7 +437,12 @@ impl<'a> Impls<'a> {
             };
             let any = self.trait_for(path, Some(&open), of);
             let mark = solver.mark();
-            if let Choice::Found { by, more, .. } = solver.choose(of, &any)?
+            let choice = solver.choose(of, &any)?;
+            // An impl for another right side, to which `other` is converted, can be missing.
+            if let (Choice::Maybe(more), []) = (&choice, &doubts[..]) {
+                doubts = more.clone();
+            }
+            if let Choice::Found { by, more, .. } = choice
                 && let wanted = solver.resolve(&open)
                 && !matches!(wanted, Ty::Var(_))
             {
@@ -559,7 +585,7 @@ impl<'a> Impls<'a> {
         })
     }
 
-    /// `x[i]`: the first of `x`, `*x`, .. that can have an index at all is taken.
+    /// `x[i]`
     fn indexed(
         &self,
         solver: &mut Solver<'_, 'a>,
@@ -567,19 +593,69 @@ impl<'a> Impls<'a> {
         at: &Ty,
         is_written: bool,
     ) -> Found<Outcome> {
+        let (running, end) = self.index_end(solver, of, at, is_written)?;
+        let of = match end {
+            Ok(of) => of,
+            Err(doubts) => return Ok(Outcome::new(running, (Ty::Open(None), doubts))),
+        };
+        if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
+            return Ok(Outcome::new(running, given_as(solver, inner)?));
+        }
+        self.index_of(solver, &of, at, is_written, running)
+    }
+
+    /// Of which type `x[i]` takes the `Index`: the first of `x`, `*x`, .. that may have one, whatever it wants for `i`
+    /// (`try_index_step` in `rustc_hir_typeck/src/place_op.rs`). For the types of a body, where parts of `at` can be open.
+    pub fn index_step(
+        &self,
+        site: &CodeSite<'a>,
+        of: &Ty,
+        (at, vars): (&Ty, &[VarKind]),
+    ) -> Found<Result<Ty, Vec<Doubt>>> {
+        let mut solver = Solver::new(self, site.known());
+        solver.is_in_code = true;
+        solver.add_vars(vars);
+        let of = solver.normal(of)?;
+        let (_, end) = self.index_end(&mut solver, &of, at, false)?;
+        Ok(end)
+    }
+
+    /// The same, with what runs on the way.
+    fn index_end(
+        &self,
+        solver: &mut Solver<'_, 'a>,
+        of: &Ty,
+        at: &Ty,
+        is_written: bool,
+    ) -> Found<(Running, Result<Ty, Vec<Doubt>>)> {
         let mut running = Running::default();
+        let is_number = matches!(at, Ty::Var(_)) && solver.is_open_number(at);
         let mut of = of.clone();
         for _ in 0..MAX_STEPS {
-            if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
-                return Ok(Outcome::new(running, given_as(solver, inner)?));
+            let is_list = matches!(of, Ty::Array(..) | Ty::Slice(_));
+            if is_list && (is_number || matches!(at, Ty::Builtin("usize"))) {
+                return Ok((running, Ok(of)));
             }
-            if self.has_index(solver, &of)? {
-                return self.index_of(solver, &of, at, is_written, running);
+            let is_end = match self.has_index(solver, &of)? {
+                HasIndex::Yes => true,
+                HasIndex::No => false,
+                // Rule I1 of `design-trait-resolution.md`: as rustc takes the code, an impl that nobody has read and that
+                // does not fit is not there.
+                HasIndex::Perhaps => {
+                    let is_fixed = is_number || stays_as_it_is(self.links.known, at);
+                    let exact = self.trait_for("ops::Index", Some(at), &of);
+                    let mark = solver.mark();
+                    let choice = solver.choose(&of, &exact)?;
+                    solver.undo(mark);
+                    !(is_fixed && matches!(choice, Choice::No))
+                }
+            };
+            if is_end {
+                return Ok((running, Ok(of)));
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
                 running.doubt([Doubt::NothingFits]);
-                let given = (Ty::Open(None), vec![Doubt::NothingFits]);
-                return Ok(Outcome::new(running, given));
+                return Ok((running, Err(vec![Doubt::NothingFits])));
             };
             let (methods, gaps) = opened(step.runs);
             running.add(methods);
@@ -587,19 +663,15 @@ impl<'a> Impls<'a> {
             let (ty, gaps) = opened(step.ty);
             if !gaps.is_empty() {
                 running.doubt(gaps.iter().cloned());
-                return Ok(Outcome::new(running, (Ty::Open(None), gaps)));
+                return Ok((running, Err(gaps)));
             }
             of = ty;
         }
         running.doubt([Doubt::TooDeep]);
-        Ok(Outcome::new(
-            running,
-            (Ty::Open(None), vec![Doubt::TooDeep]),
-        ))
+        Ok((running, Err(vec![Doubt::TooDeep])))
     }
 
-    /// Whether this type can have some `Index`.
-    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<bool> {
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<HasIndex> {
         let any = TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
@@ -608,14 +680,19 @@ impl<'a> Impls<'a> {
         let choice = solver.choose(of, &any)?;
         solver.undo(mark);
         Ok(match choice {
-            Choice::Found { .. } => true,
-            Choice::No => false,
+            Choice::Found { .. } => HasIndex::Yes,
+            Choice::No => HasIndex::No,
+            Choice::Maybe(_) if self.links.known.is_whole() => HasIndex::Perhaps,
             // The list of `std` says that it does not have all, and `INDEXED` has the rest.
             Choice::Maybe(doubts) => {
                 let mut doubts = doubts.iter();
-                !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
+                let can_have = !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
                     || !self.own_fitting(solver, of, &any)?.is_empty()
-                    || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path))
+                    || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path));
+                match can_have {
+                    true => HasIndex::Perhaps,
+                    false => HasIndex::No,
+                }
             }
         })
     }

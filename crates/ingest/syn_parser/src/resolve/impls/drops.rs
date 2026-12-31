@@ -12,7 +12,7 @@ use super::{
     handed::Running,
     methods::Method,
     operation::{opened, without_vars},
-    solve::{AssocValue, Eval, MAX_SIZE, Solver},
+    solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver},
     ty::{Arg, Const, Doubt, Goal, OpaqueId, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::{
@@ -162,7 +162,7 @@ impl<'a> Impls<'a> {
                 args: Vec::new(),
             };
             let ty = Ty::Item(TypeKey::Own(id), Vec::new());
-            running.doubt(self.hidden_impl(&ty, &of_trait));
+            running.doubt(self.hidden_impl((&ty, &of_trait), &Numbers::new()));
         }
     }
 
