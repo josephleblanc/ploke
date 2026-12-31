@@ -206,13 +206,8 @@ pub mod tests {
     use crate::reach::lists::Guard;
     use crate::reach::spread::{Verdict, spread};
 
-    /// A workspace of `app` and these packages, each with its manifest after the first lines. The doors open nothing that is on the
-    /// list by itself: only its line says what they are.
-    pub fn verdicts(
-        list: &str,
-        packages: &[(&str, &str, &str)],
-        app: &str,
-    ) -> Result<BTreeMap<String, Verdict>, String> {
+    /// A workspace of `app` and these packages, each with its manifest after the first lines.
+    fn workspace(packages: &[(&str, &str, &str)], app: &str) -> tempfile::TempDir {
         let folder = tempfile::tempdir().expect("a folder");
         let write = |file: String, text: String| {
             let file = folder.path().join(file);
@@ -236,14 +231,59 @@ pub mod tests {
             );
             write(format!("{name}/src/lib.rs"), code.to_string());
         }
+        folder
+    }
+
+    /// The doors open nothing that is on the list by itself: only its line says what they are.
+    pub fn verdicts(
+        list: &str,
+        packages: &[(&str, &str, &str)],
+        app: &str,
+    ) -> Result<BTreeMap<String, Verdict>, String> {
+        let folder = workspace(packages, app);
         let forbidden = Forbidden::parse(list).expect("a list");
         let facts = crate::reach::facts_of(folder.path(), &forbidden);
-        let facts = facts.map_err(|e| format!("{e:?}"))?;
-        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
+        Ok(judge(&facts.map_err(|e| format!("{e:?}"))?, &forbidden))
+    }
+
+    fn judge(facts: &Facts, forbidden: &Forbidden) -> BTreeMap<String, Verdict> {
+        let spread = spread(facts, forbidden, &Guard::none(facts));
         let all = facts.pieces.iter().zip(&spread.reach);
-        Ok(all
-            .map(|(piece, reach)| (piece.path.clone(), reach.verdict))
-            .collect())
+        all.map(|(piece, reach)| (piece.path.clone(), reach.verdict))
+            .collect()
+    }
+
+    /// `app` keeps the types that it was read with, and `far` has changed since.
+    #[test]
+    fn what_came_from_an_old_type_is_not_clear() {
+        let far = |made: &str| {
+            format!(
+                "pub struct Quiet; impl Quiet {{ pub fn go(&self) {{}} }} pub struct Loud; impl Loud {{ pub fn go(&self) {{ door() }} }}
+                pub fn door() {{}} pub fn make() -> {made} {{ {made} }}"
+            )
+        };
+        let app = "fn by_type() { far::make().go() } fn by_name() { far::make(); } fn door_by_name() { far::door() }";
+        let folder = workspace(&[("far", "", &far("Quiet"))], app);
+        let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
+        let (db, trees) = crate::reach::index(folder.path()).expect("an index");
+        let judged = |trees| {
+            let facts = crate::reach::stored::facts(&db, trees, &forbidden).expect("the facts");
+            let found = judge(&facts, &forbidden);
+            ["by_type", "by_name", "door_by_name"].map(|name| found[&format!("app::{name}")])
+        };
+        let door = Verdict::Forbidden;
+        assert_eq!(judged(&trees), [Verdict::Clear, Verdict::Clear, door]);
+
+        let far_folder = folder.path().join("far");
+        std::fs::write(far_folder.join("src/lib.rs"), far("Loud")).expect("write");
+        let mut parsed = syn_parser::try_run_phases_and_merge(&far_folder).expect("far");
+        let graph = parsed.extract_merged_graph().expect("a graph");
+        db.store_crate(graph, &parsed.extract_module_trees())
+            .expect("stored");
+        let (_, trees) = crate::reach::index(folder.path()).expect("an index");
+        let [by_type, by_name, by_door] = judged(&trees);
+        assert_ne!(by_type, Verdict::Clear);
+        assert_eq!([by_name, by_door], [Verdict::Clear, door]);
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.
