@@ -93,7 +93,8 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         ["--signatures", ref packages @ ..] => list_signatures(packages),
         ["--links", ref packages @ ..] => list_links(packages),
         ["--bodies", ref packages @ ..] => list_bodies(packages, std.as_ref()),
-        ["--calls", library] => calls::compare(std_of(Path::new(library))?),
+        ["--calls", library] => calls::compare(std_of(Path::new(library))?, false),
+        ["--calls", library, "--tests"] => calls::compare(std_of(Path::new(library))?, true),
         ["--made", ref packages @ ..] => list_made(packages),
         ["--derived", ref packages @ ..] => derived::compare(&chosen(packages)?),
         ["--record-bodies", ref packages @ ..] => {
@@ -125,7 +126,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
         }
         ["--shapes", ref seeds @ ..] => list_shapes(seeds),
         _ => Err(XtaskError::new(
-            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records <library>] [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls <library> | --members | --std <library> | --types [--records <library>] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
+            "Usage: cargo xtask compare-rustc [--whole-std] [--list <name-version> | --signatures [<name-version>...] | --links [<name-version>...] | --bodies [--records <library>] [<name-version>...] | --made [<name-version>...] | --derived [<name-version>...] | --impls [<name-version>...] | --methods [--records <library>] [<name-version>...] | --inside [--newer] [<name-version>...] | --shapes [--newer] [<seed>...] | --calls <library> [--tests] | --members | --std <library> | --types [--records <library>] [<name-version>...] | --record-types [<name-version>...] | --record-reach | --record <name-version>... | --record-bodies [<name-version>...]]",
         )),
     }
 }

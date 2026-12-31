@@ -62,7 +62,12 @@ fn with_packages(library: &str, types: &[&str], ask: impl FnOnce(&Impls<'_>, &[T
     write(folder, "base", &[], BASE);
     let off = "#![cfg(feature = \"off\")] impl crate::Glow for u32 {}";
     std::fs::write(folder.join("base/src/off.rs"), off).expect("a file");
-    write(folder, "maker", &[], "#[proc_macro_derive(Make)] pub fn make() {}");
+    write(
+        folder,
+        "maker",
+        &[],
+        "#[proc_macro_derive(Make)] pub fn make() {}",
+    );
     let manifest = folder.join("maker/Cargo.toml");
     let text = std::fs::read_to_string(&manifest).expect("a file");
     std::fs::write(manifest, text + "[lib]\nproc-macro = true\n").expect("a file");
@@ -191,16 +196,20 @@ fn a_method_of_another_package_is_found() {
     ];
     let names = ["glow", "wire", "glow", "shine", "loud"];
     // `Make` is only a macro.
-    with_packages("use middle::{Glow, Make, Shine};", &types, |impls, types| {
-        let expected = [
-            "u8",
-            "base::Wire",
-            "u8",
-            "nothing",
-            "? macro call absent::make! in noisy",
-        ];
-        assert_eq!(given(impls, types, &names), expected);
-    });
+    with_packages(
+        "use middle::{Glow, Make, Shine};",
+        &types,
+        |impls, types| {
+            let expected = [
+                "u8",
+                "base::Wire",
+                "u8",
+                "nothing",
+                "? macro call absent::make! in noisy",
+            ];
+            assert_eq!(given(impls, types, &names), expected);
+        },
+    );
 }
 
 /// rustc takes this, and only inside of the impl.

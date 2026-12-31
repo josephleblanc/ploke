@@ -5,6 +5,8 @@
 //! the records of other packages. rustc names a method by its path in the package that has it. In an impl without a trait
 //! that path says the module and not the type, so there the package, the name and the module are compared. The rest is
 //! printed as `unclear`. For an impl of a trait rustc says the trait and the type.
+//!
+//! With `--tests`, the libraries are built with their unit tests. Tests in files of their own are not read.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,15 +25,20 @@ use super::{XtaskError, failed};
 const WRAPPER: &str = r#"#!/bin/sh
 "$@" || exit
 case " $* " in
-    *" --test "*) exit 0;;
-    *" --crate-type lib "*) ;;
+    *" --test "*) kind=tests;;
+    *" --crate-type lib "*) kind=library;;
     *) exit 0;;
+esac
+case "$(dirname "$0")" in
+    *-tests) [ $kind = tests ] || exit 0;;
+    *) [ $kind = library ] || exit 0;;
 esac
 for argument in "$@"; do
     case "$argument" in metadata=*) unit=${argument#metadata=};; esac
 done
 file="$(dirname "$0")/$CARGO_PKG_NAME-$unit.rs"
-{ echo "// $*"; { RUSTC_BOOTSTRAP=1 "$@" -Zunpretty=thir-tree 2> "$file.err" || echo "failed: $?"; } | awk '
+# rustc holds all of the text in memory, and a machine without room for it stands still.
+{ echo "// $*"; { (ulimit -v 7000000; RUSTC_BOOTSTRAP=1 "$@" -Zunpretty=thir-tree) 2> "$file.err" || echo "failed: $?"; } | awk '
     /^failed: / { print }
     /^ *ty: / { function_type = /^ *ty: FnDef\(/ ? substr($0, 1, 2000) : "" }
     /^ *span: / { place = $0 }
@@ -153,8 +160,11 @@ fn of_rustc(text: &str, folder: &Path) -> BTreeMap<Place, Called> {
     lines.collect()
 }
 
-pub(super) fn compare(std: StdRecord) -> Result<(), XtaskError> {
-    let folder = check_workspace("calls", WRAPPER)?;
+pub(super) fn compare(std: StdRecord, has_tests: bool) -> Result<(), XtaskError> {
+    let folder = match has_tests {
+        true => check_workspace("calls-tests", WRAPPER, &["--lib", "--profile", "test"])?,
+        false => check_workspace("calls", WRAPPER, &[])?,
+    };
     let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
     let packages = KnownPackages::default();
     let mut records = None;
@@ -169,7 +179,11 @@ pub(super) fn compare(std: StdRecord) -> Result<(), XtaskError> {
             .remove(0);
         let features = features.ok_or_else(|| failed(&name, "not in the build"))?;
         let rustc = expanded(&folder, &name)?;
-        let rustc = rustc.iter().find(|one| one.features == features.normal);
+        let wanted = match has_tests {
+            true => features.tests,
+            false => features.normal,
+        };
+        let rustc = rustc.iter().find(|one| one.features == wanted);
         let Some(rustc) = rustc else {
             lines.push(format!("{name:<20} no library with these features"));
             continue;

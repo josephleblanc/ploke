@@ -16,9 +16,7 @@ use ploke_core::Answer;
 use syn_parser::discovery::CrateContext;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
-use syn_parser::parser::nodes::{
-    AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode,
-};
+use syn_parser::parser::nodes::{AnyNodeId, AsAnyNodeId, ItemSpan, ModuleNodeId, TypeDefNode};
 use syn_parser::parser::relations::SyntacticRelation;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::impls::{CodeOwner, StdRecord, Ty};
@@ -569,7 +567,9 @@ pub fn of_ploke(
     let context = graph.crate_context.as_ref();
     let known = known_to(context.ok_or_else(|| failed(&package, "no manifest"))?)?;
     for node in graph.impls() {
-        let name = node.trait_type.map(|id| stored_label(id.into(), &all_types));
+        let name = node
+            .trait_type
+            .map(|id| stored_label(id.into(), &all_types));
         let methods = node.methods.iter().map(|own| AnyNodeId::from(own.id));
         in_trait.extend(methods.filter_map(|id| Some((id, name.clone()?))));
     }
@@ -659,7 +659,10 @@ pub fn of_ploke(
     let mut has_impl = HashMap::new();
     for node in graph.impls() {
         // `lazy_static::__Deref` is `std::ops::Deref`.
-        let name = types.impls.foreign_trait_of(node.id).and_then(|mut path| path.pop());
+        let name = types
+            .impls
+            .foreign_trait_of(node.id)
+            .and_then(|mut path| path.pop());
         for method in &node.methods {
             let id = AnyNodeId::from(method.id);
             in_trait.extend(name.clone().map(|name| (id, name)));

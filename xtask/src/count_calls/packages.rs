@@ -11,8 +11,8 @@ use std::time::Instant;
 use itertools::Itertools;
 use ploke_core::Answer;
 use syn_parser::parse_workspace;
-use syn_parser::parser::{KnownPackages, Unrecorded};
 use syn_parser::parser::bodies::UseKind;
+use syn_parser::parser::{KnownPackages, Unrecorded};
 use syn_parser::resolve::impls::{NoRecord, PackageRecords, StdRecord};
 use syn_parser::resolve::type_resolution_v2::bodies::{
     BodyCause, CodeReport, TypeGap, resolve_with,
@@ -50,9 +50,11 @@ impl Calls {
             // The first one: all of them would count a call more than once.
             let text = match &because[0] {
                 // Code that compiles has none of these, so each is a fault of ours.
-                BodyCause::NoSuchItem => {
-                    Some(format!("NOTHING FITS: {} at {:?}", one.path.join("."), one.place))
-                }
+                BodyCause::NoSuchItem => Some(format!(
+                    "NOTHING FITS: {} at {:?}",
+                    one.path.join("."),
+                    one.place
+                )),
                 cause => text(cause),
             };
             if let Some(text) = text {
@@ -77,7 +79,9 @@ impl Calls {
         println!("open because of something in `tracing`: {of_tracing}");
         println!("the doubts by name:");
         print(causes);
-        let faults = causes.iter().filter(|(text, _)| text.starts_with("NOTHING"));
+        let faults = causes
+            .iter()
+            .filter(|(text, _)| text.starts_with("NOTHING"));
         faults.for_each(|(text, count)| println!("{count:>9}  {text}"));
     }
 }
@@ -146,10 +150,21 @@ pub fn run(dir: &str, library: &str) -> Result<(), XtaskError> {
     print(&open.collect());
     let names = records.counts().map(|(package, ..)| package).counts();
     let twice = names.iter().filter(|(_, count)| **count > 1);
-    let twice: Vec<_> = twice.sorted().map(|(name, count)| format!("{name} {count}")).collect();
-    println!("{} packages have several records: {}", twice.len(), twice.join(", "));
+    let twice: Vec<_> = twice
+        .sorted()
+        .map(|(name, count)| format!("{name} {count}"))
+        .collect();
+    println!(
+        "{} packages have several records: {}",
+        twice.len(),
+        twice.join(", ")
+    );
     // Many are optional, or for another system, and nobody can use those.
-    let own: Vec<_> = parsed.crates.iter().map(|own| &own.crate_context.name).collect();
+    let own: Vec<_> = parsed
+        .crates
+        .iter()
+        .map(|own| &own.crate_context.name)
+        .collect();
     let missing = records.missing().map(|NoRecord { from, name, why }| {
         let is_own = own.contains(&from);
         match why {

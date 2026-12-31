@@ -411,7 +411,13 @@ impl<'a> Links<'a> {
                 if !missed.outside.iter().all(|path| known.has_no_type(path)) {
                     missed.outside.retain(|path| !known.has_no_type(path));
                 }
-                if missed.outside.iter().map(|path| known.named_by(path)).all_equal_value().is_ok_and(|item| item.is_some()) {
+                if missed
+                    .outside
+                    .iter()
+                    .map(|path| known.named_by(path))
+                    .all_equal_value()
+                    .is_ok_and(|item| item.is_some())
+                {
                     missed.outside.truncate(1);
                 }
                 missed

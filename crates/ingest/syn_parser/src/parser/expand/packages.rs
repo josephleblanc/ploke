@@ -605,7 +605,10 @@ impl Packages {
             Some(number) => self.get(number).part,
             None => self.part(None, &context.root_path, true),
         };
-        let all = normal.iter().chain(dev).map(|(name, spec)| {
+        // Always in the same order: records get their numbers in it, and a doubt can depend on which of two is lower.
+        let mut all: Vec<_> = normal.iter().chain(dev).collect();
+        all.sort_by_key(|(name, _)| *name);
+        let all = all.into_iter().map(|(name, spec)| {
             let package = spec.package().unwrap_or(name);
             let asked = asked_of(context, name, spec);
             let found = self.find(package, spec, &asked, (&dependent, part));

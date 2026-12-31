@@ -45,8 +45,13 @@ impl Expanded {
     }
 }
 
-/// Has Cargo check the workspace, with `script` for each call of rustc. What that writes is in the folder.
-pub(super) fn check_workspace(name: &str, script: &str) -> Result<PathBuf, XtaskError> {
+/// Has Cargo check the workspace, with `script` for each call of rustc. What that writes is in the folder. `more` stands
+/// behind `cargo check --workspace`.
+pub(super) fn check_workspace(
+    name: &str,
+    script: &str,
+    more: &[&str],
+) -> Result<PathBuf, XtaskError> {
     let folder = Path::new("target/compare-rustc").join(name);
     let folder = std::path::absolute(&folder).map_err(|e| failed(folder.display(), e))?;
     std::fs::create_dir_all(&folder).map_err(|e| failed(folder.display(), e))?;
@@ -56,6 +61,7 @@ pub(super) fn check_workspace(name: &str, script: &str) -> Result<PathBuf, Xtask
         .map_err(|e| failed(wrapper.display(), e))?;
     let checked = Command::new("cargo")
         .args(["check", "--workspace"])
+        .args(more)
         .env("RUSTC_WORKSPACE_WRAPPER", &wrapper)
         .env_remove("RUSTC_BOOTSTRAP")
         .status();
@@ -108,7 +114,7 @@ pub(super) fn members(root: &Path) -> Result<Vec<(PathBuf, String)>, XtaskError>
 }
 
 pub(super) fn compare() -> Result<(), XtaskError> {
-    let folder = check_workspace("members", WRAPPER)?;
+    let folder = check_workspace("members", WRAPPER, &[])?;
     let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
     let known = KnownPackages::default();
     let mut lines = Vec::new();

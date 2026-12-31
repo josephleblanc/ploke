@@ -422,7 +422,8 @@ impl<'t> Reader<'t> {
 /// Whether two paths can mean the same. rustc writes the shortest public one, `std::vec::Vec` for `alloc::vec::Vec` and
 /// `std::str::Chars` for `core::str::iter::Chars`.
 fn is_same_path(rustc: &str, ploke: &str) -> bool {
-    let without = |path: &str| path.trim_start_matches("crate::").to_string();
+    // `const _: () = { .. }` is no part of a path for ploke
+    let without = |path: &str| path.trim_start_matches("crate::").replace("::_::", "::");
     let (rustc, ploke) = (without(rustc), without(ploke));
     if rustc == ploke {
         return true;
