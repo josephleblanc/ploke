@@ -30,6 +30,7 @@ pub fn write(
     left_out: &[String],
     package: &Path,
     file: &Path,
+    is_full: bool,
 ) -> Result<usize, XtaskError> {
     let error = |e: &dyn std::fmt::Display| failed(file.display(), e);
     let mut gzip = Command::new("gzip")
@@ -44,13 +45,17 @@ pub fn write(
         .ok_or_else(|| failed("gzip", "no input"))?;
     let mut out = BufWriter::new(input);
     let package = package.display().to_string();
+    let text = Text {
+        package: &package,
+        longest: if is_full { usize::MAX } else { LONGEST },
+    };
 
     let mut count = 0;
     let mut line = String::new();
     if !left_out.is_empty() {
         let _ = writeln!(line, "@{LEFT_OUT}\t1\ttext");
-        for text in left_out {
-            push_text(text, &package, &mut line);
+        for left in left_out {
+            text.push_text(left, &mut line);
             line.push('\n');
         }
     }
@@ -85,7 +90,7 @@ pub fn write(
                 }
                 match all[at] == OF_PLOKE {
                     true => line.push_str("(not compared)"),
-                    false => push(value, &package, &mut line),
+                    false => text.push(value, &mut line),
                 }
             }
             line.push('\n');
@@ -105,45 +110,55 @@ pub fn write(
     }
 }
 
-fn push(value: &DataValue, package: &str, line: &mut String) {
-    let _ = match value {
-        DataValue::Null => write!(line, "~"),
-        DataValue::Bool(value) => write!(line, "{value}"),
-        DataValue::Num(Num::Int(value)) => write!(line, "{value}"),
-        DataValue::Num(Num::Float(value)) => write!(line, "{value}"),
-        DataValue::Uuid(value) => write!(line, "{}", value.0),
-        DataValue::Str(text) => return push_text(text, package, line),
-        DataValue::Bytes(bytes) => return push_cut(&hex(bytes), line),
-        DataValue::List(values) => {
-            let mut text = String::from("[");
-            for (at, value) in values.iter().enumerate() {
-                if at > 0 {
-                    text.push(',');
+/// How values are written.
+struct Text<'p> {
+    /// The folder of the package.
+    package: &'p str,
+    /// How many characters of a value are written.
+    longest: usize,
+}
+
+impl Text<'_> {
+    fn push(&self, value: &DataValue, line: &mut String) {
+        let _ = match value {
+            DataValue::Null => write!(line, "~"),
+            DataValue::Bool(value) => write!(line, "{value}"),
+            DataValue::Num(Num::Int(value)) => write!(line, "{value}"),
+            DataValue::Num(Num::Float(value)) => write!(line, "{value}"),
+            DataValue::Uuid(value) => write!(line, "{}", value.0),
+            DataValue::Str(text) => return self.push_text(text, line),
+            DataValue::Bytes(bytes) => return self.push_cut(&hex(bytes), line),
+            DataValue::List(values) => {
+                let mut text = String::from("[");
+                for (at, value) in values.iter().enumerate() {
+                    if at > 0 {
+                        text.push(',');
+                    }
+                    self.push(value, &mut text);
                 }
-                push(value, package, &mut text);
+                text.push(']');
+                return self.push_cut(&text, line);
             }
-            text.push(']');
-            return push_cut(&text, line);
-        }
-        other => return push_text(&format!("{other:?}"), package, line),
-    };
-}
+            other => return self.push_text(&format!("{other:?}"), line),
+        };
+    }
 
-/// In one line, and the same wherever the package is.
-fn push_text(text: &str, package: &str, line: &mut String) {
-    let text = text.replace(package, "<package>");
-    line.push('"');
-    push_cut(&text.escape_debug().to_string(), line);
-    line.push('"');
-}
+    /// In one line, and the same wherever the package is.
+    fn push_text(&self, text: &str, line: &mut String) {
+        let text = text.replace(self.package, "<package>");
+        line.push('"');
+        self.push_cut(&text.escape_debug().to_string(), line);
+        line.push('"');
+    }
 
-fn push_cut(text: &str, line: &mut String) {
-    let Some((end, _)) = text.char_indices().nth(LONGEST) else {
-        line.push_str(text);
-        return;
-    };
-    let hash = hex(&Sha256::digest(text.as_bytes())[..8]);
-    let _ = write!(line, "{}..{} bytes {hash}", &text[..end], text.len());
+    fn push_cut(&self, text: &str, line: &mut String) {
+        let Some((end, _)) = text.char_indices().nth(self.longest) else {
+            line.push_str(text);
+            return;
+        };
+        let hash = hex(&Sha256::digest(text.as_bytes())[..8]);
+        let _ = write!(line, "{}..{} bytes {hash}", &text[..end], text.len());
+    }
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -151,4 +166,21 @@ fn hex(bytes: &[u8]) -> String {
         let _ = write!(text, "{byte:02x}");
         text
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_value_is_cut_or_whole() {
+        let long = "x".repeat(LONGEST + 1);
+        let written = |longest| {
+            let (package, mut line) = ("/p", String::new());
+            Text { package, longest }.push(&DataValue::from(long.as_str()), &mut line);
+            line
+        };
+        assert!(written(LONGEST).contains("..201 bytes "));
+        assert_eq!(written(usize::MAX), format!("\"{long}\""));
+    }
 }

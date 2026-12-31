@@ -20,7 +20,7 @@ use serde::Deserialize;
 use walkdir::WalkDir;
 
 use super::features::{Build, BuildFeatures, Part, Selection};
-use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way};
+use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way, asked_of};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
@@ -342,6 +342,26 @@ pub(super) struct Source {
     is_final: bool,
 }
 
+/// Why nothing is known of a package that a manifest names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unrecorded {
+    NotOnDisk,
+    /// The build does not have it: it is optional, or for another system.
+    NotInBuild,
+    /// Which version or features the build has is not known for sure.
+    Guess,
+    /// ploke could not read it.
+    Refused(String),
+}
+
+/// What code can use as the package that it calls by a name.
+#[derive(Clone)]
+pub(crate) enum Below {
+    Library(CrateContext),
+    /// All that it has are macros.
+    Macros,
+}
+
 /// What led to a question.
 #[derive(Clone, Default)]
 pub(super) struct Trail {
@@ -512,7 +532,7 @@ impl Packages {
         self.get(number).source.folder.clone()
     }
 
-    pub(super) fn label(&self, number: Number) -> String {
+    pub(crate) fn label(&self, number: Number) -> String {
         self.get(number).label()
     }
 
@@ -581,6 +601,66 @@ impl Packages {
                 for_tests: in_tests,
                 for_host: self.build().is_macro(folder),
             },
+        }
+    }
+
+    /// The packages that `context` can name, each with that name. `number`: its own number if it is a dependency itself.
+    pub(crate) fn below(
+        &self,
+        context: &CrateContext,
+        number: Option<Number>,
+    ) -> Vec<(String, Result<Number, Unrecorded>)> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies.inner_map();
+        let dev = context.dev_dependencies.inner_map().iter();
+        let dev = dev.filter(|(name, _)| number.is_none() && !normal.contains_key(*name));
+        // The code of a member is read with its tests, and in their build each package is there once.
+        let part = match number {
+            Some(number) => self.get(number).part,
+            None => self.part(None, &context.root_path, true),
+        };
+        // Always in the same order: records get their numbers in it, and a doubt can depend on which of two is lower.
+        let mut all: Vec<_> = normal.iter().chain(dev).collect();
+        all.sort_by_key(|(name, _)| *name);
+        let all = all.into_iter().map(|(name, spec)| {
+            let package = spec.package().unwrap_or(name);
+            let asked = asked_of(context, name, spec);
+            let found = self.find(package, spec, &asked, (&dependent, part));
+            let found = found.map_err(|why| match why {
+                Elsewhere::Unreadable { error, .. } => Unrecorded::Refused(error),
+                _ if self.build().has_all => Unrecorded::NotInBuild,
+                _ => Unrecorded::NotOnDisk,
+            });
+            let found = found.and_then(|number| {
+                let of = self.get(number);
+                match self.build().find(&of.source.folder, part) {
+                    None => Err(Unrecorded::NotInBuild),
+                    // The lock file would name what this package needs, and it only has the other one for others.
+                    Some(_) if of.source.is_guess && of.is_sure && self.build().has_all => {
+                        Err(Unrecorded::NotInBuild)
+                    }
+                    Some(_) if !of.is_sure || of.source.is_guess => Err(Unrecorded::Guess),
+                    Some(_) => Ok(number),
+                }
+            });
+            // Without a new name, it is called as its library is.
+            let own = found.as_ref().ok().and_then(|number| self.library(*number));
+            let own = own.filter(|_| spec.package().is_none());
+            (own.unwrap_or_else(|| name.replace('-', "_")), found)
+        });
+        all.collect()
+    }
+
+    /// What the package `number` is for others. `None` if it has no library.
+    pub(crate) fn as_below(&self, number: Number) -> Option<Below> {
+        let package = self.get(number);
+        match self.build().is_macro(&package.source.folder) {
+            true => Some(Below::Macros),
+            false => package.context.clone().map(Below::Library),
         }
     }
 

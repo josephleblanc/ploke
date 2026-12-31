@@ -18,9 +18,13 @@ use crate::compare_rustc::failed;
 /// Rows of a table that are listed. A change of all IDs would list millions.
 const LISTED: usize = 2000;
 
-/// Whether the folder has a run.
-pub fn check(folder: &Path) -> Result<(), XtaskError> {
-    read::<Settings>(&folder.join(SETTINGS))?;
+/// Whether the folder has a run that can be compared with one that is `is_full` or not.
+pub fn check(folder: &Path, is_full: bool) -> Result<(), XtaskError> {
+    let settings = read::<Settings>(&folder.join(SETTINGS))?;
+    if settings.iter().any(|run| run.is_full != is_full) {
+        let error = "only one of the two runs is with `--full`, so all long values would differ";
+        return Err(failed(folder.display(), error));
+    }
     read::<Package>(&folder.join(LIST)).map(|_| ())
 }
 
@@ -32,6 +36,8 @@ fn read<T: DeserializeOwned>(file: &Path) -> Result<Vec<T>, XtaskError> {
 
 /// Prints what differs, and lists the rows in the folder of the later run. An error if a package is not stored any more.
 pub fn run(earlier: &Path, later: &Path) -> Result<(), XtaskError> {
+    let settings = read::<Settings>(&later.join(SETTINGS))?;
+    check(earlier, settings.iter().any(|run| run.is_full))?;
     let by_name = |folder: &Path| {
         let packages = read::<Package>(&folder.join(LIST))?.into_iter();
         Ok::<BTreeMap<_, _>, XtaskError>(packages.map(|one| (one.name.clone(), one)).collect())

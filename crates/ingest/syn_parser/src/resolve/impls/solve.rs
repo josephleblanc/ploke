@@ -238,9 +238,14 @@ pub(super) struct Solver<'s, 'a> {
     pub(super) spent: Spent,
 }
 
-/// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again.
+/// Answers that hold in all code: about types without parameters. Bodies are done in parallel, and ask the same again. An
+/// answer also depends on how it is asked ([`Solver::is_strict`], [`Solver::is_in_code`]), so each way has its own. Else
+/// it would depend on which body asks first.
 #[derive(Default)]
-pub(super) struct Shared {
+pub(super) struct Shared([Answers; 4]);
+
+#[derive(Default)]
+struct Answers {
     settled: RwLock<HashMap<Goal, Eval>>,
     assoc: RwLock<HashMap<AssocOf, AssocValue>>,
 }
@@ -256,9 +261,14 @@ fn can_be_number(ty: &Ty, is_float: bool) -> bool {
     }
 }
 
-/// Whether nothing in the type has a meaning only in one place.
+/// Whether nothing in the type has a meaning only in one place. Each body numbers its own unknowns.
 fn is_same_everywhere(ty: &Ty) -> bool {
-    !ty.any(&mut |part| matches!(part, Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_)))
+    !ty.any(&mut |part| {
+        matches!(
+            part,
+            Ty::Param(_) | Ty::Assoc(_) | Ty::Var(_) | Ty::Open(Some(OpenId::Code(_)))
+        )
+    })
 }
 
 /// Another question can get to an end where this one had to stop.
@@ -680,8 +690,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             (TraitKey::Outside { path }, TraitKey::Std(id))
             | (TraitKey::Std(id), TraitKey::Outside { path }) => {
                 let known = self.impls.links.known.trait_of(*id);
-                let known: Vec<_> = known.path.split("::").map(str::to_string).collect();
-                self.doubt(Doubt::Paths(path.clone(), known))
+                self.doubt(Doubt::Paths(path.clone(), known.shown_path()))
             }
             _ => a == b,
         }
@@ -752,6 +761,11 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
+    fn shared(&self) -> &'s Answers {
+        let way = usize::from(self.is_strict) * 2 + usize::from(self.is_in_code);
+        &self.impls.shared.0[way]
+    }
+
     /// Counts a step. Whether it may be taken.
     fn has_steps(&mut self) -> bool {
         self.spent.work += 1;
@@ -810,7 +824,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     .any(|arg| matches!(arg, Arg::Const(Const::Param(_) | Const::Var(_))))
         };
         if is_shared {
-            let settled = self.impls.shared.settled.read().expect("no panic");
+            let settled = self.shared().settled.read().expect("no panic");
             if let Some(known) = settled.get(&goal) {
                 return Ok(known.clone());
             }
@@ -900,7 +914,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             self.kept.insert(numbered, kept);
         } else if is_shared {
-            let mut settled = self.impls.shared.settled.write().expect("no panic");
+            let mut settled = self.shared().settled.write().expect("no panic");
             settled.insert(goal, found.clone());
         } else {
             self.settled.insert(goal, found.clone());
@@ -1370,7 +1384,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 };
                 bounds.iter().map(|goal| goal.replace(&put)).collect()
             }
-            Ty::Opaque(_, bounds) => bounds.clone(),
+            Ty::Opaque(..) => goals_of_opaque(ty),
             Ty::Assoc(of) => {
                 let mut goals = self.impls.links.assoc_bounds(of)?;
                 // `type Inner: Iterator<Item: Shape>` says something of `<T::Inner as Iterator>::Item`
@@ -1380,9 +1394,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                     goals.extend(self.impls.links.assoc_bounds(of)?);
                     inner = &of.subject;
                 }
-                if let Ty::Opaque(_, bounds) = inner {
-                    goals.extend(bounds.iter().cloned());
-                }
+                goals.extend(goals_of_opaque(inner));
                 goals
             }
             _ => return Ok(Vec::new()),
@@ -1403,14 +1415,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             Some(by_language(By::Language, goals.collect()))
         };
         if let Ty::Var(_) = ty
-            && (of.is_auto || NUMBER_TRAITS.contains(&of.path.as_str()))
+            && (of.is_auto || NUMBER_TRAITS.contains(&of.std_path()))
         {
             return Ok(all_have(&[]));
         }
         if of.is_auto {
             return self.by_parts(ty, of_trait).map(Some);
         }
-        Ok(match (of.path.as_str(), ty) {
+        Ok(match (of.std_path(), ty) {
             ("marker::Sized", _) => Some(self.sized(ty, of_trait)?),
             // All types have these but one that is declared in `extern`, which has no node.
             ("marker::Destruct" | "marker::PointeeSized" | "marker::MetaSized", _) => all_have(&[]),
@@ -1569,7 +1581,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             Ty::Item(TypeKey::Std(id), args) => match impls.links.known.type_of(*id) {
                 // It has no field, but counts as one of its parameter.
-                of if of.path == "marker::PhantomData" => {
+                of if of.std_path() == "marker::PhantomData" => {
                     let types = args.iter().filter_map(|arg| match arg {
                         Arg::Type(ty) => Some(ty.clone()),
                         Arg::Const(_) => None,
@@ -1628,7 +1640,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 })
         };
         if is_shared {
-            let assoc = self.impls.shared.assoc.read().expect("no panic");
+            let assoc = self.shared().assoc.read().expect("no panic");
             if let Some(known) = assoc.get(of) {
                 return Ok(known.clone());
             }
@@ -1673,7 +1685,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let is_final = !matches!(&found, AssocValue::Unknown(doubts) if !has_end(doubts));
         if is_closed && !has_vars && is_whole && is_final {
             if is_shared {
-                let mut assoc = self.impls.shared.assoc.write().expect("no panic");
+                let mut assoc = self.shared().assoc.write().expect("no panic");
                 assoc.insert(of.clone(), found.clone());
             } else {
                 self.settled_assoc.insert(of.clone(), found.clone());
@@ -1899,6 +1911,19 @@ fn is_var(ty: &Ty) -> bool {
         || matches!(ty, Ty::Item(_, args) | Ty::Outside { args, .. } if args.iter().any(is_const_var))
 }
 
+impl Ty {
+    /// Whether an unknown of the question is in it.
+    pub(in crate::resolve) fn has_vars(&self) -> bool {
+        self.any(&mut |part| {
+            let args = match part {
+                Ty::Assoc(of) => &of.of_trait.args[..],
+                _ => &[],
+            };
+            is_var(part) || args.iter().any(is_const_var)
+        })
+    }
+}
+
 pub(super) fn is_const_var(arg: &Arg) -> bool {
     matches!(arg, Arg::Const(Const::Var(_)))
 }
@@ -1959,6 +1984,17 @@ fn by_language(by: By, more: Vec<Goal>) -> Choice {
         more,
         eval: None,
     }
+}
+
+/// What `impl Shape` promises, about the type with its bounds. In these it stands without them, and nothing is known of that:
+/// an unknown must not become it.
+fn goals_of_opaque(ty: &Ty) -> Vec<Goal> {
+    let Ty::Opaque(id, bounds) = ty else {
+        return Vec::new();
+    };
+    let whole = |part: &Ty| swap_hidden(part, *id, ty);
+    let goals = bounds.iter().cloned();
+    goals.map(|goal| goal.with_types(&whole)).collect()
 }
 
 /// `ty` with `new` in every place of `old`.

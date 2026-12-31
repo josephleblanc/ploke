@@ -1,10 +1,11 @@
 //! Macros of other packages. Each test writes `app` and the packages it depends on.
 
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use ploke_core::IdTrait;
+use ploke_mbe::Edition;
 use syn_parser::parser::graph::{GraphAccess, ParsedCodeGraph};
 use syn_parser::parser::nodes::{AsAnyNodeId, CallGap, CallOutcome, TypeDefNode};
 use syn_parser::parser::relations::TypeRelation;
@@ -14,6 +15,7 @@ use syn_parser::{
     KnownPackages, ParserOutput, parse_crate_with_packages, try_run_phases_and_merge,
 };
 
+use super::body_names::reports;
 use super::macro_calls::{functions, makes, names, outcomes};
 
 /// `files`: by their path. A manifest is written as `name edition` or `name@version edition`, and the lines after the
@@ -1131,4 +1133,46 @@ fn a_scan_that_knows_packages_gives_the_same() {
         "new 2021".to_string(),
     );
     same_as_new(&check(["load_2", "low_2", "mine_2"]));
+}
+
+/// Before edition 2021, `[1, 2].into_iter()` does not find the method of the array, and whoever has written the name of the
+/// method decides which edition counts.
+#[test]
+fn a_method_name_has_the_edition_of_its_author() {
+    let macros = "\
+#[macro_export] macro_rules! each { ($b:expr) => { $b.each() } }
+#[macro_export] macro_rules! named { ($b:expr, $m:ident) => { $b.$m() } }
+#[macro_export] macro_rules! nested { ($b:expr) => { $crate::each!($b.inner()) } }
+#[macro_export] macro_rules! made { () => { fn go() { [1u8].made(); } } }";
+    let calls = |code: &str| {
+        let output = output(&[
+            (
+                "app/Cargo.toml",
+                "app 2021\n[dependencies]\nbase = { path = \"../base\" }\n",
+            ),
+            ("app/src/lib.rs", code),
+            ("base/Cargo.toml", "base 2018"),
+            ("base/src/lib.rs", macros),
+        ]);
+        let all = reports(&output);
+        let calls = all.iter().flat_map(|report| {
+            let calls = report.code.method_calls.iter();
+            calls.map(|(_, call)| (report.code.text(call.name).to_string(), call.edition))
+        });
+        calls.collect::<BTreeMap<_, _>>()
+    };
+    let base = Some(Edition::E2018);
+    let wanted = |names: &[(&str, Option<Edition>)]| {
+        let names = names.iter().map(|(name, own)| (name.to_string(), *own));
+        names.collect::<BTreeMap<_, _>>()
+    };
+    let code = "fn go() { base::each!([1u8]); base::named!([1u8], named); [1u8].own(); }";
+    let expected = [("each", base), ("named", None), ("own", None)];
+    assert_eq!(calls(code), wanted(&expected));
+    let expected = [("each", base), ("inner", base)];
+    assert_eq!(
+        calls("fn go() { base::nested!([1u8]); }"),
+        wanted(&expected)
+    );
+    assert_eq!(calls("base::made!();"), wanted(&[("made", base)]));
 }

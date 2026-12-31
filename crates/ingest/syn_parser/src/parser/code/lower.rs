@@ -2,7 +2,7 @@
 //!
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
-use ploke_mbe::DerivePath;
+use ploke_mbe::{DerivePath, Edition, is_reserved};
 use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
@@ -41,19 +41,60 @@ pub(in crate::parser) struct Lowering<'a> {
 }
 
 /// Whether `impl` or a macro call stands in the tokens.
-fn can_have_impl(tokens: TokenStream) -> bool {
-    let mut is_name = false;
-    tokens.into_iter().any(|token| {
-        let was_name = std::mem::replace(&mut is_name, matches!(token, TokenTree::Ident(_)));
-        match token {
-            TokenTree::Ident(name) => name == "impl",
-            TokenTree::Group(group) => can_have_impl(group.stream()),
-            TokenTree::Punct(sign) => {
-                was_name && sign.as_char() == '!' && sign.spacing() == Spacing::Alone
-            }
-            TokenTree::Literal(_) => false,
+pub(in crate::parser) fn can_have_impl(tokens: TokenStream) -> bool {
+    calls_without_impl(tokens).is_none_or(|calls| !calls.is_empty())
+}
+
+/// The path of each macro call in the tokens, at any depth, and the byte where it starts. `::name!` has an empty name in front.
+/// `None` if `impl` stands there.
+pub(in crate::parser) fn calls_without_impl(
+    tokens: TokenStream,
+) -> Option<Vec<(Vec<String>, usize)>> {
+    let tokens: Vec<_> = tokens.into_iter().collect();
+    let sign = |at: usize| match &tokens[at] {
+        TokenTree::Punct(sign) => Some((sign.as_char(), sign.spacing())),
+        _ => None,
+    };
+    // `if !a` is no call of `if!`. A word that only later editions reserve stays, as it can be a macro in this one.
+    let name_at = |at: usize| match &tokens[at] {
+        TokenTree::Ident(name) => {
+            Some(name.to_string()).filter(|name| !is_reserved(name, Edition::E2015))
         }
-    })
+        _ => None,
+    };
+    let mut calls = Vec::new();
+    for (at, token) in tokens.iter().enumerate() {
+        match token {
+            TokenTree::Ident(name) if name == "impl" => return None,
+            TokenTree::Group(group) => calls.extend(calls_without_impl(group.stream())?),
+            TokenTree::Punct(_) if sign(at) == Some(('!', Spacing::Alone)) => {
+                let mut path = Vec::new();
+                let mut start = at;
+                while start > 0
+                    && let Some(name) = name_at(start - 1)
+                {
+                    path.insert(0, name);
+                    start -= 1;
+                    let is_below = start > 1
+                        && matches!(sign(start - 1), Some((':', _)))
+                        && sign(start - 2) == Some((':', Spacing::Joint));
+                    if !is_below {
+                        break;
+                    }
+                    start -= 2;
+                    if start == 0 || name_at(start - 1).is_none() {
+                        path.insert(0, String::new());
+                        break;
+                    }
+                }
+                if !path.is_empty() {
+                    calls.push((path, tokens[start].span().byte_range().start));
+                }
+            }
+            _ => {}
+        }
+    }
+    Some(calls)
 }
 
 impl<'a> Lowering<'a> {
@@ -600,6 +641,7 @@ impl<'a> Lowering<'a> {
                 let call = MethodCall {
                     of,
                     name,
+                    edition: self.edition_at(own.method.span()),
                     types,
                     args,
                 };

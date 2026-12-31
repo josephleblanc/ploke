@@ -13,6 +13,8 @@ pub struct Around<'m, 'g> {
     /// The items of other packages at these paths, which are all that a name in the code can mean. `None` if one of the paths
     /// can lead to something that is not known.
     pub lookup: &'m (dyn Fn(&[OutsidePath]) -> Option<Vec<Uuid>> + Sync),
+    /// What the packages have that are no members. `None` for what [`Package::impls`] knows of them.
+    pub known: Option<&'m StdRecord>,
 }
 
 /// The same with the items by their IDs.

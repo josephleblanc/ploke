@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use quote::ToTokens;
 
 use super::super::super::ty::{Goal, TraitKey, TypeKey};
-use super::super::{flat, known};
+use super::super::{Known, flat, known};
 use super::*;
 
 static WHOLE: LazyLock<StdRecord> = LazyLock::new(|| record_of(&whole()));
@@ -175,7 +175,7 @@ fn with_std(item: &impl ToTokens) -> String {
 fn each_line_of_the_list_follows_from_the_source() {
     let record = &WHOLE.0;
     let mut faults = Vec::new();
-    for of in known().traits.iter() {
+    for of in known().std().traits.iter() {
         let Some(id) = record.trait_at(&path_in_std(&of.path)) else {
             faults.push(format!("no trait `{}`", of.path));
             continue;
@@ -188,7 +188,7 @@ fn each_line_of_the_list_follows_from_the_source() {
             faults.push(format!("no type `{}::{name}`", of.path));
         }
     }
-    for of in known().types.iter() {
+    for of in known().std().types.iter() {
         if record.type_at(&path_in_std(&of.path)).is_none() {
             faults.push(format!("no type `{}`", of.path));
         }
@@ -319,12 +319,15 @@ fn each_line_of_the_list_follows_from_the_source() {
 /// How many impls each type has of each trait, by their paths.
 fn impls_by_type(of: &Known) -> BTreeMap<(&str, &str), usize> {
     let mut found = BTreeMap::new();
-    for own in of.impls.iter() {
+    for own in of.std().impls.iter() {
         let of_trait = own.of_trait.as_ref().map(|of_trait| &of_trait.key);
         if let (Some(TraitKey::Std(of_trait)), Ty::Item(TypeKey::Std(ty), _)) =
             (of_trait, &own.self_type)
         {
-            let paths = (&*of.trait_of(*of_trait).path, &*of.type_of(*ty).path);
+            let paths = (
+                of.trait_of(*of_trait).std_path(),
+                of.type_of(*ty).std_path(),
+            );
             *found.entry(paths).or_default() += 1;
         }
     }

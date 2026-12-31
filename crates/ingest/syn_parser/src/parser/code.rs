@@ -17,7 +17,7 @@ pub(crate) mod lower;
 use std::ops::Index;
 
 pub use ploke_mbe::BuiltValue;
-use ploke_mbe::Piece;
+use ploke_mbe::{Edition, Piece};
 
 use super::bodies::{BodyOwnerId, BodyPlace};
 pub use ids::{
@@ -269,6 +269,8 @@ pub struct Call {
 pub struct MethodCall {
     pub of: ExprId,
     pub name: Name,
+    /// Of whoever has written `name`, if that is a macro. `None`: the edition of the target.
+    pub edition: Option<Edition>,
     pub types: Option<Box<[Arg]>>,
     pub args: Box<[ExprId]>,
 }
@@ -334,8 +336,11 @@ pub enum NotExpanded {
     VersionGuess,
     /// Only running it would tell, which ploke never does.
     Procedural,
-    /// A macro of the standard library whose rules are not known, or not for this toolchain.
+    /// A macro of the standard library whose rules are not known, or not for this toolchain. It only passes on what stands in
+    /// its brackets.
     Standard,
+    /// `include!`: what it makes stands in another file.
+    Include,
     /// The definition cannot be read.
     Definition,
     /// The call does not fit the macro.

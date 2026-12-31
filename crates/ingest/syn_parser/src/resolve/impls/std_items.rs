@@ -16,7 +16,17 @@ mod marker {
     auto trait Unpin {}
 
     struct PhantomData<T: ?Sized>(T, ());
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, default::Default, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        default::Default,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct PhantomPinned;
 }
 
@@ -62,9 +72,26 @@ mod cmp {
         fn clamp(self) -> Self;
     }
 
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct Ordering;
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, default::Default, cmp::PartialEq, cmp::Eq, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        default::Default,
+        cmp::PartialEq,
+        cmp::Eq,
+        hash::Hash,
+    )]
     struct Reverse<T>(T);
 }
 
@@ -122,7 +149,17 @@ mod fmt {
     trait UpperExp {
         fn fmt(&self) -> fmt::Result;
     }
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, default::Default, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        default::Default,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct Error;
     #[partial]
     struct Formatter(&'static mut dyn fmt::Write);
@@ -141,7 +178,16 @@ mod any {
     trait Any {
         fn type_id(&self) -> any::TypeId;
     }
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct TypeId;
 }
 
@@ -331,7 +377,15 @@ mod ops {
     struct RangeTo<Idx>(Idx);
     #[derive(clone::Clone, cmp::PartialEq, cmp::Eq, hash::Hash, fmt::Debug)]
     struct RangeInclusive<Idx>(Idx);
-    #[derive(clone::Clone, marker::Copy, default::Default, cmp::PartialEq, cmp::Eq, hash::Hash, fmt::Debug)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        default::Default,
+        cmp::PartialEq,
+        cmp::Eq,
+        hash::Hash,
+        fmt::Debug,
+    )]
     struct RangeFull;
     #[derive(clone::Clone, marker::Copy, cmp::PartialEq, cmp::Eq, hash::Hash, fmt::Debug)]
     struct Bound<T>(T);
@@ -454,7 +508,16 @@ mod io {
     }
     #[partial]
     struct Error(boxed::Box<dyn error::Error + marker::Send + marker::Sync>);
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct ErrorKind;
     type Result<T> = result::Result<T, io::Error>;
     #[partial]
@@ -470,7 +533,16 @@ mod option {
     struct Iter<'a, T>(&'a T);
     #[partial]
     struct IterMut<'a, T>(&'a mut T);
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct Option<T>(T);
 }
 
@@ -481,7 +553,16 @@ mod result {
     struct Iter<'a, T>(&'a T);
     #[partial]
     struct IterMut<'a, T>(&'a mut T);
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct Result<T, E>(T, E);
 }
 
@@ -600,16 +681,53 @@ mod collections {
 }
 
 mod time {
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, default::Default, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        default::Default,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct Duration;
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct Instant;
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct SystemTime;
 }
 
 mod task {
-    #[derive(clone::Clone, marker::Copy, fmt::Debug, cmp::PartialEq, cmp::Eq, cmp::PartialOrd, cmp::Ord, hash::Hash)]
+    #[derive(
+        clone::Clone,
+        marker::Copy,
+        fmt::Debug,
+        cmp::PartialEq,
+        cmp::Eq,
+        cmp::PartialOrd,
+        cmp::Ord,
+        hash::Hash,
+    )]
     struct Poll<T>(T);
     #[partial]
     struct Waker(u8);
@@ -1233,7 +1351,10 @@ impl<T: ?Sized> borrow::Borrow<T> for boxed::Box<T> {}
 impl<T> convert::From<T> for boxed::Box<T> {}
 impl<T: error::Error> error::Error for boxed::Box<T> {}
 impl<E: error::Error> convert::From<E> for boxed::Box<dyn error::Error> {}
-impl<E: error::Error + marker::Send + marker::Sync> convert::From<E> for boxed::Box<dyn error::Error + marker::Send + marker::Sync> {}
+impl<E: error::Error + marker::Send + marker::Sync> convert::From<E>
+    for boxed::Box<dyn error::Error + marker::Send + marker::Sync>
+{
+}
 impl<A, F: ops::Fn<A> + ?Sized> ops::Fn<A> for boxed::Box<F> {}
 impl<A, F: ops::FnMut<A> + ?Sized> ops::FnMut<A> for boxed::Box<F> {}
 impl<A, F: ops::FnOnce<A> + ?Sized> ops::FnOnce<A> for boxed::Box<F> {
@@ -1252,7 +1373,6 @@ impl<R: io::Read + ?Sized> io::Read for boxed::Box<R> {}
 impl<W: io::Write + ?Sized> io::Write for boxed::Box<W> {}
 impl<S: io::Seek + ?Sized> io::Seek for boxed::Box<S> {}
 impl<B: io::BufRead + ?Sized> io::BufRead for boxed::Box<B> {}
-
 
 shared! {
     impl<T: ?Sized> marker::Unpin for N<T> {}
@@ -1289,7 +1409,10 @@ impl<T: ?Sized> !marker::Sync for rc::Weak<T> {}
 impl<T: marker::Send + marker::Sync + ?Sized> marker::Send for sync::Weak<T> {}
 impl<T: marker::Send + marker::Sync + ?Sized> marker::Sync for sync::Weak<T> {}
 
-impl<K: panic::RefUnwindSafe, V: panic::RefUnwindSafe> panic::UnwindSafe for collections::BTreeMap<K, V> {}
+impl<K: panic::RefUnwindSafe, V: panic::RefUnwindSafe> panic::UnwindSafe
+    for collections::BTreeMap<K, V>
+{
+}
 impl<R, F: ops::FnOnce<(), Output = R>> ops::FnOnce<()> for panic::AssertUnwindSafe<F> {
     type Output = R;
 }
@@ -1583,5 +1706,11 @@ impl<T: cmp::PartialEq<U>, U, const N: usize> cmp::PartialEq<&[U; N]> for vec::V
 impl<T: cmp::PartialEq<U>, U> cmp::PartialEq<vec::Vec<U>> for [T] {}
 impl<T: cmp::PartialEq<U>, U> cmp::PartialEq<vec::Vec<U>> for &[T] {}
 impl<T: cmp::PartialEq<U>, U> cmp::PartialEq<vec::Vec<U>> for &mut [T] {}
-impl<P: ops::Deref, Q: ops::Deref> cmp::PartialEq<pin::Pin<Q>> for pin::Pin<P> where P::Target: cmp::PartialEq<Q::Target> {}
-impl<P: ops::Deref, Q: ops::Deref> cmp::PartialOrd<pin::Pin<Q>> for pin::Pin<P> where P::Target: cmp::PartialOrd<Q::Target> {}
+impl<P: ops::Deref, Q: ops::Deref> cmp::PartialEq<pin::Pin<Q>> for pin::Pin<P> where
+    P::Target: cmp::PartialEq<Q::Target>
+{
+}
+impl<P: ops::Deref, Q: ops::Deref> cmp::PartialOrd<pin::Pin<Q>> for pin::Pin<P> where
+    P::Target: cmp::PartialOrd<Q::Target>
+{
+}

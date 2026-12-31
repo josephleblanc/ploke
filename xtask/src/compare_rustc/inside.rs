@@ -152,7 +152,7 @@ fn judge(
             ty,
         }));
     }
-    let methods = methods::judge(package, copy, &some_of(subjects, MOST_SUBJECTS))?;
+    let methods = methods::judge(package, copy, &some_of(subjects, MOST_SUBJECTS), None)?;
     Ok((counts, methods))
 }
 

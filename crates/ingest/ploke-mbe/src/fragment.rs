@@ -453,7 +453,7 @@ fn needs_parens(expression: &Expr) -> bool {
 }
 
 /// Words that are no names. `crate`, `self`, `super` and `Self` can start a path, so they are not here.
-fn is_reserved(word: &str, edition: Edition) -> bool {
+pub fn is_reserved(word: &str, edition: Edition) -> bool {
     match word {
         "async" | "await" | "dyn" | "try" => edition >= Edition::E2018,
         "gen" => edition >= Edition::E2024,

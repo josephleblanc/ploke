@@ -8,7 +8,6 @@ use ploke_core::Answer;
 use super::{
     Adjust, AssocId, CodeSite, ImplKey, Impls, VarKind,
     handed::{Running, method_of_std},
-    known::Known,
     lives::Lives,
     methods::{Method, Runs},
     solve::{AssocValue, By, Choice, Eval, Solver},
@@ -40,16 +39,6 @@ enum HasIndex {
     No,
     /// One that nobody has read can be there, or there are several.
     Perhaps(Vec<Doubt>),
-}
-
-/// Whether a value of this type is never made another one where another one is needed (`Coerce::coerce` in
-/// `rustc_hir_typeck/src/coercion.rs`). False if it is not listed here.
-fn stays_as_it_is(known: &Known, ty: &Ty) -> bool {
-    match ty {
-        Ty::Builtin(_) | Ty::Tuple(_) => true,
-        Ty::Item(TypeKey::Std(id), _) => known.type_of(*id).path.starts_with("ops::Range"),
-        _ => false,
-    }
 }
 
 /// What is done with a value, and the types that it depends on besides that of the value.
@@ -641,18 +630,19 @@ impl<'a> Impls<'a> {
             let is_end = match self.has_index(solver, &of)? {
                 HasIndex::Yes => true,
                 HasIndex::No => false,
+                // Rule I1 of `design-trait-resolution.md`: as rustc takes the code, an impl that nobody has read and that
+                // does not fit is not there.
                 HasIndex::Perhaps(doubts) => {
+                    let is_fixed = is_number || !self.can_be_converted(at);
                     let exact = self.trait_for("ops::Index", Some(at), &of);
                     let mark = solver.mark();
                     let choice = solver.choose(&of, &exact)?;
                     solver.undo(mark);
                     let is_none = matches!(choice, Choice::No);
-                    if is_none && !is_number && !stays_as_it_is(self.links.known, at) {
+                    if is_none && !is_fixed {
                         running.doubt(doubts.iter().cloned());
                         return Ok((running, Err(doubts)));
                     }
-                    // Rule I1 of `design-trait-resolution.md`: as rustc takes the code, an impl that nobody has read and that
-                    // does not fit is not there.
                     !is_none
                 }
             };
@@ -739,7 +729,7 @@ impl<'a> Impls<'a> {
             Ty::Outside { path, .. } => Doubt::ForeignType(path.clone()),
             // The list has `fmt::Result` as a type of its own
             Ty::Item(TypeKey::Std(id), _) if !known.is_whole() => {
-                Doubt::Partial(known.type_of(*id).path.clone())
+                Doubt::Partial(known.type_of(*id).shown())
             }
             _ => Doubt::NothingFits,
         }
@@ -803,7 +793,7 @@ impl<'a> Impls<'a> {
     fn of_std<'t>(&self, ty: &'t Ty) -> Option<(&'a str, &'t [Arg])> {
         let known = self.links.known;
         match ty {
-            Ty::Item(TypeKey::Std(id), args) => Some((&known.type_of(*id).path, args)),
+            Ty::Item(TypeKey::Std(id), args) => Some((known.type_of(*id).std_path(), args)),
             _ => None,
         }
     }

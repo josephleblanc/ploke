@@ -5,9 +5,35 @@ use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
 
-/// An item of the standard library that ploke knows, by its place in [`super::known`].
+/// A package of which ploke has a record. The number holds for one run only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct StdId(pub(super) u32);
+pub struct PackageId(pub(super) u16);
+
+impl PackageId {
+    pub(super) const STD: Self = Self(0);
+}
+
+/// Something in the record of a package: a type, a trait, an impl, a parameter and so on, by its place among these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StdId {
+    pub(super) package: PackageId,
+    number: u32,
+}
+
+impl StdId {
+    pub(super) fn new(package: PackageId, at: usize) -> Self {
+        let number = u32::try_from(at).expect("a record is small");
+        Self { package, number }
+    }
+
+    pub(super) fn std(at: usize) -> Self {
+        Self::new(PackageId::STD, at)
+    }
+
+    pub(super) fn at(self) -> usize {
+        self.number as usize
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeKey {
@@ -47,7 +73,7 @@ impl TraitKey {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ParamKey {
     Own(GenericParamNodeId),
-    Std(u32),
+    Std(StdId),
     /// `Self` in this trait.
     SelfOf(Box<TraitKey>),
     /// The type behind `dyn Shape`, in the bounds of [`Ty::Object`].
@@ -102,6 +128,8 @@ pub enum OpenId {
     Written(AnyTypeId),
     /// The hole with this number in the types of one body. The body has its cause.
     Code(u32),
+    /// One of those in a record, which has the cause. Each place has a number of its own.
+    Std(StdId),
     /// Words in the code of a body whose type is not read, such as `fn(u8)`.
     Unread,
 }
@@ -120,7 +148,7 @@ pub enum OpaqueId {
     /// What an `async fn` gives before `.await`.
     Async(AnyNodeId),
     /// `impl Shape` in the standard library.
-    Std(u32),
+    Std(StdId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -185,6 +213,8 @@ pub enum Doubt {
     UnknownRelease,
     /// This macro call is not expanded, and can make an impl.
     Macro(MacroCallNodeId),
+    /// Another package can have an impl for a reason like this one: `macro call absent! in library`.
+    Unread(String),
     /// This decides it, and is about a type that is still looked for.
     If(Box<Goal>),
     /// Several impls fit, as the question leaves open what decides between them.
@@ -414,12 +444,22 @@ impl Ty {
         }
     }
 
-    /// The type with `hole` in place of each hole without a cause.
+    /// The type with `hole` in place of each hole without a cause. `<_ as Shape>::Unit` can be any type, so it is a hole too.
     pub fn with_holes(&self, hole: Ty) -> Ty {
-        match self {
-            Ty::Open(None) => hole,
+        let filled = match self {
+            Ty::Open(None) => return hole,
             ty => ty.each(&|part| part.with_holes(hole.clone())),
+        };
+        let mut inside = None;
+        if let Ty::Assoc(_) = &filled {
+            filled.any(&mut |part| {
+                if let Ty::Open(_) = part {
+                    inside.get_or_insert_with(|| part.clone());
+                }
+                inside.is_some()
+            });
         }
+        inside.unwrap_or(filled)
     }
 
     /// The type without these items. It is open what stands where each is named.

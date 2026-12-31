@@ -17,7 +17,7 @@ use std::sync::Arc;
 use ploke_core::Answer;
 
 use super::super::impls::{
-    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty, TypeKey,
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, StdRecord, TraitRef, Ty, TypeKey,
 };
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
@@ -505,11 +505,21 @@ pub fn resolve_types_and_bodies<'g>(
     graph: &'g ParsedCodeGraph,
     trees: &'g [ModuleTree],
 ) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
+    resolve_with(graph, trees, None)
+}
+
+/// The same with a record of the packages that the code uses.
+pub fn resolve_with<'g>(
+    graph: &'g ParsedCodeGraph,
+    trees: &'g [ModuleTree],
+    known: Option<&StdRecord>,
+) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
     let types = resolve_types_of_trees(graph, trees)?;
     let package = Package::read(graph, trees, OutsideLinks::default())?;
     let around = Around {
         members: &[],
         lookup: &|_| None,
+        known,
     };
     let code = resolve_bodies(&package, trees, around)?;
     Ok((types, code))
@@ -524,7 +534,10 @@ pub fn resolve_bodies<'g: 'm, 'm>(
     let graph = package.graph();
     let index = GraphIndex::new(graph);
     let package: &Package<'m> = package;
-    let impls = package.impls(around.members)?;
+    let impls = match around.known {
+        Some(known) => package.impls_with(around.members, known)?,
+        None => package.impls(around.members)?,
+    };
     let elsewhere = Elsewhere::new(around);
     let others = around.members.iter().map(|member| member.graph());
     let graphs = std::iter::once(graph).chain(others);

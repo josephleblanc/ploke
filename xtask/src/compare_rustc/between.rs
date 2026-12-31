@@ -128,7 +128,8 @@ pub(super) fn compare(chosen: &[&str]) -> Result<(), XtaskError> {
     let folder = check_workspace()?;
     let known = KnownPackages::default();
     let mut asked = HashMap::new();
-    for (member, name) in members()? {
+    let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
+    for (member, name) in members(&root)? {
         let features = known.features_of_builds([(&*member, &name[..], "")]);
         let features = features.into_iter().next().flatten();
         let features = features.ok_or_else(|| failed(&name, "not in the build"))?;
@@ -137,7 +138,6 @@ pub(super) fn compare(chosen: &[&str]) -> Result<(), XtaskError> {
         }
     }
 
-    let root = std::env::current_dir().map_err(|e| failed("this folder", e))?;
     let parsed = parse_workspace(&root, None).map_err(|e| failed(root.display(), e))?;
     let crates = crates_of(&parsed)?;
     let together = Together::read(&crates).map_err(|e| failed(root.display(), e))?;

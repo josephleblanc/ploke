@@ -7,6 +7,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use ploke_mbe::{Edition, is_reserved};
+
 use super::{
     Arg, CodeOwner, Doubt, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey, lower::internal,
     methods::can_be_same,
@@ -533,7 +535,7 @@ fn can_make_impl(code: &Code, call: &MacroCall) -> bool {
     let is_of_select = why == NotExpanded::Procedural
         && matches!(names[..], [package, name]
             if code.text(package) == "tokio" && OF_SELECT.contains(&code.text(name)));
-    // No macro of `std` makes an impl that is not in its brackets.
+    // No macro of `std` but `include!` makes an impl that is not in its brackets.
     call.has_impl || !(why == NotExpanded::Standard || is_of_select)
 }
 
@@ -555,15 +557,19 @@ fn can_have_impl(text: &str, graph: &ParsedCodeGraph) -> bool {
         })
 }
 
-/// Each word with whether a `!` for a macro call stands after it.
+/// Each word with whether a `!` for a macro call stands after it. In `if !a` it is for no call, but in `r#if!(a)` it is.
 fn words_in(text: &str) -> impl Iterator<Item = (&str, bool)> {
     let is_part = |c: char| c.is_alphanumeric() || c == '_';
     let words = text.split(move |c: char| !is_part(c));
     words.filter(|word| !word.is_empty()).map(|word| {
         // Both are parts of the same text.
-        let end = word.as_ptr() as usize - text.as_ptr() as usize + word.len();
-        let after = text[end..].trim_start();
-        (word, after.starts_with('!') && !after.starts_with("!="))
+        let start = word.as_ptr() as usize - text.as_ptr() as usize;
+        let after = text[start + word.len()..].trim_start();
+        let is_name = text[..start].ends_with("r#") || !is_reserved(word, Edition::E2015);
+        (
+            word,
+            is_name && after.starts_with('!') && !after.starts_with("!="),
+        )
     })
 }
 

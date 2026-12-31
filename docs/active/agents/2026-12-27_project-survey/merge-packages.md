@@ -37,6 +37,7 @@ same in 938 of 938". A release build that ends after a second is the sign.
    have the same rows in all packages. The rows are in `<after>/differences/<table>.txt`; look at some of each kind.
 4. Rows that are gone are explained one by one, or by one rule that was checked for all of them. The files of differences have at most as many lines as `LISTED` in `compare.rs` says, so read the number in the summary, and check the rule with a
    script that sees all rows. If IDs changed, every table differs, and this comparison says little: compare names, or leave the change of IDs to a merge of its own.
+   Long values are cut there. Run both with `--full` to see them whole, for example to look at the places of a link that is gone.
 5. No package is listed as slower or larger without a reason in the report. "Slower" is relative to the middle package, so read the sum as well: it shows a change that slows all of them. The machine itself makes up to 40% between two runs.
 
 The report of the lane has the last lines of the output. It does not say that what was stored is *right*: that is for `compare-rustc` and the suites.

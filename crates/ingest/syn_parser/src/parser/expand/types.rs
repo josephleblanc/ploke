@@ -214,6 +214,7 @@ impl VisitorState {
             span,
             cfgs,
             outer,
+            has_impl: false,
             definition: None,
             package: None,
             included: None,

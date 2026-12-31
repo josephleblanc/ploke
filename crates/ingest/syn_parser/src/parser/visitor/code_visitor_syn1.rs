@@ -71,6 +71,7 @@ fn convert_visibility_syn1(vis: &syn1::Visibility) -> VisibilityKind {
     }
 }
 
+use crate::parser::code::lower::can_have_impl;
 use crate::parser::expand::{CallKind, Entered, Entry, Marks, Source, Step};
 use crate::parser::relations::*;
 use crate::parser::types::{GenericParamNode, *};
@@ -1313,6 +1314,7 @@ impl<'a> CodeVisitor<'a> {
             path_start: call.path.span().byte_range().start,
             argument: inside(&call.delimiter),
             in_extern_block: block.is_some(),
+            has_impl: can_have_impl(call.tokens.clone()),
         };
         let cfgs = [block.unwrap_or_default(), &cfgs].concat();
         if refused_derive(attrs, &self.state.decided).is_some() {

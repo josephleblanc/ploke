@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 use itertools::Itertools;
 use ploke_core::Answer;
+use syn_parser::discovery::CrateContext;
 use syn_parser::parser::ParsedCodeGraph;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
 use syn_parser::parser::graph::GraphAccess;
@@ -20,15 +21,17 @@ use syn_parser::parser::nodes::{
     AnyNodeId, AsAnyNodeId, GraphNode, ItemSpan, ModuleNodeId, TypeDefNode,
 };
 use syn_parser::parser::relations::SyntacticRelation;
-use syn_parser::resolve::impls::{Impls, impls_of_trees};
+use syn_parser::parser::types::TypeNode;
+use syn_parser::resolve::impls::{CodeOwner, Impls, StdRecord, Ty};
 use syn_parser::resolve::module_tree::ModuleTree;
 use syn_parser::resolve::type_resolution_v2::bodies::{
-    BodyCause, BodyTargetId, CodeReport, CodeUse, Lead, LeadTo, resolve_types_and_bodies,
+    BodyCause, BodyTargetId, CodeReport, CodeUse, Lead, LeadTo, resolve_with,
 };
 
-use super::failed;
 use super::links::{definition, end_of};
+use super::shape::Shape;
 use super::typed::{self, AllSaid};
+use super::{failed, impls_of, stored_label};
 use crate::error::XtaskError;
 
 const SAVED: &str = "tests/rustc_bodies";
@@ -46,7 +49,7 @@ const TYPE: &str = " (type)";
 const ALIAS: &str = " (alias)";
 
 /// `src/lib.rs:12:5: 12:9 (#0)`. `None` if a macro made it, or for a file of another package.
-fn place_of(span: &str) -> Option<Place> {
+pub fn place_of(span: &str) -> Option<Place> {
     let span = span.trim().trim_end_matches(',').strip_suffix(" (#0)")?;
     let (start, end) = span.rsplit_once(": ")?;
     let (rest, column) = start.rsplit_once(':')?;
@@ -221,8 +224,8 @@ pub enum Said {
         /// The name of the item, if an impl of a trait has it. rustc names the trait instead.
         in_impl: Option<String>,
     },
-    /// Something in another package.
-    Outside,
+    /// Something in another package, which has this name if the types were asked.
+    Outside(Option<String>),
     /// An item of the standard library.
     Std,
     /// One of these, and nothing else.
@@ -276,8 +279,9 @@ impl Said {
                     false => Judged::Wrong,
                 }
             }
-            Said::Outside if is_here(wanted) => Judged::Wrong,
-            Said::Outside => Judged::Same,
+            Said::Outside(_) if is_here(wanted) => Judged::Wrong,
+            Said::Outside(package) if !is_in(wanted, package.as_deref()) => Judged::Wrong,
+            Said::Outside(_) => Judged::Same,
             Said::Std if ["alloc", "core", "proc_macro", "std"].contains(&wanted) => Judged::Same,
             Said::Std => Judged::Wrong,
             Said::OneOf(all) => {
@@ -291,7 +295,8 @@ impl Said {
     fn text(&self) -> String {
         match self {
             Said::Link { target, .. } => target.clone().unwrap_or_default(),
-            Said::Outside => "outside".to_string(),
+            Said::Outside(None) => "outside".to_string(),
+            Said::Outside(Some(package)) => format!("outside, in {package}"),
             Said::Std => "std".to_string(),
             Said::OneOf(all) => all.iter().map(Said::text).join(" | "),
             Said::Gap(cause) => cause.to_string(),
@@ -309,7 +314,9 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
                 found.unknown.push((place.clone(), target));
             }
             (None, _) => {}
-            (Some(wanted), Said::Outside) if !is_here(wanted) => {
+            (Some(wanted), Said::Outside(package))
+                if !is_here(wanted) && is_in(wanted, package.as_deref()) =>
+            {
                 let which = if is_ours(wanted) {
                     "a name in another member"
                 } else {
@@ -320,7 +327,7 @@ pub fn compare(rustc: &Bodies, ploke: &BTreeMap<Place, Said>, calls: &[Place]) -
             (Some(wanted), Said::Std) if said.judge(wanted) == Judged::Same => {
                 *found.outside.entry("std").or_default() += 1;
             }
-            (Some(wanted), Said::Link { .. } | Said::Outside | Said::Std | Said::OneOf(_)) => {
+            (Some(wanted), Said::Link { .. } | Said::Outside(_) | Said::Std | Said::OneOf(_)) => {
                 match (said.judge(wanted), said) {
                     (Judged::Same, Said::OneOf(_)) => found.listed += 1,
                     (Judged::Same, _) => found.same += 1,
@@ -373,6 +380,12 @@ fn is_trait_item(wanted: &str, name: &str) -> bool {
         // The item of another impl, which is known by its place, would be a wrong link
         false => !is_here(wanted),
     }
+}
+
+/// Whether the item that rustc has in the package `wanted` can be in the one that ploke names. All of `std` has one name.
+pub fn is_in(wanted: &str, package: Option<&str>) -> bool {
+    const STD: [&str; 3] = ["core", "alloc", "std"];
+    package.is_none_or(|own| own == wanted || own == "std" && STD.contains(&wanted))
 }
 
 fn is_here(target: &str) -> bool {
@@ -445,6 +458,22 @@ impl Texts {
     }
 }
 
+/// The item that a call leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    Here {
+        /// The name of its trait, if a trait of the package or an impl of one has it.
+        of_trait: Option<String>,
+        name: String,
+        /// The type that has the impl, if that is not one for any type.
+        of: Option<Shape>,
+        /// The module that has its impl, below the root of the package.
+        module: Option<String>,
+    },
+    Outside(Vec<String>),
+    Other,
+}
+
 #[derive(Default)]
 pub struct Code {
     /// The types of the expressions in the library.
@@ -452,15 +481,23 @@ pub struct Code {
     /// What ploke says about each path in the code of the library.
     pub said: BTreeMap<Place, Said>,
     pub calls: Vec<Place>,
+    /// Each `x.name()`, with what it can lead to if that is all.
+    pub method_calls: BTreeMap<Place, Option<Vec<Target>>>,
     /// Names whose place does not have their text, and how many were looked at.
     pub misplaced: Vec<String>,
     pub places: usize,
     /// Links in code that a macro made. It is in no file, so these are not compared.
     pub made: usize,
     pub functions: Vec<Function>,
+    /// The records that were asked.
+    pub known: Option<StdRecord>,
 }
 
-pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
+/// `known_to`: the records of the packages that this one uses, if they are asked too.
+pub fn of_ploke(
+    dir: &Path,
+    known_to: impl FnOnce(&CrateContext) -> Result<Option<StdRecord>, XtaskError>,
+) -> Result<Code, XtaskError> {
     let package = dir.display();
     let mut output = syn_parser::try_run_phases_and_merge(dir).map_err(|e| failed(&package, e))?;
     let graph = output
@@ -468,9 +505,18 @@ pub fn of_ploke(dir: &Path) -> Result<Code, XtaskError> {
         .ok_or_else(|| failed(&package, "no graph"))?;
     let trees = output.extract_module_trees();
     let library = Library::read(dir, &graph, &trees)?;
-    let (_, code) = resolve_types_and_bodies(&graph, &trees).map_err(|e| failed(&package, e))?;
-    let impls = impls_of_trees(&graph, &trees).map_err(|e| failed(&package, e))?;
-    library.code(code, &impls, &Elsewhere::default())
+    let context = graph.crate_context.as_ref();
+    let known = known_to(context.ok_or_else(|| failed(&package, "no manifest"))?)?;
+    let found = resolve_with(&graph, &trees, known.as_ref());
+    let (_, code) = found.map_err(|e| failed(&package, e))?;
+    let impls = impls_of(&graph, &trees, known.as_ref()).map_err(|e| failed(&package, e))?;
+    let elsewhere = Elsewhere {
+        has_records: known.is_some(),
+        ..Elsewhere::default()
+    };
+    let mut code = library.code(code, &impls, &elsewhere)?;
+    code.known = known;
+    Ok(code)
 }
 
 /// The items of other members of the workspace that ploke can name.
@@ -479,6 +525,8 @@ pub struct Elsewhere {
     names: HashMap<AnyNodeId, String>,
     of_trait: HashMap<AnyNodeId, String>,
     types: HashMap<AnyNodeId, String>,
+    /// Whether the records of the packages that are used were asked too.
+    has_records: bool,
 }
 
 impl Elsewhere {
@@ -496,6 +544,83 @@ impl Elsewhere {
                 let name = format!("{path}::{}", node.name());
                 self.types.insert(node.any_id(), name);
             }
+        }
+    }
+}
+
+/// Where the methods of a library are.
+#[derive(Default)]
+struct Targets {
+    /// The name of the trait of each, of the package or not.
+    in_trait: HashMap<AnyNodeId, String>,
+    has_impl: HashMap<AnyNodeId, Shape>,
+    in_module: HashMap<AnyNodeId, String>,
+}
+
+impl Targets {
+    fn of(library: &Library<'_>, types: &typed::Names<'_, '_>) -> Self {
+        let graph = library.graph;
+        let mut found = Self::default();
+        for node in graph.traits() {
+            let methods = node.methods.iter();
+            let methods = methods.map(|own| (AnyNodeId::from(own.id), node.name.clone()));
+            found.in_trait.extend(methods);
+        }
+        let all_types: HashMap<_, &TypeNode> = graph
+            .type_graph()
+            .iter()
+            .map(|node| (node.id(), node))
+            .collect();
+        for node in graph.impls() {
+            let written = node
+                .trait_type
+                .map(|id| stored_label(id.into(), &all_types));
+            // `lazy_static::__Deref` is `std::ops::Deref`.
+            let foreign = types.impls.foreign_trait_of(node.id);
+            let name = foreign.and_then(|mut path| path.pop()).or(written);
+            let module = library.parents.get(&node.id.into());
+            let module = module.and_then(|id| library.tree.modules().get(id));
+            let module = module.map(|module| module.path[1..].join("::"));
+            for method in &node.methods {
+                let id = AnyNodeId::from(method.id);
+                found.in_trait.extend(name.clone().map(|name| (id, name)));
+                found
+                    .in_module
+                    .extend(module.clone().map(|module| (id, module)));
+                // Those of the tests are not in the library.
+                if let Ok(site) = types.impls.site(CodeOwner::Method(method.id))
+                    && let Some(ty) = types.impls.self_type(&site)
+                    && !matches!(ty, Ty::Param(_) | Ty::Assoc(_) | Ty::Open(_))
+                {
+                    found.has_impl.insert(id, types.shape(ty));
+                }
+            }
+        }
+        found
+    }
+
+    /// What `call` can lead to, if that is all.
+    fn of_call(&self, call: &CodeUse) -> Option<Vec<Target>> {
+        let target = |lead: &Lead| match &lead.to {
+            LeadTo::Item(target) => {
+                let id = AnyNodeId::from(*target);
+                Target::Here {
+                    of_trait: self.in_trait.get(&id).cloned(),
+                    name: call.path.join("::"),
+                    of: self.has_impl.get(&id).cloned(),
+                    module: self.in_module.get(&id).cloned(),
+                }
+            }
+            LeadTo::Outside(path) => Target::Outside(path.clone()),
+            _ => Target::Other,
+        };
+        match &call.leads {
+            Answer::All(found) => Some(found.iter().map(target).collect()),
+            // "There is no such method" is an answer too, and in code that compiles a wrong one.
+            Answer::AtLeast(more) if more.gaps().contains(&BodyCause::NoSuchItem) => {
+                Some(Vec::new())
+            }
+            Answer::AtLeast(_) => None,
         }
     }
 }
@@ -738,6 +863,7 @@ impl<'g> Library<'g> {
             |id| self.path_of(id),
         );
         types.elsewhere.clone_from(&elsewhere.types);
+        let targets = Targets::of(self, &types);
         for report in reports {
             let made = places_of_calls(report.code);
             typed::add(&mut code.types, &report, &types, &made, |place| {
@@ -795,7 +921,13 @@ impl<'g> Library<'g> {
                             in_impl: elsewhere.of_trait.get(&id).cloned(),
                         }
                     }
-                    LeadTo::Outside(_) => Said::Outside,
+                    // A path that is written can go through another package than the one that has the item.
+                    LeadTo::Outside(path)
+                        if elsewhere.has_records && one.kind == UseKind::MethodCall =>
+                    {
+                        Said::Outside(path.first().cloned())
+                    }
+                    LeadTo::Outside(_) => Said::Outside(None),
                     LeadTo::Std(_) => Said::Std,
                     LeadTo::InCode | LeadTo::Foreign(_) => Said::Gap("in the code"),
                 };
@@ -812,6 +944,12 @@ impl<'g> Library<'g> {
                     },
                 };
                 let place = place_of(report.owner, one.place);
+                if one.kind == UseKind::MethodCall
+                    && let Some(place) = &place
+                {
+                    code.method_calls
+                        .insert(place.clone(), targets.of_call(&one));
+                }
                 code.made += usize::from(place.is_none() && matches!(said, Said::Link { .. }));
                 code.said.extend(place.map(|place| (place, said)));
             }
@@ -907,6 +1045,16 @@ mod tests {
         assert_eq!(result("core", own.0, own.1), (1, 0));
         assert_eq!(result("crate::Shape::size", own.0, own.1), (0, 1));
         assert_eq!(result("src/a.rs:20:6", own.0, own.1), (0, 1));
+        let outside = |rustc: &str, package: &str| {
+            let rustc = Bodies::from([(place.clone(), rustc.to_string())]);
+            let said = Said::Outside(Some(package.to_string()));
+            let found = compare(&rustc, &BTreeMap::from([(place.clone(), said)]), &[]);
+            found.wrong.len()
+        };
+        assert_eq!(outside("alloc", "std"), 0);
+        assert_eq!(outside("bytes", "bytes"), 0);
+        assert_eq!(outside("bytes", "std"), 1);
+        assert_eq!(outside("crate::go", "std"), 1);
     }
 
     #[test]

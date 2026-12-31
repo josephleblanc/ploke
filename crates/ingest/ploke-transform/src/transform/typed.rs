@@ -166,6 +166,7 @@ impl<'g> Together<'g> {
             let around = Around {
                 members: &[],
                 lookup: &|_| None,
+                known: None,
             };
             return resolve_bodies(package, trees, around).map_err(unresolved);
         };
@@ -174,6 +175,7 @@ impl<'g> Together<'g> {
         let around = Around {
             members: &members,
             lookup: &|paths| names.lead_to(paths),
+            known: None,
         };
         let code = resolve_bodies(package, trees, around).map_err(unresolved);
         names.finish()?;
