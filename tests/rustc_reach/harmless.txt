@@ -197,3 +197,10 @@ edition = "2021"
 fn go() {} impl L { fn start(&self) -> m::T { m::go(); let _ = self.a == 1; m::T(self.a) } }
 #[allow(dead_code)] fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { L::default().start(); }
+
+== quiet_meeting
+--- src/main.rs
+static N: u8 = 1; fn no() -> bool { false } fn go() {} fn half() -> u8 { 2 }
+fn start() { let _a = if no() { 1 } else { half() }; let _b = match no() { true => "x", _ => "y" }; let _c = if no() { return } else { &N }; match no() { true => go(), _ => {} } let _d = 'a: { if no() { break 'a 1; } 2 }; if no() { go() } let _e = if no() { (1, 2) } else { (3, 4) }; }
+#[allow(dead_code)] fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }

@@ -1353,3 +1353,171 @@ edition = "2021"
 proc-macro = true
 --- ext/src/lib.rs
 use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== meet_if_typed
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s: &str = if no() { "x" } else { &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_if
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s = if no() { "x" } else { &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_match
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s = match no() { true => "x", _ => &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_argument
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { take(if no() { "x" } else { &X }) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_the_first
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s = if !no() { &X } else { "x" }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_label
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s = 'a: { if no() { break 'a "x"; } &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_a_return
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s: &str = if no() { return } else { &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_a_return_later
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let mut s = if no() { return } else { "x" }; if !no() { s = &X; } let _ = s; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_assign
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s; _s = if no() { "x" } else { &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_else_if
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s = if no() { "x" } else if no() { "y" } else { &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_in_a_field
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { struct H<'a> { _s: &'a str } let _h = H { _s: match no() { true => "x", _ => &X } }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_in_a_block
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s = if no() { "x" } else { let x = &X; x }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_dropped
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { if no() { "x" } else { &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_in_an_array
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { let _s = ["x", if no() { "y" } else { &X }]; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_macro
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false } fn take(_: &str) {}
+fn start() { macro_rules! x { () => { &X } } let _s = if no() { "x" } else { x!() }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_two_of_ours
+--- src/main.rs
+struct Calm; struct L; static CALM: Calm = Calm; impl std::ops::Deref for L { type Target = Calm; fn deref(&self) -> &Calm { door(); &CALM } } static X: L = L; fn no() -> bool { false }
+fn start() { let _s = if no() { &CALM } else { &X }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== label_gives_a_drop
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) { door() } } fn yes() -> bool { true }
+fn start() { let _g = 'a: { if yes() { break 'a G; } return; }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== label_drops_at_once
+--- src/main.rs
+struct G; impl Drop for G { fn drop(&mut self) { door() } } fn yes() -> bool { true }
+fn start() { 'a: { if yes() { break 'a G; } return; }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_closure_return
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false }
+fn start() { let f = || { if no() { return "x"; } &X }; f(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_closure_returns
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false }
+fn start() { let f = || { if no() { return "x"; } return &X; }; f(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_closure_end
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false }
+fn start() { let f = || if no() { "x" } else { &X }; f(); }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_loop
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false }
+fn start() { let _s = loop { if no() { break "x"; } break &X; }; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_array
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false }
+fn start() { let _s = ["x", &X]; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+
+== meet_array_first
+--- src/main.rs
+struct L; impl std::ops::Deref for L { type Target = str; fn deref(&self) -> &str { door(); "l" } } static X: L = L; fn no() -> bool { false }
+fn start() { let _s = [&X, "x"]; }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
