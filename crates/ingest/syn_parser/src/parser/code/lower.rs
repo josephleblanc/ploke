@@ -2,7 +2,7 @@
 //!
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
-use ploke_mbe::DerivePath;
+use ploke_mbe::{DerivePath, Edition, is_reserved};
 use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
@@ -55,6 +55,13 @@ pub(in crate::parser) fn calls_without_impl(
         TokenTree::Punct(sign) => Some((sign.as_char(), sign.spacing())),
         _ => None,
     };
+    // `if !a` is no call of `if!`. A word that only later editions reserve stays, as it can be a macro in this one.
+    let name_at = |at: usize| match &tokens[at] {
+        TokenTree::Ident(name) => {
+            Some(name.to_string()).filter(|name| !is_reserved(name, Edition::E2015))
+        }
+        _ => None,
+    };
     let mut calls = Vec::new();
     for (at, token) in tokens.iter().enumerate() {
         match token {
@@ -64,9 +71,9 @@ pub(in crate::parser) fn calls_without_impl(
                 let mut path = Vec::new();
                 let mut start = at;
                 while start > 0
-                    && let TokenTree::Ident(name) = &tokens[start - 1]
+                    && let Some(name) = name_at(start - 1)
                 {
-                    path.insert(0, name.to_string());
+                    path.insert(0, name);
                     start -= 1;
                     let is_below = start > 1
                         && matches!(sign(start - 1), Some((':', _)))
@@ -75,7 +82,7 @@ pub(in crate::parser) fn calls_without_impl(
                         break;
                     }
                     start -= 2;
-                    if start == 0 || !matches!(tokens[start - 1], TokenTree::Ident(_)) {
+                    if start == 0 || name_at(start - 1).is_none() {
                         path.insert(0, String::new());
                         break;
                     }
