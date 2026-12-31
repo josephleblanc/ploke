@@ -25,6 +25,7 @@ use std::time::Instant;
 
 use ploke_db::Database;
 use serde_json::json;
+use syn_parser::{ParseWorkspaceConfig, parse_workspace_with_config};
 
 use self::facts::Facts;
 use self::lists::{Forbidden, Guard};
@@ -108,7 +109,7 @@ pub fn run(args: Vec<String>) -> Result<(), XtaskError> {
 fn check(asked: &Args) -> Result<(), XtaskError> {
     let forbidden = Forbidden::read(&asked.forbidden)?;
     let start = Instant::now();
-    let (db, trees) = index(&asked.dir)?;
+    let (db, trees) = index(&asked.dir, &Default::default())?;
     let indexed = start.elapsed();
     let facts = stored::facts(&db, &trees, &forbidden)?;
     let read = start.elapsed();
@@ -178,9 +179,12 @@ fn check(asked: &Args) -> Result<(), XtaskError> {
 
 /// Reads all packages of a package or workspace, each time, into a new database. Of code that was stored before, there would be
 /// no tree.
-fn index(dir: &Path) -> Result<(Database, Trees), XtaskError> {
+///
+/// `config`: which packages, and with which features besides those of the build.
+fn index(dir: &Path, config: &ParseWorkspaceConfig) -> Result<(Database, Trees), XtaskError> {
     let root = dir.canonicalize().map_err(|e| failed(dir.display(), e))?;
-    let parsed = syn_parser::parse_workspace(&root, None).map_err(|e| failed(dir.display(), e))?;
+    let parsed = parse_workspace_with_config(&root, config);
+    let parsed = parsed.map_err(|e| failed(dir.display(), e))?;
     let trees = stored::trees(&parsed)?;
     let db = Database::init_with_schema().map_err(|e| failed("the database", e))?;
     db.store_workspace(parsed)
@@ -189,6 +193,6 @@ fn index(dir: &Path) -> Result<(Database, Trees), XtaskError> {
 }
 
 fn facts_of(dir: &Path, forbidden: &Forbidden) -> Result<Facts, XtaskError> {
-    let (db, trees) = index(dir)?;
+    let (db, trees) = index(dir, &Default::default())?;
     stored::facts(&db, &trees, forbidden)
 }

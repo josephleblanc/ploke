@@ -67,6 +67,7 @@ fn has_no_call(ty: &Ty) -> bool {
 /// Macros of `std` that make items, but no impl of a trait that the package can name.
 const WITHOUT_IMPLS: [&str; 3] = ["thread_local", "compile_error", "global_asm"];
 
+mod ask;
 mod drops;
 mod given;
 mod handed;
@@ -76,14 +77,17 @@ mod lower;
 mod methods;
 mod not_in_library;
 mod operation;
+mod scheme;
 mod scopes;
 mod signature;
 mod solve;
+mod table;
 mod text;
 mod ty;
 mod values;
 mod written;
 
+pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::Within;
@@ -94,14 +98,16 @@ pub use methods::{
     Runs, Unlisted,
 };
 use not_in_library::not_in_library;
-pub use operation::{Operation, Outcome};
-use solve::{By, Choice, Eval, Solver};
+pub use operation::{Operation, Outcome, math, math_assign};
+pub use scheme::{Declares, Scheme};
+use solve::{By, Choice, Eval, Numbers, Solver};
 pub use solve::{Limits, Spent};
+pub use table::{ConstAt, Kind, Part, Table, TyAt, Types};
 pub use ty::{
-    Arg, AssocOf, Const, Doubt, Goal, OpaqueId, OpenId, ParamKey, StdId, TraitKey, TraitRef, Ty,
-    TypeKey,
+    Arg, AssocOf, Const, Doubt, Goal, Hole, OpaqueId, OpenId, ParamKey, PutPart, StdId, TraitKey,
+    TraitRef, Ty, TypeKey,
 };
-pub use values::{Called, FieldTypes, ValueType};
+pub use values::{Called, FieldTypes};
 pub use written::Missing;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -208,6 +214,7 @@ pub struct Impls<'a> {
     release_doubt: Option<Doubt>,
     scopes: scopes::Scopes<'a>,
     shared: solve::Shared,
+    schemes: scheme::Schemes,
     limits: Limits,
 }
 
@@ -774,6 +781,7 @@ impl<'a> Impls<'a> {
             release_doubt: None,
             scopes,
             shared: solve::Shared::default(),
+            schemes: scheme::Schemes::default(),
             limits: Limits::default(),
         };
         for graph in &graphs {
@@ -1106,7 +1114,7 @@ impl<'a> Impls<'a> {
 
     /// Why there can be an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package of the trait or
     /// of a type in the header. `Vec<Lamp>` is not such a type.
-    fn hidden_impl(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
+    fn hidden_impl(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Option<Doubt> {
         let is_function = self.links.known.is_function_trait(&of_trait.key);
         let args = of_trait.args.iter().filter_map(|arg| match arg {
             Arg::Type(ty) if !is_function => Some(ty),
@@ -1114,7 +1122,7 @@ impl<'a> Impls<'a> {
         });
         let of_part = |part: &Ty| match self.without_wrappers(part) {
             part @ (Ty::Item(TypeKey::Own(_), _) | Ty::Object(_)) => self.packages_with(part),
-            Ty::Var(_) => self.packages().collect(),
+            Ty::Var(var) if !numbers.contains_key(var) => self.packages().collect(),
             _ => Vec::new(),
         };
         let of_key = match of_trait.key {
@@ -1132,7 +1140,33 @@ impl<'a> Impls<'a> {
     }
 
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
-    fn places_unread(&self, ty: &Ty, of_trait: &TraitRef) -> Vec<Doubt> {
+    fn places_unread(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Vec<Doubt> {
+        let mut doubts = self.places_unlisted((ty, of_trait), numbers);
+        if let TraitKey::Std(_) = of_trait.key
+            && can_be_std(ty)
+        {
+            let args = of_trait.args.iter().filter_map(|arg| match arg {
+                Arg::Type(ty) if !self.links.known.is_function_trait(&of_trait.key) => Some(ty),
+                _ => None,
+            });
+            for part in std::iter::once(ty).chain(args) {
+                part.any(&mut |part| {
+                    let doubt = match part {
+                        Ty::Outside { path, .. } => Some(Doubt::ForeignType(path.clone())),
+                        Ty::Open(id) => Some(Doubt::Type(*id)),
+                        _ => None,
+                    };
+                    doubts.extend(doubt.filter(|doubt| !doubts.contains(doubt)));
+                    false
+                });
+            }
+        }
+        doubts
+    }
+
+    /// Why the list of impls of `of_trait` that can be meant for `ty` is not complete. A type of another package inside of one
+    /// of `std` adds none: only the packages of the trait and of the types in its arguments can have one.
+    fn places_unlisted(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Vec<Doubt> {
         let mut doubts = Vec::new();
         let mut add = |doubt: Doubt| {
             if !doubts.contains(&doubt) {
@@ -1185,16 +1219,17 @@ impl<'a> Impls<'a> {
                                 add(Doubt::Partial(of.path.clone()));
                             }
                         }
-                        // `impl Read for Arc<File>`
-                        Ty::Outside { path, .. } => add(Doubt::ForeignType(path.clone())),
-                        Ty::Open(id) => add(Doubt::Type(*id)),
+                        // `impl Read for Arc<File>`, if the list of `std` does not have `File`.
+                        Ty::Outside { path, .. } if !self.links.known.is_whole() => {
+                            add(Doubt::ForeignType(path.clone()));
+                        }
                         _ => {}
                     }
                     false
                 });
             }
         }
-        self.hidden_impl(ty, of_trait)
+        self.hidden_impl((ty, of_trait), numbers)
             .into_iter()
             .for_each(&mut add);
         if let Ty::Item(TypeKey::Own(id), _) = ty {
@@ -1227,7 +1262,7 @@ impl<'a> Impls<'a> {
     fn missed(&self, id: Option<OpenId>) -> Option<&super::unresolved::UnresolvedType> {
         match id? {
             OpenId::Written(id) => self.links.unlinked.get(&id),
-            OpenId::Code(_) => None,
+            OpenId::Code(_) | OpenId::Unread => None,
         }
     }
 

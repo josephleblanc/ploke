@@ -1,0 +1,161 @@
+//! What the inference in a body asks the solver: `design-inference.md`, section 4. The unknowns of the body are numbered from
+//! 0 in the question, and the answer has a value for each that is decided by it.
+
+use super::{
+    methods::Found,
+    solve::{Eval, Solver},
+    ty::{Arg, Const, Goal, TraitKey, Ty},
+    *,
+};
+
+/// What an unknown of the body can be. In the question it is a [`Ty::Var`] or [`Const::Var`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VarKind {
+    Any,
+    /// `1`
+    Int,
+    /// `1.0`
+    Float,
+    /// The length of an array or another constant.
+    Const,
+}
+
+/// What follows from a goal, whatever the rest of the body says.
+pub struct Reply {
+    pub holds: Holds,
+    /// By the number of the unknown. A value can have more unknowns, whose numbers go on from those of the question.
+    pub values: Vec<Option<Arg>>,
+}
+
+pub enum Holds {
+    Yes,
+    No,
+    /// `is_early`: it only waits for more to be known of the unknowns.
+    Maybe {
+        doubts: Vec<Doubt>,
+        is_early: bool,
+    },
+}
+
+/// Those that ask this can have a pointer that is converted to one to a trait or slice: `Box<Lamp>` to `Box<dyn Shape>`.
+const CONVERTED: &str = "ops::CoerceUnsized";
+
+impl<'a> Impls<'a> {
+    pub fn ask(&self, site: &CodeSite<'a>, goal: &Goal, vars: &[VarKind]) -> Found<Reply> {
+        if let Some(doubt) = &self.release_doubt {
+            return Ok(Reply {
+                holds: Holds::Maybe {
+                    doubts: vec![doubt.clone()],
+                    is_early: false,
+                },
+                values: Vec::new(),
+            });
+        }
+        let mut solver = Solver::new(self, site.known());
+        solver.is_strict = true;
+        solver.is_in_code = true;
+        solver.add_vars(vars);
+        let holds = match solver.prove(vec![goal.clone()])? {
+            Eval::Yes => Holds::Yes,
+            Eval::No => Holds::No,
+            Eval::Maybe(doubts) => Holds::Maybe {
+                is_early: doubts.iter().all(Doubt::is_early),
+                doubts,
+            },
+        };
+        let mut values = Vec::new();
+        for (kind, at) in vars.iter().zip(0..) {
+            let (own, value) = match kind {
+                VarKind::Const => {
+                    let own = Arg::Const(Const::Var(at));
+                    let value = solver.resolve_arg(&own);
+                    (own, value)
+                }
+                _ => {
+                    let own = Ty::Var(at);
+                    // `T::Item` can have a value by a bound.
+                    let value = solver.normal(&own)?;
+                    (Arg::Type(own), Arg::Type(value))
+                }
+            };
+            values.push((value != own).then_some(value));
+        }
+        Ok(Reply { holds, values })
+    }
+
+    /// Whether a value of this type can be converted to another type because of what the type is itself. For `&`, pointers,
+    /// functions and `!` the language says it.
+    pub fn can_be_converted(&self, ty: &Ty) -> bool {
+        let known = self.links.known;
+        match ty {
+            Ty::Builtin(_) | Ty::Tuple(_) | Ty::Array(..) | Ty::Slice(_) => false,
+            Ty::Param(_) | Ty::Assoc(_) | Ty::Opaque(..) | Ty::Object(_) => false,
+            Ty::Item(..) if known.is_whole() => {
+                let key = TraitKey::Std(known.trait_named(CONVERTED));
+                let mut impls = self.of_trait(&key, ty);
+                impls.any(|def| solve::is_same_head(&def.self_type, ty))
+            }
+            _ => true,
+        }
+    }
+
+    /// Whether it only has consequences that nobody can learn from: `T: Sized`, `T: Send`.
+    pub fn says_nothing(&self, goal: &Goal) -> bool {
+        let known = self.links.known;
+        match goal {
+            Goal::Has(_, of) => match of.key {
+                TraitKey::Std(id) => known.trait_of(id).is_auto || id == known.sized(),
+                _ => false,
+            },
+            Goal::Equal(..) | Goal::Unknown(_) => false,
+        }
+    }
+
+    /// `ty` as the code of its function sees it: with a type from `open` for each `impl Shape` in it, and what these have
+    /// to have.
+    pub fn without_hidden(&self, ty: &Ty, open: &mut dyn FnMut() -> Ty) -> (Ty, Vec<Goal>) {
+        let mut hidden = Vec::new();
+        scheme::add_hidden(ty, &mut hidden);
+        let (mut ty, mut goals) = (ty.clone(), Vec::<Goal>::new());
+        for own in &hidden {
+            let Ty::Opaque(id, asks) = own else {
+                continue;
+            };
+            let new = open();
+            goals.extend(asks.iter().cloned());
+            let swap = |ty: &Ty| solve::swap_hidden(ty, *id, &new);
+            ty = swap(&ty);
+            goals = goals.iter().map(|goal| goal.each(&swap)).collect();
+        }
+        (ty, goals)
+    }
+
+    /// `ty: Trait`, for a trait of `std` with these arguments.
+    pub fn goal_of_std(&self, ty: Ty, of_trait: &str, args: Vec<Arg>) -> Goal {
+        ty.has(self.known_trait(of_trait, args))
+    }
+
+    /// `<ty as Trait>::name == value`
+    pub fn given_by_std(&self, ty: Ty, of_trait: (&str, Vec<Arg>), name: &str, value: Ty) -> Goal {
+        let of = AssocOf {
+            subject: ty,
+            of_trait: self.known_trait(of_trait.0, of_trait.1),
+            name: name.to_string(),
+        };
+        Goal::Equal(of, value)
+    }
+
+    fn known_trait(&self, name: &str, args: Vec<Arg>) -> TraitRef {
+        TraitRef {
+            key: TraitKey::Std(self.links.known.trait_named(name)),
+            args,
+        }
+    }
+}
+
+impl Doubt {
+    /// Whether it only waits for more to be known of the unknowns.
+    pub(super) fn is_early(&self) -> bool {
+        matches!(self, Self::If(_) | Self::Several)
+    }
+}

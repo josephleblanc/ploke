@@ -918,6 +918,8 @@ struct Lamp; impl Future for Lamp { type Output = u8; fn poll(self: std::pin::Pi
             of_std: None,
             runs: Runs::Open(key.expect("a trait")),
             by: Vec::new(),
+            on: Ty::Open(None),
+            of_trait: None,
             output: Ty::Open(None),
         };
         impls.reach(&method)
@@ -1084,6 +1086,101 @@ fn a_trait_outside_can_lead_to_another_type() {
         match is_open {
             true => assert!(has_gap, "{bound} {name}: {found:?}"),
             false => assert!(is_outside, "{bound} {name}: {found:?}"),
+        }
+    }
+}
+
+/// Asks what the call in each `pub fn name(x: ..) { x.method(..); }` of `lib` means. rustc judges: it refuses the functions in
+/// `refused` and no other. ploke must not be sure of a method in one of these. Returns those where it is not sure of any.
+fn calls_judged(lib: &str, refused: &[&str]) -> Vec<String> {
+    let (graph, trees) = parse(lib);
+    let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+    let functions = lib.lines().enumerate().filter_map(|(at, line)| {
+        let name = line.strip_prefix("pub fn ")?.split(['<', '(']).next()?;
+        let method = line.rsplit_once(" x.")?.1.split('(').next()?;
+        Some((at, name, method))
+    });
+    let dir = tempfile::tempdir().expect("temporary folder");
+    let file = dir.path().join("lib.rs");
+    std::fs::write(&file, lib).expect("source");
+    let output = Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=lib", "--emit=metadata"])
+        .arg("--out-dir")
+        .args([dir.path(), &file])
+        .output()
+        .expect("rustc runs");
+    let errors = String::from_utf8_lossy(&output.stderr);
+    let mut open = Vec::new();
+    for (at, name, method) in functions {
+        let is_refused = errors.contains(&format!("lib.rs:{}:", at + 1));
+        assert_eq!(is_refused, refused.contains(&name), "{name}: {errors}");
+        let node = graph.functions().iter().find(|node| node.name == name);
+        let node = node.expect("the function");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        let found = impls.method(&site, &ty.expect("a type"), method, &[]);
+        match found.expect("an answer") {
+            Answer::All(all) if all.one().is_some() => assert!(!is_refused, "{name}: {all:?}"),
+            Answer::AtLeast(some) if some.gaps() == [Doubt::NothingFits] => {
+                assert!(is_refused, "{name}: nothing fits")
+            }
+            _ => open.push(name.to_string()),
+        }
+    }
+    open
+}
+
+/// `typenum` has its traits in this way.
+#[test]
+fn conditions_about_what_a_bound_gives() {
+    let lib = "pub struct Less; pub struct Same;
+pub trait Cmp<R> { type Out; } pub trait Own<R, C> {} pub trait Trim {} impl Trim for Less {}
+impl<A, B> Own<B, Less> for A {} impl<A, B> Own<B, Same> for A {}
+pub trait Equal<R> { fn equal(&self) {} } impl<A: Cmp<B> + Own<B, <A as Cmp<B>>::Out>, B> Equal<B> for A {}
+pub trait Cut<R> { fn cut(&self) {} } impl<A: Cmp<B>, B> Cut<B> for A where <A as Cmp<B>>::Out: Trim {}
+pub fn param<A: Cmp<B>, B>(x: A) { x.equal(); }
+pub fn hidden<B>(x: impl Cmp<B>) { x.equal(); }
+pub fn beside<A: Cmp<B>, B>(x: impl Cmp<B>, y: A) { x.equal(); }
+pub fn given<B>(x: impl Cmp<B, Out = Less>) { x.equal(); }
+pub fn param_cut<A: Cmp<B>, B>(x: A) { x.cut(); }
+pub fn hidden_cut<B>(x: impl Cmp<B>) { x.cut(); }
+pub fn beside_cut<A: Cmp<B>, B>(x: impl Cmp<B>, y: A) { x.cut(); }
+pub fn given_cut<B>(x: impl Cmp<B, Out = Less>) { x.cut(); }";
+    let refused = [
+        "param",
+        "hidden",
+        "beside",
+        "param_cut",
+        "hidden_cut",
+        "beside_cut",
+    ];
+    assert_eq!(calls_judged(lib, &refused), Vec::<String>::new());
+}
+
+/// Whether `T: http::Layer` holds, only `http` says. If not, `T::Unit` is no type, and rustc does not take `made`.
+#[test]
+fn an_output_that_only_another_package_knows() {
+    let lib = "pub struct Lamp<T>(T); impl<T> Lamp<T> { pub fn made<S>(&self, x: S) -> T::Unit where T: http::Layer<S> { todo!() } pub fn all<S>(&self, x: S) where T: http::Layer<S> {} }";
+    for (bound, name, is_sure) in [
+        ("", "made", false),
+        ("", "all", true),
+        (": http::Layer<u8>", "made", true),
+    ] {
+        let lib = format!("{lib} fn ask<T{bound}>(x: Lamp<T>) {{}}");
+        let (graph, trees) = parse(&lib);
+        let impls = impls_of_trees(&graph, &trees).expect("impls").remove(0);
+        let node = graph.functions().iter().find(|node| node.name == "ask");
+        let node = node.expect("the question");
+        let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+        let ty = impls.type_at(&site, node.parameters[0].type_id);
+        let found = impls.method(&site, &ty.expect("a type"), name, &[]);
+        match found.expect("an answer") {
+            Answer::All(all) => assert!(is_sure && all.one().is_some(), "{name}: {all:?}"),
+            Answer::AtLeast(some) => {
+                assert!(!is_sure, "{bound} {name}: {some:?}");
+                let is_layer = |gap: &Doubt| format!("{gap:?}").contains("Layer");
+                assert!(some.gaps().iter().any(is_layer), "{:?}", some.gaps());
+            }
         }
     }
 }

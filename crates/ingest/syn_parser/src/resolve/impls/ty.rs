@@ -100,6 +100,8 @@ pub enum OpenId {
     Written(AnyTypeId),
     /// The hole with this number in the types of one body. The body has its cause.
     Code(u32),
+    /// Words in the code of a body whose type is not read, such as `fn(u8)`.
+    Unread,
 }
 
 impl From<AnyTypeId> for OpenId {
@@ -301,7 +303,7 @@ impl Ty {
         })
     }
 
-    fn rebuild(&self, parts: &Parts<'_>) -> Ty {
+    pub(super) fn rebuild(&self, parts: &Parts<'_>) -> Ty {
         let boxed = |ty: &Ty| Box::new((parts.ty)(ty));
         let types = |types: &[Ty]| types.iter().map(parts.ty).collect();
         let goals = |goals: &[Goal]| goals.iter().map(|goal| goal.rebuild(parts)).collect();
@@ -355,6 +357,18 @@ impl Ty {
         });
     }
 
+    /// The type with what `put` gives for each part of it that it knows. What is put in is not looked at again.
+    pub fn put_in(&self, put: PutPart<'_>) -> Ty {
+        let known = match self {
+            Ty::Open(_) | Ty::Var(_) | Ty::Assoc(_) => put(Hole::Type(self)),
+            _ => None,
+        };
+        match known {
+            Some(Arg::Type(ty)) => ty,
+            _ => with_parts(put, |parts| self.rebuild(parts)),
+        }
+    }
+
     /// The type with `hole` in place of each hole without a cause.
     pub fn with_holes(&self, hole: Ty) -> Ty {
         match self {
@@ -369,14 +383,6 @@ impl Ty {
         match items.iter().find(|own| is_open(own)) {
             Some((_, place)) => Ty::Open(Some((*place).into())),
             None => self.each(&|part| part.opened(items)),
-        }
-    }
-
-    /// The same, where the real type behind each `impl Shape` is still looked for.
-    pub fn without_hidden(&self) -> Ty {
-        match self {
-            Ty::Opaque(..) => Ty::Open(None),
-            ty => ty.each(&|part| part.without_hidden()),
         }
     }
 
@@ -428,11 +434,30 @@ fn putting<T>(put: PutIn<'_>, change: impl FnOnce(&Parts<'_>) -> T) -> T {
     })
 }
 
-/// How the parts of something are changed.
-struct Parts<'f> {
-    ty: &'f dyn Fn(&Ty) -> Ty,
-    value: &'f dyn Fn(&Const) -> Const,
+fn with_parts<T>(put: PutPart<'_>, change: impl FnOnce(&Parts<'_>) -> T) -> T {
+    change(&Parts {
+        ty: &|ty| ty.put_in(put),
+        value: &|value| match put(Hole::Const(value)) {
+            Some(Arg::Const(known)) => known,
+            _ => value.clone(),
+        },
+    })
 }
+
+/// How the parts of something are changed.
+pub(super) struct Parts<'f> {
+    pub(super) ty: &'f dyn Fn(&Ty) -> Ty,
+    pub(super) value: &'f dyn Fn(&Const) -> Const,
+}
+
+/// A part that whoever asks can know better.
+pub enum Hole<'t> {
+    /// Open, a [`Ty::Var`] or a [`Ty::Assoc`].
+    Type(&'t Ty),
+    Const(&'t Const),
+}
+
+pub type PutPart<'f> = &'f dyn Fn(Hole<'_>) -> Option<Arg>;
 
 impl Parts<'_> {
     fn args(&self, args: &[Arg]) -> Vec<Arg> {
@@ -458,7 +483,7 @@ impl Const {
     }
 
     /// The value, if it is written as such. `None` for a name or an expression.
-    pub(super) fn value(&self) -> Option<String> {
+    pub fn value(&self) -> Option<String> {
         let Const::Written(text) = self else {
             return None;
         };
@@ -531,6 +556,11 @@ impl Goal {
             Goal::Equal(of, ty) => Goal::Equal(of.rebuild(parts), (parts.ty)(ty)),
             Goal::Unknown(doubt) => Goal::Unknown(doubt.clone()),
         }
+    }
+
+    /// As [`Ty::put_in`].
+    pub fn put_in(&self, put: PutPart<'_>) -> Goal {
+        with_parts(put, |parts| self.rebuild(parts))
     }
 
     /// A bound of [`Ty::Object`] as one of `ty`.

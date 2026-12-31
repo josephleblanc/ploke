@@ -11,13 +11,17 @@ use std::sync::RwLock;
 use itertools::Itertools;
 
 use super::{
-    ImplDef, ImplKey, Impls,
+    ImplDef, ImplKey, Impls, VarKind,
+    methods::is_same_type,
     ty::{
-        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpenId, ParamKey, PutIn, TraitKey, TraitRef, Ty,
-        TypeKey,
+        Arg, AssocOf, Const, Doubt, Goal, Leaf, OpaqueId, OpenId, ParamKey, PutIn, TraitKey,
+        TraitRef, Ty, TypeKey,
     },
 };
-use crate::{error::SynParserError, parser::nodes::TypeDefNode};
+use crate::{
+    error::SynParserError,
+    parser::nodes::{AnyTypeId, TypeDefNode},
+};
 
 /// How far a question may lead to others inside of each other. rustc stops at 128.
 const MAX_DEPTH: usize = 48;
@@ -77,6 +81,16 @@ const FUNCTION_TRAITS: [&str; 7] = [
     "hash::Hash",
 ];
 
+/// What each number has, whichever it is.
+const NUMBER_TRAITS: [&str; 6] = [
+    "marker::Sized",
+    "marker::Copy",
+    "marker::Destruct",
+    "marker::PointeeSized",
+    "marker::MetaSized",
+    "clone::Clone",
+];
+
 type Solved<T> = Result<T, SynParserError>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +123,8 @@ pub(super) enum Choice {
 }
 
 /// What the parameters of the chosen impl stand for.
+/// Unknowns that are numbers, and whether that is one like `1.0`.
+pub(super) type Numbers = HashMap<u32, bool>;
 pub(super) type Values = HashMap<ParamKey, Arg>;
 
 #[derive(Clone, PartialEq)]
@@ -194,6 +210,12 @@ pub(super) struct Solver<'s, 'a> {
     is_general: bool,
     /// The same of unknowns: it counts for these only, and does not say what they are.
     pub(super) of_vars: Vec<Goal>,
+    /// Whether an unknown gets a value only if that follows for sure: `design-inference.md`, R4.
+    pub(super) is_strict: bool,
+    /// Whether code asks, which compiles. A type of which too little is known is `Sized` then.
+    pub(super) is_in_code: bool,
+    /// Unknowns that are numbers, and whether that is one like `1.0`.
+    numbers: Numbers,
     values: Vec<Option<Arg>>,
     changes: Vec<u32>,
     doubts: Vec<Doubt>,
@@ -221,6 +243,17 @@ pub(super) struct Solver<'s, 'a> {
 pub(super) struct Shared {
     settled: RwLock<HashMap<Goal, Eval>>,
     assoc: RwLock<HashMap<AssocOf, AssocValue>>,
+}
+
+/// Whether a number that is written without its type can have this one.
+fn can_be_number(ty: &Ty, is_float: bool) -> bool {
+    match ty {
+        Ty::Builtin("str" | "bool" | "char") => false,
+        Ty::Builtin(name) => name.starts_with('f') == is_float,
+        // Any of these can have another name for a number.
+        Ty::Outside { .. } | Ty::Open(_) | Ty::Assoc(_) | Ty::Var(_) => true,
+        _ => false,
+    }
 }
 
 /// Whether nothing in the type has a meaning only in one place.
@@ -252,6 +285,9 @@ impl<'s, 'a> Solver<'s, 'a> {
                 Goal::Unknown(_) => false,
             }),
             of_vars: Vec::new(),
+            is_strict: false,
+            is_in_code: false,
+            numbers: HashMap::new(),
             values: Vec::new(),
             changes: Vec::new(),
             doubts: Vec::new(),
@@ -278,12 +314,30 @@ impl<'s, 'a> Solver<'s, 'a> {
         }
     }
 
-    /// `ty` with an unknown for each argument in it that is open.
+    /// The unknowns of whoever asks, from 0. They have to be the first ones.
+    pub(super) fn add_vars(&mut self, vars: &[VarKind]) {
+        assert!(
+            self.values.is_empty(),
+            "the numbers are those of the question"
+        );
+        self.values = vec![None; vars.len()];
+        for (kind, var) in vars.iter().zip(0..) {
+            match kind {
+                VarKind::Int => self.numbers.insert(var, false),
+                VarKind::Float => self.numbers.insert(var, true),
+                VarKind::Any | VarKind::Const => None,
+            };
+        }
+    }
+
+    /// `ty` with an unknown for each argument in it that is `_` or not written.
     pub(super) fn open_as_vars(&mut self, ty: &Ty) -> Ty {
         let mut ty = ty.clone();
         if let Ty::Item(_, args) | Ty::Outside { args, .. } = &mut ty {
             let new = args.iter().map(|arg| match arg {
-                Arg::Type(Ty::Open(_)) => self.new_var_for(arg),
+                Arg::Type(Ty::Open(None | Some(OpenId::Written(AnyTypeId::Inferred(_))))) => {
+                    self.new_var_for(arg)
+                }
                 Arg::Const(Const::Written(text)) if text == "_" => self.new_var_for(arg),
                 Arg::Type(ty) => Arg::Type(self.open_as_vars(ty)),
                 Arg::Const(_) => arg.clone(),
@@ -347,7 +401,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         value.clone()
     }
 
-    fn known_of(&self, leaf: Leaf<'_>) -> Option<Arg> {
+    pub(super) fn known_of(&self, leaf: Leaf<'_>) -> Option<Arg> {
         let (Leaf::Var(var) | Leaf::ConstVar(var)) = leaf else {
             return None;
         };
@@ -378,18 +432,36 @@ impl<'s, 'a> Solver<'s, 'a> {
         Ok(is_same.then_some(doubts))
     }
 
+    /// Whether `ty` or what is behind this reference is a number of which only `1` or `1.0` is known.
+    pub(super) fn is_open_number(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Reference(_, inner) => self.is_open_number(inner),
+            Ty::Var(var) => self.numbers.contains_key(var),
+            _ => false,
+        }
+    }
+
     fn unify(&mut self, a: &Ty, b: &Ty) -> Solved<bool> {
         let (a, b) = (self.head(a), self.head(b));
         Ok(match (&a, &b) {
             (Ty::Var(a), Ty::Var(b)) => {
                 // The newer one is the older one, so that a question keeps its unknowns.
-                if a != b {
-                    self.set(*a.max(b), Arg::Type(Ty::Var(*a.min(b))));
+                let (new, old) = (*a.max(b), *a.min(b));
+                match (self.numbers.get(&new), self.numbers.get(&old)) {
+                    _ if a == b => {}
+                    (Some(own), Some(other)) if own != other => return Ok(false),
+                    (Some(_), None) => self.set(old, Arg::Type(Ty::Var(new))),
+                    _ => self.set(new, Arg::Type(Ty::Var(old))),
                 }
                 true
             }
             (Ty::Var(var), other) | (other, Ty::Var(var)) => {
                 let other = self.resolve(other);
+                if let Some(is_float) = self.numbers.get(var)
+                    && !can_be_number(&other, *is_float)
+                {
+                    return Ok(false);
+                }
                 if other.any(&mut |ty| *ty == Ty::Var(*var)) {
                     return Ok(false);
                 }
@@ -760,9 +832,9 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
             return Ok(Eval::Maybe(vec![Doubt::Circle]));
         }
-        if self.of_vars.is_empty()
-            && let Some(kept) = self.kept.get(&numbered).cloned()
-        {
+        // A number can be less than another unknown can.
+        let is_kept = self.of_vars.is_empty() && self.numbers.is_empty();
+        if is_kept && let Some(kept) = self.kept.get(&numbered).cloned() {
             self.circles.add(kept.circles);
             return Ok(self.answer(kept, vars));
         }
@@ -805,7 +877,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let is_passing = self.value_circles != 0;
         self.value_circles |= outer_values;
         let has_end = !matches!(&found, Eval::Maybe(doubts) if !has_end(doubts));
-        if !self.of_vars.is_empty() || !has_end || circles.bound != 0 || is_passing {
+        if !is_kept || !has_end || circles.bound != 0 || is_passing {
             return Ok(found);
         }
         if circles.to != 0 || goal.has_vars() {
@@ -1010,7 +1082,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             _ => 0,
         };
         let bounds = own.iter().chain(self.known).enumerate();
-        let mut fitting = Vec::new();
+        let mut fitting: Vec<(usize, &Ty, &TraitRef)> = Vec::new();
         for (at, goal) in bounds {
             let Goal::Has(subject, bound) = goal else {
                 continue;
@@ -1031,13 +1103,21 @@ impl<'s, 'a> Solver<'s, 'a> {
                     };
                     return Ok(by_language(By::Bound, more));
                 }
-                (true, true) => fitting.push((at, subject, bound)),
+                // `x: impl Shape<u8>` says it of its type, and the function says it again.
+                (true, true) => {
+                    let mut same = fitting.iter();
+                    if !same.any(|(_, own, other)| is_same_type(own, subject) && *other == bound) {
+                        fitting.push((at, subject, bound));
+                    }
+                }
                 (true, false) => add_doubts(&mut doubts, more),
                 (false, _) => {}
             }
         }
         // As in rustc, a bound does not say what a type is that nobody knows.
-        if let Ty::Var(_) = ty {
+        if let Ty::Var(var) = ty
+            && !self.numbers.contains_key(var)
+        {
             return Ok(Choice::Maybe(vec![Doubt::If(Box::new(goal))]));
         }
         match &fitting[..] {
@@ -1090,6 +1170,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         mut doubts: Vec<Doubt>,
     ) -> Solved<Choice> {
         let impls = self.impls;
+        let asked = self.values.len() as u32;
         // If each header fits only with a doubt, and other places can have the impl too, nothing that these impls ask can
         // decide it. rustc does not look at it either (`SelectionCandidateSet::ambiguous`).
         let mut candidates: Vec<&ImplDef> = Vec::new();
@@ -1104,7 +1185,12 @@ impl<'s, 'a> Solver<'s, 'a> {
             }
             self.undo(mark);
         }
-        if !is_sure && !candidates.is_empty() && !impls.places_unread(ty, of_trait).is_empty() {
+        if !is_sure
+            && !candidates.is_empty()
+            && !impls
+                .places_unread((ty, of_trait), &self.numbers)
+                .is_empty()
+        {
             add_doubts(&mut doubts, of_headers);
             return Ok(Choice::Maybe(doubts));
         }
@@ -1142,7 +1228,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         // An unknown gets no value from the one impl that is known if another can fit too.
         if chosen.is_some() && is_open {
-            let hidden = self.impls.hidden_impl(ty, of_trait);
+            let hidden = self.impls.hidden_impl((ty, of_trait), &self.numbers);
             if hidden.is_some() {
                 add_doubts(&mut doubts, hidden);
                 return Ok(Choice::Maybe(doubts));
@@ -1161,6 +1247,22 @@ impl<'s, 'a> Solver<'s, 'a> {
                 add_doubts(&mut doubts, one.own);
                 return Ok(Choice::Maybe(doubts));
             }
+            // As rustc, this takes the only impl before it is known whether what it asks holds
+            // (`candidate_from_obligation_no_cache` in `rustc_trait_selection`). In rustc no impl can be missing.
+            let is_proven = match &one.eval {
+                Eval::Maybe(doubts) => doubts.iter().all(Doubt::is_early),
+                Eval::Yes | Eval::No => true,
+            };
+            let gives_value = one.changes.iter().any(|(var, _)| *var < asked);
+            if !is_proven || (self.is_strict && gives_value) {
+                add_doubts(
+                    &mut doubts,
+                    self.impls.places_unlisted((ty, of_trait), &self.numbers),
+                );
+                if !doubts.is_empty() {
+                    return Ok(Choice::Maybe(doubts));
+                }
+            }
             for (var, value) in one.changes {
                 self.set(var, value);
             }
@@ -1172,7 +1274,10 @@ impl<'s, 'a> Solver<'s, 'a> {
             });
         }
         if fitting.is_empty() {
-            add_doubts(&mut doubts, self.impls.places_unread(ty, of_trait));
+            add_doubts(
+                &mut doubts,
+                self.impls.places_unread((ty, of_trait), &self.numbers),
+            );
             return Ok(match doubts.is_empty() {
                 true => Choice::No,
                 false => Choice::Maybe(doubts),
@@ -1268,6 +1373,11 @@ impl<'s, 'a> Solver<'s, 'a> {
             let goals = parts.iter().map(|part| part.clone().has(of_trait.clone()));
             Some(by_language(By::Language, goals.collect()))
         };
+        if let Ty::Var(_) = ty
+            && (of.is_auto || NUMBER_TRAITS.contains(&of.path.as_str()))
+        {
+            return Ok(all_have(&[]));
+        }
         if of.is_auto {
             return self.by_parts(ty, of_trait).map(Some);
         }
@@ -1370,6 +1480,8 @@ impl<'s, 'a> Solver<'s, 'a> {
             Ty::Item(TypeKey::Std(id), args) => {
                 if_last(self.impls.links.known.type_of(*id).parts_with(args))
             }
+            // The code compiles, so it is, where only one impl is left that asks it.
+            Ty::Outside { .. } | Ty::Open(_) if self.is_in_code => yes,
             Ty::Outside { path, .. } => Choice::Maybe(vec![Doubt::ForeignType(path.clone())]),
             Ty::Open(id) => Choice::Maybe(vec![Doubt::Type(*id)]),
             // Only a bound says it, and that was looked at before.
@@ -1409,7 +1521,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         if impls.of_trait(&of_trait.key, ty).any(is_about) {
             return self.among_impls(ty, of_trait, Vec::new());
         }
-        if let Some(doubt) = impls.hidden_impl(ty, of_trait) {
+        if let Some(doubt) = impls.hidden_impl((ty, of_trait), &self.numbers) {
             return Ok(Choice::Maybe(vec![doubt]));
         }
         let parts = match ty {
@@ -1537,6 +1649,13 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     fn value_inside(&mut self, of: &AssocOf) -> Solved<AssocValue> {
         let (subject, of_trait) = self.settled(&of.subject, &of.of_trait)?;
+        // As in `choose_among`: a bound does not say it.
+        if let Ty::Var(var) = subject
+            && !self.numbers.contains_key(&var)
+        {
+            let goal = subject.has(of_trait);
+            return Ok(AssocValue::Unknown(vec![Doubt::If(Box::new(goal))]));
+        }
         let bounds = self.bounds_about(&subject)?;
         let mut doubts = Vec::new();
         let is_closed = !subject.clone().has(of_trait.clone()).has_vars();
@@ -1640,7 +1759,8 @@ impl<'s, 'a> Solver<'s, 'a> {
         let is_open =
             value.any(&mut |ty| matches!(ty, Ty::Var(_)) && made.contains(&Arg::Type(ty.clone())));
         // With an unknown in the question, the doubts are about that, and it is asked again when more is known.
-        Ok(match (is_open || is_closed) && !doubts.is_empty() {
+        let is_doubted = !doubts.is_empty() && (is_open || is_closed);
+        Ok(match is_doubted {
             true => AssocValue::Unknown(doubts),
             false => AssocValue::Known(value),
         })
@@ -1797,9 +1917,17 @@ pub(super) fn swap(ty: &Ty, old: &Ty, new: &Ty) -> Ty {
     ty.each(&|part| swap(part, old, new))
 }
 
+/// `ty` with `new` in every place of the `impl Shape` that is `old`. In what this asks for, it stands without that.
+pub(super) fn swap_hidden(ty: &Ty, old: OpaqueId, new: &Ty) -> Ty {
+    match ty {
+        Ty::Opaque(id, _) if *id == old => new.clone(),
+        _ => ty.each(&|part| swap_hidden(part, old, new)),
+    }
+}
+
 /// Whether both have the same outermost layer. An impl for `Lamp<u8>` decides about every `Lamp<_>` whether it can be
 /// `Send` by what is in it.
-fn is_same_head(a: &Ty, b: &Ty) -> bool {
+pub(super) fn is_same_head(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
         (Ty::Item(a, _), Ty::Item(b, _)) => a == b,
         (Ty::Reference(a, _), Ty::Reference(b, _)) | (Ty::Pointer(a, _), Ty::Pointer(b, _)) => {

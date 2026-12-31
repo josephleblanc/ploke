@@ -36,6 +36,8 @@ pub struct Said {
     pub gaps: Vec<(&'static str, HoleId)>,
     /// In words why nobody knows a method or field.
     pub doubt: Option<String>,
+    /// The rules of `design-inference.md` that gave it, in words. Empty if it is written there, or follows from its parts.
+    pub rules: String,
     /// The types that this one follows from are known: of `x` in `x.name()`.
     pub is_first: bool,
 }
@@ -46,6 +48,8 @@ pub type HoleId = (usize, usize);
 #[derive(Debug, Default)]
 pub struct AllSaid {
     bodies: usize,
+    /// The bodies in which types contradict each other, and these types.
+    pub faults: Vec<String>,
     pub exprs: BTreeMap<Place, Said>,
     pub names: BTreeMap<Place, Said>,
 }
@@ -266,10 +270,16 @@ pub fn add(
     all.bodies += 1;
     let body = all.bodies;
     let code = report.code;
-    let said = |kind, answer: Answer<&Ty, &TypeGap>, is_first| {
+    if let Some(fault) = report.types.fault() {
+        let first = code.exprs.iter().next();
+        let place = first.and_then(|(id, _)| place_of(code.whole(id)));
+        let (file, place) = place.unwrap_or_default();
+        all.faults.push(format!("{file}:{place}\t{fault}"));
+    }
+    let said = |kind, answer: Answer<Ty, &TypeGap>, is_first| {
         let (ty, gaps) = match &answer {
-            Answer::All(ty) => (*ty, &[][..]),
-            Answer::AtLeast(more) => (more.found, more.gaps()),
+            Answer::All(ty) => (ty, &[][..]),
+            Answer::AtLeast(more) => (&more.found, more.gaps()),
         };
         let doubt = gaps.iter().find_map(|gap| match gap {
             TypeGap::Doubt(why) => Some(why.clone()),
@@ -283,6 +293,7 @@ pub fn add(
                 .map(|gap| (gap.label(), (body, std::ptr::from_ref(*gap) as usize)))
                 .collect(),
             doubt,
+            rules: String::new(),
             is_first,
         }
     };
@@ -306,11 +317,13 @@ pub fn add(
                 }
             };
             let is_first = sources(code, id).iter().all(is_known);
-            let said = said(
+            let mut said = said(
                 kind_of(code, report, id),
                 report.types.expr(code, id),
                 is_first,
             );
+            let rules = report.types.rules(code, id).list();
+            said.rules = rules.map(|rule| format!(" [{}]", rule.label())).collect();
             all.exprs.insert(place, said);
         }
     }
@@ -416,7 +429,7 @@ pub fn compare(
             (
                 place.clone(),
                 format!("{}{}", found.ty, after.unwrap_or_default()),
-                said.ty.to_string(),
+                format!("{}{}", said.ty, said.rules),
             )
         };
         if said
@@ -518,6 +531,7 @@ mod tests {
             ty: Shape::read(ty).unwrap(),
             gaps: gaps.to_vec(),
             doubt: None,
+            rules: String::new(),
             is_first: true,
         }
     }

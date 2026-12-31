@@ -1,12 +1,14 @@
 use cargo_toml::Edition;
 
 use crate::parser::graph::PrimaryNodes;
-use crate::parser::nodes::{InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait};
+use crate::parser::nodes::{
+    Attribute, InitializerId, ModuleNodeId, PrimaryNodeId, PrimaryNodeIdTrait,
+};
 
 use crate::parser::types::VisibilityKind;
 
 use super::type_resolution_v2::TypeRelationResolver;
-use super::unresolved::{GraphIndex, Importable, UnresolvedImport};
+use super::unresolved::{Cause, GraphIndex, Importable, UnresolvedImport};
 use super::*;
 
 #[cfg(feature = "validate")]
@@ -818,7 +820,8 @@ impl ModuleTree {
     /// another crate has no item, and is listed with its cause in [`Self::unresolved_imports`].
     ///
     /// An import can lead through others, so one link can make the next possible, and this repeats until
-    /// there is no new one. As in rustc, that an import has no name in a namespace, so that a glob import may
+    /// there is no new one. One that an attribute macro gets, itself or with a module around it, is not linked: what the
+    /// macro makes of it can name something else. As in rustc, that an import has no name in a namespace, so that a glob import may
     /// give it, counts only when nothing else can be linked. Links are never taken back.
     pub(crate) fn link_imports(
         &mut self,
@@ -830,6 +833,23 @@ impl ModuleTree {
         let exports = self.pending_exports.iter().flatten();
         let exports = exports.map(|export| (export.containing_mod_id(), export.export_node().id));
         let imports: Vec<_> = imports.chain(exports).collect();
+        let resolver = TypeRelationResolver::new(index, self, library);
+        let (mut as_written, mut replaced) = (Vec::new(), Vec::new());
+        for (module, id) in imports {
+            let has_macro = |of: &[Attribute]| of.iter().any(|one| one.state.replaces_item());
+            let mut around = self.with_parents(module).into_iter();
+            let is_replaced = has_macro(&resolver.import(id)?.attributes)
+                || around.any(|module| has_macro(&self.modules[&module].attributes));
+            match is_replaced {
+                true => replaced.push(UnresolvedImport {
+                    import: id,
+                    cause: Cause::MaybeFromMacro { module },
+                    outside: Vec::new(),
+                }),
+                false => as_written.push((module, id)),
+            }
+        }
+        let imports = as_written;
 
         let mut links = FxHashSet::default();
         loop {
@@ -874,7 +894,7 @@ impl ModuleTree {
 
         let linked: FxHashSet<_> = links.iter().map(|(_, import)| *import).collect();
         let resolver = TypeRelationResolver::new(index, self, library);
-        let mut unresolved_imports = Vec::new();
+        let mut unresolved_imports = replaced;
         for (module, id) in imports {
             if linked.contains(&id) {
                 continue;

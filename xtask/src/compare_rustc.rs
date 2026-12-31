@@ -48,6 +48,7 @@ use syn_parser::parser::relations::{SyntacticRelation, TypeRelation};
 use syn_parser::parser::type_nodes::Bound;
 use syn_parser::parser::types::TypeNode;
 use syn_parser::resolve::module_tree::ModuleTree;
+use syn_parser::resolve::type_resolution_v2::bodies::TypeGap;
 use syn_parser::resolve::type_resolution_v2::resolve_types_of_trees;
 
 use crate::error::XtaskError;
@@ -302,6 +303,8 @@ fn list_types(packages: &[&str]) -> Result<(), XtaskError> {
 struct TypeCounts {
     lines: Vec<String>,
     wrong: usize,
+    /// Bodies with types that contradict each other.
+    faults: usize,
     holes: BTreeMap<(&'static str, &'static str), [usize; 3]>,
     kinds: BTreeMap<&'static str, (usize, usize)>,
     steps: BTreeMap<types::Step, (usize, usize)>,
@@ -310,6 +313,10 @@ struct TypeCounts {
 impl TypeCounts {
     /// Prints each difference of a package.
     fn add(&mut self, package: &str, rustc: &types::Types, ploke: &typed::AllSaid) {
+        for fault in &ploke.faults {
+            println!("{package}\tfault\t{fault}");
+        }
+        self.faults += ploke.faults.len();
         let mut of_package: HashMap<typed::HoleId, typed::Hole> = HashMap::new();
         for (what, own, said) in [
             ("expression", &rustc.exprs, &ploke.exprs),
@@ -382,6 +389,7 @@ impl TypeCounts {
         let Self {
             lines,
             wrong,
+            faults,
             holes,
             kinds,
             steps,
@@ -424,17 +432,17 @@ impl TypeCounts {
             let (count, known) = steps.get(&step).copied().unwrap_or_default();
             eprintln!("{name:<26} {count:>7} {known:>7}");
         }
-        let faults = holes
+        let later = holes
             .iter()
-            .filter(|((cause, _), _)| *cause == typed::FAULT);
-        let faults: usize = faults.map(|(_, [count, ..])| count).sum();
+            .filter(|((cause, _), _)| *cause == TypeGap::Later.label());
+        let later: usize = later.map(|(_, [count, ..])| count).sum();
         eprintln!(
-            "\n{faults} faults: rustc takes the code, and for ploke nothing fits. Each has a line with `fault`"
+            "\n{faults} bodies with types that contradict each other, {later} types that no code says"
         );
-        match wrong {
+        match wrong + faults {
             0 => Ok(()),
             _ => Err(XtaskError::new(format!(
-                "{wrong} types are not those of rustc"
+                "{wrong} types are not those of rustc, and {faults} bodies have a fault"
             ))),
         }
     }

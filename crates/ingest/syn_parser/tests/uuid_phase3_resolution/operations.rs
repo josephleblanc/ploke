@@ -631,7 +631,7 @@ fn what_is_not_read_is_a_gap() {
 }
 
 /// Whether rustc takes this library.
-fn is_accepted(code: &str) -> bool {
+pub(super) fn is_accepted(code: &str) -> bool {
     let dir = tempfile::tempdir().expect("temporary folder");
     let file = dir.path().join("lib.rs");
     std::fs::write(&file, code).expect("source");

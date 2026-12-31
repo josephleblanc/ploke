@@ -120,7 +120,8 @@ mod tests {
         );
         write("Cargo.lock", &lock);
 
-        let (db, trees) = super::super::index(folder.path()).expect("the database");
+        let (db, trees) =
+            super::super::index(folder.path(), &Default::default()).expect("the database");
         let not_known = Unread {
             on: Vec::new(),
             not_known: vec!["loud".to_string()],
