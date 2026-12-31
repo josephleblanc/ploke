@@ -1225,7 +1225,8 @@ mod tests {
         std::fs::write(&candidate_path, b"not this worktree's fixture")
             .expect("write differing fixture candidate");
 
-        let seed_path = FIXTURE_NODES_CANONICAL.repo_path();
+        let seed_path = temp_dir.join("seed.sqlite");
+        std::fs::write(&seed_path, b"the fixture of this worktree").expect("write seed");
         let resolved = default_fixture_path_or_matching_seed(candidate_path, &seed_path)
             .expect("resolve fixture candidate");
 
@@ -1237,7 +1238,8 @@ mod tests {
     fn default_fixture_path_or_matching_seed_keeps_candidate_when_seed_matches() {
         let temp_dir = unique_fixture_test_dir("fixture-path-matches");
         let candidate_path = temp_dir.join(FIXTURE_NODES_CANONICAL.filename());
-        let seed_path = FIXTURE_NODES_CANONICAL.repo_path();
+        let seed_path = temp_dir.join("seed.sqlite");
+        std::fs::write(&seed_path, b"the fixture of this worktree").expect("write seed");
         std::fs::copy(&seed_path, &candidate_path).expect("copy matching fixture candidate");
 
         let resolved = default_fixture_path_or_matching_seed(candidate_path.clone(), &seed_path)

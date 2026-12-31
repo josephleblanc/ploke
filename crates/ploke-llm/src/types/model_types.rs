@@ -468,6 +468,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "its file is not in Git: `cargo xtask regen-model-catalog` makes it from the network"]
     fn test_architecture_from_arch_file() {
         use ploke_test_utils::workspace_root;
 
