@@ -573,8 +573,17 @@ impl<'a> Impls<'a> {
             if let (Ty::Array(inner, _) | Ty::Slice(inner), Ty::Builtin("usize")) = (&of, at) {
                 return Ok(Outcome::new(running, given_as(solver, inner)?));
             }
-            if self.has_index(solver, &of, at)? {
-                return self.index_of(solver, &of, at, is_written, running);
+            let has_index = self.has_index(solver, &of)?;
+            if has_index != Some(false) {
+                let mark = solver.mark();
+                let found = self.index_of(solver, &of, at, is_written, running.clone())?;
+                // rustc takes the first type that has one and goes no further. As it takes the code, an impl that nobody
+                // knows of and that does not fit is not there.
+                let is_none = matches!(&found.ty, Answer::AtLeast(some) if some.gaps() == [Doubt::NothingFits]);
+                if has_index == Some(true) || !is_none {
+                    return Ok(found);
+                }
+                solver.undo(mark);
             }
             let Some(step) = self.step_down(solver, &of, is_written)? else {
                 running.doubt([Doubt::NothingFits]);
@@ -598,10 +607,8 @@ impl<'a> Impls<'a> {
         ))
     }
 
-    /// Whether this type can have some `Index`. rustc takes the first type that has one, for whatever index, and refuses the
-    /// code if `at` does not fit that. So one that nobody has seen is not there if it cannot be for `at`. One of ours can be:
-    /// `at` is converted, such as a `&String` for `Index<&str>`.
-    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty, at: &Ty) -> Found<bool> {
+    /// Whether this type has some `Index`. `None`: it can have one.
+    fn has_index(&self, solver: &mut Solver<'_, 'a>, of: &Ty) -> Found<Option<bool>> {
         let any = TraitRef {
             key: TraitKey::Std(self.links.known.trait_named("ops::Index")),
             args: vec![solver.new_var_for(&Arg::Type(Ty::Open(None)))],
@@ -610,21 +617,15 @@ impl<'a> Impls<'a> {
         let choice = solver.choose(of, &any)?;
         solver.undo(mark);
         Ok(match choice {
-            Choice::Found { .. } => true,
-            Choice::No => false,
+            Choice::Found { .. } => Some(true),
+            Choice::No => Some(false),
             // The list of `std` says that it does not have all, and `INDEXED` has the rest.
             Choice::Maybe(doubts) => {
                 let mut doubts = doubts.iter();
-                let is_possible = !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
+                let can_have = !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
+                    || !self.own_fitting(solver, of, &any)?.is_empty()
                     || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path));
-                !self.own_fitting(solver, of, &any)?.is_empty()
-                    || is_possible && {
-                        let exact = self.trait_for("ops::Index", Some(at), of);
-                        let mark = solver.mark();
-                        let choice = solver.choose(of, &exact)?;
-                        solver.undo(mark);
-                        !matches!(choice, Choice::No)
-                    }
+                (!can_have).then_some(false)
             }
         })
     }

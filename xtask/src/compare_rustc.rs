@@ -10,8 +10,8 @@
 //! Imports are not compared. Neither are items inside function bodies, which ploke does not store. Those in the
 //! block of a const or static are.
 
-mod between;
 mod asked;
+mod between;
 mod bodies;
 mod derived;
 mod impls;

@@ -277,12 +277,14 @@ impl InCode {
     /// but in the block of a const there can be functions too.
     pub(super) fn unread_beside(&self, owner: CodeOwner) -> Option<Doubt> {
         let unread = self.unread.iter().filter(|(package, _)| *package == 0);
-        let beside = unread.map(|(_, within)| within).find(|within| match within {
-            Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
-            Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
-            Within::Code(_) => true,
-            Within::Text(_) => false,
-        });
+        let beside = unread
+            .map(|(_, within)| within)
+            .find(|within| match within {
+                Within::Code(BodyOwnerId::Function(id)) => owner == CodeOwner::Function(*id),
+                Within::Code(BodyOwnerId::Method(id)) => owner == CodeOwner::Method(*id),
+                Within::Code(_) => true,
+                Within::Text(_) => false,
+            });
         beside.cloned().map(Doubt::Within)
     }
 

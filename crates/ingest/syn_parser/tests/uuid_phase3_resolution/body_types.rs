@@ -588,3 +588,37 @@ impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; 
         .collect::<Vec<_>>();
     assert_eq!(inner, [false]);
 }
+
+/// A `use` with the name comes before each `*`, also if nobody knows where it leads: a derive can have made `LampInfo`.
+#[test]
+fn a_name_with_its_own_import_is_not_from_a_glob() {
+    let code = "\
+pub mod nodes { mod lamp { #[derive(other::Make)] pub struct Lamp; } pub(crate) use lamp::LampInfo; }
+use nodes::LampInfo;
+use serde::prelude::*;
+fn go() { LampInfo { a: 1 }; Cup { a: 1 }; }
+";
+    let output = parse_in("2021", code);
+    let found = uses_of_parsed(&output, code, |_| true);
+    let wanted = [
+        "LampInfo Literal ? through import",
+        "Cup Literal serde::prelude::Cup",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// The macro can make an `impl Index<Lamp> for &[u8]`, and with that rustc would refuse `list[..TOP]`. So it does not.
+#[test]
+fn an_impl_that_breaks_the_code_is_not_there() {
+    let text = "\
+pub struct Lamp;
+other::make! {}
+pub const TOP: usize = 4;
+fn go(list: &[u8], lamp: Lamp) { &list[..TOP]; &list[lamp]; }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "&list[..TOP]"), ["&[u8]"]);
+    assert_eq!(
+        types_of(&output, text, "&list[lamp]"),
+        ["? doubt about a type"]
+    );
+}
