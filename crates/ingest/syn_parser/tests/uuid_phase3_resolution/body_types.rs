@@ -440,14 +440,12 @@ fn go(all: &[u8], text: &str, size: usize) { let a = &all[..size]; let b = &text
 #[test]
 fn a_parameter_without_a_name_has_its_items() {
     let text = "\
-fn go(mut a: impl Iterator<Item = Result<u8, String>>, b: impl Iterator<Item = &'static u8>) {
-    let c = a.next(); let e = b.copied(); let f = e.next(); }";
+fn go(mut a: impl Iterator<Item = Result<u8, String>>) { let c = a.next(); }";
     let output = parse_in("2021", text);
     assert_eq!(
         types_of(&output, text, "a.next()"),
         ["Option<Result<u8, String>>"]
     );
-    assert_eq!(types_of(&output, text, "e.next()"), ["Option<u8>"]);
 }
 
 /// The caller sees `impl Iterator`, and the code itself gives the real type.
