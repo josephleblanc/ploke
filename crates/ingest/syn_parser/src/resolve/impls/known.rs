@@ -347,6 +347,20 @@ pub(super) struct Known {
     itself: Vec<PackageId>,
 }
 
+/// A type in the header of an impl, by whose it is.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Head {
+    /// Of the code itself.
+    Own,
+    Type(StdId),
+    /// `dyn Shape`
+    Trait(StdId),
+    /// Not known, so it can be of any package.
+    Any,
+    /// `u8`, `(A, B)`, `fn()`. Nobody has these.
+    Language,
+}
+
 /// A package and all that it depends on. Only these can it name.
 #[derive(Debug, Default)]
 struct Reach {
@@ -1545,16 +1559,67 @@ impl Known {
         })
     }
 
-    /// Whether the package of `of` can have an impl of `of_trait`, a trait of another package.
-    pub(super) fn can_name(&self, of: StdId, of_trait: StdId) -> bool {
-        let reach = self.reach.get(&of.package);
-        // `std` depends on none of them, and each package has `std`.
-        reach.is_some_and(|reach| {
-            let trait_package = &of_trait.package;
-            *trait_package == PackageId::STD
-                || reach.is_open
-                || reach.packages.contains(trait_package)
-        })
+    /// Why there can be an impl of `of_trait` that nobody has read, in the package of the trait or in one of a type in the
+    /// header. `heads`: these types, in their order.
+    ///
+    /// The package of a type has to know the trait and each type before its own: an impl can say `T` only for what comes
+    /// after that, or inside of another type.
+    pub(super) fn unread_for(&self, of_trait: StdId, heads: &[Head]) -> Vec<String> {
+        let mut unread: Vec<_> = self.unread_beside(of_trait).into_iter().collect();
+        // One without a record between them can depend on the code itself, if the tests of the code make a circle.
+        let is_in_circle = |package| {
+            let reach = self.reach.get(&package);
+            !self.itself.is_empty() && reach.is_some_and(|reach| reach.is_open)
+        };
+        for (at, head) in heads.iter().enumerate() {
+            let can_have = |package: PackageId| {
+                let mut before = heads[..at].iter();
+                // `std` has only what is with its traits.
+                package != PackageId::STD
+                    && package != of_trait.package
+                    && self.can_name(package, of_trait)
+                    && before.all(|head| match head {
+                        Head::Own => self.can_name_own(package) || is_in_circle(package),
+                        Head::Type(id) | Head::Trait(id) => self.can_name(package, *id),
+                        Head::Any | Head::Language => true,
+                    })
+            };
+            unread.extend(match head {
+                Head::Type(id) if can_have(id.package) => self.unread_on(*id),
+                Head::Trait(id) if can_have(id.package) => self.unread_beside(*id),
+                Head::Any => {
+                    let packages = (0..).map(PackageId).zip(&self.records);
+                    let mut packages = packages.filter(|(package, _)| can_have(*package));
+                    packages.find_map(|(package, record)| self.unread_in(package, record.as_ref()?))
+                }
+                _ => None,
+            });
+        }
+        unread
+    }
+
+    /// The first thing in a package that nobody has read.
+    fn unread_in(&self, package: PackageId, record: &Record) -> Option<String> {
+        if !record.unread.is_empty() {
+            return self.unread_beside(StdId::new(package, 0));
+        }
+        let at = record.types.iter().position(|of| of.is_partial)?;
+        self.unread_on(StdId::new(package, at))
+    }
+
+    /// Whether the package knows this item: it is one of its own, or of a package that it depends on.
+    fn can_name(&self, package: PackageId, item: StdId) -> bool {
+        // Each package has `std`.
+        let is_near = item.package == PackageId::STD || item.package == package;
+        let reach = self.reach.get(&package);
+        let knows = |reach: &Arc<Reach>| reach.is_open || reach.packages.contains(&item.package);
+        is_near || reach.is_some_and(knows)
+    }
+
+    /// The same for what the code itself has.
+    fn can_name_own(&self, package: PackageId) -> bool {
+        let reach = self.reach.get(&package);
+        reach.is_some_and(|reach| self.itself.iter().any(|own| reach.packages.contains(own)))
     }
 
     /// See [`Self::itself`].
@@ -1568,9 +1633,8 @@ impl Known {
     /// on that of the code, and then its impl is known by the other key: see [`Self::itself`].
     pub(super) fn unread_with_own(&self, id: StdId) -> Option<String> {
         self.unread_itself(id).or_else(|| {
-            let packages = &self.reach.get(&id.package)?.packages;
             let library = self.record(id).tree.roots.keys().next()?;
-            let can_name = self.itself.iter().any(|own| packages.contains(own));
+            let can_name = self.can_name_own(id.package);
             can_name.then(|| format!("package {library}, which depends on the package itself"))
         })
     }

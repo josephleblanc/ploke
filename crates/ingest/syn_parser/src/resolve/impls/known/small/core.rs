@@ -80,6 +80,10 @@ pub mod ops {
         type Item = usize;
         fn next(&mut self) -> Option<usize> { None }
     }
+    #[lang = "drop"]
+    pub trait Drop {
+        fn drop(&mut self);
+    }
     pub trait CoerceUnsized<T: crate::marker::PointeeSized> {}
 }
 

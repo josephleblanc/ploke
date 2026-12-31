@@ -14,7 +14,7 @@ use super::{
     methods::Method,
     operation::{opened, without_vars},
     solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver},
-    ty::{Arg, Const, Doubt, Goal, OpaqueId, StdId, TraitKey, TraitRef, Ty, TypeKey},
+    ty::{Arg, Const, Doubt, Goal, OpaqueId, PackageId, StdId, TraitKey, TraitRef, Ty, TypeKey},
 };
 use crate::{
     error::SynParserError,
@@ -165,7 +165,7 @@ impl<'a> Impls<'a> {
                 lives: Lives::NONE,
             };
             let ty = Ty::Item(TypeKey::Own(id), Vec::new());
-            running.doubt(self.hidden_impl((&ty, &of_trait), &Numbers::new()));
+            running.doubt(self.unread_impls((&ty, &of_trait), &Numbers::new()));
         }
     }
 
@@ -193,11 +193,13 @@ impl<'a> Impls<'a> {
             args: Vec::new(),
             lives: Lives::NONE,
         };
+        let mut has_one = false;
         for def in self.of_trait(&of_trait.key, &ty) {
             if !matches!(def.key, ImplKey::Std(_)) {
                 continue;
             }
             if let Some((_, asks)) = solver.fit(def, &ty, &of_trait)? {
+                has_one = true;
                 // `io::Error` and `Waker` hold their value behind a pointer that does not say what it is.
                 let mut is_pointer = |part: &Ty| match part {
                     Ty::Pointer(..) => true,
@@ -216,6 +218,10 @@ impl<'a> Impls<'a> {
                     Arg::Const(_) => None,
                 }));
             }
+        }
+        // As in `own_drop`. Only the package of the type can have it, so of a `Box<Lamp>` it is not asked.
+        if !has_one && id.package != PackageId::STD {
+            running.doubt(self.unread_impls((&ty, &of_trait), &Numbers::new()));
         }
         if !of.is_union {
             next.extend(parts);

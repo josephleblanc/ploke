@@ -2,7 +2,13 @@
 
 use std::path::Path;
 
-use super::{super::PackageRecords, *};
+use super::{
+    super::{
+        super::{ask, operation, ty},
+        PackageRecords,
+    },
+    *,
+};
 use crate::parser::{KnownPackages, Unrecorded};
 
 const BASE: &str = "
@@ -18,7 +24,10 @@ const BASE: &str = "
     }
     mod off;
     mod inner { pub struct Hidden; }
-    pub fn hidden() -> inner::Hidden { loop {} }";
+    pub fn hidden() -> inner::Hidden { loop {} }
+    pub struct Bare(*const u8);
+    pub struct Of<T>(T);
+    impl core::ops::Index<u8> for Wire { type Output = u8; fn index(&self, _: u8) -> &u8 { &1 } }";
 const MIDDLE: &str = "
     pub use lights::Lamp as Light;
     pub use lights::parts::*;
@@ -36,6 +45,8 @@ const NOISY: &str = "
     macro_rules! quiet { () => {} }
     absent::make!();
     pub struct Loud;
+    pub struct Raw(*const u8);
+    pub trait Hum {}
     impl Loud { #[gone::swap] pub fn own(&self) -> u8 { 1 } }
     #[gone::swap] pub trait Dim: Clone { type Out: Clone; fn dim(&self) -> u8 { 1 } }
     #[gone::swap] pub type Same = Loud;";
@@ -324,5 +335,231 @@ fn a_package_below_its_own_tests_is_open() {
         assert_eq!(answer_of(impls, "held"), Err(expected.to_string()));
         assert_eq!(answer_of(impls, "shown"), Err(expected.to_string()));
         assert_eq!(answer_of(impls, "other"), Ok(false));
+    });
+}
+
+/// Asks each `Type: Trait` of `asked`, in a package that has `library` besides.
+fn answers_in(library: &str, asked: &[&str]) -> Vec<(String, Result<bool, String>)> {
+    let asks = asked.iter().enumerate();
+    let asks = asks.map(|(at, goal)| format!("fn goal{at}() where {goal} {{}}\n"));
+    let library = format!("{library}\n{}", asks.collect::<String>());
+    let mut found = Vec::new();
+    with_packages(&library, &[], |impls, _| {
+        let answers = asked.iter().enumerate();
+        let answers =
+            answers.map(|(at, goal)| (goal.to_string(), answer_of(impls, &format!("goal{at}"))));
+        found = answers.collect();
+    });
+    found
+}
+
+#[track_caller]
+fn check_answers(library: &str, asked: &[(&str, Result<bool, &str>)]) {
+    let goals: Vec<_> = asked.iter().map(|(goal, _)| *goal).collect();
+    let expected = asked.iter().map(|(goal, answer)| {
+        let answer = answer.map_err(str::to_string);
+        (goal.to_string(), answer)
+    });
+    assert_eq!(answers_in(library, &goals), expected.collect::<Vec<_>>());
+}
+
+/// An impl can be in the package of a type in its header, and `&`, `Box` and `Pin` count as what is in them. Of a `Box` that
+/// is its first argument, and not the allocator (`OrphanChecker::visit_ty` in `rustc_next_trait_solver/src/coherence.rs`).
+#[test]
+fn an_unread_impl_of_our_package_can_be_for_a_box_of_our_type() {
+    let library = "
+        use std::ops::Index;
+        absent::make!();
+        pub struct Lamp;
+        pub trait Shape {}";
+    let open = Err("macro call");
+    let asked = [
+        ("Lamp: Index<u8>", open),
+        ("&'static Lamp: Index<u8>", open),
+        ("Box<Lamp>: Index<u8>", open),
+        ("&'static Box<&'static Lamp>: Index<u8>", open),
+        ("Box<dyn Shape>: Index<u8>", open),
+        ("u8: Index<Box<Lamp>>", open),
+        ("Vec<Lamp>: Index<u8>", Ok(false)),
+        ("Box<Vec<Lamp>>: Index<u8>", Ok(false)),
+        ("Box<u8>: Index<u8>", Ok(false)),
+        ("Box<u8, Lamp>: Index<u8>", Ok(false)),
+    ];
+    check_answers(library, &asked);
+}
+
+/// A derive on a type can write an impl for a `Box` of it too.
+#[test]
+fn a_derive_that_nobody_read_can_write_an_impl_for_a_box_of_the_type() {
+    let library = "
+        use std::ops::Index;
+        #[derive(gone::Make)] pub struct Lamp;
+        pub struct Desk;";
+    let open = Err("macro call");
+    let asked = [
+        ("Lamp: Index<u8>", open),
+        ("Box<Lamp>: Index<u8>", open),
+        ("u8: Index<Lamp>", open),
+        ("Vec<Lamp>: Index<u8>", Ok(false)),
+        ("Box<Desk>: Index<u8>", Ok(false)),
+    ];
+    check_answers(library, &asked);
+}
+
+/// The same question for a type of another package: is there something unread in a package that can have the impl?
+#[test]
+fn an_unread_impl_of_another_package_can_be_for_its_type() {
+    let library = "use std::ops::Index; pub struct Mine;";
+    let open = Err("macro call absent::make! in noisy");
+    let of_still = Err("macro call absent::make! in still");
+    let asked = [
+        ("noisy::Loud: Index<u8>", open),
+        ("Box<noisy::Loud>: Index<u8>", open),
+        ("u8: Index<noisy::Loud>", open),
+        ("dyn noisy::Hum: Index<u8>", open),
+        ("Vec<noisy::Loud>: Index<u8>", Ok(false)),
+        // `Of` is in `base`, which has no such impl, and `noisy` may not write one.
+        ("base::Of<noisy::Loud>: base::Glow", Ok(false)),
+        // `still` cannot name `Mine`, and an impl for each type may only be in the package of the trait. `noisy` depends on
+        // `gone`, and nobody knows on what that depends.
+        ("Mine: Index<still::Calm>", Ok(false)),
+        ("Mine: Index<noisy::Loud>", open),
+        ("still::Calm: Index<Mine>", of_still),
+        ("noisy::Loud: Index<Mine>", open),
+        ("base::Bare: Index<u8>", Ok(false)),
+    ];
+    check_answers(library, &asked);
+}
+
+/// Whether a type of another package is `Send` can be said by an unread impl beside it. Only the package of the type can have
+/// one, and only for the type itself, not for `dyn` or what is around it (E0117, E0321).
+#[test]
+fn an_unread_impl_beside_a_type_can_say_whether_it_is_send() {
+    let library = "
+        use std::ops::Index;
+        absent::make!();
+        pub trait Shape {}
+        pub struct Raw(*const u8);
+        pub struct Held(noisy::Raw);
+        pub struct Sent(*const u8);
+        unsafe impl Send for Sent {}";
+    let ours = Err("macro call");
+    let theirs = Err("macro call absent::make! in noisy");
+    let asked = [
+        ("noisy::Raw: Send", theirs),
+        ("Option<noisy::Raw>: Send", theirs),
+        ("(noisy::Raw, u8): Send", theirs),
+        ("base::Bare: Send", Ok(false)),
+        ("base::Lamp: Send", Ok(true)),
+        ("Raw: Send", ours),
+        ("dyn Shape: Send", Ok(false)),
+        ("*const Raw: Send", Ok(false)),
+        ("Sent: Send", Ok(true)),
+        // What is around the type is asked by its parts, and here these are known.
+        ("(Sent, Sent): Send", Ok(true)),
+        ("Option<Sent>: Send", Ok(true)),
+    ];
+    check_answers(library, &asked);
+    let library = "pub struct Held(noisy::Raw); pub struct Bare(base::Bare);";
+    let asked = [("Held: Send", theirs), ("Bare: Send", Ok(false))];
+    check_answers(library, &asked);
+}
+
+/// `Drop` can be in the package of the type only (E0117), and may not have been read.
+#[test]
+fn an_unread_drop_of_another_package_is_a_gap() {
+    let types = ["noisy::Loud", "base::Lamp", "Option<noisy::Loud>"];
+    with_packages("", &types, |impls, types| {
+        let own = impls.functions.values().find(|node| node.name == "ask0");
+        let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+        let site = site.expect("a site");
+        let gaps = types.iter().map(|ty| {
+            let found = impls.drops(&site, ty).expect("an answer");
+            let gaps = match &found {
+                Answer::All(_) => &[][..],
+                Answer::AtLeast(some) => some.gaps(),
+            };
+            gaps.iter().map(|gap| impls.reason(gap)).collect::<Vec<_>>()
+        });
+        let of_noisy = vec!["macro call absent::make! in noisy".to_string()];
+        assert_eq!(
+            gaps.collect::<Vec<_>>(),
+            [of_noisy.clone(), vec![], of_noisy]
+        );
+    });
+}
+
+/// What `T` is by the question that the function `goal` asks, and else why nobody knows. The site is that of `empty`, which has
+/// no bounds.
+fn value_in(impls: &Impls<'_>) -> Result<String, String> {
+    let own = impls.functions.values().find(|node| node.name == "goal");
+    let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+    let site = site.expect("a site");
+    let is_param = |leaf: ty::Leaf<'_>| match leaf {
+        ty::Leaf::Param(_) => Some(Arg::Type(Ty::Var(0))),
+        _ => None,
+    };
+    let goal = site.known().last().expect("the goal").replace(&is_param);
+    let own = impls.functions.values().find(|node| node.name == "empty");
+    let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+    let reply = impls.ask(&site.expect("a site"), &goal, &[ask::VarKind::Any]);
+    let reply = reply.expect("an answer");
+    match &reply.values[..] {
+        [Some(Arg::Type(value))] => Ok(impls.text(value)),
+        _ => Err(match &reply.holds {
+            ask::Holds::Maybe { doubts, .. } => {
+                let doubts = doubts.iter().map(|doubt| impls.reason(doubt));
+                doubts.collect::<Vec<_>>().join(", ")
+            }
+            _ => "no value".to_string(),
+        }),
+    }
+}
+
+/// The only impl that is known gives an unknown its value only if no other one can be hidden.
+#[test]
+fn an_unknown_in_a_box_gets_no_value_beside_an_unread_impl() {
+    let library = "
+        use std::ops::Index;
+        fn empty() {}
+        pub struct Lamp;
+        impl Index<u8> for Box<Lamp> { type Output = u8; fn index(&self, _: u8) -> &u8 { &1 } }
+        fn goal<T>() where Box<T>: Index<u8> {}";
+    with_types("2021", library, &[], |impls, _| {
+        assert_eq!(value_in(impls).as_deref(), Ok("Lamp"));
+    });
+    let library = format!("{library} absent::make!();");
+    with_types("2021", &library, &[], |impls, _| {
+        assert_eq!(value_in(impls), Err("macro call".to_string()));
+    });
+}
+
+/// `*x` of a `Box` is part of the language, whatever its allocator is, and calls nothing.
+#[test]
+fn a_box_with_its_allocator_is_opened_by_the_language() {
+    let library = "absent::make!(); pub struct Lamp;";
+    with_packages(library, &["Box<Lamp>", "Lamp"], |impls, types| {
+        let own = impls.functions.values().find(|node| node.name == "ask0");
+        let site = impls.site(CodeOwner::Function(own.expect("a function").id));
+        let site = site.expect("a site");
+        for is_written in [false, true] {
+            let deref = operation::Operation::Deref { is_written };
+            let found = impls.operation(&site, &types[0], deref).expect("an answer");
+            assert_eq!(found.runs, Answer::All(Vec::new()));
+            assert_eq!(found.ty, Answer::All(types[1].clone()));
+        }
+    });
+}
+
+/// Another package can have an impl with a type of its own where the unknown stands, if it can name what stands before that.
+#[test]
+fn an_unknown_argument_gets_no_value_beside_an_unread_impl_of_another_package() {
+    let library = "
+        use std::ops::Index;
+        fn empty() {}
+        fn goal<T>() where base::Wire: Index<T> {}";
+    with_packages(library, &[], |impls, _| {
+        let of_noisy = "macro call absent::make! in noisy";
+        assert_eq!(value_in(impls), Err(of_noisy.to_string()));
     });
 }

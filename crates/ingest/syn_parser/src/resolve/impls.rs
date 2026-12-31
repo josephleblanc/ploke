@@ -92,6 +92,7 @@ pub use ask::{Holds, Reply, VarKind};
 pub use given::StdCall;
 use in_code::InCode;
 pub use in_code::Within;
+use known::Head;
 #[cfg(test)]
 pub(in crate::resolve) use known::tests::whole::WHOLE;
 pub use known::{
@@ -1211,7 +1212,7 @@ impl<'a> Impls<'a> {
         types.collect()
     }
 
-    /// Why this package can have any impl that has no node. [`Self::hidden_impl`] has those with a header besides.
+    /// Why this package can have any impl that has no node. [`Self::unread_impls`] has those with a header besides.
     fn hidden_in(&self, package: usize) -> Option<Doubt> {
         let call = self.macro_in(package);
         call.or_else(|| self.in_code.unread_in(package))
@@ -1334,31 +1335,80 @@ impl<'a> Impls<'a> {
         Ok(all)
     }
 
-    /// Why there can be an impl of `of_trait` for `ty` that has no node. Rust allows one only in the package of the trait or
-    /// of a type in the header. `Vec<Lamp>` is not such a type.
-    fn hidden_impl(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Option<Doubt> {
-        let is_function = self.links.known.is_function_trait(&of_trait.key);
+    /// The types in the header of an impl of `of_trait` for `ty` that Rust asks whose they are, in its order: `ty`, and then the
+    /// arguments of the trait. `&`, `Box` and `Pin` count as what is in them.
+    fn header_of<'t>(&self, ty: &'t Ty, of_trait: &'t TraitRef) -> Vec<&'t Ty> {
+        let known = self.links.known;
+        if let TraitKey::Std(id) = of_trait.key
+            && known.trait_of(id).is_auto
+        {
+            // Of an auto trait of another package, only for a struct, enum or union itself (E0117, E0321).
+            let is_nominal = matches!(ty, Ty::Item(..));
+            return is_nominal.then_some(ty).into_iter().collect();
+        }
+        // Only `std` can have an impl of `Fn`.
+        let is_function = known.is_function_trait(&of_trait.key);
         let args = of_trait.args.iter().filter_map(|arg| match arg {
             Arg::Type(ty) if !is_function => Some(ty),
             _ => None,
         });
-        let of_part = |part: &Ty| match self.without_wrappers(part) {
-            part @ (Ty::Item(TypeKey::Own(_), _) | Ty::Object(_)) => self.packages_with(part),
-            Ty::Var(var) if !numbers.contains_key(var) => self.packages().collect(),
+        let parts = std::iter::once(ty).chain(args);
+        parts.map(|part| self.without_wrappers(part)).collect()
+    }
+
+    /// Why there can be an impl of `of_trait` for `ty` that nobody has read. Rust allows one only in the package of the trait
+    /// or of a type in the header (`orphan_check_trait_ref` in `rustc_next_trait_solver/src/coherence.rs`). `Vec<Lamp>` is
+    /// not a type of ours.
+    fn unread_impls(&self, (ty, of_trait): (&Ty, &TraitRef), numbers: &Numbers) -> Vec<Doubt> {
+        let known = self.links.known;
+        let mut packages: Vec<usize> = match of_trait.key {
+            TraitKey::Own(id) => self.packages_of(id.into()).collect(),
             _ => Vec::new(),
         };
-        let of_key = match of_trait.key {
-            TraitKey::Own(id) => self.packages_of(id.into()),
-            _ => 0..0,
-        };
-        let parts = std::iter::once(ty).chain(args).flat_map(of_part);
-        let packages: Vec<_> = of_key.chain(parts).collect();
-        if packages.is_empty() {
-            return None;
+        let mut on_types = Vec::new();
+        let mut heads = Vec::new();
+        for part in self.header_of(ty, of_trait) {
+            heads.push(match part {
+                Ty::Item(TypeKey::Own(id), _) => {
+                    packages.extend(self.packages_with(part));
+                    on_types.extend(self.macros_on(*id).map(Doubt::Macro));
+                    Head::Own
+                }
+                Ty::Item(TypeKey::Std(id), _) => Head::Type(*id),
+                Ty::Object(goals) => {
+                    packages.extend(self.packages_with(part));
+                    let mut others = goals.iter().filter_map(|goal| match goal {
+                        Goal::Has(_, of) => match of.key {
+                            TraitKey::Std(id) if id.package != ty::PackageId::STD => Some(id),
+                            _ => None,
+                        },
+                        _ => None,
+                    });
+                    match (own_traits(goals).next(), others.next()) {
+                        (Some(_), _) => Head::Own,
+                        (None, Some(id)) => Head::Trait(id),
+                        (None, None) => Head::Language,
+                    }
+                }
+                Ty::Var(var) if !numbers.contains_key(var) => {
+                    packages.extend(self.packages());
+                    Head::Any
+                }
+                _ => Head::Language,
+            });
         }
-        let mut packages = packages.into_iter();
-        let hidden = packages.find_map(|package| self.hidden_in(package));
-        hidden.or_else(|| self.impl_in_code(ty, of_trait))
+        let mut doubts = Vec::new();
+        if !packages.is_empty() {
+            let mut packages = packages.into_iter();
+            let hidden = packages.find_map(|package| self.hidden_in(package));
+            doubts.extend(hidden.or_else(|| self.impl_in_code(ty, of_trait)));
+        }
+        doubts.extend(on_types);
+        if let TraitKey::Std(id) = of_trait.key {
+            let unread = known.unread_for(id, &heads).into_iter();
+            doubts.extend(unread.map(Doubt::Unread));
+        }
+        doubts.into_iter().unique().collect()
     }
 
     /// Why there can be an impl of `of_trait` for `ty` that is not known.
@@ -1425,22 +1475,6 @@ impl<'a> Impls<'a> {
         {
             add(Doubt::Partial(of.shown()));
         }
-        // An impl is in the package of its trait or in that of a type in the header, which can only name what is below it.
-        if let TraitKey::Std(id) = of_trait.key {
-            let known = self.links.known;
-            known.unread_beside(id).map(Doubt::Unread).map(&mut add);
-            for part in std::iter::once(ty).chain(args.clone()) {
-                part.any(&mut |part| {
-                    if let Ty::Item(TypeKey::Std(of), _) = part
-                        && of.package != id.package
-                        && known.can_name(*of, id)
-                    {
-                        known.unread_on(*of).map(Doubt::Unread).map(&mut add);
-                    }
-                    false
-                });
-            }
-        }
         let mut has_own = is_own_trait;
         let mut others = Vec::new();
         if let TraitKey::Std(id) = of_trait.key {
@@ -1487,16 +1521,14 @@ impl<'a> Impls<'a> {
                 });
             }
         }
-        self.hidden_impl((ty, of_trait), numbers)
-            .into_iter()
-            .for_each(&mut add);
-        if let Ty::Item(TypeKey::Own(id), _) = ty {
-            self.macros_on(*id).map(Doubt::Macro).for_each(add);
-        }
+        let unread = self.unread_impls((ty, of_trait), numbers);
+        unread.into_iter().for_each(add);
         doubts
     }
 
-    /// What is behind `&` and `Box`, which count as their inside where Rust asks whose type it is.
+    /// What is behind `&`, `Box` and `Pin`, which count as their inside where Rust asks whose type it is. Of a `Box` that is
+    /// its first argument, and not its allocator. These two are the types of `std` with `#[fundamental]` that stable Rust
+    /// can name.
     fn without_wrappers<'t>(&self, ty: &'t Ty) -> &'t Ty {
         match ty {
             Ty::Reference(_, inner) => self.without_wrappers(inner),
@@ -1506,8 +1538,8 @@ impl<'a> Impls<'a> {
                     "boxed::Box" | "pin::Pin"
                 ) =>
             {
-                match &args[..] {
-                    [Arg::Type(inner)] => self.without_wrappers(inner),
+                match args.first() {
+                    Some(Arg::Type(inner)) => self.without_wrappers(inner),
                     _ => ty,
                 }
             }

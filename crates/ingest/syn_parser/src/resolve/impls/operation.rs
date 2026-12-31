@@ -532,7 +532,7 @@ impl<'a> Impls<'a> {
         let inner = match of {
             Ty::Reference(_, inner) | Ty::Pointer(_, inner) => Some(&**inner),
             of => match self.of_std(of) {
-                Some(("boxed::Box", [Arg::Type(inner)])) => Some(inner),
+                Some(("boxed::Box", [Arg::Type(inner), ..])) => Some(inner),
                 _ => None,
             },
         };

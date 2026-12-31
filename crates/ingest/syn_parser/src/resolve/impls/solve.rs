@@ -1276,8 +1276,8 @@ impl<'s, 'a> Solver<'s, 'a> {
         };
         // An unknown gets no value from the one impl that is known if another can fit too.
         if chosen.is_some() && is_open {
-            let hidden = self.impls.hidden_impl((ty, of_trait), &self.numbers);
-            if hidden.is_some() {
+            let hidden = self.impls.unread_impls((ty, of_trait), &self.numbers);
+            if !hidden.is_empty() {
                 add_doubts(&mut doubts, hidden);
                 return Ok(Choice::Maybe(doubts));
             }
@@ -1592,17 +1592,12 @@ impl<'s, 'a> Solver<'s, 'a> {
         if !doubts.is_empty() {
             return Ok(Choice::Maybe(doubts));
         }
-        if let Some(doubt) = impls.hidden_impl((ty, of_trait), &self.numbers) {
-            return Ok(Choice::Maybe(vec![doubt]));
+        let unread = impls.unread_impls((ty, of_trait), &self.numbers);
+        if !unread.is_empty() {
+            return Ok(Choice::Maybe(unread));
         }
         let parts = match ty {
-            Ty::Item(TypeKey::Own(id), args) => {
-                let unread: Vec<_> = impls.macros_on(*id).map(Doubt::Macro).collect();
-                if !unread.is_empty() {
-                    return Ok(Choice::Maybe(unread));
-                }
-                impls.parts_of(*id, args)?
-            }
+            Ty::Item(TypeKey::Own(id), args) => impls.parts_of(*id, args)?,
             Ty::Item(TypeKey::Std(id), args) => match impls.links.known.type_of(*id) {
                 // It has no field, but counts as one of its parameter.
                 of if of.std_path() == "marker::PhantomData" => {
