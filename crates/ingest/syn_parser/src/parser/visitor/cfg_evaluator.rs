@@ -114,6 +114,10 @@ impl ActiveCfg {
         cfg.as_ref().serialize(out)
     }
 
+    pub(crate) fn has_tests(&self) -> bool {
+        self.has_tests
+    }
+
     /// Whether the feature is on, in a normal or in a test build.
     pub fn has_feature(&self, name: &str, test: bool) -> bool {
         let features = match test {
@@ -153,6 +157,11 @@ impl ActiveCfg {
     /// `Some` in a package of the standard library.
     pub(in crate::parser) fn std(&self) -> Option<&StdCfg> {
         self.std.as_ref()
+    }
+
+    /// Whether it is that of a package that another one depends on.
+    pub(super) fn is_dependency(&self) -> bool {
+        !self.has_tests
     }
 
     pub(in crate::parser) fn is_std(&self) -> bool {
@@ -301,6 +310,28 @@ impl ActiveCfg {
     /// If a condition is malformed. `supported_syntax` rejects those before items are visited.
     pub fn includes_without_tests<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
         self.includes_when(conditions, false)
+    }
+
+    /// Whether others that use the package get an item with these `cfg` conditions. They never get its tests, but their
+    /// own tests can ask for more features.
+    ///
+    /// # Panics
+    /// As [`Self::includes`].
+    pub(crate) fn is_for_others<S: AsRef<str>>(&self, conditions: &[S]) -> bool {
+        if self.std.is_some() {
+            return self.includes_without_tests(conditions);
+        }
+        let holds = |text: &S, in_tests: bool| {
+            let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
+            let holds = condition.eval(|predicate| match predicate {
+                Predicate::Test => Some(false),
+                other => self.holds(other, in_tests, Some(false)),
+            });
+            holds == Some(true)
+        };
+        [false, true]
+            .iter()
+            .any(|in_tests| conditions.iter().all(|text| holds(text, *in_tests)))
     }
 
     /// The builds that have an item with these `cfg` conditions.
@@ -473,6 +504,29 @@ fn enabled_features(
         }
     }
     enabled
+}
+
+impl ActiveCfg {
+    /// Whether a normal build has the optional dependency `key`, or one for tests. As in Cargo, only a feature brings it.
+    pub(crate) fn turns_on(
+        &self,
+        table: &Features,
+        dependencies: &Dependencies,
+        key: &str,
+        test: bool,
+    ) -> bool {
+        let is_on = |name: &str| self.has_feature(name, test);
+        if has_implicit_feature(table, dependencies, key) && is_on(key) {
+            return true;
+        }
+        let enabled = table.iter().filter(|(name, _)| is_on(name));
+        let mut entries = enabled.flat_map(|(_, entries)| entries);
+        // `key?/feature` brings nothing.
+        entries.any(|entry| match entry.split_once('/') {
+            Some((name, _)) => name == key,
+            None => entry.strip_prefix("dep:") == Some(key),
+        })
+    }
 }
 
 /// Those in the table, and the optional dependencies that are features.

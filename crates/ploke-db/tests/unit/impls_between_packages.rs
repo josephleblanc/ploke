@@ -180,6 +180,7 @@ fn impls_of_other_members_count() {
                 let declared = match method.declared {
                     Declared::Here(_) => "here",
                     Declared::Outside(_) => "std",
+                    Declared::Unnamed(_) => "a trait without a path",
                 };
                 format!("{home}, {declared}")
             }

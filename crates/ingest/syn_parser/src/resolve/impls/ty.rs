@@ -1,13 +1,39 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
-use super::{in_code::Within, known::StdItem};
+use super::{in_code::Within, known::StdItem, lives::Lives, lower::IfThere};
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
 
-/// An item of the standard library that ploke knows, by its place in [`super::known`].
+/// A package of which ploke has a record. The number holds for one run only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct StdId(pub(super) u32);
+pub struct PackageId(pub(super) u16);
+
+impl PackageId {
+    pub(super) const STD: Self = Self(0);
+}
+
+/// Something in the record of a package: a type, a trait, an impl, a parameter and so on, by its place among these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct StdId {
+    pub(super) package: PackageId,
+    number: u32,
+}
+
+impl StdId {
+    pub(super) fn new(package: PackageId, at: usize) -> Self {
+        let number = u32::try_from(at).expect("a record is small");
+        Self { package, number }
+    }
+
+    pub(super) fn std(at: usize) -> Self {
+        Self::new(PackageId::STD, at)
+    }
+
+    pub(super) fn at(self) -> usize {
+        self.number as usize
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TypeKey {
@@ -19,19 +45,35 @@ pub enum TypeKey {
 pub enum TraitKey {
     Own(TraitNodeId),
     Std(StdId),
-    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait.
+    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait. It has at least one name.
     Outside {
-        /// Where it is written, if it has no path. The same path is the same trait in each place.
-        id: Option<AnyTypeId>,
         path: Vec<String>,
     },
+    /// Any trait: what is written here has no end that is known, or several. The record of `std` does not keep the place.
+    Unnamed(Option<AnyTypeId>),
+}
+
+impl TraitKey {
+    /// Whether nobody here has read what the trait declares.
+    pub fn is_unread(&self) -> bool {
+        matches!(self, Self::Outside { .. } | Self::Unnamed(_))
+    }
+
+    /// The question whether such a trait has a method, by its name in the place that asks.
+    pub(super) fn has_method(&self) -> Option<Doubt> {
+        match self {
+            Self::Outside { path } => Some(Doubt::Names(path.clone())),
+            Self::Unnamed(id) => Some(Doubt::Unnamed(*id)),
+            Self::Own(_) | Self::Std(_) => None,
+        }
+    }
 }
 
 /// A parameter as the item that declares it sees it: some type that nobody knows.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ParamKey {
     Own(GenericParamNodeId),
-    Std(u32),
+    Std(StdId),
     /// `Self` in this trait.
     SelfOf(Box<TraitKey>),
     /// The type behind `dyn Shape`, in the bounds of [`Ty::Object`].
@@ -39,7 +81,7 @@ pub enum ParamKey {
 }
 
 /// A type with its names looked up and its aliases replaced. Lifetimes are left out: rustc does not look at them either when
-/// it chooses an impl.
+/// it chooses an impl, but for what [`Lives`] keeps.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Ty {
     /// A struct, enum or union, with an argument for each parameter but the lifetimes.
@@ -64,6 +106,8 @@ pub enum Ty {
         is_unsafe: bool,
         is_variadic: bool,
         abi: Option<String>,
+        /// What it takes for every lifetime.
+        lives: Lives,
     },
     Never,
     /// `dyn Shape + Send`. The bounds are about [`ParamKey::Object`].
@@ -84,8 +128,12 @@ pub enum OpenId {
     Written(AnyTypeId),
     /// The hole with this number in the types of one body. The body has its cause.
     Code(u32),
+    /// One of those in a record, which has the cause. Each place has a number of its own.
+    Std(StdId),
     /// Words in the code of a body whose type is not read, such as `fn(u8)`.
     Unread,
+    /// What an item says that this attribute macro gets.
+    Macro(MacroCallNodeId),
 }
 
 impl From<AnyTypeId> for OpenId {
@@ -102,7 +150,7 @@ pub enum OpaqueId {
     /// What an `async fn` gives before `.await`.
     Async(AnyNodeId),
     /// `impl Shape` in the standard library.
-    Std(u32),
+    Std(StdId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -117,6 +165,8 @@ pub struct TraitRef {
     pub key: TraitKey,
     /// Without lifetimes, and without the type that has the trait.
     pub args: Vec<Arg>,
+    /// Of the bound that this is from.
+    pub(super) lives: Lives,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -165,6 +215,8 @@ pub enum Doubt {
     UnknownRelease,
     /// This macro call is not expanded, and can make an impl.
     Macro(MacroCallNodeId),
+    /// Another package can have an impl for a reason like this one: `macro call absent! in library`.
+    Unread(String),
     /// This decides it, and is about a type that is still looked for.
     If(Box<Goal>),
     /// Several impls fit, as the question leaves open what decides between them.
@@ -173,6 +225,8 @@ pub enum Doubt {
     Hidden(OpaqueId),
     /// Whether this name from another package is a trait with such a method.
     Names(Vec<String>),
+    /// Whether the trait that is written here has such a method. Which one it is, is not known. See [`TraitKey::Unnamed`].
+    Unnamed(Option<AnyTypeId>),
     /// An impl or trait inside of code has an item of this name.
     Local(String),
     /// An impl can be there, and has no node.
@@ -186,6 +240,8 @@ pub enum Doubt {
     Signature(StdItem),
     /// The question leads to the same one about another type that is still looked for.
     Circle,
+    /// Whether it holds for every lifetime, as `F: Fn(&u8)` asks. The types here have none.
+    Lifetimes,
     /// Everything is known, and there is no such method or field. The code compiles, so ploke has a fault here, or was asked
     /// about the wrong type.
     NothingFits,
@@ -236,6 +292,27 @@ impl Ty {
         }
     }
 
+    pub(super) fn has_lives(&self) -> bool {
+        self.count_with_lives() > 0
+    }
+
+    /// How many types in it can have a lifetime.
+    pub(super) fn count_with_lives(&self) -> usize {
+        let mut count = 0;
+        self.any(&mut |ty| {
+            count += usize::from(matches!(
+                ty,
+                Ty::Item(..)
+                    | Ty::Outside { .. }
+                    | Ty::Reference(..)
+                    | Ty::Object(_)
+                    | Ty::Opaque(..)
+            ));
+            false
+        });
+        count
+    }
+
     /// The number of types in it, with itself.
     pub(super) fn size(&self) -> usize {
         let mut count = 0;
@@ -249,6 +326,9 @@ impl Ty {
     pub(super) fn has(self, of_trait: TraitRef) -> Goal {
         Goal::Has(self, of_trait)
     }
+
+    /// What nobody has read. `Ty::Open(None)` is a `_`: the code around says what it is.
+    pub const UNREAD: Ty = Ty::Open(Some(OpenId::Unread));
 
     /// The type with `put` in place of its parameters and unknowns. What is put in is not looked at again.
     pub(super) fn replace(&self, put: PutIn<'_>) -> Ty {
@@ -306,13 +386,28 @@ impl Ty {
                 is_unsafe,
                 is_variadic,
                 abi,
-            } => Ty::Function {
-                parameters: types(parameters),
-                output: boxed(output),
-                is_unsafe: *is_unsafe,
-                is_variadic: *is_variadic,
-                abi: abi.clone(),
-            },
+                lives,
+            } => {
+                let parameters_now: Vec<Ty> = types(parameters);
+                let output_now = boxed(output);
+                let count = |parts: &[Ty], last: &Ty| {
+                    let parts = parts.iter().chain([last]);
+                    parts.map(Ty::count_with_lives).sum::<usize>()
+                };
+                // `fn(T)` with `&'a u8` for `T`: a lifetime of somebody else.
+                let has_more = count(&parameters_now, &output_now) > count(parameters, output);
+                Ty::Function {
+                    parameters: parameters_now,
+                    output: output_now,
+                    is_unsafe: *is_unsafe,
+                    is_variadic: *is_variadic,
+                    abi: abi.clone(),
+                    lives: match has_more {
+                        true => lives.with_other(),
+                        false => *lives,
+                    },
+                }
+            }
             Ty::Object(bounds) => Ty::Object(goals(bounds)),
             Ty::Opaque(id, bounds) => Ty::Opaque(*id, goals(bounds)),
             Ty::Assoc(of) => Ty::Assoc(Box::new(of.rebuild(parts))),
@@ -351,11 +446,30 @@ impl Ty {
         }
     }
 
-    /// The type with `hole` in place of each hole without a cause.
+    /// The type with `hole` in place of each hole without a cause. `<_ as Shape>::Unit` can be any type, so it is a hole too.
     pub fn with_holes(&self, hole: Ty) -> Ty {
-        match self {
-            Ty::Open(None) => hole,
+        let filled = match self {
+            Ty::Open(None) => return hole,
             ty => ty.each(&|part| part.with_holes(hole.clone())),
+        };
+        let mut inside = None;
+        if let Ty::Assoc(_) = &filled {
+            filled.any(&mut |part| {
+                if let Ty::Open(_) = part {
+                    inside.get_or_insert_with(|| part.clone());
+                }
+                inside.is_some()
+            });
+        }
+        inside.unwrap_or(filled)
+    }
+
+    /// The type without these items. It is open what stands where each is named.
+    pub(super) fn opened(&self, items: &[IfThere]) -> Ty {
+        let is_open = |own: &IfThere| matches!(self, Ty::Item(TypeKey::Own(id), _) if *id == own.0);
+        match items.iter().find(|own| is_open(own)) {
+            Some((_, place)) => Ty::Open(Some((*place).into())),
+            None => self.each(&|part| part.opened(items)),
         }
     }
 
@@ -497,14 +611,41 @@ impl TraitRef {
         Self {
             key,
             args: Vec::new(),
+            lives: Lives::NONE,
         }
     }
 
+    pub(super) fn any(&self, is: &mut dyn FnMut(&Ty) -> bool) -> bool {
+        self.args.iter().any(|arg| match arg {
+            Arg::Type(ty) => ty.any(is),
+            Arg::Const(_) => false,
+        })
+    }
+
+    pub(super) fn count_with_lives(&self) -> usize {
+        let types = self.args.iter().map(|arg| match arg {
+            Arg::Type(ty) => ty.count_with_lives(),
+            Arg::Const(_) => 0,
+        });
+        types.sum()
+    }
+
     fn rebuild(&self, parts: &Parts<'_>) -> TraitRef {
-        TraitRef {
+        self.with_args(parts.args(&self.args))
+    }
+
+    /// The same trait, where more is known of its arguments.
+    pub fn with_args(&self, args: Vec<Arg>) -> TraitRef {
+        let mut new = TraitRef {
             key: self.key.clone(),
-            args: parts.args(&self.args),
+            args,
+            lives: self.lives,
+        };
+        // `Fn(&T)` with `&'a u8` for `T`: a lifetime of somebody else.
+        if new.count_with_lives() > self.count_with_lives() {
+            new.lives = self.lives.with_other();
         }
+        new
     }
 
     pub(super) fn replace(&self, put: PutIn<'_>) -> TraitRef {

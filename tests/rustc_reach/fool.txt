@@ -1529,3 +1529,1302 @@ macro_rules! m { ($e:expr) => { 'a: { $e; if no() { break 'a; } } } }
 fn start() { let _s = 'a: { m!(if no() { break 'a "x"; }); &X }; }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== switched_off_same_method
+--- src/main.rs
+mod a_windows; mod on_unix; struct Cup; fn start() { Cup.take() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/a_windows.rs
+#![cfg(windows)]
+impl crate::Cup { pub fn take(&self) {} }
+--- src/on_unix.rs
+#![cfg(unix)]
+impl crate::Cup { pub fn take(&self) { crate::door() } }
+
+== switched_off_method_hides_a_trait
+--- src/main.rs
+mod extra; struct Cup; trait Fill { fn fill(&self); } impl Fill for Cup { fn fill(&self) { door() } } fn start() { Cup.fill() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/extra.rs
+#![cfg(windows)]
+impl crate::Cup { pub fn fill(&self) {} }
+
+== switched_off_module_of_one_name
+--- src/main.rs
+mod other { pub mod extra { pub fn go() { crate::door() } } } mod extra; use other::*; fn start() { extra::go() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- src/extra.rs
+#![cfg(windows)]
+pub fn go() {}
+== attribute_on_an_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } #[ext::swap(still, loud)] type L = still::L; fn start() { L::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_around_an_alias
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } #[ext::swap(still, loud)] mod m { pub type M = crate::still::L; } fn start() { m::M::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_const
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct Q<const N: usize>; impl Q<1> { fn go() {} } impl Q<2> { fn go() { door() } } #[ext::swap(1, 2)] const N: usize = 1; fn start() { Q::<N>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_length
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } impl Tr for [u8; 1] { fn go() {} } impl Tr for [u8; 2] { fn go() { door() } } #[ext::swap(1, 2)] const N: usize = 1; fn start() { <[u8; N] as Tr>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_around_a_const
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct Q<const N: usize>; impl Q<1> { fn go() {} } impl Q<2> { fn go() { door() } } #[ext::swap(1, 2)] mod m { pub const N: usize = 1; } fn start() { Q::<{ m::N }>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_static
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go(&self) {} } } mod loud { pub struct L; impl L { pub fn go(&self) { crate::door() } } } #[ext::swap(still, loud)] static T: still::L = still::L; fn start() { T.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_function
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go(&self) {} } } mod loud { pub struct L; impl L { pub fn go(&self) { crate::door() } } } #[ext::swap(still, loud)] fn make() -> still::L { still::L } fn start() { make().go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub trait Up { fn go() {} } } mod loud { pub trait Up { fn go() { crate::door() } } } struct S; impl still::Up for S {} impl loud::Up for S {} #[ext::swap(still, loud)] trait Sub: still::Up {} impl Sub for S {} fn start<X: Sub>() { X::go() } fn main() { start::<S>() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_an_impl
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } trait Tr { type Out; } struct S; #[ext::swap(still, loud)] impl Tr for S { type Out = still::L; } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_header
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct AA; struct BB; trait Tr { fn go() {} } impl Tr for BB {} #[ext::swap(AA, BB)] impl AA { fn go() { door() } } fn start() { BB::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_an_assoc_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } trait Tr { type Out; } struct S; impl Tr for S { #[ext::swap(still, loud)] type Out = still::L; } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_default_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } struct G<X>(X); #[ext::swap(still, loud)] struct D<X = still::L>(X); impl D<still::L> { fn go() {} } impl D<loud::L> { fn go() { door() } } fn start() { <D>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_around_an_impl
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub struct L; impl L { pub fn go() {} } } mod loud { pub struct L; impl L { pub fn go() { crate::door() } } } pub trait Tr { type Out; } struct S; #[ext::swap(still, loud)] mod m { impl crate::Tr for crate::S { type Out = crate::still::L; } } fn start() { <<S as Tr>::Out>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_method_that_hides_a_default
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go() {} fn other() {} } struct S; impl Tr for S { #[ext::swap(other, go)] fn other() { door() } } fn start() { S::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_method_that_hides_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } struct S; impl Tr for S { fn go() {} } impl S { #[ext::swap(other, go)] fn other() { door() } } fn start() { S::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_an_impl_that_hides_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } struct S; impl Tr for S { fn go() {} } #[ext::swap(other, go)] impl S { fn other() { door() } } fn start() { S::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_an_impl_for_another_type
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } struct AA; struct BB; impl Tr for BB { fn go() {} } #[ext::swap(AA, BB)] impl AA { fn go() { door() } } fn start() { BB::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_on_a_supertrait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+mod still { pub trait Up { fn go() {} } } mod loud { pub trait Up { fn go() { crate::door() } } } struct S; impl still::Up for S {} impl loud::Up for S {} #[ext::swap(still, loud)] trait Sub: still::Up {} impl Sub for S {} fn start<X: Sub>(_x: X) { X::go() } fn main() { start(S) }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== derive_on_a_type_that_hides_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } #[derive(ext::Add)] #[add("impl S { fn go() { crate::door() } }")] struct S; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+
+== attribute_on_a_type_that_hides_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } #[ext::add("impl S { fn go() { crate::door() } }")] struct S; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+
+== attribute_on_a_function_that_hides_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } struct S; #[ext::add("impl S { fn go() { crate::door() } }")] fn other() {} impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+
+== attribute_that_makes_a_drop
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct S; #[ext::add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] fn other() {} fn start() { let _own = S; } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+
+== derive_that_makes_a_drop
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct S; #[derive(ext::Add)] #[add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] struct Z; fn start() { let _own = S; } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+
+== derive_that_makes_its_drop
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+#[derive(ext::Add)] #[add("impl Drop for S { fn drop(&mut self) { crate::door() } }")] struct S; fn start() { let _own = S; } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+
+== derive_that_hides_a_trait_elsewhere
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { fn go(); } struct S; #[derive(ext::Add)] #[add("impl S { fn go() { crate::door() } }")] struct Z; impl Tr for S { fn go() {} } fn start() { S::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+#[proc_macro_derive(Add, attributes(add))] pub fn derive(item: TokenStream) -> TokenStream { text(&item.to_string()) }
+#[proc_macro] pub fn make(code: TokenStream) -> TokenStream { text(&code.to_string()) }
+
+== attribute_on_an_extern_crate
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app", "still_c", "loud_c"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+still_c = { path = "../still_c" }
+loud_c = { path = "../loud_c" }
+--- app/src/main.rs
+#![allow(dead_code)]
+#[ext::swap(still_c, loud_c)] extern crate still_c as c; fn start() { c::go() } fn main() { start() }
+--- still_c/Cargo.toml
+[package]
+name = "still_c"
+version = "0.1.0"
+edition = "2021"
+--- still_c/src/lib.rs
+pub fn go() {}
+--- loud_c/Cargo.toml
+[package]
+name = "loud_c"
+version = "0.1.0"
+edition = "2021"
+--- loud_c/src/lib.rs
+pub fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+== attribute_around_an_alias_of_the_library
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/lib.rs
+pub mod still { pub struct L; impl L { pub fn go() {} } } pub mod loud { pub struct L; impl L { pub fn go() { println!("DOOR"); let _ = std::process::Command::new("true"); } } } #[ext::swap(still, loud)] pub mod m { pub type M = crate::still::L; }
+--- app/src/main.rs
+fn start() { app::m::M::go() } fn main() { start() }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+
+
+== attribute_on_a_method_of_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(self) where Self: Sized { door() } } struct S; impl Tr for S {} impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_on_a_trait_that_gets_a_method
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+#[ext::swap(other, go)] trait Tr { fn other(self) where Self: Sized { door() } } struct S; impl Tr for S {} impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_on_a_const_of_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::add("fn go(self) where Self: Sized { crate::door() }")] const N: u8 = 1; } struct S; impl Tr for S {} impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_on_a_type_of_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::add("fn go(self) where Self: Sized { crate::door() }")] type N; } struct S; impl Tr for S { type N = u8; } impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_for_all
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(self) where Self: Sized { door() } } impl<T> Tr for T {} struct S; impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_of_a_bound
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(self) where Self: Sized { door() } } trait Far { fn go(&self) {} } struct S; impl Tr for S {} impl Far for S {} fn run<T: Tr + Far>(x: T) { x.go() } fn start() { run(S) } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_above_a_bound
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(self) where Self: Sized { door() } } trait Far { fn go(&self) {} } trait Low: Tr + Far {} struct S; impl Tr for S {} impl Far for S {} impl Low for S {} fn run<T: Low>(x: T) { x.go() } fn start() { run(S) } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_of_an_object
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(&self) { door() } } trait Low: Tr {} trait Far { fn go(&self) {} } impl<T: ?Sized> Far for T {} struct S; impl Tr for S {} impl Low for S {} fn run(x: &dyn Low) { x.go() } fn start() { run(&S) } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_of_a_box
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other(self: Box<Self>) { door() } } struct S; impl Tr for S {} impl S { fn go(&self) {} } fn start() { Box::new(S).go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_that_is_named
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(other, go)] fn other() { door() } } struct S; impl Tr for S {} fn start() { <S as Tr>::go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_that_takes_an_item_of_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+trait Tr { #[ext::swap(go, other)] fn go(&self) {} } struct L; impl L { fn go(&self) { door() } } struct S; impl Tr for S {} impl std::ops::Deref for S { type Target = L; fn deref(&self) -> &L { &L } } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_of_a_library
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app", "lib"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+lib = { path = "../lib" }
+--- app/src/main.rs
+#![allow(dead_code)]
+use lib::Tr; struct S; impl Tr for S { fn door() { door() } } impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- lib/Cargo.toml
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- lib/src/lib.rs
+pub trait Tr { fn door(); #[ext::swap(other, go)] fn other(self) where Self: Sized { Self::door() } }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_on_a_trait_of_a_library
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app", "lib"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+lib = { path = "../lib" }
+--- app/src/main.rs
+#![allow(dead_code)]
+use lib::Tr; struct S; impl Tr for S { fn door() { door() } } impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- lib/Cargo.toml
+[package]
+name = "lib"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- lib/src/lib.rs
+#[ext::swap(other, go)] pub trait Tr { fn door(); fn other(self) where Self: Sized { Self::door() } }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_a_trait_in_code
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct S; impl S { fn go(&self) {} } fn start() { trait Tr { #[ext::swap(other, go)] fn other(self) where Self: Sized { door() } } impl Tr for S {} S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_on_a_trait_in_code
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct S; impl S { fn go(&self) {} } fn start() { #[ext::swap(other, go)] trait Tr { fn other(self) where Self: Sized { door() } } impl Tr for S {} S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_that_moves_a_method_of_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+type Id<T> = T; trait Tr { #[ext::swap(Box, Id)] fn go(self: Box<Self>) where Self: Sized { door() } } struct S; impl Tr for S {} impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_on_a_trait_that_moves_a_method
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+type Id<T> = T; #[ext::swap(Box, Id)] trait Tr { fn go(self: Box<Self>) where Self: Sized { door() } } struct S; impl Tr for S {} impl S { fn go(&self) {} } fn start() { S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }
+
+== attribute_in_code_that_makes_a_trait
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["ext", "app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+ext = { path = "../ext" }
+--- app/src/main.rs
+#![allow(dead_code)]
+struct S; impl S { fn go(&self) {} } fn start() { #[ext::add("trait Tr { fn go(self) where Self: Sized { crate::door() } } impl Tr for S {}")] struct X; S.go() } fn main() { start() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- ext/Cargo.toml
+[package]
+name = "ext"
+version = "0.1.0"
+edition = "2021"
+[lib]
+proc-macro = true
+--- ext/src/lib.rs
+use proc_macro::TokenStream; #[proc_macro_attribute] pub fn swap(names: TokenStream, item: TokenStream) -> TokenStream { let names = names.to_string(); let (from, to) = names.split_once(" , ").or(names.split_once(", ")).unwrap(); item.to_string().replace(from, to).parse().unwrap() }
+fn text(code: &str) -> TokenStream { let (_, code) = code.split_once('"').unwrap(); code.rsplit_once('"').unwrap().0.parse().unwrap() }
+#[proc_macro_attribute] pub fn add(code: TokenStream, item: TokenStream) -> TokenStream { let mut all = text(&code.to_string()); all.extend(item); all }

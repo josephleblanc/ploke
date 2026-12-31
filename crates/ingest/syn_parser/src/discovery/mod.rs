@@ -128,6 +128,7 @@ pub(crate) fn discover(
             features,
             dependencies,
             dev_dependencies,
+            here,
             build_script,
         } = Tables::of(&manifest, package, crate_root_path)?;
         let packages = scan.packages_around(crate_root_path, &crate_name, &crate_version);
@@ -312,7 +313,7 @@ pub(crate) fn discover(
                 .map(|name| format!("test feature {name}"));
             normal.chain(tests)
         });
-        let mut texts = texts.chain(in_build);
+        let texts = texts.chain(in_build);
         let inputs_hash = inputs_hash.map(|hash| texts.fold(hash, |hash, text| hash.with(&text)));
 
         // --- Combine into CrateContext (Always created, might have empty files) ---
@@ -327,11 +328,14 @@ pub(crate) fn discover(
             targets: target_specs,
             same_root,
             features, // Add the parsed features
+            tables: here,
             library_names,
             packages: None,
             unread_files: Vec::new(),
             features_in_build: None,
             release,
+            std_version: build_script::standard_of(builds_in, cfg.triple()),
+            used_std: None,
             dependencies,     // Add the parsed dependencies
             dev_dependencies, // Add the parsed dev-dependencies
             edition: package.edition(),
@@ -390,6 +394,8 @@ struct Tables {
     features: Features,
     dependencies: Dependencies,
     dev_dependencies: DevDependencies,
+    /// The keys of the dependencies in the tables that count on this platform.
+    here: [Counted; 2],
     /// The file.
     build_script: Option<PathBuf>,
 }
@@ -409,6 +415,9 @@ impl Tables {
             manifest.dependencies.clone(),
             manifest.dev_dependencies.clone(),
         );
+        let mut here = [Counted::default(), Counted::default()];
+        here[0].add(&normal);
+        here[1].add(&dev);
         let mut others = Vec::new();
         for (key, target) in &manifest.target {
             let counts = ActiveCfg::has_table(key).map_err(|reason| {
@@ -427,6 +436,8 @@ impl Tables {
                 true => {
                     add_up(&mut normal, &target.dependencies);
                     add_up(&mut dev, &target.dev_dependencies);
+                    here[0].add(&target.dependencies);
+                    here[1].add(&target.dev_dependencies);
                 }
                 false => others.push(target),
             }
@@ -448,6 +459,7 @@ impl Tables {
             features: features_from_cargo_toml(manifest.features.clone()),
             dependencies: dependencies_from_cargo_toml(normal),
             dev_dependencies: dev_dependencies_from_cargo_toml(dev),
+            here,
             build_script,
         })
     }
@@ -548,6 +560,7 @@ pub(crate) fn library_context(
         features,
         dependencies,
         dev_dependencies,
+        here,
         build_script,
     } = Tables::of(&manifest, package, root)?;
     let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
@@ -563,11 +576,14 @@ pub(crate) fn library_context(
         files: vec![library.root.clone()],
         targets,
         same_root: Vec::new(),
+        tables: here,
         library_names: Default::default(),
         packages: None,
         unread_files: Vec::new(),
         features_in_build: None,
         release: build_script::release_of(builds_in),
+        std_version: build_script::standard_of(builds_in, cfg.triple()),
+        used_std: None,
         features,
         dependencies,
         dev_dependencies,

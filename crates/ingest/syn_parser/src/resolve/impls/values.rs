@@ -3,7 +3,7 @@
 use ploke_core::Answer;
 
 use super::{
-    methods::Found,
+    methods::{AssocNode, Found},
     solve::Solver,
     ty::{self, Arg, Ty, TypeKey},
     *,
@@ -18,7 +18,7 @@ pub struct Called {
 }
 
 /// The enums of `std` that most code takes apart, for the list without variants: the type, the variant, and the parameter
-/// that is the type of its only field.
+/// that is the type of its only field. Not asked with a record of `std`.
 const VARIANTS: [(&str, &str, Option<usize>); 14] = [
     ("option::Option", "Some", Some(0)),
     ("option::Option", "None", None),
@@ -46,7 +46,7 @@ impl<'a> Impls<'a> {
         let is_doubtful =
             self.release_doubt.is_some() && ty.any(&mut |part| matches!(part, Ty::Assoc(_)));
         match is_doubtful {
-            true => Ok(Ty::Open(None)),
+            true => Ok(Ty::UNREAD),
             false => self.closed(solver, ty),
         }
     }
@@ -57,12 +57,13 @@ impl<'a> Impls<'a> {
         let (place, inputs, output) = match owner {
             CodeOwner::Function(id) => {
                 let node = self.function_node(id)?;
-                let place = Place::of(&node.generic_params, &node.where_predicates);
+                let place = self.links.in_function(node).from_inside();
                 (place, &node.parameters, node.return_type)
             }
             CodeOwner::Method(id) => {
                 let node = self.method_node(id)?;
-                (self.around_method(id)?, &node.parameters, node.return_type)
+                let place = self.around_method(id)?.from_inside();
+                (place, &node.parameters, node.return_type)
             }
             CodeOwner::AssocConst(_) | CodeOwner::Item(_) | CodeOwner::Inside(_) => {
                 return Ok(None);
@@ -83,14 +84,28 @@ impl<'a> Impls<'a> {
 
     /// The type of the constant of an impl or trait, for its own code.
     pub fn assoc_const_type(&self, site: &CodeSite<'a>, id: AssocConstNodeId) -> Found<Ty> {
-        let ty = self.declared_type(AssocId::Const(id))?;
+        let (home, node) = self.item_node(AssocId::Const(id))?;
+        let AssocNode::Const(node) = node else {
+            return Err(internal(format!("{id} is not a const")));
+        };
+        let ty = self
+            .links
+            .lower(node.type_id, &self.in_home(home)?.from_inside())?;
         self.as_written(&mut Solver::new(self, site.known()), &ty)
     }
 
-    /// The type written as `id` where no parameter can be named, as for a const or static.
+    /// The type written as `id` where no parameter can be named, as for a const or static, for its own code.
     pub fn plain_type(&self, id: OrdinaryTypeUseId) -> Found<Ty> {
         let ty = self.links.lower(id, &Place::of(&[], &[]))?;
         self.as_written(&mut Solver::new(self, &[]), &ty)
+    }
+
+    /// The type of the const or static `of`, written as `id`, for who uses it.
+    pub fn type_of_value(&self, of: PrimaryNodeId, id: OrdinaryTypeUseId) -> Found<Ty> {
+        match self.links.changed.get(&of.as_any()) {
+            Some(call) => Ok(Ty::Open(Some(OpenId::Macro(*call)))),
+            None => self.plain_type(id),
+        }
     }
 
     /// The enum of `std` with `args`, and its variant, that `path` leads to.
@@ -99,12 +114,15 @@ impl<'a> Impls<'a> {
         let (of, variant) = known.variant_at(path)?;
         // Also if the path names an alias, such as `std::io::Result::Ok`
         let of = of.with_missing(args, Missing::Open)?;
-        let Ty::Item(TypeKey::Std(id), _) = &of else {
-            return None;
+        let is_own = match &of {
+            Ty::Item(TypeKey::Std(id), _) => {
+                let home = known.type_of(*id).std_path();
+                known.has_all_of(&of)
+                    || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant))
+            }
+            Ty::Item(TypeKey::Own(_), _) => true,
+            _ => false,
         };
-        let home = &known.type_of(*id).path[..];
-        let is_own =
-            known.is_whole() || VARIANTS.iter().any(|own| (own.0, own.1) == (home, variant));
         is_own.then(|| (of, variant.to_string()))
     }
 
@@ -127,7 +145,10 @@ impl<'a> Impls<'a> {
             Ty::Item(TypeKey::Std(id), args) => {
                 let known = self.links.known;
                 let found = known.fields_with(*id, args, variant).or_else(|| {
-                    let path = &known.type_of(*id).path[..];
+                    if known.is_whole() {
+                        return None;
+                    }
+                    let path = known.type_of(*id).std_path();
                     let mut variants = VARIANTS.iter();
                     let is_own = |of: &&(&str, &str, _)| of.0 == path && Some(of.1) == variant;
                     match variants.find(is_own)?.2 {

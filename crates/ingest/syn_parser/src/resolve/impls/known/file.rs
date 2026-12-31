@@ -1,17 +1,24 @@
 //! The file with the record of a toolchain. Reading the source takes seconds and a gigabyte, and the source of a toolchain
 //! never changes. So it is read once, and every program and project after that uses the file.
 
-use std::path::{Path, PathBuf};
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
 
-use super::{Known, StdRecord, make::Source};
+use super::{
+    super::ty::PackageId,
+    Known, Record, StdRecord,
+    make::{Source, record_of},
+};
 use crate::{
     error::SynParserError,
     parser::std_source::{StdError, StdSource, StdVersion, md5::md5},
 };
 
-/// Which form the files have: the MD5 of the text of `stored.rs` and of the record of the source in `small/`. A test
-/// compares it, so no file of another form is used, and two branches cannot give one name to two forms.
-pub(super) const FORM: &str = "bdc4b4293751620f0a5c988907a3ae7e";
+/// The hash of the code that makes a record: see `build.rs`. A file that other code has made can lack what this code finds, or
+/// have another form. So it has another name, and is not used.
+pub(super) const READER: &str = env!("READER_HASH");
 
 /// Why there is no record in a file.
 #[derive(Debug)]
@@ -21,38 +28,54 @@ pub enum Unfit {
     Other(PathBuf),
 }
 
+impl fmt::Debug for StdRecord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StdRecord").finish_non_exhaustive()
+    }
+}
+
 impl StdVersion {
-    /// Different for each toolchain, target and form of the record.
-    fn head(&self) -> String {
-        let Self {
-            release,
-            commit,
-            target,
-        } = self;
-        format!("ploke std {FORM}\n{release}\n{commit}\n{target}\n")
+    /// Different for each toolchain, target and code that makes a record.
+    pub fn label(&self) -> String {
+        self.head_by(READER)
     }
 
-    fn file_in(&self, folder: &Path) -> PathBuf {
+    /// The file with the record in `folder`.
+    pub fn file_in(&self, folder: &Path) -> PathBuf {
+        self.file_by(folder, READER)
+    }
+
+    /// The first lines of the file. Different for each toolchain, target and `reader`.
+    pub(super) fn head_by(&self, reader: &str) -> String {
         let Self {
             release,
             commit,
             target,
         } = self;
-        folder.join(format!("{release}-{commit}-{target}-{FORM}"))
+        format!("ploke std {reader}\n{release}\n{commit}\n{target}\n")
+    }
+
+    pub(super) fn file_by(&self, folder: &Path, reader: &str) -> PathBuf {
+        let Self {
+            release,
+            commit,
+            target,
+        } = self;
+        folder.join(format!("{release}-{commit}-{target}-{reader}"))
     }
 }
 
 impl StdRecord {
     /// `sources`: `core`, `alloc` and `std`, or others in their place. Each can use those before it.
     pub fn of(sources: &[Source<'_>]) -> Result<Self, SynParserError> {
-        let bytes = super::make::record_of(sources)?.to_bytes()?;
-        let record = Known::from_bytes(bytes);
+        let bytes = bytes_of_std(&record_of(sources)?)?;
+        let record = of_std(bytes);
         Ok(Self(record))
     }
 
     /// The record of `version` in `folder`.
     pub fn load(folder: &Path, version: &StdVersion) -> Result<Result<Self, Unfit>, StdError> {
-        let path = version.file_in(folder);
+        let path = version.file_by(folder, READER);
         let bytes = match std::fs::read(&path) {
             Ok(bytes) => bytes,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -61,7 +84,7 @@ impl StdRecord {
             Err(error) => return Err(StdError::at(&path, error)),
         };
         Ok(match inside(bytes, version) {
-            Some(bytes) => Ok(Self(Known::from_bytes(bytes))),
+            Some(bytes) => Ok(Self(of_std(bytes))),
             None => Err(Unfit::Other(path)),
         })
     }
@@ -90,21 +113,21 @@ impl StdRecord {
                 (graph, &output.module_trees[..])
             })
             .collect();
-        let known = super::make::record_of(&sources).map_err(Box::new)?;
-        let bytes = known.to_bytes().map_err(Box::new)?;
+        let known = record_of(&sources).map_err(Box::new)?;
+        let bytes = bytes_of_std(&known).map_err(Box::new)?;
         drop(known);
         drop(packages);
 
-        let mut all = version.head().into_bytes();
+        let mut all = version.head_by(READER).into_bytes();
         all.extend(md5(&bytes));
         all.extend(&bytes);
         std::fs::create_dir_all(folder).map_err(|error| StdError::at(folder, error))?;
-        let path = version.file_in(folder);
+        let path = version.file_by(folder, READER);
         // Whoever reads at the same time sees the old file or the new one, never a part.
         let part = path.with_extension(format!("part{}", std::process::id()));
         std::fs::write(&part, all).map_err(|error| StdError::at(&part, error))?;
         std::fs::rename(&part, &path).map_err(|error| StdError::at(&path, error))?;
-        Ok(Self(Known::from_bytes(bytes)))
+        Ok(Self(of_std(bytes)))
     }
 
     /// The record of `version`, from `folder` if it is there and fits, else from the source. `source` is asked only then.
@@ -120,9 +143,23 @@ impl StdRecord {
     }
 }
 
+fn of_std(bytes: Vec<u8>) -> Known {
+    Known::of_std(Record::from_bytes(bytes, vec![PackageId::STD]))
+}
+
+fn bytes_of_std(record: &Record) -> Result<Vec<u8>, SynParserError> {
+    let (bytes, packages) = record.to_bytes(PackageId::STD)?;
+    match packages[..] {
+        [PackageId::STD] => Ok(bytes),
+        _ => Err(SynParserError::InternalState(
+            "the standard library uses another package".to_string(),
+        )),
+    }
+}
+
 /// The bytes of the record, if the file is that of `version` and nothing in it has changed.
 fn inside(mut all: Vec<u8>, version: &StdVersion) -> Option<Vec<u8>> {
-    let rest = all.strip_prefix(version.head().as_bytes())?;
+    let rest = all.strip_prefix(version.head_by(READER).as_bytes())?;
     let (sum, bytes) = rest.split_first_chunk::<16>()?;
     if md5(bytes) != *sum {
         return None;

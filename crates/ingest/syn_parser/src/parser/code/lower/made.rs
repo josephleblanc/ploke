@@ -339,13 +339,22 @@ impl<'a> Lowering<'a> {
 
     pub(super) fn local_word(&mut self, word: &str, span: Span) -> Name {
         let name = self.word(word);
+        let context = self.context_at(span);
+        self.in_context(name, word, context)
+    }
+
+    fn context_at(&self, span: Span) -> Context {
         let start = span.byte_range().start;
-        let context = match (&self.made.tokens, &self.open.item) {
+        match (&self.made.tokens, &self.open.item) {
             (Some(tokens), _) => tokens.context_at(start),
             (None, Some(item)) => item.text.tokens.context_at(item.text_start + start),
             (None, None) => Context::ROOT,
-        };
-        self.in_context(name, word, context)
+        }
+    }
+
+    /// That of the macro that has written the word there, as `Span::edition` in rustc.
+    pub(super) fn edition_at(&self, span: Span) -> Option<Edition> {
+        self.mark(self.context_at(span)).map(|mark| mark.edition)
     }
 
     fn in_context(&mut self, name: Name, word: &str, context: Context) -> Name {

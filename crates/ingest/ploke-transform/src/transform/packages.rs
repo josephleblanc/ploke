@@ -110,31 +110,23 @@ pub(super) fn transform_dependencies(
 
 pub(super) fn transform_exports(
     db: &impl PutRow,
-    exports: Exports,
+    exports: &Exports,
     namespace: uuid::Uuid,
 ) -> Result<(), TransformError> {
     let schema = &ExportedNameSchema::SCHEMA;
-    let library = exports.library.into_iter();
+    let library = exports.library.iter();
     let library = library.map(|(name, root)| {
-        (
-            namespace,
-            name,
-            0,
-            ExportTo::Type(Importable::Item(root.into())),
-        )
+        let root = ExportTo::Type(Importable::Item((*root).into()));
+        (namespace, name, 0, root)
     });
     let mut last = None;
     let mut position = 0;
-    let names = exports.names.into_iter().map(|export| {
-        let key = Some((export.module, export.name.clone()));
+    let names = exports.names.iter().map(|export| {
+        let key = Some((export.module, &export.name));
         position = if key == last { position + 1 } else { 0 };
         last = key;
-        (
-            export.module.as_any().uuid(),
-            export.name,
-            position,
-            export.to,
-        )
+        let module = export.module.as_any().uuid();
+        (module, &export.name, position, export.to.clone())
     });
     for (owner, name, position, to) in library.chain(names) {
         let (space, item, outside) = match &to {
@@ -145,7 +137,7 @@ pub(super) fn transform_exports(
         };
         let row = BTreeMap::from([
             (schema.owner_id().to_string(), cozo_uuid(owner)),
-            (schema.name().to_string(), name.into()),
+            (schema.name().to_string(), name.as_str().into()),
             (schema.position().to_string(), int(position)),
             (schema.space().to_string(), space.into()),
             (
@@ -162,9 +154,9 @@ pub(super) fn transform_exports(
     }
 
     let schema = &ExportedMoreSchema::SCHEMA;
-    for (module, more) in &exports.more.into_iter().chunk_by(|(module, _)| *module) {
+    for (module, more) in &exports.more.iter().chunk_by(|(module, _)| *module) {
         for (position, (_, more)) in more.enumerate() {
-            let outside = match &more {
+            let outside = match more {
                 MoreNames::Glob(path) => cozo_path(path),
                 MoreNames::Macro => DataValue::Null,
             };
@@ -250,7 +242,8 @@ impl OutsideNames {
 /// `macro_gap` tells of it.
 fn open_cause(cause: &Cause) -> Option<&'static str> {
     match cause {
-        Cause::MaybeFromMacro { .. } => Some("MaybeFromMacro"),
+        // What is in such a module counts like something that a macro could make.
+        Cause::MaybeFromMacro { .. } | Cause::SwitchedOff { .. } => Some("MaybeFromMacro"),
         Cause::MaybeFromGlob { .. } => Some("MaybeFromGlob"),
         Cause::Ambiguous(_) => Some("Ambiguous"),
         Cause::NotFound { .. } => Some("NotFound"),

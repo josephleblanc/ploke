@@ -3,6 +3,8 @@
 //! Linking gives either a relation or an entry here. The cause is worked out only after linking has
 //! failed, so it adds nothing to the names that do resolve.
 
+use std::collections::HashSet;
+
 use fxhash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 
@@ -23,7 +25,7 @@ use crate::parser::{
     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
 };
 
-use super::{RelationIndexer, module_tree::ModuleTree};
+use super::{RelationIndexer, module_tree::ModuleTree, switched_off::switched_off};
 
 pub mod outside;
 pub(super) mod traits_here;
@@ -93,6 +95,8 @@ pub enum Cause {
     MaybeFromMacro { module: ModuleNodeId },
     /// `module` has no such name. It has glob imports that may bring it in.
     MaybeFromGlob { module: ModuleNodeId },
+    /// What has the name is in this module, which no build has: `#![cfg(windows)]` elsewhere. See [`super::switched_off`].
+    SwitchedOff { module: ModuleNodeId },
     /// `module` has no such name, and nothing in it explains why.
     NotFound { module: ModuleNodeId },
     /// The definition is there and was not linked, which is a fault in ploke.
@@ -119,6 +123,7 @@ impl Cause {
             Cause::ThroughImport(_) => "through import",
             Cause::MaybeFromMacro { .. } => "macro?",
             Cause::MaybeFromGlob { .. } => "glob?",
+            Cause::SwitchedOff { .. } => "switched off?",
             Cause::NotFound { .. } => "not found",
             Cause::Missed(_) => "missed",
         }
@@ -458,6 +463,8 @@ pub(crate) struct ModuleNames<'a> {
     failed_imports: FxHashMap<ImportNodeId, &'a Cause>,
     /// The names of the package's library, if the tree belongs to another target, such as a test.
     library: Option<&'a ModuleNames<'a>>,
+    /// Empty while imports are linked: the links are those of the graph, which has these modules too.
+    off: HashSet<ModuleNodeId>,
 }
 
 impl<'a> ModuleNames<'a> {
@@ -520,7 +527,25 @@ impl<'a> ModuleNames<'a> {
             homes,
             failed_imports,
             library,
+            off: match tree.are_imports_settled() {
+                true => switched_off(index.graph, tree),
+                false => HashSet::new(),
+            },
         }
+    }
+
+    /// The module with `id`, or `id` itself, if no build has it and `user` is not in such a module too.
+    fn off_for(&self, id: PrimaryNodeId, user: Place<'_>) -> Option<ModuleNodeId> {
+        if self.off.is_empty() || user.names.off.contains(&user.module) {
+            return None;
+        }
+        let own = match id {
+            PrimaryNodeId::Module(id) => Some(id),
+            _ => None,
+        };
+        let home = self.homes.get(&id).copied();
+        let mut both = [own, home].into_iter().flatten();
+        both.find(|module| self.off.contains(module))
     }
 
     /// `module` as this target sees it, or else as the library does.
@@ -533,6 +558,7 @@ impl<'a> ModuleNames<'a> {
             names,
             module,
             block: None,
+            item: None,
         }
     }
 
@@ -541,6 +567,7 @@ impl<'a> ModuleNames<'a> {
         let place = self.at(module);
         Place {
             block: place.names.tree.initializer_of(item),
+            item: Some(item),
             ..place
         }
     }
@@ -549,6 +576,7 @@ impl<'a> ModuleNames<'a> {
     pub(super) fn inside(&'a self, item: InitializerId, module: ModuleNodeId) -> Place<'a> {
         Place {
             block: Some(item),
+            item: Some(item.into()),
             ..self.at(module)
         }
     }
@@ -708,11 +736,12 @@ impl<'a> ModuleNames<'a> {
     }
 
     /// Follows imports from `id` to the items. `None` if `id` is known to have no name in `namespace`. While
-    /// imports are being linked, that is not known of any import: a later round may add a link.
+    /// imports are being linked, that is not known of any import: a later round may add a link. See also [`Binding::off`].
     fn binding(
         &'a self,
         id: PrimaryNodeId,
         namespace: Namespace,
+        user: Place<'a>,
         depth: usize,
     ) -> Result<Option<Binding<'a>>, SynParserError> {
         if depth > MAX_IMPORT_CHAIN_DEPTH {
@@ -720,14 +749,23 @@ impl<'a> ModuleNames<'a> {
                 "name lookup exceeded import chain depth limit of {MAX_IMPORT_CHAIN_DEPTH} at {id:?}"
             )));
         }
+        let off = self.off_for(id, user);
         let PrimaryNodeId::Import(import_id) = id else {
+            // What no build has is no doubt where it could have no name: a module is no function.
             let named = self.index.items.get(&id);
             let is_named = named.is_some_and(|named| named.namespaces.has(namespace));
+            if let Some(module) = off {
+                return Ok(is_named.then(|| Binding::in_off(module)));
+            }
             return Ok(is_named.then(|| Binding {
                 id: id.into(),
                 items: vec![(self, id.into())],
+                off: None,
             }));
         };
+        if let Some(module) = off {
+            return Ok(Some(Binding::in_off(module)));
+        }
         if namespace != Namespace::Type
             && self
                 .import(import_id)
@@ -751,7 +789,11 @@ impl<'a> ModuleNames<'a> {
                 Some(library) if !names.has(source) && library.has(source) => library,
                 _ => names,
             };
-            found.extend(names.binding(source, namespace, depth + 1)?);
+            let binding = names.binding(source, namespace, user, depth + 1)?;
+            if binding.as_ref().is_some_and(Binding::is_off) {
+                return Ok(binding);
+            }
+            found.extend(binding);
         }
         if is_linked && found.is_empty() && names.tree.are_imports_settled() {
             return Ok(None);
@@ -760,6 +802,7 @@ impl<'a> ModuleNames<'a> {
         Ok(Some(Binding {
             id: id.into(),
             items: items.collect(),
+            off: None,
         }))
     }
 
@@ -774,6 +817,7 @@ impl<'a> ModuleNames<'a> {
         is_named.then(|| Binding {
             id: Importable::Variant(id),
             items: vec![(self, Importable::Variant(id))],
+            off: None,
         })
     }
 
@@ -846,7 +890,8 @@ impl<'a> ModuleNames<'a> {
         skip: Option<ImportNodeId>,
         fits: impl Fn(PrimaryNodeId) -> bool,
     ) -> Result<Cause, SynParserError> {
-        let mut place = self.at(module).definition();
+        let user = self.at(module);
+        let mut place = user.definition();
         let mut names = path.iter().map(String::as_str).peekable();
         if names.next_if(|name| name.is_empty()).is_some() {
             // `::name` is another crate, except that in edition 2015 it may also be an item of this one.
@@ -884,6 +929,14 @@ impl<'a> ModuleNames<'a> {
                 .copied()
                 .filter(|id| skip.is_none_or(|skip| *id != PrimaryNodeId::Import(skip)))
                 .collect();
+            for id in &found {
+                for namespace in Namespace::ALL {
+                    let binding = place.names.binding(*id, namespace, user, 0)?;
+                    if let Some(module) = binding.and_then(|own| own.off) {
+                        return Ok(Cause::SwitchedOff { module });
+                    }
+                }
+            }
 
             let is_last = names.peek().is_none();
             if is_last && let Some(id) = found.iter().find(|id| fits(**id)) {
@@ -934,10 +987,12 @@ impl<'a> ModuleNames<'a> {
         }
     }
 
-    /// Whether all is known that `module` takes in with `*`: modules and enums of this package, with no macro calls left.
+    /// Whether all is known that `module` takes in with `*`: modules and enums of this package that a build has, with no macro
+    /// calls left.
     pub(super) fn knows_globs(&self, module: ModuleNodeId) -> bool {
         let mut seen = FxHashSet::default();
-        let mut open = vec![self.at(module).definition()];
+        let user = self.at(module);
+        let mut open = vec![user.definition()];
         while let Some(place) = open.pop() {
             if place.names.index.with_macros.contains(&place.module) {
                 return false;
@@ -945,6 +1000,9 @@ impl<'a> ModuleNames<'a> {
             for &glob in place.globs() {
                 match place.names.read_by(glob) {
                     _ if !seen.insert(glob) => {}
+                    Some(inner) if inner.names.off_for(inner.module.into(), user).is_some() => {
+                        return false;
+                    }
                     Some(inner) => open.push(inner.definition()),
                     None if place.names.target_of(glob).sources_of(glob).is_empty() => {
                         return false;
@@ -1023,6 +1081,8 @@ pub(super) struct Place<'a> {
     pub(super) module: ModuleNodeId,
     /// The const or static in the module whose block this is.
     block: Option<InitializerId>,
+    /// The item whose text this is, if it is not all of the module.
+    item: Option<PrimaryNodeId>,
 }
 
 /// What a name stands for: an item, or an import and the items that it leads to, each with its target.
@@ -1030,9 +1090,63 @@ pub(super) struct Binding<'a> {
     pub(super) id: Importable,
     /// Empty for an import without a known target, such as one from another crate.
     pub(super) items: Vec<(&'a ModuleNames<'a>, Importable)>,
+    /// The name leads to or through this module, which no build has. Then `items` is empty, and what the name means there
+    /// is not known.
+    off: Option<ModuleNodeId>,
+}
+
+impl Binding<'_> {
+    fn in_off(module: ModuleNodeId) -> Self {
+        Self {
+            id: Importable::Item(module.into()),
+            items: Vec::new(),
+            off: Some(module),
+        }
+    }
+
+    fn is_off(&self) -> bool {
+        self.off.is_some()
+    }
 }
 
 impl<'a> Place<'a> {
+    /// Whether `name` is another package here, and not a library that comes with Rust. The build of the code that asks
+    /// decides, also where the path goes on through an import elsewhere.
+    fn has_dependency(self, name: &str) -> bool {
+        let graph = self.names.index.graph;
+        if !graph.is_dependency(name) {
+            return false;
+        }
+        graph.is_dependency_for(name, false) == graph.is_dependency_for(name, true)
+            || graph.is_dependency_for(name, self.is_for_tests())
+    }
+
+    /// Whether no normal build of the library or a program has this code.
+    fn is_for_tests(self) -> bool {
+        let graph = self.names.index.graph;
+        let Some(context) = &graph.crate_context else {
+            return false;
+        };
+        let tree = self.names.tree;
+        let root = tree.modules().get(&tree.root());
+        let root = root.and_then(|root| root.file_path());
+        let mut targets = context.targets.iter();
+        let is_product = targets.any(|own| Some(&own.root) == root && own.kind.is_product());
+        let is_test_item = |item: PrimaryNodeId| {
+            graph.find_node_unique(item.as_any()).is_ok_and(|node| {
+                let mut attributes = node
+                    .as_function()
+                    .into_iter()
+                    .flat_map(|own| &own.attributes);
+                attributes.any(|own| own.name == "test")
+                    || !context.cfg.includes_without_tests(node.cfgs())
+            })
+        };
+        !is_product
+            || tree.is_in_test(self.module, &context.cfg)
+            || self.item.is_some_and(is_test_item)
+    }
+
     pub(super) fn is_in(self, names: &ModuleNames<'_>) -> bool {
         std::ptr::eq(self.names.tree, names.tree)
     }
@@ -1123,8 +1237,9 @@ impl<'a> Place<'a> {
             if matches!(id, PrimaryNodeId::Import(id) if seen.contains(&id)) {
                 continue;
             }
-            if let Some(binding) = self.names.binding(id, namespace, 0)? {
-                let is_unknown = binding.items.is_empty() && self.block.is_none();
+            if let Some(binding) = self.names.binding(id, namespace, users[0], 0)? {
+                let is_unknown =
+                    binding.items.is_empty() && !binding.is_off() && self.block.is_none();
                 has_own |= !(is_unknown && self.names.may_be_a_macro(id));
                 if self.is_visible(id, users)? {
                     found.push(binding);
@@ -1140,6 +1255,11 @@ impl<'a> Place<'a> {
                 continue;
             }
             let through: Vec<_> = match self.names.read_by(glob) {
+                Some(place)
+                    if let Some(module) = place.names.off_for(place.module.into(), users[0]) =>
+                {
+                    vec![Binding::in_off(module)]
+                }
                 Some(place) => place.lookup_once(name, namespace, &inner_users, seen)?,
                 None => self.names.variants_through(glob, name, namespace).collect(),
             };

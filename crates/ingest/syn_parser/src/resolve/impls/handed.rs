@@ -16,7 +16,7 @@ use crate::{error::SynParserError, parser::nodes::ImplNodeId};
 const MOST: usize = 500;
 
 /// What can run, and why there can be more.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Running {
     pub(super) methods: Vec<Method>,
     pub(super) gaps: Vec<Doubt>,
@@ -44,9 +44,15 @@ impl Running {
 
 /// A method of a trait of `std`, of which only that is known.
 pub(super) fn method_of_std(path: &str, name: &str, runs: Runs) -> Method {
-    let path = std::iter::once("std").chain(path.split("::")).chain([name]);
+    let path = std::iter::once("std").chain(path.split("::"));
+    method_outside(path.map(str::to_string).collect(), name, runs)
+}
+
+/// The method of the trait at `path`, which is in another package.
+fn method_outside(mut path: Vec<String>, name: &str, runs: Runs) -> Method {
+    path.push(name.to_string());
     Method {
-        declared: Declared::Outside(path.map(str::to_string).collect()),
+        declared: Declared::Outside(path),
         of_std: None,
         runs,
         by: Vec::new(),
@@ -90,7 +96,7 @@ impl<'a> Impls<'a> {
                 continue;
             };
             let of = known.trait_of(id);
-            if of.is_auto || of.path == "marker::Sized" {
+            if of.is_auto || of.std_path() == "marker::Sized" {
                 continue;
             }
             // `T: Copy` promises `Clone` too, and `I: IntoIterator` that `I::IntoIter` has `next`.
@@ -106,7 +112,7 @@ impl<'a> Impls<'a> {
             }
             match solver.choose(&ty, &of_trait)? {
                 Choice::Found { by, more, .. } => match by {
-                    By::Impl(ImplKey::Own(id)) => self.all_of(id, &of.path, running),
+                    By::Impl(ImplKey::Own(id)) => self.all_of(id, &of.full_path(), running),
                     By::Bound => self.all_open(id, running),
                     // A function or a pointer to one: which, only the value says.
                     By::Language if known.is_function_trait(&of_trait.key) => {
@@ -117,7 +123,7 @@ impl<'a> Impls<'a> {
                 Choice::No => running.doubt([Doubt::NothingFits]),
                 Choice::Maybe(doubts) => {
                     for id in self.own_fitting(solver, &ty, &of_trait)? {
-                        self.all_of(id, &of.path, running);
+                        self.all_of(id, &of.full_path(), running);
                     }
                     running.doubt(doubts);
                 }
@@ -202,16 +208,16 @@ impl<'a> Impls<'a> {
         running.add(
             names
                 .into_iter()
-                .map(|name| method_of_std(&of.path, name, Runs::Open(key.clone()))),
+                .map(|name| method_outside(of.full_path(), name, Runs::Open(key.clone()))),
         );
     }
 
-    /// Adds all methods of this impl of the trait of `std` at `path`.
-    pub(super) fn all_of(&self, id: ImplNodeId, path: &str, running: &mut Running) {
+    /// Adds all methods of this impl of the trait at `path`, which is in another package.
+    pub(super) fn all_of(&self, id: ImplNodeId, path: &[String], running: &mut Running) {
         let methods = self.links.impl_nodes[&id].methods.iter();
         running.add(methods.map(|method| {
             let runs = Runs::One(AssocId::Method(method.id));
-            method_of_std(path, &method.name, runs)
+            method_outside(path.to_vec(), &method.name, runs)
         }));
         let unread = self.unread.in_impls.get(&id).copied();
         running.doubt(unread.map(Doubt::Macro));

@@ -20,7 +20,7 @@ None::<u8>.run(Number);                          // rustc: Loud::run
 - `places_unlisted` (`impls.rs`) ends with `macros_on(id)` for the type itself. For `u8: From<Number>` the type is `u8`, so nothing is asked, and the answer is "no". ploke takes `Quiet::run`.
 - Same with an attribute on a trait: `#[auto_impl(&)] trait Glow` writes `impl<T: Glow> Glow for &T`. `&Lamp: Glow` is "no", and `(&Lamp).run()` goes to another trait (program `h4`). Same for the trait of a `dyn`.
 - The page assumes "an attribute or derive that is not expanded is about its item only". Both programs keep to that assumption, and the answer is still wrong. So the code does less than the page assumes.
-- The wide form (a derive can write *any* impl) is known: R21 in 2026-12-30_protection-gaps.md and `KNOWN_HOLES` in `xtask/src/reach/programs.rs`. This half is cheaper, as it opens only questions that name the item.
+- The wide form (a derive can write *any* impl) is known: R28 in 2026-12-30_protection-gaps.md and `KNOWN_HOLES` in `xtask/src/reach/programs.rs`. This half is cheaper, as it opens only questions that name the item.
 - **Rule:** each own item in the header (type, argument, trait, trait of a `dyn`, also behind `&`, `Box`, `Pin`) opens the question if it has an unread derive or attribute.
 
 **2. "Bounds before impls" is wrong for a bound without parameters.** Kind 1. rustc ran it; ploke's side read.

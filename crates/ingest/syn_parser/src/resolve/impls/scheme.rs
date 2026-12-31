@@ -7,9 +7,9 @@ use std::sync::{Arc, RwLock};
 
 use super::{
     known::StdItem,
-    lower::Place,
+    lives::Lives,
     methods::{AssocNode, Found, Home},
-    ty::{self, Arg, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty},
+    ty::{self, Arg, Goal, Leaf, PackageId, ParamKey, TraitKey, TraitRef, Ty},
     *,
 };
 
@@ -156,12 +156,6 @@ impl<'a> Impls<'a> {
 
     /// The function, method or constant at this path. `None` if there is none that ploke knows, or several.
     pub fn scheme_of_std(&self, path: &[String]) -> Found<Option<Arc<Scheme>>> {
-        let is_std = path
-            .first()
-            .is_some_and(|name| matches!(&name[..], "std" | "core" | "alloc"));
-        if !is_std {
-            return Ok(None);
-        }
         let known = self.links.known;
         let item = known.value_at(path).or_else(|| {
             let (name, around) = path.split_last()?;
@@ -194,7 +188,7 @@ impl<'a> Impls<'a> {
 
     fn declared_function(&self, id: FunctionNodeId) -> Found<Scheme> {
         let node = self.function_node(id)?;
-        let place = Place::of(&node.generic_params, &node.where_predicates);
+        let place = self.links.in_function(node);
         let inputs = node.parameters.iter();
         let inputs = inputs.map(|param| self.links.lower(param.type_id, &place));
         let is_async = node.header.is_async;
@@ -220,7 +214,10 @@ impl<'a> Impls<'a> {
             AssocNode::Method(node) => {
                 (self.in_method(home, node)?, own_args(&node.generic_params))
             }
-            AssocNode::Const(_) => (self.in_home(home)?, Vec::new()),
+            AssocNode::Const(node) => {
+                let place = self.links.in_item(self.in_home(home)?, node.id);
+                (place, Vec::new())
+            }
         };
         let mut asks = self.links.asked_in(&place)?;
         let (around, of_trait) = match home {
@@ -270,7 +267,7 @@ impl<'a> Impls<'a> {
         let (mut self_type, mut of_trait) = (None, None);
         match item {
             StdItem::OfImpl(at, _) | StdItem::ConstOfImpl(at, _) => {
-                let def = &known.impls[at as usize];
+                let def = known.impl_of(at);
                 around.extend(def.params.iter().cloned());
                 asks.extend(def.asks.iter().cloned());
                 self_type = Some(def.self_type.clone());
@@ -279,7 +276,11 @@ impl<'a> Impls<'a> {
                 let key = TraitKey::Std(id);
                 let own = Ty::Param(ParamKey::SelfOf(Box::new(key.clone())));
                 let args = known.params_of_trait(id);
-                let of = TraitRef { key, args };
+                let of = TraitRef {
+                    key,
+                    args,
+                    lives: Lives::NONE,
+                };
                 around.push(Arg::Type(own.clone()));
                 around.extend(of.args.iter().cloned());
                 asks.push(own.clone().has(of.clone()));
@@ -299,7 +300,7 @@ impl<'a> Impls<'a> {
             is_const: item.is_const(),
         };
         Scheme {
-            is_std: true,
+            is_std: item.home() == PackageId::STD,
             ..Scheme::new(around, known.params_of(item), types)
         }
     }

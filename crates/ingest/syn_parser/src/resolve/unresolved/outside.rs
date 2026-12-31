@@ -66,7 +66,7 @@ impl<'a> ModuleNames<'a> {
     ) -> Result<Vec<OutsidePath>, SynParserError> {
         let found = self.outside_or_std(user, path, skip, namespaces)?;
         let mut names = found.iter().map(|path| &path[0]);
-        match names.any(|name| self.index.graph.is_dependency(name)) {
+        match names.any(|name| user.has_dependency(name)) {
             true => Ok(found),
             false => Ok(Vec::new()),
         }
@@ -117,7 +117,7 @@ impl<'a> ModuleNames<'a> {
             &mut open,
             &mut found,
         )?;
-        found.retain(|path| self.index.graph.is_dependency(&path[0]));
+        found.retain(|path| user.has_dependency(&path[0]));
         found
             .iter_mut()
             .for_each(|path| path.push(name.to_string()));
@@ -173,13 +173,18 @@ impl<'a> ModuleNames<'a> {
             };
             let mut found = Vec::new();
             let mut inner = None;
+            let mut is_imported = false;
             for namespace in namespaces {
                 // Only the import that is asked about is left out: the path of another may go through it.
                 for binding in place.lookup_beside(name, *namespace, user, open)? {
+                    if binding.is_off() {
+                        return Ok(Vec::new());
+                    }
                     if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
                         && binding.items.is_empty()
                     {
                         found.extend(self.ends_of(id, open)?);
+                        is_imported = true;
                     }
                     inner = inner.or(binding.items.iter().find_map(|(names, id)| match id {
                         Importable::Item(PrimaryNodeId::Module(id)) => Some(names.at(*id)),
@@ -192,6 +197,10 @@ impl<'a> ModuleNames<'a> {
                 rest = after;
                 is_first = false;
                 continue;
+            }
+            // The import comes before every other way to the name, and nobody knows where it leads.
+            if found.is_empty() && is_imported {
+                return Ok(found);
             }
             let is_first = std::mem::take(&mut is_first);
             if found.is_empty() && is_first {
@@ -379,6 +388,8 @@ impl<'a> ModuleNames<'a> {
         if !seen.insert(place.module) {
             return Ok(offered);
         }
+        // Others are in no file that is off.
+        let user = self.at(self.tree.root());
         let is_public = |id: PrimaryNodeId| {
             let named = self.index.items.get(&id);
             named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
@@ -396,9 +407,14 @@ impl<'a> ModuleNames<'a> {
             for id in ids.copied() {
                 let mut is_outside = false;
                 for namespace in Namespace::ALL {
-                    let Some(binding) = self.binding(id, namespace, 0)? else {
+                    let Some(binding) = self.binding(id, namespace, user, 0)? else {
                         continue;
                     };
+                    if binding.is_off() {
+                        // What else has this name is not known.
+                        more.push(MoreNames::Macro);
+                        hidden.insert((name, None));
+                    }
                     is_outside |= binding.items.is_empty();
                     hidden.insert((name, Some(namespace)));
                     if is_public(id) {
@@ -443,6 +459,10 @@ impl<'a> ModuleNames<'a> {
                 more.extend(ends.into_iter().map(MoreNames::Glob));
                 continue;
             };
+            if inner.names.off_for(inner.module.into(), user).is_some() {
+                more.push(MoreNames::Macro);
+                continue;
+            }
             for (name, targets) in self.offered_by(inner, seen, more)? {
                 let targets = targets.into_iter().filter(|to| {
                     let namespace = match to {

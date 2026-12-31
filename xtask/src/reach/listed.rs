@@ -307,26 +307,8 @@ pub mod tests {
     use crate::reach::lists::Guard;
     use crate::reach::spread::{Verdict, spread};
 
-    /// A workspace of `app` and these packages, each with its manifest after the first lines. The doors open nothing that is on the
-    /// list by itself: only its line says what they are.
-    pub fn verdicts(
-        list: &str,
-        packages: &[(&str, &str, &str)],
-        app: &str,
-    ) -> Result<BTreeMap<String, Verdict>, String> {
-        let (facts, forbidden) = facts(list, packages, app)?;
-        let spread = spread(&facts, &forbidden, &Guard::none(&facts));
-        let all = facts.pieces.iter().zip(&spread.reach);
-        Ok(all
-            .map(|(piece, reach)| (piece.path.clone(), reach.verdict))
-            .collect())
-    }
-
-    pub fn facts(
-        list: &str,
-        packages: &[(&str, &str, &str)],
-        app: &str,
-    ) -> Result<(Facts, Forbidden), String> {
+    /// A workspace of `app` and these packages, each with its manifest after the first lines.
+    fn workspace(packages: &[(&str, &str, &str)], app: &str) -> tempfile::TempDir {
         let folder = tempfile::tempdir().expect("a folder");
         let write = |file: String, text: String| {
             let file = folder.path().join(file);
@@ -350,10 +332,85 @@ pub mod tests {
             );
             write(format!("{name}/src/lib.rs"), code.to_string());
         }
+        folder
+    }
+
+    /// The doors open nothing that is on the list by itself: only its line says what they are.
+    pub fn verdicts(
+        list: &str,
+        packages: &[(&str, &str, &str)],
+        app: &str,
+    ) -> Result<BTreeMap<String, Verdict>, String> {
+        let (facts, forbidden) = facts(list, packages, app)?;
+        Ok(judge(&facts, &forbidden))
+    }
+
+    pub fn facts(
+        list: &str,
+        packages: &[(&str, &str, &str)],
+        app: &str,
+    ) -> Result<(Facts, Forbidden), String> {
+        let folder = workspace(packages, app);
         let forbidden = Forbidden::parse(list).expect("a list");
         let facts = crate::reach::facts_of(folder.path(), &forbidden);
         let facts = facts.map_err(|e| format!("{e:?}"))?;
         Ok((facts, forbidden))
+    }
+
+    fn judge(facts: &Facts, forbidden: &Forbidden) -> BTreeMap<String, Verdict> {
+        let spread = spread(facts, forbidden, &Guard::none(facts));
+        let all = facts.pieces.iter().zip(&spread.reach);
+        all.map(|(piece, reach)| (piece.path.clone(), reach.verdict))
+            .collect()
+    }
+
+    /// `app` keeps the types that it was read with, and `far` has changed since. No `x.name()` is clear yet, whatever its type
+    /// is: check-reach does not know what runs to get at `x`. So this looks at what is certain with the old type.
+    #[test]
+    fn what_came_from_an_old_type_is_not_certain() {
+        let far = |made: &str| {
+            format!(
+                "pub struct Quiet; impl Quiet {{ pub fn go(&self) {{}} }} pub struct Loud; impl Loud {{ pub fn go(&self) {{ door() }} }}
+                pub fn door() {{}} pub fn quiet() {{}} pub fn make() -> &'static {made} {{ &{made} }}"
+            )
+        };
+        let app = "fn by_type() { far::make().go() } fn by_name() { far::quiet() } fn door_by_name() { far::door() }";
+        let release = "[toolchain]\nchannel = \"1.101.0\"\n";
+        let forbidden = Forbidden::parse("[tasks]\nfar::door").expect("a list");
+        for (first, then, wanted) in [
+            ("Loud", "Quiet", Verdict::Forbidden),
+            ("Quiet", "Loud", Verdict::CannotTell),
+        ] {
+            let folder = workspace(&[("far", "", &far(first))], app);
+            std::fs::write(folder.path().join("rust-toolchain.toml"), release).expect("write");
+            let (db, trees) = crate::reach::index(folder.path(), &ParseWorkspaceConfig::default())
+                .expect("an index");
+            let judged = |trees| {
+                let facts = crate::reach::stored::facts(&db, trees, &forbidden).expect("the facts");
+                let found = judge(&facts, &forbidden);
+                ["by_type", "by_name", "door_by_name"].map(|name| found[&format!("app::{name}")])
+            };
+            let by_names = [Verdict::Clear, Verdict::Forbidden];
+            let [by_type, others @ ..] = judged(&trees);
+            assert_eq!((by_type, others), (wanted, by_names), "{first}");
+
+            let far_folder = folder.path().join("far");
+            std::fs::write(far_folder.join("src/lib.rs"), far(then)).expect("write");
+            // `app` cannot be read again now.
+            let known = syn_parser::KnownPackages::default();
+            let read = |root: &std::path::Path| match root.ends_with("app") {
+                true => Err(syn_parser::error::SynParserError::InternalState(
+                    "broken".into(),
+                )),
+                false => syn_parser::parse_crate_with_packages(root, &known),
+            };
+            let stored = db.store_member(&far_folder, &known, &read).expect("stored");
+            assert_eq!((stored.packages.len(), stored.unread.len()), (1, 1));
+            let (_, trees) = crate::reach::index(folder.path(), &ParseWorkspaceConfig::default())
+                .expect("an index");
+            let [by_type, others @ ..] = judged(&trees);
+            assert_eq!((by_type, others), (Verdict::CannotTell, by_names), "{then}");
+        }
     }
 
     /// Each function of `app` that is called `door..` is forbidden, and the others are clear.

@@ -7,7 +7,7 @@ use syn_parser::resolve::type_resolution_v2::bodies::{NoCode, resolve_types_and_
 use syn_parser::{GraphAccess, ParserOutput};
 
 use super::body_macros::build_with;
-use super::body_names::{leads_of, parse_in, parse_with, reports, starts_of};
+use super::body_names::{leads_of, parse_with, reports, starts_of};
 
 /// What each derived method names, as `Lamp::clone: text kind leads`. The impl says of what type the method is.
 fn uses(output: &ParserOutput, text: &str) -> Vec<String> {

@@ -5,8 +5,11 @@
 //! [`Answer`] says whether something is missing.
 
 mod dropped;
+mod elsewhere;
 mod names;
 pub mod sites;
+#[cfg(test)]
+mod tests;
 mod types;
 mod walk;
 
@@ -16,8 +19,9 @@ use std::sync::Arc;
 use ploke_core::Answer;
 
 use super::super::impls::{
-    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, TraitRef, Ty, TypeKey,
+    AssocId, CodeOwner, Impls, Member as Package, OutsideLinks, StdRecord, TraitRef, Ty, TypeKey,
 };
+use super::super::switched_off::switched_off;
 use super::super::unresolved::{PRELUDE_VALUES, outside::OutsidePath};
 use super::*;
 use crate::parser::bodies::{BodyOwnerId, BodyPlace, UseKind};
@@ -29,6 +33,8 @@ use crate::parser::nodes::{
 };
 use crate::parser::visitor::parse_threads;
 pub use dropped::{Captured, CodeValue, CodeValues};
+pub use elsewhere::Around;
+use elsewhere::Elsewhere;
 use names::{Names, Site, Values};
 pub use types::{CodeTypes, Rule, Rules, TypeGap};
 
@@ -75,6 +81,9 @@ pub enum How {
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LeadTo {
     Item(BodyTargetId),
+    /// An item of another member of the workspace, known by the type of what is there: the method of `x.glow()`. It holds as
+    /// long as nobody changes a signature in the packages that this one depends on.
+    Elsewhere(BodyTargetId),
     /// An item of another package, as in `outside_name`. What is there is looked up when both packages are stored.
     Outside(OutsidePath),
     /// The same for what an operator calls.
@@ -339,10 +348,10 @@ pub(in crate::resolve) struct Tables<'a> {
 }
 
 impl<'a> Tables<'a> {
-    pub(in crate::resolve) fn read(graph: &'a ParsedCodeGraph) -> Self {
+    pub(in crate::resolve) fn read(graphs: &[&'a ParsedCodeGraph]) -> Self {
         let mut enums = HashMap::new();
         let mut small = HashSet::new();
-        for node in graph.defined_types() {
+        for node in graphs.iter().flat_map(|graph| graph.defined_types()) {
             match node {
                 TypeDefNode::Enum(node) => {
                     enums.insert(node.id, node);
@@ -358,16 +367,18 @@ impl<'a> Tables<'a> {
             let variants = node.variants.iter();
             values.enums.extend(variants.map(|own| (own.id, *id)));
         }
-        let consts = graph.consts().iter();
-        values
-            .types
-            .extend(consts.map(|node| (node.id.into(), node.type_id)));
-        let statics = graph.statics().iter();
-        values
-            .types
-            .extend(statics.map(|node| (node.id.into(), node.type_id)));
-        small.extend(graph.consts().iter().map(|node| &node.name[..]));
-        small.extend(graph.statics().iter().map(|node| &node.name[..]));
+        for graph in graphs {
+            let consts = graph.consts().iter();
+            values
+                .types
+                .extend(consts.map(|node| (node.id.into(), node.type_id)));
+            let statics = graph.statics().iter();
+            values
+                .types
+                .extend(statics.map(|node| (node.id.into(), node.type_id)));
+            small.extend(graph.consts().iter().map(|node| &node.name[..]));
+            small.extend(graph.statics().iter().map(|node| &node.name[..]));
+        }
         small.retain(|name| !name.starts_with(char::is_uppercase));
         Self {
             enums,
@@ -380,10 +391,12 @@ impl<'a> Tables<'a> {
         &'r self,
         names: &'r TypeRelationResolver<'a>,
         impls: &'r Impls<'a>,
+        elsewhere: &'r Elsewhere<'r>,
     ) -> Names<'r, 'a> {
         Names {
             names,
             impls,
+            elsewhere,
             enums: &self.enums,
             small: &self.small,
             values: &self.values,
@@ -417,13 +430,19 @@ pub(in crate::resolve) fn headers_in<'g, 'a>(
     let Some(site) = Site::of(names, code) else {
         return Ok(Vec::new());
     };
-    let names = tables.names(names, impls);
+    // A name of another member stays outside here, and that can be any type or trait of a member.
+    let elsewhere = Elsewhere::default();
+    let names = tables.names(names, impls, &elsewhere);
     parse_threads()?.install(|| walk::headers_in(&names, site, code))
 }
 
 /// What other packages can name of the types and traits of the library. As in rustc, an item that they cannot see is as if it
 /// were not there.
-fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>, SynParserError> {
+fn members_of(
+    graph: &ParsedCodeGraph,
+    impls: &Impls<'_>,
+    elsewhere: &Elsewhere<'_>,
+) -> Result<Vec<Member>, SynParserError> {
     let mut members = Vec::new();
     let mut add = |of: PrimaryNodeId, name: &str, target: BodyTargetId| {
         let name = name.to_string();
@@ -453,7 +472,7 @@ fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>,
                 (node.id.into(), node.id.into())
             }
             TypeDefNode::TypeAlias(node) => match impls.type_of(node.id.into())? {
-                Ty::Item(TypeKey::Own(id), _) => (id, node.id.into()),
+                Ty::Item(TypeKey::Own(id), _) if !elsewhere.has(id.into()) => (id, node.id.into()),
                 _ => continue,
             },
         };
@@ -484,18 +503,53 @@ fn members_of(graph: &ParsedCodeGraph, impls: &Impls<'_>) -> Result<Vec<Member>,
 }
 
 /// As [`resolve_types_of_trees`], and what the code names, over all targets together. Both need the same tables of names.
+/// Nothing is known of other members of the workspace.
 pub fn resolve_types_and_bodies<'g>(
     graph: &'g ParsedCodeGraph,
     trees: &'g [ModuleTree],
 ) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
+    resolve_with(graph, trees, None)
+}
+
+/// The same with a record of the packages that the code uses.
+pub fn resolve_with<'g>(
+    graph: &'g ParsedCodeGraph,
+    trees: &'g [ModuleTree],
+    known: Option<&StdRecord>,
+) -> Result<(Vec<TypeRelationReport>, CodeReport<'g>), SynParserError> {
     let types = resolve_types_of_trees(graph, trees)?;
-    let index = GraphIndex::new(graph);
     let package = Package::read(graph, trees, OutsideLinks::default())?;
-    let impls = package.impls(&[])?;
+    let around = Around {
+        members: &[],
+        lookup: &|_| None,
+        known,
+    };
+    let code = resolve_bodies(&package, trees, around)?;
+    Ok((types, code))
+}
+
+/// What the code of `package` names, where the types can come from other members of the workspace.
+pub fn resolve_bodies<'g: 'm, 'm>(
+    package: &Package<'g>,
+    trees: &'g [ModuleTree],
+    around: Around<'m, 'm>,
+) -> Result<CodeReport<'g>, SynParserError> {
+    let graph = package.graph();
+    let index = GraphIndex::new(graph);
+    let package: &Package<'m> = package;
+    let impls = match around.known {
+        Some(known) => package.impls_with(around.members, known)?,
+        None => package.impls(around.members)?,
+    };
+    let elsewhere = Elsewhere::new(around);
+    let beside = Elsewhere::new(around).beside_library();
+    let others = around.members.iter().map(|member| member.graph());
+    let graphs = std::iter::once(graph).chain(others);
+    let graphs: Vec<&'m ParsedCodeGraph> = graphs.collect();
     let library = graph.library_tree(trees);
     let library = library.and_then(|own| trees.iter().position(|tree| tree.root() == own.root()));
     let resolver = library.map(|at| TypeRelationResolver::new(&index, &trees[at], None));
-    let tables = Tables::read(graph);
+    let tables = Tables::read(&graphs);
 
     let codes = &graph.graph.codes;
     let mut all: Vec<Option<BodyReport>> = vec![None; codes.len()];
@@ -508,8 +562,26 @@ pub fn resolve_types_and_bodies<'g>(
                 &other
             }
         };
-        let names = tables.names(names, &impls[at]);
-        let found = uses_in_target(&names, codes)?;
+        let off = switched_off(graph, tree);
+        let elsewhere = match library == Some(at) {
+            true => &elsewhere,
+            false => &beside,
+        };
+        let names = tables.names(names, &impls[at], elsewhere);
+        let mut found = uses_in_target(&names, codes)?;
+        if !off.is_empty() {
+            for (found, code) in found.iter_mut().zip(codes) {
+                let module = names.names.containing_module(code.owner.into());
+                if let (Some(found), Some(module)) = (found, module)
+                    && off.contains(&module)
+                {
+                    let cause = BodyCause::Name(Cause::SwitchedOff { module });
+                    for own in &mut found.uses {
+                        own.leads = Answer::new(Vec::new(), vec![cause.clone()]);
+                    }
+                }
+            }
+        }
         for ((known, found), code) in all.iter_mut().zip(found).zip(codes) {
             match (known, found) {
                 (Some(_), Some(_)) => {
@@ -539,18 +611,17 @@ pub fn resolve_types_and_bodies<'g>(
         }
     }
     types::share(all.iter_mut().flatten().map(|body| &mut body.types));
-    let members = library.map(|at| members_of(graph, &impls[at]));
+    let members = library.map(|at| members_of(graph, &impls[at], &elsewhere));
     let bodies = all.into_iter().zip(codes).map(|(found, code)| {
         found.ok_or_else(|| {
             SynParserError::InternalState(format!("{:?} is in no target", code.owner))
         })
     });
-    let code = CodeReport {
+    Ok(CodeReport {
         bodies: bodies.collect::<Result<_, _>>()?,
 
         without: without_code(graph)?,
 
         members: members.transpose()?.unwrap_or_default(),
-    };
-    Ok((types, code))
+    })
 }

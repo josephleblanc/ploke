@@ -45,6 +45,7 @@ impl Cell {
 struct Row {
     links: Cell,
     outside: Cell,
+    in_members: Cell,
     gaps: Cell,
     targets: BTreeSet<BodyTargetId>,
 }
@@ -113,6 +114,10 @@ impl Row {
                     let id = AnyNodeId::from(*id).to_cozo_uuid();
                     self.links.add([front, vec![id]].concat(), &place);
                 }
+                LeadTo::Elsewhere(id) => {
+                    let id = AnyNodeId::from(*id).to_cozo_uuid();
+                    self.in_members.add([front, vec![id]].concat(), &place);
+                }
                 LeadTo::Outside(path) => add_path(names(path.iter().map(String::as_str))),
                 LeadTo::Std(path) => add_path(names(path.split("::"))),
                 LeadTo::Foreign(name) => {
@@ -157,6 +162,7 @@ impl Row {
             (schema.owner_kind(), owner.kind_str().into()),
             (schema.links(), self.links.list()),
             (schema.outside(), self.outside.list()),
+            (schema.in_members(), self.in_members.list()),
             (schema.gaps(), self.gaps.list()),
         ];
         db.put_row(schema.relation, row)?;
@@ -193,20 +199,36 @@ fn cozo_places(mut places: Vec<BodyPlace>) -> DataValue {
     DataValue::List(places.collect())
 }
 
-/// `exports` are the names of the library that others can use.
-pub(super) fn transform_code(
-    db: &impl PutRow,
-    code: CodeReport,
-    exports: Option<&Exports>,
-) -> Result<(), TransformError> {
-    transform_members(db, code.members, exports)?;
-    for report in &code.bodies {
-        Row::of(report).put(db, report.owner)?;
+/// The rows of the code of a package. They no longer need the package itself.
+pub(super) struct CodeRows {
+    bodies: Vec<(BodyOwnerId, Row)>,
+    members: Vec<Member>,
+}
+
+impl CodeRows {
+    pub(super) fn of(code: CodeReport) -> Self {
+        let bodies = code.bodies.iter();
+        let bodies = bodies.map(|report| (report.owner, Row::of(report)));
+        let without = code.without.into_iter();
+        let without = without.map(|(owner, why)| (owner, Row::without(why)));
+        Self {
+            bodies: bodies.chain(without).collect(),
+            members: code.members,
+        }
     }
-    for (owner, why) in code.without {
-        Row::without(why).put(db, owner)?;
+
+    /// `exports` are the names of the library that others can use.
+    pub(super) fn put(
+        self,
+        db: &impl PutRow,
+        exports: Option<&Exports>,
+    ) -> Result<(), TransformError> {
+        transform_members(db, self.members, exports)?;
+        for (owner, row) in self.bodies {
+            row.put(db, owner)?;
+        }
+        Ok(())
     }
-    Ok(())
 }
 
 fn table_of(target: BodyTargetId) -> &'static str {

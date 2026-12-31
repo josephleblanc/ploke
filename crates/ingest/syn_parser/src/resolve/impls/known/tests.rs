@@ -4,20 +4,21 @@
 use std::{process::Command, sync::LazyLock};
 
 use ploke_core::Answer;
+use ploke_mbe::Edition;
 
 use super::super::{
-    CodeOwner, Doubt, FieldLookup, Impls, Member, OutsideLinks, OutsideMethod, StdRecord, Ty,
+    CodeOwner, Doubt, FieldLookup, Impls, Member, MethodName, OutsideLinks, OutsideMethod,
+    StdRecord, Ty,
     methods::{Declared, Runs},
     solve::Solver,
-    ty::{Arg, Const},
+    ty::{Arg, Const, PackageId, TypeKey},
 };
-use super::{Home, Known, KnownType, Unfit, file::FORM};
+use super::{Home, KnownType, Record, Unfit, file::READER, known};
 use crate::{
     parser::{
         graph::GraphAccess,
         std_source::{
             LINKED, StdSource, StdVersion,
-            md5::md5,
             tests::{small, whole},
         },
     },
@@ -25,7 +26,9 @@ use crate::{
 };
 
 mod given;
-mod whole;
+mod in_folder;
+mod packages;
+pub(in crate::resolve) mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {
     small(&[
@@ -100,14 +103,18 @@ fn with_types_and(
 }
 
 /// What `x.name()` gives for the type of each `ask`, or why that is not known.
-fn given(impls: &Impls<'_>, types: &[Ty], names: &[&str]) -> Vec<String> {
+fn given<'q>(
+    impls: &Impls<'_>,
+    types: &[Ty],
+    names: &[impl Into<MethodName<'q>> + Copy],
+) -> Vec<String> {
     let functions: Vec<_> = impls.functions.values().collect();
     let answers = types.iter().zip(names).enumerate().map(|(at, (ty, name))| {
         let own = functions
             .iter()
             .find(|node| node.name == format!("ask{at}"));
         let site = impls.site(CodeOwner::Function(own.expect("the question").id));
-        let found = impls.method(&site.expect("a site"), ty, name, &[]);
+        let found = impls.method(&site.expect("a site"), ty, *name, &[]);
         match found.expect("an answer") {
             Answer::All(all) => {
                 let of_std = all.outside.as_ref();
@@ -281,6 +288,56 @@ fn into_iter_depends_on_the_edition() {
     }
 }
 
+/// Bodies are done in parallel and share answers. The one about `x.go()` is not another one if a body has asked before in
+/// its own way whether the type is `Sized`.
+#[test]
+fn an_answer_does_not_depend_on_who_asked_before() {
+    let library = "pub struct Cup<T>(T);\nimpl<T> Cup<T> { pub fn go(&self) -> u8 { 0 } }";
+    let mut answers = Vec::new();
+    for is_asked in [false, true] {
+        with_types("2021", library, &["Cup<other::Tea>"], |impls, types| {
+            let mut functions = impls.functions.values();
+            let own = functions.find(|node| node.name == "ask0");
+            let own = CodeOwner::Function(own.expect("the question").id);
+            let site = impls.site(own).expect("a site");
+            let Ty::Item(_, args) = &types[0] else {
+                panic!("{types:?}");
+            };
+            let [Arg::Type(tea)] = &args[..] else {
+                panic!("{types:?}");
+            };
+            if is_asked {
+                let goal = impls.goal_of_std(tea.clone(), "marker::Sized", Vec::new());
+                impls.ask(&site, &goal, &[]).expect("an answer");
+            }
+            let found = impls.method(&site, &types[0], "go", &[]);
+            answers.push(found.expect("an answer"));
+        });
+    }
+    assert_eq!(answers[0], answers[1]);
+}
+
+/// The edition is that of the macro that has written `into_iter`, if one has. rustc 1.101 says the same for a macro of a
+/// package of the other edition.
+#[test]
+fn into_iter_depends_on_the_edition_of_its_author() {
+    let (array, slice) = ("std::array::IntoIter<u16, 3>", "std::slice::Iter<u16>");
+    for (package, author, expected) in [
+        ("2021", None, array),
+        ("2021", Some(Edition::E2018), slice),
+        ("2018", None, slice),
+        ("2018", Some(Edition::E2021), array),
+    ] {
+        with_types(package, "", &["[u16; 3]"], |impls, types| {
+            let name = MethodName {
+                text: "into_iter",
+                edition: author,
+            };
+            assert_eq!(given(impls, types, &[name]), [expected]);
+        });
+    }
+}
+
 #[test]
 fn types_and_traits_of_the_package_meet_those_of_std() {
     let library = "pub struct Lamp(Vec<u8>);\nimpl std::ops::Deref for Lamp { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.0 } }\n\
@@ -421,22 +478,80 @@ fn an_auto_trait_asks_for_the_parameter_of_phantom_data() {
     });
 }
 
-/// If this fails, the record has another content or form than before. Then files that were made before must not be used any
-/// more: put the new sum into `FORM` in `file.rs`. The text of `stored.rs` is in it because the small source does not have
-/// each kind of type.
 #[test]
-fn a_record_of_another_form_has_another_name() {
-    let mut all = include_bytes!("stored.rs").to_vec();
-    all.extend(SMALL.0.to_bytes().expect("only items of `std`"));
-    let sum: String = md5(&all).iter().map(|byte| format!("{byte:02x}")).collect();
-    assert_eq!(FORM, sum);
+fn a_record_that_other_code_has_made_is_not_used() {
+    let (folder, source) = small_source();
+    let cache = folder.path().join("cache");
+    let version = StdVersion {
+        release: "1.2.3".to_string(),
+        commit: "abc".to_string(),
+        target: "x86".to_string(),
+    };
+    let load = || StdRecord::load(&cache, &version).expect("a folder");
+    let make = || StdRecord::load_or_make(&cache, &version, || Ok(source.clone()));
+    assert!(make().is_ok() && load().is_ok());
+
+    let [own, other] = [READER, "0123456789abcdef"].map(|code| version.file_by(&cache, code));
+    assert_ne!(own, other);
+    std::fs::rename(&own, &other).expect("the file has the name of its code");
+    assert!(matches!(load(), Err(Unfit::Missing)));
+    assert!(make().is_ok() && load().is_ok());
+    assert!(own.exists() && other.exists());
+
+    // The same if a file has the name of this code, and its first lines say that another one has made it.
+    let text = std::fs::read(&own).expect("the file");
+    let [head, wrong] = [READER, "0123456789abcdef"].map(|code| version.head_by(code));
+    let rest = text.strip_prefix(head.as_bytes()).expect("the first lines");
+    std::fs::write(&own, [wrong.as_bytes(), rest].concat()).expect("the file");
+    assert!(matches!(load(), Err(Unfit::Other(_))));
+}
+
+#[test]
+fn a_variant_is_found_by_its_type_and_by_a_name_of_its_own() {
+    let found = |path: &str| {
+        let path: Vec<_> = path.split("::").map(str::to_string).collect();
+        let found = SMALL.0.variant_at(&path);
+        found.map(|(of, name)| format!("{} {name}", of.path))
+    };
+    let some = Some("option::Option Some".to_string());
+    assert_eq!(found("std::option::Option::Some"), some);
+    assert_eq!(found("core::option::Option::Some"), some);
+    assert_eq!(found("std::prelude::v1::Some"), some);
+    assert_eq!(found("std::option::Option::is_some"), None);
+    assert_eq!(found("std::option::Option"), None);
+    // `thin-vec` has a path of one name, and is read without a record
+    assert_eq!(
+        known()
+            .variant_at(&["std".to_string()])
+            .map(|(_, name)| name),
+        None
+    );
+}
+
+/// `std::collections` still has `Bound` from the time before it moved to `std::ops`.
+#[test]
+fn an_item_is_called_by_the_public_path_next_to_its_definition() {
+    let found = |path: &str| {
+        let path: Vec<_> = path.split("::").map(str::to_string).collect();
+        SMALL.0.type_at(&path).map(|of| of.path.clone())
+    };
+    let range = Some("ops::Range".to_string());
+    assert_eq!(found("std::ops::Range"), range);
+    assert_eq!(found("std::collections::Range"), range);
+    assert_eq!(found("core::ops::Range"), range);
 }
 
 #[test]
 fn a_record_is_the_same_after_it_was_a_file() {
-    let bytes = SMALL.0.to_bytes().expect("only items of `std`");
-    let again = Known::from_bytes(bytes.clone());
-    assert!(again.to_bytes().expect("only items of `std`") == bytes);
+    let (bytes, packages) = SMALL
+        .0
+        .std()
+        .to_bytes(PackageId::STD)
+        .expect("a record that can be written");
+    assert_eq!(packages, [PackageId::STD]);
+    let again = Record::from_bytes(bytes.clone(), packages);
+    let again = again.to_bytes(PackageId::STD);
+    assert!(again.expect("a record that can be written").0 == bytes);
 }
 
 #[test]
@@ -457,7 +572,7 @@ fn a_file_that_does_not_fit_is_not_used() {
     assert!(again.is_ok());
 
     // One bit, a part that is missing, and the file of another version under this name
-    let path = cache.join(format!("1.2.3-abc-x86-{FORM}"));
+    let path = cache.join(format!("1.2.3-abc-x86-{READER}"));
     let good = std::fs::read(&path).expect("the file");
     let mut changed = good.clone();
     *changed.last_mut().expect("a byte") ^= 1;
@@ -582,6 +697,7 @@ fn what_is_dropped_in_each_type_of_std() {
     };
     let types: Vec<(String, Vec<bool>)> = record
         .0
+        .std()
         .types
         .iter()
         .filter(public)
@@ -680,7 +796,7 @@ fn what_is_dropped_in_each_type_of_std() {
                 true => Arg::Const(Const::Written("1".to_string())),
                 false => Arg::Type(lamp.clone()),
             });
-            let of = record.0.types.iter().find(|of| {
+            let of = record.0.std().types.iter().find(|of| {
                 of.path == *path && matches!(&of.home, Home::Public(library) if library == "std")
             });
             let ty = of.and_then(|of| of.with(args.collect())).expect("the type");
@@ -722,9 +838,11 @@ fn what_is_dropped_in_each_type_of_std() {
                 "env::ArgsOs",
                 "fs::File",
                 "path::PathBuf",
+                "process::Child",
                 "process::ChildStdin",
                 "process::ChildStdout",
                 "process::ChildStderr",
+                "process::Output",
                 "process::Stdio",
                 "ffi::OsString",
                 "io::PipeReader",
@@ -745,4 +863,102 @@ fn what_is_dropped_in_each_type_of_std() {
             ]
         );
     });
+}
+
+/// A type that is not known says why, and is not the same as another one with the same cause.
+#[test]
+fn a_gap_in_a_record_has_its_cause() {
+    let odd = "\npub struct Odd { pub b: NoSuch, pub c: NoSuch }";
+    let core = include_str!("small/core.rs").to_string() + odd;
+    let (_folder, source) = small(&[
+        ("core", &core),
+        ("alloc", include_str!("small/alloc.rs")),
+        ("libc", include_str!("small/libc.rs")),
+        ("hashbrown", include_str!("small/hashbrown.rs")),
+        ("std", include_str!("small/std.rs")),
+    ]);
+    let record = record_of(&source);
+    with_types_and(("2021", &record), "", &["core::Odd"], |impls, types| {
+        let field = |name: &str| {
+            let Ty::Item(TypeKey::Std(id), args) = &types[0] else {
+                panic!("{types:?}");
+            };
+            let ty = record.0.field_of(*id, args, name).expect("a field");
+            let Ty::Open(id) = ty else {
+                panic!("{ty:?}");
+            };
+            (id, impls.reason(&Doubt::Type(id)))
+        };
+        let (b, c) = (field("b"), field("c"));
+        assert_eq!(b.1, "name NoSuch (not found)");
+        assert_eq!(b.1, c.1);
+        assert_ne!(b.0, c.0);
+    });
+}
+
+/// `x[i]` where nobody has read an impl. A conversion of `i` could make it fit that one, and rustc converts a struct only if
+/// it has `CoerceUnsized`, so for `std::range::Range` the way goes on to the slice.
+#[test]
+fn an_index_that_is_never_converted_does_not_fit_an_unread_impl() {
+    let library = "fn hides() { http::make!(Lamp); }";
+    let types = [
+        "&'static [u8]",
+        "std::ops::Range<usize>",
+        "std::range::Range<usize>",
+        "Box<u8>",
+        "&'static u8",
+    ];
+    with_types("2021", library, &types, |impls, types| {
+        let site = impls.functions.values().find(|node| node.name == "ask0");
+        let site = impls.site(CodeOwner::Function(site.expect("the question").id));
+        let site = site.expect("a site");
+        let ends = types[1..].iter().map(|at| {
+            let end = impls.index_step(&site, &types[0], (at, &[]));
+            match end.expect("an answer") {
+                Ok(end) => impls.text(&end),
+                Err(gaps) => gaps.iter().map(|gap| impls.reason(gap)).collect(),
+            }
+        });
+        let unread = "an impl can be inside of code";
+        let ends: Vec<_> = ends.collect();
+        assert_eq!(ends, ["[u8]", "[u8]", unread, unread]);
+    });
+}
+
+/// rustc takes any items from an attribute on an item of a trait, or on the trait itself. So each type with the trait can
+/// have the method that is asked for, and `go(self)` comes before the `go(&self)` that is written.
+#[test]
+fn a_macro_can_give_a_trait_more_items() {
+    let types = ["S", "Box<S>", "O", "Vec<S>"];
+    for of_trait in [
+        "trait Tr { #[other::swap] fn far(self) where Self: Sized {} }",
+        "trait Tr { #[other::swap] const N: u8 = 1; }",
+        "trait Tr { #[other::swap] type N; }",
+        "#[other::swap] trait Tr {}",
+    ] {
+        let own = "impl S { fn go(&self) -> u8 { 0 } } impl O { fn go(&self) -> u8 { 0 } }";
+        let library = format!("struct S; struct O; {of_trait} impl Tr for S {{}} {own}");
+        with_types("2021", &library, &types, |impls, types| {
+            let found = given(impls, types, &["go"; 4]);
+            let (made, none) = ("? macro call", "nothing");
+            assert_eq!(found, [made, made, "u8", none], "{of_trait}");
+        });
+    }
+}
+
+/// It can also change the `self` of a method that is written. Whatever leads to that method leads to the macro too, but
+/// another method is not certain any more.
+#[test]
+fn a_macro_can_move_a_method_of_a_trait() {
+    for of_trait in [
+        "trait Tr { #[other::swap] fn go(&self) -> u16 { 0 } }",
+        "#[other::swap] trait Tr { fn go(&self) -> u16 { 0 } }",
+    ] {
+        let own = "impl S { fn go(&self) -> u8 { 0 } }";
+        let library = format!("struct S; {of_trait} impl Tr for S {{}} impl Tr for u8 {{}} {own}");
+        with_types("2021", &library, &["S", "u8"], |impls, types| {
+            let found = given(impls, types, &["go"; 2]);
+            assert_eq!(found, ["? macro call", "_"], "{of_trait}");
+        });
+    }
 }

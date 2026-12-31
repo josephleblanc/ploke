@@ -78,15 +78,20 @@ fn source_of(rustc: &Path, version: &StdVersion, library: &Path) -> Result<StdSo
     })
 }
 
+/// The source of `std` in `library`, for the installed `rustc`.
+pub fn source_in(library: &Path) -> Result<(StdVersion, StdSource), XtaskError> {
+    let rustc = Path::new("rustc");
+    let version = StdVersion::ask(rustc, None).map_err(|e| failed("rustc", e))?;
+    let source = source_of(rustc, &version, library)?;
+    Ok((version, source))
+}
+
 pub fn run(library: &str) -> Result<(), XtaskError> {
     let library = Path::new(library);
     let work = Path::new(WORK);
     std::fs::create_dir_all(work).map_err(|e| failed(work.display(), e))?;
     let error = |e: &dyn std::fmt::Display| XtaskError::new(e.to_string());
-
-    let rustc = Path::new("rustc");
-    let version = StdVersion::ask(rustc, None).map_err(|e| error(&e))?;
-    let source = source_of(rustc, &version, library)?;
+    let (version, source) = source_in(library)?;
     let mut seen = Lines::new();
     for name in source.packages().map_err(|e| error(&e))? {
         let files = source.read(name).map_err(|e| error(&e))?.files;

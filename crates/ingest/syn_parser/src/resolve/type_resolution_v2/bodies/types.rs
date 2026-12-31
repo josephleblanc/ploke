@@ -16,7 +16,7 @@ use ploke_mbe::BuiltValue;
 
 use super::super::super::impls::{
     self, Arg, AssocOf, Called, Candidates, CodeSite, Const, ConstAt, Doubt, FieldLookup, Impls,
-    Kind, OpenId, Operation, Outcome, Part, Scheme, Table, TraitRef, Ty, TyAt, TypeKey, Types,
+    Kind, MethodName, OpenId, Operation, Outcome, Part, Scheme, Table, Ty, TyAt, TypeKey, Types,
     VarKind,
 };
 use super::names::Constructor;
@@ -252,6 +252,8 @@ pub(super) struct Meant<'a> {
     pub(super) args: HashMap<MethodCallId, Vec<Arg>>,
     /// Code that stands for itself, the owner first.
     pub(super) roots: Vec<CodeStart<'a>>,
+    /// The macro calls that stand among the items of a `mod`, so they are no values.
+    pub(super) item_calls: Vec<ExprId>,
 }
 
 impl Meant<'_> {
@@ -382,6 +384,8 @@ struct Typing<'w, 'a, 'g> {
     rule: Rule,
     /// `x as T`, looked at in the end.
     casts: Vec<(TyAt, TyAt)>,
+    /// The structs around the last field that is converted now.
+    inside: Vec<(TyAt, TyAt)>,
 }
 
 /// The lookup of an `x.name()`.
@@ -425,9 +429,13 @@ pub(super) fn types_in<'a>(impls: &Impls<'a>, code: &Code, meant: &Meant<'a>) ->
         unknowns: Unknowns::default(),
         rule: Rule::Equal,
         casts: Vec::new(),
+        inside: Vec::new(),
     };
     for start in &meant.roots {
         typing.start(start)?;
+    }
+    for call in &meant.item_calls {
+        typing.exprs[code.number_of(*call)] = Some(typing.basic.unit);
     }
     typing.finish()
 }
@@ -462,7 +470,11 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                     let name = self.code.text(self.code[id].name);
                     let args = self.meant.args.get(&id);
                     let args = args.map_or(&[][..], |args| &args[..]);
-                    let later = self.impls.method(&site, &of, name, args)?;
+                    let asked = MethodName {
+                        text: name,
+                        edition: self.code[id].edition,
+                    };
+                    let later = self.impls.method(&site, &of, asked, args)?;
                     if let (Answer::All(own), Answer::All(later)) = (&found, &later)
                         && let (Some(own), Some(later)) = (own.meant(), later.meant())
                         && own.declared != later.declared
@@ -734,14 +746,17 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 unit
             }
             Expr::Ref { is_mut, is_raw, of } => {
-                let around = self.shape(expected.any())?;
+                let around = self.shape(expected.is())?;
                 let inner = match around.map(|ty| self.kind(ty)) {
                     Some(Kind::Reference(_) | Kind::Pointer(_)) => {
                         let inner = self.inner(around.expect("it has a kind"));
-                        match self.is_unsized(inner) && !self.is_place(*of) {
-                            true => Expected::Hint(inner),
-                            false => Expected::Is(inner),
+                        match self.is_place(*of) || self.has_size(inner)? {
+                            true => Expected::Is(inner),
+                            false => Expected::Hint(inner),
                         }
+                    }
+                    Some(Kind::Unknown(_)) => {
+                        Expected::Is(self.hole_like(around.expect("it has a kind")))
                     }
                     _ => Expected::Nothing,
                 };
@@ -873,15 +888,6 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let length = self.table.add_const(&Const::Written(length));
         self.table
             .make(Kind::Array, &[Part::Type(of), Part::Const(length)])
-    }
-
-    /// `str`, `[u8]` and `dyn Shape`.
-    fn is_unsized(&self, ty: TyAt) -> bool {
-        match self.kind(ty) {
-            Kind::Slice | Kind::Builtin("str") => true,
-            Kind::Other(rest) => matches!(self.table.rest(rest), Ty::Object(_)),
-            _ => false,
-        }
     }
 
     /// What a macro call in the place of a value is that makes none.
@@ -1137,6 +1143,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
     /// (`FnCtxt::check_argument_types`).
     fn args(&mut self, args: &[ExprId], callee: &Callee, expected: Expected) -> Found<()> {
         let around = self.shape(expected.is())?;
+        let is_hint = |typing: &mut Self, ty| {
+            let place = around.expect("it said what `ty` is");
+            Ok::<_, SynParserError>(
+                !typing.has_size(ty)? && typing.can_be_unsized(ty, place)? != Some(false),
+            )
+        };
         let inputs = match &callee.inputs {
             Some(inputs) if inputs.len() == args.len() => inputs.clone(),
             _ if args.is_empty() => return Ok(()),
@@ -1160,7 +1172,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 self.withhold(callee.output, &gap);
                 None
             }
-            Some(around) => self.tried(callee.output, around, &inputs),
+            Some(around) => self.tried(callee.output, around, &inputs).map(|wanted| {
+                let pairs = inputs.iter().zip(wanted);
+                pairs
+                    .map(|(ty, wanted)| self.changed(*ty, wanted))
+                    .collect::<Vec<_>>()
+            }),
             None => None,
         };
         // What closures take is often said by the other arguments.
@@ -1171,7 +1188,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                 }
                 match &wanted {
                     // `Box::new(Lamp)` for a `Box<dyn Shape>` takes a `Lamp`.
-                    Some(wanted) if self.is_unsized(wanted[at]) => {
+                    Some(wanted) if is_hint(self, wanted[at])? => {
                         let own = self.expr(*arg, Expected::Hint(wanted[at]))?;
                         self.coerce(own, inputs[at])?;
                     }
@@ -1235,7 +1252,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         let call = &self.code[id];
         let of = self.free(call.of)?;
         let of = self.known_deep(of)?;
-        let name = self.code.text(call.name);
+        let name = MethodName {
+            text: self.code.text(call.name),
+            edition: call.edition,
+        };
         let args = meant.args.get(&id).map_or(&[][..], |args| &args[..]);
         let is_number = self.is_number(of);
         let (found, callee) = match self.is_unknown(of) && !is_number {
@@ -1309,6 +1329,16 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         self.known(item)
     }
 
+    /// What an operator gives if its trait says it. It is a goal and not a question, since rustc also takes the output of the
+    /// method as it is and proves the rest later (`lookup_method_for_operator`, `rustc_hir_typeck/src/method/mod.rs`): an
+    /// unknown in `ty` or `other` can get its type from code that follows.
+    fn given_later(&mut self, ty: TyAt, of_trait: (&str, Option<TyAt>), name: &str) -> TyAt {
+        match self.is_withheld(ty) {
+            true => self.hole_like(ty),
+            false => self.given_by(ty, of_trait, name),
+        }
+    }
+
     /// `<ty as of_trait<other>>::name`
     fn given_by(&mut self, ty: TyAt, (of_trait, other): (&str, Option<TyAt>), name: &str) -> TyAt {
         let value = self.open();
@@ -1333,24 +1363,45 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             OperatorKind::Equal(_) => ("cmp::PartialEq", None),
             OperatorKind::Order(_) => ("cmp::PartialOrd", None),
             OperatorKind::Deref => {
-                return self.operation(of, Operation::Deref { is_written: false });
+                let of = self.known(of)?;
+                return Ok(match self.kind(of) {
+                    Kind::Reference(_) | Kind::Pointer(_) => self.inner(of),
+                    _ => self.given_later(of, ("ops::Deref", None), "Target"),
+                });
             }
-            OperatorKind::Not | OperatorKind::Neg if self.is_number(of) => return Ok(of),
-            OperatorKind::Not => return self.operation(of, Operation::Not),
-            OperatorKind::Neg => return self.operation(of, Operation::Neg),
+            OperatorKind::Not | OperatorKind::Neg => {
+                let of = self.known(of)?;
+                let is_language = self.is_number(of) || self.builtin(of) == Some("bool");
+                let name = match own.kind {
+                    OperatorKind::Not => "ops::Not",
+                    _ => "ops::Neg",
+                };
+                return Ok(match is_language {
+                    true => of,
+                    false => self.given_later(of, (name, None), "Output"),
+                });
+            }
             OperatorKind::Try => {
                 let given = Ty::Open(None);
                 return self.operation(of, Operation::Try { given: &given });
             }
-            OperatorKind::Await => return self.operation(of, Operation::Await),
+            OperatorKind::Await => {
+                let of = self.known(of)?;
+                return Ok(self.given_later(of, ("future::IntoFuture", None), "Output"));
+            }
             OperatorKind::Index => {
                 let Some(at) = own.other else {
                     return Ok(self.hole(TypeGap::Missed));
                 };
                 let at = self.free(at)?;
                 let of = self.known_deep(of)?;
-                let at = self.index(of, at)?;
+                let (at, step) = self.index(of, at)?;
                 let at = self.known_deep(at)?;
+                if let Some(step) = step
+                    && !self.unknowns_in(at).is_empty()
+                {
+                    return Ok(self.given_later(step, ("ops::Index", Some(at)), "Output"));
+                }
                 let at = self.tree(at);
                 return self.operation(
                     of,
@@ -1430,12 +1481,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         None
     }
 
-    /// What the index of `x[i]` is converted to. As in rustc (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type
-    /// is chosen before the index says anything, and it is asked for an open type: one impl says what the index is, and with
-    /// several the index is what it is.
-    fn index(&mut self, of: TyAt, at: TyAt) -> Found<TyAt> {
+    /// What the index of `x[i]` is converted to, and the type that has the `Index`, if the index is still open. As in rustc
+    /// (`check_expr_index`, `rustc_hir_typeck/src/expr.rs`), the type is chosen before the index says anything, and it is
+    /// asked for an open type: one impl says what the index is, and with several the index is what it is.
+    fn index(&mut self, of: TyAt, at: TyAt) -> Found<(TyAt, Option<TyAt>)> {
         if self.unknowns_in(at).is_empty() {
-            return Ok(at);
+            return Ok((at, None));
         }
         let of = self.tree(of);
         let (own, question) = self.question(at);
@@ -1447,14 +1498,15 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
             Err(doubts) => {
                 let gap = self.gap_from(&doubts);
                 self.withhold(at, &gap);
-                return Ok(at);
+                return Ok((at, None));
             }
         };
         if matches!(step, Ty::Array(..) | Ty::Slice(_)) && self.open_kind(at) == Some(VarKind::Int)
         {
             self.equal(at, self.basic.usize);
-            return Ok(at);
+            return Ok((at, None));
         }
+        let place = self.take(&step, &TypeGap::Later);
         let input = self.open();
         let other = Arg::Type(self.tree(input));
         let goal = self.impls.goal_of_std(step, "ops::Index", vec![other]);
@@ -1463,7 +1515,7 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
         if !is_known {
             self.add_goal(goal);
         }
-        Ok(input)
+        Ok((input, Some(place)))
     }
 
     fn literal_of(
@@ -1600,7 +1652,12 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                             self.expr_as(*code, ty)?;
                             ty
                         }
-                        None => self.expr(*code, expected)?,
+                        // It is converted to what the block is, and that is not said yet (`check_expr_block`,
+                        // `rustc_hir_typeck/src/fn_ctxt/checks.rs`).
+                        None => match self.expr(*code, expected)? {
+                            ty if self.kind(ty) == Kind::Never => self.never_comes(),
+                            ty => ty,
+                        },
                     });
                 }
                 // `macro_rules!`

@@ -14,13 +14,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::SystemTime;
 
-use ploke_core::file_hash::FileHash;
+use ploke_core::file_hash::{FileHash, InputsHash};
 use ploke_mbe::ComparedRustc;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
 use super::features::{Build, BuildFeatures, Part, Selection};
-use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way};
+use super::names::{Answer, Elsewhere, Line, NameKind, Names, Question, Way, asked_of};
 use super::scope::Definition;
 use super::version::{Requirement, Version};
 use super::words::declarations;
@@ -28,7 +28,7 @@ use crate::discovery::build_script::{BuildScript, cargo_home, known_rustc};
 use crate::discovery::{
     CrateContext, DependencyMap as _, DependencySpec, library_context, workspace_folder,
 };
-use crate::parser::std_source::StdCfg;
+use crate::parser::std_source::{StdCfg, StdRecords, UsedStd};
 use crate::parser::visitor::rustversion::Versions;
 use crate::parser::visitor::{AskedFeatures, read_macros};
 use crate::resolve::module_tree::PathNormalize as _;
@@ -37,7 +37,7 @@ use crate::resolve::module_tree::PathNormalize as _;
 pub(crate) type Number = u32;
 
 /// Packages that need no line in a manifest.
-pub(super) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "test"];
+pub(crate) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "test"];
 
 /// How a package is read. A later way costs more, and is only tried for a name that the ones before do not give
 /// and that it can give.
@@ -60,11 +60,21 @@ const READINGS: [Reading; 3] = [Reading::Alone, Reading::WithOthers, Reading::Al
 /// A package to be read, and how.
 pub(super) type Needed = (Number, Reading);
 
-/// A `Cargo.lock` or `Cargo.toml` that is there and cannot be read.
+/// A file that is there and cannot be read.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct UnreadFile {
     pub path: PathBuf,
     pub error: String,
+    pub lost: Lost,
+}
+
+/// What ploke knows less of without a file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Lost {
+    /// `Cargo.lock` or `Cargo.toml`: which versions and features of other packages are used.
+    Packages,
+    /// The record of the standard library.
+    StdTypes,
 }
 
 /// What was read of the packages that others depend on, kept from one scan to the next for as long as the caller
@@ -78,14 +88,17 @@ pub struct UnreadFile {
 pub struct KnownPackages {
     cargo_home: Option<PathBuf>,
     kept: Mutex<Vec<Packages>>,
+    std: Option<StdRecords>,
 }
 
 impl Default for KnownPackages {
-    /// Those in the folder of Cargo that the environment names.
+    /// Those in the folder of Cargo that the environment names. Without records of the standard library, so that the result
+    /// is the same on each machine: see [`Self::with_std`].
     fn default() -> Self {
         Self {
             cargo_home: cargo_home(),
             kept: Mutex::default(),
+            std: None,
         }
     }
 }
@@ -102,7 +115,35 @@ impl KnownPackages {
         Self {
             cargo_home: Some(cargo_home),
             kept: Mutex::default(),
+            std: None,
         }
+    }
+
+    /// Crates are read with these records of the standard library, where one fits. For the others and without this, ploke
+    /// knows only a part of it, and says so in each answer that depends on it.
+    pub fn with_std(self, records: StdRecords) -> Self {
+        Self {
+            std: Some(records),
+            ..self
+        }
+    }
+
+    /// The record for the standard library that `package` is built with. An error if it is there and cannot be used.
+    pub(crate) fn std_record(&self, package: &CrateContext) -> Result<Option<UsedStd>, UnreadFile> {
+        match &self.std {
+            Some(records) => records.load(package.std_version.as_ref()),
+            None => Ok(None),
+        }
+    }
+
+    /// As [`CrateContext::inputs_hash_with`], with what this has of the standard library.
+    pub fn inputs_hash<'a>(
+        &self,
+        package: &CrateContext,
+        parsed: impl IntoIterator<Item = &'a Path>,
+    ) -> Option<InputsHash> {
+        let std = self.std_record(package).ok().flatten();
+        CrateContext::with_std(package.inputs_hash_with(parsed), std.as_ref())
     }
 
     /// See [`CrateContext::features_in_build`]. The manifests of other packages decide this too, so it can change while
@@ -163,6 +204,11 @@ impl<'a> Scan<'a> {
 }
 
 impl Scan<'_> {
+    /// See [`KnownPackages::std_record`].
+    pub(crate) fn std_record(&self, package: &CrateContext) -> Result<Option<UsedStd>, UnreadFile> {
+        self.known.std_record(package)
+    }
+
     /// The packages that this one can depend on.
     pub(crate) fn packages_of(&self, package: &CrateContext) -> Arc<Packages> {
         let std = package.cfg.std();
@@ -342,6 +388,26 @@ pub(super) struct Source {
     is_final: bool,
 }
 
+/// Why nothing is known of a package that a manifest names.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Unrecorded {
+    NotOnDisk,
+    /// The build does not have it: it is optional, or for another system.
+    NotInBuild,
+    /// Which version or features the build has is not known for sure.
+    Guess,
+    /// ploke could not read it.
+    Refused(String),
+}
+
+/// What code can use as the package that it calls by a name.
+#[derive(Clone)]
+pub(crate) enum Below {
+    Library(CrateContext),
+    /// All that it has are macros.
+    Macros,
+}
+
 /// What led to a question.
 #[derive(Clone, Default)]
 pub(super) struct Trail {
@@ -508,12 +574,17 @@ impl Packages {
         package.expect("what leads to a package is dropped with it")
     }
 
-    pub(super) fn folder(&self, number: Number) -> PathBuf {
+    pub(crate) fn folder(&self, number: Number) -> PathBuf {
         self.get(number).source.folder.clone()
     }
 
-    pub(super) fn label(&self, number: Number) -> String {
+    pub(crate) fn label(&self, number: Number) -> String {
         self.get(number).label()
+    }
+
+    /// Whether it is a finished download of Cargo.
+    pub(crate) fn is_download(&self, number: Number) -> bool {
+        self.get(number).source.is_final
     }
 
     pub(super) fn is_guess(&self, number: Number) -> bool {
@@ -581,6 +652,66 @@ impl Packages {
                 for_tests: in_tests,
                 for_host: self.build().is_macro(folder),
             },
+        }
+    }
+
+    /// The packages that `context` can name, each with that name. `number`: its own number if it is a dependency itself.
+    pub(crate) fn below(
+        &self,
+        context: &CrateContext,
+        number: Option<Number>,
+    ) -> Vec<(String, Result<Number, Unrecorded>)> {
+        let dependent = Dependent {
+            name: &context.name,
+            version: &context.version,
+            folder: &context.root_path,
+        };
+        let normal = context.dependencies.inner_map();
+        let dev = context.dev_dependencies.inner_map().iter();
+        let dev = dev.filter(|(name, _)| number.is_none() && !normal.contains_key(*name));
+        // The code of a member is read with its tests, and in their build each package is there once.
+        let part = match number {
+            Some(number) => self.get(number).part,
+            None => self.part(None, &context.root_path, true),
+        };
+        // Always in the same order: records get their numbers in it, and a doubt can depend on which of two is lower.
+        let mut all: Vec<_> = normal.iter().chain(dev).collect();
+        all.sort_by_key(|(name, _)| *name);
+        let all = all.into_iter().map(|(name, spec)| {
+            let package = spec.package().unwrap_or(name);
+            let asked = asked_of(context, name, spec);
+            let found = self.find(package, spec, &asked, (&dependent, part));
+            let found = found.map_err(|why| match why {
+                Elsewhere::Unreadable { error, .. } => Unrecorded::Refused(error),
+                _ if self.build().has_all => Unrecorded::NotInBuild,
+                _ => Unrecorded::NotOnDisk,
+            });
+            let found = found.and_then(|number| {
+                let of = self.get(number);
+                match self.build().find(&of.source.folder, part) {
+                    None => Err(Unrecorded::NotInBuild),
+                    // The lock file would name what this package needs, and it only has the other one for others.
+                    Some(_) if of.source.is_guess && of.is_sure && self.build().has_all => {
+                        Err(Unrecorded::NotInBuild)
+                    }
+                    Some(_) if !of.is_sure || of.source.is_guess => Err(Unrecorded::Guess),
+                    Some(_) => Ok(number),
+                }
+            });
+            // Without a new name, it is called as its library is.
+            let own = found.as_ref().ok().and_then(|number| self.library(*number));
+            let own = own.filter(|_| spec.package().is_none());
+            (own.unwrap_or_else(|| name.replace('-', "_")), found)
+        });
+        all.collect()
+    }
+
+    /// What the package `number` is for others. `None` if it has no library.
+    pub(crate) fn as_below(&self, number: Number) -> Option<Below> {
+        let package = self.get(number);
+        match self.build().is_macro(&package.source.folder) {
+            true => Some(Below::Macros),
+            false => package.context.clone().map(Below::Library),
         }
     }
 
@@ -854,6 +985,7 @@ impl Packages {
             let unread = |error: String| UnreadFile {
                 path: path.clone(),
                 error,
+                lost: Lost::Packages,
             };
             let text = std::fs::read_to_string(path).map_err(|error| unread(error.to_string()))?;
             let lock: Lock = toml::from_str(&text).map_err(|error| unread(error.to_string()))?;

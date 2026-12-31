@@ -2,6 +2,7 @@
 
 use super::{
     known::{Known, StdItem},
+    lives::Lives,
     solve::Solver,
     ty::{self, Arg, Goal, Leaf, ParamKey, TraitKey, TraitRef, Ty},
     *,
@@ -48,7 +49,7 @@ impl<'a> Impls<'a> {
         let mut self_type = None;
         match item {
             StdItem::OfImpl(at, _) | StdItem::ConstOfImpl(at, _) => {
-                let def = &known.impls[at as usize];
+                let def = known.impl_of(at);
                 names.extend(def.params.iter().cloned());
                 self_type = Some(def.self_type.clone());
                 goals.extend(def.asks.iter().cloned());
@@ -62,6 +63,7 @@ impl<'a> Impls<'a> {
                     let of_trait = TraitRef {
                         key,
                         args: names[1..].to_vec(),
+                        lives: Lives::NONE,
                     };
                     goals.push(own.clone().has(of_trait));
                     self_type = Some(own);

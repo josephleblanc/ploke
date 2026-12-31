@@ -4,6 +4,7 @@ use crate::{
     discovery::{BuildScript, DependencyMap as _, ScriptDoubt, TargetKind},
     error::PartialSuccess,
     parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
+    parser::expand::BUILT_IN,
     parser::nodes::{AnyTypeId, CallGap, CallOutcome, MacroCall},
     resolve::{
         PruningResult, TreeRelation,
@@ -362,13 +363,31 @@ impl ParsedCodeGraph {
     // TODO: Turn this test back on once we complete the migration to using typed ids.
     /// Whether `name`, as the first part of a path, is a dependency of this package. Tests may also name
     /// those of `[dev-dependencies]`.
+    ///
+    /// One that no build has counts too, for files that are in no build. Only the names of the libraries that come with
+    /// Rust are theirs then.
     pub fn is_dependency(&self, name: &str) -> bool {
+        self.is_dependency_for(name, false) || self.is_dependency_for(name, true)
+    }
+
+    /// The same for code of the library or a program, or else for code that only a build for tests has. Library code
+    /// cannot name one of `[dev-dependencies]`, so `core` is that of Rust there.
+    pub(crate) fn is_dependency_for(&self, name: &str, test: bool) -> bool {
         self.crate_context.as_ref().is_some_and(|context| {
             let normal = context.dependencies().inner_map().keys();
             let dev = context.dev_dependencies().inner_map().keys();
+            let is_rust = BUILT_IN.contains(&name);
+            let is_there = |key: &str| {
+                let there = context.builds_with(key);
+                match test {
+                    true => there.test,
+                    false => there.normal,
+                }
+            };
             normal
                 .chain(dev)
-                .any(|dependency| context.name_in_source(dependency) == name)
+                .filter(|key| !is_rust || is_there(key))
+                .any(|key| context.name_in_source(key) == name)
         })
     }
 

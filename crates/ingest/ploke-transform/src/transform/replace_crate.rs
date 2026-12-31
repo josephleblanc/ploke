@@ -12,6 +12,7 @@ use std::sync::OnceLock;
 
 use cozo::{DataValue, Db, MemStorage, NamedRows, Num, ScriptMutability, UuidWrapper};
 use itertools::Itertools;
+use syn_parser::discovery::CrateContext;
 use syn_parser::parser::UnreadFile;
 use syn_parser::parser::nodes::UnreadItem;
 use syn_parser::{SkippedTarget, UnparsedFile};
@@ -27,8 +28,10 @@ use crate::schema::{create_schema_all, list_stored_relations};
 mod link;
 use link::{LINK_TABLES, is_seen_by_others};
 #[cfg(feature = "body_uses")]
-pub use link::{NamedItems, items_named};
-pub use link::{link_packages, outside_links};
+pub use link::{Linked, NamedItems, items_named, outdated_types};
+#[cfg(feature = "body_uses")]
+pub(super) mod sign;
+pub use link::{has_neighbours, link_packages, outside_links, stored_dependencies};
 
 /// Tables that hold no rows of the graph: keyword search and the workspace write two of them, the schema
 /// writes [`DATA_FORMAT_TABLE`], and [`StoredCrates`] is made from the fourth.
@@ -64,6 +67,31 @@ pub struct CrateChange {
     pub unread_items: Vec<UnreadItem>,
     /// See `ParsedCodeGraph::unused_files`.
     pub unused_files: Vec<UnparsedFile>,
+    /// The packages that types in its code can come from. [`link_packages`] stores what their signatures are. `None` if its code
+    /// was not read now.
+    #[cfg(feature = "body_uses")]
+    pub typed_with: Option<BTreeSet<Uuid>>,
+}
+
+impl CrateChange {
+    /// Adds a later change of the same crate.
+    pub fn add(&mut self, later: Self) {
+        self.rows += later.rows;
+        self.crates.extend(later.crates);
+        self.is_seen_by_others |= later.is_seen_by_others;
+        self.removed.extend(later.removed);
+        self.items.extend(later.items);
+        self.files.extend(later.files);
+        self.skipped_targets = later.skipped_targets;
+        self.build_script_problem = later.build_script_problem;
+        self.unread_files = later.unread_files;
+        self.unread_items = later.unread_items;
+        self.unused_files = later.unused_files;
+        #[cfg(feature = "body_uses")]
+        {
+            self.typed_with = later.typed_with;
+        }
+    }
 }
 
 /// The differences between a parsed crate and the stored one, not written yet.
@@ -88,7 +116,7 @@ impl CrateUpdate {
     /// Writes the rows of the crate, and then brings the links between packages up to date.
     pub fn write(self, db: &Db<MemStorage>) -> Result<CrateChange, TransformError> {
         let mut change = self.write_unlinked(db)?;
-        change.rows += link_packages(db, std::slice::from_ref(&change))?;
+        change.rows += link_packages(db, std::slice::from_ref(&change), &BTreeSet::new())?;
         Ok(change)
     }
 
@@ -139,6 +167,8 @@ pub(super) struct ParsedRows<'d> {
     compared: RefCell<Option<Comparison>>,
     /// The names of the items in those, for errors.
     names: RefCell<HashMap<Uuid, DataValue>>,
+    #[cfg(feature = "body_uses")]
+    signatures: RefCell<sign::Signatures>,
 }
 
 /// The new rows of a table. A row is one allocation from here to the import: its keys, `at`, and its values.
@@ -181,6 +211,8 @@ impl<'d> ParsedRows<'d> {
             open: RefCell::new(tables.collect()),
             compared: RefCell::default(),
             names: RefCell::default(),
+            #[cfg(feature = "body_uses")]
+            signatures: RefCell::default(),
         })
     }
 
@@ -207,6 +239,8 @@ impl<'d> ParsedRows<'d> {
                     names.insert(first_id(row)?, row[place].clone());
                 }
             }
+            #[cfg(feature = "body_uses")]
+            self.signatures.borrow_mut().add(&table, &sheet.rows);
             compared.add(self.db, table, sheet.rows)?;
         }
         Ok(())

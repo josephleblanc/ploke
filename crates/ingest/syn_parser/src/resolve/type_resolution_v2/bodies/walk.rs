@@ -49,6 +49,19 @@ pub(super) fn uses_in<'g, 'a>(
         let Leads { found, gaps, .. } = walk.scope.leads_of(meant, name, typed.types.gaps());
         own.leads = Answer::new(found, gaps);
     }
+    for one in &mut found.uses {
+        let leads = match &mut one.leads {
+            Answer::All(leads) => leads,
+            Answer::AtLeast(some) => &mut some.found,
+        };
+        for lead in leads {
+            if let LeadTo::Item(id) = lead.to
+                && names.elsewhere.has(id)
+            {
+                lead.to = LeadTo::Elsewhere(id);
+            }
+        }
+    }
     found.types = typed.types;
     found.uses.sort_by_key(|one| (one.place, one.kind));
     found.locals.sort_unstable();
@@ -657,6 +670,14 @@ impl<'a, 'g> Walk<'_, '_, 'a, 'g> {
                 }
                 ItemKind::Module(block) => {
                     walk.scope.ribs.push(Rib::Module);
+                    // Only macro calls that make items
+                    let calls = walk.code[*block].statements.iter();
+                    walk.meant
+                        .item_calls
+                        .extend(calls.filter_map(|call| match call {
+                            Statement::Expr { code, .. } => Some(*code),
+                            _ => None,
+                        }));
                     walk.block(*block)
                 }
                 ItemKind::ExternCrate { .. } | ItemKind::Foreign(_) | ItemKind::Unread => Ok(()),

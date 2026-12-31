@@ -33,6 +33,9 @@ pub fn first(&self) -> &T { &self.0 }
 impl std::ops::Add<u8> for Lamp { type Output = Mode; fn add(self, by: u8) -> Mode { Mode::Dim(by) } }
 pub trait Shape { fn area(&self) -> f32; }
 impl Shape for Lamp { fn area(&self) -> f32 { 1.0 } }
+pub trait Give<T> { type Out; fn give(&self, by: T) -> Self::Out; }
+impl Give<u8> for Lamp { type Out = Mode; fn give(&self, by: u8) -> Mode { Mode::Dim(by) } }
+impl Give<u16> for Lamp { type Out = Pair<u8>; fn give(&self, by: u16) -> Pair<u8> { Pair(1, by) } }
 pub fn glow() -> Lamp { Lamp::new() }
 pub fn same<T>(x: T) -> T { x }
 pub fn find(x: u8) -> Option<Lamp> { None }
@@ -94,8 +97,13 @@ fn locals(output: &ParserOutput) -> Vec<(String, String)> {
 /// makes: `a: u8 and b: ? cause = i32`, where ploke has none for `b` because of `cause`. rustc has to agree with each type.
 #[track_caller]
 fn check(body: &str) {
-    let text =
-        format!("#![allow(warnings)]\n{ITEMS}pub fn go(lamp: Lamp, by: &Lamp) {{\n{body}\n}}\n");
+    check_in(&format!("{ITEMS}pub fn go(lamp: Lamp, by: &Lamp)"), body);
+}
+
+/// The same for the function that `before` ends with.
+#[track_caller]
+fn check_in(before: &str, body: &str) {
+    let text = format!("#![allow(warnings)]\n{before} {{\n{body}\n}}\n");
     let found = locals(&parse_in("2021", &text));
 
     let (mut judged, mut wrong, mut count) = (String::new(), Vec::new(), 0);
@@ -366,6 +374,34 @@ fn code_that_is_not_known_can_say_a_type() {
     }
 }
 
+/// What `give` gives depends on the argument.
+#[test]
+fn an_argument_decides_an_associated_type() {
+    check(
+        "\
+let a = by.give(1u8); // a: Mode
+if let Mode::Dim(b) = by.give(2u8) {
+let c = b; // c: u8
+}
+let Pair(d, e) = by.give(3u16);
+let f = (d, e); // f: (u8, u16)",
+    );
+}
+
+/// The macro can make `Shine`, so nobody knows what this trait has. It is in scope in its impl, and the bound names it.
+#[test]
+fn a_trait_whose_name_leads_nowhere_is_a_doubt() {
+    let code = "\
+pub struct Lamp(u8);
+other::make! {}
+impl Shine for Lamp { fn go(&self) { self.0.glow(); } }
+fn go<T: Shine>(x: T) { x.glow(); }
+";
+    let output = parse_in("2021", code);
+    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+    assert_eq!(found, ["glow MethodCall ? doubt"; 2]);
+}
+
 /// `x.name()` leads to the method of the type, and is open where the type is.
 #[test]
 fn a_method_call_leads_to_the_method_of_the_type() {
@@ -396,6 +432,102 @@ Vec::new().fill();
     assert_eq!(found, wanted);
 }
 
+/// rustc has the trait of an impl in scope in all of it, also if no `use` brings it.
+#[test]
+fn the_trait_of_an_impl_is_in_scope_there() {
+    let code = "\
+pub mod far { pub trait Shape { fn name() -> u8; fn area(&self) {} fn edge(&self); } }
+pub struct Lamp;
+impl far::Shape for Lamp { fn name() -> u8 { 1 }
+fn edge(&self) { Self::name(); Lamp::name(); self.area(); let _ = || Self::name(); } }
+fn outside(lamp: Lamp) { lamp.area(); }
+";
+    let output = parse_in("2021", code);
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    let found = uses_of_parsed(&output, code, kinds);
+    let wanted = [
+        "Self::name Call Method@3",
+        "Lamp::name Call Method@3",
+        "area MethodCall Method@1",
+        "Self::name Call Method@3",
+        "area MethodCall ? no such item",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// It is known from the bound of `IntoIter` in `IntoIterator`, and then from that of `I`.
+#[test]
+fn the_items_of_a_bound_are_known() {
+    let text = "\
+pub struct Lamp;
+fn go<I, J: IntoIterator<Item = Result<Lamp, u8>>>(all: I, tried: J) -> Result<(), u8> where I: IntoIterator<Item = Lamp> {
+let all = all.into_iter();
+for one in all { let a = &one; }
+for one in tried.into_iter() { let b = one?; }
+Ok(()) }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "&one"), ["&Lamp"]);
+    assert_eq!(types_of(&output, text, "one?"), ["Lamp"]);
+}
+
+/// Nobody knows what the derive writes: `lamp.glow()` can be a method that comes before the one of the trait.
+#[test]
+fn a_derive_that_is_not_expanded_can_have_the_method() {
+    let code = "\
+#[derive(other::Make)] pub struct Lamp;
+pub struct Cup;
+pub trait Glow { fn glow(&self) {} }
+impl Glow for Lamp {}
+impl Glow for Cup {}
+fn go(lamp: Lamp, cup: Cup) { lamp.glow(); cup.glow(); Lamp::new(); }
+";
+    let output = parse_in("2021", code);
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    let found = uses_of_parsed(&output, code, kinds);
+    let wanted = [
+        "glow MethodCall Method@3, ? doubt",
+        "glow MethodCall Method@3",
+        "Lamp::new Call ? doubt",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// rustc takes any items from an attribute on an item of a trait. So wherever it looks into that trait, a `glow` that comes
+/// before the one that is written can be there.
+#[test]
+fn a_macro_in_a_trait_can_have_the_method() {
+    let code = "\
+pub struct Lamp;
+pub struct Cup;
+impl Lamp { pub fn glow(&self) {} }
+impl Cup { pub fn glow(&self) {} }
+pub trait Shine { #[other::more] fn dim(&self) {} }
+pub trait Low: Shine {}
+pub trait Far { fn glow(&self) {} }
+impl<T: ?Sized> Far for T {}
+impl Shine for Lamp {}
+fn own(x: Lamp, y: Cup) { x.glow(); y.glow(); }
+fn bound<T: Low>(x: T) { x.glow(); }
+fn object(x: &dyn Low) { x.glow(); }
+fn boxed(x: Box<Lamp>) { x.glow(); }
+fn inside(y: Cup) { #[other::more] trait Own {} y.glow(); }
+fn named() { <Lamp as Shine>::glow(); }
+";
+    let output = parse_in("2021", code);
+    let kinds = |kind| matches!(kind, UseKind::MethodCall | UseKind::Call);
+    let wanted = [
+        "glow MethodCall Method@3, ? doubt",
+        "glow MethodCall Method@4",
+        "glow MethodCall Method@7, ? doubt",
+        "glow MethodCall Method@7, ? doubt",
+        // `Far` is there for `Box<Lamp>` too, and comes before what is in the box.
+        "glow MethodCall Method@7, ? doubt",
+        "glow MethodCall Method@4, ? doubt",
+        "<Lamp as Shine>::glow Call ? doubt",
+    ];
+    assert_eq!(uses_of_parsed(&output, code, kinds), wanted);
+}
+
 /// An answer with an unknown in its reason is kept for all of the package, but the unknown belongs to the question.
 #[test]
 fn a_kept_reason_names_no_unknown_of_another_question() {
@@ -423,21 +555,49 @@ fn a_bound_from_another_package_can_have_the_method() {
     let code = "\
 pub trait Glow { fn glow(&self) {} }
 impl<T: ?Sized> Glow for T {}
-fn one(x: &impl other::Shape) { x.glow(); x.area(); }
-fn two<T: other::Shape>(x: &T) { x.glow(); x.area(); }
-fn three(x: &dyn other::Shape) { x.glow(); x.area(); }
-fn shape() -> impl other::Shape { other::shape() }
+fn one(x: &impl serde::Shape) { x.glow(); x.area(); }
+fn two<T: serde::Shape>(x: &T) { x.glow(); x.area(); }
+fn three(x: &dyn serde::Shape) { x.glow(); x.area(); }
+fn shape() -> impl serde::Shape { serde::shape() }
 fn four() { shape().glow(); }
 ";
     let output = parse_in("2021", code);
     let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
     let (glow, area) = (
         "glow MethodCall Method@1, ? doubt",
-        "area MethodCall any area, ? doubt",
+        "area MethodCall any serde::Shape::area, ? doubt",
     );
-    let of_dyn = "area MethodCall area, ? doubt, ? doubt";
+    let of_dyn = "area MethodCall serde::Shape::area, ? doubt";
     let sure = "glow MethodCall Method@1";
     assert_eq!(found, [glow, area, glow, area, glow, of_dyn, sure]);
+}
+
+/// Nobody can look into a trait whose path is not known, here because no dependency is called `other`. So it is a gap, and
+/// no answer that names an unknown trait as the one place to look.
+#[test]
+fn a_trait_without_a_path_leaves_its_methods_open() {
+    let code = "\
+pub struct Lamp;
+impl other::Shine for Lamp { fn glow(&self) -> u8 { self.level().max(1); let n = 3usize; n.level() } }
+impl other::Shine for usize { fn glow(&self) -> u8 { let n = 3usize; n.glow() } }
+fn bound<T: other::Shine>(x: T) { x.level().max(1); }
+fn object(x: &dyn other::Shine) { x.level().max(1); }
+";
+    let output = parse_in("2021", code);
+    let found = uses_of_parsed(&output, code, |kind| kind == UseKind::MethodCall);
+    assert_eq!(
+        found,
+        [
+            "level MethodCall ? doubt",
+            "max MethodCall ? doubt about a type",
+            "level MethodCall std::primitive::usize::level, ? doubt",
+            "glow MethodCall Method@3, ? doubt",
+            "level MethodCall ? doubt, ? doubt",
+            "max MethodCall ? doubt about a type",
+            "level MethodCall ? doubt, ? doubt",
+            "max MethodCall ? doubt about a type",
+        ]
+    );
 }
 
 /// What ploke knows of `std` is for one release. What is written stays known, and what `std` has a part in is open.
@@ -525,10 +685,17 @@ let d = { if lamp.on {} 1u8 }; // d: u8",
 
 /// What ploke says about each expression in the code of `go` that is written as `wanted`.
 fn types_of(output: &ParserOutput, text: &str, wanted: &str) -> Vec<String> {
+    types_in(output, ("go", text), wanted)
+}
+
+/// The same for the function with this name.
+fn types_in(output: &ParserOutput, (name, text): (&str, &str), wanted: &str) -> Vec<String> {
     let graph = output.merged_graph.as_ref().expect("a graph");
     let impls = impls_of_trees(graph, &output.module_trees).expect("impls");
     let mut functions = graph.functions().iter();
-    let go = functions.find(|node| node.name() == "go").expect("`fn go`");
+    let go = functions
+        .find(|node| node.name() == name)
+        .expect("the function");
     let all = reports(output);
     let report = all.iter().find(|one| one.owner == go.id.into());
     let report = report.expect("the code of `go`");
@@ -580,6 +747,29 @@ fn a_shift_does_not_say_what_the_other_number_is() {
     assert_eq!(types_of(&output, text, "3"), ["usize"]);
 }
 
+/// `make!` can hide `impl Index<Own> for &[u8]`. As that says nothing of ranges, `*all` has the index, and not `all`.
+#[test]
+fn an_impl_in_doubt_does_not_take_the_index() {
+    let text = "\
+fn other() { http::make!(); }
+fn go(all: &[u8], text: &str, size: usize) { let a = &all[..size]; let b = &text[size..]; }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "all[..size]"), ["[u8]"]);
+    assert_eq!(types_of(&output, text, "text[size..]"), ["str"]);
+}
+
+/// `impl Iterator<Item = ..>` in the place of a parameter is one without a name.
+#[test]
+fn a_parameter_without_a_name_has_its_items() {
+    let text = "\
+fn go(mut a: impl Iterator<Item = Result<u8, String>>) { let c = a.next(); }";
+    let output = parse_in("2021", text);
+    assert_eq!(
+        types_of(&output, text, "a.next()"),
+        ["Option<Result<u8, String>>"]
+    );
+}
+
 /// The caller sees `impl Iterator`, and the code itself gives the real type.
 #[test]
 fn a_function_knows_the_type_behind_its_own_impl_trait() {
@@ -606,6 +796,64 @@ impl<B: FnOnce() + Send> Job<B> { pub fn new(b: B) -> Box<Self> { Box::new(Job(b
 fn go<F: FnOnce() + Send>(f: F) { let made = Job::new(|| f()); }";
     let output = parse_in("2021", text);
     assert_eq!(types_of(&output, text, "Job::new(|| f())"), ["? closure"]);
+}
+
+/// `<T as Give<_>>::Out` has one value for each bound of `T`, and only the code after it says which of them counts.
+#[test]
+fn a_bound_of_several_does_not_say_what_an_unknown_is() {
+    let lib = "\
+pub trait Give<A> { type Out; }
+pub fn call<A, X: Give<A>>(x: &X, a: &Option<A>) -> X::Out { todo!() }
+pub trait Both: Give<u8, Out = u8> + Give<u16, Out = String> {}
+pub trait Low: Give<u8, Out = u8> {}";
+    let by_function = "\
+let mut a = None; // a: Option<u16>
+let out = call(&x, &a); // out: String
+a = Some(1u16);";
+    for x in [
+        "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)",
+        "go<T: Both>(x: T)",
+        "go(x: impl Give<u16, Out = String> + Low)",
+    ] {
+        check_in(&format!("{lib}\npub fn {x}"), by_function);
+    }
+    // The same value does not make them one.
+    let x = "go<T: Give<u8, Out = bool> + Give<u16, Out = bool>>(x: T)";
+    let body = "\
+let mut a = None; // a: Option<u16>
+let out = call(&x, &a); // out: bool
+a = Some(1u16);";
+    check_in(&format!("{lib}\npub fn {x}"), body);
+    // A bound that says no value counts as much.
+    let x = "go<T: Give<u8, Out = u8> + Give<u16>>(x: T)";
+    let body = "\
+let mut a = None; // a: Option<u16>
+let out = call(&x, &a);
+a = Some(1u16);";
+    check_in(&format!("{lib}\npub fn {x}"), body);
+    // One bound is enough, also where it is there twice.
+    for x in [
+        "go<T: Give<u8, Out = u8>>(x: T)",
+        "go<T: Give<u8, Out = u8> + Low>(x: T)",
+    ] {
+        let body = "\
+let a = None; // a: Option<u8>
+let out = call(&x, &a); // out: u8";
+        check_in(&format!("{lib}\npub fn {x}"), body);
+    }
+}
+
+/// The same where the unknown is what a method is called with.
+#[test]
+#[ignore = "a method that several bounds have says nothing of its arguments: `a` and `out` are open, not wrong"]
+fn a_method_of_several_bounds_waits_for_its_argument() {
+    let lib = "pub trait Give<A> { type Out; fn give(&self, a: A) -> Self::Out; }";
+    let x = "go<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T)";
+    let body = "\
+let a = Default::default(); // a: u16
+let out = x.give(a); // out: String
+let b: u16 = a; // b: u16";
+    check_in(&format!("{lib}\npub fn {x}"), body);
 }
 
 /// The build script never ran, so nobody knows which of the two types is there.
@@ -664,6 +912,96 @@ impl Cup { fn fill(&self) {} fn go(self) { let own = &self; let inner = self.0; 
     assert_eq!(inner, [false]);
 }
 
+/// The same for each type that the header names, wherever it does. With a type that is not the one of this package, the impl
+/// can be there too: the name can be an import in another build.
+#[test]
+fn a_header_names_types_that_only_the_build_script_decides() {
+    let text = "\
+#[cfg(by_script)] pub use std::string::String as Cup;
+#[cfg(not(by_script))] pub struct Cup;
+pub struct Lamp; impl Lamp { fn on(&self) {} }
+pub struct Pair<A, B>(A, B);
+trait Shape: Sized { fn go(self) {} }
+impl Shape for &Cup {}
+impl Shape for Pair<u8, Vec<Cup>> {}
+impl From<Cup> for Lamp { fn from(cup: Cup) -> Lamp { Lamp } }
+impl Pair<Cup, u8> { fn fill(&self) {} }
+impl Cup {
+    fn own(self) { (&self).go(); }
+    fn deep(all: Pair<u8, Vec<Cup>>) { all.go(); }
+    fn into(self) { Lamp::from(self).on(); }
+    fn full(all: Pair<Cup, u8>) { all.fill(); }
+    fn with(other: Cup) { other.own(); }
+}
+fn other(a: String, b: Pair<String, u8>, c: Pair<u8, Vec<String>>, d: Lamp) { (&a).go(); b.fill(); c.go(); (&d).go(); }
+";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let uses = uses_of_parsed(&output, text, |kind| kind == UseKind::MethodCall);
+    let (known, open) = uses.split_at(5);
+    let wanted = [("go", 5), ("go", 5), ("on", 3), ("fill", 9), ("own", 11)];
+    let wanted = wanted.map(|(name, line)| format!("{name} MethodCall Method@{line}"));
+    assert_eq!(known, wanted);
+    // Open: what `Cup` is in the other build.
+    assert_eq!(open.len(), 4);
+    assert!(open.iter().all(|one| one.ends_with("? doubt")), "{open:?}");
+}
+
+/// The methods of an impl without a trait can be those of another type of this package, but not of one from elsewhere (E0116).
+#[test]
+fn an_impl_for_a_name_that_another_own_type_can_have_gives_it_methods() {
+    let text = "\
+pub mod a { pub struct Plain(u8); pub struct Other(u8); }
+#[cfg(by_script)] pub use a::Plain as Raw;
+#[cfg(not(by_script))] pub struct Raw(u8);
+impl Raw { pub fn go(&self) { self.go(); } }
+fn own(raw: Raw, plain: a::Plain) { raw.go(); plain.go(); }
+";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let uses = uses_of_parsed(&output, text, |kind| kind == UseKind::MethodCall);
+    let known = "go MethodCall Method@4";
+    let maybe = "go MethodCall Method@4, ? doubt";
+    assert_eq!(uses, [known, "go MethodCall ? doubt about a type", maybe]);
+}
+
+/// A `use` with the name comes before each `*`, also if nobody knows where it leads: a derive can have made `LampInfo`.
+#[test]
+fn a_name_with_its_own_import_is_not_from_a_glob() {
+    let code = "\
+pub mod nodes { mod lamp { #[derive(other::Make)] pub struct Lamp; } pub(crate) use lamp::LampInfo; }
+use nodes::LampInfo;
+use serde::prelude::*;
+fn go() { LampInfo { a: 1 }; Cup { a: 1 }; }
+";
+    let output = parse_in("2021", code);
+    let found = uses_of_parsed(&output, code, |_| true);
+    let wanted = [
+        "LampInfo Literal ? through import",
+        "Cup Literal serde::prelude::Cup",
+    ];
+    assert_eq!(found, wanted);
+}
+
+/// The macro can make an `impl Index<Lamp> for &[u8]`, and with that rustc would refuse `list[..TOP]`. So it does not.
+#[test]
+fn an_impl_that_breaks_the_code_is_not_there() {
+    let text = "\
+pub struct Lamp;
+other::make! {}
+pub const TOP: usize = 4;
+fn go(list: &[u8], lamp: Lamp) { &list[..TOP]; &list[lamp]; }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "&list[..TOP]"), ["&[u8]"]);
+    assert_eq!(
+        types_of(&output, text, "&list[lamp]"),
+        ["? doubt about a type"]
+    );
+}
 fn with_types(text: &str) -> Vec<String> {
     let of = |(name, ty): (String, String)| format!("{name}: {ty}");
     let found = locals(&parse_in("2021", text));
@@ -843,4 +1181,356 @@ fn go() { let known = unit(Lamp(Own)); let open = new(); let late = unit(Lamp(op
     let hidden = types("fn hide() { impl Shape for Lamp<Own> { type Unit = String; } }");
     assert_eq!(hidden[0], known);
     assert!(hidden[2].starts_with("late: ?"), "{hidden:?}");
+}
+
+/// `serde` can have a type with the name `usize`, so nobody knows what is written there. It is not a `_`, which takes the type
+/// that it is given.
+#[test]
+fn a_name_that_can_be_of_another_package_is_no_unknown() {
+    let text = "\
+use serde::*;
+mod inside { pub fn at() -> u32 { 1 } }
+fn go() { let at = inside::at(); let own = at as usize; let new: usize = 1; let any: Vec<usize> = Vec::new(); let any = at as _; }";
+    let open = |name: &str| format!("{name}: ? written type");
+    let known = |name: &str| format!("{name}: u32");
+    let wanted = [
+        known("at"),
+        open("own"),
+        open("new"),
+        open("any"),
+        known("any"),
+    ];
+    assert_eq!(with_types(text), wanted);
+}
+
+/// A block whose value never comes gives what is asked for, or what the other arms give (`check_expr_block` in
+/// `rustc_hir_typeck/src/fn_ctxt/checks.rs`). One that has no value is `!`.
+#[test]
+fn a_block_that_ends_with_a_way_out_has_the_type_of_its_place() {
+    let text = "\
+fn go(all: Option<u8>) -> Result<(), u8> {
+    let own = match all { Some(at) => at, _ => { return Err(1) } };
+    let new = if own > 1 { own } else { return Err(2); };
+    Ok(())
+}";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "{ return Err(1) }"), ["u8"]);
+    assert_eq!(types_of(&output, text, "{ return Err(2); }"), ["!"]);
+}
+
+/// Where nobody knows what a call takes, its arguments can be converted inside of a `&` too.
+#[test]
+fn what_is_in_an_argument_of_an_unknown_call_is_open() {
+    let text = "\
+struct Table { name: String }
+fn go(stored: serde::Stored, table: Table) { stored.add(&[&table.name]); let own = &[&table.name]; }";
+    let output = parse_in("2021", text);
+    let found = types_of(&output, text, "[&table.name]");
+    let [open, own] = &found[..] else {
+        panic!("{found:?}");
+    };
+    assert!(open.contains('?'), "{open}");
+    assert_eq!(own, "[&String; 1]");
+}
+
+/// Only the build script decides what `Text` is, so the value beside it does not say it: a `&String` can be converted.
+#[test]
+fn a_type_that_the_build_script_decides_is_no_unknown() {
+    let text = "\
+#[cfg(by_script)] type Text<'a> = &'a str;
+#[cfg(not(by_script))] type Text<'a> = &'a String;
+fn go(all: String) { let own: Text = &all; }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        std::fs::write(folder.join("build.rs"), "fn main() {}").expect("file");
+    });
+    let found = locals(&output);
+    assert_eq!(found[1], ("own".into(), "? written type".into()));
+}
+
+/// A module has the name of an optional dependency that is off.
+#[test]
+fn a_dependency_that_is_off_hides_no_module() {
+    let text = "\
+pub use tools::Lamp;
+pub use tools::make as other;
+pub mod tools { pub struct Lamp; pub fn make() -> Lamp { Lamp } }
+pub mod user { pub fn all(a: crate::Lamp) {} }
+fn go(a: Lamp, b: tools::Lamp) { let c = other(); let d = tools::make(); }";
+    let output = parse_with("2021", text, |folder| {
+        super::body_names::pin("1.101.0")(folder);
+        let path = folder.join("Cargo.toml");
+        let manifest = std::fs::read_to_string(&path).expect("the manifest");
+        let line = "tools = { version = \"1\", optional = true }\n";
+        std::fs::write(&path, manifest + line).expect("the manifest");
+    });
+    let of = |(name, ty): (String, String)| format!("{name}: {ty}");
+    let found: Vec<_> = locals(&output).into_iter().map(of).collect();
+    assert_eq!(found, ["a: Lamp", "b: Lamp", "c: Lamp", "d: Lamp"]);
+}
+
+/// What `all[at]` gives waits for the type of `at`.
+#[test]
+fn an_index_that_is_known_later_gives_its_part_later() {
+    let text = "\
+fn go(all: &[String], at: usize) {
+    let mut last = None;
+    loop {
+        if let Some(last) = last { let before = &all[last]; }
+        last = Some(at);
+    }
+}";
+    let found = with_types(text);
+    for own in ["before: &String", "last: usize"] {
+        assert!(found.iter().any(|found| found == own), "{own}: {found:?}");
+    }
+}
+
+/// So does what the other operators give: `!`, `-` and `*` of a type with a part that later code says.
+#[test]
+fn an_operator_gives_its_type_later() {
+    let text = "\
+pub struct Own<T>(T);
+impl std::ops::Not for Own<u8> { type Output = bool; fn not(self) -> bool { true } }
+impl std::ops::Not for Own<u16> { type Output = char; fn not(self) -> char { 'a' } }
+impl std::ops::Neg for Own<u8> { type Output = bool; fn neg(self) -> bool { true } }
+impl std::ops::Neg for Own<u16> { type Output = char; fn neg(self) -> char { 'a' } }
+impl std::ops::Deref for Own<u8> { type Target = bool; fn deref(&self) -> &bool { &true } }
+impl std::ops::Deref for Own<u16> { type Target = char; fn deref(&self) -> &char { &'a' } }
+fn open<T>() -> Option<T> { None }
+fn part<T>(_: &Option<T>) -> Own<T> { loop {} }
+fn same<T>(_: &Option<T>, _: T) {}
+fn go() {
+    let (a, b, c) = (open(), open(), open());
+    let (x, y, z) = (part(&a), part(&b), part(&c));
+    let not = !x; let neg = -y; let part = *z;
+    same(&a, 1u16); same(&b, 1u8); same(&c, 1u16);
+}";
+    let found = with_types(text);
+    for own in ["not: char", "neg: bool", "part: char"] {
+        assert!(found.iter().any(|found| found == own), "{own}: {found:?}");
+    }
+}
+
+/// A macro call among the items of a `mod` in a body makes items and is no value.
+#[test]
+fn a_macro_among_the_items_of_an_inner_module_is_no_value() {
+    let text = "\
+macro_rules! lamp { () => { pub struct Lamp; } }
+fn go() { mod inner { lamp!(); #[derive(Debug)] pub enum Out { One } } let own = inner::Out::One; }";
+    let output = parse_in("2021", text);
+    assert_eq!(types_of(&output, text, "lamp!()"), ["()"]);
+}
+
+/// The types of these pieces of functions in `text`, which rustc accepts.
+#[track_caller]
+fn check_types(text: &str, expected: &[(&str, &str, &str)]) {
+    let text = format!("#![allow(warnings)]\n{text}");
+    assert!(is_accepted(&text), "{text}");
+    let output = parse_in("2021", &text);
+    for (name, piece, ty) in expected {
+        let found = types_in(&output, (name, &text), piece);
+        assert_eq!(found.join(" and "), *ty, "{piece}");
+    }
+}
+
+/// `{ stop() }` is converted to the type of the other arm, but not `{ stop(); }`.
+#[test]
+fn a_block_that_ends_in_a_never_is_converted() {
+    let text = "\
+fn stop() -> ! { loop {} }
+fn go(on: bool) {
+    let all = if on { 1usize } else { stop() };
+    let more = match on { true => { stop() } false => 'a' };
+    let last = if on { true } else { stop(); };
+}";
+    let expected = [
+        ("go", "{ stop() }", "usize and char"),
+        ("go", "{ stop(); }", "!"),
+    ];
+    check_types(text, &expected);
+}
+
+/// The one impl that fits a number says which one it is, also if the number gets to the goal later.
+#[test]
+fn an_impl_says_which_number_it_is() {
+    let text = "\
+struct Code; struct Wide(u64);
+impl TryFrom<u16> for Code { type Error = u8; fn try_from(_: u16) -> Result<Code, u8> { Ok(Code) } }
+impl<'a> TryFrom<&'a str> for Code { type Error = u8; fn try_from(_: &'a str) -> Result<Code, u8> { Ok(Code) } }
+trait Made<T> { fn made(t: T) -> Self; }
+impl Made<u64> for Wide { fn made(a: u64) -> Wide { Wide(a) } }
+impl<T> Made<T> for T { fn made(t: T) -> T { t } }
+fn status<T>(t: T) where T: TryInto<Code>, <T as TryInto<Code>>::Error: Into<u32> {}
+fn go() { let n = 200; status(n); let m = 7; let w = Wide::made(m); }";
+    check_types(text, &[("go", "200", "u16"), ("go", "7", "u64")]);
+}
+
+/// A bound of `T::Item` says nothing about a number.
+#[test]
+fn a_type_of_a_bound_is_no_number() {
+    let text = "\
+trait Shape { fn on(self) -> Self; }
+impl Shape for u8 { fn on(self) -> u8 { self } }
+impl Shape for u16 { fn on(self) -> u16 { self } }
+fn same<T: Shape>(t: T) -> T { t }
+fn go<I: Iterator>(all: I) -> u16 where I::Item: Shape { let one = same(5); one }";
+    check_types(text, &[("go", "5", "u16"), ("go", "same(5)", "u16")]);
+}
+
+/// What is expected of an expression says nothing about a part that is converted later: each call keeps its own type.
+#[test]
+fn an_expected_type_without_a_size_is_only_a_hint() {
+    let text = "\
+use std::{cell::RefCell, future::Future, pin::Pin, rc::Rc};
+trait Shape {} struct Lamp; impl Shape for Lamp {}
+struct Own<A, T: ?Sized>(A, T);
+impl<A, T> Own<A, T> { fn new(a: A, t: T) -> Self { Own(a, t) } }
+fn boxed<T>(t: T) -> Box<T> { loop {} }
+fn pinned<T>(t: T) -> Pin<Box<T>> { loop {} }
+fn counted<T>(t: T) -> Rc<RefCell<T>> { loop {} }
+fn one() -> Box<Own<u8, dyn Shape>> { boxed(Own::new(1, Lamp)) }
+fn two() -> Rc<RefCell<dyn Shape>> { counted(Lamp) }
+fn three() -> Box<Own<u16, dyn Shape>> { boxed(Own(2, Lamp)) }
+fn four() -> Pin<Box<dyn Shape>> { pinned(Lamp) }
+fn five() -> Pin<Box<dyn Future<Output = u8>>> { pinned(async { 1 }) }
+fn six<'a>(own: Pin<&'a mut Lamp>) -> Pin<&'a mut dyn Shape> { own }";
+    let expected = [
+        ("one", "Own::new(1, Lamp)", "Own<u8, Lamp>"),
+        ("two", "counted(Lamp)", "Rc<RefCell<Lamp>>"),
+        ("three", "Own(2, Lamp)", "Own<u16, Lamp>"),
+        ("four", "pinned(Lamp)", "Pin<Box<Lamp>>"),
+        ("five", "pinned(async { 1 })", "? async block"),
+    ];
+    check_types(text, &expected);
+}
+
+/// If one argument is written, the others have their defaults. If none is, each is open.
+#[test]
+fn a_missing_argument_has_its_default_after_a_written_one() {
+    let text = "\
+struct Own<A, B = u32>(A, B);
+impl<A: Default, B: Default> Own<A, B> { fn new() -> Self { Own(A::default(), B::default()) } fn set(&mut self, b: B) {} }
+fn go() { let mut own = Own::<_>::new(); own.0 = 'a'; own.set(7); }
+fn other() { let mut own = Own::new(); own.0 = 'a'; own.set(9); }";
+    let expected = [
+        ("go", "7", "u32"),
+        ("other", "9", "i32"),
+        ("go", "Own::<_>::new()", "Own<char, u32>"),
+    ];
+    check_types(text, &expected);
+}
+
+/// The last field of a struct can lead to the struct itself.
+#[test]
+fn a_struct_that_has_itself_inside_has_an_end() {
+    let text = "\
+struct Node<T> { of: T, all: Vec<Node<T>> }
+struct Leaf { all: Vec<Leaf> }
+fn boxed<T>(t: T) -> Box<T> { loop {} }
+fn new<T>() -> T { loop {} }
+fn go() -> Box<Node<u8>> { let leaf: Box<Leaf> = boxed(new()); let own = boxed(new()); let more: Box<Node<u8>> = own; boxed(new()) }
+fn other() -> Box<Node<u8>> { let all = Vec::new(); let own = boxed(Node { of: new(), all }); own }";
+    let expected = [
+        (
+            "go",
+            "boxed(new())",
+            "Box<Leaf> and Box<Node<u8>> and Box<Node<u8>>",
+        ),
+        ("other", "new()", "u8"),
+    ];
+    check_types(text, &expected);
+}
+
+/// rustc gives the macro the tokens of the item and forgets them (`rustc_expand/src/expand.rs`). So what the item says is
+/// known only without the attribute.
+#[test]
+fn what_an_item_under_an_attribute_macro_says_is_open() {
+    let cases = [
+        ("alias", "@ type L = Lamp;", "None::<L>", "Option<Lamp>"),
+        (
+            "around",
+            "@ mod m { pub type L = crate::Lamp; }",
+            "None::<m::L>",
+            "Option<Lamp>",
+        ),
+        ("function", "@ fn f() -> Lamp { Lamp }", "f()", "Lamp"),
+        ("no output", "@ fn f() {}", "f()", "()"),
+        (
+            "async",
+            "@ async fn f() -> Lamp { Lamp }",
+            "f().await",
+            "Lamp",
+        ),
+        ("const", "@ const C: Lamp = Lamp;", "C", "Lamp"),
+        ("static", "@ static C: &Lamp = &Lamp;", "C", "&Lamp"),
+        ("field", "@ struct S { of: Lamp }", "any::<S>().of", "Lamp"),
+        (
+            "variant",
+            "@ enum S { Of(Lamp) }",
+            "match any::<S>() { S::Of(x) => x }",
+            "Lamp",
+        ),
+        (
+            "default",
+            "struct G<T>(T); @ struct S<T = Lamp>(T);",
+            "any::<S>().0",
+            "Lamp",
+        ),
+        (
+            "impl",
+            "@ impl Lamp { fn f() -> Lamp { Lamp } }",
+            "Lamp::f()",
+            "Lamp",
+        ),
+        (
+            "method",
+            "impl Lamp { @ fn f(&self) -> Lamp { Lamp } }",
+            "Lamp.f()",
+            "Lamp",
+        ),
+        (
+            "own const",
+            "impl Lamp { @ const C: Lamp = Lamp; }",
+            "Lamp::C",
+            "Lamp",
+        ),
+        (
+            "type of an impl",
+            "trait Tr { type Out; } @ impl Tr for Lamp { type Out = Lamp; }",
+            "None::<<Lamp as Tr>::Out>",
+            "Option<Lamp>",
+        ),
+        (
+            "own type",
+            "trait Tr { type Out; } impl Tr for Lamp { @ type Out = Lamp; }",
+            "None::<<Lamp as Tr>::Out>",
+            "Option<Lamp>",
+        ),
+        (
+            "trait",
+            "@ trait Tr { fn f() -> Lamp { Lamp } } impl Tr for Lamp {}",
+            "<Lamp as Tr>::f()",
+            "Lamp",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, items, value, known) in cases {
+        for attribute in ["", "#[serde::other]"] {
+            let items = items.replace('@', attribute);
+            let text = format!(
+                "#![allow(warnings)]\npub struct Lamp;\nfn any<T>() -> T {{ loop {{}} }}\n{items}\npub async fn go() {{ let a = {value}; }}"
+            );
+            let found = locals(&parse_in("2021", &text));
+            let (_, ty) = found.iter().find(|(name, _)| name == "a").expect("`a`");
+            let is_right = match attribute {
+                "" => ty.replace("names::", "") == known,
+                _ => ty.starts_with("? doubt"),
+            };
+            if !is_right {
+                wrong.push(format!("{name} {attribute}: {ty}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }

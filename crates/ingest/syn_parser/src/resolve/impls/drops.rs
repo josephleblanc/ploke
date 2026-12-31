@@ -10,6 +10,7 @@ use ploke_core::Answer;
 use super::{
     CodeSite, ImplKey, Impls,
     handed::Running,
+    lives::Lives,
     methods::Method,
     operation::{opened, without_vars},
     solve::{AssocValue, Eval, MAX_SIZE, Numbers, Solver},
@@ -108,6 +109,7 @@ impl<'a> Impls<'a> {
         let copy = TraitRef {
             key: self.trait_of_std("marker", "Copy"),
             args: Vec::new(),
+            lives: Lives::NONE,
         };
         let mark = solver.mark();
         let is_copy = solver.prove(vec![Goal::Has(ty.clone(), copy)])? == Eval::Yes;
@@ -148,7 +150,7 @@ impl<'a> Impls<'a> {
             if !is_about || is_open && !has_drop() {
                 continue;
             }
-            self.all_of(of, "ops::Drop", running);
+            self.all_of(of, &["std", "ops", "Drop"].map(str::to_string), running);
             match of_trait {
                 Some(of_trait) if is_open => running.doubt([Doubt::ForeignTrait(of_trait.clone())]),
                 _ => has_one = true,
@@ -160,6 +162,7 @@ impl<'a> Impls<'a> {
             let of_trait = TraitRef {
                 key: self.trait_of_std("ops", "Drop"),
                 args: Vec::new(),
+                lives: Lives::NONE,
             };
             let ty = Ty::Item(TypeKey::Own(id), Vec::new());
             running.doubt(self.hidden_impl((&ty, &of_trait), &Numbers::new()));
@@ -176,11 +179,11 @@ impl<'a> Impls<'a> {
         running: &mut Running,
     ) -> Found<()> {
         let of = self.links.known.type_of(id);
-        if HOLD_NOTHING.contains(&&of.path[..]) {
+        if HOLD_NOTHING.contains(&of.std_path()) {
             return Ok(());
         }
         let ty = Ty::Item(TypeKey::Std(id), args.to_vec());
-        if HIDE.contains(&&of.path[..]) {
+        if HIDE.contains(&of.std_path()) {
             running.doubt([Doubt::Dropped(ty)]);
             return Ok(());
         }
@@ -188,6 +191,7 @@ impl<'a> Impls<'a> {
         let of_trait = TraitRef {
             key: self.trait_of_std("ops", "Drop"),
             args: Vec::new(),
+            lives: Lives::NONE,
         };
         for def in self.of_trait(&of_trait.key, &ty) {
             if !matches!(def.key, ImplKey::Std(_)) {
@@ -198,7 +202,7 @@ impl<'a> Impls<'a> {
                 let mut is_pointer = |part: &Ty| match part {
                     Ty::Pointer(..) => true,
                     Ty::Item(TypeKey::Std(id), _) => {
-                        self.links.known.type_of(*id).path == "ptr::NonNull"
+                        self.links.known.type_of(*id).std_path() == "ptr::NonNull"
                     }
                     _ => false,
                 };

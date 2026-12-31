@@ -12,7 +12,7 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::links_between_packages::{
-    assert_like_new, assert_same, index, outcomes_of, store, text, write,
+    assert_like_new, assert_same, index, outcomes_of, store, store_beside, text, write,
 };
 
 const PARTS: &str = r#"
@@ -168,23 +168,15 @@ fn turn(outcomes: &mut Outcomes, from: &str, old: &str, new: &str) {
     }));
 }
 
-/// Stores `tools`, and then each member that a rescan would read again for it.
+/// Stores `tools`, and returns which others were stored for it.
 fn edited_macro(db: &Database, root: &Path) -> Vec<String> {
-    let tools = root.join("tools");
-    store(db, &tools);
-    let users = users_to_read_again(db, &[tools]).expect("users");
-    let users = users.iter().map(|user| {
-        store(db, user);
-        let name = user.file_name().expect("a folder");
-        name.to_string_lossy().into_owned()
-    });
-    let mut users: Vec<_> = users.collect();
-    users.sort();
-    users
+    let mut stored = store(db, &root.join("tools"));
+    assert!(stored.remove("tools").is_some());
+    stored.into_keys().collect()
 }
 
-/// One database follows all edits. After each it has the rows of a new one, though only the members that Cargo would build
-/// again for their own text or macros are stored again. The links of the others have to follow by themselves.
+/// One database follows all edits. After each it has the rows of a new one, though only the members that can see the change are
+/// stored again. The links of the others have to follow by themselves.
 #[test]
 fn edits_in_a_row_leave_the_rows_of_a_new_database() {
     let folder = workspace();
@@ -198,7 +190,7 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
         assert_like_new(db, root);
     }
 
-    // The struct of a field that a macro writes moves. Nothing else is stored.
+    // The struct of a field that a macro writes moves.
     edit(
         root,
         "parts",
@@ -244,10 +236,10 @@ fn edits_in_a_row_leave_the_rows_of_a_new_database() {
     ];
     assert_eq!(impls(&db, "lamps"), made);
 
-    // The macro passes on another struct by the same name. `room` sees that through `lamps`, and is not stored.
+    // The macro passes on another struct by the same name. `room` sees that through `lamps`.
     let offer = OFFER.replace("deep::Wire", "deep::Rope as Wire");
     write(root, "tools/src/offer.rs", &offer);
-    assert_eq!(edited_macro(&db, root), ["lamps"]);
+    assert_eq!(edited_macro(&db, root), ["lamps", "room"]);
     let rope = "struct crate::deep::Rope";
     assert!(lamps.remove(&(
         "tools::parts::deep::Wire".into(),
@@ -376,9 +368,10 @@ fn a_repaired_package_is_looked_at_by_those_that_missed_its_macros() {
     ];
     assert_eq!(causes, BTreeSet::from(expected));
     write(root, "tools/src/lib.rs", TOOLS);
-    store(&db, &root.join("tools"));
-    let users = users_to_read_again(&db, &[root.join("tools")]).expect("users");
-    assert_eq!(users, [root.join("lamps")]);
+    let [tools, lamps, room] = ["tools", "lamps", "room"].map(|name| root.join(name));
+    store_beside(&db, &tools, &[lamps.clone(), room]);
+    let users = users_to_read_again(&db, std::slice::from_ref(&tools)).expect("users");
+    assert_eq!(users, [lamps]);
     let users = users_to_read_again(&db, &[root.join("parts")]).expect("users");
     assert_eq!(users, [] as [std::path::PathBuf; 0]);
 }
@@ -551,7 +544,7 @@ fn a_type_that_a_macro_of_another_member_makes_is_linked() {
     // The macro names another one.
     let changed = wire.replace("deep::Wire", "deep::Rope");
     write(root, "tools/src/offer.rs", &format!("{OFFER}{changed}"));
-    assert_eq!(edited_macro(&db, root), ["room"]);
+    assert_eq!(edited_macro(&db, root), ["lamps", "room"]);
     let rope = "struct crate::deep::Rope";
     let made = rows(&[("tools::parts::deep::Rope", "Ordinary", rope)]);
     assert_same(outcomes_of(&db, "room"), made);

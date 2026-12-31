@@ -69,10 +69,32 @@ fn a_hidden_impl_can_come_first() {
         "macro_rules! make { ($t:ty) => { impl $t { pub fn go(&self) {} } } } fn a() { make!(Lamp); }",
         "fn a() { thread_local! { static A: u8 = { impl Lamp { pub fn go(&self) {} } 1 }; } }",
         "macro_rules! one { () => {{ impl Lamp { pub fn go(&self) {} } 1 }} } fn a(_: [u8; one!()]) {}",
+        "thread_local! { static A: u8 = { impl Lamp { pub fn go(&self) {} } 1 }; }",
+        "const _: () = { assert!({ impl Lamp { pub fn go(&self) {} } true }); };",
+        // The file can have an impl.
+        "fn a() { include!(\"hidden.rs\"); }",
+        "fn a() { std::include!(\"hidden.rs\"); }",
+        "use std::include as other; fn a() { other!(\"hidden.rs\"); }",
+        "fn a() { let b = vec![include!(\"hidden.rs\")]; }",
         // Nobody knows what this makes.
         "fn a() { http::make!(Lamp); }",
+        "const _: () = { debug_assert_eq!(http::make!(Lamp), 1); };",
+        "thread_local! { static A: Vec<u8> = vec![{ impl Lamp { pub fn go(&self) {} } 1 }]; }",
+        "thread_local! { static A: Vec<u8> = vec![http::make!(Lamp)]; }",
+        "thread_local! { static A: Vec<u8> = vec![absent!(Lamp)]; }",
+        // Not the `vec!` of `std`.
+        "macro_rules! vec { ($t:ty) => {{ impl $t { pub fn go(&self) {} } 1 }} } thread_local! { static A: u8 = vec![Lamp]; }",
+        "use http::vec; thread_local! { static A: u8 = vec![Lamp]; }",
+        "thread_local! { static A: u8 = include!(\"other.rs\"); }",
         "fn a(_: [u8; { impl Lamp { pub fn go(&self) {} } 1 }]) {}",
         "enum Own { A = http::make!(Lamp) }",
+        // Reserved words before the call, and as the name of one.
+        "thread_local! { static A: u8 = if ::http::make!(Lamp) { 1 } else { 2 }; }",
+        "use http::make as r#match; thread_local! { static A: u8 = r#match!(Lamp); }",
+        "use http::make as r#match; fn a(_: [u8; r#match!(Lamp)]) {}",
+        "thread_local! { static A: u8 = 'a: { break 'a http::make!(Lamp) }; }",
+        "thread_local! { static A: u8 = 'a: { break 'a ::http::make!(Lamp) }; }",
+        "fn a(_: [u8; 'a: { break 'a http::make!(Lamp) }]) {}",
         // The visitor makes a node for some of these, which is as good.
         "struct Own<const N: usize>; type Other = Own<{ impl Lamp { pub fn go(&self) {} } 1 }>;",
         "struct Own<const N: usize = { impl Lamp { pub fn go(&self) {} } 1 }>;",
@@ -120,8 +142,31 @@ fn what_stays_in_the_code_changes_nothing_outside() {
         "fn a() { println!(\"{}\", 1); }",
         // Its rules are not known, but it makes no impl.
         "fn a() { thread_local! { static A: u8 = const { 1 }; } }",
+        "thread_local! { static A: u8 = const { 1 }; }",
+        "thread_local! { static A: Vec<String> = vec![format!(\"{}\", ::std::concat!(\"a\"))]; }",
+        "macro_rules! make { () => { thread_local! { static A: Vec<u8> = vec![1]; } } } make!();",
+        "const _: () = { if 1 > 4 { unimplemented!() } };",
+        "const _: () = { debug_assert_eq!(1, 1); assert!(1 < 4, \"text\"); todo!(); };",
+        "const _: () = assert!(1 < 4);",
         "macro_rules! one { () => { 1 }; ($a:tt) => { 1 + one!() } } fn a(_: [u8; one!(x)]) {}",
         "enum Own { A = 1, B = 1 << 2 } fn a(_: [u8; { 1 + 2 }]) {}",
+        // `!` after a reserved word is no macro call.
+        "thread_local! { static A: u8 = if !cfg!(unix) { 1 } else { 2 }; }",
+        "thread_local! { static A: fn(bool) -> bool = |a| { return !(a); }; }",
+        "thread_local! { static A: u8 = match !true { _ => 1 }; }",
+        "fn a(_: [u8; { if !(1 > 2) { 1 } else { 2 } }]) {}",
+        // Nor is it after a lifetime, whatever its name. With `::`, the path starts after it.
+        "thread_local! { static A: bool = 'a: { break 'a !(1 > 2) }; }",
+        "thread_local! { static A: bool = 'r#if: { break 'r#if !(1 > 2) }; }",
+        "thread_local! { static A: bool = 'vec: { break 'vec !(1 > 2) }; }",
+        "thread_local! { static A: Vec<u8> = 'a: { break 'a vec![1] }; }",
+        "thread_local! { static A: Vec<u8> = 'a: { break 'a ::std::vec![1] }; }",
+        "fn a(_: [u8; 'a: { break 'a !0usize & 3 }]) {}",
+        "fn a(_: [u8; 'vec: { break 'vec !0usize & 3 }]) {}",
+        "fn a(_: [u8; 'r#if: { break 'r#if !0usize & 3 }]) {}",
+        // A text is no code.
+        "thread_local! { static A: &str = \"impl make!()\"; }",
+        "fn a(_: [u8; \"impl make!()\".len()]) {}",
     ] {
         assert_eq!(
             are_of_trait(&format!("{SHAPE} {hidden}")),

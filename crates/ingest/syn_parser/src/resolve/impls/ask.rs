@@ -4,9 +4,10 @@
 use super::{
     methods::Found,
     solve::{Eval, Solver},
-    ty::{Arg, Const, Goal, TraitKey, Ty},
+    ty::{Arg, Const, Goal, Leaf, TraitKey, Ty, TypeKey},
     *,
 };
+use std::cell::RefCell;
 
 /// What an unknown of the body can be. In the question it is a [`Ty::Var`] or [`Const::Var`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +40,14 @@ pub enum Holds {
 
 /// Those that ask this can have a pointer that is converted to one to a trait or slice: `Box<Lamp>` to `Box<dyn Shape>`.
 const CONVERTED: &str = "ops::CoerceUnsized";
+
+/// The only field of a struct that can have no known size, as in `RefCell<dyn Shape>`. A pointer to the struct is
+/// converted by it.
+pub struct LastField {
+    pub ty: Ty,
+    /// For each argument of the struct, whether it is in this field.
+    pub has: Vec<bool>,
+}
 
 impl<'a> Impls<'a> {
     pub fn ask(&self, site: &CodeSite<'a>, goal: &Goal, vars: &[VarKind]) -> Found<Reply> {
@@ -83,8 +92,9 @@ impl<'a> Impls<'a> {
         Ok(Reply { holds, values })
     }
 
-    /// Whether a value of this type can be converted to another type because of what the type is itself. For `&`, pointers,
-    /// functions and `!` the language says it.
+    /// Whether a value of this type can be converted to another type because of what the type is itself (`Coerce::coerce` in
+    /// `rustc_hir_typeck/src/coercion.rs`). For `&`, pointers, functions and `!` the language says it, and of structs only
+    /// one with an impl of `CoerceUnsized`.
     pub fn can_be_converted(&self, ty: &Ty) -> bool {
         let known = self.links.known;
         match ty {
@@ -95,8 +105,86 @@ impl<'a> Impls<'a> {
                 let mut impls = self.of_trait(&key, ty);
                 impls.any(|def| solve::is_same_head(&def.self_type, ty))
             }
+            // The short list does not have those impls.
+            Ty::Item(TypeKey::Std(id), _) => {
+                !known.type_of(*id).std_path().starts_with("ops::Range")
+            }
             _ => true,
         }
+    }
+
+    /// Whether a conversion of `ty` converts its first argument as it is, as for a `Pin<P>`, and not what that is behind a
+    /// pointer, as for a `Box<T>`.
+    pub fn is_around_pointer(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Item(TypeKey::Std(id), _) => self.links.known.has_first(*id, &mut Vec::new()),
+            _ => false,
+        }
+    }
+
+    /// The last field of a struct. `None` if `ty` is not a struct with a field.
+    pub fn last_field(&self, ty: &Ty) -> Found<Option<LastField>> {
+        let Ty::Item(key, args) = ty else {
+            return Ok(None);
+        };
+        let numbers = args.iter().zip(0..);
+        let numbers = numbers.map(|(arg, at)| match arg {
+            Arg::Type(_) => Arg::Type(Ty::Var(at)),
+            Arg::Const(_) => Arg::Const(Const::Var(at)),
+        });
+        let numbers: Vec<_> = numbers.collect();
+        let parts = match key {
+            TypeKey::Own(id) => match self.links.def(*id)? {
+                TypeDefNode::Struct(_) => self.parts_of(*id, &numbers)?,
+                _ => return Ok(None),
+            },
+            TypeKey::Std(id) => match self.links.known.type_of(*id) {
+                of if of.is_struct() => of.parts_with(&numbers),
+                _ => return Ok(None),
+            },
+        };
+        let Some(last) = parts.last() else {
+            return Ok(None);
+        };
+        let has = RefCell::new(vec![false; args.len()]);
+        let ty = last.replace(&|leaf| match leaf {
+            Leaf::Var(at) | Leaf::ConstVar(at) => {
+                has.borrow_mut()[at as usize] = true;
+                Some(args[at as usize].clone())
+            }
+            Leaf::Param(_) => None,
+        });
+        Ok(Some(LastField {
+            ty,
+            has: has.into_inner(),
+        }))
+    }
+
+    /// For each argument of `ty`, whether it can be a type without a known size there, as for a `Box` and not for a `Vec`.
+    pub fn takes_unsized(&self, ty: &Ty) -> Found<Vec<bool>> {
+        let sized = TraitKey::Std(self.links.known.sized());
+        let has = |goals: &[Goal], param: &Ty| {
+            goals
+                .iter()
+                .any(|goal| matches!(goal, Goal::Has(ty, of) if ty == param && of.key == sized))
+        };
+        Ok(match ty {
+            Ty::Item(TypeKey::Own(id), _) => {
+                let place = self.links.in_def(*id)?;
+                let mut goals = Vec::new();
+                for asks in &place.asks {
+                    goals.extend(self.links.asked_by(asks, &place)?);
+                }
+                let params = own_args(params_of(self.links.def(*id)?));
+                let params = params.iter().map(|param| match param {
+                    Arg::Type(param) => !has(&goals, param),
+                    Arg::Const(_) => false,
+                });
+                params.collect()
+            }
+            Ty::Item(TypeKey::Std(id), _) => self.links.known.type_of(*id).takes_unsized(&sized),
+            _ => Vec::new(),
+        })
     }
 
     /// Whether it only has consequences that nobody can learn from: `T: Sized`, `T: Send`.
@@ -149,6 +237,7 @@ impl<'a> Impls<'a> {
         TraitRef {
             key: TraitKey::Std(self.links.known.trait_named(name)),
             args,
+            lives: lives::Lives::NONE,
         }
     }
 }
