@@ -1220,6 +1220,8 @@ fn calls_judged(lib: &str, refused: &[&str]) -> Vec<String> {
 fn conditions_about_what_one_of_several_bounds_gives() {
     let lib = "pub trait Give<A> { type Out; } pub trait Trim {} impl Trim for String {}
 pub trait Low: Give<u8, Out = u8> {} pub trait Both: Give<u8, Out = u8> + Give<u16, Out = String> {}
+pub trait Holder { type In: Give<u8, Out = u8> + Give<u16>; }
+pub trait Named<A>: Give<A, Out = String> {}
 pub trait Cut<R> { fn cut(&self, by: R) {} } impl<A: Give<B>, B> Cut<B> for A where <A as Give<B>>::Out: Trim {}
 pub trait Tie<R> { fn tie(&self, by: R) {} } impl<A: Give<B, Out = String>, B> Tie<B> for A {}
 pub fn two<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T) { x.cut(1u16); }
@@ -1228,6 +1230,9 @@ pub fn above<T: Both>(x: T) { x.cut(1u16); }
 pub fn beside(x: impl Low + Give<u16, Out = String>) { x.cut(1u16); }
 pub fn two_tie<T: Give<u8, Out = u8> + Give<u16, Out = String>>(x: T) { x.tie(1u16); }
 pub fn above_tie<T: Both>(x: T) { x.tie(1u16); }
+pub fn silent<T: Give<u8, Out = u8> + Give<u16>>(x: T) where <T as Give<u16>>::Out: Trim { x.cut(1u16); }
+pub fn silent_tie<T: Give<u8, Out = u8> + Give<u16>>(x: T) where T: Named<u16> { x.tie(1u16); }
+pub fn inner<H: Holder>(x: H::In) where <H::In as Give<u16>>::Out: Trim { x.cut(1u16); }
 pub fn one<T: Give<u8, Out = u8>>(x: T) { x.cut(1u8); }
 pub fn twice<T: Give<u8, Out = u8> + Low>(x: T) { x.cut(1u8); }
 pub fn one_tie<T: Give<u8, Out = u8>>(x: T) { x.tie(1u8); }";

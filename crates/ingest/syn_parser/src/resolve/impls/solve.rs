@@ -1537,11 +1537,20 @@ impl<'s, 'a> Solver<'s, 'a> {
     }
 
     fn value_inside(&mut self, of: &AssocOf) -> Solved<AssocValue> {
-        let (subject, of_trait) = self.settled(&of.subject, &of.of_trait)?;
+        let (mut subject, mut of_trait) = self.settled(&of.subject, &of.of_trait)?;
         let bounds = self.bounds_about(&subject)?;
         let mut doubts = Vec::new();
         let is_closed = !subject.clone().has(of_trait.clone()).has_vars();
-        let mut first: Option<(&AssocOf, &Ty)> = None;
+        // As in rustc, what the trait is asked of comes first, whether or not a bound also says the value
+        // (`assemble_candidates_from_impls`): with `T: Give<u8, Out = u8> + Give<u16>`, nobody knows `<T as Give<_>>::Out`.
+        let is_named = |goal: &Goal| matches!(goal, Goal::Equal(known, _) if known.name == of.name);
+        if !is_closed && bounds.iter().chain(self.known).any(is_named) {
+            if let Choice::Maybe(doubts) = self.choose_among(&subject, &of_trait)? {
+                return Ok(AssocValue::Unknown(doubts));
+            }
+            (subject, of_trait) = self.settled(&subject, &of_trait)?;
+        }
+        let mut first: Option<&Ty> = None;
         for goal in bounds.iter().chain(self.known) {
             let Goal::Equal(known, value) = goal else {
                 continue;
@@ -1557,17 +1566,14 @@ impl<'s, 'a> Solver<'s, 'a> {
             let is_guess = matches!(subject, Ty::Var(_)) && self.changes.len() != mark.changes;
             self.undo(mark);
             if is_same && more.is_empty() && !is_guess {
-                let Some((own, given)) = first else {
-                    first = Some((known, value));
+                // `T: Shape<Unit = u8> + Shape<Unit = u16>`: no type is like that, and rustc takes both as given
+                // (`ProjectionCandidateSet::push_candidate`).
+                let Some(first) = first else {
+                    first = Some(value);
                     continue;
                 };
-                // As in rustc, two bounds that are not the same leave it open (`ProjectionCandidateSet::push_candidate`):
-                // `T: Give<u8, Out = u8> + Give<u16, Out = String>` does not say what `<T as Give<_>>::Out` is. Of
-                // `T: Shape<Unit = u8> + Shape<Unit = u16>` there is no type, and rustc takes both as given.
-                let is_one =
-                    is_same_type(&own.subject, &known.subject) && own.of_trait == known.of_trait;
                 let mark = self.mark();
-                let can_be_same = (is_one || is_closed) && self.unify(given, value)?;
+                let can_be_same = self.unify(first, value)?;
                 self.undo(mark);
                 if !can_be_same {
                     return Ok(AssocValue::Unknown(vec![Doubt::Several]));
@@ -1578,13 +1584,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 add_doubts(&mut doubts, more);
             }
         }
-        if let Some((known, value)) = first {
-            // One that perhaps fits too counts as much.
-            if !is_closed && !doubts.is_empty() {
-                return Ok(AssocValue::Unknown(vec![Doubt::Several]));
-            }
-            self.unify(&known.subject, &subject)?;
-            self.unify_traits(&known.of_trait, &of_trait)?;
+        if let Some(value) = first {
             return Ok(AssocValue::Known(value.clone()));
         }
         if !doubts.is_empty() {
