@@ -3,6 +3,7 @@ mod body_uses;
 mod callsite_logging_tests;
 #[cfg(feature = "body_uses")]
 mod code_uses;
+mod edited_member;
 pub mod database_tests;
 pub mod debug_cozo;
 mod debug_obsv;
@@ -40,5 +41,7 @@ mod type_facts;
 pub mod type_graph_queries;
 #[cfg(feature = "typed_type_graph")]
 mod types_as_rows;
+#[cfg(feature = "body_uses")]
+mod types_between_packages;
 #[cfg(feature = "body_uses")]
 mod what_start_reaches;

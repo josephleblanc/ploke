@@ -21,6 +21,7 @@ pub mod package_links;
 mod query;
 mod result;
 mod store_crate;
+mod store_member;
 pub(crate) mod utils;
 
 pub mod tool_query;
@@ -35,6 +36,7 @@ pub use database::{
     TypedEmbedData, to_usize, to_uuid,
 };
 pub use error::DbError;
+pub use store_member::{ReadPackage, StoreCrateError, StoredMembers};
 pub use index::hnsw::{
     SearchHit, SimilarArgs, create_index, create_index_for_set, create_index_primary,
     create_index_primary_with_index, create_index_warn, hnsw_all_types, hnsw_of_type,

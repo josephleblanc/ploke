@@ -125,11 +125,22 @@ fn code_has_rows_that_follow_its_changes() {
     let wanted_gaps = [
         "Function Call Name not found absent::call",
         "Function MacroCall MacroCall null unknown",
-        // `unknown!()` can make an impl with them, and rustc takes such a program.
+        // `unknown!()` can make an `impl Lamp` with a `glow`.
         "Function MethodCall Doubt an impl can be inside of code fade",
         "Function MethodCall Doubt an impl can be inside of code glow",
     ];
     assert_eq!(gaps(&db), wanted_gaps);
+    let known = Database::init_with_schema().expect("a database");
+    let text = TEXT.replace("    unknown!();\n", "");
+    store(&known, folder.path(), &text);
+    let known_gaps = [
+        "Function Call Name not found absent::call",
+        // `Lamp` has no `glow`, so what comes after it has no type.
+        "Function MethodCall NeedsTypes fault in types fade",
+        "Function MethodCall NeedsTypes fault in types glow",
+        "Function MethodCall NoSuchItem null glow",
+    ];
+    assert_eq!(gaps(&known), known_gaps);
     assert_eq!(outside(&db), ["Function Call One [std mem drop]"]);
     // `TOP` names nothing, and is known to.
     let empty = "?[owner_kind] := *body{owner_kind, links: [], outside: [], gaps: [] @ 'NOW'}";

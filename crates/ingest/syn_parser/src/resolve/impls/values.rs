@@ -46,7 +46,7 @@ impl<'a> Impls<'a> {
         let is_doubtful =
             self.release_doubt.is_some() && ty.any(&mut |part| matches!(part, Ty::Assoc(_)));
         match is_doubtful {
-            true => Ok(Ty::Open(None)),
+            true => Ok(Ty::UNREAD),
             false => self.closed(solver, ty),
         }
     }

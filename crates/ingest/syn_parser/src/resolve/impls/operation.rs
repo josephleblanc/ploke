@@ -38,7 +38,7 @@ enum HasIndex {
     Yes,
     No,
     /// One that nobody has read can be there, or there are several.
-    Perhaps,
+    Perhaps(Vec<Doubt>),
 }
 
 /// Whether a value of this type is never made another one where another one is needed (`Coerce::coerce` in
@@ -639,15 +639,19 @@ impl<'a> Impls<'a> {
             let is_end = match self.has_index(solver, &of)? {
                 HasIndex::Yes => true,
                 HasIndex::No => false,
-                // Rule I1 of `design-trait-resolution.md`: as rustc takes the code, an impl that nobody has read and that
-                // does not fit is not there.
-                HasIndex::Perhaps => {
-                    let is_fixed = is_number || stays_as_it_is(self.links.known, at);
+                HasIndex::Perhaps(doubts) => {
                     let exact = self.trait_for("ops::Index", Some(at), &of);
                     let mark = solver.mark();
                     let choice = solver.choose(&of, &exact)?;
                     solver.undo(mark);
-                    !(is_fixed && matches!(choice, Choice::No))
+                    let is_none = matches!(choice, Choice::No);
+                    if is_none && !is_number && !stays_as_it_is(self.links.known, at) {
+                        running.doubt(doubts.iter().cloned());
+                        return Ok((running, Err(doubts)));
+                    }
+                    // Rule I1 of `design-trait-resolution.md`: as rustc takes the code, an impl that nobody has read and that
+                    // does not fit is not there.
+                    !is_none
                 }
             };
             if is_end {
@@ -682,15 +686,15 @@ impl<'a> Impls<'a> {
         Ok(match choice {
             Choice::Found { .. } => HasIndex::Yes,
             Choice::No => HasIndex::No,
-            Choice::Maybe(_) if self.links.known.is_whole() => HasIndex::Perhaps,
+            Choice::Maybe(doubts) if self.links.known.is_whole() => HasIndex::Perhaps(doubts),
             // The list of `std` says that it does not have all, and `INDEXED` has the rest.
             Choice::Maybe(doubts) => {
-                let mut doubts = doubts.iter();
-                let can_have = !doubts.all(|doubt| matches!(doubt, Doubt::Partial(_)))
+                let mut all = doubts.iter();
+                let can_have = !all.all(|doubt| matches!(doubt, Doubt::Partial(_)))
                     || !self.own_fitting(solver, of, &any)?.is_empty()
                     || matches!(self.of_std(of), Some((path, _)) if INDEXED.contains(&path));
                 match can_have {
-                    true => HasIndex::Perhaps,
+                    true => HasIndex::Perhaps(doubts),
                     false => HasIndex::No,
                 }
             }

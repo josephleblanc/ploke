@@ -1,6 +1,6 @@
 //! Types and traits with their names looked up, and what can be asked about them.
 
-use super::{in_code::Within, known::StdItem};
+use super::{in_code::Within, known::StdItem, lower::IfThere};
 use crate::parser::nodes::{
     AnyNodeId, AnyTypeId, GenericParamNodeId, MacroCallNodeId, OrdinaryTypeDefId, TraitNodeId,
 };
@@ -19,12 +19,28 @@ pub enum TypeKey {
 pub enum TraitKey {
     Own(TraitNodeId),
     Std(StdId),
-    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait.
+    /// A trait of another package. As for [`Ty::Outside`], another path can mean the same trait. It has at least one name.
     Outside {
-        /// Where it is written, if it has no path. The same path is the same trait in each place.
-        id: Option<AnyTypeId>,
         path: Vec<String>,
     },
+    /// Any trait: what is written here has no end that is known, or several. The record of `std` does not keep the place.
+    Unnamed(Option<AnyTypeId>),
+}
+
+impl TraitKey {
+    /// Whether nobody here has read what the trait declares.
+    pub fn is_unread(&self) -> bool {
+        matches!(self, Self::Outside { .. } | Self::Unnamed(_))
+    }
+
+    /// The question whether such a trait has a method, by its name in the place that asks.
+    pub(super) fn has_method(&self) -> Option<Doubt> {
+        match self {
+            Self::Outside { path } => Some(Doubt::Names(path.clone())),
+            Self::Unnamed(id) => Some(Doubt::Unnamed(*id)),
+            Self::Own(_) | Self::Std(_) => None,
+        }
+    }
 }
 
 /// A parameter as the item that declares it sees it: some type that nobody knows.
@@ -173,6 +189,8 @@ pub enum Doubt {
     Hidden(OpaqueId),
     /// Whether this name from another package is a trait with such a method.
     Names(Vec<String>),
+    /// Whether the trait that is written here has such a method. Which one it is, is not known. See [`TraitKey::Unnamed`].
+    Unnamed(Option<AnyTypeId>),
     /// An impl or trait inside of code has an item of this name.
     Local(String),
     /// An impl can be there, and has no node.
@@ -249,6 +267,9 @@ impl Ty {
     pub(super) fn has(self, of_trait: TraitRef) -> Goal {
         Goal::Has(self, of_trait)
     }
+
+    /// What nobody has read. `Ty::Open(None)` is a `_`: the code around says what it is.
+    pub const UNREAD: Ty = Ty::Open(Some(OpenId::Unread));
 
     /// The type with `put` in place of its parameters and unknowns. What is put in is not looked at again.
     pub(super) fn replace(&self, put: PutIn<'_>) -> Ty {
@@ -356,6 +377,15 @@ impl Ty {
         match self {
             Ty::Open(None) => hole,
             ty => ty.each(&|part| part.with_holes(hole.clone())),
+        }
+    }
+
+    /// The type without these items. It is open what stands where each is named.
+    pub(super) fn opened(&self, items: &[IfThere]) -> Ty {
+        let is_open = |own: &IfThere| matches!(self, Ty::Item(TypeKey::Own(id), _) if *id == own.0);
+        match items.iter().find(|own| is_open(own)) {
+            Some((_, place)) => Ty::Open(Some((*place).into())),
+            None => self.each(&|part| part.opened(items)),
         }
     }
 

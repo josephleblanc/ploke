@@ -215,8 +215,10 @@ mod lost;
             std::fs::write(file, text).expect("a file");
         }
         let db = Database::init_with_schema().expect("a database");
-        let change = parse_and_store_crate(&db, &Default::default(), folder.path())
-            .expect("the package is stored");
+        let mut stored = parse_and_store_crate(&db, &Default::default(), folder.path())
+            .expect("the package is read");
+        let (_, change) = stored.packages.pop().expect("the package");
+        let change = change.expect("the package is stored");
         let messages = format_left_out(&change);
         assert_eq!(messages.len(), 5, "{messages:#?}");
         let bad = folder.path().join("tests/bad.rs");

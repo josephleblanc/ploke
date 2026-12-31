@@ -20,7 +20,7 @@ pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> Hash
         return HashSet::new();
     };
     let cfg = &context.cfg;
-    let is_test = |cfgs: &[String]| !cfg.includes_without_tests(cfgs);
+    let is_test = |cfgs: &[String]| !cfg.is_for_others(cfgs);
     let has_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
 
     let is_in_test = |module: &ModuleNode| {

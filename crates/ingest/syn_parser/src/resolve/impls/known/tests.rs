@@ -433,6 +433,21 @@ fn a_record_of_another_form_has_another_name() {
 }
 
 #[test]
+fn a_variant_is_found_by_its_type_and_by_a_name_of_its_own() {
+    let found = |path: &str| {
+        let path: Vec<_> = path.split("::").map(str::to_string).collect();
+        let found = SMALL.0.variant_at(&path);
+        found.map(|(of, name)| format!("{} {name}", of.path))
+    };
+    let some = Some("option::Option Some".to_string());
+    assert_eq!(found("std::option::Option::Some"), some);
+    assert_eq!(found("core::option::Option::Some"), some);
+    assert_eq!(found("std::prelude::v1::Some"), some);
+    assert_eq!(found("std::option::Option::is_some"), None);
+    assert_eq!(found("std::option::Option"), None);
+}
+
+#[test]
 fn a_record_is_the_same_after_it_was_a_file() {
     let bytes = SMALL.0.to_bytes().expect("only items of `std`");
     let again = Known::from_bytes(bytes.clone());

@@ -173,6 +173,7 @@ impl<'a> ModuleNames<'a> {
             };
             let mut found = Vec::new();
             let mut inner = None;
+            let mut is_imported = false;
             for namespace in namespaces {
                 // Only the import that is asked about is left out: the path of another may go through it.
                 for binding in place.lookup_beside(name, *namespace, user, open)? {
@@ -180,6 +181,7 @@ impl<'a> ModuleNames<'a> {
                         && binding.items.is_empty()
                     {
                         found.extend(self.ends_of(id, open)?);
+                        is_imported = true;
                     }
                     inner = inner.or(binding.items.iter().find_map(|(names, id)| match id {
                         Importable::Item(PrimaryNodeId::Module(id)) => Some(names.at(*id)),
@@ -192,6 +194,10 @@ impl<'a> ModuleNames<'a> {
                 rest = after;
                 is_first = false;
                 continue;
+            }
+            // The import comes before every other way to the name, and nobody knows where it leads.
+            if found.is_empty() && is_imported {
+                return Ok(found);
             }
             let is_first = std::mem::take(&mut is_first);
             if found.is_empty() && is_first {

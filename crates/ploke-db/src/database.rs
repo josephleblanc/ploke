@@ -2578,7 +2578,7 @@ desc[id] := parent_of[id, parent], desc[parent]
             is_seen_by_others: true,
             ..CrateChange::default()
         };
-        link_packages(self, &[imported])
+        link_packages(self, &[imported], &BTreeSet::new())
             .map_err(transform_failed)
             .map_err(NamespaceImportError::from)?;
 

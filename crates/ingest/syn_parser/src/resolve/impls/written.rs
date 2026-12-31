@@ -24,7 +24,7 @@ impl<'a> Impls<'a> {
     ) -> Result<Ty, SynParserError> {
         let node = self.links.def(id)?;
         if self.links.by_script.contains(&id) {
-            return Ok(Ty::Open(None));
+            return Ok(Ty::UNREAD);
         }
         let inside = self.links.in_def(id)?;
         let args = args.into_iter().map(Some).collect();
@@ -48,7 +48,7 @@ impl<'a> Impls<'a> {
     /// The type of another package at `path`.
     pub fn outside_type(&self, path: &[String], args: Vec<Arg>, missing: Missing) -> Ty {
         match self.links.known.type_at(path) {
-            Some(known) => known.with_missing(args, missing).unwrap_or(Ty::Open(None)),
+            Some(known) => known.with_missing(args, missing).unwrap_or(Ty::UNREAD),
             None => Ty::Outside {
                 path: path.to_vec(),
                 args,
@@ -85,7 +85,6 @@ impl<'a> Impls<'a> {
             },
             None => TraitRef {
                 key: TraitKey::Outside {
-                    id: None,
                     path: path.to_vec(),
                 },
                 args,
@@ -116,7 +115,7 @@ impl<'a> Impls<'a> {
                 }
             }
         };
-        Ok(of_trait.map_or(Ty::Open(Some(OpenId::Unread)), |of_trait| {
+        Ok(of_trait.map_or(Ty::UNREAD, |of_trait| {
             Ty::Assoc(Box::new(AssocOf {
                 subject,
                 of_trait,

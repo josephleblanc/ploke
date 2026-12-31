@@ -140,6 +140,7 @@ pub(super) fn leads_of(
             LeadTo::Std(path) => path.to_string(),
             LeadTo::InCode => "in the code".to_string(),
             LeadTo::Foreign(name) => format!("extern {name}"),
+            LeadTo::Elsewhere(id) => panic!("there is no other member: {id:?}"),
         };
         leads.push(match lead.how {
             How::One => to,

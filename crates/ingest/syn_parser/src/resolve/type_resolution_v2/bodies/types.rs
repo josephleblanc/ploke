@@ -743,6 +743,9 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                             false => Expected::Is(inner),
                         }
                     }
+                    Some(Kind::Unknown(_)) => {
+                        Expected::Is(self.hole_like(around.expect("it has a kind")))
+                    }
                     _ => Expected::Nothing,
                 };
                 let of = self.expr(*of, inner)?;
@@ -1600,7 +1603,10 @@ impl<'a, 'g> Typing<'_, 'a, 'g> {
                             self.expr_as(*code, ty)?;
                             ty
                         }
-                        None => self.expr(*code, expected)?,
+                        None => match self.expr(*code, expected)? {
+                            ty if ty == self.basic.never => self.never_comes(),
+                            ty => ty,
+                        },
                     });
                 }
                 // `macro_rules!`

@@ -19,7 +19,7 @@ use itertools::Itertools;
 use ploke_core::Answer;
 use ploke_db::code_uses::{Cause, CodeGap, Target, uses_of_all};
 use ploke_db::{Database, DbError, to_uuid};
-use ploke_transform::schema::body_uses::{GapCause, Meant, STANDARD_LIBRARY};
+use ploke_transform::schema::body_uses::{GapCause, Meant, is_of_std};
 use syn_parser::parser::bodies::UseKind;
 use uuid::Uuid;
 
@@ -237,7 +237,7 @@ loose[type] := *impl_trait_type{{ type_id: type @ 'NOW' }}
         for row in &db.raw_query(&outside)?.rows {
             let names = row[1].get_slice().unwrap_or_default().iter();
             let path: Vec<_> = names.map(text).collect();
-            if STANDARD_LIBRARY.contains(&&path[0][..]) {
+            if is_of_std(&path) {
                 self.end(to_uuid(&row[0])?, End::Std(path));
             }
         }
@@ -277,6 +277,7 @@ loose[type] := *impl_trait_type{{ type_id: type @ 'NOW' }}
             Cause::Inside(Attribute, _) => "an attribute macro",
             Cause::Inside(PackageDerive, _) => "a derive of a package",
             Cause::Outside(_) | Cause::ThroughAlias => "a name of a package that is not stored",
+            Cause::OldTypes(_) => "the types of a package that has changed",
         };
         self.end(owner, End::Open(open, gap.path.clone()));
     }

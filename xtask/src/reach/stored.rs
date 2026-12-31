@@ -14,10 +14,10 @@ use ploke_db::code_uses::{Cause, Target as Named, uses_of_all};
 use ploke_db::package_links::LinkGap;
 use ploke_db::{Database, to_uuid};
 use ploke_transform::schema::body_uses::{GapCause, Meant, TARGET_TABLES};
+use ploke_transform::transform::{Parsed, Together};
 use syn_parser::ParsedWorkspace;
 use syn_parser::parser::bodies::UseKind;
 use syn_parser::parser::nodes::AnyNodeId;
-use syn_parser::resolve::type_resolution_v2::bodies::resolve_types_and_bodies;
 
 use super::closures::{self, Number};
 use super::facts::{Facts, Gap, Piece, PieceId, PieceKind, Reason, Step, Target};
@@ -321,19 +321,28 @@ struct Draft {
     can_panic: bool,
 }
 
+/// The graph of each package of a workspace, with its trees.
+pub fn crates_of(parsed: &ParsedWorkspace) -> Result<Vec<Parsed<'_>>, XtaskError> {
+    let crates = parsed.crates.iter().map(|one| {
+        let output = &one.parser_output;
+        let graph = output.merged_graph.as_ref();
+        let graph = graph.ok_or_else(|| failed(&one.crate_context.name, "it has no graph"))?;
+        Ok((graph, &output.module_trees[..]))
+    });
+    crates.collect()
+}
+
 /// The code of each owner by its ID.
 pub type Trees = HashMap<Id, Tree>;
 
 /// Reads the code of all packages again, before they are stored: then it is gone.
 pub fn trees(parsed: &ParsedWorkspace) -> Result<Trees, XtaskError> {
     let mut trees = HashMap::new();
-    for one in &parsed.crates {
+    let crates = crates_of(parsed)?;
+    let together = Together::read(&crates).map_err(|e| failed("the packages", e))?;
+    for (at, (one, (graph, _))) in parsed.crates.iter().zip(&crates).enumerate() {
         let name = &one.crate_context.name;
-        let output = &one.parser_output;
-        let graph = output.merged_graph.as_ref();
-        let graph = graph.ok_or_else(|| failed(name, "it has no graph"))?;
-        let (_, report) =
-            resolve_types_and_bodies(graph, &output.module_trees).map_err(|e| failed(name, e))?;
+        let report = together.code_of(at).map_err(|e| failed(name, e))?;
         for (body, code) in report.bodies.iter().zip(&graph.graph.codes) {
             if !std::ptr::eq(body.code, &**code) {
                 return Err(failed(

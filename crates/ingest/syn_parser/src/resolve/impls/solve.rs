@@ -647,7 +647,7 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     fn unify_traits(&mut self, a: &TraitRef, b: &TraitRef) -> Solved<bool> {
         let mut args = (&a.args[..], &b.args[..]);
-        if let (TraitKey::Outside { .. }, _) | (_, TraitKey::Outside { .. }) = (&a.key, &b.key) {
+        if a.key.is_unread() || b.key.is_unread() {
             // `impl other::BitOr for Lamp`: only that package knows the defaults.
             let least = args.0.len().min(args.1.len());
             args = (&args.0[..least], &args.1[..least]);
@@ -657,19 +657,18 @@ impl<'s, 'a> Solver<'s, 'a> {
 
     fn is_same_trait(&mut self, a: &TraitKey, b: &TraitKey) -> bool {
         match (a, b) {
-            (TraitKey::Outside { path: a, .. }, TraitKey::Outside { path: b, .. }) => {
-                a == b && !a.is_empty() || self.doubt(Doubt::Paths(a.clone(), b.clone()))
+            (TraitKey::Unnamed(id), _) | (_, TraitKey::Unnamed(id)) => {
+                self.doubt(Doubt::Type(id.map(OpenId::Written)))
+            }
+            (TraitKey::Outside { path: a }, TraitKey::Outside { path: b }) => {
+                a == b || self.doubt(Doubt::Paths(a.clone(), b.clone()))
             }
             // It can pass on a trait of `std` with another name, or have it above its own. See `Impls::has_items_of`.
-            (TraitKey::Outside { path, .. }, TraitKey::Std(id))
-            | (TraitKey::Std(id), TraitKey::Outside { path, .. }) => {
+            (TraitKey::Outside { path }, TraitKey::Std(id))
+            | (TraitKey::Std(id), TraitKey::Outside { path }) => {
                 let known = self.impls.links.known.trait_of(*id);
                 let known: Vec<_> = known.path.split("::").map(str::to_string).collect();
                 self.doubt(Doubt::Paths(path.clone(), known))
-            }
-            (TraitKey::Outside { path, .. }, TraitKey::Own(_))
-            | (TraitKey::Own(_), TraitKey::Outside { path, .. }) => {
-                path.is_empty() && self.doubt(Doubt::Paths(Vec::new(), Vec::new()))
             }
             _ => a == b,
         }
@@ -814,7 +813,7 @@ impl<'s, 'a> Solver<'s, 'a> {
                 bound: (goal.has_vars() as u64) << at,
             });
             // Two types that nobody knows can be different ones.
-            if goal.has(&mut |ty| *ty == Ty::Open(None)) {
+            if goal.has(&mut |ty| matches!(ty, Ty::Open(None | Some(OpenId::Unread)))) {
                 return Ok(Eval::Maybe(vec![Doubt::Type(None)]));
             }
             return Ok(match self.open[at..].iter().all(|goal| goal.is_auto) {
@@ -1046,7 +1045,7 @@ impl<'s, 'a> Solver<'s, 'a> {
         let mut doubts = Vec::new();
         let mut inner = ty;
         while let Ty::Assoc(of) = inner {
-            if let TraitKey::Outside { .. } = of.of_trait.key {
+            if of.of_trait.key.is_unread() {
                 add_doubts(&mut doubts, [Doubt::ForeignTrait(of.of_trait.key.clone())]);
             }
             inner = &of.subject;
@@ -1055,7 +1054,7 @@ impl<'s, 'a> Solver<'s, 'a> {
             let Goal::Has(subject, bound) = goal else {
                 continue;
             };
-            if !matches!(bound.key, TraitKey::Outside { .. }) {
+            if !bound.key.is_unread() {
                 continue;
             }
             let mark = self.mark();
@@ -1300,6 +1299,12 @@ impl<'s, 'a> Solver<'s, 'a> {
         ty: &Ty,
         of_trait: &TraitRef,
     ) -> Solved<Option<(Values, Vec<Goal>)>> {
+        let args = of_trait.args.iter().filter_map(|arg| match arg {
+            Arg::Type(ty) => Some(ty),
+            Arg::Const(_) => None,
+        });
+        let asked = std::iter::once(ty).chain(args).map(|ty| self.resolve(ty));
+        let def = &*def.opened(&self.impls.not_there(def, asked));
         let values = self.with_vars(def);
         let put = |leaf: Leaf<'_>| match leaf {
             Leaf::Param(key) => values.get(key).cloned(),
@@ -1843,25 +1848,27 @@ pub(super) fn is_const_var(arg: &Arg) -> bool {
     matches!(arg, Arg::Const(Const::Var(_)))
 }
 
+impl TraitRef {
+    pub(super) fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> TraitRef {
+        let args = self.args.iter().map(|arg| match arg {
+            Arg::Type(ty) => Arg::Type(change(ty)),
+            Arg::Const(_) => arg.clone(),
+        });
+        TraitRef {
+            key: self.key.clone(),
+            args: args.collect(),
+        }
+    }
+}
+
 impl Goal {
-    fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
-        let in_trait = |of: &TraitRef| TraitRef {
-            key: of.key.clone(),
-            args: of
-                .args
-                .iter()
-                .map(|arg| match arg {
-                    Arg::Type(ty) => Arg::Type(change(ty)),
-                    Arg::Const(_) => arg.clone(),
-                })
-                .collect(),
-        };
+    pub(super) fn with_types(&self, change: &dyn Fn(&Ty) -> Ty) -> Goal {
         match self {
-            Goal::Has(ty, of) => change(ty).has(in_trait(of)),
+            Goal::Has(ty, of) => change(ty).has(of.with_types(change)),
             Goal::Equal(of, ty) => Goal::Equal(
                 AssocOf {
                     subject: change(&of.subject),
-                    of_trait: in_trait(&of.of_trait),
+                    of_trait: of.of_trait.with_types(change),
                     name: of.name.clone(),
                 },
                 change(ty),
