@@ -6685,6 +6685,27 @@ dependencies = [
 [[package]]
 name = "ploke-common"
 version = "0.1.0"
+dependencies = [
+ "bitflags 2.11.1",
+ "bytemuck",
+ "chrono",
+ "crossbeam-channel",
+ "dashmap 6.1.0",
+ "futures-core",
+ "futures-sink",
+ "getrandom 0.3.1",
+ "hashbrown 0.14.5",
+ "miniz_oxide 0.8.5",
+ "mio 1.2.0",
+ "regex-automata",
+ "rustix 1.1.2",
+ "serde_core",
+ "serde_json",
+ "simd-adler32",
+ "time",
+ "tracing-core",
+ "winnow 0.7.13",
+]
 
 [[package]]
 name = "ploke-core"

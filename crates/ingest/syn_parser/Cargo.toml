@@ -29,8 +29,9 @@ uuid = { workspace = true, features = ["v5", "serde"] }
 # Error handling
 thiserror = { workspace = true }                                                   # version 2
 ploke-common = { path = "../../common" }
-ploke-core = { path = "../../ploke-core", features = [] }
-ploke-error = { path = "../../ploke-error" }
+# These features, and that of `ploke-error`, are the ones that `ploke-tui` turns on, see `ploke-common`.
+ploke-core = { path = "../../ploke-core", features = ["cozo", "json", "parallel-hash", "read-tokio"] }
+ploke-error = { path = "../../ploke-error", features = ["serde"] }
 ploke-mbe = { path = "../ploke-mbe" }
 syn_parser_macros = { path = "../../../proc_macros/syn_parser/syn_parser_macros" } # Add dependency on the
 
