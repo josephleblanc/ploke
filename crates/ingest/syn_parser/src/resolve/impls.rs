@@ -31,7 +31,7 @@ use crate::{
 
 use super::{
     module_tree::ModuleTree,
-    type_resolution_v2::{TypeRelationReport, TypeRelationResolver, exports_of_library},
+    type_resolution_v2::{BUILT_IN, TypeRelationReport, TypeRelationResolver, exports_of_library},
     unresolved::{
         GraphIndex, Importable, UnresolvedTypeSource,
         outside::{ExportTo, Exports, MoreNames},
@@ -388,10 +388,11 @@ impl<'a> Links<'a> {
                 UnresolvedTypeSource::Macro(_) => {}
             }
             self.unlinked.entry(source).or_insert_with(|| {
+                let all = &missed.outside;
                 let mut missed = missed.clone();
                 missed
                     .outside
-                    .retain(|path| others.can_be(source.uuid(), path));
+                    .retain(|path| others.can_be(source.uuid(), path, all));
                 // `use other::*` brings no type that `other` does not have.
                 let known = self.known;
                 if !missed.outside.iter().all(|path| known.has_no_type(path)) {
@@ -423,6 +424,16 @@ pub struct OutsideLinks {
     pub of_std: HashSet<Uuid>,
 }
 
+/// Whether `path` is what a name of [`OutsideLinks::of_std`] means. `all` are the paths that the name has. If one of them is
+/// that of a built-in type, it is the only one: `use core::arch::x86_64::*` in `std` itself brings no `u8`.
+fn is_of_std(path: &[String], all: &[impl AsRef<[String]>]) -> bool {
+    let is_built_in = |path: &[String]| path.starts_with(&BUILT_IN.map(str::to_string));
+    match all.iter().any(|path| is_built_in(path.as_ref())) {
+        true => is_built_in(path),
+        false => matches!(&path[0][..], "std" | "core" | "alloc"),
+    }
+}
+
 /// What the links of one member mean, among the members that a target uses.
 struct Others<'m, 'a> {
     links: &'m OutsideLinks,
@@ -437,12 +448,9 @@ impl Others<'_, '_> {
         items.map(|id| self.items.get(id).copied()).collect()
     }
 
-    /// Whether the name can mean what this path leads to.
-    fn can_be(&self, source: Uuid, path: &[String]) -> bool {
-        let is_std = path
-            .first()
-            .is_some_and(|name| matches!(name.as_str(), "std" | "core" | "alloc"));
-        is_std || !self.links.of_std.contains(&source)
+    /// Whether the name can mean what this path leads to, one of `all` that it has.
+    fn can_be(&self, source: Uuid, path: &[String], all: &[Vec<String>]) -> bool {
+        !self.links.of_std.contains(&source) || is_of_std(path, all)
     }
 
     /// The traits that `use module::*` brings, and what else it can bring.

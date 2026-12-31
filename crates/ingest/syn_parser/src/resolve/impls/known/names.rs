@@ -7,7 +7,7 @@ use ploke_core::IdTrait;
 use uuid::Uuid;
 
 use super::{
-    super::{Member, OutsideLinks},
+    super::{Member, OutsideLinks, is_of_std},
     Known,
     tree::{LAST_PRELUDE, NamedItem, There},
 };
@@ -348,7 +348,7 @@ impl<'e> Shelf<'e> {
         }
         let mut links = OutsideLinks::default();
         for (source, paths) in paths {
-            let is_std = |path: &&&Vec<String>| matches!(&path[0][..], "std" | "core" | "alloc");
+            let is_std = |path: &[String]| is_of_std(path, &paths);
             let mut others = paths.iter().filter(|path| !is_std(path)).peekable();
             if others.peek().is_some() && others.all(|path| self.has_no_type(path)) {
                 links.of_std.insert(source);
