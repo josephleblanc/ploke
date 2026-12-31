@@ -670,9 +670,9 @@ pub struct CrateContext {
     /// The release of Rust that the workspace is for, such as `1.101.0`. `None` if there was no build and no file pins one.
     #[serde(skip)]
     pub release: Option<String>,
-    /// The standard library of that build, with its target. `None` if Cargo has not kept enough to name it.
+    /// The standard library of that build, with its target. The error says why nothing names it.
     #[serde(skip)]
-    pub std_version: Option<StdVersion>,
+    pub std_version: Result<StdVersion, UnreadFile>,
     /// What the source of that standard library says. `None` before the files are parsed, and if whoever parses has no
     /// record of it: then ploke knows only a part of the standard library.
     #[serde(skip)]

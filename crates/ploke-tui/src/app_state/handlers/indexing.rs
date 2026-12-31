@@ -13,7 +13,7 @@ use crate::EventBus;
 use crate::INDEXING_FAILURE_CONTAINMENT_NOTE;
 use crate::app_state::{AppState, IndexTarget, IndexTargetDir, handlers};
 use crate::chat_history::MessageKind;
-use crate::parser::{resolve_index_target, run_parse_with_packages};
+use crate::parser::{read_apart, resolve_index_target, run_parse_with_packages};
 use crate::tools::macro_info::gaps_note;
 use crate::utils::parse_errors::{
     extract_nested_parser_diagnostics, format_left_out, format_parse_failure,
@@ -134,12 +134,13 @@ pub async fn index_workspace(
     };
 
     if needs_parse {
-        match run_parse_with_packages(
-            Arc::clone(&state.db),
-            state.system.known_packages(),
-            &resolved,
-        ) {
-            Ok(changes) => {
+        let (app, target) = (Arc::clone(state), resolved.clone());
+        let read = move || {
+            run_parse_with_packages(Arc::clone(&app.db), app.system.known_packages(), &target)
+        };
+        match read_apart(read).await {
+            Ok(mut changes) => {
+                (changes.iter_mut()).for_each(|change| state.system.drop_told(change));
                 tracing::info!(
                     "Parse of target {} successful",
                     resolved.workspace_root.display()

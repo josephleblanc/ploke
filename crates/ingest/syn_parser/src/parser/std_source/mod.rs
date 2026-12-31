@@ -8,9 +8,13 @@ mod attributes;
 mod forms;
 mod gaps;
 mod library;
+mod maker;
 pub(crate) mod md5;
 mod names;
 mod records;
+#[cfg(any(test, feature = "test_tables"))]
+pub mod small;
+mod toolchains;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -30,6 +34,7 @@ pub(crate) use forms::blank;
 pub use forms::{Form, Mark};
 pub(crate) use gaps::has_same_names;
 pub use library::{LibraryFiles, Origin};
+pub use maker::{StdMaker, make_if_asked};
 use names::CfgNames;
 pub use records::{StdRecords, UsedStd};
 
@@ -233,12 +238,7 @@ impl StdSource {
         version: &StdVersion,
         folder: Option<PathBuf>,
     ) -> Result<Self, StdError> {
-        let error = |error: String| StdError::Compiler(error);
-        let mut command = Command::new(rustc);
-        command.arg("--print=sysroot").stdin(Stdio::null());
-        let done = command.output().map_err(|e| error(e.to_string()))?;
-        let root = String::from_utf8(done.stdout).map_err(|e| error(e.to_string()))?;
-        let root = PathBuf::from(root.trim());
+        let root = sysroot(rustc)?;
         let folder = folder.unwrap_or_else(|| root.join("lib/rustlib/src/rust/library"));
         if !folder.join("std/src/lib.rs").is_file() {
             return Err(StdError::NoSource {
@@ -425,6 +425,19 @@ impl StdSource {
     }
 }
 
+/// The folder of the toolchain that `rustc` is in.
+fn sysroot(rustc: &Path) -> Result<PathBuf, StdError> {
+    let error = |error: String| StdError::Compiler(error);
+    let mut command = Command::new(rustc);
+    command.arg("--print=sysroot").stdin(Stdio::null());
+    let done = command.output().map_err(|e| error(e.to_string()))?;
+    let root = String::from_utf8(done.stdout).map_err(|e| error(e.to_string()))?;
+    match root.trim() {
+        "" => Err(error(String::from_utf8_lossy(&done.stderr).into_owned())),
+        root => Ok(PathBuf::from(root)),
+    }
+}
+
 fn package(
     root: &Path,
     asked: &AskedFeatures,
@@ -477,90 +490,10 @@ pub(crate) mod tests {
     use super::*;
     use crate::parser::code::Expanded;
 
-    /// A standard library of one file for each package, and those that rustc has built from it. `std` asks the packages
-    /// from crates.io for the feature `small`, and `libc` only for some systems.
+    /// See [`small::write`]. All of it is in one folder.
     pub(crate) fn small(packages: &[(&str, &str)]) -> (tempfile::TempDir, StdSource) {
         let folder = tempfile::tempdir().expect("a folder");
-        let linked = packages.iter().map(|(name, _)| *name);
-        let linked: Vec<_> = linked.filter(|name| LINKED.contains(name)).collect();
-        // `core` under another name, for the packages from crates.io
-        let library = folder.path().join("library");
-        let other = library.join("rustc-std-workspace-core");
-        std::fs::create_dir_all(&other).expect("a folder");
-        for (path, text) in [
-            (
-                library.join("Cargo.toml"),
-                "[workspace]\nmembers = []\n[patch.crates-io]\n\
-                rustc-std-workspace-core = { path = 'rustc-std-workspace-core' }",
-            ),
-            (
-                library.join("Cargo.lock"),
-                "version = 4\n[[package]]\nname = \"libc\"\nversion = \"0.0.0\"\n\
-                source = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
-                dependencies = [\"rustc-std-workspace-core\"]\n\
-                [[package]]\nname = \"rustc-std-workspace-core\"\nversion = \"1.99.0\"",
-            ),
-            (
-                other.join("Cargo.toml"),
-                "[package]\nname = \"rustc-std-workspace-core\"\nversion = \"1.99.0\"\nedition = \"2024\"\n\
-                [lib]\npath = \"lib.rs\"\n[dependencies]\ncore = { path = \"../core\" }",
-            ),
-            (other.join("lib.rs"), "#![no_core]\npub use core::*;"),
-        ] {
-            std::fs::write(path, text).expect("a file");
-        }
-        for (package, text) in packages {
-            let (root, name, used) = match *package {
-                name if LINKED.contains(&name) => {
-                    let used = "[dependencies.rayon]\nversion = \"1\"\noptional = true\n\
-                        [dependencies.rustc-std-workspace-core]\nversion = \"1\"";
-                    (
-                        "/cargo/registry/0f",
-                        format!("{name}-0.0.1"),
-                        used.to_string(),
-                    )
-                }
-                "std" => {
-                    let used = linked.iter().map(|name| {
-                        let table = match *name {
-                            "libc" => "target.'cfg(unix)'.dependencies",
-                            _ => "dependencies",
-                        };
-                        format!(
-                            "[{table}.{name}]\nversion = \"0.0.1\"\ndefault-features = false\nfeatures = [\"small\"]\n"
-                        )
-                    });
-                    ("/rustc/abc", "library/std".to_string(), used.collect())
-                }
-                name => ("/rustc/abc", format!("library/{name}"), String::new()),
-            };
-            let source = folder.path().join("library");
-            let source = match name.strip_prefix("library/") {
-                Some(name) => source.join(name),
-                None => source.join("vendor").join(&name),
-            };
-            std::fs::create_dir_all(source.join("src")).expect("a folder");
-            std::fs::write(source.join("src/lib.rs"), text).expect("a file");
-            let manifest = format!(
-                "[package]\nname = \"{package}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
-                [features]\nsmall = []\n[lints.rust.unexpected_cfgs]\nlevel = \"warn\"\ncheck-cfg = ['cfg(no_rc)']\n{used}"
-            );
-            std::fs::write(source.join("Cargo.toml"), manifest).expect("a file");
-            let name = format!("{name}/src/lib.rs");
-            let library = library::entry(root, &name, 0, md5::md5(text.as_bytes()));
-            let place = folder.path().join(format!("lib{package}-0f.rmeta"));
-            std::fs::write(place, library).expect("a file");
-        }
-        let source = StdSource {
-            folder: folder.path().join("library"),
-            libraries: folder.path().to_path_buf(),
-            compiler: Compiler {
-                release: ploke_mbe::STANDARD_RELEASE.to_string(),
-                set: "unix\ntarget_os=\"linux\"\n".to_string(),
-                declared: "cfg(unix, windows, values(none()))\ncfg(target_os, values(\"linux\"))"
-                    .to_string(),
-            },
-        };
+        let source = small::write(&folder.path().join("library"), folder.path(), packages);
         (folder, source)
     }
 

@@ -271,3 +271,19 @@ fn a_bound_on_an_unread_type_can_be_met_by_our_impl() {
     });
     assert_eq!(calls_in(code), expected);
 }
+
+/// Without a build nothing says for which Rust the package is. That is told where records are used at all.
+#[test]
+fn a_package_without_a_build_says_why_it_has_no_record() {
+    let (app, records) = (package(), tempfile::tempdir().expect("a folder"));
+    std::fs::remove_dir_all(app.path().join("target")).expect("removed");
+    let (graph, _) = read(app.path(), &known(records.path()));
+    let [unread] = &context(&graph).unread_files[..] else {
+        panic!("{:?}", context(&graph).unread_files);
+    };
+    assert_eq!(unread.path, app.path().join("target/.rustc_info.json"));
+    assert_eq!(unread.lost, Lost::StdTypes);
+    assert!(unread.error.contains("`cargo check`"), "{}", unread.error);
+    let (graph, _) = read(app.path(), &KnownPackages::default());
+    assert_eq!(context(&graph).unread_files, []);
+}

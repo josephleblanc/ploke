@@ -45,6 +45,7 @@ use ploke_llm::{EndpointsResponse, ModelId, router_only::default_model};
 pub mod test_utils;
 use lazy_static::lazy_static;
 use serde::{Deserialize, Serialize};
+use syn_parser::parser::std_source::StdMaker;
 pub use test_utils::mock;
 
 use ploke_core::{ArcStr, rag_types::AssembledContext};
@@ -77,6 +78,7 @@ use tracing::instrument;
 use ui::UiEvent;
 use user_config::{OPENROUTER_URL, UserConfig};
 use utils::layout::layout_statusline;
+use utils::parse_errors::making_std;
 
 use std::{collections::HashMap, env::current_dir, sync::Arc};
 
@@ -128,7 +130,9 @@ fn build_rag_config(rag: &crate::user_config::RagUserConfig) -> RagConfig {
     cfg.mmr_default = rag.mmr;
     cfg
 }
-pub async fn try_main() -> color_eyre::Result<()> {
+
+/// `maker`: makes the records of the standard library that are missing, by starting this program again.
+pub async fn try_main(maker: StdMaker) -> color_eyre::Result<()> {
     dotenvy::dotenv().ok();
 
     let config = config::Config::builder()
@@ -214,7 +218,9 @@ pub async fn try_main() -> color_eyre::Result<()> {
     // tokio::spawn(context_manager.run());
 
     let pwd = current_dir()?;
-    let system = SystemState::default().with_std_of_user();
+    let bus = Arc::clone(&event_bus);
+    let maker = maker.telling(move |version| bus.send(making_std(version)));
+    let system = SystemState::default().with_std_of_user(maker);
     let system = system.init_pwd(pwd.clone()).await;
     let rag_budget = rag_budget_from_config(&runtime_cfg.rag);
     let state = Arc::new(AppState {

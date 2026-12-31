@@ -273,6 +273,24 @@ fn compilation_union_ingest_enabled() -> bool {
         .unwrap_or(false)
 }
 
+/// Runs `read` in a thread of its own and waits for it, so that other tasks go on. It can take many seconds, the first time also
+/// those for the record of the standard library. Not with `spawn_blocking`: ploke would not close before that is done.
+pub(crate) async fn read_apart<T: Send + 'static>(read: impl FnOnce() -> T + Send + 'static) -> T {
+    let (done, answer) = tokio::sync::oneshot::channel();
+    let span = tracing::Span::current();
+    let thread = std::thread::spawn(move || {
+        let found = span.in_scope(read);
+        let _ = done.send(found);
+    });
+    match answer.await {
+        Ok(found) => found,
+        Err(_) => match thread.join() {
+            Err(panic) => std::panic::resume_unwind(panic),
+            Ok(()) => unreachable!("it sends what it has found"),
+        },
+    }
+}
+
 /// Brings the crate at `root` up to date with its files, and with it the loaded ones that see its change.
 pub fn parse_and_store_crate(
     db: &Database,

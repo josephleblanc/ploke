@@ -119,8 +119,8 @@ impl KnownPackages {
         }
     }
 
-    /// Crates are read with these records of the standard library, where one fits. For the others and without this, ploke
-    /// knows only a part of it, and says so in each answer that depends on it.
+    /// Crates are read with these records of the standard library. Without this and where there is none, ploke knows only a part
+    /// of it, and says so in each answer that depends on it.
     pub fn with_std(self, records: StdRecords) -> Self {
         Self {
             std: Some(records),
@@ -128,21 +128,26 @@ impl KnownPackages {
         }
     }
 
-    /// The record for the standard library that `package` is built with. An error if it is there and cannot be used.
+    /// The record for the standard library that `package` is built with, which is made if it is missing: see
+    /// [`StdRecords::made_by`]. An error if there is none. `None` if this has no records at all.
     pub(crate) fn std_record(&self, package: &CrateContext) -> Result<Option<UsedStd>, UnreadFile> {
         match &self.std {
-            Some(records) => records.load(package.std_version.as_ref()),
+            Some(records) => records.get_or_make(&package.std_version).map(Some),
             None => Ok(None),
         }
     }
 
-    /// As [`CrateContext::inputs_hash_with`], with what this has of the standard library.
+    /// As [`CrateContext::inputs_hash_with`], with what this has of the standard library. This makes no record. `None` also if
+    /// there is one to be made: nothing that was read before is up to date then.
     pub fn inputs_hash<'a>(
         &self,
         package: &CrateContext,
         parsed: impl IntoIterator<Item = &'a Path>,
     ) -> Option<InputsHash> {
-        let std = self.std_record(package).ok().flatten();
+        let std = match &self.std {
+            Some(records) => records.look_for(&package.std_version).ok()?,
+            None => None,
+        };
         CrateContext::with_std(package.inputs_hash_with(parsed), std.as_ref())
     }
 

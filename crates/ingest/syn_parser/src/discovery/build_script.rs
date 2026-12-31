@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
 use crate::parser::std_source::StdVersion;
+use crate::parser::{Lost, UnreadFile};
 use crate::resolve::module_tree::PathNormalize as _;
 
 /// The folder of the dev profile, the one that ploke reads packages for.
@@ -576,7 +577,7 @@ impl Folders {
             stdout: String,
         }
         [&self.build, &self.target].into_iter().find_map(|folder| {
-            let text = std::fs::read_to_string(folder.join(".rustc_info.json")).ok()?;
+            let text = std::fs::read_to_string(folder.join(RUSTC_INFO)).ok()?;
             let info: Info = serde_json::from_str(&text).ok()?;
             let mut outputs = info.outputs.into_values().map(|output| output.stdout);
             outputs.find(|text| line_of(text, "rustc ").is_some())
@@ -590,16 +591,31 @@ fn line_of(text: &str, start: &str) -> Option<String> {
     rest.map(str::to_string)
 }
 
+/// What Cargo keeps in the folder of a build of the answers of rustc.
+const RUSTC_INFO: &str = ".rustc_info.json";
+
 /// What `rustc -vV` printed for the last build in `workspace`.
 fn said_by_compiler(workspace: &Path) -> Option<String> {
     let folders = CargoSettings::of_process().folders(&absolute(workspace));
     folders.ok()?.compiler()
 }
 
-/// The standard library of the last build in `workspace`, if that was for `target`. `None` also if its rustc was built by
-/// hand and does not name its commit.
-pub(crate) fn standard_of(workspace: &Path, target: &str) -> Option<StdVersion> {
-    StdVersion::of_text(&said_by_compiler(workspace)?, Some(target)).ok()
+/// The standard library of the last build in `workspace`, if that was for `target`. The error says why nothing names it.
+pub(crate) fn standard_of(workspace: &Path, target: &str) -> Result<StdVersion, UnreadFile> {
+    let unread = |path: PathBuf, error: String| UnreadFile {
+        path,
+        error,
+        lost: Lost::StdTypes,
+    };
+    let folders = CargoSettings::of_process().folders(&absolute(workspace));
+    let folders = folders.map_err(|error| unread(workspace.to_path_buf(), error.to_string()))?;
+    let file = folders.build.join(RUSTC_INFO);
+    let said = folders.compiler().ok_or_else(|| {
+        let error = "it does not say with which Rust the project is built. Any build of the project writes it, such as `cargo check`";
+        unread(file.clone(), error.to_string())
+    })?;
+    // A rustc that somebody has built by hand can have no commit.
+    StdVersion::of_text(&said, Some(target)).map_err(|error| unread(file, error.to_string()))
 }
 
 /// What `rustc --version` printed for the last build in `workspace`, without the `rustc` in front.

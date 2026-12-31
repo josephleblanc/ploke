@@ -19,6 +19,7 @@ use crate::{
         graph::GraphAccess,
         std_source::{
             LINKED, StdSource, StdVersion,
+            small::PACKAGES,
             tests::{small, whole},
         },
     },
@@ -31,13 +32,7 @@ mod packages;
 pub(in crate::resolve) mod whole;
 
 fn small_source() -> (tempfile::TempDir, StdSource) {
-    small(&[
-        ("core", include_str!("small/core.rs")),
-        ("alloc", include_str!("small/alloc.rs")),
-        ("libc", include_str!("small/libc.rs")),
-        ("hashbrown", include_str!("small/hashbrown.rs")),
-        ("std", include_str!("small/std.rs")),
-    ])
+    small(&PACKAGES)
 }
 
 static SMALL: LazyLock<StdRecord> = LazyLock::new(|| {
@@ -594,6 +589,35 @@ fn a_file_that_does_not_fit_is_not_used() {
     let error = wrong.err().expect("another commit").to_string();
     assert_eq!(error, "the source is that of rustc abc, and not of abd");
     assert!(matches!(load(&later), Err(Unfit::Missing)));
+}
+
+/// Each is a process in truth. The source is asked for with the lock, so it counts who makes one.
+#[test]
+fn one_makes_a_record_and_the_others_wait() {
+    let (folder, source) = small_source();
+    let cache = folder.path().join("cache");
+    let version = StdVersion {
+        release: "1.2.3".to_string(),
+        commit: "abc".to_string(),
+        target: "x86".to_string(),
+    };
+    std::fs::create_dir(&cache).expect("a folder");
+    let left = cache.join("1.2.2-abc-x86-0123456789abcdef.part77");
+    std::fs::write(&left, "half").expect("a file");
+    let made = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|threads| {
+        for _ in 0..4 {
+            threads.spawn(|| {
+                let record = StdRecord::load_or_make(&cache, &version, || {
+                    made.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Ok(source.clone())
+                });
+                record.unwrap_or_else(|error| panic!("{error}"));
+            });
+        }
+    });
+    assert_eq!(made.into_inner(), 1);
+    assert!(!left.exists());
 }
 
 /// Items of each of the three packages, with all that is declared of them.

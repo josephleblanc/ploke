@@ -33,6 +33,7 @@ mod stored;
 pub(super) mod tests;
 mod tree;
 
+pub(crate) use file::READER;
 pub use file::Unfit;
 use index::{ByHead, Index};
 pub use packages::{NoRecord, PackageRecords};

@@ -7,8 +7,12 @@ use syn_parser::{
     SkippedTarget, UnparsedFile,
     error::SynParserError,
     parser::nodes::{ItemSpan, UnreadCause, UnreadItem},
-    parser::{Lost, UnreadFile},
+    parser::{Lost, UnreadFile, std_source::StdVersion},
 };
+
+use crate::AppEvent;
+use crate::error::ErrorSeverity;
+use crate::event_bus::ErrorEvent;
 
 const PARSE_NEXT_STEPS: &str = "Next steps:\n\
 - Run the `cargo` tool call in the crate root (e.g., `cargo check`) to surface syntax or manifest issues.\n\
@@ -36,6 +40,19 @@ pub fn format_left_out(change: &CrateChange) -> Vec<String> {
     targets.chain(items).chain(others).collect()
 }
 
+/// What to tell the user while the record of this standard library is made.
+pub fn making_std(version: &StdVersion) -> AppEvent {
+    let StdVersion {
+        release, target, ..
+    } = version;
+    AppEvent::Error(ErrorEvent {
+        message: format!(
+            "Reading the standard library of Rust {release} for {target}. This takes 10 to 20 seconds, once for each toolchain and each new version of ploke."
+        ),
+        severity: ErrorSeverity::Warning,
+    })
+}
+
 /// Without the name of the crate, so that it is the same for all crates of a workspace.
 fn format_unread_file(file: &UnreadFile) -> String {
     let lost = match file.lost {
@@ -43,7 +60,7 @@ fn format_unread_file(file: &UnreadFile) -> String {
             "ploke guesses which versions and features of other packages are used. Their macros and links to their items can be wrong or missing."
         }
         Lost::StdTypes => {
-            "ploke knows only a part of the standard library. More calls stay open. To solve it, delete the file or make it again."
+            "ploke knows only a part of the standard library, and more calls stay open."
         }
     };
     format!(

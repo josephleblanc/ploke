@@ -182,3 +182,7 @@ mod workspace_status_update;
 
 #[path = "integration/workspace_subset_remove.rs"]
 mod workspace_subset_remove;
+
+#[cfg(unix)]
+#[path = "integration/record_of_std.rs"]
+mod record_of_std;

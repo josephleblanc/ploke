@@ -26,7 +26,14 @@ use ploke_embed::runtime::EmbeddingRuntime;
 use ploke_io::path_policy::{PathPolicy, SymlinkPolicy};
 use ploke_io::{IoManagerHandle, NsWriteSnippetData, PatchApplyOptions};
 use ploke_rag::{RagService, TokenBudget};
-use syn_parser::{KnownPackages, parser::std_source::StdRecords};
+use ploke_transform::transform::CrateChange;
+use syn_parser::{
+    KnownPackages,
+    parser::{
+        Lost, UnreadFile,
+        std_source::{StdMaker, StdRecords},
+    },
+};
 use tokio::sync::{Mutex, RwLock, mpsc, watch};
 
 #[derive(Debug)]
@@ -91,19 +98,37 @@ impl std::ops::Deref for ConfigState {
 }
 
 #[derive(Debug, Default)]
-pub struct SystemState(RwLock<SystemStatus>, KnownPackages);
+pub struct SystemState(RwLock<SystemStatus>, KnownPackages, Told);
+
+/// Why there is no record of the standard library, as the user has been told. It is the same for each package and scan.
+type Told = std::sync::Mutex<BTreeSet<UnreadFile>>;
 
 impl SystemState {
     pub fn new(status: SystemStatus) -> Self {
-        SystemState(RwLock::new(status), KnownPackages::default())
+        SystemState(
+            RwLock::new(status),
+            KnownPackages::default(),
+            Told::default(),
+        )
     }
 
-    /// Uses the records of the standard library that are on this machine. It makes none.
-    pub fn with_std_of_user(self) -> Self {
+    /// Uses the records of the standard library in the cache of the user. `maker` makes those that are missing.
+    pub fn with_std_of_user(self, maker: StdMaker) -> Self {
         match StdRecords::of_user() {
-            Some(records) => Self(self.0, self.1.with_std(records)),
+            Some(records) => self.with_std(records.made_by(maker)),
             None => self,
         }
+    }
+
+    pub fn with_std(self, records: StdRecords) -> Self {
+        Self(self.0, self.1.with_std(records), self.2)
+    }
+
+    /// Takes out of `change` what the user knows already about the standard library.
+    pub(crate) fn drop_told(&self, change: &mut CrateChange) {
+        let mut told = self.2.lock().expect("no thread stops in between");
+        let files = &mut change.unread_files;
+        files.retain(|file| file.lost != Lost::StdTypes || told.insert(file.clone()));
     }
 
     /// The packages that the loaded crates depend on, as the last scan has read them.
