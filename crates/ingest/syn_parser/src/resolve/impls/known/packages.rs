@@ -51,6 +51,8 @@ pub struct NoRecord {
 
 struct Made {
     name: String,
+    /// See [`Packages::unique_name`], and whether code can use it because of other versions.
+    unique: (Option<String>, bool),
     folder: PathBuf,
     record: Arc<Record>,
     /// Only of a package that is no download. The code itself can be this one.
@@ -242,6 +244,10 @@ impl PackageRecords {
             self.made.push(Made {
                 has_gaps,
                 name: self.packages.label(number),
+                unique: (
+                    self.packages.unique_name(number),
+                    self.packages.has_other_versions(number),
+                ),
                 folder: self.packages.folder(number),
                 record: Arc::new(record),
                 nodes,
@@ -269,19 +275,34 @@ impl PackageRecords {
         known.records.resize(last + 1, None);
         let mut below = Names::new();
         for package in reached {
-            let Made { record, reach, .. } = self.of(package);
+            let Made {
+                record,
+                reach,
+                unique,
+                ..
+            } = self.of(package);
             known.reach.insert(package, reach.clone());
             for (of_trait, at) in &record.index.traits {
                 let all: &mut ByHead<StdId> = known.by_trait.entry(*of_trait).or_default();
                 all.extend(&record.index.impls[*at]);
             }
             known.records[package.0 as usize] = Some(record.clone());
-            // `$crate` in a macro of a package below that has no name here.
-            if let Some(library) = record.tree.roots.keys().next()
-                && !names.contains_key(library)
-            {
-                let one = below.entry(library.clone()).or_insert(Some(package));
+            // `$crate` in a macro of a package below that has no name here, or not that of its library.
+            let mut add = |name: &String| {
+                let one = below.entry(name.clone()).or_insert(Some(package));
                 *one = one.filter(|one| *one == package);
+            };
+            let library = record.tree.roots.keys().next();
+            let named = library.and_then(|library| names.get(library));
+            if let Some(library) = library
+                && named.is_none()
+            {
+                add(library);
+            }
+            if let (Some(name), has_others) = unique
+                && (*has_others || named.is_some_and(|named| *named != Some(package)))
+            {
+                add(name);
             }
         }
         names.extend(below);

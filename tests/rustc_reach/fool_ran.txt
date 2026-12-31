@@ -247,3 +247,11 @@ trait_from_a_file_outside_of_the_package	door	<Cup as extra::Loud>::go; main; st
 impl_in_a_file_outside_of_the_package	door	extra::<impl Fill for Cup>::fill; main; start
 impl_for_a_bound_in_a_file_outside_of_the_package	door	all::<Cup>; extra::<impl Fill for Cup>::fill; main; start
 macro_in_a_file_outside_of_the_package	door	main; start
+function_with_the_name_of_a_trait_of_a_glob	door	<front::Lamp as m::Own>::glow; door; main; start
+name_for_itself_behind_two_globs	door	door; main; run; start
+name_that_a_package_has_for_itself	door	door; main; run; start
+name_that_a_package_imports_for_itself	door	door; main; run; start
+trait_beside_a_glob_in_the_same_package	door	<Lamp as Own>::glow; door; main; start
+trait_beside_the_glob_of_a_package	door	<Lamp as Own>::glow; door; main; start
+trait_that_a_package_has_for_itself	door	<Lamp as Own>::glow; door; main; start
+macro_of_another_version_of_a_package	door	main; start

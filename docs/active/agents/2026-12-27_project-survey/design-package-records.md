@@ -83,7 +83,7 @@ Lane `calls` listed what a body asks of another package. Against the form as it 
 | Macros that others can call, with their text, the edition they are written in, and the package that `$crate` means | **Missing** |
 | Edition, features that are on, packages below with the name used in the code | **Missing** |
 | Macro calls that are not expanded, by the module, impl or item in which they stand, also in bodies; derives and attributes that are not expanded, on types *and traits* | **Partly.** Those in bodies, and derives, are not counted |
-| Impls inside of functions and in `const _` | **Missing**, and that is wrong and not open: such an impl counts everywhere |
+| Impls inside of functions and in `const _` | There since 31 Dec. Those in `const _` are like any other. Those in functions have header and names of items, so a question that they can answer is open, and not "no". Reading them in full comes with the types of bodies |
 | What acts without being named | **Missing**, see below |
 | Why something is not known, at the place where it is missing | **Missing.** The record has one list of texts with counts, `Ty::Outside` has only a path and `Ty::Open(None)` nothing |
 

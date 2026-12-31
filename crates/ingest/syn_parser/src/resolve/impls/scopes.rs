@@ -43,7 +43,7 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
             None => found.outside.push((*id, path.clone())),
         }
     }
-    for (id, path) in &here.globs {
+    for (id, glob) in &here.globs {
         let items = others
             .target(AnyNodeId::from(*id).uuid())
             .unwrap_or_default();
@@ -53,10 +53,10 @@ fn with_others(here: &TraitsHere, others: &Others<'_, '_>) -> TraitsHere {
         let mut is_known = false;
         for module in modules {
             is_known = true;
-            others.add_traits_of(module, *id, &mut found);
+            others.add_traits_of(module, (*id, glob), &mut found);
         }
         if !is_known {
-            found.globs.push((*id, path.clone()));
+            found.globs.push((*id, glob.clone()));
         }
     }
     found
@@ -132,8 +132,11 @@ impl<'a> Scopes<'a> {
     pub(super) fn names_outside(&self) -> impl Iterator<Item = (ImportNodeId, &Vec<String>)> {
         let all = self.traits.values();
         let all = all.flat_map(|here| std::iter::once(here).chain(here.in_one.as_deref()));
-        let all = all.flat_map(|here| here.outside.iter().chain(&here.globs));
-        all.map(|(id, path)| (*id, path))
+        all.flat_map(|here| {
+            let globs = here.globs.iter().map(|(id, glob)| (*id, &glob.path));
+            let outside = here.outside.iter().map(|(id, path)| (*id, path));
+            outside.chain(globs)
+        })
     }
 
     /// The module of an item, and the traits in scope there. For a module, those inside of it.

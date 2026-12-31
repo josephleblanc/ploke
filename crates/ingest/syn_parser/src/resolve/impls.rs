@@ -38,8 +38,8 @@ use super::{
     module_tree::ModuleTree,
     type_resolution_v2::{BUILT_IN, TypeRelationReport, TypeRelationResolver, exports_of_library},
     unresolved::{
-        GraphIndex, Importable, UnresolvedTypeSource,
-        outside::{ExportTo, Exports, MoreNames},
+        GraphIndex, Importable, Namespace, UnresolvedTypeSource,
+        outside::{ExportTo, Exports, Hidden, MoreNames, OutsideGlob},
         traits_here::TraitsHere,
     },
 };
@@ -623,27 +623,60 @@ impl Others<'_, '_> {
         !self.links.of_std.contains(&source) || is_of_std(path, all)
     }
 
-    /// The traits that `use module::*` brings, and what else it can bring.
-    fn add_traits_of(&self, module: ModuleNodeId, import: ImportNodeId, found: &mut TraitsHere) {
+    /// The traits that `use module::*` brings, and what else it can bring. `glob` is this import.
+    fn add_traits_of(
+        &self,
+        module: ModuleNodeId,
+        (import, glob): (ImportNodeId, &OutsideGlob),
+        found: &mut TraitsHere,
+    ) {
         let mut more = ModuleTraits::default();
         for member in self.members {
             member.add_traits_of(module, &mut more);
         }
-        found.own.extend(more.own);
+        more.leave_out(glob);
+        found.own.extend(more.own.into_iter().map(|(_, id)| id));
         let outside = more.outside.into_iter();
-        found.outside.extend(outside.map(|path| (import, path)));
+        found
+            .outside
+            .extend(outside.map(|(_, path)| (import, path)));
         let globs = more.globs.into_iter();
         found.globs.extend(globs.map(|path| (import, path)));
     }
 }
 
-/// The traits that a module of the library offers, and the paths that can lead to more. A path is empty for a macro call that
-/// is not expanded.
+/// The traits that a module of the library offers with their names there, and what can bring more. The path of a glob is empty
+/// for a macro call that is not expanded.
 #[derive(Debug, Default)]
 pub struct ModuleTraits {
-    pub own: Vec<TraitNodeId>,
-    pub outside: Vec<Vec<String>>,
-    pub globs: Vec<Vec<String>>,
+    pub own: Vec<(String, TraitNodeId)>,
+    pub outside: Vec<(String, Vec<String>)>,
+    pub globs: Vec<OutsideGlob>,
+}
+
+impl ModuleTraits {
+    /// Leaves out what `glob`, which leads to this module, does not bring.
+    pub fn leave_out(&mut self, glob: &OutsideGlob) {
+        let mut unsure = Vec::new();
+        self.own.retain(|(name, _)| {
+            let hides = glob.hides(name, |_| None);
+            if hides.is_none() {
+                unsure.push(name.clone());
+            }
+            hides == Some(false)
+        });
+        self.outside
+            .retain(|(name, _)| glob.hides(name, |_| None) != Some(true));
+        // By this path no trait is known, so it counts as one that can be there.
+        let unsure = unsure.into_iter().map(|name| {
+            let path = [&glob.path[..], std::slice::from_ref(&name)].concat();
+            (name, path)
+        });
+        self.outside.extend(unsure);
+        for inner in &mut self.globs {
+            inner.without.extend(glob.without.iter().cloned());
+        }
+    }
 }
 
 /// A package of the workspace, with the links of each target.
@@ -866,17 +899,33 @@ impl<'a> Member<'a> {
             return;
         };
         let names = exports.names.iter();
+        // What the module offers itself comes before all glob imports in it.
+        let mut without = Vec::new();
         for export in names.filter(|export| export.module == module) {
-            match &export.to {
-                ExportTo::Type(Importable::Item(PrimaryNodeId::Trait(id))) => found.own.push(*id),
-                ExportTo::Outside(path) => found.outside.push(path.clone()),
-                _ => {}
-            }
+            let name = &export.name;
+            let hidden = match &export.to {
+                ExportTo::Type(item) => {
+                    if let Importable::Item(PrimaryNodeId::Trait(id)) = item {
+                        found.own.push((name.clone(), *id));
+                    }
+                    Hidden::In(Namespace::Type)
+                }
+                ExportTo::Outside(path) => {
+                    found.outside.push((name.clone(), path.clone()));
+                    Hidden::Outside(path.clone())
+                }
+                ExportTo::Hidden(hidden) => hidden.clone(),
+                ExportTo::Value(_) | ExportTo::Macro(_) => continue,
+            };
+            without.push((name.clone(), hidden));
         }
         for (_, more) in exports.more.iter().filter(|(of, _)| *of == module) {
             found.globs.push(match more {
-                MoreNames::Glob(path) => path.clone(),
-                MoreNames::Macro => Vec::new(),
+                MoreNames::Glob(path) => OutsideGlob {
+                    path: path.clone(),
+                    without: without.clone(),
+                },
+                MoreNames::Macro => OutsideGlob::all(Vec::new()),
             });
         }
     }
@@ -1665,6 +1714,7 @@ impl<'a> Impls<'a> {
         if let TraitKey::Std(id) = of_trait.key {
             let known = self.links.known;
             known.unread_beside(id).map(Doubt::Unread).map(&mut add);
+            self.impl_in_code_of(id, ty, of_trait).map(&mut add);
             for part in std::iter::once(ty).chain(args.clone()) {
                 part.any(&mut |part| {
                     if let Ty::Item(TypeKey::Std(of), _) = part
@@ -1672,6 +1722,7 @@ impl<'a> Impls<'a> {
                         && known.can_name(*of, id)
                     {
                         known.unread_on(*of).map(Doubt::Unread).map(&mut add);
+                        self.impl_in_code_of(*of, ty, of_trait).map(&mut add);
                     }
                     false
                 });

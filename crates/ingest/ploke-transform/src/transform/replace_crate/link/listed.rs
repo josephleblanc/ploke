@@ -35,7 +35,7 @@ pub fn items_named(
         db,
         packages: &packages,
         offers: &mut offers,
-        names: Names::OF_ITEMS,
+        names: Names::of_items(),
         open: Vec::new(),
     };
     let mut all = Vec::new();
@@ -48,6 +48,9 @@ pub fn items_named(
             }
             Err(Gap::MaybeFromMacro(_)) => {
                 NamedItems::Maybe("a macro call there is not expanded".to_string())
+            }
+            Err(Gap::MaybeHidden(_)) => {
+                NamedItems::Maybe("a name there that is not public may hide it".to_string())
             }
             Err(Gap::StandardLibrary(paths)) => {
                 let paths = paths.iter().map(|path| path.join("::")).join(" or ");
@@ -85,6 +88,8 @@ impl Lookup<'_> {
                     match offer {
                         Offer::Item { item, .. } => todo.push(item.clone()),
                         Offer::Outside(path) => outside.push(path.clone()),
+                        // What is listed can be more than what is there.
+                        Offer::Hidden(_) => {}
                     }
                 }
             }

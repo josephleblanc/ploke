@@ -13,6 +13,7 @@ use std::{
 use super::{
     super::{
         ImplDef, ImplKey,
+        in_code::{Header, Of},
         lives::Lives,
         lower::internal,
         ty::{
@@ -351,6 +352,7 @@ impl Record {
             open,
             found,
             unread,
+            hidden,
             gaps,
             params,
         } = self;
@@ -372,6 +374,7 @@ impl Record {
         open.put(out);
         found.put(out);
         unread.put(out);
+        hidden.put(out);
         let mut sorted: Vec<_> = of_traits.iter().map(|(id, at)| (*at, *id)).collect();
         sorted.sort_unstable();
         sorted.put(out);
@@ -440,6 +443,7 @@ impl Record {
             open: Stored::take(&mut from),
             found: Stored::take(&mut from),
             unread: Stored::take(&mut from),
+            hidden: Stored::take(&mut from),
             types: List::at(&bytes, starts[2]),
             traits: List::at(&bytes, starts[3]),
             impls: List::at(&bytes, starts[4]),
@@ -798,6 +802,8 @@ stored!(struct Field { variant, name, ty, is_public });
 stored!(struct AssocType { bounds, default });
 stored!(struct KnownConst { name, ty, feature, is_public, has_value });
 stored!(struct Items { methods, consts });
+stored!(struct Header { of, names, has_unread });
+stored!(enum Of { 0 = Type(ty), 1 = Trait(of_trait, ty), 2 = TraitInCode });
 
 /// The record has no lifetimes, so nothing is written.
 impl Stored for Lives {

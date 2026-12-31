@@ -234,7 +234,7 @@ fn link_crate(
             db,
             packages,
             offers,
-            names: Names::OF_ITEMS,
+            names: Names::of_items(),
             open: Vec::new(),
         };
         let is_built_in = |path: &Vec<String>| in_built_in(path).is_some();
@@ -627,9 +627,24 @@ enum Space {
     Macro,
 }
 
+#[derive(Clone)]
 enum Offer {
-    Item { item: Item, space: Space },
+    Item {
+        item: Item,
+        space: Space,
+    },
     Outside(Vec<String>),
+    /// Others get nothing by this name, also not from a glob import.
+    Hidden(Hidden),
+}
+
+#[derive(Clone)]
+enum Hidden {
+    In(Space),
+    /// In each namespace in which this path is something.
+    Outside(Vec<String>),
+    /// Perhaps, or from only some of the glob imports.
+    Unsure,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -649,26 +664,33 @@ impl Offers {
             let owner = first_id(&key)?;
             let name = name_at.and_then(|at| key[at].get_str());
             let name = name.ok_or_else(|| no_table(schema.relation))?;
-            let offer = match table.names(&vals, schema.outside())? {
-                Some(path) => Offer::Outside(path),
-                None => {
-                    let id = &vals[table.val_index(schema.item_id())?];
-                    Offer::Item {
-                        item: Item {
-                            id: first_id(std::slice::from_ref(id))?,
-                            table: table.text(&vals, schema.item_table())?,
-                        },
-                        space: match &table.text(&vals, schema.space())?[..] {
-                            "Type" => Space::Type,
-                            "Value" => Space::Value,
-                            "Macro" => Space::Macro,
-                            other => {
-                                return Err(TransformError::Database(format!(
-                                    "`exported_name` has the unknown space `{other}`"
-                                )));
-                            }
-                        },
-                    }
+            let space = table.text(&vals, schema.space())?;
+            let in_space = match &space[..] {
+                "Type" => Some(Space::Type),
+                "Value" => Some(Space::Value),
+                "Macro" => Some(Space::Macro),
+                _ => None,
+            };
+            let id = &vals[table.val_index(schema.item_id())?];
+            let outside = table.names(&vals, schema.outside())?;
+            let offer = match (&space[..], in_space, outside) {
+                ("Any", _, Some(path)) => Offer::Outside(path),
+                ("Hidden", _, Some(path)) => Offer::Hidden(Hidden::Outside(path)),
+                ("Hidden", _, None) => Offer::Hidden(Hidden::Unsure),
+                (_, Some(space), None) if *id == DataValue::Null => {
+                    Offer::Hidden(Hidden::In(space))
+                }
+                (_, Some(space), None) => Offer::Item {
+                    item: Item {
+                        id: first_id(std::slice::from_ref(id))?,
+                        table: table.text(&vals, schema.item_table())?,
+                    },
+                    space,
+                },
+                (other, _, outside) => {
+                    return Err(TransformError::Database(format!(
+                        "`exported_name` has the space `{other}` with the path {outside:?}"
+                    )));
                 }
             };
             if owner == namespace {
@@ -744,6 +766,8 @@ enum Gap {
     MaybeFromFeature(String),
     /// The module has no such name. It has a macro call that is not expanded.
     MaybeFromMacro(String),
+    /// The module has the name for itself, and perhaps so that a glob import does not bring it.
+    MaybeHidden(String),
     /// The path goes on inside an item that is not a module, such as `Enum::Variant`.
     InsideItem(Uuid),
     /// The type has no such item of its own that others can see, so it is one of a trait.
@@ -767,6 +791,7 @@ impl Gap {
             Self::MaybeFromGlob(package) => ("MaybeFromGlob", Some(package), None),
             Self::MaybeFromFeature(path) => ("MaybeFromFeature", Some(path), None),
             Self::MaybeFromMacro(path) => ("MaybeFromMacro", Some(path), None),
+            Self::MaybeHidden(path) => ("MaybeHidden", Some(path), None),
             Self::InsideItem(id) => ("InsideItem", None, Some(id)),
             #[cfg(feature = "body_uses")]
             Self::OfTrait(item) => ("OfTrait", None, Some(item.id)),
@@ -788,20 +813,26 @@ fn in_built_in(path: &[String]) -> Option<&[String]> {
 }
 
 /// Which names a path can end with.
-#[derive(Clone, Copy)]
 struct Names {
-    spaces: &'static [Space],
+    spaces: Vec<Space>,
     /// Also those inside a type or trait, such as `Lamp::new`.
     #[cfg(feature = "body_uses")]
     with_members: bool,
+    /// While glob imports are followed for traits: the names that mean something else further out, and whether that is sure.
+    #[cfg(feature = "body_uses")]
+    hidden: HashMap<String, bool>,
 }
 
 impl Names {
-    const OF_ITEMS: Self = Self {
-        spaces: &[Space::Type, Space::Value, Space::Macro],
-        #[cfg(feature = "body_uses")]
-        with_members: false,
-    };
+    fn of_items() -> Self {
+        Self {
+            spaces: vec![Space::Type, Space::Value, Space::Macro],
+            #[cfg(feature = "body_uses")]
+            with_members: false,
+            #[cfg(feature = "body_uses")]
+            hidden: HashMap::new(),
+        }
+    }
 }
 
 struct Lookup<'a> {
@@ -822,7 +853,7 @@ impl Lookup<'_> {
         user: Uuid,
         paths: &[Vec<String>],
     ) -> Result<Found, TransformError> {
-        let spaces = std::mem::replace(&mut self.names.spaces, &[Space::Type]);
+        let spaces = std::mem::replace(&mut self.names.spaces, vec![Space::Type]);
         let mut possible = Vec::new();
         for path in paths.iter().filter(|path| in_built_in(path).is_none()) {
             let is_there = match self.follow(user, path)? {
@@ -955,6 +986,7 @@ impl Lookup<'_> {
             let offers = &self.offers[&package];
             let offered = offers.names.get(&module).and_then(|all| all.get(name));
             let (mut items, mut outside) = (BTreeSet::new(), Vec::new());
+            let mut hidden = Vec::new();
             for offer in offered.into_iter().flatten() {
                 match offer {
                     Offer::Item { item, space } if self.fits(*space, rest) => {
@@ -962,6 +994,7 @@ impl Lookup<'_> {
                     }
                     Offer::Item { .. } => {}
                     Offer::Outside(path) => outside.push([path, rest].concat()),
+                    Offer::Hidden(hides) => hidden.push(hides.clone()),
                 }
             }
             if !rest.is_empty()
@@ -999,12 +1032,57 @@ impl Lookup<'_> {
             if !items.is_empty() {
                 return Ok(Ok(items));
             }
-            return self.through_globs(package, module, name, rest, path);
+            if hidden.is_empty() {
+                return self.through_globs(package, module, name, rest, path);
+            }
+            let Some(spaces) = self.not_hidden(package, &hidden, rest)? else {
+                return Ok(Err(Gap::MaybeHidden(path.join("::"))));
+            };
+            if spaces.is_empty() {
+                return Ok(Err(Gap::NotExported(path.join("::"))));
+            }
+            if !rest.is_empty() {
+                return self.through_globs(package, module, name, rest, path);
+            }
+            let all = std::mem::replace(&mut self.names.spaces, spaces);
+            let found = self.through_globs(package, module, name, rest, path);
+            self.names.spaces = all;
+            return found;
         }
         Ok(Ok(BTreeSet::from([Item {
             id: module,
             table: "module".to_string(),
         }])))
+    }
+
+    /// The namespaces in which a glob import can bring the name before `rest`. Nothing if that is not known.
+    fn not_hidden(
+        &mut self,
+        package: Uuid,
+        hidden: &[Hidden],
+        rest: &[String],
+    ) -> Result<Option<Vec<Space>>, TransformError> {
+        let mut spaces = vec![Space::Type, Space::Value, Space::Macro];
+        spaces.retain(|space| self.fits(*space, rest));
+        for hides in hidden {
+            match hides {
+                Hidden::In(hides) => spaces.retain(|space| space != hides),
+                Hidden::Outside(path) => {
+                    for space in spaces.clone() {
+                        let all = std::mem::replace(&mut self.names.spaces, vec![space]);
+                        let found = self.follow(package, path);
+                        self.names.spaces = all;
+                        match found? {
+                            Ok(_) => spaces.retain(|other| *other != space),
+                            Err(Gap::NotExported(_)) => {}
+                            Err(_) => return Ok(None),
+                        }
+                    }
+                }
+                Hidden::Unsure => return Ok(None),
+            }
+        }
+        Ok(Some(spaces))
     }
 
     /// Whether a name in `space` can stand before `rest`.

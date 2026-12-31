@@ -76,7 +76,7 @@ pub(crate) use names::{Home, NameKind, Names, Procedural};
 pub(crate) use names_only::{keep_names, keep_names_syn1};
 pub use packages::KnownPackages;
 use packages::Needed;
-pub(crate) use packages::{AsDependency, BUILT_IN, Below, Number, Packages, Scan};
+pub(crate) use packages::{AsDependency, BUILT_IN, Below, Number, Packages, Scan, is_unique_name};
 pub use packages::{Dependency, DependencyKind, Lost, PackageSource, UnreadFile, Unrecorded};
 use scope::Found;
 pub(crate) use scope::{Builds, Definition, Marks, Scope, StdMacro};

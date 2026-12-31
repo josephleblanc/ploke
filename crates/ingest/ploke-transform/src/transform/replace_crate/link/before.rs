@@ -76,7 +76,7 @@ impl NamesIn<'_> {
             db: &self.linked.db,
             packages: &self.linked.packages,
             offers,
-            names: Names::OF_ITEMS,
+            names: Names::of_items(),
             open: Vec::new(),
         };
         let mut found = BTreeSet::new();

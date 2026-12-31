@@ -208,6 +208,14 @@ Normal code with the normal build (section 5, "For which build") has to be there
 
 **What step 2 changed for whoever measures.** `CrateContext::used` has the record of `std` and that of the packages, and everything reads it from there. `xtask with-std` gives `std` to every command, so `--whole-std` and the argument after `--records`, `--calls` and `--packages` are gone. Before, `with-std compare-rustc --methods` and `--impls` ran without the record and did not say so. That a record of packages comes without the release of Rust is a doubt now, where the second way dropped it.
 
+**Step 3 so far (31 Dec): names, `$crate`, impls inside of code.** Each has programs in `tests/rustc_reach/fool.txt` or a test that failed first.
+
+- *A name that a module has for itself* hides that of `pub use other::*` for others too. The list that a module offers says so (`Hidden`), by namespace, in the record and in the stored graph (`exported_name` without an item). Still open: behind a package or macro that is not read, such a name is "not known" and not a sure "no". A glob through two members of the workspace is not followed for traits, so four of the programs are "can't tell". In a block, a name does not hide that of a glob import of the same block.
+- *`$crate`* is the package of the macro. Only where the name of its library means another package, or the lock file has several versions, the made code gets a name with the version (`bits·1·0·0`), so only there IDs change. The path of a glob import behind another member (`["other"]`) is still looked up among the names of whoever asks: that goes with items as paths, step 5.
+- *Impls inside of functions*, and those that only some builds have, are in the record with header and names. Code that is not read makes the whole package open. **For `std` there is a closed list** (`std_source/gaps.rs`): four macros, each with the reason why it hides no impl, and the attributes of the compiler. Anything else there is an error.
+- *What acts without being named* (allocator, `link_section`, `no_mangle`) is left out for now: only the part of the check that knows where a program starts will read it, and until then such a program is "can't tell" (tried with an allocator in a package). It has to be in the record before files are written, step 5.
+- Not begun: only named packages count.
+
 **Judge.** `compare-rustc --between` compares our types and calls with those of rustc for ploke itself. It has to go through the app's way, on the stored graph, with 0 wrong, and with the 80.7% that the measuring tool has now. Results are counted as resolved, open and missed, never added together.
 
 ## 10. Cost

@@ -187,7 +187,7 @@ const CALLS: &[(&str, &str, &str)] = &[
     (
         "std::panic::set_hook",
         "(a: Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync>) { std::panic::set_hook(a) }",
-        "any Fn::call, any FnMut::call_mut, any FnOnce::call_once ? what is dropped is not in the type",
+        " ? for every lifetime? ? what is dropped is not in the type",
     ),
     (
         "std::thread::spawn",

@@ -12,7 +12,8 @@ use std::{
 
 use super::{
     super::{
-        ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, def_id,
+        ImplDef, ImplKey, Impls, Member, OutsideLinks, Targets, Within, def_id,
+        in_code::{Header, Of},
         lower::{Asks, Place, internal, params_of, predicates_of},
         solve::swap,
         ty::{
@@ -30,6 +31,7 @@ use crate::{
     error::SynParserError,
     parser::{
         ParsedCodeGraph,
+        bodies::BodyOwnerId,
         graph::GraphAccess,
         nodes::{
             AnyNodeId, AssocConstNode, Attribute, ConstNodeId, FieldNode, FnHeader, FunctionNode,
@@ -322,10 +324,23 @@ impl<'i, 'a> Maker<'i, 'a> {
 
     fn make(self) -> Made<Record> {
         let (tree, paths) = self.tree()?;
+        // Each of them is a doubt already, so what they name is not counted.
+        let counted = (self.open.borrow().clone(), self.found.get());
+        let hidden = self.hidden()?;
+        self.open.replace(counted.0);
+        self.found.set(counted.1);
         let mut known = Record {
             tree,
+            hidden,
             ..Record::default()
         };
+        // What `std` has of it is listed: see `std_source::gaps`.
+        let code = self.impls.in_code.all_unread();
+        let mut code: Vec<_> = code.filter(|_| !self.is_std()).collect();
+        code.dedup();
+        known
+            .unread
+            .extend(code.into_iter().map(|within| self.shown(within)));
         let unread = &self.impls.unread;
         for (graph, _) in self.sources {
             for node in graph.defined_types() {
@@ -669,6 +684,51 @@ impl<'i, 'a> Maker<'i, 'a> {
             })
         });
         goals.collect()
+    }
+
+    /// The impls inside of code, and those that only some builds have.
+    fn hidden(&self) -> Made<Vec<Header>> {
+        let headers = self.impls.in_code.headers().map(|header| {
+            Ok(Header {
+                of: match &header.of {
+                    Of::Type(ty) => Of::Type(self.ty(ty)?),
+                    Of::Trait(of_trait, ty) => {
+                        let of_trait = of_trait.as_ref().map(|of| self.trait_ref(of));
+                        Of::Trait(of_trait.transpose()?, self.ty(ty)?)
+                    }
+                    Of::TraitInCode => Of::TraitInCode,
+                },
+                names: header.names.clone(),
+                has_unread: header.has_unread,
+            })
+        });
+        headers.collect()
+    }
+
+    /// Code that is not read, by the name of its item.
+    fn shown(&self, within: &Within) -> String {
+        let Within::Code(owner) = within else {
+            return "code that is not read".to_string();
+        };
+        let named = self.sources.iter().find_map(|(graph, _)| {
+            let of_impls = graph.impls().iter().flat_map(|node| &node.methods);
+            let of_traits = graph.traits().iter().flat_map(|node| &node.methods);
+            let mut methods = of_impls.chain(of_traits);
+            let mut functions = graph.functions().iter();
+            match owner {
+                BodyOwnerId::Function(id) => {
+                    functions.find(|node| node.id == *id).map(|node| &node.name)
+                }
+                BodyOwnerId::Method(id) => {
+                    methods.find(|node| node.id == *id).map(|node| &node.name)
+                }
+                _ => None,
+            }
+        });
+        match named {
+            Some(name) => format!("code of {name} that is not read"),
+            None => "code of a constant that is not read".to_string(),
+        }
     }
 
     // ---- Items ----

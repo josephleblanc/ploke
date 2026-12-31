@@ -14,6 +14,7 @@ use quote::ToTokens;
 
 use super::{
     ImplDef, ImplKey, Missing,
+    in_code::Header,
     lives::Lives,
     ty::{
         Arg, AssocOf, Const, Goal, Leaf, PackageId, ParamKey, StdId, TraitKey, TraitRef, Ty,
@@ -22,7 +23,7 @@ use super::{
 };
 use crate::{
     parser::nodes::TraitNodeId,
-    resolve::unresolved::{BUILTIN_TYPES, Importable},
+    resolve::unresolved::{BUILTIN_TYPES, Importable, outside::OutsideGlob},
 };
 
 mod file;
@@ -427,6 +428,8 @@ pub(super) struct Record {
     found: usize,
     /// The macro calls outside of functions that are not expanded, and the items that are not read. Each can make an impl.
     unread: Vec<String>,
+    /// The impls that no list has: those inside of code, and those that only some builds have.
+    hidden: Vec<Header>,
     /// Why this is not known, by the number in [`OpenId::Std`](super::OpenId). The file has none.
     gaps: List<Gap>,
     /// The name of each parameter, by the number in [`ParamKey::Std`].
@@ -483,7 +486,7 @@ pub fn items_of_std_traits(module: &[String], name: &str) -> Option<Vec<Vec<Stri
     if !unread.is_empty() {
         return None;
     }
-    let ids = traits.into_iter().filter_map(|key| match key {
+    let ids = traits.into_iter().filter_map(|(_, key)| match key {
         TraitKey::Std(id) => Some(id),
         _ => None,
     });
@@ -1438,29 +1441,58 @@ impl Known {
         if self.is_whole() {
             let path = ["std", "prelude", tree::prelude_of(edition)].map(str::to_string);
             // Each name in there is known, or no record is made.
-            return self.traits_in(&path).0;
+            let traits = self.traits_in(&path).0.into_iter();
+            return traits.map(|(_, key)| key).collect();
         }
         let paths = PRELUDE.split_whitespace();
         let traits = paths.filter_map(|path| self.std().trait_paths.get(path));
         traits.copied().map(TraitKey::Std).collect()
     }
 
-    /// The traits that `use path::*` brings, and the paths of what can be more of them: `other::*` for any.
-    pub(super) fn traits_in(&self, path: &[String]) -> (Vec<TraitKey>, Vec<Vec<String>>) {
+    /// The traits that a glob import brings, and the paths of what can be more of them: `other::*` for any.
+    pub(super) fn traits_by(&self, glob: &OutsideGlob) -> (Vec<TraitKey>, Vec<Vec<String>>) {
+        let (traits, mut unread) = self.traits_in(&glob.path);
+        let is_type = |path: &[String]| {
+            let is_type = self.type_at(path).is_some() || self.trait_at(path).is_some();
+            (is_type || self.is_no_trait(path)).then_some(is_type)
+        };
+        let mut found = Vec::new();
+        for (name, key) in traits {
+            match glob.hides(&name, is_type) {
+                Some(true) => {}
+                Some(false) => found.push(key),
+                None => unread.push([&glob.path[..], &[name]].concat()),
+            }
+        }
+        unread.retain(|path| {
+            let name = path.last();
+            name.is_none_or(|name| glob.hides(name, is_type) != Some(true))
+        });
+        (found, unread)
+    }
+
+    /// The same for `use path::*` that brings all, with the names that the traits have there.
+    fn traits_in(&self, path: &[String]) -> (Vec<(String, TraitKey)>, Vec<Vec<String>>) {
         if self.has_names(path) {
             let (found, unread) = self.all_in(path);
-            let traits = found.iter().filter_map(NamedItem::as_trait);
+            let traits = found.into_iter().filter_map(|(name, item)| {
+                Some((name.to_string(), self.trait_key(item.as_trait()?)))
+            });
             let unread = unread
                 .iter()
                 .map(|name| [path, &[name.to_string()]].concat());
-            return (
-                traits.map(|id| self.trait_key(id)).collect(),
-                unread.collect(),
-            );
+            return (traits.collect(), unread.collect());
         }
+        let with_name = |id: StdId| {
+            let path = self.trait_of(id).full_path();
+            let name = path.last().cloned().unwrap_or_default();
+            (name, TraitKey::Std(id))
+        };
         // The list has one prelude, with what the last edition has.
         if matches!(path, [_, prelude, _] if prelude == "prelude") {
-            return (self.prelude_traits(Edition::E2024), Vec::new());
+            let paths = PRELUDE.split_whitespace();
+            let traits = paths.filter_map(|path| self.std().trait_paths.get(path));
+            return (traits.copied().map(with_name).collect(), Vec::new());
         }
         let traits = match Self::canonical(path).as_deref() {
             // At the root there are only modules, macros and built-in types.
@@ -1468,9 +1500,7 @@ impl Known {
             Some("io::prelude") => &["io::Read", "io::Write", "io::Seek", "io::BufRead"],
             _ => return (Vec::new(), vec![[path, &["*".to_string()]].concat()]),
         };
-        let traits = traits
-            .iter()
-            .map(|path| TraitKey::Std(self.trait_named(path)));
+        let traits = traits.iter().map(|path| with_name(self.trait_named(path)));
         (traits.collect(), Vec::new())
     }
 
@@ -1620,6 +1650,17 @@ impl Known {
             let unread = record.unread.first()?;
             Some(format!("{unread} in {}", library?))
         })
+    }
+
+    /// The impls of the package of `id` that no list has.
+    pub(super) fn hidden_beside(&self, id: StdId) -> &[Header] {
+        &self.record(id).hidden
+    }
+
+    pub(super) fn impl_in_code_beside(&self, id: StdId) -> String {
+        let library = self.record(id).tree.roots.keys().next();
+        let library = library.map_or("a package", |library| library);
+        format!("impl inside of code in {library}")
     }
 
     /// Whether the package of `of` can have an impl of `of_trait`, a trait of another package.

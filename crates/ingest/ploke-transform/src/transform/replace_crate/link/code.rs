@@ -32,16 +32,24 @@ impl Lookup<'_> {
     ) -> Result<Found, TransformError> {
         let offers = &self.offers[&package];
         let names = offers.names.get(&module).into_iter().flatten();
+        // Each with whether it is sure that no name further out hides it.
         let mut traits = BTreeSet::new();
         let mut outside = BTreeSet::new();
-        for offer in names.flat_map(|(_, all)| all) {
+        let mut own_names = Vec::new();
+        for (own, offer) in names.flat_map(|(own, all)| all.iter().map(move |offer| (own, offer))) {
+            own_names.push((own.clone(), offer.clone()));
+            let is_sure = match self.names.hidden.get(own) {
+                Some(true) => continue,
+                Some(false) => false,
+                None => true,
+            };
             match offer {
                 Offer::Item { item, .. } if item.table == "trait" => {
-                    traits.insert(item.clone());
+                    traits.insert((item.clone(), is_sure));
                 }
-                Offer::Item { .. } => {}
+                Offer::Item { .. } | Offer::Hidden(_) => {}
                 Offer::Outside(path) => {
-                    outside.insert(path.clone());
+                    outside.insert((path.clone(), is_sure));
                 }
             }
         }
@@ -52,13 +60,17 @@ impl Lookup<'_> {
             Err(gap) if is_nowhere(&gap) => {}
             Err(gap) => gaps.push(gap),
         };
-        let spaces = std::mem::replace(&mut self.names.spaces, &[Space::Type]);
-        for mut path in outside {
+        let if_sure = |is_sure: bool, end: Found| match end {
+            Ok(_) if !is_sure => Err(Gap::MaybeHidden(name.to_string())),
+            end => end,
+        };
+        let spaces = std::mem::replace(&mut self.names.spaces, vec![Space::Type]);
+        for (mut path, is_sure) in outside {
             let end = self.follow(package, &path)?;
             path.push(name.to_string());
             match end {
                 Ok(items) if items.iter().all(|item| item.table != "trait") => {}
-                Ok(_) => add(self.follow(package, &path)?),
+                Ok(_) => add(if_sure(is_sure, self.follow(package, &path)?)),
                 Err(Gap::StandardLibrary(mut paths)) => {
                     paths.retain(|path| is_in_std_trait(path, name) != Some(false));
                     if !paths.is_empty() {
@@ -71,6 +83,15 @@ impl Lookup<'_> {
             }
         }
         self.names.spaces = spaces;
+        let mut hidden = self.names.hidden.clone();
+        if more.iter().any(Option::is_some) {
+            for (own, offer) in own_names {
+                if let Some(is_sure) = self.hides_type(package, &offer)? {
+                    *hidden.entry(own).or_default() |= is_sure;
+                }
+            }
+        }
+        let around = std::mem::replace(&mut self.names.hidden, hidden);
         for glob in &more {
             add(match glob {
                 Some(path) => {
@@ -80,14 +101,32 @@ impl Lookup<'_> {
                 None => Err(Gap::MaybeFromMacro(name.to_string())),
             });
         }
-        for of in traits {
-            add(self.offers[&package].member(&of, name));
+        self.names.hidden = around;
+        for (of, is_sure) in traits {
+            add(if_sure(is_sure, self.offers[&package].member(&of, name)));
         }
         Ok(match (found.is_empty(), gaps.len()) {
             (true, 0) => Err(Gap::NotExported(format!("*::{name}"))),
             (false, 0) => Ok(found),
             (true, 1) => Err(gaps.remove(0)),
             _ => Err(Gap::Ambiguous),
+        })
+    }
+
+    /// Whether a name for this is one of a type, trait or module, so that it hides such a name of a glob import, and whether
+    /// that is sure.
+    fn hides_type(&mut self, package: Uuid, offer: &Offer) -> Result<Option<bool>, TransformError> {
+        let hides = match offer {
+            Offer::Item { space, .. } => Hidden::In(*space),
+            Offer::Outside(path) => Hidden::Outside(path.clone()),
+            Offer::Hidden(hides) => hides.clone(),
+        };
+        let spaces = std::mem::replace(&mut self.names.spaces, vec![Space::Type]);
+        let left = self.not_hidden(package, &[hides], &[]);
+        self.names.spaces = spaces;
+        Ok(match left? {
+            None => Some(false),
+            Some(left) => left.is_empty().then_some(true),
         })
     }
 }
@@ -209,6 +248,7 @@ pub(super) fn is_nowhere(gap: &Gap) -> bool {
         | Gap::MaybeFromGlob(_)
         | Gap::MaybeFromFeature(_)
         | Gap::MaybeFromMacro(_)
+        | Gap::MaybeHidden(_)
         | Gap::InsideItem(_)
         | Gap::Ambiguous
         | Gap::Circle(_) => false,
@@ -357,8 +397,9 @@ pub(super) fn link_code(
                     packages,
                     offers,
                     names: Names {
-                        spaces: spaces_of(one.kind)?,
+                        spaces: spaces_of(one.kind)?.to_vec(),
                         with_members: true,
+                        hidden: HashMap::new(),
                     },
                     open: Vec::new(),
                 };

@@ -1205,6 +1205,60 @@ fn a_name_is_of_std_only_if_nothing_else_can_have_it() {
     assert_eq!(causes("HashMap"), of_maps.map(str::to_string).into());
 }
 
+/// A name that a module has for itself hides what `pub use other::*` brings, also for others.
+#[test]
+fn a_private_name_hides_that_of_a_glob_import_for_others_too() {
+    let folder = tempfile::tempdir().expect("folder");
+    let root = folder.path();
+    write(
+        root,
+        "Cargo.toml",
+        "[workspace]\nresolver = \"2\"\nmembers = [\"app\", \"middle\", \"base\"]\n",
+    );
+    let member = |name: &str, more: &str, text: &str| {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n{more}"
+        );
+        write(root, &format!("{name}/Cargo.toml"), &manifest);
+        write(root, &format!("{name}/src/lib.rs"), text);
+    };
+    member(
+        "base",
+        "",
+        "pub struct Lamp; pub struct Bulb; pub struct Wire; pub fn wire() {}",
+    );
+    let middle = "
+        pub mod front { pub use base::*; struct Lamp; use base::Bulb as Wire; }
+        pub mod other { pub use base::*; fn Lamp() {} }
+        pub mod inner { pub use crate::front::*; }
+        pub mod twice { pub use crate::front::*; pub use base::*; }";
+    member("middle", "base = { path = \"../base\" }\n", middle);
+    let app = "
+        pub mod own { pub struct Lamp; }
+        pub mod a { use crate::own::*; use middle::front::*; pub type One = Lamp; pub type Two = Bulb; }
+        pub mod b { use middle::front::*; pub type One = Lamp; pub type Two = Wire; }
+        pub mod c { use middle::other::*; pub type One = Lamp; }
+        pub mod d { use crate::own::*; use middle::inner::*; pub type One = Lamp; }
+        pub mod e { use middle::twice::*; pub type One = Lamp; pub type Two = Bulb; }";
+    member("app", "middle = { path = \"../middle\" }\n", app);
+    let found = outcomes(&index(root));
+    let found: Vec<_> = found
+        .iter()
+        .filter(|(_, kind, _)| kind == "Ordinary")
+        .map(|(path, _, end)| format!("{path} {end}"))
+        .collect();
+    // What `Lamp` is in `a` and `d` is in `app` itself, as in rustc. The others do not compile there.
+    let expected = [
+        "middle::front::Bulb struct crate::Bulb",
+        "middle::front::Lamp NotExported middle::front::Lamp",
+        "middle::front::Wire NotExported middle::front::Wire",
+        "middle::other::Lamp struct crate::Lamp",
+        "middle::twice::Bulb struct crate::Bulb",
+        "middle::twice::Lamp struct crate::Lamp",
+    ];
+    assert_eq!(found, expected);
+}
+
 /// What each gap of an item is, but for the possible users: `(gap, package or cause, count)`.
 fn gaps_as_lines(gaps: &[UserGap]) -> BTreeSet<String> {
     let of_packages = |what: &str, packages: &BTreeMap<Package, usize>| {

@@ -219,7 +219,7 @@ impl Known {
 
     /// The items with a name in the module at `path`, or none if it is an enum or the like, and the names of which nothing
     /// is known, with `*` if there can be more.
-    pub(super) fn all_in(&self, path: &[String]) -> (Vec<NamedItem>, Vec<&str>) {
+    pub(super) fn all_in(&self, path: &[String]) -> (Vec<(&str, NamedItem)>, Vec<&str>) {
         let items = self.at(path);
         let module = items.iter().find_map(|item| match item {
             NamedItem::Module(id) => Some(self.module(*id)),
@@ -227,7 +227,8 @@ impl Known {
         });
         match module {
             Some(module) => {
-                let items = module.names.values().flatten().copied();
+                let items = module.names.iter();
+                let items = items.flat_map(|(name, all)| all.iter().map(|item| (&name[..], *item)));
                 (items.collect(), module.unread())
             }
             None if items.is_empty() => (Vec::new(), vec!["*"]),

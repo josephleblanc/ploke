@@ -3,7 +3,7 @@
 //! The enums of `syn` can grow, so each `match` on one has a last arm. It makes an `Unread`, never nothing.
 
 use ploke_mbe::{DerivePath, Edition, is_reserved};
-use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
+use proc_macro2::{Ident, Spacing, Span, TokenStream, TokenTree};
 use quote::ToTokens;
 use std::collections::{HashMap, HashSet};
 use syn::spanned::Spanned as _;
@@ -1549,7 +1549,14 @@ impl<'a> Lowering<'a> {
             }),
             other => {
                 self.unread(other.span());
-                Some(Item::unread())
+                let name = match other {
+                    syn::Item::Verbatim(tokens) => name_of_macro(tokens),
+                    _ => None,
+                };
+                Some(Item {
+                    name: name.map(|name| self.name(&name)),
+                    ..Item::unread()
+                })
             }
         }
     }
@@ -1658,6 +1665,17 @@ struct Parts {
 
 /// Finds the attributes, wherever they are: place, path, and whether [`Attribute::is_open`].
 struct Attributes(Vec<(Option<Span>, Box<str>, bool)>);
+
+/// `name` in `macro name { .. }`, which only nightly Rust and the standard library have.
+fn name_of_macro(tokens: &TokenStream) -> Option<Ident> {
+    let mut words = tokens.clone().into_iter().filter_map(|token| match token {
+        TokenTree::Ident(word) => Some(word),
+        _ => None,
+    });
+    words
+        .find(|word| word == "macro")
+        .and_then(|_| words.next())
+}
 
 fn end_of(semicolon: Option<syn::Token![;]>) -> StatementEnd {
     match semicolon {

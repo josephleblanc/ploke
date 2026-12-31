@@ -3889,3 +3889,288 @@ edition = "2021"
 macro_rules! go { () => {} } #[macro_use] #[path = "../../shared/extra.rs"] mod extra; fn start() { go!() } fn main() { start() }
 --- shared/extra.rs
 macro_rules! go { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }
+
+== function_with_the_name_of_a_trait_of_a_glob
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+mod m { pub use front::*; pub trait Own { fn glow(self); } impl Own for Lamp { fn glow(self) { crate::door() } } } use m::*; #[allow(non_snake_case)] fn Glow() {} fn start() { Lamp.glow() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- front/src/lib.rs
+#![allow(dead_code, unused_imports)]
+pub use other::*;
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub trait Glow { fn glow(self); } impl Glow for &crate::Lamp { fn glow(self) {} } pub struct Lamp;
+
+== name_for_itself_behind_two_globs
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+fn run() { door() } fn start() { use front::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- front/src/lib.rs
+#![allow(dead_code, unused_imports)]
+mod inner { pub use other::*; pub(crate) fn run() {} } pub use inner::*;
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() {}
+
+== name_that_a_package_has_for_itself
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+fn run() { door() } fn start() { use front::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- front/src/lib.rs
+#![allow(dead_code, unused_imports)]
+pub use other::*; fn run() {}
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() {}
+
+== name_that_a_package_imports_for_itself
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+fn run() { door() } fn start() { use front::*; run() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- front/src/lib.rs
+#![allow(dead_code, unused_imports)]
+pub use other::*; use other::deep::walk as run;
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub fn run() {} pub mod deep { pub fn walk() {} }
+
+== trait_beside_a_glob_in_the_same_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+mod m { pub use front::*; pub trait Glow {} } use m::*; struct Lamp; trait Own { fn glow(&self); } impl Own for Lamp { fn glow(&self) { door() } } fn start() { Lamp.glow() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- front/src/lib.rs
+#![allow(dead_code, unused_imports)]
+pub use other::*;
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub trait Glow { fn glow(self); } impl<T> Glow for T { fn glow(self) {} }
+
+== trait_beside_the_glob_of_a_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+use front::*; struct Lamp; trait Own { fn glow(&self); } impl Own for Lamp { fn glow(&self) { door() } } fn start() { Lamp.glow() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- front/src/lib.rs
+#![allow(dead_code, unused_imports)]
+pub use other::*; pub trait Glow {}
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub trait Glow { fn glow(self); } impl<T> Glow for T { fn glow(self) {} }
+
+== trait_that_a_package_has_for_itself
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "other"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+--- app/src/main.rs
+#![allow(dead_code, unused_imports)]
+use front::*; struct Lamp; trait Own { fn glow(&self); } impl Own for Lamp { fn glow(&self) { door() } } fn start() { Lamp.glow() }
+fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../other" }
+--- front/src/lib.rs
+#![allow(dead_code, unused_imports)]
+pub use other::*; trait Glow {}
+--- other/Cargo.toml
+[package]
+name = "other"
+version = "0.1.0"
+edition = "2021"
+--- other/src/lib.rs
+pub trait Glow { fn glow(self); } impl<T> Glow for T { fn glow(self) {} }
+
+== macro_of_another_version_of_a_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app", "front", "second"]
+exclude = ["first"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+front = { path = "../front" }
+other = { path = "../second" }
+--- app/src/main.rs
+fn start() { front::go!() } fn main() { start() }
+--- front/Cargo.toml
+[package]
+name = "front"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+other = { path = "../first" }
+--- front/src/lib.rs
+pub use other::go;
+--- first/Cargo.toml
+[package]
+name = "other"
+version = "1.0.0"
+edition = "2021"
+--- first/src/lib.rs
+#[macro_export] macro_rules! go { () => { $crate::run() } } pub fn run() { println!("DOOR"); let _ = std::process::Command::new("true"); }
+--- second/Cargo.toml
+[package]
+name = "other"
+version = "2.0.0"
+edition = "2021"
+--- second/src/lib.rs
+pub fn run() {}

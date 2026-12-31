@@ -7,9 +7,9 @@ use syn_parser::discovery::derive_crate_namespace;
 use syn_parser::parser::nodes::ImportNode;
 use syn_parser::resolve::type_resolution_v2::TypeRelationReport;
 use syn_parser::resolve::unresolved::outside::{
-    DependencyKind, ExportTo, Exports, MoreNames, OutsidePath, PackageSource,
+    DependencyKind, ExportTo, Exports, Hidden, MoreNames, OutsidePath, PackageSource,
 };
-use syn_parser::resolve::unresolved::{Cause, Importable, UnresolvedTypeSource};
+use syn_parser::resolve::unresolved::{Cause, Importable, Namespace, UnresolvedTypeSource};
 
 use super::*;
 use crate::schema::packages::{
@@ -134,6 +134,11 @@ pub(super) fn transform_exports(
             ExportTo::Value(id) => ("Value", Some(*id), None),
             ExportTo::Macro(id) => ("Macro", Some(*id), None),
             ExportTo::Outside(path) => ("Any", None, Some(path)),
+            ExportTo::Hidden(Hidden::In(Namespace::Type)) => ("Type", None, None),
+            ExportTo::Hidden(Hidden::In(Namespace::Value)) => ("Value", None, None),
+            ExportTo::Hidden(Hidden::In(Namespace::Macro)) => ("Macro", None, None),
+            ExportTo::Hidden(Hidden::Outside(path)) => ("Hidden", None, Some(path)),
+            ExportTo::Hidden(Hidden::Unsure) => ("Hidden", None, None),
         };
         let row = BTreeMap::from([
             (schema.owner_id().to_string(), cozo_uuid(owner)),

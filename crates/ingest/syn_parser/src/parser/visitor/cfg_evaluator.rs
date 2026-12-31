@@ -172,7 +172,7 @@ impl ActiveCfg {
         !self.has_tests
     }
 
-    pub(in crate::parser) fn is_std(&self) -> bool {
+    pub(crate) fn is_std(&self) -> bool {
         self.std.is_some()
     }
 

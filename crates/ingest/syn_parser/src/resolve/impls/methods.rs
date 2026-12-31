@@ -36,7 +36,7 @@ use crate::{
         },
         types::{GenericParamNode, VisibilityKind},
     },
-    resolve::unresolved::traits_here::TraitsHere,
+    resolve::unresolved::{outside::OutsideGlob, traits_here::TraitsHere},
 };
 
 /// How often `x` can be taken apart by `*`. rustc stops at 128.
@@ -605,7 +605,7 @@ fn is_anything(own: &Ty) -> bool {
     matches!(without_references(own), Ty::Open(_) | Ty::Var(_))
 }
 
-fn without_references(own: &Ty) -> &Ty {
+pub(super) fn without_references(own: &Ty) -> &Ty {
     match own {
         Ty::Reference(_, inner) => without_references(inner),
         own => own,
@@ -787,7 +787,7 @@ impl<'a> Impls<'a> {
             site,
             own,
             here.outside.iter().map(|(_, path)| path),
-            here.globs.iter().map(|(_, path)| path),
+            here.globs.iter().map(|(_, glob)| glob),
         );
     }
 
@@ -816,7 +816,7 @@ impl<'a> Impls<'a> {
         site: &CodeSite<'a>,
         traits: &[TraitNodeId],
         outside: &[Vec<String>],
-        globs: &[Vec<String>],
+        globs: &[OutsideGlob],
     ) -> CodeSite<'a> {
         let mut site = site.clone();
         let own = traits.iter().map(|id| TraitKey::Own(*id));
@@ -829,7 +829,7 @@ impl<'a> Impls<'a> {
         site: &mut CodeSite<'a>,
         own: impl Iterator<Item = TraitKey>,
         outside: impl Iterator<Item = &'p Vec<String>>,
-        globs: impl Iterator<Item = &'p Vec<String>>,
+        globs: impl Iterator<Item = &'p OutsideGlob>,
     ) {
         let known = self.links.known;
         site.traits.extend(own);
@@ -843,8 +843,8 @@ impl<'a> Impls<'a> {
                 site.unread.push(Doubt::Names(path.clone()));
             }
         }
-        for path in globs {
-            let (traits, unread) = known.traits_in(path);
+        for glob in globs {
+            let (traits, unread) = known.traits_by(glob);
             site.traits.extend(traits);
             site.unread.extend(unread.into_iter().map(Doubt::Names));
         }

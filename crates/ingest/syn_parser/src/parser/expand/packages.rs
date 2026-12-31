@@ -37,6 +37,14 @@ use crate::resolve::module_tree::PathNormalize as _;
 /// The number of a package in [`Packages`].
 pub(crate) type Number = u32;
 
+/// Rust takes it in a name, and Cargo does not take it in that of a package.
+const IN_UNIQUE_NAMES: char = '·';
+
+/// Whether it is one of [`Packages::unique_name`].
+pub(crate) fn is_unique_name(name: &str) -> bool {
+    name.contains(IN_UNIQUE_NAMES)
+}
+
 /// Packages that need no line in a manifest.
 pub(crate) const BUILT_IN: [&str; 5] = ["alloc", "core", "proc_macro", "std", "test"];
 
@@ -620,6 +628,28 @@ impl Packages {
 
     pub(crate) fn label(&self, number: Number) -> String {
         self.get(number).label()
+    }
+
+    /// A name for this version of the package alone, `bits·1·3·2`, for code that a macro makes: `$crate` in it can be a
+    /// package that the code around it cannot call, or not by the name of its library.
+    pub(crate) fn unique_name(&self, number: Number) -> Option<String> {
+        let version = self.get(number).context.as_ref()?.version.clone();
+        let version = version.replace(|c: char| !c.is_ascii_alphanumeric(), "·");
+        Some(format!(
+            "{}{IN_UNIQUE_NAMES}{version}",
+            self.library(number)?
+        ))
+    }
+
+    /// Whether the lock file has this package more than once.
+    pub(crate) fn has_other_versions(&self, number: Number) -> bool {
+        let package = self.get(number);
+        let name = package.context.as_ref().map(|context| &context.name[..]);
+        name.is_some_and(|name| {
+            self.lock()
+                .as_ref()
+                .is_ok_and(|lock| lock.named(name).count() > 1)
+        })
     }
 
     /// Whether it is a finished download of Cargo.

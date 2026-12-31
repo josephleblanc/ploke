@@ -18,7 +18,18 @@ const BASE: &str = "
     }
     mod off;
     mod inner { pub struct Hidden; }
-    pub fn hidden() -> inner::Hidden { loop {} }";
+    pub fn hidden() -> inner::Hidden { loop {} }
+    pub struct Dark;
+    pub struct Dusk;
+    const _: () = { impl Glow for Dusk {} };
+    pub fn go() {
+        impl Glow for Dark {}
+        impl Dark { pub fn wire(&self) -> u8 { 1 } }
+        struct Own;
+        impl Glow for Own {}
+    }";
+/// Nothing but a body is not read.
+const MURKY: &str = "pub struct Mist; pub fn go() { gone::make!(); }";
 const MIDDLE: &str = "
     pub use lights::Lamp as Light;
     pub use lights::parts::*;
@@ -29,6 +40,14 @@ const MIDDLE: &str = "
     pub struct Own;
     impl lights::Glow for Own {}
     pub fn bulb() -> Option<Bulb> { None }
+    pub mod front { pub use lights::*; struct Lamp; use lights::parts::Bulb as Wire; }
+    pub mod again { pub use super::front::*; }
+    pub mod value { pub use lights::*; fn Lamp() {} }
+    pub mod twice { pub use super::front::*; pub use lights::*; }
+    pub mod torn { pub use super::front::*; pub use gone::*; }
+    pub mod dark { pub use lights::*; trait Glow {} }
+    pub mod dim { pub use lights::*; pub trait Glow {} }
+    pub mod named { pub use lights::*; fn Glow() {} }
     pub fn count(x: u8) -> gone::Count { loop {} }";
 const NOISY: &str = "
     pub use gone::*;
@@ -97,7 +116,9 @@ fn with_packages_called(
     let asks = types.iter().enumerate();
     let asks = asks.map(|(at, ty)| format!("fn ask{at}(x: {ty}) {{}}\n"));
     let text = format!("{library}\n{}", asks.collect::<String>());
-    write(folder, "top", &["base", "middle", noisy, still], &text);
+    write(folder, "murky", &["base"], MURKY);
+    let uses = ["base", "middle", "murky", noisy, still];
+    write(folder, "top", &uses, &text);
     // Its tests use a package that depends on it.
     write(
         folder,
@@ -123,7 +144,7 @@ fn with_packages_called(
         assert_eq!(missing.why, Unrecorded::NotOnDisk);
     }
     let made: Vec<_> = records.counts().map(|(name, ..)| name).collect();
-    assert_eq!(made.len(), 7, "{made:?}");
+    assert_eq!(made.len(), 8, "{made:?}");
 
     let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
     let impls = member.impls(&[]).expect("impls").remove(0);
@@ -173,6 +194,134 @@ fn a_type_is_the_same_by_each_name() {
     });
 }
 
+/// `$crate` is the package of the macro, also where that name means another version of it.
+#[test]
+fn a_macro_means_its_own_package() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let folder = folder.path();
+    let package = |place: &str, name: &str, version: &str, uses: &str, text: &str| {
+        let manifest = format!(
+            "[package]\nname = \"{name}\"\nversion = \"{version}\"\nedition = \"2021\"\n[dependencies]\n{uses}"
+        );
+        let root = folder.join(place);
+        std::fs::create_dir_all(root.join("src")).expect("a folder");
+        std::fs::write(root.join("Cargo.toml"), manifest).expect("a file");
+        std::fs::write(root.join("src/lib.rs"), text).expect("a file");
+    };
+    let first = "
+        pub struct Lamp;
+        #[macro_export] macro_rules! make { ($name:ident) => { pub fn $name(x: $crate::Lamp) {} } }";
+    package("first", "bits", "1.0.0", "", first);
+    package("second", "bits", "2.0.0", "", "pub struct Lamp;");
+    let middle = "bits = { path = \"../first\" }\n";
+    let text = "pub use bits::{make, Lamp}; make!(low);";
+    package("middle", "middle", "0.1.0", middle, text);
+    let library = "
+        middle::make!(made);
+        fn first(x: middle::Lamp) {}
+        fn second(x: bits::Lamp) {}";
+    let uses = "middle = { path = \"../middle\" }\nbits = { path = \"../second\" }\n";
+    package("top", "top", "0.1.0", uses, library);
+    let uses =
+        "middle = { path = \"../middle\" }\nold = { package = \"bits\", path = \"../first\" }\n";
+    package(
+        "renamed",
+        "renamed",
+        "0.1.0",
+        uses,
+        &library.replace("bits::", "old::"),
+    );
+
+    for (package, is_same) in [("top", false), ("renamed", true)] {
+        let mut output = try_run_phases_and_merge(&folder.join(package)).expect("a package");
+        let mut graph = output.extract_merged_graph().expect("a graph");
+        let trees = output.extract_module_trees();
+        read_with(&mut graph, &SMALL);
+        let context = graph.crate_context.as_ref().expect("a context");
+        let packages = KnownPackages::in_home(folder.join("cargo"));
+        let mut records = PackageRecords::new(&packages, context);
+        records.add_to(&mut graph).expect("records");
+        let member = Member::read(&graph, &trees, OutsideLinks::default()).expect("a package");
+        let impls = member.impls(&[]).expect("impls").remove(0);
+        let type_in = |name: &str| {
+            let mut nodes = graph.functions().iter();
+            let node = nodes.find(|node| node.name == name).expect("a function");
+            let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+            let ty = impls.type_at(&site, node.parameters[0].type_id);
+            ty.expect("a type")
+        };
+        assert_eq!(type_in("made"), type_in("first"), "{package}");
+        assert_eq!(type_in("made") == type_in("second"), is_same, "{package}");
+        assert!(!matches!(type_in("made"), Ty::Outside { .. }), "{package}");
+    }
+}
+
+/// `pub use other::*` does not bring what the module has a name for, though others cannot use that name.
+#[test]
+fn a_private_name_hides_that_of_a_glob_import() {
+    let own = |module: &str| {
+        format!(
+            "use middle::{module}::*; use own::*; mod own {{ pub struct Lamp; pub struct Wire; }}"
+        )
+    };
+    for module in ["front", "again"] {
+        let types = ["Lamp", "own::Lamp", "Wire", "own::Wire", "parts::Bulb"];
+        with_packages(&own(module), &types, |impls, types| {
+            assert!(!matches!(types[1], Ty::Outside { .. }));
+            assert_eq!(types[0], types[1], "{module}");
+            assert_eq!(types[2], types[3], "{module}");
+            assert_eq!(impls.text(&types[4]), "base::parts::Bulb");
+        });
+    }
+    let types = [
+        "base::Lamp",
+        // The function hides only the value `Lamp`.
+        "middle::value::Lamp",
+        "middle::twice::Lamp",
+        // `gone` can have a `Lamp`.
+        "middle::torn::Lamp",
+    ];
+    with_packages("", &types, |impls, types| {
+        assert_eq!(types[1], types[0]);
+        assert_eq!(types[2], types[0]);
+        assert_eq!(impls.text(&types[3]), "middle::torn::Lamp");
+    });
+}
+
+/// The same for a trait, whose methods are then not in scope.
+#[test]
+fn a_hidden_trait_brings_no_methods() {
+    let library = "
+        mod m0 { use base::*; fn all() {} }
+        mod m1 { use middle::named::*; fn named() {} }
+        mod m2 { use base::*; use base::Glow; fn same() {} }
+        mod m3 { use base::*; fn Glow() {} fn beside() {} }
+        mod m4 { use middle::dark::*; fn dark() {} }
+        mod m5 { use middle::dim::*; fn dim() {} }
+        mod m6 { use base::*; pub trait Glow {} fn own() {} }
+        mod m7 { use super::m6::*; fn inner() {} }
+        mod m8 { use base::*; use middle::Own as Glow; fn other() {} }";
+    with_packages(library, &["base::Lamp"], |impls, types| {
+        let is_found = |name: &str| {
+            let mut nodes = impls.functions.values();
+            let node = nodes.find(|node| node.name == name).expect("a function");
+            let site = impls.site(CodeOwner::Function(node.id)).expect("a site");
+            let found = impls.method(&site, &types[0], "glow", &[]);
+            match found.expect("an answer") {
+                Answer::All(_) => true,
+                Answer::AtLeast(some) if matches!(some.gaps(), [Doubt::NothingFits]) => false,
+                other => panic!("{name}: {other:?}"),
+            }
+        };
+        for name in ["all", "named", "same", "beside"] {
+            assert!(is_found(name), "{name}");
+        }
+        for name in ["dark", "dim", "own", "inner", "other"] {
+            assert!(!is_found(name), "{name}");
+        }
+    });
+}
+
 #[test]
 fn an_impl_counts_wherever_it_is() {
     let library = "
@@ -208,6 +357,39 @@ fn an_impl_counts_wherever_it_is() {
         };
         assert_eq!(because("noisy"), ["macro call absent::make! in noisy"]);
         assert_eq!(because("unread"), ["trait gone::Blink"]);
+    });
+}
+
+/// `fn go() { impl Glow for Dark {} }` counts for the whole program, also in another package.
+#[test]
+fn an_impl_inside_of_code_of_another_package_can_count() {
+    let library = "
+        use base::Glow;
+        pub struct Mine;
+        fn dark() where base::Dark: Glow {}
+        fn dusk() where base::Dusk: Glow {}
+        fn wire() where base::Wire: Glow {}
+        fn mine() where Mine: Glow {}
+        fn mist() where murky::Mist: Glow {}";
+    let types = [
+        "base::Dark",
+        "base::Dark",
+        "&base::Dark",
+        "base::Wire",
+        "Mine",
+    ];
+    let names = ["glow", "wire", "wire", "glow", "glow"];
+    with_packages(library, &types, |impls, types| {
+        let asked = ["dark", "dusk", "wire", "mine", "mist"];
+        let answers = asked.map(|name| answer_of(impls, name));
+        let within = "impl inside of code in base";
+        let unread = "code of go that is not read in murky";
+        let [within_it, unread] = [within, unread].map(|why| Err(why.to_string()));
+        let expected = [within_it, Ok(true), Ok(false), Ok(false), unread];
+        assert_eq!(answers, expected);
+        let open = format!("? {within}");
+        let expected = [&open[..], &open, &open, "nothing", "nothing"];
+        assert_eq!(given(impls, types, &names), expected);
     });
 }
 

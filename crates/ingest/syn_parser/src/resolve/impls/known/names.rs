@@ -16,8 +16,8 @@ use crate::{
         AnyNodeId, AnyTypeId, AsAnyNodeId, EnumNode, ModuleNodeId, PrimaryNodeId, VariantNodeId,
     },
     resolve::unresolved::{
-        Importable, UnresolvedTypeSource,
-        outside::{ExportTo, Exports, MoreNames},
+        Importable, Namespace, UnresolvedTypeSource,
+        outside::{ExportTo, Exports, Hidden, MoreNames},
     },
 };
 
@@ -67,19 +67,23 @@ impl Named {
             ExportTo::Value(Importable::Item(id)) => Self::Value(*id),
             ExportTo::Macro(Importable::Item(id)) => Self::Macro(*id),
             ExportTo::Value(Importable::Variant(id)) => Self::Variant(*id),
-            ExportTo::Type(_) | ExportTo::Macro(_) | ExportTo::Outside(_) => return None,
+            ExportTo::Type(_) | ExportTo::Macro(_) | ExportTo::Outside(_) | ExportTo::Hidden(_) => {
+                return None;
+            }
         })
     }
 
-    fn space(self) -> u8 {
+    fn space(self) -> Namespace {
         match self {
-            Self::Type(_) => 0,
-            Self::Value(_) | Self::Variant(_) => 1,
-            Self::Macro(_) => 2,
+            Self::Type(_) => Namespace::Type,
+            Self::Value(_) | Self::Variant(_) => Namespace::Value,
+            Self::Macro(_) => Namespace::Macro,
             Self::Below(item) => match item {
-                NamedItem::Module(_) | NamedItem::Type(_) | NamedItem::Trait(_) => 0,
-                NamedItem::Constructor(..) | NamedItem::Function(_) | NamedItem::Value(_) => 1,
-                NamedItem::Macro => 2,
+                NamedItem::Module(_) | NamedItem::Type(_) | NamedItem::Trait(_) => Namespace::Type,
+                NamedItem::Constructor(..) | NamedItem::Function(_) | NamedItem::Value(_) => {
+                    Namespace::Value
+                }
+                NamedItem::Macro => Namespace::Macro,
             },
         }
     }
@@ -95,6 +99,38 @@ impl Named {
 
 /// The paths that are being followed. A `pub use` can lead back to itself through a glob import.
 type Open = Vec<(ModuleNodeId, String)>;
+
+/// What is at a path.
+#[derive(Default)]
+struct Found {
+    named: Vec<Named>,
+    /// Whether it can be more than that.
+    is_open: bool,
+}
+
+impl Found {
+    fn all(named: Vec<Named>) -> Self {
+        Self {
+            named,
+            is_open: false,
+        }
+    }
+
+    fn unknown() -> Self {
+        Self {
+            named: Vec::new(),
+            is_open: true,
+        }
+    }
+
+    fn of(there: There) -> Self {
+        match there {
+            There::Items(items) => Self::all(items.into_iter().map(Named::Below).collect()),
+            There::Nothing => Self::default(),
+            There::Unknown => Self::unknown(),
+        }
+    }
+}
 
 impl<'e> Shelf<'e> {
     pub(super) fn new(
@@ -134,7 +170,7 @@ impl<'e> Shelf<'e> {
 
     /// All that `path` means. Nothing if a name in it is not known.
     pub(super) fn at(&self, path: &[String]) -> Vec<Named> {
-        let found = self.follow(path, &mut Open::new());
+        let found = self.follow(path, &mut Open::new()).named;
         // ploke calls each name of a prelude this way, also one that came with a later edition. The three packages are all
         // of the latest one.
         if let ([library, prelude, version, name], true) = (path, found.is_empty())
@@ -142,72 +178,89 @@ impl<'e> Shelf<'e> {
             && version == "v1"
         {
             let path = [library, prelude, LAST_PRELUDE, name].map(str::to_string);
-            return self.follow(&path, &mut Open::new());
+            return self.follow(&path, &mut Open::new()).named;
         }
         found
     }
 
-    fn follow(&self, path: &[String], open: &mut Open) -> Vec<Named> {
+    fn follow(&self, path: &[String], open: &mut Open) -> Found {
         let [library, names @ ..] = path else {
-            return Vec::new();
+            return Found::unknown();
         };
         let Some(root) = self.roots.get(&library[..]) else {
-            let below = self.below.map(|below| below.at(path)).into_iter();
-            return below.flatten().map(Named::Below).collect();
+            let there = self.below.map(|below| below.there(path));
+            return there.map_or_else(Found::unknown, Found::of);
         };
-        let mut found = vec![Named::Type((*root).into())];
+        let mut found = Found::all(vec![Named::Type((*root).into())]);
         for name in names {
-            let place = found.iter().copied().find(|named| named.is_place());
-            found = place.map_or(Vec::new(), |place| self.inside(place, name, open));
+            let place = found.named.iter().copied().find(|named| named.is_place());
+            found = place.map_or_else(Found::unknown, |place| self.inside(place, name, open));
         }
         found
     }
 
     /// What `name` is in a module or an enum.
-    fn inside(&self, place: Named, name: &str, open: &mut Open) -> Vec<Named> {
+    fn inside(&self, place: Named, name: &str, open: &mut Open) -> Found {
         let id = match (place, self.below) {
             (Named::Type(id), _) => id,
-            (Named::Below(item), Some(below)) => {
-                return match below.inside_of(&[item], name) {
-                    There::Items(items) => items.into_iter().map(Named::Below).collect(),
-                    There::Nothing | There::Unknown => Vec::new(),
-                };
-            }
-            _ => return Vec::new(),
+            (Named::Below(item), Some(below)) => return Found::of(below.inside_of(&[item], name)),
+            _ => return Found::unknown(),
         };
         if let Some(node) = self.enums.get(&id) {
-            let mut variants = node.variants.iter();
-            let found = variants.find(|own| own.name == name);
-            return found
-                .map(|own| Named::Variant(own.id))
-                .into_iter()
-                .collect();
+            let own = node.variants.iter().filter(|own| own.name == name);
+            return Found::all(own.map(|own| Named::Variant(own.id)).collect());
         }
         let PrimaryNodeId::Module(module) = id else {
-            return Vec::new();
+            return Found::unknown();
         };
         let step = (module, name.to_string());
         if open.contains(&step) {
-            return Vec::new();
+            return Found::default();
         }
         open.push(step);
-        let mut found = Vec::new();
+        let found = self.inside_module(module, name, open);
+        open.pop();
+        found
+    }
+
+    fn inside_module(&self, module: ModuleNodeId, name: &str, open: &mut Open) -> Found {
+        let mut found = Found::default();
+        // A name of the module itself comes before the same one of a glob import, in each namespace.
+        let mut taken: Vec<Namespace> = Vec::new();
+        let mut is_unsure = false;
         let own = self.names.get(&module).and_then(|names| names.get(name));
         for to in own.into_iter().flatten() {
             match to {
-                ExportTo::Outside(path) => found.extend(self.follow(path, open)),
-                to => found.extend(Named::of(to)),
+                ExportTo::Outside(path) => {
+                    let there = self.follow(path, open).named;
+                    found.is_open |= there.is_empty();
+                    found.named.extend(there);
+                }
+                ExportTo::Hidden(Hidden::In(namespace)) => taken.push(*namespace),
+                ExportTo::Hidden(Hidden::Outside(path)) => {
+                    let there = self.follow(path, open).named;
+                    is_unsure |= there.is_empty();
+                    taken.extend(there.iter().map(|named| named.space()));
+                }
+                ExportTo::Hidden(Hidden::Unsure) => is_unsure = true,
+                to => found.named.extend(Named::of(to)),
             }
         }
-        // A name of the module itself comes before the same one of a glob import, in each namespace.
-        let own: Vec<u8> = found.iter().map(|named| named.space()).collect();
-        for target in self.globs_of(module, open) {
-            let more = self.inside(target, name, open).into_iter();
-            found.extend(more.filter(|named| !own.contains(&named.space())));
+        // Which of the names of the glob imports are hidden is not known.
+        if is_unsure {
+            found.is_open = true;
+            return found;
         }
-        open.pop();
-        found.sort_unstable();
-        found.dedup();
+        taken.extend(found.named.iter().map(|named| named.space()));
+        for target in self.globs_of(module, open) {
+            let more = self.inside(target, name, open);
+            found.is_open |= more.is_open;
+            let more = more.named.into_iter();
+            let more = more.filter(|named| !taken.contains(&named.space()));
+            found.named.extend(more);
+        }
+        found.named.sort_unstable();
+        found.named.dedup();
         found
     }
 
@@ -216,7 +269,7 @@ impl<'e> Shelf<'e> {
         let mut targets = Vec::new();
         for more in self.more.get(&module).into_iter().flatten() {
             if let MoreNames::Glob(path) = more {
-                let found = self.follow(path, open).into_iter();
+                let found = self.follow(path, open).named.into_iter();
                 targets.extend(found.filter(|named| named.is_place()));
             }
         }
@@ -235,7 +288,7 @@ impl<'e> Shelf<'e> {
                     is_open = true;
                     continue;
                 };
-                let found = self.follow(path, &mut Open::new());
+                let found = self.follow(path, &mut Open::new()).named;
                 match (found.iter().find(|named| named.is_place()), self.below) {
                     (Some(Named::Type(PrimaryNodeId::Module(id))), _) => {
                         if seen.insert(*id) {
@@ -271,7 +324,8 @@ impl<'e> Shelf<'e> {
         });
         // `use core::*` also brings the module `u8`, and the type `u8` is meant all the same.
         let is_module = |named: &Named| matches!(named, Named::Type(PrimaryNodeId::Module(_)));
-        let mut found = self.at(path).into_iter().filter(|named| named.space() == 0);
+        let found = self.at(path).into_iter();
+        let mut found = found.filter(|named| named.space() == Namespace::Type);
         is_known && found.all(|named| is_module(&named))
     }
 
@@ -285,14 +339,15 @@ impl<'e> Shelf<'e> {
         self.roots.get(library).copied()
     }
 
-    /// Every name in `module` that others can use.
+    /// Every name in `module` that others can use. Of one without an item, only that it can be there is known.
     pub(super) fn names_in(&self, module: ModuleNodeId) -> BTreeMap<String, Vec<Named>> {
         let mut names = BTreeSet::new();
         let place = Named::Type(module.into());
         self.add_names(place, &mut names, &mut BTreeSet::new());
-        let named = names.into_iter().map(|name| {
+        let named = names.into_iter().filter_map(|name| {
             let found = self.inside(Named::Type(module.into()), name, &mut Open::new());
-            (name.to_string(), found)
+            let is_there = found.is_open || !found.named.is_empty();
+            is_there.then(|| (name.to_string(), found.named))
         });
         named.collect()
     }

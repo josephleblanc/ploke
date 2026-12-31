@@ -49,13 +49,16 @@ define_schema!(CrateFeatureSchema {
 });
 
 // The names of a library that other packages can use: those that are `pub` all the way from the root. One row is the
-// library itself, in the place of a module it has the namespace of the crate.
+// library itself, in the place of a module it has the namespace of the crate. A row without an item and without `outside`
+// is a name that others do not see. It is there only in a module with `pub use other::*`, which does not bring what `other`
+// has by this name.
 define_schema!(ExportedNameSchema {
     "exported_name" keyed_by [name, position],
     owner_id: "Uuid",
     name: "String",
     position: "Int",
-    // "Type", "Value", "Macro", or "Any" for `pub use other::Name`.
+    // "Type", "Value", "Macro", or "Any" for `pub use other::Name`. "Hidden" for `use other::Name`, which others do not
+    // see: it hides the name in each namespace in which that is something. Without `outside`, it is not known where.
     space: "String",
     item_id: "Uuid?",
     // The table that has the item.
@@ -132,11 +135,12 @@ define_schema!(OutsideUserSchema {
 });
 
 /// The causes in `outside_gap` with which a name can still lead to an item that is stored. In `open_name` every cause is one.
-pub const OPEN_CAUSES: [&str; 5] = [
+pub const OPEN_CAUSES: [&str; 6] = [
     "NotStored",
     "MaybeFromGlob",
     "MaybeFromFeature",
     "MaybeFromMacro",
+    "MaybeHidden",
     "Ambiguous",
 ];
 

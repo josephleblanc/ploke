@@ -4,9 +4,10 @@
 //! paths that lead out, on the other the names of the library that `pub` lets others see. rustc keeps the same list in
 //! the metadata of a crate, so that reading a name of it does not need its source.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 use super::*;
+use crate::parser::expand::BUILT_IN;
 
 pub use crate::parser::expand::{Dependency, DependencyKind, PackageSource};
 use crate::parser::nodes::MacroKind;
@@ -38,6 +39,65 @@ pub enum ExportTo {
     Macro(Importable),
     /// `pub use other::Name`. What kinds of items that brings is known only to the other package.
     Outside(OutsidePath),
+    /// The module has this name, and others get nothing by it: also not what `pub use other::*` would bring by this name.
+    /// Listed only beside such a glob import.
+    Hidden(Hidden),
+}
+
+/// `use path::*`, where `path` leads to another package.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OutsideGlob {
+    pub path: OutsidePath,
+    /// The names that it does not bring, as there is another one in front of it.
+    pub without: Vec<(String, Hidden)>,
+}
+
+impl OutsideGlob {
+    /// For a path that can be anything.
+    pub(in crate::resolve) fn all(path: OutsidePath) -> Self {
+        Self {
+            path,
+            without: Vec::new(),
+        }
+    }
+
+    /// Whether it does not bring the trait `name`. `is_type`: whether there is a type, trait or module at a path of another
+    /// package. `None` if that is not known.
+    pub(in crate::resolve) fn hides(
+        &self,
+        name: &str,
+        is_type: impl Fn(&[String]) -> Option<bool>,
+    ) -> Option<bool> {
+        let all = self.without.iter().filter(|(own, _)| own == name);
+        let mut found = Some(false);
+        for (_, hidden) in all {
+            let is_hidden = match hidden {
+                Hidden::In(namespace) => Some(*namespace == Namespace::Type),
+                // `use other::Glow;` beside `use other::*;`
+                Hidden::Outside(path) => match path.split_last() {
+                    Some((last, around)) if last == name && *around == self.path[..] => Some(true),
+                    _ => is_type(path),
+                },
+                Hidden::Unsure => None,
+            };
+            match is_hidden {
+                Some(true) => return Some(true),
+                Some(false) => {}
+                None => found = None,
+            }
+        }
+        found
+    }
+}
+
+/// Where a name hides that of a glob import.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Hidden {
+    In(Namespace),
+    /// `use other::Name`, in each namespace in which that is something.
+    Outside(OutsidePath),
+    /// It hides it from only some of the glob imports, or perhaps it does not.
+    Unsure,
 }
 
 /// What can give a module names that are not listed.
@@ -50,6 +110,59 @@ pub enum MoreNames {
 }
 
 type Offered = BTreeMap<String, Vec<ExportTo>>;
+
+/// What others get by the names of a module.
+#[derive(Default, Clone)]
+struct Offers {
+    names: Offered,
+    more: Vec<MoreNames>,
+    /// The paths of `pub use other::*`, each with the names that others do not get by it.
+    globs: Vec<(OutsidePath, BTreeSet<(String, Hidden)>)>,
+}
+
+impl Offers {
+    /// Puts the names that others do not get among the others.
+    fn with_hidden(mut self) -> (Offered, Vec<MoreNames>) {
+        // The same package can be there twice. What one of the two imports brings is not hidden.
+        let mut globs: BTreeMap<OutsidePath, BTreeSet<(String, Hidden)>> = BTreeMap::new();
+        for (path, names) in self.globs {
+            match globs.entry(path) {
+                Entry::Vacant(free) => {
+                    free.insert(names);
+                }
+                Entry::Occupied(mut known) => known.get_mut().retain(|name| names.contains(name)),
+            }
+        }
+        let mut hides: BTreeMap<_, usize> = BTreeMap::new();
+        for name in globs.values().flatten() {
+            *hides.entry(name.clone()).or_default() += 1;
+        }
+        let all = globs.len();
+        for ((name, hidden), count) in hides {
+            let targets = self.names.entry(name).or_default();
+            // A name that this module offers itself comes before all glob imports.
+            let is_offered = targets.iter().any(|to| match (to, &hidden) {
+                (ExportTo::Type(_), Hidden::In(namespace)) => *namespace == Namespace::Type,
+                (ExportTo::Value(_), Hidden::In(namespace)) => *namespace == Namespace::Value,
+                (ExportTo::Macro(_), Hidden::In(namespace)) => *namespace == Namespace::Macro,
+                (ExportTo::Outside(path), Hidden::Outside(hidden)) => path == hidden,
+                _ => false,
+            });
+            let hidden = match count == all {
+                true => ExportTo::Hidden(hidden),
+                false => ExportTo::Hidden(Hidden::Unsure),
+            };
+            if !is_offered && !targets.contains(&hidden) {
+                targets.push(hidden);
+            }
+        }
+        self.names.retain(|_, targets| !targets.is_empty());
+        self.more.extend(globs.into_keys().map(MoreNames::Glob));
+        self.more.sort_unstable();
+        self.more.dedup();
+        (self.names, self.more)
+    }
+}
 
 impl<'a> ModuleNames<'a> {
     /// The paths in dependencies that `path`, written in `user`, can mean. Empty if it stays in the package or leads to
@@ -119,7 +232,13 @@ impl<'a> ModuleNames<'a> {
             &mut open,
             &mut found,
         )?;
-        found.retain(|path| user.has_dependency(&path[0]));
+        // The packages of `std` depend on each other.
+        let context = self.index.graph.crate_context.as_ref();
+        let is_std = context.is_some_and(|context| context.cfg.is_std());
+        found.retain(|path| {
+            let is_of_std = is_std && BUILT_IN.contains(&path[0].as_str());
+            !is_of_std && user.has_dependency(&path[0])
+        });
         found
             .iter_mut()
             .for_each(|path| path.push(name.to_string()));
@@ -392,13 +511,11 @@ impl<'a> ModuleNames<'a> {
         let mut seen = FxHashSet::from_iter([root.module]);
         let mut open = vec![root];
         while let Some(place) = open.pop() {
-            let mut more = Vec::new();
-            let mut offered = self.offered_by(place, &mut FxHashSet::default(), &mut more)?;
+            let offers = self.offered_by(place, &mut FxHashMap::default())?;
+            let (mut offered, more) = offers.with_hidden();
             if place.module == root.module {
                 self.add_macros(&mut offered);
             }
-            more.sort_unstable();
-            more.dedup();
             let more = more.into_iter().map(|more| (place.module, more));
             exports.more.extend(more);
             for (name, mut targets) in offered {
@@ -426,17 +543,22 @@ impl<'a> ModuleNames<'a> {
         Ok(exports)
     }
 
-    /// The `pub` names of a module, with those that its glob imports bring.
+    /// The `pub` names of a module, with those that its glob imports bring. `known` has the modules that were asked before,
+    /// and nothing for those that are being asked: modules can bring each other's names.
     fn offered_by(
         &'a self,
         place: Place<'a>,
-        seen: &mut FxHashSet<ModuleNodeId>,
-        more: &mut Vec<MoreNames>,
-    ) -> Result<Offered, SynParserError> {
-        let mut offered = Offered::new();
-        if !seen.insert(place.module) {
-            return Ok(offered);
+        known: &mut FxHashMap<ModuleNodeId, Offers>,
+    ) -> Result<Offers, SynParserError> {
+        if let Some(known) = known.get(&place.module) {
+            return Ok(known.clone());
         }
+        known.insert(place.module, Offers::default());
+        let Offers {
+            names: mut offered,
+            mut more,
+            mut globs,
+        } = Offers::default();
         let user = self.at(self.tree.root()).from_outside();
         let is_public = |id: PrimaryNodeId| {
             let named = self.index.items.get(&id);
@@ -447,6 +569,9 @@ impl<'a> ModuleNames<'a> {
         }
         // A name of the module hides the same name of a glob import, also if others cannot see it.
         let mut hidden: FxHashSet<(&str, Option<Namespace>)> = FxHashSet::default();
+        // Those that others cannot see. They matter only beside a glob import.
+        let mut private: BTreeSet<(String, Hidden)> = BTreeSet::new();
+        let has_globs = place.globs(user).into_iter().any(|id| is_public(id.into()));
         for (name, ids) in place.all_named(user) {
             // Macros are not items of their module: see `add_macros`.
             let ids = ids.filter(|id| !matches!(id, PrimaryNodeId::Macro(_)));
@@ -460,12 +585,17 @@ impl<'a> ModuleNames<'a> {
                         // What else has this name is not known.
                         more.push(MoreNames::Macro);
                         hidden.insert((name, None));
+                        private.insert((name.to_string(), Hidden::Unsure));
                     }
                     is_outside |= binding.is_open();
                     hidden.insert((name, Some(namespace)));
                     let sight = self.sight_of(id, namespace, user)?;
                     if sight == Sight::Unknown {
                         more.push(MoreNames::Macro);
+                        private.insert((name.to_string(), Hidden::Unsure));
+                    }
+                    if sight == Sight::No && !(binding.is_open() && binding.items.is_empty()) {
+                        private.insert((name.to_string(), Hidden::In(namespace)));
                     }
                     if sight == Sight::Yes {
                         let items = binding.items.iter();
@@ -476,7 +606,12 @@ impl<'a> ModuleNames<'a> {
                 }
                 if let (true, PrimaryNodeId::Import(import)) = (is_outside, id) {
                     hidden.insert((name, None));
-                    if is_public(id) {
+                    if !is_public(id) && has_globs {
+                        let ends = self.ends_of(import, &mut FxHashSet::default())?;
+                        let is_unsure = ends.is_empty().then_some(Hidden::Unsure);
+                        let hides = ends.into_iter().map(Hidden::Outside).chain(is_unsure);
+                        private.extend(hides.map(|hides| (name.to_string(), hides)));
+                    } else if is_public(id) {
                         let ends = self.ends_of(import, &mut FxHashSet::default())?;
                         let targets = offered.entry(name.to_string()).or_default();
                         targets.extend(ends.into_iter().map(ExportTo::Outside));
@@ -513,19 +648,22 @@ impl<'a> ModuleNames<'a> {
                     }
                 }
                 let ends = self.outside_of_import(glob, &mut FxHashSet::from_iter([glob]))?;
-                more.extend(ends.into_iter().map(MoreNames::Glob));
+                globs.extend(ends.into_iter().map(|path| (path, BTreeSet::new())));
                 continue;
             };
             if inner.names.is_off_for_others(inner.module.into()) {
                 continue;
             }
-            for (name, targets) in self.offered_by(inner, seen, more)? {
+            let inner = self.offered_by(inner, known)?;
+            more.extend(inner.more);
+            globs.extend(inner.globs);
+            for (name, targets) in inner.names {
                 let targets = targets.into_iter().filter(|to| {
                     let namespace = match to {
                         ExportTo::Type(_) => Some(Namespace::Type),
                         ExportTo::Value(_) => Some(Namespace::Value),
                         ExportTo::Macro(_) => Some(Namespace::Macro),
-                        ExportTo::Outside(_) => None,
+                        ExportTo::Outside(_) | ExportTo::Hidden(_) => None,
                     };
                     !hidden.contains(&(name.as_str(), namespace))
                 });
@@ -534,7 +672,16 @@ impl<'a> ModuleNames<'a> {
             }
         }
         offered.retain(|_, targets| !targets.is_empty());
-        Ok(offered)
+        for (_, names) in &mut globs {
+            names.extend(private.iter().cloned());
+        }
+        let offers = Offers {
+            names: offered,
+            more,
+            globs,
+        };
+        known.insert(place.module, offers.clone());
+        Ok(offers)
     }
 
     /// For `mod name;`, the module of the file.

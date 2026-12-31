@@ -11,7 +11,9 @@ use std::sync::Arc;
 
 use super::{
     Arg, CodeOwner, Doubt, ImplDef, Impls, Member, Target, TraitKey, TraitRef, Ty, TypeKey,
-    lower::internal, methods::can_be_same,
+    lower::internal,
+    methods::{can_be_same, without_references},
+    ty::StdId,
 };
 use crate::{
     error::SynParserError,
@@ -54,18 +56,23 @@ struct Hidden {
     within: Within,
     /// Where its header is still to be looked up.
     place: Option<(Arc<Code>, (BlockId, usize))>,
-    of: Of,
-    /// Of its items.
-    names: Vec<String>,
-    /// Whether it can have more items than those that are read.
-    has_unread: bool,
+    header: Header,
     /// Whether its type is one of the same block. Nothing outside can ask about that.
     is_of_block: bool,
 }
 
+/// What others can know of a hidden impl. The record of a package has these too.
+pub(super) struct Header {
+    pub(super) of: Of,
+    /// Of its items.
+    pub(super) names: Vec<String>,
+    /// Whether it can have more items than those that are read.
+    pub(super) has_unread: bool,
+}
+
 /// What the header says. Its parameters are open, as they can be anything.
 #[derive(Debug)]
-enum Of {
+pub(super) enum Of {
     Type(Ty),
     /// `None`: it can be any trait.
     Trait(Option<TraitRef>, Ty),
@@ -179,12 +186,14 @@ impl InCode {
                         self.hidden.push(Hidden {
                             within: Within::Code(code.owner),
                             place: Some((Arc::clone(code), (id, at))),
-                            of: match of_trait {
-                                Some(_) => Of::Trait(None, Ty::Open(None)),
-                                None => Of::Type(Ty::Open(None)),
+                            header: Header {
+                                of: match of_trait {
+                                    Some(_) => Of::Trait(None, Ty::Open(None)),
+                                    None => Of::Type(Ty::Open(None)),
+                                },
+                                names: names(items),
+                                has_unread: items.iter().any(is_unread),
                             },
-                            names: names(items),
-                            has_unread: items.iter().any(is_unread),
                             is_of_block: is_of_block(code, block, item, *of),
                         });
                     }
@@ -220,14 +229,29 @@ impl InCode {
         self.hidden.push(Hidden {
             within,
             place: None,
-            of: match def.of_trait {
-                Some(of_trait) => Of::Trait(Some(of_trait), def.self_type),
-                None => Of::Type(def.self_type),
+            header: Header {
+                of: match def.of_trait {
+                    Some(of_trait) => Of::Trait(Some(of_trait), def.self_type),
+                    None => Of::Type(def.self_type),
+                },
+                names,
+                has_unread,
             },
-            names,
-            has_unread,
             is_of_block: false,
         });
+    }
+
+    /// The impls that others can meet.
+    pub(super) fn headers(&self) -> impl Iterator<Item = &Header> {
+        let seen = self.hidden.iter().filter(|hidden| !hidden.is_of_block);
+        let headers = seen.map(|hidden| &hidden.header);
+        headers.filter(|header| !matches!(header.of, Of::TraitInCode))
+    }
+
+    /// Where any impl can be. An attribute can make one as well.
+    pub(super) fn all_unread(&self) -> impl Iterator<Item = &Within> {
+        let unread = self.unread.iter().chain(&self.open_traits);
+        unread.map(|(_, within)| within)
     }
 
     fn add_texts(&mut self, package: usize, graph: &ParsedCodeGraph) {
@@ -277,8 +301,14 @@ impl InCode {
         let mut names: Vec<_> = self.names.iter().chain(&self.in_impls).cloned().collect();
         names.sort_unstable();
         let hidden = self.hidden.iter().filter(|hidden| !hidden.is_of_block);
-        let hidden = hidden
-            .map(|hidden| format!("{:?} {:?} {}", hidden.of, hidden.names, hidden.has_unread));
+        let hidden = hidden.map(|hidden| {
+            let Header {
+                of,
+                names,
+                has_unread,
+            } = &hidden.header;
+            format!("{of:?} {names:?} {has_unread}")
+        });
         names.extend(hidden);
         let unread = self.unread.iter().chain(&self.open_traits);
         names.extend(unread.map(|unread| format!("{unread:?}")));
@@ -451,7 +481,7 @@ impl<'a> Impls<'a> {
             };
             let item: *const Item = &code[*block].items[*at];
             if let Some(of) = found.remove(&item) {
-                hidden.of = of;
+                hidden.header.of = of;
             }
         }
         // Looking them up can have asked for something, and then each impl still fitted all.
@@ -460,12 +490,12 @@ impl<'a> Impls<'a> {
     }
 
     /// Whether the header can name the trait `asked`, and if that is one of `std`, whether the impl has its items.
-    fn can_be_trait(&self, hidden: &Hidden, header: &Option<TraitRef>, asked: &TraitKey) -> bool {
-        match (header.as_ref().map(|header| &header.key), asked) {
+    fn can_be_trait(&self, own: &Header, of_trait: &Option<TraitRef>, asked: &TraitKey) -> bool {
+        match (of_trait.as_ref().map(|of_trait| &of_trait.key), asked) {
             (None | Some(TraitKey::Outside { .. } | TraitKey::Unnamed(_)), TraitKey::Std(id)) => {
                 let of = self.links.known.trait_of(*id);
-                let names: Vec<_> = hidden.names.iter().map(String::as_str).collect();
-                of.can_be_of(&names, hidden.has_unread)
+                let names: Vec<_> = own.names.iter().map(String::as_str).collect();
+                of.can_be_of(&names, own.has_unread)
             }
             (None, _) => true,
             (Some(TraitKey::Outside { path }), TraitKey::Own(_))
@@ -478,31 +508,44 @@ impl<'a> Impls<'a> {
         }
     }
 
+    /// Whether the impl can be one of `of_trait` for `ty`.
+    fn can_be_impl(&self, header: &Header, ty: &Ty, of_trait: &TraitRef) -> bool {
+        let Of::Trait(own_trait, own) = &header.of else {
+            return false;
+        };
+        let args = |own_trait: &TraitRef| {
+            let mut both = own_trait.args.iter().zip(&of_trait.args);
+            both.all(|both| match both {
+                (Arg::Type(own), Arg::Type(other)) => self.in_code.can_be(own, other),
+                _ => true,
+            })
+        };
+        self.can_be_trait(header, own_trait, &of_trait.key)
+            && self.in_code.can_be(own, ty)
+            && own_trait.as_ref().is_none_or(args)
+    }
+
     /// Why an impl in the code can be one of `of_trait` for `ty`.
     pub(super) fn impl_in_code(&self, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
-        let hidden = self.in_code.hidden.iter().find(|hidden| {
-            let Of::Trait(header, own) = &hidden.of else {
-                return false;
-            };
-            let args = |header: &TraitRef| {
-                let mut both = header.args.iter().zip(&of_trait.args);
-                both.all(|both| match both {
-                    (Arg::Type(own), Arg::Type(other)) => self.in_code.can_be(own, other),
-                    _ => true,
-                })
-            };
-            !hidden.is_of_block
-                && self.can_be_trait(hidden, header, &of_trait.key)
-                && self.in_code.can_be(own, ty)
-                && header.as_ref().is_none_or(args)
-        });
+        let hidden =
+            self.in_code.hidden.iter().find(|hidden| {
+                !hidden.is_of_block && self.can_be_impl(&hidden.header, ty, of_trait)
+            });
         hidden.map(Hidden::within)
+    }
+
+    /// The same for an impl in the package of `id`, from its record.
+    pub(super) fn impl_in_code_of(&self, id: StdId, ty: &Ty, of_trait: &TraitRef) -> Option<Doubt> {
+        let known = self.links.known;
+        let mut hidden = known.hidden_beside(id).iter();
+        let can_be = hidden.any(|header| self.can_be_impl(header, ty, of_trait));
+        can_be.then(|| Doubt::Unread(known.impl_in_code_beside(id)))
     }
 
     /// Why a trait can have an impl that is not listed, for any type.
     pub(super) fn listed_in_code(&self, of_trait: &TraitKey) -> Option<Doubt> {
-        let is_of_trait = |hidden: &&Hidden| match &hidden.of {
-            Of::Trait(header, _) => self.can_be_trait(hidden, header, of_trait),
+        let is_of_trait = |hidden: &&Hidden| match &hidden.header.of {
+            Of::Trait(own, _) => self.can_be_trait(&hidden.header, own, of_trait),
             Of::Type(_) | Of::TraitInCode => false,
         };
         let hidden = self.in_code.hidden.iter().find(is_of_trait);
@@ -516,21 +559,35 @@ impl<'a> Impls<'a> {
         if self.in_code.names.contains(name) {
             return Some(local());
         }
-        let hidden = self.in_code.hidden.iter().find(|hidden| {
-            let ty = match &hidden.of {
+        let has_it = |header: &Header, types: &[Ty]| {
+            let ty = match &header.of {
                 Of::Type(ty) => ty,
                 Of::Trait(Some(header), ty) if header.key.is_unread() => ty,
                 Of::Trait(None, ty) => ty,
                 Of::Trait(..) | Of::TraitInCode => return false,
             };
             let mut types = types.iter();
-            !hidden.is_of_block
-                && hidden.names.iter().any(|own| own == name)
+            header.names.iter().any(|own| own == name)
                 && types.any(|asked| self.in_code.can_be_called(ty, asked))
-        })?;
-        Some(match hidden.within {
-            Within::Undecided(_) | Within::InOneBuild(_) => hidden.within(),
-            Within::Code(_) | Within::Text(_) => local(),
+        };
+        let mut hidden = self.in_code.hidden.iter();
+        if let Some(hidden) =
+            hidden.find(|hidden| !hidden.is_of_block && has_it(&hidden.header, types))
+        {
+            return Some(match hidden.within {
+                Within::Undecided(_) | Within::InOneBuild(_) => hidden.within(),
+                Within::Code(_) | Within::Text(_) => local(),
+            });
+        }
+        // An impl without a trait is in the package of its type.
+        let known = self.links.known;
+        types.iter().find_map(|ty| {
+            let Ty::Item(TypeKey::Std(id), _) = without_references(ty) else {
+                return None;
+            };
+            let mut hidden = known.hidden_beside(*id).iter();
+            let is_there = hidden.any(|header| has_it(header, std::slice::from_ref(ty)));
+            is_there.then(|| Doubt::Unread(known.impl_in_code_beside(*id)))
         })
     }
 }

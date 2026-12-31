@@ -21,6 +21,7 @@ use crate::parser::code::{
     BlockId, Expr, Import, LocalId, MacroRulesId, PathId, PathStart, TypeRef, TypeRefId,
 };
 use crate::parser::nodes::OrdinaryTypeDefId;
+use crate::resolve::unresolved::outside::OutsideGlob;
 
 /// What is written and not read.
 pub(super) const UNREAD: Ty = Ty::UNREAD;
@@ -858,9 +859,9 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                     let here = self.names.names.names.traits_at(place)?;
                     own.extend(here.own);
                     outside.extend(here.outside.into_iter().map(|(_, path)| path));
-                    globs.extend(here.globs.into_iter().map(|(_, path)| path));
+                    globs.extend(here.globs.into_iter().map(|(_, glob)| glob));
                     // What it brings to only one build can be any trait.
-                    globs.extend(here.in_one.map(|_| path.to_vec()));
+                    globs.extend(here.in_one.map(|_| OutsideGlob::all(path.to_vec())));
                     continue;
                 }
             }
@@ -878,13 +879,15 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                             Some(Importable::Item(PrimaryNodeId::Trait(id))) => own.push(id),
                             Some(Importable::Item(PrimaryNodeId::Module(id))) if is_glob => {
                                 let more = elsewhere.traits_in(id);
-                                own.extend(more.own);
-                                outside.extend(more.outside);
+                                own.extend(more.own.into_iter().map(|(_, id)| id));
+                                outside.extend(more.outside.into_iter().map(|(_, path)| path));
                                 globs.extend(more.globs);
                             }
                             // It brings in no trait.
                             Some(_) => {}
-                            None if is_glob => globs.extend(paths),
+                            None if is_glob => {
+                                globs.extend(paths.into_iter().map(OutsideGlob::all));
+                            }
                             None => outside.extend(paths),
                         }
                     }
@@ -895,11 +898,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         let here = names.traits_at(names.at(id).definition())?;
                         own.extend(here.own);
                         outside.extend(here.outside.into_iter().map(|(_, path)| path));
-                        globs.extend(here.globs.into_iter().map(|(_, path)| path));
+                        globs.extend(here.globs.into_iter().map(|(_, glob)| glob));
                     }
                     // It can be any trait.
                     end @ End::Gap(_) if !end.is_nothing() => match import.brings {
-                        Brings::All => globs.push(path.clone()),
+                        Brings::All => globs.push(OutsideGlob::all(path.clone())),
                         _ => outside.push(path.clone()),
                     },
                     _ => {}

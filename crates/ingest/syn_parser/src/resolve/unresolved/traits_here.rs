@@ -1,10 +1,22 @@
 //! Which traits are in scope at a place, as only their methods can be called with a dot.
 
-use super::*;
+use super::{
+    outside::{Hidden, OutsideGlob},
+    *,
+};
 use crate::parser::nodes::TraitNodeId;
 
 /// An import and a path in another package that it can mean, from the name of that package on.
 type OutsideImport = (ImportNodeId, Vec<String>);
+
+/// The names that mean something else further in, among the types.
+type HiddenNames<'a> = FxHashMap<&'a str, Vec<Hidden>>;
+
+/// What is perhaps not there hides nothing.
+fn is_hidden(names: &HiddenNames<'_>, name: &str) -> bool {
+    let mut all = names.get(name).into_iter().flatten();
+    all.any(|hidden| *hidden != Hidden::Unsure)
+}
 
 #[derive(Debug, Clone, Default)]
 pub(in crate::resolve) struct TraitsHere {
@@ -12,7 +24,7 @@ pub(in crate::resolve) struct TraitsHere {
     /// Names from other packages. Each may be a trait.
     pub(in crate::resolve) outside: Vec<OutsideImport>,
     /// Modules of other packages whose names are all here.
-    pub(in crate::resolve) globs: Vec<OutsideImport>,
+    pub(in crate::resolve) globs: Vec<(ImportNodeId, OutsideGlob)>,
     /// What only one of the two builds of the code here has in scope.
     pub(in crate::resolve) in_one: Option<Box<TraitsHere>>,
 }
@@ -69,21 +81,23 @@ impl<'a> ModuleNames<'a> {
 
     fn traits_of(&'a self, place: Place<'a>) -> Result<TraitsHere, SynParserError> {
         let mut found = TraitsHere::default();
-        let mut hidden = FxHashSet::default();
+        let mut hidden = HiddenNames::default();
         let user = place;
         let mut next = Some(place);
         while let Some(place) = next {
             let mut seen = FxHashSet::default();
             place.add_traits(&[place], &hidden, &mut seen, &mut found)?;
-            hidden.extend(place.own_names(user));
             next = place.outer();
+            if next.is_some() {
+                place.add_own_names(user, &mut hidden)?;
+            }
         }
         found.own.sort_unstable();
         found.own.dedup();
-        for paths in [&mut found.outside, &mut found.globs] {
-            paths.sort_unstable();
-            paths.dedup();
-        }
+        found.outside.sort_unstable();
+        found.outside.dedup();
+        found.globs.sort_unstable();
+        found.globs.dedup();
         Ok(found)
     }
 
@@ -98,24 +112,44 @@ impl<'a> ModuleNames<'a> {
 }
 
 impl<'a> Place<'a> {
-    /// Those that hide the same name from others. What is perhaps not there hides nothing.
-    fn own_names(self, user: Place<'a>) -> impl Iterator<Item = &'a str> {
-        let is_there = move |id| self.names.undecided_for(id, user).is_none();
-        let own = self.all_named(user);
-        let own = own.filter_map(move |(name, mut ids)| ids.any(is_there).then_some(name));
-        own.filter(|name| *name != "_")
+    /// Those that hide the same name from others.
+    fn add_own_names(
+        self,
+        user: Place<'a>,
+        found: &mut HiddenNames<'a>,
+    ) -> Result<(), SynParserError> {
+        for (name, ids) in self.all_named(user).filter(|(name, _)| *name != "_") {
+            for id in ids {
+                let Some(binding) = self.names.binding(id, Namespace::Type, user, 0)? else {
+                    continue;
+                };
+                let hidden = found.entry(name).or_default();
+                if self.names.undecided_for(id, user).is_some() {
+                    hidden.push(Hidden::Unsure);
+                } else if !binding.items.is_empty() {
+                    hidden.push(Hidden::In(Namespace::Type));
+                } else if let PrimaryNodeId::Import(id) = id {
+                    let ends = self.names.ends_of_import(id)?;
+                    if ends.is_empty() {
+                        hidden.push(Hidden::Unsure);
+                    }
+                    hidden.extend(ends.into_iter().map(Hidden::Outside));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// `hidden` has the names that mean something else further in.
     fn add_traits(
         self,
         users: &[Place<'a>],
-        hidden: &FxHashSet<&'a str>,
+        hidden: &HiddenNames<'a>,
         seen: &mut FxHashSet<ImportNodeId>,
         found: &mut TraitsHere,
     ) -> Result<(), SynParserError> {
         let own = self.all_named(users[0]);
-        for (_, ids) in own.filter(|(name, _)| !hidden.contains(name)) {
+        for (_, ids) in own.filter(|(name, _)| !is_hidden(hidden, name)) {
             for id in ids {
                 if self.sight_of(id, Namespace::Type, users)? == Sight::No {
                     continue;
@@ -141,21 +175,38 @@ impl<'a> Place<'a> {
                 }
             }
         }
+        let mut globs = self.globs(users[0]).peekable();
+        if globs.peek().is_none() {
+            return Ok(());
+        }
         let mut inner_hidden = hidden.clone();
-        inner_hidden.extend(self.own_names(users[0]));
+        self.add_own_names(users[0], &mut inner_hidden)?;
+        let outside = |path: Vec<String>| {
+            let without = inner_hidden.iter().flat_map(|(name, all)| {
+                let all = all.iter().cloned();
+                all.map(|hidden| (name.to_string(), hidden))
+            });
+            let mut without: Vec<_> = without.collect();
+            without.sort_unstable();
+            without.dedup();
+            OutsideGlob { path, without }
+        };
         let inner_users = [users, &[self]].concat();
-        for glob in self.globs(users[0]) {
+        for glob in globs {
             if !self.is_visible(glob.into(), users)? || !seen.insert(glob) {
                 continue;
             }
             match self.names.read_by(glob) {
                 _ if self.names.undecided_glob(glob, users[0]).is_some() => {
-                    found.globs.extend(self.names.path_of(glob.into()));
+                    let path = self.names.path_of(glob.into());
+                    found
+                        .globs
+                        .extend(path.map(|(id, path)| (id, outside(path))));
                 }
                 Some(inner) => inner.add_traits(&inner_users, &inner_hidden, seen, found)?,
                 None => {
                     let ends = self.names.ends_of_import(glob)?.into_iter();
-                    found.globs.extend(ends.map(|path| (glob, path)));
+                    found.globs.extend(ends.map(|path| (glob, outside(path))));
                 }
             }
         }

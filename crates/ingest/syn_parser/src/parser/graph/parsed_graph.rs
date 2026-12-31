@@ -4,7 +4,7 @@ use crate::{
     discovery::{BuildScript, DependencyMap as _, ScriptDoubt, TargetKind},
     error::PartialSuccess,
     parser::diagnostics::{TRACE_TARGET_MERGE, TRACE_TARGET_PRUNE},
-    parser::expand::BUILT_IN,
+    parser::expand::{BUILT_IN, is_unique_name},
     parser::nodes::{AnyTypeId, CallGap, CallOutcome, MacroCall},
     resolve::{
         PruningResult, TreeRelation,
@@ -373,6 +373,9 @@ impl ParsedCodeGraph {
     /// The same for code of the library or a program, or else for code that only a build for tests has. Library code
     /// cannot name one of `[dev-dependencies]`, so `core` is that of Rust there.
     pub(crate) fn is_dependency_for(&self, name: &str, test: bool) -> bool {
+        if is_unique_name(name) {
+            return true;
+        }
         self.crate_context.as_ref().is_some_and(|context| {
             let normal = context.dependencies().inner_map().keys();
             let dev = context.dev_dependencies().inner_map().keys();

@@ -55,6 +55,7 @@ pub enum LinkGap {
     MaybeFromGlob(String),
     MaybeFromFeature,
     MaybeFromMacro,
+    MaybeHidden,
     OtherKind,
     Ambiguous,
     Circle,
@@ -74,6 +75,7 @@ impl LinkGap {
             "MaybeFromGlob" => Self::MaybeFromGlob(package()),
             "MaybeFromFeature" => Self::MaybeFromFeature,
             "MaybeFromMacro" => Self::MaybeFromMacro,
+            "MaybeHidden" => Self::MaybeHidden,
             "OtherKind" => Self::OtherKind,
             "Ambiguous" => Self::Ambiguous,
             "Circle" => Self::Circle,
@@ -106,6 +108,9 @@ impl fmt::Display for LinkGap {
             }
             Self::MaybeFromMacro => {
                 f.write_str("not found; a macro call that is not expanded, or an item that is not read, may make it")
+            }
+            Self::MaybeHidden => {
+                f.write_str("a name that is not public may hide what a `pub use` of everything brings")
             }
             Self::OtherKind => f.write_str("it leads to an item that is no type or trait"),
             Self::Ambiguous => f.write_str("several items fit"),

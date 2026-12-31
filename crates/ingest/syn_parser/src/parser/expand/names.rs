@@ -901,9 +901,39 @@ impl Names {
     pub(super) fn crate_name(&self, home: Home, packages: &Packages) -> String {
         let name = match home {
             Home::Own(_) => self.library.as_ref().map(|(name, _)| name.clone()),
-            Home::Package(number) => packages.library(number),
+            Home::Package(number) => self.package_name(number, packages),
         };
         name.expect("only a library gives macros to others")
+    }
+
+    /// By which name the code here can call this package. If the name of its library means another package here, or could,
+    /// that is its [unique name](Packages::unique_name).
+    fn package_name(&self, number: Number, packages: &Packages) -> Option<String> {
+        let library = packages.library(number)?;
+        let folder = packages.folder(number);
+        let is_meant = |dependency: &Dependency| match self.way_to(dependency, packages, AS_LIBRARY)
+        {
+            Way::Package(found, _) => Some(packages.folder(found) == folder),
+            Way::Closed(Elsewhere::NotAsked) => None,
+            _ => Some(false),
+        };
+        if let Some(dependency) = self.dependencies.get(&library) {
+            return match is_meant(dependency) {
+                Some(false) => packages.unique_name(number),
+                _ => Some(library),
+            };
+        }
+        if !packages.has_other_versions(number) {
+            return Some(library);
+        }
+        let mut renamed = self.dependencies.iter().filter(|(_, own)| own.is_renamed);
+        let renamed = renamed.find(|(_, own)| {
+            own.package.replace('-', "_") == library && is_meant(own) == Some(true)
+        });
+        match renamed {
+            Some((name, _)) => Some(name.clone()),
+            None => packages.unique_name(number),
+        }
     }
 
     /// What is meant, as far as the names are known.

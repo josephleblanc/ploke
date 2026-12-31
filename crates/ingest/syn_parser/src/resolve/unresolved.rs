@@ -188,8 +188,8 @@ impl Namespaces {
 }
 
 /// A name can stand for one item in each of these, as in rustc.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub(super) enum Namespace {
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Namespace {
     Type,
     Value,
     Macro,
