@@ -288,6 +288,35 @@ fn into_iter_depends_on_the_edition() {
     }
 }
 
+/// Bodies are done in parallel and share answers. The one about `x.go()` is not another one if a body has asked before in
+/// its own way whether the type is `Sized`.
+#[test]
+fn an_answer_does_not_depend_on_who_asked_before() {
+    let library = "pub struct Cup<T>(T);\nimpl<T> Cup<T> { pub fn go(&self) -> u8 { 0 } }";
+    let mut answers = Vec::new();
+    for is_asked in [false, true] {
+        with_types("2021", library, &["Cup<other::Tea>"], |impls, types| {
+            let mut functions = impls.functions.values();
+            let own = functions.find(|node| node.name == "ask0");
+            let own = CodeOwner::Function(own.expect("the question").id);
+            let site = impls.site(own).expect("a site");
+            let Ty::Item(_, args) = &types[0] else {
+                panic!("{types:?}");
+            };
+            let [Arg::Type(tea)] = &args[..] else {
+                panic!("{types:?}");
+            };
+            if is_asked {
+                let goal = impls.goal_of_std(tea.clone(), "marker::Sized", Vec::new());
+                impls.ask(&site, &goal, &[]).expect("an answer");
+            }
+            let found = impls.method(&site, &types[0], "go", &[]);
+            answers.push(found.expect("an answer"));
+        });
+    }
+    assert_eq!(answers[0], answers[1]);
+}
+
 /// The edition is that of the macro that has written `into_iter`, if one has. rustc 1.101 says the same for a macro of a
 /// package of the other edition.
 #[test]
