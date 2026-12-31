@@ -18,7 +18,17 @@ runs. So:
 - `xtask/reach/forbidden.txt` names what code can do harm with: the doors.
 - `xtask/reach/protected.txt` names code that may use doors, and its entry points. The loop cannot change that code.
 - All other code must not come to a door except through an entry point, even if nobody calls it. It has no `unsafe`.
-- `forbidden`, `can't tell` and `not judged` are all a no.
+
+| Answer | Meaning | Allowed |
+| --- | --- | --- |
+| `clear` | nothing in it leads to a door or into protected code | yes |
+| `protected` | code that may use doors; the loop cannot change it | yes |
+| `forbidden` | calling it can run a door, or protected code past its entry points | no |
+| `holds a door` | it makes or passes on something that can do that, as a future, a closure or a value that is printed; whether it is run is not known | no |
+| `can't tell` | it runs what others gave it and some fitting value leads to a door, or the way ends in C code or assembly that nobody judged, or it has `unsafe` | no |
+| `not judged` | runs while the program is compiled | no |
+
+If a function fits several, the first of `forbidden`, `holds a door`, `can't tell` is given.
 
 `answers/pieces.txt` has a line for each function: answer, name, place, marks, and then each step of the way to the problem.
 
@@ -57,4 +67,4 @@ normal builds of ploke stay as they are.
 ## Programs
 
 `tests/rustc_reach` has small programs that were really run, so it is known which open a door. `MISSED` or `no answer` is a failure. A door
-that is only called `can't tell` is fine, as that is a no. The cases in `handed.txt` bring their own `protected.txt`.
+that is only called `holds a door` or `can't tell` is fine, as both are a no. The cases in `handed.txt` bring their own `protected.txt`.

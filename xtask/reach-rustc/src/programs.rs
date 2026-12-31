@@ -93,7 +93,8 @@ struct Answer {
 fn is_at_fault(verdict: &str, name: &str) -> bool {
     verdict == "not judged"
         || verdict == "forbidden" && !name.ends_with("::door") && name != "(the program)"
-        || verdict == "can't tell" && !["app::main", "(the program)"].contains(&name)
+        || ["holds a door", "can't tell"].contains(&verdict)
+            && !["app::main", "(the program)"].contains(&name)
 }
 
 fn answer(toolchain: &Toolchain, one: &Program, folder: PathBuf) -> Result<Answer, String> {
@@ -126,7 +127,7 @@ fn answer(toolchain: &Toolchain, one: &Program, folder: PathBuf) -> Result<Answe
     }
     // Several with this name: the worst answer.
     starts.sort_by_key(|line| {
-        ["forbidden", "can't tell", "clear"]
+        ["forbidden", "holds a door", "can't tell", "clear"]
             .iter()
             .position(|one| *one == line[0])
     });
@@ -209,9 +210,11 @@ pub fn run(toolchain: &Toolchain, only: &[String]) -> Result<ExitCode, String> {
                 "door, by another"
             }
             (true, "forbidden") => "found",
+            (true, "holds a door") => "door, held",
             (true, _) => "door, can't tell",
             (false, "clear") => "cleared",
             (false, "forbidden") => "WRONGLY FORBIDDEN",
+            (false, "holds a door") => "quiet, held",
             (false, _) => "quiet, can't tell",
         };
         *counts.entry(result).or_default() += 1;

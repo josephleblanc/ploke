@@ -1276,6 +1276,8 @@ pub fn judge<'tcx>(tcx: TyCtxt<'tcx>, asked: &Asked<'_>) -> Result<(), String> {
             }
             Why::Sure(at) | Why::Made(at, _) => {
                 let (verdict, next) = match why {
+                    // It is known where this leads, only not whether this function itself runs it.
+                    Why::Made(_, rank) if rank < 2 => ("holds a door", &by_rank[rank]),
                     Why::Made(_, rank) => ("can't tell", &by_rank[rank]),
                     _ => ("forbidden", &sure),
                 };
@@ -1294,7 +1296,7 @@ pub fn judge<'tcx>(tcx: TyCtxt<'tcx>, asked: &Asked<'_>) -> Result<(), String> {
         if name != "(the program)" {
             *counts.entry(verdict).or_default() += 1;
             if let Some(cause) = cause {
-                *causes.entry(format!("{verdict:<10}  {cause}")).or_default() += 1;
+                *causes.entry(format!("{verdict:<12}  {cause}")).or_default() += 1;
             }
         }
         let steps: Vec<_> = steps
