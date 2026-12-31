@@ -230,13 +230,17 @@ pub fn init_tracing() -> LoggingGuards {
     // times. With eight of them, names of functions were longer than 1 MB, and debug information made each program 700 MB larger.
     let layers = vec![
         main_layer.with_filter(main_filter).boxed(), // normal app logs -> ploke.log
-        embed_pipeline_layer.with_filter(only_embed_pipeline).boxed(),
+        embed_pipeline_layer
+            .with_filter(only_embed_pipeline)
+            .boxed(),
         api_layer.with_filter(only_api_json).boxed(), // api_json events -> api_responses.log
-        chat_layer.with_filter(only_chat).boxed(), // chat events -> chat_*.log
-        message_update_layer.with_filter(only_message_updates).boxed(), // message update events -> message_update_*.log
+        chat_layer.with_filter(only_chat).boxed(),    // chat events -> chat_*.log
+        message_update_layer
+            .with_filter(only_message_updates)
+            .boxed(), // message update events -> message_update_*.log
         finish_reason_layer.with_filter(only_finish_reason).boxed(), // finish reason events -> finish_reason_*.log
         tool_calls_layer.with_filter(only_tool_calls).boxed(), // tool call events -> tool_calls_*.log
-        tokens_layer.with_filter(only_tokens).boxed(), // token diag events -> tokens_*.log
+        tokens_layer.with_filter(only_tokens).boxed(),         // token diag events -> tokens_*.log
     ];
     let _ = tracing_subscriber::registry().with(layers).try_init();
 

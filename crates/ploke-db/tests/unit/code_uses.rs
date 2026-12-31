@@ -296,10 +296,7 @@ fn uses_of_code_are_found_in_all_members() {
     let of_path = |path: &[&str]| parts(users_of_path(&db, path));
     let (known, gaps) = of_path(&["std", "mem", "drop"]);
     assert_eq!(users(&db, &known), ["unknown Call 1"]);
-    let wanted = [
-        "MacroCall in 1",
-        "NotLoaded(\"serde\") in 1",
-    ];
+    let wanted = ["MacroCall in 1", "NotLoaded(\"serde\") in 1"];
     assert_eq!(hidden(&db, &gaps), wanted);
     let known = users(&db, &of_path(&["std"]).0);
     assert_eq!(known, ["by_glob Call 1", "unknown Call 1"]);

@@ -6,9 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use ploke_transform::error::TransformError;
 #[cfg(feature = "body_uses")]
 use ploke_transform::transform::outdated_types;
-use ploke_transform::error::TransformError;
 use ploke_transform::transform::{
     CrateChange, compare_typed_graph, link_packages, read_together, stored_dependencies,
 };
@@ -171,7 +171,10 @@ impl Run<'_> {
     }
 
     /// `wanted` and all stored packages that they depend on, also through others.
-    fn with_used(&mut self, wanted: &BTreeSet<PathBuf>) -> Result<BTreeSet<PathBuf>, TransformError> {
+    fn with_used(
+        &mut self,
+        wanted: &BTreeSet<PathBuf>,
+    ) -> Result<BTreeSet<PathBuf>, TransformError> {
         let mut found = BTreeSet::new();
         let mut next: Vec<_> = wanted.iter().cloned().collect();
         while let Some(root) = next.pop() {
@@ -225,7 +228,9 @@ impl Run<'_> {
         let root = |id: &Uuid| roots.get(id);
         let is_failed = |id: &Uuid| root(id).is_some_and(|root| self.failed.contains(root));
         // Reading it again gives nothing more as long as the others cannot be read.
-        let users = outdated.iter().filter(|(_, used)| !used.iter().all(is_failed));
+        let users = outdated
+            .iter()
+            .filter(|(_, used)| !used.iter().all(is_failed));
         Ok(users.filter_map(|(user, _)| root(user).cloned()).collect())
     }
 
@@ -241,7 +246,9 @@ impl Run<'_> {
     }
 }
 
-fn context_of(graph: &ParsedCodeGraph) -> Result<&syn_parser::discovery::CrateContext, TransformError> {
+fn context_of(
+    graph: &ParsedCodeGraph,
+) -> Result<&syn_parser::discovery::CrateContext, TransformError> {
     let context = graph.crate_context.as_ref();
     context.ok_or_else(|| TransformError::Transformation("a graph without its crate".to_string()))
 }

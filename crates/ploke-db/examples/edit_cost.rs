@@ -21,7 +21,11 @@ fn main() {
     let parsed = parse_workspace(&root, None).expect("the workspace parses");
     let db = Database::init_with_schema().expect("a database");
     db.store_workspace(parsed).expect("stored");
-    println!("all: {} ms, most {} MB", start.elapsed().as_millis(), most());
+    println!(
+        "all: {} ms, most {} MB",
+        start.elapsed().as_millis(),
+        most()
+    );
 
     let before = std::fs::read_to_string(&file).expect("a file");
     assert_eq!(before.matches(&from[..]).count(), 1, "`{from}`");

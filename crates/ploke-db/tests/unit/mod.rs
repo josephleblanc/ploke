@@ -3,10 +3,10 @@ mod body_uses;
 mod callsite_logging_tests;
 #[cfg(feature = "body_uses")]
 mod code_uses;
-mod edited_member;
 pub mod database_tests;
 pub mod debug_cozo;
 mod debug_obsv;
+mod edited_member;
 mod features_of_the_build;
 #[cfg(feature = "typed_type_graph")]
 mod gaps_of_items;

@@ -3,11 +3,7 @@ use std::sync::Arc;
 
 use ploke_core::EmbeddingData;
 use ploke_db::{Database, multi_embedding::db_ext::EmbeddingExt};
-use ploke_embed::{
-    indexer::EmbeddingProcessor,
-    local::EmbeddingConfig,
-    runtime::EmbeddingRuntime,
-};
+use ploke_embed::{indexer::EmbeddingProcessor, local::EmbeddingConfig, runtime::EmbeddingRuntime};
 use ploke_error::Error;
 use ploke_io::IoManagerHandle;
 use ploke_rag::RagService;

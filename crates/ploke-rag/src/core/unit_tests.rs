@@ -34,9 +34,7 @@ mod tests {
     #[cfg(feature = "typed_type_graph")]
     use ploke_db::{DbError, TypeContextSeed, TypeUseCoordinate, TypeUseRoot, to_uuid};
     use ploke_embed::{
-        indexer::EmbeddingProcessor,
-        local::EmbeddingConfig,
-        runtime::EmbeddingRuntime,
+        indexer::EmbeddingProcessor, local::EmbeddingConfig, runtime::EmbeddingRuntime,
     };
     use ploke_error::Error;
     use ploke_io::IoManagerHandle;
