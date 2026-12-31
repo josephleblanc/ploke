@@ -1,6 +1,6 @@
 # Dependencies as full packages, and links between packages
 
-2026-12-30, lane `deps`. Links between members of one workspace are built. Packages from outside are measured, not switched on.
+2026-12-30, lane `deps`. Links between members of one workspace are built. Packages from outside are not stored in the graph. Their macros are read, and the measuring tools make records of their signatures ([design-package-records.md](design-package-records.md)).
 
 ## What is stored
 
@@ -88,10 +88,10 @@ Not on the machine, so not counted: 207 packages of ploke's lock file and 101 of
 - A library whose name differs from its package (`md-5` is `md5`) is not found.
 - Without a lock file, a dependency from a registry has no link, since the version is not known.
 - Build dependencies are not in `dependency`; discovery drops them.
-- Method calls and paths inside bodies are not linked, only `use` and types in signatures.
+- Method calls and paths inside bodies are linked since 2026-12-30: in the row `body` of the item (`outside`, `in_members`), not in the tables of this page.
 
 ## Decisions for the owner
 
 1. **Two versions of one package.** The namespace comes from the name alone, so both versions would have the same IDs. Proposal: for packages that are not members, put the version in the namespace. IDs of members stay. Without this only one version of a package can be stored. Of the packages of ploke's lock file that are on the machine, 118 are there in several versions.
-2. **Features of members.** Proposal: read a member with the features that the other members ask for, as `cargo build --workspace` does. More items appear, and `cfg(not(feature))` items disappear. This touches the parked question of build targets, so nothing was changed. Built on `wren/m-build-features`, the owner said yes on 2026-12-30.
+2. **Features of members.** Proposal: read a member with the features that the other members ask for, as `cargo build --workspace` does. More items appear, and `cfg(not(feature))` items disappear. This touches the parked question of build targets, so nothing was changed. Built and pushed on 2026-12-30; the owner said yes the same day.
 3. **Outside packages:** direct ones on demand, as proposed, or not at all for now?

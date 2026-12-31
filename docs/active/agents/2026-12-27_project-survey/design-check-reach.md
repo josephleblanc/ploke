@@ -10,9 +10,9 @@ macro, and also code that is known to exist and was not read (a macro call in th
 - a **step** is what the piece can run: another piece, or a path outside of what is stored;
 - a **gap** has a reason, the name as written and its place. `Answer::All` means that nothing is missing.
 
-Today `Facts` is made from two sources. The *database* says what a name leads to and which names have no link. The *source text* of the same piece is read again with `syn` and says
-what is written: each call, macro call, operator, `?`, `for`, `.await`, `*x`, `x[i]`, `unsafe`, and each value that is dropped. What the source has and the database does not mention is a gap of its own
-reason, "not in the graph". So the graph cannot look complete by being silent. Later the tree of each body fills `Facts` alone, and only that part is replaced.
+Today `Facts` is made from two sources. The *database* says what a name leads to and which names have no link. The *tree* of the same piece, with its macro calls expanded, says
+what is written: each call, macro call, operator, `?`, `for`, `.await`, `*x`, `x[i]`, `unsafe`, and each value that is dropped. What the tree has and the database does not mention is a gap of its own
+reason, "not in the graph". So the graph cannot look complete by being silent. Signatures, fields and headers are still read from the text (`source.rs`).
 
 A closure is a piece, and whoever writes it can run it. A link that is known to be unsafe in the [review](review-call-graph.md) (faults 1 to 3) is a gap, not a step.
 

@@ -15,7 +15,7 @@ Changes to it:
 
 ## The design
 
-Read only; nothing was built, run or measured. "Proved" means read in the code. Paths: `P` = `crates/ingest/syn_parser/src/parser`, `T` = `crates/ingest/ploke-transform/src`, `D` = `crates/ploke-db/src`.
+Read only: when this was written, nothing was built, run or measured. It is built since (`parser/type_nodes`). "Proved" means read in the code. Paths: `P` = `crates/ingest/syn_parser/src/parser`, `T` = `crates/ingest/ploke-transform/src`, `D` = `crates/ploke-db/src`.
 
 ### 1. The known faults, checked
 

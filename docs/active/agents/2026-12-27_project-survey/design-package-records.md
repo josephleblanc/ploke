@@ -1,6 +1,6 @@
 # A record for each package: what others can see of it
 
-2026-12-30, lane `std`. A proposal with a trial. Nothing of it is built.
+2026-12-30, lane `std`. The records are built and only the measuring tools use them. ploke itself reads the record of `std` and none of other packages.
 
 **What for.** 57% of ploke's method calls stay open because a name comes from a package that was not read (lane `calls`). With `use serde::Serialize;` in a file, `vec.len()` is open: `Serialize` could have a `len`.
 The record of `std` answers such questions for `std`. This page is about the same for all other packages, and for ploke's own.

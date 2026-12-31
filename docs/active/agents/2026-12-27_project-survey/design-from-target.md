@@ -1,6 +1,6 @@
 # Design: from the target backwards
 
-2026-12-30, branch `wren/m-from-target`. A proposal, nothing is built. The sample is [sample-from-target.txt](sample-from-target.txt). A second design from compiler
+2026-12-30, branch `wren/m-from-target`. A proposal. Of its parts, type inference (steps 1 and 2) and the records of packages are built since. The sample is [sample-from-target.txt](sample-from-target.txt). A second design from compiler
 theory is written at the same time, and I have not read it. Numbers without a source are mine; how they were made is at the end. Estimates are called estimates.
 
 **Requirement of the owner, given while this was written:** the deny list is not the only use of the graph. The graph models types and calls as completely as the source allows, for ploke

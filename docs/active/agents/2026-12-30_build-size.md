@@ -66,6 +66,28 @@ These stay apart, since they count or change something for the whole process:
 
 `ploke-eval` has two and was left alone. The three examples of `ploke-db` are 170 MB each and are built with its tests.
 
+## All test programs in one command
+
+2026-12-31. The suites of eleven crates filled the disk of a build machine: 6.2 to 7.4 GB more on a base that had 7.8 GB free.
+
+| Where it went | GB |
+|---|---|
+| 31 finished test programs of 80 to 290 MB. About a quarter is code, two thirds are line numbers and names of functions | 3.7 |
+| Incremental files, for a next build that never comes | 3.0 |
+| Libraries, built a second time: with many packages in one command, Cargo joins other features | 0.6 |
+| Old programs that the cleaner missed, as they have a second name in `target/debug` or stand in `examples/` | 1.7 |
+
+**What was changed.** Three settings for the run of the suites only:
+`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_STRIP=debuginfo CARGO_PROFILE_TEST_STRIP=debuginfo`. The cleaner deletes such old programs. The program `xtask` uses its library, where it had a second copy of all modules and ran 64 of its tests twice.
+
+| Building the test programs, on a copy of the base | Time | Disk |
+|---|---|---|
+| As before | 91 s | 6.2 GB |
+| Without incremental files | 98 s | 3.8 GB |
+| And without line numbers in the finished programs | 97 s | 2.5 GB |
+
+The whole run with these settings: 452 s, 3.0 GB at the peak, the same tests with the same results. **What is lost:** a backtrace shows functions without lines. A failed test still names its file and line. The normal builds are not touched.
+
 ## Open
 
 - The feature `requests` of `cozo`, see above.

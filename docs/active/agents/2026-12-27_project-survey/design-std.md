@@ -86,7 +86,7 @@ Names are looked up by the parser as for any package. Paths between the three ar
 - **Where** (built, `known/file.rs`): one file for each toolchain and target in a folder that the caller names, which should be `ploke/std` in the user's cache folder: `<release>-<commit>-<target>-<sum of the form>`. The same four stand in the file, with the MD5 of the rest. If one of them is another, or a bit has changed, `load` says so and `load_or_make` makes the file again; it is never used. A test compares the sum of the form (`FORM`) with that of the text of `stored.rs` and of the record of the small source in `known/small`. Read once for each machine, not for each project. Nothing goes into the project's database, and **no stored table changes**.
 - **IDs:** `StdId` stays a place in the record and never leaves the process. What goes out is the path where the item is defined, with the version of the record. No existing ID changes. Nodes for `std` in the database would need care: `derive_crate_namespace` leaves the version out on purpose, so `core` of two toolchains would share all IDs. Should they be stored one day, the namespace has to have release and commit in it.
 - **Time and memory** (measured, release, x86-64 Linux, 1.101.0): the file has 4.2 MB without bodies, 0.9 MB of it for `libc`. Loaded in 48 ms, plus 13 ms for `rustc -vV`; the process grows by **6 MB**. An entry is made from its bytes when it is first asked for (`known/stored.rs`), as rustc does it with `LazyTable`. After every entry was read once the process has grown by 28 MB.
-  Making it takes 10 to 19 s with four threads and 1.1 GB, once for each toolchain. That memory does not go back to the system while the process lives, so ploke should make the file in a process of its own. Not built, since nothing in ploke uses the record yet.
+  Making it takes 10 to 19 s with four threads and 1.1 GB, once for each toolchain. That memory does not go back to the system while the process lives, so ploke should make the file in a process of its own. The app loads the record if the file is there and makes none; only `xtask` makes it. That the app makes it is not built.
 
 **Two traps**, for whoever changes something here:
 
@@ -151,7 +151,7 @@ Also looked at: **rustdoc JSON** is exact, but needs the same source, an unstabl
 **How others do it.** *rust-analyzer* does A: `project-model/src/sysroot.rs` finds the folder (`discover_rust_lib_src_dir`, or `RUST_SRC_PATH`), `load_workspace` runs `cargo metadata` in it or uses a fixed list of crates (`stitched`), and `sysroot_to_crate_graph` (`workspace.rs`) adds them as ordinary crates without `test`. If the folder is missing it runs `rustup component add rust-src` by itself (`discover_rust_lib_src_dir_or_add_component`), which ploke will not do. Its parser knows `const trait`, `impl(..) trait` and `final fn` (`parser/src/grammar/items.rs`).
 It finds `Sized` and `Fn` by `#[lang]` (`hir-def/src/lang_item.rs`), and methods of `u8` or `[T]` by looking in the crates of the sysroot (`with_incoherent_inherent_impls`). It reads everything again at each start. *rustc* does B: each crate is reduced once to a table by item (`rustc_metadata/src/rmeta/mod.rs`: `fn_sig`, `generics_of`, `impl_trait_header`, `inherent_impls`, `lang_items`), and a program that uses it never reads its source.
 
-## For the owner: required or shipped
+## For the owner: required or shipped (decided 2026-12-31: `rust-src` has to be installed, nothing is downloaded)
 
 | | `rust-src` required | Records shipped with ploke |
 |---|---|---|

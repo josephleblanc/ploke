@@ -60,6 +60,6 @@ These are tests in `body_macros.rs`, unless they are marked with *.
 ## What is open
 
 - **No bound for nesting.** A macro can put any number of brackets around its argument, up to the limit of 2,000,000 tokens for one call. A level takes about 15 KB of stack in a debug build, and the threads have 64 MB. The deepest code in ploke has 150 levels, in six packages at most 33. Beyond about 4,000 the program would end with a stack overflow; a refusal with the place would be right.
-- **`check-reach` still counts each macro call as open.** It reads the text of a function by itself, for the operators and drops that no table has, and does not see those in made code. It has to read the tree.
+- **`check-reach`** reads the tree since 2026-12-30, so it sees what a macro call in a body makes ([design-reach-tree.md](design-reach-tree.md)). Before, it counted each call as open.
 - **Gaps by cause:** the version of a package is a guess, `include!`, `thread_local!`, `asm!`, `compile_error!`, procedural macros, calls in a `mod` inside of a body, and names of modules that a block declares.
 - **Not told:** a macro that another macro has defined, both outside of functions, does not tell the words of the two apart. If a call in the place of items is not expanded, it could define a macro with the name of one of `std`.
