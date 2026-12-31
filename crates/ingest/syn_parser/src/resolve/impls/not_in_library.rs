@@ -9,7 +9,7 @@ use crate::{
         nodes::{AnyNodeId, AsAnyNodeId, Attribute, CallPlace},
         relations::SyntacticRelation,
     },
-    resolve::module_tree::ModuleTree,
+    resolve::{module_tree::ModuleTree, switched_off::modules_where},
 };
 
 /// The modules of `tree` that a build without tests does not have, and what else of `graph` says so itself: items,
@@ -23,9 +23,8 @@ pub(super) fn not_in_library(graph: &ParsedCodeGraph, tree: &ModuleTree) -> Hash
     let is_test = |cfgs: &[String]| !cfg.is_for_others(cfgs);
     let has_test = |attributes: &[Attribute]| attributes.iter().any(|one| one.name == "test");
 
-    let modules = tree.modules().values();
-    let modules = modules.filter(|node| tree.is_in_test(node.id, cfg));
-    let mut found: HashSet<AnyNodeId> = modules.map(|node| node.id.into()).collect();
+    let modules = modules_where(tree, is_test).into_iter();
+    let mut found: HashSet<AnyNodeId> = modules.map(AnyNodeId::from).collect();
 
     // The graph has the items of other targets too.
     let mut held: HashSet<AnyNodeId> = tree.modules().keys().map(|id| (*id).into()).collect();

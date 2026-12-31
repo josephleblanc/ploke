@@ -177,6 +177,9 @@ impl<'a> ModuleNames<'a> {
             for namespace in namespaces {
                 // Only the import that is asked about is left out: the path of another may go through it.
                 for binding in place.lookup_beside(name, *namespace, user, open)? {
+                    if binding.is_off() {
+                        return Ok(Vec::new());
+                    }
                     if let Importable::Item(PrimaryNodeId::Import(id)) = binding.id
                         && binding.items.is_empty()
                     {
@@ -385,6 +388,8 @@ impl<'a> ModuleNames<'a> {
         if !seen.insert(place.module) {
             return Ok(offered);
         }
+        // Others are in no file that is off.
+        let user = self.at(self.tree.root());
         let is_public = |id: PrimaryNodeId| {
             let named = self.index.items.get(&id);
             named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
@@ -402,9 +407,14 @@ impl<'a> ModuleNames<'a> {
             for id in ids.copied() {
                 let mut is_outside = false;
                 for namespace in Namespace::ALL {
-                    let Some(binding) = self.binding(id, namespace, 0)? else {
+                    let Some(binding) = self.binding(id, namespace, user, 0)? else {
                         continue;
                     };
+                    if binding.is_off() {
+                        // What else has this name is not known.
+                        more.push(MoreNames::Macro);
+                        hidden.insert((name, None));
+                    }
                     is_outside |= binding.items.is_empty();
                     hidden.insert((name, Some(namespace)));
                     if is_public(id) {
@@ -449,6 +459,10 @@ impl<'a> ModuleNames<'a> {
                 more.extend(ends.into_iter().map(MoreNames::Glob));
                 continue;
             };
+            if inner.names.off_for(inner.module.into(), user).is_some() {
+                more.push(MoreNames::Macro);
+                continue;
+            }
             for (name, targets) in self.offered_by(inner, seen, more)? {
                 let targets = targets.into_iter().filter(|to| {
                     let namespace = match to {

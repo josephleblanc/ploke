@@ -1385,4 +1385,3 @@ fn other() -> Box<Node<u8>> { let all = Vec::new(); let own = boxed(Node { of: n
     ];
     check_types(text, &expected);
 }
-

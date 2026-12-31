@@ -783,6 +783,11 @@ impl<'w, 'r, 'a, 'g> Scope<'w, 'r, 'a, 'g> {
                         None => outside.extend(paths),
                     }
                 }
+                // It can be any trait.
+                End::Gap(BodyCause::Name(Cause::SwitchedOff { .. })) => match import.brings {
+                    Brings::All => globs.push(path.clone()),
+                    _ => outside.push(path.clone()),
+                },
                 _ => {}
             }
         }
