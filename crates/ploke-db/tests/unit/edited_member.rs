@@ -204,7 +204,8 @@ fn a_feature_is_seen() {
 /// What the code of a function of `top` leads to.
 fn code_of(db: &Database, name: &str) -> String {
     let script = format!(
-        "?[links, gaps] := *function{{ id, name: '{name}' @ 'NOW' }}, *body{{ owner_id: id, links, gaps @ 'NOW' }}"
+        "?[links, in_members, gaps] := *function{{ id, name: '{name}' @ 'NOW' }},
+            *body{{ owner_id: id, links, in_members, gaps @ 'NOW' }}"
     );
     let found = db.raw_query(&script).expect("the code").rows;
     assert_eq!(found.len(), 1);
@@ -281,4 +282,30 @@ fn the_folder_is_not_seen() {
     let found = fingerprints();
     assert_eq!(found.len(), 3);
     assert_eq!(found, fingerprints());
+}
+
+/// A list of all that a call can be has the methods of several members. One that is stored alone reads them in another order
+/// than the workspace names them, and has the same rows.
+#[test]
+fn the_order_of_the_members_is_not_seen() {
+    let folder = workspace();
+    let root = folder.path();
+    let shared = "[workspace]\nresolver = \"2\"\nmembers = [\"top\", \"middle\", \"base\"]\n";
+    write(root, "Cargo.toml", shared);
+    let add = |file: &str, more: &str| {
+        let text = std::fs::read_to_string(root.join(file)).expect("a file");
+        write(root, file, &(text + more));
+    };
+    add("top/Cargo.toml", "serde = \"1\"\n");
+    let dim = "pub struct Dim; impl Dim { pub fn glow(&self) {} }\n";
+    add("middle/src/lib.rs", dim);
+    let open = "pub fn open(x: serde::Value) { x.glow(); }\n";
+    add("top/src/lib.rs", open);
+    let db = index(root);
+    let code = code_of(&db, "open");
+    assert!(code.matches("OneOf").count() > 1, "{code}");
+    add("base/src/lib.rs", "pub fn more() {}\n");
+    store(&db, &root.join("base"));
+    assert_eq!(code_of(&db, "open"), code);
+    assert_like_new(&db, root);
 }

@@ -1,5 +1,6 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
+use itertools::Itertools;
 use ploke_core::Answer;
 use syn_parser::parser::bodies::{BodyOwnerId, BodyPlace};
 use syn_parser::parser::code::Root;
@@ -15,24 +16,24 @@ use crate::schema::body_uses::{
     BodySchema, BodyUserSchema, CODE_ITSELF, ExportedMemberSchema, GapCause, Meant, TARGET_TABLES,
 };
 
-/// Values of a cell, in the order in which they were first seen, each with its places.
+/// Values of a cell, each with its places.
 #[derive(Default)]
-struct Cell {
-    rows: Vec<(Vec<DataValue>, Vec<BodyPlace>)>,
-    known: HashMap<Vec<DataValue>, usize>,
-}
+struct Cell(BTreeMap<Vec<DataValue>, Vec<BodyPlace>>);
 
 impl Cell {
     fn add(&mut self, row: Vec<DataValue>, places: &[BodyPlace]) {
-        let at = *self.known.entry(row).or_insert_with_key(|row| {
-            self.rows.push((row.clone(), Vec::new()));
-            self.rows.len() - 1
-        });
-        self.rows[at].1.extend(places);
+        self.0.entry(row).or_default().extend(places);
     }
 
+    /// In the order of the code, and at one place in that of the values. The order in which they were found depends on which
+    /// members were read together, and the same code has to give the same row.
     fn list(self) -> DataValue {
-        let rows = self.rows.into_iter().map(|(mut row, places)| {
+        let rows = self.0.into_iter().map(|(row, mut places)| {
+            places.sort_unstable();
+            (places, row)
+        });
+        let rows = rows.sorted_by_key(|(places, _)| places.first().copied());
+        let rows = rows.map(|(places, mut row)| {
             row.push(cozo_places(places));
             DataValue::List(row)
         });
@@ -190,8 +191,7 @@ fn names<'n>(names: impl IntoIterator<Item = &'n str>) -> DataValue {
     DataValue::List(names.into_iter().map(DataValue::from).collect())
 }
 
-fn cozo_places(mut places: Vec<BodyPlace>) -> DataValue {
-    places.sort_unstable();
+fn cozo_places(places: Vec<BodyPlace>) -> DataValue {
     let places = places.into_iter().map(|place| {
         let ends = [place.start, place.end].map(|byte| i64::from(byte).into());
         DataValue::List(ends.to_vec())
