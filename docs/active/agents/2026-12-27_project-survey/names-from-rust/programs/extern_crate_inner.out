@@ -1,0 +1,22 @@
+$ rustc --edition 2021 extern_crate_inner.rs
+error[E0433]: cannot find `kern` in the list of imported crates
+ --> extern_crate_inner.rs:2:71
+  |
+2 | fn main() { println!("{}", a::kern::cmp::max(1, 2)); println!("{}", ::kern::cmp::max(1, 3)) }
+  |                                                                       ^^^^ could not find `kern` in the list of imported crates
+  |
+help: consider importing one of these modules
+  |
+1 + use crate::a::kern::cmp;
+  |
+1 + use std::cmp;
+  |
+help: if you import `cmp`, refer to it directly
+  |
+2 - fn main() { println!("{}", a::kern::cmp::max(1, 2)); println!("{}", ::kern::cmp::max(1, 3)) }
+2 + fn main() { println!("{}", a::kern::cmp::max(1, 2)); println!("{}", cmp::max(1, 3)) }
+  |
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0433`.

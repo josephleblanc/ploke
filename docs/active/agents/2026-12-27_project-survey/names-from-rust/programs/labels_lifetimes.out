@@ -1,0 +1,4 @@
+$ rustc --edition 2021 labels_lifetimes.rs
+$ ./labels_lifetimes
+fn run
+exit 0

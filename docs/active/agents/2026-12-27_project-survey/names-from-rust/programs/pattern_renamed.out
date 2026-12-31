@@ -1,0 +1,4 @@
+$ rustc --edition 2021 pattern_renamed.rs
+$ ./pattern_renamed
+a, through the const
+exit 0

@@ -1,0 +1,25 @@
+$ rustc --edition 2015 no_implicit_prelude_2015.rs
+error: cannot find macro `println` in this scope
+ --> no_implicit_prelude_2015.rs:4:18
+  |
+4 | fn drop(_: u8) { println!("root::drop") }
+  |                  ^^^^^^^
+  |
+help: consider importing this macro
+  |
+4 + use std::println;
+  |
+
+error: cannot find macro `println` in this scope
+ --> no_implicit_prelude_2015.rs:5:23
+  |
+5 | mod a { pub fn go() { println!("{}", 1) } }
+  |                       ^^^^^^^
+  |
+help: consider importing this macro
+  |
+5 | mod a { use std::println;
+  |         +++++++++++++++++
+
+error: aborting due to 2 previous errors
+

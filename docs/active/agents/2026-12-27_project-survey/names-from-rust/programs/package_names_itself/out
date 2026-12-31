@@ -1,0 +1,6 @@
+$ rustc --edition 2021 --crate-type lib dep.rs
+$ rustc --edition 2021 --crate-type bin user.rs
+$ ./user
+dep::run
+dep::run
+exit 0

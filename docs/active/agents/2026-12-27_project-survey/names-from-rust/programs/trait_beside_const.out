@@ -1,0 +1,4 @@
+$ rustc --edition 2021 trait_beside_const.rs
+$ ./trait_beside_const
+m::Go
+exit 0

@@ -1,0 +1,5 @@
+$ rustc --edition 2021 import_vis_per_namespace_2.rs
+$ ./import_vis_per_namespace_2
+m::a::thing, the fn
+root::thing::f
+exit 0

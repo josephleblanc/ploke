@@ -1,0 +1,5 @@
+$ rustc --edition 2021 glob_same_item_vis.rs
+$ ./glob_same_item_vis
+a::run
+a::run
+exit 0

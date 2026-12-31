@@ -1,0 +1,12 @@
+$ rustc --edition 2021 rib_no_fallback.rs
+error[E0434]: can't capture dynamic environment in a fn item
+ --> rib_no_fallback.rs:3:52
+  |
+3 | fn main() { let run = 1; let _ = run; fn inner() { run() } inner() }
+  |                                                    ^^^
+  |
+  = help: use the `|| { ... }` closure form instead
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0434`.

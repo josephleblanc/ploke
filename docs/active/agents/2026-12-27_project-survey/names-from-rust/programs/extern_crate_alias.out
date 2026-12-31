@@ -1,0 +1,7 @@
+$ rustc --edition 2021 extern_crate_alias.rs
+$ ./extern_crate_alias
+2
+3
+root::run
+root::run
+exit 0

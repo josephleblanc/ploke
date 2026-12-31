@@ -1,0 +1,19 @@
+$ rustc --edition 2021 trait_alias_scope.rs
+error[E0401]: can't use generic parameters from outer item
+ --> trait_alias_scope.rs:3:30
+  |
+3 | fn outer<T>() { fn inner() { T::run() } inner() }
+  |          -         -----     ^ use of generic parameter from outer item
+  |          |         |
+  |          |         generic parameter used in this inner function
+  |          type parameter from outer item
+  |
+  = note: nested items are independent from their parent item for everything except for privacy and name resolution
+help: try introducing a local generic parameter here
+  |
+3 | fn outer<T>() { fn inner<T>() { T::run() } inner() }
+  |                         +++
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0401`.

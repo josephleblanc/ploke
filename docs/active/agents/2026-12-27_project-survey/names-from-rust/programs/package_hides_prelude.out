@@ -1,0 +1,4 @@
+$ rustc --edition 2021 package_hides_prelude.rs
+$ ./package_hides_prelude
+Vec is the package: 2
+exit 0

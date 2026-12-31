@@ -1,0 +1,15 @@
+$ rustc --edition 2021 let_else_scope.rs
+$ ./let_else_scope
+root::run
+a
+b
+b
+a
+b
+a
+b
+a
+a
+a
+b
+exit 0

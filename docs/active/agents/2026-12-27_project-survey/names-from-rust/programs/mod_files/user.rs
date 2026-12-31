@@ -1,0 +1,1 @@
+mod plain; mod dir; mod inline { #[path = "far.rs"] pub mod p; pub mod q; } #[path = "q/other.rs"] mod named; fn main() { plain::run(); dir::run(); dir::sub::run(); inline::p::run(); inline::q::run(); named::run(); named::next::run() }

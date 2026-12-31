@@ -1,0 +1,6 @@
+$ rustc --edition 2021 glob_accessible.rs
+$ ./glob_accessible
+a::private
+a::half
+a::half
+exit 0

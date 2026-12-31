@@ -1,0 +1,5 @@
+$ rustc --edition 2021 self_import_types_only_2.rs
+$ ./self_import_types_only_2
+mod thing
+root::other
+exit 0

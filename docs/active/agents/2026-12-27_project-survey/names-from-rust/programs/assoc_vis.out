@@ -1,0 +1,5 @@
+$ rustc --edition 2021 assoc_vis.rs
+$ ./assoc_vis
+E::run, private
+T::run
+exit 0

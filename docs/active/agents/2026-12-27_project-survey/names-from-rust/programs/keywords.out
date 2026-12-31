@@ -1,0 +1,10 @@
+$ rustc --edition 2021 keywords.rs
+$ ./keywords
+a::b::run
+a::run
+root::run
+a::run
+root::run
+a::b::run
+block run
+exit 0

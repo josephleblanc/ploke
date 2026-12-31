@@ -1,0 +1,5 @@
+$ rustc --edition 2021 desugar_ignores_names.rs
+$ ./desugar_ignores_names
+loop 7
+Ok(5)
+exit 0

@@ -1,0 +1,6 @@
+$ rustc --edition 2021 extern_block_names.rs
+$ ./extern_block_names
+3
+4
+other::abs
+exit 0

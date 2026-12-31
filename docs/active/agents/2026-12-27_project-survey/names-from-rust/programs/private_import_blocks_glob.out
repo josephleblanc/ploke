@@ -1,0 +1,4 @@
+$ rustc --edition 2021 private_import_blocks_glob.rs
+$ ./private_import_blocks_glob
+root::run
+exit 0

@@ -1,0 +1,4 @@
+$ rustc --edition 2021 main_glob.rs
+$ ./main_glob
+a::main
+exit 0

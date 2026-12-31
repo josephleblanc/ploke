@@ -1,0 +1,4 @@
+$ rustc --edition 2021 trait_two_globs.rs
+$ ./trait_two_globs
+a::Shape
+exit 0

@@ -1,0 +1,6 @@
+$ rustc --edition 2021 --crate-type lib app.rs
+$ rustc --edition 2021 --crate-type bin user.rs
+$ ./user
+enum app::run
+library app::run
+exit 0

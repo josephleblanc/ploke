@@ -1,0 +1,4 @@
+$ rustc --edition 2021 prelude_lowest.rs
+$ ./prelude_lowest
+m::drop
+exit 0

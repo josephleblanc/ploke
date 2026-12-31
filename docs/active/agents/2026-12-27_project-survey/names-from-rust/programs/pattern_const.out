@@ -1,0 +1,8 @@
+$ rustc --edition 2021 pattern_const.rs
+$ ./pattern_const
+other
+other
+two is the const
+a variable `run` = 1
+fn run
+exit 0

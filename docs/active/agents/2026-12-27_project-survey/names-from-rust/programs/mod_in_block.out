@@ -1,0 +1,5 @@
+$ rustc --edition 2021 mod_in_block.rs
+$ ./mod_in_block
+root::run
+root::drop
+exit 0

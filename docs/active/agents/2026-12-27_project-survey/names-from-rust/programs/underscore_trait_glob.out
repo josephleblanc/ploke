@@ -1,0 +1,5 @@
+$ rustc --edition 2021 underscore_trait_glob.rs
+$ ./underscore_trait_glob
+Say::say
+Say::say
+exit 0

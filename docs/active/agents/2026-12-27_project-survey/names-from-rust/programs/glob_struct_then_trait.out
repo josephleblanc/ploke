@@ -1,0 +1,5 @@
+$ rustc --edition 2021 glob_struct_then_trait.rs
+$ ./glob_struct_then_trait
+b::Foo::go
+b::Foo::go
+exit 0

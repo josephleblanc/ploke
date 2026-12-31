@@ -1,0 +1,12 @@
+$ rustc --edition 2021 prim_struct.rs
+error[E0599]: no associated function or constant named `max_value` found for struct `u8` in the current scope
+ --> prim_struct.rs:3:32
+  |
+2 | #[allow(non_camel_case_types)] struct u8;
+  |                                --------- associated function or constant `max_value` not found for this struct
+3 | fn main() { println!("{}", u8::max_value()); }
+  |                                ^^^^^^^^^ associated function or constant not found in `u8`
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0599`.

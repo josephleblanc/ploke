@@ -1,0 +1,8 @@
+$ rustc --edition 2021 type_relative.rs
+$ ./type_relative
+S::run
+T::only
+T::run
+T::run
+E::other
+exit 0

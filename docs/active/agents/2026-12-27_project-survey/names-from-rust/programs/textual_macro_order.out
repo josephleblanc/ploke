@@ -1,0 +1,9 @@
+$ rustc --edition 2021 textual_macro_order.rs
+$ ./textual_macro_order
+first
+second
+block
+second
+inner
+own println
+exit 0

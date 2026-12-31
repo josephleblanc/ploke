@@ -1,0 +1,7 @@
+$ rustc --edition 2021 --crate-type lib one.rs
+$ rustc --edition 2021 --crate-type lib two.rs
+$ rustc --edition 2021 --crate-type bin user.rs
+$ ./user
+two::go!
+two::go!
+exit 0

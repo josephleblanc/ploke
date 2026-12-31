@@ -1,0 +1,17 @@
+$ rustc --edition 2021 no_prelude_inherited.rs
+error[E0425]: cannot find function `drop` in this scope
+ --> no_prelude_inherited.rs:3:117
+  |
+3 | #[no_implicit_prelude] mod a { pub mod b { use super::super::*; pub fn go() { drop(1) } } pub mod c { pub fn go() { drop(1) } } }
+  |                                                                                                                     ^^^^ not found in this scope
+  |
+help: consider importing one of these functions
+  |
+3 | #[no_implicit_prelude] mod a { pub mod b { use super::super::*; pub fn go() { drop(1) } } pub mod c { use crate::drop;
+  |                                                                                                       ++++++++++++++++
+3 | #[no_implicit_prelude] mod a { pub mod b { use super::super::*; pub fn go() { drop(1) } } pub mod c { use std::mem::drop;
+  |                                                                                                       +++++++++++++++++++
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0425`.

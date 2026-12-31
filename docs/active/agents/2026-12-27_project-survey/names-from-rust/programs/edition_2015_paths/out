@@ -1,0 +1,8 @@
+$ rustc --edition 2015 --crate-type lib dep.rs
+$ rustc --edition 2015 --crate-type bin user.rs
+$ ./user
+b::run
+b::run
+dep::run
+dep::run
+exit 0

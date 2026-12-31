@@ -1,0 +1,4 @@
+$ rustc --edition 2021 private_hides_glob_block.rs
+$ ./private_hides_glob_block
+root::run
+exit 0

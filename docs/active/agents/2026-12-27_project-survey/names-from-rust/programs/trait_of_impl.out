@@ -1,0 +1,6 @@
+$ rustc --edition 2021 trait_of_impl.rs
+$ ./trait_of_impl
+Shape::area
+Shape::area
+Other::area, by reference
+exit 0

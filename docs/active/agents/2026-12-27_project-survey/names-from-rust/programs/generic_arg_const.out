@@ -1,0 +1,6 @@
+$ rustc --edition 2021 generic_arg_const.rs
+$ ./generic_arg_const
+const 3
+type generic_arg_const::Both
+const 4
+exit 0

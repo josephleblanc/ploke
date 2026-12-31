@@ -1,0 +1,4 @@
+$ rustc --edition 2021 macro_export_root.rs
+$ ./macro_export_root
+go from the root
+exit 0

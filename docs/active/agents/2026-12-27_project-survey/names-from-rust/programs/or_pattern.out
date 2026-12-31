@@ -1,0 +1,5 @@
+$ rustc --edition 2021 or_pattern.rs
+$ ./or_pattern
+n = 5
+n = 7
+exit 0

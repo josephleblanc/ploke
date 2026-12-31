@@ -1,0 +1,6 @@
+$ rustc --edition 2021 import_all_namespaces.rs
+$ ./import_all_namespaces
+fn thing
+mod thing
+v::part
+exit 0

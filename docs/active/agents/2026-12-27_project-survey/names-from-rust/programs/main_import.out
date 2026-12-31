@@ -1,0 +1,4 @@
+$ rustc --edition 2021 main_import.rs
+$ ./main_import
+other::start
+exit 0

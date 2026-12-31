@@ -1,0 +1,5 @@
+$ rustc --edition 2021 impl_item_of_trait.rs
+$ ./impl_item_of_trait
+T::Item, the trait's own
+U::Item
+exit 0

@@ -1,0 +1,15 @@
+$ rustc --edition 2021 generic_arg_const2.rs
+error[E0747]: type provided when a constant was expected
+ --> generic_arg_const2.rs:4:19
+  |
+4 | fn main() { len::<Both>() }
+  |                   ^^^^
+  |
+help: if this generic argument was intended as a const parameter, surround it with braces
+  |
+4 | fn main() { len::<{ Both }>() }
+  |                   +      +
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0747`.

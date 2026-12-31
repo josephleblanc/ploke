@@ -1,0 +1,5 @@
+$ rustc --edition 2021 sub_namespace.rs
+$ ./sub_namespace
+a
+inline!
+exit 0

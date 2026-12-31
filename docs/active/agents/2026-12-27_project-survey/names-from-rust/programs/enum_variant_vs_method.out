@@ -1,0 +1,5 @@
+$ rustc --edition 2021 enum_variant_vs_method.rs
+$ ./enum_variant_vs_method
+fn E::run
+E::go is the variant
+exit 0

@@ -1,0 +1,7 @@
+$ rustc --edition 2021 import_glob_rounds.rs
+$ ./import_glob_rounds
+b::y
+a::x
+z
+z
+exit 0

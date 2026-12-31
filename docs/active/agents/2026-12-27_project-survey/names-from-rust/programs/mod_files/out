@@ -1,0 +1,10 @@
+$ rustc --edition 2021 --crate-type bin user.rs
+$ ./user
+plain.rs
+dir/mod.rs
+dir/sub.rs
+inline/far.rs
+inline/q.rs
+q/other.rs
+q/next.rs
+exit 0

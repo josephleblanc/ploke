@@ -1,0 +1,6 @@
+$ rustc --edition 2021 --crate-type proc-macro der.rs
+$ rustc --edition 2021 --crate-type bin user.rs
+$ ./user
+root::drop
+root::drop
+exit 0

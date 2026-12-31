@@ -1,0 +1,4 @@
+$ rustc --edition 2021 no_implicit_prelude_macros.rs
+$ ./no_implicit_prelude_macros
+a b
+exit 0

@@ -1,0 +1,10 @@
+$ rustc --edition 2024 let_chain_guard.rs
+$ ./let_chain_guard
+root::run
+a
+a
+root::run
+a
+a
+root::run
+exit 0

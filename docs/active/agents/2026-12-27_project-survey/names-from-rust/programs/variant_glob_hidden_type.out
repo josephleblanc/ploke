@@ -1,0 +1,5 @@
+$ rustc --edition 2021 variant_glob_hidden_type.rs
+$ ./variant_glob_hidden_type
+value: variant_glob_hidden_type::ast::Kind::Ident::{{constructor}}
+span::Ident::x
+exit 0

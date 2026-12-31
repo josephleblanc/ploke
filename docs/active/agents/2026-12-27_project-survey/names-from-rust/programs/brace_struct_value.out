@@ -1,0 +1,5 @@
+$ rustc --edition 2021 brace_struct_value.rs
+$ ./brace_struct_value
+fn Run
+root Go
+exit 0

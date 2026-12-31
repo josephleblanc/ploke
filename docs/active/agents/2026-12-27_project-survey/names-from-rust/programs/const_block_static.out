@@ -1,0 +1,4 @@
+$ rustc --edition 2021 const_block_static.rs
+$ ./const_block_static
+ok
+exit 0

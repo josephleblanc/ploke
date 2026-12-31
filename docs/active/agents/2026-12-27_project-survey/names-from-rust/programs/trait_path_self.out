@@ -1,0 +1,4 @@
+$ rustc --edition 2021 trait_path_self.rs
+$ ./trait_path_self
+Conv<S>
+exit 0

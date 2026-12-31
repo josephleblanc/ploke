@@ -1,0 +1,5 @@
+$ rustc --edition 2015 use_star_2015.rs
+$ ./use_star_2015
+root::run
+root::run
+exit 0

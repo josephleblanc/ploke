@@ -1,0 +1,5 @@
+$ rustc --edition 2021 hygiene_no_module_item.rs
+$ ./hygiene_no_module_item
+root::run
+block run
+exit 0

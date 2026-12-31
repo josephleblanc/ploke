@@ -1,0 +1,5 @@
+$ rustc --edition 2021 --crate-type bin user.rs
+$ ./user
+user::a::part -> a::run
+user::b::part -> b::run
+exit 0

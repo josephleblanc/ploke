@@ -1,0 +1,5 @@
+$ rustc --edition 2021 trait_body_scope.rs
+$ ./trait_body_scope
+root::run
+root::run
+exit 0

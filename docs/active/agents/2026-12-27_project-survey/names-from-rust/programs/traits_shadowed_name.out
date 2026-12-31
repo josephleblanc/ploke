@@ -1,0 +1,7 @@
+$ rustc --edition 2021 traits_shadowed_name.rs
+$ ./traits_shadowed_name
+Shape::area
+Shape::area
+Shape::area
+Shape::area
+exit 0

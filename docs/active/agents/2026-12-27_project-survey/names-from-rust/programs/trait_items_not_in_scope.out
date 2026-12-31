@@ -1,0 +1,4 @@
+$ rustc --edition 2021 trait_items_not_in_scope.rs
+$ ./trait_items_not_in_scope
+root::run
+exit 0

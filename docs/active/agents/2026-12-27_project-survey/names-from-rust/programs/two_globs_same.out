@@ -1,0 +1,4 @@
+$ rustc --edition 2021 two_globs_same.rs
+$ ./two_globs_same
+a::same
+exit 0

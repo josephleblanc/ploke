@@ -1,0 +1,5 @@
+$ rustc --edition 2021 self_import_in_block.rs
+$ ./self_import_in_block
+v::thing
+m::thing::inner
+exit 0

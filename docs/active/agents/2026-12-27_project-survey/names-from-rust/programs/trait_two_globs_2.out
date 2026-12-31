@@ -1,0 +1,19 @@
+$ rustc --edition 2021 trait_two_globs_2.rs
+error[E0599]: no method named `size` found for type `u8` in the current scope
+ --> trait_two_globs_2.rs:5:17
+  |
+3 | mod b { pub trait Shape { fn size(&self) { println!("b::Shape") } } impl Shape for u8 {} }
+  |                              ---- the method is available for `u8` here
+4 | use a::*; use b::*;
+5 | fn main() { 1u8.size(); }
+  |                 ^^^^ method not found in `u8`
+  |
+  = help: items from traits can only be used if the trait is in scope
+help: trait `Shape` which provides `size` is implemented but not in scope; perhaps you want to import it
+  |
+2 + use crate::b::Shape;
+  |
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0599`.

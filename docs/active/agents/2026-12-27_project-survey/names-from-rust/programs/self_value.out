@@ -1,0 +1,8 @@
+$ rustc --edition 2021 self_value.rs
+$ ./self_value
+S::run
+S(..)
+S::run
+inner S::run
+U::run
+exit 0

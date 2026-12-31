@@ -1,0 +1,4 @@
+$ rustc --edition 2021 ctor_vis.rs
+$ ./ctor_vis
+b::Lamp, the fn
+exit 0

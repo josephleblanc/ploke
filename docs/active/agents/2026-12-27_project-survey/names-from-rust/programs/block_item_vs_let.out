@@ -1,0 +1,6 @@
+$ rustc --edition 2021 block_item_vs_let.rs
+$ ./block_item_vs_let
+block::run
+other
+inner block
+exit 0

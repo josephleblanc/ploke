@@ -1,0 +1,6 @@
+$ rustc --edition 2021 generic_namespace.rs
+$ ./generic_namespace
+fn T
+struct N
+7
+exit 0

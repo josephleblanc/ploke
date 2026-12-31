@@ -1,0 +1,24 @@
+$ rustc --edition 2021 pattern_two_globs.rs
+error[E0659]: `X` is ambiguous
+ --> pattern_two_globs.rs:4:25
+  |
+4 | fn main() { match 5u8 { X => println!("taken"), } }
+  |                         ^ ambiguous name
+  |
+  = note: ambiguous because of multiple glob imports of a name in the same module
+note: `X` could refer to the constant imported here
+ --> pattern_two_globs.rs:3:5
+  |
+3 | use a::*; use b::*;
+  |     ^^^^
+  = help: consider adding an explicit import of `X` to disambiguate
+note: `X` could also refer to the constant imported here
+ --> pattern_two_globs.rs:3:15
+  |
+3 | use a::*; use b::*;
+  |               ^^^^
+  = help: consider adding an explicit import of `X` to disambiguate
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0659`.

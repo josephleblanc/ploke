@@ -1,0 +1,21 @@
+$ rustc --edition 2021 no_implicit_prelude_package.rs
+error[E0433]: cannot find module or crate `std` in this scope
+ --> no_implicit_prelude_package.rs:3:56
+  |
+3 | fn main() { ::std::println!("::std is there"); let _ = std::cmp::max(1, 2); }
+  |                                                        ^^^ use of unresolved module or unlinked crate `std`
+  |
+  = help: you might be missing a crate named `std`
+help: consider importing this module
+  |
+3 + use std::cmp;
+  |
+help: if you import `cmp`, refer to it directly
+  |
+3 - fn main() { ::std::println!("::std is there"); let _ = std::cmp::max(1, 2); }
+3 + fn main() { ::std::println!("::std is there"); let _ = cmp::max(1, 2); }
+  |
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0433`.

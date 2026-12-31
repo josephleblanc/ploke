@@ -1,0 +1,4 @@
+$ rustc --edition 2021 tool_no_implicit_prelude.rs
+$ ./tool_no_implicit_prelude
+3
+exit 0

@@ -1,0 +1,4 @@
+$ rustc --edition 2021 asm_sym.rs
+$ ./asm_sym
+block run
+exit 0

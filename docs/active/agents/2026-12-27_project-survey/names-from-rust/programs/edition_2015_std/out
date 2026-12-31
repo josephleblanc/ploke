@@ -1,0 +1,5 @@
+$ rustc --edition 2015 --crate-type bin user.rs
+$ ./user
+2 3
+4
+exit 0

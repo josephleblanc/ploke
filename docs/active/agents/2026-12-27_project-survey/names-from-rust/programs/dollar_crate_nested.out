@@ -1,0 +1,6 @@
+$ rustc --edition 2021 dollar_crate_nested.rs
+$ ./dollar_crate_nested
+root::run
+root::run
+m::run
+exit 0

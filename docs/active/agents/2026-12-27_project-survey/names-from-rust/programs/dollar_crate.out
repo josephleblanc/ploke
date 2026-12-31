@@ -1,0 +1,4 @@
+$ rustc --edition 2021 dollar_crate.rs
+$ ./dollar_crate
+crate::run
+exit 0

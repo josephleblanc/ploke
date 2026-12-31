@@ -1,0 +1,5 @@
+$ rustc --edition 2021 self_in_struct.rs
+$ ./self_in_struct
+S is S
+7
+exit 0

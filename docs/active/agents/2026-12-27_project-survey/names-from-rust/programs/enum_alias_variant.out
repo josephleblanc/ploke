@@ -1,0 +1,4 @@
+$ rustc --edition 2021 enum_alias_variant.rs
+$ ./enum_alias_variant
+A B T::A
+exit 0

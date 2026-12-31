@@ -1,0 +1,7 @@
+$ rustc --edition 2015 --crate-type lib old.rs
+$ rustc --edition 2021 --crate-type bin user.rs
+$ ./user
+user root::run
+old::here
+user root::run
+exit 0

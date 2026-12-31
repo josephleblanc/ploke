@@ -1,0 +1,7 @@
+$ rustc --edition 2021 prim_module.rs
+$ ./prim_module
+255 4
+mod i32::abs
+32
+Ok("x")
+exit 0

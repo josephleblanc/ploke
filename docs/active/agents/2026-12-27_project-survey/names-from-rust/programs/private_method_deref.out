@@ -1,0 +1,5 @@
+$ rustc --edition 2021 private_method_deref.rs
+$ ./private_method_deref
+Inner::run
+Outer::run
+exit 0

@@ -1,0 +1,8 @@
+$ rustc --edition 2021 inner_macro_local.rs
+$ ./inner_macro_local
+a
+root::run
+shown
+a
+root::run
+exit 0
