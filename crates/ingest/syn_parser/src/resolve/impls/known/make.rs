@@ -7,7 +7,7 @@
 use std::{
     cell::{Cell, RefCell},
     cmp::Reverse,
-    collections::{BTreeMap, HashMap, HashSet, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque},
 };
 
 use super::{
@@ -344,11 +344,16 @@ impl<'i, 'a> Maker<'i, 'a> {
             }
             // An attribute on an impl can change all of it.
             let calls = graph.macro_calls().iter().filter(|call| {
-                let calls = unread.calls.iter().map(|(_, id)| id);
-                let mut all = calls.chain(unread.in_impls.values());
-                all.any(|id| *id == call.id)
+                let calls = unread.calls.iter().map(|(_, id)| *id);
+                let in_impls = unread.in_impls.values();
+                let mut all = calls.chain(in_impls.filter_map(|doubt| match doubt {
+                    Doubt::Macro(id) => Some(*id),
+                    _ => None,
+                }));
+                all.any(|id| id == call.id)
             });
-            known.unread.extend(calls.map(|call| call.path.join("::")));
+            let calls = calls.map(|call| format!("macro call {}!", call.path.join("::")));
+            known.unread.extend(calls);
             for node in graph.functions() {
                 let (home, path) = paths.of(node.id.into())?;
                 let function = self.free_function(node)?;
@@ -368,6 +373,17 @@ impl<'i, 'a> Maker<'i, 'a> {
                     .push((home, path, constant!(self, node, &place)));
             }
         }
+        let items = unread.items.iter().map(|(_, text)| text);
+        let in_impls = unread.in_impls.values();
+        let items = items.chain(in_impls.filter_map(|doubt| match doubt {
+            Doubt::Item(text) => Some(text),
+            _ => None,
+        }));
+        let items: BTreeSet<_> = items.collect();
+        let items = items
+            .iter()
+            .map(|text| format!("item {text} that is not read"));
+        known.unread.extend(items);
         for def in &self.impls.own {
             let ImplKey::Own(id) = def.key else {
                 continue;

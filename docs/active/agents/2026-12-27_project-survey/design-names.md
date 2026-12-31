@@ -1,7 +1,7 @@
 # Which code is there, and what a name means
 
 2026-12-31. Covers **A1** (read all files and modules of our packages, with the settings of the build) and **A2** (follow names and imports, also into other packages).
-**Built:** both. This page states their rule in one place and compares it with rustc. **Not built:** the repairs in section 8. Section 7 lists 13 places where ploke does something else than rustc. Two of them (rows 10 and 11) still give a wrong "clear".
+**Built:** both. This page states their rule in one place and compares it with rustc. **Not built:** steps 4 and 7 of section 8, and parts of step 5. Section 7 lists 13 places where ploke does something else than rustc. None of them gives a wrong "clear" today, rows 8 and 9 only by luck.
 
 **How far to trust this page.** The programs of rows 1 to 11 in section 7 are in `tests/rustc_reach/fool.txt`. rustc 1.101.0 ran each one, and each opens the door. `check-reach` judged each one too, so what the table says of ploke was seen, not only read. Rows 12 and 13 were read in the code.
 
@@ -163,8 +163,8 @@ Steps 2 to 7 change the same thing: who asks, in which order, and what comes bac
 | 7 | `fn run() {}`; in `m`: `#[cfg(test)] pub fn run() {}` and `#[cfg(not(test))] pub fn run() {..}`; `fn start() { use m::*; run() }` | `m::run` | *Repaired (step 1).* Two found gave `OtherKind`, `is_nothing` counted that as nothing, and the outer `run` was taken. Now both are found, and the answer is open | No. It was **yes** with `use crate::m::*` |
 | 8 | `#![no_implicit_prelude]`, own trait with `into_iter(&self)`, `Row` also has `IntoIterator`; `Row.into_iter()` | The own trait | The attribute is known by name and has no effect. The call leads to `IntoIterator`, without a doubt | Not today, by luck |
 | 9 | `#![no_std]`, own trait with `to_string(self: &&Self)`, `Lamp` has `Display`; `(&Lamp).to_string()` | The own trait: `ToString` is not in the prelude of `core` | `prelude_traits` takes the prelude of `std`, and the call leads to `ToString` | Not today, by luck |
-| 10 | Macro package: `#[cfg(proc_macro)] fn run() {..}`, `#[cfg(not(proc_macro))] fn run() {}` | The first | `ActiveCfg` takes `cfg(proc_macro)` for one that only a build script sets, and without a script it is false | **Yes** |
-| 11 | `#[path = "../../shared/extra.rs"] mod extra;`, in it `impl crate::Cup { pub fn fill(&self) {..} }`; a trait has a harmless `fill`; `Cup.fill()` | The method of the type | A file outside of the package is not read, only listed. No doubt reaches the call | **Yes** for `Cup::fill()`. For `Cup.fill()` "can't tell", by luck |
+| 10 | Macro package: `#[cfg(proc_macro)] fn run() {..}`, `#[cfg(not(proc_macro))] fn run() {}` | The first | *Repaired (step 5, this part).* `ActiveCfg` took `cfg(proc_macro)` for one that only a build script sets, and without a script it was false. Now it follows the kind of package, and is undecided if a macro package also has programs, examples or benches | No. It was **yes** |
+| 11 | `#[path = "../../shared/extra.rs"] mod extra;`, in it `impl crate::Cup { pub fn fill(&self) {..} }`; a trait has a harmless `fill`; `Cup.fill()` | The method of the type | *Repaired (step 6).* A file outside of the package is not read, only listed, and no doubt reached the call. Now such a file, and an item that ploke cannot read, count like a macro call that is not expanded: for impls, for names of its module and of globs on it, and in the records of other packages | No, "can't tell". It was **yes** for `Cup::fill()` |
 | 12 | Code under `cfg(not(debug_assertions))`, for another system, or for a `--cfg` from `RUSTFLAGS` or `.cargo/config.toml` | As the build is | Fixed: development profile, `$TARGET` or 64-bit Linux, no flags. Items that are left out are only counted | If the build differs |
 | 13 | `mod x` once for tests and once for the rest | One in each build | The package is refused | No |
 
@@ -178,7 +178,7 @@ Rows 1 to 3 are one fault: **the constructor is not a name of its own.** Rows 4 
 
 ## 8. Steps
 
-The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 27 in all, and 2 of them are "clear" (16 before steps 1 to 3). These are listed by name in the test `no_hidden_door_is_missed` (`OTHER_NAMES`), which fails for each new one and for each that is repaired and still listed. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
+The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 32 in all, and none of them is "clear" (16 before the steps). The test `no_hidden_door_is_missed` fails for each new one. Rows 8 and 9 need a test that looks at the *link*, since the check is right there by luck. A step is done when its programs lead to the *right* item, unless the table says "open".
 
 | # | Step | Fails first | Judge |
 |---|---|---|---|
@@ -186,8 +186,8 @@ The programs of rows 1 to 11 are in `tests/rustc_reach/fool.txt`, 27 in all, and
 | 2 | **Done for links.** The constructor as its own name: `has_braces` on structs and variants, and a visibility for each namespace as in rustc (`ModuleNames::sight_of`). An import brings only what its own module may see. **Left:** `has_braces` is in memory only. A column for it needs new test databases | 1, 2, 3 | `compare-rustc`: the value names of each module, with visibility |
 | 3 | **Done** for the first word of a path (`ModuleNames::first_word`): package names after all globs, `::` by edition. In a `use` path a package can be taken beside a glob, as rustc refuses code where both have the name (E0659). A glob of a package that is not read leaves the first word open: 0.1% of the expressions of ploke, which reading the packages gives back. `outside_paths` still states the same order a second time | 4, 5, 6 | `compare-rustc` on imports, with a package of edition 2015 |
 | 4 | The prelude is a property of the module: edition, `no_std`, `no_core`, `no_implicit_prelude` (inherited by inner modules) | 8, 9: the link of the call | The names that rustc compiles into each program |
-| 5 | Settings from `rustc --print cfg` for target, profile and crate type; flags read or refused | 10, 12 | Our set equals rustc's, for a library and a macro package |
-| 6 | A file that is not read is a doubt for all impls and globs of its package (decided, section 10) | 11 (first open) | `compare-rustc`: no file missing |
+| 5 | **Done for `cfg(proc_macro)`.** Left: settings from `rustc --print cfg` for target, profile and crate type; flags read or refused | 10, 12 | Our set equals rustc's, for a library and a macro package |
+| 6 | **Done.** A file that is not read is a doubt for all impls and globs of its package (decided, section 10) | 11 (first open) | `compare-rustc`: no file missing |
 | 7 | Each name carries its `Builds`, and the asker's build picks | 13, and 7 without a doubt | `tokio` with its tests on is read |
 
 Steps 1 to 3 close seven of the nine wrong "clears". The general judge stays `cargo xtask compare-rustc`, with `--record-reach` for calls.

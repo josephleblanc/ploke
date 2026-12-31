@@ -214,18 +214,20 @@ pub enum Proof {
     Language,
 }
 
-/// Macro calls that are not expanded, and so can make impls.
+/// Macro calls that are not expanded, and items that are not read. Both can make impls.
 #[derive(Default)]
 struct Unread {
+    /// The text of each item, with its package.
+    items: Vec<(usize, String)>,
     /// Each with its package, as in `Links::packages`.
     calls: Vec<(usize, MacroCallNodeId)>,
     /// Derives and attributes on a struct, enum, union or trait.
     on_items: HashMap<AnyNodeId, Vec<MacroCallNodeId>>,
     /// Those in an impl or on it, which can give it more methods.
-    in_impls: HashMap<ImplNodeId, MacroCallNodeId>,
+    in_impls: HashMap<ImplNodeId, Doubt>,
     /// Those in a trait or on it. rustc takes any items from them too (`AstFragmentKind::TraitItems` in
     /// `rustc_expand/src/expand.rs`), and each type with the trait has them.
-    in_traits: HashMap<TraitNodeId, MacroCallNodeId>,
+    in_traits: HashMap<TraitNodeId, Doubt>,
 }
 
 /// The impls that one target of a package can use: its own, those of the library, and what ploke knows of `std`.
@@ -1154,12 +1156,12 @@ impl<'a> Impls<'a> {
                     // What the item says is in [`Links::changed`]. This is what there can be more of.
                     match on {
                         Some(AttributeInputId::Impl(id)) => {
-                            impls.unread.in_impls.insert(id, call.id);
+                            impls.unread.in_impls.insert(id, Doubt::Macro(call.id));
                             continue;
                         }
                         // The trait can get more items, and `dyn Shape` impls.
                         Some(AttributeInputId::Trait(id)) => {
-                            impls.unread.in_traits.entry(id).or_insert(call.id);
+                            impls.unread.in_traits.entry(id).or_insert(Doubt::Macro(call.id));
                             let on_items = &mut impls.unread.on_items;
                             on_items.entry(id.into()).or_default().push(call.id);
                             continue;
@@ -1182,10 +1184,10 @@ impl<'a> Impls<'a> {
                         ) => {
                             match owner {
                                 MacroCallOwner::Impl(id) => {
-                                    impls.unread.in_impls.insert(id, call.id);
+                                    impls.unread.in_impls.insert(id, Doubt::Macro(call.id));
                                 }
                                 MacroCallOwner::Trait(id) => {
-                                    impls.unread.in_traits.entry(id).or_insert(call.id);
+                                    impls.unread.in_traits.entry(id).or_insert(Doubt::Macro(call.id));
                                 }
                                 MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
                                     return Err(SynParserError::InternalState(format!(
@@ -1222,12 +1224,38 @@ impl<'a> Impls<'a> {
                 impls.unread.calls.push((package, call.id));
                 match owner {
                     MacroCallOwner::Impl(id) => {
-                        impls.unread.in_impls.insert(id, call.id);
+                        impls.unread.in_impls.insert(id, Doubt::Macro(call.id));
                     }
                     MacroCallOwner::Trait(id) => {
-                        impls.unread.in_traits.entry(id).or_insert(call.id);
+                        impls
+                            .unread
+                            .in_traits
+                            .entry(id)
+                            .or_insert(Doubt::Macro(call.id));
                     }
                     MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {}
+                }
+            }
+        }
+        for (package, graph) in graphs.iter().enumerate() {
+            let cfg = graph.crate_context.as_ref().map(|context| &context.cfg);
+            for item in graph.unread_items() {
+                let builds = cfg.map_or(asks, |cfg| cfg.builds(&item.cfgs));
+                let is_asked = asks.normal && builds.normal || asks.test && builds.test;
+                if !is_asked || item.is_trait_alias() || !items.contains(&item.owner.into()) {
+                    continue;
+                }
+                let doubt = || Doubt::Item(item.text.clone());
+                match item.owner {
+                    MacroCallOwner::Impl(id) => {
+                        impls.unread.in_impls.entry(id).or_insert_with(doubt);
+                    }
+                    MacroCallOwner::Trait(id) => {
+                        impls.unread.in_traits.entry(id).or_insert_with(doubt);
+                    }
+                    MacroCallOwner::Module(_) | MacroCallOwner::Initializer(_) => {
+                        impls.unread.items.push((package, item.text.clone()));
+                    }
                 }
             }
         }
@@ -1422,21 +1450,26 @@ impl<'a> Impls<'a> {
 
     /// Why this package can have any impl that has no node. [`Self::hidden_impl`] has those with a header besides.
     fn hidden_in(&self, package: usize) -> Option<Doubt> {
-        let call = self.macro_in(package);
-        call.or_else(|| self.in_code.unread_in(package))
+        let item = self.unread_in(package);
+        item.or_else(|| self.in_code.unread_in(package))
     }
 
-    fn macro_in(&self, package: usize) -> Option<Doubt> {
+    /// A macro call or item that can be any item of the package.
+    fn unread_in(&self, package: usize) -> Option<Doubt> {
         let mut calls = self.unread.calls.iter();
         let call = calls.find(|(of, _)| *of == package);
-        call.map(|(_, call)| Doubt::Macro(*call))
+        let mut items = self.unread.items.iter();
+        call.map(|(_, call)| Doubt::Macro(*call)).or_else(|| {
+            let item = items.find(|(of, _)| *of == package);
+            item.map(|(_, text)| Doubt::Item(text.clone()))
+        })
     }
 
     /// Why there can be a trait without a node that the code of `owner` has in scope. One of another package is in scope only
     /// by a name, and that has a doubt of its own.
     fn trait_without_node(&self, owner: CodeOwner) -> Option<Doubt> {
-        let call = self.macro_in(0);
-        call.or_else(|| self.in_code.unread_beside(owner))
+        let item = self.unread_in(0);
+        item.or_else(|| self.in_code.unread_beside(owner))
     }
 
     fn packages(&self) -> std::ops::Range<usize> {
@@ -1482,7 +1515,7 @@ impl<'a> Impls<'a> {
     /// Why the trait can have items that have no node.
     fn more_items(&self, of_trait: &TraitKey) -> Option<Doubt> {
         match of_trait {
-            TraitKey::Own(id) => self.unread.in_traits.get(id).copied().map(Doubt::Macro),
+            TraitKey::Own(id) => self.unread.in_traits.get(id).cloned(),
             TraitKey::Std(id) => self.links.known.unread_items(*id).map(Doubt::Unread),
             // Whoever asks has a doubt already: `TraitKey::has_method`.
             TraitKey::Outside { .. } | TraitKey::Unnamed(_) => None,
@@ -1786,6 +1819,7 @@ impl<'a> Impls<'a> {
             Doubt::OtherRelease => "std of another release of Rust".to_string(),
             Doubt::UnknownRelease => "the release of Rust is not known".to_string(),
             Doubt::Macro(_) => "macro call".to_string(),
+            Doubt::Item(text) => format!("item that is not read: {text}"),
             Doubt::Unread(what) => what.clone(),
             Doubt::If(_) => "open type".to_string(),
             Doubt::Several => "several impls".to_string(),

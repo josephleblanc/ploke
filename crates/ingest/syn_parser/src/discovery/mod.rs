@@ -156,6 +156,7 @@ pub(crate) fn discover(
         let benches_path = crate_root_path.join("benches");
         let mut files_set: HashSet<PathBuf> = HashSet::new();
         let target_specs = collect_targets_from_cargo_manifest(&manifest, crate_root_path, package);
+        let cfg = cfg.with_targets(manifest.lib.as_ref(), &target_specs);
 
         for spec in &target_specs {
             if spec.root.is_file() {
@@ -564,6 +565,7 @@ pub(crate) fn library_context(
         build_script,
     } = Tables::of(&manifest, package, root)?;
     let cfg = ActiveCfg::of_dependency(&features, &dependencies, asked)?;
+    let cfg = cfg.with_targets(manifest.lib.as_ref(), &targets);
     let (cfg, build_script) = with_script(cfg, build_script, package, root, builds_in);
     let (cfg, _) = with_versions(cfg, &dependencies, &dev_dependencies, builds_in);
     Ok(Some(CrateContext {

@@ -83,7 +83,7 @@ fn format_unread_item(item: &UnreadItem) -> String {
     };
     let lost = match item.cause {
         UnreadCause::Syntax => "It",
-        UnreadCause::NoFile => "What should be in it",
+        UnreadCause::NoFile(_) => "What should be in it",
     };
     format!(
         "Left out an item{origin} in {file}, because {cause}: {text}\n{lost} cannot be found or edited by name. The rest of the crate is up to date.",

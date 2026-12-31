@@ -219,7 +219,6 @@ impl<'a> Impls<'a> {
             let runs = Runs::One(AssocId::Method(method.id));
             method_outside(path.to_vec(), &method.name, runs)
         }));
-        let unread = self.unread.in_impls.get(&id).copied();
-        running.doubt(unread.map(Doubt::Macro));
+        running.doubt(self.unread.in_impls.get(&id).cloned());
     }
 }

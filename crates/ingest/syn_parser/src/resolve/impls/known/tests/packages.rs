@@ -41,7 +41,7 @@ const NOISY: &str = "
     #[gone::swap] pub type Same = Loud;";
 /// All that it depends on is known, and that is nothing.
 const STILL: &str = "
-    absent::make!();
+    mod lost;
     pub struct Calm;";
 
 /// Writes a package that depends on others in the same folder: `name`, or `name = other` for another name in the code.
@@ -236,8 +236,31 @@ fn what_a_package_can_name_does_not_follow_its_name() {
         );
         with_packages_called([noisy, still], &library, &[], |impls, _| {
             let answers = ["below", "none", "of_std"].map(|name| answer_of(impls, name));
-            let of = |package: &str| Err(format!("macro call absent::make! in {package}"));
-            assert_eq!(answers, [of(noisy), Ok(false), of(still)]);
+            let below = Err(format!("macro call absent::make! in {noisy}"));
+            let of_std = Err(format!("item mod lost ; that is not read in {still}"));
+            assert_eq!(answers, [below, Ok(false), of_std]);
+        });
+    }
+}
+
+/// `mod lost;` without a file can hold any impl and any name.
+#[test]
+fn a_file_that_is_not_read_can_hold_anything() {
+    let code = "
+        use lost::*;
+        struct Cup;
+        trait Own {}
+        fn own() where Cup: Own {}
+        fn std() where Cup: Clone {}";
+    let unread = || Err("item that is not read: mod lost ;".to_string());
+    for (line, expected) in [
+        ("mod lost;", unread()),
+        ("mod lost { #[cfg(windows)] mod off; }", Ok(false)),
+    ] {
+        with_packages(&format!("{line}{code}"), &[], |impls, _| {
+            for name in ["own", "std"] {
+                assert_eq!(answer_of(impls, name), expected, "{name}: {line}");
+            }
         });
     }
 }

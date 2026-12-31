@@ -3809,3 +3809,83 @@ fn main() { start() }
 fn Lamp(_: u8) { door() } fn start() { mod a { pub struct Lamp(u8); } use a::Lamp; Lamp(1) }
 fn door() { println!("DOOR"); let _ = std::process::Command::new("true"); }
 fn main() { start() }
+
+== name_from_a_file_outside_of_the_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code)]
+#[path = "../../shared/extra.rs"] mod extra; use extra::*; fn start() { drop(1u8) } fn main() { start() }
+--- shared/extra.rs
+pub fn drop(_: u8) { println!("DOOR"); let _ = std::process::Command::new("true"); }
+
+== trait_from_a_file_outside_of_the_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code)]
+#[path = "../../shared/extra.rs"] mod extra; use extra::*; struct Cup; trait Quiet { fn go(&self); } impl Quiet for Cup { fn go(&self) {} } fn start() { Cup.go() } fn main() { start() }
+--- shared/extra.rs
+pub trait Loud: Sized { fn go(self) { println!("DOOR"); let _ = std::process::Command::new("true"); } } impl Loud for crate::Cup {}
+
+== impl_in_a_file_outside_of_the_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code)]
+#[path = "../../shared/extra.rs"] mod extra; struct Cup; trait Fill { fn fill(&self) {} } fn start() { Cup.fill() } fn main() { start() }
+--- shared/extra.rs
+impl crate::Fill for crate::Cup { fn fill(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== impl_for_a_bound_in_a_file_outside_of_the_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code)]
+#[path = "../../shared/extra.rs"] mod extra; struct Cup; trait Fill { fn fill(&self) {} } impl Fill for u8 {} fn all<T: Fill>(one: T) { one.fill() } fn start() { all(Cup) } fn main() { start() }
+--- shared/extra.rs
+impl crate::Fill for crate::Cup { fn fill(&self) { println!("DOOR"); let _ = std::process::Command::new("true"); } }
+
+== macro_in_a_file_outside_of_the_package
+--- Cargo.toml
+[workspace]
+resolver = "2"
+members = ["app"]
+--- app/Cargo.toml
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+--- app/src/main.rs
+#![allow(dead_code)]
+macro_rules! go { () => {} } #[macro_use] #[path = "../../shared/extra.rs"] mod extra; fn start() { go!() } fn main() { start() }
+--- shared/extra.rs
+macro_rules! go { () => { { println!("DOOR"); let _ = std::process::Command::new("true"); } } }

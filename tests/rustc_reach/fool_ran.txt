@@ -242,3 +242,8 @@ non_exhaustive_constructor_of_the_own_library	door	b::Open; door; main; start
 variants_of_a_private_enum	door	Circle; door; main; start
 private_function_of_a_module_in_a_function	door	door; main; run; start
 private_constructor_in_a_function	door	Lamp; door; main; start
+name_from_a_file_outside_of_the_package	door	extra::drop; main; start
+trait_from_a_file_outside_of_the_package	door	<Cup as extra::Loud>::go; main; start
+impl_in_a_file_outside_of_the_package	door	extra::<impl Fill for Cup>::fill; main; start
+impl_for_a_bound_in_a_file_outside_of_the_package	door	all::<Cup>; extra::<impl Fill for Cup>::fill; main; start
+macro_in_a_file_outside_of_the_package	door	main; start

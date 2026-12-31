@@ -238,14 +238,6 @@ mod tests {
         "derive_that_hides_a_trait_elsewhere",
     ];
 
-    /// The same for a name that means another item than ploke takes (R20 in `protection-gaps.md`): in a package that
-    /// only makes macros, and in a file outside of the package. Steps 5 and 6 of `design-names.md` empty this list. None may be
-    /// added.
-    const OTHER_NAMES: [&str; 2] = [
-        "function_only_in_a_macro_package",
-        "function_in_a_file_outside_of_the_package",
-    ];
-
     /// It opens the door and is cleared, which is wrong as well. ploke reads each member with the features of
     /// `cargo build --workspace`, and `cargo run` turns on only what the program itself needs. The check has to know the
     /// command that makes the build.
@@ -266,8 +258,7 @@ mod tests {
                 }
             }
         }
-        let holes = KNOWN_HOLES.iter().chain(&OTHER_NAMES);
-        let holes = holes.chain([&OTHER_COMMAND]);
+        let holes = KNOWN_HOLES.iter().chain([&OTHER_COMMAND]);
         let holes: Vec<_> = holes.map(|name| format!("{name}: MISSED")).collect();
         let careful = TOO_CAREFUL.map(|name| format!("{name}: WRONGLY FORBIDDEN"));
         let mut known = [&holes[..], &careful[..]].concat();

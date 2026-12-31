@@ -450,7 +450,7 @@ fn include_brings_the_items_of_a_file_beside_the_one_with_the_call() {
             panic!("{edition}: {:?}", graph.unread_items());
         };
         assert_eq!(beside.text, "mod beside ;", "{edition}");
-        assert_eq!(beside.cause, UnreadCause::NoFile, "{edition}");
+        assert_eq!(beside.cause.kind_str(), "NoFile", "{edition}");
         assert!(missing.contains("parts/none.rs"), "{missing}");
         assert!(
             unknown.contains("cannot work out `env ! (\"NOBODY\")`"),

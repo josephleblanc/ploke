@@ -20,7 +20,7 @@ use crate::parser::{
         ImplNode, ImplNodeId, ImportKind, ImportNode, ImportNodeId, InitializerId, ItemSpan,
         MacroCallNodeId, MacroCallOwner, MacroKind, MacroNode, MacroNodeId, MacroTypeId,
         ModuleKind, ModuleNodeId, OrdinaryTypeSourceId, PrimaryNodeId, StructNode, TraitNode,
-        TraitNodeId, TraitRefId, TypeDefNode, VariantNode, VariantNodeId,
+        TraitNodeId, TraitRefId, TypeDefNode, UnreadCause, VariantNode, VariantNodeId,
     },
     relations::SyntacticRelation,
     types::{GenericParamNode, TypeNode, VisibilityKind, WherePredicate},
@@ -97,7 +97,8 @@ pub enum Cause {
     OtherKind(PrimaryNodeId),
     /// The name is brought in by an import that has a link, but not to something that fits.
     ThroughImport(ImportNodeId),
-    /// `module` has no such name. It has macro calls that are not expanded and may define it.
+    /// `module` has no such name. It has macro calls that are not expanded, or items that are not read, and they may
+    /// define it.
     MaybeFromMacro { module: ModuleNodeId },
     /// `module` has no such name. It has glob imports that may bring it in.
     MaybeFromGlob { module: ModuleNodeId },
@@ -331,7 +332,8 @@ pub(crate) struct GraphIndex<'a> {
     macro_rules: FxHashMap<MacroNodeId, &'a MacroNode>,
     /// Where each macro call stands.
     call_spans: FxHashMap<MacroCallNodeId, ItemSpan>,
-    with_macros: FxHashSet<ModuleNodeId>,
+    /// Those that can have names which nobody has read: a macro call in it is not expanded, or an item is not read.
+    with_unread: FxHashSet<ModuleNodeId>,
     /// The names of primitive types that an item or import of the package has too.
     shadowed: FxHashSet<&'a str>,
     /// The name of the library in this package, by which its programs and tests import it.
@@ -407,7 +409,17 @@ impl<'a> GraphIndex<'a> {
         let variants = variants.collect();
         let macro_rules = graph.macros().iter();
         let macro_rules = macro_rules.filter(|node| node.kind == MacroKind::DeclarativeMacro);
-        let with_macros = graph
+        let items_unread = graph
+            .unread_items()
+            .iter()
+            .filter(|item| !item.is_trait_alias())
+            .filter_map(|item| match (item.cause, item.owner) {
+                // The name of the module itself is known.
+                (UnreadCause::NoFile(module), _) => Some(module),
+                (UnreadCause::Syntax, MacroCallOwner::Module(module)) => Some(module),
+                (UnreadCause::Syntax, _) => None,
+            });
+        let with_unread = graph
             .macro_calls()
             .iter()
             // A built-in derive makes nothing with a name, also when it fails.
@@ -432,6 +444,7 @@ impl<'a> GraphIndex<'a> {
                 // It defines nothing.
                 CallPlace::Type { .. } => None,
             })
+            .chain(items_unread)
             .collect();
         let generics = generics_of_owners(graph);
         let params = generics.values().flat_map(|generics| generics.params);
@@ -453,7 +466,7 @@ impl<'a> GraphIndex<'a> {
             imports,
             macro_rules: macro_rules.map(|node| (node.id, node)).collect(),
             call_spans: calls.map(|call| (call.id, call.span)).collect(),
-            with_macros,
+            with_unread,
             own_library: context.and_then(|context| {
                 let mut targets = context.targets.iter();
                 let library = targets.find(|target| target.kind == TargetKind::Lib)?;
@@ -1452,7 +1465,7 @@ impl<'a> ModuleNames<'a> {
         let user = self.at(module);
         let mut open = vec![user.definition()];
         while let Some(place) = open.pop() {
-            if place.names.index.with_macros.contains(&place.module) {
+            if place.names.index.with_unread.contains(&place.module) {
                 return false;
             }
             for glob in place.globs(user) {
@@ -1914,7 +1927,7 @@ impl<'a> Place<'a> {
 
     fn not_in(self) -> Cause {
         let module = self.module;
-        if self.names.index.with_macros.contains(&module) {
+        if self.names.index.with_unread.contains(&module) {
             Cause::MaybeFromMacro { module }
         } else if self.globs(self).next().is_some() {
             Cause::MaybeFromGlob { module }

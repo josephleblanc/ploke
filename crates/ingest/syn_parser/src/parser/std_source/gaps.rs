@@ -3,7 +3,7 @@
 //! The list is closed. Anything else that ploke could not read is an error, since an impl could be missing there.
 
 use crate::parser::graph::{GraphAccess, ParsedCodeGraph};
-use crate::parser::nodes::{CallOutcome, MacroCall, UnreadItem};
+use crate::parser::nodes::{CallOutcome, MacroCall};
 
 use super::StdError;
 
@@ -32,11 +32,6 @@ fn is_known(call: &MacroCall) -> bool {
     KNOWN.contains(&(name, call.place.kind_str()))
 }
 
-/// `trait Name = Bounds;` makes no impl. It is a name for the bounds, and nobody can implement it.
-fn is_trait_alias(item: &UnreadItem) -> bool {
-    matches!(syn::parse_str(&item.text), Ok(syn::Item::TraitAlias(_)))
-}
-
 pub(super) fn check(graph: &ParsedCodeGraph) -> Result<(), StdError> {
     let calls = graph
         .macro_calls()
@@ -57,7 +52,7 @@ pub(super) fn check(graph: &ParsedCodeGraph) -> Result<(), StdError> {
     let items = graph
         .unread_items()
         .iter()
-        .filter(|item| !is_trait_alias(item));
+        .filter(|item| !item.is_trait_alias());
     let items = items.map(|item| format!("{}: `{}`", item.file.display(), item.text));
     let open: Vec<_> = calls.chain(items).collect();
     match open.is_empty() {

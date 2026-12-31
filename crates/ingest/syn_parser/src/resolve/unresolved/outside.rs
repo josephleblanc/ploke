@@ -45,7 +45,7 @@ pub enum ExportTo {
 pub enum MoreNames {
     /// `pub use other::*`
     Glob(OutsidePath),
-    /// A macro call that is not expanded.
+    /// A macro call that is not expanded, or an item that is not read.
     Macro,
 }
 
@@ -442,7 +442,7 @@ impl<'a> ModuleNames<'a> {
             let named = self.index.items.get(&id);
             named.is_some_and(|named| *named.visibility == VisibilityKind::Public)
         };
-        if self.index.with_macros.contains(&place.module) {
+        if self.index.with_unread.contains(&place.module) {
             more.push(MoreNames::Macro);
         }
         // A name of the module hides the same name of a glob import, also if others cannot see it.

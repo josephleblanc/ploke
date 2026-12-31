@@ -425,7 +425,7 @@ pub(super) struct Record {
     open: BTreeMap<String, usize>,
     /// How often its signatures name something of a package below that has a record.
     found: usize,
-    /// The macro calls outside of functions that are not expanded. Each can make an impl.
+    /// The macro calls outside of functions that are not expanded, and the items that are not read. Each can make an impl.
     unread: Vec<String>,
     /// Why this is not known, by the number in [`OpenId::Std`](super::OpenId). The file has none.
     gaps: List<Gap>,
@@ -1617,8 +1617,8 @@ impl Known {
         let record = self.record(id);
         let library = record.tree.roots.keys().next();
         self.unread_itself(id).or_else(|| {
-            let call = record.unread.first()?;
-            Some(format!("macro call {call}! in {}", library?))
+            let unread = record.unread.first()?;
+            Some(format!("{unread} in {}", library?))
         })
     }
 

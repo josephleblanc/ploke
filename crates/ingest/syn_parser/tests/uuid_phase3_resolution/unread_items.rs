@@ -231,7 +231,7 @@ fn a_module_without_a_file_is_listed() {
         let [item, _] = graph.unread_items() else {
             panic!("edition {edition}: {:#?}", graph.unread_items());
         };
-        assert_eq!(item.cause, UnreadCause::NoFile);
+        assert_eq!(item.cause.kind_str(), "NoFile");
         assert_eq!(
             (&item.text[..], &item.cfgs[..]),
             ("mod lost ;", &["unix".to_string()][..])

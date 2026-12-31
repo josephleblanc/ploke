@@ -1553,6 +1553,7 @@ impl<'a> Impls<'a> {
                         | Doubt::Unnamed(_)
                         | Doubt::Partial(_)
                         | Doubt::Macro(_)
+                        | Doubt::Item(_)
                         | Doubt::Unread(_)
                         | Doubt::Within(_)
                         | Doubt::ForeignType(_)
@@ -2228,9 +2229,9 @@ impl<'a> Impls<'a> {
                 add(Doubt::ForeignTrait(of_trait.key.clone()));
             }
             if given.is_none()
-                && let Some(call) = self.unread.in_impls.get(&id)
+                && let Some(doubt) = self.unread.in_impls.get(&id)
             {
-                add(Doubt::Macro(*call));
+                add(doubt.clone());
             }
             if let Some(runs) = given.or(default)
                 && !methods.contains(&runs)
@@ -2250,7 +2251,12 @@ impl<'a> Impls<'a> {
         let calls = self.unread.calls.iter().map(|(_, call)| call);
         let calls = calls.chain(derives).min();
         let calls = calls.copied().map(Doubt::Macro).into_iter();
-        calls.chain(self.listed_in_code(key)).for_each(add);
+        let items = self.unread.items.first();
+        let items = items.map(|(_, text)| Doubt::Item(text.clone()));
+        calls
+            .chain(items)
+            .chain(self.listed_in_code(key))
+            .for_each(add);
         let (is_offered, last) = match key {
             TraitKey::Own(id) => {
                 let node = self.links.trait_nodes[id];

@@ -11,12 +11,15 @@ use std::borrow::Cow;
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
+use cargo_toml::Product;
 use cfg_expr::targets::{TargetInfo, get_builtin_target_by_triple};
 use cfg_expr::{Expression, Predicate, TargetPredicate};
 use proc_macro2::{Group, Ident, LexError, TokenStream, TokenTree};
 use serde::{Serialize, Serializer};
 
-use crate::discovery::{BuildScript, Dependencies, DependencyMap as _, Features, Setting};
+use crate::discovery::{
+    BuildScript, Dependencies, DependencyMap as _, Features, Setting, TargetKind, TargetSpec,
+};
 use crate::parser::BuildFeatures;
 use crate::parser::expand::Builds;
 use crate::parser::std_source::StdCfg;
@@ -85,6 +88,10 @@ pub struct ActiveCfg {
     /// `None` if the package does not use `rustversion`.
     #[serde(skip)]
     versions: Option<Versions>,
+    /// Whether the normal build makes a library of macros. `None` if one of its other targets has a normal build too, which is
+    /// not one of macros: a file does not say here to which target it belongs.
+    #[serde(skip)]
+    makes_macros: Option<bool>,
 }
 
 /// The conditions that the build script of the package sets.
@@ -143,6 +150,7 @@ impl ActiveCfg {
             script: ScriptSettings::Known(BTreeSet::new()),
             std: None,
             versions: None,
+            makes_macros: Some(false),
         })
     }
 
@@ -227,6 +235,27 @@ impl ActiveCfg {
         self
     }
 
+    /// `targets` are all that are read of the package. rustc sets `proc_macro` for a library of macros, but Cargo asks for
+    /// another kind in its unit tests.
+    pub(crate) fn with_targets(self, library: Option<&Product>, targets: &[TargetSpec]) -> Self {
+        let is_macro = library.is_some_and(|library| {
+            library.proc_macro || library.crate_type.iter().any(|kind| kind == "proc-macro")
+        });
+        let is_library = |target: &TargetSpec| target.kind == TargetKind::Lib;
+        let only_tests = |target: &TargetSpec| target.kind == TargetKind::Test;
+        let makes_macros = match is_macro {
+            false => Some(false),
+            true => targets
+                .iter()
+                .all(|target| is_library(target) || only_tests(target))
+                .then_some(true),
+        };
+        Self {
+            makes_macros,
+            ..self
+        }
+    }
+
     /// With what the build script of the package sets.
     pub(crate) fn with_script(mut self, script: &BuildScript) -> Self {
         self.script = match script.run() {
@@ -245,9 +274,11 @@ impl ActiveCfg {
         self.versions.as_ref()
     }
 
-    /// With the conditions that the build script sets in `other`, which is of the same package.
+    /// With what a stored unit does not say, from `other`, which is of the same package: the conditions that the build script
+    /// sets, and whether the library is one of macros.
     pub fn with_script_of(mut self, other: &Self) -> Self {
         self.script = other.script.clone();
+        self.makes_macros = other.makes_macros;
         self
     }
 
@@ -291,6 +322,7 @@ impl ActiveCfg {
             script: ScriptSettings::Known(BTreeSet::new()),
             std: None,
             versions: None,
+            makes_macros: Some(false),
         })
     }
 
@@ -326,6 +358,8 @@ impl ActiveCfg {
             let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
             let holds = condition.eval(|predicate| match predicate {
                 Predicate::Test if for_others => Some(false),
+                // Others get the library, also for their tests.
+                Predicate::ProcMacro if for_others => self.holds(predicate, false, None),
                 other if self.is_sure(other) => self.holds(other, in_tests, None),
                 _ => None,
             });
@@ -341,10 +375,11 @@ impl ActiveCfg {
         let is_set = |name: &str, value| self.script.has(name, value) == Some(true);
         match predicate {
             Predicate::Target(TargetPredicate::Panic(_)) => false,
-            Predicate::Target(_) | Predicate::Test | Predicate::Feature(_) => true,
-            Predicate::DebugAssertions | Predicate::TargetFeature(_) | Predicate::ProcMacro => {
-                false
-            }
+            Predicate::Target(_)
+            | Predicate::Test
+            | Predicate::Feature(_)
+            | Predicate::ProcMacro => true,
+            Predicate::DebugAssertions | Predicate::TargetFeature(_) => false,
             Predicate::Flag("true" | "false") => true,
             Predicate::Flag(name) => is_set(name, None),
             Predicate::KeyValue { key, val } => is_set(key, Some(*val)),
@@ -387,6 +422,7 @@ impl ActiveCfg {
             let condition = parse_condition(text.as_ref()).expect("checked by `supported_syntax`");
             let holds = condition.eval(|predicate| match predicate {
                 Predicate::Test => Some(false),
+                Predicate::ProcMacro => self.holds(predicate, false, Some(false)),
                 other => self.holds(other, in_tests, Some(false)),
             });
             holds == Some(true)
@@ -450,6 +486,7 @@ impl ActiveCfg {
             .map(|predicate| match predicate {
                 Predicate::KeyValue { key, val } => format!("{key} = \"{val}\""),
                 Predicate::Flag(name) => name.to_string(),
+                Predicate::ProcMacro => "proc_macro".to_string(),
                 other => format!("{other:?}"),
             })
             .collect()
@@ -478,7 +515,10 @@ impl ActiveCfg {
             Predicate::Flag(name) if TOOL_FLAGS.contains(name) => {
                 Some(self.script.has(name, None) == Some(true))
             }
-            Predicate::ProcMacro => by_script("proc_macro", None),
+            Predicate::ProcMacro => match self.makes_macros {
+                Some(is_macro) => Some(is_macro && !test),
+                None => unknown,
+            },
             Predicate::Flag(name) => by_script(name, None),
             Predicate::KeyValue { key, val } => by_script(key, Some(*val)),
         }
@@ -623,6 +663,26 @@ mod tests {
         let found = run_discovery_phase(None, &[package.path().to_path_buf()]).unwrap();
         let context = found.crate_contexts.values().next().unwrap();
         ActiveCfg::clone(&context.cfg)
+    }
+
+    // Seen with rustc and Cargo 1.101.0: it is on for the library and off for its unit tests.
+    #[test]
+    fn a_library_of_macros_has_a_condition_of_its_own() {
+        let builds = |manifest: &str, condition: &str| {
+            let cfg = active(manifest, false);
+            let builds = cfg.builds(&[condition]);
+            (builds.normal, builds.test, cfg.is_by_script(&[condition]))
+        };
+        for library in ["proc-macro = true", "crate-type = [\"proc-macro\"]"] {
+            let library = format!("[lib]\n{library}\n");
+            assert_eq!(builds(&library, "proc_macro"), (true, false, false));
+            assert_eq!(builds(&library, "not(proc_macro)"), (false, true, false));
+            // The program is no library of macros, and the file could be one of its own.
+            let program = format!("{library}[[bin]]\nname = \"run\"\npath = \"src/run.rs\"\n");
+            assert!(builds(&program, "proc_macro").2);
+        }
+        assert_eq!(builds("", "proc_macro"), (false, false, false));
+        assert_eq!(builds("", "not(proc_macro)"), (true, true, false));
     }
 
     #[test]

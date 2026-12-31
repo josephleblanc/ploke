@@ -642,7 +642,7 @@ fn users_that_are_not_sure_are_told_with_the_reason() {
             .map(|name| {
                 format!(
                     "app 0.1.0 {{Signature}} function crate::{name}: \
-                     not found; a macro call that is not expanded may make it"
+                     not found; a macro call that is not expanded, or an item that is not read, may make it"
                 )
             })
             .into()

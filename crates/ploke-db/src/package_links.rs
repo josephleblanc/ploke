@@ -105,7 +105,7 @@ impl fmt::Display for LinkGap {
                 f.write_str("not found; a feature of the package that is off may bring it")
             }
             Self::MaybeFromMacro => {
-                f.write_str("not found; a macro call that is not expanded may make it")
+                f.write_str("not found; a macro call that is not expanded, or an item that is not read, may make it")
             }
             Self::OtherKind => f.write_str("it leads to an item that is no type or trait"),
             Self::Ambiguous => f.write_str("several items fit"),

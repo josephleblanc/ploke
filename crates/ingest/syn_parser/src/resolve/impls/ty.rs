@@ -217,6 +217,8 @@ pub enum Doubt {
     UnknownRelease,
     /// This macro call is not expanded, and can make an impl.
     Macro(MacroCallNodeId),
+    /// This item of the package is not read, such as `mod extra ;` whose file lies outside of it. It can be anything.
+    Item(String),
     /// Another package can have an impl for a reason like this one: `macro call absent! in library`.
     Unread(String),
     /// This decides it, and is about a type that is still looked for.

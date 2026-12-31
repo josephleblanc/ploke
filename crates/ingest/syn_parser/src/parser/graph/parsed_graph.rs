@@ -642,7 +642,7 @@ impl ParsedCodeGraph {
                 owner: MacroCallOwner::Module(owner),
                 span: module.span,
                 cfgs: module.cfgs.clone(),
-                cause: UnreadCause::NoFile,
+                cause: UnreadCause::NoFile(module.id),
             });
         }
         self.graph.unread_items.extend(items);
